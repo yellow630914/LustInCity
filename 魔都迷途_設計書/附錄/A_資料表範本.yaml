@@ -114,6 +114,7 @@ platforms:
     real_name_binding: high      # 實名綁定程度 → 影響身分連結
     moderation: strict
     content_ceiling: 20
+    features: [post, short_video, livestream, dm]           # 含 livestream 才可開播
     monetization: [商單, 帶貨]
     description: "受眾以年輕女性為主、消費導向；小紅書體：大量 emoji、標題黨、姐妹稱呼"
     worldbook_ref: [13, 14]
@@ -122,6 +123,7 @@ platforms:
     real_name_binding: high
     moderation: strict
     content_ceiling: 25
+    features: [short_video, livestream, dm]           # 含 livestream 才可開播
     monetization: [直播打賞, 帶貨, 商單]
     description: "全年齡、全地域；短影音與直播，演算法推流"
     worldbook_ref: [15, 16]
@@ -130,6 +132,7 @@ platforms:
     real_name_binding: high
     moderation: strict
     content_ceiling: 30
+    features: [post, short_video, livestream, dm]           # 含 livestream 才可開播
     monetization: [充電, 直播打賞, 恰飯]
     description: "二次元與興趣社群；擦邊內容常把粉絲引流到 X、Telegram、OnlyFans"
     worldbook_ref: [25]
@@ -138,6 +141,7 @@ platforms:
     real_name_binding: low
     moderation: loose
     content_ceiling: 90
+    features: [post, short_video, dm]           # 含 livestream 才可開播
     monetization: [引流]
     worldbook_ref: [21]
   - id: telegram
@@ -145,15 +149,28 @@ platforms:
     real_name_binding: none
     moderation: none
     scam_density: very_high
+    features: [dm, group]           # 含 livestream 才可開播
     monetization: [私域交易]
     worldbook_ref: [22]
   - id: onlyfans
     name: OnlyFans
     real_name_binding: medium
     content_ceiling: 100
+    features: [post, short_video, livestream, dm]           # 含 livestream 才可開播
     monetization: [訂閱, PPV, 定制]
     leak_risk: high
     worldbook_ref: [24]
+  - id: yedie
+    name: 夜蝶直播                   # 境內地下成人直播；世界書無條目（待定 Q22）
+    distribution: invite_only
+    features: [livestream, dm]
+    real_name_binding: low
+    moderation: none
+    content_ceiling: 100
+    revenue_share: 0.5
+    monetization: [tips, private_show]
+    leak_risk: high
+    shutdown_risk: high
 
 # ─────────────────────────────────────────────
 # 五、直播工作室類型（詳見 08 章）
@@ -169,7 +186,7 @@ studio_types:                      # 常見樣板，AI 可新建其他類型（0
     description: 在審核邊緣反覆試探，帳號換得比衣服還快
   - id: drainage_studio
     name: 引流型工作室
-    platforms: [x, telegram, onlyfans]
+    platforms: [x, telegram, onlyfans, yedie]
     description: 國內平台只是門面，真正的營收在境外
 
 # ─────────────────────────────────────────────
