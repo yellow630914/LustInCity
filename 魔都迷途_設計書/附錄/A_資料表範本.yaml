@@ -78,6 +78,10 @@ status_schema:
       label: 身體細節（詳見 07 章 §2.7）
       collapsed_by_default: true
       fields:
+        - { id: height, type: body_part, label: 身高 }
+        - { id: build, type: body_part, label: 體型 }
+        - { id: skin, type: body_part, label: 膚色 }
+        - { id: marks, type: body_part, label: 特徵 }
         - { id: hair, type: body_part, label: 頭髮 }
         - { id: expression, type: body_part, label: 表情 }
         - { id: lips, type: body_part, label: 口唇 }
