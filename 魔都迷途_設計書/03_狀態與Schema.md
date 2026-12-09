@@ -184,7 +184,7 @@ groups:
 | 當前狀態 | 氣質 | 由外觀 styleTags 衍生 | derived | 05 |
 | 當前狀態 | 姿態 | 屬於當下場景描寫，不作為狀態保存 | （移除，交給正文） | — |
 | 當前狀態 | 特殊狀態 | 狀態標籤（醉酒、被騷擾、術後恢復…） | tag_list | 07 |
-| 身體細節 | 口腔、胸部、腰臀、私處、後庭 | 擴充為九個部位：頭髮、表情、胸部、腰肢、臀部、性器、後庭、手部、足部；預設摺疊，受內容設定控制 | 群組 `body_detail`（§3.1） | 07、15、16 |
+| 身體細節 | 口腔、胸部、腰臀、私處、後庭 | 擴充為十個部位：頭髮、表情、口唇（對應 v1 口腔）、胸部、腰肢、臀部、性器、後庭、手部、足部；預設摺疊，受內容設定控制 | 群組 `body_detail`（§3.1） | 07、15、16 |
 | 服務紀錄 | 各類次數、其他、最近對象 | 職業統計計數器 | counter_map + entity_ref | 08 |
 | 評價 | 一句文藝短句 | 改為「內心想法」：主角此刻的一句心聲 | narrative | — |
 
@@ -201,6 +201,7 @@ groups:
     fields:
       - { id: hair,       type: body_part, label: 頭髮, part: hair,       promptExposure: always }
       - { id: expression, type: body_part, label: 表情, part: expression, promptExposure: always }
+      - { id: lips,       type: body_part, label: 口唇, part: lips,       promptExposure: conditional }
       - { id: chest,      type: body_part, label: 胸部, part: chest,      promptExposure: conditional }
       - { id: waist,      type: body_part, label: 腰肢, part: waist,      promptExposure: conditional }
       - { id: hips,       type: body_part, label: 臀部, part: hips,       promptExposure: conditional }

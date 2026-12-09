@@ -79,6 +79,7 @@ status_schema:
       fields:
         - { id: hair, type: body_part, label: 頭髮 }
         - { id: expression, type: body_part, label: 表情 }
+        - { id: lips, type: body_part, label: 口唇 }
         - { id: chest, type: body_part, label: 胸部 }
         - { id: waist, type: body_part, label: 腰肢 }
         - { id: hips, type: body_part, label: 臀部 }
