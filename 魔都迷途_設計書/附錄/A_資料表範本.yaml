@@ -222,22 +222,32 @@ culture_archetypes:
 culture_jitter: 10
 
 # ─────────────────────────────────────────────
-# 七、職位轉換圖範例：直播工作室（詳見 08 章 §2）
+# 七、職業與職位範例（詳見 08 章 §2、§5）
+# 職業只有基礎欄位；職位只是清單，流動由敘事產生
 # ─────────────────────────────────────────────
-position_graph_studio:
-  positions: [errand_assistant, control_assistant, live_controller, makeup_assistant, trial_streamer, signed_streamer, top_streamer, talent_ops, partner]
-  transitions:
-    - { from: errand_assistant, to: control_assistant, trigger: apply }
-    - { from: errand_assistant, to: makeup_assistant, trigger: apply }
-    - { from: errand_assistant, to: trial_streamer, trigger: opportunity_event }
-    - { from: control_assistant, to: live_controller, trigger: automatic }
-    - { from: control_assistant, to: trial_streamer, trigger: opportunity_event }
-    - { from: makeup_assistant, to: trial_streamer, trigger: opportunity_event }
-    - { from: live_controller, to: talent_ops, trigger: offered_by }
-    - { from: trial_streamer, to: signed_streamer, trigger: offered_by }
-    - { from: signed_streamer, to: top_streamer, trigger: automatic }
-    - { from: talent_ops, to: signed_streamer, trigger: apply }
-    - { from: talent_ops, to: partner, trigger: opportunity_event }
+occupations:
+  - id: ear_cleaner
+    name: 採耳師
+    category: service
+    pay: { base_salary: [3000, 5000], commission_rate: [0.2, 0.7] }
+    shift: { hours: 8, stamina_cost: 30 }
+    description: 在養生館或採耳工作室替客人清理耳道、按摩；新式工作室有提成更高的「進階」項目
+    knowledge_entries: [6]
+    origin: data
+
+occupation_defaults_by_category:   # AI 新建職業未給數值時套用；數值待定
+  formal:      { shift: { hours: 8, stamina_cost: 25 } }
+  service:     { shift: { hours: 8, stamina_cost: 30 } }
+  gig:         { shift: { hours: 4, stamina_cost: 20 } }
+  gray:        { shift: { hours: 6, stamina_cost: 35 } }
+  underground: { shift: { hours: 4, stamina_cost: 35 } }
+
+studio_positions_example:          # 直播工作室的職位清單（不含轉換關係）
+  - { id: errand_assistant, title: 雜務助理, functions: [support] }
+  - { id: live_controller, title: 場控, functions: [live_control] }
+  - { id: makeup_assistant, title: 化妝服裝助理, functions: [production] }
+  - { id: streamer, title: 主播, functions: [] }
+  - { id: talent_ops, title: 運營, functions: [talent_ops, patron_relations] }
 
 opportunity_events:
   - id: substitute_stream
