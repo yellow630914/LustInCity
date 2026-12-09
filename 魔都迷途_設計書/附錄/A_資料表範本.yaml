@@ -460,3 +460,19 @@ siren_discovery:
   - { stage: 1, unlock: 傳聞, requirement: "經歷旗標 heard_of_siren" }
   - { stage: 2, unlock: "B3 深處（會員卡）", requirement: "介紹人 NPC 主動提出" }
   - { stage: 3, unlock: "B3-03 特殊療程區", requirement: 二次授權 }
+
+# ─────────────────────────────────────────────
+# 十五、場所設備與隨身器材（詳見 05 章 §3.3；直播入口見 10 章 §5.2）
+# provides 為開放清單；只有被動作或檢定引用的標籤才有機械效果
+# ─────────────────────────────────────────────
+fixtures_and_devices:
+  - { id: phone_basic, name: 國產入門手機, device: { provides: [phone_camera], quality: 30 } }
+  - { id: phone_flagship, name: 旗艦手機, device: { provides: [phone_camera], quality: 60 } }
+  - { id: dslr, name: 單眼相機, device: { provides: [camera], quality: 80 } }
+  - { id: portable_light, name: 攜帶式補光燈, device: { provides: [portable_light], quality: 40 } }
+  - { id: streaming_rig_basic, name: 入門直播電腦套組, fixture: { provides: [streaming_rig], quality: 50 } }
+  - { id: streaming_rig_pro, name: 專業直播套組, fixture: { provides: [streaming_rig], quality: 85 } }
+  - { id: ring_light, name: 環形燈, fixture: { provides: [ring_light], quality: 50 } }
+  - { id: softbox, name: 柔光箱組, fixture: { provides: [ring_light], quality: 80 } }
+  - { id: foam_panels, name: 隔音棉, fixture: { provides: [soundproof], quality: 50 } }
+  - { id: backdrop_set, name: 綠幕與佈景, fixture: { provides: [backdrop], quality: 60 } }
