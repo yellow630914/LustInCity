@@ -145,6 +145,13 @@ groups:
     fields:
       - { id: relations, type: entity_map, label: 關係, entity_type: npc, value_type: object, promptExposure: conditional }
 
+  - id: intimate_scene
+    label: 親密場景
+    module: intimate
+    visibleWhen: [ "scene.mode == 'intimate' && scene.intimate.mode == 'interactive'" ]
+    fields:
+      - { id: meters, type: scene_meters, label: 場景數值, source: scene.intimate.meters, promptExposure: never,
+          description: "主導天秤、興奮度、滿意度、精力；版面見 17 章 §7" }
   - id: inner_thought
     label: 內心想法
     module: narrative
