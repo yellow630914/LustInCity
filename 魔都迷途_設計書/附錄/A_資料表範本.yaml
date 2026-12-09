@@ -60,6 +60,7 @@ status_schema:
       label: 當前外觀
       fields:
         - { id: outfit_description, type: derived_text, label: 服裝, source: appearance.outfitDescription }
+        - { id: extras, type: tag_list, label: 飾品與其他, source: outfit.extras }
         - { id: style_tags, type: tag_list, label: 風格 }
         - { id: tidiness, type: gauge, label: 整潔度, max: 100 }
     - id: relations
@@ -72,10 +73,23 @@ status_schema:
         - { id: time, type: datetime, label: 時間 }
         - { id: weather, type: enum, label: 天氣, options: [晴, 陰, 雨, 霧] }
         - { id: location, type: entity_ref, entity_type: location, label: 地點 }
-    - id: epigraph
-      label: 評價
+    - id: body_detail
+      label: 身體細節（詳見 07 章 §2.7）
+      collapsed_by_default: true
       fields:
-        - { id: line, type: ai_text, label: 一句話, generated_by: narrative_model }
+        - { id: hair, type: body_part, label: 頭髮 }
+        - { id: expression, type: body_part, label: 表情 }
+        - { id: chest, type: body_part, label: 胸部 }
+        - { id: waist, type: body_part, label: 腰肢 }
+        - { id: hips, type: body_part, label: 臀部 }
+        - { id: genitals, type: body_part, label: 性器, intimate: true }
+        - { id: anus, type: body_part, label: 後庭, intimate: true }
+        - { id: hands, type: body_part, label: 手部 }
+        - { id: feet, type: body_part, label: 足部 }
+    - id: inner_thought
+      label: 內心想法
+      fields:
+        - { id: line, type: ai_text, label: 心聲, generated_by: extraction, player_editable: true }
 
 # ─────────────────────────────────────────────
 # 三、服裝規範（詳見 05 章）

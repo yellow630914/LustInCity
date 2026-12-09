@@ -71,9 +71,14 @@ interface DateTimeField extends BaseField { type: "datetime" }
 interface CounterMapField extends BaseField { type: "counter_map"; keys?: string[] }
 interface DerivedField extends BaseField { type: "derived"; formula: string; render: "number" | "text" | "gauge" }
 interface NarrativeField extends BaseField {
-  type: "narrative";                  // 由 AI 生成的文字（例：評價短句）
+  type: "narrative";                  // 由 AI 生成的文字（例：內心想法）
   generatedBy: "extraction";       // 與回合紀要同一次萃取呼叫產生
   maxLength: number;
+}
+interface BodyPartField extends BaseField {
+  type: "body_part";                  // 顯示一個身體部位的形態 · 修飾 · 暫時狀態（07 章 §2.7）
+  part: BodyPartId;
+  intimate?: boolean;
 }
 interface TurnLogField extends BaseField {
   type: "turn_log";                   // 讀取回合紀要（02 章 §2.2.1），不持有資料
@@ -121,6 +126,8 @@ groups:
     module: wardrobe
     fields:
       - { id: outfit, type: derived, label: 服裝, formula: "appearance.outfitDescription", render: text, promptExposure: always }
+      - { id: extras, type: tag_list, label: 飾品與其他, source: outfit.extras, promptExposure: always,
+          description: "額外服飾欄（05 章 §4.1.1）中可見的條目；不可見的條目只對 AI 揭露" }
       - { id: impression, type: derived, label: 氣質, formula: "appearance.styleTags", render: text, promptExposure: always }
 
   - id: world
@@ -138,11 +145,12 @@ groups:
     fields:
       - { id: relations, type: entity_map, label: 關係, entity_type: npc, value_type: object, promptExposure: conditional }
 
-  - id: epigraph
-    label: 評價
+  - id: inner_thought
+    label: 內心想法
     module: narrative
     fields:
-      - { id: epigraph, type: narrative, label: 評價, generatedBy: extraction, maxLength: 40, promptExposure: never }
+      - { id: inner_thought, type: narrative, label: 內心想法, generatedBy: extraction, maxLength: 40,
+          playerEditable: true, promptExposure: never }
 ```
 
 > 注意：`time` 與 `location` 為 `locked`，只能經由 `move` / `advance_time` 指令改變（01 章 §4.2），AI 的 L2 `modify_stat` 不能直接寫入。
@@ -176,11 +184,13 @@ groups:
 | 當前狀態 | 氣質 | 由外觀 styleTags 衍生 | derived | 05 |
 | 當前狀態 | 姿態 | 屬於當下場景描寫，不作為狀態保存 | （移除，交給正文） | — |
 | 當前狀態 | 特殊狀態 | 狀態標籤（醉酒、被騷擾、術後恢復…） | tag_list | 07 |
-| 身體細節 | 各部位描述 | 外貌檔案的部位描述；預設摺疊，受內容設定控制 | 群組 `body_detail`（§3.1） | 07、15、16 |
+| 身體細節 | 口腔、胸部、腰臀、私處、後庭 | 擴充為九個部位：頭髮、表情、胸部、腰肢、臀部、性器、後庭、手部、足部；預設摺疊，受內容設定控制 | 群組 `body_detail`（§3.1） | 07、15、16 |
 | 服務紀錄 | 各類次數、其他、最近對象 | 職業統計計數器 | counter_map + entity_ref | 08 |
-| 評價 | 一句文藝短句 | 保留給 AI 創作 | narrative | — |
+| 評價 | 一句文藝短句 | 改為「內心想法」：主角此刻的一句心聲 | narrative | — |
 
 ### 3.1 身體細節群組
+
+部位的完整定義見 07 章 §2.7。狀態欄依部位清單逐列顯示：
 
 ```yaml
   - id: body_detail
@@ -189,13 +199,28 @@ groups:
     collapsedByDefault: true
     visibleWhen: [ "content_settings.show_body_detail == true" ]
     fields:
-      - { id: body_profile, type: entity_map, label: 部位描述, entity_type: body_part,
-          value_type: object, promptExposure: conditional,
-          description: "外貌檔案中各部位的形態描述；由開局設定與改造（07 章）變更，正文萃取只能更新暫時狀態" }
+      - { id: hair,       type: body_part, label: 頭髮, part: hair,       promptExposure: always }
+      - { id: expression, type: body_part, label: 表情, part: expression, promptExposure: always }
+      - { id: chest,      type: body_part, label: 胸部, part: chest,      promptExposure: conditional }
+      - { id: waist,      type: body_part, label: 腰肢, part: waist,      promptExposure: conditional }
+      - { id: hips,       type: body_part, label: 臀部, part: hips,       promptExposure: conditional }
+      - { id: genitals,   type: body_part, label: 性器, part: genitals,   promptExposure: conditional, intimate: true }
+      - { id: anus,       type: body_part, label: 後庭, part: anus,       promptExposure: conditional, intimate: true }
+      - { id: hands,      type: body_part, label: 手部, part: hands,      promptExposure: conditional }
+      - { id: feet,       type: body_part, label: 足部, part: feet,       promptExposure: conditional }
 ```
 
-- 永久性形態只能由開局設定（15 章）與經玩家確認的改造（07 章）改變
-- 正文萃取只能寫入**暫時狀態**（以狀態標籤表示，具有期限）
+每一列顯示為「形態 · 修飾 · 暫時狀態」三段，例如：
+
+```
+頭髮：及肩黑色直髮 · 昨天剛修的空氣瀏海 · 被雨打濕
+手部：手指細長 · 裸粉色美甲（剩 9 天）· —
+```
+
+- `conditional` 的部位依 07 章 §2.7 的 `promptWhen` 條件注入 prompt
+- `intimate: true` 的部位另受內容設定控制：可設為隱藏、只顯示形態、或完整顯示（16 章）
+- 永久形態只能由開局設定（15 章）、外貌投資與經玩家確認的改造（07 章）改變
+- 正文萃取只能寫入**暫時狀態**
 - 世界書 v1 中「角色不會輕易動情」之類的描寫指示屬於文風，不進 schema
 
 ### 3.2 服務紀錄群組
@@ -215,10 +240,15 @@ groups:
 - 計數鍵由職業資料表定義（08 章），不寫死在 schema 中
 - 在首次相關經歷之前，整個群組不顯示
 
-### 3.3 評價短句
+### 3.3 內心想法
 
-- 正文輸出時不包含評價；由功能模型在摘要階段依本輪摘要生成 ≤ 40 字的短句
-- 文風遵循世界書 v2 條目 26：不得出現「命運」「深淵」等宣判式詞彙（14 章）
+狀態欄底部顯示主角此刻的一句心聲（≤ 40 字），取代世界書 v1 的「評價」。
+
+- **生成**：與回合紀要同一次萃取呼叫產生（02 章 §2.2.1），不額外花費
+- **依據**：只能根據玩家在本輪**明確表達**的行動、對白與選擇來推想；玩家什麼都沒表達時，寫成中性的觀察（「今天的外賣又遲到了。」），不替主角下判斷或做決定
+- **不回流**：`promptExposure: never`，內心想法不進入敘事 prompt，因此不會反過來影響 AI 對主角的描寫，也不違反「禁止替代」原則——正文仍不得描寫主角未表達的心理（14 章）
+- **可編輯**：玩家可以直接改寫或清空；改寫後的內容視為玩家的表達，可以寫入記憶
+- **文風**：遵循世界書 v2 條目 26，不得出現「命運」「深淵」等宣判式詞彙（14 章）
 
 ---
 
@@ -327,6 +357,7 @@ interface FormulaContext {
 ├───────────────────────────┤
 │ 💰 ¥312 ｜ 捉襟見肘          │
 │ 👗 白色針織上衣、牛仔短裙…    │
+│ 🎀 左手腕紅緞帶、工作證       │
 ├───────────────────────────┤
 │ ▸ 人際                      │
 │ ▸ 身體細節                  │
@@ -339,7 +370,7 @@ interface FormulaContext {
 │ 約了週五 20:00 的飯局。       │
 │ ▸ 更早的紀要（4）             │
 ├───────────────────────────┤
-│ 「排行榜上的名字，比臉更好記。」 │
+│ 💭 排行榜上的名字，比臉更好記。 │
 └───────────────────────────┘
 ```
 
@@ -361,5 +392,6 @@ Schema 驅動也讓**整套世界觀可替換**：另一個世界觀模組可以
 - 公式表達式語言的具體語法（採用現成的 expression evaluator 或自訂 DSL）。
 - 「姿態」欄位移除後，是否需要以短期狀態標籤保留部分資訊（例：「醉倒」）。
 - 身體細節群組的預設顯示與否，應由開局時的內容偏好設定決定（16 章），需確認預設值。
-- 評價短句由哪個模型生成（功能模型或敘事模型），影響文風一致性與成本。
+- 內心想法目前由功能模型生成；若文風不夠一致，可改由敘事模型生成，但成本較高。
+- 玩家改寫的內心想法是否應注入下一輪 prompt（目前只寫入記憶）。
 - 世界觀模組化（替換整套 schema 與設定）是否列入長期目標。
