@@ -400,7 +400,7 @@ character_creation:
   min_age: 18            # 驗證器硬性約束
   background_modules:
     origin:
-      - { id: metro_local, name: 上海本地, effect: 有本地人脈，家裡可能有房 }
+      - { id: metro_local, name: 滬海本地, effect: 有本地人脈，家裡可能有房 }
       - { id: small_town, name: 小鎮出身, effect: 涉世未深，家庭期望壓力 }
       - { id: rural, name: 農村出身, effect: 吃苦耐勞，家庭經濟負擔重 }
     education:
