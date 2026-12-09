@@ -27,10 +27,11 @@ economy:
     entertainment: { label: 娛樂社交, base_cost: 800 }
     shopping: { label: 購物消費, base_cost: 500 }
   monthly_income:
-    - { stage: entry, label: 入門／實習期（0–2 年）, range: [4000, 7000] }
-    - { stage: skilled, label: 熟練／專業岗（3–5 年）, range: [12000, 25000] }
-    - { stage: senior, label: 高級／管理岗（5 年以上）, range: [30000, null] }
-    - { stage: freelance, label: 自由職業／零工, model: 按項目結算，波動極大 }
+    # 參考範圍，不是職涯等級（06 章 §3.2）；實際薪資見各職業的 pay
+    - { label: 入門／實習期（0–2 年）, range: [4000, 7000], examples: [行政, 客服, 實習生] }
+    - { label: 熟練／專業崗（3–5 年）, range: [12000, 25000], examples: [專員, 設計師, 工程師] }
+    - { label: 高級／管理崗（5 年以上）, range: [30000, null], examples: [經理, 總監] }
+    - { label: 自由職業／零工, model: 按項目結算，波動極大, examples: [自媒體博主, 獨立開發者, 兼職翻譯] }
 
 # ─────────────────────────────────────────────
 # 二、狀態欄 Schema（詳見 03 章）
@@ -95,18 +96,10 @@ status_schema:
 # ─────────────────────────────────────────────
 # 三、服裝規範（詳見 05 章）
 # ─────────────────────────────────────────────
-dress_codes:
-  office_formal:
-    formality: { min: 60 }
-    exposure: { max: 30 }
-    forbidden_tags: [運動]
-    on_fail: supervisor_warning
-  nightclub:
-    formality: { max: 70 }
-    on_fail: entry_denied
-  hotel_lobby:
-    tidiness: { min: 50 }
-    on_fail: security_attention
+dress_codes:                       # 以文字為主，旁人反應由 AI 呈現；check 只在批次上班時使用（05 章 §4.5）
+  office_formal: { text: 商務正裝，不能穿運動服, check: { formality_min: 60, exposure_max: 30 } }
+  nightclub: { text: 不收穿拖鞋短褲的人 }
+  hotel_lobby: { text: 衣衫不整會引來保全的目光 }
 
 # ─────────────────────────────────────────────
 # 四、社群與直播平台（詳見 10 章）
@@ -117,17 +110,16 @@ platforms:
     real_name_binding: high      # 實名綁定程度 → 影響身分連結
     moderation: strict
     content_ceiling: 20
-    audience: [年輕女性, 消費導向]
     monetization: [商單, 帶貨]
-    culture_prompt: "小紅書體：大量 emoji、標題黨、姐妹稱呼"
+    description: "受眾以年輕女性為主、消費導向；小紅書體：大量 emoji、標題黨、姐妹稱呼"
     worldbook_ref: [13, 14]
   - id: douyin
     name: 抖音
     real_name_binding: high
     moderation: strict
     content_ceiling: 25
-    audience: [全年齡, 全地域]
     monetization: [直播打賞, 帶貨, 商單]
+    description: "全年齡、全地域；短影音與直播，演算法推流"
     worldbook_ref: [15, 16]
   - id: bilibili
     name: B站
@@ -135,7 +127,7 @@ platforms:
     moderation: strict
     content_ceiling: 30
     monetization: [充電, 直播打賞, 恰飯]
-    drainage_to: [x, telegram, onlyfans]
+    description: "二次元與興趣社群；擦邊內容常把粉絲引流到 X、Telegram、OnlyFans"
     worldbook_ref: [25]
   - id: x
     name: X
@@ -162,24 +154,18 @@ platforms:
 # ─────────────────────────────────────────────
 # 五、直播工作室類型（詳見 08 章）
 # ─────────────────────────────────────────────
-studio_types:
+studio_types:                      # 常見樣板，AI 可新建其他類型（08 章 §6.1）
   - id: guild_official
     name: 平台認證公會
     platforms: [douyin, bilibili]
-    content_ceiling: low
-    contract_strictness: medium
-    description: 最「正規」的選項，有平台背書，但流量扶持要排隊
+    description: 最「正規」的選項，有平台背書，尺度低，但流量扶持要排隊
   - id: edge_studio
     name: 擦邊工作室
     platforms: [douyin, bilibili, xiaohongshu]
-    content_ceiling: medium
-    contract_strictness: high
     description: 在審核邊緣反覆試探，帳號換得比衣服還快
   - id: drainage_studio
     name: 引流型工作室
     platforms: [x, telegram, onlyfans]
-    content_ceiling: high
-    contract_strictness: very_high
     description: 國內平台只是門面，真正的營收在境外
 
 # ─────────────────────────────────────────────
@@ -196,27 +182,17 @@ org_functions:
   - finance           # 分帳、扣款
   - support           # 雜務、助理
 
-culture_archetypes:
-  - id: true_family
-    name: 姐妹小作坊
-    culture: { warmth: 85, exploitation: 20, transparency: 75, structure: 25, protection: 70, ambition: 30, cohesion: 85 }
-    flavor: "老闆是退役主播，會幫你煮宵夜，也會因為交不出房租跟你一起發愁"
-  - id: sugarcoated_family
-    name: 糖衣大家庭
-    culture: { warmth: 90, exploitation: 80, transparency: 20, structure: 60, protection: 40, ambition: 75, cohesion: 70 }
-    flavor: "每週團建、生日有蛋糕、群聊永遠熱鬧；合約附件三沒人細看過"
-  - id: cold_fair
-    name: 規範公司
-    culture: { warmth: 25, exploitation: 35, transparency: 85, structure: 90, protection: 55, ambition: 60, cohesion: 40 }
-    flavor: "員工手冊 47 頁，一條不多一條不少，連離職流程都有 SOP"
-  - id: content_factory
-    name: 素材工廠
-    culture: { warmth: 10, exploitation: 90, transparency: 40, structure: 80, protection: 10, ambition: 85, cohesion: 15 }
-    flavor: "工位編號比名字好用，排行榜每小時刷新一次"
-  - id: chaotic_hustle
-    name: 草台班子
-    culture: { warmth: 60, exploitation: 50, transparency: 50, structure: 10, protection: 30, ambition: 70, cohesion: 50 }
-    flavor: "今天說要轉型帶貨，明天說要做 ASMR，後天老闆失聯了"
+culture_archetypes:                # 四個引擎用數值 + 氛圍描述（08 章 §4.3–4.4）
+  - { id: true_family, name: 姐妹小作坊, culture: { exploitation: 20, transparency: 75, protection: 70, cohesion: 85 },
+      vibe: "熱絡、隨性、沒什麼制度；老闆是退役主播，會幫你煮宵夜，也會因為交不出房租跟你一起發愁" }
+  - { id: sugarcoated_family, name: 糖衣大家庭, culture: { exploitation: 80, transparency: 20, protection: 40, cohesion: 70 },
+      vibe: "非常熱絡、有野心；每週團建、生日有蛋糕、群聊永遠熱鬧；合約附件三沒人細看過" }
+  - { id: cold_fair, name: 規範公司, culture: { exploitation: 35, transparency: 85, protection: 55, cohesion: 40 },
+      vibe: "冷淡、制度嚴密；員工手冊 47 頁，一條不多一條不少，連離職流程都有 SOP" }
+  - { id: content_factory, name: 素材工廠, culture: { exploitation: 90, transparency: 40, protection: 10, cohesion: 15 },
+      vibe: "冷漠、流程化、只看數據；工位編號比名字好用，排行榜每小時刷新一次" }
+  - { id: chaotic_hustle, name: 草台班子, culture: { exploitation: 50, transparency: 50, protection: 30, cohesion: 50 },
+      vibe: "親切但混亂，想紅想瘋了；今天說要轉型帶貨，明天說要做 ASMR，後天老闆失聯了" }
 
 # 生成時的隨機偏移幅度（每個維度）
 culture_jitter: 10
@@ -294,7 +270,7 @@ contract_templates:
       - { number: "3.1", type: confidentiality, params: { scope: 工作室內部資訊 } }
     pay: { monthly_base: 4500 }
 
-clause_types: [revenue_share, min_hours, exclusivity, account_ownership, penalty, debt_offset, residence_binding, image_rights, confidentiality]
+clause_types: [revenue_share, min_hours, exclusivity, account_ownership, penalty, debt_offset, residence_binding, image_rights, confidentiality, guarantee, termination, maintenance, narrative]   # narrative：只顯示原文，引擎不執行（06 章 §6.2）
 
 # ─────────────────────────────────────────────
 # 九、場所風聲與掃黃事件表（詳見 13 章）
@@ -319,7 +295,7 @@ raid_outcomes:
 # 十、四季國際中心樓層與門禁（詳見 04 章；世界書條目 27、28）
 # ─────────────────────────────────────────────
 building:
-  id: four_seasons_center
+  id: four_seasons_ic
   name: 四季國際中心
   zones:
     - { range: [B5, B4], name: 車庫設備層, access: public, notes: 監控盲區、直通貨梯與消防通道 }
@@ -408,6 +384,7 @@ character_creation:
   starting_points: 10
   free_mode_available: true
   min_age: 18            # 驗證器硬性約束
+  # 模組只是常見組合的捷徑；玩家也可直接寫背景描述（15 章）
   background_modules:
     origin:
       - { id: metro_local, name: 滬海本地, effect: 有本地人脈，家裡可能有房 }
@@ -441,6 +418,7 @@ character_creation:
 # ─────────────────────────────────────────────
 # 十三、身體狀態標籤範例（詳見 07 章）
 # ─────────────────────────────────────────────
+# 預設範例；萃取器可新建，效果種類限 staminaMax / stamina_recovery / stress_daily / action_disabled / appearance（07 章 §2.4）
 status_tags:
   - { id: hangover, name: 宿醉, duration_hours: 12, effects: ["精力上限 -20"] }
   - { id: cold, name: 感冒, duration_days: 4, effects: ["精力恢復 -30%"], treatment: { location: B1_pharmacy, cost: 60, days: 2 } }
