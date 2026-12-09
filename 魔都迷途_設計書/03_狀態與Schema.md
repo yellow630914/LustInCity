@@ -1,0 +1,338 @@
+# 魔都迷途 — 遊戲設計書
+
+## 03 狀態與 Schema
+
+> 本章定義狀態欄的 Schema 驅動架構：狀態欄的結構由設定檔定義，介面自動渲染、AI 自動理解、驗證器自動產生。
+
+---
+
+## 1. 設計原則
+
+「足夠的兼容性」最好的做法是 **Schema 驅動**。換一套世界觀或新增一個系統時，只需要新增 schema，不需要改 UI 程式碼。
+
+| 原則 | 說明 |
+|---|---|
+| 狀態欄由介面渲染 | AI 不輸出狀態欄（世界書 v2 條目 19）；狀態由引擎持有並渲染 |
+| Schema 是單一來源 | UI 元件、驗證規則、prompt 中的欄位說明，都由同一份 schema 產生 |
+| 模組貢獻欄位 | 各模組透過 `GameModule.statusSchema` 註冊自己的欄位群組（01 章 §6） |
+| 衍生欄位不儲存 | 外觀、資產描述等由其他狀態即時計算 |
+
+---
+
+## 2. Schema 結構
+
+### 2.1 型別定義
+
+```typescript
+interface StatusSchema {
+  version: string;
+  groups: StatusGroup[];
+}
+
+interface StatusGroup {
+  id: string;
+  label: string;
+  icon?: string;
+  module: string;                    // 貢獻此群組的模組
+  order: number;
+  collapsedByDefault?: boolean;
+  visibleWhen?: Condition[];         // 例：未開啟某內容設定時隱藏
+  fields: StatusField[];
+}
+
+type StatusField =
+  | NumberField | GaugeField | TextField | EnumField
+  | TagListField | EntityRefField | EntityMapField
+  | DateTimeField | CounterMapField | DerivedField | NarrativeField;
+
+interface BaseField {
+  id: string;
+  label: string;
+  icon?: string;
+  locked?: boolean;                  // AI（L2 指令）不可修改
+  hidden?: boolean;                  // 不顯示在 UI（如隱藏屬性）
+  promptExposure: "always" | "conditional" | "never";   // §5
+  description?: string;              // 給 AI 看的欄位說明
+}
+
+interface NumberField extends BaseField { type: "number"; min?: number; max?: number; step?: number }
+interface GaugeField extends BaseField {
+  type: "gauge"; max?: number; max_ref?: string; color?: string;
+  bands?: { from: number; to: number; label: string }[];   // 區間文字，例「疲憊」
+}
+interface TextField extends BaseField { type: "text"; maxLength?: number }
+interface EnumField extends BaseField { type: "enum"; options: string[] }
+interface TagListField extends BaseField { type: "tag_list"; source?: string }   // source: 狀態標籤、經歷紀錄等
+interface EntityRefField extends BaseField { type: "entity_ref"; entity_type: string }
+interface EntityMapField extends BaseField {
+  type: "entity_map"; entity_type: string; value_type: "number" | "object"; range?: [number, number];
+}
+interface DateTimeField extends BaseField { type: "datetime" }
+interface CounterMapField extends BaseField { type: "counter_map"; keys?: string[] }
+interface DerivedField extends BaseField { type: "derived"; formula: string; render: "number" | "text" | "gauge" }
+interface NarrativeField extends BaseField {
+  type: "narrative";                  // 由 AI 生成的文字（例：評價短句）
+  generatedBy: "narration_summary" | "extraction";
+  maxLength: number;
+}
+```
+
+### 2.2 Schema 範例
+
+```yaml
+# status_schema.yaml
+version: "0.1"
+groups:
+  - id: basics
+    label: 基礎資訊
+    module: core
+    fields:
+      - { id: name, type: text, label: 姓名, locked: true, promptExposure: always }
+      - { id: public_job, type: derived, label: 正職, formula: "employment.primary.title ?? '無業'", render: text, promptExposure: always }
+      - { id: secret_job, type: derived, label: 秘密, formula: "occupation.hidden.join('、') ?? '無'", render: text, promptExposure: conditional }
+
+  - id: vitals
+    label: 身體狀態
+    module: body
+    fields:
+      - { id: stamina, type: gauge, label: 精力, max: 100, color: green,
+          bands: [{from: 0, to: 20, label: 筋疲力盡}, {from: 21, to: 50, label: 疲憊}, {from: 51, to: 100, label: 尚可}],
+          promptExposure: always }
+      - { id: stress, type: gauge, label: 壓力, max: 100, color: purple, promptExposure: always }
+      - { id: statuses, type: tag_list, label: 狀態, source: body.statuses, promptExposure: always }
+
+  - id: finance
+    label: 經濟
+    module: economy
+    fields:
+      - { id: cash, type: number, label: 現金, min: 0, promptExposure: always }
+      - { id: bank, type: number, label: 存款, promptExposure: conditional }
+      - { id: wealth_desc, type: derived, label: 資產, formula: "describeWealth(cash, bank, debts)", render: text, promptExposure: always }
+      - { id: income_main, type: derived, label: 主要收入, formula: "topIncomeSource(30)", render: text, promptExposure: conditional }
+      - { id: expense_main, type: derived, label: 主要支出, formula: "topExpenses(30)", render: text, promptExposure: conditional }
+
+  - id: appearance
+    label: 當前形象
+    module: wardrobe
+    fields:
+      - { id: outfit, type: derived, label: 服裝, formula: "appearance.outfitDescription", render: text, promptExposure: always }
+      - { id: impression, type: derived, label: 氣質, formula: "appearance.styleTags", render: text, promptExposure: always }
+
+  - id: world
+    label: 世界
+    module: core
+    fields:
+      - { id: time, type: datetime, label: 時間, locked: true, promptExposure: always }
+      - { id: location, type: entity_ref, label: 地點, entity_type: unit, locked: true, promptExposure: always }
+      - { id: weather, type: enum, label: 天氣, options: [晴, 多雲, 雨, 暴雨, 霧], promptExposure: always }
+
+  - id: relations
+    label: 人際
+    module: social_network
+    collapsedByDefault: true
+    fields:
+      - { id: relations, type: entity_map, label: 關係, entity_type: npc, value_type: object, promptExposure: conditional }
+
+  - id: epigraph
+    label: 評價
+    module: narrative
+    fields:
+      - { id: epigraph, type: narrative, label: 評價, generatedBy: narration_summary, maxLength: 40, promptExposure: never }
+```
+
+> 注意：`time` 與 `location` 為 `locked`，只能經由 `move` / `advance_time` 指令改變（01 章 §4.2），AI 的 L2 `modify_stat` 不能直接寫入。
+
+---
+
+## 3. 由世界書 v1 狀態欄遷移
+
+世界書 v1 條目 19 要求 AI 每輪以 ```status 代碼塊輸出狀態欄。改寫版（v2 條目 19）已取消此要求，狀態欄改由介面渲染。v1 的欄位分組原樣轉為 schema：
+
+| v1 分組 | v1 欄位 | 新架構處理 | 欄位類型 | 來源章節 |
+|---|---|---|---|---|
+| 基礎信息 | 姓名 | `basics.name` | text（locked） | 15 |
+| 基礎信息 | 正職 | 由主要雇傭關係衍生 | derived | 08 |
+| 基礎信息 | 秘密 | 由隱藏職業 / 身分衍生；僅玩家可見，prompt 依知情過濾 | derived | 08、12 |
+| 經濟狀況 | 資產 / 收入 / 支出 | 由帳務計算的描述性文字，同時提供精確數字 | derived + number | 06 |
+| 當前狀態 | 服裝 | 由衣櫃穿著衍生 | derived | 05 |
+| 當前狀態 | 氣質 | 由外觀 styleTags 衍生 | derived | 05 |
+| 當前狀態 | 姿態 | 屬於當下場景描寫，不作為狀態保存 | （移除，交給正文） | — |
+| 當前狀態 | 特殊狀態 | 狀態標籤（醉酒、被騷擾、術後恢復…） | tag_list | 07 |
+| 身體細節 | 各部位描述 | 外貌檔案的部位描述；預設摺疊，受內容設定控制 | 群組 `body_detail`（§3.1） | 07、15、16 |
+| 服務紀錄 | 各類次數、其他、最近對象 | 職業統計計數器 | counter_map + entity_ref | 08 |
+| 評價 | 一句文藝短句 | 保留給 AI 創作 | narrative | — |
+
+### 3.1 身體細節群組
+
+```yaml
+  - id: body_detail
+    label: 身體細節
+    module: body
+    collapsedByDefault: true
+    visibleWhen: [ "content_settings.show_body_detail == true" ]
+    fields:
+      - { id: body_profile, type: entity_map, label: 部位描述, entity_type: body_part,
+          value_type: object, promptExposure: conditional,
+          description: "外貌檔案中各部位的形態描述；由開局設定與改造（07 章）變更，正文萃取只能更新暫時狀態" }
+```
+
+- 永久性形態只能由開局設定（15 章）與經玩家確認的改造（07 章）改變
+- 正文萃取只能寫入**暫時狀態**（以狀態標籤表示，具有期限）
+- 世界書 v1 中「角色不會輕易動情」之類的描寫指示屬於文風，不進 schema
+
+### 3.2 服務紀錄群組
+
+```yaml
+  - id: service_log
+    label: 服務紀錄
+    module: occupation
+    collapsedByDefault: true
+    visibleWhen: [ "experiences.any('first_gray_service')" ]
+    fields:
+      - { id: service_counts, type: counter_map, label: 次數統計, promptExposure: never }
+      - { id: last_client, type: entity_ref, label: 最近對象, entity_type: npc, promptExposure: conditional }
+```
+
+- 計數器由規則引擎在服務事件結算時累加，AI 不可直接修改（`locked`）
+- 計數鍵由職業資料表定義（08 章），不寫死在 schema 中
+- 在首次相關經歷之前，整個群組不顯示
+
+### 3.3 評價短句
+
+- 正文輸出時不包含評價；由功能模型在摘要階段依本輪摘要生成 ≤ 40 字的短句
+- 文風遵循世界書 v2 條目 26：不得出現「命運」「深淵」等宣判式詞彙（14 章）
+
+---
+
+## 4. 這套設計的好處
+
+1. **UI 自動渲染**：`gauge` 顯示成條、`tag_list` 顯示成標籤、`entity_map` 顯示成列表、`derived` 即時計算
+2. **AI 自動理解**：schema 轉成文字放進意圖解析與萃取的 prompt，AI 就知道有哪些欄位可以修改、範圍是多少
+3. **驗證器自動產生**：`min`、`max`、`options`、`locked` 自然成為驗證規則（01 章 §3.4）
+4. **衍生欄位**：支援 `formula`，例如 `describeWealth(cash, bank, debts)`
+
+### 4.1 Schema → 驗證規則
+
+```typescript
+function buildValidators(schema: StatusSchema): ValidationRule[] {
+  // number / gauge  → clamp(min, max)
+  // enum            → reject 若不在 options
+  // locked          → reject 來自 source: "narrative" 的 modify_stat
+  // derived         → reject 任何直接寫入
+  // counter_map     → 只接受 increment，且只接受 system 來源
+}
+```
+
+### 4.2 衍生欄位的公式
+
+```typescript
+interface FormulaContext {
+  state: GameState;
+  helpers: {
+    describeWealth(cash: number, bank: number, debts: Debt[]): string;  // 「捉襟見肘」「略有結餘」……
+    topIncomeSource(days: number): string;
+    topExpenses(days: number): string;
+  };
+}
+```
+
+公式以受限的表達式語言撰寫（不允許任意程式碼），由模組提供 helper 函數。描述性文字的門檻（例如多少錢算「捉襟見肘」）在資料表中定義，並參考世界書條目 1 的月度開銷基準。
+
+---
+
+## 5. 狀態注入 Prompt 的方式
+
+不需要每次都把整個狀態丟給 AI。依 `promptExposure` 分為：
+
+| 類別 | 說明 | 範例 |
+|---|---|---|
+| **常駐（always）** | 精簡摘要，每輪都帶 | 時間、地點、精力、壓力、狀態標籤、服裝、現金 |
+| **條件（conditional）** | 依場景、在場 NPC 決定 | 在場 NPC 的關係值、相關物品、合約要點、秘密身分（僅在知情者在場或與場景相關時） |
+| **隱藏（never）** | AI 不需要知道的內部數值 | 隨機種子、NPC 隱藏的危險度、服務計數器 |
+
+### 5.1 狀態摘要的渲染格式
+
+```
+【狀態快照】
+時間：第 12 天（週五）21:40　地點：四季國際中心 15F 星芒直播工作室
+天氣：小雨
+精力：34/100（疲憊）　壓力：58/100
+狀態：宿醉（剩 6 小時）
+服裝：白色針織上衣、牛仔短裙、帆布鞋（衣物微濕）
+現金：¥312
+在場：小魚（運營｜信任 62、好感 40）、阿凱（攝影）
+```
+
+- 由 `status` 模組依 schema 自動渲染，屬於 context 預算的 `state` 類別（01 章 §10）
+- 世界書 v2 條目 12「狀態一致性」要求正文與注入的狀態快照自然銜接，即指此格式
+
+### 5.2 Schema 說明注入萃取器
+
+萃取器需要知道可修改的欄位，由 schema 渲染為：
+
+```
+可修改欄位：
+- stamina（精力，0–100）
+- stress（壓力，0–100）
+- statuses（狀態標籤：只能從以下清單加入：hangover, wet_clothes, minor_injury, ...）
+- relations.<npc>.<dimension>（-100–100）
+不可修改：time, location, name, service_counts, 所有 derived 欄位
+```
+
+---
+
+## 6. 身體狀態欄位的變更說明
+
+早期設計中的 HP、每日健康結算、疾病分級與多項心理數值**已被取代**。狀態欄中與身體相關的欄位只有：
+
+| 欄位 | 說明 |
+|---|---|
+| 精力 `stamina` | 每日行動資源 |
+| 壓力 `stress` | 唯一的心理數值 |
+| 狀態標籤 `statuses` | 取代 HP、疾病、創傷，有明確期限與治療方式 |
+| 經歷紀錄 `experiences` | 不顯示在主狀態欄，於角色頁面以時間軸呈現 |
+
+完整定義詳見 07 章。
+
+---
+
+## 7. 狀態欄 UI
+
+```
+┌───────────────────────────┐
+│ 林小滿  ｜ 直播助理         │
+│ 第 12 天 21:40 · 15F · 🌧   │
+├───────────────────────────┤
+│ 精力 ▓▓▓░░░░░░░ 34          │
+│ 壓力 ▓▓▓▓▓▓░░░░ 58          │
+│ 🏷 宿醉(6h)                 │
+├───────────────────────────┤
+│ 💰 ¥312 ｜ 捉襟見肘          │
+│ 👗 白色針織上衣、牛仔短裙…    │
+├───────────────────────────┤
+│ ▸ 人際                      │
+│ ▸ 身體細節                  │
+│ ▸ 服務紀錄                  │
+├───────────────────────────┤
+│ 「排行榜上的名字，比臉更好記。」 │
+└───────────────────────────┘
+```
+
+- 數值變動時以短暫的 ± 標示動畫呈現，與「本輪狀態變化」面板（01 章 §4.4）同步
+- 群組可由玩家自訂顯示順序與摺疊狀態
+
+---
+
+## 8. 世界觀模組化
+
+Schema 驅動也讓**整套世界觀可替換**：另一個世界觀模組可以提供不同的 `status_schema.yaml`、職業資料表與世界書。此功能目前不在開發範圍內，列為待定。
+
+---
+
+## 待確認
+
+- 公式表達式語言的具體語法（採用現成的 expression evaluator 或自訂 DSL）。
+- 「姿態」欄位移除後，是否需要以短期狀態標籤保留部分資訊（例：「醉倒」）。
+- 身體細節群組的預設顯示與否，應由開局時的內容偏好設定決定（16 章），需確認預設值。
+- 評價短句由哪個模型生成（功能模型或敘事模型），影響文風一致性與成本。
+- 世界觀模組化（替換整套 schema 與設定）是否列入長期目標。
