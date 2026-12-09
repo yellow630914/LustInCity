@@ -1,0 +1,438 @@
+# 魔都迷途 — 遊戲設計書
+# 附錄 A 資料表範本
+# 本檔彙整各章的 YAML 資料範例，作為資料驅動設計（P6）的起點。
+# 數值為範例，實作時可依平衡測試調整。
+
+version: 0.1
+
+# ─────────────────────────────────────────────
+# 一、經濟基準（來源：世界書條目 1，詳見 06 章）
+# 單位：人民幣（¥），月度參考值
+# ─────────────────────────────────────────────
+economy:
+  monthly_expenses:
+    housing:
+      - { tier: shared_old, label: 基礎生存（老舊小區合租單間）, cost: 2500 }
+      - { tier: studio, label: 獨立生活（中檔小區整租一室戶）, cost: 5000 }
+      - { tier: premium, label: 舒適生活（高檔公寓／核心地段）, cost: 12000, open_ended: true }
+    food:
+      - { tier: frugal, label: 極限節約（自炊／食堂）, cost: 1200 }
+      - { tier: standard, label: 日常標準（外賣／普通餐館）, cost: 2500 }
+      - { tier: social, label: 社交達人（頻繁下館子）, cost: 5000, open_ended: true }
+    transport:
+      - { tier: public, label: 公共交通, cost: 300 }
+      - { tier: mixed, label: 公共交通 + 偶爾網約車, cost: 800 }
+      - { tier: car, label: 駕車出行, cost: 2000, open_ended: true }
+    utilities: { label: 水電燃氣網路通訊, cost: 400 }
+    entertainment: { label: 娛樂社交, base_cost: 800 }
+    shopping: { label: 購物消費, base_cost: 500 }
+  monthly_income:
+    - { stage: entry, label: 入門／實習期（0–2 年）, range: [4000, 7000] }
+    - { stage: skilled, label: 熟練／專業岗（3–5 年）, range: [12000, 25000] }
+    - { stage: senior, label: 高級／管理岗（5 年以上）, range: [30000, null] }
+    - { stage: freelance, label: 自由職業／零工, model: 按項目結算，波動極大 }
+
+# ─────────────────────────────────────────────
+# 二、狀態欄 Schema（詳見 03 章）
+# ─────────────────────────────────────────────
+status_schema:
+  groups:
+    - id: basic
+      label: 基礎資訊
+      fields:
+        - { id: name, type: text, label: 姓名 }
+        - { id: public_job, type: text, label: 正職 }
+        - { id: secret_job, type: text, label: 秘密, hidden_from: [npc_prompt_default] }
+    - id: vitals
+      label: 身體狀態
+      fields:
+        - { id: stamina, type: gauge, label: 精力, max: 100, color: green }
+        - { id: stress, type: gauge, label: 壓力, max: 100, color: purple }
+        - { id: statuses, type: tag_list, label: 狀態標籤 }
+    - id: finance
+      label: 經濟狀況
+      fields:
+        - { id: cash, type: number, label: 現金 }
+        - { id: bank, type: number, label: 存款 }
+        - { id: debts, type: list, label: 債務 }
+        - { id: next_bill, type: datetime, label: 下一筆帳單 }
+    - id: appearance
+      label: 當前外觀
+      fields:
+        - { id: outfit_description, type: derived_text, label: 服裝, source: appearance.outfitDescription }
+        - { id: style_tags, type: tag_list, label: 風格 }
+        - { id: tidiness, type: gauge, label: 整潔度, max: 100 }
+    - id: relations
+      label: 人際
+      fields:
+        - { id: relationships, type: entity_map, entity_type: npc, value_type: multi_dimension }
+    - id: world
+      label: 世界
+      fields:
+        - { id: time, type: datetime, label: 時間 }
+        - { id: weather, type: enum, label: 天氣, options: [晴, 陰, 雨, 霧] }
+        - { id: location, type: entity_ref, entity_type: location, label: 地點 }
+    - id: epigraph
+      label: 評價
+      fields:
+        - { id: line, type: ai_text, label: 一句話, generated_by: narrative_model }
+
+# ─────────────────────────────────────────────
+# 三、服裝規範（詳見 05 章）
+# ─────────────────────────────────────────────
+dress_codes:
+  office_formal:
+    formality: { min: 60 }
+    exposure: { max: 30 }
+    forbidden_tags: [運動]
+    on_fail: supervisor_warning
+  nightclub:
+    formality: { max: 70 }
+    on_fail: entry_denied
+  hotel_lobby:
+    tidiness: { min: 50 }
+    on_fail: security_attention
+
+# ─────────────────────────────────────────────
+# 四、社群與直播平台（詳見 10 章）
+# ─────────────────────────────────────────────
+platforms:
+  - id: xiaohongshu
+    name: 小紅書
+    real_name_binding: high      # 實名綁定程度 → 影響身分連結
+    moderation: strict
+    content_ceiling: 20
+    audience: [年輕女性, 消費導向]
+    monetization: [商單, 帶貨]
+    culture_prompt: "小紅書體：大量 emoji、標題黨、姐妹稱呼"
+    worldbook_ref: [13, 14]
+  - id: douyin
+    name: 抖音
+    real_name_binding: high
+    moderation: strict
+    content_ceiling: 25
+    audience: [全年齡, 全地域]
+    monetization: [直播打賞, 帶貨, 商單]
+    worldbook_ref: [15, 16]
+  - id: bilibili
+    name: B站
+    real_name_binding: high
+    moderation: strict
+    content_ceiling: 30
+    monetization: [充電, 直播打賞, 恰飯]
+    drainage_to: [x, telegram, onlyfans]
+    worldbook_ref: [25]
+  - id: x
+    name: X
+    real_name_binding: low
+    moderation: loose
+    content_ceiling: 90
+    monetization: [引流]
+    worldbook_ref: [21]
+  - id: telegram
+    name: Telegram
+    real_name_binding: none
+    moderation: none
+    scam_density: very_high
+    monetization: [私域交易]
+    worldbook_ref: [22]
+  - id: onlyfans
+    name: OnlyFans
+    real_name_binding: medium
+    content_ceiling: 100
+    monetization: [訂閱, PPV, 定制]
+    leak_risk: high
+    worldbook_ref: [24]
+
+# ─────────────────────────────────────────────
+# 五、直播工作室類型（詳見 08 章）
+# ─────────────────────────────────────────────
+studio_types:
+  - id: guild_official
+    name: 平台認證公會
+    platforms: [douyin, bilibili]
+    content_ceiling: low
+    contract_strictness: medium
+    description: 最「正規」的選項，有平台背書，但流量扶持要排隊
+  - id: edge_studio
+    name: 擦邊工作室
+    platforms: [douyin, bilibili, xiaohongshu]
+    content_ceiling: medium
+    contract_strictness: high
+    description: 在審核邊緣反覆試探，帳號換得比衣服還快
+  - id: drainage_studio
+    name: 引流型工作室
+    platforms: [x, telegram, onlyfans]
+    content_ceiling: high
+    contract_strictness: very_high
+    description: 國內平台只是門面，真正的營收在境外
+
+# ─────────────────────────────────────────────
+# 六、組織職能清單與文化原型（詳見 08 章）
+# ─────────────────────────────────────────────
+org_functions:
+  - leadership        # 決策、簽約
+  - talent_ops        # 排班、人設、看數據
+  - live_control      # 直播中控場
+  - patron_relations  # 維護大額支持者
+  - training          # 培訓
+  - production        # 拍攝、剪輯、化妝、服裝
+  - recruiting        # 招人
+  - finance           # 分帳、扣款
+  - support           # 雜務、助理
+
+culture_archetypes:
+  - id: true_family
+    name: 姐妹小作坊
+    culture: { warmth: 85, exploitation: 20, transparency: 75, structure: 25, protection: 70, ambition: 30, cohesion: 85 }
+    flavor: "老闆是退役主播，會幫你煮宵夜，也會因為交不出房租跟你一起發愁"
+  - id: sugarcoated_family
+    name: 糖衣大家庭
+    culture: { warmth: 90, exploitation: 80, transparency: 20, structure: 60, protection: 40, ambition: 75, cohesion: 70 }
+    flavor: "每週團建、生日有蛋糕、群聊永遠熱鬧；合約附件三沒人細看過"
+  - id: cold_fair
+    name: 規範公司
+    culture: { warmth: 25, exploitation: 35, transparency: 85, structure: 90, protection: 55, ambition: 60, cohesion: 40 }
+    flavor: "員工手冊 47 頁，一條不多一條不少，連離職流程都有 SOP"
+  - id: content_factory
+    name: 素材工廠
+    culture: { warmth: 10, exploitation: 90, transparency: 40, structure: 80, protection: 10, ambition: 85, cohesion: 15 }
+    flavor: "工位編號比名字好用，排行榜每小時刷新一次"
+  - id: chaotic_hustle
+    name: 草台班子
+    culture: { warmth: 60, exploitation: 50, transparency: 50, structure: 10, protection: 30, ambition: 70, cohesion: 50 }
+    flavor: "今天說要轉型帶貨，明天說要做 ASMR，後天老闆失聯了"
+
+# 生成時的隨機偏移幅度（每個維度）
+culture_jitter: 10
+
+# ─────────────────────────────────────────────
+# 七、職位轉換圖範例：直播工作室（詳見 08 章 §2）
+# ─────────────────────────────────────────────
+position_graph_studio:
+  positions: [errand_assistant, control_assistant, live_controller, makeup_assistant, trial_streamer, signed_streamer, top_streamer, talent_ops, partner]
+  transitions:
+    - { from: errand_assistant, to: control_assistant, trigger: apply }
+    - { from: errand_assistant, to: makeup_assistant, trigger: apply }
+    - { from: errand_assistant, to: trial_streamer, trigger: opportunity_event }
+    - { from: control_assistant, to: live_controller, trigger: automatic }
+    - { from: control_assistant, to: trial_streamer, trigger: opportunity_event }
+    - { from: makeup_assistant, to: trial_streamer, trigger: opportunity_event }
+    - { from: live_controller, to: talent_ops, trigger: offered_by }
+    - { from: trial_streamer, to: signed_streamer, trigger: offered_by }
+    - { from: signed_streamer, to: top_streamer, trigger: automatic }
+    - { from: talent_ops, to: signed_streamer, trigger: apply }
+    - { from: talent_ops, to: partner, trigger: opportunity_event }
+
+opportunity_events:
+  - id: substitute_stream
+    name: 頂班
+    trigger: 某位主播臨時請假，且主角當天在班
+    setup: "運營看了一圈，目光停在正在收線的你身上"
+    outcome: 一場試播，數據決定之後還有沒有下次
+  - id: background_cameo
+    name: 意外入鏡
+    trigger: 主角在直播背景中出現
+    setup: "彈幕開始刷『後面那個小姐姐是誰』"
+    outcome: 熱度累積，運營開始注意你
+  - id: boss_noticed
+    name: 被看中
+    trigger: 外貌屬性達標 + 與老闆有接觸
+    setup: 依文化不同，可能是真心賞識，也可能另有所圖
+  - id: self_pitch
+    name: 毛遂自薦
+    trigger: 玩家主動申請
+    outcome: 依關係與技能檢定，可能被拒絕或給予試播
+
+# ─────────────────────────────────────────────
+# 八、合約範本：主播標準約（詳見 06 章）
+# hidden: true 的條款在簽約介面中摺疊於附件
+# ─────────────────────────────────────────────
+contract_templates:
+  studio_streamer_standard:
+    type: streamer
+    clauses:
+      - { number: "3.1", type: revenue_share, params: { platform: 0.5, studio: 0.3, streamer: 0.2 } }
+      - { number: "4.2", type: min_hours, params: { monthly_hours: 120, valid_day_hours: 2 } }
+      - { number: "5.1", type: account_ownership, params: { owner: studio } }
+      - { number: "6.3", type: image_rights, params: { scope: "合約期內及期滿後三年" }, hidden: true }
+      - { number: "7.1", type: debt_offset, params: { items: [設備, 培訓, 流量扶持] } }
+      - { number: "9.2", type: penalty, params: { formula: "前期投入 × 3" }, hidden: true,
+          text: "乙方於合約期內單方解約，應賠償甲方前期投入之培訓費、設備費、流量扶持費，合計以附件三之計算方式為準。" }
+    guarantee:
+      monthly_base: 4000
+      condition: "達成 4.2 條時數，且未違反直播間守則"
+  studio_assistant_basic:
+    type: employment
+    clauses:
+      - { number: "2.1", type: min_hours, params: { shift: "每週五天，每天 8 小時" } }
+      - { number: "3.1", type: confidentiality, params: { scope: 工作室內部資訊 } }
+    pay: { monthly_base: 4500 }
+
+clause_types: [revenue_share, min_hours, exclusivity, account_ownership, penalty, debt_offset, residence_binding, image_rights, confidentiality]
+
+# ─────────────────────────────────────────────
+# 九、場所風聲與掃黃事件表（詳見 13 章）
+# 每次在灰色場所上班時擲一次
+# ─────────────────────────────────────────────
+venue_heat_raid_table:
+  low:
+    trigger_chance: 0.01
+    outcomes: { close_call: 0.70, fine: 0.25, detention: 0.05 }
+  medium:
+    trigger_chance: 0.04
+    outcomes: { close_call: 0.50, fine: 0.35, detention: 0.15 }
+  high:
+    trigger_chance: 0.10
+    outcomes: { close_call: 0.30, fine: 0.40, detention: 0.30 }
+raid_outcomes:
+  close_call: { label: 有驚無險, effect: 產生一段敘事 }
+  fine: { label: 罰款, effect: 直接扣款 }
+  detention: { label: 拘留, effect: "時間跳躍 10–15 天；行事曆約定作廢；取得案底旗標" }
+
+# ─────────────────────────────────────────────
+# 十、四季國際中心樓層與門禁（詳見 04 章；世界書條目 27、28）
+# ─────────────────────────────────────────────
+building:
+  id: four_seasons_center
+  name: 四季國際中心
+  zones:
+    - { range: [B5, B4], name: 車庫設備層, access: public, notes: 監控盲區、直通貨梯與消防通道 }
+    - { range: [B3, B3], name: 塞壬生命美學中心, access: b3_member, notes: 前廳 B3-01 對預約客開放 }
+    - { range: [B2, B1], name: 生活機能層, access: public }
+    - { range: ["1F", "1F"], name: 酒店大堂, access: public }
+    - { range: ["2F", "10F"], name: 酒店層, access: hotel_guest }
+    - { range: ["11F", "20F"], name: 娛樂辦公層, access: tenant_mid }
+    - { range: ["21F", "40F"], name: 居住層, access: resident }
+    - { range: ["41F", "50F"], name: 豪宅層, access: high_zone }
+  access_levels: [public, hotel_guest, tenant_mid, resident, high_zone, b3_member]
+  floor_ambiance_example:
+    F15:
+      day: { ambiance: 冷清的辦公走廊, venues_open: [新創公司, 貿易公司] }
+      night: { ambiance: 霓虹與低音從門縫滲出, venues_open: [KTV, 會所, 直播工作室] }
+  residence_options:
+    - { id: dorm, location: 樓外, rent: low, notes: 門禁、室友、隱私極低 }
+    - { id: shared_old, location: 樓外, rent: 2500, notes: 通勤遠 }
+    - { id: f21_28, location: "21–28F", rent: entry, notes: 人力蓄水池，鄰居多為同行 }
+    - { id: f29_40, location: "29–40F", rent: high, notes: 明星技師、頭部網紅的鄰居 }
+    - { id: f41_50, location: "41–50F", rent: negotiated_by_patron, notes: 需被某人「放在樓上」 }
+
+# ─────────────────────────────────────────────
+# 十一、開局劇本摘要（詳見 15 章）
+# ─────────────────────────────────────────────
+start_scenarios:
+  - id: poor_student
+    name: 窮學生
+    difficulty: 3
+    residence: dorm
+    cash: 800
+    debts: [助學貸款]
+    relations: [室友, 室友, 輔導員]
+    hook: 學姐介紹了一份「在四季中心的兼職，時薪很高」
+    building_entry: 兼職面試地點在 15F
+  - id: fresh_graduate
+    name: 應屆生
+    difficulty: 2
+    residence: shared_old
+    cash: 5000
+    debts: []
+    relations: [合租室友, 大學好友]
+    hook: 三份 offer：正規公司、直播工作室助理、某會所前台
+    building_entry: 面試地點
+  - id: fallen_white_collar
+    name: 墜落的白領
+    difficulty: 3
+    residence: studio
+    cash: 12000
+    debts: [信用卡分期]
+    relations: [前同事, 不知情的父母]
+    hook: 前同事轉行做直播，住在 33F，過得很好
+    building_entry: 拜訪前同事
+  - id: hometown_refuge
+    name: 來滬投奔
+    difficulty: 4
+    residence: 借住老鄉沙發（23F）
+    cash: 2000
+    debts: [人情]
+    relations: [老鄉姐姐（職業隨機）, 老家家人]
+    hook: 你遲早會知道老鄉姐姐是做什麼的
+    building_entry: 開局即在樓內
+  - id: debt_bearer
+    name: 背債者
+    difficulty: 5
+    residence: shared_old
+    cash: 1500
+    debts: [家族大額債務（有期限）]
+    relations: [債主, 家人]
+    hook: 債主「好心」給了一個賺錢門路的聯絡方式
+    building_entry: 債主介紹的地址
+  - id: deplatformed_streamer
+    name: 被收號的主播
+    difficulty: 3
+    residence: 22F 小開間（剩一個月租約）
+    cash: 6000
+    debts: [違約金分期]
+    relations: [前公司運營, 前同事, 還在私訊的老粉]
+    hook: 好幾間工作室來挖角，文化各不相同
+    building_entry: 開局即在樓內
+
+# ─────────────────────────────────────────────
+# 十二、自訂建角：背景模組與特質（詳見 15 章）
+# ─────────────────────────────────────────────
+character_creation:
+  starting_points: 10
+  free_mode_available: true
+  min_age: 18            # 驗證器硬性約束
+  background_modules:
+    origin:
+      - { id: metro_local, name: 上海本地, effect: 有本地人脈，家裡可能有房 }
+      - { id: small_town, name: 小鎮出身, effect: 涉世未深，家庭期望壓力 }
+      - { id: rural, name: 農村出身, effect: 吃苦耐勞，家庭經濟負擔重 }
+    education:
+      - { id: enrolled_uni, name: 在讀大學 }
+      - { id: graduate, name: 大學畢業 }
+      - { id: dropout, name: 輟學 }
+      - { id: vocational, name: 職校 }
+    family:
+      - { id: supportive, name: 家庭和睦 }
+      - { id: burden, name: 家庭需要接濟 }
+      - { id: estranged, name: 與家裡斷聯 }
+      - { id: debt, name: 家族債務 }
+    past_job:
+      - { id: none, name: 無工作經驗 }
+      - { id: office, name: 辦公室職員 }
+      - { id: service, name: 服務業 }
+      - { id: streamer, name: 前主播 }
+      - { id: model, name: 模特／平面拍攝 }
+  traits:
+    - { id: sweet_talker, name: 嘴甜, effect: 話術檢定 +2, cost: 2 }
+    - { id: iron_liver, name: 千杯不醉, effect: 飲酒不易獲得醉酒狀態, cost: 2 }
+    - { id: face_saver, name: 好面子, effect: "消費衝動 +，但在體面場合魅力 +1", cost: 0 }
+    - { id: penny_pincher, name: 精打細算, effect: "日常開銷 -10%，但社交活動壓力 +", cost: 1 }
+    - { id: social_anxiety, name: 社恐, effect: "面對面話術 -2，但直播時不受影響", cost: -2 }
+    - { id: romantic, name: 戀愛腦, effect: "好感度上升快，但更容易被情感綁定", cost: -1 }
+    - { id: stubborn, name: 倔強, effect: "抵抗施壓的檢定 +，但對權威的關係值下降快", cost: 0 }
+
+# ─────────────────────────────────────────────
+# 十三、身體狀態標籤範例（詳見 07 章）
+# ─────────────────────────────────────────────
+status_tags:
+  - { id: hangover, name: 宿醉, duration_hours: 12, effects: ["精力上限 -20"] }
+  - { id: cold, name: 感冒, duration_days: 4, effects: ["精力恢復 -30%"], treatment: { location: B1_pharmacy, cost: 60, days: 2 } }
+  - { id: injured, name: 輕傷, duration_days: 5, effects: ["體力類動作不可用"] }
+  - { id: post_op, name: 術後恢復, duration_days: 14, effects: ["不可上鏡", "不可上班"] }
+  - { id: std_generic, name: 性病（泛稱）, duration: until_treated, effects: ["部分工作不可用", "壓力 +"], treatment: { location: hospital, cost: 2000, days: 21 } }
+
+stress_rules:
+  high_threshold: 70        # 壓力高 → 精力恢復變慢
+  breakdown_threshold: 100  # 觸發「擺爛日」，當日行程作廢
+  relief: [休息, 娛樂花費, 與信任的 NPC 相處]
+
+# ─────────────────────────────────────────────
+# 十四、塞壬發現階段（詳見 07 章；世界書條目 28）
+# ─────────────────────────────────────────────
+siren_discovery:
+  - { stage: 0, unlock: "B3-01 前廳（公開預約醫美）", requirement: none }
+  - { stage: 1, unlock: 傳聞, requirement: "經歷旗標 heard_of_siren" }
+  - { stage: 2, unlock: "B3 深處（會員卡）", requirement: "介紹人 NPC 主動提出" }
+  - { stage: 3, unlock: "B3-03 特殊療程區", requirement: 二次授權 }
