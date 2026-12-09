@@ -72,8 +72,13 @@ interface CounterMapField extends BaseField { type: "counter_map"; keys?: string
 interface DerivedField extends BaseField { type: "derived"; formula: string; render: "number" | "text" | "gauge" }
 interface NarrativeField extends BaseField {
   type: "narrative";                  // 由 AI 生成的文字（例：評價短句）
-  generatedBy: "narration_summary" | "extraction";
+  generatedBy: "extraction";       // 與回合紀要同一次萃取呼叫產生
   maxLength: number;
+}
+interface TurnLogField extends BaseField {
+  type: "turn_log";                   // 讀取回合紀要（02 章 §2.2.1），不持有資料
+  showLatest: number;                 // 預設展開幾筆
+  expandable: number;                 // 展開後最多顯示幾筆
 }
 ```
 
@@ -137,10 +142,23 @@ groups:
     label: 評價
     module: narrative
     fields:
-      - { id: epigraph, type: narrative, label: 評價, generatedBy: narration_summary, maxLength: 40, promptExposure: never }
+      - { id: epigraph, type: narrative, label: 評價, generatedBy: extraction, maxLength: 40, promptExposure: never }
 ```
 
 > 注意：`time` 與 `location` 為 `locked`，只能經由 `move` / `advance_time` 指令改變（01 章 §4.2），AI 的 L2 `modify_stat` 不能直接寫入。
+
+---
+
+### 2.3 紀要欄位
+
+```yaml
+  - id: recent_log
+    label: 最近紀要
+    fields:
+      - { id: turn_log, type: turn_log, showLatest: 1, expandable: 5, promptExposure: never }
+```
+
+`turn_log` 讀取記憶系統的回合紀要（02 章 §2.2.1），本身不持有資料；`promptExposure: never` 是因為紀要已經透過記憶系統進入 prompt，不必重複注入。
 
 ---
 
@@ -314,10 +332,19 @@ interface FormulaContext {
 │ ▸ 身體細節                  │
 │ ▸ 服務紀錄                  │
 ├───────────────────────────┤
+│ 📜 最近紀要                  │
+│ D12 21:40 · 15F 星芒工作室   │
+│ #運營小魚 #榜一大哥           │
+│ 下播後小魚把你叫到茶水間，     │
+│ 約了週五 20:00 的飯局。       │
+│ ▸ 更早的紀要（4）             │
+├───────────────────────────┤
 │ 「排行榜上的名字，比臉更好記。」 │
 └───────────────────────────┘
 ```
 
+- **最近紀要**：顯示最新一筆回合紀要（02 章 §2.2.1）的時間、地點、人物標籤與紀要文字；展開可看到更早的紀要。點擊紀要可跳到對應的正文段落，點擊人物標籤可開啟該 NPC 的通訊錄頁面
+- 紀要群組在 schema 中定義為 `turn_log` 型別欄位，與其他群組一樣可摺疊、可調整順序
 - 數值變動時以短暫的 ± 標示動畫呈現，與「本輪狀態變化」面板（01 章 §4.4）同步
 - 群組可由玩家自訂顯示順序與摺疊狀態
 
