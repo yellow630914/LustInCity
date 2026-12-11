@@ -204,7 +204,7 @@ groups:
     label: 身體細節
     module: body
     collapsedByDefault: true
-    visibleWhen: [ "content_settings.show_body_detail == true" ]
+    visibleWhen: [ "content_settings.show_body_detail == true" ]   # 預設 true（16 章 §3.1）
     fields:
       - { id: height,     type: body_part, label: 身高, part: height,     promptExposure: always }
       - { id: build,      type: body_part, label: 體型, part: build,      promptExposure: always }
