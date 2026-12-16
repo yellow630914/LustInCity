@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FakeReply } from '../src/ai/fake'
 import type { Command } from '../src/core/types'
+import { adultAge, checkAge } from '../src/core/validate'
 import { ALIAS_MAX, Kernel, KernelError, type GameModule, type LocationDef } from '../src/kernel'
 import { CORE_MODULES, npcKind } from '../src/modules/core'
 import { undoChange } from '../src/pipeline/changes'
@@ -14,7 +15,10 @@ import { locationOf, moduleCtx, personAliases, personName, type Session } from '
 import { runTurn, type TurnResult } from '../src/pipeline/turn'
 import { SHOP_FIXTURE_ID, shopFixture, type ShopFixtureState } from '../src/testing/fixtures'
 import { cleanName, nameKey, sameName, spellingIn } from '../src/world/names'
-import { coreOf, saveAndLoad, testSession } from './helpers'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { defaultPromptSet } from '../src/prompts/defaults'
+import { loadPromptSet } from '../src/prompts/promptset'
+import { createSession, newGameFromWorld } from '../src/pipeline/session'
 
 const NAR = '你在吧台邊坐下，蘇曼端著酒杯走過來，周以寧的訊息在手機上亮起。'.repeat(3)
 const NONE = '{"commands":[]}'
@@ -151,7 +155,9 @@ describe('INV-23 人物：同名的兩個人', () => {
     const b = both.find((n) => n.id !== a)!.id
     expect(s.state.npcs[b]).toMatchObject({ age: 40, description: '房東太太', origin: 'narrative' })
     expect(r2.record.characters).toEqual([{ id: b, name: '小雅', role: 'mentioned' }])
-    expect(lines(r2)).toEqual(['新人物：小雅（40 歲）'])
+    // 同名的新人物照樣建立，本輪變化多一行提示（不擋、不能撤銷；ADR 0015）
+    expect(lines(r2)).toEqual(['新人物：小雅（40 歲）', '新人物「小雅」和既有人物同名'])
+    expect(r2.changes.find((c) => c.text === '新人物「小雅」和既有人物同名')).toMatchObject({ undoable: false, source: 'extraction' })
     // 介面用的名稱：同名的加上描述分辨
     expect(personName(s, a)).toBe('小雅（25 歲，咖啡店店員）')
     expect(personName(s, b)).toBe('小雅（40 歲，房東太太）')
@@ -252,24 +258,36 @@ describe('INV-23 人物與地點：簡繁混用', () => {
 })
 
 describe('INV-1、INV-24 人物：人物標籤裡的未知角色', () => {
-  it('沒有標新的人、名單上也沒有：照正文建檔並放進人物標籤；年齡照樣驗證，不合格的標「沒有記錄」', async () => {
+  it('沒有標新的人、名單上也沒有：照正文建檔並放進人物標籤；年齡缺少、看不懂或未滿 18 時照 18 歲建立（ADR 0015）', async () => {
     const { session: s } = session(
       ex({
         characters: [
           { name: '書店老闆', role: 'present', age: 58, description: '戴老花眼鏡的男人' },
           { name: '保全', role: 'present' },
-          { new: true, name: '小孩', age: 12, description: 'x', role: 'present' },
+          { new: true, name: '學弟', age: 12, description: 'x', role: 'present' },
           { name: '店員', role: 'mentioned', age: '二十多歲' },
+          { new: true, name: '常客', age: '三十', role: 'mentioned' },
+          { new: true, name: '店長', age: 41.7, role: 'mentioned' },
         ],
       }),
     )
     const r = await runTurn(s, '逛書店')
-    expect(r.record.characters.map((c) => c.name)).toEqual(['書店老闆'])
-    expect(Object.values(s.state.npcs).map((n) => n.name).sort()).toEqual(['周以寧', '書店老闆'].sort())
+    expect(r.record.characters.map((c) => c.name)).toEqual(['書店老闆', '保全', '學弟', '店員', '常客', '店長'])
     expect(s.state.npcs[idOf(s, '書店老闆')]).toMatchObject({ age: 58, origin: 'narrative', description: '戴老花眼鏡的男人' })
-    expect(lines(r)).toEqual(['新人物：書店老闆（58 歲）'])
-    expect(lines(r, 'rejected')).toEqual(['沒有記錄：新人物：「保全」缺少年齡', '沒有記錄：新人物：「小孩」年齡 12 未滿 18', '沒有記錄：新人物：「店員」缺少年齡'])
-    expect(r.rejected).toEqual(['新人物：「保全」缺少年齡', '新人物：「小孩」年齡 12 未滿 18', '新人物：「店員」缺少年齡'])
+    expect(['保全', '學弟', '店員', '常客', '店長'].map((n) => s.state.npcs[idOf(s, n)]!.age)).toEqual([18, 18, 18, 18, 41])
+    expect(lines(r)).toEqual(['新人物：書店老闆（58 歲）', '新人物：保全（18 歲）', '新人物：學弟（18 歲）', '新人物：店員（18 歲）', '新人物：常客（18 歲）', '新人物：店長（41 歲）'])
+    expect(lines(r, 'rejected')).toEqual([])
+    expect(r.rejected).toEqual([])
+    // INV-1：存進狀態的年齡一律通過年齡檢查
+    for (const n of Object.values(s.state.npcs)) expect(checkAge(n.age).ok, n.name).toBe(true)
+  })
+
+  it('INV-1：年齡的結構保證（adultAge）：缺少、看不懂、未滿 18 一律是 18，其餘取整數；結果都通過 checkAge', () => {
+    const cases: [unknown, number][] = [[undefined, 18], [null, 18], ['', 18], ['二十多歲', 18], [12, 18], [-3, 18], ['17 歲', 18], [Number.NaN, 18], [Infinity, 18], [18, 18], [25, 25], ['25 歲', 25], [33.9, 33]]
+    for (const [v, want] of cases) {
+      expect(adultAge(v), String(v)).toBe(want)
+      expect(checkAge(adultAge(v)).ok).toBe(true)
+    }
   })
 
   it('年齡寫成「25 歲」也看得懂；名字與描述有長度上限', async () => {
@@ -564,5 +582,63 @@ describe('INV-24 L3 實體的 schema（ADR 0009）：換一種實體照樣用', 
     const all = moduleCtx(s).entities.list('npc').length
     expect(all).toBe(n + Object.keys(s.world.characters).length)
     expect(out.at(-1)).toBe(`（另有 ${all - KNOWN_MAX} 個沒有列出：正文提到他們時寫名字）`)
+  })
+})
+
+describe('ADR 0015：新人物的名字與年齡（使用者決定 2026-12-16）', () => {
+  it('和別名、世界包還沒登場的角色、主角同名也有提示；名字不同就沒有', async () => {
+    const { session: s } = session(
+      script(
+        ex({ characters: [{ id: 'roommate_zhou', role: 'present', aliases: ['小周'] }] }),
+        ex({
+          characters: [
+            { new: true, name: '小周', age: 30, description: '樓下的鄰居', role: 'mentioned' },
+            { new: true, name: '林夏', age: 22, description: '同名的學姊', role: 'mentioned' },
+            { new: true, name: '阿Ken', age: 35, description: '另一個阿Ken', role: 'mentioned' },
+            { new: true, name: '蘇曼', age: 31, description: '穿套裝的女人', role: 'present' },
+          ],
+        }),
+      ),
+    )
+    await runTurn(s, '回家')
+    const r = await runTurn(s, '出門')
+    expect(lines(r)).toEqual([
+      '新人物：小周（30 歲）',
+      '新人物「小周」和既有人物同名',
+      '新人物：林夏（22 歲）',
+      '新人物「林夏」和主角同名',
+      '新人物：阿Ken（35 歲）',
+      '新人物「阿Ken」和既有人物同名',
+      '新人物：蘇曼（31 歲）',
+    ])
+    expect(r.rejected).toEqual([])
+    // 撤銷新人物：提示那一行留著（說的是建立當時的事），人物拿掉
+    const created = r.changes.find((c) => c.text === '新人物：小周（30 歲）')!
+    expect(undoChange(s, created.eventId).ok).toBe(true)
+    expect(npcsNamed(s, '小周')).toHaveLength(0)
+    expect(s.state.events.filter((e) => e.type === 'npc_name_shared')).toHaveLength(3)
+    eachBranchReplays(s)
+  })
+
+  it('提示詞：正文的 N9 與萃取的 E6 正面寫「新人物取不同的名字」，可以關掉；萃取要每一位都寫年齡（E2，鎖定）', async () => {
+    const set = defaultPromptSet()
+    const rule = (task: 'narration' | 'extraction', id: string) => set.tasks[task].rules.find((x) => x.id === id)!
+    expect(rule('narration', 'N9')).toMatchObject({ on: true, name: '新人物的名字' })
+    expect(rule('narration', 'N9').locked).toBeFalsy()
+    expect(rule('extraction', 'E6')).toMatchObject({ on: true, name: '同名的人' })
+    expect(rule('extraction', 'E6').locked).toBeFalsy()
+    expect(rule('extraction', 'E2')).toMatchObject({ on: true, locked: true })
+    expect(rule('extraction', 'E2').text).toContain('每一位都寫年齡')
+    const { session: s, fake } = session('{}')
+    await runTurn(s, '看看')
+    expect(fake.calls.find((c) => c.task === 'narration')!.system).toContain(rule('narration', 'N9').text)
+    expect(fake.calls.find((c) => c.task === 'extraction')!.system).toContain(rule('extraction', 'E6').text)
+    // 關掉之後不送
+    const off = loadPromptSet({ ...set, tasks: { ...set.tasks, narration: { ...set.tasks.narration, rules: set.tasks.narration.rules.map((x) => (x.id === 'N9' ? { ...x, on: false } : x)) } } })
+    expect(off.tasks.narration.rules.find((x) => x.id === 'N9')!.on).toBe(false)
+    const t = createSession({ world: s.world, prompts: off, ai: s.ai, modules: [], state: newGameFromWorld(s.world) })
+    fake.calls.length = 0
+    await runTurn(t, '看看')
+    expect(fake.calls.find((c) => c.task === 'narration')!.system).not.toContain(rule('narration', 'N9').text)
   })
 })

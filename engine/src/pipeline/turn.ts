@@ -7,8 +7,12 @@
 // - 重生成正文：在 turn_resolved 之後分出新分支，判定事件原樣沿用（不重擲骰），只重跑敘事、萃取、記帳。
 // - 重新判定：在這一輪開始前分出新分支，用同樣的輸入重跑整輪。
 // 原本的版本留在原分支，可以切回去（switchVersion）。
+// 地點動作的按鈕（ADR 0013，pipeline/actions.ts 的 runAction）：intent: false，不做意圖解析，只判定按鈕的 L1 指令；
+//   turn_started 記下 intent: false，重新判定時照樣跳過。
+// 場景模式（ADR 0014）：判定摘要帶目前的模式（brief.sceneMode）；模式中的每一輪由 resolveCommands 跑模式的 turn。
 
 import type { GameEvent, NarrativeBrief, NarrativeEntry, TurnRecord } from '../core/types'
+import { NARRATIVE_MODE } from '../core/types'
 import type { Command, ConfirmationRequest } from '../core/types'
 import type { ChangeLine } from '../kernel/types'
 import type { ComposedPrompt } from '../prompts/compose'
@@ -41,6 +45,11 @@ export interface CommandInput {
 export interface TurnOptions extends TurnCallbacks {
   /** 這一輪先執行的介面指令（在意圖解析的指令之前判定） */
   commands?: CommandInput[]
+  /**
+   * false：不做意圖解析，只判定介面的指令（地點動作的按鈕，ADR 0013；用 runAction）。
+   * input 仍然是「玩家這一輪的行動」（給正文與萃取看，例：按鈕上的字）
+   */
+  intent?: boolean
 }
 
 export interface TurnResult {
@@ -128,23 +137,26 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
     source: 'ui',
     tier: s.kernel.command(c.type)?.tier ?? 1,
   }))
-  emit(s, 'turn_started', { turn, input, commands: uiCommands }, { turn })
+  // 地點動作的按鈕：不做意圖解析（ADR 0013）；重新判定時照樣不做
+  const skip = opts.intent === false
+  emit(s, 'turn_started', { turn, input, commands: uiCommands, ...(skip ? { intent: false } : {}) }, { turn })
   const scanText = scanTextFor(s, input)
 
   opts.onStage?.('intent')
   // 玩家在確認卡上回答的請求不再交給意圖解析（避免同一個請求回答兩次）
   const answered = uiCommands.filter((c) => c.type === 'answer').map((c) => String(c.params.requestId))
-  const intent = await parseIntent(s, input, scanText, opts.signal, answered)
-  warnings.push(...intent.warnings)
-  emit(s, 'intent_parsed', { commands: intent.commands, summary: intent.summary })
+  const intent = skip ? null : await parseIntent(s, input, scanText, opts.signal, answered)
+  warnings.push(...(intent?.warnings ?? []))
+  emit(s, 'intent_parsed', { commands: intent?.commands ?? [], summary: intent?.summary ?? '', ...(skip ? { skipped: true } : {}) })
 
   opts.onStage?.('resolve')
-  // 介面指令（回答確認請求等）先判定，再判定意圖解析的指令
-  const res = resolveCommands(s, [...uiCommands, ...intent.commands])
+  // 介面指令（回答確認請求、地點動作）先判定，再判定意圖解析的指令；在場景模式中時跑模式的每一輪（ADR 0014）
+  const res = resolveCommands(s, [...uiCommands, ...(intent?.commands ?? [])], { scene: true })
   // 確認請求只活一輪（ADR 0008）：之前輪次問的、這一輪玩家沒有回答的，作廢（不是拒絕，不進判定摘要）
   s.kernel.expirePending(moduleCtx(s))
   const brief: NarrativeBrief = {
-    sceneMode: 'narrative',
+    // 判定完之後的場景模式（這一輪進入的就是新的模式；結束的就是一般正文）
+    sceneMode: s.state.scene?.mode ?? NARRATIVE_MODE,
     location: locationName(s),
     time: s.state.time,
     participants: presentNpcIds(s),
@@ -160,7 +172,7 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
   const logged = new Set(res.events.filter((e) => e.type === 'command_rejected').map((e) => e.summary))
   for (const t of res.rejected) if (!logged.has(t)) warnings.push(`沒有執行：${t}`)
 
-  return finishTurn(s, { turn, input, brief, rejected: res.rejected, pending: res.pending, warnings, intentPrompt: intent.prompt }, opts)
+  return finishTurn(s, { turn, input, brief, rejected: res.rejected, pending: res.pending, warnings, ...(intent ? { intentPrompt: intent.prompt } : {}) }, opts)
 }
 
 interface Resolved {
@@ -259,7 +271,7 @@ export async function rejudgeTurn(s: Session, cb: TurnCallbacks = {}): Promise<T
   try {
     forkAt(s, m.beforeSeq, 'rejudge', m.turn)
     const commands = ((m.started.payload.commands as Command[] | undefined) ?? []).map((c) => ({ type: c.type, params: c.params }))
-    return await playTurn(s, String(m.started.payload.input ?? ''), { ...cb, commands })
+    return await playTurn(s, String(m.started.payload.input ?? ''), { ...cb, commands, ...(m.started.payload.intent === false ? { intent: false } : {}) })
   } catch (err) {
     rollback(s, saved)
     throw err

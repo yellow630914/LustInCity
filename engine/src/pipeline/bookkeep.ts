@@ -8,12 +8,13 @@
 // 正文替主角做的重大決定不記錄，標在本輪變化（ADR 0008）。
 //
 // 人物的辨識（ADR 0009）：名單上的 id → 主角（名字或稱呼）→ 新的人（萃取標 new）→ 名字或別名（正規化後比對）。
-// 都對不上的照正文建檔（create_npc：結構檢查與年齡驗證，不合格的在本輪變化標「沒有記錄」）。
+// 都對不上的照正文建檔（create_npc：結構檢查，不合格的在本輪變化標「沒有記錄」；年齡缺少、看不懂或未滿 18 時照 18 歲建立，ADR 0015）。
 
 import type { CharacterTag, Command, ConfirmationRequest, GameTime, NarrativeBrief, TurnRecord } from '../core/types'
 import { formatGameTime } from '../core/types'
 import { isProtagonist, NPC_NAME_MAX, PROTAGONIST_ID } from '../modules/core'
 import { tidyAliases } from '../kernel/entities'
+import { emptyResolution } from '../kernel/kernel'
 import { nameKey, sameName, spellingIn } from '../world/names'
 import type { Extraction, SceneExtraction } from './extract'
 import { resolveCommands } from './resolve'
@@ -68,7 +69,7 @@ function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
       if (hits.length > 1) out.warnings.push(`「${m.name}」有 ${hits.length} 位，萃取沒有寫是哪一位：記在最近出現的那一位`)
     }
     if (!id) {
-      // 名單上沒有的人：照正文建檔（結構檢查與年齡驗證在 create_npc）
+      // 名單上沒有的人：照正文建檔（結構檢查與年齡在 create_npc；同名時 create_npc 另外發一行提示）
       const cmd: Command = {
         id: `t${turn}.p${++n}`,
         type: 'create_npc',
@@ -156,12 +157,16 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
   const turn = s.state.turn
   const startTime = s.state.time
   let people: PeopleResult = { tags: [], rejected: [], warnings: [] }
+  // 人物與事實的事件引起的訂閱與後續指令（ADR 0012）：寫的事實、被拒絕的也進紀要與本輪變化
+  const side = emptyResolution()
   if (ex) {
-    s.kernel.withCause({ source: 'extraction' }, () => {
-      people = recordPeople(s, ex, body)
-      // 已經知道的事實不再記一次（撤銷時才不會把原本就知道的事實刪掉）
-      for (const f of ex.facts) if (!s.state.facts.includes(f)) emit(s, 'fact_added', { text: f })
-    })
+    s.kernel.judge(moduleCtx(s), side, () =>
+      s.kernel.withCause({ source: 'extraction' }, () => {
+        people = recordPeople(s, ex, body)
+        // 已經知道的事實不再記一次（撤銷時才不會把原本就知道的事實刪掉）
+        for (const f of ex.facts) if (!s.state.facts.includes(f)) emit(s, 'fact_added', { text: f })
+      }),
+    )
   }
   const chars = people.tags
   // 萃取的指令：和意圖解析走同一條匯流排（來源 extraction，只做結構檢查，不再加環境時間；時間推進時照樣跑 tick）
@@ -170,7 +175,7 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
   const exRes = cmds.length ? resolveCommands(s, cmds, { ambient: false }) : null
   // 正文替主角做的重大決定（萃取器回報的）：不記錄，標在本輪變化，玩家可以重生成（ADR 0008）
   for (const d of ex?.majorDecisions ?? []) s.kernel.holdDecision(moduleCtx(s), d)
-  const facts = [...brief.facts, ...(ex?.facts ?? []), ...(exRes?.facts ?? [])]
+  const facts = [...brief.facts, ...(ex?.facts ?? []), ...side.facts, ...(exRes?.facts ?? [])]
   const line = ex?.narrativeLine ?? ''
   // 紀要的時間與地點是這一輪結束時的（萃取可能照正文移動、推進時間）
   const record: TurnRecord = {
@@ -188,5 +193,5 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
     refRecordIds: [],
     status: 'final',
   }
-  return { record, rejected: [...people.rejected, ...(exRes?.rejected ?? [])], pending: exRes?.pending ?? [], warnings: people.warnings }
+  return { record, rejected: [...people.rejected, ...side.rejected, ...(exRes?.rejected ?? [])], pending: [...side.pending, ...(exRes?.pending ?? [])], warnings: people.warnings }
 }

@@ -47,7 +47,7 @@ export function intentPrompt(s: Session, input: string, scanText: string, answer
     scanText,
     withMemory: false,
     withRecent: true,
-    extraState: [{ id: 'commands', title: '可用指令', text: s.kernel.describe('intent') }, ...(pending ? [pending] : [])],
+    extraState: [{ id: 'commands', title: '可用指令', text: s.kernel.describe('intent', { scene: s.state.scene }) }, ...(pending ? [pending] : [])],
     input: [{ id: 'input', title: '玩家輸入', text: input }],
   })
 }

@@ -26,7 +26,7 @@
   "testFilePatterns": [".test.ts", ".spec.ts"],
   "layers": {
     "L0": "engine/src/core（型別、狀態的資料形狀、年齡驗證）",
-    "L1": "engine/src/kernel（模組系統：GameModule、Kernel、指令匯流排、事件 reducer、驗證、tick、prompt 片段、萃取提示、狀態欄）",
+    "L1": "engine/src/kernel（模組系統：GameModule、Kernel、指令匯流排、事件 reducer、驗證、tick、事件訂閱與後續指令、地點動作、場景模式、prompt 片段、萃取提示、狀態欄）",
     "L2": "engine/src/ai、engine/src/prompts、engine/src/world（框架的基礎設施：AI 路由、提示詞組、世界包）",
     "L3": "engine/src/pipeline（一輪的流程與 Session）",
     "L4-core": "engine/src/modules/core/<模組>（核心模組，任何世界觀都載入）",

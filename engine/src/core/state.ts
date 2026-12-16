@@ -4,7 +4,7 @@
 // 每個事件型別由擁有它的模組的 reducer 處理。
 
 import { newSeed } from './rng'
-import type { ConfirmationRequest, EntityId, GameEvent, GameTime, NarrativeEntry, TurnRecord } from './types'
+import type { ActiveScene, ConfirmationRequest, EntityId, GameEvent, GameTime, NarrativeEntry, TurnRecord } from './types'
 import { MAIN_BRANCH } from './types'
 
 export interface Protagonist {
@@ -55,6 +55,11 @@ export interface GameState {
    * 不給 AI 看（03 章 §5 的隱藏類）。沒有種子的舊存檔由 Kernel.ensureState 從存檔內容推導一個固定的值。
    */
   seed: number
+  /**
+   * 進行中的場景模式（01 章 §7、ADR 0014）；沒有這個欄位＝一般正文。只經由 kernel 的 scene_started / scene_ended 改變。
+   * 舊存檔沒有，照一般正文處理。
+   */
+  scene?: ActiveScene
   /** 各模組的狀態：key 是模組 id。核心以外的系統只把資料放在這裡。 */
   modules: Record<string, unknown>
 }

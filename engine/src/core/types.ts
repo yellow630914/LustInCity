@@ -16,16 +16,26 @@ export function formatGameTime(t: GameTime): string {
   return `第 ${day} 天 ${hh}:${mm}`
 }
 
-/** 場景模式（01 章 §7）。目前管線只實作 narrative，其餘先保留型別。 */
-export type SceneMode =
-  | 'narrative'
-  | 'phone_chat'
-  | 'livestream'
-  | 'work_shift'
-  | 'shopping'
-  | 'browsing'
-  | 'elevator'
-  | 'intimate'
+/**
+ * 場景模式（01 章 §7、ADR 0014）：一般正文是 narrative；其他模式（直播、親密場景、手機對話、電梯短場景……）由模組登錄
+ * （GameModule.scenes），所以這裡是開放的字串。目前的模式存在 GameState.scene。
+ */
+export type SceneMode = string
+
+/** 一般正文（沒有在任何模式裡） */
+export const NARRATIVE_MODE = 'narrative'
+
+/** 進行中的場景模式（01 章 §7）。模式自己的資料（數值、回合）放在登錄它的模組的狀態裡，這裡只放任何模式都有的欄位 */
+export interface ActiveScene {
+  /** 模式 id（例：intimate） */
+  mode: SceneMode
+  /** 開始的輪次 */
+  turn: number
+  /** 開始的遊戲時間 */
+  since: GameTime
+  /** 主角以外的參與者（人物 id） */
+  participants: EntityId[]
+}
 
 /** 指令的來源（01 章 §3.2）：介面按鈕、意圖解析、萃取、系統（tick 等）、AI 導演 */
 export type CommandSource = 'ui' | 'intent' | 'extraction' | 'system' | 'director'
@@ -43,6 +53,13 @@ export interface Command {
    * 只對重大決定有作用，也只看意圖解析送來的指令。
    */
   ask?: boolean
+  /**
+   * 後續指令（01 章 §3.5 followUps、ADR 0012）：送出它的指令 id，或觸發它的事件 id（ev…）。
+   * 只由 kernel 的 ModuleContext.dispatch 設定；後續指令的來源一律是 system。
+   */
+  parentCommandId?: string
+  /** 後續指令：送出它的模組 id（例：行事曆用它記下項目屬於哪個模組）。只由 kernel 設定，AI 與介面送來的指令沒有 */
+  by?: string
 }
 
 /** 開局的分支（01 章 §5.2）。舊存檔沒有分支資訊時，所有事件都算在這裡。 */

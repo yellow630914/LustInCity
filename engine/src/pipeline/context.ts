@@ -7,7 +7,7 @@ import type { TaskId } from '../prompts/types'
 import { calendarDate, formatWorldTime } from '../world/calendar'
 import { selectLore } from '../world/lore'
 import type { Session } from './session'
-import { locationName, locationOf, moduleCtx, promptVars } from './session'
+import { locationName, locationOf, moduleCtx, promptVars, sceneLabel } from './session'
 
 /** 狀態裡帶進 prompt 的事實上限：超過的舊事實改由記憶檢索提供 */
 const STATE_FACTS = 20
@@ -20,9 +20,9 @@ export function settingSections(s: Session, task: TaskId, scanText: string): Pro
   return out
 }
 
-/** 在場的 NPC：上一筆紀要標為在場的角色，加上世界設定中位於目前地點的角色。 */
+/** 在場的 NPC：進行中的場景模式的參與者、上一筆紀要標為在場的角色，加上世界設定中位於目前地點的角色。 */
 export function presentNpcIds(s: Session): string[] {
-  const ids = new Set<string>()
+  const ids = new Set<string>(s.state.scene?.participants ?? [])
   const last = s.state.records.at(-1)
   if (last?.location === s.state.locationId) for (const c of last.characters) if (c.role === 'present') ids.add(c.id)
   for (const c of Object.values(s.world.characters)) if (c.locationId === s.state.locationId) ids.add(c.id)
@@ -49,6 +49,8 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief):
     `時間：${formatWorldTime(s.world.calendar, st.time)}${date ? `，${date}` : ''}`,
     `地點：${locationName(s)}${loc?.description ? `——${loc.description}` : ''}`,
     `主角：${pc.name}（${pc.age} 歲，${pc.pronouns}）${pc.description ? `\n${pc.description}` : ''}`,
+    // 進行中的場景模式（ADR 0014）；一般正文不寫
+    ...(st.scene ? [`場景：${sceneLabel(s, st.scene.mode)}`] : []),
   ]
   const out: PromptSection[] = [{ id: 'status', title: '狀態', text: lines.join('\n') }]
   const facts = st.facts.slice(-STATE_FACTS)
@@ -65,7 +67,8 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief):
 export const MAJOR_DECISION_NOTE = '主角的重大決定（越線、改造、簽約、職位變更、借貸……）：上面的結果裡沒有的，正文停在選擇點，等玩家開口，不替主角決定。'
 
 export function renderBrief(s: Session, b: NarrativeBrief): string {
-  const lines = [`場景：${b.sceneMode}`, `地點：${b.location}`, `時間：${formatWorldTime(s.world.calendar, b.time)}`]
+  // 場景模式寫給人看的名稱（ADR 0014；不寫模式 id）
+  const lines = [`場景：${sceneLabel(s, b.sceneMode)}`, `地點：${b.location}`, `時間：${formatWorldTime(s.world.calendar, b.time)}`]
   if (b.facts.length) lines.push('結果：', ...b.facts.map((f) => `- ${f}`))
   else lines.push('結果：沒有需要判定的行動，依玩家輸入自然推進。')
   if (b.rejected?.length) lines.push('沒有發生的行動：', ...b.rejected.map((r) => `- ${r}`))

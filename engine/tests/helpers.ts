@@ -42,7 +42,7 @@ export function saveAndLoad(s: Session): Session {
 export const energy = (s: { state: Pick<GameState, 'modules'> }) => (s.state.modules[ENERGY_FIXTURE_ID] as EnergyFixtureState).energy
 
 /** 結果相關的狀態（不含事件日誌與序號）：重播一致（INV-3）比的就是這些 */
-export const coreOf = (st: GameState) => ({ turn: st.turn, time: st.time, locationId: st.locationId, facts: st.facts, npcs: st.npcs, records: st.records, narrative: st.narrative, pending: st.pending, seed: st.seed, modules: st.modules })
+export const coreOf = (st: GameState) => ({ turn: st.turn, time: st.time, locationId: st.locationId, facts: st.facts, npcs: st.npcs, records: st.records, narrative: st.narrative, pending: st.pending, scene: st.scene, seed: st.seed, modules: st.modules })
 
 /** 每一個分支都能從根重播出它最新的狀態（INV-3 在分支上的版本） */
 export function eachBranchReplays(s: Session) {

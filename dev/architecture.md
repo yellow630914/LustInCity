@@ -49,7 +49,8 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 模組之間要互動時：
 
 - **讀別的模組的資料** → `ctx.query('模組id.查詢名', …)`（模組沒載入時回傳 `undefined`，要能退化）。
-- **回應別的模組的變化** → 事件（目前由 tick 輪詢；事件訂閱的掛點排在 M1）。
+- **回應別的模組的變化** → 事件訂閱（`GameModule.subscribe`，ADR 0012）：聽事件的名字，不 import 對方。
+- **叫別的模組做事** → 後續指令（`ctx.dispatch(type, params)`，ADR 0012）：走同一條指令匯流排與驗證；處理的模組從 `cmd.by` 知道是誰送的。
 - **回應玩家拒絕確認** → 提出指令的模組寫 `CommandHandler.declined`（ADR 0002）。
 - **需要別的模組一定存在** → `dependencies` 寫上它的 id；kernel 載入時檢查。
 
@@ -61,8 +62,8 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 |---|---|---|---|---|
 | 01 §3 | 指令匯流排、三層級、驗證器、玩家確認 | 核心框架 | `kernel` | — |
 | 01 §5 | 事件溯源、重播、Swipe 與分支 | 核心框架 | `kernel`、`pipeline` | — |
-| 01 §6 | 模組介面 | 核心框架 | `kernel/types.ts` | — |
-| 01 §7 | 場景模式（登錄表；各模式由模組註冊） | 核心框架 | `kernel`（M1） | — |
+| 01 §6 | 模組介面（含事件訂閱、後續指令、地點動作） | 核心框架 | `kernel/types.ts`（ADR 0012、0013） | — |
+| 01 §7 | 場景模式（登錄表；各模式由模組註冊） | 核心框架 | `kernel`（ADR 0014） | — |
 | 01 §8 | 世界模擬（tick） | 核心框架 | `kernel` | — |
 | 01 §9–10 | LLM 抽象層、context 預算 | 核心框架 | `ai`、`prompts` | — |
 | 02 | 記憶（回合紀要、實體記憶、章節摘要、檢索） | 核心框架 | `pipeline`、`core.people`、`core.memory`（M2） | — |
@@ -157,7 +158,7 @@ export const bodyModule: GameModule<BodyState> = {
 4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪）；萃取寫到的不執行、標在變化面板；系統與導演提出的拒絕。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
    - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。流程性的事件不寫摘要（ADR 0003）。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
-   - **亂數**（ADR 0005）：只在 `resolve`、`declined`、tick 的 `run` 裡用 `ctx.rng`（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`）。
+   - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`）。
    - **日期與星期**（ADR 0006）：不存進狀態，用 `calendarDate(ctx.world.calendar, t)`、`formatWorldTime(...)`（kernel 公開入口）或 `ctx.query('core.calendar.date')`。要在週初、月初做事寫 `interval: 'week' | 'month'` 的 tick（界線照世界包的曆法）。
    - **給正文的可發揮方向**（不是已經發生的結果）推進 `out.hooks`，進判定摘要的「可用的劇情鉤子」。
 6. **給 AI 的內容走 prompt 片段**：`placement: 'state'` 是本輪狀態（保護類，不被裁剪），`tasks` 決定送給哪些任務。
@@ -166,6 +167,9 @@ export const bodyModule: GameModule<BodyState> = {
 9. 寫在 `modules/common/<id>/`，在 `modules/common/index.ts` 的 `COMMON_MODULES` 登錄；要用它的世界觀在自己的 `modules/index.ts` 加進清單。
 10. 測試：`testSession(replies, [模組])`（`engine/tests/helpers.ts`）＋假的 AI 服務；用到每一個掛點的範例模組在 `engine/src/testing/fixtures.ts`，kernel 的用法見 `engine/tests/kernel.test.ts`。
 11. **新的一種 L3 實體**（店家、組織、職業……；ADR 0009）：在 `GameModule.entities` 登記 `EntityKind`（名稱、名字長度、欄位 schema、`sameName`、萃取名單放哪一段、`list`），新建的指令（tier 3）在 `validate` 裡呼叫 `ctx.entities.check(kind, params)` 做結構檢查，`same` 不是空的就照 `sameName` 合併或拒絕；辨識一律用 `ctx.entities.find`，不要自己比字串。範例：`engine/src/testing/fixtures.ts` 的 `shopFixture`。
+12. **聽別的模組、叫別的模組做事**（ADR 0012）：`subscribe: [{ id, events: ['別的模組的事件'], run(ctx, e, out) }]`；要改別的模組的狀態就 `ctx.dispatch('它的指令', params)`，不直接改。訂閱與後續指令在判定的每一步之後執行，記在 system 帳上（不能撤銷），連鎖超過 4 代就停；重播不執行。後續指令做主角的重大決定時，連鎖的起點是玩家才會問玩家，否則拒絕。範例：`scheduleFixture`。
+13. **地點動作的按鈕**（ADR 0013）：`actions: [{ id, label, command, params?, hint?, icon?, order?, at?, when?, blocked? }]`，只能送開放給介面的 L1 指令。規則寫在指令裡（`validate`、`plausibility`），按鈕灰掉的理由由引擎試算；地點專屬的按鈕用 `at: 'listed'`，由世界包在 `LocationDef.actions` 列出。範例：`energyFixture` 的 `test.work`。
+14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
 
 ## 5. 換一套世界觀
 
@@ -238,17 +242,13 @@ record_written { record }
 
 介面的工單：`dev/work/M1-confirm-simplify-ui.md`（拿掉「稍後」、確認卡只活一輪、變化面板的新文字與 `decision`）。
 
-## 9. 還沒有的掛點（排在 M1）
+## 9. 還沒有的掛點
 
 | 掛點 | 用途 | 設計書 |
 |---|---|---|
-| 事件訂閱 | 一個模組回應另一個模組的事件（不必等 tick） | 01 §6 |
-| 連鎖指令（`followUps`）或訂閱 | 模組替別的模組送指令，例：經濟、合約、大學把帳單、班表、課表排進行事曆（ADR 0006 後果），和事件訂閱一起決定 | 01 §3.5 |
-| 地點動作（actions） | 地點上的按鈕（上班、休息、購物），按下去送 L1 指令（走 `runTurn` 的 `commands`） | 01 §6、04 |
 | 介面面板（uiPanels） | 手機 App、模組自己的對話框 | 01 §6、11 |
-| 場景模式登錄 | 直播、親密、手機對話等模式由模組註冊自己的 prompt 與流程 | 01 §7 |
 
-L3 實體的建立與辨識已經在 M1-entities 做好（§10）；店家、組織、職業由各自的模組登記實體種類。
+已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）。店家、組織、職業由各自的模組登記實體種類。
 
 ## 10. L3 實體的建立與辨識（M1-entities）
 
@@ -266,3 +266,24 @@ L3 實體的建立與辨識已經在 M1-entities 做好（§10）；店家、組
 | `personName(s, id)`、`personAliases(s, id)`、`locationOf(s, id).aliases` | `pipeline/session.ts` | 給介面：人物的名稱（同名的加上描述分辨）、其他稱呼；地點的別名（世界包的加上正文用過的） | 0009 |
 
 介面的工單：`dev/work/M1-entities-ui.md`（人物對話框的別名與同名分辨、地點的別名、變化面板的「又叫」）。
+
+## 11. 事件訂閱、地點動作、場景模式（M1-subscribe、M1-actions、M1-scene）
+
+模組之間的協作：查詢（讀）、訂閱（聽）、後續指令（叫）。介面的按鈕由模組登記、引擎算好能不能按。一段時間內換一套玩法（約會、親密、直播）是場景模式，由模組登記，kernel 管進出與限制。
+
+| 東西 | 檔案 | 說明 | ADR |
+|---|---|---|---|
+| `EventSubscription`、`GameModule.subscribe` | `kernel/types.ts` | `{ id, events, run(ctx, e, out) }`：聽別的模組的事件 | 0012 |
+| `ModuleContext.dispatch(type, params)` | `kernel/kernel.ts` | 後續指令：排進佇列，這一步判定完之後走同一條匯流排；來源 `system`、`parentCommandId`、`by`（送出的模組） | 0012 |
+| `Kernel.judge(ctx, out, fn)`、`SUBSCRIPTION_DEPTH_MAX`、`subscription_halted` | `kernel/kernel.ts` | 判定的一步；最外層結束時依序執行訂閱與後續指令（廣度優先，一代一代），超過 4 代停下並記隱藏事件。重播（`apply`）不執行 | 0012 |
+| 階段（judge / record / read） | `kernel/kernel.ts` | 擲骰只在判定；萃取記錄擲骰丟 RollError；只讀的地方（查詢、狀態欄、prompt、按鈕清單）擲骰、送後續指令、進出模式丟 KernelError | 0005、0012 |
+| `CalendarEntry.owner`、`ref` | `modules/core/calendar.ts` | 後續指令排入的項目記下排入的模組與它自己的鍵；`calendar_reminded`、`calendar_entry_ended` 帶著它們 | 0006、0012 |
+| `ActionDef`、`ActionView`、`GameModule.actions`、`LocationDef.actions` | `kernel/types.ts`、`world/types.ts` | 按鈕：要送的 L1 指令、顯示條件（`at`、`when`）、灰掉的理由（`blocked` 或引擎試算指令的驗證） | 0013 |
+| `Kernel.actions(ctx)`、`availableActions(s)`、`runAction(s, id)` | `kernel/kernel.ts`、`pipeline/actions.ts` | 清單（依 order，過濾地點、條件、場景模式）；按下去是一整輪但不做意圖解析（`TurnOptions.intent: false`），按鈕上的字是玩家的行動 | 0013 |
+| `SceneModeDef`、`GameModule.scenes`、`CommandHandler.scenes` | `kernel/types.ts` | 模式：標籤、誰能開始（`enter`）、允許的指令、prompt 片段、篇幅、每一輪的 `turn`；只在模式中能用的指令 | 0014 |
+| `ModuleContext.scene`（`SceneControl`）、`SceneError` | `kernel/kernel.ts` | `current`、`def`、`blocked`、`enter`、`exit`；依來源把關（萃取一律不行；要玩家開口的只有 ui / intent） | 0014 |
+| `GameState.scene`（`ActiveScene`）、`scene_started`、`scene_ended`、`end_scene`、狀態欄 `scene` | `core/state.ts`、`kernel/kernel.ts` 內建模組 | 目前的模式只經由事件改變；`end_scene` 指令與「結束〈模式〉」按鈕常駐 | 0014 |
+| `brief.sceneMode`、`sceneLabel`、`sceneOf`、`promptVars` 的篇幅 | `pipeline/turn.ts`、`pipeline/session.ts`、`pipeline/context.ts`、`pipeline/resolve.ts` | 判定摘要與狀態段落寫模式的名稱；模式的參與者算在場；模式中的每一輪在指令之後跑模式的 `turn`；篇幅覆寫 `{{minLength}}`、`{{maxLength}}` | 0014 |
+| `scheduleFixture`、`sceneFixture`、`ALL_FIXTURE_MODULES` | `testing/fixtures.ts` | 範例模組：合約 → 排班 → 行事曆 → 有沒有到；約會（要玩家開口）與偶遇（引擎開始）。`FIXTURE_MODULES` 不變（介面 e2e 的行數） | — |
+
+介面的工單：`dev/work/M1-actions-ui.md`（地點動作的按鈕列）、`dev/work/M1-scene-ui.md`（場景模式的標示、結束按鈕、狀態欄）。

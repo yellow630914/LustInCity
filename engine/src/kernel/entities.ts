@@ -4,12 +4,12 @@
 // ModuleContext.entities：
 // - find：依 id、名字或別名找實體。id 優先；名字與別名先正規化再比對（簡繁、全形、空白；world/names.ts）。
 // - check：新建前的結構檢查。名字、別名、schema 的每個欄位（文字截斷、數字夾值、選項、參照存在、年齡）。
-//   年齡一律交給 core/validate.ts 的 checkAge：缺少或不合格就拒絕，不夾值、不補預設值（16 章 §1）。
+//   年齡一律交給 core/validate.ts（16 章 §1）：缺少、看不懂或未滿 18 時補成 18（adultAge，ADR 0015），結果一定通過 checkAge。
 // - newAliases：要加給既有實體的別名（正文用過的其他稱呼）。
 // - mentionedIn：名字或別名出現在一段文字裡的實體（萃取名單的排序、記憶檢索）。
 // 這裡只檢查結構，不檢查合理性（ADR 0007）；新建、加別名的事件由擁有那種實體的模組發出。
 
-import { checkAge } from '../core/validate'
+import { adultAge, checkAge } from '../core/validate'
 import { cleanName, foldText, mentions, nameKey } from '../world/names'
 import type { EntityCheck, EntityField, EntityKind, EntityRef, EntityRegistry } from './types'
 
@@ -24,13 +24,6 @@ const clip = (t: string, n: number) => ([...t].length > n ? [...t].slice(0, n).j
 
 /** rank 大的在前（同 rank 照原本的順序） */
 export const byRank = (refs: EntityRef[]) => [...refs].sort((a, b) => (b.rank ?? 0) - (a.rank ?? 0))
-
-/** 年齡：數字，或寫在文字裡的第一個數字（「25 歲」）；看不懂時 undefined（checkAge 會拒絕「缺少年齡」） */
-function ageOf(v: unknown): number | undefined {
-  if (typeof v === 'number') return v
-  const m = typeof v === 'string' ? v.match(/\d+(?:\.\d+)?/) : null
-  return m ? Number(m[0]) : undefined
-}
 
 /** 一個實體的名字與別名有沒有某個比對鍵 */
 const hasKey = (e: EntityRef, key: string) => nameKey(e.name) === key || e.aliases.some((a) => nameKey(a) === key)
@@ -111,8 +104,8 @@ function checkField(reg: EntityRegistry, name: string, f: EntityField, v: unknow
   const skip = (why: string): { ok: true } | { ok: false; reason: string } => ('required' in f && f.required ? { ok: false, reason: why } : { ok: true })
   switch (f.type) {
     case 'age': {
-      // 年齡（16 章 §1）：唯一的把關在 core/validate.ts
-      const age = ageOf(v)
+      // 年齡（16 章 §1）：唯一的把關在 core/validate.ts。缺少、看不懂或未滿 18 時是 18（ADR 0015）；再檢查一次（結構保證）
+      const age = adultAge(v)
       const r = checkAge(age)
       return r.ok ? { ok: true, value: age } : { ok: false, reason: `「${name}」${r.reason}` }
     }

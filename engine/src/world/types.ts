@@ -50,6 +50,8 @@ export interface LocationDef {
   parentId?: string
   tags?: string[]
   links?: LocationLink[]
+  /** 這個地點有的動作按鈕（模組登錄的動作 id，04 章 §3.1 Location.actions；只影響 at: 'listed' 的動作，ADR 0013） */
+  actions?: string[]
 }
 
 export interface CharacterDef {

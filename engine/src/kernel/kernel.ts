@@ -15,16 +15,27 @@
 //
 // L3 實體（01 章 §3.3、ADR 0009）：模組用 GameModule.entities 登記自己擁有的實體種類（一種只能有一個擁有者），
 // kernel 組成 ModuleContext.entities（辨識：id、名字、別名；新建前的結構檢查；entities.ts）。
+//
+// 事件訂閱與後續指令（01 章 §3.5、§6；ADR 0012）：判定的每一步（一個指令、一個 tick、管線直接寫入的一批事件）結束後，
+// 依事件發生的順序執行訂閱（GameModule.subscribe）與後續指令（ctx.dispatch）；它們產生的事件與指令再排進同一個佇列，
+// 一代一代往下，超過 SUBSCRIPTION_DEPTH_MAX 代就停（subscription_halted）。重播只套用事件，不執行訂閱。
+//
+// 地點動作（ADR 0013）：模組登錄的按鈕（GameModule.actions），Kernel.actions 算好顯示條件與灰掉的理由。
+//
+// 場景模式（01 章 §7、ADR 0014）：模組登錄的模式（GameModule.scenes）；進行中的模式在 GameState.scene，
+// 只經由內建的 scene_started / scene_ended 改變。進入時依來源把關（玩家自主權），玩家隨時可以用 end_scene 結束。
 
 import type { GameState } from '../core/state'
 import { makeRng, rngUnit, seedFromText, type Rng } from '../core/rng'
-import type { Command, CommandSource, ConfirmationRequest, GameEvent } from '../core/types'
-import { MAIN_BRANCH, MINUTES_PER_DAY } from '../core/types'
+import type { ActiveScene, Command, CommandSource, ConfirmationRequest, GameEvent } from '../core/types'
+import { MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE } from '../core/types'
 import type { TaskId } from '../prompts/types'
-import { periodIndex } from '../world/calendar'
-import type { World } from '../world/types'
+import { formatDuration, periodIndex } from '../world/calendar'
+import type { LocationDef, World } from '../world/types'
 import { entityRegistry } from './entities'
 import type {
+  ActionDef,
+  ActionView,
   ChangeLine,
   CommandHandler,
   ConfirmationDraft,
@@ -37,6 +48,9 @@ import type {
   PromptFragment,
   QueryFn,
   Resolution,
+  SceneControl,
+  SceneModeDef,
+  EventSubscription,
   StatusGroup,
   StatusItem,
   TickHandler,
@@ -48,6 +62,29 @@ export class KernelError extends Error {}
 
 /** 在不能擲骰的地方擲骰（ADR 0005）。萃取的指令擲骰時，kernel 把那個指令改成「沒有記錄」（ADR 0007） */
 export class RollError extends KernelError {}
+
+/** 不能進入或結束場景模式（ADR 0014）：message 是給人看的理由。指令的 resolve 裡丟出時，kernel 把那個指令改成被拒絕的一行 */
+export class SceneError extends KernelError {}
+
+/** 事件訂閱與後續指令最多連鎖幾代（ADR 0012）：觸發的指令、tick 是第 0 代，對它的事件的反應是第 1 代…… */
+export const SUBSCRIPTION_DEPTH_MAX = 4
+
+/** 一般正文的名稱（沒有在任何場景模式裡） */
+export const NARRATIVE_LABEL = '一般正文'
+
+/** kernel 內建、任何場景模式中都可以用的指令 */
+const ALWAYS_COMMANDS = new Set(['answer', 'undo', 'end_scene'])
+
+/**
+ * 現在在做什麼（決定能不能擲骰、送後續指令、進出場景模式）：
+ * - judge：判定（指令的 resolve、declined、tick、訂閱、場景的 turn）：都可以
+ * - record：萃取記錄的指令的 resolve：不能擲骰（ADR 0007），可以送後續指令
+ * - read：驗證、confirm、摘要、prompt、狀態欄、查詢、按鈕的條件：都不行（必須是確定的、沒有副作用）
+ */
+type Phase = 'judge' | 'record' | 'read'
+
+/** 等著執行的訂閱（事件）與後續指令。gen：產生它的那一代；root：這一串最早是誰引起的（玩家的操作、萃取、系統……） */
+type Queued = { kind: 'event'; e: GameEvent; gen: number; root?: CommandSource } | { kind: 'command'; cmd: Command; gen: number; root?: CommandSource }
 
 /** kernel 操作的對象：狀態 + 世界（Session 就符合） */
 export interface Scope {
@@ -123,16 +160,32 @@ export class Kernel {
   private queries = new Map<string, QueryFn>()
   private validators: ValidationRule[] = []
   private ticks: TickHandler[] = []
-  private fragments: PromptFragment[] = []
+  private fragments: (PromptFragment & { mode?: string })[] = []
   private hints: ExtractionHint[] = []
   private groups: StatusGroup[] = []
   private kinds = new Map<string, EntityKind>()
   private kindOwner = new Map<string, string>()
+  private tickOwner = new Map<TickHandler, string>()
+  private subs = new Map<string, { module: string; sub: EventSubscription }[]>()
+  private actionDefs: { module: string; def: ActionDef }[] = []
+  private modes = new Map<string, { module: string; def: SceneModeDef }>()
   private cause: Cause | null = null
-  /** 現在能不能擲骰：只有指令的 resolve、declined 與 tick 的 run 裡可以（ADR 0005） */
-  private rollable = false
+  /** 現在在做什麼（ADR 0005、0012、0014） */
+  private phase: Phase = 'read'
   /** 同一個錨（狀態物件 + 下一個事件序號）之下已經擲了幾次；錨一變就歸零 */
   private draws: { state: GameState | null; seq: number; n: number } = { state: null, seq: 0, n: 0 }
+  /** 同一個錨之下已經送了幾個後續指令（後續指令的 id 用） */
+  private follows: { state: GameState | null; seq: number; n: number } = { state: null, seq: 0, n: 0 }
+  /** 等著執行的訂閱與後續指令（ADR 0012） */
+  private queue: Queued[] = []
+  /** 判定的步驟巢狀了幾層；回到 0 時執行佇列 */
+  private units = 0
+  /** 目前在第幾代（0：玩家的指令、tick、管線直接寫入） */
+  private gen = 0
+  /** 目前這一串最早是誰引起的（後續指令遇到重大決定時看它） */
+  private chain: CommandSource | undefined
+  /** 現在執行的是哪個模組的程式（後續指令的 by） */
+  private actor: string | undefined
 
   constructor(modules: GameModule[]) {
     this.modules = sortModules([this.builtin(), ...modules])
@@ -149,8 +202,25 @@ export class Kernel {
       }
       for (const [name, fn] of Object.entries(m.queries ?? {})) this.queries.set(`${m.id}.${name}`, fn)
       this.validators.push(...(m.validators ?? []))
-      this.ticks.push(...(m.ticks ?? []))
+      for (const t of m.ticks ?? []) {
+        this.ticks.push(t)
+        this.tickOwner.set(t, m.id)
+      }
       this.fragments.push(...(m.prompt ?? []))
+      for (const sub of m.subscribe ?? []) for (const type of sub.events) this.subs.set(type, [...(this.subs.get(type) ?? []), { module: m.id, sub }])
+      for (const def of m.actions ?? []) {
+        const prev = this.actionDefs.find((a) => a.def.id === def.id)
+        if (prev) throw new KernelError(`動作「${def.id}」同時屬於「${prev.module}」與「${m.id}」`)
+        this.actionDefs.push({ module: m.id, def })
+      }
+      for (const def of m.scenes ?? []) {
+        if (def.id === NARRATIVE_MODE) throw new KernelError(`場景模式「${NARRATIVE_MODE}」保留給一般正文`)
+        const prev = this.modes.get(def.id)
+        if (prev) throw new KernelError(`場景模式「${def.id}」同時屬於「${prev.module}」與「${m.id}」`)
+        this.modes.set(def.id, { module: m.id, def })
+        // 模式的 prompt 片段只在模式中注入
+        this.fragments.push(...(def.prompt ?? []).map((f) => ({ ...f, mode: def.id })))
+      }
       this.hints.push(...(m.extraction ?? []))
       this.groups.push(...(m.status ?? []))
       for (const k of m.entities ?? []) {
@@ -162,6 +232,13 @@ export class Kernel {
     }
     this.fragments.sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
     this.groups.sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
+    this.actionDefs.sort((a, b) => (a.def.order ?? 100) - (b.def.order ?? 100))
+    // 按鈕只能送介面能送的指令（L1、sources 含 ui）
+    for (const { module, def } of this.actionDefs) {
+      const h = this.command(def.command)
+      if (!h) throw new KernelError(`動作「${def.id}」（${module}）送的指令「${def.command}」沒有載入`)
+      if (!this.sourcesOf(h).includes('ui')) throw new KernelError(`動作「${def.id}」（${module}）送的指令「${def.command}」不開放給介面`)
+    }
   }
 
   has(moduleId: string): boolean {
@@ -206,21 +283,107 @@ export class Kernel {
     this.apply(st, e)
     const def = this.defs.get(type)?.def
     if (def) {
-      const summary = this.scoped(false, () => def.summary?.(e, this.ctx(s)))
+      const summary = this.scoped('read', () => def.summary?.(e, this.ctx(s)))
       if (summary) e.summary = summary
       if (typeof def.hidden === 'function' ? def.hidden(e) : def.hidden) e.visibility = 'hidden'
+    }
+    // 有人訂閱：排進佇列（ADR 0012）。不在任何判定步驟裡（管線直接寫入）時立刻執行
+    if (this.subs.has(type)) {
+      this.queue.push({ kind: 'event', e, gen: this.gen, ...((this.chain ?? e.source) ? { root: this.chain ?? e.source } : {}) })
+      if (this.units === 0) this.drain(this.ctx(s), emptyResolution())
     }
     return e
   }
 
-  /** 在「可以擲骰 / 不可以擲骰」之下執行 fn（巢狀時結束後還原） */
-  private scoped<T>(rollable: boolean, fn: () => T): T {
-    const prev = this.rollable
-    this.rollable = rollable
+  /** 在某個 phase 之下執行 fn（巢狀時結束後還原） */
+  private scoped<T>(phase: Phase, fn: () => T): T {
+    const prev = this.phase
+    this.phase = phase
     try {
       return fn()
     } finally {
-      this.rollable = prev
+      this.phase = prev
+    }
+  }
+
+  /**
+   * 判定的一個步驟（ADR 0012）：fn 執行期間產生的事件與後續指令先排隊，最外層的步驟結束後依序執行訂閱與後續指令，
+   * 結果（事實、鉤子、被拒絕的、確認請求）寫進 out。fn 丟出錯誤時佇列清空（那一輪會整個還原）。
+   * 管線直接寫入事件、又要收到訂閱寫的事實時用它包起來（例：環境時間、萃取的人物與事實）。
+   */
+  judge<T>(ctx: ModuleContext, out: Resolution, fn: () => T): T {
+    this.units += 1
+    let ok = false
+    try {
+      const r = fn()
+      ok = true
+      return r
+    } finally {
+      this.units -= 1
+      if (this.units === 0) {
+        if (ok) this.drain(ctx, out)
+        else this.queue = []
+      }
+    }
+  }
+
+  /** 執行佇列：每一個事件交給訂閱它的模組（依模組順序），每一個後續指令走指令匯流排；新產生的排在後面 */
+  private drain(ctx: ModuleContext, out: Resolution): void {
+    this.units += 1
+    try {
+      while (this.queue.length) {
+        const item = this.queue.shift()!
+        const gen = item.gen + 1
+        if (item.kind === 'command') {
+          if (gen > SUBSCRIPTION_DEPTH_MAX) this.halt(ctx, { command: item.cmd.type, by: item.cmd.by, gen })
+          else this.inChain(gen, item.root, item.cmd.by, () => this.runOne(ctx, item.cmd, out, null))
+          continue
+        }
+        for (const { module, sub } of this.subs.get(item.e.type) ?? []) {
+          if (gen > SUBSCRIPTION_DEPTH_MAX) {
+            this.halt(ctx, { subscription: sub.id, module, event: item.e.id, type: item.e.type, gen })
+            continue
+          }
+          // 訂閱產生的事件：引擎判定（system），causedBy 沿用觸發的事件（撤銷產生的反應也跟著不顯示）
+          this.inChain(gen, item.root, module, () =>
+            this.withCause({ commandId: item.e.causedBy ?? item.e.id, source: 'system' }, () => this.scoped('judge', () => sub.run(ctx, item.e, out))),
+          )
+        }
+      }
+    } catch (err) {
+      this.queue = []
+      throw err
+    } finally {
+      this.units -= 1
+    }
+  }
+
+  private inChain(gen: number, root: CommandSource | undefined, actor: string | undefined, fn: () => void): void {
+    const prev = { gen: this.gen, chain: this.chain, actor: this.actor }
+    this.gen = gen
+    this.chain = root
+    this.actor = actor
+    try {
+      fn()
+    } finally {
+      this.gen = prev.gen
+      this.chain = prev.chain
+      this.actor = prev.actor
+    }
+  }
+
+  /** 連鎖太深：不執行，記一筆隱藏的事件（除錯用，不進本輪變化） */
+  private halt(ctx: ModuleContext, info: Record<string, unknown>): void {
+    this.withCause({ source: 'system' }, () => ctx.emit('subscription_halted', info))
+  }
+
+  private withActor<T>(actor: string | undefined, fn: () => T): T {
+    const prev = this.actor
+    this.actor = actor
+    try {
+      return fn()
+    } finally {
+      this.actor = prev
     }
   }
 
@@ -229,7 +392,7 @@ export class Kernel {
    * 下一個事件的序號整個存檔唯一，所以重新判定會擲出新的值；重播不經過這裡。
    */
   private draw(s: Scope): number {
-    if (!this.rollable) throw new RollError('亂數只能在判定裡使用：指令的 resolve、拒絕確認的後果（declined）、tick 的 run；萃取記錄的指令不能擲骰')
+    if (this.phase !== 'judge') throw new RollError('亂數只能在判定裡使用：指令的 resolve、拒絕確認的後果（declined）、tick 的 run、事件訂閱、場景模式的 turn；萃取記錄的指令不能擲骰')
     const st = s.state
     const d = this.draws
     if (d.state !== st || d.seq !== st.nextSeq) this.draws = { state: st, seq: st.nextSeq, n: 0 }
@@ -260,10 +423,21 @@ export class Kernel {
     const k = this
     const rng: Rng = makeRng(() => k.draw(s))
     // 實體的名單只讀狀態，不能擲骰
-    const entities = entityRegistry(this.kinds, (kind): EntityRef[] => k.scoped(false, () => kind.list(k.ctx(s))))
+    const entities = entityRegistry(this.kinds, (kind): EntityRef[] => k.scoped('read', () => kind.list(k.ctx(s))))
+    const scene: SceneControl = {
+      get current() {
+        return s.state.scene ?? null
+      },
+      def: (mode) => k.modes.get(mode)?.def,
+      blocked: (mode, source) => k.sceneBlocked(s.state, mode, source ?? k.cause?.source),
+      enter: (mode, opts) => k.enterScene(s, mode, opts?.participants ?? []),
+      exit: (reason) => k.exitScene(s, reason),
+    }
     return {
       rng,
       entities,
+      scene,
+      dispatch: (type, params) => k.dispatch(s, type, params ?? {}),
       get state() {
         return s.state
       },
@@ -273,7 +447,7 @@ export class Kernel {
       query: <T>(name: string, ...args: unknown[]) => {
         const fn = k.queries.get(name)
         // 查詢只讀狀態，不能擲骰
-        return fn ? (k.scoped(false, () => fn(k.ctx(s), ...args)) as T) : undefined
+        return fn ? (k.scoped('read', () => fn(k.ctx(s), ...args)) as T) : undefined
       },
       has: (id) => k.has(id),
     }
@@ -292,11 +466,20 @@ export class Kernel {
     return def.judged ? base.filter((x) => x !== 'extraction') : base
   }
 
-  /** 某個來源可以用的指令清單（給意圖解析器、萃取器的說明）；unlisted 的不列出 */
-  describe(source: CommandSource, opts: { exclude?: string[] } = {}): string {
+  /**
+   * 某個來源可以用的指令清單（給意圖解析器、萃取器的說明）；unlisted 的不列出。
+   * scene：進行中的場景模式（ADR 0014）——只在模式中可用的指令、模式限制的指令照它篩選
+   */
+  describe(source: CommandSource, opts: { exclude?: string[]; scene?: ActiveScene | null } = {}): string {
     return [...this.handlers.values()]
       .map((h) => h.def)
-      .filter((d) => !(Array.isArray(d.unlisted) ? d.unlisted.includes(source) : d.unlisted) && !opts.exclude?.includes(d.type) && this.sourcesOf(d).includes(source))
+      .filter(
+        (d) =>
+          !(Array.isArray(d.unlisted) ? d.unlisted.includes(source) : d.unlisted) &&
+          !opts.exclude?.includes(d.type) &&
+          this.sourcesOf(d).includes(source) &&
+          !this.sceneBlock(d, source, opts.scene ?? undefined),
+      )
       .map((d) => {
         const ps = Object.entries(d.params)
           .map(([k, v]) => `${k}: ${v}`)
@@ -307,8 +490,10 @@ export class Kernel {
   }
 
   /**
-   * 執行一批指令：來源檢查 → 結構檢查（validate、結構規則）→ 合理性檢查（寫正文之前的來源才做）→ 重大決定 → resolve。
-   * 主角的重大決定（confirm、ask_player）：介面與玩家自己的話直接執行；話有歧義時先問；萃取寫到的不執行；系統與導演提出的拒絕。
+   * 執行一批指令：來源檢查 → 場景模式的限制 → 結構檢查（validate、結構規則）→ 合理性檢查（寫正文之前的來源才做）→ 重大決定 → resolve。
+   * 主角的重大決定（confirm、ask_player）：介面與玩家自己的話直接執行；話有歧義時先問；萃取寫到的不執行；系統與導演提出的拒絕；
+   * 後續指令裡的：玩家的操作引起的先問，其他拒絕。
+   * 每一個指令是判定的一個步驟：判定完之後執行它引起的訂閱與後續指令（ADR 0012）。
    */
   resolve(ctx: ModuleContext, cmds: Command[], out: Resolution = emptyResolution()): Resolution {
     const before = ctx.state.events.length
@@ -319,88 +504,239 @@ export class Kernel {
 
   /** confirmed：玩家回答「確認」的那一個指令，與回答的來源（只有 answer 指令會傳） */
   private run(ctx: ModuleContext, cmds: Command[], out: Resolution, confirmed: { cmd: Command; source: CommandSource } | null): void {
-    for (const incoming of cmds) {
-      let raw = incoming
-      let def = this.command(raw.type)
-      if (!def) {
-        this.reject(ctx, raw, '遊戲裡沒有對應的規則', out)
-        continue
-      }
-      // 萃取送來判定類的行動（例：move）：改用它的記錄方式（例：arrive）
-      if (raw.source === 'extraction' && !this.sourcesOf(def).includes('extraction') && def.recordAs) {
-        const rec = def.recordAs(raw)
-        const recDef = rec ? this.command(rec.type) : undefined
-        if (rec && recDef) {
-          raw = { ...rec, id: raw.id, source: raw.source, tier: recDef.tier }
-          def = recDef
-        }
-      }
-      if (!this.sourcesOf(def).includes(raw.source)) {
-        this.reject(ctx, raw, this.sourceText(def, raw.source), out)
-        continue
-      }
-      const d = def
-      const isConfirmed = confirmed?.cmd === incoming
-      // 萃取：記錄正文已經寫出的結果，只做結構檢查、不擲骰（ADR 0007）
-      const recording = raw.source === 'extraction'
-      let cmd = raw
-      let major: ConfirmationDraft | null = null
-      let ok = true
-      const checks = [
-        ...(d.validate ? [(c: Command) => d.validate!(ctx, c)] : []),
-        ...(!recording && d.plausibility ? [(c: Command) => d.plausibility!(ctx, c)] : []),
-        ...this.rulesFor(raw.type)
-          .filter((r) => !(recording && r.plausibility))
-          .map((r) => (c: Command) => r.check(ctx, c)),
-      ]
-      for (const check of checks) {
-        // 驗證必須是確定的：不能擲骰
-        const r = this.scoped(false, () => check(cmd))
-        if (r.ok) continue
-        if (r.severity === 'clamp' && r.fixed) {
-          cmd = r.fixed
-          continue
-        }
-        if (r.severity === 'ask_player') {
-          major ??= { title: labelOf(d), summary: r.reason }
-          continue
-        }
-        this.reject(ctx, cmd, `${labelOf(d)}：${r.reason}`, out)
-        ok = false
-        break
-      }
-      if (!ok) continue
-      if (!isConfirmed && d.confirm) {
-        const draft = this.scoped(false, () => d.confirm!(ctx, cmd))
-        if (draft) major = draft
-      }
-      if (major && !isConfirmed) {
-        // 玩家自主權（ADR 0008）
-        if (cmd.source === 'extraction') {
-          this.holdDecision(ctx, major.title, cmd)
-          continue
-        }
-        if (cmd.source === 'intent' && cmd.ask) {
-          this.request(ctx, cmd, major, out)
-          continue
-        }
-        if (cmd.source !== 'ui' && cmd.source !== 'intent') {
-          this.reject(ctx, cmd, `${major.title}：主角的重大決定要等玩家開口`, out)
-          continue
-        }
-        // 玩家自己的話（或介面按鈕）就是確認：之前問過同一件事的請求一起結束
-        const asked = ctx.state.pending.find((p) => p.command.type === cmd.type && sameParams(p.command.params, cmd.params))
-        if (asked) this.withCause({ commandId: cmd.id, source: cmd.source }, () => ctx.emit('confirmed', { requestId: asked.id, title: asked.title }))
-      }
-      const source = isConfirmed ? confirmed!.source : cmd.source
-      try {
-        this.withCause({ commandId: cmd.id, source }, () => this.scoped(!recording, () => d.resolve(ctx, cmd, out)))
-      } catch (err) {
-        if (!(recording && err instanceof RollError)) throw err
-        // 萃取的指令擲骰：結果要在寫正文之前判定，正文寫的結果不記錄（模組應該把這個行動標成 judged）
-        this.reject(ctx, cmd, `${labelOf(d)}：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄`, out)
+    for (const incoming of cmds) this.judge(ctx, out, () => this.runOne(ctx, incoming, out, confirmed))
+  }
+
+  private runOne(ctx: ModuleContext, incoming: Command, out: Resolution, confirmed: { cmd: Command; source: CommandSource } | null): void {
+    let raw = incoming
+    let def = this.command(raw.type)
+    if (!def) {
+      this.reject(ctx, raw, '遊戲裡沒有對應的規則', out)
+      return
+    }
+    // 萃取送來判定類的行動（例：move）：改用它的記錄方式（例：arrive）
+    if (raw.source === 'extraction' && !this.sourcesOf(def).includes('extraction') && def.recordAs) {
+      const rec = def.recordAs(raw)
+      const recDef = rec ? this.command(rec.type) : undefined
+      if (rec && recDef) {
+        raw = { ...rec, id: raw.id, source: raw.source, tier: recDef.tier }
+        def = recDef
       }
     }
+    if (!this.sourcesOf(def).includes(raw.source)) {
+      this.reject(ctx, raw, this.sourceText(def, raw.source), out)
+      return
+    }
+    const d = def
+    // 場景模式：只在模式中可用的指令、模式限制的指令（ADR 0014）
+    const sceneWhy = this.sceneBlock(d, raw.source, ctx.state.scene)
+    if (sceneWhy) {
+      this.reject(ctx, raw, `${labelOf(d)}：${sceneWhy}`, out)
+      return
+    }
+    const isConfirmed = confirmed?.cmd === incoming
+    // 萃取：記錄正文已經寫出的結果，只做結構檢查、不擲骰（ADR 0007）
+    const recording = raw.source === 'extraction'
+    let cmd = raw
+    let major: ConfirmationDraft | null = null
+    const checks = [
+      ...(d.validate ? [(c: Command) => d.validate!(ctx, c)] : []),
+      ...(!recording && d.plausibility ? [(c: Command) => d.plausibility!(ctx, c)] : []),
+      ...this.rulesFor(raw.type)
+        .filter((r) => !(recording && r.plausibility))
+        .map((r) => (c: Command) => r.check(ctx, c)),
+    ]
+    for (const check of checks) {
+      // 驗證必須是確定的：不能擲骰
+      const r = this.scoped('read', () => check(cmd))
+      if (r.ok) continue
+      if (r.severity === 'clamp' && r.fixed) {
+        cmd = r.fixed
+        continue
+      }
+      if (r.severity === 'ask_player') {
+        major ??= { title: labelOf(d), summary: r.reason }
+        continue
+      }
+      this.reject(ctx, cmd, `${labelOf(d)}：${r.reason}`, out)
+      return
+    }
+    if (!isConfirmed && d.confirm) {
+      const draft = this.scoped('read', () => d.confirm!(ctx, cmd))
+      if (draft) major = draft
+    }
+    if (major && !isConfirmed) {
+      // 玩家自主權（ADR 0008）
+      if (cmd.source === 'extraction') {
+        this.holdDecision(ctx, major.title, cmd)
+        return
+      }
+      // 後續指令（ADR 0012）：玩家自己的操作或話引起的，先問玩家；其他（tick、萃取引起的）拒絕
+      if (cmd.parentCommandId !== undefined) {
+        if (this.chain === 'ui' || this.chain === 'intent') this.request(ctx, cmd, major, out)
+        else this.reject(ctx, cmd, `${major.title}：主角的重大決定要等玩家開口`, out)
+        return
+      }
+      if (cmd.source === 'intent' && cmd.ask) {
+        this.request(ctx, cmd, major, out)
+        return
+      }
+      if (cmd.source !== 'ui' && cmd.source !== 'intent') {
+        this.reject(ctx, cmd, `${major.title}：主角的重大決定要等玩家開口`, out)
+        return
+      }
+      // 玩家自己的話（或介面按鈕）就是確認：之前問過同一件事的請求一起結束
+      const asked = ctx.state.pending.find((p) => p.command.type === cmd.type && sameParams(p.command.params, cmd.params))
+      if (asked) this.withCause({ commandId: cmd.id, source: cmd.source }, () => ctx.emit('confirmed', { requestId: asked.id, title: asked.title }))
+    }
+    const source = isConfirmed ? confirmed!.source : cmd.source
+    try {
+      this.withActor(this.handlers.get(d.type)?.module, () =>
+        this.withCause({ commandId: cmd.id, source }, () => this.scoped(recording ? 'record' : 'judge', () => d.resolve(ctx, cmd, out))),
+      )
+    } catch (err) {
+      // 不能進入或結束場景模式（例：要玩家開口的模式由系統提出）：這個指令被拒絕
+      if (err instanceof SceneError) this.reject(ctx, cmd, `${labelOf(d)}：${err.message}`, out)
+      // 萃取的指令擲骰：結果要在寫正文之前判定，正文寫的結果不記錄（模組應該把這個行動標成 judged）
+      else if (recording && err instanceof RollError) this.reject(ctx, cmd, `${labelOf(d)}：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄`, out)
+      else throw err
+    }
+  }
+
+  /** 送後續指令（ModuleContext.dispatch，ADR 0012）：排進佇列，這一步判定完之後執行 */
+  private dispatch(s: Scope, type: string, params: Record<string, unknown>): void {
+    if (this.phase === 'read') throw new KernelError('後續指令只能在判定裡送出：指令的 resolve、declined、tick 的 run、事件訂閱、場景模式的 turn')
+    const st = s.state
+    const f = this.follows
+    if (f.state !== st || f.seq !== st.nextSeq) this.follows = { state: st, seq: st.nextSeq, n: 0 }
+    const n = this.follows.n++
+    const cmd: Command = {
+      id: `f${st.nextSeq}${n ? `_${n}` : ''}`,
+      type,
+      params: structuredClone(params),
+      source: 'system',
+      tier: this.command(type)?.tier ?? 1,
+      parentCommandId: this.cause?.commandId ?? '',
+      ...(this.actor ? { by: this.actor } : {}),
+    }
+    this.queue.push({ kind: 'command', cmd, gen: this.gen, ...((this.chain ?? this.cause?.source) ? { root: this.chain ?? this.cause?.source } : {}) })
+  }
+
+  // ---- 場景模式（01 章 §7、ADR 0014） ----
+
+  /** 登錄的場景模式 */
+  sceneMode(mode: string): SceneModeDef | undefined {
+    return this.modes.get(mode)?.def
+  }
+
+  /** 場景模式的名稱（給人看）；一般正文、沒有登錄的模式也有名字 */
+  sceneLabel(mode: string | undefined): string {
+    if (!mode || mode === NARRATIVE_MODE) return NARRATIVE_LABEL
+    return this.modes.get(mode)?.def.label ?? mode
+  }
+
+  /**
+   * 這個指令在目前的場景模式下能不能用；不能時回傳理由（不含行動名稱）。
+   * 只在模式中可用的指令（scenes）所有來源都看；模式的指令清單（SceneModeDef.commands）不限制系統的後續指令與 kernel 內建的指令
+   */
+  private sceneBlock(d: CommandHandler, source: CommandSource, scene: ActiveScene | undefined): string | null {
+    if (d.scenes) {
+      if (!scene) return '現在沒有進行中的場景'
+      if (Array.isArray(d.scenes) && !d.scenes.includes(scene.mode)) return `現在不在${d.scenes.map((m) => this.sceneLabel(m)).join('或')}裡`
+    }
+    const allowed = scene ? this.modes.get(scene.mode)?.def.commands : undefined
+    if (allowed && source !== 'system' && !ALWAYS_COMMANDS.has(d.type) && !allowed.includes(d.type)) return `${this.sceneLabel(scene!.mode)}中不能這樣做`
+    return null
+  }
+
+  /** 能不能進入 mode（省略：能不能結束進行中的模式）；不能時回傳給人看的理由 */
+  sceneBlocked(state: GameState, mode: string | undefined, source: CommandSource | undefined): string | null {
+    if (source === 'extraction') return '場景的開始與結束要在寫正文之前決定，正文寫的不算'
+    if (mode === undefined) return state.scene ? null : '現在沒有進行中的場景'
+    const def = this.modes.get(mode)?.def
+    if (!def) return '遊戲裡沒有這種場景'
+    if (state.scene?.mode === mode) return `已經在${def.label}裡了`
+    const byPlayer = source === 'ui' || source === 'intent'
+    if ((def.enter ?? 'player') === 'player' && !byPlayer) return `進入${def.label}要等玩家開口`
+    return null
+  }
+
+  private enterScene(s: Scope, mode: string, participants: string[]): void {
+    if (this.phase === 'read') throw new KernelError('場景模式只能在判定裡進入或結束')
+    const why = this.sceneBlocked(s.state, mode, this.cause?.source)
+    if (why) throw new SceneError(why)
+    const def = this.modes.get(mode)!.def
+    if (s.state.scene) this.exitScene(s, `換成${def.label}`)
+    const scene: ActiveScene = { mode, turn: s.state.turn, since: s.state.time, participants: [...new Set(participants.map(String).filter(Boolean))] }
+    this.emit(s, 'scene_started', { scene, label: def.label })
+  }
+
+  private exitScene(s: Scope, reason?: string): void {
+    if (this.phase === 'read') throw new KernelError('場景模式只能在判定裡進入或結束')
+    const cur = s.state.scene
+    if (!cur) return
+    const why = this.sceneBlocked(s.state, undefined, this.cause?.source)
+    if (why) throw new SceneError(why)
+    const text = String(reason ?? '').trim()
+    this.emit(s, 'scene_ended', { scene: cur, label: this.sceneLabel(cur.mode), ...(text ? { reason: text } : {}) })
+  }
+
+  /**
+   * 場景模式的每一輪（SceneModeDef.turn）：這一輪開始時已經在 before 這個模式裡、指令判定完仍在時執行。
+   * 管線（resolveCommands）在指令之後、環境時間與 tick 之前呼叫
+   */
+  sceneTurn(ctx: ModuleContext, before: ActiveScene | undefined, out: Resolution): void {
+    const cur = ctx.state.scene
+    if (!before || !cur || cur.mode !== before.mode || cur.turn !== before.turn || cur.since !== before.since) return
+    const m = this.modes.get(cur.mode)
+    if (!m?.def.turn) return
+    this.withCause({ source: 'system' }, () => this.judge(ctx, out, () => this.withActor(m.module, () => this.scoped('judge', () => m.def.turn!(ctx, out)))))
+  }
+
+  // ---- 地點動作（ADR 0013） ----
+
+  /**
+   * 目前可以顯示的動作按鈕：地點列了的（at: listed）、顯示條件成立、場景模式允許的；
+   * 不能按的附上理由（模組的 blocked，或用指令的驗證試算）。只讀狀態
+   */
+  actions(ctx: ModuleContext): ActionView[] {
+    return this.scoped('read', () => {
+      const here = ctx.query<LocationDef>('core.space.find', ctx.state.locationId) ?? ctx.world.locations[ctx.state.locationId]
+      const out: ActionView[] = []
+      for (const { module, def } of this.actionDefs) {
+        if (def.at === 'listed' && !(here?.actions ?? []).includes(def.id)) continue
+        if (def.when && !def.when(ctx)) continue
+        const h = this.command(def.command)!
+        if (this.sceneBlock(h, 'ui', ctx.state.scene)) continue
+        const params = typeof def.params === 'function' ? def.params(ctx) : structuredClone(def.params ?? {})
+        const label = typeof def.label === 'function' ? def.label(ctx) : def.label
+        const hint = typeof def.hint === 'function' ? def.hint(ctx) : def.hint
+        const cmd: Command = { id: `action:${def.id}`, type: def.command, params, source: 'ui', tier: h.tier }
+        const disabled = def.blocked ? def.blocked(ctx) : this.dryRun(ctx, h, cmd)
+        out.push({ id: def.id, module, label, ...(hint ? { hint } : {}), ...(def.icon ? { icon: def.icon } : {}), command: { type: def.command, params }, ...(disabled ? { disabled } : {}) })
+      }
+      return out
+    })
+  }
+
+  /** 試算一個介面指令的驗證（不執行、不產生事件）：被拒絕時回傳理由 */
+  private dryRun(ctx: ModuleContext, d: CommandHandler, raw: Command): string | null {
+    let cmd = raw
+    const checks = [
+      ...(d.validate ? [(c: Command) => d.validate!(ctx, c)] : []),
+      ...(d.plausibility ? [(c: Command) => d.plausibility!(ctx, c)] : []),
+      ...this.rulesFor(d.type).map((r) => (c: Command) => r.check(ctx, c)),
+    ]
+    for (const check of checks) {
+      const r = check(cmd)
+      if (r.ok || r.severity === 'ask_player') continue
+      if (r.severity === 'clamp' && r.fixed) {
+        cmd = r.fixed
+        continue
+      }
+      return r.reason
+    }
+    return null
   }
 
   /** 來源不對時給人看的理由（不出現指令 id 與來源名稱） */
@@ -488,7 +824,7 @@ export class Kernel {
     if (ctx.state.events.some((x) => x.type === 'undone' && x.payload.eventId === e.id)) return '已經撤銷過了'
     const def = this.eventDef(e.type)
     if (!def?.undo) return '這種變化不能撤銷'
-    if (def.canUndo && !this.scoped(false, () => def.canUndo!(ctx, e))) return '這個變化現在不能撤銷'
+    if (def.canUndo && !this.scoped('read', () => def.canUndo!(ctx, e))) return '這個變化現在不能撤銷'
     return null
   }
 
@@ -552,7 +888,9 @@ export class Kernel {
       month: () => periodIndex(cal, span.to, 'month') > periodIndex(cal, span.from, 'month'),
     }
     this.withCause({ source: 'system' }, () => {
-      for (const t of this.ticks) if (due[t.interval]()) this.scoped(true, () => t.run(ctx, span, out))
+      // 每一個 tick 是判定的一個步驟：跑完之後執行它引起的訂閱與後續指令（ADR 0012）
+      for (const t of this.ticks)
+        if (due[t.interval]()) this.judge(ctx, out, () => this.withActor(this.tickOwner.get(t), () => this.scoped('judge', () => t.run(ctx, span, out))))
     })
     out.events.push(...ctx.state.events.slice(before))
     return out
@@ -562,9 +900,12 @@ export class Kernel {
 
   promptFragments(ctx: ModuleContext, task: TaskId, placement: PromptFragment['placement']): { id: string; title: string; text: string }[] {
     const out: { id: string; title: string; text: string }[] = []
+    const mode = ctx.state.scene?.mode
     for (const f of this.fragments) {
       if (f.placement !== placement || !(f.tasks ?? ['narration']).includes(task)) continue
-      const text = this.scoped(false, () => f.render(ctx))
+      // 場景模式的片段只在那個模式中注入（ADR 0014）
+      if (f.mode && f.mode !== mode) continue
+      const text = this.scoped('read', () => f.render(ctx))
       if (text && text.trim()) out.push({ id: `mod:${f.id}`, title: f.title, text })
     }
     return out
@@ -577,7 +918,7 @@ export class Kernel {
   status(ctx: ModuleContext): { id: string; title: string; icon?: string; items: StatusItem[] }[] {
     const out: { id: string; title: string; icon?: string; items: StatusItem[] }[] = []
     for (const g of this.groups) {
-      const items = this.scoped(false, () => g.render(ctx))
+      const items = this.scoped('read', () => g.render(ctx))
       if (items && items.length) out.push({ id: g.id, title: g.title, ...(g.icon ? { icon: g.icon } : {}), items })
     }
     return out
@@ -585,7 +926,7 @@ export class Kernel {
 
   // ---- 內建模組 ----
 
-  /** 主角的重大決定與確認請求、被拒絕的嘗試、撤銷：任何世界觀都需要，由 kernel 自己擁有 */
+  /** 主角的重大決定與確認請求、被拒絕的嘗試、撤銷、場景模式的進出：任何世界觀都需要，由 kernel 自己擁有 */
   private builtin(): GameModule {
     const k = this
     const requestOf = (e: GameEvent) => e.payload.request as ConfirmationRequest
@@ -596,7 +937,7 @@ export class Kernel {
       id: KERNEL_MODULE_ID,
       name: '核心機制',
       tier: 'core',
-      chapter: '01 章 §3.4、§3.6、§4.4',
+      chapter: '01 章 §3.4、§3.6、§4.4、§7',
       events: {
         confirmation_requested: {
           reduce: (state, e) => void state.pending.push(structuredClone(requestOf(e))),
@@ -611,6 +952,20 @@ export class Kernel {
         decision_unrecorded: { reduce: () => {}, summary: (e) => `正文寫了主角的重大決定，未記錄：${String(e.payload.text)}`, icon: 'hand' },
         command_rejected: { reduce: () => {}, summary: (e) => String(e.payload.text), icon: 'warning' },
         undone: { reduce: () => {} },
+        /** 進入場景模式：{ scene: ActiveScene, label }（ADR 0014）。引擎判定或玩家的決定，不能撤銷 */
+        scene_started: {
+          reduce: (state, e) => void (state.scene = structuredClone(e.payload.scene as ActiveScene)),
+          summary: (e) => `開始：${String(e.payload.label)}`,
+          icon: 'play',
+        },
+        /** 結束場景模式：{ scene, label, reason? }（玩家停止、中斷、換成別的模式） */
+        scene_ended: {
+          reduce: (state) => void delete state.scene,
+          summary: (e) => `結束：${String(e.payload.label)}${e.payload.reason ? `（${String(e.payload.reason)}）` : ''}`,
+          icon: 'flag',
+        },
+        /** 事件訂閱或後續指令連鎖太深而停止（ADR 0012）：{ subscription?, module?, event?, type?, command?, by?, gen }。除錯用，不顯示 */
+        subscription_halted: { reduce: () => {}, hidden: true },
       },
       commands: [
         {
@@ -637,8 +992,27 @@ export class Kernel {
               ctx.emit('declined', { requestId: req.id, title: req.title, command: req.command })
               out.facts.push(`玩家拒絕：${req.title}`)
               const def = k.command(req.command.type)
-              if (def?.declined) k.withCause({ commandId: req.command.id, source: cmd.source }, () => k.scoped(true, () => def.declined!(ctx, req.command, out)))
+              if (def?.declined)
+                k.withActor(k.handlers.get(req.command.type)?.module, () =>
+                  k.withCause({ commandId: req.command.id, source: cmd.source }, () => k.scoped('judge', () => def.declined!(ctx, req.command, out))),
+                )
             }
+          },
+        },
+        {
+          // 結束進行中的場景模式（ADR 0014）：主角的叫停一律被尊重（17 章 §5.1）；引擎的中斷也可以。正文寫的不算
+          type: 'end_scene',
+          tier: 1,
+          description: '結束進行中的場景（玩家說要停下來、離開、結束）',
+          label: '結束場景',
+          params: { reason: '一句原因（可省略）' },
+          sources: ['ui', 'intent', 'system', 'director'],
+          // 場景的開始與結束在寫正文之前決定：正文寫的「結束」不算（萃取送來時拒絕）
+          judged: true,
+          scenes: true,
+          resolve(ctx, cmd) {
+            const reason = String(cmd.params.reason ?? '').trim()
+            ctx.scene.exit(reason || (cmd.source === 'ui' || cmd.source === 'intent' ? '玩家停止' : ''))
           },
         },
         {
@@ -659,6 +1033,34 @@ export class Kernel {
               k.eventDef(e.type)!.undo!(ctx, e)
               ctx.emit('undone', { eventId: e.id })
             })
+          },
+        },
+      ],
+      actions: [
+        {
+          // 場景模式中常駐的「結束」按鈕（17 章 §5.1）
+          id: 'end_scene',
+          label: (ctx) => `結束${k.sceneLabel(ctx.state.scene?.mode)}`,
+          command: 'end_scene',
+          icon: 'flag',
+          order: 1000,
+        },
+      ],
+      status: [
+        {
+          // 進行中的場景模式（一般正文時不顯示）；模式自己的數值由登錄它的模組另外顯示
+          id: 'scene',
+          title: '場景',
+          icon: 'play',
+          order: 5,
+          render(ctx) {
+            const sc = ctx.state.scene
+            if (!sc) return null
+            const who = sc.participants.map((id) => ctx.query<string>('core.people.label', id) ?? id)
+            return [
+              { label: '模式', text: k.sceneLabel(sc.mode), hint: `從第 ${sc.turn} 輪開始，已經 ${formatDuration(Math.max(0, ctx.state.time - sc.since))}` },
+              ...(who.length ? [{ label: '參與', text: who.join('、') }] : []),
+            ]
           },
         },
       ],

@@ -58,6 +58,14 @@
 2. 設定裡新增「章節摘要」的 AI 路由（`summarization`）。
 3. 設計書照 ADR 0010 改：00、02、附錄 C 已改（2026-12-16）；01 章等 M1 最後三項的架構師改完 01 再改，屆時一併：核對 03 章 NpcState 的 facts／notes、02 章引用的 01 章節號、術語表補 `summarization` 與記憶掛點（MemoryHook）。
 
+### M1-subscribe、actions、scene ＋ 同名與年齡（2026-12-16）
+
+- ADR 0012 事件訂閱與後續指令（深度上限 4）、0013 地點動作（按鈕，不經意圖解析）、0014 場景模式（一次一個，玩家隨時能結束）、0015 新人物的名字與年齡（同名提醒、年齡自動 18）。
+- 設計書 01 §4.2、04 §6.4、16 §1.2、01 §3.4 已修。
+- engine 216 過、typecheck 過，ui build 過。
+- 紅（預期）：ui 的 entities.spec D（「缺少年齡」那一行不再出現），等 M1-names-ages-ui。
+- 介面工單：M1-actions-ui → M1-scene-ui，M1-names-ages-ui。
+
 ### 下一步
 
 - lic-ui 依序做四張 ui 工單。

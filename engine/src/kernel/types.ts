@@ -5,11 +5,12 @@
 // - common：題材模組，同題材（現代都市生活）的世界可以直接沿用。在 engine/src/modules/common。
 // - world：世界觀專屬模組。在 engine/src/worlds/<世界>/modules。
 //
-// 模組之間不直接 import：要別的模組的資料，用 ctx.query；要回應別的模組的變化，用事件與 tick。
+// 模組之間不直接 import：要別的模組的資料，用 ctx.query；要回應別的模組的變化，用事件訂閱（subscribe）與 tick；
+// 要別的模組做事，送後續指令（ctx.dispatch，走同一條匯流排與驗證；ADR 0012）。
 
 import type { GameState } from '../core/state'
 import type { Rng } from '../core/rng'
-import type { Command, CommandSource, ConfirmationRequest, GameEvent, GameTime } from '../core/types'
+import type { ActiveScene, Command, CommandSource, ConfirmationRequest, GameEvent, GameTime } from '../core/types'
 import type { TaskId } from '../prompts/types'
 import type { World } from '../world/types'
 
@@ -41,6 +42,17 @@ export interface ModuleContext {
    *   萃取的指令裡擲骰時，那個指令不記錄（變成被拒絕的一行）。
    */
   readonly rng: Rng
+  /**
+   * 後續指令（01 章 §3.5 followUps、ADR 0012）：送一個指令給別的模組（例：組織把班表排進行事曆 → add_calendar_entry）。
+   * - 只能在判定裡用：指令的 resolve、declined、tick 的 run、事件訂閱的 run、場景模式的 turn。
+   * - 指令先排隊，等這一步（觸發它的指令、tick 或訂閱）判定完才執行；走同一條匯流排與驗證（來源檢查、validate、
+   *   合理性、驗證規則），來源一律是 system。kernel 填上 parentCommandId 與 by（送出的模組 id）。
+   * - 後續指令是主角的重大決定時：這一串是玩家自己的操作或話（介面、意圖解析）引起的 → 先問玩家（確認請求）；
+   *   否則拒絕（系統可以施壓，不能替玩家決定）。
+   */
+  dispatch(type: string, params?: Record<string, unknown>): void
+  /** 場景模式（01 章 §7、ADR 0014）：目前的模式、進入與結束 */
+  readonly scene: SceneControl
 }
 
 // ---- 指令與驗證（01 章 §3） ----
@@ -132,6 +144,11 @@ export interface CommandHandler {
   confirm?(ctx: ModuleContext, cmd: Command): ConfirmationDraft | null
   /** 玩家拒絕確認請求時的後果（01 章 §3.6，例：工作室調冷門時段）：發事件、寫事實到 out.facts。沒有回答（作廢）不呼叫 */
   declined?(ctx: ModuleContext, cmd: Command, out: Resolution): void
+  /**
+   * 只在場景模式中可用（01 章 §7 availableCommands、ADR 0014）：true＝任何模式中（一般正文不行），陣列＝這些模式中。
+   * 不在那些模式時拒絕，也不列給 AI、不顯示成按鈕。例：親密場景的行動、kernel 的 end_scene
+   */
+  scenes?: true | string[]
   /** 執行：發事件、寫事實到 out.facts */
   resolve(ctx: ModuleContext, cmd: Command, out: Resolution): void
 }
@@ -147,6 +164,130 @@ export interface ValidationRule {
    */
   plausibility?: boolean
   check(ctx: ModuleContext, cmd: Command): ValidationResult
+}
+
+// ---- 事件訂閱（01 章 §6、ADR 0012） ----
+
+/**
+ * 聽別的模組的事件（不直接 import），用來觸發後續事件（01 章 §3.5）。例：合約簽下 → 排第一次上工進行事曆；
+ * 行事曆的行程結束 → 排它的模組判斷有沒有到。
+ * - 執行的時間：觸發它的那一步（一個指令、一個 tick、管線直接寫入的一批事件）判定完之後，依事件發生的順序。
+ * - 可以：發自己的事件（ctx.emit）、送後續指令（ctx.dispatch）、擲骰（ctx.rng，結果寫進事件 payload）、寫事實與鉤子到 out。
+ *   產生的事件記在 system 帳上（引擎判定，不能撤銷），causedBy 沿用觸發事件的。
+ * - 只在判定時執行：重播與讀檔直接套用日誌裡的事件，不再執行訂閱，所以重播一致。
+ * - 連鎖有上限（SUBSCRIPTION_DEPTH_MAX 代）：超過的不執行，記一筆隱藏的 subscription_halted。
+ * - 撤銷也是事件（反向事件）：要跟著撤銷的後續處理，訂閱反向事件。
+ */
+export interface EventSubscription {
+  id: string
+  /** 要聽的事件型別 */
+  events: string[]
+  run(ctx: ModuleContext, e: GameEvent, out: Resolution): void
+}
+
+// ---- 地點動作（01 章 §3.2、§6；04 章 §3.1；ADR 0013） ----
+
+/**
+ * 介面上的一個動作按鈕。按下去送一個 L1 指令（來源 ui），不經意圖解析：規則（花多久、扣多少精力、擲骰）寫在指令的 resolve，
+ * 這裡只描述按鈕。顯示條件與灰掉的理由由引擎算好（Kernel.actions），介面照樣畫。
+ */
+export interface ActionDef {
+  /** 整個遊戲唯一（世界包地點的 actions 用它） */
+  id: string
+  /** 按鈕上的字（給人看），例：休息、上班 */
+  label: string | ((ctx: ModuleContext) => string)
+  /** 按下去送的指令 type（必須開放給介面：L1，sources 含 ui） */
+  command: string
+  /** 指令參數：固定值，或依狀態算出 */
+  params?: Record<string, unknown> | ((ctx: ModuleContext) => Record<string, unknown>)
+  /** 說明（滑鼠移上去、長按），例：「花 2 小時，精力 −15」 */
+  hint?: string | ((ctx: ModuleContext) => string | null)
+  /** 介面 GameIcon 的名稱 */
+  icon?: string
+  /** 小的在前；預設 100 */
+  order?: number
+  /**
+   * 在哪裡出現：
+   * - anywhere（預設）：只看 when
+   * - listed：目前地點的定義（世界包的 LocationDef.actions）列了這個動作的 id 才出現（04 章 §3.1 Location.actions）
+   */
+  at?: 'anywhere' | 'listed'
+  /** 顯示條件：回傳 false 不顯示（例：只在工作地點、上班時段、某個模組的狀態） */
+  when?(ctx: ModuleContext): boolean
+  /**
+   * 能不能按：回傳給人看的理由（例：「精力不夠」）時按鈕灰掉並顯示理由；null 可以按。
+   * 省略時由引擎用指令的驗證試算（validate、合理性、驗證規則），被拒絕就用那個理由。
+   */
+  blocked?(ctx: ModuleContext): string | null
+}
+
+/** 介面拿到的一個按鈕（Kernel.actions 整理好；文字都是給人看的完整句子） */
+export interface ActionView {
+  id: string
+  /** 登錄它的模組 */
+  module: string
+  label: string
+  hint?: string
+  icon?: string
+  /** 按下去送的指令（放進 runTurn 的 commands；或用 pipeline 的 runAction） */
+  command: { type: string; params: Record<string, unknown> }
+  /** 有值時按鈕灰掉，這是理由 */
+  disabled?: string
+}
+
+// ---- 場景模式（01 章 §7、ADR 0014） ----
+
+/**
+ * 一種場景模式（直播、親密場景、手機對話、電梯短場景……），由模組登錄；換一套世界觀照樣用。
+ * 進入與結束由模組在指令的 resolve（或 tick、訂閱）裡呼叫 ctx.scene.enter / exit；kernel 依來源把關（enter）。
+ * 模式自己的資料（數值、回合數）放在登錄它的模組的狀態裡；進入與結束的後續處理（結算）訂閱 scene_started / scene_ended。
+ */
+export interface SceneModeDef {
+  /** 例：intimate、livestream、phone_chat（narrative 保留給一般正文） */
+  id: string
+  /** 給人看的名稱：親密場景、直播 */
+  label: string
+  /**
+   * 誰能讓主角進入這個模式（01 章 §3.6 玩家自主權、ADR 0008）：
+   * - player（預設）：只有玩家的操作與玩家自己的話（介面、意圖解析，或玩家確認後執行的指令）
+   * - engine：引擎也可以（tick、事件訂閱、後續指令、導演）——只用在不涉及主角決定的被動遭遇（電梯偶遇、上班中被打斷）
+   * 萃取（正文寫的）一律不能進入或結束模式。結束：玩家隨時可以（kernel 的 end_scene），引擎的中斷也可以。
+   */
+  enter?: 'player' | 'engine'
+  /**
+   * 這個模式中玩家與 AI 可以用的指令（01 章 §7 availableCommands）；省略時不限制。
+   * 限制介面、意圖解析、萃取與導演的指令（系統的後續指令不受限）；kernel 的回答確認、撤銷、結束場景一律可用。
+   */
+  commands?: string[]
+  /** 只在這個模式中注入的 prompt 片段（例：親密場景的「不得收尾」、直播的聊天室規則）；格式同 GameModule.prompt */
+  prompt?: PromptFragment[]
+  /** 正文篇幅（覆寫提示詞組的 {{minLength}}–{{maxLength}}），例：電梯短場景 100–300 */
+  length?: { min: number; max: number }
+  /**
+   * 在模式中的每一輪：這一輪開始時已經在這個模式裡、指令判定完仍在時，指令判定完之後執行一次（引擎判定，可以擲骰；
+   * 例：親密場景一回合 10 分鐘、結算數值、中斷檢定；電梯短場景一輪後結束）。之後才補環境時間與跑 tick
+   */
+  turn?(ctx: ModuleContext, out: Resolution): void
+}
+
+/** ModuleContext.scene */
+export interface SceneControl {
+  /** 進行中的模式；一般正文時是 null */
+  readonly current: ActiveScene | null
+  /** 登錄的模式 */
+  def(mode: string): SceneModeDef | undefined
+  /**
+   * 現在能不能進入 mode（省略 mode：能不能結束進行中的模式）；不能時回傳給人看的理由。
+   * source 省略時用目前的指令來源。模組可以在 validate 裡先檢查（cmd.source），免得 resolve 到一半被拒絕
+   */
+  blocked(mode?: string, source?: CommandSource): string | null
+  /**
+   * 進入模式（只能在判定裡）。已經在別的模式裡時先結束那一個。participants：主角以外的參與者（人物 id）。
+   * 不允許時丟出 SceneError，kernel 把那一個指令改成被拒絕的一行——所以先呼叫 enter，再發自己的事件。
+   */
+  enter(mode: string, opts?: { participants?: string[] }): void
+  /** 結束進行中的模式；reason 是給人看的一句（玩家停止、有人敲門……）。沒有在模式裡時不做事 */
+  exit(reason?: string): void
 }
 
 // ---- 時間推進 ----
@@ -271,7 +412,7 @@ export interface ChangeLine {
  * - enum：只能是 options 之一；不是時必填的拒絕、選填的略過
  * - ref：另一種實體（kind）的 id、名字或別名，存成 id；找不到時必填的拒絕、選填的略過
  * - list：文字清單，最多 max 項、每項最多 itemMax 字
- * - age：年齡，由 core/validate.ts 的 checkAge 把關（16 章 §1）：缺少或不合格一律拒絕，不夾值、不補預設值
+ * - age：年齡，由 core/validate.ts 把關（16 章 §1）：照寫的整數；缺少、看不懂或未滿 18 時是 18（adultAge，ADR 0015）。存進狀態的一定通過 checkAge
  */
 export type EntityField =
   | { type: 'text'; label: string; required?: boolean; max: number }
@@ -377,6 +518,12 @@ export interface GameModule<S = unknown> {
   entities?: EntityKind[]
   /** 公開的查詢，別的模組以「模組 id.名稱」呼叫 */
   queries?: Record<string, QueryFn>
+  /** 聽別的模組的事件（ADR 0012） */
+  subscribe?: EventSubscription[]
+  /** 介面上的動作按鈕（ADR 0013）；動作 id 整個遊戲唯一 */
+  actions?: ActionDef[]
+  /** 這個模組登錄的場景模式（ADR 0014）；一種模式只能有一個擁有者 */
+  scenes?: SceneModeDef[]
 }
 
 /** 一套世界觀：內建的世界包資料 + 要載入的題材模組與世界觀模組（核心模組一律載入）。 */

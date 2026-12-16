@@ -1,9 +1,12 @@
 // 測試用的模組（測試基礎建設，dev/test-harness.md）：用到 kernel 每一個掛點的最小模組。
 // engine 的測試與 ui 的 e2e 測試模式共用；不在任何 WorldDefinition 裡，正式遊戲不會載入。
 // 寫新模組時可以照抄：事件定義（摘要、圖示、撤銷）、L1 / L2 指令、驗證與夾值、主角的重大決定（confirm）與拒絕的後果、
-// 判定類的行動（judged：擲骰，萃取不能用）、亂數（擲骰的結果寫進事件 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢。
+// 判定類的行動（judged：擲骰，萃取不能用）、亂數（擲骰的結果寫進事件 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢、
+// 地點動作的按鈕（actions，ADR 0013）。
+// 另外兩個不在 FIXTURE_MODULES 的範例：事件訂閱與後續指令（scheduleFixture，ADR 0012）、場景模式（sceneFixture，ADR 0014）。
 
-import type { GameModule } from '../kernel'
+import type { GameModule, ModuleContext } from '../kernel'
+import { dayNumberOf, dayStart } from '../kernel'
 
 export interface EnergyFixtureState {
   energy: number
@@ -12,6 +15,8 @@ export interface EnergyFixtureState {
   declined: number
   /** 上一次碰運氣擲出的點數（0：還沒擲過） */
   lastRoll: number
+  /** 上一次上班結束的遊戲時間（-1：還沒上過班；舊的測試存檔沒有） */
+  lastWork?: number
 }
 
 export const ENERGY_FIXTURE_ID = 'test.energy'
@@ -20,13 +25,17 @@ const slice = (state: { modules: Record<string, unknown> }) => state.modules[ENE
 /** 事件摘要與判定事實共用同一句 */
 const luckText = (p: Record<string, unknown>) => `碰運氣：擲出 ${Number(p.roll)}（${p.success ? '成功' : '失敗'}）`
 const clamp = (v: number) => Math.max(0, Math.min(100, v))
+/** 上一次班花的時間與精力 */
+export const WORK_MINUTES = 120
+export const WORK_COST = 15
+const energyOf = (ctx: ModuleContext) => ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)!.energy
 
 export const energyFixture: GameModule<EnergyFixtureState> = {
   id: ENERGY_FIXTURE_ID,
   name: '精力（測試）',
   tier: 'common',
   dependencies: ['core.time'],
-  initState: () => ({ energy: 80, signed: false, declined: 0, lastRoll: 0 }),
+  initState: () => ({ energy: 80, signed: false, declined: 0, lastRoll: 0, lastWork: -1 }),
   events: {
     // payload 的 delta 是實際的變化量（resolve 先夾好值），撤銷時反向就能精確還原
     energy_changed: {
@@ -47,6 +56,12 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
       reduce: (state) => void (slice(state).declined += 1),
       summary: () => '對方記下你拒絕了',
       icon: 'frown',
+    },
+    // 上班（引擎判定的結果，不寫 undo）：{ end }
+    worked: {
+      reduce: (state, e) => void (slice(state).lastWork = Number(e.payload.end)),
+      summary: () => '上了一段班',
+      icon: 'briefcase',
     },
     // 擲骰的結果寫在 payload：reducer 只讀 payload，重播不擲骰（ADR 0005）。引擎判定的結果，不寫 undo
     luck_rolled: {
@@ -84,6 +99,25 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
       resolve(ctx, cmd) {
         const cur = ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)!.energy
         ctx.emit('energy_changed', { delta: clamp(cur + Number(cmd.params.delta)) - cur })
+      },
+    },
+    {
+      // 花時間、扣精力的行動：介面按鈕（actions 的 test.work）與玩家打字（意圖解析）都送它（附錄 C 階段 1 的驗證）
+      type: 'work',
+      tier: 1,
+      label: '上班',
+      description: `上班（花 ${WORK_MINUTES / 60} 小時，精力 −${WORK_COST}）`,
+      params: {},
+      // 花多久由引擎決定：萃取不能用（正文寫的上班，萃取用 modify_energy、advance_time 照正文記錄）
+      judged: true,
+      // 合不合理（寫正文之前）：精力不夠就不能上班。按鈕灰掉的理由也是這一句（ADR 0013）
+      plausibility: (ctx) => (energyOf(ctx) < WORK_COST ? { ok: false, severity: 'reject', reason: '精力不夠' } : { ok: true }),
+      resolve(ctx, _cmd, out) {
+        ctx.emit('time_advanced', { minutes: WORK_MINUTES })
+        const cur = energyOf(ctx)
+        ctx.emit('energy_changed', { delta: clamp(cur - WORK_COST) - cur })
+        ctx.emit('worked', { end: ctx.state.time })
+        out.facts.push(`上了 ${WORK_MINUTES / 60} 小時的班`)
       },
     },
     {
@@ -137,11 +171,239 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
   prompt: [{ id: 'energy', title: '精力', placement: 'state', tasks: ['narration'], render: (ctx) => `精力 ${ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)?.energy}` }],
   extraction: [{ id: 'energy', text: '主角明顯變累或恢復精神時，用 modify_energy 記下' }],
   status: [{ id: 'energy', title: '身體', render: (ctx) => [{ label: '精力', kind: 'meter', value: ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)!.energy, max: 100 }] }],
-  queries: { current: (ctx) => ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)?.energy },
+  queries: {
+    current: (ctx) => ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)?.energy,
+    /** 上一次上班結束的遊戲時間（沒上過班：-1） */
+    lastWork: (ctx) => ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)?.lastWork ?? -1,
+  },
+  // 地點動作（ADR 0013）：按鈕送 L1 指令，不經意圖解析。規則（花多久、扣多少）在指令裡，這裡只描述按鈕
+  actions: [
+    { id: 'test.rest', label: '休息', command: 'rest', icon: 'bed', hint: '休息一小時，精力 +20', order: 10 },
+    {
+      id: 'test.work',
+      label: '上班',
+      command: 'work',
+      icon: 'briefcase',
+      hint: `花 ${WORK_MINUTES / 60} 小時，精力 −${WORK_COST}`,
+      order: 20,
+      // 不寫 blocked：引擎用 work 的合理性檢查試算，精力不夠時灰掉，理由「精力不夠」
+    },
+  ],
 }
 
 /** 測試模式載入的模組 */
 export const FIXTURE_MODULES: GameModule[] = [energyFixture]
+
+// ---- 事件訂閱與後續指令（ADR 0012）：之後的組織排班、帳單、課表照這個寫 ----
+
+export interface ScheduleFixtureState {
+  /** 排過的班：模組自己的鍵 → 班 */
+  shifts: Record<string, { ref: string; title: string; start: number; status: 'scheduled' | 'done' | 'missed' }>
+}
+
+export const SCHEDULE_FIXTURE_ID = 'test.schedule'
+/** 簽約後的第一次上工：隔天 09:00，四小時 */
+export const FIRST_SHIFT = { ref: 'first_shift', title: '第一次上工', hour: 9, minutes: 240 }
+
+type Shift = ScheduleFixtureState['shifts'][string]
+const shiftsOf = (state: { modules: Record<string, unknown> }) => state.modules[SCHEDULE_FIXTURE_ID] as ScheduleFixtureState
+const shiftOf = (p: Record<string, unknown>) => p.shift as Shift
+
+/**
+ * 測試用的排班模組：聽別的模組的事件（不 import 它們），用後續指令排進行事曆，再聽行事曆的結束判定有沒有到。
+ * - 合約簽下（test.energy 的 contract_signed）→ 自己記一筆班（shift_planned）→ 後續指令 add_calendar_entry（ref 是班的鍵）
+ * - 行事曆項目結束（core.calendar 的 calendar_entry_ended，owner 是自己）→ 查上一次上班的時間（test.energy.lastWork）→ 有到／缺席
+ * 不在 FIXTURE_MODULES 裡（介面的測試模式不載入）。
+ */
+export const scheduleFixture: GameModule<ScheduleFixtureState> = {
+  id: SCHEDULE_FIXTURE_ID,
+  name: '排班（測試）',
+  tier: 'common',
+  dependencies: ['core.calendar'],
+  initState: () => ({ shifts: {} }),
+  events: {
+    shift_planned: {
+      reduce: (state, e) => void (shiftsOf(state).shifts[shiftOf(e.payload).ref] = structuredClone(shiftOf(e.payload))),
+      summary: (e) => `排班：${shiftOf(e.payload).title}`,
+      icon: 'briefcase',
+    },
+    /** { ref, attended } */
+    shift_checked: {
+      reduce(state, e) {
+        const sh = shiftsOf(state).shifts[String(e.payload.ref)]
+        if (sh) shiftsOf(state).shifts[sh.ref] = { ...sh, status: e.payload.attended ? 'done' : 'missed' }
+      },
+      summary: (e, ctx) => `${ctx.slice<ScheduleFixtureState>(SCHEDULE_FIXTURE_ID)?.shifts[String(e.payload.ref)]?.title ?? '上工'}：${e.payload.attended ? '有到' : '缺席'}`,
+      icon: 'briefcase',
+    },
+  },
+  subscribe: [
+    {
+      id: 'schedule.on_signed',
+      events: ['contract_signed'],
+      run(ctx) {
+        const start = dayStart(dayNumberOf(ctx.state.time) + 1) + FIRST_SHIFT.hour * 60
+        const shift: Shift = { ref: FIRST_SHIFT.ref, title: FIRST_SHIFT.title, start, status: 'scheduled' }
+        ctx.emit('shift_planned', { shift })
+        // 行事曆屬於別的模組：不直接改它的狀態，送它的指令（走同一條匯流排與驗證）
+        ctx.dispatch('add_calendar_entry', { title: shift.title, start, minutes: FIRST_SHIFT.minutes, remind: 60, ref: shift.ref })
+      },
+    },
+    {
+      id: 'schedule.on_ended',
+      events: ['calendar_entry_ended'],
+      run(ctx, e) {
+        if (e.payload.owner !== SCHEDULE_FIXTURE_ID) return
+        const sh = ctx.slice<ScheduleFixtureState>(SCHEDULE_FIXTURE_ID)?.shifts[String(e.payload.ref)]
+        if (!sh || sh.status !== 'scheduled') return
+        const last = ctx.query<number>('test.energy.lastWork') ?? -1
+        ctx.emit('shift_checked', { ref: sh.ref, attended: last >= sh.start })
+      },
+    },
+  ],
+}
+
+// ---- 場景模式（ADR 0014）：之後的親密場景、直播、手機對話、電梯短場景照這個寫 ----
+
+export interface SceneFixtureState {
+  /** 這一次約會進行到第幾回合 */
+  round: number
+  /** 上一回合擲出的氣氛（1–6） */
+  mood: number
+}
+
+export const SCENE_FIXTURE_ID = 'test.scene'
+/** 約會最多幾回合（之後由引擎結束） */
+export const DATE_ROUNDS = 3
+export const DATE_ROUND_MINUTES = 10
+
+const dateOf = (state: { modules: Record<string, unknown> }) => state.modules[SCENE_FIXTURE_ID] as SceneFixtureState
+
+/**
+ * 測試用的場景模式：
+ * - 約會（test_date，要玩家開口）：start_date（L1）進入；模式中只能用 date_act、wait（和 kernel 的回答確認、撤銷、結束場景）；
+ *   每一輪由模式的 turn 推進 10 分鐘、擲一次氣氛；第 3 回合後引擎結束（「時間到了」）；正文篇幅 300–600；
+ *   模式中的 prompt 片段只在約會中出現。玩家隨時可以按「結束約會」（kernel 的 end_scene）。
+ * - 偶遇（test_encounter，引擎也可以開始）：碰運氣成功（test.energy 的 luck_rolled）時由訂閱進入；下一輪結束。
+ * 不在 FIXTURE_MODULES 裡（介面的測試模式不載入）。
+ */
+export const sceneFixture: GameModule<SceneFixtureState> = {
+  id: SCENE_FIXTURE_ID,
+  name: '場景（測試）',
+  tier: 'common',
+  dependencies: ['core.time', 'core.people'],
+  initState: () => ({ round: 0, mood: 0 }),
+  scenes: [
+    {
+      id: 'test_date',
+      label: '約會',
+      enter: 'player',
+      commands: ['date_act', 'wait'],
+      length: { min: 300, max: 600 },
+      prompt: [
+        {
+          id: 'test_date.rule',
+          title: '約會中',
+          placement: 'state',
+          tasks: ['narration'],
+          render: (ctx) => `約會的第 ${ctx.slice<SceneFixtureState>(SCENE_FIXTURE_ID)?.round ?? 0} 回合：只寫這 ${DATE_ROUND_MINUTES} 分鐘，停在還在進行的時刻。`,
+        },
+      ],
+      turn(ctx, out) {
+        // 先算好再發事件（ctx.slice 是即時的狀態，發完事件就變了）
+        const round = ctx.slice<SceneFixtureState>(SCENE_FIXTURE_ID)!.round + 1
+        const mood = ctx.rng.int(1, 6)
+        ctx.emit('time_advanced', { minutes: DATE_ROUND_MINUTES })
+        ctx.emit('date_round', { round, mood })
+        out.facts.push(`約會第 ${round} 回合，氣氛 ${mood}`)
+        if (round >= DATE_ROUNDS) ctx.scene.exit('時間到了')
+      },
+    },
+    {
+      id: 'test_encounter',
+      label: '偶遇',
+      enter: 'engine',
+      length: { min: 100, max: 300 },
+      turn: (ctx) => ctx.scene.exit('擦身而過'),
+    },
+  ],
+  events: {
+    /** { with }：約會開始（回合歸零） */
+    date_started: {
+      reduce: (state) => void Object.assign(dateOf(state), { round: 0, mood: 0 }),
+    },
+    /** { round, mood }：一回合（擲骰的結果在 payload） */
+    date_round: {
+      reduce: (state, e) => void Object.assign(dateOf(state), { round: Number(e.payload.round), mood: Number(e.payload.mood) }),
+      summary: (e) => `約會第 ${Number(e.payload.round)} 回合：氣氛 ${Number(e.payload.mood)}`,
+      icon: 'heart',
+    },
+  },
+  commands: [
+    {
+      type: 'start_date',
+      tier: 1,
+      label: '約會',
+      description: '和某人開始約會（進入約會場景）',
+      params: { with: '對象的人物 id 或名字' },
+      validate(ctx, cmd) {
+        const hit = ctx.entities.find('npc', cmd.params.with)[0]
+        if (!hit) return { ok: false, severity: 'reject', reason: '沒有這個人' }
+        return hit.id === cmd.params.with ? { ok: true } : { ok: false, severity: 'clamp', reason: '以名字指定對象', fixed: { ...cmd, params: { with: hit.id } } }
+      },
+      resolve(ctx, cmd, out) {
+        const id = String(cmd.params.with)
+        // 先進入模式（不允許時 kernel 把這個指令改成被拒絕的一行），再發自己的事件
+        ctx.scene.enter('test_date', { participants: [id] })
+        ctx.emit('date_started', { with: id })
+        out.facts.push(`和${ctx.query<string>('core.people.label', id) ?? id}開始約會`)
+      },
+    },
+    {
+      type: 'date_act',
+      tier: 1,
+      label: '約會的行動',
+      description: '約會中的一個行動',
+      params: { act: '做什麼' },
+      scenes: ['test_date'],
+      resolve(_ctx, cmd, out) {
+        out.facts.push(`主角${String(cmd.params.act ?? '').trim() || '靠近了一點'}`)
+      },
+    },
+  ],
+  subscribe: [
+    {
+      // 引擎開始的被動遭遇：碰運氣成功 → 偶遇（訂閱的事件記在 system 帳上；要玩家開口的模式這裡進不去）
+      id: 'scene.encounter',
+      events: ['luck_rolled'],
+      run(ctx, e) {
+        if (e.payload.success && !ctx.scene.current) ctx.scene.enter('test_encounter')
+      },
+    },
+  ],
+  actions: [
+    {
+      id: 'test.start_date',
+      label: '約會',
+      command: 'start_date',
+      icon: 'heart',
+      order: 30,
+      // 對象：最近見過的人
+      params: (ctx) => ({ with: latestNpc(ctx) ?? '' }),
+      when: (ctx) => !ctx.scene.current && !!latestNpc(ctx),
+    },
+    { id: 'test.hold_hands', label: '牽手', command: 'date_act', params: { act: '牽起對方的手' }, icon: 'hand', order: 31 },
+  ],
+}
+
+/** 最近見過的人（沒有見過任何人時：第一個人物） */
+function latestNpc(ctx: ModuleContext): string | undefined {
+  const list = Object.values(ctx.state.npcs)
+  return [...list].sort((a, b) => (b.lastSeenTurn ?? -1) - (a.lastSeenTurn ?? -1))[0]?.id
+}
+
+/** 全部的測試模組（介面的測試模式要測按鈕、場景模式、訂閱時載入） */
+export const ALL_FIXTURE_MODULES: GameModule[] = [energyFixture, scheduleFixture, sceneFixture]
 
 // ---- L3 實體（ADR 0009）：之後的店家、組織……照這個寫 ----
 

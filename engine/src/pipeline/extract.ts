@@ -213,7 +213,7 @@ export const peopleSegment: ExtractionSegment = {
       ...(npc ? knownList(s, npc, x.body, [pcLine]) : ['已知的人物（名單上的寫 id）：', pcLine]),
       ...knownLines(s, 'people', x.body, ['npc']),
       '"characters": [{"id": "名單上的 id", "role": "present|mentioned|remote", "aliases": ["正文對這個人用的、名單上沒有的稱呼"]}]：本輪出場（present）、被提到（mentioned）、遠端聯絡（remote）的角色。名單上的人一律寫 id，正文用了暱稱、小名、敬稱也一樣；稱呼是名單上沒有的就寫進 aliases。',
-      '名單上沒有、有名字、之後可能再見到的人：{"new": true, "name": "正文裡的名字", "age": 25, "description": "外貌與身分", "role": "present|mentioned|remote", "aliases": []}，年齡寫 18 歲以上的整數。和名單上的人同名、但不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
+      '名單上沒有、有名字、之後可能再見到的人：{"new": true, "name": "正文裡的名字", "age": 25, "description": "外貌與身分", "role": "present|mentioned|remote", "aliases": []}。age 每一位都要寫：正文寫了就照寫，沒寫就依外貌與身分估一個 18 歲以上的整數。和名單上的人同名、但正文明白寫出不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
       `主角（${PROTAGONIST_ID}）不是角色，不必列出；只有正文對主角用了名單上沒有的稱呼時，寫一筆 {"id": "${PROTAGONIST_ID}", "aliases": ["稱呼"]}。`,
       '"npcNotes": [{"id": "名單上的 id", "note": "新得知的事"}]：新的人寫 "name"。',
       ...hintLines(s, 'people'),
@@ -260,7 +260,7 @@ export const eventsSegment: ExtractionSegment = {
   id: 'events',
   title: '事件與狀態',
   render(s, x) {
-    const cmds = s.kernel.describe('extraction')
+    const cmds = s.kernel.describe('extraction', { scene: s.state.scene })
     return [
       // 之後的模組（店家、組織……）登記在這一段的實體名單
       ...knownLines(s, 'events', x.body),

@@ -12,11 +12,11 @@ export const turnModule: GameModule = {
   tier: 'core',
   chapter: '01 章 §5、02 章 §2.2.1',
   events: {
-    /** 一輪開始：{ turn, input, commands }（commands：介面直接送出的指令，例：回答確認請求） */
+    /** 一輪開始：{ turn, input, commands, intent? }（commands：介面直接送出的指令，例：回答確認請求、按鈕；intent: false：按鈕的一輪，不做意圖解析） */
     turn_started(state, e) {
       state.turn = Number(e.payload.turn)
     },
-    /** 意圖解析的結果：{ commands, summary } */
+    /** 意圖解析的結果：{ commands, summary, skipped? }（skipped：按鈕的一輪，沒有做意圖解析，ADR 0013） */
     intent_parsed() {},
     /** 判定完成：{ brief }。重生成正文從這裡之後分出新分支，判定不變 */
     turn_resolved() {},

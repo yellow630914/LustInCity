@@ -2,7 +2,9 @@
 // 關係數值（12 章）是題材模組，不在這裡。
 //
 // - 人物是 L3 實體（種類 npc）：名字、別名、年齡、描述。新建一律經過 create_npc 的結構檢查（schema、年齡）。
+//   年齡缺少、看不懂或未滿 18 時照 18 歲建立（ADR 0015）。
 // - 同名的兩個人可以並存（sameName: allow），以 id 區分；萃取要明確說「是新的人」才另外建立（ADR 0009）。
+//   新人物和既有人物（名字或別名）或主角同名時，本輪變化多一行提示（npc_name_shared，不擋；ADR 0015）。
 // - 別名：世界包寫的，加上正文用過的其他稱呼（萃取回報、記帳時加上）。辨識時名字與別名都先正規化（簡繁、全形、空白）。
 // - 主角不是人物實體；正文對主角用的其他稱呼記在 state.protagonist.aliases，辨識人物時排除主角。
 
@@ -92,6 +94,15 @@ export const peopleModule: GameModule = {
     npc_removed(state, e) {
       delete state.npcs[String(e.payload.npcId)]
     },
+    /**
+     * 新人物和既有人物（名字或別名）或主角同名：{ npcId, name, with: 'npc' | 'pc' }（ADR 0015）。
+     * 只是提示（本輪變化的一行），不改狀態、不擋建立、不能撤銷（撤銷新人物時這一行留著，說的是建立當時的事）
+     */
+    npc_name_shared: {
+      reduce: () => {},
+      summary: (e) => `新人物「${String(e.payload.name)}」和${e.payload.with === 'pc' ? '主角' : '既有人物'}同名`,
+      icon: 'users',
+    },
     /** 正文對這個人用了新的稱呼：{ npcId, alias }（ADR 0009） */
     npc_alias_added: {
       reduce(state, e) {
@@ -154,7 +165,7 @@ export const peopleModule: GameModule = {
       // 用法寫在萃取的「角色」一段；意圖解析不必建人物
       unlisted: true,
       validate(ctx, cmd) {
-        // 結構檢查：名字、別名、描述的長度，年齡（16 章 §1：缺少或不合格就拒絕）
+        // 結構檢查：名字、別名、描述的長度，年齡（16 章 §1：缺少、看不懂或未滿 18 時照 18 歲，ADR 0015）
         const r = ctx.entities.check('npc', cmd.params)
         if (!r.ok) return { ok: false, severity: 'reject', reason: r.reason }
         const { name, aliases, fields } = r.draft
@@ -168,9 +179,13 @@ export const peopleModule: GameModule = {
         do id = `npc_${(n++).toString(36)}`
         while (ctx.state.npcs[id] || ctx.world.characters[id])
         const p = cmd.params
+        const name = String(p.name)
+        // 同名提示（建立之前查，才不會找到自己）
+        const shared = isProtagonist(ctx, name) ? 'pc' : ctx.entities.find('npc', name).length ? 'npc' : null
         ctx.emit('npc_created', {
-          npc: { id, name: String(p.name), aliases: [...((p.aliases as string[]) ?? [])], age: Number(p.age), description: String(p.description ?? ''), notes: [], origin: 'narrative' },
+          npc: { id, name, aliases: [...((p.aliases as string[]) ?? [])], age: Number(p.age), description: String(p.description ?? ''), notes: [], origin: 'narrative' },
         })
+        if (shared) ctx.emit('npc_name_shared', { npcId: id, name, with: shared })
       },
     },
   ],

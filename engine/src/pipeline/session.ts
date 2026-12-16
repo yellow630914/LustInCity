@@ -98,8 +98,30 @@ export function personAliases(s: Session, id: string): string[] {
   return [...(s.state.npcs[id]?.aliases ?? s.world.characters[id]?.aliases ?? [])]
 }
 
-/** 巨集變數：提示詞組裡的 {{player}}、{{city}}…… */
+/** 場景模式的名稱（給人看）：一般正文、直播、親密場景……（ADR 0014）。mode 省略時是進行中的模式 */
+export function sceneLabel(s: Session, mode: string | undefined = s.state.scene?.mode): string {
+  return s.kernel.sceneLabel(mode)
+}
+
+/** 給介面：進行中的場景模式（一般正文時是 null）。participants 附上名稱 */
+export interface SceneView {
+  mode: string
+  label: string
+  /** 開始的輪次與遊戲時間 */
+  turn: number
+  since: number
+  participants: { id: string; name: string }[]
+}
+
+export function sceneOf(s: Session): SceneView | null {
+  const sc = s.state.scene
+  if (!sc) return null
+  return { mode: sc.mode, label: sceneLabel(s, sc.mode), turn: sc.turn, since: sc.since, participants: sc.participants.map((id) => ({ id, name: personName(s, id) })) }
+}
+
+/** 巨集變數：提示詞組裡的 {{player}}、{{city}}……；場景模式有自己的篇幅時覆寫 {{minLength}}、{{maxLength}}（ADR 0014） */
 export function promptVars(s: Session): Record<string, string> {
+  const len = s.state.scene ? s.kernel.sceneMode(s.state.scene.mode)?.length : undefined
   return {
     player: s.state.protagonist.name,
     // SillyTavern 世界書的巨集
@@ -107,5 +129,6 @@ export function promptVars(s: Session): Record<string, string> {
     city: s.world.meta.city,
     world: s.world.meta.name,
     era: s.world.meta.era,
+    ...(len ? { minLength: String(len.min), maxLength: String(len.max) } : {}),
   }
 }

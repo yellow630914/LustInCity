@@ -27,7 +27,7 @@ describe('runTurn', () => {
         npcNotes: [{ name: '阿Ken', note: '知道林夏是新來的' }],
         newNpcs: [
           { name: '蘇曼', age: 31, description: '穿套裝的女人' },
-          { name: '小孩', age: 12, description: 'x' },
+          { name: '學妹', age: 12, description: 'x' },
         ],
       }),
     })
@@ -48,18 +48,17 @@ describe('runTurn', () => {
     expect(narCall.system).toContain('魔都求生')
     expect(narCall.user).toContain('四季國際中心（垂直城中城）')
 
-    // 萃取：年齡不合格或沒有寫年齡的新角色不建立（本輪變化標「沒有記錄」，ADR 0009）；世界角色第一次登場建立狀態
-    const names = Object.values(session.state.npcs).map((n) => n.name)
-    expect(names).toContain('蘇曼')
-    expect(names).not.toContain('小孩')
-    expect(names).not.toContain('路人')
+    // 萃取：年齡未滿 18 或沒有寫年齡的新角色照 18 歲建立（ADR 0015，不再有「沒有記錄」）；世界角色第一次登場建立狀態
+    const byName = Object.fromEntries(Object.values(session.state.npcs).map((n) => [n.name, n.age]))
+    expect(byName).toMatchObject({ 蘇曼: 31, 學妹: 18, 路人: 18 })
     expect(session.state.npcs.bartender_ken!.notes).toContain('知道林夏是新來的')
-    expect(r.rejected).toEqual(expect.arrayContaining(['新人物：「小孩」年齡 12 未滿 18', '新人物：「路人」缺少年齡']))
-    expect(r.changes.filter((c) => c.kind === 'rejected').map((c) => c.text)).toEqual(expect.arrayContaining(['沒有記錄：新人物：「小孩」年齡 12 未滿 18']))
+    expect(r.rejected).toEqual([])
+    expect(r.changes.filter((c) => c.kind === 'rejected')).toEqual([])
 
     // 紀要
     expect(r.record.text.length).toBeLessThanOrEqual(120)
-    expect(r.record.characters.map((c) => c.name)).toEqual(['阿Ken'])
+    // 人物標籤：characters 一段寫的人（路人沒有年齡，照 18 歲建檔）；舊格式 newNpcs 只建檔、不進標籤
+    expect(r.record.characters.map((c) => c.name)).toEqual(['阿Ken', '路人'])
     expect(r.record.ownedEventIds.length).toBeGreaterThan(0)
     expect(session.state.records).toHaveLength(1)
     expect(session.state.narrative[0]!.body).toBe(NARRATION)

@@ -3,7 +3,8 @@
 // → 玩家確認（話有歧義時才問；存讀檔後還在、確認後執行）→ 重生成正文與重新判定（判定不變、版本可切換）
 // → 行事曆（萃取記下約定、到時提醒）與亂數（存檔種子 + 事件序號；重生成不重擲、重新判定重擲）
 // → 萃取照正文記錄地點與時間（新地點照正文新建、時間不設上限）、正文替主角做的重大決定不記錄、玩家的話直接執行
-// → L3 實體（ADR 0009、0011）：新人物、換稱呼（別名）、只寫稱呼也認得；新地點的別名；玩家要去世界裡沒有的地方。
+// → L3 實體（ADR 0009、0011）：新人物、換稱呼（別名）、只寫稱呼也認得；新地點的別名；玩家要去世界裡沒有的地方
+// → 事件訂閱與後續指令（ADR 0012）、地點動作的按鈕（ADR 0013）、場景模式（ADR 0014）。
 
 import { describe, expect, it } from 'vitest'
 import { AiRouter, defaultAiConfig } from '../../src/ai/router'
@@ -15,14 +16,15 @@ import { saveGame } from '../../src/pipeline/timeline'
 import { regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
 import { rngUnit } from '../../src/core/rng'
 import { CALENDAR_ID, type CalendarState } from '../../src/modules/core'
-import { moduleCtx, personAliases } from '../../src/pipeline/session'
+import { moduleCtx, personAliases, sceneOf } from '../../src/pipeline/session'
 import type { LocationDef } from '../../src/world/types'
 import { loadWorld } from '../../src/world/load'
 import { WORLDS } from '../../src/worlds'
-import { FIXTURE_MODULES } from '../../src/testing/fixtures'
+import { ALL_FIXTURE_MODULES, ENERGY_FIXTURE_ID, FIXTURE_MODULES, SCHEDULE_FIXTURE_ID, type EnergyFixtureState } from '../../src/testing/fixtures'
+import { availableActions, runAction } from '../../src/pipeline/actions'
 import type { GameState } from '../../src/core/state'
 
-const core = (st: GameState) => ({ turn: st.turn, time: st.time, locationId: st.locationId, facts: st.facts, npcs: st.npcs, records: st.records, narrative: st.narrative, pending: st.pending, seed: st.seed, modules: st.modules })
+const core = (st: GameState) => ({ turn: st.turn, time: st.time, locationId: st.locationId, facts: st.facts, npcs: st.npcs, records: st.records, narrative: st.narrative, pending: st.pending, scene: st.scene, seed: st.seed, modules: st.modules })
 const pad = (n: number) => String(n).padStart(2, '0')
 const roundTrip = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
 
@@ -202,6 +204,41 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       expect(s2.state.locationId).toBe(place('河邊的舊倉庫')!.id)
       expect(place('舊倉庫')!.aliases).toEqual(['舊倉庫'])
       expect(place('街角的便利店')).toBeDefined()
+      expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
+    })
+
+    it(`${def.name}（${def.id}）：事件訂閱、地點動作的按鈕、場景模式`, async () => {
+      const { world } = loadWorld(def.packs)
+      const fake = createFakeProvider({
+        intent: '{"commands":[]}',
+        narration: '你推開門，屋裡的燈有點暗。'.repeat(6),
+        extraction: inSequence(JSON.stringify({ narrativeLine: '遇見蘇曼', characters: [{ new: true, name: '蘇曼', age: 31, description: '穿套裝的女人', role: 'present' }] }), '{}'),
+      }, 'anthropic')
+      const modules = [...def.modules, ...ALL_FIXTURE_MODULES]
+      const s = createSession({ world, prompts: defaultPromptSet(), ai: new AiRouter(defaultAiConfig(), [fake]), modules, state: newGameFromWorld(world) })
+      const base = structuredClone(s.state)
+      const energy = () => (s.state.modules[ENERGY_FIXTURE_ID] as EnergyFixtureState).energy
+      const intents = () => fake.calls.filter((c) => c.task === 'intent').length
+      // 18. 事件訂閱：簽約 → 排班模組（不 import 合約的模組）用後續指令排進行事曆
+      const r1 = await runTurn(s, '', { commands: [{ type: 'sign_contract' }] })
+      expect(r1.changes.map((c) => c.text)).toEqual(expect.arrayContaining(['簽下測試合約', '排班：第一次上工']))
+      expect((s.state.modules[CALENDAR_ID] as CalendarState).entries).toEqual([expect.objectContaining({ title: '第一次上工', owner: SCHEDULE_FIXTURE_ID })])
+      // 19. 地點動作的按鈕：送 L1 指令、不經意圖解析，照樣扣精力
+      const [e0, n0] = [energy(), intents()]
+      await runAction(s, 'test.work')
+      expect(energy()).toBeLessThan(e0)
+      expect(intents()).toBe(n0)
+      // 20. 場景模式：按「約會」進入；模式中只剩模式允許的按鈕；一輪由模式推進；按「結束約會」回到一般正文
+      await runAction(s, 'test.start_date')
+      expect(sceneOf(s)?.label).toBe('約會')
+      expect(availableActions(s).map((a) => a.id)).toEqual(['test.hold_hands', 'end_scene'])
+      const r2 = await runTurn(s, '聊聊天')
+      expect(r2.brief.sceneMode).toBe('test_date')
+      expect(r2.prompts.narration.user).toContain('約會的第 1 回合')
+      await runAction(s, 'end_scene')
+      expect(sceneOf(s)).toBeNull()
+      // 21. 存讀檔後重播一致（訂閱不重跑、模式只經由事件改變）
+      const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules, ...roundTrip(saveGame(s)) })
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
     })
   }

@@ -70,6 +70,8 @@ function sanitizeLocation(v: unknown, i: number, problems: PackProblem[]): Locat
   if (typeof v.parentId === 'string') loc.parentId = v.parentId
   const tags = strArr(v.tags)
   if (tags.length) loc.tags = tags
+  const actions = strArr(v.actions)
+  if (actions.length) loc.actions = actions
   if (Array.isArray(v.links)) {
     loc.links = v.links
       .filter(isRecord)

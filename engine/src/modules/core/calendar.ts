@@ -5,7 +5,8 @@
 //   AI 提出的變化可以撤銷（AI 可能誤判）。
 // - 到時提醒：時間推進到「開始前 remind 分鐘」時由 tick 提醒一次（引擎判定，不能撤銷），提醒進「本輪狀態變化」與判定摘要的劇情鉤子；
 //   項目結束後從清單移除（歷史在事件日誌）。
-// - 有沒有赴約由正文決定；缺席的後果（合約時數、帳單逾期）由排入項目的模組自己處理（排入的方式見 ADR 0006）。
+// - 有沒有赴約由正文決定；缺席的後果（合約時數、帳單逾期）由排入項目的模組自己處理：模組用後續指令（ctx.dispatch）
+//   送 add_calendar_entry（項目記下 owner、ref），再訂閱 calendar_entry_ended 判定（ADR 0006、0012）。
 // - 敘事為核心（P9）：項目只留介面與規則用得到的欄位（標題、時間、地點、提醒）；和誰、為什麼寫在標題裡，交給 AI。
 
 import type { GameModule, GameTime, LocationDef, ModuleContext } from '../../kernel'
@@ -30,6 +31,10 @@ export interface CalendarEntry {
   reminded: boolean
   /** 地點 id（登記過的地點）或名稱 */
   location?: string
+  /** 排入它的模組 id（模組用後續指令排入時才有；ADR 0006、0012）。缺席的後果由它判定（訂閱 calendar_entry_ended） */
+  owner?: string
+  /** 模組自己的鍵（例：班表的 id），和 owner 一起出現在提醒與結束的事件裡 */
+  ref?: string
 }
 
 export interface CalendarState {
@@ -101,12 +106,15 @@ interface EntryParams {
   minutes: number
   remind: number
   location?: string
+  /** 模組用後續指令排入時的鍵（AI 送的指令不讀它） */
+  ref?: string
 }
 
 /** day 參數 → 第幾天（第 N 天、數字、日期、今天／明天／後天、星期名稱）：共用 world/calendar 的 parseDayRef */
 const parseDay = (ctx: ModuleContext, v: unknown, minuteOfDay: number) => parseDayRef(ctx.world.calendar, v, ctx.state.time, minuteOfDay)
 
-function normalize(ctx: ModuleContext, p: Record<string, unknown>): { ok: true; params: EntryParams } | { ok: false; reason: string } {
+/** by：送出指令的模組（後續指令才有）；只有模組排入的項目讀 ref */
+function normalize(ctx: ModuleContext, p: Record<string, unknown>, by?: string): { ok: true; params: EntryParams } | { ok: false; reason: string } {
   const raw = str(p.title)
   if (!raw) return { ok: false, reason: '缺少要做的事' }
   const title = raw.length > TITLE_MAX ? raw.slice(0, TITLE_MAX) : raw
@@ -134,6 +142,7 @@ function normalize(ctx: ModuleContext, p: Record<string, unknown>): { ok: true; 
       minutes: clamp(num(p.minutes, DEFAULT_ENTRY_MINUTES), MIN_ENTRY_MINUTES, MAX_ENTRY_MINUTES),
       remind: clamp(num(p.remind, DEFAULT_REMIND_MINUTES), 0, MAX_REMIND_MINUTES),
       ...(loc ? { location: loc } : {}),
+      ...(by && str(p.ref) ? { ref: str(p.ref) } : {}),
     },
   }
 }
@@ -147,6 +156,9 @@ function findEntry(ctx: ModuleContext, p: Record<string, unknown>): CalendarEntr
   const title = str(p.title)
   return (id ? list.find((e) => e.id === id) : undefined) ?? (title ? (list.find((e) => e.title === title) ?? list.find((e) => e.title.includes(title) || title.includes(e.title))) : undefined)
 }
+
+/** 提醒與結束的事件帶上排入它的模組與鍵（模組排入的才有） */
+const ownerOf = (e: CalendarEntry) => ({ ...(e.owner ? { owner: e.owner } : {}), ...(e.ref ? { ref: e.ref } : {}) })
 
 // ---- 提醒 ----
 
@@ -187,7 +199,7 @@ export const calendarModule: GameModule<CalendarState> = {
       undo: (ctx, e) => void ctx.emit('calendar_entry_added', { entry: entryOf(e.payload) }),
       canUndo: (ctx, e) => e.payload.reason === 'cancelled' && !entriesOf(ctx).some((x) => x.id === e.payload.id),
     },
-    /** { id, title, start }：提醒（tick 發出，引擎判定，不能撤銷） */
+    /** { id, title, start, owner?, ref? }：提醒（tick 發出，引擎判定，不能撤銷） */
     calendar_reminded: {
       reduce(state, e) {
         const st = slice(state)
@@ -196,7 +208,7 @@ export const calendarModule: GameModule<CalendarState> = {
       summary: (e, ctx) => `提醒：${String(e.payload.title)}（${formatWorldTime(ctx.world.calendar, Number(e.payload.start))}）`,
       icon: 'bell',
     },
-    /** { id }：時間過了項目的結束時間，從清單移除（不進「本輪狀態變化」） */
+    /** { id, owner?, ref? }：時間過了項目的結束時間，從清單移除（不進「本輪狀態變化」）。排入它的模組訂閱這個事件判定缺席 */
     calendar_entry_ended(state, e) {
       const st = slice(state)
       st.entries = st.entries.filter((x) => x.id !== e.payload.id)
@@ -217,7 +229,7 @@ export const calendarModule: GameModule<CalendarState> = {
         remind: `提前幾分鐘提醒（可省略，預設 ${DEFAULT_REMIND_MINUTES}）`,
       },
       validate(ctx, cmd) {
-        const r = normalize(ctx, cmd.params)
+        const r = normalize(ctx, cmd.params, cmd.by)
         if (!r.ok) return { ok: false, severity: 'reject', reason: r.reason }
         if (entriesOf(ctx).some((e) => sameEntry(e, r.params))) return { ok: false, severity: 'reject', reason: '行事曆上已經有這個行程' }
         // 換成正規的參數（開始時間換算成遊戲時間）再執行
@@ -235,6 +247,9 @@ export const calendarModule: GameModule<CalendarState> = {
           // 提醒的時間已經到了（例：約在半小時內）就不再提醒
           reminded: remindAt <= ctx.state.time,
           ...(p.location ? { location: p.location } : {}),
+          // 模組用後續指令排入的（ADR 0012）：記下是誰排的，提醒與結束時它認得出來
+          ...(cmd.by ? { owner: cmd.by } : {}),
+          ...(cmd.by && p.ref ? { ref: p.ref } : {}),
         }
         ctx.emit('calendar_entry_added', { entry })
         out.facts.push(addedText(ctx, entry))
@@ -261,10 +276,10 @@ export const calendarModule: GameModule<CalendarState> = {
       run(ctx, sp, out) {
         for (const e of [...entriesOf(ctx)]) {
           if (!e.reminded && e.remindAt <= sp.to) {
-            ctx.emit('calendar_reminded', { id: e.id, title: e.title, start: e.start })
+            ctx.emit('calendar_reminded', { id: e.id, title: e.title, start: e.start, ...ownerOf(e) })
             out.hooks.push(reminderHook(ctx, e, sp.to))
           }
-          if (e.end <= sp.to) ctx.emit('calendar_entry_ended', { id: e.id })
+          if (e.end <= sp.to) ctx.emit('calendar_entry_ended', { id: e.id, ...ownerOf(e) })
         }
       },
     },
