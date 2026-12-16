@@ -16,6 +16,7 @@ import type { TaskId } from '@engine/prompts/types'
 import { createUiRouter, type UsageTotal } from '@/services/ai/engineBridge'
 import { e2eRouter, e2eScript } from '@/services/ai/e2e'
 import { ALL_FIXTURE_MODULES, FIXTURE_MODULES } from '@engine/testing/fixtures'
+import { deleteSave, listSaves, readSave, writeSave } from '@/services/saveStore'
 import { useGallery, portraitKey, sceneKey } from './gallery'
 import { useImageSettings } from './image'
 import { usePrompts } from './prompts'
@@ -26,8 +27,6 @@ import { formatGameTime } from '@engine/core/types'
 import type { ChangeLine } from '@engine/kernel/types'
 import type { PortraitSubject } from '@/services/image/imageInfo'
 
-const SAVE_INDEX = 'lustincity.saves'
-const SAVE_PREFIX = 'lustincity.save.'
 export const AUTO_SLOT = 'auto'
 /** 送進 prompt 的 context 預算（token） */
 export const CONTEXT_BUDGET = 60000
@@ -68,14 +67,6 @@ export interface Pending {
   replace: boolean
 }
 
-function readIndex(): SaveMeta[] {
-  try {
-    return JSON.parse(localStorage.getItem(SAVE_INDEX) ?? '[]') as SaveMeta[]
-  } catch {
-    return []
-  }
-}
-
 const newGameId = () => `g${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`
 
 export const useGame = defineStore('game', () => {
@@ -87,7 +78,8 @@ export const useGame = defineStore('game', () => {
   const error = ref('')
   const warnings = ref<string[]>([])
   const usage = ref<Record<string, UsageTotal>>({})
-  const saves = ref<SaveMeta[]>(readIndex())
+  const saves = ref<SaveMeta[]>([])
+  const savesReady = ref(false)
   let controller: AbortController | null = null
 
   /** 畫面讀這個：tick 變了就重新取（每次都是新物件，下游的 computed 才會更新） */
@@ -139,7 +131,7 @@ export const useGame = defineStore('game', () => {
     error.value = ''
     usage.value = {}
     touch()
-    save(AUTO_SLOT)
+    autoSave()
     return null
   }
 
@@ -161,7 +153,7 @@ export const useGame = defineStore('game', () => {
       last.value = r
       warnings.value = r.warnings
       touch()
-      save(AUTO_SLOT)
+      autoSave()
       afterTurn(r)
     } catch (e) {
       error.value = controller.signal.aborted ? '已停止，這一輪沒有寫入。' : `這一輪失敗，狀態已還原：${e instanceof Error ? e.message : String(e)}`
@@ -235,7 +227,7 @@ export const useGame = defineStore('game', () => {
     last.value = null
     warnings.value = []
     touch()
-    save(AUTO_SLOT)
+    autoSave()
   }
 
   /** 回答確認請求：確認或拒絕的結果在這一輪判定並寫進正文（輸入框的文字一起送出） */
@@ -257,7 +249,7 @@ export const useGame = defineStore('game', () => {
     const r = undoChange(s, eventId)
     if (!r.ok) return r.reason ?? '不能撤銷'
     touch()
-    save(AUTO_SLOT)
+    autoSave()
     return null
   }
 
@@ -335,22 +327,27 @@ export const useGame = defineStore('game', () => {
 
   // ---- 存讀檔 ----
 
-  function writeIndex() {
+  /** 載入存檔清單（第一次會把舊的 localStorage 存檔搬進 IndexedDB） */
+  async function loadSaves() {
     try {
-      localStorage.setItem(SAVE_INDEX, JSON.stringify(saves.value))
-    } catch {
-      // 容量滿了
+      saves.value = await listSaves()
+    } catch (e) {
+      console.warn('[saves] 讀不到存檔清單：', e)
+    } finally {
+      savesReady.value = true
     }
   }
 
-  function save(slot: string, title?: string): string | null {
+  /** 存檔；回傳錯誤訊息（成功是 null）。狀態與 meta 在呼叫當下就取好，之後狀態再變不影響這份存檔 */
+  async function save(slot: string, title?: string): Promise<string | null> {
     const s = session.value
     if (!s) return '沒有進行中的遊戲'
-    const data: SaveData = { version: 2, gameId: gameId.value, ...saveGame(s) }
+    let json: string
     try {
-      localStorage.setItem(SAVE_PREFIX + slot, JSON.stringify(data))
+      const data: SaveData = { version: 2, gameId: gameId.value, ...saveGame(s) }
+      json = JSON.stringify(data)
     } catch (e) {
-      return `存檔失敗（瀏覽器的空間可能滿了）：${e instanceof Error ? e.message : String(e)}`
+      return `存檔失敗：${e instanceof Error ? e.message : String(e)}`
     }
     const meta: SaveMeta = {
       slot,
@@ -361,14 +358,28 @@ export const useGame = defineStore('game', () => {
       location: locationName(s),
       gameId: gameId.value,
     }
+    // 先更新清單（寫入是排隊的，這時候讀檔也會排在這次寫入之後）；失敗再重載清單
     saves.value = [meta, ...saves.value.filter((x) => x.slot !== slot)]
-    writeIndex()
-    return null
+    try {
+      await writeSave(slot, json, meta)
+      return null
+    } catch (e) {
+      void loadSaves()
+      const quota = e instanceof DOMException && e.name === 'QuotaExceededError'
+      return quota ? '存檔失敗：瀏覽器的儲存空間不夠，請先匯出或刪除舊存檔' : `存檔失敗：${e instanceof Error ? e.message : String(e)}`
+    }
   }
 
-  function load(slot: string): string | null {
+  /** 自動存檔：不擋下一輪，失敗只放進警告 */
+  function autoSave() {
+    void save(AUTO_SLOT).then((err) => {
+      if (err) warnings.value = [...warnings.value, err]
+    })
+  }
+
+  async function load(slot: string): Promise<string | null> {
     try {
-      const raw = localStorage.getItem(SAVE_PREFIX + slot)
+      const raw = await readSave(slot)
       if (!raw) return '找不到這個存檔'
       const data = JSON.parse(raw) as SaveData
       session.value = makeSession(data.state, data.timeline)
@@ -383,30 +394,35 @@ export const useGame = defineStore('game', () => {
     }
   }
 
-  function removeSave(slot: string) {
+  async function removeSave(slot: string) {
     const meta = saves.value.find((x) => x.slot === slot)
-    localStorage.removeItem(SAVE_PREFIX + slot)
     saves.value = saves.value.filter((x) => x.slot !== slot)
-    writeIndex()
+    try {
+      await deleteSave(slot)
+    } catch (e) {
+      void loadSaves()
+      return
+    }
     // 沒有別的存檔用到這一局時，順便刪掉圖片
     if (meta && !saves.value.some((x) => x.gameId === meta.gameId) && meta.gameId !== gameId.value) void useGallery().removeGame(meta.gameId)
   }
 
-  function exportSave(slot: string): string | null {
-    return localStorage.getItem(SAVE_PREFIX + slot)
+  async function exportSave(slot: string): Promise<string | null> {
+    return (await readSave(slot)) ?? null
   }
 
-  function importSave(text: string, slot: string): string | null {
+  async function importSave(text: string, slot: string): Promise<string | null> {
     try {
       const data = JSON.parse(text) as SaveData
       if (!data?.state?.protagonist) return '這不是魔都迷途的存檔'
-      localStorage.setItem(SAVE_PREFIX + slot, JSON.stringify(data))
       const s = makeSession(data.state, data.timeline)
       session.value = s
       gameId.value = data.gameId || newGameId()
-      save(slot, '匯入的存檔')
+      last.value = null
+      warnings.value = []
       touch()
-      return null
+      const err = await save(slot, '匯入的存檔')
+      return err
     } catch (e) {
       return `匯入失敗：${e instanceof Error ? e.message : String(e)}`
     }
@@ -442,9 +458,11 @@ export const useGame = defineStore('game', () => {
     return session.value ? (locationOf(session.value, id)?.aliases ?? []) : []
   }
 
+  void loadSaves()
+
   return {
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
-    session, gameId, view, busy, pending, last, error, warnings, usage, saves, aiReady, swipe, actions, scene, sceneLabelOf,
+    session, gameId, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
     newGame, send, act, answer, changesOf, undo, regenerate, rejudge, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })

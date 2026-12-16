@@ -15,10 +15,10 @@ const VERSION = __APP_VERSION__
 
 const latest = computed(() => [...game.saves].sort((a, b) => b.savedAt - a.savedAt)[0])
 
-function continueGame() {
+async function continueGame() {
   const s = latest.value
   if (!s) return
-  const err = game.load(s.slot)
+  const err = await game.load(s.slot)
   if (err) return ui.notify(err)
   ui.screen = 'game'
 }
@@ -36,12 +36,12 @@ const when = (t: number) => new Date(t).toLocaleString('zh-TW', { hour12: false 
       <p class="tagline">一棟樓就是一座城市。樓層即階層，門禁卡決定你能去哪裡。</p>
 
       <nav class="menu">
-        <button v-if="latest" class="primary big" @click="continueGame">
+        <button v-if="latest && game.savesReady" class="primary big" @click="continueGame">
           <GameIcon name="play" />繼續遊戲
           <small>{{ latest.slot === AUTO_SLOT ? '自動存檔' : latest.title }} · 第 {{ latest.turn }} 輪 · {{ latest.location }}</small>
         </button>
-        <button :class="latest ? 'big' : 'primary big'" @click="ui.screen = 'newGame'"><GameIcon name="sparkles" />新遊戲</button>
-        <button class="big" :disabled="!game.saves.length" @click="ui.open('saves', { mode: 'load' })"><GameIcon name="load" />讀取存檔</button>
+        <button :class="latest || !game.savesReady ? 'big' : 'primary big'" @click="ui.screen = 'newGame'"><GameIcon name="sparkles" />新遊戲</button>
+        <button class="big" :disabled="!game.savesReady || !game.saves.length" @click="ui.open('saves', { mode: 'load' })"><GameIcon name="load" />讀取存檔</button>
       </nav>
 
       <nav class="tools">

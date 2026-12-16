@@ -5,7 +5,7 @@ import GameIcon from '../ui/GameIcon.vue'
 import { AUTO_SLOT, useGame } from '@/stores/game'
 import { downloadText, pickTextFile, useUi } from '@/stores/ui'
 
-// 存讀檔：存檔在這個瀏覽器的 localStorage，可以匯出成檔案
+// 存讀檔：存檔在這個瀏覽器的 IndexedDB，可以匯出成檔案
 const props = withDefaults(defineProps<{ mode?: 'save' | 'load' }>(), { mode: 'load' })
 const emit = defineEmits<{ close: [] }>()
 const game = useGame()
@@ -16,19 +16,19 @@ const title = ref('')
 const list = computed(() => [...game.saves].sort((a, b) => b.savedAt - a.savedAt))
 const fmt = (t: number) => new Date(t).toLocaleString('zh-TW', { hour12: false })
 
-function newSlot() {
-  const err = game.save(`s${Date.now().toString(36)}`, title.value.trim() || undefined)
+async function newSlot() {
+  const err = await game.save(`s${Date.now().toString(36)}`, title.value.trim() || undefined)
   ui.notify(err ?? '已存檔')
   title.value = ''
 }
-function overwrite(slot: string, name: string) {
+async function overwrite(slot: string, name: string) {
   if (!confirm(`覆蓋「${name}」？`)) return
-  const err = game.save(slot)
+  const err = await game.save(slot)
   ui.notify(err ?? '已存檔')
 }
-function load(slot: string) {
+async function load(slot: string) {
   if (game.session && !confirm('讀取這個存檔？目前的進度若沒存，只會留在自動存檔裡。')) return
-  const err = game.load(slot)
+  const err = await game.load(slot)
   if (err) {
     ui.notify(err)
     return
@@ -36,17 +36,17 @@ function load(slot: string) {
   emit('close')
   ui.screen = 'game'
 }
-function remove(slot: string, name: string) {
-  if (confirm(`刪除「${name}」？`)) game.removeSave(slot)
+async function remove(slot: string, name: string) {
+  if (confirm(`刪除「${name}」？`)) await game.removeSave(slot)
 }
-function exportSlot(slot: string, name: string) {
-  const text = game.exportSave(slot)
+async function exportSlot(slot: string, name: string) {
+  const text = await game.exportSave(slot)
   if (text) downloadText(`魔都迷途-${name}.json`, text)
 }
 async function doImport() {
   const f = await pickTextFile()
   if (!f) return
-  const err = game.importSave(f.text, `s${Date.now().toString(36)}`)
+  const err = await game.importSave(f.text, `s${Date.now().toString(36)}`)
   if (err) {
     ui.notify(err)
     return
@@ -84,13 +84,16 @@ async function doImport() {
         <button class="ghost small" title="匯出成檔案" aria-label="匯出" @click="exportSlot(s.slot, s.title)"><GameIcon name="download" :size="14" /></button>
         <button class="ghost small danger" title="刪除" aria-label="刪除" @click="remove(s.slot, s.title)"><GameIcon name="trash" :size="14" /></button>
       </li>
-      <li v-if="!list.length" class="muted">還沒有存檔。</li>
+      <li v-if="!game.savesReady" class="muted">讀取存檔清單中…</li>
+      <li v-else-if="!list.length" class="muted">還沒有存檔。</li>
     </ul>
+    <p class="muted small note">存檔在這個瀏覽器裡；清除網站資料會一起刪掉，重要的進度請「匯出」備份。</p>
   </Dialog>
 </template>
 
 <style scoped>
 .pages { margin-bottom: 12px; }
+.note { margin: 12px 0 0; }
 .new { margin-bottom: 12px; }
 .saves { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .saves li { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: #ffffff05; flex-wrap: nowrap; }

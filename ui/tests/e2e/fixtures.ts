@@ -71,11 +71,12 @@ export const test = base.extend<{ ai: AiConfig | null }>({
     const needsAi = info.tags.includes('@ai') || info.title.includes('@ai')
     if (needsAi && !ai) info.skip(true, '沒有真 AI 的設定（LIC_E2E_* 環境變數或 tests/e2e/ai.local.json）')
     const settings = needsAi && ai ? settingsFor(ai) : null
-    // 每個測試從乾淨的 localStorage 開始；只在第一次載入時清，測試裡的重新整理（讀檔驗證）要保留資料
+    // 每個測試從乾淨的 localStorage 與存檔資料庫開始；只在第一次載入時清，測試裡的重新整理（讀檔驗證）要保留資料
     await page.addInitScript((s) => {
       if (sessionStorage.getItem('__e2e_init')) return
       sessionStorage.setItem('__e2e_init', '1')
       localStorage.clear()
+      indexedDB.deleteDatabase('lustincity-saves')
       if (s) localStorage.setItem('lustincity.settings', JSON.stringify(s))
     }, settings)
     if (settings) await relayAi(page)

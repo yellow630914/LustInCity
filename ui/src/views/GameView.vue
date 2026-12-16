@@ -76,8 +76,8 @@ function home() {
   ui.screen = 'home'
 }
 
-function quickSave() {
-  const err = game.save('quick', '快速存檔')
+async function quickSave() {
+  const err = await game.save('quick', '快速存檔')
   ui.notify(err ?? '已快速存檔')
 }
 
