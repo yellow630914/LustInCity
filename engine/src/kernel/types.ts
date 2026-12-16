@@ -12,7 +12,7 @@ import type { GameState } from '../core/state'
 import type { Rng } from '../core/rng'
 import type { ActiveScene, Command, CommandSource, ConfirmationRequest, GameEvent, GameTime } from '../core/types'
 import type { TaskId } from '../prompts/types'
-import type { World } from '../world/types'
+import type { LocationDef, World } from '../world/types'
 
 export type ModuleTier = 'core' | 'common' | 'world'
 
@@ -39,7 +39,7 @@ export interface ModuleContext {
    *   prompt 片段、狀態欄、查詢裡用會丟出錯誤（它們必須是確定的）。
    * - 擲出的結果寫進事件 payload（例：{ roll: 37, success: true }）；reducer 只讀 payload，重播不擲骰。
    * - 萃取記錄的指令不能擲骰：正文寫出來就是結果（ADR 0007）。要擲骰的行動標成 judged（萃取不能用）；
-   *   萃取的指令裡擲骰時，那個指令不記錄（變成被拒絕的一行）。
+   *   萃取的指令裡擲骰時，那個指令不記錄（變成被拒絕的一行），擲骰之前已經發出的事件、寫的事實、送的後續指令一起退回（ADR 0016）。
    */
   readonly rng: Rng
   /**
@@ -231,7 +231,10 @@ export interface ActionView {
   icon?: string
   /** 按下去送的指令（放進 runTurn 的 commands；或用 pipeline 的 runAction） */
   command: { type: string; params: Record<string, unknown> }
-  /** 有值時按鈕灰掉，這是理由 */
+  /**
+   * 有值時按鈕灰掉，這是理由（不含行動名稱）。和真的送出這個指令時被拒絕的理由相同；
+   * 被拒絕的那一行是 Kernel.rejectionText(command.type, disabled)（「指令的名稱：理由」，INV-26）
+   */
   disabled?: string
 }
 
@@ -283,7 +286,8 @@ export interface SceneControl {
   blocked(mode?: string, source?: CommandSource): string | null
   /**
    * 進入模式（只能在判定裡）。已經在別的模式裡時先結束那一個。participants：主角以外的參與者（人物 id）。
-   * 不允許時丟出 SceneError，kernel 把那一個指令改成被拒絕的一行——所以先呼叫 enter，再發自己的事件。
+   * 不允許時丟出 SceneError，kernel 把那一個指令改成被拒絕的一行，已經發出的事件一起退回（ADR 0016）。
+   * 還是先呼叫 enter 再發自己的事件：省掉白做的工，也讓讀程式的人一眼看出順序。
    */
   enter(mode: string, opts?: { participants?: string[] }): void
   /** 結束進行中的模式；reason 是給人看的一句（玩家停止、有人敲門……）。沒有在模式裡時不做事 */
@@ -491,6 +495,26 @@ export interface EntityRegistry {
   mentionedIn(kind: string, text: string): EntityRef[]
 }
 
+// ---- kernel 要用的模組能力（ADR 0017） ----
+
+/**
+ * kernel 與管線自己要用、由模組提供的能力。kernel 只認得這個介面，不認得提供它的模組：程式裡不寫模組 id、查詢名稱或實體種類
+ * （tests/layers.test.ts 會擋）。每一項最多一個提供者（重複時建立 kernel 就報錯）；沒有模組提供時 kernel 用退路（世界包的資料、id）。
+ * 要加一項之前先想：換一套世界觀，這一項還用得上嗎（任何世界都有地點與人物）。模組之間照舊用 ctx.query。
+ */
+export interface KernelServices {
+  /**
+   * 地點的定義（世界包的與敘事生成的；含正文用過的別名；回傳複本）。只認 id、不認名字；不認得時回傳 undefined。
+   * 地點動作的 at: listed（LocationDef.actions）、管線與介面的地點名稱用它（Kernel.locationOf）。核心模組 core.space 提供
+   */
+  locationDef(ctx: ModuleContext, id: string): LocationDef | undefined
+  /**
+   * 人物給人看的名稱（同名的加上分辨）；不認得的 id 回傳 undefined。主角由 kernel 自己處理，不會問。
+   * 場景模式的參與者、管線與介面的人物名稱用它（Kernel.personLabel）。核心模組 core.people 提供
+   */
+  personLabel(ctx: ModuleContext, id: string): string | undefined
+}
+
 // ---- 模組 ----
 
 export type QueryFn = (ctx: ModuleContext, ...args: unknown[]) => unknown
@@ -524,6 +548,8 @@ export interface GameModule<S = unknown> {
   actions?: ActionDef[]
   /** 這個模組登錄的場景模式（ADR 0014）；一種模式只能有一個擁有者 */
   scenes?: SceneModeDef[]
+  /** 提供給 kernel 與管線的能力（ADR 0017）；一項能力只能有一個提供者 */
+  services?: Partial<KernelServices>
 }
 
 /** 一套世界觀：內建的世界包資料 + 要載入的題材模組與世界觀模組（核心模組一律載入）。 */

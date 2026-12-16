@@ -44,6 +44,7 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 | 世界觀模組另外可以讀自己世界的 `data/` | 同上 |
 | 登錄檔（`modules/core/index.ts`、`modules/common/index.ts`、`worlds/<世界>/modules/index.ts`、`worlds/<世界>/index.ts`）負責把模組串起來 | 同上 |
 | 框架與題材模組的程式碼（註解以外）不出現特定世界觀的名詞（四季國際、塞壬、夜蝶、滬海……） | 同上 |
+| 字串也算依賴：core / infra / kernel / pipeline 的程式碼不寫死模組 id 與「模組 id.查詢名」，core / infra / kernel 也不寫死實體種類（`npc`、`location`……）；kernel 與管線要用模組的東西走 `GameModule.services`（ADR 0017） | 同上（INV-30） |
 | 只有 lic-architect 能改核心框架；lic-feature 只能寫模組與世界觀 | `.claude/lic/hooks/guard.mjs` |
 
 模組之間要互動時：
@@ -155,10 +156,12 @@ export const bodyModule: GameModule<BodyState> = {
    - **合理性檢查**（`plausibility`、驗證規則標 `plausibility: true`）：只在寫正文之前跑（意圖解析、介面），萃取略過。門禁、時段、「一次最多等 12 小時」這類規則寫在這裡。
    - **判定類的行動**（`judged: true`）：結果在寫正文之前由引擎決定（擲骰、花多久）。萃取不能用；萃取送來時用 `recordAs` 改成照正文記錄的指令（例：`move` → `arrive`、`wait` → `advance_time`），沒有 `recordAs` 就拒絕。
    - `reason` 是給人看的句子（會進正文的 prompt 與變化面板），不寫指令 id、來源名稱、英文欄位名。
+   - 和年齡有關的理由只用正面寫法（「要 18 歲以上」），不寫反面字眼（16 章 §1.2、INV-9）。`checkAge(...).reason` 已經是正面寫法，可以直接當拒絕理由。
+   - `resolve` 進行到一半才被拒絕（萃取的指令擲骰、`SceneError`）時，kernel 退回這個指令已經造成的一切，只留下被拒絕的一行（ADR 0016、INV-29）。
 4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪）；萃取寫到的不執行、標在變化面板；系統與導演提出的拒絕。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
    - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。流程性的事件不寫摘要（ADR 0003）。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
-   - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`）。
+   - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`），擲骰之前發的事件、寫的事實、送的後續指令一起退回（ADR 0016）。
    - **日期與星期**（ADR 0006）：不存進狀態，用 `calendarDate(ctx.world.calendar, t)`、`formatWorldTime(...)`（kernel 公開入口）或 `ctx.query('core.calendar.date')`。要在週初、月初做事寫 `interval: 'week' | 'month'` 的 tick（界線照世界包的曆法）。
    - **給正文的可發揮方向**（不是已經發生的結果）推進 `out.hooks`，進判定摘要的「可用的劇情鉤子」。
 6. **給 AI 的內容走 prompt 片段**：`placement: 'state'` 是本輪狀態（保護類，不被裁剪），`tasks` 決定送給哪些任務。
@@ -169,7 +172,8 @@ export const bodyModule: GameModule<BodyState> = {
 11. **新的一種 L3 實體**（店家、組織、職業……；ADR 0009）：在 `GameModule.entities` 登記 `EntityKind`（名稱、名字長度、欄位 schema、`sameName`、萃取名單放哪一段、`list`），新建的指令（tier 3）在 `validate` 裡呼叫 `ctx.entities.check(kind, params)` 做結構檢查，`same` 不是空的就照 `sameName` 合併或拒絕；辨識一律用 `ctx.entities.find`，不要自己比字串。範例：`engine/src/testing/fixtures.ts` 的 `shopFixture`。
 12. **聽別的模組、叫別的模組做事**（ADR 0012）：`subscribe: [{ id, events: ['別的模組的事件'], run(ctx, e, out) }]`；要改別的模組的狀態就 `ctx.dispatch('它的指令', params)`，不直接改。訂閱與後續指令在判定的每一步之後執行，記在 system 帳上（不能撤銷），連鎖超過 4 代就停；重播不執行。後續指令做主角的重大決定時，連鎖的起點是玩家才會問玩家，否則拒絕。範例：`scheduleFixture`。
 13. **地點動作的按鈕**（ADR 0013）：`actions: [{ id, label, command, params?, hint?, icon?, order?, at?, when?, blocked? }]`，只能送開放給介面的 L1 指令。規則寫在指令裡（`validate`、`plausibility`），按鈕灰掉的理由由引擎試算；地點專屬的按鈕用 `at: 'listed'`，由世界包在 `LocationDef.actions` 列出。範例：`energyFixture` 的 `test.work`。
-14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
+14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
+15. **kernel 要用的能力**（ADR 0017）：kernel 與管線自己要用的東西（目前只有地點的定義 `locationDef`、人物的名稱 `personLabel`）由模組在 `services` 提供，kernel 不寫死模組名稱。一項能力最多一個提供者；目前由核心模組 `core.space`、`core.people` 提供。題材與世界觀模組通常用不到；模組之間仍用查詢、訂閱、後續指令。
 
 ## 5. 換一套世界觀
 
@@ -207,7 +211,7 @@ record_written { record }
 
 `TurnResult.prompts.extraction` 是第一個萃取請求的 prompt；萃取拆成多個請求時（`AiConfig.extractionSplit`），全部在 `TurnResult.extractionPrompts`（ADR 0007）。
 
-介面用 `markRaw` 保存 session、以物件參照判斷要不要重畫，所以引擎的 reducer 修改已經存在的正文或紀要時要換成新物件（例：`record_revised`），不要就地修改。
+介面用 `markRaw` 保存 session、以物件參照判斷要不要重畫，所以引擎的 reducer 修改已經存在的正文或紀要時要換成新物件（例：`record_revised`），不要就地修改。指令被拒絕時的還原點（ADR 0016）也靠這一條：事件、紀要、正文放進日誌之後不再就地修改，還原時只記它們的元素參照。
 
 ## 7. 亂數與曆法（M1 第二批）
 
@@ -228,7 +232,7 @@ record_written { record }
 
 | 東西 | 檔案 | 說明 | ADR |
 |---|---|---|---|
-| 判定的順序 | `kernel/kernel.ts` | 來源檢查 → `validate` → `plausibility`（萃取略過）→ 驗證規則（萃取略過 `plausibility: true` 的）→ 重大決定 → `resolve`。萃取的 `resolve` 裡擲骰（`RollError`）→ 拒絕那一個指令 | 0007 |
+| 判定的順序 | `kernel/kernel.ts` | 來源檢查 → `validate` → `plausibility`（萃取略過）→ 驗證規則（萃取略過 `plausibility: true` 的）→ 重大決定 → `resolve`。萃取的 `resolve` 裡擲骰（`RollError`）→ 拒絕那一個指令，退回它已經造成的變化（ADR 0016） | 0007、0016 |
 | `CommandHandler.label` / `judged` / `recordAs` / `plausibility` / `unlisted`、`ValidationRule.plausibility` | `kernel/types.ts` | 給人看的名稱、寫正文之前判定的行動、萃取送來時的記錄方式、合理性檢查、不列給 AI | 0007 |
 | `arrive`（`core.space`）、`advance_time`（`core.time`） | `modules/core/space.ts`、`time.ts` | 萃取專用的時空同步：照正文到達（找不到就新建地點）、推進到正文結束的時刻（不設上限、不倒退） | 0007 |
 | 敘事生成的地點 | `state.modules['core.space'].places`；查詢 `core.space.find`、`core.space.places` | L3 schema、別名與合併見 §10 | 0007、0009 |
@@ -279,7 +283,7 @@ record_written { record }
 | 階段（judge / record / read） | `kernel/kernel.ts` | 擲骰只在判定；萃取記錄擲骰丟 RollError；只讀的地方（查詢、狀態欄、prompt、按鈕清單）擲骰、送後續指令、進出模式丟 KernelError | 0005、0012 |
 | `CalendarEntry.owner`、`ref` | `modules/core/calendar.ts` | 後續指令排入的項目記下排入的模組與它自己的鍵；`calendar_reminded`、`calendar_entry_ended` 帶著它們 | 0006、0012 |
 | `ActionDef`、`ActionView`、`GameModule.actions`、`LocationDef.actions` | `kernel/types.ts`、`world/types.ts` | 按鈕：要送的 L1 指令、顯示條件（`at`、`when`）、灰掉的理由（`blocked` 或引擎試算指令的驗證） | 0013 |
-| `Kernel.actions(ctx)`、`availableActions(s)`、`runAction(s, id)` | `kernel/kernel.ts`、`pipeline/actions.ts` | 清單（依 order，過濾地點、條件、場景模式）；按下去是一整輪但不做意圖解析（`TurnOptions.intent: false`），按鈕上的字是玩家的行動 | 0013 |
+| `Kernel.actions(ctx)`、`availableActions(s)`、`runAction(s, id)` | `kernel/kernel.ts`、`pipeline/actions.ts` | 清單（依 order，過濾地點、條件、場景模式）；按下去是一整輪但不做意圖解析（`TurnOptions.intent: false`），按鈕上的字是玩家的行動。灰掉的理由由和真的送出相同的驗證（`Kernel.check`）試算；按下灰掉的按鈕時的錯誤是 `Kernel.rejectionText`，和真的送出時被拒絕的那一行相同 | 0013 |
 | `SceneModeDef`、`GameModule.scenes`、`CommandHandler.scenes` | `kernel/types.ts` | 模式：標籤、誰能開始（`enter`）、允許的指令、prompt 片段、篇幅、每一輪的 `turn`；只在模式中能用的指令 | 0014 |
 | `ModuleContext.scene`（`SceneControl`）、`SceneError` | `kernel/kernel.ts` | `current`、`def`、`blocked`、`enter`、`exit`；依來源把關（萃取一律不行；要玩家開口的只有 ui / intent） | 0014 |
 | `GameState.scene`（`ActiveScene`）、`scene_started`、`scene_ended`、`end_scene`、狀態欄 `scene` | `core/state.ts`、`kernel/kernel.ts` 內建模組 | 目前的模式只經由事件改變；`end_scene` 指令與「結束〈模式〉」按鈕常駐 | 0014 |
@@ -287,3 +291,16 @@ record_written { record }
 | `scheduleFixture`、`sceneFixture`、`ALL_FIXTURE_MODULES` | `testing/fixtures.ts` | 範例模組：合約 → 排班 → 行事曆 → 有沒有到；約會（要玩家開口）與偶遇（引擎開始）。`FIXTURE_MODULES` 不變（介面 e2e 的行數） | — |
 
 介面的工單：`dev/work/M1-actions-ui.md`（地點動作的按鈕列）、`dev/work/M1-scene-ui.md`（場景模式的標示、結束按鈕、狀態欄）。
+
+## 12. M1 審查修正批（ADR 0016、0017）
+
+| 東西 | 檔案 | 說明 | ADR |
+|---|---|---|---|
+| `savepoint(state)`、`Kernel.savepoint` | `kernel/savepoint.ts`、`kernel/kernel.ts` | 每個指令 `resolve` 之前的還原點：記下狀態裡每個容器的淺複本（事件、紀要、正文只記元素參照），出錯時把內容放回原本的容器（物件參照不變）；連同 `out` 的長度、佇列、擲骰與後續指令的計數。`SceneError`（任何階段）與萃取的 `RollError` 時還原，再記 `command_rejected` | 0016 |
+| `Kernel.check` | `kernel/kernel.ts` | 指令的驗證（結構 → 合理性 → 驗證規則；夾值、重大決定、拒絕）。真的送出與按鈕試算共用 | 0007、0013 |
+| `Kernel.rejectionText(type, reason)` | `kernel/kernel.ts` | 被拒絕的一行「指令的名稱：理由」；`runAction` 對灰掉的按鈕丟出的錯誤也是它 | 0013 |
+| `KernelServices`、`GameModule.services` | `kernel/types.ts` | kernel 與管線要用、由模組提供的能力：`locationDef`（`core.space`）、`personLabel`（`core.people`）。一項最多一個提供者 | 0017 |
+| `Kernel.locationOf(ctx, id)`、`Kernel.personLabel(ctx, id)` | `kernel/kernel.ts` | 地點動作的 `at: listed`、場景模式的參與者、管線的 `locationOf` / `personName` 都經過它們；沒有提供者時用世界包的資料與 id；主角由 kernel 自己處理 | 0017 |
+| 字串依賴的分層檢查 | `tests/layers.test.ts` | 從所有已知模組收集 id 與實體種類，掃框架程式碼的字串常值（INV-30） | 0017 |
+| INV-9 的掃描範圍 | `tests/age-words.test.ts` | 管線實際送給 AI 的每一個請求（確認請求、場景模式、被拒絕的指令、萃取合成與拆開）都不出現反面年齡字眼；`checkAge` 的理由改成正面寫法 | — |
+

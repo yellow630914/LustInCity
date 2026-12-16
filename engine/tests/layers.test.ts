@@ -6,10 +6,17 @@
 // - 登錄檔（各層的 index.ts）負責把模組串起來。
 // - 框架的程式碼（註解以外）不可以出現特定世界觀的名詞。
 // - testing/（測試用模組）和模組一樣只 import kernel 的公開入口；框架與模組都不 import 它（只給測試與介面的測試模式用）。
+// - 字串也算依賴（ADR 0017）：core / infra / kernel / pipeline 的程式碼不寫死模組 id 與「模組 id.查詢名」；
+//   core / infra / kernel 也不寫死模組登記的實體種類。kernel 要用模組的東西走 GameModule.services。
 
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import type { GameModule } from '../src/kernel/types'
+import { COMMON_MODULES } from '../src/modules/common'
+import { CORE_MODULES } from '../src/modules/core'
+import { ALL_FIXTURE_MODULES, shopFixture } from '../src/testing/fixtures'
+import { WORLDS } from '../src/worlds'
 
 const SRC = resolve(import.meta.dirname, '../src')
 
@@ -105,6 +112,40 @@ function allowed(from: string, to: string, toFile: string): boolean {
 
 const files = walk(SRC)
 
+/** 一行程式碼（去掉行尾註解）裡的字串常值；樣板字串只取 ${…} 之外的片段 */
+function literalsOf(line: string): string[] {
+  const code = line.replace(/\/\/.*$/, '')
+  const out: string[] = []
+  for (const m of code.matchAll(/'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g)) {
+    if (m[3] !== undefined) out.push(...m[3].split(/\$\{[^}]*\}/))
+    else out.push(m[1] ?? m[2] ?? '')
+  }
+  return out
+}
+
+/** 註解以外的每一行 */
+function codeLines(f: string): { line: string; no: number }[] {
+  return readFileSync(f, 'utf8')
+    .split('\n')
+    .map((line, i) => ({ line, no: i + 1 }))
+    .filter(({ line }) => {
+      const t = line.trim()
+      return !(t.startsWith('//') || t.startsWith('*') || t.startsWith('/*'))
+    })
+}
+
+/** 所有已知的模組（核心、題材、每一套世界觀、測試用）的 id 與它們登記的實體種類 */
+const KNOWN_MODULES: GameModule[] = [...CORE_MODULES, ...Object.values(COMMON_MODULES), ...Object.values(WORLDS).flatMap((w) => w.modules), ...ALL_FIXTURE_MODULES, shopFixture]
+const MODULE_IDS = [...new Set(KNOWN_MODULES.map((m) => m.id))]
+const ENTITY_KINDS = [...new Set(KNOWN_MODULES.flatMap((m) => (m.entities ?? []).map((k) => k.kind)))]
+
+/** 這個字串常值點名了哪個模組（模組 id，或「模組 id.查詢名」）或實體種類 */
+function namesModule(v: string, kinds: boolean): string | null {
+  for (const id of MODULE_IDS) if (v === id || v.startsWith(`${id}.`)) return id
+  if (kinds && ENTITY_KINDS.includes(v)) return v
+  return null
+}
+
 describe('分層', () => {
   it('每一個 import 都符合分層規則', () => {
     const bad: string[] = []
@@ -154,6 +195,24 @@ describe('分層', () => {
     expect(bad).toEqual([])
   })
 
+  it('INV-30：kernel 不認得具體的模組：core / infra / kernel / pipeline 不寫死模組 id 與查詢名稱，core / infra / kernel 不寫死實體種類（ADR 0017）', () => {
+    expect(MODULE_IDS).toEqual(expect.arrayContaining(['core.space', 'core.people']))
+    expect(ENTITY_KINDS).toEqual(expect.arrayContaining(['npc', 'location']))
+    const bad: string[] = []
+    for (const f of files) {
+      const zone = zoneOf(f)
+      if (!['core', 'infra', 'kernel', 'pipeline'].includes(zone)) continue
+      // 管線可以 import 核心模組的登錄檔（用它匯出的常數與函式），所以實體種類只對更下層檢查
+      const kinds = zone !== 'pipeline'
+      for (const { line, no } of codeLines(f))
+        for (const v of literalsOf(line)) {
+          const hit = namesModule(v, kinds)
+          if (hit) bad.push(`${rel(f)}:${no}「${v}」`)
+        }
+    }
+    expect(bad).toEqual([])
+  })
+
   it('分區規則本身：測試用的例子', () => {
     expect(zoneOf(join(SRC, 'modules/common/body/index.ts'))).toBe('unit:common/body')
     expect(zoneOf(join(SRC, 'modules/core/time.ts'))).toBe('unit:core/time')
@@ -163,5 +222,12 @@ describe('分層', () => {
     expect(zoneOf(join(SRC, 'testing/fixtures.ts'))).toBe('testing')
     expect(allowed('pipeline', 'testing', join(SRC, 'testing/fixtures.ts'))).toBe(false)
     expect(allowed('unit:common/body', 'testing', join(SRC, 'testing/fixtures.ts'))).toBe(false)
+    // 字串依賴的抓法
+    expect(literalsOf(`const here = ctx.query<LocationDef>('core.space.find', id) // 'core.people'`)).toEqual(['core.space.find'])
+    expect(literalsOf('const k = `${m.id}.${name}`; const x = "core.time"')).toEqual(['', '.', '', 'core.time'])
+    expect(namesModule('core.space.find', false)).toBe('core.space')
+    expect(namesModule('core.spaces', false)).toBeNull()
+    expect(namesModule('npc', true)).toBe('npc')
+    expect(namesModule('npc', false)).toBeNull()
   })
 })

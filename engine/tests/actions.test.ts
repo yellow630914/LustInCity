@@ -6,6 +6,7 @@ import { Kernel, KernelError } from '../src/kernel/kernel'
 import type { GameModule } from '../src/kernel/types'
 import { CORE_MODULES } from '../src/modules/core'
 import { availableActions, runAction } from '../src/pipeline/actions'
+import { resolveCommands } from '../src/pipeline/resolve'
 import { rejudgeTurn, regenerateTurn, runTurn } from '../src/pipeline/turn'
 import { energyFixture, ENERGY_FIXTURE_ID, WORK_COST, WORK_MINUTES, type EnergyFixtureState } from '../src/testing/fixtures'
 import { inSequence } from '../src/ai/fake'
@@ -85,6 +86,55 @@ describe('按鈕的清單：顯示條件、地點、順序', () => {
     expect(availableActions(s).find((a) => a.id === 'test.work')!.disabled).toBe('精力不夠')
     s.state.time = 21 * 60
     expect(availableActions(s).find((a) => a.id === 'x.desk.late')!.disabled).toBeUndefined()
+  })
+
+  it('INV-26：按鈕上的字和指令的名稱不同時，灰掉的理由就是真的送出時被拒絕的理由；按下去的錯誤就是送出時被拒絕的那一行', async () => {
+    interface Shift {
+      tired: boolean
+    }
+    const shift: GameModule<Shift> = {
+      id: 'x.shift',
+      name: '值班',
+      tier: 'common',
+      initState: () => ({ tired: true }),
+      events: { shift_done: () => {} },
+      commands: [
+        {
+          type: 'shift',
+          tier: 1,
+          label: '值班',
+          description: '值一次班',
+          params: {},
+          // 結構檢查與合理性各擋一種情形：兩條路的理由都要一致
+          validate: (_ctx, c) => (c.params.slot === 'bad' ? { ok: false, severity: 'reject', reason: '沒有這個班' } : { ok: true }),
+          plausibility: (ctx) => (ctx.slice<Shift>('x.shift')!.tired ? { ok: false, severity: 'reject', reason: '太累了，撐不住' } : { ok: true }),
+          resolve: (ctx, _c, out) => {
+            ctx.emit('shift_done')
+            out.facts.push('值了一次班')
+          },
+        },
+      ],
+      actions: [
+        { id: 'x.shift.overtime', label: '加班到晚上', command: 'shift', params: { slot: 'night' } },
+        { id: 'x.shift.ghost', label: '代別人的班', command: 'shift', params: { slot: 'bad' } },
+      ],
+    }
+    const { session: s, fake } = testSession({ narration: BODY, extraction: '{}' }, [shift])
+    const before = structuredClone(s.state)
+    for (const id of ['x.shift.overtime', 'x.shift.ghost']) {
+      const a = availableActions(s).find((x) => x.id === id)!
+      expect(a.disabled).toBeTruthy()
+      // 真的送出同一個指令（來源 ui，不經按鈕的檢查）：被拒絕的那一行是「指令的名稱：理由」
+      const sent = resolveCommands(s, [{ id: `u-${id}`, type: a.command.type, params: a.command.params, source: 'ui', tier: 1 }], { ambient: false })
+      expect(sent.rejected).toEqual([`值班：${a.disabled}`])
+      expect(s.kernel.rejectionText(a.command.type, a.disabled!)).toBe(sent.rejected[0])
+      // 按下灰掉的按鈕：錯誤就是那一行（行動名稱是指令的，不是按鈕上的字），不開始這一輪
+      await expect(runAction(s, id)).rejects.toThrow(new Error(sent.rejected[0]))
+    }
+    expect(availableActions(s).find((x) => x.id === 'x.shift.overtime')!.disabled).toBe('太累了，撐不住')
+    expect(availableActions(s).find((x) => x.id === 'x.shift.ghost')!.disabled).toBe('沒有這個班')
+    expect(s.state).toEqual(before)
+    expect(fake.calls).toHaveLength(0)
   })
 
   it('按鈕只能送介面能送的指令：沒載入的、不開放給介面的（L2）在建立時就報錯；動作 id 不能重複', () => {

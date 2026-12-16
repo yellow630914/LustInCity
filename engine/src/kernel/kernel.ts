@@ -24,6 +24,11 @@
 //
 // 場景模式（01 章 §7、ADR 0014）：模組登錄的模式（GameModule.scenes）；進行中的模式在 GameState.scene，
 // 只經由內建的 scene_started / scene_ended 改變。進入時依來源把關（玩家自主權），玩家隨時可以用 end_scene 結束。
+//
+// 被拒絕＝沒有發生（01 章 §3.4、ADR 0016）：指令的 resolve 進行到一半才被拒絕（萃取的指令擲骰、不能進出場景模式）時，
+// 退回它已經造成的一切（狀態、事件與序號、事實、排進佇列的訂閱與後續指令），只留下 command_rejected。
+//
+// kernel 要用的模組能力（ADR 0017）：地點的定義、人物的名稱由模組以 GameModule.services 提供；kernel 不寫死模組 id 與查詢名稱。
 
 import type { GameState } from '../core/state'
 import { makeRng, rngUnit, seedFromText, type Rng } from '../core/rng'
@@ -33,6 +38,7 @@ import type { TaskId } from '../prompts/types'
 import { formatDuration, periodIndex } from '../world/calendar'
 import type { LocationDef, World } from '../world/types'
 import { entityRegistry } from './entities'
+import { savepoint } from './savepoint'
 import type {
   ActionDef,
   ActionView,
@@ -51,6 +57,7 @@ import type {
   SceneControl,
   SceneModeDef,
   EventSubscription,
+  KernelServices,
   StatusGroup,
   StatusItem,
   TickHandler,
@@ -107,6 +114,15 @@ const DEFAULT_SOURCES: Record<1 | 2 | 3, CommandSource[]> = {
 
 /** 給人看的行動名稱（拒絕原因、確認卡的標題） */
 const labelOf = (def: CommandHandler) => def.label || def.description || '這個行動'
+
+/** 被拒絕的一行：「行動名稱：理由」（ADR 0007）。真的送出時被拒絕、按下灰掉的按鈕都是這一句（INV-26） */
+const rejection = (def: CommandHandler, reason: string) => `${labelOf(def)}：${reason}`
+
+/** 萃取的指令擲骰、判定類的行動由萃取送來時的理由（ADR 0007） */
+const JUDGED_BEFORE_NARRATION = '結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄'
+
+/** 驗證一個指令的結果：通過（可能被夾值、可能是重大決定）或被拒絕（給人看的理由，不含行動名稱） */
+type Checked = { ok: true; cmd: Command; major: ConfirmationDraft | null } | { ok: false; cmd: Command; reason: string }
 
 /** 由 AI 提出、玩家可以撤銷的來源（01 章 §4.4：萃取與意圖解析可能誤判） */
 const UNDOABLE_SOURCES: CommandSource[] = ['intent', 'extraction']
@@ -169,6 +185,8 @@ export class Kernel {
   private subs = new Map<string, { module: string; sub: EventSubscription }[]>()
   private actionDefs: { module: string; def: ActionDef }[] = []
   private modes = new Map<string, { module: string; def: SceneModeDef }>()
+  /** 模組提供給 kernel 的能力（ADR 0017）：能力名稱 → 提供的模組與函式 */
+  private provided = new Map<keyof KernelServices, { module: string; fn: unknown }>()
   private cause: Cause | null = null
   /** 現在在做什麼（ADR 0005、0012、0014） */
   private phase: Phase = 'read'
@@ -220,6 +238,12 @@ export class Kernel {
         this.modes.set(def.id, { module: m.id, def })
         // 模式的 prompt 片段只在模式中注入
         this.fragments.push(...(def.prompt ?? []).map((f) => ({ ...f, mode: def.id })))
+      }
+      for (const [name, fn] of Object.entries(m.services ?? {}) as [keyof KernelServices, unknown][]) {
+        if (typeof fn !== 'function') continue
+        const prev = this.provided.get(name)
+        if (prev) throw new KernelError(`能力「${name}」同時由「${prev.module}」與「${m.id}」提供`)
+        this.provided.set(name, { module: m.id, fn })
       }
       this.hints.push(...(m.extraction ?? []))
       this.groups.push(...(m.status ?? []))
@@ -531,36 +555,19 @@ export class Kernel {
     // 場景模式：只在模式中可用的指令、模式限制的指令（ADR 0014）
     const sceneWhy = this.sceneBlock(d, raw.source, ctx.state.scene)
     if (sceneWhy) {
-      this.reject(ctx, raw, `${labelOf(d)}：${sceneWhy}`, out)
+      this.reject(ctx, raw, rejection(d, sceneWhy), out)
       return
     }
     const isConfirmed = confirmed?.cmd === incoming
     // 萃取：記錄正文已經寫出的結果，只做結構檢查、不擲骰（ADR 0007）
     const recording = raw.source === 'extraction'
-    let cmd = raw
-    let major: ConfirmationDraft | null = null
-    const checks = [
-      ...(d.validate ? [(c: Command) => d.validate!(ctx, c)] : []),
-      ...(!recording && d.plausibility ? [(c: Command) => d.plausibility!(ctx, c)] : []),
-      ...this.rulesFor(raw.type)
-        .filter((r) => !(recording && r.plausibility))
-        .map((r) => (c: Command) => r.check(ctx, c)),
-    ]
-    for (const check of checks) {
-      // 驗證必須是確定的：不能擲骰
-      const r = this.scoped('read', () => check(cmd))
-      if (r.ok) continue
-      if (r.severity === 'clamp' && r.fixed) {
-        cmd = r.fixed
-        continue
-      }
-      if (r.severity === 'ask_player') {
-        major ??= { title: labelOf(d), summary: r.reason }
-        continue
-      }
-      this.reject(ctx, cmd, `${labelOf(d)}：${r.reason}`, out)
+    const checked = this.check(ctx, d, raw, recording)
+    if (!checked.ok) {
+      this.reject(ctx, checked.cmd, rejection(d, checked.reason), out)
       return
     }
+    const cmd = checked.cmd
+    let major = checked.major
     if (!isConfirmed && d.confirm) {
       const draft = this.scoped('read', () => d.confirm!(ctx, cmd))
       if (draft) major = draft
@@ -590,16 +597,75 @@ export class Kernel {
       if (asked) this.withCause({ commandId: cmd.id, source: cmd.source }, () => ctx.emit('confirmed', { requestId: asked.id, title: asked.title }))
     }
     const source = isConfirmed ? confirmed!.source : cmd.source
+    // resolve 進行到一半才被拒絕時退回這個指令已經造成的一切（ADR 0016）
+    const restore = this.savepoint(ctx, out)
     try {
       this.withActor(this.handlers.get(d.type)?.module, () =>
         this.withCause({ commandId: cmd.id, source }, () => this.scoped(recording ? 'record' : 'judge', () => d.resolve(ctx, cmd, out))),
       )
     } catch (err) {
-      // 不能進入或結束場景模式（例：要玩家開口的模式由系統提出）：這個指令被拒絕
-      if (err instanceof SceneError) this.reject(ctx, cmd, `${labelOf(d)}：${err.message}`, out)
-      // 萃取的指令擲骰：結果要在寫正文之前判定，正文寫的結果不記錄（模組應該把這個行動標成 judged）
-      else if (recording && err instanceof RollError) this.reject(ctx, cmd, `${labelOf(d)}：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄`, out)
-      else throw err
+      const why =
+        // 不能進入或結束場景模式（例：要玩家開口的模式由系統提出）：這個指令被拒絕
+        err instanceof SceneError
+          ? err.message
+          : // 萃取的指令擲骰：結果要在寫正文之前判定，正文寫的結果不記錄（模組應該把這個行動標成 judged）
+            recording && err instanceof RollError
+            ? JUDGED_BEFORE_NARRATION
+            : null
+      if (why === null) throw err
+      restore()
+      this.reject(ctx, cmd, rejection(d, why), out)
+    }
+  }
+
+  /**
+   * 驗證一個指令（ADR 0007）：結構檢查（validate）→ 合理性（plausibility，萃取略過）→ 驗證規則（萃取略過合理性規則）。
+   * clamp 改用夾好的指令往下驗；ask_player 記成重大決定；reject 停下。只讀，不能擲骰。
+   * 真的送出（runOne）與按鈕的試算（dryRun）共用，所以灰掉的理由和送出時被拒絕的理由一定相同（INV-26）
+   */
+  private check(ctx: ModuleContext, d: CommandHandler, raw: Command, recording: boolean): Checked {
+    let cmd = raw
+    let major: ConfirmationDraft | null = null
+    const checks = [
+      ...(d.validate ? [(c: Command) => d.validate!(ctx, c)] : []),
+      ...(!recording && d.plausibility ? [(c: Command) => d.plausibility!(ctx, c)] : []),
+      ...this.rulesFor(raw.type)
+        .filter((r) => !(recording && r.plausibility))
+        .map((r) => (c: Command) => r.check(ctx, c)),
+    ]
+    for (const check of checks) {
+      // 驗證必須是確定的：不能擲骰
+      const r = this.scoped('read', () => check(cmd))
+      if (r.ok) continue
+      if (r.severity === 'clamp' && r.fixed) {
+        cmd = r.fixed
+        continue
+      }
+      if (r.severity === 'ask_player') {
+        major ??= { title: labelOf(d), summary: r.reason }
+        continue
+      }
+      return { ok: false, cmd, reason: r.reason }
+    }
+    return { ok: true, cmd, major }
+  }
+
+  /**
+   * 一個指令開始 resolve 之前的還原點（ADR 0016）。還原的範圍：狀態（含事件日誌、序號、待確認請求、場景模式、模組狀態）、
+   * 這一批的結果（事實、被拒絕的、確認請求、鉤子）、排進佇列的訂閱與後續指令、擲骰與後續指令的計數
+   */
+  private savepoint(ctx: ModuleContext, out: Resolution): () => void {
+    const state = savepoint(ctx.state)
+    const lengths = (['facts', 'events', 'rejected', 'pending', 'hooks'] as const).map((k) => [k, out[k].length] as const)
+    const queued = this.queue.length
+    const draws = { ...this.draws }
+    const follows = { ...this.follows }
+    return () => {
+      state()
+      for (const [k, n] of lengths) out[k].length = n
+      this.queue.length = queued
+      this.draws = draws
+      this.follows = follows
     }
   }
 
@@ -701,7 +767,7 @@ export class Kernel {
    */
   actions(ctx: ModuleContext): ActionView[] {
     return this.scoped('read', () => {
-      const here = ctx.query<LocationDef>('core.space.find', ctx.state.locationId) ?? ctx.world.locations[ctx.state.locationId]
+      const here = this.locationOf(ctx, ctx.state.locationId)
       const out: ActionView[] = []
       for (const { module, def } of this.actionDefs) {
         if (def.at === 'listed' && !(here?.actions ?? []).includes(def.id)) continue
@@ -719,24 +785,43 @@ export class Kernel {
     })
   }
 
-  /** 試算一個介面指令的驗證（不執行、不產生事件）：被拒絕時回傳理由 */
+  /**
+   * 試算一個介面指令的驗證（不執行、不產生事件）：被拒絕時回傳理由（不含行動名稱）。
+   * 和真的送出用同一個 check，所以理由和送出時被拒絕的那一行（rejectionText）的理由相同（INV-26）。
+   * 介面送的重大決定直接執行（ADR 0008），所以 ask_player 不算擋住
+   */
   private dryRun(ctx: ModuleContext, d: CommandHandler, raw: Command): string | null {
-    let cmd = raw
-    const checks = [
-      ...(d.validate ? [(c: Command) => d.validate!(ctx, c)] : []),
-      ...(d.plausibility ? [(c: Command) => d.plausibility!(ctx, c)] : []),
-      ...this.rulesFor(d.type).map((r) => (c: Command) => r.check(ctx, c)),
-    ]
-    for (const check of checks) {
-      const r = check(cmd)
-      if (r.ok || r.severity === 'ask_player') continue
-      if (r.severity === 'clamp' && r.fixed) {
-        cmd = r.fixed
-        continue
-      }
-      return r.reason
-    }
-    return null
+    const r = this.check(ctx, d, raw, false)
+    return r.ok ? null : r.reason
+  }
+
+  /**
+   * 被拒絕的一行（給人看）：「行動名稱：理由」，行動名稱是指令的 label（不是按鈕上的字）。
+   * 真的送出時被拒絕的文字（Resolution.rejected、command_rejected）就是它；按下灰掉的按鈕時的錯誤也用它（INV-26）
+   */
+  rejectionText(type: string, reason: string): string {
+    const d = this.command(type)
+    return d ? rejection(d, reason) : reason
+  }
+
+  // ---- kernel 要用的模組能力（ADR 0017） ----
+
+  private service<K extends keyof KernelServices>(name: K): KernelServices[K] | undefined {
+    return this.provided.get(name)?.fn as KernelServices[K] | undefined
+  }
+
+  /** 地點的定義（世界包的與敘事生成的，含別名）：問提供 locationDef 的模組，沒有時用世界包的。只認 id。只讀 */
+  locationOf(ctx: ModuleContext, id: string): LocationDef | undefined {
+    const fn = this.service('locationDef')
+    const def = fn ? this.scoped('read', () => fn(ctx, id)) : undefined
+    return def?.id === id ? def : ctx.world.locations[id]
+  }
+
+  /** 人物給人看的名稱：主角是主角的名字；其他人問提供 personLabel 的模組，沒有時用人物或世界包角色的名字，都沒有時是 id。只讀 */
+  personLabel(ctx: ModuleContext, id: string): string {
+    if (id === ctx.state.protagonist.id) return ctx.state.protagonist.name
+    const fn = this.service('personLabel')
+    return (fn ? this.scoped('read', () => fn(ctx, id)) : undefined) ?? ctx.state.npcs[id]?.name ?? ctx.world.characters[id]?.name ?? id
   }
 
   /** 來源不對時給人看的理由（不出現指令 id 與來源名稱） */
@@ -748,13 +833,13 @@ export class Kernel {
         : allowed.every((x) => x === 'ui' || x === 'intent')
           ? '只能由玩家決定'
           : source === 'extraction' && def.judged
-          ? '結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄'
+          ? JUDGED_BEFORE_NARRATION
           : allowed.length === 1 && allowed[0] === 'extraction'
             ? '只用來記錄正文寫出的結果'
             : source === 'ui'
               ? '不能從畫面上直接操作'
               : '這時候不能用'
-    return `${labelOf(def)}：${why}`
+    return rejection(def, why)
   }
 
   /** 被拒絕：告訴正文；不是介面發出的，另外記成事件（01 章 §3.4：不靜默丟棄，面板灰色顯示）。text 是給人看的文字 */
@@ -1056,7 +1141,7 @@ export class Kernel {
           render(ctx) {
             const sc = ctx.state.scene
             if (!sc) return null
-            const who = sc.participants.map((id) => ctx.query<string>('core.people.label', id) ?? id)
+            const who = sc.participants.map((id) => k.personLabel(ctx, id))
             return [
               { label: '模式', text: k.sceneLabel(sc.mode), hint: `從第 ${sc.turn} 輪開始，已經 ${formatDuration(Math.max(0, ctx.state.time - sc.since))}` },
               ...(who.length ? [{ label: '參與', text: who.join('、') }] : []),

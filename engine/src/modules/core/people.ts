@@ -197,4 +197,8 @@ export const peopleModule: GameModule = {
     /** 這個名字是不是主角 */
     isProtagonist: (ctx, name) => isProtagonist(ctx, name),
   },
+  // kernel 與管線要用的人物名稱（ADR 0017）：不認得的 id 回傳 undefined，由 kernel 退回 id
+  services: {
+    personLabel: (ctx, id) => (ctx.state.npcs[id] || ctx.world.characters[id] ? personLabel(ctx, id) : undefined),
+  },
 }

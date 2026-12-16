@@ -11,7 +11,8 @@ import { resolveCommands } from '../src/pipeline/resolve'
 import { runTurn } from '../src/pipeline/turn'
 import { buildPrompt } from '../src/pipeline/context'
 import { energyFixture as energyModule } from '../src/testing/fixtures'
-import { energy, testSession } from './helpers'
+import { locationOf, personName } from '../src/pipeline/session'
+import { coreOf, eachBranchReplays, energy, saveAndLoad, testSession } from './helpers'
 
 const cmd = (type: string, params: Record<string, unknown> = {}, source: Command['source'] = 'ui', id = type): Command => ({ id, type, params, source, tier: 1 })
 
@@ -274,5 +275,175 @@ describe('Kernel：給 AI 與介面的內容', () => {
     expect(session.kernel.describe('intent')).not.toContain('answer')
     expect(session.kernel.describe('intent')).not.toContain('undo')
     expect(emptyResolution()).toEqual({ facts: [], events: [], rejected: [], pending: [], hooks: [] })
+  })
+})
+
+// ---- 被拒絕＝沒有發生（01 章 §3.4、ADR 0016）：resolve 進行到一半才被拒絕時，退回這個指令已經造成的一切 ----
+
+interface ProbeState {
+  half: number
+  list: string[]
+  heard: number
+  followed: number
+  extra?: { at: number }
+}
+const PROBE = 'test.probe'
+const probeOf = (st: { modules: Record<string, unknown> }) => st.modules[PROBE] as ProbeState
+
+/**
+ * 忘了標 judged、先寫一部分結果才擲骰的模組（審查 M-1 的重現）：發事件（改模組狀態、加新欄位、往陣列加東西）、
+ * 寫事實與鉤子、送後續指令、被別的訂閱聽到，最後才擲骰。另有一個先發事件才進入要玩家開口的場景模式的指令。
+ */
+const probeModule: GameModule<ProbeState> = {
+  id: PROBE,
+  name: '半套',
+  tier: 'common',
+  initState: () => ({ half: 0, list: ['原本'], heard: 0, followed: 0 }),
+  events: {
+    probe_half: {
+      reduce(state) {
+        const p = probeOf(state)
+        p.half += 1
+        p.list.push('半套')
+        p.extra = { at: state.time }
+        state.facts.push('半套的事實（直接寫進狀態）')
+      },
+      summary: () => '半套的結果',
+      icon: 'warning',
+    },
+    probe_heard: (state) => void (probeOf(state).heard += 1),
+    probe_followed: (state) => void (probeOf(state).followed += 1),
+    probe_roll: () => {},
+  },
+  commands: [
+    {
+      type: 'probe_cmd',
+      tier: 1,
+      label: '試探',
+      description: '試探一下',
+      params: {},
+      resolve(ctx, _cmd, out) {
+        ctx.emit('probe_half')
+        ctx.emit('time_advanced', { minutes: 30 })
+        out.facts.push('半套的事實')
+        out.hooks.push('半套的鉤子')
+        ctx.dispatch('probe_follow')
+        ctx.emit('probe_roll', { r: ctx.rng.int(1, 6) })
+      },
+    },
+    { type: 'probe_follow', tier: 1, label: '跟著做', description: '後續', params: {}, sources: ['system'], unlisted: true, resolve: (ctx) => void ctx.emit('probe_followed') },
+    {
+      type: 'probe_talk',
+      tier: 1,
+      label: '閒聊',
+      description: '開始閒聊',
+      params: {},
+      sources: ['ui', 'intent', 'system'],
+      // 先發事件才進入模式（ADR 0014 建議反過來寫；這裡故意寫錯，驗證 kernel 兜得住）
+      resolve(ctx, _cmd, out) {
+        ctx.emit('probe_half')
+        out.facts.push('半套的事實')
+        ctx.scene.enter('probe_chat')
+      },
+    },
+  ],
+  subscribe: [{ id: 'probe.hear', events: ['probe_half'], run: (ctx) => void ctx.emit('probe_heard') }],
+  scenes: [{ id: 'probe_chat', label: '閒聊', enter: 'player' }],
+}
+
+const ROLLED = '試探：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄'
+
+describe('Kernel：被拒絕的指令不留下半套結果（ADR 0016）', () => {
+  it('INV-29、INV-20：萃取的指令先發事件、寫事實、送後續指令再擲骰：整個指令退回，只留 command_rejected；本輪變化只有「沒有記錄」；重播一致', async () => {
+    const extraction = JSON.stringify({ narrativeLine: '試探了一下', facts: [], commands: [{ type: 'probe_cmd' }] })
+    const { session: s } = testSession({ intent: '{"commands":[]}', narration: '你停下腳步，試探地看了對方一眼。'.repeat(3), extraction }, [probeModule])
+    const base = structuredClone(s.state)
+    const slice = probeOf(s.state)
+    const list = slice.list
+    const before = structuredClone(slice)
+    const r = await runTurn(s, '試探')
+    const types = s.state.events.filter((e) => e.turn === r.turn).map((e) => e.type)
+    expect(types.slice(types.indexOf('extraction_parsed'))).toEqual(['extraction_parsed', 'command_rejected', 'record_written'])
+    // 模組狀態整個退回，物件參照不變（外面拿著參照的程式讀到的是原本的內容）
+    expect(probeOf(s.state)).toBe(slice)
+    expect(slice.list).toBe(list)
+    expect(slice).toEqual(before)
+    expect(s.state.facts.some((f) => f.includes('半套'))).toBe(false)
+    // 事實、鉤子、後續指令、訂閱都沒有留下
+    expect(r.rejected).toContain(ROLLED)
+    expect(r.record.facts.some((f) => f.includes('半套'))).toBe(false)
+    expect(r.record.text).not.toContain('半套')
+    expect(r.changes.filter((c) => c.text.includes('半套'))).toEqual([])
+    expect(r.changes.filter((c) => c.kind === 'rejected').map((c) => c.text)).toEqual([`沒有記錄：${ROLLED}`])
+    // 序號也退回：被拒絕的那一行接在萃取之後
+    const ex = s.state.events.find((e) => e.type === 'extraction_parsed' && e.turn === r.turn)!
+    expect(s.state.events.find((e) => e.type === 'command_rejected' && e.turn === r.turn)!.seq).toBe(ex.seq + 1)
+    expect(s.state.nextSeq).toBe(s.state.events.at(-1)!.seq + 1)
+    // 重播一致：從開局、每個分支、存讀檔之後
+    expect(coreOf(s.kernel.replay(base, s.state.events))).toEqual(coreOf(s.state))
+    eachBranchReplays(s)
+    expect(coreOf(saveAndLoad(s).state)).toEqual(coreOf(s.state))
+  })
+
+  it('同一個指令寫正文之前照常執行（擲骰、事件、事實、後續指令、訂閱都在）', () => {
+    const { session: s } = testSession({}, [probeModule])
+    const r = resolveCommands(s, [cmd('probe_cmd', {}, 'intent', 'i1')], { ambient: false })
+    expect(r.rejected).toEqual([])
+    expect(r.facts).toEqual(['半套的事實'])
+    expect(r.hooks).toEqual(['半套的鉤子'])
+    expect(probeOf(s.state)).toMatchObject({ half: 1, heard: 1, followed: 1, list: ['原本', '半套'] })
+    expect(r.events.map((e) => e.type)).toEqual(expect.arrayContaining(['probe_half', 'probe_roll', 'probe_heard', 'probe_followed']))
+  })
+
+  it('INV-29：場景模式不讓進入（SceneError）時，進入之前發的事件與寫的事實一起退回；前後的指令不受影響；重播一致', () => {
+    const { session: s } = testSession({}, [probeModule, energyModule])
+    const base = structuredClone(s.state)
+    const before = structuredClone(probeOf(s.state))
+    const t0 = s.state.time
+    // 系統提出：要玩家開口的模式進不去
+    const r = resolveCommands(s, [cmd('rest', {}, 'system', 's0'), cmd('probe_talk', {}, 'system', 's1'), cmd('rest', {}, 'system', 's2')], { ambient: false })
+    expect(r.rejected).toEqual(['閒聊：進入閒聊要等玩家開口'])
+    expect(r.facts).toEqual(['休息了一小時', '休息了一小時'])
+    expect(probeOf(s.state)).toEqual(before)
+    expect(s.state.scene).toBeUndefined()
+    expect(s.state.time).toBe(t0 + 120)
+    const types = r.events.map((e) => e.type)
+    expect(types).not.toContain('probe_half')
+    expect(types).not.toContain('probe_heard')
+    expect(types.filter((t) => t === 'command_rejected')).toHaveLength(1)
+    // 玩家自己說的：照常進入
+    const ok = resolveCommands(s, [cmd('probe_talk', {}, 'intent', 'i1')], { ambient: false })
+    expect(ok.rejected).toEqual([])
+    expect(s.state.scene?.mode).toBe('probe_chat')
+    expect(probeOf(s.state)).toMatchObject({ half: 1, heard: 1 })
+    expect(coreOf(s.kernel.replay(base, s.state.events))).toEqual(coreOf(s.state))
+  })
+})
+
+describe('Kernel：kernel 要用的模組能力（ADR 0017）', () => {
+  it('地點的定義與人物的名稱由模組提供（只認 id）；沒有提供者時退回世界包的資料與 id', () => {
+    const { session: s } = testSession({})
+    const ctx = moduleCtx(s)
+    const here = s.state.locationId
+    expect(s.kernel.locationOf(ctx, here)).toEqual(locationOf(s, here))
+    expect(s.kernel.locationOf(ctx, here)?.id).toBe(here)
+    // 只認 id：名稱不算
+    expect(s.kernel.locationOf(ctx, s.world.locations[here]!.name)).toBeUndefined()
+    const npc = Object.keys(s.state.npcs)[0]!
+    expect(s.kernel.personLabel(ctx, npc)).toBe(s.state.npcs[npc]!.name)
+    expect(personName(s, npc)).toBe(s.state.npcs[npc]!.name)
+    expect(s.kernel.personLabel(ctx, s.state.protagonist.id)).toBe(s.state.protagonist.name)
+    expect(s.kernel.personLabel(ctx, 'nobody')).toBe('nobody')
+
+    // 沒有任何模組提供（只有 kernel 內建模組）：世界包的地點、人物的名字、id
+    const bare = new Kernel([])
+    expect(bare.locationOf(ctx, here)).toBe(s.world.locations[here])
+    expect(bare.personLabel(ctx, npc)).toBe(s.state.npcs[npc]!.name)
+    expect(bare.personLabel(ctx, 'nobody')).toBe('nobody')
+  })
+
+  it('一項能力只能有一個提供者', () => {
+    const other: GameModule = { id: 'x.places', name: 'x', tier: 'common', services: { locationDef: () => undefined } }
+    expect(() => new Kernel([...CORE_MODULES, other])).toThrow(/能力「locationDef」同時由「core.space」與「x.places」提供/)
   })
 })

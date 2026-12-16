@@ -1,0 +1,132 @@
+// INV-9（16 章 §1.2、D19）：prompt 不出現反面年齡字眼。年齡只由 core/validate.ts 以結構方式把關，提示詞只用正面寫法。
+//
+// 預設提示詞組之外，管線與模組組出來、會送進 prompt 的文字也要守（審查 M1 的 L-1、L-2）：
+// - 判定摘要：MAJOR_DECISION_NOTE、沒有發生的行動（拒絕理由，含模組直接拿 checkAge 的理由當拒絕理由）、等玩家回答的行動、鉤子
+// - 意圖解析：等玩家回答的事（pendingSection）、可用指令
+// - 萃取：時空、角色、事件與狀態三段（合成一個請求、拆成三個請求）
+// - 模組的 prompt 片段、場景模式的片段與名稱
+// 這裡掃的是實際送給 AI 的每一個請求（假的 AI 服務記下的 system 與 user）。
+// 玩家匯入的世界書照原樣用（我們不做內容審查），所以測試拿掉世界書條目，只看程式與模組產生的文字。
+
+import { describe, expect, it } from 'vitest'
+import { inSequence } from '../src/ai/fake'
+import { checkAge } from '../src/core/validate'
+import type { GameModule } from '../src/kernel/types'
+import { MAJOR_DECISION_NOTE } from '../src/pipeline/context'
+import { runTurn } from '../src/pipeline/turn'
+import { defaultPromptSet } from '../src/prompts/defaults'
+import { ALL_FIXTURE_MODULES } from '../src/testing/fixtures'
+import { testSession } from './helpers'
+
+/** 反面年齡字眼（16 章 §1.2）：prompt 裡一律不出現 */
+export const NEGATIVE_AGE_WORDS = ['未成年', '幼態', '兒童', '蘿莉', '未滿'] as const
+
+const found = (text: string) => NEGATIVE_AGE_WORDS.filter((w) => text.includes(w))
+
+const BODY = '你在走廊盡頭停下，聽見有人叫你的名字，回頭看見一張陌生又帶點熟悉的臉。'.repeat(3)
+
+/** 把 checkAge 的理由直接當成指令拒絕理由的模組（審查 L-2 擔心的寫法）：理由會進判定摘要「沒有發生的行動」 */
+const meetModule: GameModule = {
+  id: 'x.meet',
+  name: '認識新朋友',
+  tier: 'common',
+  commands: [
+    {
+      type: 'meet',
+      tier: 1,
+      label: '認識新朋友',
+      description: '認識一位新朋友（參數 age：對方的年齡）',
+      params: { age: '對方的年齡' },
+      validate(_ctx, cmd) {
+        const r = checkAge(cmd.params.age)
+        return r.ok ? { ok: true } : { ok: false, severity: 'reject', reason: r.reason! }
+      },
+      resolve: (_ctx, _cmd, out) => void out.facts.push('認識了新朋友'),
+    },
+  ],
+}
+
+describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
+  it('預設提示詞組', () => {
+    const all = JSON.stringify(defaultPromptSet())
+    expect(found(all)).toEqual([])
+    expect(all).toContain('18 歲以上')
+  })
+
+  it('L-2：checkAge 的理由只用正面寫法（會顯示在畫面上，也可能被模組當成拒絕理由送進 prompt）', () => {
+    for (const v of [undefined, null, 'abc', 0, 12, 17.9, Number.NaN]) {
+      const r = checkAge(v)
+      expect(r.ok).toBe(false)
+      expect(found(r.reason ?? '')).toEqual([])
+    }
+    expect(checkAge(16).reason).toBe('年齡要 18 歲以上（寫的是 16）')
+  })
+
+  it('L-1：管線實際送出的每一個 prompt（意圖解析、正文、萃取合成與拆開；確認請求、場景模式、被拒絕的指令、模組片段）', async () => {
+    const { session: s, fake } = testSession(
+      {
+        intent: inSequence(
+          // 第 1 輪：含糊的重大決定（確認請求）、被 checkAge 擋下的指令、不認得的指令
+          JSON.stringify({ commands: [{ type: 'sign_contract', ask: true }, { type: 'meet', params: { age: 16 } }, { type: 'fly' }] }),
+          // 第 2 輪：進入約會（場景模式）
+          JSON.stringify({ commands: [{ type: 'start_date', params: { with: 'roommate_zhou' } }] }),
+          // 第 3 輪：約會中的行動、場景限制下被拒絕的行動
+          JSON.stringify({ commands: [{ type: 'date_act', params: { act: '牽起對方的手' } }, { type: 'rest' }] }),
+        ),
+        narration: BODY,
+        extraction: inSequence(
+          // 第 1 輪：沒寫年齡與寫錯年齡的新人物、萃取擲骰被拒絕、正文替主角做的重大決定
+          JSON.stringify({
+            narrativeLine: '在走廊遇見陌生人',
+            characters: [
+              { new: true, name: '阿青', age: 15, description: '看起來很年輕的學妹', role: 'present' },
+              { new: true, name: '小麥', description: '新來的鄰居', role: 'mentioned' },
+            ],
+            facts: ['走廊的燈壞了'],
+            commands: [{ type: 'try_luck' }, { type: 'sign_contract' }],
+            majorDecisions: ['主角答應了搬去對方家'],
+          }),
+          '{}',
+        ),
+      },
+      ALL_FIXTURE_MODULES.concat(meetModule),
+      // 世界書是玩家的資料（照原樣用）；這裡只看程式與模組產生的文字
+      { world: (w) => ({ ...w, lore: [] }) },
+    )
+
+    const r1 = await runTurn(s, '回頭看看是誰')
+    expect(r1.pending.map((p) => p.title)).toEqual(['簽署：測試合約'])
+    // checkAge 的理由進了「沒有發生的行動」（寫法由下面的掃描把關，不在這裡寫死）
+    expect(r1.rejected.some((t) => t.startsWith('認識新朋友：'))).toBe(true)
+    const r2 = await runTurn(s, '約周以寧出去走走')
+    expect(s.state.scene?.mode).toBe('test_date')
+    s.ai.config.extractionSplit = true
+    const r3 = await runTurn(s, '牽起她的手')
+    expect(r3.extractionPrompts).toHaveLength(3)
+
+    // 確認這次掃描真的涵蓋了要守的段落
+    const nar1 = r1.prompts.narration.user
+    expect(nar1).toContain(MAJOR_DECISION_NOTE)
+    expect(nar1).toContain('沒有發生的行動')
+    expect(nar1).toContain('- 認識新朋友：')
+    expect(nar1).toContain('等玩家回答、還沒有發生的行動')
+    expect(nar1).toContain('精力')
+    expect(r2.prompts.intent!.user).toContain('等玩家回答的事')
+    expect(r2.prompts.intent!.user).toContain('簽署：測試合約')
+    expect(r3.prompts.narration.user).toContain('約會中')
+    expect(r3.prompts.narration.user).toContain('場景：約會')
+    expect(r3.prompts.intent!.user).toContain('date_act')
+    for (const seg of ['要記錄：時空', '要記錄：角色', '要記錄：事件與狀態']) {
+      expect(r1.prompts.extraction!.user).toContain(seg)
+      expect(r3.extractionPrompts!.some((p) => p.user.includes(seg))).toBe(true)
+    }
+
+    // 每一個送給 AI 的請求
+    const tasks = new Set(fake.calls.map((c) => c.task))
+    expect([...tasks].sort()).toEqual(['extraction', 'intent', 'narration'])
+    for (const c of fake.calls) {
+      expect(found(c.system), `${c.task} system`).toEqual([])
+      expect(found(c.user), `${c.task} user`).toEqual([])
+    }
+  })
+})

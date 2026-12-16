@@ -14,10 +14,13 @@ export function availableActions(s: Session): ActionView[] {
   return s.kernel.actions(moduleCtx(s))
 }
 
-/** 按下按鈕：不在清單上或灰掉的按鈕丟出錯誤（理由是給人看的句子），不開始這一輪 */
+/**
+ * 按下按鈕：不在清單上或灰掉的按鈕丟出錯誤，不開始這一輪。
+ * 灰掉的按鈕的錯誤和真的送出那個指令時被拒絕的那一行相同（「行動名稱：理由」，行動名稱是指令的名稱，不是按鈕上的字；INV-26）
+ */
 export async function runAction(s: Session, actionId: string, cb: TurnCallbacks = {}): Promise<TurnResult> {
   const a = availableActions(s).find((x) => x.id === actionId)
   if (!a) throw new Error('現在沒有這個動作')
-  if (a.disabled) throw new Error(`${a.label}：${a.disabled}`)
+  if (a.disabled) throw new Error(s.kernel.rejectionText(a.command.type, a.disabled))
   return runTurn(s, a.label, { ...cb, commands: [a.command], intent: false })
 }

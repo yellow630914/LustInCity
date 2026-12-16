@@ -84,7 +84,7 @@ describe('promptset', () => {
 
   it('預設提示詞不含反面年齡字眼（16 章 §1.2）', () => {
     const all = JSON.stringify(defaultPromptSet())
-    for (const w of ['未成年', '幼態', '兒童', '蘿莉']) expect(all).not.toContain(w)
+    for (const w of ['未成年', '幼態', '兒童', '蘿莉', '未滿']) expect(all).not.toContain(w)
     expect(all).toContain('18 歲以上')
   })
 

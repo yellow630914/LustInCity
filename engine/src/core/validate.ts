@@ -27,8 +27,12 @@ export function adultAge(v: unknown): number {
   return n !== undefined && n >= MIN_AGE ? Math.floor(n) : MIN_AGE
 }
 
+/**
+ * 年齡的硬性檢查。reason 是給人看的句子，只用正面寫法（「要 18 歲以上」），不用反面字眼（16 章 §1.2）：
+ * 它會顯示在世界包、建角的畫面，模組把它當成指令的拒絕理由時也會進正文的 prompt（判定摘要的「沒有發生的行動」）
+ */
 export function checkAge(age: unknown): AgeCheck {
   if (typeof age !== 'number' || !Number.isFinite(age)) return { ok: false, reason: '缺少年齡' }
-  if (age < MIN_AGE) return { ok: false, reason: `年齡 ${age} 未滿 ${MIN_AGE}` }
+  if (age < MIN_AGE) return { ok: false, reason: `年齡要 ${MIN_AGE} 歲以上（寫的是 ${age}）` }
   return { ok: true }
 }

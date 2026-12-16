@@ -320,4 +320,11 @@ export const spaceModule: GameModule<SpaceState> = {
     /** 敘事生成的地點（複本，含正文用過的別名） */
     places: (ctx) => Object.values(placesOf(ctx)).map((l) => withAliases(ctx, l)),
   },
+  // kernel 與管線要用的地點定義（ADR 0017）：只認 id；含正文用過的別名（複本）
+  services: {
+    locationDef(ctx, id) {
+      const def = placeOf(ctx, id)
+      return def ? withAliases(ctx, def) : undefined
+    },
+  },
 }
