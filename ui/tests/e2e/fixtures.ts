@@ -157,11 +157,15 @@ export interface Script {
  * 劇本模式：假的 AI 依劇本依序回應（用完重複最後一個），並載入引擎的測試模組（狀態欄多「身體／精力」、有簽約確認）。
  * 要在 startGame 之前呼叫（addInitScript 在每次載入頁面時都會執行；劇本只在頁面存活期間往下走，重新整理會從頭開始）。
  */
-export async function useScript(page: Page, replies: Script, seed?: number) {
-  await page.addInitScript(([r, sd]) => {
-    window.__LIC_E2E__ = { replies: r, ...(sd !== undefined ? { seed: sd } : {}) }
-  }, [replies, seed] as const)
+export async function useScript(page: Page, replies: Script, seed?: number, opts: { fixtures?: boolean | 'all' } = {}) {
+  await page.addInitScript(([r, sd, fx]) => {
+    window.__LIC_E2E__ = { replies: r, ...(sd !== undefined ? { seed: sd } : {}), ...(fx !== undefined ? { fixtures: fx } : {}) }
+  }, [replies, seed, opts.fixtures] as const)
 }
+
+/** 地點動作按鈕列與其中的按鈕 */
+export const actionBar = (page: Page) => page.getByTestId('action-bar')
+export const actionButton = (page: Page, label: string) => actionBar(page).getByRole('button', { name: label, exact: true })
 
 /** 真 AI + 測試模組（@ai 的測試用） */
 export async function useFixtures(page: Page) {

@@ -53,6 +53,7 @@ const canDraw = computed(() => image.ready(image.sceneService(false)))
       <span v-if="record" class="record" :title="record.text">
         <GameIcon name="bookmark" :size="13" />{{ formatWorldTime(game.view?.world.calendar, record.time) }} · {{ location }}
         <span v-for="c in record.characters" :key="c.id" class="chip tag" :title="game.personName(c.id)" @click="ui.open('character', { id: c.id })">#{{ c.name }}</span>
+        <span v-if="record.sceneMode && record.sceneMode !== 'narrative'" class="chip scene-tag" data-testid="entry-scene">{{ game.sceneLabelOf(record.sceneMode) }}</span>
         <span v-if="record.narrativeLine" class="line">{{ record.narrativeLine }}</span>
       </span>
       <span class="actions">
@@ -85,6 +86,7 @@ const canDraw = computed(() => image.ready(image.sceneService(false)))
 .record { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .tag { cursor: pointer; color: var(--accent); }
 .tag:hover { border-color: var(--accent); }
+.scene-tag { color: var(--accent-2); border-color: var(--accent-2); }
 .line { color: var(--text); opacity: 0.8; }
 .actions { display: inline-flex; gap: 4px; margin-left: auto; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
 .versions { display: inline-flex; align-items: center; gap: 2px; }

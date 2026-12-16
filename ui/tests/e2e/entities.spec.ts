@@ -98,6 +98,10 @@ test('C 同名的兩個人', async ({ page }) => {
   await sendTurn(page, '買咖啡')
   await sendTurn(page, '接電話')
   await expect(lines(page).filter({ hasText: '新人物：小雅（40 歲）' })).toHaveCount(1)
+  const shared = lines(page).filter({ hasText: '新人物「小雅」和既有人物同名' })
+  await expect(shared).toHaveCount(1)
+  await expect(undoBtn(shared)).toHaveCount(0)
+  await expect(undoBtn(lines(page).filter({ hasText: '新人物：小雅（40 歲）' }))).toBeVisible()
 
   await openPeople(page)
   await expect(people(page).filter({ hasText: '小雅（25 歲，咖啡店店員）' })).toHaveCount(1)
@@ -114,7 +118,7 @@ test('C 同名的兩個人', async ({ page }) => {
   await expect(chip).toHaveAttribute('title', '小雅（40 歲，房東太太）')
 })
 
-test('D 正文寫了沒有年齡的人', async ({ page }) => {
+test('D 正文寫了沒有年齡的人：照 18 歲建立', async ({ page }) => {
   await useScript(page, {
     intent: [NONE],
     narration: ['保全攔住你，問你找誰。'],
@@ -122,9 +126,17 @@ test('D 正文寫了沒有年齡的人', async ({ page }) => {
   })
   await startGame(page, { name: '林夏' })
   await sendTurn(page, '走進大樓')
-  const line = lines(page).filter({ hasText: '沒有記錄：新人物：「保全」缺少年齡' })
+  const line = lines(page).filter({ hasText: '新人物：保全（18 歲）' })
   await expect(line).toHaveCount(1)
-  await expect(undoBtn(line)).toHaveCount(0)
+  await expect(undoBtn(line)).toBeVisible()
+  await expect(lines(page).filter({ hasText: '缺少年齡' })).toHaveCount(0)
+  await openPeople(page)
+  await expect(people(page).filter({ hasText: '保全' })).toHaveCount(1)
+  await people(page).filter({ hasText: '保全' }).click()
+  await expect(dlg(page).locator('.text h3')).toContainText('18 歲')
+  await closeDialog(page)
+  await undoBtn(line).click()
+  await expect(line).toContainText('已撤銷')
   await openPeople(page)
   await expect(people(page).filter({ hasText: '保全' })).toHaveCount(0)
 })

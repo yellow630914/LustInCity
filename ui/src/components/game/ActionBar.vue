@@ -1,0 +1,51 @@
+<script setup lang="ts">
+import GameIcon from '@/components/ui/GameIcon.vue'
+import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
+import { useGame } from '@/stores/game'
+import { useUi } from '@/stores/ui'
+
+// 地點動作按鈕列：按鈕與灰掉的理由都由引擎給，這裡只畫與按。
+const game = useGame()
+const ui = useUi()
+
+const hasIcon = (n?: string): n is IconName => !!n && n in ICON_PATHS
+
+function press(id: string) {
+  if (!game.aiReady) {
+    ui.notify('還沒設定 AI 服務')
+    ui.open('settings')
+    return
+  }
+  void game.act(id)
+}
+</script>
+
+<template>
+  <div v-if="game.actions.length" class="actionbar" data-testid="action-bar">
+    <div class="column">
+      <div class="buttons">
+        <button
+          v-for="a in game.actions"
+          :key="a.id"
+          class="ghost"
+          :data-action-id="a.id"
+          :disabled="game.busy || !!a.disabled"
+          :title="a.disabled ? `${a.hint ? a.hint + '（' : ''}不能按：${a.disabled}${a.hint ? '）' : ''}` : a.hint"
+          @click="press(a.id)"
+        >
+          <GameIcon v-if="hasIcon(a.icon)" :name="a.icon" :size="15" />{{ a.label }}
+        </button>
+      </div>
+      <!-- 手機上看不到 title 也點不到灰掉的按鈕，理由全部列出 -->
+      <p v-for="a in game.actions.filter((x) => x.disabled)" :key="a.id" class="reason small" data-testid="action-reason">{{ a.label }}：{{ a.disabled }}</p>
+    </div>
+  </div>
+</template>
+
+<style scoped>
+.actionbar { margin-bottom: 8px; }
+.column { max-width: 780px; margin: 0 auto; width: 100%; }
+.buttons { display: flex; gap: 6px; overflow-x: auto; flex-wrap: nowrap; padding-bottom: 2px; }
+.buttons button { flex: none; display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; white-space: nowrap; }
+.reason { margin: 4px 0 0; color: var(--warn); }
+</style>

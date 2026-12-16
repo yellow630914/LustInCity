@@ -11,8 +11,8 @@ export interface E2eScript {
   replies?: Partial<Record<'intent' | 'narration' | 'extraction', string[]>>
   /** 新遊戲的存檔種子（固定擲骰的結果用）；省略時隨機 */
   seed?: number
-  /** 是否載入引擎的測試模組（預設 true） */
-  fixtures?: boolean
+  /** 是否載入引擎的測試模組（預設 true＝只載入精力模組；'all'＝全部的測試模組） */
+  fixtures?: boolean | 'all'
   /** 劇本模式下每次呼叫 AI 的紀錄（介面寫入，測試讀） */
   calls?: { task: string; user: string }[]
 }

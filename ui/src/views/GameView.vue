@@ -3,6 +3,8 @@ import { computed, nextTick, ref, watch } from 'vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import StoryEntry from '@/components/game/StoryEntry.vue'
 import ConfirmCards from '@/components/game/ConfirmCards.vue'
+import ActionBar from '@/components/game/ActionBar.vue'
+import SceneBanner from '@/components/game/SceneBanner.vue'
 import StatusPanel from '@/components/game/StatusPanel.vue'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
@@ -95,6 +97,7 @@ if (!game.session) ui.screen = 'home'
           <button class="ghost side-toggle" title="狀態欄" aria-label="狀態欄" @click="sideOpen = !sideOpen"><GameIcon name="sliders" :size="16" /><span>狀態欄</span></button>
           <button class="ghost" title="結束這局回到首頁（自動存檔已保存）" aria-label="離開" @click="home"><GameIcon name="close" :size="16" /><span>離開</span></button>
         </nav>
+        <SceneBanner />
         <div v-if="!entries.length && !game.pending" class="empty">
           <p>故事從這裡開始。</p>
           <p class="small muted">輸入你想做的事，或直接按「送出」讓場景自然展開。</p>
@@ -121,6 +124,7 @@ if (!game.session) ui.screen = 'home'
     <aside class="side" :class="{ open: sideOpen }"><StatusPanel /></aside>
 
     <footer class="inputbar">
+      <ActionBar />
       <div class="column row">
         <textarea
           v-model="input"

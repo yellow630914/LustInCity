@@ -5,16 +5,17 @@
 
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef } from 'vue'
-import { createSession, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
+import { createSession, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
 import { answerCommand, turnChanges, undoChange } from '@engine/pipeline/changes'
 import { regenerateTurn, rejudgeTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
+import { availableActions, runAction } from '@engine/pipeline/actions'
 import { saveGame, type Timeline } from '@engine/pipeline/timeline'
 import type { GameState } from '@engine/core/state'
 import { checkAge } from '@engine/core/validate'
 import type { TaskId } from '@engine/prompts/types'
 import { createUiRouter, type UsageTotal } from '@/services/ai/engineBridge'
 import { e2eRouter, e2eScript } from '@/services/ai/e2e'
-import { FIXTURE_MODULES } from '@engine/testing/fixtures'
+import { ALL_FIXTURE_MODULES, FIXTURE_MODULES } from '@engine/testing/fixtures'
 import { useGallery, portraitKey, sceneKey } from './gallery'
 import { useImageSettings } from './image'
 import { usePrompts } from './prompts'
@@ -115,7 +116,7 @@ export const useGame = defineStore('game', () => {
         if (task === 'narration' && pending.value) pending.value.thinking += text
       },
     })
-    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, ...(state ? { state } : {}), ...(timeline ? { timeline } : {}) }))
+    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures === 'all' ? [...WORLD_DEF.modules, ...ALL_FIXTURE_MODULES] : e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, ...(state ? { state } : {}), ...(timeline ? { timeline } : {}) }))
   }
 
   /** 世界或提示詞改了：重建 session（狀態保留） */
@@ -173,6 +174,31 @@ export const useGame = defineStore('game', () => {
 
   function send(input: string, opts: { commands?: { type: string; params?: Record<string, unknown> }[] } = {}) {
     return play(input, (s, cb) => runTurn(s, input, { ...cb, ...(opts.commands ? { commands: opts.commands } : {}) }))
+  }
+
+  /** 目前畫面上的地點動作按鈕（引擎給，已排序；灰掉的帶理由） */
+  const actions = computed(() => {
+    void tick.value
+    const s = session.value
+    return s ? availableActions(s) : []
+  })
+
+  /** 進行中的場景模式（一般正文時是 null） */
+  const scene = computed(() => {
+    void tick.value
+    const s = session.value
+    return s ? sceneOf(s) : null
+  })
+  const sceneLabelOf = (mode: string) => {
+    void tick.value
+    return session.value ? sceneLabel(session.value, mode) : mode
+  }
+
+  /** 按下動作按鈕：一整輪，不經意圖解析 */
+  function act(id: string) {
+    if (pending.value) return
+    const label = actions.value.find((a) => a.id === id)?.label ?? id
+    return play(label, (s, cb) => runAction(s, id, cb))
   }
 
   /** 最新一段正文的玩家輸入（重生成、重新判定用同樣的輸入） */
@@ -417,7 +443,7 @@ export const useGame = defineStore('game', () => {
 
   return {
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
-    session, gameId, view, busy, pending, last, error, warnings, usage, saves, aiReady, swipe,
-    newGame, send, answer, changesOf, undo, regenerate, rejudge, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
+    session, gameId, view, busy, pending, last, error, warnings, usage, saves, aiReady, swipe, actions, scene, sceneLabelOf,
+    newGame, send, act, answer, changesOf, undo, regenerate, rejudge, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })
