@@ -7,6 +7,7 @@
 | 假的 AI 服務 | `engine/src/ai/fake.ts` | `createFakeProvider({ intent, narration, extraction })`：每個任務回傳固定文字，或依請求產生（函式）；會記錄收到的請求，也會模擬串流。`inSequence(a, b, c)`：依序回傳（用完重複最後一個），寫多輪與 Swipe 的劇本 |
 | 測試用 Session | `engine/tests/helpers.ts` | `testSession(replies, modules?, { seed?, world? })`：載入魔都迷途的世界包、預設提示詞組、假的 AI 服務，加上要測的模組；存檔種子預設固定（`TEST_SEED`），`world` 可以改世界（例：換曆法）。`saveAndLoad(session)`：JSON 存檔 → 讀檔（含分支樹）。`energy(session)`：測試模組的精力。`coreOf(state)`、`eachBranchReplays(session)`：重播一致的比較（INV-3） |
 | 測試模組 | `engine/src/testing/fixtures.ts` 的 `energyFixture`（`FIXTURE_MODULES`） | 用到所有掛點的最小模組：事件摘要與撤銷、L1 / L2 指令、夾值、主角的重大決定（`sign_contract`：玩家的話直接執行，意圖解析標 `"ask": true` 才出確認卡；拒絕的後果）、亂數（`try_luck`：判定類的行動 `judged`，擲 1–100，結果寫進 `luck_rolled` 的 payload；萃取不能用）、tick、prompt 片段、萃取提示、狀態欄、查詢。寫新模組時照抄；介面的 e2e 測試模式也載入它 |
+| L3 實體的範例模組 | `engine/src/testing/fixtures.ts` 的 `shopFixture`（不在 `FIXTURE_MODULES`，要用時自己加） | 新的一種 L3 實體（店家）：登記 `EntityKind`（參照地點、選項、數字欄位），`create_shop` 在 `validate` 裡呼叫 `ctx.entities.check`、同名就拒絕。之後的店家、組織、職業照抄（ADR 0009）；用法見 `engine/tests/entities.test.ts` |
 | 亂數的期望值 | `engine/src/core/rng.ts` 的 `rngUnit(seed, seq, n)` | 擲骰的值是（種子, 錨定的事件序號, 第幾次）的純函數：`try_luck` 的點數 = `1 + floor(rngUnit(seed, luck_rolled 的 seq, 0) × 100)`，測試可以直接算出來比對 |
 | 世界觀清單 | `engine/src/worlds/index.ts` 的 `WORLDS` | 冒煙測試會對每一套世界觀跑一次 |
 | 驗收測試 | `engine/tests/pending/` | 工單的驗收測試，主套件不跑（`vitest.config.ts` 排除）；在指令列寫出路徑時才跑 |

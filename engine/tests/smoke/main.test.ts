@@ -2,7 +2,8 @@
 // 世界觀定義 → 開局 → 幾輪輸入（含移動）→ 存檔（JSON）→ 讀檔 → 再一輪 → 事件日誌重播一致
 // → 玩家確認（話有歧義時才問；存讀檔後還在、確認後執行）→ 重生成正文與重新判定（判定不變、版本可切換）
 // → 行事曆（萃取記下約定、到時提醒）與亂數（存檔種子 + 事件序號；重生成不重擲、重新判定重擲）
-// → 萃取照正文記錄地點與時間（新地點照正文新建、時間不設上限）、正文替主角做的重大決定不記錄、玩家的話直接執行。
+// → 萃取照正文記錄地點與時間（新地點照正文新建、時間不設上限）、正文替主角做的重大決定不記錄、玩家的話直接執行
+// → L3 實體（ADR 0009、0011）：新人物、換稱呼（別名）、只寫稱呼也認得；新地點的別名；玩家要去世界裡沒有的地方。
 
 import { describe, expect, it } from 'vitest'
 import { AiRouter, defaultAiConfig } from '../../src/ai/router'
@@ -14,6 +15,8 @@ import { saveGame } from '../../src/pipeline/timeline'
 import { regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
 import { rngUnit } from '../../src/core/rng'
 import { CALENDAR_ID, type CalendarState } from '../../src/modules/core'
+import { moduleCtx, personAliases } from '../../src/pipeline/session'
+import type { LocationDef } from '../../src/world/types'
 import { loadWorld } from '../../src/world/load'
 import { WORLDS } from '../../src/worlds'
 import { FIXTURE_MODULES } from '../../src/testing/fixtures'
@@ -157,6 +160,48 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       expect(r2.brief.location).toBe('河邊的舊倉庫')
       expect(r2.brief.facts).toContain('簽了約')
       expect(r2.pending).toEqual([])
+      expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
+    })
+
+    it(`${def.name}（${def.id}）：新人物與別名、新地點與別名、玩家要去世界裡沒有的地方`, async () => {
+      const { world } = loadWorld(def.packs)
+      let su = ''
+      let step = 0
+      const extraction = [
+        () => JSON.stringify({ narrativeLine: '遇見蘇曼', scene: { location: '河邊的舊倉庫', aliases: ['舊倉庫'], description: '鐵門半掩的倉庫' }, characters: [{ new: true, name: '蘇曼', age: 31, description: '穿套裝的女人', role: 'present' }] }),
+        () => JSON.stringify({ narrativeLine: '聊了幾句', characters: [{ id: su, role: 'present', aliases: ['曼姐'] }] }),
+        () => JSON.stringify({ narrativeLine: '回到倉庫', scene: { location: '舊倉庫' }, characters: [{ name: '曼姐', role: 'present' }] }),
+      ]
+      const fake = createFakeProvider({
+        intent: inSequence(
+          '{"commands":[]}',
+          JSON.stringify({ commands: [{ type: 'create_location', params: { name: '街角的便利店', description: '二十四小時營業', minutes: 6 } }, { type: 'move', params: { to: '街角的便利店' } }] }),
+          '{"commands":[]}',
+        ),
+        narration: '蘇曼在倉庫門口等你。'.repeat(6),
+        extraction: () => extraction[Math.min(step++, extraction.length - 1)]!(),
+      }, 'anthropic')
+      const s = createSession({ world, prompts: defaultPromptSet(), ai: new AiRouter(defaultAiConfig(), [fake]), modules: def.modules, state: newGameFromWorld(world) })
+      const base = structuredClone(s.state)
+      const place = (ref: string) => moduleCtx(s2).query<LocationDef>('core.space.find', ref)
+      // 15. 新人物照正文建檔；新地點帶別名
+      const r1 = await runTurn(s, '出去走走')
+      su = Object.values(s.state.npcs).find((n) => n.name === '蘇曼')!.id
+      expect(r1.record.characters).toEqual([{ id: su, name: '蘇曼', role: 'present' }])
+      // 16. 玩家要去世界裡沒有的地方：意圖解析照玩家的描述建立再前往；萃取寫 id 與新的稱呼 → 別名
+      const r2 = await runTurn(s, '去街角的便利店')
+      expect(r2.brief.facts).toContain('新地點：街角的便利店')
+      expect(r2.brief.location).toBe('街角的便利店')
+      expect(r2.changes.map((c) => c.text)).toContain('蘇曼又叫「曼姐」')
+      // 17. 存讀檔後：只寫稱呼也認得同一個人；用別名回到同一個地點
+      const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules: def.modules, ...roundTrip(saveGame(s)) })
+      const r3 = await runTurn(s2, '回倉庫')
+      expect(r3.record.characters).toEqual([{ id: su, name: '蘇曼', role: 'present' }])
+      expect(Object.values(s2.state.npcs).filter((n) => n.name === '蘇曼')).toHaveLength(1)
+      expect(personAliases(s2, su)).toEqual(['曼姐'])
+      expect(s2.state.locationId).toBe(place('河邊的舊倉庫')!.id)
+      expect(place('舊倉庫')!.aliases).toEqual(['舊倉庫'])
+      expect(place('街角的便利店')).toBeDefined()
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
     })
   }

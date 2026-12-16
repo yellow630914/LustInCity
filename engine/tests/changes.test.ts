@@ -109,7 +109,10 @@ describe('M1-changes：事件摘要與本輪變化', () => {
     expect(again.reason).toContain('已經撤銷過了')
 
     const undoEvents = session.state.events.filter((e) => e.causedBy?.startsWith('undo:'))
-    expect(undoEvents.map((e) => e.type)).toEqual(['fact_removed', 'undone', 'record_revised', 'energy_changed', 'undone', 'npc_removed', 'undone'])
+    // 撤銷新人物：紀要的人物標籤拿掉那個人（ADR 0009）
+    expect(undoEvents.map((e) => e.type)).toEqual(['fact_removed', 'undone', 'record_revised', 'energy_changed', 'undone', 'npc_removed', 'undone', 'record_revised'])
+    expect(session.state.records.at(-1)!.characters.map((c) => c.name)).not.toContain('蘇曼')
+    expect(session.state.records.at(-1)!.text).not.toContain('蘇曼')
     expect(undoEvents.every((e) => e.source === 'ui' && e.turn === 1)).toBe(true)
 
     const replayed = session.kernel.replay(base, session.state.events)

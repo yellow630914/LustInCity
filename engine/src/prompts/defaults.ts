@@ -27,6 +27,13 @@ export function defaultPromptSet(): PromptSet {
           },
           { id: 'I3', name: '對話與動作', text: '純粹的對話、表情、小動作不需要指令，交給正文處理；只有會改變地點、時間或其他狀態的行動才產生指令。', on: true },
           { id: 'I4', name: '時間推進', text: '玩家說要等待、休息、做一段時間的事時，用 wait 指令並估計分鐘數。', on: true },
+          {
+            id: 'I5',
+            name: '沒有的地點',
+            text:
+              '玩家要去「所有地點」裡沒有的地方：這個地方在這個世界合理存在、主角知道怎麼去（附近的店、某條街、公共場所），先用 create_location 照玩家的描述建立（估計從目前的地點過去幾分鐘），再用 move 前往；同一個地方已經在清單上（叫法不同）就直接 move 過去。不合理的（這個世界不存在、主角不知道在哪裡）不要建立，照玩家的話用 move，遊戲會判定去不了。',
+            on: true,
+          },
         ],
         outputSpec:
           '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼"}\n沒有指令時 commands 為空陣列；重大行動的話有歧義時，那個指令加上 "ask": true。',
@@ -51,9 +58,10 @@ export function defaultPromptSet(): PromptSet {
           '你是文字遊戲的記錄員。閱讀判定摘要與這一輪的正文，照正文記錄這一輪的結果：正文寫出來的就是發生了的事，不必判斷合不合理（判定在寫正文之前已經做過）。只記錄正文中確實發生的事。',
         rules: [
           { id: 'E1', name: '不重複判定', text: '判定摘要「結果」裡已經結算的事不要再記一次；地點與時間寫在 scene，不要寫進 facts；facts 只放正文中新揭露、之後需要記得的事實。', on: true, locked: true },
-          { id: 'E2', name: '新角色要有年齡', text: '正文中第一次出現、有名字且之後可能再見到的角色才放進 newNpcs，並給出年齡（18 歲以上的整數）。', on: true, locked: true },
+          { id: 'E2', name: '新角色要有年齡', text: '名單上沒有、有名字且之後可能再見到的角色才當成新的人（"new": true），並給出年齡（18 歲以上的整數）。', on: true, locked: true },
           { id: 'E3', name: '簡短', text: 'narrativeLine 不超過 60 字；每條 fact 與 note 不超過 40 字。', on: true },
           { id: 'E4', name: '主角的重大決定', text: '正文替主角做了重大決定（越線、改造、簽約、職位變更、借貸），但判定摘要的結果裡沒有、玩家也沒有說要做的，只寫進 majorDecisions，不要用指令記錄。', on: true, locked: true },
+          { id: 'E5', name: '名單上的寫 id', text: '已知名單上的人物、地點一律寫 id；正文換了稱呼也是同一個，把新的稱呼寫進 aliases。', on: true, locked: true },
         ],
         outputSpec: '只輸出一個 JSON 物件，不要其他文字。欄位照「要記錄」各段的說明；沒有內容的欄位省略。',
       },

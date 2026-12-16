@@ -6,31 +6,58 @@
 //
 // 萃取分三段，各有自己的提示與解析（ExtractionSegment）：
 // - 時空（scene）：正文結束時主角在哪裡、幾點了 → 記帳時轉成 arrive / advance_time。
-// - 角色（people）：人物標籤、新角色（年齡驗證，16 章 §1）、NPC 筆記。
+// - 角色（people）：人物標籤、新角色（記帳時經 create_npc 的結構檢查與年齡驗證，16 章 §1）、別名、NPC 筆記。
 // - 事件與狀態（events）：narrativeLine、事實、模組的指令、正文替主角做的重大決定。
+// 每一段附上自己的已知名單（ADR 0009）：L3 實體種類登記在哪一段（EntityKind.segment），就把那種實體的 id、名字、
+// 別名列在那一段；萃取對名單上的實體回報 id，新的才回報名字。之後的模組（店家、組織……）登記新的實體種類，
+// 名單自動出現在對應的段。
 // 送出方式（ExtractionMode）：combined＝合成一個請求（預設）；split＝每段一個請求、並行送出（AiConfig.extractionSplit）。
 // 兩種方式用同一套提示片段與解析，要換只改送出方式。
 
 import { parseJsonLoose } from '../ai/json'
-import { checkAge } from '../core/validate'
 import type { CharacterTag, Command, NarrativeBrief } from '../core/types'
-import type { ExtractionSegmentId } from '../kernel/types'
+import type { EntityKind, ExtractionSegmentId } from '../kernel/types'
+import { PROTAGONIST_ID } from '../modules/core'
 import type { ComposedPrompt, PromptSection } from '../prompts/compose'
 import { buildPrompt, renderBrief } from './context'
 import type { Session } from './session'
+import { moduleCtx } from './session'
 
 export type { ExtractionSegmentId }
 
-export interface NewNpc {
-  name: string
-  age: number
-  description: string
+/**
+ * 角色一段的一筆（ADR 0009）。名單上的人寫 id；名單上沒有的寫名字、年齡、描述，並標 isNew。
+ * 主角（id pc）只用來回報正文對主角用的其他稱呼，不進人物標籤。
+ */
+export interface CharacterMention {
+  /** 名單上的 id（主角是 pc） */
+  id?: string
+  /** 正文裡的名字或稱呼（新角色必填；名單上的人寫了就看成正文用的稱呼，不同於名單時記成別名） */
+  name?: string
+  /** 人物標籤的角色；沒有寫時只建檔、不放進標籤（舊格式 newNpcs 裡沒有列在 characters 的人） */
+  role?: CharacterTag['role']
+  /** 萃取說這是名單上沒有的人：就算和名單上的人同名，也另外建檔 */
+  isNew?: boolean
+  /** 新角色的年齡（原樣；由 create_npc 的結構檢查把關） */
+  age?: unknown
+  description?: string
+  /** 正文對這個人用的、名單上沒有的其他稱呼 */
+  aliases: string[]
+}
+
+/** NPC 筆記：名單上的 id，或名字（舊格式、這一輪的新角色） */
+export interface NpcNote {
+  id?: string
+  name?: string
+  note: string
 }
 
 /** 時空：正文結束時主角在哪裡、幾點了（照正文；沒有寫的欄位省略） */
 export interface SceneExtraction {
   /** 地點 id 或名稱（清單上沒有的照正文新建） */
   location?: string
+  /** 正文對這個地點用的、名單上沒有的其他叫法（ADR 0009） */
+  aliases?: string[]
   /** 新地點的一句描述 */
   description?: string
   /** 正文結束時的時刻（HH:MM） */
@@ -46,9 +73,9 @@ export interface ExtractionData {
   // ---- 時空 ----
   scene: SceneExtraction | null
   // ---- 角色 ----
-  characters: { name: string; role: CharacterTag['role'] }[]
-  npcNotes: { name: string; note: string }[]
-  newNpcs: NewNpc[]
+  /** 出場、被提到的人物與新角色（舊格式的 newNpcs 解析時併進來） */
+  characters: CharacterMention[]
+  npcNotes: NpcNote[]
   // ---- 事件與狀態 ----
   narrativeLine: string
   facts: string[]
@@ -105,15 +132,47 @@ const hintLines = (s: Session, seg: ExtractionSegmentId) => {
   return hs.length ? ['也要注意：', ...hs.map((h) => `- ${h.text}`)] : []
 }
 
+/** 一段的已知名單最多列幾個（每一種實體）；超過的優先列正文提到的、目前所在與最近出現的 */
+export const KNOWN_MAX = 40
+
+/**
+ * 某一種實體的已知名單（ADR 0009）：正文提到的（名字或別名出現在正文）在前，其餘照 rank；最多 KNOWN_MAX 個。
+ * 萃取對名單上的實體回報 id。extra：放在最前面的固定行（例：主角）
+ */
+export function knownList(s: Session, kind: EntityKind, body: string, extra: string[] = []): string[] {
+  const reg = moduleCtx(s).entities
+  const refs = reg.list(kind.kind)
+  const named = new Set(reg.mentionedIn(kind.kind, body).map((e) => e.id))
+  const shown = refs
+    .map((e, i) => ({ e, i, hit: named.has(e.id) }))
+    .sort((a, b) => Number(b.hit) - Number(a.hit) || (b.e.rank ?? 0) - (a.e.rank ?? 0) || a.i - b.i)
+    .slice(0, KNOWN_MAX)
+    .map(({ e }) => `- ${e.id}：${e.name}${e.hint ? `（${e.hint}）` : ''}${e.aliases.length ? `，又叫${e.aliases.join('、')}` : ''}`)
+  return [
+    `已知的${kind.label}（名單上的寫 id）：`,
+    ...extra,
+    ...(shown.length || extra.length ? shown : ['（無）']),
+    ...(refs.length > shown.length ? [`（另有 ${refs.length - shown.length} 個沒有列出：正文提到他們時寫名字）`] : []),
+  ]
+}
+
+/** 登記在這一段的實體種類的已知名單（skip：段落自己列的種類） */
+const knownLines = (s: Session, seg: ExtractionSegmentId, body: string, skip: string[] = []) =>
+  moduleCtx(s)
+    .entities.kinds()
+    .filter((k) => (k.segment ?? 'events') === seg && !skip.includes(k.kind))
+    .flatMap((k) => knownList(s, k, body))
+
 // ---- 時空 ----
 
 export const sceneSegment: ExtractionSegment = {
   id: 'scene',
   title: '時空',
-  render(s) {
+  render(s, x) {
     return [
+      ...knownLines(s, 'scene', x.body),
       '正文結束時，主角在哪裡、幾點了。照正文記錄，不必判斷合不合理（判定在寫正文之前已經做過）；沒有移動、時間也沒有明顯流逝就整個省略。',
-      '"scene": {"location": "地點 id（見「所有地點」）；清單上沒有的地點寫正文裡的名稱", "description": "清單上沒有的新地點：一句描述", "time": "正文結束時的時刻 HH:MM（判定摘要的時間是正文開始的時刻）", "day": "跨過午夜時寫第幾天（照「日期與行程」）"}',
+      '"scene": {"location": "地點 id（名單上的地點一律寫 id）；名單上沒有的地點寫正文裡的名稱", "aliases": ["正文對這個地點用的、名單上沒有的其他叫法"], "description": "名單上沒有的新地點：一句描述", "time": "正文結束時的時刻 HH:MM（判定摘要的時間是正文開始的時刻）", "day": "跨過午夜時寫第幾天（照「日期與行程」）"}',
       '正文沒有寫出時刻、只說過了多久時，不寫 time，改寫 "minutes": 從判定摘要的時間算起經過的分鐘數。',
       ...hintLines(s, 'scene'),
     ].join('\n')
@@ -128,6 +187,7 @@ export const sceneSegment: ExtractionSegment = {
     const o = raw as Record<string, unknown>
     const scene: SceneExtraction = {}
     if (str(o.location)) scene.location = str(o.location)
+    if (strs(o.aliases).length) scene.aliases = strs(o.aliases)
     if (str(o.description)) scene.description = str(o.description)
     if (str(o.time)) scene.time = str(o.time)
     if (str(o.day)) scene.day = str(o.day)
@@ -145,40 +205,51 @@ export const sceneSegment: ExtractionSegment = {
 export const peopleSegment: ExtractionSegment = {
   id: 'people',
   title: '角色',
-  render(s) {
-    const known = Object.values(s.state.npcs)
-      .map((n) => n.name)
-      .join('、')
+  render(s, x) {
+    const pc = s.state.protagonist
+    const npc = moduleCtx(s).entities.kind('npc')
+    const pcLine = `- ${PROTAGONIST_ID}：${pc.name}（主角）${pc.aliases?.length ? `，又叫${pc.aliases.join('、')}` : ''}`
     return [
-      `已知角色：${known || '（無）'}`,
-      '"characters": [{"name": "姓名", "role": "present|mentioned|remote"}]：本輪出場（present）、被提到（mentioned）、遠端聯絡（remote）的角色。',
-      '"newNpcs": [{"name": "姓名", "age": 25, "description": "外貌與身分"}]：第一次出現、有名字、之後可能再見到的角色。',
-      '"npcNotes": [{"name": "已知角色姓名", "note": "新得知的事"}]',
+      ...(npc ? knownList(s, npc, x.body, [pcLine]) : ['已知的人物（名單上的寫 id）：', pcLine]),
+      ...knownLines(s, 'people', x.body, ['npc']),
+      '"characters": [{"id": "名單上的 id", "role": "present|mentioned|remote", "aliases": ["正文對這個人用的、名單上沒有的稱呼"]}]：本輪出場（present）、被提到（mentioned）、遠端聯絡（remote）的角色。名單上的人一律寫 id，正文用了暱稱、小名、敬稱也一樣；稱呼是名單上沒有的就寫進 aliases。',
+      '名單上沒有、有名字、之後可能再見到的人：{"new": true, "name": "正文裡的名字", "age": 25, "description": "外貌與身分", "role": "present|mentioned|remote", "aliases": []}，年齡寫 18 歲以上的整數。和名單上的人同名、但不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
+      `主角（${PROTAGONIST_ID}）不是角色，不必列出；只有正文對主角用了名單上沒有的稱呼時，寫一筆 {"id": "${PROTAGONIST_ID}", "aliases": ["稱呼"]}。`,
+      '"npcNotes": [{"id": "名單上的 id", "note": "新得知的事"}]：新的人寫 "name"。',
       ...hintLines(s, 'people'),
     ].join('\n')
   },
-  parse(_s, j, warnings) {
-    const newNpcs: NewNpc[] = []
+  parse(_s, j) {
+    const list: CharacterMention[] = []
+    const roleOf = (v: unknown) => (ROLES.includes(v as CharacterTag['role']) ? (v as CharacterTag['role']) : 'mentioned')
+    for (const c of arr(j.characters)) {
+      const m: CharacterMention = { aliases: strs(c.aliases) }
+      if (str(c.id)) m.id = str(c.id)
+      if (str(c.name)) m.name = str(c.name)
+      if (!m.id && !m.name) continue
+      // 主角只回報稱呼，不進人物標籤
+      if (m.id !== PROTAGONIST_ID) m.role = roleOf(c.role)
+      if (c.new === true || c.new === 'true') m.isNew = true
+      if (c.age !== undefined && c.age !== null && str(c.age) !== '') m.age = c.age
+      if (str(c.description)) m.description = str(c.description)
+      list.push(m)
+    }
+    // 舊格式（ADR 0009 之前的提示詞組）：newNpcs 另外列出新角色，characters 只寫名字。
+    // 同名的併成一筆；沒有列在 characters 的只建檔、不放進人物標籤。沒有標 new：和名單上的人同名就看成同一個人
     for (const n of arr(j.newNpcs)) {
       const name = str(n.name)
       if (!name) continue
-      const age = typeof n.age === 'string' ? Number(n.age) : n.age
-      // 年齡由結構把關（16 章 §1）：不合格的角色不建立
-      const check = checkAge(age)
-      if (!check.ok) {
-        warnings.push(`新角色「${name}」未建立：${check.reason}`)
-        continue
-      }
-      newNpcs.push({ name, age: age as number, description: str(n.description) })
+      const same = list.find((m) => !m.id && m.name === name)
+      const target: CharacterMention = same ?? { name, aliases: [] }
+      if (n.age !== undefined && n.age !== null) target.age = n.age
+      if (str(n.description)) target.description = str(n.description)
+      if (!same) list.push(target)
     }
     return {
-      characters: arr(j.characters)
-        .map((c) => ({ name: str(c.name), role: ROLES.includes(c.role as CharacterTag['role']) ? (c.role as CharacterTag['role']) : 'mentioned' }))
-        .filter((c) => c.name),
+      characters: list,
       npcNotes: arr(j.npcNotes)
-        .map((x) => ({ name: str(x.name), note: clip(str(x.note), 40) }))
-        .filter((x) => x.name && x.note),
-      newNpcs,
+        .map((x): NpcNote => ({ ...(str(x.id) ? { id: str(x.id) } : {}), ...(str(x.name) ? { name: str(x.name) } : {}), note: clip(str(x.note), 40) }))
+        .filter((x) => (x.id || x.name) && x.note),
     }
   },
 }
@@ -188,9 +259,11 @@ export const peopleSegment: ExtractionSegment = {
 export const eventsSegment: ExtractionSegment = {
   id: 'events',
   title: '事件與狀態',
-  render(s) {
+  render(s, x) {
     const cmds = s.kernel.describe('extraction')
     return [
+      // 之後的模組（店家、組織……）登記在這一段的實體名單
+      ...knownLines(s, 'events', x.body),
       '"narrativeLine": "這一輪發生了什麼（一句話）"',
       '"facts": ["正文中新揭露、之後需要記得的事實"]',
       ...(cmds
@@ -224,7 +297,7 @@ export const eventsSegment: ExtractionSegment = {
 /** 萃取的分段（依序：時空、角色、事件與狀態） */
 export const EXTRACTION_SEGMENTS: ExtractionSegment[] = [sceneSegment, peopleSegment, eventsSegment]
 
-const emptyData = (): ExtractionData => ({ scene: null, characters: [], npcNotes: [], newNpcs: [], narrativeLine: '', facts: [], commands: [], majorDecisions: [] })
+const emptyData = (): ExtractionData => ({ scene: null, characters: [], npcNotes: [], narrativeLine: '', facts: [], commands: [], majorDecisions: [] })
 
 /** 一個萃取請求的 prompt：共用的輸入（判定摘要、玩家輸入、正文）＋指定的段 */
 export function extractionPrompt(s: Session, x: ExtractionInput, segments: ExtractionSegment[] = EXTRACTION_SEGMENTS): ComposedPrompt {

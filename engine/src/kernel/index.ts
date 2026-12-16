@@ -3,6 +3,8 @@
 export * from './types'
 export { Kernel, KernelError, RollError, emptyResolution, KERNEL_MODULE_ID, UNDO_PREFIX } from './kernel'
 export type { Scope, Cause } from './kernel'
+export { ALIAS_MAX, ALIAS_MIN, byRank, tidyAliases } from './entities'
+export { cleanName, foldText, mentions, nameKey, sameName, spellingIn } from '../world/names'
 export type { GameState, NpcState, Protagonist } from '../core/state'
 export type {
   CharacterTag,

@@ -44,6 +44,8 @@ export interface LocationLink {
 export interface LocationDef {
   id: string
   name: string
+  /** 其他叫法（例：「大堂」）。比對時正規化（簡繁、全形、空白），見 ADR 0009 */
+  aliases?: string[]
   description: string
   parentId?: string
   tags?: string[]
@@ -53,6 +55,8 @@ export interface LocationDef {
 export interface CharacterDef {
   id: string
   name: string
+  /** 其他稱呼（例：「小周」「周姐」）。比對時正規化，見 ADR 0009 */
+  aliases?: string[]
   /** 必填，驗證器檢查（16 章 §1） */
   age: number
   description: string

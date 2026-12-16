@@ -4,12 +4,12 @@
 
 | 編號 | 不變式 | 設計書 | 目前的測試 |
 |---|---|---|---|
-| INV-1 | 所有角色（主角、世界書角色、敘事生成的 NPC）年滿 18 歲；不合格的新角色不建立 | 16 §1、CLAUDE.md | tests/turn.test.ts、tests/world.test.ts |
+| INV-1 | 所有角色（主角、世界書角色、敘事生成的 NPC）年滿 18 歲；不合格的新角色不建立（缺少年齡也不建立，不補預設值；人物標籤裡的未知角色一樣要通過，ADR 0009） | 16 §1、CLAUDE.md | tests/turn.test.ts、tests/world.test.ts、tests/entities.test.ts |
 | INV-2 | 狀態只經由事件改變：寫入點是 `Kernel.apply`，每個事件型別只有一個擁有者 | 01 §5 | tests/kernel.test.ts |
 | INV-3 | 事件日誌可以重播：從開局狀態重播目前分支的全部事件，得到相同的輪次、時間、地點、事實、人物、正文、紀要、待確認請求、種子與模組狀態（LLM 的輸出以事件 payload 保存，重播不呼叫 LLM）；每個分支都能從根重播 | 01 §5、§5.3 | tests/kernel.test.ts、tests/confirm.test.ts、tests/swipe.test.ts、tests/smoke |
 | INV-4 | 時間只由引擎推進，而且只會前進（`time_advanced` 的分鐘數 > 0） | 01 §4.2 | tests/kernel.test.ts |
 | INV-5 | AI 不能改變判定結果：判定摘要的事實由引擎產生，正文規則 N1 鎖定 | 01 §4 | tests/prompts.test.ts |
-| INV-6 | 指令只能由允許的來源發出：L2 / L3 不開放給介面；判定類的行動（`judged`，例：擲骰、移動、等待）不開放給萃取（萃取送來時改用記錄用的指令或拒絕）；萃取的同步指令（`arrive`、`advance_time`）只開放給萃取；回答確認（answer）只開放給介面與意圖解析；撤銷（undo）只開放給介面 | 01 §3.3；ADR 0007、0008 | tests/kernel.test.ts、tests/changes.test.ts、tests/confirm.test.ts |
+| INV-6 | 指令只能由允許的來源發出：L2 / L3 不開放給介面；判定類的行動（`judged`，例：擲骰、移動、等待）不開放給萃取（萃取送來時改用記錄用的指令或拒絕）；萃取的同步指令（`arrive`、`advance_time`）只開放給萃取；回答確認（answer）只開放給介面與意圖解析；撤銷（undo）只開放給介面；新實體（`create_npc`、`create_location`，L3）不開放給介面 | 01 §3.3；ADR 0007、0008、0011 | tests/kernel.test.ts、tests/changes.test.ts、tests/confirm.test.ts、tests/entities.test.ts |
 | INV-7 | 主角的重大決定（模組的 `confirm`、驗證規則的 `ask_player`）只聽玩家的：介面與意圖解析（玩家自己的話）直接執行；意圖解析標 `ask` 時只存成確認請求；萃取寫到的不執行（記成 `decision_unrecorded`）；系統與導演提出的拒絕。回答確認時重新驗證；請求存讀檔後仍在 | 01 §3.6；ADR 0008 | tests/kernel.test.ts、tests/confirm.test.ts、tests/smoke |
 | INV-8 | 一輪失敗時（含重生成正文、重新判定），狀態與分支都還原到這一輪開始前（萃取失敗例外：保留正文，紀要只放引擎事實）；確認請求的回答隨那一輪一起還原 | 01 §4 | tests/turn.test.ts、tests/swipe.test.ts |
 | INV-9 | prompt 不出現反面年齡字眼 | 16 §1.2、D19 | tests/prompts.test.ts |
@@ -26,3 +26,5 @@
 | INV-20 | 萃取不做合理性審查，只做結構檢查：萃取的指令略過 `plausibility` 與標了 `plausibility` 的驗證規則，照跑 `validate` 與其他驗證規則（格式、對象存在或照正文新建、時間不倒退、夾值）與年齡檢查；萃取記錄的指令不擲骰（擲骰的那一個指令拒絕）；地點不檢查到不到得了、時間不設上限 | 01 §3.3、§3.4；ADR 0007 | tests/kernel.test.ts、tests/extract-relax.test.ts |
 | INV-21 | 拒絕的理由、本輪變化與判定摘要裡給人看的文字是完整的句子，不出現指令 id、來源名稱或程式用的英文（指令 id 與來源只留在事件 payload） | 01 §3.4、§4.4；ADR 0007 | tests/extract-relax.test.ts、tests/kernel.test.ts |
 | INV-22 | 確認請求只活一輪：玩家下一次輸入判定完之後，之前輪次沒有回答的請求作廢（`confirmation_expired`），作廢不是拒絕（不呼叫 `declined`、沒有摘要、不進判定摘要）；同一輪同一件事不重複建立請求 | 01 §3.6；ADR 0008 | tests/confirm.test.ts |
+| INV-23 | L3 實體的辨識：名字與別名比對前先正規化（全形、大小寫、空白與間隔號、簡繁），比對鍵只用來比對、顯示的名字照正文的寫法；萃取寫了名單上的 id 就是那一個；名字或別名相同的地點是同一個（合併、新的叫法記成別名），同名的人物以 id 區分（萃取標 `new` 才另外建立，只寫名字時取最近出現的那一位並警告）；主角的名字與稱呼不會建成人物，別人的名字不會變成主角的稱呼；別名的增減都是事件，可以撤銷、重播一致 | 01 §3.3、02 §2.4；ADR 0009 | tests/entities.test.ts、tests/smoke |
+| INV-24 | L3 實體的新建一律經過 `ctx.entities.check` 的結構檢查（名字必填、文字截斷、數字夾值、選項、參照的實體存在、年齡由 `checkAge` 把關），所有來源都做（萃取也做）；一種實體只有一個擁有者；合不合理（例：這個世界有沒有這種地方）只在寫正文之前判斷（意圖解析、合理性規則），萃取照正文記錄 | 01 §3.3、§3.4；ADR 0007、0009、0011 | tests/entities.test.ts |

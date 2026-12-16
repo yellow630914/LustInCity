@@ -199,7 +199,8 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
   }
 
   cb.onStage?.('bookkeeping')
-  const { record, rejected, pending } = bookkeep(s, brief, ex)
+  const { record, rejected, pending, warnings: kept } = bookkeep(s, brief, ex, nar.body)
+  warnings.push(...kept)
   emit(s, 'record_written', { record })
 
   return {

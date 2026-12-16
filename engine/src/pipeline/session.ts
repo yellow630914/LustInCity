@@ -6,7 +6,7 @@ import type { GameEvent } from '../core/types'
 import { MAIN_BRANCH } from '../core/types'
 import { Kernel } from '../kernel/kernel'
 import type { GameModule, ModuleContext } from '../kernel/types'
-import { CORE_MODULES } from '../modules/core'
+import { CORE_MODULES, PROTAGONIST_ID } from '../modules/core'
 import type { PromptSet } from '../prompts/types'
 import type { LocationDef, World } from '../world/types'
 import { newTimeline, timelineFits, type Timeline } from './timeline'
@@ -64,7 +64,7 @@ export function newGameFromWorld(world: World, opts: { seed?: number } = {}): Ga
   const npcs: NpcState[] = (start.npcIds ?? [])
     .map((id) => world.characters[id])
     .filter((c) => !!c)
-    .map((c) => ({ id: c!.id, name: c!.name, age: c!.age, description: c!.description, notes: [], origin: 'world' as const }))
+    .map((c) => ({ id: c!.id, name: c!.name, aliases: [...(c!.aliases ?? [])], age: c!.age, description: c!.description, notes: [], origin: 'world' as const }))
   return newGameState({
     protagonist: { id: 'pc', ...start.protagonist },
     locationId: start.locationId,
@@ -79,9 +79,23 @@ export function locationName(s: Session, id = s.state.locationId): string {
   return locationOf(s, id)?.name ?? id
 }
 
-/** 地點（世界包的地點與敘事生成的地點） */
+/** 地點（世界包的地點與敘事生成的地點）。aliases 含世界包寫的與正文用過的別名（ADR 0009）；回傳複本 */
 export function locationOf(s: Session, id = s.state.locationId): LocationDef | undefined {
-  return s.world.locations[id] ?? moduleCtx(s).query<LocationDef>('core.space.find', id)
+  const def = moduleCtx(s).query<LocationDef>('core.space.find', id)
+  // 只認 id：名稱相同的地點不算（介面拿 id 來查）
+  return def?.id === id ? def : s.world.locations[id]
+}
+
+/** 人物的名稱（給介面）：同名的有好幾位時加上描述分辨，例「小雅（25 歲，咖啡店店員）」（ADR 0009）。主角是 pc */
+export function personName(s: Session, id: string): string {
+  if (id === PROTAGONIST_ID) return s.state.protagonist.name
+  return moduleCtx(s).query<string>('core.people.label', id) ?? s.state.npcs[id]?.name ?? s.world.characters[id]?.name ?? id
+}
+
+/** 人物的其他稱呼（主角、敘事生成的人物、世界包的角色；ADR 0009） */
+export function personAliases(s: Session, id: string): string[] {
+  if (id === PROTAGONIST_ID) return [...(s.state.protagonist.aliases ?? [])]
+  return [...(s.state.npcs[id]?.aliases ?? s.world.characters[id]?.aliases ?? [])]
 }
 
 /** 巨集變數：提示詞組裡的 {{player}}、{{city}}…… */

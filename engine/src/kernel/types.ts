@@ -28,6 +28,11 @@ export interface ModuleContext {
   /** 這個模組有沒有載入 */
   has(moduleId: string): boolean
   /**
+   * L3 實體（01 章 §3.3、ADR 0009）：各模組登記的實體種類（人物、地點……）。依 id、名字或別名找實體，
+   * 新建前用 schema 做結構檢查。只讀；要新建或加別名，照常由擁有那種實體的模組發事件。
+   */
+  readonly entities: EntityRegistry
+  /**
    * 亂數（01 章 §3.5、ADR 0005）：由「存檔種子 + 事件序號」決定，同一個狀態、同樣的指令擲出同樣的結果。
    * - 只能在判定裡用：指令的 resolve、拒絕確認的後果（declined）、tick 的 run。validate、confirm、summary、
    *   prompt 片段、狀態欄、查詢裡用會丟出錯誤（它們必須是確定的）。
@@ -101,8 +106,11 @@ export interface CommandHandler {
   judged?: boolean
   /** 萃取送來這個（judged）指令時改用的記錄方式，例：move → arrive、wait → advance_time。回傳 null 表示不記錄 */
   recordAs?(cmd: Command): Command | null
-  /** 不列在給 AI 的「可用指令」清單（用法由專屬的 prompt 段落說明，例：回答確認請求、萃取的時空同步） */
-  unlisted?: boolean
+  /**
+   * 不列在給 AI 的「可用指令」清單（用法由專屬的 prompt 段落說明，例：回答確認請求、萃取的時空同步）。
+   * 給來源的清單時只對那些來源不列（例：['extraction']：意圖解析看得到，萃取看不到）
+   */
+  unlisted?: boolean | CommandSource[]
   /**
    * 結構檢查（所有來源都做）：格式、對象存在、數值夾在範圍內、時間不倒退、年齡。省略時一律通過。
    * 「合不合理」（到不到得了、有沒有權限、時間夠不夠）寫在 plausibility。
@@ -254,6 +262,94 @@ export interface ChangeLine {
   requestId?: string
 }
 
+// ---- L3 實體（01 章 §3.3、03 章 §4.1；ADR 0009） ----
+
+/**
+ * 新建實體時一個欄位的 schema（結構檢查，所有來源都做，萃取也做）。名字與別名每種實體都有，不寫在這裡。
+ * - text：文字，超過 max 字截斷（夾值）；必填而空白時拒絕
+ * - number：數字，夾在 min～max，integer 時取整數；看不懂時必填的拒絕、選填的略過
+ * - enum：只能是 options 之一；不是時必填的拒絕、選填的略過
+ * - ref：另一種實體（kind）的 id、名字或別名，存成 id；找不到時必填的拒絕、選填的略過
+ * - list：文字清單，最多 max 項、每項最多 itemMax 字
+ * - age：年齡，由 core/validate.ts 的 checkAge 把關（16 章 §1）：缺少或不合格一律拒絕，不夾值、不補預設值
+ */
+export type EntityField =
+  | { type: 'text'; label: string; required?: boolean; max: number }
+  | { type: 'number'; label: string; required?: boolean; min?: number; max?: number; integer?: boolean }
+  | { type: 'enum'; label: string; required?: boolean; options: string[] }
+  | { type: 'ref'; label: string; required?: boolean; kind: string }
+  | { type: 'list'; label: string; max: number; itemMax: number }
+  | { type: 'age'; label: string }
+
+/** 一個實體在辨識名單上的樣子 */
+export interface EntityRef {
+  id: string
+  name: string
+  /** 別名：世界包寫的，加上正文用過的其他稱呼 */
+  aliases: string[]
+  /** 給 AI 分辨同名實體的一句話（例：「25 歲，咖啡店店員」） */
+  hint?: string
+  /** world：世界包的；narrative：敘事生成的 */
+  origin: 'world' | 'narrative'
+  /** 同名的有好幾個時，越大越優先（例：最近一次出現的輪次、目前所在的地點）；萃取名單也照它排 */
+  rank?: number
+}
+
+/** 一種 L3 實體（01 章 §3.3），由擁有它的模組登記。只描述結構，換一套世界觀照樣用（店家、組織、職業……） */
+export interface EntityKind {
+  /** 例：npc、location；之後的 shop、organization */
+  kind: string
+  /** 給人看的名稱：人物、地點（拒絕的理由、萃取名單的標題） */
+  label: string
+  /** 名字與別名的長度上限（夾值） */
+  nameMax: number
+  /** 建立時其他欄位的 schema */
+  fields: Record<string, EntityField>
+  /**
+   * 名字（或別名）相同的兩個實體能不能並存（ADR 0009）：
+   * - merge（預設）：同名就是同一個（地點：要另一家就取不同的名字，例「城東的便利店」）
+   * - allow：可以（人物：同名的兩個人以 id 區分；萃取要明確說是新的人才另外建立）
+   */
+  sameName?: 'merge' | 'allow'
+  /** 萃取時已知名單放在哪一段（預設 events）；拆成多個請求時只送給那一段 */
+  segment?: ExtractionSegmentId
+  /** 目前所有這種實體（辨識與萃取名單用；不能擲骰） */
+  list(ctx: ModuleContext): EntityRef[]
+}
+
+/** 通過結構檢查、整理好的新實體 */
+export interface EntityDraft {
+  name: string
+  aliases: string[]
+  /** schema 裡的欄位（整理後；選填而沒有寫、看不懂的不在這裡） */
+  fields: Record<string, unknown>
+  /** 名字或別名相同的既有實體（rank 大的在前）。sameName 為 merge 的種類，建立的模組改用 same[0] */
+  same: EntityRef[]
+}
+
+export type EntityCheck = { ok: true; draft: EntityDraft } | { ok: false; reason: string }
+
+/** ModuleContext.entities：L3 實體的辨識與結構檢查（ADR 0009） */
+export interface EntityRegistry {
+  kind(kind: string): EntityKind | undefined
+  kinds(): EntityKind[]
+  list(kind: string): EntityRef[]
+  /**
+   * 依 id、名字或別名找。id 完全相同的優先；名字與別名比對前先正規化（簡繁、全形、空白，world/names.ts）。
+   * 同名的有好幾個時全部回傳，rank 大的在前；找不到回傳空陣列
+   */
+  find(kind: string, ref: unknown): EntityRef[]
+  /** 新建前的結構檢查：raw 是 { name, aliases?, ...欄位 }（AI 給的參數照樣傳進來） */
+  check(kind: string, raw: Record<string, unknown>): EntityCheck
+  /** 要加給既有實體 id 的新別名：整理寫法，去掉和它的名字、別名相同的與太短的，夾長度與數量 */
+  newAliases(kind: string, id: string, aliases: unknown): string[]
+  /**
+   * 名字或別名出現在一段文字裡的實體（正規化後比對；兩個字以上的名字才算），rank 大的在前。
+   * 萃取名單的排序、記憶檢索的「被提到的人物」都用它
+   */
+  mentionedIn(kind: string, text: string): EntityRef[]
+}
+
 // ---- 模組 ----
 
 export type QueryFn = (ctx: ModuleContext, ...args: unknown[]) => unknown
@@ -277,6 +373,8 @@ export interface GameModule<S = unknown> {
   prompt?: PromptFragment[]
   extraction?: ExtractionHint[]
   status?: StatusGroup[]
+  /** 這個模組擁有的 L3 實體種類（ADR 0009）；一種實體只能有一個擁有者 */
+  entities?: EntityKind[]
   /** 公開的查詢，別的模組以「模組 id.名稱」呼叫 */
   queries?: Record<string, QueryFn>
 }

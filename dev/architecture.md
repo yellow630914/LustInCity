@@ -165,6 +165,7 @@ export const bodyModule: GameModule<BodyState> = {
 8. **題材模組不寫世界觀名詞**：具體的地名、店名、平台名、數值表放世界包資料。
 9. 寫在 `modules/common/<id>/`，在 `modules/common/index.ts` 的 `COMMON_MODULES` 登錄；要用它的世界觀在自己的 `modules/index.ts` 加進清單。
 10. 測試：`testSession(replies, [模組])`（`engine/tests/helpers.ts`）＋假的 AI 服務；用到每一個掛點的範例模組在 `engine/src/testing/fixtures.ts`，kernel 的用法見 `engine/tests/kernel.test.ts`。
+11. **新的一種 L3 實體**（店家、組織、職業……；ADR 0009）：在 `GameModule.entities` 登記 `EntityKind`（名稱、名字長度、欄位 schema、`sameName`、萃取名單放哪一段、`list`），新建的指令（tier 3）在 `validate` 裡呼叫 `ctx.entities.check(kind, params)` 做結構檢查，`same` 不是空的就照 `sameName` 合併或拒絕；辨識一律用 `ctx.entities.find`，不要自己比字串。範例：`engine/src/testing/fixtures.ts` 的 `shopFixture`。
 
 ## 5. 換一套世界觀
 
@@ -226,7 +227,7 @@ record_written { record }
 | 判定的順序 | `kernel/kernel.ts` | 來源檢查 → `validate` → `plausibility`（萃取略過）→ 驗證規則（萃取略過 `plausibility: true` 的）→ 重大決定 → `resolve`。萃取的 `resolve` 裡擲骰（`RollError`）→ 拒絕那一個指令 | 0007 |
 | `CommandHandler.label` / `judged` / `recordAs` / `plausibility` / `unlisted`、`ValidationRule.plausibility` | `kernel/types.ts` | 給人看的名稱、寫正文之前判定的行動、萃取送來時的記錄方式、合理性檢查、不列給 AI | 0007 |
 | `arrive`（`core.space`）、`advance_time`（`core.time`） | `modules/core/space.ts`、`time.ts` | 萃取專用的時空同步：照正文到達（找不到就新建地點）、推進到正文結束的時刻（不設上限、不倒退） | 0007 |
-| 敘事生成的地點 | `state.modules['core.space'].places`；查詢 `core.space.find`、`core.space.places` | 完整的 L3 schema 排在 M1-entities | 0007 |
+| 敘事生成的地點 | `state.modules['core.space'].places`；查詢 `core.space.find`、`core.space.places` | L3 schema、別名與合併見 §10 | 0007、0009 |
 | `locationName(s, id)`、`locationOf(s, id)` | `pipeline/session.ts` | 地點的名稱與定義（世界包的與敘事生成的）。介面與管線一律用它，不直接查 `world.locations`；撤銷「來到……」時紀要的地點跟著改（`record_revised` 的 `location`） | 0007 |
 | 萃取的三段 `ExtractionSegment`（`sceneSegment`、`peopleSegment`、`eventsSegment`） | `pipeline/extract.ts` | 各有提示片段與解析；`extract(s, { brief, body, input }, signal, mode)`，`mode` 預設照 `AiConfig.extractionSplit`（combined / split）；`ExtractionHint.segment` 指定模組的萃取提示放哪一段 | 0007 |
 | `Command.ask` | `core/types.ts` | 意圖解析判斷玩家的話有歧義：重大決定先問 | 0008 |
@@ -246,4 +247,22 @@ record_written { record }
 | 地點動作（actions） | 地點上的按鈕（上班、休息、購物），按下去送 L1 指令（走 `runTurn` 的 `commands`） | 01 §6、04 |
 | 介面面板（uiPanels） | 手機 App、模組自己的對話框 | 01 §6、11 |
 | 場景模式登錄 | 直播、親密、手機對話等模式由模組註冊自己的 prompt 與流程 | 01 §7 |
-| L3 實體建立 | 新地點、店家、組織、職業……的 schema 與驗證；敘事生成地點的完整 schema、別名與合併（現在只有名稱與描述，ADR 0007） | 01 §3.3、03 |
+
+L3 實體的建立與辨識已經在 M1-entities 做好（§10）；店家、組織、職業由各自的模組登記實體種類。
+
+## 10. L3 實體的建立與辨識（M1-entities）
+
+人物與地點是 L3 實體（01 §3.3）：有 id、名字、別名；萃取對名單上的實體回報 id，新的才回報名字（ADR 0009）。玩家要去世界裡沒有的地方，由意圖解析在寫正文之前判斷合不合理，合理的照玩家的描述建立（ADR 0011）。
+
+| 東西 | 檔案 | 說明 | ADR |
+|---|---|---|---|
+| `EntityKind`、`EntityField`、`EntityRef`、`EntityDraft`、`GameModule.entities` | `kernel/types.ts` | 一種實體的結構：名字長度、欄位 schema（`text` / `number` / `enum` / `ref` / `list` / `age`）、`sameName`（`merge`：同名就是同一個；`allow`：以 id 區分）、萃取名單放哪一段（`segment`）、`list(ctx)`。一種實體只能有一個擁有者 | 0009 |
+| `ModuleContext.entities`（`EntityRegistry`） | `kernel/entities.ts` | `find(kind, ref)`：id 優先，再比名字與別名（正規化後；同名的全部回傳，`rank` 大的在前）；`check(kind, raw)`：新建前的結構檢查（名字、別名、欄位；年齡交給 `checkAge`，缺少或未滿 18 一律拒絕）；`newAliases(kind, id, aliases)`；`mentionedIn(kind, text)`：名字或別名出現在文字裡的實體 | 0009 |
+| `nameKey`、`sameName`、`foldText`、`cleanName`、`spellingIn`、`mentions` | `world/names.ts`（kernel 公開入口也有） | 名字的正規化：全形、大小寫、空白與間隔號、簡繁往簡體摺（opencc-js 的 `t2cn`，engine 自己的相依套件）。比對鍵只用來比對；顯示的名字照正文的寫法（`spellingIn`） | 0009 |
+| 人物（`npcKind`，`core.people`） | `modules/core/people.ts` | `create_npc`（L3，萃取記帳時送出，`unlisted`）；`npc_alias_added`、`pc_alias_added`（可撤銷）；`NpcState.aliases`、`Protagonist.aliases`；查詢 `core.people.find` / `label` / `isProtagonist`。敘事生成的人物 id 是 `npc_<序號 36 進位>` | 0009 |
+| 地點（`locationKind`，`core.space`） | `modules/core/space.ts` | `create_location`（L3，只列給意圖解析；萃取照正文記錄地點用 `arrive`）；`location_alias_added`（可撤銷；別名存在 `SpaceState.aliases`）；新地點的 `aliases`、`parentId`、`links`（`minutes` 與建立時所在的地點相連，兩個方向都算） | 0009、0011 |
+| 萃取的已知名單 | `pipeline/extract.ts` 的 `knownList`、`KNOWN_MAX` | 每一段列出登記在那一段的實體（`- id：名字（分辨用的描述），又叫……`），正文提到的優先、最多 40 個；人物名單第一行是主角（`pc`）。角色一段的新寫法：`{"id"}`、`{"new": true, "name", "age", "description"}`、`aliases`；舊的 `newNpcs` 照樣讀 | 0009 |
+| 人物的記帳 | `pipeline/bookkeep.ts` 的 `recordPeople` | 名單上的 id → 主角（名字或稱呼）→ 新的人 → 名字或別名（同名的有好幾位時取最近出現的並警告）→ 都對不上的照正文建檔（`create_npc`，不合格的在變化面板標「沒有記錄」）。正文用了名單上沒有的稱呼就記成別名。`Bookkeeping.warnings` | 0009 |
+| `personName(s, id)`、`personAliases(s, id)`、`locationOf(s, id).aliases` | `pipeline/session.ts` | 給介面：人物的名稱（同名的加上描述分辨）、其他稱呼；地點的別名（世界包的加上正文用過的） | 0009 |
+
+介面的工單：`dev/work/M1-entities-ui.md`（人物對話框的別名與同名分辨、地點的別名、變化面板的「又叫」）。

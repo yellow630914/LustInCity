@@ -28,6 +28,8 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const str = (v: unknown, d = ''): string => (typeof v === 'string' ? v : d)
 const strArr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
 const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d)
+/** 別名：去掉空白項與前後空白（比對時另外正規化，ADR 0009） */
+const aliasesOf = (v: unknown): string[] => [...new Set(strArr(v).map((x) => x.trim()).filter(Boolean))]
 
 function sanitizeLore(v: unknown, i: number, problems: PackProblem[]): LoreEntry | null {
   if (!isRecord(v)) {
@@ -63,6 +65,8 @@ function sanitizeLocation(v: unknown, i: number, problems: PackProblem[]): Locat
     return null
   }
   const loc: LocationDef = { id: str(v.id), name: str(v.name, str(v.id)), description: str(v.description) }
+  const aliases = aliasesOf(v.aliases)
+  if (aliases.length) loc.aliases = aliases
   if (typeof v.parentId === 'string') loc.parentId = v.parentId
   const tags = strArr(v.tags)
   if (tags.length) loc.tags = tags
@@ -86,6 +90,8 @@ function sanitizeCharacter(v: unknown, i: number, problems: PackProblem[]): Char
     return null
   }
   const c: CharacterDef = { id: str(v.id), name: str(v.name, str(v.id)), age: v.age as number, description: str(v.description) }
+  const aliases = aliasesOf(v.aliases)
+  if (aliases.length) c.aliases = aliases
   if (typeof v.locationId === 'string') c.locationId = v.locationId
   const tags = strArr(v.tags)
   if (tags.length) c.tags = tags

@@ -12,6 +12,9 @@
 // 不擲骰；判定類的行動（judged）萃取送來時改用 recordAs 記錄。
 //
 // 亂數（01 章 §3.5、ADR 0005）也由 kernel 提供（ModuleContext.rng）：由「存檔種子 + 事件序號」決定，只能在判定裡用。
+//
+// L3 實體（01 章 §3.3、ADR 0009）：模組用 GameModule.entities 登記自己擁有的實體種類（一種只能有一個擁有者），
+// kernel 組成 ModuleContext.entities（辨識：id、名字、別名；新建前的結構檢查；entities.ts）。
 
 import type { GameState } from '../core/state'
 import { makeRng, rngUnit, seedFromText, type Rng } from '../core/rng'
@@ -20,10 +23,13 @@ import { MAIN_BRANCH, MINUTES_PER_DAY } from '../core/types'
 import type { TaskId } from '../prompts/types'
 import { periodIndex } from '../world/calendar'
 import type { World } from '../world/types'
+import { entityRegistry } from './entities'
 import type {
   ChangeLine,
   CommandHandler,
   ConfirmationDraft,
+  EntityKind,
+  EntityRef,
   EventDef,
   ExtractionHint,
   GameModule,
@@ -120,6 +126,8 @@ export class Kernel {
   private fragments: PromptFragment[] = []
   private hints: ExtractionHint[] = []
   private groups: StatusGroup[] = []
+  private kinds = new Map<string, EntityKind>()
+  private kindOwner = new Map<string, string>()
   private cause: Cause | null = null
   /** 現在能不能擲骰：只有指令的 resolve、declined 與 tick 的 run 裡可以（ADR 0005） */
   private rollable = false
@@ -145,6 +153,12 @@ export class Kernel {
       this.fragments.push(...(m.prompt ?? []))
       this.hints.push(...(m.extraction ?? []))
       this.groups.push(...(m.status ?? []))
+      for (const k of m.entities ?? []) {
+        const prev = this.kindOwner.get(k.kind)
+        if (prev) throw new KernelError(`實體種類「${k.kind}」同時屬於「${prev}」與「${m.id}」`)
+        this.kindOwner.set(k.kind, m.id)
+        this.kinds.set(k.kind, k)
+      }
     }
     this.fragments.sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
     this.groups.sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
@@ -245,8 +259,11 @@ export class Kernel {
   ctx(s: Scope): ModuleContext {
     const k = this
     const rng: Rng = makeRng(() => k.draw(s))
+    // 實體的名單只讀狀態，不能擲骰
+    const entities = entityRegistry(this.kinds, (kind): EntityRef[] => k.scoped(false, () => kind.list(k.ctx(s))))
     return {
       rng,
+      entities,
       get state() {
         return s.state
       },
@@ -279,7 +296,7 @@ export class Kernel {
   describe(source: CommandSource, opts: { exclude?: string[] } = {}): string {
     return [...this.handlers.values()]
       .map((h) => h.def)
-      .filter((d) => !d.unlisted && !opts.exclude?.includes(d.type) && this.sourcesOf(d).includes(source))
+      .filter((d) => !(Array.isArray(d.unlisted) ? d.unlisted.includes(source) : d.unlisted) && !opts.exclude?.includes(d.type) && this.sourcesOf(d).includes(source))
       .map((d) => {
         const ps = Object.entries(d.params)
           .map(([k, v]) => `${k}: ${v}`)

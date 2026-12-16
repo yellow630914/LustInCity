@@ -48,12 +48,14 @@ describe('runTurn', () => {
     expect(narCall.system).toContain('魔都求生')
     expect(narCall.user).toContain('四季國際中心（垂直城中城）')
 
-    // 萃取：未滿 18 的新角色不建立；世界角色第一次登場建立狀態
+    // 萃取：年齡不合格或沒有寫年齡的新角色不建立（本輪變化標「沒有記錄」，ADR 0009）；世界角色第一次登場建立狀態
     const names = Object.values(session.state.npcs).map((n) => n.name)
     expect(names).toContain('蘇曼')
     expect(names).not.toContain('小孩')
+    expect(names).not.toContain('路人')
     expect(session.state.npcs.bartender_ken!.notes).toContain('知道林夏是新來的')
-    expect(r.warnings.some((w) => w.includes('小孩'))).toBe(true)
+    expect(r.rejected).toEqual(expect.arrayContaining(['新人物：「小孩」年齡 12 未滿 18', '新人物：「路人」缺少年齡']))
+    expect(r.changes.filter((c) => c.kind === 'rejected').map((c) => c.text)).toEqual(expect.arrayContaining(['沒有記錄：新人物：「小孩」年齡 12 未滿 18']))
 
     // 紀要
     expect(r.record.text.length).toBeLessThanOrEqual(120)

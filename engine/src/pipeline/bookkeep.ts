@@ -1,12 +1,20 @@
 // 記帳（01 章 §4 第六步、02 章 §2.2.1）：把萃取結果寫成事件，組裝回合紀要。
-// 萃取直接寫入的事件（人物、筆記、事實）記在萃取（extraction）的帳上：玩家可以在「本輪狀態變化」面板撤銷。
+// 萃取寫入的事件（人物、別名、筆記、事實）記在萃取（extraction）的帳上：玩家可以在「本輪狀態變化」面板撤銷。
 //
-// 萃取的指令照這個順序交給指令匯流排（ADR 0007，只做結構檢查）：
-//   時空的地點（arrive）→ 事件與狀態的指令 → 時空的時間（advance_time，推進到正文結束的時刻；指令已經推進過頭時不再推進）
+// 照這個順序記錄：
+//   角色（人物的辨識與建檔、別名、出場、筆記；ADR 0009）→ 事實
+//   → 萃取的指令交給指令匯流排（ADR 0007，只做結構檢查）：
+//     時空的地點（arrive）→ 事件與狀態的指令 → 時空的時間（advance_time，推進到正文結束的時刻；指令已經推進過頭時不再推進）
 // 正文替主角做的重大決定不記錄，標在本輪變化（ADR 0008）。
+//
+// 人物的辨識（ADR 0009）：名單上的 id → 主角（名字或稱呼）→ 新的人（萃取標 new）→ 名字或別名（正規化後比對）。
+// 都對不上的照正文建檔（create_npc：結構檢查與年齡驗證，不合格的在本輪變化標「沒有記錄」）。
 
 import type { CharacterTag, Command, ConfirmationRequest, GameTime, NarrativeBrief, TurnRecord } from '../core/types'
 import { formatGameTime } from '../core/types'
+import { isProtagonist, NPC_NAME_MAX, PROTAGONIST_ID } from '../modules/core'
+import { tidyAliases } from '../kernel/entities'
+import { nameKey, sameName, spellingIn } from '../world/names'
 import type { Extraction, SceneExtraction } from './extract'
 import { resolveCommands } from './resolve'
 import type { Session } from './session'
@@ -14,19 +22,93 @@ import { emit, locationName, moduleCtx } from './session'
 
 export const RECORD_MAX = 120
 
-function newNpcId(s: Session, name: string): string {
-  // 事件序號整個存檔唯一，所以 id 不會和其他分支撞號
-  let n = s.state.nextSeq
-  let id: string
-  do id = `npc_${(n++).toString(36)}_${name.length}`
-  while (s.state.npcs[id])
-  return id
+/** 人物標籤的強弱：同一個人在一輪裡出現好幾次時取最強的（在場 > 遠端 > 被提到） */
+const ROLE_RANK: Record<CharacterTag['role'], number> = { present: 3, remote: 2, mentioned: 1 }
+
+interface PeopleResult {
+  tags: CharacterTag[]
+  rejected: string[]
+  warnings: string[]
 }
 
-function findNpcId(s: Session, name: string): string | undefined {
-  const n = Object.values(s.state.npcs).find((x) => x.name === name)
-  if (n) return n.id
-  return Object.values(s.world.characters).find((c) => c.name === name)?.id
+/**
+ * 角色一段的記帳（ADR 0009）：辨識每一筆提到的人、建檔、記下新的稱呼、出場；然後是筆記。
+ * body：正文（新角色的名字照正文的寫法）
+ */
+function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
+  const ctx = moduleCtx(s)
+  const turn = s.state.turn
+  const out: PeopleResult = { tags: [], rejected: [], warnings: [] }
+  const tags = new Map<string, CharacterTag>()
+  /** 這一輪已經辨識出來的名字 → id（沒有 id 的筆記、同一個人寫了兩次時用） */
+  const seen = new Map<string, string>()
+  /** 這一輪新建的人：名字 → id（同一個新的人寫了兩次時不重複建檔） */
+  const created = new Map<string, string>()
+  const known = (id: string | undefined): id is string => !!id && (!!s.state.npcs[id] || !!s.world.characters[id])
+  let n = 0
+  for (const m of ex.characters) {
+    // 主角：只記下正文對主角用的新稱呼（aliases；別人的名字不算）。和主角同名的另一個人要標 new
+    if (m.id === PROTAGONIST_ID || (!known(m.id) && !m.isNew && isProtagonist(ctx, m.name))) {
+      const pc = s.state.protagonist
+      const names = m.aliases.filter((a) => !ctx.entities.find('npc', a).some((e) => sameName(e.name, a)))
+      for (const alias of tidyAliases(names, NPC_NAME_MAX, [pc.name], pc.aliases ?? [])) emit(s, 'pc_alias_added', { alias })
+      continue
+    }
+    let id = known(m.id) ? m.id : undefined
+    if (!id && !m.name) {
+      out.warnings.push(`萃取寫的人物「${m.id}」不在名單上，沒有記錄`)
+      continue
+    }
+    const key = m.name ? nameKey(m.name) : ''
+    if (!id && key) id = m.isNew ? created.get(key) : seen.get(key)
+    // 沒有寫 id、也沒有說是新的人：用名字或別名找（同名的有好幾位時取最近出現的那一位）
+    if (!id && !m.isNew) {
+      const hits = ctx.entities.find('npc', m.name)
+      if (hits[0]) id = hits[0].id
+      if (hits.length > 1) out.warnings.push(`「${m.name}」有 ${hits.length} 位，萃取沒有寫是哪一位：記在最近出現的那一位`)
+    }
+    if (!id) {
+      // 名單上沒有的人：照正文建檔（結構檢查與年齡驗證在 create_npc）
+      const cmd: Command = {
+        id: `t${turn}.p${++n}`,
+        type: 'create_npc',
+        params: {
+          name: spellingIn(body, m.name!) ?? m.name,
+          age: m.age,
+          description: m.description ?? '',
+          aliases: m.aliases.filter((a) => !isProtagonist(ctx, a) && !ctx.entities.find('npc', a).some((e) => sameName(e.name, a))),
+        },
+        source: 'extraction',
+        tier: 3,
+      }
+      out.rejected.push(...s.kernel.resolve(ctx, [cmd]).rejected)
+      const ev = [...s.state.events].reverse().find((e) => e.type === 'npc_created' && e.causedBy === cmd.id)
+      id = (ev?.payload.npc as { id?: string } | undefined)?.id
+      if (!id) continue
+      if (key) created.set(key, id)
+    } else {
+      if (!s.state.npcs[id]) {
+        // 世界設定中的角色第一次登場：建立狀態
+        const def = s.world.characters[id]!
+        emit(s, 'npc_created', { npc: { id, name: def.name, aliases: [...(def.aliases ?? [])], age: def.age, description: def.description, notes: [], origin: 'world' } })
+      }
+      // 正文用了名單上沒有的稱呼：記成別名（別人的名字、主角的名字與稱呼不算：萃取的 id 與名字對不上時相信 id）
+      const who = id
+      const names = [...(m.name ? [spellingIn(body, m.name) ?? m.name] : []), ...m.aliases].filter(
+        (a) => !isProtagonist(ctx, a) && !ctx.entities.find('npc', a).some((e) => e.id !== who && sameName(e.name, a)),
+      )
+      for (const alias of ctx.entities.newAliases('npc', id, names)) emit(s, 'npc_alias_added', { npcId: id, alias })
+    }
+    if (key) seen.set(key, id)
+    if (m.role && (!tags.has(id) || ROLE_RANK[m.role] > ROLE_RANK[tags.get(id)!.role])) tags.set(id, { id, name: s.state.npcs[id]!.name, role: m.role })
+  }
+  for (const t of tags.values()) if (t.role === 'present') emit(s, 'npc_seen', { npcId: t.id })
+  for (const note of ex.npcNotes) {
+    const id = known(note.id) ? note.id : note.name ? (seen.get(nameKey(note.name)) ?? ctx.entities.find('npc', note.name)[0]?.id) : undefined
+    if (id && s.state.npcs[id]) emit(s, 'npc_noted', { npcId: id, note: note.note })
+  }
+  out.tags = [...tags.values()]
+  return out
 }
 
 /** 組裝紀要文字：時間 + 地點 + 人物標籤 + 事實 + narrativeLine，不超過 120 字。 */
@@ -45,7 +127,9 @@ export function assembleRecordText(time: number, location: string, chars: Charac
 /** 時空一段 → 萃取的同步指令：地點（arrive）放在最前面，時間（advance_time）放在最後面 */
 export function sceneCommands(turn: number, scene: SceneExtraction | null, startTime: GameTime): { move: Command[]; time: Command[] } {
   const cmd = (n: number, type: string, params: Record<string, unknown>): Command => ({ id: `t${turn}.s${n}`, type, params, source: 'extraction', tier: 2 })
-  const move = scene?.location ? [cmd(1, 'arrive', { to: scene.location, ...(scene.description ? { description: scene.description } : {}) })] : []
+  const move = scene?.location
+    ? [cmd(1, 'arrive', { to: scene.location, ...(scene.description ? { description: scene.description } : {}), ...(scene.aliases?.length ? { aliases: scene.aliases } : {}) })]
+    : []
   // 時間從正文開始的時刻（判定摘要的時間，since）算起：和這一輪其他指令推進的時間不重複計算，
   // 其他指令已經推進過頭時不再推進；早於正文開始才算倒退
   const time = scene?.time
@@ -59,42 +143,27 @@ export function sceneCommands(turn: number, scene: SceneExtraction | null, start
 export interface Bookkeeping {
   /** 這一輪的回合紀要（還沒寫入；由 turn.ts 以 record_written 事件寫入） */
   record: TurnRecord
-  /** 萃取指令中被拒絕的（給正文以外的「本輪狀態變化」；事件日誌另有 command_rejected） */
+  /** 萃取中被拒絕的（指令與建不了的新人物；給正文以外的「本輪狀態變化」，事件日誌另有 command_rejected） */
   rejected: string[]
   /** 萃取指令中等待玩家確認的 */
   pending: ConfirmationRequest[]
+  /** 記帳時的警告（例：同名的人有好幾位、萃取寫了名單上沒有的 id） */
+  warnings: string[]
 }
 
-export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | null): Bookkeeping {
+/** body：這一輪的正文（新角色的名字照正文的寫法）；省略時取這一輪最後寫入的正文 */
+export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | null, body = [...s.state.narrative].reverse().find((n) => n.turn === s.state.turn)?.body ?? ''): Bookkeeping {
   const turn = s.state.turn
   const startTime = s.state.time
-  const chars: CharacterTag[] = []
+  let people: PeopleResult = { tags: [], rejected: [], warnings: [] }
   if (ex) {
     s.kernel.withCause({ source: 'extraction' }, () => {
-      for (const n of ex.newNpcs) {
-        if (findNpcId(s, n.name)) continue
-        const id = newNpcId(s, n.name)
-        emit(s, 'npc_created', { npc: { id, name: n.name, age: n.age, description: n.description, notes: [], origin: 'narrative' } })
-      }
-      for (const c of ex.characters) {
-        const id = findNpcId(s, c.name)
-        if (!id) continue // 沒有建檔的路人不放進人物標籤
-        if (!s.state.npcs[id]) {
-          // 世界設定中的角色第一次登場：建立狀態
-          const def = s.world.characters[id]!
-          emit(s, 'npc_created', { npc: { id, name: def.name, age: def.age, description: def.description, notes: [], origin: 'world' } })
-        }
-        if (c.role === 'present') emit(s, 'npc_seen', { npcId: id })
-        chars.push({ id, name: c.name, role: c.role })
-      }
-      for (const n of ex.npcNotes) {
-        const id = findNpcId(s, n.name)
-        if (id && s.state.npcs[id]) emit(s, 'npc_noted', { npcId: id, note: n.note })
-      }
+      people = recordPeople(s, ex, body)
       // 已經知道的事實不再記一次（撤銷時才不會把原本就知道的事實刪掉）
       for (const f of ex.facts) if (!s.state.facts.includes(f)) emit(s, 'fact_added', { text: f })
     })
   }
+  const chars = people.tags
   // 萃取的指令：和意圖解析走同一條匯流排（來源 extraction，只做結構檢查，不再加環境時間；時間推進時照樣跑 tick）
   const scene = sceneCommands(turn, ex?.scene ?? null, startTime)
   const cmds = ex ? [...scene.move, ...ex.commands, ...scene.time] : []
@@ -119,5 +188,5 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
     refRecordIds: [],
     status: 'final',
   }
-  return { record, rejected: exRes?.rejected ?? [], pending: exRes?.pending ?? [] }
+  return { record, rejected: [...people.rejected, ...(exRes?.rejected ?? [])], pending: exRes?.pending ?? [], warnings: people.warnings }
 }

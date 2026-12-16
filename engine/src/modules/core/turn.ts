@@ -24,13 +24,16 @@ export const turnModule: GameModule = {
     narration_written(state, e) {
       state.narrative.push(structuredClone(e.payload.entry as NarrativeEntry))
     },
-    /** 萃取的結果（ExtractionData）：{ scene, characters, npcNotes, newNpcs, narrativeLine, facts, commands, majorDecisions }（ADR 0007） */
+    /** 萃取的結果（ExtractionData）：{ scene, characters, npcNotes, narrativeLine, facts, commands, majorDecisions }（ADR 0007、0009；舊存檔的 payload 可能有 newNpcs，重播不讀它） */
     extraction_parsed() {},
     /** 回合紀要：{ record: TurnRecord } */
     record_written(state, e) {
       state.records.push(structuredClone(e.payload.record as TurnRecord))
     },
-    /** 撤銷連動（02 章 §2.2.1）：{ recordId, facts, text, location? }（location：撤銷了移動時） */
+    /**
+     * 撤銷連動（02 章 §2.2.1）：{ recordId, facts, text, location?, characters? }
+     * （location：撤銷了移動時；characters：撤銷了新人物時，人物標籤拿掉那個人）
+     */
     record_revised(state, e) {
       const i = state.records.findIndex((x) => x.id === e.payload.recordId)
       if (i < 0) return
@@ -40,6 +43,7 @@ export const turnModule: GameModule = {
         facts: [...(e.payload.facts as string[])],
         text: String(e.payload.text),
         ...(e.payload.location !== undefined ? { location: String(e.payload.location) } : {}),
+        ...(Array.isArray(e.payload.characters) ? { characters: structuredClone(e.payload.characters as TurnRecord['characters']) } : {}),
       }
     },
   },

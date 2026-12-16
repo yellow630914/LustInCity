@@ -142,3 +142,83 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
 
 /** 測試模式載入的模組 */
 export const FIXTURE_MODULES: GameModule[] = [energyFixture]
+
+// ---- L3 實體（ADR 0009）：之後的店家、組織……照這個寫 ----
+
+export interface ShopFixture {
+  id: string
+  name: string
+  aliases: string[]
+  /** 所在地點的 id（ref 欄位：AI 可以寫地點的 id、名稱或別名，結構檢查換成 id） */
+  locationId: string
+  category: string
+  price?: number
+}
+
+export interface ShopFixtureState {
+  shops: Record<string, ShopFixture>
+}
+
+export const SHOP_FIXTURE_ID = 'test.shop'
+
+const shopsOf = (state: { modules: Record<string, unknown> }) => state.modules[SHOP_FIXTURE_ID] as ShopFixtureState
+const shopOf = (p: Record<string, unknown>) => p.shop as ShopFixture
+
+/**
+ * 測試用的店家模組：示範一種新的 L3 實體怎麼登記（entities）、怎麼用 schema 做結構檢查（ctx.entities.check）、
+ * 同名就是同一家（sameName: merge）、名單放在萃取的哪一段。不在 FIXTURE_MODULES 裡（介面的測試模式不載入）。
+ */
+export const shopFixture: GameModule<ShopFixtureState> = {
+  id: SHOP_FIXTURE_ID,
+  name: '店家（測試）',
+  tier: 'common',
+  dependencies: ['core.space'],
+  initState: () => ({ shops: {} }),
+  entities: [
+    {
+      kind: 'shop',
+      label: '店家',
+      nameMax: 20,
+      segment: 'events',
+      fields: {
+        location: { type: 'ref', label: '所在地點', kind: 'location', required: true },
+        category: { type: 'enum', label: '類型', options: ['餐飲', '服飾', '便利'], required: true },
+        price: { type: 'number', label: '價位', min: 1, max: 5, integer: true },
+      },
+      list: (ctx) =>
+        Object.values(ctx.slice<ShopFixtureState>(SHOP_FIXTURE_ID)?.shops ?? {}).map((x) => ({ id: x.id, name: x.name, aliases: [...x.aliases], hint: x.category, origin: 'narrative' as const })),
+    },
+  ],
+  events: {
+    shop_created: {
+      reduce: (state, e) => void (shopsOf(state).shops[shopOf(e.payload).id] = structuredClone(shopOf(e.payload))),
+      summary: (e) => `新店家：${shopOf(e.payload).name}`,
+      icon: 'store',
+      undo: (ctx, e) => void ctx.emit('shop_removed', { id: shopOf(e.payload).id }),
+    },
+    shop_removed: (state, e) => void delete shopsOf(state).shops[String(e.payload.id)],
+  },
+  commands: [
+    {
+      type: 'create_shop',
+      tier: 3,
+      label: '新店家',
+      description: '正文裡出現的新店家',
+      params: { name: '店名', location: '所在地點', category: '餐飲／服飾／便利', price: '價位 1–5', aliases: '其他叫法（清單）' },
+      validate(ctx, cmd) {
+        // 結構檢查交給 schema：名字、別名、參照、選項、數字夾值
+        const r = ctx.entities.check('shop', cmd.params)
+        if (!r.ok) return { ok: false, severity: 'reject', reason: r.reason }
+        if (r.draft.same[0]) return { ok: false, severity: 'reject', reason: `已經有「${r.draft.same[0].name}」` }
+        const fixed = { name: r.draft.name, aliases: r.draft.aliases, ...r.draft.fields }
+        return JSON.stringify(fixed) === JSON.stringify(cmd.params) ? { ok: true } : { ok: false, severity: 'clamp', reason: '整理店家', fixed: { ...cmd, params: fixed } }
+      },
+      resolve(ctx, cmd) {
+        const p = cmd.params
+        ctx.emit('shop_created', {
+          shop: { id: `shop_${ctx.state.nextSeq}`, name: String(p.name), aliases: [...(p.aliases as string[])], locationId: String(p.location), category: String(p.category), ...(p.price !== undefined ? { price: Number(p.price) } : {}) },
+        })
+      },
+    },
+  ],
+}

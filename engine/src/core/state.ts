@@ -14,11 +14,15 @@ export interface Protagonist {
   pronouns: string
   /** 外貌、背景等自由描述（15 章）；直接注入 prompt */
   description: string
+  /** 正文裡別人對主角用的其他稱呼（萃取記下，辨識人物時排除主角用；ADR 0009）。舊存檔沒有 */
+  aliases?: string[]
 }
 
 export interface NpcState {
   id: EntityId
   name: string
+  /** 其他稱呼（02 章 §2.4 aliases）：世界包寫的，加上正文用過的（ADR 0009）。舊存檔沒有 */
+  aliases?: string[]
   age: number
   description: string
   /** 萃取器記下的事實（02 章 §2.4 實體記憶的最小版本） */
