@@ -1,16 +1,16 @@
 // 工單 dev/work/M1-entities-data.md 的驗收測試：魔都迷途的世界包給地點與角色加上別名（ADR 0009）。
-// 跑法（engine/）：npx vitest run tests/pending/M1-entities-data.test.ts
+// 跑法（engine/）：npx vitest run tests/entities-data.test.ts
 
 import { describe, expect, it } from 'vitest'
-import { AiRouter, defaultAiConfig } from '../../src/ai/router'
-import { createFakeProvider } from '../../src/ai/fake'
-import { ALIAS_MAX, ALIAS_MIN } from '../../src/kernel'
-import { NPC_NAME_MAX, PLACE_NAME_MAX } from '../../src/modules/core'
-import { createSession, moduleCtx, newGameFromWorld } from '../../src/pipeline/session'
-import { defaultPromptSet } from '../../src/prompts/defaults'
-import { loadWorld } from '../../src/world/load'
-import { nameKey } from '../../src/world/names'
-import { lustincity } from '../../src/worlds'
+import { AiRouter, defaultAiConfig } from './../src/ai/router'
+import { createFakeProvider } from './../src/ai/fake'
+import { ALIAS_MAX, ALIAS_MIN } from './../src/kernel'
+import { NPC_NAME_MAX, PLACE_NAME_MAX } from './../src/modules/core'
+import { createSession, moduleCtx, newGameFromWorld } from './../src/pipeline/session'
+import { defaultPromptSet } from './../src/prompts/defaults'
+import { loadWorld } from './../src/world/load'
+import { nameKey } from './../src/world/names'
+import { lustincity } from './../src/worlds'
 
 const { world, problems } = loadWorld(lustincity.packs)
 const session = () =>

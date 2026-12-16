@@ -16,6 +16,7 @@
     {
       "id": "fsic_1f",
       "name": "四季國際中心 1F 大堂",
+      "aliases": ["大堂", "一樓大堂", "1F 大堂"],
       "description": "前台與禮賓、高級餐廳、輕奢咖啡、酒吧與酒廊、會員制俱樂部、健身房、SPA、精品店。大堂酒吧是全樓最體面的「獵場」，跨階層偶遇最常發生之處。",
       "tags": ["building", "public"],
       "links": [
@@ -32,6 +33,7 @@
     {
       "id": "fsic_b1",
       "name": "四季國際中心 B1-B2 生活層",
+      "aliases": ["生活層", "地下商場", "B1 生活層"],
       "description": "生鮮超市、便利店、藥妝店、連鎖餐飲、麵包咖啡、診所藥房、快遞驛站、洗衣店。白天人潮洶湧；深夜是加班者、夜班技師與外賣騎手的食堂。",
       "tags": ["building", "public"],
       "links": [{ "to": "fsic_1f", "minutes": 3 }]
@@ -39,6 +41,7 @@
     {
       "id": "fsic_mixed",
       "name": "四季國際中心 11-20F 娛樂辦公層",
+      "aliases": ["娛樂層", "娛樂辦公層", "混合層"],
       "description": "新創企業、小型貿易公司、私人俱樂部、直播工作室、各式會所、KTV、劇本殺與桌遊吧、私廚。白天是冷清的辦公走廊，入夜後霓虹與低音從門縫滲出。",
       "tags": ["building"],
       "links": [
@@ -49,6 +52,7 @@
     {
       "id": "fsic_res",
       "name": "四季國際中心 21-40F 居住層",
+      "aliases": ["住宅層", "居住層", "高層住宅"],
       "description": "一居室套房、大開間、複式小戶型。21–28F 入門價位，35F 以上是明星技師與頭部網紅的居所。住戶身分與客源高度重疊。",
       "tags": ["building"],
       "links": [
@@ -59,6 +63,7 @@
     {
       "id": "old_compound",
       "name": "老小區合租房",
+      "aliases": ["合租房", "出租屋", "老小區"],
       "description": "通勤要四十五分鐘的老小區，六樓無電梯，一套三室分租給三戶。牆薄、熱水器要排隊。",
       "tags": ["city", "home"],
       "links": [
@@ -80,6 +85,7 @@
     {
       "id": "riverside_office",
       "name": "濱江金融區辦公區",
+      "aliases": ["辦公區", "金融區", "濱江辦公區"],
       "description": "玻璃帷幕的寫字樓群，正規職場。",
       "tags": ["city"],
       "links": [{ "to": "fsic_1f", "minutes": 30 }]
@@ -106,6 +112,7 @@
     {
       "id": "roommate_zhou",
       "name": "周以寧",
+      "aliases": ["以寧", "小周", "周小姐"],
       "age": 24,
       "description": "合租房的室友，在濱江金融區當行政助理。精打細算、嘴硬心軟，總在半夜敷面膜追劇。",
       "locationId": "old_compound",
@@ -114,6 +121,7 @@
     {
       "id": "bartender_ken",
       "name": "阿Ken",
+      "aliases": ["Ken", "Ken哥"],
       "age": 29,
       "description": "1F 大堂酒吧的調酒師，記得每個熟客的酒和八卦，對樓內的交易心知肚明，但從不多嘴。",
       "locationId": "fsic_1f",
