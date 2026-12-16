@@ -1,0 +1,125 @@
+/* 全站樣式：夜色都市（深紫底、霓虹粉與青）。
+   變數名稱與通用 class 沿用 ElondiaRPG，照抄過來的設定元件不用改。 */
+:root {
+  --bg: #0d0a12;
+  --bg-2: #15101d;
+  --panel: #1a1424;
+  --panel-2: #231a31;
+  --border: #3a2d4d;
+  --text: #ece4f2;
+  --muted: #9a8cad;
+  --accent: #ff5fa2;
+  --accent-2: #4fd6e0;
+  --danger: #ff6b6b;
+  --good: #6fdc9a;
+  --warn: #ffc24d;
+  --radius: 6px;
+
+  --gold-hi: #ff8fc0;
+  --title: #ffd2e6;
+  --input-bg: #0a0710;
+  --tip-bg: #2a2038;
+  --tip-text: var(--text);
+
+  --fs-xs: 0.75rem;
+  --fs-sm: 0.85rem;
+  --fs-md: 0.95rem;
+  --fs-lg: 1.1rem;
+  --fs-xl: 1.35rem;
+  --font-body: 'Noto Serif TC', 'Noto Serif CJK TC', 'PMingLiU', 'Microsoft JhengHei', serif;
+  --font-story: 'LXGW WenKai TC', 'Noto Serif TC', 'Noto Serif CJK TC', serif;
+  --story-size: 17px;
+
+  --glow: 0 0 12px #ff5fa255;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: var(--fs-md);
+  line-height: 1.6;
+}
+
+h1, h2, h3 { color: var(--title); margin: 0 0 0.5em; font-weight: 700; }
+h2 { font-size: var(--fs-lg); }
+h3 { font-size: var(--fs-md); }
+p { margin: 0.4em 0; }
+a { color: var(--accent-2); }
+
+/* ---- 表單 ---- */
+input, select, textarea, button { font: inherit; color: inherit; }
+input[type='text'], input[type='number'], input[type='password'], input:not([type]), select, textarea {
+  background: var(--input-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 5px 8px;
+  max-width: 100%;
+}
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: var(--glow); }
+textarea { width: 100%; resize: vertical; line-height: 1.5; }
+input[type='checkbox'], input[type='radio'] { accent-color: var(--accent); }
+
+button {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 5px 12px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+button:hover:not(:disabled) { border-color: var(--accent); color: var(--title); }
+button:disabled { opacity: 0.45; cursor: not-allowed; }
+button.primary { background: linear-gradient(180deg, #ff6fae, #d6377e); border-color: #ff9cc8; color: #1a0610; font-weight: 700; }
+button.primary:hover:not(:disabled) { color: #000; box-shadow: var(--glow); }
+button.ghost { background: transparent; }
+button.danger, .danger { color: var(--danger); }
+button.small, .small button { padding: 2px 8px; font-size: var(--fs-sm); }
+button.active { border-color: var(--accent); color: var(--accent); }
+
+/* ---- 通用 class（ElondiaRPG 的設定元件用到的） ---- */
+.small { font-size: var(--fs-sm); }
+.muted { color: var(--muted); }
+.mono { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: var(--fs-sm); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.grow { flex: 1; min-width: 0; }
+.grid { display: grid; gap: 8px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+@media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+.check { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.block { display: block; }
+.lab, .lbl { display: grid; gap: 3px; }
+.lab > span, .lbl > span { color: var(--muted); font-size: var(--fs-sm); }
+.warn-text { color: var(--warn); }
+.ok-text { color: var(--good); }
+.note { color: var(--muted); }
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin-bottom: 12px;
+}
+.panel > .head, h2.head { display: flex; align-items: center; gap: 6px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.tabs button.active, .tab.active { border-color: var(--accent); color: var(--accent); background: #ff5fa214; }
+.chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  background: #ffffff0d; border: 1px solid #ffffff1f; border-radius: 999px;
+  padding: 0 9px; font-size: var(--fs-sm); line-height: 1.7;
+}
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); margin-right: 4px; }
+.dot.ready { background: var(--good); }
+.scroll { overflow: auto; }
+hr { border: none; border-top: 1px solid var(--border); margin: 12px 0; }
+
+/* 捲軸 */
+::-webkit-scrollbar { width: 9px; height: 9px; }
+::-webkit-scrollbar-thumb { background: #3a2d4d; border-radius: 9px; }
+::-webkit-scrollbar-track { background: transparent; }

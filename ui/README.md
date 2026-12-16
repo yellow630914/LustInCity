@@ -1,0 +1,29 @@
+# 魔都迷途 — ui
+
+Vue 3 + Pinia + Vite 的遊戲畫面。引擎與 AI 管線在 `../engine`（以 `@engine/*` 引用），這裡只負責畫面、設定、存檔，以及把瀏覽器端的 AI 服務接進引擎。
+
+```bash
+cd ui
+npm install
+npm run dev      # 開發伺服器
+npm run build    # vue-tsc 型別檢查 + 打包到 dist/
+```
+
+## 結構
+
+| 路徑 | 內容 |
+|---|---|
+| `src/views/HomeView.vue` | 首頁：繼續、新遊戲、讀檔、設定 / 世界書 / 提示詞 |
+| `src/views/GameView.vue` | 遊戲主畫面：工具列、正文（串流）、狀態欄、輸入框 |
+| `src/components/dialogs/` | 邊緣功能都開在對話框：設定、提示詞、世界書、新遊戲、存讀檔、人物、檢視提示詞、看圖、回合紀要 |
+| `src/components/game/` | 正文段落（StoryEntry）、狀態欄（StatusPanel）、頭像 |
+| `src/components/settings/` | 照抄 ElondiaRPG：模型來源、插圖生成、ComfyUI、插圖提示詞 |
+| `src/services/ai/` | 照抄 ElondiaRPG 的 AI 服務（Anthropic / OpenAI / Gemini / Vertex / OpenAI 相容、本機轉送）；`engineBridge.ts` 把它們接成引擎的 Provider |
+| `src/services/image/` | 照抄 ElondiaRPG 的生圖服務（OpenAI / NovelAI / ComfyUI、提示詞預處理） |
+| `src/stores/` | settings（模型來源與功能分配）、prompts（提示詞組）、world（世界包與玩家修改）、game（進行中的遊戲與存檔）、gallery（IndexedDB 圖庫）、image / imageQueue、ui（畫面與對話框） |
+
+## 資料保存
+
+- API key、設定、提示詞組、世界書修改、存檔：這個瀏覽器的 localStorage（`lustincity.*`）。請求直接從瀏覽器送到各服務。
+- 形象圖與插圖：IndexedDB（`lustincity-images`），以「局 id」分開。
+- 服務不支援瀏覽器直連（CORS）時，可以在設定裡開「經本機轉送」，`npm run dev` 的開發伺服器會代轉。

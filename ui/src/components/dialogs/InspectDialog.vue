@@ -1,0 +1,65 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import Dialog from '../ui/Dialog.vue'
+import GameIcon from '../ui/GameIcon.vue'
+import { useGame } from '@/stores/game'
+import { useUi } from '@/stores/ui'
+
+// 檢視上一輪送出的提示詞（除錯用）：三個任務的 system / user 與世界書注入
+const emit = defineEmits<{ close: [] }>()
+const game = useGame()
+const ui = useUi()
+const last = computed(() => game.last)
+const TASKS = [
+  { id: 'intent', name: '意圖解析' },
+  { id: 'narration', name: '敘事正文' },
+  { id: 'extraction', name: '記憶萃取' },
+] as const
+const task = ref<(typeof TASKS)[number]['id']>('narration')
+const prompt = computed(() => last.value?.prompts[task.value])
+const pack = computed(() => prompt.value?.pack as unknown as Record<string, unknown> | undefined)
+
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text)
+    ui.notify('已複製')
+  } catch {
+    ui.notify('複製失敗')
+  }
+}
+</script>
+
+<template>
+  <Dialog title="檢視提示詞" icon="code" width="960px" @close="emit('close')">
+    <p v-if="!last" class="muted">這一局還沒有跑過任何一輪（讀檔後也要再跑一輪才看得到）。</p>
+    <template v-else>
+      <nav class="row tabs pages">
+        <button v-for="t in TASKS" :key="t.id" :class="{ active: task === t.id }" :disabled="!last.prompts[t.id]" @click="task = t.id">{{ t.name }}</button>
+        <span class="grow" />
+        <span class="muted small">第 {{ last.turn }} 輪 · 結束原因 {{ last.stopReason || '—' }}</span>
+      </nav>
+      <details class="brief">
+        <summary>引擎判定摘要（NarrativeBrief）</summary>
+        <pre>{{ JSON.stringify(last.brief, null, 2) }}</pre>
+      </details>
+      <ul v-if="last.warnings.length" class="warn-text small"><li v-for="(w, i) in last.warnings" :key="i">{{ w }}</li></ul>
+      <template v-if="prompt">
+        <details v-if="pack" class="brief">
+          <summary>context 打包結果</summary>
+          <pre>{{ JSON.stringify(pack, (k, v) => (typeof v === 'string' && v.length > 300 ? `${v.slice(0, 300)}…` : v), 2) }}</pre>
+        </details>
+        <h4 class="row">system <span class="muted small">{{ prompt.system.length }} 字</span><button class="ghost small" @click="copy(prompt.system)"><GameIcon name="copy" :size="13" /></button></h4>
+        <pre class="text">{{ prompt.system }}</pre>
+        <h4 class="row">user <span class="muted small">{{ prompt.user.length }} 字</span><button class="ghost small" @click="copy(prompt.user)"><GameIcon name="copy" :size="13" /></button></h4>
+        <pre class="text">{{ prompt.user }}</pre>
+      </template>
+    </template>
+  </Dialog>
+</template>
+
+<style scoped>
+.pages { margin-bottom: 10px; }
+.brief { margin: 6px 0; }
+.brief pre, .text { white-space: pre-wrap; word-break: break-word; font-size: var(--fs-sm); background: #00000040; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; max-height: 46vh; overflow: auto; }
+h4 { margin: 14px 0 6px; color: var(--accent-2); }
+</style>

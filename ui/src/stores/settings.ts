@@ -1,0 +1,148 @@
+// 模型來源與功能路由（照抄 ElondiaRPG 的 stores/settings.ts，只留 AI 服務的部分）。
+// API key 只存在這個瀏覽器的 localStorage，請求直接從瀏覽器送到各服務。
+
+import { defineStore } from 'pinia'
+import { ref, watch } from 'vue'
+import { PROVIDERS, type ProviderConfig, type ProviderId } from '@/services/ai/providerInfo'
+
+const KEY = 'lustincity.settings'
+
+/** 會呼叫 AI 的功能：引擎管線的三個任務（engine/src/prompts/types.ts 的 TaskId），加上生圖提示詞預處理 */
+export type AiFeature = 'narration' | 'intent' | 'extraction' | 'tags'
+
+export const AI_FEATURES: { id: AiFeature; name: string; desc: string; prose: boolean }[] = [
+  { id: 'narration', name: '敘事正文', desc: '依引擎的判定摘要寫出每一輪的正文（串流顯示）', prose: true },
+  { id: 'intent', name: '意圖解析', desc: '把玩家輸入轉成引擎指令（只回傳 JSON），可以用便宜快速的模型', prose: false },
+  { id: 'extraction', name: '記憶萃取', desc: '讀正文，萃取一句話摘要、人物、新事實與新角色（JSON），寫進回合紀要', prose: false },
+  { id: 'tags', name: '插圖提示詞預處理', desc: '生成形象圖與插圖前，依預處理指示改寫描述（例如轉成 Danbooru 標籤）', prose: false },
+]
+
+/** 模型來源：一組服務、key 與模型。每個來源對各服務各自保存設定，切換服務不會弄丟 key。 */
+export interface ModelSource {
+  name: string
+  provider: ProviderId
+  configs: Record<ProviderId, ProviderConfig>
+}
+
+export const SOURCE_COUNT = 3
+export const SOURCE_MAX = 8
+
+interface SavedSettings {
+  sources: ModelSource[]
+  /** 各功能使用哪一個來源（索引） */
+  routes: Record<AiFeature, number>
+  /** 正文字體大小（px） */
+  fontSize: number
+}
+
+function defaultConfigs(): Record<ProviderId, ProviderConfig> {
+  return Object.fromEntries(
+    PROVIDERS.map((p) => [p.id, { apiKey: '', model: p.defaultModel, ...(p.presets ? { baseURL: p.presets[0]!.baseURL } : {}) }]),
+  ) as Record<ProviderId, ProviderConfig>
+}
+
+function defaultRoutes(): Record<AiFeature, number> {
+  return Object.fromEntries(AI_FEATURES.map((f) => [f.id, 0])) as Record<AiFeature, number>
+}
+
+function cloneSource(s: ModelSource, name: string): ModelSource {
+  return { name, provider: s.provider, configs: JSON.parse(JSON.stringify(s.configs)) as Record<ProviderId, ProviderConfig> }
+}
+
+function defaults(): SavedSettings {
+  const first: ModelSource = { name: '來源 1', provider: 'anthropic', configs: defaultConfigs() }
+  return {
+    sources: [first, cloneSource(first, '來源 2'), cloneSource(first, '來源 3')],
+    routes: defaultRoutes(),
+    fontSize: 17,
+  }
+}
+
+function load(): SavedSettings {
+  const base = defaults()
+  try {
+    const raw = localStorage.getItem(KEY)
+    if (!raw) return base
+    const saved = JSON.parse(raw) as Partial<SavedSettings>
+    let sources = Array.isArray(saved.sources) && saved.sources.length ? saved.sources : base.sources
+    sources = sources.slice(0, SOURCE_MAX).map((s, i) => ({
+      name: typeof s.name === 'string' ? s.name : `來源 ${i + 1}`,
+      provider: PROVIDERS.some((p) => p.id === s.provider) ? s.provider : 'anthropic',
+      configs: { ...defaultConfigs(), ...s.configs },
+    }))
+    const routes = { ...defaultRoutes(), ...saved.routes }
+    for (const k of Object.keys(routes) as AiFeature[]) if (!(routes[k] >= 0 && routes[k] < sources.length)) routes[k] = 0
+    return { ...base, ...saved, sources, routes }
+  } catch {
+    return base
+  }
+}
+
+export const useSettings = defineStore('settings', () => {
+  const initial = load()
+  const sources = ref(initial.sources)
+  const routes = ref(initial.routes)
+  const fontSize = ref(initial.fontSize)
+
+  watch(
+    [sources, routes, fontSize],
+    () => {
+      try {
+        localStorage.setItem(KEY, JSON.stringify({ sources: sources.value, routes: routes.value, fontSize: fontSize.value }))
+      } catch {
+        // 無痕模式等情況下寫不進去，設定只在本次有效
+      }
+    },
+    { deep: true },
+  )
+
+  function sourceReady(i: number): boolean {
+    const s = sources.value[i]
+    if (!s) return false
+    const cfg = s.configs[s.provider]
+    const info = PROVIDERS.find((p) => p.id === s.provider)!
+    return !!cfg.model && (!!cfg.apiKey || !!info.keyOptional) && (!info.needsBaseURL || !!cfg.baseURL)
+  }
+
+  /** 功能使用的來源 */
+  function sourceIndex(feature: AiFeature): number {
+    return routes.value[feature] ?? 0
+  }
+
+  /** 呼叫 AI 用的服務與設定 */
+  function sourceFor(feature: AiFeature): { index: number; name: string; provider: ProviderId; config: ProviderConfig } {
+    const index = sourceIndex(feature)
+    const s = sources.value[index] ?? sources.value[0]!
+    return { index, name: s.name, provider: s.provider, config: s.configs[s.provider] }
+  }
+
+  /** 功能的來源設定完成了嗎（不指定時：管線的三個任務都能用） */
+  const ready = (feature?: AiFeature) =>
+    feature ? sourceReady(sourceIndex(feature)) : (['narration', 'intent', 'extraction'] as const).every((f) => sourceReady(sourceIndex(f)))
+
+  function addSource(): number {
+    if (sources.value.length >= SOURCE_MAX) return -1
+    const names = new Set(sources.value.map((s) => s.name))
+    let n = sources.value.length + 1
+    while (names.has(`來源 ${n}`)) n++
+    sources.value.push(cloneSource(sources.value[0]!, `來源 ${n}`))
+    return sources.value.length - 1
+  }
+
+  function removeSource(index: number) {
+    if (sources.value.length <= 1 || !sources.value[index]) return
+    sources.value.splice(index, 1)
+    for (const k of Object.keys(routes.value) as AiFeature[]) {
+      const r = routes.value[k]
+      routes.value[k] = r === index ? 0 : r > index ? r - 1 : r
+    }
+  }
+
+  function copySource(from: number, to: number) {
+    const src = sources.value[from]
+    if (!src || !sources.value[to] || from === to) return
+    sources.value[to] = cloneSource(src, sources.value[to]!.name)
+  }
+
+  return { sources, routes, fontSize, sourceReady, sourceIndex, sourceFor, ready, addSource, removeSource, copySource }
+})

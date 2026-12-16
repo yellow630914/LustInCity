@@ -1,0 +1,276 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import Dialog from '../ui/Dialog.vue'
+import GameIcon from '../ui/GameIcon.vue'
+import Hint from '../ui/Hint.vue'
+import type { CharacterDef, LoreCategory, LoreEntry } from '@engine/world/types'
+import { TASK_IDS, type TaskId } from '@engine/prompts/types'
+import { useWorld } from '@/stores/world'
+import { useGame } from '@/stores/game'
+import { downloadText, pickTextFile, useUi } from '@/stores/ui'
+
+// 世界書：世界包的開關與匯入匯出、條目、角色、地點。修改寫進「玩家修改」包，內建資料不動。
+const emit = defineEmits<{ close: [] }>()
+const world = useWorld()
+const game = useGame()
+const ui = useUi()
+const merged = computed(() => world.merged)
+
+const PAGES = [
+  { id: 'packs', label: '世界包', icon: 'folder' },
+  { id: 'lore', label: '條目', icon: 'book' },
+  { id: 'characters', label: '角色', icon: 'users' },
+  { id: 'locations', label: '地點', icon: 'map' },
+] as const
+const page = ref<(typeof PAGES)[number]['id']>('packs')
+const dirty = ref(false)
+
+const CATEGORIES: { id: LoreCategory; name: string }[] = [
+  { id: 'directive', name: '指令' },
+  { id: 'setting', name: '設定' },
+  { id: 'knowledge', name: '知識' },
+  { id: 'rule', name: '規則' },
+]
+const catName = (c: LoreCategory) => CATEGORIES.find((x) => x.id === c)?.name ?? c
+const TASK_NAMES: Record<TaskId, string> = { intent: '意圖', narration: '正文', extraction: '萃取' }
+
+// ---- 世界包 ----
+function toggle(id: string, on: boolean) {
+  world.setEnabled(id, on)
+  dirty.value = true
+}
+async function doImport() {
+  const f = await pickTextFile()
+  if (!f) return
+  try {
+    const { pack, problems } = await world.importJson(f.text, f.name)
+    dirty.value = true
+    ui.notify(`已匯入「${pack.meta.name}」：${pack.lore.length} 條條目${problems.length ? `，${problems.length} 個問題` : ''}`)
+  } catch (e) {
+    ui.notify(`匯入失敗：${e instanceof Error ? e.message : String(e)}`)
+  }
+}
+function doExport(id: string, name: string) {
+  downloadText(`${name}.json`, world.exportPack(id))
+}
+function removePack(id: string, name: string) {
+  if (!confirm(`刪除世界包「${name}」？`)) return
+  world.removePack(id)
+  dirty.value = true
+}
+function resetOverrides() {
+  if (!confirm('清除世界書畫面裡做過的所有修改（條目與角色）？')) return
+  world.resetOverrides()
+  dirty.value = true
+}
+
+// ---- 條目 ----
+const q = ref('')
+const loreList = computed(() => {
+  const s = q.value.trim()
+  const list = [...merged.value.lore].sort((a, b) => a.order - b.order)
+  return s ? list.filter((e) => e.name.includes(s) || e.keys.some((k) => k.includes(s)) || e.content.includes(s)) : list
+})
+const lore = ref<LoreEntry | null>(null)
+const loreKeys = ref('')
+function editLore(e: LoreEntry) {
+  lore.value = JSON.parse(JSON.stringify(e)) as LoreEntry
+  loreKeys.value = e.keys.join('、')
+}
+function newLore() {
+  editLore({ id: world.newLoreId(), name: '新條目', category: 'setting', keys: [], content: '', constant: false, enabled: true, order: 100, tasks: ['narration'] })
+}
+function saveLore() {
+  if (!lore.value) return
+  lore.value.keys = loreKeys.value.split(/[、,，\n]/).map((k) => k.trim()).filter(Boolean)
+  world.saveLore(lore.value)
+  dirty.value = true
+  ui.notify('已儲存條目')
+}
+function resetLore(id: string) {
+  world.resetLore(id)
+  dirty.value = true
+  const e = merged.value.lore.find((x) => x.id === id)
+  if (e) editLore(e)
+  else lore.value = null
+}
+function toggleTask(t: TaskId) {
+  if (!lore.value) return
+  const list = (lore.value.tasks ??= ['narration'])
+  const i = list.indexOf(t)
+  if (i >= 0) list.splice(i, 1)
+  else list.push(t)
+}
+
+// ---- 角色 ----
+const chars = computed(() => Object.values(merged.value.characters))
+const ch = ref<CharacterDef | null>(null)
+const chTags = ref('')
+const chError = ref('')
+function editChar(c: CharacterDef) {
+  ch.value = JSON.parse(JSON.stringify(c)) as CharacterDef
+  chTags.value = (c.tags ?? []).join('、')
+  chError.value = ''
+}
+function newChar() {
+  let n = chars.value.length + 1
+  while (merged.value.characters[`npc_user${n}`]) n++
+  editChar({ id: `npc_user${n}`, name: '', age: 20, description: '', tags: [] })
+}
+function saveChar() {
+  if (!ch.value) return
+  if (!ch.value.name.trim()) {
+    chError.value = '請填名字'
+    return
+  }
+  ch.value.tags = chTags.value.split(/[、,，]/).map((k) => k.trim()).filter(Boolean)
+  const err = world.saveCharacter(ch.value)
+  chError.value = err ?? ''
+  if (!err) {
+    dirty.value = true
+    ui.notify('已儲存角色（新開局時生效）')
+  }
+}
+function resetChar(id: string) {
+  world.resetCharacter(id)
+  dirty.value = true
+  const c = merged.value.characters[id]
+  if (c) editChar(c)
+  else ch.value = null
+}
+
+const locations = computed(() => Object.values(merged.value.locations))
+const locName = (id?: string) => (id ? merged.value.locations[id]?.name ?? id : '')
+
+function close() {
+  if (dirty.value) game.refresh()
+  emit('close')
+}
+</script>
+
+<template>
+  <Dialog title="世界書" icon="globe" width="980px" @close="close">
+    <nav class="row tabs pages">
+      <button v-for="p in PAGES" :key="p.id" :class="{ active: page === p.id }" @click="page = p.id"><GameIcon :name="p.icon" :size="15" />{{ p.label }}</button>
+      <span class="grow" />
+      <span class="muted small">{{ merged.meta.name }} · {{ merged.meta.city }}</span>
+    </nav>
+
+    <section v-if="page === 'packs'" class="grid">
+      <p class="muted small">世界包依序疊加：base 包提供世界概述、地點與開局，addon 包增加或覆蓋條目、地點與角色。「玩家修改」永遠疊在最上面。</p>
+      <div v-for="p in world.slots" :key="p.id" class="item row">
+        <label class="check"><input type="checkbox" :checked="p.enabled" @change="toggle(p.id, ($event.target as HTMLInputElement).checked)" /></label>
+        <div class="grow">
+          <strong>{{ p.name }}</strong>
+          <span class="chip small">{{ p.kind === 'base' ? '完整世界' : '擴充' }}</span>
+          <span v-if="p.builtin" class="chip small">內建</span>
+          <div class="muted small">{{ p.count.lore }} 條條目 · {{ p.count.locations }} 個地點 · {{ p.count.characters }} 個角色</div>
+        </div>
+        <button class="ghost small" @click="doExport(p.id, p.name)"><GameIcon name="download" :size="14" />匯出</button>
+        <button v-if="!p.builtin" class="ghost small danger" @click="removePack(p.id, p.name)"><GameIcon name="trash" :size="14" /></button>
+      </div>
+      <div class="item row">
+        <div class="grow">
+          <strong>玩家修改</strong>
+          <div class="muted small">{{ world.overrides.lore.length }} 條條目 · {{ world.overrides.characters.length }} 個角色</div>
+        </div>
+        <button class="ghost small" @click="doExport(world.OVERRIDES_ID, '玩家修改')"><GameIcon name="download" :size="14" />匯出</button>
+        <button class="ghost small danger" @click="resetOverrides"><GameIcon name="undo" :size="14" />清除</button>
+      </div>
+      <div class="row">
+        <button @click="doImport"><GameIcon name="upload" :size="15" />匯入世界書或世界包</button>
+        <Hint text="可以匯入 SillyTavern 的世界書（JSON，有 entries 欄位；簡體會轉成繁體，地名「上海」換成「滬海」），或本遊戲匯出的世界包。" />
+      </div>
+    </section>
+
+    <section v-else-if="page === 'lore'" class="split">
+      <div class="list">
+        <div class="row"><input v-model="q" class="grow" placeholder="搜尋名稱、關鍵字、內容" /><button class="ghost small" title="新增條目" @click="newLore"><GameIcon name="plus" :size="14" /></button></div>
+        <ul>
+          <li v-for="e in loreList" :key="e.id" :class="{ active: lore?.id === e.id, off: !e.enabled }" @click="editLore(e)">
+            <span class="grow">{{ e.name }}</span>
+            <span v-if="world.isOverridden('lore', e.id)" class="chip small" title="玩家修改過">改</span>
+            <span class="chip small">{{ e.constant ? '常駐' : catName(e.category) }}</span>
+          </li>
+        </ul>
+      </div>
+      <div v-if="lore" class="editor grid">
+        <div class="row">
+          <input v-model="lore.name" class="grow" />
+          <label class="check small"><input v-model="lore.enabled" type="checkbox" />啟用</label>
+          <label class="check small"><input v-model="lore.constant" type="checkbox" />常駐</label>
+        </div>
+        <div class="row">
+          <label class="lab">分類<select v-model="lore.category"><option v-for="c in CATEGORIES" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
+          <label class="lab">排序<input v-model.number="lore.order" type="number" class="num" /></label>
+          <div class="lab">送給<div class="row"><label v-for="t in TASK_IDS" :key="t" class="check small"><input type="checkbox" :checked="(lore.tasks ?? ['narration']).includes(t)" @change="toggleTask(t)" />{{ TASK_NAMES[t] }}</label></div></div>
+        </div>
+        <label class="lab">觸發關鍵字（用頓號或逗號分隔）<input v-model="loreKeys" :disabled="lore.constant" /></label>
+        <label class="lab">內容<textarea v-model="lore.content" rows="14" /></label>
+        <label class="lab">備註（不送給 AI）<input v-model="lore.note" /></label>
+        <div class="row">
+          <span v-if="lore.sourceEntry !== undefined" class="muted small">原世界書條目 #{{ lore.sourceEntry }}</span>
+          <span class="grow" />
+          <button v-if="world.isOverridden('lore', lore.id)" class="ghost" @click="resetLore(lore.id)"><GameIcon name="undo" :size="14" />還原</button>
+          <button class="primary" @click="saveLore"><GameIcon name="check" :size="14" />儲存</button>
+        </div>
+      </div>
+      <p v-else class="muted">選一條條目來檢視或修改。</p>
+    </section>
+
+    <section v-else-if="page === 'characters'" class="split">
+      <div class="list">
+        <div class="row"><span class="grow muted small">{{ chars.length }} 個角色</span><button class="ghost small" title="新增角色" @click="newChar"><GameIcon name="userPlus" :size="14" /></button></div>
+        <ul>
+          <li v-for="c in chars" :key="c.id" :class="{ active: ch?.id === c.id }" @click="editChar(c)">
+            <span class="grow">{{ c.name }}</span>
+            <span v-if="world.isOverridden('characters', c.id)" class="chip small">改</span>
+            <span class="muted small">{{ c.age }}</span>
+          </li>
+        </ul>
+      </div>
+      <div v-if="ch" class="editor grid">
+        <div class="row">
+          <label class="lab grow">名字<input v-model="ch.name" /></label>
+          <label class="lab">年齡<input v-model.number="ch.age" type="number" min="18" class="num" /></label>
+          <label class="lab">所在地<select v-model="ch.locationId"><option :value="undefined">（不固定）</option><option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</option></select></label>
+        </div>
+        <label class="lab">標籤（身分、職業…）<input v-model="chTags" /></label>
+        <label class="lab">描述（外貌、個性、背景）<textarea v-model="ch.description" rows="10" /></label>
+        <p class="muted small">角色資料在新開局時帶入；進行中的遊戲裡，角色的變化由敘事記錄。</p>
+        <div class="row">
+          <span v-if="chError" class="warn-text small">{{ chError }}</span>
+          <span class="grow" />
+          <button v-if="world.isOverridden('characters', ch.id)" class="ghost" @click="resetChar(ch.id)"><GameIcon name="undo" :size="14" />還原</button>
+          <button class="primary" @click="saveChar"><GameIcon name="check" :size="14" />儲存</button>
+        </div>
+      </div>
+      <p v-else class="muted">選一個角色，或新增角色。</p>
+    </section>
+
+    <section v-else class="grid">
+      <div v-for="l in locations" :key="l.id" class="item">
+        <div class="row"><strong>{{ l.name }}</strong><span v-if="l.parentId" class="muted small">在 {{ locName(l.parentId) }}</span><span v-for="t in l.tags ?? []" :key="t" class="chip small">{{ t }}</span></div>
+        <p class="small">{{ l.description }}</p>
+        <p v-if="l.links?.length" class="muted small">通往：{{ l.links.map((x) => `${locName(x.to)}（${x.minutes} 分）`).join('、') }}</p>
+      </div>
+    </section>
+  </Dialog>
+</template>
+
+<style scoped>
+.pages { margin-bottom: 12px; }
+.grid { gap: 10px; }
+.item { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: #ffffff05; }
+.item p { margin: 4px 0 0; }
+.split { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; min-height: 420px; }
+.list { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.list ul { list-style: none; margin: 0; padding: 0; overflow: auto; max-height: 60vh; border: 1px solid var(--border); border-radius: var(--radius); }
+.list li { display: flex; gap: 6px; align-items: center; padding: 6px 8px; cursor: pointer; border-bottom: 1px solid #ffffff0a; }
+.list li:hover { background: #ffffff08; }
+.list li.active { background: #ff5fa21c; color: var(--accent); }
+.list li.off { opacity: 0.5; }
+.editor textarea { width: 100%; resize: vertical; }
+.num { width: 80px; }
+@media (max-width: 720px) { .split { grid-template-columns: 1fr; } }
+</style>

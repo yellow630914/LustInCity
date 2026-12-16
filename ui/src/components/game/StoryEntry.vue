@@ -1,0 +1,71 @@
+<script setup lang="ts">
+import { computed, watchEffect } from 'vue'
+import type { NarrativeEntry, TurnRecord } from '@engine/core/types'
+import { formatGameTime } from '@engine/core/types'
+import GameIcon from '@/components/ui/GameIcon.vue'
+import { sceneKey, useGallery } from '@/stores/gallery'
+import { useGame } from '@/stores/game'
+import { useImageSettings } from '@/stores/image'
+import { useUi } from '@/stores/ui'
+
+// 一輪：玩家的輸入、正文、插圖、回合紀要
+const props = defineProps<{ entry: NarrativeEntry; record?: TurnRecord; location: string; last: boolean }>()
+const game = useGame()
+const gallery = useGallery()
+const image = useImageSettings()
+const ui = useUi()
+
+const paragraphs = computed(() => props.entry.body.split(/\n+/).map((p) => p.trim()).filter(Boolean))
+const key = computed(() => sceneKey(game.gameId, props.entry.versionId))
+watchEffect(() => void gallery.load(key.value))
+const url = computed(() => gallery.urls[key.value])
+const job = computed(() => gallery.jobs[key.value])
+const canDraw = computed(() => image.ready(image.sceneService(false)))
+</script>
+
+<template>
+  <article :id="`turn-${entry.turn}`" class="entry">
+    <p v-if="entry.playerInput" class="input"><GameIcon name="right" :size="14" />{{ entry.playerInput }}</p>
+    <div class="body">
+      <p v-for="(p, i) in paragraphs" :key="i">{{ p }}</p>
+    </div>
+
+    <figure v-if="url || job" class="illus">
+      <img v-if="url" :src="url" alt="插圖" @click="ui.open('image', { src: url, title: `第 ${entry.turn} 輪的插圖`, meta: gallery.records[key] })" />
+      <figcaption v-if="job" class="small" :class="job.stage === 'error' ? 'warn-text' : 'muted'">
+        <template v-if="job.stage === 'error'">插圖失敗：{{ job.error }} <button class="small ghost" @click="gallery.clearError(key)">關閉</button></template>
+        <template v-else>{{ job.stage === 'tags' ? '整理提示詞中…' : '生成插圖中…' }} <button class="small ghost" @click="gallery.cancel(key)">取消</button></template>
+      </figcaption>
+    </figure>
+
+    <footer class="meta small">
+      <span v-if="record" class="record" :title="record.text">
+        <GameIcon name="bookmark" :size="13" />{{ formatGameTime(record.time) }} · {{ location }}
+        <span v-for="c in record.characters" :key="c.id" class="chip tag" @click="ui.open('character', { id: c.id })">#{{ c.name }}</span>
+        <span v-if="record.narrativeLine" class="line">{{ record.narrativeLine }}</span>
+      </span>
+      <span class="actions">
+        <button class="ghost small" :disabled="!canDraw || (!!job && job.stage !== 'error')" :title="canDraw ? '依這段正文畫一張插圖' : '插圖生成還沒設定好（設定 → 插圖生成）'" @click="game.drawScene(entry.versionId)">
+          <GameIcon name="image" :size="14" />{{ url ? '重畫' : '插圖' }}
+        </button>
+        <button v-if="url" class="ghost small" title="刪掉這張插圖" @click="gallery.remove(key)"><GameIcon name="trash" :size="14" /></button>
+        <button v-if="last && game.canReroll" class="ghost small" :disabled="game.busy" title="回到這一輪開始前，用同樣的輸入重寫" @click="game.reroll()"><GameIcon name="refresh" :size="14" />重寫</button>
+      </span>
+    </footer>
+  </article>
+</template>
+
+<style scoped>
+.entry { padding: 18px 0 14px; border-bottom: 1px dashed #ffffff14; }
+.input { display: flex; gap: 6px; align-items: baseline; color: var(--accent-2); font-size: var(--fs-sm); margin: 0 0 10px; white-space: pre-wrap; }
+.body { font-family: var(--font-story); font-size: var(--story-size); line-height: 1.95; }
+.body p { margin: 0 0 0.85em; text-indent: 2em; }
+.illus { margin: 6px 0 10px; }
+.illus img { max-width: 100%; max-height: 420px; border-radius: 8px; border: 1px solid var(--border); cursor: zoom-in; display: block; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; color: var(--muted); }
+.record { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.tag { cursor: pointer; color: var(--accent); }
+.tag:hover { border-color: var(--accent); }
+.line { color: var(--text); opacity: 0.8; }
+.actions { display: inline-flex; gap: 4px; margin-left: auto; }
+</style>

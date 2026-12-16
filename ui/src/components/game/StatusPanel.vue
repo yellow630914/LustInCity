@@ -1,0 +1,114 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { formatGameTime } from '@engine/core/types'
+import { presentNpcIds } from '@engine/pipeline/context'
+import GameIcon from '@/components/ui/GameIcon.vue'
+import { useGame } from '@/stores/game'
+import { useUi } from '@/stores/ui'
+import Avatar from './Avatar.vue'
+
+// 狀態欄（03 章 §7）：由介面渲染，不由 AI 輸出。目前只有引擎已經有的欄位：時間、地點、在場人物、最近紀要、已知事實
+const game = useGame()
+const ui = useUi()
+
+const v = computed(() => game.view!)
+const st = computed(() => ({ ...v.value.state }))
+const loc = computed(() => v.value.world.locations[st.value.locationId])
+const present = computed(() => {
+  const s = game.session
+  if (!s) return []
+  void game.view
+  return presentNpcIds(s).map((id) => ({ id, name: st.value.npcs[id]?.name ?? v.value.world.characters[id]?.name ?? id }))
+})
+const latest = computed(() => st.value.records.at(-1))
+const known = computed(() => Object.values(st.value.npcs).filter((n) => !present.value.some((p) => p.id === n.id)))
+const usageText = computed(() => {
+  const all = Object.values(game.usage)
+  if (!all.length) return ''
+  const sum = all.reduce((a, u) => ({ input: a.input + u.input, output: a.output + u.output, cached: a.cached + u.cached }), { input: 0, output: 0, cached: 0 })
+  const k = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n))
+  return `輸入 ${k(sum.input)}（快取 ${k(sum.cached)}）· 輸出 ${k(sum.output)}`
+})
+
+function jump(turn: number) {
+  document.getElementById(`turn-${turn}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
+</script>
+
+<template>
+  <aside class="status">
+    <section class="card who" @click="ui.open('character', { id: 'pc' })">
+      <Avatar id="pc" :name="st.protagonist.name" :size="52" />
+      <div>
+        <h3>{{ st.protagonist.name }}</h3>
+        <p class="small muted">{{ st.protagonist.age }} 歲 · {{ st.protagonist.pronouns }}</p>
+      </div>
+    </section>
+
+    <section class="card">
+      <p class="when"><GameIcon name="clock" :size="15" />{{ formatGameTime(st.time) }}</p>
+      <p class="where"><GameIcon name="pin" :size="15" />{{ loc?.name ?? st.locationId }}</p>
+      <p v-if="loc?.description" class="small muted desc">{{ loc.description }}</p>
+    </section>
+
+    <section class="card">
+      <h4><GameIcon name="users" :size="14" />在場</h4>
+      <p v-if="!present.length" class="small muted">沒有其他人。</p>
+      <button v-for="p in present" :key="p.id" class="person ghost" @click="ui.open('character', { id: p.id })">
+        <Avatar :id="p.id" :name="p.name" :size="30" />{{ p.name }}
+      </button>
+      <details v-if="known.length" class="small">
+        <summary>認識的人（{{ known.length }}）</summary>
+        <button v-for="n in known" :key="n.id" class="person ghost" @click="ui.open('character', { id: n.id })">
+          <Avatar :id="n.id" :name="n.name" :size="24" />{{ n.name }}
+        </button>
+      </details>
+    </section>
+
+    <section class="card">
+      <h4><GameIcon name="scroll" :size="14" />最近紀要</h4>
+      <template v-if="latest">
+        <p class="small muted rec-head" @click="jump(latest.turn)">
+          第 {{ latest.turn }} 輪 · {{ formatGameTime(latest.time) }} · {{ v.world.locations[latest.location]?.name ?? latest.location }}
+        </p>
+        <p class="tags">
+          <span v-for="c in latest.characters" :key="c.id" class="chip" @click="ui.open('character', { id: c.id })">#{{ c.name }}</span>
+        </p>
+        <p class="rec">{{ latest.narrativeLine || latest.facts.join('；') || '—' }}</p>
+        <button v-if="st.records.length > 1" class="ghost small" @click="ui.open('records')">▸ 更早的紀要（{{ st.records.length - 1 }}）</button>
+      </template>
+      <p v-else class="small muted">還沒有紀要。</p>
+    </section>
+
+    <section v-if="st.facts.length" class="card">
+      <details>
+        <summary><GameIcon name="notebook" :size="14" /> 已知事實（{{ st.facts.length }}）</summary>
+        <ul class="facts small">
+          <li v-for="(f, i) in [...st.facts].reverse()" :key="i">{{ f }}</li>
+        </ul>
+      </details>
+    </section>
+
+    <p v-if="usageText" class="small muted usage" title="這次開啟遊戲之後的 token 用量">{{ usageText }}</p>
+  </aside>
+</template>
+
+<style scoped>
+.status { display: grid; gap: 10px; align-content: start; }
+.card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+.card h4 { margin: 0 0 6px; color: var(--title); font-size: var(--fs-sm); display: flex; align-items: center; gap: 5px; }
+.who { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+.who h3 { margin: 0; }
+.who p { margin: 0; }
+.when, .where { margin: 0; display: flex; gap: 6px; align-items: center; }
+.where { color: var(--accent-2); font-weight: 700; }
+.desc { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.person { display: flex; width: 100%; gap: 8px; border: none; padding: 3px 2px; justify-content: flex-start; }
+.rec-head { cursor: pointer; margin: 0; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.tags .chip { cursor: pointer; color: var(--accent); }
+.rec { margin: 0 0 6px; }
+.facts { padding-left: 1.2em; margin: 6px 0 0; }
+summary { cursor: pointer; color: var(--muted); }
+.usage { text-align: center; }
+</style>
