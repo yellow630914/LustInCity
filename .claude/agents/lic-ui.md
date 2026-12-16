@@ -17,4 +17,4 @@ hooks:
 - 讀遊戲狀態的 computed 要從 `game.view` 取（每次都是新物件）。
 - 介面不得反客為主：正文是主體，新的功能優先放對話框或頁簽。
 - 沿用 style.css 的變數與共用 class，不寫死色碼。手機與桌機兩種版面都要能用。
-- 完成前跑 `cd ui && npm run build`，並用 Playwright 截圖自己看過（瀏覽器已預裝）。不 commit。
+- 完成前跑 `cd ui && npm run build && npm run e2e:ui`，並用 Playwright 截圖自己看過（瀏覽器已預裝）。畫面改了導致 `ui/tests/e2e/screens.spec.ts` 的選擇器失效時，一起更新測試。不 commit。

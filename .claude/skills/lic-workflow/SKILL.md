@@ -20,7 +20,7 @@ description: 魔都迷途的開發工作流：每一種工作交給哪個子代�
 | 合併前審查 | lic-reviewer | opus / high | 只寫 dev/reviews/ |
 | 冒煙測試 | lic-tester-smoke | haiku / low | 只寫測試與 dev/ |
 | 探針（追行為、查接線） | lic-tester-probe | sonnet / medium | 只寫測試與 dev/ |
-| 白箱（覆蓋率、錯誤路徑） | lic-tester-whitebox | opus / high | 只寫測試與 dev/ |
+| 白箱（Playwright 從 UI 操作＋真 AI） | lic-tester-whitebox | opus / high | 只寫測試與 dev/ |
 | 邊界（數值、夾值、對抗性 AI 回應） | lic-tester-boundary | opus / high | 只寫測試與 dev/ |
 | 改設計書、README、零碎文件 | general-purpose | sonnet | 指定的檔案 |
 
@@ -41,7 +41,7 @@ description: 魔都迷途的開發工作流：每一種工作交給哪個子代�
 1. **設計**：交給 lic-architect：定介面、寫驗收測試（engine/tests/pending/）、寫工單（dev/work/）、必要時寫 ADR。
 2. **實作**：照工單交給 lic-feature / lic-data / lic-ui。每張工單完成後就提交；代理只跑自己工單的測試與 typecheck，回報的紅燈記一句在提交訊息或 status.md（例：「紅 1：tests/xxx，疑似 yyy 造成」，沒有就寫「紅 0」），不擋下一張。
 3. **收尾**（一個里程碑做完才跑全套）：
-   1. 全套：`cd engine && npm test && npm run typecheck`、`cd ui && npm run build`
+   1. 全套：`cd engine && npm test && npm run typecheck`、`cd ui && npm run build && npm run e2e:ui`
    2. lic-tester-smoke 冒煙
    3. lic-reviewer 審查 → 修正批（交回原實作者）
    4. lic-tester-whitebox、lic-tester-boundary、lic-tester-probe

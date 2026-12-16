@@ -7,6 +7,8 @@ cd ui
 npm install
 npm run dev      # 開發伺服器
 npm run build    # vue-tsc 型別檢查 + 打包到 dist/
+npm run e2e:ui   # Playwright 從畫面操作（不需要 AI，桌機＋手機）
+npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md §4）
 ```
 
 ## 結構
