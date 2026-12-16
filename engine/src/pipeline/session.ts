@@ -8,7 +8,7 @@ import { Kernel } from '../kernel/kernel'
 import type { GameModule, ModuleContext } from '../kernel/types'
 import { CORE_MODULES } from '../modules/core'
 import type { PromptSet } from '../prompts/types'
-import type { World } from '../world/types'
+import type { LocationDef, World } from '../world/types'
 import { newTimeline, timelineFits, type Timeline } from './timeline'
 
 export interface Session {
@@ -74,8 +74,14 @@ export function newGameFromWorld(world: World, opts: { seed?: number } = {}): Ga
   })
 }
 
+/** 地點名稱（世界包的地點與敘事生成的地點，查 core.space） */
 export function locationName(s: Session, id = s.state.locationId): string {
-  return s.world.locations[id]?.name ?? id
+  return locationOf(s, id)?.name ?? id
+}
+
+/** 地點（世界包的地點與敘事生成的地點） */
+export function locationOf(s: Session, id = s.state.locationId): LocationDef | undefined {
+  return s.world.locations[id] ?? moduleCtx(s).query<LocationDef>('core.space.find', id)
 }
 
 /** 巨集變數：提示詞組裡的 {{player}}、{{city}}…… */

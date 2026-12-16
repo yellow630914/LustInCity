@@ -1,7 +1,8 @@
 // 冒煙測試（dev/test-harness.md「冒煙」）：假的 AI 服務，跑主幹流程。
 // 世界觀定義 → 開局 → 幾輪輸入（含移動）→ 存檔（JSON）→ 讀檔 → 再一輪 → 事件日誌重播一致
-// → 玩家確認（存讀檔後還在、確認後執行）→ 重生成正文與重新判定（判定不變、版本可切換）
-// → 行事曆（萃取記下約定、到時提醒）與亂數（存檔種子 + 事件序號；重生成不重擲、重新判定重擲）。
+// → 玩家確認（話有歧義時才問；存讀檔後還在、確認後執行）→ 重生成正文與重新判定（判定不變、版本可切換）
+// → 行事曆（萃取記下約定、到時提醒）與亂數（存檔種子 + 事件序號；重生成不重擲、重新判定重擲）
+// → 萃取照正文記錄地點與時間（新地點照正文新建、時間不設上限）、正文替主角做的重大決定不記錄、玩家的話直接執行。
 
 import { describe, expect, it } from 'vitest'
 import { AiRouter, defaultAiConfig } from '../../src/ai/router'
@@ -60,15 +61,15 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
     it(`${def.name}（${def.id}）：玩家確認、撤銷、重生成正文與重新判定`, async () => {
       const { world } = loadWorld(def.packs)
       const fake = createFakeProvider({
-        intent: inSequence('{"commands":[{"type":"sign_contract","params":{}}]}', '{"commands":[]}'),
+        intent: inSequence('{"commands":[{"type":"sign_contract","params":{},"ask":true}]}', '{"commands":[]}'),
         narration: inSequence('第一版正文。'.repeat(10), '第二版正文。'.repeat(10), '第三版正文。'.repeat(10)),
         extraction: '{"narrativeLine":"一輪過去","characters":[],"facts":["測試事實"],"commands":[{"type":"modify_energy","params":{"delta":-10}}]}',
       }, 'anthropic')
       const modules = [...def.modules, ...FIXTURE_MODULES]
       const s = createSession({ world, prompts: defaultPromptSet(), ai: new AiRouter(defaultAiConfig(), [fake]), modules, state: newGameFromWorld(world) })
       const base = structuredClone(s.state)
-      // 6. 簽約要確認：存成請求，存讀檔後還在
-      const r1 = await runTurn(s, '我簽')
+      // 6. 玩家的話有歧義（意圖解析標 ask）：簽約存成請求，存讀檔後還在
+      const r1 = await runTurn(s, '好吧……')
       expect(r1.pending).toHaveLength(1)
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules, ...roundTrip(saveGame(s)) })
       expect(s2.state.pending).toEqual(s.state.pending)
@@ -128,6 +129,34 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       // 12. 存讀檔後重播一致（種子、行事曆、擲骰的結果）
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules: [...def.modules, ...FIXTURE_MODULES], ...roundTrip(saveGame(s)) })
       expect(s2.state.seed).toBe(s.state.seed)
+      expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
+    })
+
+    it(`${def.name}（${def.id}）：萃取照正文記錄地點與時間、重大決定只聽玩家的`, async () => {
+      const { world } = loadWorld(def.packs)
+      const fake = createFakeProvider({
+        intent: inSequence('{"commands":[]}', '{"commands":[{"type":"sign_contract","params":{}}]}'),
+        narration: '雨一直下，你沿著河走了很久。'.repeat(6),
+        extraction: inSequence(
+          JSON.stringify({ narrativeLine: '走到河邊', scene: { location: '河邊的舊倉庫', description: '鐵門半掩的倉庫', minutes: 1000 }, majorDecisions: ['主角答應替對方送貨'] }),
+          '{"narrativeLine":"簽了"}',
+        ),
+      }, 'anthropic')
+      const modules = [...def.modules, ...FIXTURE_MODULES]
+      const s = createSession({ world, prompts: defaultPromptSet(), ai: new AiRouter(defaultAiConfig(), [fake]), modules, state: newGameFromWorld(world) })
+      const base = structuredClone(s.state)
+      // 13. 萃取照正文：新地點照正文新建並到達；時間照正文推進（不設上限）；正文替主角做的重大決定不記錄、標在本輪變化
+      const r1 = await runTurn(s, '出去走走')
+      expect(r1.changes.map((c) => c.text)).toEqual(expect.arrayContaining(['新地點：河邊的舊倉庫', '來到河邊的舊倉庫', '正文寫了主角的重大決定，未記錄：主角答應替對方送貨']))
+      expect(r1.record.text).toContain('河邊的舊倉庫')
+      expect(s.state.time).toBe(r1.brief.time + 1000)
+      expect(s.state.pending).toEqual([])
+      // 14. 存讀檔後地點還在；玩家自己說要簽：直接執行，不另外確認
+      const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules, ...roundTrip(saveGame(s)) })
+      const r2 = await runTurn(s2, '我簽')
+      expect(r2.brief.location).toBe('河邊的舊倉庫')
+      expect(r2.brief.facts).toContain('簽了約')
+      expect(r2.pending).toEqual([])
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
     })
   }

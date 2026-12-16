@@ -20,7 +20,7 @@ import { parseIntent } from './intent'
 import { narrate } from './narrate'
 import { resolveCommands } from './resolve'
 import type { Session } from './session'
-import { emit, locationName } from './session'
+import { emit, locationName, moduleCtx } from './session'
 import { allEvents, checkpoint, forkAt, lineageOf, rememberSnapshot, rollback, switchBranch, syncTimeline, type Branch } from './timeline'
 
 export type TurnStage = 'intent' | 'resolve' | 'narration' | 'extraction' | 'bookkeeping'
@@ -59,8 +59,10 @@ export interface TurnResult {
   pending: ConfirmationRequest[]
   /** 本輪狀態變化（01 章 §4.4）；撤銷之後用 turnChanges 重新取 */
   changes: ChangeLine[]
-  /** 除錯用：這一輪送出的 prompt（重生成正文時沒有意圖解析） */
+  /** 除錯用：這一輪送出的 prompt（重生成正文時沒有意圖解析）。萃取拆成多個請求時 extraction 是第一個 */
   prompts: { intent?: ComposedPrompt; narration: ComposedPrompt; extraction?: ComposedPrompt }
+  /** 萃取拆成多個請求時（AiConfig.extractionSplit），每個請求的 prompt（ADR 0007） */
+  extractionPrompts?: ComposedPrompt[]
   stopReason: string
 }
 
@@ -130,13 +132,17 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
   const scanText = scanTextFor(s, input)
 
   opts.onStage?.('intent')
-  const intent = await parseIntent(s, input, scanText, opts.signal)
+  // 玩家在確認卡上回答的請求不再交給意圖解析（避免同一個請求回答兩次）
+  const answered = uiCommands.filter((c) => c.type === 'answer').map((c) => String(c.params.requestId))
+  const intent = await parseIntent(s, input, scanText, opts.signal, answered)
   warnings.push(...intent.warnings)
   emit(s, 'intent_parsed', { commands: intent.commands, summary: intent.summary })
 
   opts.onStage?.('resolve')
   // 介面指令（回答確認請求等）先判定，再判定意圖解析的指令
   const res = resolveCommands(s, [...uiCommands, ...intent.commands])
+  // 確認請求只活一輪（ADR 0008）：之前輪次問的、這一輪玩家沒有回答的，作廢（不是拒絕，不進判定摘要）
+  s.kernel.expirePending(moduleCtx(s))
   const brief: NarrativeBrief = {
     sceneMode: 'narrative',
     location: locationName(s),
@@ -146,7 +152,7 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
     // 給正文的可發揮方向（行事曆提醒等）：不是已經發生的結果
     ...(res.hooks.length ? { hooks: res.hooks } : {}),
     ...(res.rejected.length ? { rejected: res.rejected } : {}),
-    // 所有還在等確認的請求：正文不能寫成已經發生
+    // 這一輪問玩家的事（玩家的話有歧義時才有）：正文停在選擇點，不能寫成已經發生
     ...(s.state.pending.length ? { pending: s.state.pending.map((p) => p.title + (p.summary ? `：${p.summary}` : '')) } : {}),
   }
   emit(s, 'turn_resolved', { brief })
@@ -183,9 +189,9 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
   cb.onStage?.('extraction')
   let ex: Extraction | null = null
   try {
-    ex = await extract(s, brief, nar.body, cb.signal)
+    ex = await extract(s, { brief, body: nar.body, input }, cb.signal)
     warnings.push(...ex.warnings)
-    const { prompt: _p, raw: _r, warnings: _w, ...parsed } = ex
+    const { prompt: _p, raw: _r, warnings: _w, requests: _q, ...parsed } = ex
     emit(s, 'extraction_parsed', parsed)
   } catch (e) {
     // 萃取失敗不影響正文：紀要只用引擎事實
@@ -208,6 +214,7 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
     pending: [...r.pending, ...pending],
     changes: turnChanges(s, turn),
     prompts: { ...(r.intentPrompt ? { intent: r.intentPrompt } : {}), narration: nar.prompt, ...(ex ? { extraction: ex.prompt } : {}) },
+    ...(ex && ex.requests.length > 1 ? { extractionPrompts: ex.requests.map((q) => q.prompt) } : {}),
     stopReason: nar.stopReason,
   }
 }

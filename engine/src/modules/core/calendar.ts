@@ -9,7 +9,10 @@
 // - 敘事為核心（P9）：項目只留介面與規則用得到的欄位（標題、時間、地點、提醒）；和誰、為什麼寫在標題裡，交給 AI。
 
 import type { GameModule, GameTime, LocationDef, ModuleContext } from '../../kernel'
-import { calendarDate, dayNumberOf, dayStart, findDay, formatDay, formatWorldTime, hasDates, MINUTES_PER_DAY, weekdayNames } from '../../kernel'
+import { calendarDate, dayNumberOf, dayStart, formatDay, formatDuration, formatWorldTime, hasDates, MINUTES_PER_DAY, parseClock, parseDayRef, weekdayNames } from '../../kernel'
+
+/** 舊的匯入路徑（時刻的解析搬到 world/calendar.ts，萃取的時間同步也用） */
+export { parseClock }
 
 export const CALENDAR_ID = 'core.calendar'
 
@@ -58,12 +61,7 @@ const pad = (n: number) => String(n).padStart(2, '0')
 const clock = (t: GameTime) => `${pad(Math.floor((t % MINUTES_PER_DAY) / 60))}:${pad(t % 60)}`
 
 /** 「25 分鐘」「3 小時 20 分鐘」「1 天 10 小時 50 分鐘」 */
-function span(minutes: number): string {
-  const d = Math.floor(minutes / MINUTES_PER_DAY)
-  const h = Math.floor((minutes % MINUTES_PER_DAY) / 60)
-  const m = minutes % 60
-  return [d ? `${d} 天` : '', h ? `${h} 小時` : '', m || (!d && !h) ? `${m} 分鐘` : ''].filter(Boolean).join(' ')
-}
+const span = formatDuration
 
 /** 「今天」「明天」「後天」，其餘用「第 N 天（週五）」 */
 function dayWord(ctx: ModuleContext, t: GameTime): string {
@@ -105,53 +103,23 @@ interface EntryParams {
   location?: string
 }
 
-/** 「20:00」「8:05」「20點」「20點30分」「晚上8點」「20」→ 當天第幾分鐘 */
-export function parseClock(v: unknown): number | undefined {
-  if (typeof v === 'number' && Number.isFinite(v)) return v >= 0 && v <= 24 ? Math.round(v * 60) : undefined
-  const t = str(v)
-  const m = /(?<!\d)(\d{1,2})(?!\d)\s*(?:[:：點点時时]\s*(\d{1,2})?\s*分?)?/.exec(t)
-  if (!m) return undefined
-  let h = Number(m[1])
-  const mm = m[2] ? Number(m[2]) : /半/.test(t) ? 30 : 0
-  if (/下午|晚上|傍晚|夜裡|夜里|pm/i.test(t) && h < 12) h += 12
-  if (h > 24 || mm > 59 || (h === 24 && mm > 0)) return undefined
-  return h * 60 + mm
-}
-
-const RELATIVE_DAYS: Record<string, number> = { 今天: 0, 今晚: 0, 明天: 1, 明晚: 1, 後天: 2, 后天: 2, 大後天: 3, 大后天: 3 }
-
-/** day 參數 → 第幾天：第 N 天、數字、日期、今天／明天／後天、星期名稱（下一個那一天；今天的時間已過就再下一個） */
-function parseDay(ctx: ModuleContext, v: unknown, minuteOfDay: number): number | undefined {
-  const today = dayNumberOf(ctx.state.time)
-  if (typeof v === 'number' && Number.isFinite(v)) return Math.round(v)
-  const t = str(v)
-  if (!t) return undefined
-  for (const [w, d] of Object.entries(RELATIVE_DAYS).sort((a, b) => b[0].length - a[0].length)) if (t.includes(w)) return today + d
-  const names = weekdayNames(ctx.world.calendar)
-  const w = names.findIndex((n) => n && t.includes(n))
-  if (w >= 0 && !/\d/.test(t)) {
-    const todayW = calendarDate(ctx.world.calendar, ctx.state.time).weekday ?? 0
-    let n = today + ((w - todayW + names.length) % names.length)
-    if (dayStart(n) + minuteOfDay < ctx.state.time) n += names.length
-    return n
-  }
-  return findDay(ctx.world.calendar, t, today)
-}
+/** day 參數 → 第幾天（第 N 天、數字、日期、今天／明天／後天、星期名稱）：共用 world/calendar 的 parseDayRef */
+const parseDay = (ctx: ModuleContext, v: unknown, minuteOfDay: number) => parseDayRef(ctx.world.calendar, v, ctx.state.time, minuteOfDay)
 
 function normalize(ctx: ModuleContext, p: Record<string, unknown>): { ok: true; params: EntryParams } | { ok: false; reason: string } {
   const raw = str(p.title)
-  if (!raw) return { ok: false, reason: '缺少要做的事（title）' }
+  if (!raw) return { ok: false, reason: '缺少要做的事' }
   const title = raw.length > TITLE_MAX ? raw.slice(0, TITLE_MAX) : raw
   let start: number
   if (typeof p.start === 'number' && Number.isFinite(p.start)) start = Math.round(p.start)
   else {
     const minute = parseClock(p.time)
-    if (minute === undefined) return { ok: false, reason: `看不懂開始時間「${str(p.time)}」（要寫 HH:MM）` }
+    if (minute === undefined) return { ok: false, reason: `看不懂開始時間「${str(p.time)}」` }
     const when = p.day ?? p.date
     // 沒寫日期：下一個這個時刻（今天還沒過就是今天，否則明天）
     const today = dayNumberOf(ctx.state.time)
     const day = str(when) ? parseDay(ctx, when, minute) : dayStart(today) + minute >= ctx.state.time ? today : today + 1
-    if (day === undefined) return { ok: false, reason: `看不懂日期「${str(when)}」（要寫第幾天）` }
+    if (day === undefined) return { ok: false, reason: `看不懂日期「${str(when)}」` }
     start = dayStart(day) + minute
   }
   if (start < ctx.state.time) return { ok: false, reason: `${formatWorldTime(ctx.world.calendar, start)} 已經過了` }
@@ -238,6 +206,7 @@ export const calendarModule: GameModule<CalendarState> = {
     {
       type: 'add_calendar_entry',
       tier: 2,
+      label: '記進行事曆',
       description: '把之後某個時間要做的事記進行事曆（約定、預約、排班）',
       params: {
         title: '要做的事，含和誰、做什麼（例：和小魚在車站見面）',
@@ -274,6 +243,7 @@ export const calendarModule: GameModule<CalendarState> = {
     {
       type: 'cancel_calendar_entry',
       tier: 2,
+      label: '取消行程',
       description: '約定取消時，從行事曆移除（改期：取消後再加一筆）',
       params: { id: '行程的 id（見「日期與行程」）', title: '或寫行程的名稱' },
       validate: (ctx, cmd) => (findEntry(ctx, cmd.params) ? { ok: true } : { ok: false, severity: 'reject', reason: '行事曆上沒有這個行程' }),

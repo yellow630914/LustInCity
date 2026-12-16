@@ -7,7 +7,7 @@ import type { TaskId } from '../prompts/types'
 import { calendarDate, formatWorldTime } from '../world/calendar'
 import { selectLore } from '../world/lore'
 import type { Session } from './session'
-import { locationName, moduleCtx, promptVars } from './session'
+import { locationName, locationOf, moduleCtx, promptVars } from './session'
 
 /** 狀態裡帶進 prompt 的事實上限：超過的舊事實改由記憶檢索提供 */
 const STATE_FACTS = 20
@@ -41,7 +41,7 @@ function npcProfile(s: Session, id: string): string {
 
 export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief): PromptSection[] {
   const st = s.state
-  const loc = s.world.locations[st.locationId]
+  const loc = locationOf(s)
   const pc = st.protagonist
   const date = calendarDate(s.world.calendar, st.time).label
   const lines = [
@@ -61,13 +61,18 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief):
   return out
 }
 
+/** 判定摘要的固定一行：主角的重大決定停在選擇點，等玩家開口（ADR 0008） */
+export const MAJOR_DECISION_NOTE = '主角的重大決定（越線、改造、簽約、職位變更、借貸……）：上面的結果裡沒有的，正文停在選擇點，等玩家開口，不替主角決定。'
+
 export function renderBrief(s: Session, b: NarrativeBrief): string {
   const lines = [`場景：${b.sceneMode}`, `地點：${b.location}`, `時間：${formatWorldTime(s.world.calendar, b.time)}`]
   if (b.facts.length) lines.push('結果：', ...b.facts.map((f) => `- ${f}`))
   else lines.push('結果：沒有需要判定的行動，依玩家輸入自然推進。')
   if (b.rejected?.length) lines.push('沒有發生的行動：', ...b.rejected.map((r) => `- ${r}`))
-  if (b.pending?.length) lines.push('等待玩家確認、還沒有發生的行動（正文不要寫成已經發生）：', ...b.pending.map((r) => `- ${r}`))
+  if (b.pending?.length) lines.push('等玩家回答、還沒有發生的行動（正文停在這個選擇點，不要寫成已經發生）：', ...b.pending.map((r) => `- ${r}`))
   if (b.hooks?.length) lines.push('可用的劇情鉤子：', ...b.hooks.map((h) => `- ${h}`))
+  // 玩家自主權（ADR 0008）：主角的重大決定只能由玩家開口
+  lines.push(MAJOR_DECISION_NOTE)
   return lines.join('\n')
 }
 

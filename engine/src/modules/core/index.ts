@@ -13,3 +13,5 @@ export const CORE_MODULES: GameModule[] = [turnModule, timeModule, calendarModul
 export { calendarModule, factsModule, peopleModule, spaceModule, timeModule, turnModule }
 export type { CalendarEntry, CalendarState } from './calendar'
 export { CALENDAR_ID } from './calendar'
+export type { SpaceState } from './space'
+export { SPACE_ID } from './space'

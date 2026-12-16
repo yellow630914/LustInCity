@@ -57,18 +57,37 @@ describe('Kernel：指令匯流排', () => {
     expect(energy({ state: replayed })).toBe(energy(session))
   })
 
-  it('INV-6：來源檢查，L2 指令不能由 UI 發出；未知指令拒絕；非介面的拒絕記成事件', () => {
+  it('INV-6：來源檢查，L2 指令不能由 UI 發出；未知指令拒絕；非介面的拒絕記成事件；拒絕原因是給人看的文字', () => {
     const { session } = testSession({}, [energyModule])
     const r = resolveCommands(session, [cmd('modify_energy', { delta: 5 }), cmd('fly')], { ambient: false })
-    expect(r.rejected).toHaveLength(2)
+    expect(r.rejected).toEqual(['精力變化：不能從畫面上直接操作', '遊戲裡沒有對應的規則'])
     expect(energy(session)).toBe(80)
     // 介面自己的拒絕直接回傳，不寫日誌
     expect(session.state.events.filter((e) => e.type === 'command_rejected')).toHaveLength(0)
     resolveCommands(session, [cmd('fly', {}, 'extraction', 'x1')], { ambient: false })
     const logged = session.state.events.filter((e) => e.type === 'command_rejected')
     expect(logged).toHaveLength(1)
-    expect(logged[0]!.summary).toContain('fly')
+    expect(logged[0]!.summary).toBe('遊戲裡沒有對應的規則')
     expect(logged[0]!.source).toBe('extraction')
+    // 指令 id 還留在 payload（除錯用），只是不出現在給人看的文字
+    expect(logged[0]!.payload).toMatchObject({ type: 'fly', source: 'extraction' })
+  })
+
+  it('INV-6：預設來源——萃取可以用 L1 / L2 / L3；判定類（judged）的行動不行；萃取的同步指令只開放給萃取', () => {
+    const { session } = testSession({}, [energyModule])
+    const k = session.kernel
+    const src = (type: string) => k.sourcesOf(k.command(type)!)
+    expect(src('rest')).toEqual(['ui', 'intent', 'extraction', 'system', 'director'])
+    expect(src('modify_energy')).toEqual(['intent', 'extraction', 'system', 'director'])
+    expect(src('try_luck')).not.toContain('extraction')
+    expect(src('move')).not.toContain('extraction')
+    expect(src('wait')).not.toContain('extraction')
+    expect(src('arrive')).toEqual(['extraction'])
+    expect(src('advance_time')).toEqual(['extraction'])
+    expect(src('answer')).toEqual(['ui', 'intent'])
+    expect(src('undo')).toEqual(['ui'])
+    const r = resolveCommands(session, [cmd('arrive', { to: '別處' }, 'intent', 'i1'), cmd('undo', { eventId: 'ev1' }, 'intent', 'i2')], { ambient: false })
+    expect(r.rejected).toEqual(['地點：只用來記錄正文寫出的結果', '撤銷：只能由玩家在畫面上操作'])
   })
 
   it('驗證：超出上限的夾值、無效的拒絕', () => {
@@ -79,20 +98,29 @@ describe('Kernel：指令匯流排', () => {
     expect(r.rejected[0]).toContain('數值無效')
   })
 
-  it('INV-7：需要確認的指令只存成請求，不執行；任何來源都不能繞過', () => {
-    const { session } = testSession({}, [energyModule])
-    for (const source of ['ui', 'intent', 'system', 'director'] as const) {
-      const r = resolveCommands(session, [cmd('sign_contract', {}, source, `c-${source}`)], { ambient: false })
-      expect(r.facts).toEqual([])
-      expect(r.pending[0]?.title).toBe('簽署：測試合約')
+  it('INV-7：主角的重大決定依來源處理——介面與玩家的話直接執行、含糊時問、萃取不記錄、系統與導演拒絕', () => {
+    const run = (c: Command) => {
+      const { session } = testSession({}, [energyModule])
+      const r = resolveCommands(session, [c], { ambient: false })
+      return { session, r, signed: (session.state.modules['test.energy'] as { signed: boolean }).signed, types: session.state.events.map((e) => e.type) }
     }
-    // 同一個指令重複提出時不疊加
-    expect(session.state.pending).toHaveLength(1)
-    expect(session.state.modules['test.energy']).toMatchObject({ signed: false })
-    // AI 不能送出回答
-    const r = resolveCommands(session, [cmd('answer', { requestId: session.state.pending[0]!.id, answer: 'confirm' }, 'intent')], { ambient: false })
-    expect(r.rejected[0]).toContain('不能由 intent 發出')
-    expect(session.state.pending).toHaveLength(1)
+    expect(run(cmd('sign_contract', {}, 'ui')).signed).toBe(true)
+    expect(run(cmd('sign_contract', {}, 'intent')).signed).toBe(true)
+    const asked = run({ ...cmd('sign_contract', {}, 'intent'), ask: true })
+    expect(asked.signed).toBe(false)
+    expect(asked.r.pending[0]?.title).toBe('簽署：測試合約')
+    expect(asked.session.state.pending).toHaveLength(1)
+    // ask 只對重大決定有作用
+    expect(run({ ...cmd('rest', {}, 'intent'), ask: true }).r.facts).toEqual(['休息了一小時'])
+    const ex = run(cmd('sign_contract', {}, 'extraction'))
+    expect(ex.signed).toBe(false)
+    expect(ex.types).toContain('decision_unrecorded')
+    expect(ex.session.state.pending).toEqual([])
+    for (const source of ['system', 'director'] as const) {
+      const sys = run(cmd('sign_contract', {}, source))
+      expect(sys.signed).toBe(false)
+      expect(sys.r.rejected).toEqual(['簽署：測試合約：主角的重大決定要等玩家開口'])
+    }
   })
 
   it('tick：跨過整點才跑 hour 的 tick；tick 的事件記在 system 帳上', () => {
@@ -155,12 +183,13 @@ describe('Kernel：給 AI 與介面的內容', () => {
   it('狀態欄與查詢', () => {
     const { session } = testSession({}, [energyModule])
     const ctx = moduleCtx(session)
-    expect(session.kernel.status(ctx)).toEqual([{ id: 'energy', title: '身體', items: [{ label: '精力', kind: 'meter', value: 80, max: 100 }] }])
+    // 只比對測試模組的面板：世界包有沒有曆法（行事曆面板）不影響這個測試
+    expect(session.kernel.status(ctx).find((g) => g.id === 'energy')).toEqual({ id: 'energy', title: '身體', items: [{ label: '精力', kind: 'meter', value: 80, max: 100 }] })
     expect(ctx.query('test.energy.current')).toBe(80)
     expect(ctx.query('nope.x')).toBeUndefined()
   })
 
-  it('萃取提出的指令走同一條匯流排：夾值、L1 指令不能由萃取發出', async () => {
+  it('萃取提出的指令走同一條匯流排：結構的夾值照做；L1 行動也能記錄；判定類的行動（擲骰）不記錄', async () => {
     const { session } = testSession(
       {
         intent: '{"commands":[]}',
@@ -171,7 +200,7 @@ describe('Kernel：給 AI 與介面的內容', () => {
           facts: [],
           commands: [
             { type: 'modify_energy', params: { delta: -50 } },
-            { type: 'rest', params: {} },
+            { type: 'try_luck', params: {} },
           ],
         }),
       },
@@ -180,9 +209,62 @@ describe('Kernel：給 AI 與介面的內容', () => {
     const r = await runTurn(session, '跑腿')
     expect(r.prompts.extraction?.user).toContain('modify_energy')
     expect(r.prompts.extraction?.user).toContain('用 modify_energy 記下')
+    // 判定類的行動不列給萃取
+    expect(r.prompts.extraction?.user).not.toContain('try_luck')
     expect(energy(session)).toBe(50)
-    expect(r.rejected.some((x) => x.includes('rest'))).toBe(true)
+    expect(r.rejected).toEqual(['碰運氣：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄'])
+    expect(session.state.events.some((e) => e.type === 'luck_rolled')).toBe(false)
     expect(r.record.ownedEventIds.length).toBeGreaterThan(0)
+    // L1 行動（休息）照正文記錄
+    resolveCommands(session, [cmd('rest', {}, 'extraction', 'x9')], { ambient: false })
+    // +20，再過一小時的消耗 -2
+    expect(energy(session)).toBe(68)
+  })
+
+  it('INV-20：萃取只做結構檢查：合理性檢查（plausibility）只看寫正文之前的指令；結構規則所有來源都看', () => {
+    const gate: GameModule = {
+      id: 'test.gate',
+      name: '門禁',
+      tier: 'world',
+      dependencies: ['test.energy'],
+      commands: [
+        {
+          type: 'enter_vip',
+          tier: 1,
+          label: '進 VIP 室',
+          description: '進 VIP 室',
+          params: {},
+          plausibility: () => ({ ok: false, severity: 'reject', reason: '沒有門卡' }),
+          resolve: (_ctx, _c, out) => void out.facts.push('進了 VIP 室'),
+        },
+      ],
+      validators: [
+        { id: 'curfew', appliesTo: ['rest'], plausibility: true, check: () => ({ ok: false, severity: 'reject', reason: '現在不能休息' }) },
+        { id: 'shape', appliesTo: ['rest', 'enter_vip'], check: (_ctx, c) => (c.params.bad ? { ok: false, severity: 'reject', reason: '格式不對' } : { ok: true }) },
+      ],
+    }
+    const { session } = testSession({}, [energyModule, gate])
+    const before = resolveCommands(session, [cmd('enter_vip', {}, 'intent', 'a'), cmd('rest', {}, 'intent', 'b')], { ambient: false })
+    expect(before.rejected).toEqual(['進 VIP 室：沒有門卡', '休息：現在不能休息'])
+    const after = resolveCommands(session, [cmd('enter_vip', {}, 'extraction', 'c'), cmd('rest', {}, 'extraction', 'd'), cmd('rest', { bad: 1 }, 'extraction', 'e')], { ambient: false })
+    expect(after.facts).toEqual(['進了 VIP 室', '休息了一小時'])
+    expect(after.rejected).toEqual(['休息：格式不對'])
+  })
+
+  it('INV-20：萃取的指令裡擲骰：那個指令不記錄（不會讓整輪失敗）；寫正文之前照常擲', () => {
+    const dice: GameModule = {
+      id: 'test.dice',
+      name: '骰子',
+      tier: 'common',
+      events: { rolled: { reduce: () => {}, summary: (e) => `擲出 ${Number(e.payload.n)}` } },
+      // 忘了標 judged 的擲骰行動
+      commands: [{ type: 'roll', tier: 1, label: '擲骰', description: '擲骰', params: {}, resolve: (ctx) => void ctx.emit('rolled', { n: ctx.rng.int(1, 6) }) }],
+    }
+    const { session } = testSession({}, [dice])
+    const r = resolveCommands(session, [cmd('roll', {}, 'extraction', 'x')], { ambient: false })
+    expect(r.rejected).toEqual(['擲骰：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄'])
+    expect(session.state.events.some((e) => e.type === 'rolled')).toBe(false)
+    expect(resolveCommands(session, [cmd('roll', {}, 'intent', 'i')], { ambient: false }).events.some((e) => e.type === 'rolled')).toBe(true)
   })
 
   it('只載入核心模組時，萃取可用的指令只有核心的行事曆；介面專用的指令不出現', () => {

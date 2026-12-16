@@ -55,22 +55,23 @@ npm run play
 ```
 玩家輸入
   → intent      AI：輸入 + 可用指令清單 → JSON 指令
-  → resolve     引擎：kernel 的指令匯流排（各模組註冊的 move / wait…）→ 驗證 → 玩家確認 → 事件與事實；時間有前進就跑 tick
+  → resolve     引擎：kernel 的指令匯流排（各模組註冊的 move / wait…）→ 結構檢查 → 合理性檢查 → 重大決定 → 事件與事實；時間有前進就跑 tick
   → narration   AI：判定摘要 + 狀態 + 記憶 + 最近正文 → 正文（串流），套用清理規則
-  → extraction  AI：正文 → narrativeLine、人物、事實、NPC 筆記、新角色（年齡驗證）＋模組開放的 L2/L3 指令
-  → bookkeeping 引擎：寫入事件，萃取指令走同一條匯流排，組裝 ≤ 120 字的回合紀要
+  → extraction  AI：照正文記錄，分三段——時空（地點、時刻）、角色（人物、新角色（年齡驗證）、NPC 筆記）、事件與狀態（narrativeLine、事實、模組的指令、正文替主角做的重大決定）
+  → bookkeeping 引擎：寫入事件，萃取指令走同一條匯流排（只做結構檢查），組裝 ≤ 120 字的回合紀要
 ```
 
 任何一步拋出錯誤時，狀態都會還原到這一輪開始之前；只有萃取失敗例外，這時保留正文，紀要只放引擎事實。
 
 每一步都寫成事件（`turn_started` → `intent_parsed` → 判定的事件 → `turn_resolved` → `narration_written` → `extraction_parsed` → 萃取的事件 → `record_written`），LLM 的輸出以事件 payload 保存，重播不呼叫 LLM（01 §5.3）。
 
-- **玩家確認**（01 §3.6）：需要確認的指令只存成 `state.pending` 的請求；介面用 `runTurn(s, 輸入, { commands: [answerCommand(id, 'confirm')] })` 回答，在那一輪判定並寫進正文。
+- **萃取不做合理性審查**（01 §3.3、§4.2）：正文寫出來就是結果。萃取照正文記錄地點（`arrive`，沒有的地點照正文新建）與時間（`advance_time`，不設上限、不倒退）；判定類的行動（擲骰）不記錄。萃取三段可以合成一個請求（預設）或拆開並行送（`AiConfig.extractionSplit`）。
+- **主角的重大決定**（01 §3.6）：玩家自己的話（意圖解析）與介面按鈕直接執行；玩家的話有歧義時意圖解析標 `ask`，存成 `state.pending` 的請求，只活一輪。介面用 `runTurn(s, 輸入, { commands: [answerCommand(id, 'confirm')] })` 回答，玩家也可以直接打字回答。正文替主角做的重大決定不記錄，標在本輪變化。
 - **本輪狀態變化**（01 §4.4）：`TurnResult.changes` / `turnChanges(s)`；`undoChange(s, eventId)` 撤銷最新一輪由 AI 提出的變化。
 - **Swipe**（01 §5）：`regenerateTurn(s)` 判定不變、只重寫正文；`rejudgeTurn(s)` 重跑整輪；`turnVersions(s)`、`switchVersion(s, versionId)` 切換版本。分支樹在 `session.timeline`，存檔用 `saveGame(s)`（state + timeline），讀檔交給 `createSession`。
 - **亂數**（01 §3.5）：模組在判定裡用 `ctx.rng`，值由「存檔種子（`state.seed`）+ 事件序號」決定，結果寫進事件 payload；重播不擲骰，重生成正文不重擲，重新判定重擲。
 - **曆法與行事曆**（06 §7）：世界包的 `calendar` 決定日期與星期（`formatWorldTime`：「第 12 天（週五）21:40」）；核心模組 `core.calendar` 記下約定（`add_calendar_entry`）、到時提醒、狀態欄「行事曆」一組。
-- 決策紀錄：`../dev/adr/0002`（確認）、`0003`（變化與撤銷）、`0004`（分支與 Swipe）、`0005`（亂數）、`0006`（曆法與行事曆）。
+- 決策紀錄：`../dev/adr/0002`（確認）、`0003`（變化與撤銷）、`0004`（分支與 Swipe）、`0005`（亂數）、`0006`（曆法與行事曆）、`0007`（萃取不做合理性審查）、`0008`（確認簡化）。
 
 ## 自訂
 

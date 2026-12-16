@@ -2,9 +2,14 @@
 // tick、prompt 片段、萃取提示與狀態欄都從這裡出入。kernel 本身不認得任何具體的系統。
 //
 // kernel 自己帶一個內建模組（id「kernel」），負責任何世界觀都需要的機制：
-// - 玩家確認（01 章 §3.6）：confirmation_requested / confirmed / declined 事件，answer 指令（只開放給介面）。
-// - 被拒絕的嘗試（01 章 §3.4）：command_rejected 事件，給「本輪狀態變化」面板與除錯。
+// - 主角的重大決定（01 章 §3.6、ADR 0008）：玩家自己的話（意圖解析）與介面按鈕直接執行；玩家的話有歧義時先問
+//   （confirmation_requested，只活一輪：confirmed / declined / confirmation_expired）；answer 指令只開放給介面與意圖解析；
+//   萃取寫到的重大決定不執行，記成 decision_unrecorded。
+// - 被拒絕的嘗試（01 章 §3.4）：command_rejected 事件，給「本輪狀態變化」面板與除錯。拒絕原因是給人看的文字（ADR 0007）。
 // - 撤銷（01 章 §4.4）：undo 指令（只開放給介面），由事件擁有者的 undo 發出反向事件，再記一筆 undone。
+//
+// 萃取（ADR 0007）：正文寫出來就是結果，萃取的指令只做結構檢查（validate、非合理性的規則），不做合理性檢查（plausibility）、
+// 不擲骰；判定類的行動（judged）萃取送來時改用 recordAs 記錄。
 //
 // 亂數（01 章 §3.5、ADR 0005）也由 kernel 提供（ModuleContext.rng）：由「存檔種子 + 事件序號」決定，只能在判定裡用。
 
@@ -35,6 +40,9 @@ import type {
 
 export class KernelError extends Error {}
 
+/** 在不能擲骰的地方擲骰（ADR 0005）。萃取的指令擲骰時，kernel 把那個指令改成「沒有記錄」（ADR 0007） */
+export class RollError extends KernelError {}
+
 /** kernel 操作的對象：狀態 + 世界（Session 就符合） */
 export interface Scope {
   state: GameState
@@ -47,11 +55,15 @@ export interface Cause {
   source?: CommandSource
 }
 
+/** 預設的來源（ADR 0007：萃取可以用所有指令記錄正文的結果；judged 的行動除外，見 sourcesOf） */
 const DEFAULT_SOURCES: Record<1 | 2 | 3, CommandSource[]> = {
-  1: ['ui', 'intent', 'system', 'director'],
+  1: ['ui', 'intent', 'extraction', 'system', 'director'],
   2: ['intent', 'extraction', 'system', 'director'],
   3: ['intent', 'extraction', 'system', 'director'],
 }
+
+/** 給人看的行動名稱（拒絕原因、確認卡的標題） */
+const labelOf = (def: CommandHandler) => def.label || def.description || '這個行動'
 
 /** 由 AI 提出、玩家可以撤銷的來源（01 章 §4.4：萃取與意圖解析可能誤判） */
 const UNDOABLE_SOURCES: CommandSource[] = ['intent', 'extraction']
@@ -203,7 +215,7 @@ export class Kernel {
    * 下一個事件的序號整個存檔唯一，所以重新判定會擲出新的值；重播不經過這裡。
    */
   private draw(s: Scope): number {
-    if (!this.rollable) throw new KernelError('亂數只能在判定裡使用：指令的 resolve、拒絕確認的後果（declined）、tick 的 run')
+    if (!this.rollable) throw new RollError('亂數只能在判定裡使用：指令的 resolve、拒絕確認的後果（declined）、tick 的 run；萃取記錄的指令不能擲骰')
     const st = s.state
     const d = this.draws
     if (d.state !== st || d.seq !== st.nextSeq) this.draws = { state: st, seq: st.nextSeq, n: 0 }
@@ -257,14 +269,17 @@ export class Kernel {
   }
 
   sourcesOf(def: CommandHandler): CommandSource[] {
-    return def.sources ?? DEFAULT_SOURCES[def.tier]
+    if (def.sources) return def.sources
+    const base = DEFAULT_SOURCES[def.tier]
+    // 判定類的行動：結果要在寫正文之前決定，萃取不能用（萃取送來時改用 recordAs）
+    return def.judged ? base.filter((x) => x !== 'extraction') : base
   }
 
-  /** 某個來源可以用的指令清單（給意圖解析器、萃取器的說明） */
-  describe(source: CommandSource): string {
+  /** 某個來源可以用的指令清單（給意圖解析器、萃取器的說明）；unlisted 的不列出 */
+  describe(source: CommandSource, opts: { exclude?: string[] } = {}): string {
     return [...this.handlers.values()]
       .map((h) => h.def)
-      .filter((d) => this.sourcesOf(d).includes(source))
+      .filter((d) => !d.unlisted && !opts.exclude?.includes(d.type) && this.sourcesOf(d).includes(source))
       .map((d) => {
         const ps = Object.entries(d.params)
           .map(([k, v]) => `${k}: ${v}`)
@@ -275,8 +290,8 @@ export class Kernel {
   }
 
   /**
-   * 執行一批指令：來源檢查 → 驗證（模組的 validate 與跨指令規則）→ 需要確認的存進 pending → resolve。
-   * 需要確認的指令只有一條路會執行：玩家在介面上回答確認請求（answer 指令，來源只能是 ui）。
+   * 執行一批指令：來源檢查 → 結構檢查（validate、結構規則）→ 合理性檢查（寫正文之前的來源才做）→ 重大決定 → resolve。
+   * 主角的重大決定（confirm、ask_player）：介面與玩家自己的話直接執行；話有歧義時先問；萃取寫到的不執行；系統與導演提出的拒絕。
    */
   resolve(ctx: ModuleContext, cmds: Command[], out: Resolution = emptyResolution()): Resolution {
     const before = ctx.state.events.length
@@ -285,24 +300,41 @@ export class Kernel {
     return out
   }
 
-  /** confirmed：玩家已經確認過的那一個指令（只有 answer 指令會傳） */
-  private run(ctx: ModuleContext, cmds: Command[], out: Resolution, confirmed: Command | null): void {
-    for (const raw of cmds) {
-      const def = this.command(raw.type)
+  /** confirmed：玩家回答「確認」的那一個指令，與回答的來源（只有 answer 指令會傳） */
+  private run(ctx: ModuleContext, cmds: Command[], out: Resolution, confirmed: { cmd: Command; source: CommandSource } | null): void {
+    for (const incoming of cmds) {
+      let raw = incoming
+      let def = this.command(raw.type)
       if (!def) {
-        this.reject(ctx, raw, `「${raw.type}」不是可用的行動`, out)
+        this.reject(ctx, raw, '遊戲裡沒有對應的規則', out)
         continue
+      }
+      // 萃取送來判定類的行動（例：move）：改用它的記錄方式（例：arrive）
+      if (raw.source === 'extraction' && !this.sourcesOf(def).includes('extraction') && def.recordAs) {
+        const rec = def.recordAs(raw)
+        const recDef = rec ? this.command(rec.type) : undefined
+        if (rec && recDef) {
+          raw = { ...rec, id: raw.id, source: raw.source, tier: recDef.tier }
+          def = recDef
+        }
       }
       if (!this.sourcesOf(def).includes(raw.source)) {
-        this.reject(ctx, raw, `「${raw.type}」不能由 ${raw.source} 發出`, out)
+        this.reject(ctx, raw, this.sourceText(def, raw.source), out)
         continue
       }
-      const isConfirmed = confirmed === raw
+      const d = def
+      const isConfirmed = confirmed?.cmd === incoming
+      // 萃取：記錄正文已經寫出的結果，只做結構檢查、不擲骰（ADR 0007）
+      const recording = raw.source === 'extraction'
       let cmd = raw
+      let major: ConfirmationDraft | null = null
       let ok = true
       const checks = [
-        ...(def.validate ? [(c: Command) => def.validate!(ctx, c)] : []),
-        ...this.rulesFor(raw.type).map((r) => (c: Command) => r.check(ctx, c)),
+        ...(d.validate ? [(c: Command) => d.validate!(ctx, c)] : []),
+        ...(!recording && d.plausibility ? [(c: Command) => d.plausibility!(ctx, c)] : []),
+        ...this.rulesFor(raw.type)
+          .filter((r) => !(recording && r.plausibility))
+          .map((r) => (c: Command) => r.check(ctx, c)),
       ]
       for (const check of checks) {
         // 驗證必須是確定的：不能擲骰
@@ -313,28 +345,66 @@ export class Kernel {
           continue
         }
         if (r.severity === 'ask_player') {
-          if (isConfirmed) continue
-          this.request(ctx, cmd, { title: def.description || cmd.type, summary: r.reason }, out)
-        } else {
-          this.reject(ctx, cmd, `${cmd.type}：${r.reason}`, out)
+          major ??= { title: labelOf(d), summary: r.reason }
+          continue
         }
+        this.reject(ctx, cmd, `${labelOf(d)}：${r.reason}`, out)
         ok = false
         break
       }
       if (!ok) continue
-      if (def.confirm && !isConfirmed) {
-        const draft = this.scoped(false, () => def.confirm!(ctx, cmd))
-        if (draft) {
-          this.request(ctx, cmd, draft, out)
+      if (!isConfirmed && d.confirm) {
+        const draft = this.scoped(false, () => d.confirm!(ctx, cmd))
+        if (draft) major = draft
+      }
+      if (major && !isConfirmed) {
+        // 玩家自主權（ADR 0008）
+        if (cmd.source === 'extraction') {
+          this.holdDecision(ctx, major.title, cmd)
           continue
         }
+        if (cmd.source === 'intent' && cmd.ask) {
+          this.request(ctx, cmd, major, out)
+          continue
+        }
+        if (cmd.source !== 'ui' && cmd.source !== 'intent') {
+          this.reject(ctx, cmd, `${major.title}：主角的重大決定要等玩家開口`, out)
+          continue
+        }
+        // 玩家自己的話（或介面按鈕）就是確認：之前問過同一件事的請求一起結束
+        const asked = ctx.state.pending.find((p) => p.command.type === cmd.type && sameParams(p.command.params, cmd.params))
+        if (asked) this.withCause({ commandId: cmd.id, source: cmd.source }, () => ctx.emit('confirmed', { requestId: asked.id, title: asked.title }))
       }
-      // 玩家確認後執行的指令，結果記在玩家（ui）帳上：不能再由「撤銷」推翻
-      this.withCause({ commandId: cmd.id, source: isConfirmed ? 'ui' : cmd.source }, () => this.scoped(true, () => def.resolve(ctx, cmd, out)))
+      const source = isConfirmed ? confirmed!.source : cmd.source
+      try {
+        this.withCause({ commandId: cmd.id, source }, () => this.scoped(!recording, () => d.resolve(ctx, cmd, out)))
+      } catch (err) {
+        if (!(recording && err instanceof RollError)) throw err
+        // 萃取的指令擲骰：結果要在寫正文之前判定，正文寫的結果不記錄（模組應該把這個行動標成 judged）
+        this.reject(ctx, cmd, `${labelOf(d)}：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄`, out)
+      }
     }
   }
 
-  /** 被拒絕：告訴正文；不是介面發出的，另外記成事件（01 章 §3.4：不靜默丟棄，面板灰色顯示） */
+  /** 來源不對時給人看的理由（不出現指令 id 與來源名稱） */
+  private sourceText(def: CommandHandler, source: CommandSource): string {
+    const allowed = this.sourcesOf(def)
+    const why =
+      allowed.length === 1 && allowed[0] === 'ui'
+        ? '只能由玩家在畫面上操作'
+        : allowed.every((x) => x === 'ui' || x === 'intent')
+          ? '只能由玩家決定'
+          : source === 'extraction' && def.judged
+          ? '結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄'
+          : allowed.length === 1 && allowed[0] === 'extraction'
+            ? '只用來記錄正文寫出的結果'
+            : source === 'ui'
+              ? '不能從畫面上直接操作'
+              : '這時候不能用'
+    return `${labelOf(def)}：${why}`
+  }
+
+  /** 被拒絕：告訴正文；不是介面發出的，另外記成事件（01 章 §3.4：不靜默丟棄，面板灰色顯示）。text 是給人看的文字 */
   private reject(ctx: ModuleContext, cmd: Command, text: string, out: Resolution): void {
     out.rejected.push(text)
     if (cmd.source === 'ui') return
@@ -343,9 +413,9 @@ export class Kernel {
     )
   }
 
-  /** 存一個確認請求（同一個指令已經在等確認時不重複） */
+  /** 存一個確認請求（這一輪已經問過同一個指令時不重複；之前輪次的請求會在這一輪結束前作廢） */
   private request(ctx: ModuleContext, cmd: Command, draft: ConfirmationDraft, out: Resolution): void {
-    const same = ctx.state.pending.find((p) => p.command.type === cmd.type && sameParams(p.command.params, cmd.params))
+    const same = ctx.state.pending.find((p) => p.turn === ctx.state.turn && p.command.type === cmd.type && sameParams(p.command.params, cmd.params))
     if (same) {
       out.pending.push(same)
       return
@@ -360,6 +430,29 @@ export class Kernel {
     }
     this.withCause({ commandId: cmd.id, source: cmd.source }, () => ctx.emit('confirmation_requested', { request: req }))
     out.pending.push(req)
+  }
+
+  /**
+   * 正文寫了主角的重大決定、但玩家沒有下令：不記錄，在本輪變化標出（玩家可以重生成這段正文，ADR 0008）。
+   * 萃取提出的重大指令由 kernel 呼叫；萃取器自己回報的（majorDecisions）由記帳呼叫。
+   */
+  holdDecision(ctx: ModuleContext, text: string, cmd?: Command): void {
+    const t = text.trim()
+    if (!t) return
+    this.withCause({ ...(cmd ? { commandId: cmd.id } : {}), source: 'extraction' }, () =>
+      ctx.emit('decision_unrecorded', { text: t, ...(cmd ? { commandId: cmd.id, type: cmd.type } : {}) }),
+    )
+  }
+
+  /**
+   * 確認請求只活一輪（ADR 0008）：玩家這一輪的輸入判定完之後，之前輪次還沒回答的請求作廢（confirmation_expired）。
+   * 作廢不是拒絕：不呼叫 declined，也不進判定摘要。
+   */
+  expirePending(ctx: ModuleContext): void {
+    for (const p of [...ctx.state.pending]) {
+      if (p.turn >= ctx.state.turn) continue
+      this.withCause({ commandId: p.command.id, source: 'system' }, () => ctx.emit('confirmation_expired', { requestId: p.id, title: p.title }))
+    }
   }
 
   private rulesFor(type: string): ValidationRule[] {
@@ -384,9 +477,18 @@ export class Kernel {
 
   // ---- 本輪狀態變化（01 章 §4.4） ----
 
-  /** 把一段事件整理成面板的項目：有摘要且不隱藏的變化、被拒絕的嘗試、等待確認的請求；撤銷產生的事件不列出 */
+  /**
+   * 把一段事件整理成面板的項目：有摘要且不隱藏的變化、沒有發生或沒有記錄的事、等玩家回答的請求、未記錄的重大決定；
+   * 撤銷產生的事件不列出。文字是給人看的完整句子（ADR 0007）。
+   */
   changeLines(ctx: ModuleContext, events: GameEvent[]): ChangeLine[] {
     const undone = new Set(ctx.state.events.filter((e) => e.type === 'undone').map((e) => String(e.payload.eventId)))
+    // 確認請求的結果（之前輪次的那一行標上「已確認／已拒絕／沒有回答」）
+    const outcome = new Map<string, string>()
+    for (const e of ctx.state.events) {
+      const word = e.type === 'confirmed' ? '已確認' : e.type === 'declined' ? '已拒絕' : e.type === 'confirmation_expired' ? '沒有回答' : null
+      if (word) outcome.set(String(e.payload.requestId), word)
+    }
     const out: ChangeLine[] = []
     for (const e of events) {
       if (!e.summary || e.visibility === 'hidden' || e.causedBy?.startsWith(UNDO_PREFIX)) continue
@@ -400,13 +502,17 @@ export class Kernel {
         undoable: false,
         undone: undone.has(e.id),
       }
-      if (e.type === 'command_rejected') line.kind = 'rejected'
+      if (e.type === 'command_rejected') {
+        line.kind = 'rejected'
+        // 萃取的：正文寫了，但沒有記錄；其他：沒有發生
+        line.text = `${e.source === 'extraction' ? '沒有記錄' : '沒有發生'}：${e.summary}`
+      } else if (e.type === 'decision_unrecorded') line.kind = 'decision'
       else if (e.type === 'confirmation_requested') {
         const id = (e.payload.request as ConfirmationRequest).id
         if (ctx.state.pending.some((p) => p.id === id)) {
           line.kind = 'pending'
           line.requestId = id
-        }
+        } else if (outcome.has(id)) line.text = `${e.summary}（${outcome.get(id)}）`
       } else line.undoable = this.undoBlocker(ctx, e.id) === null
       out.push(line)
     }
@@ -462,7 +568,7 @@ export class Kernel {
 
   // ---- 內建模組 ----
 
-  /** 玩家確認、被拒絕的嘗試、撤銷：任何世界觀都需要，由 kernel 自己擁有 */
+  /** 主角的重大決定與確認請求、被拒絕的嘗試、撤銷：任何世界觀都需要，由 kernel 自己擁有 */
   private builtin(): GameModule {
     const k = this
     const requestOf = (e: GameEvent) => e.payload.request as ConfirmationRequest
@@ -482,6 +588,10 @@ export class Kernel {
         },
         confirmed: { reduce: removePending, summary: (e) => `確認：${String(e.payload.title)}`, icon: 'check' },
         declined: { reduce: removePending, summary: (e) => `拒絕：${String(e.payload.title)}`, icon: 'close' },
+        /** 沒有回答（只活一輪）：{ requestId, title }。和拒絕分開，不帶劇情意義：沒有摘要、不進判定摘要，原本那一行標「沒有回答」 */
+        confirmation_expired: { reduce: removePending },
+        /** 正文寫了主角的重大決定、未記錄：{ text, commandId?, type? }（ADR 0008） */
+        decision_unrecorded: { reduce: () => {}, summary: (e) => `正文寫了主角的重大決定，未記錄：${String(e.payload.text)}`, icon: 'hand' },
         command_rejected: { reduce: () => {}, summary: (e) => String(e.payload.text), icon: 'warning' },
         undone: { reduce: () => {} },
       },
@@ -490,10 +600,13 @@ export class Kernel {
           type: 'answer',
           tier: 1,
           description: '回答確認請求',
+          label: '回答確認',
           params: { requestId: '確認請求的 id', answer: 'confirm 或 decline' },
-          sources: ['ui'],
+          // 只有玩家能回答：介面的確認卡，或意圖解析從玩家這一輪的話解析出的回答（ADR 0008）。用法寫在意圖解析的「等玩家回答的事」
+          sources: ['ui', 'intent'],
+          unlisted: true,
           validate(ctx, cmd) {
-            if (!ctx.state.pending.some((p) => p.id === cmd.params.requestId)) return { ok: false, severity: 'reject', reason: '沒有這個等待確認的請求' }
+            if (!ctx.state.pending.some((p) => p.id === cmd.params.requestId)) return { ok: false, severity: 'reject', reason: '這個確認請求已經不在了' }
             if (cmd.params.answer !== 'confirm' && cmd.params.answer !== 'decline') return { ok: false, severity: 'reject', reason: '回答只能是確認或拒絕' }
             return { ok: true }
           },
@@ -502,12 +615,12 @@ export class Kernel {
             if (cmd.params.answer === 'confirm') {
               ctx.emit('confirmed', { requestId: req.id, title: req.title })
               out.facts.push(`玩家確認：${req.title}`)
-              k.run(ctx, [req.command], out, req.command)
+              k.run(ctx, [req.command], out, { cmd: req.command, source: cmd.source })
             } else {
               ctx.emit('declined', { requestId: req.id, title: req.title, command: req.command })
               out.facts.push(`玩家拒絕：${req.title}`)
               const def = k.command(req.command.type)
-              if (def?.declined) k.withCause({ commandId: req.command.id, source: 'ui' }, () => k.scoped(true, () => def.declined!(ctx, req.command, out)))
+              if (def?.declined) k.withCause({ commandId: req.command.id, source: cmd.source }, () => k.scoped(true, () => def.declined!(ctx, req.command, out)))
             }
           },
         },
@@ -515,6 +628,8 @@ export class Kernel {
           type: 'undo',
           tier: 1,
           description: '撤銷一項變化',
+          label: '撤銷',
+          unlisted: true,
           params: { eventId: '事件 id' },
           sources: ['ui'],
           validate(ctx, cmd) {

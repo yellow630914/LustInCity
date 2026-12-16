@@ -115,7 +115,7 @@ async function handle(line: string): Promise<void> {
     else last = await runTurn(session, line, cb)
     console.log(`\n\n${status()}\n紀要：${last.record.text}`)
     for (const w of last.warnings) console.warn(`⚠ ${w}`)
-    if (last.pending.length) console.log(`等待確認：${last.pending.map((p) => `${p.id} ${p.title}`).join('；')}（/yes 或 /no）`)
+    if (last.pending.length) console.log(`等待確認：${last.pending.map((p) => `${p.id} ${p.title}`).join('；')}（/yes 或 /no；直接輸入下一句也可以，沒有回答的下一輪作廢）`)
     printChanges()
   } catch (e) {
     console.error(`\n這一輪失敗，狀態已還原：${(e as Error).message}`)
@@ -124,7 +124,8 @@ async function handle(line: string): Promise<void> {
 
 function printChanges(): void {
   for (const c of turnChanges(session)) {
-    const mark = c.kind === 'rejected' ? '（已拒絕）' : c.kind === 'pending' ? '（等待確認）' : c.undone ? '（已撤銷）' : ''
+    // 被拒絕的文字本身就寫了「沒有發生／沒有記錄」；正文替主角做的重大決定：可以 /regen 重寫正文
+    const mark = c.kind === 'pending' ? '（等待確認，只到下一輪）' : c.kind === 'decision' ? '　[/regen 重寫正文]' : c.undone ? '（已撤銷）' : ''
     console.log(`  · ${c.text}${mark}${c.undoable ? `　[/undo ${c.eventId}]` : ''}`)
   }
 }

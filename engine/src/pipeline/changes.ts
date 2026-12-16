@@ -2,7 +2,8 @@
 //
 // - turnChanges：某一輪的變化清單（事件摘要、被拒絕的嘗試、等待確認的請求）。
 // - undoChange：撤銷一項變化。發出 undo 指令（來源 ui），由事件擁有者的模組發出反向事件，同樣寫入事件日誌；
-//   回合紀要裡和那個事件摘要相同的事實一併移除，重新組裝紀要文字（02 章 §2.2.1 撤銷連動）。
+//   回合紀要裡和那個事件摘要相同的事實一併移除，重新組裝紀要文字（02 章 §2.2.1 撤銷連動）；
+//   撤銷移動（回到原地）時，紀要的地點也跟著改。
 // - answerCommand：回答確認請求的介面指令，放進 runTurn 的 commands（確認或拒絕會在那一輪判定、寫進正文）。
 
 import type { Command } from '../core/types'
@@ -34,12 +35,17 @@ export function undoChange(s: Session, eventId: string): UndoResult {
   const cmd: Command = { id: `${UNDO_PREFIX}${eventId}`, type: 'undo', params: { eventId }, source: 'ui', tier: 1 }
   const res = s.kernel.resolve(moduleCtx(s), [cmd])
   if (res.rejected.length) return { ok: false, reason: res.rejected[0], changes: turnChanges(s) }
-  // 撤銷連動：紀要裡和事件摘要相同的事實移除，重組紀要文字
+  // 撤銷連動：紀要裡和事件摘要相同的事實移除；撤銷了移動時地點改成現在的地點；重組紀要文字
   const rec = s.state.records.at(-1)
-  if (target?.summary && rec && rec.turn === s.state.turn && rec.facts.includes(target.summary)) {
-    const facts = rec.facts.filter((f) => f !== target.summary)
-    const text = assembleRecordText(rec.time, locationName(s, rec.location), rec.characters, facts, rec.narrativeLine)
-    s.kernel.withCause({ commandId: cmd.id, source: 'ui' }, () => emit(s, 'record_revised', { recordId: rec.id, facts, text }))
+  if (rec && rec.turn === s.state.turn) {
+    const dropFact = !!target?.summary && rec.facts.includes(target.summary)
+    const moved = rec.location !== s.state.locationId
+    if (dropFact || moved) {
+      const facts = dropFact ? rec.facts.filter((f) => f !== target!.summary) : rec.facts
+      const location = s.state.locationId
+      const text = assembleRecordText(rec.time, locationName(s, location), rec.characters, facts, rec.narrativeLine)
+      s.kernel.withCause({ commandId: cmd.id, source: 'ui' }, () => emit(s, 'record_revised', { recordId: rec.id, facts, text, ...(moved ? { location } : {}) }))
+    }
   }
   return { ok: true, changes: turnChanges(s) }
 }

@@ -286,3 +286,62 @@ export function findDay(def: CalendarDef | undefined, text: string, fromDay: num
   }
   return undefined
 }
+
+// ---- AI 寫的時刻與日子（行事曆、萃取的時間同步共用） ----
+
+const textOf = (v: unknown) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '')
+
+/** 「20:00」「8:05」「20點」「20點30分」「晚上8點」「8點半」「20」→ 當天第幾分鐘；看不懂回傳 undefined */
+export function parseClock(v: unknown): number | undefined {
+  if (typeof v === 'number' && Number.isFinite(v)) return v >= 0 && v <= 24 ? Math.round(v * 60) : undefined
+  const t = textOf(v)
+  const m = /(?<!\d)(\d{1,2})(?!\d)\s*(?:[:：點点時时]\s*(\d{1,2})?\s*分?)?/.exec(t)
+  if (!m) return undefined
+  let h = Number(m[1])
+  const mm = m[2] ? Number(m[2]) : /半/.test(t) ? 30 : 0
+  if (/下午|晚上|傍晚|夜裡|夜里|pm/i.test(t) && h < 12) h += 12
+  if (h > 24 || mm > 59 || (h === 24 && mm > 0)) return undefined
+  return h * 60 + mm
+}
+
+const RELATIVE_DAYS: [string, number][] = (
+  [
+    ['大後天', 3],
+    ['大后天', 3],
+    ['今天', 0],
+    ['今晚', 0],
+    ['明天', 1],
+    ['明晚', 1],
+    ['後天', 2],
+    ['后天', 2],
+  ] as [string, number][]
+).sort((a, b) => b[0].length - a[0].length)
+
+/**
+ * AI 寫的日子 → 第幾天（1 起）：第 N 天、數字、日期（照曆法）、今天／明天／後天、星期名稱。
+ * 星期名稱指「下一個那一天」：今天的 minuteOfDay 已經過了就再下一個。看不懂回傳 undefined。
+ */
+export function parseDayRef(def: CalendarDef | undefined, v: unknown, now: GameTime, minuteOfDay = 0): number | undefined {
+  const today = dayNumberOf(now)
+  if (typeof v === 'number' && Number.isFinite(v)) return Math.round(v)
+  const t = textOf(v)
+  if (!t) return undefined
+  for (const [w, d] of RELATIVE_DAYS) if (t.includes(w)) return today + d
+  const names = weekdayNames(def)
+  const w = names.findIndex((n) => n && t.includes(n))
+  if (w >= 0 && !/\d/.test(t)) {
+    const todayW = calendarDate(def, now).weekday ?? 0
+    let n = today + ((w - todayW + names.length) % names.length)
+    if (dayStart(n) + minuteOfDay < now) n += names.length
+    return n
+  }
+  return findDay(def, t, today)
+}
+
+/** 一段時間的寫法：「25 分鐘」「3 小時 20 分鐘」「1 天 10 小時 50 分鐘」 */
+export function formatDuration(minutes: number): string {
+  const d = Math.floor(minutes / MINUTES_PER_DAY)
+  const h = Math.floor((minutes % MINUTES_PER_DAY) / 60)
+  const m = minutes % 60
+  return [d ? `${d} 天` : '', h ? `${h} 小時` : '', m || (!d && !h) ? `${m} 分鐘` : ''].filter(Boolean).join(' ')
+}

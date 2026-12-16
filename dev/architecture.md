@@ -131,8 +131,9 @@ export const bodyModule: GameModule<BodyState> = {
     },
   },
   commands: [
-    { type: 'rest', tier: 1, description: '休息', params: {}, resolve(ctx, cmd, out) { /* ctx.emit(...)、out.facts.push(...) */ } },
-    { type: 'modify_energy', tier: 2, description: '正文中精力明顯變化', params: { delta: '-30～30' },
+    // label：給人看的名稱，拒絕的理由寫成「休息：……」（ADR 0007）
+    { type: 'rest', tier: 1, label: '休息', description: '休息', params: {}, resolve(ctx, cmd, out) { /* ctx.emit(...)、out.facts.push(...) */ } },
+    { type: 'modify_energy', tier: 2, label: '精力變化', description: '正文中精力明顯變化', params: { delta: '-30～30' },
       validate: (ctx, cmd) => /* 夾值：{ ok: false, severity: 'clamp', fixed } */ ({ ok: true }),
       resolve(ctx, cmd) { /* 先算夾值後的實際變化量 */ ctx.emit('energy_changed', { delta: Number(cmd.params.delta) }) } },
   ],
@@ -147,12 +148,16 @@ export const bodyModule: GameModule<BodyState> = {
 寫模組時要守的：
 
 1. **狀態只經過事件改變**：在 `resolve` / `run` 裡 `ctx.emit(type, payload)`，由自己的 reducer 改 `state.modules[id]`。不直接改 `ctx.state`。一個事件型別只能有一個擁有者。payload 建立後不可變（kernel 會凍結）：reducer 不改 payload，也不把 payload 的物件直接放進狀態（要複製，INV-12）。
-2. **指令分三層**（01 §3.3）：L1 介面與正文都能用；L2 通用修改、L3 新實體只開放給 AI（意圖解析與萃取）。`sources` 可以覆寫。
-3. **AI 的輸出一律驗證**：`validate` 回傳 `reject` / `clamp`（附 `fixed`）/ `ask_player`。夾值在寫正文之前。
-4. **重大變更要玩家確認**（01 §3.6）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`；請求存進 `state.pending`，只有玩家在介面回答（kernel 的 `answer` 指令）才會執行，執行前照常驗證。拒絕的後果寫在 `declined`。系統不能替玩家確認（ADR 0002）。
+2. **指令分三層**（01 §3.3）：L1 行動介面、意圖解析、萃取都能用；L2 通用修改、L3 新實體開放給 AI（意圖解析與萃取），介面不能直接送。`sources` 可以覆寫。指令寫 `label`（給人看的名稱）。
+3. **驗證分兩種**（ADR 0007）：
+   - **結構檢查**（`validate`、一般的驗證規則）：所有來源都跑。格式、對象存在、數值夾在範圍內。回傳 `reject` / `clamp`（附 `fixed`）/ `ask_player`。
+   - **合理性檢查**（`plausibility`、驗證規則標 `plausibility: true`）：只在寫正文之前跑（意圖解析、介面），萃取略過。門禁、時段、「一次最多等 12 小時」這類規則寫在這裡。
+   - **判定類的行動**（`judged: true`）：結果在寫正文之前由引擎決定（擲骰、花多久）。萃取不能用；萃取送來時用 `recordAs` 改成照正文記錄的指令（例：`move` → `arrive`、`wait` → `advance_time`），沒有 `recordAs` 就拒絕。
+   - `reason` 是給人看的句子（會進正文的 prompt 與變化面板），不寫指令 id、來源名稱、英文欄位名。
+4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪）；萃取寫到的不執行、標在變化面板；系統與導演提出的拒絕。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
    - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。流程性的事件不寫摘要（ADR 0003）。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
-   - **亂數**（ADR 0005）：只在 `resolve`、`declined`、tick 的 `run` 裡用 `ctx.rng`（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。萃取提出的 L2 / L3 指令不擲骰。
+   - **亂數**（ADR 0005）：只在 `resolve`、`declined`、tick 的 `run` 裡用 `ctx.rng`（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`）。
    - **日期與星期**（ADR 0006）：不存進狀態，用 `calendarDate(ctx.world.calendar, t)`、`formatWorldTime(...)`（kernel 公開入口）或 `ctx.query('core.calendar.date')`。要在週初、月初做事寫 `interval: 'week' | 'month'` 的 tick（界線照世界包的曆法）。
    - **給正文的可發揮方向**（不是已經發生的結果）推進 `out.hooks`，進判定摘要的「可用的劇情鉤子」。
 6. **給 AI 的內容走 prompt 片段**：`placement: 'state'` 是本輪狀態（保護類，不被裁剪），`tasks` 決定送給哪些任務。
@@ -187,13 +192,15 @@ record_written { record }
 
 | 給介面的入口 | 檔案 | 說明 | ADR |
 |---|---|---|---|
-| `runTurn(s, input, { commands })` | `pipeline/turn.ts` | `commands`：介面直接送的指令（回答確認請求；之後的地點按鈕），先於意圖解析的指令判定 | 0002 |
-| `answerCommand(id, 'confirm' \| 'decline')` | `pipeline/changes.ts` | 回答 `state.pending` 裡的確認請求 | 0002 |
-| `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending, text, icon, source, undoable, undone }` | 0003 |
+| `runTurn(s, input, { commands })` | `pipeline/turn.ts` | `commands`：介面直接送的指令（回答確認請求；之後的地點按鈕），先於意圖解析的指令判定。判定完之後，之前輪次沒有回答的確認請求作廢 | 0002、0008 |
+| `answerCommand(id, 'confirm' \| 'decline')` | `pipeline/changes.ts` | 回答 `state.pending` 裡的確認請求（只有這一輪的；玩家也可以直接打字回答） | 0002、0008 |
+| `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undone }`；`text` 是完整的句子，介面照樣顯示 | 0003、0007、0008 |
 | `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷（最新一輪、AI 提出的變化） | 0003 |
 | `regenerateTurn(s)`、`rejudgeTurn(s)`、`swipeState(s)` | `pipeline/turn.ts` | 重生成正文（判定不變）、重新判定（重跑整輪） | 0004 |
 | `turnVersions(s, turn)`、`switchVersion(s, versionId)` | `pipeline/turn.ts` | Swipe 的版本與切換 | 0004 |
 | `saveGame(s)` → `createSession({ state, timeline })` | `pipeline/timeline.ts` | 存讀檔要帶分支樹 | 0004 |
+
+`TurnResult.prompts.extraction` 是第一個萃取請求的 prompt；萃取拆成多個請求時（`AiConfig.extractionSplit`），全部在 `TurnResult.extractionPrompts`（ADR 0007）。
 
 介面用 `markRaw` 保存 session、以物件參照判斷要不要重畫，所以引擎的 reducer 修改已經存在的正文或紀要時要換成新物件（例：`record_revised`），不要就地修改。
 
@@ -210,7 +217,27 @@ record_written { record }
 
 介面的工單：`dev/work/M1-calendar-ui.md`（時間帶星期、e2e 劇本的固定種子）；資料：`dev/work/M1-calendar-data.md`（魔都迷途的曆法，開局日期待使用者確認）。
 
-## 8. 還沒有的掛點（排在 M1）
+## 8. 萃取放寬與確認簡化（M1 第三批）
+
+正文寫出來就是結果（ADR 0007）；玩家的話就是確認（ADR 0008）。
+
+| 東西 | 檔案 | 說明 | ADR |
+|---|---|---|---|
+| 判定的順序 | `kernel/kernel.ts` | 來源檢查 → `validate` → `plausibility`（萃取略過）→ 驗證規則（萃取略過 `plausibility: true` 的）→ 重大決定 → `resolve`。萃取的 `resolve` 裡擲骰（`RollError`）→ 拒絕那一個指令 | 0007 |
+| `CommandHandler.label` / `judged` / `recordAs` / `plausibility` / `unlisted`、`ValidationRule.plausibility` | `kernel/types.ts` | 給人看的名稱、寫正文之前判定的行動、萃取送來時的記錄方式、合理性檢查、不列給 AI | 0007 |
+| `arrive`（`core.space`）、`advance_time`（`core.time`） | `modules/core/space.ts`、`time.ts` | 萃取專用的時空同步：照正文到達（找不到就新建地點）、推進到正文結束的時刻（不設上限、不倒退） | 0007 |
+| 敘事生成的地點 | `state.modules['core.space'].places`；查詢 `core.space.find`、`core.space.places` | 完整的 L3 schema 排在 M1-entities | 0007 |
+| `locationName(s, id)`、`locationOf(s, id)` | `pipeline/session.ts` | 地點的名稱與定義（世界包的與敘事生成的）。介面與管線一律用它，不直接查 `world.locations`；撤銷「來到……」時紀要的地點跟著改（`record_revised` 的 `location`） | 0007 |
+| 萃取的三段 `ExtractionSegment`（`sceneSegment`、`peopleSegment`、`eventsSegment`） | `pipeline/extract.ts` | 各有提示片段與解析；`extract(s, { brief, body, input }, signal, mode)`，`mode` 預設照 `AiConfig.extractionSplit`（combined / split）；`ExtractionHint.segment` 指定模組的萃取提示放哪一段 | 0007 |
+| `Command.ask` | `core/types.ts` | 意圖解析判斷玩家的話有歧義：重大決定先問 | 0008 |
+| `Kernel.holdDecision`、`decision_unrecorded` | `kernel/kernel.ts` | 正文替主角做的重大決定不記錄，標在變化面板（`kind: 'decision'`） | 0008 |
+| `Kernel.expirePending`、`confirmation_expired` | `kernel/kernel.ts`、`pipeline/turn.ts` | 確認請求只活一輪；作廢不是拒絕（不呼叫 `declined`、沒有摘要） | 0008 |
+| `answer` 的來源 `['ui', 'intent']` | `kernel/kernel.ts`、`pipeline/intent.ts` | 意圖解析看得到這一輪的請求，玩家打字回答等於按卡片 | 0008 |
+| `MAJOR_DECISION_NOTE` | `pipeline/context.ts` | 判定摘要最後固定提醒正文：重大決定停在選擇點 | 0008 |
+
+介面的工單：`dev/work/M1-confirm-simplify-ui.md`（拿掉「稍後」、確認卡只活一輪、變化面板的新文字與 `decision`）。
+
+## 9. 還沒有的掛點（排在 M1）
 
 | 掛點 | 用途 | 設計書 |
 |---|---|---|
@@ -219,4 +246,4 @@ record_written { record }
 | 地點動作（actions） | 地點上的按鈕（上班、休息、購物），按下去送 L1 指令（走 `runTurn` 的 `commands`） | 01 §6、04 |
 | 介面面板（uiPanels） | 手機 App、模組自己的對話框 | 01 §6、11 |
 | 場景模式登錄 | 直播、親密、手機對話等模式由模組註冊自己的 prompt 與流程 | 01 §7 |
-| L3 實體建立 | 新地點、店家、組織、職業……的 schema 與驗證 | 01 §3.3、03 |
+| L3 實體建立 | 新地點、店家、組織、職業……的 schema 與驗證；敘事生成地點的完整 schema、別名與合併（現在只有名稱與描述，ADR 0007） | 01 §3.3、03 |

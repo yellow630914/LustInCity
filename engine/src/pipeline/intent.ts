@@ -1,8 +1,9 @@
 // 意圖解析（01 章 §4 第一步）：玩家輸入 → 指令。
+// 玩家自己的話就是確認（ADR 0008）：從玩家的話解析出的重大行動直接執行；話有歧義時指令加上 ask，先問玩家。
 
 import { parseJsonLoose } from '../ai/json'
 import type { Command } from '../core/types'
-import type { ComposedPrompt } from '../prompts/compose'
+import type { ComposedPrompt, PromptSection } from '../prompts/compose'
 import { buildPrompt } from './context'
 import type { Session } from './session'
 
@@ -14,25 +15,52 @@ export interface IntentResult {
   warnings: string[]
 }
 
-export function intentPrompt(s: Session, input: string, scanText: string): ComposedPrompt {
+/**
+ * 等玩家回答的事（ADR 0008）：上一輪玩家的話有歧義時問的。玩家這一輪的話在回答它時，意圖解析送 answer；
+ * 沒有回答的，這一輪判定完就作廢。answered：玩家這一輪已經在確認卡上回答的請求 id（不再列出 id，只告訴意圖解析不要重複）。
+ */
+export function pendingSection(s: Session, answered: readonly string[] = []): PromptSection | null {
+  const list = s.state.pending.filter((p) => !answered.includes(p.id))
+  const done = s.state.pending.filter((p) => answered.includes(p.id))
+  if (!list.length && !done.length) return null
+  return {
+    id: 'pending',
+    title: list.length ? '等玩家回答的事' : '玩家已經回答的事',
+    text: [
+      ...(list.length
+        ? [
+            ...list.map((p) => `- ${p.id}：${p.title}${p.summary ? `——${p.summary}` : ''}${p.consequences.length ? `（後果：${p.consequences.join('、')}）` : ''}`),
+            '玩家這一輪的話在回答上面的事時：明確同意 → {"type":"answer","params":{"requestId":"id","answer":"confirm"}}；明確拒絕 → answer 用 "decline"；',
+            '仍然含糊 → 不要回答（需要時重新產生那個行動的指令並加上 "ask": true）；沒有提到 → 不要回答（這件事會作廢）。',
+          ]
+        : []),
+      ...(done.length ? [`玩家這一輪已經在確認卡上回答了：${done.map((p) => p.title).join('、')}。不要再為這些事產生指令或回答。`] : []),
+    ].join('\n'),
+  }
+}
+
+export function intentPrompt(s: Session, input: string, scanText: string, answered: readonly string[] = []): ComposedPrompt {
   // 可前往、所有地點這類資訊由模組的 prompt 片段提供（tasks 含 intent）
+  const pending = pendingSection(s, answered)
   return buildPrompt(s, {
     task: 'intent',
     scanText,
     withMemory: false,
     withRecent: true,
-    extraState: [{ id: 'commands', title: '可用指令', text: s.kernel.describe('intent') }],
+    extraState: [{ id: 'commands', title: '可用指令', text: s.kernel.describe('intent') }, ...(pending ? [pending] : [])],
     input: [{ id: 'input', title: '玩家輸入', text: input }],
   })
 }
 
+/** answered：玩家這一輪已經在確認卡上回答的請求 id。不列給意圖解析；意圖解析仍然回答它們時略過（不算拒絕） */
 export async function parseIntent(
   s: Session,
   input: string,
   scanText: string,
   signal?: AbortSignal,
+  answered: readonly string[] = [],
 ): Promise<IntentResult> {
-  const prompt = intentPrompt(s, input, scanText)
+  const prompt = intentPrompt(s, input, scanText, answered)
   const res = await s.ai.chat('intent', prompt, { signal })
   const warnings: string[] = []
   const j = parseJsonLoose<{ commands?: unknown; summary?: unknown }>(res.text)
@@ -41,15 +69,18 @@ export async function parseIntent(
   const commands: Command[] = []
   for (const c of list) {
     if (!c || typeof c !== 'object' || typeof (c as { type?: unknown }).type !== 'string') continue
-    const { type, params } = c as { type: string; params?: unknown }
+    const { type, params, ask } = c as { type: string; params?: unknown; ask?: unknown }
+    if (type === 'answer' && answered.includes(String((params as { requestId?: unknown } | undefined)?.requestId))) continue
     const def = s.kernel.command(type)
     commands.push({
       // 指令 id 由輪次決定（存讀檔後不會和存在狀態裡的確認請求撞號）
       id: `t${s.state.turn}.i${commands.length + 1}`,
       type,
-      params: params && typeof params === 'object' ? (params as Record<string, unknown>) : {},
+      params: params && typeof params === 'object' && !Array.isArray(params) ? (params as Record<string, unknown>) : {},
       source: 'intent',
       tier: def?.tier ?? 2,
+      // 玩家的話有歧義：重大決定先問玩家（ADR 0008）
+      ...(ask === true ? { ask: true } : {}),
     })
   }
   return { commands, summary: typeof j?.summary === 'string' ? j.summary : '', prompt, raw: res.text, warnings }

@@ -24,18 +24,23 @@ export const turnModule: GameModule = {
     narration_written(state, e) {
       state.narrative.push(structuredClone(e.payload.entry as NarrativeEntry))
     },
-    /** 萃取的結果：{ narrativeLine, characters, facts, npcNotes, newNpcs, commands } */
+    /** 萃取的結果（ExtractionData）：{ scene, characters, npcNotes, newNpcs, narrativeLine, facts, commands, majorDecisions }（ADR 0007） */
     extraction_parsed() {},
     /** 回合紀要：{ record: TurnRecord } */
     record_written(state, e) {
       state.records.push(structuredClone(e.payload.record as TurnRecord))
     },
-    /** 撤銷連動（02 章 §2.2.1）：{ recordId, facts, text } */
+    /** 撤銷連動（02 章 §2.2.1）：{ recordId, facts, text, location? }（location：撤銷了移動時） */
     record_revised(state, e) {
       const i = state.records.findIndex((x) => x.id === e.payload.recordId)
       if (i < 0) return
       // 換成新物件（不就地修改）：介面以物件參照判斷要不要重畫這一輪
-      state.records[i] = { ...state.records[i]!, facts: [...(e.payload.facts as string[])], text: String(e.payload.text) }
+      state.records[i] = {
+        ...state.records[i]!,
+        facts: [...(e.payload.facts as string[])],
+        text: String(e.payload.text),
+        ...(e.payload.location !== undefined ? { location: String(e.payload.location) } : {}),
+      }
     },
   },
 }

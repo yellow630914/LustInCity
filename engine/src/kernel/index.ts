@@ -1,7 +1,7 @@
 // 模組可以 import 的 kernel 公開介面。模組只從這裡與 core 取型別與工具。
 
 export * from './types'
-export { Kernel, KernelError, emptyResolution, KERNEL_MODULE_ID, UNDO_PREFIX } from './kernel'
+export { Kernel, KernelError, RollError, emptyResolution, KERNEL_MODULE_ID, UNDO_PREFIX } from './kernel'
 export type { Scope, Cause } from './kernel'
 export type { GameState, NpcState, Protagonist } from '../core/state'
 export type {
@@ -20,5 +20,5 @@ export { checkAge } from '../core/validate'
 export type { Rng } from '../core/rng'
 export type { World, LocationDef, CharacterDef, CalendarDef } from '../world/types'
 export type { CalendarDate, CalendarPeriod } from '../world/calendar'
-export { calendarDate, dayNumberOf, dayStart, findDay, formatDay, formatWorldTime, hasDates, periodIndex, weekdayNames } from '../world/calendar'
+export { calendarDate, dayNumberOf, dayStart, findDay, formatDay, formatDuration, formatWorldTime, hasDates, parseClock, parseDayRef, periodIndex, weekdayNames } from '../world/calendar'
 export type { TaskId } from '../prompts/types'

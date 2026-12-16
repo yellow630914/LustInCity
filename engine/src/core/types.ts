@@ -38,6 +38,11 @@ export interface Command {
   source: CommandSource
   /** L1 預定義 / L2 通用修改 / L3 新實體（01 章 §3.3） */
   tier: 1 | 2 | 3
+  /**
+   * 意圖解析認為玩家這句話有歧義（例：只說「好吧……」）：主角的重大決定先問玩家（確認請求），不直接執行（01 章 §3.6、ADR 0008）。
+   * 只對重大決定有作用，也只看意圖解析送來的指令。
+   */
+  ask?: boolean
 }
 
 /** 開局的分支（01 章 §5.2）。舊存檔沒有分支資訊時，所有事件都算在這裡。 */
@@ -69,8 +74,9 @@ export interface GameEvent {
 }
 
 /**
- * 玩家確認請求（01 章 §3.6）：越線、職位變更、改造、簽約、大額交易。
- * 存在 GameState.pending，存讀檔後仍在；只有玩家在介面上回答（kernel 的 answer 指令，來源只能是 ui）才會執行或拒絕。
+ * 確認請求（01 章 §3.6、ADR 0008）：主角的重大決定（越線、改造、簽約、職位變更、大額交易），玩家的話有歧義時先問。
+ * 存在 GameState.pending，存讀檔後仍在；只活一輪：玩家下一次輸入時沒有回答的作廢（confirmation_expired，和拒絕分開）。
+ * 回答（kernel 的 answer 指令）只能來自玩家：介面的確認卡，或意圖解析從玩家這一輪的話解析出的回答。
  */
 export interface ConfirmationRequest {
   /** 請求 id（cf + 提出時的事件序號），回答時用這個 id */
@@ -94,9 +100,9 @@ export interface NarrativeBrief {
   participants: EntityId[]
   facts: string[]
   hooks?: string[]
-  /** 被驗證器拒絕的意圖，讓 AI 知道哪些事沒有發生 */
+  /** 被驗證器拒絕的意圖，讓 AI 知道哪些事沒有發生（給人看的文字，不含指令 id 與來源） */
   rejected?: string[]
-  /** 等待玩家確認、這一輪還沒有發生的行動（01 章 §3.6） */
+  /** 等玩家回答、這一輪還沒有發生的行動（01 章 §3.6；玩家的話有歧義時才有） */
   pending?: string[]
 }
 

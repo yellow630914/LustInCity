@@ -32,7 +32,8 @@ export interface ModuleContext {
    * - 只能在判定裡用：指令的 resolve、拒絕確認的後果（declined）、tick 的 run。validate、confirm、summary、
    *   prompt 片段、狀態欄、查詢裡用會丟出錯誤（它們必須是確定的）。
    * - 擲出的結果寫進事件 payload（例：{ roll: 37, success: true }）；reducer 只讀 payload，重播不擲骰。
-   * - 萃取提出的 L2 / L3 指令不要擲骰：萃取記下的是正文已經寫出的結果，而且重生成正文時會重跑。
+   * - 萃取記錄的指令不能擲骰：正文寫出來就是結果（ADR 0007）。要擲骰的行動標成 judged（萃取不能用）；
+   *   萃取的指令裡擲骰時，那個指令不記錄（變成被拒絕的一行）。
    */
   readonly rng: Rng
 }
@@ -41,14 +42,17 @@ export interface ModuleContext {
 
 export type ValidationResult =
   | { ok: true }
-  /** reject：不執行；clamp：改用 fixed 執行；ask_player：等玩家確認 */
+  /**
+   * reject：不執行；clamp：改用 fixed 執行；ask_player：這是主角的重大決定（和 CommandHandler.confirm 同樣處理，ADR 0008）。
+   * reason 是給人看的一句話（會進判定摘要與「本輪狀態變化」面板）：不要寫指令 id、參數名稱或來源名稱。
+   */
   | { ok: false; reason: string; severity: 'reject' | 'clamp' | 'ask_player'; fixed?: Command }
 
 export type { ConfirmationRequest }
 
 /**
- * 模組的 confirm 回傳的確認請求內容（01 章 §3.6）。id、要執行的指令與輪次由 kernel 補上，
- * 請求存進 GameState.pending，等玩家在介面上回答。系統可以施壓，不能替玩家按下確認。
+ * 模組的 confirm 回傳的確認卡內容（01 章 §3.6）。只在玩家的話有歧義時用到：id、要執行的指令與輪次由 kernel 補上，
+ * 請求存進 GameState.pending，只活一輪。系統可以施壓，不能替玩家決定。
  */
 export interface ConfirmationDraft {
   title: string
@@ -77,31 +81,63 @@ export interface CommandHandler {
   tier: 1 | 2 | 3
   /** 給意圖解析器與萃取器看的說明 */
   description: string
+  /**
+   * 給人看的行動名稱（例：移動、休息、簽約），用在拒絕原因與確認卡的標題；省略時用 description。
+   * 拒絕原因寫成「名稱：理由」，不出現指令 id（ADR 0007）。
+   */
+  label?: string
   /** 參數說明，例：{ to: "地點 id 或名稱" } */
   params: Record<string, string>
   /**
-   * 誰可以發出這個指令。省略時依層級：
-   * L1 → ui、intent、system、director；L2 / L3 → intent、extraction、system、director。
+   * 誰可以發出這個指令。省略時依層級與 judged：
+   * L1 → ui、intent、extraction、system、director；L2 / L3 → intent、extraction、system、director；
+   * judged 的指令不開放給萃取（ADR 0007）。
    */
   sources?: CommandSource[]
-  /** 驗證（數值夾值、不能做的理由）。省略時一律通過。 */
+  /**
+   * 引擎判定的行動（擲骰、花時間、逐次模擬）：結果要在寫正文之前決定（01 章 §4），所以預設不開放給萃取。
+   * 正文寫出來就是結果，萃取只照正文記錄；萃取送來這個指令時，有 recordAs 就改用它記錄，否則不記錄（ADR 0007）。
+   */
+  judged?: boolean
+  /** 萃取送來這個（judged）指令時改用的記錄方式，例：move → arrive、wait → advance_time。回傳 null 表示不記錄 */
+  recordAs?(cmd: Command): Command | null
+  /** 不列在給 AI 的「可用指令」清單（用法由專屬的 prompt 段落說明，例：回答確認請求、萃取的時空同步） */
+  unlisted?: boolean
+  /**
+   * 結構檢查（所有來源都做）：格式、對象存在、數值夾在範圍內、時間不倒退、年齡。省略時一律通過。
+   * 「合不合理」（到不到得了、有沒有權限、時間夠不夠）寫在 plausibility。
+   */
   validate?(ctx: ModuleContext, cmd: Command): ValidationResult
   /**
-   * 需要玩家確認時回傳確認請求（01 章 §3.6）。這時指令不執行，請求存進 GameState.pending；
-   * 玩家在介面上確認後，kernel 以「已確認」重新驗證並執行（confirm 不再呼叫）。
+   * 合理性檢查（01 章 §3.4）：只在寫正文之前（介面、意圖解析、系統、導演）做。
+   * 萃取記錄的是正文已經寫出的結果，不檢查合理性（ADR 0007）。
+   */
+  plausibility?(ctx: ModuleContext, cmd: Command): ValidationResult
+  /**
+   * 這個指令是主角的重大決定（越線、改造、職位變更、簽約、大額交易；01 章 §3.6）時，回傳確認卡的內容；不是時回傳 null。
+   * 玩家自主權（ADR 0008）：
+   * - 介面送出、或意圖解析從玩家這一輪的話解析出的：直接執行（玩家自己的話就是確認）；
+   * - 玩家的話有歧義（意圖解析標了 ask）：先問玩家（確認請求，只活一輪），回答確認後執行（confirm 不再呼叫）；
+   * - 萃取提出的：不執行，在本輪變化標出「正文寫了主角的重大決定，未記錄」；
+   * - 系統、導演提出的：拒絕（系統可以施壓，不能替玩家決定）。
    */
   confirm?(ctx: ModuleContext, cmd: Command): ConfirmationDraft | null
-  /** 玩家拒絕確認時的後果（01 章 §3.6，例：工作室調冷門時段）：發事件、寫事實到 out.facts */
+  /** 玩家拒絕確認請求時的後果（01 章 §3.6，例：工作室調冷門時段）：發事件、寫事實到 out.facts。沒有回答（作廢）不呼叫 */
   declined?(ctx: ModuleContext, cmd: Command, out: Resolution): void
   /** 執行：發事件、寫事實到 out.facts */
   resolve(ctx: ModuleContext, cmd: Command, out: Resolution): void
 }
 
-/** 跨指令的驗證規則（01 章 §3.4），例：年齡、金錢變動上限 */
+/** 跨指令的驗證規則（01 章 §3.4），例：年齡、門禁 */
 export interface ValidationRule {
   id: string
   /** 適用的指令型別；省略時適用全部 */
   appliesTo?: string[]
+  /**
+   * 合理性規則（例：門禁、營業時間、單次金錢變動的合理範圍）：只檢查寫正文之前的指令，萃取的不檢查（ADR 0007）。
+   * 省略時是結構規則（例：年齡），所有來源都檢查。
+   */
+  plausibility?: boolean
   check(ctx: ModuleContext, cmd: Command): ValidationResult
 }
 
@@ -138,10 +174,15 @@ export interface PromptFragment {
   render(ctx: ModuleContext): string | null
 }
 
+/** 萃取的分段（ADR 0007）：時空、角色、事件與狀態 */
+export type ExtractionSegmentId = 'scene' | 'people' | 'events'
+
 /** 告訴萃取器要注意哪些變化，以及可以用哪些指令記下來（01 章 §6） */
 export interface ExtractionHint {
   id: string
   text: string
+  /** 放在萃取的哪一段（預設 events：事件與狀態）；萃取拆成多個請求時，只送給那一段 */
+  segment?: ExtractionSegmentId
 }
 
 // ---- 狀態欄（03 章：Schema 驅動，由介面渲染） ----
@@ -196,8 +237,12 @@ export interface EventDef {
 /** 「本輪狀態變化」面板的一行（01 章 §4.4），由 kernel 從事件日誌整理 */
 export interface ChangeLine {
   eventId: string
-  /** change：狀態變化；rejected：被拒絕的嘗試（灰色顯示）；pending：還在等玩家確認 */
-  kind: 'change' | 'rejected' | 'pending'
+  /**
+   * change：狀態變化；rejected：沒有發生或沒有記錄的事（灰色顯示）；pending：還在等玩家回答；
+   * decision：正文寫了主角的重大決定，未記錄（玩家可以重生成這段正文，ADR 0008）
+   */
+  kind: 'change' | 'rejected' | 'pending' | 'decision'
+  /** 給玩家看的一行，已經是完整的句子（例：「沒有記錄：時間不能倒退……」），不含指令 id 與來源名稱 */
   text: string
   icon?: string
   /** 誰提出的（意圖解析、萃取、介面、系統……） */

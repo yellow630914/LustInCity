@@ -65,4 +65,9 @@ export interface AiConfig {
   routes: Record<TaskId, TaskRoute>
   /** 送進 prompt 的 context 預算（token，已扣除輸出保留） */
   contextBudget: number
+  /**
+   * 萃取拆成多個請求（時空、角色、事件與狀態各一個，並行送出）。預設 false：合成一個請求。
+   * 萃取常出錯時再打開（ADR 0007）；兩種送法用同一套提示片段與解析。
+   */
+  extractionSplit?: boolean
 }

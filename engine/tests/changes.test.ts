@@ -18,7 +18,7 @@ const EXTRACTION = JSON.stringify({
   newNpcs: [{ name: '蘇曼', age: 31, description: '穿套裝的女人' }],
   commands: [
     { type: 'modify_energy', params: { delta: -20 } },
-    { type: 'rest', params: {} },
+    { type: 'try_luck', params: {} },
   ],
 })
 
@@ -34,12 +34,14 @@ function busyTurn() {
 }
 
 describe('M1-changes：事件摘要與本輪變化', () => {
-  it('摘要在事件產生時算好存進事件；流程事件、時間沒有摘要', async () => {
+  it('摘要在事件產生時算好存進事件；流程事件、引擎推進的時間沒有摘要', async () => {
     const { session } = busyTurn()
+    session.state.time = 9 * 60 + 50
+    resolveCommands(session, [{ id: 'r', type: 'rest', params: {}, source: 'intent', tier: 1 }], { ambient: false })
     await runTurn(session, '四處看看')
     const byType = (t: string) => session.state.events.filter((e) => e.type === t)
     expect(byType('fact_added')[0]!.summary).toBe(FACT)
-    expect(byType('energy_changed')[0]!.summary).toBe('精力 -20')
+    expect(byType('energy_changed').find((e) => e.source === 'extraction')!.summary).toBe('精力 -20')
     expect(byType('npc_created')[0]!.summary).toBe('新人物：蘇曼（31 歲）')
     for (const t of ['turn_started', 'intent_parsed', 'turn_resolved', 'narration_written', 'extraction_parsed', 'record_written', 'time_advanced', 'npc_seen']) {
       expect(byType(t).length, t).toBeGreaterThan(0)
@@ -47,14 +49,23 @@ describe('M1-changes：事件摘要與本輪變化', () => {
     }
   })
 
+  it('萃取照正文推進的時間有摘要（玩家才看得到正文讓時間過了多久）', () => {
+    const { session } = testSession({}, [energyFixture])
+    session.state.time = 10 * 60
+    const r = resolveCommands(session, [{ id: 'x', type: 'rest', params: {}, source: 'extraction', tier: 1 }], { ambient: false })
+    const t = r.events.find((e) => e.type === 'time_advanced')!
+    expect(t.source).toBe('extraction')
+    expect(t.summary).toMatch(/^時間過了 1 小時（現在 .*11:00）$/)
+  })
+
   it('TurnResult.changes：變化可撤銷、被拒絕的嘗試附理由與來源', async () => {
     const { session } = busyTurn()
     const r = await runTurn(session, '四處看看')
     const rejected = r.changes.filter((c) => c.kind === 'rejected')
     expect(rejected.map((c) => [c.source, c.text])).toEqual([
-      ['intent', '「fly」不是可用的行動'],
-      ['intent', 'move：沒有「月球」這個地點'],
-      ['extraction', '「rest」不能由 extraction 發出'],
+      ['intent', '沒有發生：遊戲裡沒有對應的規則'],
+      ['intent', '沒有發生：移動：沒有「月球」這個地點'],
+      ['extraction', '沒有記錄：碰運氣：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄'],
     ])
     expect(rejected.every((c) => !c.undoable)).toBe(true)
     const changes = r.changes.filter((c) => c.kind === 'change')
@@ -129,6 +140,6 @@ describe('M1-changes：事件摘要與本輪變化', () => {
   it('INV-6：AI 不能送出撤銷（undo 只開放給介面）', () => {
     const { session } = testSession({}, [energyFixture])
     const r = resolveCommands(session, [{ id: 'x', type: 'undo', params: { eventId: 'ev1' }, source: 'extraction', tier: 1 }], { ambient: false })
-    expect(r.rejected[0]).toContain('不能由 extraction 發出')
+    expect(r.rejected).toEqual(['撤銷：只能由玩家在畫面上操作'])
   })
 })

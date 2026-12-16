@@ -18,12 +18,18 @@ export function defaultPromptSet(): PromptSet {
           '你是文字遊戲的意圖解析器。把玩家這一輪的輸入，對照「可用指令」清單，轉成引擎指令。你只負責理解玩家想做什麼，結果由引擎決定。',
         rules: [
           { id: 'I1', name: '只用清單中的指令', text: '只能使用「可用指令」清單裡的 type；參數依清單說明填寫。', on: true, locked: true },
-          { id: 'I2', name: '不替玩家決定', text: '玩家沒有明說的重大行動（簽約、改造、越線）不要產生指令。', on: true, locked: true },
+          {
+            id: 'I2',
+            name: '不替玩家決定',
+            text: '玩家這一輪沒有說要做的重大行動（越線、改造、簽約、職位變更、借貸）不要產生指令。玩家說了就照常產生（玩家自己的話就是確認）；話有歧義（例：只說「好吧……」「嗯」）時，在那個指令加上 "ask": true，遊戲會先問玩家。',
+            on: true,
+            locked: true,
+          },
           { id: 'I3', name: '對話與動作', text: '純粹的對話、表情、小動作不需要指令，交給正文處理；只有會改變地點、時間或其他狀態的行動才產生指令。', on: true },
           { id: 'I4', name: '時間推進', text: '玩家說要等待、休息、做一段時間的事時，用 wait 指令並估計分鐘數。', on: true },
         ],
         outputSpec:
-          '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼"}\n沒有指令時 commands 為空陣列。',
+          '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼"}\n沒有指令時 commands 為空陣列；重大行動的話有歧義時，那個指令加上 "ask": true。',
       },
       narration: {
         preamble:
@@ -42,14 +48,14 @@ export function defaultPromptSet(): PromptSet {
       },
       extraction: {
         preamble:
-          '你是文字遊戲的記錄員。閱讀判定摘要與這一輪的正文，萃取需要寫進記憶的內容。只記錄正文中確實發生的事。',
+          '你是文字遊戲的記錄員。閱讀判定摘要與這一輪的正文，照正文記錄這一輪的結果：正文寫出來的就是發生了的事，不必判斷合不合理（判定在寫正文之前已經做過）。只記錄正文中確實發生的事。',
         rules: [
-          { id: 'E1', name: '不新增判定', text: '地點、時間、金錢等由引擎決定的項目不要寫進 facts；facts 只放正文中新揭露、之後需要記得的事實。', on: true, locked: true },
+          { id: 'E1', name: '不重複判定', text: '判定摘要「結果」裡已經結算的事不要再記一次；地點與時間寫在 scene，不要寫進 facts；facts 只放正文中新揭露、之後需要記得的事實。', on: true, locked: true },
           { id: 'E2', name: '新角色要有年齡', text: '正文中第一次出現、有名字且之後可能再見到的角色才放進 newNpcs，並給出年齡（18 歲以上的整數）。', on: true, locked: true },
           { id: 'E3', name: '簡短', text: 'narrativeLine 不超過 60 字；每條 fact 與 note 不超過 40 字。', on: true },
+          { id: 'E4', name: '主角的重大決定', text: '正文替主角做了重大決定（越線、改造、簽約、職位變更、借貸），但判定摘要的結果裡沒有、玩家也沒有說要做的，只寫進 majorDecisions，不要用指令記錄。', on: true, locked: true },
         ],
-        outputSpec:
-          '只輸出一個 JSON 物件，不要其他文字：\n{"narrativeLine":"這一輪發生了什麼（一句話）","characters":[{"name":"姓名","role":"present|mentioned|remote"}],"facts":["新事實"],"npcNotes":[{"name":"已知角色姓名","note":"新得知的事"}],"newNpcs":[{"name":"姓名","age":25,"description":"外貌與身分"}]}',
+        outputSpec: '只輸出一個 JSON 物件，不要其他文字。欄位照「要記錄」各段的說明；沒有內容的欄位省略。',
       },
     },
     styles: [

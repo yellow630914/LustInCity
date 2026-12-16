@@ -95,22 +95,25 @@ describe('M1-swipe：重生成正文', () => {
     eachBranchReplays(session)
   })
 
-  it('撤銷過的變化、萃取提出的確認請求，重生成時一起丟掉；意圖提出的請求保留', async () => {
+  it('萃取記下的變化與「正文寫了重大決定」的提示，重生成時一起丟掉；判定時提出的確認請求保留', async () => {
     const { session } = testSession(
       {
-        intent: '{"commands":[{"type":"sign_contract","params":{}}]}',
+        intent: '{"commands":[{"type":"sign_contract","params":{},"ask":true}]}',
         narration: inSequence(NAR_A, NAR_B),
-        extraction: inSequence(ex('事實 A', -10), ex('事實 B')),
+        extraction: inSequence(JSON.stringify({ ...JSON.parse(ex('事實 A', -10)), majorDecisions: ['主角簽了字'] }), ex('事實 B')),
       },
       [energyFixture],
     )
-    await runTurn(session, '我簽')
+    const t1 = await runTurn(session, '好吧……')
     expect(session.state.pending).toHaveLength(1)
+    expect(t1.changes.filter((c) => c.kind === 'decision').map((c) => c.text)).toEqual(['正文寫了主角的重大決定，未記錄：主角簽了字'])
     const r = await regenerateTurn(session)
     expect(session.state.pending).toHaveLength(1)
     expect(r.pending).toHaveLength(1)
+    expect(r.changes.some((c) => c.kind === 'decision')).toBe(false)
     expect(energy(session)).toBe(80)
     expect(session.state.facts).toEqual(['事實 B'])
+    expect(session.state.modules['test.energy']).toMatchObject({ signed: false })
   })
 })
 
@@ -137,8 +140,8 @@ describe('M1-swipe：重新判定', () => {
   })
 
   it('原本那一輪有回答確認請求時，重新判定照樣回答', async () => {
-    const { session } = testSession({ intent: inSequence('{"commands":[{"type":"sign_contract","params":{}}]}', '{"commands":[]}'), narration: NAR_A, extraction: '{}' }, [energyFixture])
-    await runTurn(session, '我簽')
+    const { session } = testSession({ intent: inSequence('{"commands":[{"type":"sign_contract","params":{},"ask":true}]}', '{"commands":[]}'), narration: NAR_A, extraction: '{}' }, [energyFixture])
+    await runTurn(session, '好吧……')
     await runTurn(session, '', { commands: [answerCommand(session.state.pending[0]!.id, 'confirm')] })
     await rejudgeTurn(session)
     expect(session.state.pending).toEqual([])

@@ -1,7 +1,7 @@
 // 測試用的模組（測試基礎建設，dev/test-harness.md）：用到 kernel 每一個掛點的最小模組。
 // engine 的測試與 ui 的 e2e 測試模式共用；不在任何 WorldDefinition 裡，正式遊戲不會載入。
-// 寫新模組時可以照抄：事件定義（摘要、圖示、撤銷）、L1 / L2 指令、驗證與夾值、玩家確認與拒絕的後果、
-// 亂數（擲骰的結果寫進事件 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢。
+// 寫新模組時可以照抄：事件定義（摘要、圖示、撤銷）、L1 / L2 指令、驗證與夾值、主角的重大決定（confirm）與拒絕的後果、
+// 判定類的行動（judged：擲骰，萃取不能用）、亂數（擲骰的結果寫進事件 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢。
 
 import type { GameModule } from '../kernel'
 
@@ -59,6 +59,7 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
     {
       type: 'rest',
       tier: 1,
+      label: '休息',
       description: '休息，恢復精力',
       params: {},
       resolve(ctx, _cmd, out) {
@@ -71,6 +72,7 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
     {
       type: 'modify_energy',
       tier: 2,
+      label: '精力變化',
       description: '正文中精力明顯變化時記下',
       params: { delta: '變化量（-30～30）' },
       validate(_ctx, cmd) {
@@ -87,8 +89,11 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
     {
       type: 'try_luck',
       tier: 1,
+      label: '碰運氣',
       description: '碰運氣（擲 1–100，不超過精力就成功）',
       params: {},
+      // 擲骰的行動：結果在寫正文之前由引擎決定，萃取不能用（ADR 0007）
+      judged: true,
       resolve(ctx, _cmd, out) {
         const target = ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)!.energy
         // 亂數只在 resolve 裡擲，由「存檔種子 + 下一個事件（luck_rolled）的序號」決定
@@ -101,9 +106,11 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
     {
       type: 'sign_contract',
       tier: 1,
+      label: '簽約',
       description: '簽下測試合約',
       params: {},
       validate: (ctx) => (ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)!.signed ? { ok: false, severity: 'reject', reason: '已經簽過了' } : { ok: true }),
+      // 主角的重大決定（ADR 0008）：玩家自己說要簽就直接簽；話有歧義時用這張確認卡問；萃取寫到的不記錄
       confirm: () => ({ title: '簽署：測試合約', summary: '簽了就不能反悔', consequences: ['每天要上工'] }),
       declined(ctx, _cmd, out) {
         ctx.emit('contract_declined')
