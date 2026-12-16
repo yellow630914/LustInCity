@@ -12,17 +12,23 @@
 // - 世界觀專屬的空間規則（門禁、時段、偶遇）寫成自己的模組：寫正文之前的檢查用合理性規則（plausibility）疊在 move 上。
 
 import type { Command, EntityKind, EntityRef, GameModule, LocationDef, ModuleContext, ValidationResult } from '../../kernel'
-import { echo, looksLikeId } from '../../kernel'
+import { echo, GAME_TIME_MAX, isGameTime, looksLikeId } from '../../kernel'
 
 export const SPACE_ID = 'core.space'
 
 /** 沒有登記連結的兩地之間，移動預設花的分鐘數 */
 export const DEFAULT_TRAVEL_MINUTES = 15
-/** 地點：名稱（與別名）與描述的長度上限 */
-export const PLACE_NAME_MAX = 30
-export const PLACE_DESC_MAX = 80
-/** 新地點和目前地點之間的路程（分鐘）的範圍 */
-export const PLACE_MINUTES_MAX = 240
+/**
+ * 地點：名稱（與別名）與描述的長度安全網（ADR 0021）：只擋失控的超長輸出。要寫多短寫在提示詞
+ * （create_location 的參數說明、萃取「時空」一段），不是故事上的限制
+ */
+export const PLACE_NAME_MAX = 60
+export const PLACE_DESC_MAX = 400
+/**
+ * 新地點的路程（分鐘）怎麼估：寫在 create_location 的參數說明（提示詞），程式不設上限（ADR 0021）。
+ * 程式只做結構檢查：路程至少 1 分鐘（移動一定讓時間前進，INV-4）、不超過 GAME_TIME_MAX；移動時推進後超出遊戲能記錄的時間就拒絕
+ */
+export const PLACE_MINUTES_HINT = '從目前的地點過去大約幾分鐘（照玩家的描述估計，一般在 1–240 之間）'
 /** 名單上給 AI 分辨地點的描述長度 */
 const HINT_MAX = 16
 
@@ -62,7 +68,8 @@ export const locationKind: EntityKind = {
   fields: {
     description: { type: 'text', label: '描述', max: PLACE_DESC_MAX },
     parentId: { type: 'ref', label: '上層地點', kind: 'location' },
-    minutes: { type: 'number', label: '路程', min: 1, max: PLACE_MINUTES_MAX, integer: true },
+    // 值域（結構）：至少 1 分鐘、不超過遊戲能記錄的時間。多遠才合理寫在提示詞（PLACE_MINUTES_HINT）
+    minutes: { type: 'number', label: '路程', min: 1, max: GAME_TIME_MAX, integer: true },
   },
   list(ctx) {
     const here = ctx.state.locationId
@@ -213,6 +220,9 @@ export const spaceModule: GameModule<SpaceState> = {
       validate(ctx, cmd) {
         const dest = findLocation(ctx, cmd.params.to)
         if (!dest) return { ok: false, severity: 'reject', reason: `沒有「${echo(cmd.params.to)}」這個地點` }
+        // 結構檢查：路程推進之後還在遊戲能記錄的時間之內（新地點的路程不設故事上的上限，ADR 0021）
+        const here = ctx.state.locationId
+        if (dest.id !== here && !isGameTime(ctx.state.time + travelMinutes(ctx, here, dest.id))) return { ok: false, severity: 'reject', reason: '時間超出遊戲能記錄的範圍' }
         return clamped(cmd, { ...cmd.params, to: dest.id }, '以名稱指定地點')
       },
       resolve(ctx, cmd, out) {
@@ -234,10 +244,10 @@ export const spaceModule: GameModule<SpaceState> = {
       label: '新地點',
       description: '玩家要去「所有地點」裡沒有、但在這個世界合理存在的地方：照玩家的描述建立，接著用 move 前往',
       params: {
-        name: '地點名稱（照玩家的說法，具體到能分辨，例「公司樓下的便利店」）',
-        description: '一句描述',
+        name: '地點名稱（照玩家的說法，簡短、具體到能分辨，例「公司樓下的便利店」）',
+        description: '一句簡短的描述',
         aliases: '其他叫法（清單，可省略）',
-        minutes: `從目前的地點過去大約幾分鐘（1–${PLACE_MINUTES_MAX}）`,
+        minutes: PLACE_MINUTES_HINT,
       },
       unlisted: ['extraction'],
       validate(ctx, cmd) {

@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest'
 import { AiRouter, defaultAiConfig } from './../src/ai/router'
 import { createFakeProvider } from './../src/ai/fake'
-import { ALIAS_MAX, ALIAS_MIN } from './../src/kernel'
+import { ALIAS_MIN } from './../src/kernel'
 import { NPC_NAME_MAX, PLACE_NAME_MAX } from './../src/modules/core'
 import { createSession, moduleCtx, newGameFromWorld } from './../src/pipeline/session'
 import { defaultPromptSet } from './../src/prompts/defaults'
@@ -27,9 +27,8 @@ describe('M1-entities-data：世界包的別名', () => {
     for (const c of Object.values(world.characters)) expect(c.aliases?.length ?? 0, c.name).toBeGreaterThan(0)
   })
 
-  it('別名的格式：兩個字以上、不超過名稱的長度上限、每個實體最多 ALIAS_MAX 個、和自己的名稱不同', () => {
+  it('別名的格式：兩個字以上、不超過名稱的長度上限（安全網）、和自己的名稱不同（個數不設上限，ADR 0021）', () => {
     const check = (name: string, aliases: string[] | undefined, max: number) => {
-      expect(aliases?.length ?? 0, name).toBeLessThanOrEqual(ALIAS_MAX)
       for (const a of aliases ?? []) {
         expect([...nameKey(a)].length, `${name}：${a}`).toBeGreaterThanOrEqual(ALIAS_MIN)
         expect([...a].length, `${name}：${a}`).toBeLessThanOrEqual(max)

@@ -3,7 +3,7 @@
 export * from './types'
 export { Kernel, KernelError, RollError, SceneError, emptyResolution, KERNEL_MODULE_ID, NARRATIVE_LABEL, SUBSCRIPTION_DEPTH_MAX, UNDO_PREFIX } from './kernel'
 export type { Scope, Cause } from './kernel'
-export { ALIAS_MAX, ALIAS_MIN, byRank, tidyAliases } from './entities'
+export { ALIAS_MIN, byRank, tidyAliases } from './entities'
 export { cleanName, foldText, looksLikeId, mentions, nameKey, sameName, spellingIn } from '../world/names'
 export { clipText, echo, ECHO_MAX, REASON_MAX } from '../core/text'
 export type { GameState, NpcState, Protagonist } from '../core/state'
@@ -20,7 +20,7 @@ export type {
   NarrativeEntry,
   TurnRecord,
 } from '../core/types'
-export { GAME_TIME_MAX, MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE, formatGameTime } from '../core/types'
+export { GAME_TIME_MAX, MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE, formatGameTime, isGameTime } from '../core/types'
 export { adultAge, checkAge } from '../core/validate'
 export type { Rng } from '../core/rng'
 export type { World, LocationDef, CharacterDef, CalendarDef, DayPartDef } from '../world/types'

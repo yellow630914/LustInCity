@@ -245,9 +245,9 @@ describe('M1-confirm：驗證與重播', () => {
     expect(r.pending[0]).toMatchObject({ title: '精力變化', summary: '一次掉這麼多精力要你同意' })
     expect(fixture(session).energy).toBe(80)
     await runTurn(session, '', { commands: [answerCommand(session.state.pending[0]!.id, 'confirm')] })
-    expect(fixture(session).energy).toBe(50) // 先夾到 -30 才問；確認後以夾過的值執行
+    expect(fixture(session).energy).toBe(40) // 確認後照原本的值執行（一次變多少不設上限，ADR 0021）
     await runTurn(session, '拚命！')
-    expect(fixture(session).energy).toBe(20) // 玩家明說：直接執行
+    expect(fixture(session).energy).toBe(0) // 玩家明說：直接執行（精力夾在值域 0–100）
   })
 
   it('確認時重新驗證：之前就已經簽好時不會簽兩次', async () => {

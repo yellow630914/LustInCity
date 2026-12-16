@@ -14,7 +14,7 @@ import { moduleCtx, type Session } from '../src/pipeline/session'
 import { regenerateTurn, runTurn } from '../src/pipeline/turn'
 import { inSequence } from '../src/ai/fake'
 import { energyFixture, FIRST_SHIFT, scheduleFixture, SCHEDULE_FIXTURE_ID, type ScheduleFixtureState } from '../src/testing/fixtures'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { coreOf, eachBranchReplays, energy, saveAndLoad, testSession } from './helpers'
 
 const NONE = '{"commands":[]}'
 const BODY = '測試正文。'.repeat(10)
@@ -23,7 +23,7 @@ const entries = (s: Session) => (s.state.modules[CALENDAR_ID] as CalendarState).
 const shifts = (s: Session) => (s.state.modules[SCHEDULE_FIXTURE_ID] as ScheduleFixtureState).shifts
 const ofType = (s: Session, type: string) => s.state.events.filter((e) => e.type === type)
 
-/** 系統的等待把時間推到 t（一次最多 720 分鐘，分幾次） */
+/** 系統的等待把時間推到 t（每次最多 720 分鐘，分幾次：中間的 tick 照樣一段一段跑） */
 function advanceTo(s: Session, t: number) {
   while (s.state.time < t) resolveCommands(s, [cmd('wait', { minutes: Math.min(720, t - s.state.time) }, 'system', `sys.wait.${s.state.nextSeq}`)])
 }
@@ -168,10 +168,11 @@ describe('後續指令：同一條匯流排與驗證', () => {
   it('INV-6：來源一律是 system：L2 可以；只開放給介面、只給萃取的指令拒絕；驗證照跑，拒絕的理由是給人看的句子', () => {
     const { session: s } = testSession({}, [energyFixture, sender('worked', 'modify_energy', { delta: -99 }), sender('contract_signed', 'arrive', { to: '天台' })])
     resolveCommands(s, [cmd('work'), cmd('sign_contract')])
-    // modify_energy 夾值成 -30
+    // modify_energy 照送的值（一次變多少不設上限，ADR 0021），精力夾在值域 0–100：扣到 0
     const drop = ofType(s, 'energy_changed').find((e) => e.causedBy?.startsWith('f'))!
     expect(drop.source).toBe('system')
-    expect(drop.payload.delta).toBe(-30)
+    expect(energy(s)).toBe(0)
+    expect(Number(drop.payload.delta)).toBeLessThan(-30)
     // arrive 只給萃取
     const rej = ofType(s, 'command_rejected').map((e) => e.summary)
     expect(rej).toEqual(['地點：只用來記錄正文寫出的結果'])

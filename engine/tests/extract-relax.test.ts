@@ -6,7 +6,7 @@ import { inSequence, type FakeReply } from '../src/ai/fake'
 import type { ChatRequest } from '../src/ai/types'
 import type { Command } from '../src/core/types'
 import { formatWorldTime, type LocationDef } from '../src/kernel'
-import { WAIT_MAX } from '../src/modules/core/time'
+import { PLACE_DESC_MAX, PLACE_NAME_MAX } from '../src/modules/core'
 import { turnChanges as turnChangesOf, undoChange } from '../src/pipeline/changes'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { moduleCtx } from '../src/pipeline/session'
@@ -70,13 +70,13 @@ describe('萃取照正文記錄地點（ADR 0007）', () => {
     expect(coreOf(s.kernel.replay(base, s.state.events))).toEqual(coreOf(s.state))
   })
 
-  it('同名的地點不重複建立；名稱與描述有長度上限', async () => {
-    const long = '很長的名字'.repeat(10)
-    const { session: s } = session(inSequence(ex({ scene: { location: '巷口的舊書店' } }), ex({ scene: { location: 'old_compound' } }), ex({ scene: { location: '巷口的舊書店' } }), ex({ scene: { location: long, description: '描述'.repeat(60) } })))
+  it('同名的地點不重複建立；名稱與描述截在安全網（ADR 0021）', async () => {
+    const long = '很長的名字'.repeat(20)
+    const { session: s } = session(inSequence(ex({ scene: { location: '巷口的舊書店' } }), ex({ scene: { location: 'old_compound' } }), ex({ scene: { location: '巷口的舊書店' } }), ex({ scene: { location: long, description: '描述'.repeat(300) } })))
     for (let i = 0; i < 4; i++) await runTurn(s, '走走')
     const places = moduleCtx(s).query<LocationDef[]>('core.space.places')!
-    expect(places.map((p) => p.name)).toEqual(['巷口的舊書店', long.slice(0, 30)])
-    expect(places[1]!.description.length).toBe(80)
+    expect(places.map((p) => p.name)).toEqual(['巷口的舊書店', long.slice(0, PLACE_NAME_MAX)])
+    expect(places[1]!.description.length).toBe(PLACE_DESC_MAX)
   })
 
   it('撤銷：先撤銷「來到……」回到原地，才能撤銷「新地點」', async () => {
@@ -164,13 +164,14 @@ describe('萃取照正文記錄時間（ADR 0007）', () => {
     expect(energy(s)).toBe(98)
   })
 
-  it('萃取送來等待（判定類的行動）：照正文記錄，不受一次等待的上限限制；寫正文之前的等待照樣夾值', () => {
+  it('萃取送來等待（判定類的行動）：照正文記成時間推進；寫正文之前的等待也不設上限（ADR 0021）', () => {
     const { session: s } = testSession({}, [energyFixture])
     const t = s.state.time
     resolveCommands(s, [cmd('wait', { minutes: 2000 }, 'intent')], { ambient: false })
-    expect(s.state.time).toBe(t + WAIT_MAX)
+    expect(s.state.time).toBe(t + 2000)
     resolveCommands(s, [cmd('wait', { minutes: 2000 })], { ambient: false })
-    expect(s.state.time).toBe(t + WAIT_MAX + 2000)
+    expect(s.state.time).toBe(t + 4000)
+    expect(s.state.events.filter((e) => e.type === 'time_advanced').map((e) => e.source)).toEqual(['intent', 'extraction'])
   })
 
   it('時間推進照樣跑 tick（萃取記錄的時間流逝有後果）', async () => {

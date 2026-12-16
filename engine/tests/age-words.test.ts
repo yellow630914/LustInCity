@@ -11,6 +11,8 @@
 import { describe, expect, it } from 'vitest'
 import { inSequence } from '../src/ai/fake'
 import { checkAge } from '../src/core/validate'
+import { PLACE_MINUTES_HINT, WAIT_MINUTES_HINT } from '../src/modules/core'
+import { ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT } from '../src/modules/core/calendar'
 import type { GameModule } from '../src/kernel/types'
 import { MAJOR_DECISION_NOTE } from '../src/pipeline/context'
 import { runTurn } from '../src/pipeline/turn'
@@ -125,6 +127,14 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
     }
     // M1 裁決批的新提示句（ADR 0019）：主角的稱呼（BND-9）、事實只記之後用得到的（合成與拆開都掃到）
     for (const line of ['主角的 aliases 只放正文用來叫主角的稱呼', 'facts 只記之後的劇情或判定用得到的事']) {
+      expect(r1.prompts.extraction!.user).toContain(line)
+      expect(r3.extractionPrompts!.some((p) => p.user.includes(line))).toBe(true)
+    }
+    // 故事性限制移到提示詞（ADR 0021）：指令的參數說明（等多久、路程、行程的長度與提醒、精力一次變多少）與簡短的要求
+    for (const line of [WAIT_MINUTES_HINT, PLACE_MINUTES_HINT, ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT, '一般一次在 ±30 以內']) expect(r1.prompts.intent!.user).toContain(line)
+    for (const line of [ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT, '一般一次在 ±30 以內']) expect(r1.prompts.extraction!.user).toContain(line)
+    // 萃取各段的簡短要求（合成與拆開；第 3 輪在場景模式中，指令清單受模式限制，所以只看各段自己的說明）
+    for (const line of ['外貌與身分（一兩句）', '"note": "新得知的事（一句話）"', '事實（每條一句話）']) {
       expect(r1.prompts.extraction!.user).toContain(line)
       expect(r3.extractionPrompts!.some((p) => p.user.includes(line))).toBe(true)
     }

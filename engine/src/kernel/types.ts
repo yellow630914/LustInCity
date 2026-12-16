@@ -103,7 +103,10 @@ export interface CommandHandler {
    * 拒絕原因寫成「名稱：理由」，不出現指令 id（ADR 0007）。
    */
   label?: string
-  /** 參數說明，例：{ to: "地點 id 或名稱" } */
+  /**
+   * 參數說明，例：{ to: "地點 id 或名稱" }。意圖解析與萃取的「可用指令」清單照寫（參數之間用「；」分開，說明裡不要用「；」）。
+   * 故事上的範圍（一次多少、多久、多遠）寫在這裡，不寫成程式的上限（ADR 0019、0021）
+   */
   params: Record<string, string>
   /**
    * 誰可以發出這個指令。省略時依層級與 judged：
@@ -129,7 +132,7 @@ export interface CommandHandler {
    */
   sync?: boolean
   /**
-   * 結構檢查（所有來源都做）：格式、對象存在、數值夾在範圍內、時間不倒退、年齡。省略時一律通過。
+   * 結構檢查（所有來源都做）：格式、對象存在、數值夾在欄位的值域、時間不溢位、時間不倒退、年齡。省略時一律通過。
    * 「合不合理」（到不到得了、有沒有權限、時間夠不夠）寫在 plausibility。
    */
   validate?(ctx: ModuleContext, cmd: Command): ValidationResult
@@ -420,11 +423,13 @@ export interface ChangeLine {
 
 /**
  * 新建實體時一個欄位的 schema（結構檢查，所有來源都做，萃取也做）。名字與別名每種實體都有，不寫在這裡。
- * - text：文字，超過 max 字截斷（夾值）；必填而空白時拒絕
- * - number：數字，夾在 min～max，integer 時取整數；看不懂時必填的拒絕、選填的略過
+ * 只寫結構上的限制（ADR 0019、0021）：文字的 max 是擋失控輸出的安全網（要 AI 寫短寫在提示詞，放寬寫）；
+ * number 的 min / max 是欄位本身的值域（例：價位 1–5、路程至少 1 分鐘），不是「一次最多多少」這種故事上的判斷。
+ * - text：文字，超過 max 字截斷（安全網）；必填而空白時拒絕
+ * - number：數字，夾在值域 min～max，integer 時取整數；看不懂時必填的拒絕、選填的略過
  * - enum：只能是 options 之一；不是時必填的拒絕、選填的略過
  * - ref：另一種實體（kind）的 id、名字或別名，存成 id；找不到時必填的拒絕、選填的略過
- * - list：文字清單，最多 max 項、每項最多 itemMax 字
+ * - list：文字清單，每項最多 itemMax 字（安全網）；max 是項數的上限，通常不寫（條數是故事上的判斷）
  * - age：年齡，由 core/validate.ts 把關（16 章 §1）：照寫的整數；缺少、看不懂或未滿 18 時是 18（adultAge，ADR 0015）。存進狀態的一定通過 checkAge
  */
 export type EntityField =
@@ -432,7 +437,7 @@ export type EntityField =
   | { type: 'number'; label: string; required?: boolean; min?: number; max?: number; integer?: boolean }
   | { type: 'enum'; label: string; required?: boolean; options: string[] }
   | { type: 'ref'; label: string; required?: boolean; kind: string }
-  | { type: 'list'; label: string; max: number; itemMax: number }
+  | { type: 'list'; label: string; max?: number; itemMax: number }
   | { type: 'age'; label: string }
 
 /** 一個實體在辨識名單上的樣子 */
@@ -455,7 +460,7 @@ export interface EntityKind {
   kind: string
   /** 給人看的名稱：人物、地點（拒絕的理由、萃取名單的標題） */
   label: string
-  /** 名字與別名的長度上限（夾值） */
+  /** 名字與別名的長度安全網（截斷；要寫多短寫在提示詞，ADR 0021） */
   nameMax: number
   /** 建立時其他欄位的 schema */
   fields: Record<string, EntityField>

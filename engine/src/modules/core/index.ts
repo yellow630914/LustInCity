@@ -13,6 +13,7 @@ export const CORE_MODULES: GameModule[] = [turnModule, timeModule, calendarModul
 export { calendarModule, factsModule, peopleModule, spaceModule, timeModule, turnModule }
 export type { CalendarEntry, CalendarState } from './calendar'
 export { CALENDAR_ID } from './calendar'
+export { WAIT_MINUTES_HINT } from './time'
 export type { SpaceState } from './space'
-export { SPACE_ID, locationKind, DEFAULT_TRAVEL_MINUTES, PLACE_NAME_MAX, PLACE_DESC_MAX, PLACE_MINUTES_MAX } from './space'
+export { SPACE_ID, locationKind, DEFAULT_TRAVEL_MINUTES, PLACE_NAME_MAX, PLACE_DESC_MAX, PLACE_MINUTES_HINT } from './space'
 export { PEOPLE_ID, PROTAGONIST_ID, NPC_NAME_MAX, NPC_DESC_MAX, npcKind, isProtagonist, personLabel } from './people'

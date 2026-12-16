@@ -1,14 +1,16 @@
 // core.time：遊戲時間只由引擎推進，而且只會前進（01 章 §4.2、INV-4）。
 //
-// - 寫正文之前（意圖解析、介面）：玩家要等待、休息、做一段時間的事 → wait（判定類的行動，一次最多 WAIT_MAX 分鐘）。
+// - 寫正文之前（意圖解析、介面）：玩家要等待、休息、做一段時間的事 → wait（判定類的行動）。
 // - 寫正文之後（萃取）：正文寫出來就是結果（ADR 0007）。正文裡過了多少時間，萃取的「時空」一段照正文記錄成
 //   advance_time（只做結構檢查：看得懂、時間不倒退；不設上限）。萃取送來 wait 時也改用 advance_time 記錄。
+// - 一次等多久是故事上的判斷，寫在 wait 的參數說明（提示詞），程式不設上限（ADR 0019、0021）；
+//   程式只擋結構上的問題：分鐘數看不懂或不是正的、推進後超出遊戲能記錄的時間（GAME_TIME_MAX）。
 
 import type { GameModule, ModuleContext } from '../../kernel'
-import { calendarDate, dayNumberOf, dayStart, echo, formatDuration, formatWorldTime, GAME_TIME_MAX, MINUTES_PER_DAY, parseClock, parseDayRef } from '../../kernel'
+import { calendarDate, dayNumberOf, dayStart, echo, formatDuration, formatWorldTime, isGameTime, MINUTES_PER_DAY, parseClock, parseDayRef } from '../../kernel'
 
-/** 一次等待的上限（分鐘）：寫正文之前的合理性限制；萃取照正文記錄，不受這個限制 */
-export const WAIT_MAX = 720
+/** wait 的分鐘數怎麼估：寫在參數說明（意圖解析看得到），不是程式的上限（ADR 0021） */
+export const WAIT_MINUTES_HINT = '分鐘數（玩家說了多久就照玩家說的，沒說時依這件事通常花的時間估計，一般一次在 12 小時以內）'
 
 const has = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== ''
 
@@ -63,7 +65,7 @@ export function advanceTarget(ctx: ModuleContext, p: Record<string, unknown>): {
     if (!Number.isFinite(m)) return { ok: false, reason: '看不懂經過了多久' }
     until = now + m
   } else return { ok: false, reason: '沒有寫時間' }
-  if (!Number.isSafeInteger(until) || Math.abs(until) > GAME_TIME_MAX) return { ok: false, reason: '時間超出遊戲能記錄的範圍' }
+  if (!isGameTime(until)) return { ok: false, reason: '時間超出遊戲能記錄的範圍' }
   if (until < now) return { ok: false, reason: backwards(ctx, until, now, fromNarration) }
   return { ok: true, until }
 }
@@ -91,18 +93,15 @@ export const timeModule: GameModule = {
       tier: 1,
       label: '等待',
       description: '花一段時間做某件事、等待或休息',
-      params: { minutes: `分鐘數（1–${WAIT_MAX}）`, activity: '做什麼' },
+      params: { minutes: WAIT_MINUTES_HINT, activity: '做什麼' },
       // 寫正文之前由引擎決定花多久；萃取送來時改用 advance_time 照正文記錄
       judged: true,
       recordAs: (cmd) => ({ ...cmd, type: 'advance_time', params: { minutes: cmd.params.minutes } }),
-      validate(_ctx, cmd) {
+      // 只做結構檢查：看得懂、是正的（時間只會前進）、推進後不超出 GAME_TIME_MAX。一次等多久不設上限（ADR 0021）
+      validate(ctx, cmd) {
         const m = Math.round(Number(cmd.params.minutes))
         if (!Number.isFinite(m) || m < 1) return { ok: false, severity: 'reject', reason: '時間無效' }
-        return { ok: true }
-      },
-      plausibility(_ctx, cmd) {
-        const m = Math.round(Number(cmd.params.minutes))
-        if (m > WAIT_MAX) return { ok: false, severity: 'clamp', reason: `一次最多 ${WAIT_MAX} 分鐘`, fixed: { ...cmd, params: { ...cmd.params, minutes: WAIT_MAX } } }
+        if (!isGameTime(ctx.state.time + m)) return { ok: false, severity: 'reject', reason: '時間超出遊戲能記錄的範圍' }
         return { ok: true }
       },
       resolve(ctx, cmd, out) {

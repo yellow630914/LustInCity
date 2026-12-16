@@ -1,6 +1,6 @@
 // 測試用的模組（測試基礎建設，dev/test-harness.md）：用到 kernel 每一個掛點的最小模組。
 // engine 的測試與 ui 的 e2e 測試模式共用；不在任何 WorldDefinition 裡，正式遊戲不會載入。
-// 寫新模組時可以照抄：事件定義（摘要、圖示、撤銷）、L1 / L2 指令、驗證與夾值、主角的重大決定（confirm）與拒絕的後果、
+// 寫新模組時可以照抄：事件定義（摘要、圖示、撤銷）、L1 / L2 指令、驗證與值域的夾值、主角的重大決定（confirm）與拒絕的後果、
 // 判定類的行動（judged：擲骰，萃取不能用）、亂數（擲骰的結果寫進事件 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢、
 // 地點動作的按鈕（actions，ADR 0013）。
 // 另外兩個不在 FIXTURE_MODULES 的範例：事件訂閱與後續指令（scheduleFixture，ADR 0012）、場景模式（sceneFixture，ADR 0014）。
@@ -85,15 +85,18 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
       },
     },
     {
+      // AI 的輸出照記，不限制「一次變多少」（ADR 0019、0021）：
+      // - 一次變多少是故事上的判斷，寫在參數說明（提示詞），意圖解析與萃取都看得到；
+      // - 精力的值域 0–100 是模組的規則（結構），在 resolve 夾好，事件記實際的變化量（撤銷時反向才精確）；
+      // - validate 只擋看不懂的數字。
       type: 'modify_energy',
       tier: 2,
       label: '精力變化',
       description: '正文中精力明顯變化時記下',
-      params: { delta: '變化量（-30～30）' },
+      params: { delta: '變化量（正數恢復、負數消耗，照正文的程度估計，一般一次在 ±30 以內）' },
       validate(_ctx, cmd) {
         const d = Number(cmd.params.delta)
         if (!Number.isFinite(d)) return { ok: false, severity: 'reject', reason: '數值無效' }
-        if (Math.abs(d) > 30) return { ok: false, severity: 'clamp', reason: '超出單次上限', fixed: { ...cmd, params: { delta: Math.sign(d) * 30 } } }
         return { ok: true }
       },
       resolve(ctx, cmd) {

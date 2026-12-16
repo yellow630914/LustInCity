@@ -10,7 +10,7 @@
 // - 敘事為核心（P9）：項目只留介面與規則用得到的欄位（標題、時間、地點、提醒）；和誰、為什麼寫在標題裡，交給 AI。
 
 import type { GameModule, GameTime, LocationDef, ModuleContext } from '../../kernel'
-import { calendarDate, dayNumberOf, dayStart, echo, formatDay, formatDuration, formatWorldTime, GAME_TIME_MAX, hasDates, MINUTES_PER_DAY, parseClock, parseDayRef, weekdayNames } from '../../kernel'
+import { calendarDate, dayNumberOf, dayStart, echo, formatDay, formatDuration, formatWorldTime, GAME_TIME_MAX, hasDates, isGameTime, MINUTES_PER_DAY, parseClock, parseDayRef, weekdayNames } from '../../kernel'
 
 /** 舊的匯入路徑（時刻的解析搬到 world/calendar.ts，萃取的時間同步也用） */
 export { parseClock }
@@ -43,12 +43,15 @@ export interface CalendarState {
 }
 
 export const DEFAULT_ENTRY_MINUTES = 60
-export const MIN_ENTRY_MINUTES = 5
-/** 一個項目最長一週 */
-export const MAX_ENTRY_MINUTES = 7 * MINUTES_PER_DAY
 export const DEFAULT_REMIND_MINUTES = 30
-export const MAX_REMIND_MINUTES = MINUTES_PER_DAY
-export const TITLE_MAX = 40
+/**
+ * 一個項目多長、提前多久提醒、標題寫多短：寫在 add_calendar_entry 的參數說明（提示詞），程式不設故事上的上限（ADR 0021）。
+ * 程式只做結構檢查：長度至少 1 分鐘（結束晚於開始）、提醒不晚於開始（不是負的）、開始與結束都在遊戲能記錄的時間之內
+ */
+export const ENTRY_MINUTES_HINT = `預計多久（分鐘，可省略，預設 ${DEFAULT_ENTRY_MINUTES}，一般在 5 分鐘到 7 天之間）`
+export const REMIND_MINUTES_HINT = `提前幾分鐘提醒（可省略，預設 ${DEFAULT_REMIND_MINUTES}，一般不超過一天）`
+/** 標題的長度安全網：只擋失控的超長輸出；要寫短寫在參數說明（ADR 0021） */
+export const TITLE_MAX = 100
 /** 給正文的行程：多久之內開始的 */
 export const NARRATION_WINDOW = 2 * MINUTES_PER_DAY
 /** 給意圖解析與萃取的日期對照：往後幾天 */
@@ -62,6 +65,8 @@ const entriesOf = (ctx: ModuleContext) => ctx.slice<CalendarState>(CALENDAR_ID)?
 const entryOf = (p: Record<string, unknown>) => p.entry as CalendarEntry
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '')
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v))
+/** 以字元計的截斷（不會切壞代理對） */
+const clipChars = (t: string, n: number) => ([...t].length > n ? [...t].slice(0, n).join('') : t)
 const pad = (n: number) => String(n).padStart(2, '0')
 const clock = (t: GameTime) => `${pad(Math.floor((t % MINUTES_PER_DAY) / 60))}:${pad(t % 60)}`
 
@@ -117,7 +122,7 @@ const parseDay = (ctx: ModuleContext, v: unknown, minuteOfDay: number) => parseD
 function normalize(ctx: ModuleContext, p: Record<string, unknown>, by?: string): { ok: true; params: EntryParams } | { ok: false; reason: string } {
   const raw = str(p.title)
   if (!raw) return { ok: false, reason: '缺少要做的事' }
-  const title = raw.length > TITLE_MAX ? raw.slice(0, TITLE_MAX) : raw
+  const title = clipChars(raw, TITLE_MAX)
   let start: number
   if (typeof p.start === 'number' && Number.isFinite(p.start)) start = Math.round(p.start)
   else {
@@ -131,9 +136,12 @@ function normalize(ctx: ModuleContext, p: Record<string, unknown>, by?: string):
     start = dayStart(day) + minute
   }
   // 結構檢查：開始時間要是遊戲能記錄的時間（BND-1）
-  if (!Number.isSafeInteger(start) || start > GAME_TIME_MAX) return { ok: false, reason: '開始時間超出遊戲能記錄的範圍' }
+  if (!isGameTime(start)) return { ok: false, reason: '開始時間超出遊戲能記錄的範圍' }
   if (start < ctx.state.time) return { ok: false, reason: `${formatWorldTime(ctx.world.calendar, start)} 已經過了` }
   const num = (v: unknown, d: number) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.round(Number(v)) : d)
+  // 值域（結構）：長度至少 1 分鐘（結束晚於開始）、結束不溢位；提醒不是負的（不晚於開始）、分鐘數不超過 GAME_TIME_MAX。多長、提前多久是提示詞的事（ADR 0021）
+  const minutes = Math.max(1, num(p.minutes, DEFAULT_ENTRY_MINUTES))
+  if (!isGameTime(start + minutes)) return { ok: false, reason: '結束時間超出遊戲能記錄的範圍' }
   const ref = str(p.location)
   const loc = ref ? (ctx.query<LocationDef>('core.space.find', ref)?.id ?? ref) : ''
   return {
@@ -141,8 +149,8 @@ function normalize(ctx: ModuleContext, p: Record<string, unknown>, by?: string):
     params: {
       title,
       start,
-      minutes: clamp(num(p.minutes, DEFAULT_ENTRY_MINUTES), MIN_ENTRY_MINUTES, MAX_ENTRY_MINUTES),
-      remind: clamp(num(p.remind, DEFAULT_REMIND_MINUTES), 0, MAX_REMIND_MINUTES),
+      minutes,
+      remind: clamp(num(p.remind, DEFAULT_REMIND_MINUTES), 0, GAME_TIME_MAX),
       ...(loc ? { location: loc } : {}),
       ...(by && str(p.ref) ? { ref: str(p.ref) } : {}),
     },
@@ -223,12 +231,12 @@ export const calendarModule: GameModule<CalendarState> = {
       label: '記進行事曆',
       description: '把之後某個時間要做的事記進行事曆（約定、預約、排班）',
       params: {
-        title: '要做的事，含和誰、做什麼（例：和小魚在車站見面）',
+        title: '要做的事，一句簡短的話，含和誰、做什麼（例：和小魚在車站見面）',
         day: '第幾天（照「日期與行程」的日期對照）',
         time: '開始時間 HH:MM（24 小時制）',
-        minutes: `預計多久（分鐘，可省略，預設 ${DEFAULT_ENTRY_MINUTES}）`,
+        minutes: ENTRY_MINUTES_HINT,
         location: '地點 id 或名稱（可省略）',
-        remind: `提前幾分鐘提醒（可省略，預設 ${DEFAULT_REMIND_MINUTES}）`,
+        remind: REMIND_MINUTES_HINT,
       },
       validate(ctx, cmd) {
         const r = normalize(ctx, cmd.params, cmd.by)

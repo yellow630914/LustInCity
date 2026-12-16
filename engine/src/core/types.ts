@@ -14,6 +14,11 @@ export const MINUTES_PER_DAY = 24 * 60
  */
 export const GAME_TIME_MAX = 2 ** 50
 
+/** 遊戲能記錄的時間（結構檢查）：安全整數、絕對值不超過 GAME_TIME_MAX。推進時間、行程的開始與結束、移動的路程都用它擋溢位 */
+export function isGameTime(t: number): boolean {
+  return Number.isSafeInteger(t) && Math.abs(t) <= GAME_TIME_MAX
+}
+
 export function formatGameTime(t: GameTime): string {
   const day = Math.floor(t / MINUTES_PER_DAY) + 1
   const m = ((t % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY

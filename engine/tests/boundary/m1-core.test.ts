@@ -14,13 +14,12 @@ import { AiRouter, defaultAiConfig } from '../../src/ai/router'
 import type { ChatRequest, Provider } from '../../src/ai/types'
 import type { Command, GameEvent } from '../../src/core/types'
 import { adultAge, checkAge, MIN_AGE } from '../../src/core/validate'
-import { formatWorldTime, MINUTES_PER_DAY, parseClock, type LocationDef } from '../../src/kernel'
-import { ALIAS_MAX } from '../../src/kernel/entities'
-import { CALENDAR_ID, MAX_ENTRY_MINUTES, MAX_REMIND_MINUTES, MIN_ENTRY_MINUTES, TITLE_MAX, type CalendarState } from '../../src/modules/core/calendar'
+import { formatWorldTime, GAME_TIME_MAX, MINUTES_PER_DAY, parseClock, type LocationDef } from '../../src/kernel'
+import { CALENDAR_ID, TITLE_MAX, type CalendarState } from '../../src/modules/core/calendar'
 import { NPC_DESC_MAX, NPC_NAME_MAX } from '../../src/modules/core/people'
-import { PLACE_DESC_MAX, PLACE_MINUTES_MAX, PLACE_NAME_MAX } from '../../src/modules/core/space'
-import { WAIT_MAX } from '../../src/modules/core/time'
+import { PLACE_DESC_MAX, PLACE_NAME_MAX } from '../../src/modules/core/space'
 import { RECORD_MAX } from '../../src/pipeline/bookkeep'
+import { EXTRACT_TEXT_MAX } from '../../src/pipeline/extract'
 import { resolveCommands } from '../../src/pipeline/resolve'
 import { moduleCtx, type Session } from '../../src/pipeline/session'
 import { allEvents } from '../../src/pipeline/timeline'
@@ -79,19 +78,20 @@ function withProvider(p: Provider) {
 // 邊界表（每一列一個 describe；出處寫在名稱上）
 // ============================================================================================
 
-describe('B1 一次等待的上限 WAIT_MAX = 720（01 §3.4 合理性：一次等待超過上限 → clamp；寫正文之前才檢查）', () => {
-  const cases: [unknown, number | 'reject'][] = [
+describe('B1 一次等待（01 §3.4；ADR 0021：一次等多久寫在提示詞，程式只擋看不懂、不是正的、超出遊戲能記錄的時間）', () => {
+  const cases: [unknown, number | 'reject' | 'overflow'][] = [
     [0, 'reject'], // 零
     [-1, 'reject'], // 下限−1（下限是 1）
     [0.49, 'reject'], // 四捨五入成 0
     [0.5, 1],
     [1, 1], // 下限
-    [719, 719],
-    [720, 720], // 上限
-    [720.4, 720],
-    [720.5, 720], // 四捨五入成 721 → 夾值
-    [721, 720], // 上限+1
-    [1e9, 720], // 極大
+    [720, 720], // 舊的上限：照記
+    [721, 721], // 舊的上限+1：不擋
+    [3000, 3000],
+    [7 * MINUTES_PER_DAY, 7 * MINUTES_PER_DAY],
+    [1e9, 1e9], // 極大：只要還在遊戲能記錄的時間之內就照記
+    [GAME_TIME_MAX, 'overflow'], // 推進之後超出 GAME_TIME_MAX（結構）
+    [1e300, 'overflow'],
     ['30', 30],
     ['30分鐘', 'reject'], // 型別錯（帶單位）
     ['', 'reject'], // 空
@@ -103,8 +103,8 @@ describe('B1 一次等待的上限 WAIT_MAX = 720（01 §3.4 合理性：一次�
       const { session: s } = testSession({})
       const t = s.state.time
       const r = run1(s, cmd('wait', { minutes }, 'intent'))
-      if (want === 'reject') {
-        expect(r.rejected).toEqual(['等待：時間無效'])
+      if (want === 'reject' || want === 'overflow') {
+        expect(r.rejected).toEqual([want === 'reject' ? '等待：時間無效' : '等待：時間超出遊戲能記錄的範圍'])
         expect(s.state.time).toBe(t)
       } else {
         expect(r.rejected).toEqual([])
@@ -115,17 +115,22 @@ describe('B1 一次等待的上限 WAIT_MAX = 720（01 §3.4 合理性：一次�
     })
   }
 
-  it('萃取送 wait：照正文記成時間推進，不受上限（721、3000、一週）；介面送的也照樣夾值', () => {
-    for (const m of [WAIT_MAX + 1, 3000, 7 * MINUTES_PER_DAY]) {
-      const { session: s } = testSession({})
-      const t = s.state.time
-      expect(run1(s, cmd('wait', { minutes: m })).rejected).toEqual([])
-      expect(s.state.time - t).toBe(m)
-    }
+  it('萃取、介面送的 wait 也不設上限（721、3000、一週）；萃取的照正文記成時間推進', () => {
+    for (const source of ['extraction', 'ui'] as const)
+      for (const m of [721, 3000, 7 * MINUTES_PER_DAY]) {
+        const { session: s } = testSession({})
+        const t = s.state.time
+        expect(run1(s, cmd('wait', { minutes: m }, source)).rejected).toEqual([])
+        expect(s.state.time - t).toBe(m)
+        expect(s.state.events.some((e) => e.type === 'time_advanced' && e.source === source)).toBe(true)
+      }
+  })
+
+  it('一次等多久寫在 wait 的參數說明（意圖解析看得到）；程式裡沒有合理性的上限', () => {
     const { session: s } = testSession({})
-    const t = s.state.time
-    run1(s, cmd('wait', { minutes: 5000 }, 'ui'))
-    expect(s.state.time - t).toBe(WAIT_MAX)
+    const desc = s.kernel.describe('intent')
+    expect(desc).toMatch(/- wait：[^\n]*一般一次在 12 小時以內/)
+    expect(s.kernel.command('wait')?.plausibility).toBeUndefined()
   })
 })
 
@@ -195,7 +200,7 @@ describe('B2 年齡 MIN_AGE = 18（16 §1、01 §3.4；INV-1）', () => {
   })
 })
 
-describe('B3 L3 實體的文字與數字欄位（ADR 0009；01 §3.4 結構：數值夾在範圍內）', () => {
+describe('B3 L3 實體的文字與數字欄位（ADR 0009；ADR 0021：文字的上限是安全網、數字只夾在值域）', () => {
   const ctxOf = (s: Session) => moduleCtx(s)
   it(`人物名字 ${NPC_NAME_MAX} 字收、${NPC_NAME_MAX + 1} 字截斷；描述 ${NPC_DESC_MAX} / ${NPC_DESC_MAX + 1}；名字空白拒絕`, () => {
     const { session: s } = testSession({})
@@ -211,19 +216,28 @@ describe('B3 L3 實體的文字與數字欄位（ADR 0009；01 §3.4 結構：�
     expect([...String(ok({ name: '甲', age: 20, description: 'd'.repeat(NPC_DESC_MAX) }).fields.description)].length).toBe(NPC_DESC_MAX)
     expect([...String(ok({ name: '甲', age: 20, description: 'd'.repeat(NPC_DESC_MAX + 1) }).fields.description)].length).toBe(NPC_DESC_MAX)
     for (const blank of ['', '   ', '\n', null, undefined]) expect(c.entities.check('npc', { name: blank, age: 20 }).ok, String(blank)).toBe(false)
-    // 別名：最多 ALIAS_MAX 個
-    expect(ok({ name: '甲', age: 20, aliases: Array.from({ length: ALIAS_MAX + 5 }, (_, i) => `稱呼${i}`) }).aliases.length).toBe(ALIAS_MAX)
+    // 別名的個數不設上限（ADR 0021）；單字的別名不算（ALIAS_MIN，辨識的正確性）
+    expect(ok({ name: '甲', age: 20, aliases: Array.from({ length: 50 }, (_, i) => `稱呼${i}`) }).aliases.length).toBe(50)
+    expect(ok({ name: '甲', age: 20, aliases: ['她', '哥', '阿甲'] }).aliases).toEqual(['阿甲'])
   })
 
-  it(`地點名稱 ${PLACE_NAME_MAX} / ${PLACE_NAME_MAX + 1}、描述 ${PLACE_DESC_MAX} / ${PLACE_DESC_MAX + 1}；路程夾在 1–${PLACE_MINUTES_MAX}`, () => {
+  it('安全網放寬了（ADR 0021）：舊的上限（名字 20、描述 120；地點 30、80）以上照收', () => {
+    expect([NPC_NAME_MAX, NPC_DESC_MAX, PLACE_NAME_MAX, PLACE_DESC_MAX]).toEqual([40, 600, 60, 400])
+    const { session: s } = testSession({})
+    const r = moduleCtx(s).entities.check('npc', { name: '名'.repeat(21), age: 20, description: 'd'.repeat(121) })
+    expect(r.ok && [[...r.draft.name].length, String(r.draft.fields.description).length]).toEqual([21, 121])
+  })
+
+  it(`地點名稱 ${PLACE_NAME_MAX} / ${PLACE_NAME_MAX + 1}、描述 ${PLACE_DESC_MAX} / ${PLACE_DESC_MAX + 1}；路程只夾在值域（至少 1 分鐘、不超過遊戲能記錄的時間），不設故事上的上限`, () => {
     const cases: [unknown, number | undefined][] = [
-      [0, 1], // 零 → 下限
+      [0, 1], // 零 → 下限（移動一定讓時間前進）
       [-5, 1],
       [0.4, 1],
       [1, 1],
-      [PLACE_MINUTES_MAX, PLACE_MINUTES_MAX],
-      [PLACE_MINUTES_MAX + 1, PLACE_MINUTES_MAX],
-      [1e9, PLACE_MINUTES_MAX],
+      [240, 240], // 舊的上限：照記
+      [241, 241], // 舊的上限+1：不擋
+      [1e9, 1e9],
+      [1e300, GAME_TIME_MAX], // 值域：不超過遊戲能記錄的時間
       ['abc', undefined], // 看不懂：選填，略過（沒有連結）
       [undefined, undefined],
     ]
@@ -253,15 +267,15 @@ describe('B4 行事曆項目（06 §7、ADR 0006；INV-19）', () => {
   const entries = (s: Session) => (s.state.modules[CALENDAR_ID] as CalendarState).entries
   const add = (s: Session, p: Record<string, unknown>) => run1(s, cmd('add_calendar_entry', { title: '和小魚見面', day: '明天', time: '20:00', ...p }))
 
-  it(`長度夾在 ${MIN_ENTRY_MINUTES}–${MAX_ENTRY_MINUTES} 分鐘（下限−1、下限、上限、上限+1、零、負、看不懂 → 預設 60）`, () => {
+  it('長度不設故事上的上限（ADR 0021）：至少 1 分鐘（結束晚於開始）；看不懂 → 預設 60；結束超出遊戲能記錄的時間 → 拒絕', () => {
     const cases: [unknown, number][] = [
-      [MIN_ENTRY_MINUTES - 1, MIN_ENTRY_MINUTES],
-      [MIN_ENTRY_MINUTES, MIN_ENTRY_MINUTES],
-      [0, MIN_ENTRY_MINUTES],
-      [-30, MIN_ENTRY_MINUTES],
-      [MAX_ENTRY_MINUTES, MAX_ENTRY_MINUTES],
-      [MAX_ENTRY_MINUTES + 1, MAX_ENTRY_MINUTES],
-      [1e12, MAX_ENTRY_MINUTES],
+      [4, 4], // 舊的下限−1：照記
+      [1, 1],
+      [0, 1], // 值域：至少 1 分鐘
+      [-30, 1],
+      [7 * MINUTES_PER_DAY, 7 * MINUTES_PER_DAY],
+      [7 * MINUTES_PER_DAY + 1, 7 * MINUTES_PER_DAY + 1], // 舊的上限+1：照記
+      [1e12, 1e12],
       ['abc', 60],
       [null, 60],
       ['', 60],
@@ -272,14 +286,18 @@ describe('B4 行事曆項目（06 §7、ADR 0006；INV-19）', () => {
       const e = entries(s)[0]!
       expect(e.end - e.start, String(minutes)).toBe(want)
     }
+    const { session: s } = testSession({})
+    expect(add(s, { minutes: GAME_TIME_MAX }).rejected).toEqual(['記進行事曆：結束時間超出遊戲能記錄的範圍'])
+    expect(entries(s)).toEqual([])
   })
 
-  it(`提醒夾在 0–${MAX_REMIND_MINUTES} 分鐘`, () => {
+  it('提醒不設故事上的上限（ADR 0021）：不是負的（不晚於開始）；比現在還早的提醒時間 → 加入時就算提醒過', () => {
     const cases: [unknown, number][] = [
       [-1, 0],
       [0, 0],
-      [MAX_REMIND_MINUTES, MAX_REMIND_MINUTES],
-      [MAX_REMIND_MINUTES + 1, MAX_REMIND_MINUTES],
+      [MINUTES_PER_DAY, MINUTES_PER_DAY],
+      [MINUTES_PER_DAY + 1, MINUTES_PER_DAY + 1], // 舊的上限+1：照記
+      [1e300, GAME_TIME_MAX], // 值域
       [undefined, 30],
     ]
     for (const [remind, want] of cases) {
@@ -287,10 +305,22 @@ describe('B4 行事曆項目（06 §7、ADR 0006；INV-19）', () => {
       add(s, { remind })
       const e = entries(s)[0]!
       expect(e.start - e.remindAt, String(remind)).toBe(want)
+      expect(e.reminded, String(remind)).toBe(e.remindAt <= s.state.time)
     }
   })
 
-  it(`標題 ${TITLE_MAX} 字收、${TITLE_MAX + 1} 字截斷；空白拒絕`, () => {
+  it('長度與提醒怎麼估寫在 add_calendar_entry 的參數說明（意圖解析與萃取都看得到）', () => {
+    const { session: s } = testSession({})
+    for (const src of ['intent', 'extraction'] as const) {
+      const line = s.kernel.describe(src).split('\n').find((l) => l.startsWith('- add_calendar_entry：'))!
+      expect(line).toContain('一般在 5 分鐘到 7 天之間')
+      expect(line).toContain('一般不超過一天')
+      expect(line).toContain('一句簡短的話')
+    }
+  })
+
+  it(`標題 ${TITLE_MAX} 字收、${TITLE_MAX + 1} 字截斷（安全網）；空白拒絕`, () => {
+    expect(TITLE_MAX).toBe(100)
     const { session: s } = testSession({})
     add(s, { title: '約'.repeat(TITLE_MAX) })
     add(s, { title: '會'.repeat(TITLE_MAX + 1), time: '21:00' })
@@ -371,16 +401,25 @@ describe('B5 萃取記錄時間（01 §4.2：不設上限、不能倒退；INV-4
   })
 })
 
-describe('B6 回合紀要的長度（02 §2.2.1：narrativeLine ≤ 60、text ≤ 120；事實一條 ≤ 40）', () => {
-  it('超長的 narrativeLine、事實、地點與人物：都截在上限', async () => {
+describe('B6 回合紀要的長度（02 §2.2.1：text ≤ 120；narrativeLine ≤ 60、事實一條 ≤ 40 寫在提示詞 E3，程式的安全網 200，ADR 0021）', () => {
+  it('超長的 narrativeLine、事實、地點與人物：一句話與事實截在安全網（舊的 60 / 40 以上照收）；紀要的文字照樣 ≤ 120', async () => {
+    expect(EXTRACT_TEXT_MAX).toBe(200)
     const longPeople = Array.from({ length: 8 }, (_, i) => ({ new: true, name: `很長很長的名字第${i}位`, age: 30, role: 'present' }))
-    const ex = j({ narrativeLine: '句'.repeat(200), facts: ['事'.repeat(100), '實'.repeat(41), '剛'.repeat(40)], characters: longPeople, scene: { location: '地'.repeat(50) } })
+    const ex = j({ narrativeLine: '句'.repeat(300), facts: ['事'.repeat(250), '實'.repeat(201), '剛'.repeat(200), '短'.repeat(41)], characters: longPeople, scene: { location: '地'.repeat(50) } })
     const { session: s } = testSession({ intent: NONE, narration: NAR, extraction: ex })
     const r = await runTurn(s, '看看')
-    expect(r.record.narrativeLine.length).toBe(60)
-    expect(r.record.facts.map((f) => f.length)).toEqual([40, 40, 40])
+    expect(r.record.narrativeLine.length).toBe(EXTRACT_TEXT_MAX)
+    expect(r.record.facts.map((f) => f.length)).toEqual([EXTRACT_TEXT_MAX, EXTRACT_TEXT_MAX, EXTRACT_TEXT_MAX, 41])
     expect(r.record.text.length).toBeLessThanOrEqual(RECORD_MAX)
     expect(r.record.text.endsWith('…')).toBe(true)
+  })
+
+  it('要寫短寫在提示詞：E3（一句話 ≤ 60、事實與筆記 ≤ 40）與萃取各段的格式說明', async () => {
+    const { session: s } = testSession({ intent: NONE, narration: NAR, extraction: '{}' })
+    const r = await runTurn(s, '看看')
+    const p = r.prompts.extraction!
+    expect(p.system).toContain('narrativeLine 不超過 60 字；每條 fact 與 note 不超過 40 字。')
+    for (const line of ['"note": "新得知的事（一句話）"', '事實（每條一句話）', '"description": "外貌與身分（一兩句）"']) expect(p.user).toContain(line)
   })
 
   it('空的萃取（{}）：紀要只有時間與地點', async () => {
@@ -392,15 +431,16 @@ describe('B6 回合紀要的長度（02 §2.2.1：narrativeLine ≤ 60、text �
   })
 })
 
-describe('B7 數值的夾值（01 §3.4：超出 schema 的 min / max → clamp；測試模組的精力 0–100、單次 ±30）', () => {
+describe('B7 數值的夾值（01 §3.4：只夾在欄位本身的值域；測試模組的精力 0–100。一次變多少寫在參數說明，不擋，ADR 0021）', () => {
+  // 起點 50：一次變化不設上限，只有精力本身夾在 0–100
   const cases: [unknown, number | 'reject'][] = [
     [30, 30],
-    [31, 30],
+    [31, 31], // 舊的單次上限+1：照記
     [-30, -30],
-    [-31, -30],
+    [-31, -31],
     [0, 0],
-    [1e9, 30],
-    [-1e9, -30],
+    [1e9, 50], // 撞到值域的上限 100
+    [-1e9, -50], // 撞到值域的下限 0
     ['5', 5],
     ['abc', 'reject'],
     [null, 0], // Number(null) = 0：數值 0，不拒絕
@@ -422,6 +462,11 @@ describe('B7 數值的夾值（01 §3.4：超出 schema 的 min / max → clamp�
       }
     })
   }
+  it('一次變多少寫在 modify_energy 的參數說明（意圖解析與萃取都看得到）', () => {
+    const { session: s } = testSession({}, [energyFixture])
+    for (const src of ['intent', 'extraction'] as const) expect(s.kernel.describe(src)).toMatch(/- modify_energy：[^\n]*一般一次在 ±30 以內/)
+  })
+
   it('精力撞到上限 100 與下限 0：夾住，事件記的是實際變化量（撤銷可以精確還原）', () => {
     const { session: s } = testSession({}, [energyFixture])
     for (let i = 0; i < 5; i++) run1(s, cmd('modify_energy', { delta: 30 }))
@@ -467,10 +512,11 @@ describe('C 對抗性的 AI 回應', () => {
     expect(s.state.locationId).toBe(before.locationId)
   })
 
-  it('意圖解析：wait 超過上限 → 夾到 720；萃取再寫「過了三天」照記（寫正文之後不設上限）', async () => {
+  it('意圖解析：wait 100000 分鐘照判定推進（不設上限，ADR 0021）；萃取再寫「過了三天」照記', async () => {
     const { s, r, before } = await turn({ intent: j({ commands: [{ type: 'wait', params: { minutes: 100000 } }] }), extraction: j({ scene: { minutes: 3 * MINUTES_PER_DAY } }) })
-    expect(r.brief.time - before.time).toBe(WAIT_MAX)
-    expect(r.brief.facts).toContain(`過了 ${WAIT_MAX} 分鐘`)
+    expect(r.rejected).toEqual([])
+    expect(r.brief.time - before.time).toBe(100000)
+    expect(r.brief.facts).toContain('過了 100000 分鐘')
     // 經過的分鐘數從判定摘要的時間（正文開始）算起
     expect(s.state.time - r.brief.time).toBe(3 * MINUTES_PER_DAY)
   })
@@ -533,11 +579,11 @@ describe('C 對抗性的 AI 回應', () => {
     expect(s.state.time - r.brief.time).toBe(3000)
   })
 
-  it('萃取：數值超出上限 → 夾值；缺欄位、看不懂 → 「沒有記錄」', async () => {
+  it('萃取：一次變化超過舊的上限 → 照記（只夾在值域）；缺欄位、看不懂 → 「沒有記錄」', async () => {
     const { s, r } = await turn({ extraction: j({ commands: [{ type: 'modify_energy', params: { delta: -31 } }, { type: 'modify_energy', params: { delta: 'abc' } }, { type: 'modify_energy', params: {} }, { type: 'modify_energy' }] }) })
     expect(r.rejected).toEqual(['精力變化：數值無效', '精力變化：數值無效', '精力變化：數值無效'])
-    expect(r.changes.filter((c) => c.kind === 'change').map((c) => c.text)).toEqual(['精力 -30'])
-    expect(energy(s)).toBe(50)
+    expect(r.changes.filter((c) => c.kind === 'change').map((c) => c.text)).toEqual(['精力 -31'])
+    expect(energy(s)).toBe(49)
   })
 
   it('正文：空字串、只有空白、只有會被剝除的尾巴 → 這一輪失敗，狀態完全還原（INV-8）', async () => {

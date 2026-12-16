@@ -1,7 +1,7 @@
 // 萃取（01 章 §4 第五步、ADR 0007）：照正文記錄這一輪的結果。
 //
 // 正文寫出來就是結果：合理性在寫正文之前（意圖解析與判定）就決定了，萃取不做合理性審查，只做結構檢查
-// （格式、對象存在或照正文新建、時間不倒退、數值夾在範圍內、年齡）。唯一的例外是主角的重大決定（玩家自主權）：
+// （格式、對象存在或照正文新建、時間不倒退、數值夾在欄位的值域、年齡）。唯一的例外是主角的重大決定（玩家自主權）：
 // 正文替主角做了、玩家沒有下令的，不記錄，標在本輪變化（ADR 0008）。
 //
 // 萃取分三段，各有自己的提示與解析（ExtractionSegment）：
@@ -122,7 +122,15 @@ export interface ExtractionSegment {
 export type ExtractionMode = 'combined' | 'split'
 
 const ROLES: CharacterTag['role'][] = ['present', 'mentioned', 'remote']
-const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n) : t)
+
+/**
+ * 萃取的文字欄位（一句話摘要、事實、人物筆記、重大決定）的長度安全網（ADR 0021）：只擋失控的超長輸出。
+ * 要寫多短寫在提示詞（預設提示詞組的 E3「簡短」、各段的格式說明），不是故事上的限制
+ */
+export const EXTRACT_TEXT_MAX = 200
+
+/** 以字元計的截斷（不會切壞代理對） */
+const clip = (t: string, n: number) => ([...t].length > n ? [...t].slice(0, n).join('') : t)
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '')
 const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x)
 const isText = (x: unknown) => typeof x === 'string' || typeof x === 'number'
@@ -260,11 +268,11 @@ export const peopleSegment: ExtractionSegment = {
       // WB-2：在場以正文結束時為準
       'present 以正文結束時在主角身邊的人為準；正文中途離開的人寫 mentioned。',
       // 年齡怎麼寫在規則裡（E2），這裡只給格式（P-10）
-      '名單上沒有、有名字、之後可能再見到的人：{"new": true, "name": "正文裡的名字", "age": 25, "description": "外貌與身分", "role": "present|mentioned|remote", "aliases": []}。和名單上的人同名、但正文明白寫出不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
+      '名單上沒有、有名字、之後可能再見到的人：{"new": true, "name": "正文裡的名字", "age": 25, "description": "外貌與身分（一兩句）", "role": "present|mentioned|remote", "aliases": []}。和名單上的人同名、但正文明白寫出不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
       `主角（${PROTAGONIST_ID}）不是角色，不必列出；只有正文對主角用了名單上沒有的稱呼時，寫一筆 {"id": "${PROTAGONIST_ID}", "aliases": ["稱呼"]}。`,
       // BND-9（ADR 0019）：記帳時也會擋（名單上的人的名字或稱呼不記成主角的稱呼），這裡先用提示詞說清楚
       '主角的 aliases 只放正文用來叫主角的稱呼；名單上每個人的名字與稱呼都屬於那個人，寫在那個人的那一筆。',
-      '"npcNotes": [{"id": "名單上的 id", "note": "新得知的事"}]：新的人寫 "name"。',
+      '"npcNotes": [{"id": "名單上的 id", "note": "新得知的事（一句話）"}]：新的人寫 "name"。',
       ...hintLines(s, 'people'),
     ].join('\n')
   },
@@ -295,7 +303,7 @@ export const peopleSegment: ExtractionSegment = {
     return {
       characters: list,
       npcNotes: objectsOf(j.npcNotes, '人物筆記', warnings, (x) => !!((str(x.id) || str(x.name)) && str(x.note))).map(
-        (x): NpcNote => ({ ...(str(x.id) ? { id: str(x.id) } : {}), ...(str(x.name) ? { name: str(x.name) } : {}), note: clip(str(x.note), 40) }),
+        (x): NpcNote => ({ ...(str(x.id) ? { id: str(x.id) } : {}), ...(str(x.name) ? { name: str(x.name) } : {}), note: clip(str(x.note), EXTRACT_TEXT_MAX) }),
       ),
     }
   },
@@ -312,7 +320,7 @@ export const eventsSegment: ExtractionSegment = {
       // 之後的模組（店家、組織……）登記在這一段的實體名單
       ...knownLines(s, 'events', x.body),
       '"narrativeLine": "這一輪發生了什麼（一句話）"',
-      '"facts": ["正文中新揭露、之後需要記得的事實"]',
+      '"facts": ["正文中新揭露、之後需要記得的事實（每條一句話）"]',
       // 萃取的事實太多又瑣碎（白箱 W1 13 輪記了 58 條）：用提示詞收斂，程式不限條數（ADR 0019）
       'facts 只記之後的劇情或判定用得到的事：約定、承諾、秘密、人物的處境與打算、關係的轉折、錢或東西的去向……。當下的畫面、聲音、氣味與數字的小變化這類瑣碎的感官細節留在正文裡，不寫進 facts；這一輪沒有這樣的事就省略 facts。',
       ...(cmds
@@ -327,8 +335,8 @@ export const eventsSegment: ExtractionSegment = {
   },
   parse(s, j, warnings) {
     return {
-      narrativeLine: clip(textOf(j.narrativeLine, '一句話摘要', warnings), 60),
-      facts: textsOf(j.facts, '事實', warnings).map((f) => clip(f, 40)),
+      narrativeLine: clip(textOf(j.narrativeLine, '一句話摘要', warnings), EXTRACT_TEXT_MAX),
+      facts: textsOf(j.facts, '事實', warnings).map((f) => clip(f, EXTRACT_TEXT_MAX)),
       commands: objectsOf(j.commands, '指令', warnings, (c) => typeof c.type === 'string' && !!c.type.trim())
         .map((c, i) => ({
           id: `t${s.state.turn}.x${i + 1}`,
@@ -337,7 +345,7 @@ export const eventsSegment: ExtractionSegment = {
           source: 'extraction' as const,
           tier: s.kernel.command(String(c.type))?.tier ?? 2,
         })),
-      majorDecisions: textsOf(j.majorDecisions, '重大決定', warnings).map((d) => clip(d, 60)),
+      majorDecisions: textsOf(j.majorDecisions, '重大決定', warnings).map((d) => clip(d, EXTRACT_TEXT_MAX)),
     }
   },
 }

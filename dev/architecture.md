@@ -135,9 +135,11 @@ export const bodyModule: GameModule<BodyState> = {
   commands: [
     // label：給人看的名稱，拒絕的理由寫成「休息：……」（ADR 0007）
     { type: 'rest', tier: 1, label: '休息', description: '休息', params: {}, resolve(ctx, cmd, out) { /* ctx.emit(...)、out.facts.push(...) */ } },
-    { type: 'modify_energy', tier: 2, label: '精力變化', description: '正文中精力明顯變化', params: { delta: '-30～30' },
-      validate: (ctx, cmd) => /* 夾值：{ ok: false, severity: 'clamp', fixed } */ ({ ok: true }),
-      resolve(ctx, cmd) { /* 先算夾值後的實際變化量 */ ctx.emit('energy_changed', { delta: Number(cmd.params.delta) }) } },
+    // 一次變多少是故事上的判斷，寫在參數說明（提示詞）；程式只擋看不懂的數字、把精力夾在值域 0–100（ADR 0019、0021）
+    { type: 'modify_energy', tier: 2, label: '精力變化', description: '正文中精力明顯變化',
+      params: { delta: '變化量（正數恢復、負數消耗，照正文的程度估計，一般一次在 ±30 以內）' },
+      validate: (ctx, cmd) => (Number.isFinite(Number(cmd.params.delta)) ? { ok: true } : { ok: false, severity: 'reject', reason: '數值無效' }),
+      resolve(ctx, cmd) { /* 精力夾在 0–100，事件記實際的變化量 */ ctx.emit('energy_changed', { delta: Number(cmd.params.delta) }) } },
   ],
   ticks: [{ id: 'drain', interval: 'hour', run(ctx, span) { /* 依時間扣精力 */ } }],
   prompt: [{ id: 'body', title: '身體', placement: 'state', render: (ctx) => `精力 …` }],
@@ -152,10 +154,10 @@ export const bodyModule: GameModule<BodyState> = {
 1. **狀態只經過事件改變**：在 `resolve` / `run` 裡 `ctx.emit(type, payload)`，由自己的 reducer 改 `state.modules[id]`。不直接改 `ctx.state`。一個事件型別只能有一個擁有者。payload 建立後不可變（kernel 會凍結）：reducer 不改 payload，也不把 payload 的物件直接放進狀態（要複製，INV-12）。
 2. **指令分三層**（01 §3.3）：L1 行動介面、意圖解析、萃取都能用；L2 通用修改、L3 新實體開放給 AI（意圖解析與萃取），介面不能直接送。`sources` 可以覆寫。指令寫 `label`（給人看的名稱）。
 3. **驗證分兩種**（ADR 0007）：
-   - **結構檢查**（`validate`、一般的驗證規則）：所有來源都跑。格式、對象存在、數值夾在範圍內。回傳 `reject` / `clamp`（附 `fixed`）/ `ask_player`。
-   - **合理性檢查**（`plausibility`、驗證規則標 `plausibility: true`）：只在寫正文之前跑（意圖解析、介面），萃取略過。門禁、時段、「一次最多等 12 小時」這類規則寫在這裡。
+   - **結構檢查**（`validate`、一般的驗證規則）：所有來源都跑。格式、對象存在、數值夾在欄位本身的值域、時間不溢位（`isGameTime`）。回傳 `reject` / `clamp`（附 `fixed`）/ `ask_player`。
+   - **合理性檢查**（`plausibility`、驗證規則標 `plausibility: true`）：只在寫正文之前跑（意圖解析、介面），萃取略過。門禁、時段、到不到得了、精力夠不夠上班這類世界的規則寫在這裡（引擎的判定，不是限制 AI 的輸出）。
    - **判定類的行動**（`judged: true`）：結果在寫正文之前由引擎決定（擲骰、花多久）。萃取不能用；萃取送來時用 `recordAs` 改成照正文記錄的指令（例：`move` → `arrive`、`wait` → `advance_time`），沒有 `recordAs` 就拒絕。
-   - **AI 輸出的限制寫在提示詞，不寫成程式**（使用者 2026-12-16，ADR 0019）：意圖解析與萃取都一樣。程式只做結構檢查——格式與型別、對象存在、年齡 ≥ 18、數字溢位（`GAME_TIME_MAX`）、資料的一致（時間不倒退、同一個名字不同時指兩個人、同一件事不重複記）——不設故事上的數量、範圍、長度上限。數值夾在欄位本身的值域內（精力 0–100）是結構；一次變化的幅度（一次最多 ±30）、合理的長短（一次最多等 12 小時）是故事上的判斷。要 AI 少寫、寫短、寫在範圍內，寫進提示詞（預設提示詞組的規則、指令的參數說明、萃取各段的說明）。新加程式上的限制時，ADR 要寫明它屬於哪一種結構檢查。本節開頭範例的 `modify_energy`（一次 ±30）與上面「合理性檢查」一行的「一次最多等 12 小時」是現狀，等使用者裁決（ADR 0019 的盤點）。
+   - **AI 輸出的限制寫在提示詞，不寫成程式**（使用者 2026-12-16，ADR 0019）：意圖解析與萃取都一樣。程式只做結構檢查——格式與型別、對象存在、年齡 ≥ 18、數字溢位（`GAME_TIME_MAX`）、資料的一致（時間不倒退、同一個名字不同時指兩個人、同一件事不重複記）——不設故事上的數量、範圍、長度上限。數值夾在欄位本身的值域內（精力 0–100）是結構；一次變化的幅度（一次最多 ±30）、合理的長短（一次最多等 12 小時）是故事上的判斷。要 AI 少寫、寫短、寫在範圍內，寫進提示詞（預設提示詞組的規則、指令的參數說明、萃取各段的說明）。新加程式上的限制時，ADR 要寫明它屬於哪一種結構檢查。本節開頭範例的 `modify_energy` 就是這樣寫：一次變多少寫在參數說明，程式只把精力夾在值域。文字欄位的長度上限（`EntityField.text` 的 `max`、`EntityKind.nameMax`）是擋失控輸出的安全網，寫寬一點（預期長度的數倍）；寫短的要求寫在提示詞（ADR 0021）。
    - `reason` 是給人看的句子（會進正文的 prompt 與變化面板），不寫指令 id、來源名稱、英文欄位名。
    - 和年齡有關的理由只用正面寫法（「要 18 歲以上」），不寫反面字眼（16 章 §1.2、INV-9）。`checkAge(...).reason` 已經是正面寫法，可以直接當拒絕理由。
    - `resolve` 進行到一半才被拒絕（萃取的指令擲骰、`SceneError`）時，kernel 退回這個指令已經造成的一切，只留下被拒絕的一行（ADR 0016、INV-29）。
@@ -342,3 +344,23 @@ record_written { record }
 不設限制（使用者裁決）：新人物的年齡上限、一輪的等待合計、萃取的條數、8 位數的 day（ADR 0019 第 5 點、INV-33）。
 
 介面的工單：`dev/work/M1-rulings-ui.md`（白箱 WB-3 拿掉 `test.fail`、白箱腳本的期望在場改成新規則）。
+
+## 15. 故事性限制移到提示詞（ADR 0021）
+
+使用者裁決（2026-12-16）：程式裡的故事性限制全部移到提示詞；文字截斷保留當安全網、放寬；每輪 5 分鐘的環境時間保留。
+
+| 東西 | 檔案 | 說明 | ADR |
+|---|---|---|---|
+| `isGameTime(t)` | `core/types.ts`（kernel 公開入口也有） | 遊戲能記錄的時間：安全整數、絕對值不超過 `GAME_TIME_MAX`。推進時間、移動、行程的開始與結束都用它擋溢位 | 0018、0021 |
+| `WAIT_MINUTES_HINT` | `modules/core/time.ts` | `wait` 的參數說明（玩家說了多久就照記，沒說時估計，一般 12 小時以內）。`WAIT_MAX` 與 `wait` 的 `plausibility` 拿掉；`validate` 只擋看不懂、不是正的、推進後溢位 | 0021 |
+| `PLACE_MINUTES_HINT` | `modules/core/space.ts` | `create_location` 的路程說明（一般 1–240）。欄位只夾值域（至少 1、不超過 `GAME_TIME_MAX`）；`move` 推進後溢位就拒絕。`PLACE_MINUTES_MAX` 拿掉 | 0021 |
+| `ENTRY_MINUTES_HINT`、`REMIND_MINUTES_HINT` | `modules/core/calendar.ts` | 行程長度（一般 5 分鐘到 7 天）與提前提醒（一般不超過一天）的說明。程式：長度至少 1 分鐘、提醒不是負的、結束溢位就拒絕。`MIN_ENTRY_MINUTES`、`MAX_ENTRY_MINUTES`、`MAX_REMIND_MINUTES` 拿掉 | 0006、0021 |
+| `modify_energy`（`energyFixture`） | `testing/fixtures.ts` | 新模組的範本：只夾值域 0–100，一次變多少寫在參數說明 | 0021 |
+| `ALIAS_MIN`（保留）、`ALIAS_MAX`（拿掉） | `kernel/entities.ts` | 單字的別名不記是辨識的正確性（結構）；別名的個數不設上限 | 0009、0021 |
+| `EntityField.list.max` | `kernel/types.ts` | 改成選填（項數是故事上的判斷，通常不寫） | 0021 |
+| `EXTRACT_TEXT_MAX`（200） | `pipeline/extract.ts` | 事實、人物筆記、一句話摘要、重大決定的安全網（原本 40／40／60／60）；E3 與各段的格式說明要求簡短 | 0021 |
+| `NPC_NAME_MAX` 40、`NPC_DESC_MAX` 600、`PLACE_NAME_MAX` 60、`PLACE_DESC_MAX` 400、`TITLE_MAX` 100 | `modules/core/people.ts`、`space.ts`、`calendar.ts` | 名字與描述、行程標題的安全網（原本 20、120、30、80、40）；截斷以字元計 | 0021 |
+| `AMBIENT_MINUTES`（保留） | `pipeline/resolve.ts` | 這一輪的行動沒有推進時間時補 5 分鐘（規則引擎的時間規則） | 0021 |
+| 意圖解析的規則 I7「對照已知的事」 | `prompts/defaults.ts` | 01 §3.4 的「金錢變動超出合理範圍」「意圖與已確定的事實矛盾」改由提示詞判斷，程式不擋（不鎖定）。I6 留給回想線索（M2-retrieval） | 0021 |
+
+不動的（給人看、給 AI 看的篇幅）：`RECORD_MAX`、`ECHO_MAX`、`REASON_MAX`、`KNOWN_MAX`、`HINT_MAX`、`STATE_FACTS`、狀態欄與 prompt 片段的筆數。

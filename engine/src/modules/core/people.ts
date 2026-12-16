@@ -14,10 +14,12 @@ import { sameName } from '../../kernel'
 export const PEOPLE_ID = 'core.people'
 /** 主角在人物名單上的 id（萃取用它回報主角的其他稱呼） */
 export const PROTAGONIST_ID = 'pc'
-/** 人物名字與別名的長度上限 */
-export const NPC_NAME_MAX = 20
-/** 人物描述的長度上限 */
-export const NPC_DESC_MAX = 120
+/**
+ * 人物名字與別名、描述的長度安全網（ADR 0021）：只擋失控的超長輸出。要寫多短寫在提示詞（萃取「角色」一段的格式說明），
+ * 不是故事上的限制
+ */
+export const NPC_NAME_MAX = 40
+export const NPC_DESC_MAX = 600
 /** 名單上給 AI 分辨同名人物的描述長度 */
 const HINT_MAX = 16
 

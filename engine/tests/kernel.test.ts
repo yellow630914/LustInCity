@@ -92,10 +92,13 @@ describe('Kernel：指令匯流排', () => {
     expect(r.rejected).toEqual(['地點：只用來記錄正文寫出的結果', '撤銷：只能由玩家在畫面上操作'])
   })
 
-  it('驗證：超出上限的夾值、無效的拒絕', () => {
+  it('驗證：只夾在值域（精力 0–100，一次變多少不擋，ADR 0021）、無效的拒絕', () => {
     const { session } = testSession({}, [energyModule])
+    resolveCommands(session, [cmd('modify_energy', { delta: -50 }, 'extraction')], { ambient: false })
+    expect(energy(session)).toBe(30)
     resolveCommands(session, [cmd('modify_energy', { delta: -90 }, 'extraction')], { ambient: false })
-    expect(energy(session)).toBe(50)
+    expect(energy(session)).toBe(0)
+    expect(session.state.events.filter((e) => e.type === 'energy_changed').map((e) => e.payload.delta)).toEqual([-50, -30])
     const r = resolveCommands(session, [cmd('modify_energy', { delta: 'x' }, 'extraction')], { ambient: false })
     expect(r.rejected[0]).toContain('數值無效')
   })
@@ -135,11 +138,11 @@ describe('Kernel：指令匯流排', () => {
     expect(session.state.events.filter((e) => e.type === 'energy_changed').every((e) => e.source === 'system')).toBe(true)
   })
 
-  it('核心模組：move 用名稱也能指定，等待超過上限會被夾值', () => {
+  it('核心模組：move 用名稱也能指定；等待不設故事上的上限（ADR 0021）', () => {
     const { session } = testSession({})
     const t0 = session.state.time
     resolveCommands(session, [cmd('wait', { minutes: 5000 })])
-    expect(session.state.time).toBe(t0 + 720)
+    expect(session.state.time).toBe(t0 + 5000)
     const dest = Object.values(session.world.locations).find((l) => l.id !== session.state.locationId)!
     const r = resolveCommands(session, [cmd('move', { to: dest.name })])
     expect(session.state.locationId).toBe(dest.id)
@@ -213,14 +216,14 @@ describe('Kernel：給 AI 與介面的內容', () => {
     expect(r.prompts.extraction?.user).toContain('用 modify_energy 記下')
     // 判定類的行動不列給萃取
     expect(r.prompts.extraction?.user).not.toContain('try_luck')
-    expect(energy(session)).toBe(50)
+    expect(energy(session)).toBe(30)
     expect(r.rejected).toEqual(['碰運氣：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄'])
     expect(session.state.events.some((e) => e.type === 'luck_rolled')).toBe(false)
     expect(r.record.ownedEventIds.length).toBeGreaterThan(0)
     // L1 行動（休息）照正文記錄
     resolveCommands(session, [cmd('rest', {}, 'extraction', 'x9')], { ambient: false })
     // +20，再過一小時的消耗 -2
-    expect(energy(session)).toBe(68)
+    expect(energy(session)).toBe(48)
   })
 
   it('INV-20：萃取只做結構檢查：合理性檢查（plausibility）只看寫正文之前的指令；結構規則所有來源都看', () => {

@@ -24,7 +24,8 @@ import type { GameModule } from '../../src/kernel/types'
 import { calendarDate, dayNumberOfDate, findDay, formatWorldTime, periodIndex } from '../../src/world/calendar'
 import { nameKey, sameName } from '../../src/world/names'
 import type { CalendarDef, World } from '../../src/world/types'
-import { CALENDAR_ID, type CalendarState } from '../../src/modules/core'
+import { CALENDAR_ID, NPC_DESC_MAX, NPC_NAME_MAX, PLACE_NAME_MAX, type CalendarState } from '../../src/modules/core'
+import { EXTRACT_TEXT_MAX } from '../../src/pipeline/extract'
 import { availableActions, runAction } from '../../src/pipeline/actions'
 import { answerCommand, turnChanges, undoChange } from '../../src/pipeline/changes'
 import { resolveCommands } from '../../src/pipeline/resolve'
@@ -1043,13 +1044,14 @@ describe('S7b 實體的辨識：名字的寫法變體、別名、同名（INV-23
     expect(ofType(s, 'location_alias_added')).toHaveLength(0)
   })
 
-  it('別名的上限：一次給 30 個新稱呼 → 加到 12 個為止；太短（1 字）、重複（寫法變體）、別人的名字、主角的名字都不算', async () => {
+  it('別名不設個數上限（ADR 0021）：一次給 30 個新稱呼 → 全部記下；太短（1 字，辨識的正確性）、重複（寫法變體）、別人的名字、主角的名字都不算', async () => {
     const { s, ai } = scriptedSession()
     const many = Array.from({ length: 30 }, (_, i) => `阿寧${i}號`)
     ai.extraction = j({ characters: [{ id: 'roommate_zhou', role: 'present', aliases: ['她', '寧', '小周', '小 周', '阿Ken', '林夏', ...many] }] })
     await runTurn(s, '聊天')
     const aliases = s.state.npcs.roommate_zhou!.aliases!
-    expect(aliases).toHaveLength(12)
+    const world = s.world.characters.roommate_zhou!.aliases ?? []
+    expect(aliases).toEqual([...world, ...many])
     expect(aliases.slice(0, 3)).toEqual(['以寧', '小周', '周小姐'])
     for (const bad of ['她', '寧', '小 周', '阿Ken', '林夏']) expect(aliases).not.toContain(bad)
   })
@@ -1255,7 +1257,7 @@ const desk: GameModule = {
 }
 const withDesk = (w: World): World => ({ ...w, locations: { ...w.locations, old_compound: { ...w.locations.old_compound!, actions: ['test.desk'] } } })
 
-/** 把精力調到 target（系統的 modify_energy，每次 ±30；系統的指令不受場景模式的指令清單限制） */
+/** 把精力調到 target（系統的 modify_energy，每次 ±30 分幾次也可以；系統的指令不受場景模式的指令清單限制） */
 function setEnergy(s: Session, target: number) {
   for (let i = 0; i < 10 && energy(s) !== target; i++) run1(s, cmd('modify_energy', { delta: Math.max(-30, Math.min(30, target - energy(s))) }, 'system'))
   expect(energy(s)).toBe(target)
@@ -1457,7 +1459,7 @@ describe('S12 對抗性的 AI 回應', () => {
     for (const line of r.changes.filter((c) => c.kind === 'rejected')) expect(line.text).toMatch(/^沒有記錄：/)
   })
 
-  it('萃取：超長的字串（地點名 1 萬字、描述 1 萬字、50 個 1 萬字的別名、1 萬字的事實與筆記與一句話）→ 都截在上限，紀要 ≤ 120 字', async () => {
+  it('萃取：超長的字串（地點名 1 萬字、描述 1 萬字、50 個 1 萬字的別名、1 萬字的事實與筆記與一句話）→ 都截在安全網（ADR 0021），紀要 ≤ 120 字', async () => {
     const { s, ai } = scriptedSession()
     const big = '長'.repeat(10_000)
     ai.extraction = j({
@@ -1469,16 +1471,18 @@ describe('S12 對抗性的 AI 回應', () => {
     })
     const r = await runTurn(s, '走')
     const place = moduleCtx(s).entities.list('location').find((l) => l.name.startsWith('巷'))!
-    expect([...place.name].length).toBeLessThanOrEqual(30)
-    expect(place.aliases.every((a) => [...a].length <= 30)).toBe(true)
+    expect([...place.name].length).toBeLessThanOrEqual(PLACE_NAME_MAX)
+    expect(place.aliases.every((a) => [...a].length <= PLACE_NAME_MAX)).toBe(true)
+    // 別名的個數不設上限：50 個都記（ADR 0021）
+    expect(place.aliases).toHaveLength(50)
     const npc = Object.values(s.state.npcs).find((n) => n.origin === 'narrative')!
-    expect([...npc.name].length).toBeLessThanOrEqual(20)
-    expect([...npc.description].length).toBeLessThanOrEqual(120)
-    expect((npc.aliases ?? []).every((a) => [...a].length <= 20)).toBe(true)
-    expect(s.state.npcs.roommate_zhou!.notes.every((n) => [...n].length <= 40)).toBe(true)
+    expect([...npc.name].length).toBeLessThanOrEqual(NPC_NAME_MAX)
+    expect([...npc.description].length).toBeLessThanOrEqual(NPC_DESC_MAX)
+    expect((npc.aliases ?? []).every((a) => [...a].length <= NPC_NAME_MAX)).toBe(true)
+    expect(s.state.npcs.roommate_zhou!.notes.every((n) => [...n].length <= EXTRACT_TEXT_MAX)).toBe(true)
     expect(r.record.text.length).toBeLessThanOrEqual(120)
-    expect(r.record.narrativeLine.length).toBeLessThanOrEqual(60)
-    for (const f of s.state.facts) expect(f.length).toBeLessThanOrEqual(40)
+    expect(r.record.narrativeLine.length).toBeLessThanOrEqual(EXTRACT_TEXT_MAX)
+    for (const f of s.state.facts) expect([...f].length).toBeLessThanOrEqual(EXTRACT_TEXT_MAX)
   })
 
   it('萃取：300 條事實（含重複）→ 重複的只記一次；本輪變化與紀要不炸（條數不設上限：使用者裁決，ADR 0019）', async () => {
@@ -1499,12 +1503,13 @@ describe('S12 對抗性的 AI 回應', () => {
     expect(s.state.time - t0).toBe(10)
   })
 
-  it('意圖解析：一輪送 50 個 wait 720 → 每一個各自夾在上限，合計推進 50×720 分鐘（一輪的合計不設上限：使用者裁決，ADR 0019）', async () => {
+  it('意圖解析：一輪送 50 個 wait 9999 → 每一個照記，合計推進 50×9999 分鐘（一次與一輪的合計都不設上限：使用者裁決，ADR 0019、0021）', async () => {
     const { s, ai } = scriptedSession()
     ai.intent = j({ commands: Array.from({ length: 50 }, () => ({ type: 'wait', params: { minutes: 9999 } })) })
     const t0 = s.state.time
-    await runTurn(s, '睡很久')
-    expect(s.state.time - t0).toBe(50 * 720)
+    const r = await runTurn(s, '睡很久')
+    expect(r.rejected).toEqual([])
+    expect(r.brief.time - t0).toBe(50 * 9999)
   })
 
   it('意圖解析：引用不存在的實體（約會對象、移動目的地、取消行程、回答確認）→ 「沒有發生」，給人看的一句話、不出現指令 id', async () => {

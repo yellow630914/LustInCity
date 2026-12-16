@@ -6,8 +6,8 @@ import { describe, expect, it } from 'vitest'
 import type { FakeReply } from '../src/ai/fake'
 import type { Command } from '../src/core/types'
 import { adultAge, checkAge } from '../src/core/validate'
-import { ALIAS_MAX, Kernel, KernelError, type GameModule, type LocationDef } from '../src/kernel'
-import { CORE_MODULES, npcKind } from '../src/modules/core'
+import { Kernel, KernelError, type GameModule, type LocationDef } from '../src/kernel'
+import { CORE_MODULES, NPC_DESC_MAX, NPC_NAME_MAX, npcKind } from '../src/modules/core'
 import { undoChange } from '../src/pipeline/changes'
 import { KNOWN_MAX, knownList } from '../src/pipeline/extract'
 import { resolveCommands } from '../src/pipeline/resolve'
@@ -290,13 +290,13 @@ describe('INV-1、INV-24 人物：人物標籤裡的未知角色', () => {
     }
   })
 
-  it('年齡寫成「25 歲」也看得懂；名字與描述有長度上限', async () => {
-    const { session: s } = session(ex({ characters: [{ new: true, name: '很長的名字'.repeat(6), age: '25 歲', description: '描述'.repeat(100), role: 'present' }] }))
+  it('年齡寫成「25 歲」也看得懂；名字與描述截在安全網（ADR 0021）', async () => {
+    const { session: s } = session(ex({ characters: [{ new: true, name: '很長的名字'.repeat(10), age: '25 歲', description: '描述'.repeat(400), role: 'present' }] }))
     await runTurn(s, '看看')
     const n = Object.values(s.state.npcs).find((x) => x.origin === 'narrative')!
     expect(n.age).toBe(25)
-    expect([...n.name]).toHaveLength(20)
-    expect([...n.description]).toHaveLength(120)
+    expect([...n.name]).toHaveLength(NPC_NAME_MAX)
+    expect([...n.description]).toHaveLength(NPC_DESC_MAX)
   })
 
   it('撤銷新人物：人物標籤與紀要文字都拿掉那個人', async () => {
@@ -396,12 +396,12 @@ describe('INV-23 地點：別名', () => {
     expect(r2.prompts.intent!.user).toContain(`fsic_1f=四季國際中心 1F 大堂（又叫${[...W, '水晶廳', '金色大廳'].join('、')}）`)
   })
 
-  it('別名的數量有上限、單字的不算、和名字相同的不算', () => {
+  it('別名的數量不設上限（ADR 0021）；單字的不算（辨識的正確性）、和名字相同的不算', () => {
     const { session: s } = session('{}')
     const many = Array.from({ length: 20 }, (_, i) => `叫法${i}`)
     resolveCommands(s, [cmd('arrive', { to: '新地點', aliases: ['書', '新地點', ...many] }, 'extraction')], { ambient: false })
     const p = place(s, '新地點')!
-    expect(p.aliases).toHaveLength(ALIAS_MAX)
+    expect(p.aliases).toEqual(many)
     expect(p.aliases).not.toContain('書')
     expect(p.aliases).not.toContain('新地點')
     expect(p.aliases![0]).toBe('叫法0')

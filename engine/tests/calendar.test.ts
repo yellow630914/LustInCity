@@ -176,7 +176,8 @@ describe('core.calendar：加入行程', () => {
     expect(add({ title: 'E', day: '明天', time: '7:30' }).start).toBe(at(2, 7, 30))
     expect(add({ title: 'F', time: '8:00' }).start).toBe(at(2, 8)) // 今天 8 點已過：明天
     expect(add({ title: 'G', time: '18:00' }).start).toBe(at(1, 18))
-    expect(add({ title: 'H', day: 2, time: 9, minutes: 99999, remind: -5 })).toMatchObject({ start: at(2, 9), end: at(2, 9) + 7 * DAY, remindAt: at(2, 9) })
+    // 長度不設故事上的上限（ADR 0021）；提醒不晚於開始（值域）
+    expect(add({ title: 'H', day: 2, time: 9, minutes: 99999, remind: -5 })).toMatchObject({ start: at(2, 9), end: at(2, 9) + 99999, remindAt: at(2, 9) })
     expect(parseClock('8點半')).toBe(8 * 60 + 30)
     expect(parseClock('25:00')).toBeUndefined()
     expect(parseClock('120')).toBeUndefined()
