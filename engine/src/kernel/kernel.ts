@@ -5,11 +5,15 @@
 // - 玩家確認（01 章 §3.6）：confirmation_requested / confirmed / declined 事件，answer 指令（只開放給介面）。
 // - 被拒絕的嘗試（01 章 §3.4）：command_rejected 事件，給「本輪狀態變化」面板與除錯。
 // - 撤銷（01 章 §4.4）：undo 指令（只開放給介面），由事件擁有者的 undo 發出反向事件，再記一筆 undone。
+//
+// 亂數（01 章 §3.5、ADR 0005）也由 kernel 提供（ModuleContext.rng）：由「存檔種子 + 事件序號」決定，只能在判定裡用。
 
 import type { GameState } from '../core/state'
+import { makeRng, rngUnit, seedFromText, type Rng } from '../core/rng'
 import type { Command, CommandSource, ConfirmationRequest, GameEvent } from '../core/types'
 import { MAIN_BRANCH, MINUTES_PER_DAY } from '../core/types'
 import type { TaskId } from '../prompts/types'
+import { periodIndex } from '../world/calendar'
 import type { World } from '../world/types'
 import type {
   ChangeLine,
@@ -55,7 +59,7 @@ const UNDOABLE_SOURCES: CommandSource[] = ['intent', 'extraction']
 export const KERNEL_MODULE_ID = 'kernel'
 export const UNDO_PREFIX = 'undo:'
 
-export const emptyResolution = (): Resolution => ({ facts: [], events: [], rejected: [], pending: [] })
+export const emptyResolution = (): Resolution => ({ facts: [], events: [], rejected: [], pending: [], hooks: [] })
 
 /** 事件 payload 建立後不可變：凍結，讓「reducer 把 payload 物件直接放進狀態再改它」立刻出錯（INV-12） */
 function deepFreeze<T>(o: T): T {
@@ -105,6 +109,10 @@ export class Kernel {
   private hints: ExtractionHint[] = []
   private groups: StatusGroup[] = []
   private cause: Cause | null = null
+  /** 現在能不能擲骰：只有指令的 resolve、declined 與 tick 的 run 裡可以（ADR 0005） */
+  private rollable = false
+  /** 同一個錨（狀態物件 + 下一個事件序號）之下已經擲了幾次；錨一變就歸零 */
+  private draws: { state: GameState | null; seq: number; n: number } = { state: null, seq: 0, n: 0 }
 
   constructor(modules: GameModule[]) {
     this.modules = sortModules([this.builtin(), ...modules])
@@ -139,6 +147,8 @@ export class Kernel {
     state.modules ??= {}
     state.pending ??= []
     state.branchId ??= MAIN_BRANCH
+    // 沒有種子的舊存檔：由存檔內容推導，同一個存檔每次讀進來都一樣（ADR 0005）
+    state.seed ??= seedFromText(JSON.stringify([state.protagonist?.name, state.protagonist?.description, state.nextSeq, state.time, state.turn]))
     for (const m of this.modules) {
       if (m.initState && !(m.id in state.modules)) state.modules[m.id] = m.initState(world, state)
     }
@@ -170,11 +180,34 @@ export class Kernel {
     this.apply(st, e)
     const def = this.defs.get(type)?.def
     if (def) {
-      const summary = def.summary?.(e, this.ctx(s))
+      const summary = this.scoped(false, () => def.summary?.(e, this.ctx(s)))
       if (summary) e.summary = summary
       if (typeof def.hidden === 'function' ? def.hidden(e) : def.hidden) e.visibility = 'hidden'
     }
     return e
+  }
+
+  /** 在「可以擲骰 / 不可以擲骰」之下執行 fn（巢狀時結束後還原） */
+  private scoped<T>(rollable: boolean, fn: () => T): T {
+    const prev = this.rollable
+    this.rollable = rollable
+    try {
+      return fn()
+    } finally {
+      this.rollable = prev
+    }
+  }
+
+  /**
+   * 擲一次：[0, 1)。值由（存檔種子, 下一個事件的序號, 這個序號之前已經擲了幾次）決定（ADR 0005）。
+   * 下一個事件的序號整個存檔唯一，所以重新判定會擲出新的值；重播不經過這裡。
+   */
+  private draw(s: Scope): number {
+    if (!this.rollable) throw new KernelError('亂數只能在判定裡使用：指令的 resolve、拒絕確認的後果（declined）、tick 的 run')
+    const st = s.state
+    const d = this.draws
+    if (d.state !== st || d.seq !== st.nextSeq) this.draws = { state: st, seq: st.nextSeq, n: 0 }
+    return rngUnit(st.seed, st.nextSeq, this.draws.n++)
   }
 
   /** 在 cause 之下執行 fn：期間產生的事件都記在它的帳上（巢狀時結束後還原） */
@@ -199,7 +232,9 @@ export class Kernel {
 
   ctx(s: Scope): ModuleContext {
     const k = this
+    const rng: Rng = makeRng(() => k.draw(s))
     return {
+      rng,
       get state() {
         return s.state
       },
@@ -208,7 +243,8 @@ export class Kernel {
       slice: <T>(id: string) => s.state.modules?.[id] as T | undefined,
       query: <T>(name: string, ...args: unknown[]) => {
         const fn = k.queries.get(name)
-        return fn ? (fn(k.ctx(s), ...args) as T) : undefined
+        // 查詢只讀狀態，不能擲骰
+        return fn ? (k.scoped(false, () => fn(k.ctx(s), ...args)) as T) : undefined
       },
       has: (id) => k.has(id),
     }
@@ -269,7 +305,8 @@ export class Kernel {
         ...this.rulesFor(raw.type).map((r) => (c: Command) => r.check(ctx, c)),
       ]
       for (const check of checks) {
-        const r = check(cmd)
+        // 驗證必須是確定的：不能擲骰
+        const r = this.scoped(false, () => check(cmd))
         if (r.ok) continue
         if (r.severity === 'clamp' && r.fixed) {
           cmd = r.fixed
@@ -286,14 +323,14 @@ export class Kernel {
       }
       if (!ok) continue
       if (def.confirm && !isConfirmed) {
-        const draft = def.confirm(ctx, cmd)
+        const draft = this.scoped(false, () => def.confirm!(ctx, cmd))
         if (draft) {
           this.request(ctx, cmd, draft, out)
           continue
         }
       }
       // 玩家確認後執行的指令，結果記在玩家（ui）帳上：不能再由「撤銷」推翻
-      this.withCause({ commandId: cmd.id, source: isConfirmed ? 'ui' : cmd.source }, () => def.resolve(ctx, cmd, out))
+      this.withCause({ commandId: cmd.id, source: isConfirmed ? 'ui' : cmd.source }, () => this.scoped(true, () => def.resolve(ctx, cmd, out)))
     }
   }
 
@@ -341,7 +378,7 @@ export class Kernel {
     if (ctx.state.events.some((x) => x.type === 'undone' && x.payload.eventId === e.id)) return '已經撤銷過了'
     const def = this.eventDef(e.type)
     if (!def?.undo) return '這種變化不能撤銷'
-    if (def.canUndo && !def.canUndo(ctx, e)) return '這個變化現在不能撤銷'
+    if (def.canUndo && !this.scoped(false, () => def.canUndo!(ctx, e))) return '這個變化現在不能撤銷'
     return null
   }
 
@@ -378,17 +415,21 @@ export class Kernel {
 
   // ---- 時間推進 ----
 
-  /** 時間從 span.from 推進到 span.to 之後，跑 tick（依模組順序） */
+  /** 時間從 span.from 推進到 span.to 之後，跑 tick（依模組順序）。週與月的界線照世界包的曆法 */
   runTicks(ctx: ModuleContext, span: TimeSpan, out: Resolution = emptyResolution()): Resolution {
     if (span.to <= span.from) return out
     const before = ctx.state.events.length
     const crossed = (unit: number) => Math.floor(span.to / unit) > Math.floor(span.from / unit)
+    const cal = ctx.world.calendar
+    const due: Record<TickHandler['interval'], () => boolean> = {
+      on_time_advance: () => true,
+      hour: () => crossed(60),
+      day: () => crossed(MINUTES_PER_DAY),
+      week: () => periodIndex(cal, span.to, 'week') > periodIndex(cal, span.from, 'week'),
+      month: () => periodIndex(cal, span.to, 'month') > periodIndex(cal, span.from, 'month'),
+    }
     this.withCause({ source: 'system' }, () => {
-      for (const t of this.ticks) {
-        if (t.interval === 'on_time_advance' || (t.interval === 'hour' && crossed(60)) || (t.interval === 'day' && crossed(MINUTES_PER_DAY))) {
-          t.run(ctx, span, out)
-        }
-      }
+      for (const t of this.ticks) if (due[t.interval]()) this.scoped(true, () => t.run(ctx, span, out))
     })
     out.events.push(...ctx.state.events.slice(before))
     return out
@@ -400,7 +441,7 @@ export class Kernel {
     const out: { id: string; title: string; text: string }[] = []
     for (const f of this.fragments) {
       if (f.placement !== placement || !(f.tasks ?? ['narration']).includes(task)) continue
-      const text = f.render(ctx)
+      const text = this.scoped(false, () => f.render(ctx))
       if (text && text.trim()) out.push({ id: `mod:${f.id}`, title: f.title, text })
     }
     return out
@@ -413,7 +454,7 @@ export class Kernel {
   status(ctx: ModuleContext): { id: string; title: string; icon?: string; items: StatusItem[] }[] {
     const out: { id: string; title: string; icon?: string; items: StatusItem[] }[] = []
     for (const g of this.groups) {
-      const items = g.render(ctx)
+      const items = this.scoped(false, () => g.render(ctx))
       if (items && items.length) out.push({ id: g.id, title: g.title, ...(g.icon ? { icon: g.icon } : {}), items })
     }
     return out
@@ -466,7 +507,7 @@ export class Kernel {
               ctx.emit('declined', { requestId: req.id, title: req.title, command: req.command })
               out.facts.push(`玩家拒絕：${req.title}`)
               const def = k.command(req.command.type)
-              if (def?.declined) k.withCause({ commandId: req.command.id, source: 'ui' }, () => def.declined!(ctx, req.command, out))
+              if (def?.declined) k.withCause({ commandId: req.command.id, source: 'ui' }, () => k.scoped(true, () => def.declined!(ctx, req.command, out)))
             }
           },
         },

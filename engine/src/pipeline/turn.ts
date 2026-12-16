@@ -143,6 +143,8 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
     time: s.state.time,
     participants: presentNpcIds(s),
     facts: res.facts,
+    // 給正文的可發揮方向（行事曆提醒等）：不是已經發生的結果
+    ...(res.hooks.length ? { hooks: res.hooks } : {}),
     ...(res.rejected.length ? { rejected: res.rejected } : {}),
     // 所有還在等確認的請求：正文不能寫成已經發生
     ...(s.state.pending.length ? { pending: s.state.pending.map((p) => p.title + (p.summary ? `：${p.summary}` : '')) } : {}),

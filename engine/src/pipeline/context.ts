@@ -1,9 +1,10 @@
 // 檢索與 context 組裝（01 章 §4 第三步、02 章 §3）：把狀態、記憶、世界書整理成 composePrompt 的輸入。
 
-import { formatGameTime, type NarrativeBrief } from '../core/types'
+import type { NarrativeBrief } from '../core/types'
 import { composePrompt, type ComposedPrompt, type PromptSection } from '../prompts/compose'
 import type { PackUnit } from '../prompts/packer'
 import type { TaskId } from '../prompts/types'
+import { calendarDate, formatWorldTime } from '../world/calendar'
 import { selectLore } from '../world/lore'
 import type { Session } from './session'
 import { locationName, moduleCtx, promptVars } from './session'
@@ -42,8 +43,10 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief):
   const st = s.state
   const loc = s.world.locations[st.locationId]
   const pc = st.protagonist
+  const date = calendarDate(s.world.calendar, st.time).label
   const lines = [
-    `時間：${formatGameTime(st.time)}`,
+    // 星期與日期由世界包的曆法推導（01 章 §3.1）；沒有曆法的世界只有「第 N 天」
+    `時間：${formatWorldTime(s.world.calendar, st.time)}${date ? `，${date}` : ''}`,
     `地點：${locationName(s)}${loc?.description ? `——${loc.description}` : ''}`,
     `主角：${pc.name}（${pc.age} 歲，${pc.pronouns}）${pc.description ? `\n${pc.description}` : ''}`,
   ]
@@ -59,7 +62,7 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief):
 }
 
 export function renderBrief(s: Session, b: NarrativeBrief): string {
-  const lines = [`場景：${b.sceneMode}`, `地點：${b.location}`, `時間：${formatGameTime(b.time)}`]
+  const lines = [`場景：${b.sceneMode}`, `地點：${b.location}`, `時間：${formatWorldTime(s.world.calendar, b.time)}`]
   if (b.facts.length) lines.push('結果：', ...b.facts.map((f) => `- ${f}`))
   else lines.push('結果：沒有需要判定的行動，依玩家輸入自然推進。')
   if (b.rejected?.length) lines.push('沒有發生的行動：', ...b.rejected.map((r) => `- ${r}`))

@@ -10,7 +10,7 @@
 
 | 層 | 放什麼 | 位置 | 換世界觀時 |
 |---|---|---|---|
-| 核心框架 | 指令匯流排、事件、驗證、玩家確認、tick、AI 管線、提示詞、世界包、記憶、狀態欄機制，加上任何世界都需要的核心模組（時間、空間、人物、事實） | `engine/src/{core,ai,prompts,world,kernel,pipeline}`、`engine/src/modules/core`、`ui/` 的框架部分 | 不動 |
+| 核心框架 | 指令匯流排、事件、驗證、玩家確認、亂數、tick、AI 管線、提示詞、世界包（含曆法）、記憶、狀態欄機制，加上任何世界都需要的核心模組（回合、時間、行事曆、空間、人物、事實） | `engine/src/{core,ai,prompts,world,kernel,pipeline}`、`engine/src/modules/core`、`ui/` 的框架部分 | 不動 |
 | 題材模組 | 一類題材都用得上的系統（身體、經濟、物品、關係、組織、手機、平台……）。只寫機制，名詞與數值由世界包資料提供 | `engine/src/modules/common/<模組>` | 同題材的世界直接選用；不同題材的世界挑用得上的 |
 | 世界觀專屬 | 只有這個世界觀才有的規則（四季國際中心的門禁與電梯偶遇、塞壬改造、場所風聲與掃黃）＋內建世界包資料 | `engine/src/worlds/<世界>/`（`index.ts`、`modules/`、`data/`） | 重寫 |
 
@@ -152,6 +152,9 @@ export const bodyModule: GameModule<BodyState> = {
 4. **重大變更要玩家確認**（01 §3.6）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`；請求存進 `state.pending`，只有玩家在介面回答（kernel 的 `answer` 指令）才會執行，執行前照常驗證。拒絕的後果寫在 `declined`。系統不能替玩家確認（ADR 0002）。
    - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。流程性的事件不寫摘要（ADR 0003）。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
+   - **亂數**（ADR 0005）：只在 `resolve`、`declined`、tick 的 `run` 裡用 `ctx.rng`（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。萃取提出的 L2 / L3 指令不擲骰。
+   - **日期與星期**（ADR 0006）：不存進狀態，用 `calendarDate(ctx.world.calendar, t)`、`formatWorldTime(...)`（kernel 公開入口）或 `ctx.query('core.calendar.date')`。要在週初、月初做事寫 `interval: 'week' | 'month'` 的 tick（界線照世界包的曆法）。
+   - **給正文的可發揮方向**（不是已經發生的結果）推進 `out.hooks`，進判定摘要的「可用的劇情鉤子」。
 6. **給 AI 的內容走 prompt 片段**：`placement: 'state'` 是本輪狀態（保護類，不被裁剪），`tasks` 決定送給哪些任務。
 7. **狀態欄走 status 群組**：介面只負責畫 `text` / `meter` / `tags`，不在元件裡寫規則。
 8. **題材模組不寫世界觀名詞**：具體的地名、店名、平台名、數值表放世界包資料。
@@ -161,7 +164,7 @@ export const bodyModule: GameModule<BodyState> = {
 ## 5. 換一套世界觀
 
 1. 在 `engine/src/worlds/` 開一個資料夾（例：`worlds/neon_harbor/`）。
-2. `data/`：一個 base 世界包（世界概述、地點、角色、開局），需要的話再加世界書。可以從 ui 的世界書畫面匯入 SillyTavern 世界書再匯出。
+2. `data/`：一個 base 世界包（世界概述、地點、角色、開局、曆法 `calendar`），需要的話再加世界書。曆法可以是公曆、自訂（月份與星期自己定），或省略（只用「第 N 天」）；見 ADR 0006。可以從 ui 的世界書畫面匯入 SillyTavern 世界書再匯出。
 3. `modules/index.ts`：從 `modules/common` 挑用得上的題材模組，加上自己的世界觀模組（`modules/<id>/`）。
 4. `index.ts`：匯出 `WorldDefinition`，在 `worlds/index.ts` 的 `WORLDS` 登錄。
 5. 提示詞組的預設是世界觀中立的（以 `{{world}}`、`{{city}}` 等巨集帶入名稱；預設文風「都市寫實」可在提示詞畫面換掉）；世界觀專屬的文風寫在世界書的 directive 條目。
@@ -194,13 +197,26 @@ record_written { record }
 
 介面用 `markRaw` 保存 session、以物件參照判斷要不要重畫，所以引擎的 reducer 修改已經存在的正文或紀要時要換成新物件（例：`record_revised`），不要就地修改。
 
-## 7. 還沒有的掛點（排在 M1）
+## 7. 亂數與曆法（M1 第二批）
+
+| 東西 | 檔案 | 說明 | ADR |
+|---|---|---|---|
+| `GameState.seed`、`ModuleContext.rng` | `core/rng.ts`、`kernel/kernel.ts` | 亂數由「存檔種子 + 下一個事件的序號 + 同序號下第幾次」決定；只在判定裡用；重新判定不換種子（新的序號就是重擲），重生成正文沿用判定事件，失敗重試同一個序號 | 0005 |
+| `newGameFromWorld(world, { seed })` | `pipeline/session.ts` | 指定存檔種子（測試、e2e 劇本、重現問題）；省略時隨機 | 0005 |
+| `WorldPack.calendar`（`CalendarDef`） | `world/types.ts`、`world/pack.ts` | 世界包的曆法：公曆、自訂（固定天數的月份、任意長度的星期）或沒有 | 0006 |
+| `calendarDate`、`formatWorldTime`、`formatDay`、`findDay`、`periodIndex` | `world/calendar.ts`（kernel 公開入口也有） | 日期、星期、「第 12 天（週五）21:40」、AI 寫的日期換成第幾天、週與月的界線 | 0006 |
+| 核心模組 `core.calendar` | `modules/core/calendar.ts` | 行事曆項目（`add_calendar_entry`、`cancel_calendar_entry`，L2）、到時提醒（tick，進變化面板與劇情鉤子）、prompt 的日期對照、狀態欄「行事曆」一組、查詢 `date` / `entries` / `upcoming` / `conflicts` | 0006 |
+| `Resolution.hooks`、tick 的 `week` / `month` | `kernel/types.ts` | 判定階段的 hooks 進 `NarrativeBrief.hooks`；週與月的 tick 照曆法 | 0006 |
+
+介面的工單：`dev/work/M1-calendar-ui.md`（時間帶星期、e2e 劇本的固定種子）；資料：`dev/work/M1-calendar-data.md`（魔都迷途的曆法，開局日期待使用者確認）。
+
+## 8. 還沒有的掛點（排在 M1）
 
 | 掛點 | 用途 | 設計書 |
 |---|---|---|
 | 事件訂閱 | 一個模組回應另一個模組的事件（不必等 tick） | 01 §6 |
+| 連鎖指令（`followUps`）或訂閱 | 模組替別的模組送指令，例：經濟、合約、大學把帳單、班表、課表排進行事曆（ADR 0006 後果），和事件訂閱一起決定 | 01 §3.5 |
 | 地點動作（actions） | 地點上的按鈕（上班、休息、購物），按下去送 L1 指令（走 `runTurn` 的 `commands`） | 01 §6、04 |
 | 介面面板（uiPanels） | 手機 App、模組自己的對話框 | 01 §6、11 |
 | 場景模式登錄 | 直播、親密、手機對話等模式由模組註冊自己的 prompt 與流程 | 01 §7 |
-| 亂數 | 由存檔種子 + 事件序號決定，重播得到相同結果；序號全存檔唯一，重新判定自然重擲（ADR 0004） | 01 §3.5 |
 | L3 實體建立 | 新地點、店家、組織、職業……的 schema 與驗證 | 01 §3.3、03 |

@@ -136,6 +136,24 @@ describe('分層', () => {
     expect(bad).toEqual([])
   })
 
+  it('INV-17：重播確定性：引擎不使用未種子化的亂數與系統時間（只有 core/rng.ts 的 newSeed 可以）', () => {
+    // 01 章 §5.2、§12：handler 必須是純函數；亂數一律用 ModuleContext.rng（存檔種子 + 事件序號，ADR 0005）
+    const BAD = /Math\.random\s*\(|Date\.now\s*\(|new\s+Date\s*\(\s*\)|performance\.now\s*\(|crypto\.(?:getRandomValues|randomUUID)\s*\(/
+    const bad: string[] = []
+    for (const f of files) {
+      const r = rel(f)
+      if (r === 'core/rng.ts' || r.startsWith('worlds/') && r.includes('/data/')) continue
+      readFileSync(f, 'utf8')
+        .split('\n')
+        .forEach((line, i) => {
+          const t = line.trim()
+          if (t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) return
+          if (BAD.test(line.replace(/\/\/.*$/, ''))) bad.push(`${r}:${i + 1}`)
+        })
+    }
+    expect(bad).toEqual([])
+  })
+
   it('分區規則本身：測試用的例子', () => {
     expect(zoneOf(join(SRC, 'modules/common/body/index.ts'))).toBe('unit:common/body')
     expect(zoneOf(join(SRC, 'modules/core/time.ts'))).toBe('unit:core/time')

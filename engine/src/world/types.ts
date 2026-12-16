@@ -74,6 +74,32 @@ export interface StartDef {
   npcIds?: string[]
 }
 
+/**
+ * 曆法（01 章 §3.1：星期、日期由遊戲第幾天與開局日期推導；06 章 §7.1）。base 世界包提供；
+ * 沒有曆法的世界只用「第 N 天」（週以 7 天、月以 30 天計，給 tick 用）。
+ * 日期不存進狀態，一律由遊戲時間推導（INV-18）。計算在 world/calendar.ts。
+ */
+export interface CalendarDef {
+  /**
+   * gregorian：公曆（閏年照公曆規則；星期由日期算出）。
+   * custom：自訂（每個月的天數固定、沒有閏年；星期從 startWeekday 開始循環）。
+   */
+  system: 'gregorian' | 'custom'
+  /** 第 1 天的日期「年-月-日」，月與日從 1 起，例 "2025-09-01" */
+  start: string
+  /** 星期的名稱，依序循環。公曆要 7 個、從星期一開始（預設「週一」到「週日」）；custom 可以任意個，省略時不用星期 */
+  weekdays?: string[]
+  /** custom：第 1 天是 weekdays 的第幾個（0 起，預設 0） */
+  startWeekday?: number
+  /** 月份。custom 必填（名稱與天數）；公曆可以只給 12 個名稱，覆寫月份的寫法 */
+  months?: { name: string; days?: number }[]
+  /**
+   * 日期的寫法，巨集：{year}、{month}（數字）、{monthName}、{day}、{weekday}。
+   * 預設：公曆「{year} 年 {month} 月 {day} 日」；custom 有月份名稱時「{year} 年 {monthName} {day} 日」
+   */
+  format?: string
+}
+
 export interface WorldMeta {
   id: string
   name: string
@@ -101,6 +127,8 @@ export interface WorldPack {
   locations: LocationDef[]
   characters: CharacterDef[]
   start?: StartDef
+  /** 曆法（只有 base 包的有效）；省略時只用「第 N 天」 */
+  calendar?: CalendarDef
   /** 世界書匯入時的地名替換表（D14），例：{ "上海": "滬海市" } */
   nameMap?: Record<string, string>
   /** 世界書的掃描深度：往回看幾段正文找關鍵字 */
@@ -115,5 +143,7 @@ export interface World {
   locations: Record<string, LocationDef>
   characters: Record<string, CharacterDef>
   start?: StartDef
+  /** 曆法；省略時只用「第 N 天」 */
+  calendar?: CalendarDef
   scanDepth: number
 }

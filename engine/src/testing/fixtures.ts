@@ -1,7 +1,7 @@
 // 測試用的模組（測試基礎建設，dev/test-harness.md）：用到 kernel 每一個掛點的最小模組。
 // engine 的測試與 ui 的 e2e 測試模式共用；不在任何 WorldDefinition 裡，正式遊戲不會載入。
 // 寫新模組時可以照抄：事件定義（摘要、圖示、撤銷）、L1 / L2 指令、驗證與夾值、玩家確認與拒絕的後果、
-// tick、prompt 片段、萃取提示、狀態欄、查詢。
+// 亂數（擲骰的結果寫進事件 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢。
 
 import type { GameModule } from '../kernel'
 
@@ -10,11 +10,15 @@ export interface EnergyFixtureState {
   signed: boolean
   /** 拒絕簽約的次數（拒絕的後果由模組決定） */
   declined: number
+  /** 上一次碰運氣擲出的點數（0：還沒擲過） */
+  lastRoll: number
 }
 
 export const ENERGY_FIXTURE_ID = 'test.energy'
 
 const slice = (state: { modules: Record<string, unknown> }) => state.modules[ENERGY_FIXTURE_ID] as EnergyFixtureState
+/** 事件摘要與判定事實共用同一句 */
+const luckText = (p: Record<string, unknown>) => `碰運氣：擲出 ${Number(p.roll)}（${p.success ? '成功' : '失敗'}）`
 const clamp = (v: number) => Math.max(0, Math.min(100, v))
 
 export const energyFixture: GameModule<EnergyFixtureState> = {
@@ -22,7 +26,7 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
   name: '精力（測試）',
   tier: 'common',
   dependencies: ['core.time'],
-  initState: () => ({ energy: 80, signed: false, declined: 0 }),
+  initState: () => ({ energy: 80, signed: false, declined: 0, lastRoll: 0 }),
   events: {
     // payload 的 delta 是實際的變化量（resolve 先夾好值），撤銷時反向就能精確還原
     energy_changed: {
@@ -43,6 +47,12 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
       reduce: (state) => void (slice(state).declined += 1),
       summary: () => '對方記下你拒絕了',
       icon: 'frown',
+    },
+    // 擲骰的結果寫在 payload：reducer 只讀 payload，重播不擲骰（ADR 0005）。引擎判定的結果，不寫 undo
+    luck_rolled: {
+      reduce: (state, e) => void (slice(state).lastRoll = Number(e.payload.roll)),
+      summary: (e) => luckText(e.payload),
+      icon: 'shuffle',
     },
   },
   commands: [
@@ -72,6 +82,20 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
       resolve(ctx, cmd) {
         const cur = ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)!.energy
         ctx.emit('energy_changed', { delta: clamp(cur + Number(cmd.params.delta)) - cur })
+      },
+    },
+    {
+      type: 'try_luck',
+      tier: 1,
+      description: '碰運氣（擲 1–100，不超過精力就成功）',
+      params: {},
+      resolve(ctx, _cmd, out) {
+        const target = ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)!.energy
+        // 亂數只在 resolve 裡擲，由「存檔種子 + 下一個事件（luck_rolled）的序號」決定
+        const roll = ctx.rng.int(1, 100)
+        const payload = { roll, target, success: roll <= target }
+        ctx.emit('luck_rolled', payload)
+        out.facts.push(luckText(payload))
       },
     },
     {

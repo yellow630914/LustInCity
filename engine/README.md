@@ -37,13 +37,13 @@ npm run play
 
 | 目錄 | 內容 | 設計書 |
 |---|---|---|
-| `src/core/` | 遊戲時間、指令、事件、判定摘要、回合紀要；遊戲狀態的資料形狀（含 `modules` 模組狀態）；年齡驗證 | 01、02 §2.2.1、16 §1 |
+| `src/core/` | 遊戲時間、指令、事件、判定摘要、回合紀要；遊戲狀態的資料形狀（含 `modules` 模組狀態、存檔種子）；亂數（`rng.ts`）；年齡驗證 | 01、02 §2.2.1、16 §1 |
 | `src/kernel/` | 模組系統：`GameModule` 介面、`Kernel`（指令匯流排、驗證、玩家確認、事件定義（reducer、摘要、撤銷）、重播、tick、prompt 片段、萃取提示、狀態欄、查詢、本輪狀態變化）；內建模組 `kernel`（確認請求、被拒絕的嘗試、撤銷） | 01 §3、§4.4、§5、§6；03 |
-| `src/world/` | 世界包（`lic-world`）：世界概述、世界書條目、地點、角色、開局；消毒、疊加、匯出；世界書觸發；SillyTavern 匯入 | 04、附錄 B、D14 |
+| `src/world/` | 世界包（`lic-world`）：世界概述、世界書條目、地點、角色、開局、曆法；消毒、疊加、匯出；曆法計算（`calendar.ts`）；世界書觸發；SillyTavern 匯入 | 04、06 §7、附錄 B、D14 |
 | `src/prompts/` | 提示詞組（`lic-promptset`）：任務規則（可開關，locked 不可關）、文風、自訂區塊、正規表示式與標籤清理、巨集；prompt 組裝；Context 預算分配器 | 01 §10、14、16 |
 | `src/ai/` | Provider 介面；Anthropic（官方 SDK，prompt 快取、服務端 fallback）、OpenAI 相容（fetch + SSE）、假服務；模型來源與任務路由 | 01 §11 |
 | `src/pipeline/` | 一輪的流程：意圖解析 → 判定 → 檢索 → 敘事 → 萃取 → 記帳；`Session`；分支與快照（`timeline.ts`）；Swipe（重生成正文、重新判定、版本切換）；本輪狀態變化、撤銷、回答確認（`changes.ts`） | 01 §4、§5 |
-| `src/modules/core/` | 核心模組（任何世界觀都載入）：回合紀錄、時間、空間、人物、事實 | 01、02、04 |
+| `src/modules/core/` | 核心模組（任何世界觀都載入）：回合紀錄、時間、行事曆、空間、人物、事實 | 01、02、04、06 §7 |
 | `src/testing/` | 測試用模組（`FIXTURE_MODULES`）：用到每一個掛點的範例；engine 的測試與介面的 e2e 測試模式共用，正式遊戲不載入 | — |
 | `src/modules/common/` | 題材模組（現代都市生活，同題材的世界可沿用）：身體、經濟、衣櫃、關係…（陸續實作） | 05–13 |
 | `src/worlds/lustincity/` | 世界觀專屬：`index.ts` 的 `WorldDefinition`、`data/`（`base.json` 預設世界、`worldbook.json` 匯入的世界書）、`modules/`（四季國際中心、塞壬…） | 04、附錄 B |
@@ -68,7 +68,9 @@ npm run play
 - **玩家確認**（01 §3.6）：需要確認的指令只存成 `state.pending` 的請求；介面用 `runTurn(s, 輸入, { commands: [answerCommand(id, 'confirm')] })` 回答，在那一輪判定並寫進正文。
 - **本輪狀態變化**（01 §4.4）：`TurnResult.changes` / `turnChanges(s)`；`undoChange(s, eventId)` 撤銷最新一輪由 AI 提出的變化。
 - **Swipe**（01 §5）：`regenerateTurn(s)` 判定不變、只重寫正文；`rejudgeTurn(s)` 重跑整輪；`turnVersions(s)`、`switchVersion(s, versionId)` 切換版本。分支樹在 `session.timeline`，存檔用 `saveGame(s)`（state + timeline），讀檔交給 `createSession`。
-- 決策紀錄：`../dev/adr/0002`（確認）、`0003`（變化與撤銷）、`0004`（分支與 Swipe）。
+- **亂數**（01 §3.5）：模組在判定裡用 `ctx.rng`，值由「存檔種子（`state.seed`）+ 事件序號」決定，結果寫進事件 payload；重播不擲骰，重生成正文不重擲，重新判定重擲。
+- **曆法與行事曆**（06 §7）：世界包的 `calendar` 決定日期與星期（`formatWorldTime`：「第 12 天（週五）21:40」）；核心模組 `core.calendar` 記下約定（`add_calendar_entry`）、到時提醒、狀態欄「行事曆」一組。
+- 決策紀錄：`../dev/adr/0002`（確認）、`0003`（變化與撤銷）、`0004`（分支與 Swipe）、`0005`（亂數）、`0006`（曆法與行事曆）。
 
 ## 自訂
 

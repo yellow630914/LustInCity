@@ -185,11 +185,12 @@ describe('Kernel：給 AI 與介面的內容', () => {
     expect(r.record.ownedEventIds.length).toBeGreaterThan(0)
   })
 
-  it('沒有模組提出萃取指令時，萃取 prompt 不出現指令區塊；介面專用的指令也不出現', () => {
+  it('只載入核心模組時，萃取可用的指令只有核心的行事曆；介面專用的指令不出現', () => {
     const { session } = testSession({})
-    expect(session.kernel.describe('extraction')).toBe('')
+    const lines = session.kernel.describe('extraction').split('\n').map((l) => l.split('：')[0])
+    expect(lines).toEqual(['- add_calendar_entry', '- cancel_calendar_entry'])
     expect(session.kernel.describe('intent')).not.toContain('answer')
     expect(session.kernel.describe('intent')).not.toContain('undo')
-    expect(emptyResolution()).toEqual({ facts: [], events: [], rejected: [], pending: [] })
+    expect(emptyResolution()).toEqual({ facts: [], events: [], rejected: [], pending: [], hooks: [] })
   })
 })

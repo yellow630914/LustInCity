@@ -3,12 +3,12 @@
 
 import { describe, expect, it } from 'vitest'
 import { inSequence } from '../src/ai/fake'
-import { newGameFromWorld, type Session } from '../src/pipeline/session'
-import { allEvents, lineageOf, stateAt } from '../src/pipeline/timeline'
+import { newGameFromWorld } from '../src/pipeline/session'
+import { allEvents, stateAt } from '../src/pipeline/timeline'
 import { regenerateTurn, rejudgeTurn, runTurn, swipeState, switchVersion, turnVersions } from '../src/pipeline/turn'
 import { answerCommand } from '../src/pipeline/changes'
 import { energyFixture } from '../src/testing/fixtures'
-import { energy, saveAndLoad, testSession } from './helpers'
+import { coreOf, eachBranchReplays, energy, saveAndLoad, testSession } from './helpers'
 import type { GameState } from '../src/core/state'
 
 const NAR_A = '版本 A：你在樓下的便利店前站了一會兒。'.repeat(4)
@@ -18,7 +18,7 @@ const ex = (fact: string, delta = 0) => JSON.stringify({ narrativeLine: fact, ch
 const WAIT = (m: number) => JSON.stringify({ commands: [{ type: 'wait', params: { minutes: m, activity: '發呆' } }] })
 
 /** 結果相關的狀態（不含事件日誌與序號） */
-const core = (st: GameState) => ({ turn: st.turn, time: st.time, locationId: st.locationId, facts: st.facts, npcs: st.npcs, records: st.records, narrative: st.narrative, pending: st.pending, modules: st.modules })
+const core = coreOf
 
 function swipeSession() {
   return testSession(
@@ -31,17 +31,6 @@ function swipeSession() {
   )
 }
 
-/** 每一個分支都能從根重播出它最新的狀態（INV-3 在分支上的版本） */
-function eachBranchReplays(s: Session) {
-  const all = allEvents(s)
-  for (const b of s.timeline.branches) {
-    const lin = lineageOf(s.timeline, all, b.id)
-    const tip = lin.at(-1)?.seq ?? s.timeline.root.seq
-    // 根已經包含 root.seq 以前的事件（舊存檔讀進來時的狀態）
-    const fromRoot = s.kernel.replay(s.timeline.root.state, lin.filter((e) => e.seq > s.timeline.root.seq))
-    expect(core(fromRoot), b.id).toEqual(core(stateAt(s, b.id, tip)))
-  }
-}
 
 describe('M1-swipe：快照與 LLM 輸出的保存', () => {
   it('每一輪開始前保存快照；從快照還原得到那一刻的狀態', async () => {

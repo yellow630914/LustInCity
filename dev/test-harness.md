@@ -5,8 +5,9 @@
 | 東西 | 位置 | 用法 |
 |---|---|---|
 | 假的 AI 服務 | `engine/src/ai/fake.ts` | `createFakeProvider({ intent, narration, extraction })`：每個任務回傳固定文字，或依請求產生（函式）；會記錄收到的請求，也會模擬串流。`inSequence(a, b, c)`：依序回傳（用完重複最後一個），寫多輪與 Swipe 的劇本 |
-| 測試用 Session | `engine/tests/helpers.ts` | `testSession(replies, modules?)`：載入魔都迷途的世界包、預設提示詞組、假的 AI 服務，加上要測的模組。`saveAndLoad(session)`：JSON 存檔 → 讀檔（含分支樹）。`energy(session)`：測試模組的精力 |
-| 測試模組 | `engine/src/testing/fixtures.ts` 的 `energyFixture`（`FIXTURE_MODULES`） | 用到所有掛點的最小模組：事件摘要與撤銷、L1 / L2 指令、夾值、玩家確認與拒絕（`sign_contract`）、tick、prompt 片段、萃取提示、狀態欄、查詢。寫新模組時照抄；介面的 e2e 測試模式也載入它 |
+| 測試用 Session | `engine/tests/helpers.ts` | `testSession(replies, modules?, { seed?, world? })`：載入魔都迷途的世界包、預設提示詞組、假的 AI 服務，加上要測的模組；存檔種子預設固定（`TEST_SEED`），`world` 可以改世界（例：換曆法）。`saveAndLoad(session)`：JSON 存檔 → 讀檔（含分支樹）。`energy(session)`：測試模組的精力。`coreOf(state)`、`eachBranchReplays(session)`：重播一致的比較（INV-3） |
+| 測試模組 | `engine/src/testing/fixtures.ts` 的 `energyFixture`（`FIXTURE_MODULES`） | 用到所有掛點的最小模組：事件摘要與撤銷、L1 / L2 指令、夾值、玩家確認與拒絕（`sign_contract`）、亂數（`try_luck`：擲 1–100，結果寫進 `luck_rolled` 的 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢。寫新模組時照抄；介面的 e2e 測試模式也載入它 |
+| 亂數的期望值 | `engine/src/core/rng.ts` 的 `rngUnit(seed, seq, n)` | 擲骰的值是（種子, 錨定的事件序號, 第幾次）的純函數：`try_luck` 的點數 = `1 + floor(rngUnit(seed, luck_rolled 的 seq, 0) × 100)`，測試可以直接算出來比對 |
 | 世界觀清單 | `engine/src/worlds/index.ts` 的 `WORLDS` | 冒煙測試會對每一套世界觀跑一次 |
 | 驗收測試 | `engine/tests/pending/` | 工單的驗收測試，主套件不跑（`vitest.config.ts` 排除）；在指令列寫出路徑時才跑 |
 
@@ -25,6 +26,9 @@ engine 的測試（冒煙、探針、邊界）不打真的 AI；白箱例外（�
 7. 確認後執行；本輪變化列出萃取的變化，撤銷後標成已撤銷（INV-13）。
 8. 重生成正文（判定事件不變，INV-14）、重新判定；版本可以切換（INV-15）。
 9. 目前分支的事件日誌重播一致。
+10. 行事曆：萃取記下約定（`add_calendar_entry`，可以撤銷）；時間推進到提醒時間時提醒一次，進判定摘要的劇情鉤子與正文 prompt。
+11. 亂數：`try_luck`（L1）的點數等於 f(存檔種子, 事件序號)；重生成正文不重擲、重新判定在新的序號上重擲。
+12. 存讀檔後種子不變，重播一致。
 
 新的系統做完時，在冒煙裡加一步：用假的 AI 回應觸發它的一個 L1 指令與一個萃取指令，確認狀態有變、重播一致。
 
@@ -86,7 +90,8 @@ engine 的測試（冒煙、探針、邊界）不打真的 AI；白箱例外（�
 - 數值：設計書寫的下限、上限、夾值；下限−1、上限+1、零、空、極大。
 - 時間：跨整點、跨日、一次等待的上限（720 分鐘）。
 - 對抗性的 AI 回應：壞掉的 JSON、少欄位、型別錯、不存在的 id、超出上限、未滿 18 歲的新角色、自行快轉時間、萃取送 L1 指令、意圖送不存在的指令、空白正文、拒絕（stop reason `refusal`）。
-- 性質測試：隨機的指令序列下，INV-2、3、4、6、7、12、13 永遠成立；隨機的「一輪 / 重生成 / 重新判定 / 切換版本 / 存讀檔」序列下，INV-3、14、15 永遠成立。
+- 性質測試：隨機的指令序列下，INV-2、3、4、6、7、12、13 永遠成立；隨機的「一輪 / 重生成 / 重新判定 / 切換版本 / 存讀檔」序列下，INV-3、14、15、16 永遠成立（`tests/rng.test.ts` 已經有亂數的兩組：同種子同輸入事件逐一相同；隨機的 Swipe 序列下每個擲骰都等於 f(種子, 序號)）。測試裡產生隨機操作用自己的小亂數（例：mulberry32），不要用引擎的 `rng`。
+- 時間與曆法：跨週一、跨月底、跨年、閏日；沒有曆法的世界；自訂曆法（例：五天一週、一年三個月）；行事曆項目在提醒時間之內加入、一次跳過整個行程、一次等待跨過好幾個項目。
 
 ## 6. 介面（e2e）
 

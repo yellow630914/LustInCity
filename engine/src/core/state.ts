@@ -3,6 +3,7 @@
 // 狀態只能經由事件改變（01 章 §5）；寫入點是 kernel 的 apply（engine/src/kernel/kernel.ts），
 // 每個事件型別由擁有它的模組的 reducer 處理。
 
+import { newSeed } from './rng'
 import type { ConfirmationRequest, EntityId, GameEvent, GameTime, NarrativeEntry, TurnRecord } from './types'
 import { MAIN_BRANCH } from './types'
 
@@ -45,6 +46,11 @@ export interface GameState {
   branchId: string
   /** 等待玩家確認的請求（01 章 §3.6） */
   pending: ConfirmationRequest[]
+  /**
+   * 存檔種子（01 章 §3.5、ADR 0005）：亂數由「種子 + 事件序號」決定。開局時產生，之後不變；
+   * 不給 AI 看（03 章 §5 的隱藏類）。沒有種子的舊存檔由 Kernel.ensureState 從存檔內容推導一個固定的值。
+   */
+  seed: number
   /** 各模組的狀態：key 是模組 id。核心以外的系統只把資料放在這裡。 */
   modules: Record<string, unknown>
 }
@@ -54,6 +60,8 @@ export function newGameState(init: {
   locationId: string
   time?: GameTime
   npcs?: NpcState[]
+  /** 存檔種子；省略時隨機產生（測試與重現問題時指定） */
+  seed?: number
 }): GameState {
   const npcs: Record<EntityId, NpcState> = {}
   for (const n of init.npcs ?? []) npcs[n.id] = n
@@ -71,6 +79,7 @@ export function newGameState(init: {
     nextSeq: 1,
     branchId: MAIN_BRANCH,
     pending: [],
+    seed: (init.seed ?? newSeed()) >>> 0,
     modules: {},
   }
 }

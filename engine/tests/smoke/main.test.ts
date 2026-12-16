@@ -1,6 +1,7 @@
 // 冒煙測試（dev/test-harness.md「冒煙」）：假的 AI 服務，跑主幹流程。
 // 世界觀定義 → 開局 → 幾輪輸入（含移動）→ 存檔（JSON）→ 讀檔 → 再一輪 → 事件日誌重播一致
-// → 玩家確認（存讀檔後還在、確認後執行）→ 重生成正文與重新判定（判定不變、版本可切換）。
+// → 玩家確認（存讀檔後還在、確認後執行）→ 重生成正文與重新判定（判定不變、版本可切換）
+// → 行事曆（萃取記下約定、到時提醒）與亂數（存檔種子 + 事件序號；重生成不重擲、重新判定重擲）。
 
 import { describe, expect, it } from 'vitest'
 import { AiRouter, defaultAiConfig } from '../../src/ai/router'
@@ -10,12 +11,15 @@ import { createSession, newGameFromWorld } from '../../src/pipeline/session'
 import { answerCommand, turnChanges, undoChange } from '../../src/pipeline/changes'
 import { saveGame } from '../../src/pipeline/timeline'
 import { regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
+import { rngUnit } from '../../src/core/rng'
+import { CALENDAR_ID, type CalendarState } from '../../src/modules/core'
 import { loadWorld } from '../../src/world/load'
 import { WORLDS } from '../../src/worlds'
 import { FIXTURE_MODULES } from '../../src/testing/fixtures'
 import type { GameState } from '../../src/core/state'
 
-const core = (st: GameState) => ({ turn: st.turn, time: st.time, locationId: st.locationId, facts: st.facts, npcs: st.npcs, records: st.records, narrative: st.narrative, pending: st.pending, modules: st.modules })
+const core = (st: GameState) => ({ turn: st.turn, time: st.time, locationId: st.locationId, facts: st.facts, npcs: st.npcs, records: st.records, narrative: st.narrative, pending: st.pending, seed: st.seed, modules: st.modules })
+const pad = (n: number) => String(n).padStart(2, '0')
 const roundTrip = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
 
 describe('冒煙：每一套世界觀的主幹流程', () => {
@@ -86,6 +90,44 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       switchVersion(s2, turnVersions(s2)[0]!.versionId)
       expect(s2.state.narrative.at(-1)!.body).toContain('第二版正文')
       // 9. 目前分支的事件日誌重播一致
+      expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
+    })
+
+    it(`${def.name}（${def.id}）：行事曆與亂數`, async () => {
+      const { world } = loadWorld(def.packs)
+      const start = newGameFromWorld(world)
+      // 兩小時後的約定（不管開局是幾點、跨不跨日）
+      const when = start.time + 5 + 120
+      const entry = { type: 'add_calendar_entry', params: { title: '和朋友見面', day: Math.floor(when / 1440) + 1, time: `${pad(Math.floor((when % 1440) / 60))}:${pad(when % 60)}` } }
+      const fake = createFakeProvider({
+        intent: inSequence('{"commands":[]}', '{"commands":[{"type":"wait","params":{"minutes":100}}]}', '{"commands":[{"type":"try_luck","params":{}}]}'),
+        narration: inSequence('第一版正文。'.repeat(10), '第二版正文。'.repeat(10), '第三版正文。'.repeat(10), '第四版正文。'.repeat(10)),
+        extraction: inSequence(JSON.stringify({ narrativeLine: '約好了', characters: [], facts: [], commands: [entry] }), '{}'),
+      }, 'anthropic')
+      const s = createSession({ world, prompts: defaultPromptSet(), ai: new AiRouter(defaultAiConfig(), [fake]), modules: [...def.modules, ...FIXTURE_MODULES], state: start })
+      const base = structuredClone(s.state)
+      const entries = () => (s.state.modules[CALENDAR_ID] as CalendarState).entries
+      // 10. 萃取記下約定（L2）；時間推進到提醒時間：提醒一次、進判定摘要的劇情鉤子
+      const r1 = await runTurn(s, '約朋友')
+      expect(entries()).toHaveLength(1)
+      expect(r1.changes.some((c) => c.text.includes('和朋友見面') && c.undoable)).toBe(true)
+      const r2 = await runTurn(s, '等一下')
+      expect(r2.changes.some((c) => c.text.startsWith('提醒：和朋友見面'))).toBe(true)
+      expect(r2.brief.hooks?.[0]).toContain('和朋友見面')
+      expect(r2.prompts.narration.user).toContain('和朋友見面')
+      // 11. 亂數（L1 try_luck）：點數 = f(存檔種子, 事件序號)；重生成不重擲、重新判定在新的序號上重擲
+      await runTurn(s, '碰碰運氣')
+      const roll = () => s.state.events.filter((e) => e.type === 'luck_rolled').at(-1)!
+      const first = roll()
+      expect(first.payload.roll).toBe(1 + Math.floor(rngUnit(s.state.seed, first.seq, 0) * 100))
+      await regenerateTurn(s)
+      expect(roll()).toBe(first)
+      await rejudgeTurn(s)
+      expect(roll().seq).toBeGreaterThan(first.seq)
+      expect(roll().payload.roll).toBe(1 + Math.floor(rngUnit(s.state.seed, roll().seq, 0) * 100))
+      // 12. 存讀檔後重播一致（種子、行事曆、擲骰的結果）
+      const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules: [...def.modules, ...FIXTURE_MODULES], ...roundTrip(saveGame(s)) })
+      expect(s2.state.seed).toBe(s.state.seed)
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
     })
   }

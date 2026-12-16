@@ -8,6 +8,7 @@
 // 模組之間不直接 import：要別的模組的資料，用 ctx.query；要回應別的模組的變化，用事件與 tick。
 
 import type { GameState } from '../core/state'
+import type { Rng } from '../core/rng'
 import type { Command, CommandSource, ConfirmationRequest, GameEvent, GameTime } from '../core/types'
 import type { TaskId } from '../prompts/types'
 import type { World } from '../world/types'
@@ -26,6 +27,14 @@ export interface ModuleContext {
   query<T = unknown>(name: string, ...args: unknown[]): T | undefined
   /** 這個模組有沒有載入 */
   has(moduleId: string): boolean
+  /**
+   * 亂數（01 章 §3.5、ADR 0005）：由「存檔種子 + 事件序號」決定，同一個狀態、同樣的指令擲出同樣的結果。
+   * - 只能在判定裡用：指令的 resolve、拒絕確認的後果（declined）、tick 的 run。validate、confirm、summary、
+   *   prompt 片段、狀態欄、查詢裡用會丟出錯誤（它們必須是確定的）。
+   * - 擲出的結果寫進事件 payload（例：{ roll: 37, success: true }）；reducer 只讀 payload，重播不擲骰。
+   * - 萃取提出的 L2 / L3 指令不要擲骰：萃取記下的是正文已經寫出的結果，而且重生成正文時會重跑。
+   */
+  readonly rng: Rng
 }
 
 // ---- 指令與驗證（01 章 §3） ----
@@ -55,6 +64,11 @@ export interface Resolution {
   rejected: string[]
   /** 這一批提出（或再次提出）、等待玩家確認的請求 */
   pending: ConfirmationRequest[]
+  /**
+   * 給 AI 的可發揮方向（01 章 §3.5 NarrativeBrief.hooks）：不是已經發生的結果，正文可以採用也可以不採用。
+   * 例：行事曆提醒、事件池的 promptSeed。判定階段的 hooks 進判定摘要。
+   */
+  hooks: string[]
 }
 
 export interface CommandHandler {
@@ -98,10 +112,14 @@ export interface TimeSpan {
   to: GameTime
 }
 
-/** 時間推進時執行（01 章 §6）。interval：每次推進 / 跨過整點 / 跨日 */
+/**
+ * 時間推進時執行（01 章 §6）。interval：每次推進 / 跨過整點 / 跨日 / 跨週 / 跨月。
+ * 週與月的界線照世界包的曆法（world/calendar.ts 的 periodIndex）：週以星期的第一天為界，月以曆法的月為界；
+ * 沒有曆法的世界每 7 天一週、每 30 天一個月。一次推進跨過好幾個界線時只執行一次，span 是整段時間。
+ */
 export interface TickHandler {
   id: string
-  interval: 'on_time_advance' | 'hour' | 'day'
+  interval: 'on_time_advance' | 'hour' | 'day' | 'week' | 'month'
   run(ctx: ModuleContext, span: TimeSpan, out: Resolution): void
 }
 

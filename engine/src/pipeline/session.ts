@@ -42,6 +42,8 @@ export function createSession(init: {
   for (const e of state.events) e.branchId ??= MAIN_BRANCH
   const timeline = timelineFits(init.timeline, state) ? init.timeline : newTimeline(state)
   for (const e of timeline.offline) e.branchId ??= MAIN_BRANCH
+  // 種子整個存檔只有一個：加入種子之前的存檔，根狀態沿用剛才補上的種子（切換分支時才不會變）
+  timeline.root.state.seed ??= state.seed
   return { state, world: init.world, prompts: init.prompts, ai: init.ai, kernel, timeline, snapshots: new Map() }
 }
 
@@ -55,8 +57,8 @@ export function emit(s: Session, type: string, payload: Record<string, unknown> 
   return s.kernel.emit(s, type, payload, meta)
 }
 
-/** 依世界包的開局設定建立新遊戲。 */
-export function newGameFromWorld(world: World): GameState {
+/** 依世界包的開局設定建立新遊戲。seed：存檔種子（省略時隨機；測試與重現問題時指定） */
+export function newGameFromWorld(world: World, opts: { seed?: number } = {}): GameState {
   const start = world.start
   if (!start) throw new Error(`世界「${world.meta.name}」沒有開局設定（start）`)
   const npcs: NpcState[] = (start.npcIds ?? [])
@@ -68,6 +70,7 @@ export function newGameFromWorld(world: World): GameState {
     locationId: start.locationId,
     time: start.time,
     npcs,
+    ...(opts.seed !== undefined ? { seed: opts.seed } : {}),
   })
 }
 

@@ -4,9 +4,11 @@
 import { checkAge } from '../core/validate'
 import type { TaskId } from '../prompts/types'
 import { TASK_IDS } from '../prompts/types'
+import { calendarProblems } from './calendar'
 import {
   WORLD_PACK_FORMAT,
   WORLD_PACK_VERSION,
+  type CalendarDef,
   type CharacterDef,
   type LocationDef,
   type LoreCategory,
@@ -90,6 +92,24 @@ function sanitizeCharacter(v: unknown, i: number, problems: PackProblem[]): Char
   return c
 }
 
+/** 曆法：結構不對或日期不存在時不採用（世界照樣能玩，只用「第 N 天」） */
+function sanitizeCalendar(v: Record<string, unknown>, problems: PackProblem[]): CalendarDef | undefined {
+  const def: CalendarDef = { system: v.system === 'custom' ? 'custom' : 'gregorian', start: str(v.start) }
+  if (v.system !== 'gregorian' && v.system !== 'custom') problems.push({ where: 'calendar.system', message: '不是 gregorian 或 custom，當成 gregorian' })
+  if (Array.isArray(v.weekdays)) def.weekdays = strArr(v.weekdays)
+  if (typeof v.startWeekday === 'number' && Number.isFinite(v.startWeekday)) def.startWeekday = v.startWeekday
+  if (Array.isArray(v.months)) {
+    def.months = v.months.filter(isRecord).map((m) => ({ name: str(m.name), ...(typeof m.days === 'number' ? { days: m.days } : {}) }))
+  }
+  if (typeof v.format === 'string' && v.format.trim()) def.format = v.format
+  const bad = calendarProblems(def)
+  if (bad.length) {
+    problems.push({ where: 'calendar', message: `${bad.join('；')}，曆法已略過（只用「第 N 天」）` })
+    return undefined
+  }
+  return def
+}
+
 /** 把任意 JSON 清成世界包。回傳清過的包與問題清單（給世界編輯器顯示）。 */
 export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: PackProblem[] } {
   const problems: PackProblem[] = []
@@ -121,6 +141,10 @@ export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: Pa
   if (isRecord(r.nameMap)) {
     pack.nameMap = Object.fromEntries(Object.entries(r.nameMap).filter(([, v]) => typeof v === 'string')) as Record<string, string>
   }
+  if (isRecord(r.calendar)) {
+    const cal = sanitizeCalendar(r.calendar, problems)
+    if (cal) pack.calendar = cal
+  }
   if (isRecord(r.start) && isRecord(r.start.protagonist)) {
     const p = r.start.protagonist
     const age = checkAge(p.age)
@@ -144,7 +168,7 @@ function byId<T extends { id: string }>(lists: T[][]): Record<string, T> {
 
 /**
  * 依序疊加世界包：後面的包以 id 覆蓋前面的同名條目、地點與角色。
- * meta、setting、start、scanDepth 取最後一個 base 包的值（沒有 base 包時取第一個包）。
+ * meta、setting、start、calendar、scanDepth 取最後一個 base 包的值（沒有 base 包時取第一個包）。
  */
 export function mergePacks(packs: WorldPack[]): World {
   if (!packs.length) throw new Error('至少需要一個世界包')
@@ -158,6 +182,7 @@ export function mergePacks(packs: WorldPack[]): World {
     locations: byId(packs.map((p) => p.locations)),
     characters: byId(packs.map((p) => p.characters)),
     start: base.start,
+    ...(base.calendar ? { calendar: base.calendar } : {}),
     scanDepth: base.scanDepth ?? 4,
   }
 }
