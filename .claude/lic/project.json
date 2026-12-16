@@ -1,0 +1,42 @@
+{
+  "repoRoot": ".",
+  "specRoot": "魔都迷途_設計書",
+  "workDir": "dev",
+  "elondiaRef": "/home/user/yellow630914/elondiarpg",
+  "cyberpunkRef": "/home/user/yellow630914/cyberpunkpink",
+  "engineRoot": "engine",
+  "coreDirs": [
+    "engine/src/core",
+    "engine/src/kernel",
+    "engine/src/pipeline",
+    "engine/src/ai",
+    "engine/src/prompts",
+    "engine/src/world",
+    "engine/src/modules/core",
+    "engine/src/index.ts",
+    "engine/package.json",
+    "engine/tsconfig.json",
+    "engine/vitest.config.ts"
+  ],
+  "moduleDirs": ["engine/src/modules/common", "engine/src/worlds"],
+  "dataDirs": ["engine/src/worlds/lustincity/data", "engine/scripts"],
+  "uiDirs": ["ui/src", "ui/index.html", "ui/public", "ui/vite.config.ts"],
+  "testDirs": ["engine/tests", "ui/tests", "**/__tests__"],
+  "testFilePatterns": [".test.ts", ".spec.ts"],
+  "layers": {
+    "L0": "engine/src/core（型別、狀態的資料形狀、年齡驗證）",
+    "L1": "engine/src/kernel（模組系統：GameModule、Kernel、指令匯流排、事件 reducer、驗證、tick、prompt 片段、萃取提示、狀態欄）",
+    "L2": "engine/src/ai、engine/src/prompts、engine/src/world（框架的基礎設施：AI 路由、提示詞組、世界包）",
+    "L3": "engine/src/pipeline（一輪的流程與 Session）",
+    "L4-core": "engine/src/modules/core/<模組>（核心模組，任何世界觀都載入）",
+    "L4-common": "engine/src/modules/common/<模組>（題材模組：現代都市生活，換成同題材的世界可直接沿用）",
+    "L5-world": "engine/src/worlds/<世界>/（世界觀專屬：modules/、data/、index.ts 的 WorldDefinition）"
+  },
+  "commands": {
+    "engineTest": "cd engine && npm test",
+    "engineTypecheck": "cd engine && npm run typecheck",
+    "engineLayers": "cd engine && npx vitest run tests/layers.test.ts",
+    "engineSmoke": "cd engine && npx vitest run tests/smoke",
+    "uiBuild": "cd ui && npm run build"
+  }
+}
