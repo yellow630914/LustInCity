@@ -81,8 +81,8 @@ async function doImport() {
         </div>
         <button v-if="mode === 'save' && game.session && s.slot !== AUTO_SLOT" class="small" @click="overwrite(s.slot, s.title)"><GameIcon name="save" :size="14" />覆蓋</button>
         <button v-if="mode === 'load'" class="small primary" @click="load(s.slot)"><GameIcon name="load" :size="14" />讀取</button>
-        <button class="ghost small" title="匯出成檔案" @click="exportSlot(s.slot, s.title)"><GameIcon name="download" :size="14" /></button>
-        <button class="ghost small danger" title="刪除" @click="remove(s.slot, s.title)"><GameIcon name="trash" :size="14" /></button>
+        <button class="ghost small" title="匯出成檔案" aria-label="匯出" @click="exportSlot(s.slot, s.title)"><GameIcon name="download" :size="14" /></button>
+        <button class="ghost small danger" title="刪除" aria-label="刪除" @click="remove(s.slot, s.title)"><GameIcon name="trash" :size="14" /></button>
       </li>
       <li v-if="!list.length" class="muted">還沒有存檔。</li>
     </ul>

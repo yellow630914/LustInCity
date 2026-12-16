@@ -25,7 +25,7 @@ function onClick(e: MouseEvent) {
     <header>
       <h2><GameIcon v-if="icon" :name="icon" :size="18" />{{ title }}</h2>
       <slot name="actions" />
-      <button class="ghost close" title="關閉（Esc）" @click="emit('close')"><GameIcon name="close" :size="16" /></button>
+      <button class="ghost close" title="關閉（Esc）" aria-label="關閉" @click="emit('close')"><GameIcon name="close" :size="16" /></button>
     </header>
     <div class="body"><slot /></div>
     <footer v-if="$slots.footer"><slot name="footer" /></footer>

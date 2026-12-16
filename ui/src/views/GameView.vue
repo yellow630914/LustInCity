@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import StoryEntry from '@/components/game/StoryEntry.vue'
+import ConfirmCards from '@/components/game/ConfirmCards.vue'
 import StatusPanel from '@/components/game/StatusPanel.vue'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
@@ -25,6 +26,9 @@ const entries = computed(() => {
   })
 })
 
+// 重生成、重新判定時，最新一段正文換成 pending 區塊（新版本串流），不要新舊兩段同時出現
+const shownEntries = computed(() => (game.pending?.replace ? entries.value.slice(0, -1) : entries.value))
+
 const STAGE_TEXT: Record<string, string> = {
   intent: '理解你的行動…',
   resolve: '判定結果…',
@@ -38,9 +42,10 @@ async function scrollToEnd() {
   const el = story.value
   if (el) el.scrollTop = el.scrollHeight
 }
-watch(() => [entries.value.length, game.pending?.text.length], scrollToEnd)
+watch(() => [entries.value.length, game.pending?.text.length, game.view?.state.pending.length], scrollToEnd)
 
-async function send() {
+/** 送出輸入框的文字：AI 沒設定時提示並打開設定，成功後清空，失敗時把文字放回輸入框 */
+async function submit(run: (text: string) => Promise<void>) {
   const text = input.value.trim()
   if (game.busy) return
   if (!game.aiReady) {
@@ -49,9 +54,15 @@ async function send() {
     return
   }
   input.value = ''
-  await game.send(text)
+  await run(text)
   if (game.error) input.value = text
 }
+
+const send = () => submit((t) => game.send(t))
+const answer = (id: string, ans: 'confirm' | 'decline') => submit((t) => game.answer(id, ans, t))
+
+// 收起來（稍後）的確認請求
+const deferredCount = computed(() => (game.view?.state.pending ?? []).filter((p) => ui.deferred.includes(p.id)).length)
 
 function onKey(e: KeyboardEvent) {
   // Enter 送出、Shift+Enter 換行；輸入法選字時不送
@@ -80,18 +91,19 @@ if (!game.session) ui.screen = 'home'
     <main ref="story" class="story">
       <div class="column">
         <nav class="tools">
-          <button class="ghost" title="快速存檔" @click="quickSave"><GameIcon name="save" :size="16" /><span>快速存檔</span></button>
-          <button class="ghost" title="人物" @click="ui.open('character', { id: 'pc' })"><GameIcon name="users" :size="16" /><span>人物</span></button>
-          <button class="ghost" title="檢視上一輪送出的提示詞" @click="ui.open('inspect')"><GameIcon name="code" :size="16" /><span>檢視</span></button>
+          <button class="ghost" title="快速存檔" aria-label="快速存檔" @click="quickSave"><GameIcon name="save" :size="16" /><span>快速存檔</span></button>
+          <button class="ghost" title="人物" aria-label="人物" @click="ui.open('character', { id: 'pc' })"><GameIcon name="users" :size="16" /><span>人物</span></button>
+          <button class="ghost" title="檢視上一輪送出的提示詞" aria-label="檢視" @click="ui.open('inspect')"><GameIcon name="code" :size="16" /><span>檢視</span></button>
+          <button v-if="deferredCount" class="ghost" data-testid="pending-badge" title="展開收起來的確認請求" @click="ui.deferred = []"><GameIcon name="question" :size="16" /><span>待確認 {{ deferredCount }}</span></button>
           <span class="grow" />
-          <button class="ghost side-toggle" title="狀態欄" @click="sideOpen = !sideOpen"><GameIcon name="sliders" :size="16" /><span>狀態欄</span></button>
-          <button class="ghost" title="結束這局回到首頁（自動存檔已保存）" @click="home"><GameIcon name="close" :size="16" /><span>離開</span></button>
+          <button class="ghost side-toggle" title="狀態欄" aria-label="狀態欄" @click="sideOpen = !sideOpen"><GameIcon name="sliders" :size="16" /><span>狀態欄</span></button>
+          <button class="ghost" title="結束這局回到首頁（自動存檔已保存）" aria-label="離開" @click="home"><GameIcon name="close" :size="16" /><span>離開</span></button>
         </nav>
         <div v-if="!entries.length && !game.pending" class="empty">
           <p>故事從這裡開始。</p>
           <p class="small muted">輸入你想做的事，或直接按「送出」讓場景自然展開。</p>
         </div>
-        <StoryEntry v-for="e in entries" :key="e.entry.versionId" v-bind="e" />
+        <StoryEntry v-for="e in shownEntries" :key="e.entry.versionId" v-bind="e" />
 
         <article v-if="game.pending" class="entry pending">
           <p v-if="game.pending.input" class="input"><GameIcon name="right" :size="14" />{{ game.pending.input }}</p>
@@ -106,6 +118,7 @@ if (!game.session) ui.screen = 'home'
         <ul v-if="game.warnings.length && !game.pending" class="warnings small">
           <li v-for="(w, i) in game.warnings" :key="i">⚠ {{ w }}</li>
         </ul>
+        <ConfirmCards @answer="answer" />
       </div>
     </main>
 
@@ -164,5 +177,6 @@ if (!game.session) ui.screen = 'home'
   .side.open { display: block; }
   .side-toggle { display: inline-flex; }
   .tools span:not(.grow) { display: none; }
+  .tools [data-testid=pending-badge] span { display: inline; }
 }
 </style>

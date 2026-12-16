@@ -1,0 +1,47 @@
+// e2e 測試模式：只有 window.__LIC_E2E__ 存在時才啟用（Playwright 用 page.addInitScript 設定）。
+// - 劇本模式（有 replies）：假的 AI 依劇本回應，結果固定，用來驗畫面與流程。
+// - 真 AI + 測試模組（沒有 replies）：AI 照設定走，只多載入引擎的測試模組。
+
+import { AiRouter, defaultAiConfig } from '@engine/ai/router'
+import { createFakeProvider } from '@engine/ai/fake'
+import type { ChatRequest } from '@engine/ai/types'
+
+export interface E2eScript {
+  /** 劇本模式：每個任務依序回傳的文字（用完之後一直回傳最後一個）。沒有 replies 時 AI 照設定走（真 AI） */
+  replies?: Partial<Record<'intent' | 'narration' | 'extraction', string[]>>
+  /** 是否載入引擎的測試模組（預設 true） */
+  fixtures?: boolean
+  /** 劇本模式下每次呼叫 AI 的紀錄（介面寫入，測試讀） */
+  calls?: { task: string; user: string }[]
+}
+
+declare global {
+  interface Window {
+    __LIC_E2E__?: E2eScript
+  }
+}
+
+export const e2eScript = (): E2eScript | null => (typeof window !== 'undefined' ? window.__LIC_E2E__ ?? null : null)
+
+let cached: AiRouter | null = null
+
+/** 整個頁面只建一次：讀檔、refresh() 會重建 session，劇本要接著往下走，不能從頭開始 */
+export function e2eRouter(contextBudget: number): AiRouter {
+  if (cached) return cached
+  const script = window.__LIC_E2E__!
+  const seq = (task: 'intent' | 'narration' | 'extraction', fallback: string) => {
+    const replies = script.replies?.[task]?.length ? script.replies[task]! : [fallback]
+    let i = 0
+    return (req: ChatRequest) => {
+      const s = window.__LIC_E2E__
+      if (s) (s.calls ??= []).push({ task, user: req.user })
+      return replies[Math.min(i++, replies.length - 1)]!
+    }
+  }
+  const provider = createFakeProvider(
+    { intent: seq('intent', '{"commands":[]}'), narration: seq('narration', '{}'), extraction: seq('extraction', '{}') },
+    'anthropic',
+  )
+  cached = new AiRouter({ ...defaultAiConfig(), contextBudget }, [provider])
+  return cached
+}

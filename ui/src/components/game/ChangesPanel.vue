@@ -1,0 +1,62 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import GameIcon from '@/components/ui/GameIcon.vue'
+import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
+import { useGame } from '@/stores/game'
+import { useUi } from '@/stores/ui'
+import type { ChangeLine } from '@engine/kernel/types'
+
+// 本輪變化（01 章 §4.4）：這一輪改了什麼、AI 嘗試但被拒絕的事、等待確認的事。是正文的附註，字小色淡。
+// 一律用 changesOf 現取（view 每次 tick 都是新物件，撤銷後會重算）；能不能撤銷由引擎說了算。
+const props = defineProps<{ turn: number; last: boolean }>()
+const game = useGame()
+const ui = useUi()
+
+const lines = computed(() => {
+  void game.view
+  return game.changesOf(props.turn)
+})
+
+function icon(l: ChangeLine): IconName {
+  if (l.icon && l.icon in ICON_PATHS) return l.icon as IconName
+  return l.kind === 'rejected' ? 'warning' : l.kind === 'pending' ? 'question' : 'info'
+}
+
+function undo(l: ChangeLine) {
+  const err = game.undo(l.eventId)
+  if (err) ui.notify(err)
+}
+</script>
+
+<template>
+  <details v-if="lines.length" class="changes small" data-testid="changes-panel" :open="last">
+    <summary>本輪變化（{{ lines.length }}）</summary>
+    <ul>
+      <li v-for="(l, i) in lines" :key="i" class="line" :class="[l.kind, { undone: l.undone }]" data-testid="change-line">
+        <GameIcon :name="icon(l)" :size="13" />
+        <span class="text">
+          <template v-if="l.kind === 'rejected'">AI 嘗試：{{ l.text }}（已拒絕）</template>
+          <template v-else>{{ l.text }}</template>
+        </span>
+        <template v-if="l.kind === 'change'">
+          <span v-if="l.undone" class="tagline">已撤銷</span>
+          <button v-else-if="l.undoable" class="ghost small" :disabled="game.busy" @click="undo(l)">撤銷</button>
+        </template>
+        <span v-else-if="l.kind === 'pending'" class="tagline pending-tag">等待確認</span>
+      </li>
+    </ul>
+  </details>
+</template>
+
+<style scoped>
+.changes { margin: 4px 0 8px; color: var(--muted); }
+.changes summary { cursor: pointer; font-size: var(--fs-xs); }
+.changes ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 2px; }
+.line { display: flex; align-items: baseline; gap: 6px; font-size: var(--fs-xs); }
+.line .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.line button { flex: none; padding: 0 8px; font-size: var(--fs-xs); white-space: nowrap; }
+.line.rejected { opacity: 0.6; }
+.line.undone .text { text-decoration: line-through; opacity: 0.55; }
+.tagline { flex: none; white-space: nowrap; font-size: var(--fs-xs); border: 1px solid var(--border); border-radius: var(--radius); padding: 0 6px; }
+.pending-tag { color: var(--warn); border-color: var(--warn); }
+</style>

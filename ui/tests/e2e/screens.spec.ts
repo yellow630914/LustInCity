@@ -32,8 +32,8 @@ test('開局：沒填名字會擋下；填了進入遊戲畫面', async ({ page 
 
 test('存讀檔：快速存檔後離開，重新整理再從首頁繼續', async ({ page }) => {
   await startGame(page, { name: '存檔測試' })
-  await page.locator('.tools button[title="快速存檔"]').click()
-  await page.locator('.tools button[title^="結束這局"]').click()
+  await page.getByRole('button', { name: '快速存檔', exact: true }).click()
+  await page.getByRole('button', { name: '離開', exact: true }).click()
   await page.reload()
   const cont = page.getByRole('button', { name: /繼續遊戲/ })
   await expect(cont).toBeVisible()

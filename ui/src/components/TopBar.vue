@@ -29,8 +29,8 @@ const TABS = [
     </nav>
     <span class="grow" />
     <nav class="right">
-      <button class="ghost" title="存檔與讀檔" @click="ui.open('saves', { mode: 'save' })"><GameIcon name="saves" :size="16" /><span>存讀檔</span></button>
-      <button class="ghost" title="設定" @click="ui.open('settings')"><GameIcon name="settings" :size="16" /><span>設定</span></button>
+      <button class="ghost" title="存檔與讀檔" aria-label="存讀檔" @click="ui.open('saves', { mode: 'save' })"><GameIcon name="saves" :size="16" /><span>存讀檔</span></button>
+      <button class="ghost" title="設定" aria-label="設定" @click="ui.open('settings')"><GameIcon name="settings" :size="16" /><span>設定</span></button>
     </nav>
   </header>
 </template>

@@ -88,6 +88,7 @@ export const test = base.extend<{ ai: AiConfig | null }>({
 })
 export { expect }
 
+
 /**
  * 瀏覽器送給 AI 服務的請求改由測試端（Node）直連轉送。
  * 雲端容器的代理會拿掉瀏覽器請求裡的金鑰標頭，瀏覽器自己又不能直連；Node 的 fetch 不走代理，可以直連。
@@ -137,11 +138,78 @@ export async function startGame(page: Page, opts: { name?: string; autoStart?: b
 export async function sendTurn(page: Page, text: string, timeout = 4 * 60_000) {
   await page.locator('footer.inputbar textarea').fill(text)
   await page.getByRole('button', { name: '送出' }).click()
-  await expect(page.getByRole('button', { name: '停止' })).toBeVisible({ timeout: 10_000 }).catch(() => {})
+  await expect(page.getByRole('button', { name: '停止' })).toBeVisible({ timeout: 1_500 }).catch(() => {})
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout })
   // 這一輪失敗時畫面會顯示「這一輪失敗，狀態已還原：…」；直接把訊息當成測試失敗的原因
   const failed = page.getByText(/這一輪失敗|已停止，這一輪沒有寫入/)
   if (await failed.count()) throw new Error(`這一輪失敗：${await failed.first().innerText()}`)
+}
+
+// ---- e2e 測試模式（劇本）：ui/src/services/ai/e2e.ts ----
+
+export interface Script {
+  intent?: string[]
+  narration?: string[]
+  extraction?: string[]
+}
+
+/**
+ * 劇本模式：假的 AI 依劇本依序回應（用完重複最後一個），並載入引擎的測試模組（狀態欄多「身體／精力」、有簽約確認）。
+ * 要在 startGame 之前呼叫（addInitScript 在每次載入頁面時都會執行；劇本只在頁面存活期間往下走，重新整理會從頭開始）。
+ */
+export async function useScript(page: Page, replies: Script) {
+  await page.addInitScript((r) => {
+    window.__LIC_E2E__ = { replies: r }
+  }, replies)
+}
+
+/** 真 AI + 測試模組（@ai 的測試用） */
+export async function useFixtures(page: Page) {
+  await page.addInitScript(() => {
+    window.__LIC_E2E__ = { fixtures: true }
+  })
+}
+
+/** 劇本模式下 AI 被呼叫的任務順序 */
+export const scriptCalls = (page: Page) => page.evaluate(() => window.__LIC_E2E__!.calls!.map((c) => c.task))
+
+/** 工具列「快速存檔」 */
+export async function quickSave(page: Page) {
+  await page.getByRole('button', { name: '快速存檔', exact: true }).click()
+}
+
+/** 工具列「離開」回首頁 */
+export async function leaveGame(page: Page) {
+  await page.getByRole('button', { name: '離開', exact: true }).click()
+  await expect(page.getByRole('button', { name: '讀取存檔' })).toBeVisible()
+}
+
+/** 首頁「讀取存檔」→ 在指定標題那一列點「讀取」，回到遊戲畫面 */
+export async function loadSave(page: Page, title = '快速存檔') {
+  await page.getByRole('button', { name: '讀取存檔' }).click()
+  await page.locator('dialog li.row', { hasText: title }).first().getByRole('button', { name: '讀取' }).click()
+  await expect(page.locator('footer.inputbar textarea')).toBeVisible()
+}
+
+/** 快速存檔 → 離開 → 讀「快速存檔」 */
+export async function saveAndReload(page: Page) {
+  await quickSave(page)
+  await leaveGame(page)
+  await loadSave(page)
+}
+
+/** 狀態欄（手機版收在側欄裡，用 toContainText 這類讀 textContent 的斷言不必打開） */
+export const statusPanel = (page: Page) => page.locator('aside.status')
+
+/** 工具列「檢視」→ 展開「引擎判定摘要」，讀出上一輪的 NarrativeBrief，再關掉對話框 */
+export async function inspectBrief(page: Page): Promise<{ facts: string[]; pending: string[]; [k: string]: unknown }> {
+  await page.getByRole('button', { name: '檢視', exact: true }).click()
+  const dlg = page.locator('dialog')
+  await dlg.locator('details.brief summary', { hasText: '引擎判定摘要' }).click()
+  const text = await dlg.locator('details.brief pre').first().textContent()
+  await dlg.getByRole('button', { name: '關閉' }).click()
+  await expect(dlg).toHaveCount(0)
+  return JSON.parse(text ?? '{}')
 }
 
 /** 把截圖存進 .out/shots，方便回報時附上 */

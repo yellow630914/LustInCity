@@ -6,17 +6,23 @@
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef } from 'vue'
 import { createSession, newGameFromWorld, type Session } from '@engine/pipeline/session'
-import { runTurn, type TurnResult, type TurnStage } from '@engine/pipeline/turn'
+import { answerCommand, turnChanges, undoChange } from '@engine/pipeline/changes'
+import { regenerateTurn, rejudgeTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
+import { saveGame, type Timeline } from '@engine/pipeline/timeline'
 import type { GameState } from '@engine/core/state'
 import { checkAge } from '@engine/core/validate'
 import type { TaskId } from '@engine/prompts/types'
 import { createUiRouter, type UsageTotal } from '@/services/ai/engineBridge'
+import { e2eRouter, e2eScript } from '@/services/ai/e2e'
+import { FIXTURE_MODULES } from '@engine/testing/fixtures'
 import { useGallery, portraitKey, sceneKey } from './gallery'
 import { useImageSettings } from './image'
 import { usePrompts } from './prompts'
 import { useSettings } from './settings'
+import { useUi } from './ui'
 import { useWorld, WORLD_DEF } from './world'
 import { formatGameTime } from '@engine/core/types'
+import type { ChangeLine } from '@engine/kernel/types'
 import type { PortraitSubject } from '@/services/image/imageInfo'
 
 const SAVE_INDEX = 'lustincity.saves'
@@ -45,9 +51,11 @@ export interface SaveMeta {
 }
 
 interface SaveData {
-  version: 1
+  version: 1 | 2
   gameId: string
   state: GameState
+  /** version 2 起有：分支樹與其他分支的事件（Swipe 的各版本） */
+  timeline?: Timeline
 }
 
 export interface Pending {
@@ -55,6 +63,8 @@ export interface Pending {
   stage: TurnStage
   text: string
   thinking: string
+  /** true 表示這一輪會取代最新一段正文（重生成、重新判定） */
+  replace: boolean
 }
 
 function readIndex(): SaveMeta[] {
@@ -77,9 +87,6 @@ export const useGame = defineStore('game', () => {
   const warnings = ref<string[]>([])
   const usage = ref<Record<string, UsageTotal>>({})
   const saves = ref<SaveMeta[]>(readIndex())
-  /** 上一輪開始前的狀態與輸入（重寫用） */
-  let before: { state: GameState; input: string } | null = null
-  const canReroll = ref(false)
   let controller: AbortController | null = null
 
   /** 畫面讀這個：tick 變了就重新取（每次都是新物件，下游的 computed 才會更新） */
@@ -94,9 +101,10 @@ export const useGame = defineStore('game', () => {
     tick.value++
   }
 
-  function makeSession(state?: GameState): Session {
+  function makeSession(state?: GameState, timeline?: Timeline): Session {
     const world = useWorld().world()
-    const ai = createUiRouter(CONTEXT_BUDGET, {
+    const e2e = e2eScript()
+    const ai = e2e?.replies ? e2eRouter(CONTEXT_BUDGET) : createUiRouter(CONTEXT_BUDGET, {
       onUsage: (task: TaskId, u) => {
         const t = (usage.value[task] ??= { input: 0, output: 0, cached: 0 })
         t.input += u.input
@@ -107,29 +115,26 @@ export const useGame = defineStore('game', () => {
         if (task === 'narration' && pending.value) pending.value.thinking += text
       },
     })
-    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: WORLD_DEF.modules, ...(state ? { state } : {}) }))
+    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, ...(state ? { state } : {}), ...(timeline ? { timeline } : {}) }))
   }
 
   /** 世界或提示詞改了：重建 session（狀態保留） */
   function refresh() {
     if (!session.value) return
-    session.value = makeSession(session.value.state)
+    session.value = makeSession(session.value.state, session.value.timeline)
     touch()
   }
 
   function newGame(o: Opening): string | null {
     const age = checkAge(o.age)
     if (!age.ok) return age.reason ?? '年齡不合格'
-    const s = makeSession()
-    const world = s.world
+    const world = useWorld().world()
     if (!world.locations[o.locationId]) return '找不到開局地點'
     const state = newGameFromWorld({ ...world, start: { ...(world.start ?? { npcIds: [] }), locationId: o.locationId, time: o.time, protagonist: { name: o.name, age: o.age, pronouns: o.pronouns, description: o.description } } })
-    s.state = state
-    session.value = s
+    session.value = makeSession(state)
     gameId.value = newGameId()
+    useUi().deferred = []
     last.value = null
-    before = null
-    canReroll.value = false
     warnings.value = []
     error.value = ''
     usage.value = {}
@@ -138,25 +143,23 @@ export const useGame = defineStore('game', () => {
     return null
   }
 
-  async function send(input: string, opts: { reroll?: boolean } = {}) {
+  /** 跑一輪（一般、重生成、重新判定共用）：建 pending、可中止、存 last / warnings、自動存檔、錯誤訊息 */
+  async function play(input: string, run: (s: Session, cb: TurnCallbacks) => Promise<TurnResult>, replace = false) {
     const s = session.value
     if (!s || pending.value) return
     error.value = ''
     // 每一輪都用最新的提示詞組（設定畫面改了立刻生效）
     s.prompts = usePrompts().snapshot()
-    const snapshot = structuredClone(s.state)
-    pending.value = { input, stage: 'intent', text: '', thinking: '' }
+    pending.value = { input, stage: replace ? 'narration' : 'intent', text: '', thinking: '', replace }
     controller = new AbortController()
     try {
-      const r = await runTurn(s, input, {
+      const r = await run(s, {
         signal: controller.signal,
         onStage: (stage) => { if (pending.value) pending.value.stage = stage },
         onText: (d) => { if (pending.value) pending.value.text += d },
       })
       last.value = r
       warnings.value = r.warnings
-      if (!opts.reroll || !before) before = { state: snapshot, input }
-      canReroll.value = true
       touch()
       save(AUTO_SLOT)
       afterTurn(r)
@@ -169,13 +172,67 @@ export const useGame = defineStore('game', () => {
     }
   }
 
-  /** 重寫上一輪：回到上一輪開始前，用同樣的輸入再跑一次 */
-  async function reroll() {
+  function send(input: string, opts: { commands?: { type: string; params?: Record<string, unknown> }[] } = {}) {
+    return play(input, (s, cb) => runTurn(s, input, { ...cb, ...(opts.commands ? { commands: opts.commands } : {}) }))
+  }
+
+  /** 最新一段正文的玩家輸入（重生成、重新判定用同樣的輸入） */
+  const latestInput = () => session.value?.state.narrative.at(-1)?.playerInput ?? ''
+
+  /** 重生成：判定不變，只重寫最新一段正文 */
+  function regenerate() {
+    return play(latestInput(), (s, cb) => regenerateTurn(s, cb), true)
+  }
+
+  /** 重新判定：回到這一輪開始前，用同樣的輸入整輪重跑 */
+  function rejudge() {
+    return play(latestInput(), (s, cb) => rejudgeTurn(s, cb), true)
+  }
+
+  /** 最新一輪能不能重生成、重新判定（不能時附原因） */
+  const swipe = computed<{ canRegenerate: boolean; canRejudge: boolean; reason?: string }>(() => {
+    void tick.value
     const s = session.value
-    if (!s || !before || pending.value) return
-    s.state = structuredClone(before.state)
+    return s ? swipeState(s) : { canRegenerate: false, canRejudge: false }
+  })
+
+  /** 某一輪的各版本（Swipe） */
+  function versionsOf(turn: number): TurnVersion[] {
+    const s = session.value
+    return s ? turnVersions(s, turn) : []
+  }
+
+  /** 切換到某一版（換到那一版所在分支的最新狀態） */
+  function switchTo(versionId: string) {
+    const s = session.value
+    if (!s || pending.value) return
+    switchVersion(s, versionId)
+    last.value = null
+    warnings.value = []
     touch()
-    await send(before.input, { reroll: true })
+    save(AUTO_SLOT)
+  }
+
+  /** 回答確認請求：確認或拒絕的結果在這一輪判定並寫進正文（輸入框的文字一起送出） */
+  function answer(requestId: string, ans: 'confirm' | 'decline', input = '') {
+    return send(input, { commands: [answerCommand(requestId, ans)] })
+  }
+
+  /** 某一輪的變化清單（每次現取：撤銷、讀檔之後才不會過時） */
+  function changesOf(turn: number): ChangeLine[] {
+    const s = session.value
+    return s ? turnChanges(s, turn) : []
+  }
+
+  /** 撤銷一項變化；不能撤銷時回傳原因 */
+  function undo(eventId: string): string | null {
+    const s = session.value
+    if (!s || pending.value) return null
+    const r = undoChange(s, eventId)
+    if (!r.ok) return r.reason ?? '不能撤銷'
+    touch()
+    save(AUTO_SLOT)
+    return null
   }
 
   function stop() {
@@ -263,7 +320,7 @@ export const useGame = defineStore('game', () => {
   function save(slot: string, title?: string): string | null {
     const s = session.value
     if (!s) return '沒有進行中的遊戲'
-    const data: SaveData = { version: 1, gameId: gameId.value, state: s.state }
+    const data: SaveData = { version: 2, gameId: gameId.value, ...saveGame(s) }
     try {
       localStorage.setItem(SAVE_PREFIX + slot, JSON.stringify(data))
     } catch (e) {
@@ -288,11 +345,10 @@ export const useGame = defineStore('game', () => {
       const raw = localStorage.getItem(SAVE_PREFIX + slot)
       if (!raw) return '找不到這個存檔'
       const data = JSON.parse(raw) as SaveData
-      session.value = makeSession(data.state)
+      session.value = makeSession(data.state, data.timeline)
       gameId.value = data.gameId
+      useUi().deferred = []
       last.value = null
-      before = null
-      canReroll.value = false
       warnings.value = []
       error.value = ''
       touch()
@@ -320,9 +376,10 @@ export const useGame = defineStore('game', () => {
       const data = JSON.parse(text) as SaveData
       if (!data?.state?.protagonist) return '這不是魔都迷途的存檔'
       localStorage.setItem(SAVE_PREFIX + slot, JSON.stringify(data))
-      const s = makeSession(data.state)
+      const s = makeSession(data.state, data.timeline)
       session.value = s
       gameId.value = data.gameId || newGameId()
+      useUi().deferred = []
       save(slot, '匯入的存檔')
       touch()
       return null
@@ -337,10 +394,10 @@ export const useGame = defineStore('game', () => {
     touch()
   }
 
-  const aiReady = computed(() => useSettings().ready())
+  const aiReady = computed(() => !!e2eScript()?.replies || useSettings().ready())
 
   return {
-    session, gameId, view, busy, pending, last, error, warnings, usage, saves, canReroll, aiReady,
-    newGame, send, reroll, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
+    session, gameId, view, busy, pending, last, error, warnings, usage, saves, aiReady, swipe,
+    newGame, send, answer, changesOf, undo, regenerate, rejudge, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })

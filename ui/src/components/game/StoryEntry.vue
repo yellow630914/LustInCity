@@ -2,6 +2,7 @@
 import { computed, watchEffect } from 'vue'
 import type { NarrativeEntry, TurnRecord } from '@engine/core/types'
 import { formatGameTime } from '@engine/core/types'
+import ChangesPanel from './ChangesPanel.vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { sceneKey, useGallery } from '@/stores/gallery'
 import { useGame } from '@/stores/game'
@@ -20,6 +21,14 @@ const key = computed(() => sceneKey(game.gameId, props.entry.versionId))
 watchEffect(() => void gallery.load(key.value))
 const url = computed(() => gallery.urls[key.value])
 const job = computed(() => gallery.jobs[key.value])
+const versions = computed(() => {
+  void game.view
+  return props.last ? game.versionsOf(props.entry.turn) : []
+})
+const curIdx = computed(() => versions.value.findIndex((v) => v.current))
+const current = computed(() => versions.value[curIdx.value])
+const prev = computed(() => (curIdx.value > 0 ? versions.value[curIdx.value - 1] : undefined))
+const next = computed(() => (curIdx.value >= 0 ? versions.value[curIdx.value + 1] : undefined))
 const canDraw = computed(() => image.ready(image.sceneService(false)))
 </script>
 
@@ -38,6 +47,8 @@ const canDraw = computed(() => image.ready(image.sceneService(false)))
       </figcaption>
     </figure>
 
+    <ChangesPanel :turn="entry.turn" :last="last" />
+
     <footer class="meta small">
       <span v-if="record" class="record" :title="record.text">
         <GameIcon name="bookmark" :size="13" />{{ formatGameTime(record.time) }} · {{ location }}
@@ -48,8 +59,16 @@ const canDraw = computed(() => image.ready(image.sceneService(false)))
         <button class="ghost small" :disabled="!canDraw || (!!job && job.stage !== 'error')" :title="canDraw ? '依這段正文畫一張插圖' : '插圖生成還沒設定好（設定 → 插圖生成）'" @click="game.drawScene(entry.versionId)">
           <GameIcon name="image" :size="14" />{{ url ? '重畫' : '插圖' }}
         </button>
-        <button v-if="url" class="ghost small" title="刪掉這張插圖" @click="gallery.remove(key)"><GameIcon name="trash" :size="14" /></button>
-        <button v-if="last && game.canReroll" class="ghost small" :disabled="game.busy" title="回到這一輪開始前，用同樣的輸入重寫" @click="game.reroll()"><GameIcon name="refresh" :size="14" />重寫</button>
+        <button v-if="url" class="ghost small" title="刪掉這張插圖" aria-label="刪掉插圖" @click="gallery.remove(key)"><GameIcon name="trash" :size="14" /></button>
+        <template v-if="last">
+          <span v-if="versions.length > 1" class="versions" data-testid="version-switch">
+            <button class="ghost small" data-testid="version-prev" aria-label="上一版" :disabled="game.busy || !prev" @click="prev && game.switchTo(prev.versionId)">‹</button>
+            <span class="num">{{ current?.index }}/{{ versions.length }}</span>
+            <button class="ghost small" data-testid="version-next" aria-label="下一版" :disabled="game.busy || !next" @click="next && game.switchTo(next.versionId)">›</button>
+          </span>
+          <button class="ghost small" :disabled="game.busy || !game.swipe.canRegenerate" :title="game.busy || game.swipe.canRegenerate ? '判定不變，只重寫這段正文' : game.swipe.reason" @click="game.regenerate()"><GameIcon name="refresh" :size="14" />重生成</button>
+          <button class="ghost small" :disabled="game.busy || !game.swipe.canRejudge" :title="game.busy || game.swipe.canRejudge ? '回到這一輪開始前，用同樣的輸入整輪重跑，結果可能不同' : game.swipe.reason" @click="game.rejudge()"><GameIcon name="shuffle" :size="14" />重新判定</button>
+        </template>
       </span>
     </footer>
   </article>
@@ -67,5 +86,7 @@ const canDraw = computed(() => image.ready(image.sceneService(false)))
 .tag { cursor: pointer; color: var(--accent); }
 .tag:hover { border-color: var(--accent); }
 .line { color: var(--text); opacity: 0.8; }
-.actions { display: inline-flex; gap: 4px; margin-left: auto; }
+.actions { display: inline-flex; gap: 4px; margin-left: auto; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.versions { display: inline-flex; align-items: center; gap: 2px; }
+.versions .num { font-variant-numeric: tabular-nums; min-width: 2.6em; text-align: center; }
 </style>
