@@ -1,12 +1,12 @@
-// 畫面切換與對話框：首頁 / 遊戲主畫面，邊緣功能都開在對話框裡。
+// 畫面切換與對話框：首頁 / 遊戲 / 新遊戲 / 世界書 / 提示詞各自一個畫面，其餘開在對話框裡。
 
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-export type DialogName = 'settings' | 'prompts' | 'world' | 'newGame' | 'saves' | 'character' | 'inspect' | 'image' | 'records'
+export type DialogName = 'settings' | 'saves' | 'character' | 'inspect' | 'image' | 'records'
 
 export const useUi = defineStore('ui', () => {
-  const screen = ref<'home' | 'game'>('home')
+  const screen = ref<'home' | 'game' | 'newGame' | 'world' | 'prompts'>('home')
   const dialog = ref<{ name: DialogName; props: Record<string, unknown> } | null>(null)
   const toast = ref('')
   let timer: ReturnType<typeof setTimeout> | undefined

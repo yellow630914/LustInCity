@@ -6,7 +6,7 @@ import { useSettings } from '@/stores/settings'
 import { useUi } from '@/stores/ui'
 import { useWorld } from '@/stores/world'
 
-// 首頁：標題、繼續 / 新遊戲 / 讀檔，以及設定、世界書、提示詞（開在對話框裡）
+// 首頁：標題、繼續 / 新遊戲 / 讀檔，以及設定、世界書、提示詞
 const game = useGame()
 const ui = useUi()
 const settings = useSettings()
@@ -40,14 +40,14 @@ const when = (t: number) => new Date(t).toLocaleString('zh-TW', { hour12: false 
           <GameIcon name="play" />繼續遊戲
           <small>{{ latest.slot === AUTO_SLOT ? '自動存檔' : latest.title }} · 第 {{ latest.turn }} 輪 · {{ latest.location }}</small>
         </button>
-        <button :class="latest ? 'big' : 'primary big'" @click="ui.open('newGame')"><GameIcon name="sparkles" />新遊戲</button>
+        <button :class="latest ? 'big' : 'primary big'" @click="ui.screen = 'newGame'"><GameIcon name="sparkles" />新遊戲</button>
         <button class="big" :disabled="!game.saves.length" @click="ui.open('saves', { mode: 'load' })"><GameIcon name="load" />讀取存檔</button>
       </nav>
 
       <nav class="tools">
         <button class="ghost" @click="ui.open('settings')"><GameIcon name="settings" />設定</button>
-        <button class="ghost" @click="ui.open('world')"><GameIcon name="globe" />世界書</button>
-        <button class="ghost" @click="ui.open('prompts')"><GameIcon name="notes" />提示詞</button>
+        <button class="ghost" @click="ui.screen = 'world'"><GameIcon name="globe" />世界書</button>
+        <button class="ghost" @click="ui.screen = 'prompts'"><GameIcon name="notes" />提示詞</button>
       </nav>
 
       <p v-if="!settings.ready()" class="hint">

@@ -76,23 +76,17 @@ if (!game.session) ui.screen = 'home'
 
 <template>
   <div v-if="st" class="game">
-    <header class="bar">
-      <button class="ghost brand" title="回到首頁（自動存檔已保存）" @click="home"><span>魔都迷途</span></button>
-      <span class="grow" />
-      <nav class="tools">
-        <button class="ghost" title="快速存檔" @click="quickSave"><GameIcon name="save" :size="16" /><span>存檔</span></button>
-        <button class="ghost" title="存檔與讀檔" @click="ui.open('saves', { mode: 'save' })"><GameIcon name="saves" :size="16" /><span>存讀檔</span></button>
-        <button class="ghost" title="人物" @click="ui.open('character', { id: 'pc' })"><GameIcon name="users" :size="16" /><span>人物</span></button>
-        <button class="ghost" title="世界書" @click="ui.open('world')"><GameIcon name="globe" :size="16" /><span>世界書</span></button>
-        <button class="ghost" title="提示詞" @click="ui.open('prompts')"><GameIcon name="notes" :size="16" /><span>提示詞</span></button>
-        <button class="ghost" title="檢視上一輪送出的提示詞" @click="ui.open('inspect')"><GameIcon name="code" :size="16" /><span>檢視</span></button>
-        <button class="ghost" title="設定" @click="ui.open('settings')"><GameIcon name="settings" :size="16" /><span>設定</span></button>
-        <button class="ghost side-toggle" title="狀態欄" @click="sideOpen = !sideOpen"><GameIcon name="sliders" :size="16" /></button>
-      </nav>
-    </header>
 
     <main ref="story" class="story">
       <div class="column">
+        <nav class="tools">
+          <button class="ghost" title="快速存檔" @click="quickSave"><GameIcon name="save" :size="16" /><span>快速存檔</span></button>
+          <button class="ghost" title="人物" @click="ui.open('character', { id: 'pc' })"><GameIcon name="users" :size="16" /><span>人物</span></button>
+          <button class="ghost" title="檢視上一輪送出的提示詞" @click="ui.open('inspect')"><GameIcon name="code" :size="16" /><span>檢視</span></button>
+          <span class="grow" />
+          <button class="ghost side-toggle" title="狀態欄" @click="sideOpen = !sideOpen"><GameIcon name="sliders" :size="16" /><span>狀態欄</span></button>
+          <button class="ghost" title="結束這局回到首頁（自動存檔已保存）" @click="home"><GameIcon name="close" :size="16" /><span>離開</span></button>
+        </nav>
         <div v-if="!entries.length && !game.pending" class="empty">
           <p>故事從這裡開始。</p>
           <p class="small muted">輸入你想做的事，或直接按「送出」讓場景自然展開。</p>
@@ -138,13 +132,11 @@ if (!game.session) ui.screen = 'home'
   height: 100%;
   display: grid;
   grid-template-columns: minmax(0, 1fr) 300px;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  grid-template-areas: 'bar bar' 'story side' 'input side';
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: 'story side' 'input side';
   background: radial-gradient(ellipse at 30% -20%, #ff5fa214, transparent 50%), var(--bg);
 }
-.bar { grid-area: bar; display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--border); background: #0d0a12e6; }
-.brand { border: none; font-size: var(--fs-lg); font-weight: 900; color: #ffe6f1; text-shadow: 0 0 10px #ff5fa2; letter-spacing: 0.1em; }
-.tools { display: flex; gap: 2px; flex-wrap: wrap; }
+.tools { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; position: sticky; top: 0; z-index: 2; padding: 6px 0; background: var(--bg); border-bottom: 1px solid #ffffff0d; }
 .tools button { border-color: transparent; }
 .side-toggle { display: none; }
 .story { grid-area: story; overflow-y: auto; padding: 0 20px; }
@@ -167,10 +159,10 @@ if (!game.session) ui.screen = 'home'
 .warnings { color: var(--warn); padding-left: 1.2em; margin: 8px 0 16px; }
 
 @media (max-width: 900px) {
-  .game { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'bar' 'story' 'input'; }
-  .side { display: none; position: fixed; top: 48px; right: 0; bottom: 0; width: min(320px, 90vw); z-index: 5; box-shadow: -10px 0 30px #000a; }
+  .game { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'story' 'input'; }
+  .side { display: none; position: fixed; top: 49px; right: 0; bottom: 0; width: min(320px, 90vw); z-index: 5; box-shadow: -10px 0 30px #000a; }
   .side.open { display: block; }
   .side-toggle { display: inline-flex; }
-  .tools span { display: none; }
+  .tools span:not(.grow) { display: none; }
 }
 </style>

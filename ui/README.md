@@ -14,8 +14,9 @@ npm run build    # vue-tsc 型別檢查 + 打包到 dist/
 | 路徑 | 內容 |
 |---|---|
 | `src/views/HomeView.vue` | 首頁：繼續、新遊戲、讀檔、設定 / 世界書 / 提示詞 |
+| `src/views/NewGameView.vue`、`WorldView.vue`、`PromptsView.vue` | 新遊戲、世界書、提示詞：獨立畫面，由頂部頁籤列（`components/TopBar.vue`）切換 |
 | `src/views/GameView.vue` | 遊戲主畫面：工具列、正文（串流）、狀態欄、輸入框 |
-| `src/components/dialogs/` | 邊緣功能都開在對話框：設定、提示詞、世界書、新遊戲、存讀檔、人物、檢視提示詞、看圖、回合紀要 |
+| `src/components/dialogs/` | 對話框：設定、存讀檔、人物、檢視提示詞、看圖、回合紀要 |
 | `src/components/game/` | 正文段落（StoryEntry）、狀態欄（StatusPanel）、頭像 |
 | `src/components/settings/` | 照抄 ElondiaRPG：模型來源、插圖生成、ComfyUI、插圖提示詞 |
 | `src/services/ai/` | 照抄 ElondiaRPG 的 AI 服務（Anthropic / OpenAI / Gemini / Vertex / OpenAI 相容、本機轉送）；`engineBridge.ts` 把它們接成引擎的 Provider |

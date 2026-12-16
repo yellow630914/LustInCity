@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import Dialog from '../ui/Dialog.vue'
-import GameIcon from '../ui/GameIcon.vue'
-import Hint from '../ui/Hint.vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import GameIcon from '@/components/ui/GameIcon.vue'
+import Hint from '@/components/ui/Hint.vue'
 import type { CharacterDef, LoreCategory, LoreEntry } from '@engine/world/types'
 import { TASK_IDS, type TaskId } from '@engine/prompts/types'
 import { useWorld } from '@/stores/world'
@@ -10,7 +9,6 @@ import { useGame } from '@/stores/game'
 import { downloadText, pickTextFile, useUi } from '@/stores/ui'
 
 // 世界書：世界包的開關與匯入匯出、條目、角色、地點。修改寫進「玩家修改」包，內建資料不動。
-const emit = defineEmits<{ close: [] }>()
 const world = useWorld()
 const game = useGame()
 const ui = useUi()
@@ -142,14 +140,14 @@ function resetChar(id: string) {
 const locations = computed(() => Object.values(merged.value.locations))
 const locName = (id?: string) => (id ? merged.value.locations[id]?.name ?? id : '')
 
-function close() {
+onBeforeUnmount(() => {
   if (dirty.value) game.refresh()
-  emit('close')
-}
+})
 </script>
 
 <template>
-  <Dialog title="世界書" icon="globe" width="980px" @close="close">
+  <div class="page"><div class="page-inner">
+    <header class="page-head"><h2><GameIcon name="globe" :size="20" />世界書</h2></header>
     <nav class="row tabs pages">
       <button v-for="p in PAGES" :key="p.id" :class="{ active: page === p.id }" @click="page = p.id"><GameIcon :name="p.icon" :size="15" />{{ p.label }}</button>
       <span class="grow" />
@@ -255,7 +253,7 @@ function close() {
         <p v-if="l.links?.length" class="muted small">通往：{{ l.links.map((x) => `${locName(x.to)}（${x.minutes} 分）`).join('、') }}</p>
       </div>
     </section>
-  </Dialog>
+  </div></div>
 </template>
 
 <style scoped>

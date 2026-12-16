@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
-import Dialog from '../ui/Dialog.vue'
-import GameIcon from '../ui/GameIcon.vue'
-import Hint from '../ui/Hint.vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
+import GameIcon from '@/components/ui/GameIcon.vue'
+import Hint from '@/components/ui/Hint.vue'
 import { TASK_IDS, type BlockPosition, type TaskId } from '@engine/prompts/types'
 import { usePrompts } from '@/stores/prompts'
 import { useGame } from '@/stores/game'
 import { downloadText, pickTextFile, useUi } from '@/stores/ui'
 
 // 提示詞組：引擎三個任務的提示詞、文風、自訂區塊、輸出清理與變數。改了立刻存，下一輪生效。
-const emit = defineEmits<{ close: [] }>()
 const prompts = usePrompts()
 const game = useGame()
 const ui = useUi()
@@ -91,20 +89,21 @@ function doReset() {
   prompts.reset()
   varList.value = Object.entries(set.value.vars).map(([k, v]) => ({ k, v }))
 }
-function close() {
+onBeforeUnmount(() => {
   saveVars()
   game.refresh()
-  emit('close')
-}
+})
 </script>
 
 <template>
-  <Dialog title="提示詞" icon="notes" width="900px" @close="close">
-    <template #actions>
+  <div class="page"><div class="page-inner">
+    <header class="page-head">
+      <h2><GameIcon name="notes" :size="20" />提示詞</h2>
+      <span class="grow" />
       <button class="ghost small" @click="doImport"><GameIcon name="upload" :size="14" />匯入</button>
       <button class="ghost small" @click="doExport"><GameIcon name="download" :size="14" />匯出</button>
       <button class="ghost small danger" @click="doReset"><GameIcon name="undo" :size="14" />還原預設</button>
-    </template>
+    </header>
 
     <nav class="row tabs pages">
       <button v-for="p in PAGES" :key="p.id" :class="{ active: page === p.id }" @click="page = p.id">{{ p.label }}</button>
@@ -200,7 +199,7 @@ function close() {
       </div>
       <div><button class="ghost small" @click="varList.push({ k: '', v: '' })"><GameIcon name="plus" :size="14" />新增變數</button></div>
     </section>
-  </Dialog>
+  </div></div>
 </template>
 
 <style scoped>

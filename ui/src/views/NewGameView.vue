@@ -1,15 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import Dialog from '../ui/Dialog.vue'
-import GameIcon from '../ui/GameIcon.vue'
-import Hint from '../ui/Hint.vue'
+import GameIcon from '@/components/ui/GameIcon.vue'
+import Hint from '@/components/ui/Hint.vue'
 import { MINUTES_PER_DAY } from '@engine/core/types'
 import { useWorld } from '@/stores/world'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
 
 // 開新局：主角的名字、年齡、稱呼與外貌（分部位的文字欄，15 章），開局地點與時間
-const emit = defineEmits<{ close: [] }>()
 const world = useWorld()
 const game = useGame()
 const ui = useUi()
@@ -47,6 +45,10 @@ const description = computed(() => {
 const error = ref('')
 const autoStart = ref(game.aiReady)
 
+function cancel() {
+  ui.screen = game.session ? 'game' : 'home'
+}
+
 async function start_() {
   error.value = ''
   if (!name.value.trim()) {
@@ -65,14 +67,14 @@ async function start_() {
     error.value = err
     return
   }
-  emit('close')
   ui.screen = 'game'
   if (autoStart.value && game.aiReady) await game.send('')
 }
 </script>
 
 <template>
-  <Dialog title="新的故事" icon="sparkles" width="680px" @close="emit('close')">
+  <div class="page"><div class="page-inner narrow">
+    <header class="page-head"><h2><GameIcon name="sparkles" :size="20" />新的故事</h2></header>
     <p class="muted small">{{ w.meta.name }}：{{ w.meta.description }}</p>
     <div class="grid">
       <div class="row">
@@ -93,12 +95,12 @@ async function start_() {
         <Hint :text="game.aiReady ? '不勾的話，進入遊戲後自己輸入第一個行動。' : '還沒設定 AI 服務，進入遊戲後再設定。'" />
       </label>
     </div>
-    <template #footer>
+    <footer class="page-foot">
       <span v-if="error" class="warn-text small grow">{{ error }}</span>
-      <button class="ghost" @click="emit('close')">取消</button>
+      <button class="ghost" @click="cancel()">取消</button>
       <button class="primary" @click="start_"><GameIcon name="play" :size="15" />開始</button>
-    </template>
-  </Dialog>
+    </footer>
+  </div></div>
 </template>
 
 <style scoped>
