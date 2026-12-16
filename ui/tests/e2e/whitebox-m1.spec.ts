@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Locator, Page } from '@playwright/test'
+import { dayPartIndex } from '../../../engine/src/world/calendar'
 import { test, expect, startGame, sendTurn, statusPanel, inspectBrief, actionButton, actionBar, shot, useScript } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
@@ -156,10 +157,19 @@ class Recorder {
     expect.soft(rec.location, `${label}：紀要的地點＝目前地點`).toBe(st.locationId)
     expect.soft(rec.time, `${label}：紀要的時間＝目前時間`).toBe(st.time)
     expect.soft(uiBody.replace(/\s+/g, ''), `${label}：畫面上的正文＝存檔的正文`).toBe(body.replace(/\s+/g, ''))
-    // 在場：引擎的規則（場景參與者＋紀要裡在場的人＋世界包裡住在這裡的人）
+    // 在場：引擎的規則（ADR 0020）：場景參與者＋上一筆紀要在這裡的 present＋世界包角色在常駐地點
+    //（同一個時段以最後一次記錄她的紀要為準，下一個時段回到常駐地點）
     const expectIds = new Set<string>(st.scene?.participants ?? [])
-    for (const c of rec.characters) if (c.role === 'present') expectIds.add(c.id)
-    for (const c of Object.values(WORLD_CHAR)) if (c.locationId === st.locationId) expectIds.add(c.id)
+    if (rec.location === st.locationId) for (const c of rec.characters) if (c.role === 'present') expectIds.add(c.id)
+    const now = dayPartIndex(undefined, st.time)
+    for (const c of Object.values(WORLD_CHAR)) {
+      if (c.locationId !== st.locationId || expectIds.has(c.id)) continue
+      const seen = [...st.records].reverse().find((r) => r.characters.some((x) => x.id === c.id))
+      const tag = seen?.characters.find((x) => x.id === c.id)
+      if (seen && dayPartIndex(undefined, seen.time) === now) {
+        if (tag!.role === 'present' && seen.location === st.locationId) expectIds.add(c.id)
+      } else expectIds.add(c.id)
+    }
     const expectNames = [...expectIds].filter((id) => st.npcs[id] || WORLD_CHAR[id]).map((id) => st.npcs[id]?.name ?? WORLD_CHAR[id]!.name)
     for (const n of expectNames) expect.soft(presentUi.some((p) => p.includes(n)), `${label}：在場有 ${n}（畫面：${presentUi.join('、')}）`).toBe(true)
     expect.soft(presentUi.length, `${label}：在場人數`).toBe(expectNames.length)
@@ -636,11 +646,10 @@ test('白箱 WB-1：手機版打開狀態欄之後，還能把它關掉', async 
   await expect(page.locator('aside.side')).toBeHidden()
 })
 
-// ---- 不需要 AI：世界包角色在自己的常駐地點一律算「在場」（WB-3 的重現） ----
+// ---- 不需要 AI：世界包角色在場的規則（ADR 0020，WB-3） ----
 
 test('白箱 WB-3：正文寫室友出門了，狀態欄的在場不再列出她', async ({ page }) => {
-  // 待架構師決定（dev/bugs/2026-12-16-WB-3.md）：若決定維持現狀，刪掉這個測試
-  test.fail(true, 'WB-3：世界包角色在常駐地點一律算在場')
+  // 規則見 ADR 0020
   await useScript(page, {
     intent: ['{"commands":[]}'],
     narration: ['周以寧拎起包，說了聲「走了」，關上門下樓上班去了。屋裡只剩你一個人。'],

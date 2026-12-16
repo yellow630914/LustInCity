@@ -32,7 +32,7 @@ M1、M2 做完，核心框架就定型；之後的里程碑只在 `modules/commo
 - 測試：`tests/kernel.test.ts`、`tests/layers.test.ts`、`tests/smoke/main.test.ts`。
 - ui：新遊戲、世界書、提示詞改為獨立畫面＋頂部頁籤；狀態欄會畫出模組的 status 群組。
 
-## M1 核心框架補完
+## M1 核心框架補完（2026-12-16 完成）
 
 | 工單 | 內容 | 設計書 | 交給 |
 |---|---|---|---|
