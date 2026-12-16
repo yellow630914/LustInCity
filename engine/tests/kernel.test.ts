@@ -159,13 +159,13 @@ describe('Kernel：指令匯流排', () => {
 describe('Kernel：事件', () => {
   it('INV-12：事件 payload 不可變；reducer 不能把 payload 物件直接放進狀態', () => {
     const { session } = testSession({}, [energyModule])
-    const e = session.kernel.emit(session, 'npc_created', { npc: { id: 'n1', name: '甲', age: 30, description: '', notes: [], origin: 'narrative' } })
+    const e = session.kernel.emit(session, 'npc_created', { npc: { id: 'n1', name: '甲', age: 30, description: '', facts: [], origin: 'narrative' } })
     expect(Object.isFrozen(e.payload)).toBe(true)
     expect(() => ((e.payload.npc as { name: string }).name = '乙')).toThrow()
     // core.people 的 reducer 複製了 payload：之後改狀態不受影響、也不會改到日誌
     session.kernel.emit(session, 'npc_noted', { npcId: 'n1', note: '喜歡咖啡' })
-    expect(session.state.npcs.n1!.notes).toEqual(['喜歡咖啡'])
-    expect((e.payload.npc as { notes: string[] }).notes).toEqual([])
+    expect(session.state.npcs.n1!.facts.map((f) => f.text)).toEqual(['喜歡咖啡'])
+    expect((e.payload.npc as { facts: unknown[] }).facts).toEqual([])
 
     const bad: GameModule = { id: 'bad', name: 'bad', tier: 'common', initState: () => ({ list: [] as string[] }), events: { put: (state, ev) => void (state.modules.bad = ev.payload.obj), poke: (state) => void (state.modules.bad as { list: string[] }).list.push('x') } }
     const { session: s2 } = testSession({}, [bad])

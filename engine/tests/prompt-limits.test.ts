@@ -96,7 +96,7 @@ describe('ADR 0021：故事上的限制寫在提示詞', () => {
     const r = await runTurn(s, '聊天')
     expect(r.record.narrativeLine).toBe(t('句', 100))
     expect(r.record.facts).toEqual([t('事', 100), t('長', EXTRACT_TEXT_MAX)])
-    expect(s.state.npcs.roommate_zhou?.notes).toEqual([t('記', 100)])
+    expect(s.state.npcs.roommate_zhou?.facts.map((f) => f.text)).toEqual([t('記', 100)])
     expect(r.changes.map((c) => c.text)).toContain(`正文寫了主角的重大決定，未記錄：${t('定', 100)}`)
   })
 })

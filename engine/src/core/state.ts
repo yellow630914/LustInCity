@@ -18,6 +18,27 @@ export interface Protagonist {
   aliases?: string[]
 }
 
+/**
+ * 人物的一條事實（02 章 §2.4 Fact、ADR 0024）：質性的「發生過什麼、知道什麼」；關係的數值不放這裡（12 章）。
+ * 只經由 core.people 的事件改變（npc_noted、npc_note_removed、npc_facts_merged）。
+ */
+export interface NpcFact {
+  /** f + 產生它的事件序號（整理產生的是 f + 序號 + _第幾條）：重播一致、所有分支唯一。舊存檔轉過來的是 fo1、fo2… */
+  id: string
+  /** 寫短的要求在提示詞（E3、整理的「要寫的」）；程式只截到安全網（core.people 的 NPC_FACT_TEXT_MAX） */
+  text: string
+  /** 記下的輪次 */
+  turn: number
+  /** 記下的遊戲時間；舊存檔轉過來的沒有 */
+  time?: GameTime
+  /** 1–5（欄位的值域） */
+  importance: number
+  /** 被哪一條取代或整理掉：有值就是已經不成立（不進人物檔案、不進檢索） */
+  supersededBy?: string
+  /** 整理產生的：整理了哪些事實 */
+  mergedFrom?: string[]
+}
+
 export interface NpcState {
   id: EntityId
   name: string
@@ -25,10 +46,41 @@ export interface NpcState {
   aliases?: string[]
   age: number
   description: string
-  /** 萃取器記下的事實（02 章 §2.4 實體記憶的最小版本） */
-  notes: string[]
+  /** 人物事實（02 章 §2.4 實體記憶；ADR 0024）。有效的＝沒有 supersededBy 的。取代了 M2 之前的 notes */
+  facts: NpcFact[]
+  /** 最後一次在場（人物標籤 present）的輪次與遊戲時間 */
   lastSeenTurn?: number
+  lastSeenTime?: GameTime
   origin: 'world' | 'narrative'
+}
+
+/** 舊存檔的筆記轉成事實時的重要度（02 章 §2.4：「值得記住」） */
+export const OLD_NOTE_IMPORTANCE = 3
+
+/**
+ * 舊格式的人物（M2 之前：notes: string[]，沒有 facts）就地轉成新格式（ADR 0024）：notes 依序變成 fo1、fo2…
+ * （重要度 OLD_NOTE_IMPORTANCE、輪次 lastSeenTurn ?? 0、沒有時間），刪掉 notes。已經是新格式的不動。
+ * 確定的（同樣的輸入得到同樣的結果），讀檔與重播（舊的 npc_created 事件）共用。回傳有沒有轉換
+ */
+export function migrateNpc(npc: NpcState): boolean {
+  const old = npc as NpcState & { notes?: unknown }
+  if (Array.isArray(npc.facts) && !('notes' in old)) return false
+  if (!Array.isArray(npc.facts)) {
+    const notes = Array.isArray(old.notes) ? old.notes : []
+    npc.facts = notes
+      .map((x) => (typeof x === 'string' ? x.trim() : typeof x === 'number' ? String(x) : ''))
+      .filter(Boolean)
+      .map((text, i) => ({ id: `fo${i + 1}`, text, turn: npc.lastSeenTurn ?? 0, importance: OLD_NOTE_IMPORTANCE }))
+  }
+  delete old.notes
+  return true
+}
+
+/** 狀態裡所有舊格式的人物轉成新格式（migrateNpc）；回傳有沒有任何轉換 */
+export function migrateNpcNotes(state: Pick<GameState, 'npcs'>): boolean {
+  let changed = false
+  for (const n of Object.values(state.npcs ?? {})) if (migrateNpc(n)) changed = true
+  return changed
 }
 
 export interface GameState {

@@ -1,23 +1,24 @@
-// 工單 dev/work/M2-entity.md 的驗收測試：人物事實（重要度、取代、撤銷、合併）、人物檔案、舊存檔（ADR 0010）。
-// 跑法（engine/）：npx vitest run tests/pending/M2-entity.test.ts
+// 工單 dev/work/M2-entity.md 的驗收測試：人物事實（重要度、取代、撤銷、合併）、人物檔案、舊存檔（ADR 0010、0024）。
+// 跑法（engine/）：npx vitest run tests/M2-entity.test.ts
 // 前置：M1-entities（萃取以 id 回報人物）、M2-retrieval、M2-chapter。
 //
 // 萃取的人物寫法同時給 id 與 name（M1-entities 之後以 id 為準，舊寫法以 name 比對），兩種都能過。
-// 工單完成前，還不存在的模組與匯出以 @ts-ignore 引入、新欄位以 any 讀取，讓 `npm run typecheck` 不變紅。
+//
+// 修訂（2026-12-16，ADR 0019、0021、0023、0024）：對 AI 輸出的條數與長度要求寫在提示詞，程式只做結構檢查與寬鬆的安全網。
+// 筆記與整理後的事實不截到 40 字（安全網 NPC_FACT_TEXT_MAX 200）；整理後的條數不截（MERGE_TO 拿掉，「最多 6 條」寫在
+// NPC_MERGE_SPEC）。送整理請求的時機（MERGE_AT、MERGE_PER_TURN）與檔案帶幾條（PROFILE_FACTS）留在程式。
 
 import { describe, expect, it } from 'vitest'
-import type { ChatRequest } from '../../src/ai/types'
-import { turnChanges, undoChange } from '../../src/pipeline/changes'
-import { createSession, moduleCtx, type Session } from '../../src/pipeline/session'
-import { saveGame } from '../../src/pipeline/timeline'
-import { runTurn, type TurnResult } from '../../src/pipeline/turn'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
-// @ts-ignore 工單完成前還不存在（M2-entity：PROFILE_FACTS）
-import { PROFILE_FACTS } from '../../src/modules/core/people'
-// @ts-ignore 工單完成前還不存在（M2-chapter、M2-entity：pipeline/maintain.ts）
-import { MERGE_AT, MERGE_PER_TURN, MERGE_TO } from '../../src/pipeline/maintain'
-// @ts-ignore 工單完成前還不存在（M2-retrieval：pipeline/memory.ts）
-import { recallMemory } from '../../src/pipeline/memory'
+import type { ChatRequest } from '../src/ai/types'
+import { turnChanges, undoChange } from '../src/pipeline/changes'
+import { createSession, moduleCtx, type Session } from '../src/pipeline/session'
+import { saveGame } from '../src/pipeline/timeline'
+import { runTurn, type TurnResult } from '../src/pipeline/turn'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { NPC_FACT_TEXT_MAX, PROFILE_FACTS } from '../src/modules/core/people'
+import * as maintain from '../src/pipeline/maintain'
+import { MERGE_AT, MERGE_PER_TURN, NPC_MERGE_SPEC } from '../src/pipeline/maintain'
+import { recallMemory } from '../src/pipeline/memory'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const any = (x: unknown) => x as any
@@ -74,6 +75,27 @@ describe('M2-entity：人物事實', () => {
     }
     expect(new Set(fs.map((f) => f.id)).size).toBe(fs.length)
     expect('notes' in s.state.npcs[ZHOU_ID]!).toBe(false)
+  })
+
+  it('筆記的長度：要求寫在提示詞（E3「40 字內」），程式只截到安全網 200', async () => {
+    expect(NPC_FACT_TEXT_MAX).toBe(200)
+    const long = '記'.repeat(100)
+    const huge = '超'.repeat(300)
+    const { session: s, fake } = story({ 1: () => ({ npcNotes: [note(ZHOU, long), note(ZHOU, huge)] }) })
+    await play(s, 1)
+    expect(factsOf(s).map((f) => f.text)).toEqual([long, '超'.repeat(NPC_FACT_TEXT_MAX)])
+    const ex = fake.calls.find((c) => c.task === 'extraction')!
+    expect(ex.system + ex.user).toContain('每條 fact 與 note 不超過 40 字')
+  })
+
+  it('replaces 對不上這個人現在的筆記：新筆記照記、不取代，警告', async () => {
+    const { session: s } = story({
+      1: () => ({ npcNotes: [note(ZHOU, '下個月要搬去濱江金融區', { importance: 4 })] }),
+      2: () => ({ npcNotes: [note(ZHOU, '已經和房東談好月底退租', { replaces: 'f99999' })] }),
+    })
+    const [, r2] = await play(s, 2)
+    expect(active(s).map((f) => f.text)).toEqual(['下個月要搬去濱江金融區', '已經和房東談好月底退租'])
+    expect(r2!.warnings.some((w) => w.includes('f99999'))).toBe(true)
   })
 
   it('萃取的提示詞有 importance 與 replaces 的說明', async () => {
@@ -177,8 +199,11 @@ describe('M2-entity：合併', () => {
   const notes = (from: number, n: number) => Array.from({ length: n }, (_, i) => note(ZHOU, `第${from + i}條筆記`))
   const isMerge = (req: ChatRequest) => req.user.includes('要整理的人物筆記')
 
-  it('常數', () => {
-    expect([MERGE_AT, MERGE_TO, MERGE_PER_TURN]).toEqual([12, 6, 2])
+  it('常數：送整理請求的時機留在程式；整理成幾條、每條多長寫在提示詞（NPC_MERGE_SPEC），程式不截', () => {
+    expect([MERGE_AT, MERGE_PER_TURN]).toEqual([12, 2])
+    expect('MERGE_TO' in maintain).toBe(false)
+    expect(NPC_MERGE_SPEC).toContain('最多 6 條')
+    expect(NPC_MERGE_SPEC).toContain('40 字內')
   })
 
   it('有效事實超過 12 條時請 AI 合併：舊的標成被合併、不再出現在檔案；prompt 列出每條事實的 id', async () => {
@@ -201,23 +226,66 @@ describe('M2-entity：合併', () => {
     expect(ev).toHaveLength(1)
     expect(profile(s)).not.toContain('第1條筆記')
     expect(profile(s)).toContain('周以寧下個月要搬走')
+    // 「要寫的」就是 NPC_MERGE_SPEC
+    expect(merges[0]!.user).toContain(NPC_MERGE_SPEC)
   })
 
-  it('合併失敗時事實不變、有警告，下一輪再試；重播一致、重播不呼叫 AI', async () => {
-    let n = 0
-    const { session: s, fake } = story({ 1: () => ({ npcNotes: notes(1, 13) }) }, (req) => {
-      if (!isMerge(req)) return '{}'
-      return ++n === 1 ? '{"facts":[]}' : MERGED
-    })
-    const [r1] = await play(s, 1)
-    expect(r1!.warnings.some((w) => w.includes('整理周以寧的筆記失敗'))).toBe(true)
+  it('整理後的條數與長度不截（要求在提示詞）：AI 寫 8 條就記 8 條，41–200 字照記，超過 200 才截；重要度省略時取被合併的最高值', async () => {
+    const eight = Array.from({ length: 8 }, (_, i) => ({ text: i === 0 ? '長'.repeat(60) : i === 1 ? '爆'.repeat(250) : `整理後第${i + 1}條`, ...(i === 2 ? {} : { importance: 2 }) }))
+    const { session: s } = story({ 1: () => ({ npcNotes: [...notes(1, 12), note(ZHOU, '第13條筆記', { importance: 5 })] }) }, (req) => (isMerge(req) ? JSON.stringify({ facts: eight }) : '{}'))
+    await play(s, 1)
+    const now = active(s)
+    expect(now).toHaveLength(8)
+    expect(now[0]!.text).toBe('長'.repeat(60))
+    expect(now[1]!.text).toBe('爆'.repeat(NPC_FACT_TEXT_MAX))
+    expect(now[2]!.importance).toBe(5)
+  })
+
+  it('整理後的事實全都是整理產生的：就算還超過 12 條，下一輪也不重送；有新的事實進來才再整理', async () => {
+    const many = JSON.stringify({ facts: Array.from({ length: 13 }, (_, i) => ({ text: `整理後第${i + 1}條`, importance: 3 })) })
+    const { session: s, fake } = story({ 1: () => ({ npcNotes: notes(1, 13) }), 3: () => ({ npcNotes: [note(ZHOU, '新的一條')] }) }, (req) => (isMerge(req) ? many : '{}'))
+    const merges = () => fake.calls.filter((c) => isMerge(c)).length
+    await play(s, 1)
+    expect(merges()).toBe(1)
     expect(active(s)).toHaveLength(13)
     await play(s, 1)
-    expect(active(s).map((f) => f.text)).toEqual(['周以寧是精打細算的行政助理', '周以寧下個月要搬走'])
-    const calls = fake.calls.length
-    eachBranchReplays(s)
-    expect(fake.calls.length).toBe(calls)
-    expect(factsOf(saveAndLoad(s))).toEqual(factsOf(s))
+    expect(merges()).toBe(1)
+    await play(s, 1)
+    expect(merges()).toBe(2)
+  })
+
+  it('一輪最多整理 MERGE_PER_TURN 個人：有效事實多的先送，一樣多時依 id；事件依人物 id 排；沒輪到的下一輪整理', async () => {
+    const MEI = { new: true, name: '林小美', age: 25, description: '樓下花店的店員', role: 'present' }
+    const many = (who: { name: string; id?: string }, n: number) => Array.from({ length: n }, (_, i) => ({ ...(who.id ? { id: who.id } : {}), name: who.name, note: `${who.name}的第${i + 1}條` }))
+    let s: Session
+    const { session, fake } = testSession(
+      any({
+        intent: '{"commands":[]}',
+        narration: '大家都在。',
+        extraction: () =>
+          s.state.turn === 1
+            ? JSON.stringify({ narrativeLine: '大家都在', characters: [ZHOU, KEN, MEI], npcNotes: [...many(ZHOU, 13), ...many(KEN, 14), ...many(MEI, 15)] })
+            : JSON.stringify({ narrativeLine: '又一輪', characters: [ZHOU] }),
+        summarization: (req: ChatRequest) => (isMerge(req) ? MERGED : '{}'),
+      }),
+    )
+    s = session
+    const mei = Object.values(s.state.npcs).find((n) => n.name === '林小美')
+    expect(mei).toBeUndefined()
+    const [r1] = await play(s, 1)
+    const meiId = Object.values(s.state.npcs).find((n) => n.name === '林小美')!.id
+    const sent = fake.calls.filter((c) => isMerge(c))
+    expect(sent).toHaveLength(MERGE_PER_TURN)
+    // 送出的順序：有效事實多的先（林小美 15、阿Ken 14；周以寧 13 這一輪沒輪到）
+    expect(sent[0]!.user).toContain('林小美的第1條')
+    expect(sent[1]!.user).toContain('阿Ken的第1條')
+    expect(any(r1).memoryPrompts).toHaveLength(2)
+    // 事件依人物 id 排
+    expect(s.state.events.filter((e) => e.type === 'npc_facts_merged').map((e) => e.payload.npcId)).toEqual(['bartender_ken', meiId].sort())
+    expect(active(s)).toHaveLength(13)
+    await play(s, 1)
+    expect(fake.calls.filter((c) => isMerge(c))).toHaveLength(3)
+    expect(active(s)).toHaveLength(2)
   })
 })
 

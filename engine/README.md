@@ -58,14 +58,14 @@ npm run play
   → resolve     引擎：kernel 的指令匯流排（各模組註冊的 move / wait…）→ 結構檢查 → 合理性檢查 → 重大決定 → 事件與事實
                 → 每一步之後的事件訂閱與後續指令 → 場景模式的一輪 → 時間有前進就跑 tick
   → narration   AI：判定摘要 + 狀態 + 記憶 + 最近正文 → 正文（串流），套用清理規則
-  → extraction  AI：照正文記錄，分三段——時空（地點、時刻）、角色（人物、新角色（年齡驗證）、NPC 筆記）、事件與狀態（narrativeLine、事實、模組的指令、正文替主角做的重大決定）
+  → extraction  AI：照正文記錄，分三段——時空（地點、時刻）、角色（人物、新角色（年齡驗證）、NPC 筆記（重要度、取代哪一條舊事實））、事件與狀態（narrativeLine、事實、模組的指令、正文替主角做的重大決定）
   → bookkeeping 引擎：寫入事件，萃取指令走同一條匯流排（只做結構檢查），組裝 ≤ 120 字的回合紀要
-  → memory      AI（只在到期的那一輪，約 15 輪一次）：把累積的回合紀要壓縮成章節摘要（summarization；失敗只有警告，下一輪再試）
+  → memory      AI（只在到期的那一輪）：把累積的回合紀要壓縮成章節摘要（約 15 輪一次）、把筆記超過 12 條的人物整理得更精簡（summarization；並行送出，失敗只有警告，下一輪再試）
 ```
 
 任何一步拋出錯誤時，狀態都會還原到這一輪開始之前；只有萃取失敗例外，這時保留正文，紀要只放引擎事實。
 
-每一步都寫成事件（`turn_started` → `intent_parsed` → 判定的事件 → `turn_resolved` → `narration_written` → `extraction_parsed` → 萃取的事件 → `record_written` →（到期時）`chapter_summarized`），LLM 的輸出以事件 payload 保存，重播不呼叫 LLM（01 §5.3）。
+每一步都寫成事件（`turn_started` → `intent_parsed` → 判定的事件 → `turn_resolved` → `narration_written` → `extraction_parsed` → 萃取的事件 → `record_written` →（到期時）`chapter_summarized`、`npc_facts_merged`），LLM 的輸出以事件 payload 保存，重播不呼叫 LLM（01 §5.3）。
 
 - **萃取不做合理性審查**（01 §3.3、§4.2）：正文寫出來就是結果。萃取照正文記錄地點（`arrive`，沒有的地點照正文新建）與時間（`advance_time`，不設上限、不倒退）；判定類的行動（擲骰）不記錄。萃取三段可以合成一個請求（預設）或拆開並行送（`AiConfig.extractionSplit`）。
 - **主角的重大決定**（01 §3.6）：玩家自己的話（意圖解析）與介面按鈕直接執行；玩家的話有歧義時意圖解析標 `ask`，存成 `state.pending` 的請求，只活一輪。介面用 `runTurn(s, 輸入, { commands: [answerCommand(id, 'confirm')] })` 回答，玩家也可以直接打字回答。正文替主角做的重大決定不記錄，標在本輪變化。

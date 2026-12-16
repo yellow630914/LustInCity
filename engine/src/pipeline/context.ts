@@ -73,8 +73,10 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief):
   const facts = st.facts.slice(-STATE_FACTS)
   if (facts.length) out.push({ id: 'facts', title: '已知事實', text: facts.map((f) => `- ${f}`).join('\n') })
   const present = presentNpcIds(s)
-  // 人物檔案和記憶檢索的人物段同一個寫法（core.people）；被提到、不在場的人物由記憶檢索提供
-  if (present.length) out.push({ id: 'npcs', title: '在場人物', text: present.map((id) => personProfile(moduleCtx(s), id)).join('\n\n') })
+  // 人物檔案和記憶檢索的人物段同一個寫法（core.people：描述 + 重要度最高的幾條有效事實）；被提到、不在場的人物由記憶檢索提供。
+  // 萃取看得到每條事實的 id（筆記可以寫 replaces 取代舊的一條，ADR 0024）；其他任務不帶 id
+  const ids = task === 'extraction'
+  if (present.length) out.push({ id: 'npcs', title: '在場人物', text: present.map((id) => personProfile(moduleCtx(s), id, { ids })).join('\n\n') })
   // 各模組的狀態片段（身體、金錢、衣著……）
   out.push(...s.kernel.promptFragments(moduleCtx(s), task, 'state'))
   if (brief) out.push({ id: 'brief', title: '判定摘要（引擎已決定，正文必須一致）', text: renderBrief(s, brief) })

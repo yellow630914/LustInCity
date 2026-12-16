@@ -16,7 +16,7 @@
 import { echo } from '../core/text'
 import type { CharacterTag, Command, ConfirmationRequest, GameTime, NarrativeBrief, TurnRecord } from '../core/types'
 import { formatGameTime, MINUTES_PER_DAY } from '../core/types'
-import { isProtagonist, NPC_NAME_MAX, PROTAGONIST_ID } from '../modules/core'
+import { activeFacts, isProtagonist, NPC_NAME_MAX, PROTAGONIST_ID } from '../modules/core'
 import { tidyAliases } from '../kernel/entities'
 import { emptyResolution } from '../kernel/kernel'
 import { formatDuration, formatWorldTime } from '../world/calendar'
@@ -41,7 +41,7 @@ interface PeopleResult {
 }
 
 /**
- * 角色一段的記帳（ADR 0009）：辨識每一筆提到的人、建檔、記下新的稱呼、出場；然後是筆記。
+ * 角色一段的記帳（ADR 0009、0024）：辨識每一筆提到的人、建檔、記下新的稱呼、出場；然後是筆記（人物事實）。
  * body：正文（新角色的名字照正文的寫法）
  */
 function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
@@ -107,7 +107,7 @@ function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
       if (!s.state.npcs[id]) {
         // 世界設定中的角色第一次登場：建立狀態
         const def = s.world.characters[id]!
-        emit(s, 'npc_created', { npc: { id, name: def.name, aliases: [...(def.aliases ?? [])], age: def.age, description: def.description, notes: [], origin: 'world' } })
+        emit(s, 'npc_created', { npc: { id, name: def.name, aliases: [...(def.aliases ?? [])], age: def.age, description: def.description, facts: [], origin: 'world' } })
       }
       // 正文用了名單上沒有的稱呼：記成別名（別人的名字、主角的名字與稱呼不算：萃取的 id 與名字對不上時相信 id）
       const who = id
@@ -120,9 +120,18 @@ function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
     if (m.role && (!tags.has(id) || ROLE_RANK[m.role] > ROLE_RANK[tags.get(id)!.role])) tags.set(id, { id, name: s.state.npcs[id]!.name, role: m.role })
   }
   for (const t of tags.values()) if (t.role === 'present') emit(s, 'npc_seen', { npcId: t.id })
+  // 人物筆記 → 人物事實（ADR 0024）：同一個人已經有同樣文字的有效事實就不記（不多一行沒有作用的變化）；
+  // replaces 要是這個人現在的有效事實（對象存在），對不上時新筆記照記、不取代，警告
   for (const note of ex.npcNotes) {
     const id = known(note.id) ? note.id : note.name ? (seen.get(nameKey(note.name)) ?? ctx.entities.find('npc', note.name)[0]?.id) : undefined
-    if (id && s.state.npcs[id]) emit(s, 'npc_noted', { npcId: id, note: note.note })
+    const npc = id ? s.state.npcs[id] : undefined
+    if (!npc || activeFacts(npc).some((f) => f.text === note.note)) continue
+    let replaces = note.replaces
+    if (replaces !== undefined && !activeFacts(npc).some((f) => f.id === replaces)) {
+      out.warnings.push(`萃取說要取代的「${echo(replaces)}」不是${npc.name}現有的筆記：新筆記照記，沒有取代`)
+      replaces = undefined
+    }
+    emit(s, 'npc_noted', { npcId: npc.id, note: note.note, ...(note.importance !== undefined ? { importance: note.importance } : {}), ...(replaces !== undefined ? { replaces } : {}) })
   }
   out.tags = [...tags.values()]
   return out

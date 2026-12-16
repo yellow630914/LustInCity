@@ -17,7 +17,23 @@ export { CALENDAR_ID } from './calendar'
 export { WAIT_MINUTES_HINT } from './time'
 export type { SpaceState } from './space'
 export { SPACE_ID, locationKind, DEFAULT_TRAVEL_MINUTES, PLACE_NAME_MAX, PLACE_DESC_MAX, PLACE_MINUTES_HINT } from './space'
-export { PEOPLE_ID, PROTAGONIST_ID, NPC_NAME_MAX, NPC_DESC_MAX, npcKind, isProtagonist, personLabel, personProfile } from './people'
+export {
+  PEOPLE_ID,
+  PROTAGONIST_ID,
+  NPC_NAME_MAX,
+  NPC_DESC_MAX,
+  NPC_FACT_TEXT_MAX,
+  PROFILE_FACTS,
+  DEFAULT_FACT_IMPORTANCE,
+  npcKind,
+  isProtagonist,
+  personLabel,
+  personHeadline,
+  personProfile,
+  activeFacts,
+  profileFacts,
+  factImportance,
+} from './people'
 export { STATE_FACTS } from './facts'
 export { recordMemory, CHAPTER_KEEPS_IMPORTANCE } from './turn'
 export type { ChapterDue, MemoryState } from './memory'

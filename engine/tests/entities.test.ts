@@ -98,7 +98,7 @@ describe('INV-23 人物：同一個人換了稱呼', () => {
     expect(npcsNamed(s, '蘇曼')).toHaveLength(1)
     expect(Object.keys(s.state.npcs).sort()).toEqual(['roommate_zhou', su].sort())
     expect(r3.record.characters).toEqual([{ id: su, name: '蘇曼', role: 'mentioned' }])
-    expect(s.state.npcs[su]!.notes).toEqual(['在大樓裡做中介'])
+    expect(s.state.npcs[su]!.facts.map((f) => f.text)).toEqual(['在大樓裡做中介'])
     expect(r3.warnings).toEqual([])
     replays(s, base)
     expect(saveAndLoad(s).state.npcs[su]).toEqual(s.state.npcs[su])

@@ -23,6 +23,7 @@ import { usePrompts } from './prompts'
 import { useSettings } from './settings'
 import { useUi } from './ui'
 import { useWorld, WORLD_DEF } from './world'
+import { activeFacts } from '@engine/modules/core/people'
 import { formatGameTime } from '@engine/core/types'
 import type { ChangeLine } from '@engine/kernel/types'
 import type { PortraitSubject } from '@/services/image/imageInfo'
@@ -276,7 +277,7 @@ export const useGame = defineStore('game', () => {
       role: def?.tags?.join('、') ?? '',
       appearance: n?.description || def?.description || '',
       outfit: '',
-      personality: (n?.notes ?? []).slice(-3).join('；'),
+      personality: [...activeFacts(n)].sort((a, b) => b.importance - a.importance || b.turn - a.turn).slice(0, 3).map((f) => f.text).join('；'),
       background: '',
     }
   }

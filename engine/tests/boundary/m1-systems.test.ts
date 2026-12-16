@@ -619,7 +619,7 @@ describe('S4 撤銷鏈（INV-13）', () => {
       expect(Object.values(s.state.npcs).filter((n) => n.origin === 'narrative')).toEqual([])
       expect(Object.keys(s.state.npcs).filter((id) => s.state.npcs[id]!.origin === 'world')).toEqual(npcsBefore)
       expect(s.state.npcs.roommate_zhou!.aliases).not.toContain('寧寧')
-      expect(s.state.npcs.roommate_zhou!.notes).toEqual([])
+      expect(s.state.npcs.roommate_zhou!.facts).toEqual([])
       expect(s.state.facts).not.toContain('巷口有一家麵攤')
       eachBranchReplays(s)
     }
@@ -1479,7 +1479,7 @@ describe('S12 對抗性的 AI 回應', () => {
     expect([...npc.name].length).toBeLessThanOrEqual(NPC_NAME_MAX)
     expect([...npc.description].length).toBeLessThanOrEqual(NPC_DESC_MAX)
     expect((npc.aliases ?? []).every((a) => [...a].length <= NPC_NAME_MAX)).toBe(true)
-    expect(s.state.npcs.roommate_zhou!.notes.every((n) => [...n].length <= EXTRACT_TEXT_MAX)).toBe(true)
+    expect(s.state.npcs.roommate_zhou!.facts.every((f) => [...f.text].length <= EXTRACT_TEXT_MAX)).toBe(true)
     expect(r.record.text.length).toBeLessThanOrEqual(120)
     expect(r.record.narrativeLine.length).toBeLessThanOrEqual(EXTRACT_TEXT_MAX)
     for (const f of s.state.facts) expect([...f].length).toBeLessThanOrEqual(EXTRACT_TEXT_MAX)

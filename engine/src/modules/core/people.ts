@@ -1,5 +1,5 @@
-// core.people：人物的建檔、別名、筆記與最後出現的輪次（02 章 §2.4 實體記憶的最小版本；ADR 0009）。
-// 關係數值（12 章）是題材模組，不在這裡。
+// core.people：人物的建檔、別名、人物事實與最後出現的時間（02 章 §2.4 實體記憶；ADR 0009、0024）。
+// 關係數值（12 章）是題材模組，不在這裡；這裡只有質性的事實。
 //
 // - 人物是 L3 實體（種類 npc）：名字、別名、年齡、描述。新建一律經過 create_npc 的結構檢查（schema、年齡）。
 //   年齡缺少、看不懂或未滿 18 時照 18 歲建立（ADR 0015）。
@@ -7,9 +7,13 @@
 //   新人物和既有人物（名字或別名）或主角同名時，本輪變化多一行提示（npc_name_shared，不擋；ADR 0015）。
 // - 別名：世界包寫的，加上正文用過的其他稱呼（萃取回報、記帳時加上）。辨識時名字與別名都先正規化（簡繁、全形、空白）。
 // - 主角不是人物實體；正文對主角用的其他稱呼記在 state.protagonist.aliases，辨識人物時排除主角。
+// - 人物事實（NpcFact，ADR 0024）：萃取的人物筆記（npc_noted，帶重要度；可以取代一條舊的）、一輪最後的整理
+//   （npc_facts_merged，pipeline/maintain.ts 請 AI 整理，AI 的輸出在 payload）。被取代、整理掉的標 supersededBy，
+//   不進人物檔案、不進檢索。人物檔案（personProfile）帶重要度最高的 PROFILE_FACTS 條（送給 AI 看的篇幅）。
+//   每條多長、整理成幾條寫在提示詞；這裡只截到安全網 NPC_FACT_TEXT_MAX（ADR 0019、0021）。
 
-import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcState } from '../../kernel'
-import { sameName } from '../../kernel'
+import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState } from '../../kernel'
+import { formatDay, migrateNpc, sameName } from '../../kernel'
 
 export const PEOPLE_ID = 'core.people'
 /** 主角在人物名單上的 id（萃取用它回報主角的其他稱呼） */
@@ -22,9 +26,25 @@ export const NPC_NAME_MAX = 40
 export const NPC_DESC_MAX = 600
 /** 名單上給 AI 分辨同名人物的描述長度 */
 const HINT_MAX = 16
+/**
+ * 人物檔案帶幾條有效事實（02 章 §2.4：重要度最高的 8 條）：送給 AI 看的篇幅（打包預算；01 章 §10.3 段的大小在寫入時決定），
+ * 不是限制 AI 的輸出
+ */
+export const PROFILE_FACTS = 8
+/** 一條人物事實的長度安全網（字）：只擋失控的超長輸出。「40 字內」寫在提示詞（E3、整理的「要寫的」；ADR 0021、0024） */
+export const NPC_FACT_TEXT_MAX = 200
+/** 筆記沒有寫重要度時（02 章 §2.4：值得記住） */
+export const DEFAULT_FACT_IMPORTANCE = 3
 
 const npcOf = (p: Record<string, unknown>) => p.npc as NpcState
-const noteOf = (p: Record<string, unknown>) => String(p.note ?? '').trim()
+/** 以字元計的截斷（不切壞代理對） */
+const cut = (t: string, n: number) => ([...t].length > n ? [...t].slice(0, n).join('') : t)
+const noteOf = (p: Record<string, unknown>) => cut(String(p.note ?? '').trim(), NPC_FACT_TEXT_MAX)
+/** 重要度：整數、夾在 1–5（欄位的值域）；看不懂時 fallback */
+export function factImportance(v: unknown, fallback = DEFAULT_FACT_IMPORTANCE): number {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v) : NaN
+  return Number.isFinite(n) ? Math.max(1, Math.min(5, Math.round(n))) : fallback
+}
 const aliasOf = (p: Record<string, unknown>) => String(p.alias ?? '').trim()
 const clip = (t: string, n: number) => ([...t].length > n ? `${[...t].slice(0, n).join('')}…` : t)
 const hintOf = (age: number, description: string) => [`${age} 歲`, ...(description ? [clip(description, HINT_MAX)] : [])].join('，')
@@ -74,17 +94,43 @@ export function personLabel(ctx: ModuleContext, id: string): string {
   return `${name}（${twins.find((e) => e.id === id)?.hint ?? id}）`
 }
 
+/** 有效的事實（沒有被取代或整理掉的），依產生的順序 */
+export function activeFacts(npc: Pick<NpcState, 'facts'> | undefined): NpcFact[] {
+  return (npc?.facts ?? []).filter((f) => !f.supersededBy)
+}
+
 /**
- * 人物檔案：「名字（年齡）：描述」加上筆記。prompt 的「在場人物」與記憶檢索的人物段共用同一個寫法。
- * 還沒登場的世界角色用世界包的描述。
+ * 人物檔案要帶的事實：有效事實依重要度高到低、輪次新到舊、產生的順序取前 PROFILE_FACTS 條，再依產生的順序排
+ * （讀起來是時間順序）
  */
-export function personProfile(ctx: ModuleContext, id: string): string {
+export function profileFacts(npc: Pick<NpcState, 'facts'> | undefined): NpcFact[] {
+  const all = npc?.facts ?? []
+  const order = new Map(all.map((f, i) => [f, i]))
+  const at = (f: NpcFact) => order.get(f)!
+  return activeFacts(npc)
+    .sort((a, b) => b.importance - a.importance || b.turn - a.turn || at(a) - at(b))
+    .slice(0, PROFILE_FACTS)
+    .sort((a, b) => at(a) - at(b))
+}
+
+/** 人物檔案的第一行：「名字（年齡 歲）：描述」（還沒登場的世界角色用世界包的資料） */
+export function personHeadline(ctx: ModuleContext, id: string): string {
   const n = ctx.state.npcs[id]
   const def = ctx.world.characters[id]
-  const age = n?.age ?? def?.age
-  const lines = [`${nameOf(ctx, id)}（${age} 歲）：${n?.description || def?.description || ''}`]
-  if (n?.notes.length) lines.push(...n.notes.map((x) => `- ${x}`))
-  return lines.join('\n')
+  return `${nameOf(ctx, id)}（${n?.age ?? def?.age} 歲）：${n?.description || def?.description || ''}`
+}
+
+/** 一條事實給 AI 看的寫法：「- 文字（第 N 天）」；ids 時行首加 [id]（萃取用它指出要取代哪一條） */
+function factLine(ctx: ModuleContext, f: NpcFact, ids: boolean): string {
+  return `- ${ids ? `[${f.id}] ` : ''}${f.text}${f.time !== undefined ? `（${formatDay(ctx.world.calendar, f.time)}）` : ''}`
+}
+
+/**
+ * 人物檔案：第一行「名字（年齡 歲）：描述」，接著重要度最高的 PROFILE_FACTS 條有效事實（依產生的順序）。
+ * prompt 的「在場人物」（保護類）與記憶檢索的人物段共用同一個寫法。opts.ids：每條事實前面加 id（萃取的 prompt 用）
+ */
+export function personProfile(ctx: ModuleContext, id: string, opts: { ids?: boolean } = {}): string {
+  return [personHeadline(ctx, id), ...profileFacts(ctx.state.npcs[id]).map((f) => factLine(ctx, f, !!opts.ids))].join('\n')
 }
 
 /** 最後一次出現（任何角色標籤）的紀要時間；沒有時 undefined */
@@ -105,6 +151,8 @@ export const peopleModule: GameModule = {
       reduce(state, e) {
         const npc = structuredClone(npcOf(e.payload))
         npc.aliases ??= []
+        // 舊存檔的事件（M2 之前）寫的是 notes：轉成 facts（ADR 0024）
+        migrateNpc(npc)
         state.npcs[npc.id] = npc
       },
       // 世界設定的角色第一次登場不算變化；敘事生成的新角色列出來，可以撤銷（萃取可能誤建）
@@ -156,24 +204,67 @@ export const peopleModule: GameModule = {
     pc_alias_removed(state, e) {
       state.protagonist.aliases = (state.protagonist.aliases ?? []).filter((a) => a !== aliasOf(e.payload))
     },
+    /**
+     * 人物筆記：{ npcId, note, importance?, replaces? }（ADR 0024；M2 之前的事件只有 npcId 與 note，照樣重播）。
+     * 新增一條事實（id = f + 事件序號）；同一個人已經有同樣文字的有效事實就不加。replaces 是這個人的一條有效事實時，
+     * 那一條標成被這一條取代。文字只截到安全網
+     */
     npc_noted: {
       reduce(state, e) {
         const npc = state.npcs[String(e.payload.npcId)]
-        const note = noteOf(e.payload)
-        if (npc && note && !npc.notes.includes(note)) npc.notes.push(note)
+        const text = noteOf(e.payload)
+        if (!npc || !text) return
+        npc.facts ??= []
+        if (activeFacts(npc).some((f) => f.text === text)) return
+        const id = `f${e.seq}`
+        npc.facts.push({ id, text, turn: e.turn, time: e.at, importance: factImportance(e.payload.importance) })
+        const old = typeof e.payload.replaces === 'string' ? npc.facts.find((f) => f.id === e.payload.replaces && f.id !== id && !f.supersededBy) : undefined
+        if (old) old.supersededBy = id
       },
-      summary: (e, ctx) => `${nameOf(ctx, String(e.payload.npcId))}：${noteOf(e.payload)}`,
+      summary: (e, ctx) => {
+        const id = `f${e.seq}`
+        const old = ctx.state.npcs[String(e.payload.npcId)]?.facts?.find((f) => f.supersededBy === id && f.id === e.payload.replaces)
+        return `${nameOf(ctx, String(e.payload.npcId))}：${noteOf(e.payload)}${old ? `（取代：${old.text}）` : ''}`
+      },
       icon: 'notes',
-      undo: (ctx, e) => void ctx.emit('npc_note_removed', { npcId: e.payload.npcId, note: noteOf(e.payload) }),
-      canUndo: (ctx, e) => !!ctx.state.npcs[String(e.payload.npcId)]?.notes.includes(noteOf(e.payload)),
+      undo: (ctx, e) => void ctx.emit('npc_note_removed', { npcId: e.payload.npcId, factId: `f${e.seq}` }),
+      // 已經被取代或整理掉的不能撤銷（整理過的內容裡已經有它）
+      canUndo: (ctx, e) => !!ctx.state.npcs[String(e.payload.npcId)]?.facts?.some((f) => f.id === `f${e.seq}` && !f.supersededBy),
     },
+    /** 移除一條事實：{ npcId, factId }（M2 之前的事件是 { npcId, note }：照文字找）。被它取代的事實恢復成有效的 */
     npc_note_removed(state, e) {
       const npc = state.npcs[String(e.payload.npcId)]
-      if (npc) npc.notes = npc.notes.filter((n) => n !== noteOf(e.payload))
+      if (!npc) return
+      npc.facts ??= []
+      const note = noteOf(e.payload)
+      const id = typeof e.payload.factId === 'string' ? e.payload.factId : (activeFacts(npc).find((f) => f.text === note) ?? npc.facts.find((f) => f.text === note))?.id
+      if (!id) return
+      npc.facts = npc.facts.filter((f) => f.id !== id)
+      for (const f of npc.facts) if (f.supersededBy === id) delete f.supersededBy
     },
     npc_seen(state, e) {
       const npc = state.npcs[String(e.payload.npcId)]
-      if (npc) npc.lastSeenTurn = e.turn
+      if (!npc) return
+      npc.lastSeenTurn = e.turn
+      npc.lastSeenTime = e.at
+    },
+    /**
+     * 整理人物筆記（一輪的最後，pipeline/maintain.ts；ADR 0024）：{ npcId, merged: 事實 id[], facts: { text, importance }[] }。
+     * 新事實的 id = f + 事件序號 + _第幾條（1 起），mergedFrom = merged；merged 裡的有效事實標成被第一條新事實取代。
+     * AI 的輸出在 payload，重播不呼叫 AI。整理記憶的流程，不是狀態變化：沒有摘要、不能撤銷
+     */
+    npc_facts_merged(state, e) {
+      const npc = state.npcs[String(e.payload.npcId)]
+      if (!npc) return
+      npc.facts ??= []
+      const merged = Array.isArray(e.payload.merged) ? e.payload.merged.map(String) : []
+      const made: NpcFact[] = (Array.isArray(e.payload.facts) ? (e.payload.facts as { text?: unknown; importance?: unknown }[]) : [])
+        .map((x) => ({ text: cut(String(x?.text ?? '').trim(), NPC_FACT_TEXT_MAX), importance: factImportance(x?.importance) }))
+        .filter((x) => x.text)
+        .map((x, i) => ({ id: `f${e.seq}_${i + 1}`, text: x.text, turn: e.turn, time: e.at, importance: x.importance, mergedFrom: [...merged] }))
+      if (!made.length) return
+      npc.facts.push(...made)
+      for (const f of npc.facts) if (merged.includes(f.id) && !f.supersededBy) f.supersededBy = made[0]!.id
     },
   },
   commands: [
@@ -205,7 +296,7 @@ export const peopleModule: GameModule = {
         // 同名提示（建立之前查，才不會找到自己）
         const shared = isProtagonist(ctx, name) ? 'pc' : ctx.entities.find('npc', name).length ? 'npc' : null
         ctx.emit('npc_created', {
-          npc: { id, name, aliases: [...((p.aliases as string[]) ?? [])], age: Number(p.age), description: String(p.description ?? ''), notes: [], origin: 'narrative' },
+          npc: { id, name, aliases: [...((p.aliases as string[]) ?? [])], age: Number(p.age), description: String(p.description ?? ''), facts: [], origin: 'narrative' },
         })
         if (shared) ctx.emit('npc_name_shared', { npcId: id, name, with: shared })
       },
@@ -218,6 +309,10 @@ export const peopleModule: GameModule = {
     label: (ctx, id) => personLabel(ctx, String(id)),
     /** 這個名字是不是主角 */
     isProtagonist: (ctx, name) => isProtagonist(ctx, name),
+    /** 人物檔案（給 AI 看的寫法）：(id, { ids?: boolean }) → 字串 */
+    profile: (ctx, id, opts) => personProfile(ctx, String(id), (opts as { ids?: boolean } | undefined) ?? {}),
+    /** 有效的事實（複本，依產生的順序） */
+    facts: (ctx, id) => activeFacts(ctx.state.npcs[String(id)]).map((f) => structuredClone(f)),
   },
   // kernel 與管線要用的人物名稱（ADR 0017）：不認得的 id 回傳 undefined，由 kernel 退回 id
   services: {
@@ -225,14 +320,18 @@ export const peopleModule: GameModule = {
   },
   memory: [
     {
-      // 被提到、不在場的人物的檔案（02 章 §2.4、§3）。在場的已經在狀態區（保護類），不重複
+      // 被提到、不在場的人物的檔案（02 章 §2.4、§3）。在場的已經在狀態區（保護類），不重複。
+      // 重要度＝有效事實的最高重要度（沒有事實時 3）；時間＝最後一次在場（沒有在場過時用最後一次被標進人物標籤的紀要）
       id: 'people',
       collect(ctx, q) {
         return q.mentioned
           .filter((id) => !q.present.includes(id) && (ctx.state.npcs[id] || ctx.world.characters[id]))
           .map((id): MemoryItem => {
-            const time = lastSeenAt(ctx, id)
-            return { id: `ent:${id}`, kind: 'entity', text: personProfile(ctx, id), importance: 3, ...(time !== undefined ? { time } : {}), entities: [id] }
+            const n = ctx.state.npcs[id]
+            const time = n?.lastSeenTime ?? lastSeenAt(ctx, id)
+            const act = activeFacts(n)
+            const importance = act.length ? Math.max(...act.map((f) => f.importance)) : DEFAULT_FACT_IMPORTANCE
+            return { id: `ent:${id}`, kind: 'entity', text: personProfile(ctx, id), importance, ...(time !== undefined ? { time } : {}), entities: [id] }
           })
       },
     },

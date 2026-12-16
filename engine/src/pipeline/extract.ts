@@ -6,7 +6,8 @@
 //
 // 萃取分三段，各有自己的提示與解析（ExtractionSegment）：
 // - 時空（scene）：正文結束時主角在哪裡、幾點了 → 記帳時轉成 arrive / advance_time。
-// - 角色（people）：人物標籤、新角色（記帳時經 create_npc 的結構檢查與年齡驗證，16 章 §1）、別名、NPC 筆記。
+// - 角色（people）：人物標籤、新角色（記帳時經 create_npc 的結構檢查與年齡驗證，16 章 §1）、別名、NPC 筆記
+//   （重要度、取代哪一條舊事實；記帳時變成人物事實，ADR 0024）。
 // - 事件與狀態（events）：narrativeLine、事實、模組的指令、正文替主角做的重大決定。
 // 每一段附上自己的已知名單（ADR 0009）：L3 實體種類登記在哪一段（EntityKind.segment），就把那種實體的 id、名字、
 // 別名列在那一段；萃取對名單上的實體回報 id，新的才回報名字。之後的模組（店家、組織……）登記新的實體種類，
@@ -45,11 +46,15 @@ export interface CharacterMention {
   aliases: string[]
 }
 
-/** NPC 筆記：名單上的 id，或名字（舊格式、這一輪的新角色） */
+/** NPC 筆記（記帳時變成人物事實，ADR 0024）：名單上的 id，或名字（舊格式、這一輪的新角色） */
 export interface NpcNote {
   id?: string
   name?: string
   note: string
+  /** 這件事對這個人與主角的關係有多重要（1–5）；沒有寫或不是數字時省略（記成 3） */
+  importance?: number
+  /** 這條筆記取代「在場人物」裡哪一條舊事實（事實的 id）；沒有就省略 */
+  replaces?: string
 }
 
 /** 時空：正文結束時主角在哪裡、幾點了（照正文；沒有寫的欄位省略） */
@@ -168,16 +173,38 @@ function textsOf(v: unknown, label: string, warnings: string[]): string[] {
   return list.filter(isText).map(str).filter(Boolean)
 }
 
-/** 重要度（02 章 §2.2.1）：整數、夾在 1–5（結構檢查）；寫成數字字串也收。不是數字 → 警告、當成沒有寫 */
-function importanceOf(v: unknown, warnings: string[]): number | undefined {
+/** 重要度（02 章 §2.2.1、§2.4）：整數、夾在 1–5（結構檢查）；寫成數字字串也收。不是數字 → 警告、當成沒有寫 */
+function importanceOf(v: unknown, warnings: string[], label = '重要度'): number | undefined {
   if (absent(v)) return undefined
   const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v.trim()) : NaN
   if (!Number.isFinite(n)) {
-    warnings.push('萃取的重要度不是數字，當作普通')
+    warnings.push(`萃取的${label}不是數字，當作普通`)
     return undefined
   }
   return Math.max(1, Math.min(5, Math.round(n)))
 }
+
+/** 一筆人物筆記（角色一段）：重要度夾在 1–5；replaces 要是文字（是不是這個人現有的事實由記帳檢查） */
+function npcNoteOf(x: Record<string, unknown>, warnings: string[]): NpcNote {
+  const importance = importanceOf(x.importance, warnings, '人物筆記重要度')
+  let replaces: string | undefined
+  if (typeof x.replaces === 'string' && x.replaces.trim()) replaces = x.replaces.trim()
+  else if (!absent(x.replaces) && x.replaces !== '') warnings.push('萃取的人物筆記「取代」不是文字，沒有取代')
+  return {
+    ...(str(x.id) ? { id: str(x.id) } : {}),
+    ...(str(x.name) ? { name: str(x.name) } : {}),
+    note: clip(str(x.note), EXTRACT_TEXT_MAX),
+    ...(importance !== undefined ? { importance } : {}),
+    ...(replaces !== undefined ? { replaces } : {}),
+  }
+}
+
+/** 人物筆記的寫法與重要度、取代的說明（角色一段；ADR 0024）。寫短的要求在 E3 */
+export const NPC_NOTES_SPEC = [
+  '"npcNotes": [{"id": "名單上的 id", "note": "新得知的事（一句話）", "importance": 1–5, "replaces": "被這條取代的舊筆記的 id"}]：新的人寫 "name"。',
+  'importance 是這件事對這個人和主角的關係有多重要：1 外表或瑣事、3 值得記住、4 約定、欠債、秘密、衝突、5 改變關係的大事；沒寫就當 3。',
+  '「在場人物」的每條筆記前面有 id（例：[f12]）。新的事讓其中一條不再成立（還清了錢、搬了家、換了工作）時，寫 "replaces": 那一條的 id；沒有要取代的就不寫 replaces。',
+].join('\n')
 
 /** 文字欄位：不是文字 → 警告、當成沒有寫 */
 function textOf(v: unknown, label: string, warnings: string[]): string {
@@ -285,7 +312,7 @@ export const peopleSegment: ExtractionSegment = {
       `主角（${PROTAGONIST_ID}）不是角色，不必列出；只有正文對主角用了名單上沒有的稱呼時，寫一筆 {"id": "${PROTAGONIST_ID}", "aliases": ["稱呼"]}。`,
       // BND-9（ADR 0019）：記帳時也會擋（名單上的人的名字或稱呼不記成主角的稱呼），這裡先用提示詞說清楚
       '主角的 aliases 只放正文用來叫主角的稱呼；名單上每個人的名字與稱呼都屬於那個人，寫在那個人的那一筆。',
-      '"npcNotes": [{"id": "名單上的 id", "note": "新得知的事（一句話）"}]：新的人寫 "name"。',
+      NPC_NOTES_SPEC,
       ...hintLines(s, 'people'),
     ].join('\n')
   },
@@ -315,9 +342,7 @@ export const peopleSegment: ExtractionSegment = {
     }
     return {
       characters: list,
-      npcNotes: objectsOf(j.npcNotes, '人物筆記', warnings, (x) => !!((str(x.id) || str(x.name)) && str(x.note))).map(
-        (x): NpcNote => ({ ...(str(x.id) ? { id: str(x.id) } : {}), ...(str(x.name) ? { name: str(x.name) } : {}), note: clip(str(x.note), EXTRACT_TEXT_MAX) }),
-      ),
+      npcNotes: objectsOf(j.npcNotes, '人物筆記', warnings, (x) => !!((str(x.id) || str(x.name)) && str(x.note))).map((x) => npcNoteOf(x, warnings)),
     }
   },
 }

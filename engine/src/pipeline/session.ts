@@ -1,7 +1,7 @@
 // 一局遊戲的執行環境：狀態 + 世界 + 提示詞組 + AI 路由。
 
 import type { AiRouter } from '../ai/router'
-import { newGameState, type GameState, type NpcState } from '../core/state'
+import { migrateNpcNotes, newGameState, type GameState, type NpcState } from '../core/state'
 import type { GameEvent } from '../core/types'
 import { MAIN_BRANCH } from '../core/types'
 import { freezePayload, Kernel } from '../kernel/kernel'
@@ -9,7 +9,7 @@ import type { GameModule, ModuleContext } from '../kernel/types'
 import { CORE_MODULES, PROTAGONIST_ID } from '../modules/core'
 import type { PromptSet } from '../prompts/types'
 import type { LocationDef, World } from '../world/types'
-import { newTimeline, timelineFits, type Timeline } from './timeline'
+import { newTimeline, stateAt, timelineFits, type Timeline } from './timeline'
 
 export interface Session {
   /** 目前分支的狀態（引擎直接改它；切換分支、重生成時整個換掉） */
@@ -40,14 +40,22 @@ export function createSession(init: {
   kernel.ensureState(state, init.world)
   // 沒有分支資訊的舊事件算在主分支；讀進來的事件 payload 凍結（INV-12、BND-4：JSON 讀進來的沒有凍結）
   for (const e of state.events) freezePayload(e).branchId ??= MAIN_BRANCH
-  const timeline = timelineFits(init.timeline, state) ? init.timeline : newTimeline(state)
+  const fits = timelineFits(init.timeline, state)
+  // 舊存檔的人物筆記（M2 之前的 notes，ADR 0024）：沒有時間線的存檔，目前的狀態就是根，直接轉（fo1、fo2…）
+  const oldNotes = migrateNpcNotes(state)
+  const timeline = fits ? init.timeline! : newTimeline(state)
   for (const e of timeline.offline) freezePayload(e).branchId ??= MAIN_BRANCH
   // 種子整個存檔只有一個：加入種子之前的存檔，根狀態沿用剛才補上的種子（切換分支時才不會變）
   timeline.root.state.seed ??= state.seed
   // 根狀態也補上新加的模組狀態（例：core.memory）：從根重播（kernel.replay）不經過 ensureState，少一塊時重播的結果會不完整。
   // 種子已經在上一行補好，這裡不會換掉
   kernel.ensureState(timeline.root.state, init.world)
-  return { state, world: init.world, prompts: init.prompts, ai: init.ai, kernel, timeline, snapshots: new Map() }
+  migrateNpcNotes(timeline.root.state)
+  const s: Session = { state, world: init.world, prompts: init.prompts, ai: init.ai, kernel, timeline, snapshots: new Map() }
+  // 有時間線的舊存檔：目前的狀態不直接轉，從（轉好的）根重播重建（舊格式的 npc_noted 重播出 f<序號> 的事實），
+  // 讀檔後的狀態和「從根重播」完全一樣（INV-3），之後的 Swipe、撤銷看到的事實 id 不會變
+  if (oldNotes && fits) s.state = stateAt(s, state.branchId, state.events.at(-1)?.seq ?? timeline.root.seq)
+  return s
 }
 
 /** 模組的執行環境（讀到的 state 永遠是 session 目前的狀態） */
@@ -67,7 +75,7 @@ export function newGameFromWorld(world: World, opts: { seed?: number } = {}): Ga
   const npcs: NpcState[] = (start.npcIds ?? [])
     .map((id) => world.characters[id])
     .filter((c) => !!c)
-    .map((c) => ({ id: c!.id, name: c!.name, aliases: [...(c!.aliases ?? [])], age: c!.age, description: c!.description, notes: [], origin: 'world' as const }))
+    .map((c) => ({ id: c!.id, name: c!.name, aliases: [...(c!.aliases ?? [])], age: c!.age, description: c!.description, facts: [], origin: 'world' as const }))
   return newGameState({
     protagonist: { id: 'pc', ...start.protagonist },
     locationId: start.locationId,

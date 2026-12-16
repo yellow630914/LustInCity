@@ -6,6 +6,10 @@ import { portraitKey, useGallery } from '@/stores/gallery'
 import { useGame } from '@/stores/game'
 import { useImageSettings } from '@/stores/image'
 import { useUi } from '@/stores/ui'
+import { activeFacts } from '@engine/modules/core/people'
+import { formatDay, formatWorldTime } from '@engine/world/calendar'
+import type { GameTime } from '@engine/core/types'
+import type { NpcFact } from '@engine/core/state'
 
 // 人物：形象圖（生成、上傳、刪除）與敘事記下的資料。數值以外的一切交給敘事。
 const props = withDefaults(defineProps<{ id?: string }>(), { id: 'pc' })
@@ -28,7 +32,7 @@ const info = computed(() => {
   if (!s) return null
   if (sel.value === 'pc') {
     const p = s.protagonist
-    return { name: p.name, age: p.age, sub: `主角 · ${p.pronouns}`, description: p.description, notes: [] as string[], tags: [] as string[], seen: undefined as number | undefined }
+    return { name: p.name, age: p.age, sub: `主角 · ${p.pronouns}`, description: p.description, facts: [] as NpcFact[], tags: [] as string[], seen: undefined as number | undefined, seenTime: undefined as GameTime | undefined }
   }
   const n = s.npcs[sel.value]
   const def = game.view!.world.characters[sel.value]
@@ -38,11 +42,16 @@ const info = computed(() => {
     age: n?.age ?? def!.age,
     sub: n?.origin === 'narrative' ? '在故事中登場' : '世界書角色',
     description: n?.description || def?.description || '',
-    notes: n?.notes ?? [],
+    facts: n?.facts ?? [],
     tags: def?.tags ?? [],
     seen: n?.lastSeenTurn,
+    seenTime: n?.lastSeenTime,
   }
 })
+const byImportance = (a: NpcFact, b: NpcFact) => b.importance - a.importance || b.turn - a.turn
+const activeList = computed(() => (info.value ? [...activeFacts({ facts: info.value.facts })].sort(byImportance) : []))
+const pastList = computed(() => (info.value?.facts ?? []).filter((f) => f.supersededBy).sort((a, b) => b.turn - a.turn))
+const calendar = computed(() => game.view?.world.calendar)
 // 一起出現過的回合紀要
 const aliases = computed(() => {
   void game.view
@@ -93,9 +102,24 @@ function upload() {
           <p v-if="aliases.length" class="small muted aliases" data-testid="person-aliases">又叫：{{ aliases.join('、') }}</p>
           <div v-if="info.tags.length" class="row"><span v-for="t in info.tags" :key="t" class="chip small">{{ t }}</span></div>
           <p class="desc">{{ info.description || '（還沒有描述）' }}</p>
-          <template v-if="info.notes.length">
-            <h4>記下的事</h4>
-            <ul class="notes small"><li v-for="(n, i) in info.notes" :key="i">{{ n }}</li></ul>
+          <p v-if="info.seenTime || info.seen !== undefined" class="small muted seen" data-testid="npc-seen">最後出現：{{ info.seenTime ? formatWorldTime(calendar, info.seenTime) : `第 ${info.seen} 輪` }}</p>
+          <template v-if="activeList.length || pastList.length">
+            <h4>記得的事</h4>
+            <ul class="facts small" data-testid="npc-facts">
+              <li v-for="f in activeList" :key="f.id" data-testid="npc-fact">
+                <span class="imp" :class="`imp${f.importance >= 5 ? 2 : f.importance === 4 ? 1 : 0}`" aria-hidden="true"></span>
+                <span class="ftext">{{ f.text }}<span v-if="f.time" class="muted"> {{ formatDay(calendar, f.time) }}</span><span v-if="f.mergedFrom?.length" class="muted">（整理過）</span></span>
+              </li>
+            </ul>
+            <details v-if="pastList.length" class="past small" data-testid="npc-facts-past">
+              <summary>已經不成立的（{{ pastList.length }}）</summary>
+              <ul class="facts">
+                <li v-for="f in pastList" :key="f.id" class="old">
+                  <span class="imp imp0" aria-hidden="true"></span>
+                  <span class="ftext">{{ f.text }}<span v-if="f.time"> {{ formatDay(calendar, f.time) }}</span></span>
+                </li>
+              </ul>
+            </details>
           </template>
           <template v-if="records.length">
             <h4>最近的交集</h4>
@@ -122,6 +146,16 @@ function upload() {
 .aliases { margin: 0 0 6px; }
 .text h4 { margin: 14px 0 4px; color: var(--accent-2); font-size: var(--fs-sm); }
 .desc { white-space: pre-wrap; line-height: 1.8; }
+.seen { margin: 0 0 6px; }
+.facts { list-style: none; margin: 0; padding: 0; line-height: 1.7; }
+.facts li { display: flex; gap: 6px; align-items: baseline; }
+.facts .ftext { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.facts .imp { flex: none; display: inline-flex; gap: 2px; width: 14px; }
+.facts .imp1::before, .facts .imp2::before, .facts .imp2::after { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+.facts .ftext > span { margin-left: 0.4em; }
+.facts .old { color: var(--muted); text-decoration: line-through; }
+.past { margin-top: 6px; }
+.past summary { cursor: pointer; color: var(--muted); }
 .notes { margin: 0; padding-left: 1.2em; line-height: 1.7; }
 @media (max-width: 720px) {
   .layout, .detail { grid-template-columns: 1fr; }

@@ -51,7 +51,7 @@ describe('runTurn', () => {
     // 萃取：年齡未滿 18 或沒有寫年齡的新角色照 18 歲建立（ADR 0015，不再有「沒有記錄」）；世界角色第一次登場建立狀態
     const byName = Object.fromEntries(Object.values(session.state.npcs).map((n) => [n.name, n.age]))
     expect(byName).toMatchObject({ 蘇曼: 31, 學妹: 18, 路人: 18 })
-    expect(session.state.npcs.bartender_ken!.notes).toContain('知道林夏是新來的')
+    expect(session.state.npcs.bartender_ken!.facts.map((f) => f.text)).toContain('知道林夏是新來的')
     expect(r.rejected).toEqual([])
     expect(r.changes.filter((c) => c.kind === 'rejected')).toEqual([])
 

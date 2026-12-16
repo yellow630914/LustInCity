@@ -7,6 +7,8 @@
 // - 意圖解析的回想線索（規則 I6 與輸出格式的 recall；ADR 0010、0022）
 // - 模組的 prompt 片段、場景模式的片段與名稱
 // - 整理記憶：章節摘要（summarization 的規則 S1–S3、要寫的、上一章的摘要；ADR 0023）
+// - 人物事實（ADR 0024）：萃取角色一段的筆記寫法（重要度、取代：NPC_NOTES_SPEC）、在場人物帶事實 id 的檔案、
+//   人物筆記的整理（要整理的人物筆記、NPC_MERGE_SPEC）
 // - 世界知識：只給敘事的知識片段前面的提示（NARRATOR_ONLY_NOTE；ADR 0023）
 // 這裡掃的是實際送給 AI 的每一個請求（假的 AI 服務記下的 system 與 user）。
 // 玩家匯入的世界書照原樣用（我們不做內容審查），所以測試拿掉世界書條目，只看程式與模組產生的文字。
@@ -19,7 +21,8 @@ import { ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT } from '../src/modules/core/cal
 import type { GameModule } from '../src/kernel/types'
 import { MAJOR_DECISION_NOTE } from '../src/pipeline/context'
 import { NARRATOR_ONLY_NOTE } from '../src/pipeline/memory'
-import { CHAPTER_PREV_NOTE, CHAPTER_SPEC } from '../src/pipeline/maintain'
+import { CHAPTER_PREV_NOTE, CHAPTER_SPEC, NPC_MERGE_SPEC } from '../src/pipeline/maintain'
+import { NPC_NOTES_SPEC } from '../src/pipeline/extract'
 import { runTurn } from '../src/pipeline/turn'
 import { defaultPromptSet } from '../src/prompts/defaults'
 import { ALL_FIXTURE_MODULES } from '../src/testing/fixtures'
@@ -139,7 +142,8 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
     for (const line of [WAIT_MINUTES_HINT, PLACE_MINUTES_HINT, ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT, '一般一次在 ±30 以內']) expect(r1.prompts.intent!.user).toContain(line)
     for (const line of [ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT, '一般一次在 ±30 以內']) expect(r1.prompts.extraction!.user).toContain(line)
     // 萃取各段的簡短要求（合成與拆開；第 3 輪在場景模式中，指令清單受模式限制，所以只看各段自己的說明）
-    for (const line of ['外貌與身分（一兩句）', '"note": "新得知的事（一句話）"', '事實（每條一句話）']) {
+    // 人物筆記的寫法：重要度、取代哪一條（ADR 0024）
+    for (const line of ['外貌與身分（一兩句）', '"note": "新得知的事（一句話）"', '事實（每條一句話）', NPC_NOTES_SPEC]) {
       expect(r1.prompts.extraction!.user).toContain(line)
       expect(r3.extractionPrompts!.some((p) => p.user.includes(line))).toBe(true)
     }
@@ -189,6 +193,37 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
     for (const c of sum) {
       expect(found(c.system), 'summarization system').toEqual([])
       expect(found(c.user), 'summarization user').toEqual([])
+    }
+  })
+
+  it('人物事實：萃取看得到在場人物的事實 id；人物筆記的整理（要整理的人物筆記、NPC_MERGE_SPEC；ADR 0024）', async () => {
+    const notes = Array.from({ length: 13 }, (_, i) => ({ id: 'roommate_zhou', note: `周以寧的第${i + 1}件事`, importance: (i % 5) + 1 }))
+    const { session: s, fake } = testSession(
+      {
+        intent: '{"commands":[]}',
+        narration: BODY,
+        extraction: inSequence(
+          JSON.stringify({ narrativeLine: '和室友聊天', characters: [{ id: 'roommate_zhou', role: 'present' }], npcNotes: notes }),
+          JSON.stringify({ narrativeLine: '又聊了一會', characters: [{ id: 'roommate_zhou', role: 'present' }] }),
+        ),
+        summarization: '{"facts":[{"text":"周以寧是合租的室友","importance":3}]}',
+      },
+      ALL_FIXTURE_MODULES,
+      { world: (w) => ({ ...w, lore: [] }) },
+    )
+    const r1 = await runTurn(s, '和周以寧聊天')
+    const r2 = await runTurn(s, '再聊一會')
+    // 確認掃到了要守的段落
+    const merge = fake.calls.filter((c) => c.task === 'summarization')
+    expect(merge).toHaveLength(1)
+    expect(merge[0]!.user).toContain('要整理的人物筆記')
+    expect(merge[0]!.user).toContain(NPC_MERGE_SPEC)
+    expect(r1.memoryPrompts?.[0]?.user).toBe(merge[0]!.user)
+    expect(r2.prompts.extraction!.user).toMatch(/- \[f\d+_1\] 周以寧是合租的室友/)
+    expect(r2.prompts.extraction!.user).toContain(NPC_NOTES_SPEC)
+    for (const c of fake.calls) {
+      expect(found(c.system), `${c.task} system`).toEqual([])
+      expect(found(c.user), `${c.task} user`).toEqual([])
     }
   })
 

@@ -92,6 +92,11 @@ function resetLore(id: string) {
   if (e) editLore(e)
   else lore.value = null
 }
+function toggleAudience(narratorOnly: boolean) {
+  if (!lore.value) return
+  if (narratorOnly) lore.value.audience = 'narrator'
+  else delete lore.value.audience
+}
 function toggleTask(t: TaskId) {
   if (!lore.value) return
   const list = (lore.value.tasks ??= ['narration'])
@@ -202,6 +207,7 @@ onBeforeUnmount(() => {
           <input v-model="lore.name" class="grow" />
           <label class="check small"><input v-model="lore.enabled" type="checkbox" />啟用</label>
           <label class="check small"><input v-model="lore.constant" type="checkbox" />常駐</label>
+          <label class="check small" title="敘事可以拿來寫伏筆，主角不知道；只送給正文"><input type="checkbox" data-testid="lore-audience" :checked="lore.audience === 'narrator'" @change="toggleAudience(($event.target as HTMLInputElement).checked)" />只給敘事（主角不知道）</label>
         </div>
         <div class="row">
           <label class="lab">分類<select v-model="lore.category"><option v-for="c in CATEGORIES" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
