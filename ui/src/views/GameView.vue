@@ -21,7 +21,7 @@ const entries = computed(() => {
   if (!s) return []
   return s.narrative.map((e, i) => {
     const record = s.records.find((r) => r.id === e.recordId)
-    const loc = record ? game.view!.world.locations[record.location]?.name ?? record.location : ''
+    const loc = record ? game.placeName(record.location) : ''
     return { entry: e, record, location: loc, last: i === s.narrative.length - 1 }
   })
 })
@@ -61,9 +61,6 @@ async function submit(run: (text: string) => Promise<void>) {
 const send = () => submit((t) => game.send(t))
 const answer = (id: string, ans: 'confirm' | 'decline') => submit((t) => game.answer(id, ans, t))
 
-// 收起來（稍後）的確認請求
-const deferredCount = computed(() => (game.view?.state.pending ?? []).filter((p) => ui.deferred.includes(p.id)).length)
-
 function onKey(e: KeyboardEvent) {
   // Enter 送出、Shift+Enter 換行；輸入法選字時不送
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -94,7 +91,6 @@ if (!game.session) ui.screen = 'home'
           <button class="ghost" title="快速存檔" aria-label="快速存檔" @click="quickSave"><GameIcon name="save" :size="16" /><span>快速存檔</span></button>
           <button class="ghost" title="人物" aria-label="人物" @click="ui.open('character', { id: 'pc' })"><GameIcon name="users" :size="16" /><span>人物</span></button>
           <button class="ghost" title="檢視上一輪送出的提示詞" aria-label="檢視" @click="ui.open('inspect')"><GameIcon name="code" :size="16" /><span>檢視</span></button>
-          <button v-if="deferredCount" class="ghost" data-testid="pending-badge" title="展開收起來的確認請求" @click="ui.deferred = []"><GameIcon name="question" :size="16" /><span>待確認 {{ deferredCount }}</span></button>
           <span class="grow" />
           <button class="ghost side-toggle" title="狀態欄" aria-label="狀態欄" @click="sideOpen = !sideOpen"><GameIcon name="sliders" :size="16" /><span>狀態欄</span></button>
           <button class="ghost" title="結束這局回到首頁（自動存檔已保存）" aria-label="離開" @click="home"><GameIcon name="close" :size="16" /><span>離開</span></button>
@@ -177,6 +173,5 @@ if (!game.session) ui.screen = 'home'
   .side.open { display: block; }
   .side-toggle { display: inline-flex; }
   .tools span:not(.grow) { display: none; }
-  .tools [data-testid=pending-badge] span { display: inline; }
 }
 </style>

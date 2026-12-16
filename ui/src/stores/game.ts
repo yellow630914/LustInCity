@@ -5,7 +5,7 @@
 
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef } from 'vue'
-import { createSession, newGameFromWorld, type Session } from '@engine/pipeline/session'
+import { createSession, locationName, newGameFromWorld, type Session } from '@engine/pipeline/session'
 import { answerCommand, turnChanges, undoChange } from '@engine/pipeline/changes'
 import { regenerateTurn, rejudgeTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { saveGame, type Timeline } from '@engine/pipeline/timeline'
@@ -133,7 +133,6 @@ export const useGame = defineStore('game', () => {
     const state = newGameFromWorld({ ...world, start: { ...(world.start ?? { npcIds: [] }), locationId: o.locationId, time: o.time, protagonist: { name: o.name, age: o.age, pronouns: o.pronouns, description: o.description } } }, e2eScript()?.seed !== undefined ? { seed: e2eScript()!.seed } : {})
     session.value = makeSession(state)
     gameId.value = newGameId()
-    useUi().deferred = []
     last.value = null
     warnings.value = []
     error.value = ''
@@ -283,7 +282,7 @@ export const useGame = defineStore('game', () => {
     const pc = s.state.protagonist
     cast.unshift({ name: pc.name, age: pc.age, appearance: pc.description })
     await useGallery().generateScene(sceneKey(gameId.value, versionId), {
-      location: s.world.locations[record?.location ?? '']?.name ?? record?.location ?? '',
+      location: locationName(s, record?.location ?? ''),
       time: formatGameTime(record?.time ?? s.state.time),
       cast,
       body: entry.body,
@@ -332,7 +331,7 @@ export const useGame = defineStore('game', () => {
       savedAt: Date.now(),
       turn: s.state.turn,
       time: formatGameTime(s.state.time),
-      location: s.world.locations[s.state.locationId]?.name ?? s.state.locationId,
+      location: locationName(s),
       gameId: gameId.value,
     }
     saves.value = [meta, ...saves.value.filter((x) => x.slot !== slot)]
@@ -347,8 +346,7 @@ export const useGame = defineStore('game', () => {
       const data = JSON.parse(raw) as SaveData
       session.value = makeSession(data.state, data.timeline)
       gameId.value = data.gameId
-      useUi().deferred = []
-      last.value = null
+        last.value = null
       warnings.value = []
       error.value = ''
       touch()
@@ -379,8 +377,7 @@ export const useGame = defineStore('game', () => {
       const s = makeSession(data.state, data.timeline)
       session.value = s
       gameId.value = data.gameId || newGameId()
-      useUi().deferred = []
-      save(slot, '匯入的存檔')
+        save(slot, '匯入的存檔')
       touch()
       return null
     } catch (e) {
@@ -396,7 +393,14 @@ export const useGame = defineStore('game', () => {
 
   const aiReady = computed(() => !!e2eScript()?.replies || useSettings().ready())
 
+  /** 地點名稱（含敘事生成的地點）；tick 後才會重算 */
+  function placeName(id: string): string {
+    void tick.value
+    return session.value ? locationName(session.value, id) : id
+  }
+
   return {
+    placeName,
     session, gameId, view, busy, pending, last, error, warnings, usage, saves, aiReady, swipe,
     newGame, send, answer, changesOf, undo, regenerate, rejudge, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }

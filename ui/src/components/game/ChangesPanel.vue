@@ -6,7 +6,7 @@ import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
 import type { ChangeLine } from '@engine/kernel/types'
 
-// 本輪變化（01 章 §4.4）：這一輪改了什麼、AI 嘗試但被拒絕的事、等待確認的事。是正文的附註，字小色淡。
+// 本輪變化（01 章 §4.4）：這一輪改了什麼、沒發生或沒記錄的事、等待確認的事。是正文的附註，字小色淡。
 // 一律用 changesOf 現取（view 每次 tick 都是新物件，撤銷後會重算）；能不能撤銷由引擎說了算。
 const props = defineProps<{ turn: number; last: boolean }>()
 const game = useGame()
@@ -17,9 +17,11 @@ const lines = computed(() => {
   return game.changesOf(props.turn)
 })
 
+const firstDecision = computed(() => lines.value.findIndex((l) => l.kind === 'decision'))
+
 function icon(l: ChangeLine): IconName {
   if (l.icon && l.icon in ICON_PATHS) return l.icon as IconName
-  return l.kind === 'rejected' ? 'warning' : l.kind === 'pending' ? 'question' : 'info'
+  return l.kind === 'decision' ? 'hand' : l.kind === 'rejected' ? 'warning' : l.kind === 'pending' ? 'question' : 'info'
 }
 
 function undo(l: ChangeLine) {
@@ -35,14 +37,14 @@ function undo(l: ChangeLine) {
       <li v-for="(l, i) in lines" :key="i" class="line" :class="[l.kind, { undone: l.undone }]" data-testid="change-line">
         <GameIcon :name="icon(l)" :size="13" />
         <span class="text">
-          <template v-if="l.kind === 'rejected'">AI 嘗試：{{ l.text }}（已拒絕）</template>
-          <template v-else>{{ l.text }}</template>
+          {{ l.text }}
         </span>
         <template v-if="l.kind === 'change'">
           <span v-if="l.undone" class="tagline">已撤銷</span>
           <button v-else-if="l.undoable" class="ghost small" :disabled="game.busy" @click="undo(l)">撤銷</button>
         </template>
-        <span v-else-if="l.kind === 'pending'" class="tagline pending-tag">等待確認</span>
+        <span v-else-if="l.kind === 'pending'" class="tagline pending-tag">等待回答</span>
+        <button v-else-if="l.kind === 'decision' && last && i === firstDecision" class="ghost small" :disabled="game.busy || !game.swipe.canRegenerate" :title="game.busy || game.swipe.canRegenerate ? '判定不變，只重寫這段正文' : game.swipe.reason" @click="game.regenerate()"><GameIcon name="refresh" :size="14" />重生成</button>
       </li>
     </ul>
   </details>

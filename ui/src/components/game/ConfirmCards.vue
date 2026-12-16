@@ -2,19 +2,13 @@
 import { computed } from 'vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { useGame } from '@/stores/game'
-import { useUi } from '@/stores/ui'
 
 // 確認卡（01 章 §3.6）：重大變更要玩家自己按「確認」。卡片只讀 state.pending（存讀檔後仍在）；
-// 能不能確認、確認後怎樣都在引擎。「稍後」只是把卡片收起來，請求仍在等待。
+// 能不能確認、確認後怎樣都在引擎。請求只活這一輪；玩家下一次送出判定完，沒回答的就作廢（引擎處理）。
 const emit = defineEmits<{ answer: [requestId: string, answer: 'confirm' | 'decline'] }>()
 const game = useGame()
-const ui = useUi()
 
-const cards = computed(() => (game.view?.state.pending ?? []).filter((p) => !ui.deferred.includes(p.id)))
-
-function later(id: string) {
-  if (!ui.deferred.includes(id)) ui.deferred = [...ui.deferred, id]
-}
+const cards = computed(() => [...(game.view?.state.pending ?? [])]) // 複製一份：引擎就地改陣列，同一個參照 computed 不會通知畫面
 </script>
 
 <template>
@@ -31,8 +25,8 @@ function later(id: string) {
       <div class="row btns">
         <button class="primary small" :disabled="game.busy" @click="emit('answer', c.id, 'confirm')"><GameIcon name="check" :size="14" />確認</button>
         <button class="small danger" :disabled="game.busy" @click="emit('answer', c.id, 'decline')"><GameIcon name="close" :size="14" />拒絕</button>
-        <button class="ghost small" :disabled="game.busy" @click="later(c.id)"><GameIcon name="clock" :size="14" />稍後</button>
       </div>
+      <p class="small muted hint" data-testid="confirm-hint">也可以直接打字回答；這一輪沒有回答，下一輪就作廢。</p>
     </article>
   </section>
 </template>
@@ -44,5 +38,6 @@ function later(id: string) {
 .confirm-card h4 { margin: 0; color: var(--title); font-size: var(--fs-md); }
 .summary { margin: 6px 0 0; }
 .conseq { margin: 6px 0 0; padding-left: 1.2em; color: var(--warn); }
+.hint { margin: 6px 0 0; }
 .btns { margin-top: 10px; gap: 6px; flex-wrap: wrap; }
 </style>

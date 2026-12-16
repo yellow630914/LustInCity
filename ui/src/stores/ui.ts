@@ -9,7 +9,6 @@ export const useUi = defineStore('ui', () => {
   const screen = ref<'home' | 'game' | 'newGame' | 'world' | 'prompts'>('home')
   const dialog = ref<{ name: DialogName; props: Record<string, unknown> } | null>(null)
   /** 玩家按了「稍後」而收起的確認請求 id（只存在記憶體，不寫進存檔；讀檔、開新遊戲後清空） */
-  const deferred = ref<string[]>([])
   const toast = ref('')
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -24,7 +23,7 @@ export const useUi = defineStore('ui', () => {
     clearTimeout(timer)
     timer = setTimeout(() => (toast.value = ''), 3200)
   }
-  return { screen, dialog, deferred, toast, open, close, notify }
+  return { screen, dialog, toast, open, close, notify }
 })
 
 /** 下載一段文字成檔案 */

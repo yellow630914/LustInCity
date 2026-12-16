@@ -6,11 +6,11 @@ const script: Script = {
   intent: ['{"commands":[{"type":"fly","params":{}}]}', '{"commands":[]}'],
   narration: ['你在房間裡坐了很久，累得眼皮打架。', '你起身走走。'],
   extraction: [
-    '{"narrativeLine":"枯坐","characters":[],"facts":["大堂酒吧晚上八點後才營業"],"commands":[{"type":"modify_energy","params":{"delta":-20}},{"type":"rest","params":{}}]}',
+    '{"narrativeLine":"枯坐","characters":[],"facts":["大堂酒吧晚上八點後才營業"],"commands":[{"type":"modify_energy","params":{"delta":-20}},{"type":"try_luck","params":{}}]}',
     '{}',
   ],
 }
-const SIGN = '{"commands":[{"type":"sign_contract","params":{}}]}'
+const ASK = '{"commands":[{"type":"sign_contract","params":{},"ask":true}]}'
 const panels = (page: Page) => page.getByTestId('changes-panel')
 const lines = (page: Page) => page.getByTestId('change-line')
 const recordTitle = (page: Page, n = 0) => page.locator('footer.meta .record').nth(n).getAttribute('title')
@@ -26,10 +26,12 @@ test('本輪變化：四行、撤銷連動狀態欄與紀要、存讀檔、舊�
   await expect(panels(page)).toHaveCount(1)
   await expect(panels(page).locator('summary')).toHaveText('本輪變化（4）')
   await expect(lines(page)).toHaveCount(4)
-  await expect(lines(page).nth(0)).toContainText('AI 嘗試：「fly」不是可用的行動（已拒絕）')
+  await expect(lines(page).nth(0)).toContainText('沒有發生：遊戲裡沒有對應的規則')
   await expect(lines(page).nth(1)).toContainText('大堂酒吧晚上八點後才營業')
   await expect(lines(page).nth(2)).toContainText('精力 -20')
-  await expect(lines(page).nth(3)).toContainText('AI 嘗試：「rest」不能由 extraction 發出（已拒絕）')
+  await expect(lines(page).nth(3)).toContainText('沒有記錄：碰運氣：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄')
+  await expect(lines(page).nth(0)).not.toContainText('AI 嘗試')
+  await expect(lines(page).nth(3)).not.toContainText('已拒絕')
   await expect(undoBtn(lines(page).nth(0))).toHaveCount(0)
   await expect(undoBtn(lines(page).nth(1))).toBeVisible()
   await expect(undoBtn(lines(page).nth(2))).toBeVisible()
@@ -67,12 +69,12 @@ test('本輪變化：四行、撤銷連動狀態欄與紀要、存讀檔、舊�
 })
 
 test('本輪變化：等待確認的那一行', async ({ page }) => {
-  await useScript(page, { intent: [SIGN, '{"commands":[]}'], narration: ['經理把合約推到你面前。', '你在合約上簽了名。'], extraction: ['{}'] })
+  await useScript(page, { intent: [ASK, '{"commands":[]}'], narration: ['經理把合約推到你面前。', '你在合約上簽了名。'], extraction: ['{}'] })
   await startGame(page)
-  await sendTurn(page, '我想簽約')
+  await sendTurn(page, '好吧……')
   await expect(lines(page)).toHaveCount(1)
   await expect(lines(page).first()).toContainText('需要確認：簽署：測試合約')
-  await expect(lines(page).first()).toContainText('等待確認')
+  await expect(lines(page).first()).toContainText('等待回答')
   await expect(page.getByRole('button', { name: '撤銷', exact: true })).toHaveCount(0)
 })
 

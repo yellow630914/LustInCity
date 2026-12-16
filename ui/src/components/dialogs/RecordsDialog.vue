@@ -12,7 +12,7 @@ const ui = useUi()
 const q = ref('')
 // 狀態物件本身不換（引擎直接改它），淺複製一份，tick 變了下游的 computed 才會重算
 const st = computed(() => (game.view ? { ...game.view.state } : undefined))
-const locName = (id: string) => game.view?.world.locations[id]?.name ?? id
+const locName = (id: string) => game.placeName(id)
 const list = computed(() => {
   const s = q.value.trim()
   const all = [...(st.value?.records ?? [])].reverse()
