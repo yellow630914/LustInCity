@@ -104,10 +104,12 @@ function toggleTask(t: TaskId) {
 const chars = computed(() => Object.values(merged.value.characters))
 const ch = ref<CharacterDef | null>(null)
 const chTags = ref('')
+const chAliases = ref('')
 const chError = ref('')
 function editChar(c: CharacterDef) {
   ch.value = JSON.parse(JSON.stringify(c)) as CharacterDef
   chTags.value = (c.tags ?? []).join('、')
+  chAliases.value = (c.aliases ?? []).join('、')
   chError.value = ''
 }
 function newChar() {
@@ -122,6 +124,9 @@ function saveChar() {
     return
   }
   ch.value.tags = chTags.value.split(/[、,，]/).map((k) => k.trim()).filter(Boolean)
+  const al = chAliases.value.split(/[、,，]/).map((k) => k.trim()).filter(Boolean)
+  if (al.length) ch.value.aliases = al
+  else delete ch.value.aliases
   const err = world.saveCharacter(ch.value)
   chError.value = err ?? ''
   if (!err) {
@@ -234,6 +239,7 @@ onBeforeUnmount(() => {
           <label class="lab">所在地<select v-model="ch.locationId"><option :value="undefined">（不固定）</option><option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</option></select></label>
         </div>
         <label class="lab">標籤（身分、職業…）<input v-model="chTags" /></label>
+        <label class="lab">別名（正文裡的其他稱呼，頓號或逗號分開）<input v-model="chAliases" data-testid="char-aliases" /></label>
         <label class="lab">描述（外貌、個性、背景）<textarea v-model="ch.description" rows="10" /></label>
         <p class="muted small">角色資料在新開局時帶入；進行中的遊戲裡，角色的變化由敘事記錄。</p>
         <div class="row">
@@ -249,6 +255,7 @@ onBeforeUnmount(() => {
     <section v-else class="grid">
       <div v-for="l in locations" :key="l.id" class="item">
         <div class="row"><strong>{{ l.name }}</strong><span v-if="l.parentId" class="muted small">在 {{ locName(l.parentId) }}</span><span v-for="t in l.tags ?? []" :key="t" class="chip small">{{ t }}</span></div>
+        <p v-if="l.aliases?.length" class="muted small" data-testid="loc-aliases">又叫：{{ l.aliases.join('、') }}</p>
         <p class="small">{{ l.description }}</p>
         <p v-if="l.links?.length" class="muted small">通往：{{ l.links.map((x) => `${locName(x.to)}（${x.minutes} 分）`).join('、') }}</p>
       </div>

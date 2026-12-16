@@ -33,7 +33,7 @@ function jump(turn: number) {
         <div class="row small head">
           <strong>第 {{ r.turn }} 輪</strong>
           <span class="muted">{{ formatWorldTime(game.view?.world.calendar, r.time) }} · {{ locName(r.location) }}</span>
-          <span v-for="c in r.characters" :key="c.id" class="chip" @click.stop="ui.open('character', { id: c.id })">#{{ c.name }}</span>
+          <span v-for="c in r.characters" :key="c.id" class="chip" :title="game.personName(c.id)" @click.stop="ui.open('character', { id: c.id })">#{{ c.name }}</span>
         </div>
         <p>{{ r.narrativeLine || r.text }}</p>
         <ul v-if="r.facts.length" class="facts small muted"><li v-for="(f, i) in r.facts" :key="i">{{ f }}</li></ul>

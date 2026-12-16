@@ -52,7 +52,7 @@ const canDraw = computed(() => image.ready(image.sceneService(false)))
     <footer class="meta small">
       <span v-if="record" class="record" :title="record.text">
         <GameIcon name="bookmark" :size="13" />{{ formatWorldTime(game.view?.world.calendar, record.time) }} · {{ location }}
-        <span v-for="c in record.characters" :key="c.id" class="chip tag" @click="ui.open('character', { id: c.id })">#{{ c.name }}</span>
+        <span v-for="c in record.characters" :key="c.id" class="chip tag" :title="game.personName(c.id)" @click="ui.open('character', { id: c.id })">#{{ c.name }}</span>
         <span v-if="record.narrativeLine" class="line">{{ record.narrativeLine }}</span>
       </span>
       <span class="actions">

@@ -20,13 +20,18 @@ const present = computed(() => {
   const s = game.session
   if (!s) return []
   void game.view
-  return presentNpcIds(s).map((id) => ({ id, name: st.value.npcs[id]?.name ?? v.value.world.characters[id]?.name ?? id }))
+  return presentNpcIds(s).map((id) => ({ id, name: game.personName(id) }))
 })
 // 各模組的狀態欄群組（03 章：Schema 驅動，模組在引擎端定義，這裡只負責畫）
 const groups = computed(() => {
   const s = game.session
   void game.view
   return s ? s.kernel.status(moduleCtx(s)) : []
+})
+const whereTitle = computed(() => {
+  void game.view
+  const a = game.placeAliases(st.value.locationId)
+  return a.length ? `又叫：${a.join('、')}` : undefined
 })
 const latest = computed(() => st.value.records.at(-1))
 const known = computed(() => Object.values(st.value.npcs).filter((n) => !present.value.some((p) => p.id === n.id)))
@@ -55,7 +60,7 @@ function jump(turn: number) {
 
     <section class="card">
       <p class="when"><GameIcon name="clock" :size="15" />{{ formatWorldTime(v.world.calendar, st.time) }}</p>
-      <p class="where"><GameIcon name="pin" :size="15" />{{ game.placeName(st.locationId) }}</p>
+      <p class="where" :title="whereTitle"><GameIcon name="pin" :size="15" />{{ game.placeName(st.locationId) }}</p>
       <p v-if="loc?.description" class="small muted desc">{{ loc.description }}</p>
     </section>
 
@@ -79,7 +84,7 @@ function jump(turn: number) {
       <details v-if="known.length" class="small">
         <summary>認識的人（{{ known.length }}）</summary>
         <button v-for="n in known" :key="n.id" class="person ghost" @click="ui.open('character', { id: n.id })">
-          <Avatar :id="n.id" :name="n.name" :size="24" />{{ n.name }}
+          <Avatar :id="n.id" :name="n.name" :size="24" />{{ game.personName(n.id) }}
         </button>
       </details>
     </section>
@@ -91,7 +96,7 @@ function jump(turn: number) {
           第 {{ latest.turn }} 輪 · {{ formatWorldTime(v.world.calendar, latest.time) }} · {{ game.placeName(latest.location) }}
         </p>
         <p class="tags">
-          <span v-for="c in latest.characters" :key="c.id" class="chip" @click="ui.open('character', { id: c.id })">#{{ c.name }}</span>
+          <span v-for="c in latest.characters" :key="c.id" class="chip" :title="game.personName(c.id)" @click="ui.open('character', { id: c.id })">#{{ c.name }}</span>
         </p>
         <p class="rec">{{ latest.narrativeLine || latest.facts.join('；') || '—' }}</p>
         <button v-if="st.records.length > 1" class="ghost small" @click="ui.open('records')">▸ 更早的紀要（{{ st.records.length - 1 }}）</button>

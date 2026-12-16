@@ -21,7 +21,7 @@ const st = computed(() => (game.view ? { ...game.view.state } : undefined))
 const people = computed(() => {
   const s = st.value
   if (!s) return []
-  return [{ id: 'pc', name: s.protagonist.name }, ...Object.values(s.npcs).map((n) => ({ id: n.id, name: n.name }))]
+  return [{ id: 'pc', name: s.protagonist.name }, ...Object.values(s.npcs).map((n) => ({ id: n.id, name: n.name }))].map((p) => ({ ...p, label: p.id === 'pc' ? p.name : game.personName(p.id) }))
 })
 const info = computed(() => {
   const s = st.value
@@ -44,6 +44,10 @@ const info = computed(() => {
   }
 })
 // 一起出現過的回合紀要
+const aliases = computed(() => {
+  void game.view
+  return game.personAliases(sel.value)
+})
 const records = computed(() => (st.value?.records ?? []).filter((r) => r.characters.some((c) => c.id === sel.value)).slice(-6).reverse())
 
 const key = computed(() => portraitKey(game.gameId, sel.value))
@@ -68,7 +72,7 @@ function upload() {
   <Dialog title="人物" icon="users" width="820px" @close="emit('close')">
     <div class="layout">
       <ul class="people">
-        <li v-for="p in people" :key="p.id" :class="{ active: sel === p.id }" @click="sel = p.id">{{ p.name }}</li>
+        <li v-for="p in people" :key="p.id" :class="{ active: sel === p.id }" @click="sel = p.id">{{ p.label }}</li>
       </ul>
       <div v-if="info" class="detail">
         <figure class="portrait">
@@ -86,6 +90,7 @@ function upload() {
         </figure>
         <div class="text">
           <h3>{{ info.name }} <span class="muted small">{{ info.age }} 歲 · {{ info.sub }}</span></h3>
+          <p v-if="aliases.length" class="small muted aliases" data-testid="person-aliases">又叫：{{ aliases.join('、') }}</p>
           <div v-if="info.tags.length" class="row"><span v-for="t in info.tags" :key="t" class="chip small">{{ t }}</span></div>
           <p class="desc">{{ info.description || '（還沒有描述）' }}</p>
           <template v-if="info.notes.length">
@@ -114,6 +119,7 @@ function upload() {
 .portrait img, .portrait .empty { width: 220px; aspect-ratio: 2 / 3; object-fit: cover; border-radius: 10px; border: 1px solid var(--border); cursor: zoom-in; }
 .portrait .empty { display: grid; place-items: center; font-size: 64px; color: var(--muted); background: #ffffff06; cursor: default; }
 .text h3 { margin: 0 0 8px; }
+.aliases { margin: 0 0 6px; }
 .text h4 { margin: 14px 0 4px; color: var(--accent-2); font-size: var(--fs-sm); }
 .desc { white-space: pre-wrap; line-height: 1.8; }
 .notes { margin: 0; padding-left: 1.2em; line-height: 1.7; }

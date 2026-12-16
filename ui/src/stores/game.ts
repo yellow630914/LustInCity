@@ -5,7 +5,7 @@
 
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef } from 'vue'
-import { createSession, locationName, newGameFromWorld, type Session } from '@engine/pipeline/session'
+import { createSession, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
 import { answerCommand, turnChanges, undoChange } from '@engine/pipeline/changes'
 import { regenerateTurn, rejudgeTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { saveGame, type Timeline } from '@engine/pipeline/timeline'
@@ -399,8 +399,24 @@ export const useGame = defineStore('game', () => {
     return session.value ? locationName(session.value, id) : id
   }
 
+  /** 人物給人看的名稱（同名的加上描述分辨）；tick 後才會重算 */
+  function personLabel(id: string): string {
+    void tick.value
+    return session.value ? personName(session.value, id) : id
+  }
+
+  function personAliasList(id: string): string[] {
+    void tick.value
+    return session.value ? personAliases(session.value, id) : []
+  }
+
+  function placeAliases(id: string): string[] {
+    void tick.value
+    return session.value ? (locationOf(session.value, id)?.aliases ?? []) : []
+  }
+
   return {
-    placeName,
+    placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, view, busy, pending, last, error, warnings, usage, saves, aiReady, swipe,
     newGame, send, answer, changesOf, undo, regenerate, rejudge, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
