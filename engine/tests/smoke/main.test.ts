@@ -6,7 +6,7 @@
 // → L3 實體（ADR 0009、0011）：新人物、換稱呼（別名）、只寫稱呼也認得；新地點的別名；玩家要去世界裡沒有的地方
 // → 事件訂閱與後續指令（ADR 0012）、地點動作的按鈕（ADR 0013）、場景模式（ADR 0014）
 // → 新人物缺年齡照 18 歲建立（可撤銷）、同名另建檔並提示（不能撤銷）（ADR 0015）
-// → 整理記憶：章節摘要（M2-chapter，ADR 0010、0023）。
+// → 整理記憶：章節摘要（M2-chapter，ADR 0010、0023）；M2 記憶：知識關鍵字、人物筆記整理、回想線索（ADR 0010、0022、0024）。
 
 import { describe, expect, it } from 'vitest'
 import { AiRouter, defaultAiConfig } from '../../src/ai/router'
@@ -301,6 +301,47 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       // 24. 存讀檔後章節還在；重播一致、不呼叫 AI
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules: def.modules, ...roundTrip(saveGame(s)) })
       expect(chapters(s2.state)).toEqual(chapters(s.state))
+      const calls = fake.calls.length
+      expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
+      expect(fake.calls.length).toBe(calls)
+    })
+
+    it(`${def.name}（${def.id}）：M2 記憶：世界知識關鍵字觸發、人物筆記超過 12 條整理、回想線索、重播一致`, async () => {
+      const { world } = loadWorld(def.packs)
+      const kn = world.lore.find((l) => l.enabled && !l.constant && l.content.trim() && l.keys.length > 0)
+      const kid = kn?.keys[0] ?? ''
+      let who = ''
+      let t = 0 // 萃取送出的次數（即輪數）
+      const fake = createFakeProvider({
+        intent: (req) => (req.user.includes('還記得那件事') ? JSON.stringify({ commands: [], recall: ['那件事'] }) : '{"commands":[]}'),
+        narration: '窗外的雨下個不停。'.repeat(8),
+        extraction: () => {
+          t++
+          const first = t === 1
+          return JSON.stringify({
+            narrativeLine: `第${t}輪的小事`,
+            characters: first ? [{ new: true, name: '林夏', age: 27, description: '隔壁的房客', role: 'present' }] : [{ id: who, role: 'present' }],
+            ...(first ? {} : { npcNotes: [{ id: who, name: '林夏', note: `第${t}輪聊到她的工作`, importance: 2 }] }),
+          })
+        },
+        summarization: '{"facts":[{"text":"林夏常聊工作","importance":3}]}',
+      }, 'anthropic')
+      const s = createSession({ world, prompts: defaultPromptSet(), ai: new AiRouter(defaultAiConfig(), [fake]), modules: def.modules, state: newGameFromWorld(world) })
+      const base = structuredClone(s.state)
+      // 25. 世界知識片段：用關鍵字觸發，只送相關的片段（M2-knowledge，ADR 0010）
+      await runTurn(s, '第一輪')
+      who = Object.values(s.state.npcs).find((n) => n.name === '林夏')!.id
+      const rk = await runTurn(s, kid ? `我想聊聊${kid}` : '隨便聊')
+      if (kn) expect(rk.prompts.narration.pack.memory.map((u) => u.id)).toContain(`kn:${kn.id}#0`)
+      // 26. 人物筆記超過 12 條觸發整理（M2-entity，ADR 0024）：整理後的事實帶 supersededBy
+      for (let i = 0; i < 13; i++) await runTurn(s, '聊工作')
+      expect(s.state.events.some((e) => e.type === 'npc_facts_merged')).toBe(true)
+      // 27. 回想線索（第 30 輪）：意圖解析給的線索進檢索的理由（M2-retrieval，ADR 0022）
+      while (s.state.turn < 29) await runTurn(s, '過一天')
+      const r30 = await runTurn(s, '還記得那件事嗎')
+      expect(r30.brief.recall).toEqual(['那件事'])
+      // 28. 存讀檔、重播一致（記憶整理與知識都不重呼叫 AI）
+      const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules: def.modules, ...roundTrip(saveGame(s)) })
       const calls = fake.calls.length
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
       expect(fake.calls.length).toBe(calls)

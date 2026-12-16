@@ -1,5 +1,5 @@
 // M2 的驗收目標（dev/plan.md）：50 輪後重遇的角色，能正確提起以前的事。假的 AI 跑 52 輪的長局（ADR 0010）。
-// 跑法（engine/）：npx vitest run tests/pending/M2-longplay.test.ts
+// 跑法（engine/）：npx vitest run tests/M2-longplay.test.ts
 // 前置：M2-retrieval、M2-chapter、M2-entity、M2-knowledge 全部完成（這是 M2 收尾的總驗收；真 AI 的版本見 dev/work/M2-whitebox.md）。
 //
 // 劇情：第 1–2 輪在四季國際中心 1F 大堂酒吧向阿Ken借兩百元、聊到他老家在漁村；第 3 輪回合租房；
@@ -10,12 +10,12 @@
 // 工單完成前，還不存在的模組與匯出以 @ts-ignore 引入、新欄位以 any 讀取，讓 `npm run typecheck` 不變紅。
 
 import { describe, expect, it } from 'vitest'
-import type { ChatRequest } from '../../src/ai/types'
-import type { Session } from '../../src/pipeline/session'
-import { runTurn, type TurnResult } from '../../src/pipeline/turn'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { ChatRequest } from '../src/ai/types'
+import type { Session } from '../src/pipeline/session'
+import { runTurn, type TurnResult } from '../src/pipeline/turn'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 // @ts-ignore 工單完成前還不存在（M2-chapter：modules/core/memory.ts）
-import { MEMORY_ID } from '../../src/modules/core/memory'
+import { MEMORY_ID } from '../src/modules/core/memory'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const any = (x: unknown) => x as any
