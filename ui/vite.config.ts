@@ -96,6 +96,9 @@ function localRelay(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   server: { fs: { allow: ['..'] } },
+  // 這幾個套件只在動態 import 裡才用到，Vite 開發伺服器不會一開始就掃到；等到第一次用到才預先打包，
+  // 會觸發整頁重新載入（e2e 第一次冷啟動全跑時就會讓測試中途失敗）。先列出來，啟動時一次打包好
+  optimizeDeps: { include: ['@anthropic-ai/sdk', '@google/genai', 'openai', 'opencc-js'] },
   define: { __APP_VERSION__: JSON.stringify(version) },
   // 相對路徑：建置結果放在任何路徑底下都能用
   base: './',

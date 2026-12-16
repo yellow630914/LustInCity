@@ -252,7 +252,8 @@ export const useGame = defineStore('game', () => {
   /** 撤銷一項變化；不能撤銷時回傳原因 */
   function undo(eventId: string): string | null {
     const s = session.value
-    if (!s || pending.value) return null
+    if (!s) return '沒有進行中的遊戲'
+    if (pending.value) return '現在不能撤銷'
     const r = undoChange(s, eventId)
     if (!r.ok) return r.reason ?? '不能撤銷'
     touch()
@@ -372,7 +373,7 @@ export const useGame = defineStore('game', () => {
       const data = JSON.parse(raw) as SaveData
       session.value = makeSession(data.state, data.timeline)
       gameId.value = data.gameId
-        last.value = null
+      last.value = null
       warnings.value = []
       error.value = ''
       touch()
@@ -403,7 +404,7 @@ export const useGame = defineStore('game', () => {
       const s = makeSession(data.state, data.timeline)
       session.value = s
       gameId.value = data.gameId || newGameId()
-        save(slot, '匯入的存檔')
+      save(slot, '匯入的存檔')
       touch()
       return null
     } catch (e) {
