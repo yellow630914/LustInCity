@@ -1,0 +1,143 @@
+// 提示詞組的讀取、合併與輸出清理。
+// 玩家的提示詞組疊在預設之上：缺的欄位用預設補；locked 規則一律還原為預設內容並保持開啟。
+// 這裡只做結構消毒，不審查玩家寫的內容（D19）。
+
+import { defaultPromptSet } from './defaults'
+import {
+  PROMPTSET_FORMAT,
+  TASK_IDS,
+  type BlockPosition,
+  type CleanTag,
+  type CustomBlock,
+  type PromptSet,
+  type RegexRule,
+  type RuleEntry,
+  type StyleEntry,
+  type TaskId,
+  type TaskPrompt,
+} from './types'
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const str = (v: unknown, d: string): string => (typeof v === 'string' ? v : d)
+const POSITIONS: BlockPosition[] = ['system_end', 'user_start', 'user_end']
+
+function tasksOf(v: unknown, d: TaskId[]): TaskId[] {
+  if (!Array.isArray(v)) return d
+  return v.filter((t): t is TaskId => (TASK_IDS as readonly string[]).includes(t as string))
+}
+
+function mergeRules(base: RuleEntry[], raw: unknown): RuleEntry[] {
+  const user = Array.isArray(raw) ? raw.filter(isRecord) : []
+  const out: RuleEntry[] = base.map((b) => {
+    const u = user.find((x) => x.id === b.id)
+    if (b.locked || !u) return { ...b }
+    return { ...b, name: str(u.name, b.name), text: str(u.text, b.text), on: u.on !== false }
+  })
+  for (const u of user) {
+    if (typeof u.id !== 'string' || base.some((b) => b.id === u.id)) continue
+    out.push({ id: u.id, name: str(u.name, u.id), text: str(u.text, ''), on: u.on !== false })
+  }
+  return out
+}
+
+function mergeTask(base: TaskPrompt, raw: unknown): TaskPrompt {
+  const r = isRecord(raw) ? raw : {}
+  return {
+    preamble: str(r.preamble, base.preamble),
+    rules: mergeRules(base.rules, r.rules),
+    outputSpec: str(r.outputSpec, base.outputSpec),
+  }
+}
+
+/** 讀取玩家的提示詞組（JSON），與預設合併。 */
+export function loadPromptSet(raw: unknown): PromptSet {
+  const base = defaultPromptSet()
+  if (!isRecord(raw)) return base
+  const rawTasks = isRecord(raw.tasks) ? raw.tasks : {}
+  const tasks = Object.fromEntries(TASK_IDS.map((t) => [t, mergeTask(base.tasks[t], rawTasks[t])])) as Record<TaskId, TaskPrompt>
+  const list = (v: unknown) => (Array.isArray(v) ? v.filter(isRecord) : null)
+
+  const styles: StyleEntry[] =
+    list(raw.styles)?.map((s, i) => ({
+      id: str(s.id, `style${i + 1}`),
+      name: str(s.name, `文風 ${i + 1}`),
+      text: str(s.text, ''),
+      on: s.on !== false,
+      tasks: tasksOf(s.tasks, ['narration']),
+    })) ?? base.styles
+  const blocks: CustomBlock[] =
+    list(raw.blocks)?.map((b, i) => ({
+      id: str(b.id, `block${i + 1}`),
+      name: str(b.name, `區塊 ${i + 1}`),
+      text: str(b.text, ''),
+      on: b.on !== false,
+      position: POSITIONS.includes(b.position as BlockPosition) ? (b.position as BlockPosition) : 'system_end',
+      tasks: tasksOf(b.tasks, ['narration']),
+    })) ?? base.blocks
+  const regex: RegexRule[] =
+    list(raw.regex)?.map((x, i) => ({
+      id: str(x.id, `regex${i + 1}`),
+      name: str(x.name, ''),
+      pattern: str(x.pattern, ''),
+      flags: str(x.flags, 'g'),
+      replace: str(x.replace, ''),
+      on: x.on !== false,
+    })) ?? base.regex
+  const cleanTags: CleanTag[] =
+    list(raw.cleanTags)
+      ?.filter((c) => typeof c.tag === 'string' && c.tag)
+      .map((c) => ({ tag: String(c.tag), mode: c.mode === 'unwrap' ? 'unwrap' : 'strip', on: c.on !== false })) ??
+    base.cleanTags
+  const vars: Record<string, string> = isRecord(raw.vars)
+    ? Object.fromEntries(Object.entries(raw.vars).filter(([, v]) => typeof v === 'string')) as Record<string, string>
+    : {}
+  const len = isRecord(raw.narrationLength) ? raw.narrationLength : {}
+
+  return {
+    format: PROMPTSET_FORMAT,
+    version: base.version,
+    id: str(raw.id, base.id),
+    name: str(raw.name, base.name),
+    language: str(raw.language, base.language),
+    perspective: str(raw.perspective, base.perspective),
+    tasks,
+    styles,
+    blocks,
+    regex,
+    cleanTags,
+    vars,
+    narrationLength: {
+      min: typeof len.min === 'number' ? len.min : base.narrationLength.min,
+      max: typeof len.max === 'number' ? len.max : base.narrationLength.max,
+    },
+  }
+}
+
+export function exportPromptSet(set: PromptSet): string {
+  return JSON.stringify(set, null, 2)
+}
+
+/** 清理 AI 輸出：先處理標籤，再套正規表示式。錯誤的正規表示式略過，不中斷遊戲。 */
+export function cleanOutput(text: string, set: PromptSet): string {
+  let out = text
+  for (const c of set.cleanTags) {
+    if (!c.on) continue
+    const t = c.tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    if (c.mode === 'strip') {
+      out = out.replace(new RegExp(`<${t}\\b[^>]*>[\\s\\S]*?</${t}>`, 'gi'), '')
+      // 未閉合的開頭標籤（串流中斷或模型忘了關）：刪到結尾
+      out = out.replace(new RegExp(`<${t}\\b[^>]*>[\\s\\S]*$`, 'i'), '')
+    } else {
+      out = out.replace(new RegExp(`</?${t}\\b[^>]*>`, 'gi'), '')
+    }
+  }
+  for (const r of set.regex) {
+    if (!r.on || !r.pattern) continue
+    try {
+      out = out.replace(new RegExp(r.pattern, r.flags), r.replace)
+    } catch {
+      // 玩家寫錯的正規表示式：略過
+    }
+  }
+  return out.trim()
+}

@@ -1,0 +1,84 @@
+// 模型來源與任務路由。
+
+import type { TaskId } from '../prompts/types'
+import { createAnthropicProvider } from './anthropic'
+import { createFakeProvider } from './fake'
+import { createOpenAICompatibleProvider } from './openai'
+import type { AiConfig, ChatResult, ModelSource, Provider, TaskRoute } from './types'
+
+export const DEFAULT_MODEL = 'claude-opus-5-5'
+
+export function defaultAiConfig(): AiConfig {
+  const route = (maxTokens: number, effort: TaskRoute['effort']): TaskRoute => ({
+    sourceId: 'anthropic',
+    model: DEFAULT_MODEL,
+    maxTokens,
+    effort,
+  })
+  return {
+    sources: [{ id: 'anthropic', name: 'Anthropic', kind: 'anthropic', fallback: true }],
+    routes: {
+      intent: route(2000, 'low'),
+      narration: route(16000, 'medium'),
+      extraction: route(4000, 'low'),
+    },
+    contextBudget: 60000,
+  }
+}
+
+export function createProvider(src: ModelSource): Provider {
+  switch (src.kind) {
+    case 'anthropic':
+      return createAnthropicProvider(src)
+    case 'openai-compatible':
+      return createOpenAICompatibleProvider(src)
+    case 'fake':
+      return createFakeProvider({}, src.id)
+  }
+}
+
+/** 依任務找到服務與路由。providers 可以注入（測試或 UI 自行建立）。 */
+export class AiRouter {
+  private cache = new Map<string, Provider>()
+
+  constructor(
+    public config: AiConfig,
+    providers: Provider[] = [],
+  ) {
+    for (const p of providers) this.cache.set(p.id, p)
+  }
+
+  route(task: TaskId): { provider: Provider; route: TaskRoute } {
+    const route = this.config.routes[task]
+    let provider = this.cache.get(route.sourceId)
+    if (!provider) {
+      const src = this.config.sources.find((s) => s.id === route.sourceId)
+      if (!src) throw new Error(`任務 ${task} 指定的來源 ${route.sourceId} 不存在`)
+      provider = createProvider(src)
+      this.cache.set(src.id, provider)
+    }
+    return { provider, route }
+  }
+
+  async chat(
+    task: TaskId,
+    prompt: { system: string; user: string },
+    opts: { onText?: (d: string) => void; signal?: AbortSignal } = {},
+  ): Promise<ChatResult> {
+    const { provider, route } = this.route(task)
+    return provider.chat({
+      task,
+      model: route.model,
+      system: prompt.system,
+      user: prompt.user,
+      maxTokens: route.maxTokens,
+      effort: route.effort,
+      ...opts,
+    })
+  }
+}
+
+/** 匯出設定時去掉金鑰。 */
+export function exportAiConfig(c: AiConfig): string {
+  return JSON.stringify({ ...c, sources: c.sources.map(({ apiKey: _k, ...s }) => s) }, null, 2)
+}

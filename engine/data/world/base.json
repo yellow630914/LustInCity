@@ -1,0 +1,134 @@
+{
+  "format": "lic-world",
+  "version": 1,
+  "kind": "base",
+  "meta": {
+    "id": "base",
+    "name": "魔都迷途",
+    "city": "滬海市",
+    "era": "2020 年代",
+    "description": "預設世界：架空城市滬海市與四季國際中心（04 章）。"
+  },
+  "setting": "滬海市是一座繁華的國際都市，簡稱「滬」，人稱魔都。故事的核心舞台是四季國際中心：一棟住商混合的超高層綜合體，地下是生活層與隱藏的塞壬生命美學中心，往上依序是大堂、酒店、娛樂辦公層、居住層與豪宅層。樓層即階層，門禁卡決定一個人能去哪裡。這是一個寫實的成人都市生活世界，所有角色都是成年人。",
+  "scanDepth": 4,
+  "lore": [],
+  "locations": [
+    {
+      "id": "fsic_1f",
+      "name": "四季國際中心 1F 大堂",
+      "description": "前台與禮賓、高級餐廳、輕奢咖啡、酒吧與酒廊、會員制俱樂部、健身房、SPA、精品店。大堂酒吧是全樓最體面的「獵場」，跨階層偶遇最常發生之處。",
+      "tags": ["building", "public"],
+      "links": [
+        { "to": "fsic_b1", "minutes": 3 },
+        { "to": "fsic_mixed", "minutes": 4 },
+        { "to": "fsic_res", "minutes": 4 },
+        { "to": "old_compound", "minutes": 45 },
+        { "to": "university", "minutes": 40 },
+        { "to": "riverside_office", "minutes": 30 },
+        { "to": "shopping_district", "minutes": 20 },
+        { "to": "hospital", "minutes": 30 }
+      ]
+    },
+    {
+      "id": "fsic_b1",
+      "name": "四季國際中心 B1-B2 生活層",
+      "description": "生鮮超市、便利店、藥妝店、連鎖餐飲、麵包咖啡、診所藥房、快遞驛站、洗衣店。白天人潮洶湧；深夜是加班者、夜班技師與外賣騎手的食堂。",
+      "tags": ["building", "public"],
+      "links": [{ "to": "fsic_1f", "minutes": 3 }]
+    },
+    {
+      "id": "fsic_mixed",
+      "name": "四季國際中心 11-20F 娛樂辦公層",
+      "description": "新創企業、小型貿易公司、私人俱樂部、直播工作室、各式會所、KTV、劇本殺與桌遊吧、私廚。白天是冷清的辦公走廊，入夜後霓虹與低音從門縫滲出。",
+      "tags": ["building"],
+      "links": [
+        { "to": "fsic_1f", "minutes": 4 },
+        { "to": "fsic_res", "minutes": 3 }
+      ]
+    },
+    {
+      "id": "fsic_res",
+      "name": "四季國際中心 21-40F 居住層",
+      "description": "一居室套房、大開間、複式小戶型。21–28F 入門價位，35F 以上是明星技師與頭部網紅的居所。住戶身分與客源高度重疊。",
+      "tags": ["building"],
+      "links": [
+        { "to": "fsic_1f", "minutes": 4 },
+        { "to": "fsic_mixed", "minutes": 3 }
+      ]
+    },
+    {
+      "id": "old_compound",
+      "name": "老小區合租房",
+      "description": "通勤要四十五分鐘的老小區，六樓無電梯，一套三室分租給三戶。牆薄、熱水器要排隊。",
+      "tags": ["city", "home"],
+      "links": [
+        { "to": "fsic_1f", "minutes": 45 },
+        { "to": "shopping_district", "minutes": 30 },
+        { "to": "university", "minutes": 35 }
+      ]
+    },
+    {
+      "id": "university",
+      "name": "大學",
+      "description": "滬海的一所綜合大學，學籍、課表與社團（09 章）。",
+      "tags": ["city"],
+      "links": [
+        { "to": "fsic_1f", "minutes": 40 },
+        { "to": "old_compound", "minutes": 35 }
+      ]
+    },
+    {
+      "id": "riverside_office",
+      "name": "濱江金融區辦公區",
+      "description": "玻璃帷幕的寫字樓群，正規職場。",
+      "tags": ["city"],
+      "links": [{ "to": "fsic_1f", "minutes": 30 }]
+    },
+    {
+      "id": "shopping_district",
+      "name": "商圈",
+      "description": "實體店購物的商圈，商場、快時尚與街邊小店。",
+      "tags": ["city"],
+      "links": [
+        { "to": "fsic_1f", "minutes": 20 },
+        { "to": "old_compound", "minutes": 30 }
+      ]
+    },
+    {
+      "id": "hospital",
+      "name": "醫院",
+      "description": "市區的綜合醫院，門診大廳永遠擁擠。",
+      "tags": ["city"],
+      "links": [{ "to": "fsic_1f", "minutes": 30 }]
+    }
+  ],
+  "characters": [
+    {
+      "id": "roommate_zhou",
+      "name": "周以寧",
+      "age": 24,
+      "description": "合租房的室友，在濱江金融區當行政助理。精打細算、嘴硬心軟，總在半夜敷面膜追劇。",
+      "locationId": "old_compound",
+      "tags": ["roommate"]
+    },
+    {
+      "id": "bartender_ken",
+      "name": "阿Ken",
+      "age": 29,
+      "description": "1F 大堂酒吧的調酒師，記得每個熟客的酒和八卦，對樓內的交易心知肚明，但從不多嘴。",
+      "locationId": "fsic_1f",
+      "tags": ["building"]
+    }
+  ],
+  "start": {
+    "locationId": "old_compound",
+    "time": 540,
+    "protagonist": {
+      "name": "林夏",
+      "age": 22,
+      "pronouns": "她",
+      "description": "剛從外地來到滬海的年輕女性，大學畢業不久，行李箱還沒完全打開。手頭只剩一個月的房租。"
+    },
+    "npcIds": ["roommate_zhou"]
+  }
+}

@@ -1,0 +1,177 @@
+// 世界包的消毒、合併與匯出。
+// 消毒只清結構（型別不對的丟掉），不審查內容；唯一的內容檢查是角色年齡（16 章 §1、D19）。
+
+import { checkAge } from '../core/validate'
+import type { TaskId } from '../prompts/types'
+import { TASK_IDS } from '../prompts/types'
+import {
+  WORLD_PACK_FORMAT,
+  WORLD_PACK_VERSION,
+  type CharacterDef,
+  type LocationDef,
+  type LoreCategory,
+  type LoreEntry,
+  type World,
+  type WorldPack,
+} from './types'
+
+export interface PackProblem {
+  where: string
+  message: string
+}
+
+const CATEGORIES: LoreCategory[] = ['directive', 'setting', 'knowledge', 'rule']
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const str = (v: unknown, d = ''): string => (typeof v === 'string' ? v : d)
+const strArr = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [])
+const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d)
+
+function sanitizeLore(v: unknown, i: number, problems: PackProblem[]): LoreEntry | null {
+  if (!isRecord(v)) {
+    problems.push({ where: `lore[${i}]`, message: '不是物件，已略過' })
+    return null
+  }
+  const id = str(v.id)
+  if (!id) {
+    problems.push({ where: `lore[${i}]`, message: '缺少 id，已略過' })
+    return null
+  }
+  const category = CATEGORIES.includes(v.category as LoreCategory) ? (v.category as LoreCategory) : 'knowledge'
+  const tasks = strArr(v.tasks).filter((t): t is TaskId => (TASK_IDS as readonly string[]).includes(t))
+  const entry: LoreEntry = {
+    id,
+    name: str(v.name, id),
+    category,
+    keys: strArr(v.keys),
+    content: str(v.content),
+    constant: v.constant === true,
+    enabled: v.enabled !== false,
+    order: num(v.order, 100),
+  }
+  if (tasks.length) entry.tasks = tasks
+  if (typeof v.sourceEntry === 'number') entry.sourceEntry = v.sourceEntry
+  if (typeof v.note === 'string') entry.note = v.note
+  return entry
+}
+
+function sanitizeLocation(v: unknown, i: number, problems: PackProblem[]): LocationDef | null {
+  if (!isRecord(v) || !str(v.id)) {
+    problems.push({ where: `locations[${i}]`, message: '缺少 id，已略過' })
+    return null
+  }
+  const loc: LocationDef = { id: str(v.id), name: str(v.name, str(v.id)), description: str(v.description) }
+  if (typeof v.parentId === 'string') loc.parentId = v.parentId
+  const tags = strArr(v.tags)
+  if (tags.length) loc.tags = tags
+  if (Array.isArray(v.links)) {
+    loc.links = v.links
+      .filter(isRecord)
+      .filter((l) => typeof l.to === 'string')
+      .map((l) => ({ to: String(l.to), minutes: num(l.minutes, 10) }))
+  }
+  return loc
+}
+
+function sanitizeCharacter(v: unknown, i: number, problems: PackProblem[]): CharacterDef | null {
+  if (!isRecord(v) || !str(v.id)) {
+    problems.push({ where: `characters[${i}]`, message: '缺少 id，已略過' })
+    return null
+  }
+  const age = checkAge(v.age)
+  if (!age.ok) {
+    problems.push({ where: `characters[${i}] ${str(v.name)}`, message: `${age.reason}，已略過` })
+    return null
+  }
+  const c: CharacterDef = { id: str(v.id), name: str(v.name, str(v.id)), age: v.age as number, description: str(v.description) }
+  if (typeof v.locationId === 'string') c.locationId = v.locationId
+  const tags = strArr(v.tags)
+  if (tags.length) c.tags = tags
+  return c
+}
+
+/** 把任意 JSON 清成世界包。回傳清過的包與問題清單（給世界編輯器顯示）。 */
+export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: PackProblem[] } {
+  const problems: PackProblem[] = []
+  const r = isRecord(raw) ? raw : {}
+  if (r.format !== WORLD_PACK_FORMAT) problems.push({ where: 'format', message: `不是 ${WORLD_PACK_FORMAT} 格式，仍嘗試讀取` })
+  const meta = isRecord(r.meta) ? r.meta : {}
+  const pack: WorldPack = {
+    format: WORLD_PACK_FORMAT,
+    version: num(r.version, WORLD_PACK_VERSION),
+    kind: r.kind === 'base' ? 'base' : 'addon',
+    meta: {
+      id: str(meta.id, 'unnamed'),
+      name: str(meta.name, '未命名世界'),
+      city: str(meta.city),
+      era: str(meta.era),
+      description: str(meta.description),
+    },
+    setting: str(r.setting),
+    lore: (Array.isArray(r.lore) ? r.lore : []).map((v, i) => sanitizeLore(v, i, problems)).filter((x): x is LoreEntry => !!x),
+    locations: (Array.isArray(r.locations) ? r.locations : [])
+      .map((v, i) => sanitizeLocation(v, i, problems))
+      .filter((x): x is LocationDef => !!x),
+    characters: (Array.isArray(r.characters) ? r.characters : [])
+      .map((v, i) => sanitizeCharacter(v, i, problems))
+      .filter((x): x is CharacterDef => !!x),
+  }
+  if (typeof meta.author === 'string') pack.meta.author = meta.author
+  if (typeof r.scanDepth === 'number') pack.scanDepth = r.scanDepth
+  if (isRecord(r.nameMap)) {
+    pack.nameMap = Object.fromEntries(Object.entries(r.nameMap).filter(([, v]) => typeof v === 'string')) as Record<string, string>
+  }
+  if (isRecord(r.start) && isRecord(r.start.protagonist)) {
+    const p = r.start.protagonist
+    const age = checkAge(p.age)
+    if (!age.ok) problems.push({ where: 'start.protagonist', message: `${age.reason}，開局設定已略過` })
+    else
+      pack.start = {
+        locationId: str(r.start.locationId),
+        time: num(r.start.time, 8 * 60),
+        protagonist: { name: str(p.name, '你'), age: p.age as number, pronouns: str(p.pronouns, '她'), description: str(p.description) },
+        npcIds: strArr(r.start.npcIds),
+      }
+  }
+  return { pack, problems }
+}
+
+function byId<T extends { id: string }>(lists: T[][]): Record<string, T> {
+  const out: Record<string, T> = {}
+  for (const list of lists) for (const item of list) out[item.id] = item
+  return out
+}
+
+/**
+ * 依序疊加世界包：後面的包以 id 覆蓋前面的同名條目、地點與角色。
+ * meta、setting、start、scanDepth 取最後一個 base 包的值（沒有 base 包時取第一個包）。
+ */
+export function mergePacks(packs: WorldPack[]): World {
+  if (!packs.length) throw new Error('至少需要一個世界包')
+  const bases = packs.filter((p) => p.kind === 'base')
+  const base = bases.at(-1) ?? packs[0]!
+  const lore = Object.values(byId(packs.map((p) => p.lore))).sort((a, b) => a.order - b.order)
+  return {
+    meta: base.meta,
+    setting: base.setting,
+    lore,
+    locations: byId(packs.map((p) => p.locations)),
+    characters: byId(packs.map((p) => p.characters)),
+    start: base.start,
+    scanDepth: base.scanDepth ?? 4,
+  }
+}
+
+/** 匯出一個世界包（給分享或備份）。 */
+export function exportWorldPack(pack: WorldPack): string {
+  return JSON.stringify(pack, null, 2)
+}
+
+/** 依地名替換表改寫文字（D14）。長的詞先換，避免「上海市」被換成「滬海市市」。 */
+export function applyNameMap(text: string, map: Record<string, string> | undefined): string {
+  if (!map) return text
+  const keys = Object.keys(map).sort((a, b) => b.length - a.length)
+  let out = text
+  for (const k of keys) if (k) out = out.split(k).join(map[k]!)
+  return out
+}

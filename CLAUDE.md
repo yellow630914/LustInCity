@@ -1,6 +1,13 @@
 # 魔都迷途 — 專案說明
 
-本 repo 目前存放《魔都迷途》的遊戲設計書（`魔都迷途_設計書/`）與原始世界書（`source/`）。之後的程式實作也會放在這裡。
+本 repo 存放《魔都迷途》的遊戲設計書（`魔都迷途_設計書/`）、原始世界書（`source/`）與程式實作（`engine/`）。
+
+## 程式結構
+
+- `engine/`：純 TypeScript 的引擎與 AI 管線（不依賴 Vue，也不使用瀏覽器專屬 API），說明見 `engine/README.md`。之後的 `ui/` 包住它。
+- 指令都在 `engine/` 下執行：`npm test`、`npm run typecheck`、`npm run import-worldbook`、`npm run play -- --fake`。
+- 修改程式後必須讓 typecheck 與測試都通過。API 金鑰只能放在環境變數或 `*.local.json`，不得提交。
+- prompt 不得出現反面年齡字眼（16 章 §1.2）；年齡只由 `core/validate.ts` 以結構方式把關。
 
 ## 資料來源與優先順序
 

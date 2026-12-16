@@ -1,0 +1,86 @@
+// 提示詞組（PromptSet）：玩家可自訂、匯出、匯入的提示詞設定。
+// 結構參考 ElondiaRPG 的 prompt set 與 CyberpunkPink 的 cpp-promptset：
+// 規則條目可個別開關、文風條目可選擇套用的任務、自訂區塊可插入 system 尾端或 user 前後、
+// 正規表示式清理與標籤清理只作用在 AI 輸出。
+
+export const TASK_IDS = ['intent', 'narration', 'extraction'] as const
+/** 管線中會呼叫 AI 的任務（01 章 §4）。 */
+export type TaskId = (typeof TASK_IDS)[number]
+
+export const PROMPTSET_FORMAT = 'lic-promptset'
+export const PROMPTSET_VERSION = 1
+
+/** 一條規則。locked 的規則是引擎運作的前提（例如「判定結果不可改變」），介面不提供關閉。 */
+export interface RuleEntry {
+  id: string
+  name: string
+  text: string
+  on: boolean
+  locked?: boolean
+}
+
+export interface TaskPrompt {
+  /** 任務的角色說明，放在 system 最前面 */
+  preamble: string
+  rules: RuleEntry[]
+  /** 任務的輸出格式說明，放在 user 最後（緊鄰生成位置） */
+  outputSpec: string
+}
+
+/** 文風條目（14 章）：可同時開多條，依 tasks 決定送到哪些任務。 */
+export interface StyleEntry {
+  id: string
+  name: string
+  text: string
+  on: boolean
+  tasks: TaskId[]
+}
+
+export type BlockPosition = 'system_end' | 'user_start' | 'user_end'
+
+/** 玩家自訂的提示詞區塊。 */
+export interface CustomBlock {
+  id: string
+  name: string
+  text: string
+  on: boolean
+  position: BlockPosition
+  tasks: TaskId[]
+}
+
+/** 正規表示式清理：作用在 AI 的輸出（目前只有正文）。 */
+export interface RegexRule {
+  id: string
+  name: string
+  pattern: string
+  flags: string
+  replace: string
+  on: boolean
+}
+
+/** 標籤清理：strip 連同內容刪掉（例：<think>…</think>），unwrap 只拿掉標籤保留內容。 */
+export interface CleanTag {
+  tag: string
+  mode: 'strip' | 'unwrap'
+  on: boolean
+}
+
+export interface PromptSet {
+  format: typeof PROMPTSET_FORMAT
+  version: number
+  id: string
+  name: string
+  /** 輸出語言，以 {{language}} 帶入 */
+  language: string
+  /** 敘事人稱，以 {{perspective}} 帶入 */
+  perspective: string
+  tasks: Record<TaskId, TaskPrompt>
+  styles: StyleEntry[]
+  blocks: CustomBlock[]
+  regex: RegexRule[]
+  cleanTags: CleanTag[]
+  /** 玩家自訂的巨集變數，以 {{名稱}} 帶入 */
+  vars: Record<string, string>
+  /** 正文目標字數 */
+  narrationLength: { min: number; max: number }
+}

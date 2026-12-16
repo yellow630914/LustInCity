@@ -1,0 +1,27 @@
+{
+  "name": "lustincity-engine",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "魔都迷途的遊戲引擎與 AI 管線。純 TypeScript：不 import Vue，也不碰瀏覽器專屬 API（網路只用標準 fetch）。之後的 ui/ 包住它。",
+  "main": "src/index.ts",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "import-worldbook": "tsx scripts/import-worldbook.ts",
+    "play": "tsx scripts/play.ts"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3",
+    "vitest": "^3.2.7"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.21.0",
+    "opencc-js": "^1.4.2"
+  }
+}
