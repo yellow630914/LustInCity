@@ -23,12 +23,14 @@
         score: number         // 0–1
         parts: { relevance: number; importance: number; recency: number; entity: number }  // 各項 0–1
         pinned: boolean
-        reasons: string[]     // 中文短句，例：「在場：阿Ken」「回想線索：欠的錢」「重要度 4」
+        reasons: string[]     // 中文短句，例：「在場：阿Ken」「回想線索：阿Ken，欠的錢」「重要度 4」「一律帶入」（釘選）；同一條理由裡的多個名字或線索用「，」分開
         status: 'included' | 'covered' | 'budget' | 'filtered'
         by?: string           // filtered 時是哪個掛點（「模組 id.掛點 id」）
       }[]
     }
     ```
+
+    （M2-retrieval 完成後的實際介面，ADR 0022：型別從 `@engine/prompts/compose` 匯出 `RecallTrace`、`ScoreParts`。被過濾的候選排最後，`score` 與 `parts` 都是 0。`preview` 超過 40 字時是前 39 字加「…」，換行已換成空白。只有載入記憶的 prompt 有 `recall`：正文有；意圖解析與萃取目前不帶記憶，沒有。）
 
   - `NarrativeBrief.recall?: string[]`：意圖解析提出的回想線索（判定摘要的 JSON 裡本來就看得到）。
   - `prompt.pack.memory`：載入的記憶段 id（和 `status === 'included'` 的一致）；`prompt.pack.covered`：被涵蓋而跳過的 id。
@@ -72,29 +74,33 @@
 const MOVE_BAR = '{"commands":[{"type":"move","params":{"to":"fsic_1f"}}],"summary":"去大堂酒吧"}'
 const MOVE_HOME = '{"commands":[{"type":"move","params":{"to":"old_compound"}}],"summary":"回家"}'
 const RECALL = '{"commands":[],"summary":"問阿Ken錢的事","recall":["阿Ken","欠的錢"]}'
+/** 每輪約 15000 token 的正文：最近正文只裝得下最後三輪，第 1 輪的紀要才會以記憶段載入（INV-35：最近正文已載入的輪次，紀要不載入） */
+const LONG_BODY = '（正文）' + '雨從傍晚一直下到現在，窗玻璃上的水痕慢慢往下爬。'.repeat(600)
 const script = {
   intent: [MOVE_BAR, MOVE_HOME, '{"commands":[]}', MOVE_BAR, RECALL],
-  narration: ['（正文）'],
+  narration: [LONG_BODY],
   extraction: [
-    '{"narrativeLine":"主角在大堂酒吧向阿Ken借了兩百元，說好月底還","characters":[{"id":"bartender_ken","name":"阿Ken"}],"facts":["主角欠阿Ken兩百元，說好月底還"],"importance":4}',
-    '{"narrativeLine":"主角回到合租房","characters":[{"id":"roommate_zhou","name":"周以寧"}],"facts":[]}',
-    '{"narrativeLine":"主角和周以寧一起吃晚飯","characters":[{"id":"roommate_zhou","name":"周以寧"}],"facts":[]}',
-    '{"narrativeLine":"主角又來到大堂酒吧","characters":[{"id":"bartender_ken","name":"阿Ken"}],"facts":[]}',
+    '{"narrativeLine":"主角在大堂酒吧向阿Ken借了兩百元，說好月底還","characters":[{"id":"bartender_ken","role":"present"}],"facts":["主角欠阿Ken兩百元，說好月底還"],"importance":4}',
+    '{"narrativeLine":"主角回到合租房","characters":[{"id":"roommate_zhou","role":"present"}],"facts":[]}',
+    '{"narrativeLine":"主角和周以寧一起吃晚飯","characters":[{"id":"roommate_zhou","role":"present"}],"facts":[]}',
+    '{"narrativeLine":"主角又來到大堂酒吧","characters":[{"id":"bartender_ken","role":"present"}],"facts":[]}',
     '{}',
   ],
 }
 ```
 
+（2026-12-16 修訂，M2-retrieval 完成後：正文改長、人物標籤寫 `"role":"present"`。原本的短正文在預算 60000 下，第 5 輪時前四輪的正文全部載入，紀要都是「已涵蓋」，載入的記憶段可能一筆都沒有；沒寫 role 的人物標籤是「被提到」，第 5 輪阿Ken不算在場（ADR 0020）。已在 engine 用同一個劇本驗過：第 5 輪 `rec:rec1` 載入、理由「在場：阿Ken、同一個地點、回想線索：阿Ken、關鍵詞、重要度 4」，`rec:rec2`–`rec:rec4` 已涵蓋，最近正文是第 2–4 輪。）
+
 1. `useScript(page, script)` → `startGame(page)` → 依序 `sendTurn`：「去大堂酒吧找阿Ken借錢」「回家」「和周以寧吃晚飯」「再去酒吧」「問阿Ken：上次借的錢，月底還可以嗎？」。
 2. 點工具列「檢視」→「敘事正文」頁籤：看得到「送出的記憶（載入 a／候選 b）」，a ≥ 1。截圖。
-3. 查詢一行包含「回想線索：阿Ken、欠的錢」與「在場：阿Ken」「地點：四季國際中心 1F 大堂」。
+3. 查詢一行包含「回想線索：阿Ken、欠的錢」與「在場：阿Ken」「地點：四季國際中心 1F 大堂」（「提到：周以寧」也會有：掃描文字含之前幾輪的玩家輸入）。
 4. 清單裡 `data-id="rec:rec1"`（第 1 輪的紀要）那一行是「載入」，理由包含「回想線索」與「在場：阿Ken」。
 5. 第 4 輪的紀要（`rec:rec4`）是「已涵蓋」（已經在最近正文裡）。
 6. 勾「只看載入的」：只剩「載入」的行。
 7. 切到「意圖解析」頁籤：有 `recall` 區塊時一樣畫得出來，沒有就不畫（不報錯）。
 8. 手機寬度（`npm run e2e:ui` 的手機專案）下清單換行、不溢出對話框。截圖。
 
-（紀要的 id `rec1`…依 `TurnRecord.id` 的實際格式為準；做的時候先跑一輪看 `state.records[0].id`，步驟 4、5 照實際的 id 改。）
+（紀要的記憶段 id 是 `rec:` 加 `TurnRecord.id`，`TurnRecord.id` 是 `rec<輪次>`，所以第 1 輪是 `rec:rec1`。）
 
 ## 完成時回報
 

@@ -10,9 +10,37 @@ import type { Session } from './session'
 export interface IntentResult {
   commands: Command[]
   summary: string
+  /**
+   * 回想線索（02 章 §3.1、ADR 0010）：玩家這一輪提到、或要接續的過去的人、事、約定。正文的記憶檢索用它（判定摘要的 recall）。
+   * 舊的使用者提示詞組（沒有規則 I6、輸出格式沒有 recall）不會輸出：空陣列，檢索退化成只用掃描文字
+   */
+  recall: string[]
   prompt: ComposedPrompt
   raw: string
   warnings: string[]
+}
+
+/**
+ * 意圖解析帶幾輪最近正文（P-9）：它要的是玩家這句話的上下文（剛剛在做什麼、對方剛說了什麼），不是整段故事；
+ * 更早的事由狀態、已知事實與回想線索（交給正文的記憶檢索）處理
+ */
+export const INTENT_RECENT = 2
+
+/**
+ * 回想線索每一個的長度安全網（ADR 0019、0021）：只擋失控的超長輸出。幾個、多長寫在提示詞（意圖解析規則 I6），程式不限個數
+ */
+export const RECALL_TEXT_MAX = 100
+
+/** 回想線索：只取字串、去頭尾空白、丟掉空的與重複的，每個夾到安全網的長度。不是陣列時是空陣列 */
+export function parseRecall(v: unknown): string[] {
+  if (!Array.isArray(v)) return []
+  const out: string[] = []
+  for (const x of v) {
+    if (typeof x !== 'string') continue
+    const t = [...x.trim()].slice(0, RECALL_TEXT_MAX).join('').trim()
+    if (t && !out.includes(t)) out.push(t)
+  }
+  return out
 }
 
 /**
@@ -47,6 +75,7 @@ export function intentPrompt(s: Session, input: string, scanText: string, answer
     scanText,
     withMemory: false,
     withRecent: true,
+    recentMax: INTENT_RECENT,
     extraState: [{ id: 'commands', title: '可用指令', text: s.kernel.describe('intent', { scene: s.state.scene }) }, ...(pending ? [pending] : [])],
     input: [{ id: 'input', title: '玩家輸入', text: input }],
   })
@@ -67,7 +96,7 @@ export async function parseIntent(
   const prompt = intentPrompt(s, input, scanText, answered)
   const res = await s.ai.chat('intent', prompt, { signal })
   const warnings: string[] = []
-  const j = parseJsonLoose<{ commands?: unknown; summary?: unknown }>(res.text)
+  const j = parseJsonLoose<{ commands?: unknown; summary?: unknown; recall?: unknown }>(res.text)
   if (!j) warnings.push('意圖解析的輸出不是 JSON，本輪不執行指令')
   const list = Array.isArray(j?.commands) ? j.commands : []
   const decided = new Set(s.state.pending.filter((p) => answered.includes(p.id)).map((p) => p.command.type))
@@ -89,5 +118,5 @@ export async function parseIntent(
       ...(ask === true ? { ask: true } : {}),
     })
   }
-  return { commands, summary: typeof j?.summary === 'string' ? j.summary : '', prompt, raw: res.text, warnings }
+  return { commands, summary: typeof j?.summary === 'string' ? j.summary : '', recall: parseRecall(j?.recall), prompt, raw: res.text, warnings }
 }

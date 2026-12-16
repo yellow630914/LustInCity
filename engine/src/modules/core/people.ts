@@ -8,7 +8,7 @@
 // - 別名：世界包寫的，加上正文用過的其他稱呼（萃取回報、記帳時加上）。辨識時名字與別名都先正規化（簡繁、全形、空白）。
 // - 主角不是人物實體；正文對主角用的其他稱呼記在 state.protagonist.aliases，辨識人物時排除主角。
 
-import type { EntityKind, EntityRef, GameModule, ModuleContext, NpcState } from '../../kernel'
+import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcState } from '../../kernel'
 import { sameName } from '../../kernel'
 
 export const PEOPLE_ID = 'core.people'
@@ -72,6 +72,26 @@ export function personLabel(ctx: ModuleContext, id: string): string {
   const twins = ctx.entities.find('npc', name).filter((e) => sameName(e.name, name))
   if (twins.length < 2) return name
   return `${name}（${twins.find((e) => e.id === id)?.hint ?? id}）`
+}
+
+/**
+ * 人物檔案：「名字（年齡）：描述」加上筆記。prompt 的「在場人物」與記憶檢索的人物段共用同一個寫法。
+ * 還沒登場的世界角色用世界包的描述。
+ */
+export function personProfile(ctx: ModuleContext, id: string): string {
+  const n = ctx.state.npcs[id]
+  const def = ctx.world.characters[id]
+  const age = n?.age ?? def?.age
+  const lines = [`${nameOf(ctx, id)}（${age} 歲）：${n?.description || def?.description || ''}`]
+  if (n?.notes.length) lines.push(...n.notes.map((x) => `- ${x}`))
+  return lines.join('\n')
+}
+
+/** 最後一次出現（任何角色標籤）的紀要時間；沒有時 undefined */
+function lastSeenAt(ctx: ModuleContext, id: string): GameTime | undefined {
+  const records = ctx.state.records
+  for (let i = records.length - 1; i >= 0; i--) if (records[i]!.characters.some((c) => c.id === id)) return records[i]!.time
+  return undefined
 }
 
 export const peopleModule: GameModule = {
@@ -203,4 +223,18 @@ export const peopleModule: GameModule = {
   services: {
     personLabel: (ctx, id) => (ctx.state.npcs[id] || ctx.world.characters[id] ? personLabel(ctx, id) : undefined),
   },
+  memory: [
+    {
+      // 被提到、不在場的人物的檔案（02 章 §2.4、§3）。在場的已經在狀態區（保護類），不重複
+      id: 'people',
+      collect(ctx, q) {
+        return q.mentioned
+          .filter((id) => !q.present.includes(id) && (ctx.state.npcs[id] || ctx.world.characters[id]))
+          .map((id): MemoryItem => {
+            const time = lastSeenAt(ctx, id)
+            return { id: `ent:${id}`, kind: 'entity', text: personProfile(ctx, id), importance: 3, ...(time !== undefined ? { time } : {}), entities: [id] }
+          })
+      },
+    },
+  ],
 }

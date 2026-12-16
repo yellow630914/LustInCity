@@ -22,6 +22,7 @@ import { emptyResolution } from '../kernel/kernel'
 import { formatDuration, formatWorldTime } from '../world/calendar'
 import { foldText, looksLikeId, nameKey, sameName, spellingIn } from '../world/names'
 import type { Extraction, SceneExtraction } from './extract'
+import { DEFAULT_IMPORTANCE } from './memory'
 import type { Session } from './session'
 import { emit, locationName, moduleCtx } from './session'
 
@@ -234,6 +235,10 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
   }
   const facts = [...brief.facts, ...(ex?.facts ?? []), ...side.facts, ...exRes.facts, ...after.facts]
   const line = ex?.narrativeLine ?? ''
+  // 這一輪的所有事件（判定、正文、萃取）；記錄紀要本身的事件除外
+  const owned = s.state.events.filter((e) => e.turn === turn)
+  // 重要度（02 章 §2.2.1）：萃取的初判，至少是這一輪的事件寫的下限（簽約、改造……由擁有事件的模組寫）
+  const importance = Math.max(ex?.importance ?? DEFAULT_IMPORTANCE, ...owned.map((e) => s.kernel.eventImportance(e.type) ?? 1))
   // 紀要的時間與地點是這一輪結束時的（萃取可能照正文移動、推進時間）
   const record: TurnRecord = {
     id: `rec${turn}`,
@@ -245,10 +250,10 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
     facts,
     narrativeLine: line,
     text: assembleRecordText(s.state.time, locationName(s), chars, facts, line),
-    // 這一輪的所有事件（判定、正文、萃取）；記錄紀要本身的事件除外
-    ownedEventIds: s.state.events.filter((e) => e.turn === turn).map((e) => e.id),
+    ownedEventIds: owned.map((e) => e.id),
     refRecordIds: [],
     status: 'final',
+    importance,
   }
   return {
     record,

@@ -141,6 +141,11 @@ export interface NarrativeBrief {
   rejected?: string[]
   /** 等玩家回答、這一輪還沒有發生的行動（01 章 §3.6；玩家的話有歧義時才有） */
   pending?: string[]
+  /**
+   * 回想線索（02 章 §3.1、ADR 0010）：意圖解析提出的、這一輪提到或要接續的過去的人、事、約定。正文的記憶檢索拿它當查詢的一部分；
+   * 不寫進判定摘要的文字。重生成正文沿用（判定摘要存在 turn_resolved）。沒有就省略
+   */
+  recall?: string[]
 }
 
 /** 人物標籤（02 章 §2.2.1）。 */
@@ -169,6 +174,11 @@ export interface TurnRecord {
   refRecordIds: string[]
   parentRecordId?: string
   status: 'open' | 'final'
+  /**
+   * 重要度 1–5（02 章 §2.2.1）：萃取初判（沒有給時 2），再取這一輪擁有的事件的下限（EventDef.importance）的最大值。
+   * 記憶檢索的打分用（ADR 0010）。舊存檔沒有，當作 2
+   */
+  importance?: number
 }
 
 /** 一輪的正文（含 Swipe 後的多個版本時，以 versionId 區分）。 */

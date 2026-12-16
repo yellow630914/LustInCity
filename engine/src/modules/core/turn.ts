@@ -4,7 +4,26 @@
 //
 // 這些事件都沒有 summary：它們是流程的紀錄，不是「本輪狀態變化」。
 
-import type { GameModule, NarrativeEntry, TurnRecord } from '../../kernel'
+import type { GameModule, MemoryItem, NarrativeEntry, TurnRecord } from '../../kernel'
+
+/**
+ * 回合紀要當作記憶的一段（02 章 §3、ADR 0010）。這一輪的正文已經載入時不載入（coveredBy turn:n）；
+ * 載入後蓋掉它文字裡寫到的事實（同一件事不重複）。
+ */
+export function recordMemory(r: TurnRecord): MemoryItem {
+  return {
+    id: `rec:${r.id}`,
+    kind: 'record',
+    text: r.text,
+    // 舊存檔的紀要沒有重要度：省略，打分當作預設的 2
+    ...(r.importance !== undefined ? { importance: r.importance } : {}),
+    time: r.time,
+    entities: [...new Set(r.characters.map((c) => c.id))],
+    location: r.location,
+    covers: r.facts.filter((f) => f && r.text.includes(f)).map((f) => `fact:${f}`),
+    coveredBy: [`turn:${r.turn}`],
+  }
+}
 
 export const turnModule: GameModule = {
   id: 'core.turn',
@@ -16,7 +35,7 @@ export const turnModule: GameModule = {
     turn_started(state, e) {
       state.turn = Number(e.payload.turn)
     },
-    /** 意圖解析的結果：{ commands, summary, skipped? }（skipped：按鈕的一輪，沒有做意圖解析，ADR 0013） */
+    /** 意圖解析的結果：{ commands, summary, recall?, skipped? }（recall：回想線索，ADR 0010；skipped：按鈕的一輪，沒有做意圖解析，ADR 0013） */
     intent_parsed() {},
     /** 判定完成：{ brief }。重生成正文從這裡之後分出新分支，判定不變 */
     turn_resolved() {},
@@ -50,4 +69,5 @@ export const turnModule: GameModule = {
       }
     },
   },
+  memory: [{ id: 'records', collect: (ctx) => ctx.state.records.map(recordMemory) }],
 }

@@ -3,7 +3,8 @@
 // 預設提示詞組之外，管線與模組組出來、會送進 prompt 的文字也要守（審查 M1 的 L-1、L-2）：
 // - 判定摘要：MAJOR_DECISION_NOTE、沒有發生的行動（拒絕理由，含模組直接拿 checkAge 的理由當拒絕理由）、等玩家回答的行動、鉤子
 // - 意圖解析：等玩家回答的事（pendingSection）、可用指令
-// - 萃取：時空、角色、事件與狀態三段（合成一個請求、拆成三個請求）
+// - 萃取：時空、角色、事件與狀態三段（合成一個請求、拆成三個請求），含重要度的說明
+// - 意圖解析的回想線索（規則 I6 與輸出格式的 recall；ADR 0010、0022）
 // - 模組的 prompt 片段、場景模式的片段與名稱
 // 這裡掃的是實際送給 AI 的每一個請求（假的 AI 服務記下的 system 與 user）。
 // 玩家匯入的世界書照原樣用（我們不做內容審查），所以測試拿掉世界書條目，只看程式與模組產生的文字。
@@ -140,6 +141,15 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
     }
     // 正文的篇幅（P-4）
     expect(r1.prompts.narration.system).toContain('正文約 1500–2000 字')
+    // 記憶檢索（M2-retrieval、ADR 0010、0022）：意圖解析的回想線索（I6 與輸出格式）、萃取的重要度（合成與拆開）
+    const i6 = defaultPromptSet().tasks.intent.rules.find((x) => x.id === 'I6')!.text
+    for (const r of [r1, r2, r3]) {
+      expect(r.prompts.intent!.system + r.prompts.intent!.user).toContain(i6)
+      expect(r.prompts.intent!.system + r.prompts.intent!.user).toContain('"recall"')
+    }
+    const importanceLine = '"importance": 1–5：這一輪對主角的重要度'
+    expect(r1.prompts.extraction!.user).toContain(importanceLine)
+    expect(r3.extractionPrompts!.some((p) => p.user.includes(importanceLine))).toBe(true)
 
     // 每一個送給 AI 的請求
     const tasks = new Set(fake.calls.map((c) => c.task))

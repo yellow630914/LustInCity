@@ -67,7 +67,7 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 | 01 §7 | 場景模式（登錄表；各模式由模組註冊） | 核心框架 | `kernel`（ADR 0014） | — |
 | 01 §8 | 世界模擬（tick） | 核心框架 | `kernel` | — |
 | 01 §9–10 | LLM 抽象層、context 預算 | 核心框架 | `ai`、`prompts` | — |
-| 02 | 記憶（回合紀要、實體記憶、章節摘要、檢索） | 核心框架 | `pipeline`、`core.people`、`core.memory`（M2） | — |
+| 02 | 記憶（回合紀要、實體記憶、章節摘要、檢索） | 核心框架 | 檢索：`pipeline/memory.ts`；候選：各模組的記憶掛點（`core.turn`、`core.facts`、`core.people`、`core.calendar`；章節摘要、實體記憶見 M2 其他工單）（§16） | — |
 | 03 | 狀態欄（Schema 驅動，由介面渲染） | 核心框架 | `kernel` 的 status 群組 + `ui` 的 StatusPanel | — |
 | 01、06 | 遊戲時間、行事曆 | 核心模組 | `core.time`、`core.calendar`（M1） | — |
 | 04 | 地點圖與移動 | 核心模組 | `core.space` | — |
@@ -168,7 +168,7 @@ export const bodyModule: GameModule<BodyState> = {
    - **日期與星期**（ADR 0006）：不存進狀態，用 `calendarDate(ctx.world.calendar, t)`、`formatWorldTime(...)`（kernel 公開入口）或 `ctx.query('core.calendar.date')`。要在週初、月初做事寫 `interval: 'week' | 'month'` 的 tick（界線照世界包的曆法）。
    - **給正文的可發揮方向**（不是已經發生的結果）推進 `out.hooks`，進判定摘要的「可用的劇情鉤子」。
    - **要讓正文與記憶知道的判定結果**（tick、訂閱、指令的結果）自己推進 `out.facts`，寫成一句事實；只寫事件摘要的只進變化面板。萃取之後才判定的（萃取推進時間之後的 tick 與訂閱）由管線帶到下一輪的判定摘要（ADR 0018）。
-6. **給 AI 的內容走 prompt 片段**：`placement: 'state'` 是本輪狀態（保護類，不被裁剪），`tasks` 決定送給哪些任務。
+6. **給 AI 的內容走 prompt 片段**：`placement: 'state'` 是本輪狀態（保護類，不被裁剪），`tasks` 決定送給哪些任務。**會一直累積、要讓 AI 想起的東西**（過去的經過、約定、舊的事實、不在場的人）用 `memory` 掛點（第 16 點、§16），不用 prompt 片段：片段是保護類，越積越多會擠掉別的內容；記憶段由核心統一打分、依預算裝填、去重。
 7. **狀態欄走 status 群組**：介面只負責畫 `text` / `meter` / `tags`，不在元件裡寫規則。
 8. **題材模組不寫世界觀名詞**：具體的地名、店名、平台名、數值表放世界包資料。
 9. 寫在 `modules/common/<id>/`，在 `modules/common/index.ts` 的 `COMMON_MODULES` 登錄；要用它的世界觀在自己的 `modules/index.ts` 加進清單。
@@ -178,6 +178,7 @@ export const bodyModule: GameModule<BodyState> = {
 13. **地點動作的按鈕**（ADR 0013）：`actions: [{ id, label, command, params?, hint?, icon?, order?, at?, when?, blocked? }]`，只能送開放給介面的 L1 指令。規則寫在指令裡（`validate`、`plausibility`），按鈕灰掉的理由由引擎試算；地點專屬的按鈕用 `at: 'listed'`，由世界包在 `LocationDef.actions` 列出。範例：`energyFixture` 的 `test.work`。
 14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
 15. **kernel 要用的能力**（ADR 0017）：kernel 與管線自己要用的東西（目前只有地點的定義 `locationDef`、人物的名稱 `personLabel`）由模組在 `services` 提供，kernel 不寫死模組名稱。一項能力最多一個提供者；目前由核心模組 `core.space`、`core.people` 提供。題材與世界觀模組通常用不到；模組之間仍用查詢、訂閱、後續指令。
+16. **記憶掛點與重要度**（ADR 0010、0022）：`memory: [{ id, tasks?, query?, collect?, filter? }]`。`collect` 回傳 `MemoryItem`（id 穩定、文字寫入後不變、大小在寫入時控制好；`importance` 1–5、`time`、`entities`、`location`、`covers` / `coveredBy`、模組自己的 `reasons`）；`query` 補充回想線索（例：行事曆把快到的行程標題加進 `focus`）；`filter` 在載入前過濾或改寫任何模組的候選（知情過濾、知識解鎖），不分任務。三個都只讀（不能擲骰、送後續指令）。打分、排序、裝填由核心做，模組不自己排。涉及合約、改造、首次經歷、身分曝光的事件在 `EventDef` 寫 `importance: 4`（紀要重要度的下限，02 §2.2.1）。範例：`energyFixture` 的 `memory` 與 `contract_signed`。
 
 ## 5. 換一套世界觀
 
@@ -256,7 +257,7 @@ record_written { record }
 |---|---|---|
 | 介面面板（uiPanels） | 手機 App、模組自己的對話框 | 01 §6、11 |
 
-已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）。店家、組織、職業由各自的模組登記實體種類。
+已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）；記憶掛點（§16，M2-retrieval）。店家、組織、職業由各自的模組登記實體種類。
 
 ## 10. L3 實體的建立與辨識（M1-entities）
 
@@ -361,6 +362,36 @@ record_written { record }
 | `EXTRACT_TEXT_MAX`（200） | `pipeline/extract.ts` | 事實、人物筆記、一句話摘要、重大決定的安全網（原本 40／40／60／60）；E3 與各段的格式說明要求簡短 | 0021 |
 | `NPC_NAME_MAX` 40、`NPC_DESC_MAX` 600、`PLACE_NAME_MAX` 60、`PLACE_DESC_MAX` 400、`TITLE_MAX` 100 | `modules/core/people.ts`、`space.ts`、`calendar.ts` | 名字與描述、行程標題的安全網（原本 20、120、30、80、40）；截斷以字元計 | 0021 |
 | `AMBIENT_MINUTES`（保留） | `pipeline/resolve.ts` | 這一輪的行動沒有推進時間時補 5 分鐘（規則引擎的時間規則） | 0021 |
-| 意圖解析的規則 I7「對照已知的事」 | `prompts/defaults.ts` | 01 §3.4 的「金錢變動超出合理範圍」「意圖與已確定的事實矛盾」改由提示詞判斷，程式不擋（不鎖定）。I6 留給回想線索（M2-retrieval） | 0021 |
+| 意圖解析的規則 I7「對照已知的事」 | `prompts/defaults.ts` | 01 §3.4 的「金錢變動超出合理範圍」「意圖與已確定的事實矛盾」改由提示詞判斷，程式不擋（不鎖定）。I6 是回想線索（§16） | 0021 |
 
-不動的（給人看、給 AI 看的篇幅）：`RECORD_MAX`、`ECHO_MAX`、`REASON_MAX`、`KNOWN_MAX`、`HINT_MAX`、`STATE_FACTS`、狀態欄與 prompt 片段的筆數。
+不動的（給人看、給 AI 看的篇幅）：`RECORD_MAX`、`ECHO_MAX`、`REASON_MAX`、`KNOWN_MAX`、`HINT_MAX`、`STATE_FACTS`（M2 搬到 `modules/core/facts.ts`）、狀態欄與 prompt 片段的筆數。
+
+## 16. 記憶與檢索（M2-retrieval，ADR 0010、0022）
+
+一輪的正文 prompt：狀態區（保護類）＋**記憶**（檢索出來的段，依預算裝填）＋最近正文。記憶的流程：
+
+```
+memoryQuery（在場、被提到的人物，目前地點，回想線索 focus；模組的 query 補線索，補完再找一次被提到的人）
+  → collectMemory（模組的 collect → 被關鍵字觸發的世界知識 → 所有模組的 filter → 同一個 id 只留第一個）
+  → rankMemory（打分、排序；純函式）
+  → packContext（recent 先裝 → memory → recent 回流；covers / coveredBy 去重）
+  → RecallTrace（每個候選的分數、理由、結果，給介面的「檢視」）
+```
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `MemoryItem`、`RecallQuery`、`MemoryHook`、`GameModule.memory`、`EventDef.importance` | `kernel/types.ts` | 記憶段、這一輪的查詢、模組的記憶掛點（§4 第 16 點）。`RecallQuery.names`：id → 名稱，入選理由與檢索紀錄寫名稱 |
+| `Kernel.memoryHooks(task?)`、`eventImportance(type)`、`readOnly(fn)` | `kernel/kernel.ts` | 掛點依載入順序；`query` / `collect` 照 `tasks`（省略時只有 narration），`filter` 不分任務；掛點在只讀的範圍裡呼叫 |
+| `RECALL_WEIGHTS`（0.35 / 0.25 / 0.2 / 0.2）、`RECENCY_HALF_LIFE`（7 個遊戲日）、`ENTITY_SCORES`（在場 1、被提到 0.6、同一個地點 0.4）、`DEFAULT_IMPORTANCE`（2） | `pipeline/memory.ts` | 暫定值，集中在這裡，白箱後調整 |
+| `tokenize`、`rankMemory`、`memoryQuery`、`collectMemory`、`recallMemory`、`memoryUnit`、`recallTrace` | `pipeline/memory.ts` | 相關度：關鍵詞以 IDF 加權（候選集合內算），取「這一段有多少在講現在的場景」與「回想線索有多少在這一段找得到」的大者；`minRelevance` 是下限；`RankOptions.relevance` 可以換掉（之後的向量）。釘選的排最前面（理由「一律帶入」，為什麼釘選由掛點寫在 reasons）。只讀狀態、不擲骰、不讀系統時間，一輪之外也能單獨呼叫（之後的工具呼叫） |
+| 核心模組的記憶掛點 | `modules/core/turn.ts`（`records`，`recordMemory`）、`facts.ts`（`facts`，`STATE_FACTS`）、`people.ts`（`people`，`personProfile`）、`calendar.ts`（`schedule`，只有 query） | 紀要（`coveredBy: turn:n`、蓋掉它文字裡寫到的事實）；狀態區以外的舊事實（`coveredBy: fact:文字`）；被提到、不在場的人物檔案（含還沒登場的世界角色；和狀態區「在場人物」同一個寫法）；24 小時內或進行中的行程標題加進回想線索 |
+| `PackUnit.covers` / `coveredBy` / `kind` / `score`、`PackResult.covered` | `prompts/packer.ts` | 一段載入後把 `covers` 加進「已蓋掉的鍵」；`coveredBy` 任一個已蓋掉 → 跳過、不佔預算、記進 `covered`（id 或文字重複而跳過的也記）。最近正文蓋掉 `turn:n`（`recentUnits`） |
+| `ScoreParts`、`RecallTrace`、`ComposedPrompt.recall` | `prompts/compose.ts` | 檢索紀錄：依排序列出全部候選（被過濾的排最後），狀態 included / covered / budget / filtered；不進事件與存檔。介面讀 `TurnResult.prompts.narration.recall`（`dev/work/M2-recall-ui.md`） |
+| `TurnRecord.importance`、萃取的 `importance` | `core/types.ts`、`pipeline/extract.ts`、`pipeline/bookkeep.ts` | 萃取初判（整數、夾在 1–5，不是數字時省略並警告），沒有給時 2；再取這一輪事件的 `EventDef.importance` 的最大值 |
+| 回想線索：規則 I6、`recall`、`parseRecall`、`RECALL_TEXT_MAX`（100） | `prompts/defaults.ts`、`pipeline/intent.ts`、`pipeline/turn.ts` | 意圖解析順便列出這一輪需要回想的人、事、約定（I6 寫「最多 5 個、每個 20 字以內」；程式只留長度安全網、不限個數，ADR 0019、0021）。寫進 `intent_parsed` 與 `NarrativeBrief.recall`（不寫進判定摘要的文字）；正文的檢索用它當 `focus`，重生成沿用。`PROMPTSET_VERSION` 3：輸出格式還是舊預設的換成有 recall 的新預設 |
+| `INTENT_RECENT`（2）、`BuildOptions.recentMax` / `focus` | `pipeline/intent.ts`、`pipeline/context.ts` | 意圖解析只帶最近 2 輪正文（P-9）；意圖解析的 prompt 仍不帶記憶 |
+
+- 去重（INV-35）：最近正文已經載入的輪次，紀要不載入；紀要載入後，它文字裡寫到的舊事實不再載入；同一個 id 或同一段文字只載入一次。已知的小例外：recent 回流（第三次裝填）載入的較早正文，它的紀要可能已經在記憶裡（裝填順序是 recent → memory → recent 回流）。接受。
+- 判定的事實不重複（P-10 d）：進入場景模式時，這一批的事實已經有提到這個模式的一句（例：模組寫的「和某人開始約會」），`scene_started` 的摘要就不再寫進事實（本輪變化照樣有）；結束的那一句帶理由，照樣寫（`pipeline/resolve.ts`）。
+- 確定性（INV-34）：同一個狀態、同樣的查詢，載入同樣的記憶段與順序；不呼叫任何外部服務。
+- 之後的擴充不擋：向量（`RankOptions.relevance`）、工具呼叫（`recallMemory(s, 'narration', { text: '', focus: [query] })`）、知情過濾（M7 的 `filter`）、章節摘要與實體記憶（`M2-chapter`、`M2-entity` 用同一組掛點）。

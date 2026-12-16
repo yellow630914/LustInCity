@@ -22,6 +22,9 @@ const str = (v: unknown, d: string): string => (typeof v === 'string' ? v : d)
 const POSITIONS: BlockPosition[] = ['system_end', 'user_start', 'user_end']
 /** 第 1 版提示詞組的預設篇幅 */
 const OLD_DEFAULT_LENGTH = { min: 600, max: 1500 }
+/** 第 2 版以前意圖解析的預設輸出格式（沒有回想線索 recall；ADR 0010） */
+const OLD_INTENT_OUTPUT =
+  '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼"}\n沒有指令時 commands 為空陣列；重大行動的話有歧義時，那個指令加上 "ask": true。'
 
 function tasksOf(v: unknown, d: TaskId[]): TaskId[] {
   if (!Array.isArray(v)) return d
@@ -57,6 +60,9 @@ export function loadPromptSet(raw: unknown): PromptSet {
   if (!isRecord(raw)) return base
   const rawTasks = isRecord(raw.tasks) ? raw.tasks : {}
   const tasks = Object.fromEntries(TASK_IDS.map((t) => [t, mergeTask(base.tasks[t], rawTasks[t])])) as Record<TaskId, TaskPrompt>
+  // 第 2 版以前、意圖解析的輸出格式沒改過（還是舊預設）：換成現在的預設（加上回想線索；ADR 0010）。玩家自訂過的照舊
+  const before3 = typeof raw.version !== 'number' || raw.version < 3
+  if (before3 && tasks.intent.outputSpec === OLD_INTENT_OUTPUT) tasks.intent.outputSpec = base.tasks.intent.outputSpec
   const list = (v: unknown) => (Array.isArray(v) ? v.filter(isRecord) : null)
 
   const styles: StyleEntry[] =

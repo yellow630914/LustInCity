@@ -339,6 +339,77 @@ export interface PromptFragment {
   render(ctx: ModuleContext): string | null
 }
 
+// ---- 記憶（02 章 §3、ADR 0010） ----
+
+/**
+ * 記憶的一段（01 章 §10.3、02 章 §3）：裝填的最小單位，大小在寫入時就控制好，裝填時不截斷。
+ * id 穩定、文字寫入後不變（之後要加向量時，用文字雜湊當快取的鍵；ADR 0010）。
+ */
+export interface MemoryItem {
+  /** 例：rec:rec12、fact:3、ent:npc_x、ch:ch1、kn:st17#2；模組自訂的用「模組 id:…」 */
+  id: string
+  /** record / fact / entity / chapter / knowledge，或模組自訂（給檢視與檢索紀錄用） */
+  kind: string
+  text: string
+  /** 1–5（02 章 §2.2.1）；省略時 2 */
+  importance?: number
+  /** 發生的遊戲時間（算新近度）；沒有時間的（世界知識）新近度取 0.5 */
+  time?: GameTime
+  /** 相關的實體 id（人物；之後的組織、物品……） */
+  entities?: string[]
+  /** 發生的地點 id */
+  location?: string
+  /** 一律排在最前面（例：最近 3 章的章節摘要） */
+  pinned?: boolean
+  /** 相關度的下限（例：被關鍵字觸發的世界書） */
+  minRelevance?: number
+  /** 載入後蓋掉的鍵（例：章節摘要蓋掉 'chapter:ch1'；最近正文蓋掉 'turn:12'） */
+  covers?: string[]
+  /** 任一個鍵已經被蓋掉時不載入（02 章 §2.2.2 原則六） */
+  coveredBy?: string[]
+  /** 給檢索紀錄的入選理由（模組可以先寫，例：「進行中的合約」）；打分會再加上自己的理由 */
+  reasons?: string[]
+}
+
+/** 這一輪要想起什麼（02 章 §3.1） */
+export interface RecallQuery {
+  task: TaskId
+  /** 掃描文字：玩家輸入、最近幾段正文、目前地點、判定結果 */
+  text: string
+  /** 回想線索：意圖解析的 recall、模組補充的線索（行程、合約）。短詞，比 text 更聚焦 */
+  focus: string[]
+  turn: number
+  time: GameTime
+  /** 目前地點 id */
+  location: string
+  /** 在場人物 id（presentNpcIds） */
+  present: string[]
+  /** 名字或別名出現在 text 或 focus 裡、但不在場的人物 id */
+  mentioned: string[]
+  /** 人物與地點 id → 名稱（給入選理由與檢索紀錄用，不寫 id）；memoryQuery 會填，沒有時理由寫 id */
+  names?: Record<string, string>
+}
+
+/**
+ * 模組的記憶掛點（02 章 §3）。換世界觀也用得上：任何世界都有「要讓 AI 想起的事」與「誰知道什麼」。
+ * 會一直累積、要讓 AI 想起的東西用這個掛點（打分、裝填、去重由核心統一做），不用 PromptFragment（保護類，不裁剪）。
+ * 三個函式都在「不能擲骰」的範圍裡呼叫，只讀狀態。
+ */
+export interface MemoryHook {
+  id: string
+  /** query 與 collect 送給哪些任務；省略時只有 narration（意圖解析的 prompt 現在不帶記憶）。filter 一律套用 */
+  tasks?: TaskId[]
+  /** 補充查詢（例：行事曆把快到的行程標題加進 focus；之後的合約模組加對方的名字） */
+  query?(ctx: ModuleContext, q: RecallQuery): { focus?: string[] } | null
+  /** 提供候選；打分與裝填由核心統一做 */
+  collect?(ctx: ModuleContext, q: RecallQuery): MemoryItem[]
+  /**
+   * 載入前過濾或改寫（例：12 章的知情過濾、13 章的知識解鎖）：回傳 null 不載入，回傳新物件改寫。
+   * 所有模組的過濾依載入順序套在每一個候選上（包括別的模組與世界知識的），不分任務。M2 只留掛點，知情過濾等 M7。
+   */
+  filter?(ctx: ModuleContext, item: MemoryItem, q: RecallQuery): MemoryItem | null
+}
+
 /** 萃取的分段（ADR 0007）：時空、角色、事件與狀態 */
 export type ExtractionSegmentId = 'scene' | 'people' | 'events'
 
@@ -397,6 +468,11 @@ export interface EventDef {
   undo?(ctx: ModuleContext, e: GameEvent): void
   /** 有 undo 但這一次不能撤銷時回傳 false（例：物品已經被用掉） */
   canUndo?(ctx: ModuleContext, e: GameEvent): boolean
+  /**
+   * 這種事件進回合紀要時，紀要重要度的下限（02 章 §2.2.1：涉及合約、改造、首次經歷、身分曝光的記憶至少為 4）。
+   * 由擁有事件的模組自己寫；省略時不設下限。
+   */
+  importance?: 1 | 2 | 3 | 4 | 5
 }
 
 /** 「本輪狀態變化」面板的一行（01 章 §4.4），由 kernel 從事件日誌整理 */
@@ -564,6 +640,8 @@ export interface GameModule<S = unknown> {
   scenes?: SceneModeDef[]
   /** 提供給 kernel 與管線的能力（ADR 0017）；一項能力只能有一個提供者 */
   services?: Partial<KernelServices>
+  /** 記憶掛點（02 章 §3、ADR 0010）：提供要讓 AI 想起的候選、補充回想線索、過濾 */
+  memory?: MemoryHook[]
 }
 
 /** 一套世界觀：內建的世界包資料 + 要載入的題材模組與世界觀模組（核心模組一律載入）。 */

@@ -54,6 +54,8 @@ export const REMIND_MINUTES_HINT = `提前幾分鐘提醒（可省略，預設 $
 export const TITLE_MAX = 100
 /** 給正文的行程：多久之內開始的 */
 export const NARRATION_WINDOW = 2 * MINUTES_PER_DAY
+/** 記憶檢索的回想線索：24 小時內開始或進行中的行程標題（ADR 0010） */
+export const RECALL_WINDOW = MINUTES_PER_DAY
 /** 給意圖解析與萃取的日期對照：往後幾天 */
 export const LOOKUP_DAYS = 14
 /** 狀態欄：幾天之內、最多幾筆 */
@@ -339,6 +341,19 @@ export const calendarModule: GameModule<CalendarState> = {
           for (const e of list.slice(0, 20)) lines.push(`- ${e.id}：${formatDay(cal, e.start)} ${range(ctx, e)} ${e.title}`)
         }
         return lines.join('\n')
+      },
+    },
+  ],
+  memory: [
+    {
+      // 快到的與進行中的行程標題加進回想線索：和這件事相關的舊紀要（約定的經過、對方）因此會被想起（ADR 0010）
+      id: 'schedule',
+      query(ctx) {
+        const now = ctx.state.time
+        const focus = entriesOf(ctx)
+          .filter((e) => e.end > now && e.start < now + RECALL_WINDOW)
+          .map((e) => e.title)
+        return focus.length ? { focus } : null
       },
     },
   ],

@@ -150,7 +150,8 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
   const answered = uiCommands.filter((c) => c.type === 'answer').map((c) => String(c.params.requestId))
   const intent = skip ? null : await parseIntent(s, input, scanText, opts.signal, answered)
   warnings.push(...(intent?.warnings ?? []))
-  emit(s, 'intent_parsed', { commands: intent?.commands ?? [], summary: intent?.summary ?? '', ...(skip ? { skipped: true } : {}) })
+  const recall = intent?.recall ?? []
+  emit(s, 'intent_parsed', { commands: intent?.commands ?? [], summary: intent?.summary ?? '', ...(recall.length ? { recall } : {}), ...(skip ? { skipped: true } : {}) })
 
   opts.onStage?.('resolve')
   // 介面指令（回答確認請求、地點動作）先判定，再判定意圖解析的指令；在場景模式中時跑模式的每一輪（ADR 0014）
@@ -173,6 +174,8 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
     ...(res.rejected.length ? { rejected: res.rejected } : {}),
     // 這一輪問玩家的事（玩家的話有歧義時才有）：正文停在選擇點，不能寫成已經發生
     ...(s.state.pending.length ? { pending: s.state.pending.map((p) => p.title + (p.summary ? `：${p.summary}` : '')) } : {}),
+    // 回想線索（ADR 0010）：正文的記憶檢索用，不寫進判定摘要的文字；重生成正文沿用
+    ...(recall.length ? { recall } : {}),
   }
   emit(s, 'turn_resolved', { brief })
   // 介面送的指令被拒絕（例：確認請求已經不在）不進「本輪狀態變化」面板，改用警告告訴玩家

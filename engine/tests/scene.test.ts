@@ -54,7 +54,9 @@ describe('進入場景模式：玩家開口才進得去', () => {
     // 先進入模式，再發模組自己的事件
     expect(started[0]!.seq).toBeLessThan(ofType(s, 'date_started')[0]!.seq)
     expect(r.brief.sceneMode).toBe('test_date')
-    expect(r.brief.facts).toEqual(expect.arrayContaining(['開始：約會', `和${npc.name}開始約會`]))
+    // 模組自己寫了「和某人開始約會」：進入模式的那一句不再重複寫進判定的事實（P-10）；本輪變化照樣有
+    expect(r.brief.facts).toContain(`和${npc.name}開始約會`)
+    expect(r.brief.facts).not.toContain('開始：約會')
     expect(r.changes.map((c) => c.text)).toContain('開始：約會')
     // 進入的那一輪不跑模式的回合（回合從下一輪開始）
     expect(round(s)).toBe(0)

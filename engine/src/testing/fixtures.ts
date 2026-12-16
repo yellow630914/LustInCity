@@ -2,7 +2,7 @@
 // engine 的測試與 ui 的 e2e 測試模式共用；不在任何 WorldDefinition 裡，正式遊戲不會載入。
 // 寫新模組時可以照抄：事件定義（摘要、圖示、撤銷）、L1 / L2 指令、驗證與值域的夾值、主角的重大決定（confirm）與拒絕的後果、
 // 判定類的行動（judged：擲骰，萃取不能用）、亂數（擲骰的結果寫進事件 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢、
-// 地點動作的按鈕（actions，ADR 0013）。
+// 地點動作的按鈕（actions，ADR 0013）、記憶掛點與事件的重要度下限（memory、EventDef.importance，ADR 0010）。
 // 另外兩個不在 FIXTURE_MODULES 的範例：事件訂閱與後續指令（scheduleFixture，ADR 0012）、場景模式（sceneFixture，ADR 0014）。
 
 import type { GameModule, ModuleContext } from '../kernel'
@@ -29,6 +29,8 @@ const clamp = (v: number) => Math.max(0, Math.min(100, v))
 export const WORK_MINUTES = 120
 export const WORK_COST = 15
 const energyOf = (ctx: ModuleContext) => ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)!.energy
+/** 精力低於這個值時，記憶掛點提供「精力透支」 */
+export const TIRED_BELOW = 30
 
 export const energyFixture: GameModule<EnergyFixtureState> = {
   id: ENERGY_FIXTURE_ID,
@@ -51,6 +53,8 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
       reduce: (state) => void (slice(state).signed = true),
       summary: () => '簽下測試合約',
       icon: 'scroll',
+      // 涉及合約的紀要重要度至少 4（02 章 §2.2.1）：萃取給得再低，這一輪的紀要也是 4
+      importance: 4,
     },
     contract_declined: {
       reduce: (state) => void (slice(state).declined += 1),
@@ -174,6 +178,15 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
   prompt: [{ id: 'energy', title: '精力', placement: 'state', tasks: ['narration'], render: (ctx) => `精力 ${ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)?.energy}` }],
   extraction: [{ id: 'energy', text: '主角明顯變累或恢復精神時，用 modify_energy 記下' }],
   status: [{ id: 'energy', title: '身體', render: (ctx) => [{ label: '精力', kind: 'meter', value: ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)!.energy, max: 100 }] }],
+  // 記憶掛點（ADR 0010）：會一直累積、要讓 AI 想起的東西用 memory（打分與裝填由核心做），不用 prompt 片段。
+  // 範例：精力透支時提供一段記憶（模組自己寫入選理由）
+  memory: [
+    {
+      id: 'tired',
+      collect: (ctx) =>
+        energyOf(ctx) < TIRED_BELOW ? [{ id: `${ENERGY_FIXTURE_ID}:tired`, kind: 'body', text: '主角最近精力透支，做什麼都提不起勁', importance: 3, reasons: ['身體狀態'] }] : [],
+    },
+  ],
   queries: {
     current: (ctx) => ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)?.energy,
     /** 上一次上班結束的遊戲時間（沒上過班：-1） */

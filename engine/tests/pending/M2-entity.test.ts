@@ -164,7 +164,7 @@ describe('M2-entity：人物事實', () => {
     await runTurn(s, '我去大堂酒吧找阿Ken')
     await runTurn(s, '我回家')
     const { ranked } = recallMemory(s, 'narration', { text: '我想起阿Ken' })
-    const ken = ranked.find((x: { item: { id: string } }) => x.item.id === 'ent:bartender_ken').item
+    const ken = ranked.find((x: { item: { id: string } }) => x.item.id === 'ent:bartender_ken')!.item
     expect(ken.text).toContain('借給主角兩百元，說好月底還')
     expect(ken.text).toContain('老家在海邊的漁村')
     expect(ken.importance).toBe(4)

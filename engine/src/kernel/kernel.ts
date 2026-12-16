@@ -51,6 +51,7 @@ import type {
   EventDef,
   ExtractionHint,
   GameModule,
+  MemoryHook,
   ModuleContext,
   PromptFragment,
   QueryFn,
@@ -192,6 +193,8 @@ export class Kernel {
   private validators: ValidationRule[] = []
   private ticks: TickHandler[] = []
   private fragments: (PromptFragment & { mode?: string })[] = []
+  /** 記憶掛點（ADR 0010），依載入順序 */
+  private memHooks: { moduleId: string; hook: MemoryHook }[] = []
   private hints: ExtractionHint[] = []
   private groups: StatusGroup[] = []
   private kinds = new Map<string, EntityKind>()
@@ -240,6 +243,10 @@ export class Kernel {
         this.tickOwner.set(t, m.id)
       }
       this.fragments.push(...(m.prompt ?? []))
+      for (const hook of m.memory ?? []) {
+        if (this.memHooks.some((h) => h.moduleId === m.id && h.hook.id === hook.id)) throw new KernelError(`記憶掛點「${m.id}.${hook.id}」重複`)
+        this.memHooks.push({ moduleId: m.id, hook })
+      }
       for (const sub of m.subscribe ?? []) for (const type of sub.events) this.subs.set(type, [...(this.subs.get(type) ?? []), { module: m.id, sub }])
       for (const def of m.actions ?? []) {
         const prev = this.actionDefs.find((a) => a.def.id === def.id)
@@ -1016,6 +1023,27 @@ export class Kernel {
 
   extractionHints(): ExtractionHint[] {
     return [...this.hints]
+  }
+
+  /**
+   * 記憶掛點（02 章 §3、ADR 0010），依載入順序。給了 task 時只回傳那個任務的（tasks 省略的只給 narration）；
+   * 不給時回傳全部（過濾一律套用，不分任務）。
+   */
+  memoryHooks(task?: TaskId): { moduleId: string; hook: MemoryHook }[] {
+    return this.memHooks.filter((h) => task === undefined || (h.hook.tasks ?? ['narration']).includes(task))
+  }
+
+  /** 這種事件進回合紀要時，紀要重要度的下限（EventDef.importance）；沒有寫時 undefined */
+  eventImportance(type: string): number | undefined {
+    return this.defs.get(type)?.def.importance
+  }
+
+  /**
+   * 在「只讀」的範圍裡執行 fn（不能擲骰、送後續指令、進出場景模式；ADR 0005）。
+   * 給管線呼叫模組的唯讀掛點用（例：記憶掛點），和 prompt 片段、狀態欄一樣。
+   */
+  readOnly<T>(fn: () => T): T {
+    return this.scoped('read', fn)
   }
 
   status(ctx: ModuleContext): { id: string; title: string; icon?: string; items: StatusItem[] }[] {

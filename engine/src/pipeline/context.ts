@@ -1,16 +1,15 @@
 // 檢索與 context 組裝（01 章 §4 第三步、02 章 §3）：把狀態、記憶、世界書整理成 composePrompt 的輸入。
 
 import type { CharacterTag, NarrativeBrief, TurnRecord } from '../core/types'
+import { personProfile, STATE_FACTS } from '../modules/core'
 import { composePrompt, type ComposedPrompt, type PromptSection } from '../prompts/compose'
 import type { PackUnit } from '../prompts/packer'
 import type { TaskId } from '../prompts/types'
 import { calendarDate, dayPartIndex, formatWorldTime } from '../world/calendar'
 import { selectLore } from '../world/lore'
+import { memoryUnit, recallMemory, recallTrace } from './memory'
 import type { Session } from './session'
 import { locationName, locationOf, moduleCtx, promptVars, sceneLabel } from './session'
-
-/** 狀態裡帶進 prompt 的事實上限：超過的舊事實改由記憶檢索提供 */
-const STATE_FACTS = 20
 
 export function settingSections(s: Session, task: TaskId, scanText: string): PromptSection[] {
   const out: PromptSection[] = []
@@ -54,16 +53,6 @@ export function presentNpcIds(s: Session): string[] {
   return [...ids].filter((id) => s.state.npcs[id] || s.world.characters[id])
 }
 
-function npcProfile(s: Session, id: string): string {
-  const n = s.state.npcs[id]
-  const def = s.world.characters[id]
-  const name = n?.name ?? def?.name ?? id
-  const age = n?.age ?? def?.age
-  const lines = [`${name}（${age} 歲）：${n?.description || def?.description || ''}`]
-  if (n?.notes.length) lines.push(...n.notes.map((x) => `- ${x}`))
-  return lines.join('\n')
-}
-
 export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief): PromptSection[] {
   const st = s.state
   const loc = locationOf(s)
@@ -84,7 +73,8 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief):
   const facts = st.facts.slice(-STATE_FACTS)
   if (facts.length) out.push({ id: 'facts', title: '已知事實', text: facts.map((f) => `- ${f}`).join('\n') })
   const present = presentNpcIds(s)
-  if (present.length) out.push({ id: 'npcs', title: '在場人物', text: present.map((id) => npcProfile(s, id)).join('\n\n') })
+  // 人物檔案和記憶檢索的人物段同一個寫法（core.people）；被提到、不在場的人物由記憶檢索提供
+  if (present.length) out.push({ id: 'npcs', title: '在場人物', text: present.map((id) => personProfile(moduleCtx(s), id)).join('\n\n') })
   // 各模組的狀態片段（身體、金錢、衣著……）
   out.push(...s.kernel.promptFragments(moduleCtx(s), task, 'state'))
   if (brief) out.push({ id: 'brief', title: '判定摘要（引擎已決定，正文必須一致）', text: renderBrief(s, brief) })
@@ -122,49 +112,13 @@ export function renderBrief(s: Session, b: NarrativeBrief, opts: { decisionNote?
   return lines.join('\n')
 }
 
-const tokenize = (t: string) => {
-  // 中文以二字片段比對，英數以詞比對
-  const grams = new Set<string>()
-  const cjk = t.replace(/[^一-鿿]/g, ' ').split(/\s+/)
-  for (const seg of cjk) for (let i = 0; i + 1 < seg.length; i++) grams.add(seg.slice(i, i + 2))
-  for (const w of t.toLowerCase().match(/[a-z0-9]{2,}/g) ?? []) grams.add(w)
-  return grams
-}
-
-/** 記憶檢索：回合紀要依「關鍵詞重疊 + 新近度」打分；觸發的世界書與提到的 NPC 檔案優先。 */
-export function memoryUnits(s: Session, task: TaskId, scanText: string, excludeRecent: number): PackUnit[] {
-  const units: { u: PackUnit; score: number }[] = []
-  for (const e of selectLore(s.world, task, scanText).triggered) {
-    units.push({ u: { id: `lore:${e.id}`, category: 'memory', text: `〈${e.name}〉${e.content}` }, score: 100 - e.order / 1000 })
-  }
-  const present = new Set(presentNpcIds(s))
-  for (const n of Object.values(s.state.npcs)) {
-    if (!present.has(n.id) && scanText.includes(n.name)) {
-      units.push({ u: { id: `npc:${n.id}`, category: 'memory', text: npcProfile(s, n.id) }, score: 50 })
-    }
-  }
-  const q = tokenize(scanText)
-  const records = s.state.records
-  // 最近幾輪的正文已經原文載入，這幾輪的紀要不必重複
-  const cutoff = records.length - excludeRecent
-  records.forEach((r, i) => {
-    if (i >= cutoff) return
-    const g = tokenize(r.text)
-    let hit = 0
-    for (const x of g) if (q.has(x)) hit++
-    const overlap = g.size ? hit / Math.sqrt(g.size) : 0
-    const recency = 1 / (1 + (records.length - i) / 10)
-    units.push({ u: { id: `rec:${r.id}`, category: 'memory', text: r.text }, score: overlap * 2 + recency })
-  })
-  return units.sort((a, b) => b.score - a.score).map((x) => x.u)
-}
-
-/** 最近正文，由新到舊。 */
+/** 最近正文，由新到舊。載入後蓋掉那一輪的紀要（turn:n；ADR 0010） */
 export function recentUnits(s: Session): PackUnit[] {
   return [...s.state.narrative].reverse().map((n) => ({
     id: `nar:${n.versionId}`,
     category: 'recent' as const,
     text: n.playerInput ? `> ${n.playerInput}\n\n${n.body}` : n.body,
+    covers: [`turn:${n.turn}`],
   }))
 }
 
@@ -182,20 +136,29 @@ export interface BuildOptions {
   /** 是否載入記憶與最近正文 */
   withMemory?: boolean
   withRecent?: boolean
+  /** 最近正文最多帶幾輪（省略時全部交給裝填依預算決定） */
+  recentMax?: number
+  /** 回想線索（ADR 0010）；省略時用判定摘要的 recall */
+  focus?: readonly string[]
   extraState?: PromptSection[]
 }
 
 export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
-  const recent = o.withRecent === false ? [] : recentUnits(s)
-  return composePrompt({
+  const recent = o.withRecent === false ? [] : recentUnits(s).slice(0, o.recentMax ?? Infinity)
+  // 記憶檢索（ADR 0010）：掃描文字加上判定結果；回想線索是意圖解析提出的
+  const recall =
+    o.withMemory === false ? null : recallMemory(s, o.task, { text: [o.scanText, ...(o.brief?.facts ?? [])].join('\n'), focus: o.focus ?? o.brief?.recall ?? [] })
+  const prompt = composePrompt({
     task: o.task,
     set: s.prompts,
     vars: promptVars(s),
     setting: settingSections(s, o.task, o.scanText),
     state: [...stateSections(s, o.task, o.brief), ...(o.extraState ?? [])],
-    memory: o.withMemory === false ? [] : memoryUnits(s, o.task, o.scanText, Math.min(recent.length, 3)),
+    memory: recall ? recall.ranked.map(memoryUnit) : [],
     recent,
     input: o.input,
     budget: s.ai.config.contextBudget,
   })
+  if (recall) prompt.recall = recallTrace(recall, prompt.pack)
+  return prompt
 }

@@ -29,7 +29,14 @@ export function resolveCommands(s: Session, cmds: Command[], opts: { ambient?: b
   s.kernel.runTicks(ctx, { from, to: s.state.time }, out)
   // 這一批產生的所有事件（指令、後續、環境時間、tick）
   out.events = s.state.events.filter((e) => e.seq >= firstSeq)
-  // 進出場景模式：和事件摘要同一句，寫進判定的事實（正文與紀要都看得到）
-  for (const e of out.events) if ((e.type === 'scene_started' || e.type === 'scene_ended') && e.summary && !out.facts.includes(e.summary)) out.facts.push(e.summary)
+  // 進出場景模式：和事件摘要同一句，寫進判定的事實（正文與紀要都看得到）。
+  // 進入模式時，模組自己已經寫了提到這個模式的一句（例：「和某人開始約會」）就不再重複（P-10：同一件事寫兩次，紀要與記憶也跟著重複）；
+  // 結束的那一句帶著理由（有人敲門……），照樣寫
+  for (const e of out.events) {
+    if ((e.type !== 'scene_started' && e.type !== 'scene_ended') || !e.summary || out.facts.includes(e.summary)) continue
+    const label = String(e.payload.label ?? '')
+    if (e.type === 'scene_started' && label && out.facts.some((f) => f.includes(label))) continue
+    out.facts.push(e.summary)
+  }
   return out
 }

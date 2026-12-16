@@ -79,6 +79,8 @@ export interface ExtractionData {
   // ---- 事件與狀態 ----
   narrativeLine: string
   facts: string[]
+  /** 這一輪對主角的重要度 1–5（02 章 §2.2.1、ADR 0010）；沒有寫或不是數字時省略（記帳當作 2） */
+  importance?: number
   /** 萃取器提出的指令：交給指令匯流排，只做結構檢查（ADR 0007） */
   commands: Command[]
   /** 正文替主角做的重大決定（玩家沒有下令）：不記錄，標在本輪變化（ADR 0008） */
@@ -164,6 +166,17 @@ function textsOf(v: unknown, label: string, warnings: string[]): string[] {
   const list = listOf(v, label, warnings)
   countBad(list.filter((x) => !absent(x) && !isText(x)).length, label, warnings)
   return list.filter(isText).map(str).filter(Boolean)
+}
+
+/** 重要度（02 章 §2.2.1）：整數、夾在 1–5（結構檢查）；寫成數字字串也收。不是數字 → 警告、當成沒有寫 */
+function importanceOf(v: unknown, warnings: string[]): number | undefined {
+  if (absent(v)) return undefined
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' ? Number(v.trim()) : NaN
+  if (!Number.isFinite(n)) {
+    warnings.push('萃取的重要度不是數字，當作普通')
+    return undefined
+  }
+  return Math.max(1, Math.min(5, Math.round(n)))
 }
 
 /** 文字欄位：不是文字 → 警告、當成沒有寫 */
@@ -320,6 +333,7 @@ export const eventsSegment: ExtractionSegment = {
       // 之後的模組（店家、組織……）登記在這一段的實體名單
       ...knownLines(s, 'events', x.body),
       '"narrativeLine": "這一輪發生了什麼（一句話）"',
+      '"importance": 1–5：這一輪對主角的重要度（1 日常瑣事、2 普通、3 值得記住、4 重大轉折：約定、衝突、第一次、5 改變人生）',
       '"facts": ["正文中新揭露、之後需要記得的事實（每條一句話）"]',
       // 萃取的事實太多又瑣碎（白箱 W1 13 輪記了 58 條）：用提示詞收斂，程式不限條數（ADR 0019）
       'facts 只記之後的劇情或判定用得到的事：約定、承諾、秘密、人物的處境與打算、關係的轉折、錢或東西的去向……。當下的畫面、聲音、氣味與數字的小變化這類瑣碎的感官細節留在正文裡，不寫進 facts；這一輪沒有這樣的事就省略 facts。',
@@ -334,8 +348,10 @@ export const eventsSegment: ExtractionSegment = {
     ].join('\n')
   },
   parse(s, j, warnings) {
+    const importance = importanceOf(j.importance, warnings)
     return {
       narrativeLine: clip(textOf(j.narrativeLine, '一句話摘要', warnings), EXTRACT_TEXT_MAX),
+      ...(importance !== undefined ? { importance } : {}),
       facts: textsOf(j.facts, '事實', warnings).map((f) => clip(f, EXTRACT_TEXT_MAX)),
       commands: objectsOf(j.commands, '指令', warnings, (c) => typeof c.type === 'string' && !!c.type.trim())
         .map((c, i) => ({

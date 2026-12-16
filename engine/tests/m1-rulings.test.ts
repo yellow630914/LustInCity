@@ -60,13 +60,13 @@ describe('P-4：預設的正文篇幅是 1500–2000 字（00 章、01 章 §4.3
       else raw.version = version
       return loadPromptSet(raw)
     }
-    expect(PROMPTSET_VERSION).toBe(2)
+    expect(PROMPTSET_VERSION).toBe(3)
     expect(v1({ min: 600, max: 1500 }).narrationLength).toEqual({ min: 1500, max: 2000 })
     expect(v1({ min: 600, max: 1500 }, undefined).narrationLength).toEqual({ min: 1500, max: 2000 })
     expect(v1({ min: 800, max: 1200 }).narrationLength).toEqual({ min: 800, max: 1200 })
     expect(v1({ min: 600, max: 1500 }, 2).narrationLength).toEqual({ min: 600, max: 1500 })
     // 讀進來之後就是新版：存回去再讀不會再改
-    expect(v1({ min: 600, max: 1500 }).version).toBe(2)
+    expect(v1({ min: 600, max: 1500 }).version).toBe(PROMPTSET_VERSION)
   })
 })
 

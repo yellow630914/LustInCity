@@ -96,7 +96,7 @@ export interface NpcFact {
 ### 6. 文件
 
 - `dev/architecture.md`「記憶與檢索」：人物事實、檔案、取代與合併。
-- `dev/invariants.md`：ADR 0010 的 M2-INV-1（人物事實部分）、M2-INV-3（被取代與被合併的不載入）、M2-INV-4（在場人物檔案）。
+- `dev/invariants.md`：ADR 0010 的 M2-INV-1（人物事實部分）、M2-INV-4（在場人物檔案），接續編號；M2-INV-3 已在 M2-retrieval 寫成 **INV-35**，這張單把「被取代與被合併的事實不載入」加進 INV-35。
 
 ## 驗收測試
 

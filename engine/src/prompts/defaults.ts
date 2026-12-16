@@ -36,7 +36,13 @@ export function defaultPromptSet(): PromptSet {
             on: true,
           },
           // 01 章 §3.4 的「金錢變動超出合理範圍」「意圖與已確定的事實矛盾」改由提示詞判斷，程式不擋（ADR 0021）。
-          // I6 留給回想線索（M2-retrieval）
+          // 回想線索（02 章 §3.1、ADR 0010）：條數與長度的要求寫在這裡，程式只留寬鬆的長度安全網（ADR 0019、0021）
+          {
+            id: 'I6',
+            name: '回想線索',
+            text: '玩家這一輪提到、或要接續的過去的人、事、約定、物品，列在 recall，遊戲會依它們想起相關的舊事：最多 5 個，每個是 20 字以內的短詞（例：「房東」「欠的錢」「上週的飯局」）；沒有就省略 recall。',
+            on: true,
+          },
           {
             id: 'I7',
             name: '對照已知的事',
@@ -45,7 +51,7 @@ export function defaultPromptSet(): PromptSet {
           },
         ],
         outputSpec:
-          '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼"}\n沒有指令時 commands 為空陣列；重大行動的話有歧義時，那個指令加上 "ask": true。',
+          '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼","recall":["需要回想的人、事、約定（可省略）"]}\n沒有指令時 commands 為空陣列；重大行動的話有歧義時，那個指令加上 "ask": true。',
       },
       narration: {
         preamble:

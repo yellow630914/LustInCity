@@ -1,24 +1,25 @@
-// 工單 dev/work/M2-retrieval.md 的驗收測試：記憶檢索（撈候選 → 打分 → 裝填）、回想線索、檢索紀錄（ADR 0010）。
-// 跑法（engine/）：npx vitest run tests/pending/M2-retrieval.test.ts
+// 工單 dev/work/M2-retrieval.md 的驗收測試：記憶檢索（撈候選 → 打分 → 裝填）、回想線索、檢索紀錄（ADR 0010、0022）。
+// 跑法（engine/）：npx vitest run tests/M2-retrieval.test.ts
 //
-// 工單完成前，還不存在的模組與匯出以 @ts-ignore 引入、新欄位以 any 讀取，讓 `npm run typecheck` 不變紅。
-// 工單完成、搬到 tests/ 時，可以把 @ts-ignore 與 any 拿掉（不拿也能過）。
-// 測試裡的 M2-INV-n 是 ADR 0010 暫定的不變式編號，寫進 dev/invariants.md 時一起改成正式編號。
+// 回想線索的條數與長度寫在意圖解析的提示詞（規則 I6），程式只留寬鬆的長度安全網（ADR 0019、0021、0022）。
+// 新欄位有些仍以 any 讀取（工單驗收時寫的；不影響型別檢查）。
 
 import { describe, expect, it } from 'vitest'
-import { MINUTES_PER_DAY } from '../../src/core/types'
-import type { GameModule } from '../../src/kernel/types'
-import { packContext, DEFAULT_SHARES, estimateTokens } from '../../src/prompts/packer'
-import { defaultPromptSet } from '../../src/prompts/defaults'
-import { renderBrief, stateSections } from '../../src/pipeline/context'
-import { emit, type Session } from '../../src/pipeline/session'
-import { regenerateTurn, runTurn, type TurnResult } from '../../src/pipeline/turn'
-import { energyFixture } from '../../src/testing/fixtures'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
-// @ts-ignore 工單完成前還不存在（M2-retrieval：pipeline/memory.ts）
-import { DEFAULT_IMPORTANCE, RECALL_WEIGHTS, RECENCY_HALF_LIFE, ENTITY_SCORES, memoryQuery, memoryUnit, rankMemory, recallMemory } from '../../src/pipeline/memory'
-// @ts-ignore 工單完成前還不存在（STATE_FACTS 從 context.ts 搬到 modules/core/facts.ts）
-import { STATE_FACTS } from '../../src/modules/core/facts'
+import { MINUTES_PER_DAY } from '../src/core/types'
+import type { GameModule } from '../src/kernel/types'
+import { packContext, DEFAULT_SHARES, estimateTokens } from '../src/prompts/packer'
+import { defaultPromptSet } from '../src/prompts/defaults'
+import { renderBrief, stateSections } from '../src/pipeline/context'
+import { emit, type Session } from '../src/pipeline/session'
+import { regenerateTurn, runTurn, type TurnResult } from '../src/pipeline/turn'
+import { ENERGY_FIXTURE_ID, energyFixture, TIRED_BELOW, type EnergyFixtureState } from '../src/testing/fixtures'
+import { Kernel, KernelError } from '../src/kernel/kernel'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { DEFAULT_IMPORTANCE, RECALL_WEIGHTS, RECENCY_HALF_LIFE, ENTITY_SCORES, memoryQuery, memoryUnit, rankMemory, recallMemory, type RankOptions } from '../src/pipeline/memory'
+import { INTENT_RECENT, RECALL_TEXT_MAX } from '../src/pipeline/intent'
+import { STATE_FACTS } from '../src/modules/core/facts'
+import type { MemoryItem, RecallQuery } from '../src/kernel/types'
+import { loadPromptSet } from '../src/prompts/promptset'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const any = (x: unknown) => x as any
@@ -83,7 +84,7 @@ const trace = (r: TurnResult) => any(r.prompts.narration).recall as {
 // ---- 打分（純函式）----
 
 const DAY = MINUTES_PER_DAY
-const Q = (o: Record<string, unknown> = {}) => ({
+const Q = (o: Partial<RecallQuery> = {}): RecallQuery => ({
   task: 'narration',
   text: '',
   focus: [] as string[],
@@ -92,12 +93,14 @@ const Q = (o: Record<string, unknown> = {}) => ({
   location: 'fsic_1f',
   present: ['bartender_ken'],
   mentioned: ['roommate_zhou'],
+  // 入選理由寫名稱（memoryQuery 會填；純函式的測試自己給）
+  names: { bartender_ken: '阿Ken', roommate_zhou: '周以寧', fsic_1f: '大堂' },
   ...o,
 })
-const item = (id: string, o: Record<string, unknown> = {}) => ({ id, kind: 'record', text: '一段普通的紀要', time: 10 * DAY, ...o })
+const item = (id: string, o: Partial<MemoryItem> = {}): MemoryItem => ({ id, kind: 'record', text: '一段普通的紀要', time: 10 * DAY, ...o })
 type Parts = { relevance: number; importance: number; recency: number; entity: number }
 type Ranked = { item: { id: string }; score: number; parts: Parts; reasons: string[] }
-const rank = (items: unknown[], q = Q(), opts?: unknown) => rankMemory(items, q, opts) as Ranked[]
+const rank = (items: MemoryItem[], q = Q(), opts?: RankOptions) => rankMemory(items, q, opts) as Ranked[]
 const ids = (r: Ranked[]) => r.map((x) => x.item.id)
 const byId = (r: Ranked[], id: string) => r.find((x) => x.item.id === id)!
 
@@ -154,6 +157,8 @@ describe('M2-retrieval：打分（rankMemory）', () => {
   it('釘選的排最前面（彼此新的在前），不管分數', () => {
     const r = rank([item('top', { importance: 5, entities: ['bartender_ken'] }), item('p1', { pinned: true, time: 5 * DAY, importance: 1 }), item('p2', { pinned: true, time: 8 * DAY, importance: 1 })])
     expect(ids(r)).toEqual(['p2', 'p1', 'top'])
+    // 釘選的理由是通用的一句；為什麼釘選（例：最近的章節）由提供它的掛點寫在 reasons
+    expect(byId(r, 'p1').reasons).toContain('一律帶入')
   })
 
   it('minRelevance 是相關度的下限（被關鍵字觸發的世界知識）', () => {
@@ -165,13 +170,13 @@ describe('M2-retrieval：打分（rankMemory）', () => {
     const items = [item('x', { text: '完全無關的句子' }), item('y', { text: '阿Ken借錢', entities: ['bartender_ken'] })]
     const q = Q({ text: '阿Ken借錢' })
     for (const x of rank(items, q)) {
-      const want = Object.entries(RECALL_WEIGHTS as Record<string, number>).reduce((a, [k, w]) => a + w * x.parts[k as keyof Parts], 0)
+      const want = Object.entries(RECALL_WEIGHTS).reduce((a, [k, w]) => a + w * x.parts[k as keyof Parts], 0)
       expect(x.score).toBeCloseTo(want)
     }
     const onlyRel = rank(items, q, { weights: { importance: 0, recency: 0, entity: 0, relevance: 1 } })
     for (const x of onlyRel) expect(x.score).toBeCloseTo(x.parts.relevance)
     // 換掉相關度：x 給 1，其他回 undefined 退回關鍵詞
-    const custom = rank(items, q, { relevance: (it: { id: string }) => (it.id === 'x' ? 1 : undefined) })
+    const custom = rank(items, q, { relevance: (it) => (it.id === 'x' ? 1 : undefined) })
     expect(byId(custom, 'x').parts.relevance).toBe(1)
     expect(byId(custom, 'y').parts.relevance).toBeCloseTo(byId(rank(items, q), 'y').parts.relevance)
   })
@@ -187,14 +192,14 @@ describe('M2-retrieval：打分（rankMemory）', () => {
   })
 
   it('memoryUnit：轉成裝填單位（帶 kind、score、covers、coveredBy）', () => {
-    const [r] = rank([item('rec:rec3', { covers: ['fact:x'], coveredBy: ['turn:3'] })])
+    const r = rankMemory([item('rec:rec3', { covers: ['fact:x'], coveredBy: ['turn:3'] })], Q())[0]!
     expect(memoryUnit(r)).toMatchObject({ id: 'rec:rec3', category: 'memory', text: '一段普通的紀要', kind: 'record', covers: ['fact:x'], coveredBy: ['turn:3'] })
     expect(typeof memoryUnit(r).score).toBe('number')
   })
 })
 
 describe('M2-retrieval：裝填的去重（packer 的 covers / coveredBy）', () => {
-  it('被蓋掉的段跳過、不佔預算，記在 covered；recent 先裝，所以最近正文的輪次蓋掉紀要（M2-INV-3）', () => {
+  it('被蓋掉的段跳過、不佔預算，記在 covered；recent 先裝，所以最近正文的輪次蓋掉紀要（INV-35）', () => {
     const memory = [
       { id: 'ch:ch1', category: 'memory', text: '第一章的摘要', covers: ['chapter:ch1'] },
       { id: 'rec:rec2', category: 'memory', text: '第二輪的紀要', coveredBy: ['turn:2', 'chapter:ch1'] },
@@ -210,7 +215,7 @@ describe('M2-retrieval：裝填的去重（packer 的 covers / coveredBy）', ()
 })
 
 describe('M2-retrieval：在一局裡', () => {
-  it('預算夠時最近正文全部載入，紀要都被涵蓋、不重複（M2-INV-3）', async () => {
+  it('預算夠時最近正文全部載入，紀要都被涵蓋、不重複（INV-35）', async () => {
     const { results } = await loanStory(4)
     const last = results.at(-1)!
     expect(memIds(last).filter((id) => id.startsWith('rec:'))).toEqual([])
@@ -404,25 +409,65 @@ describe('M2-retrieval：模組的記憶掛點', () => {
 })
 
 describe('M2-retrieval：意圖解析的回想線索', () => {
-  const RECALL = '{"commands":[],"summary":"問舊事","recall":["阿Ken","  借錢 ",123,"","一二三四五六七八九十一二三四五六七八九十一二三","六","七"]}'
+  /** 超過提示詞要求的長度（20 字）但在安全網內的照收；失控的超長輸出截到安全網 */
+  const LONG = '一二三四五六七八九十一二三四五六七八九十一二三'
+  const RUNAWAY = '雨'.repeat(RECALL_TEXT_MAX + 50)
+  const RECALL = JSON.stringify({
+    commands: [],
+    summary: '問舊事',
+    recall: ['阿Ken', '  借錢 ', 123, '', LONG, '六', '七', '阿Ken', RUNAWAY],
+  })
 
-  it('預設提示詞組：規則 I6（不鎖定）與輸出格式有 recall', () => {
+  it('預設提示詞組：規則 I6（不鎖定、排在 I5 與 I7 之間）寫出條數與長度的要求；輸出格式有 recall', () => {
     const intent = defaultPromptSet().tasks.intent
     const i6 = intent.rules.find((x) => x.id === 'I6')
     expect(i6).toBeDefined()
     expect(i6!.locked).toBeFalsy()
     expect(i6!.text).toContain('recall')
+    // 限制寫在提示詞（ADR 0019、0021）：幾個、多長
+    expect(i6!.text).toContain('最多 5 個')
+    expect(i6!.text).toContain('20 字')
+    const order = intent.rules.map((x) => x.id)
+    expect(order.indexOf('I6')).toBe(order.indexOf('I5') + 1)
+    expect(order.indexOf('I7')).toBe(order.indexOf('I6') + 1)
     expect(intent.outputSpec).toContain('"recall"')
   })
 
-  it('解析：字串、去空白、每個截到 20 字、最多 5 個；寫進判定摘要與 intent_parsed，但不寫進判定摘要的文字', async () => {
+  it('意圖解析實際收到的 prompt 有 I6 與 recall 的輸出格式', async () => {
+    const { session, fake } = testSession({ intent: '{"commands":[]}', narration: '你站在窗邊。', extraction: '{}' })
+    await runTurn(session, '我看著窗外')
+    const call = fake.calls.find((c) => c.task === 'intent')!
+    const i6 = defaultPromptSet().tasks.intent.rules.find((x) => x.id === 'I6')!
+    expect(call.system + call.user).toContain(i6.text)
+    expect(call.system + call.user).toContain('"recall"')
+  })
+
+  it('解析：只取字串、去空白、丟掉空的與重複的；程式不限個數，長度只有寬鬆的安全網；寫進判定摘要與 intent_parsed，但不寫進判定摘要的文字', async () => {
     const { session } = await loanStory(3, { 4: { intent: RECALL, ex: LIBRARY(4) } })
     const r = await runTurn(session, '上次那件事，你還記得嗎？')
-    const want = ['阿Ken', '借錢', '一二三四五六七八九十一二三四五六七八九十', '六', '七']
-    expect(any(r.brief).recall).toEqual(want)
+    const want = ['阿Ken', '借錢', LONG, '六', '七', '雨'.repeat(RECALL_TEXT_MAX)]
+    expect(RECALL_TEXT_MAX).toBeGreaterThanOrEqual(5 * 20)
+    expect(r.brief.recall).toEqual(want)
     const ev = session.state.events.filter((e) => e.type === 'intent_parsed').at(-1)!
     expect(ev.payload.recall).toEqual(want)
     expect(renderBrief(session, r.brief)).not.toContain('借錢')
+    expect(r.warnings.filter((w) => /recall|回想/.test(w))).toEqual([])
+  })
+
+  it('讀舊的提示詞組：第 2 版、意圖解析的輸出格式還是舊預設的換成新預設（有 recall）；玩家改過的照舊', () => {
+    const OLD = '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼"}\n沒有指令時 commands 為空陣列；重大行動的話有歧義時，那個指令加上 "ask": true。'
+    const v2 = (outputSpec: string, version = 2) => {
+      const raw = structuredClone(defaultPromptSet()) as unknown as Record<string, any>
+      raw.version = version
+      raw.tasks.intent.outputSpec = outputSpec
+      raw.tasks.intent.rules = raw.tasks.intent.rules.filter((x: { id: string }) => x.id !== 'I6')
+      return loadPromptSet(raw)
+    }
+    expect(v2(OLD).tasks.intent.outputSpec).toBe(defaultPromptSet().tasks.intent.outputSpec)
+    // 新加的預設規則補進來（mergeRules）
+    expect(v2(OLD).tasks.intent.rules.some((x) => x.id === 'I6')).toBe(true)
+    expect(v2('我自己的輸出格式').tasks.intent.outputSpec).toBe('我自己的輸出格式')
+    expect(v2(OLD, 3).tasks.intent.outputSpec).toBe(OLD)
   })
 
   it('回想線索命中的舊紀要入選，理由寫出命中的線索；線索裡的名字算「被提到」', async () => {
@@ -460,7 +505,7 @@ describe('M2-retrieval：意圖解析的回想線索', () => {
   })
 })
 
-describe('M2-retrieval：確定性與重播（M2-INV-2）', () => {
+describe('M2-retrieval：確定性與重播（INV-34）', () => {
   it('同樣的劇本跑兩次，每一輪載入的記憶一樣；沒有額外的 AI 呼叫', async () => {
     const run = async () => {
       const { session, fake, results } = await loanStory(6)
@@ -480,5 +525,67 @@ describe('M2-retrieval：確定性與重播（M2-INV-2）', () => {
     await regenerateTurn(session)
     expect(coreOf(saveAndLoad(session).state)).toEqual(coreOf(session.state))
     eachBranchReplays(session)
+  })
+})
+
+describe('M2-retrieval：其他（ADR 0022）', () => {
+  it('P-9：意圖解析只帶最近 INTENT_RECENT 輪的正文；正文照預算帶', async () => {
+    expect(INTENT_RECENT).toBe(2)
+    const { results } = await loanStory(4)
+    const last = results.at(-1)!
+    const recent = last.prompts.intent!.pack.recent.map((u) => u.text)
+    expect(recent).toHaveLength(INTENT_RECENT)
+    // 裝填後依時間順序（舊的在前）
+    expect(recent[0]).toContain('（第 2 輪）')
+    expect(recent[1]).toContain('（第 3 輪）')
+    expect(last.prompts.intent!.user).not.toContain('（第 1 輪）')
+    expect(last.prompts.narration.pack.recent.length).toBe(3)
+  })
+
+  it('裝填：文字或 id 相同而跳過的段也記在 covered，不佔預算', () => {
+    const memory = [
+      { id: 'a', category: 'memory', text: '同一句話' },
+      { id: 'b', category: 'memory', text: '同一句話' },
+    ]
+    const r = packContext([], any(memory), [], { budget: 10000, shares: DEFAULT_SHARES })
+    expect(r.memory.map((u) => u.id)).toEqual(['a'])
+    expect(r.covered).toEqual(['b'])
+    expect(r.totalTokens).toBe(estimateTokens('同一句話'))
+  })
+
+  it('世界知識：被關鍵字觸發的條目是記憶的候選（相關度下限 0.5、理由「被關鍵字觸發」）；回想線索也能觸發', () => {
+    const lore = { id: 'harbor', name: '碼頭', category: 'knowledge', keys: ['碼頭'], content: '城東的老碼頭，夜裡有人在那裡交易。', constant: false, enabled: true, order: 100 }
+    const { session } = testSession({}, [], { world: (w) => ({ ...w, lore: [any(lore)] }) })
+    const none = recallMemory(session, 'narration', { text: '我在家' }).ranked.map((x) => x.item.id)
+    expect(none).not.toContain('lore:harbor')
+    const byFocus = recallMemory(session, 'narration', { text: '我在家', focus: ['碼頭'] }).ranked.find((x) => x.item.id === 'lore:harbor')!
+    expect(byFocus.item).toMatchObject({ kind: 'knowledge', text: '〈碼頭〉城東的老碼頭，夜裡有人在那裡交易。', minRelevance: 0.5 })
+    expect(byFocus.parts.relevance).toBeGreaterThanOrEqual(0.5)
+    expect(byFocus.reasons).toContain('被關鍵字觸發')
+  })
+
+  it('energyFixture 的記憶掛點範例：精力透支時提供一段記憶，理由由模組寫', () => {
+    const { session } = testSession({}, [energyFixture])
+    const tired = () => recallMemory(session, 'narration', { text: '' }).ranked.find((x) => x.item.id === `${ENERGY_FIXTURE_ID}:tired`)
+    expect(tired()).toBeUndefined()
+    ;(session.state.modules[ENERGY_FIXTURE_ID] as EnergyFixtureState).energy = TIRED_BELOW - 1
+    expect(tired()!.reasons).toContain('身體狀態')
+  })
+
+  it('kernel：記憶掛點依載入順序；tasks 省略時只給正文；過濾不分任務；同一個模組的掛點 id 重複時拒絕', () => {
+    const mod = (id: string, memory: unknown[]) => ({ id, name: id, tier: 'common', memory }) as unknown as GameModule
+    const k = new Kernel([mod('x.a', [{ id: 'one' }, { id: 'two', tasks: ['intent'] }, { id: 'f', filter: () => null }]), mod('x.b', [{ id: 'one' }])])
+    const ids = (task?: 'narration' | 'intent') => k.memoryHooks(task).map((h) => `${h.moduleId}.${h.hook.id}`)
+    expect(ids('narration')).toEqual(expect.arrayContaining(['x.a.one', 'x.b.one']))
+    expect(ids('narration')).not.toContain('x.a.two')
+    expect(ids('intent')).toEqual(['x.a.two'])
+    expect(ids()).toEqual(expect.arrayContaining(['x.a.one', 'x.a.two', 'x.a.f', 'x.b.one']))
+    expect(() => new Kernel([mod('x.a', [{ id: 'one' }, { id: 'one' }])])).toThrow(KernelError)
+  })
+
+  it('掛點在只讀的範圍裡呼叫：擲骰會丟出錯誤（和 prompt 片段一樣）', () => {
+    const roller = { id: 'x.roll', name: '擲骰', tier: 'common', memory: [{ id: 'r', collect: (ctx: { rng: { int(a: number, b: number): number } }) => [{ id: 'x', kind: 'note', text: String(ctx.rng.int(1, 6)) }] }] } as unknown as GameModule
+    const { session } = testSession({}, [roller])
+    expect(() => recallMemory(session, 'narration', { text: '' })).toThrow()
   })
 })

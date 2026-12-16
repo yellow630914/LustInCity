@@ -9,9 +9,11 @@ export type TaskId = (typeof TASK_IDS)[number]
 
 export const PROMPTSET_FORMAT = 'lic-promptset'
 /**
- * 提示詞組的版本。2：預設篇幅改成 1500–2000 字（P-4、ADR 0019）；讀到第 1 版、篇幅還是舊預設（600–1500）的，改用新的預設
+ * 提示詞組的版本。
+ * - 2：預設篇幅改成 1500–2000 字（P-4、ADR 0019）；讀到第 1 版、篇幅還是舊預設（600–1500）的，改用新的預設
+ * - 3：意圖解析的輸出格式加上回想線索 recall（ADR 0010）；讀到第 2 版以前、輸出格式還是舊預設的，改用新的預設
  */
-export const PROMPTSET_VERSION = 2
+export const PROMPTSET_VERSION = 3
 
 /** 一條規則。locked 的規則是引擎運作的前提（例如「判定結果不可改變」），介面不提供關閉。 */
 export interface RuleEntry {

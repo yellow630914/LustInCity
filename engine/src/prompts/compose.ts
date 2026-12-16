@@ -32,10 +32,54 @@ export interface ComposeInput {
   budget: number
 }
 
+/** 記憶檢索的各項分數（0–1；02 章 §3.2、ADR 0010）：關鍵詞相關度、重要度、新近度、人物與地點 */
+export interface ScoreParts {
+  relevance: number
+  importance: number
+  recency: number
+  entity: number
+}
+
+/**
+ * 檢索紀錄（ADR 0010）：這一個 prompt 的記憶怎麼挑出來的，給介面的「檢視」。只活在這一輪的結果裡，不進事件與存檔。
+ * 文字都是給人看的：人物與地點寫名稱，不寫 id。
+ */
+export interface RecallTrace {
+  query: {
+    /** 回想線索：意圖解析的 recall 加上模組補充的（行程……） */
+    focus: string[]
+    /** 在場的人物（名稱） */
+    present: string[]
+    /** 被提到、不在場的人物（名稱） */
+    mentioned: string[]
+    /** 目前地點（名稱） */
+    location: string
+  }
+  /** 全部候選，依排序（被過濾的排最後） */
+  items: {
+    id: string
+    /** record / fact / entity / chapter / knowledge，或模組自訂 */
+    kind: string
+    /** 段的前 40 字 */
+    preview: string
+    score: number
+    parts: ScoreParts
+    pinned: boolean
+    /** 入選理由（中文短句，例：「在場：〈名字〉」「回想線索：欠的錢」「重要度 4」） */
+    reasons: string[]
+    /** included：載入；covered：已經被最近正文、章節摘要或其他已載入的段涵蓋；budget：預算用完沒載入；filtered：被模組過濾 */
+    status: 'included' | 'covered' | 'budget' | 'filtered'
+    /** filtered 時是哪個掛點（「模組 id.掛點 id」） */
+    by?: string
+  }[]
+}
+
 export interface ComposedPrompt {
   system: string
   user: string
   pack: PackResult
+  /** 檢索紀錄（有載入記憶的 prompt 才有；ADR 0010） */
+  recall?: RecallTrace
 }
 
 const heading = (title: string, text: string) => `【${title}】\n${text.trim()}`

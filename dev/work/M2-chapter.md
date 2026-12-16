@@ -80,9 +80,9 @@ export function chapterDue(state: GameState): { fromTurn: number; toTurn: number
   - 範圍是全部待壓縮的紀要（之前失敗累積的也一起）。
 - **記憶掛點** `chapters`（`tasks` 省略，也就是只給 narration）：
   - 最近 `PINNED_CHAPTERS` 章：`pinned: true`。
-  - 每一章：`{ id: 'ch:<id>', kind: 'chapter', text, importance: 3, time: toTime, entities: characters, covers: ['chapter:<id>'], reasons: pinned ? [] : ['較早的章節'] }`。
+  - 每一章：`{ id: 'ch:<id>', kind: 'chapter', text, importance: 3, time: toTime, entities: characters, covers: ['chapter:<id>'], reasons: pinned ? ['最近的章節'] : ['較早的章節'] }`。（打分對釘選的段只加通用的「一律帶入」，為什麼釘選由這個掛點寫；ADR 0022）
   - 文字：`〈第 a–b 輪的摘要（第 x 天–第 y 天）〉` + 摘要 + 換行 + 每條 keyFact 一行 `- …`。日子用 `formatDay(calendar, time)`。
-- **紀要的去重**（改 `core.turn` 的記憶掛點）：紀要的重要度低於 4、而且 `ctx.query('core.memory.chapterOf', turn)` 有章節時，`coveredBy` 多一個 `'chapter:<章節 id>'`。重要度 4 以上的紀要照樣可以載入（02 §2.2.2 原則六）。
+- **紀要的去重**（改 `core.turn` 的記憶掛點 `records`；M2-retrieval 做好的寫法是 `collect: (ctx) => ctx.state.records.map(recordMemory)`，`recordMemory(r)` 是純函式，在它產生的段上再加）：紀要的重要度低於 4（沒有寫時當 2）、而且 `ctx.query('core.memory.chapterOf', turn)` 有章節時，`coveredBy` 多一個 `'chapter:<章節 id>'`。重要度 4 以上的紀要照樣可以載入（02 §2.2.2 原則六）。
 
 ### 3. 整理記憶的階段（`pipeline/maintain.ts`）
 
@@ -108,7 +108,7 @@ export function chapterPrompt(s: Session, due: NonNullable<ReturnType<typeof cha
 ### 4. 文件
 
 - `dev/architecture.md`「記憶與檢索」：章節摘要、整理記憶的階段、`summarization` 任務。§6 的表加 `maintainMemory`、`TurnStage` 的 `memory`。
-- `dev/invariants.md`：ADR 0010 的 M2-INV-1（章節部分）、M2-INV-3（章節涵蓋）。
+- `dev/invariants.md`：ADR 0010 的 M2-INV-1（章節部分，接續編號）；M2-INV-3 已在 M2-retrieval 寫成 **INV-35**（最近正文的部分），這張單把「被已載入的章節涵蓋、重要度低於 4 的紀要不載入」加進 INV-35。
 - `dev/test-harness.md`：假的 AI 回 `summarization` 的寫法（以 `req.user` 是否含「要壓縮的回合紀要」或「要整理的人物筆記」分辨，後者是 `M2-entity`）。
 
 ## 驗收測試

@@ -179,14 +179,14 @@ describe('M2-chapter：章節在記憶裡', () => {
     expect(items.find((x: { id: string }) => x.id === 'ch:ch1').pinned).toBe(false)
   })
 
-  it('被章節涵蓋、重要度低於 4 的紀要不載入；4 以上的照樣載入（M2-INV-3）', async () => {
+  it('被章節涵蓋、重要度低於 4 的紀要不載入；4 以上的照樣載入（INV-35）', async () => {
     // 正文每輪約 1000 token、預算收緊：最近正文只載入最後兩輪，舊紀要只看章節涵蓋
     const body = (t: number) => `（第 ${t} 輪）` + '雨從傍晚一直下到現在，窗玻璃上的水痕慢慢往下爬。'.repeat(40)
     const { session: s } = story({ minutes: 2880, body })
     const rs = await play(s, 7)
     expect(chapters(s)).toHaveLength(1) // 第 1–5 輪
     const { ranked } = recallMemory(s, 'narration', { text: '' })
-    const rec = (id: string) => ranked.find((x: { item: { id: string } }) => x.item.id === id).item
+    const rec = (id: string) => ranked.find((x: { item: { id: string } }) => x.item.id === id)!.item
     expect(rec('rec:rec1').coveredBy).toContain('chapter:ch1')
     expect(rec('rec:rec2').coveredBy).not.toContain('chapter:ch1')
     expect(rec('rec:rec6').coveredBy).not.toContain('chapter:ch1')

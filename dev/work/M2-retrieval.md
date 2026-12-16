@@ -21,8 +21,17 @@
   - 不做向量、嵌入、工具呼叫（ADR 0010）。打分的「相關度」只經過一個可以替換的函式，預設是關鍵詞。
   - 檢索不用亂數、不用系統時間；不改狀態（檢索是讀取）。
   - 不改 ui（介面的檢視是 `M2-recall-ui`）。
-- 驗收測試：`engine/tests/pending/M2-retrieval.test.ts` 全部通過；原有的 `npm test`、`npm run typecheck` 不變紅。
+- 驗收測試：`engine/tests/pending/M2-retrieval.test.ts` 全部通過；原有的 `npm test`、`npm run typecheck` 不變紅。（已完成，搬到 `engine/tests/M2-retrieval.test.ts`）
 - 完成時回報：改了哪些檔、測試結果、和設計書不一致的地方、權重實測的感想。
+
+> **2026-12-16 實作時的修改（ADR 0022）**——下面的內容以這幾點為準：
+> 1. 回想線索的條數與長度寫在意圖解析的提示詞（規則 I6「最多 5 個，每個是 20 字以內的短詞」），程式不限個數，每個只夾到安全網 `RECALL_TEXT_MAX`（100 字）；模組補充線索的「最多 12 個」拿掉（ADR 0019、0021）。
+> 2. `RecallQuery.names?`（id → 名稱）：入選理由寫名稱，`memoryQuery` 會填。
+> 3. 釘選的理由是通用的「一律帶入」；為什麼釘選由掛點寫在 `reasons`（章節寫「最近的章節」，見 `M2-chapter`）。
+> 4. 掛點的 `tasks` 只管 `query` 與 `collect`；`filter` 不分任務（`Kernel.memoryHooks()` 不給任務時回傳全部）。
+> 5. `collectMemory` 的 `filtered` 多帶被過濾的段（`FilteredMemory.item`）；檢索紀錄裡被過濾的分數記 0。
+> 6. 意圖解析只帶最近 `INTENT_RECENT`（2）輪正文（探針 P-9）；P-10 d（進入場景模式的事實重複）一起處理。
+> 7. `PROMPTSET_VERSION` 3：讀舊的提示詞組時，輸出格式還是舊預設的換成有 recall 的新預設。
 
 ## 名詞
 
@@ -133,7 +142,7 @@ export function rankMemory(items: MemoryItem[], q: RecallQuery, opts?: RankOptio
 - **人物與地點**：段的 `entities` 有在場的 → 1；有被提到的 → 0.6；`location` 等於目前地點 → 0.4；取最大值，都沒有 → 0。
 - **分數** = Σ 權重 × 各項（`weights` 可以覆寫個別權重）。
 - **順序**：`pinned` 的排最前面（彼此依 `time` 新到舊）；其餘依分數高到低；同分依 `time` 新到舊（沒有時間的排後面），再依 id 字典序。同樣的輸入一定得到同樣的順序。
-- **入選理由**（`reasons`，給人看的短句，檢視畫面照樣顯示）：段自己的 `reasons`，加上：`最近的章節`（pinned）、`在場：〈名字〉`、`提到：〈名字〉`、`同一個地點`、`回想線索：〈命中的線索〉`（focus 裡被這一段命中的詞，逗號分開）、`關鍵詞`（relText ≥ 0.15）、`重要度 n`（n ≥ 4）。人物名字用 `locationName` / 人物名稱查，不寫 id。
+- **入選理由**（`reasons`，給人看的短句，檢視畫面照樣顯示）：段自己的 `reasons`，加上：`一律帶入`（pinned；實作改成通用的一句，ADR 0022）、`在場：〈名字〉`、`提到：〈名字〉`、`同一個地點`、`回想線索：〈命中的線索〉`（focus 裡被這一段命中的詞，逗號分開）、`關鍵詞`（relText ≥ 0.15）、`重要度 n`（n ≥ 4）。人物名字用 `locationName` / 人物名稱查，不寫 id。
 
 ### 3. 查詢、收集、檢索（`pipeline/memory.ts`）
 
@@ -144,7 +153,7 @@ export function recallMemory(s: Session, task: TaskId, input: { text: string; fo
 export function memoryUnit(r: RankedMemory): PackUnit
 ```
 
-- `memoryQuery`：`present` = `presentNpcIds(s)`；`focus` = 傳進來的 focus，加上每個模組 `query` 掛點補充的（去重、保持順序、最多 12 個）；`mentioned` = 名字或別名出現在 `text` 或 `focus` 裡、不在場的人物（`state.npcs` 與世界包的角色都算；主角不算）。順序：先用傳進來的 focus 算一次 `mentioned`，把 q 交給各模組的 `query`，補完 focus 之後**再算一次** `mentioned`（行程標題裡的名字也算被提到）。
+- `memoryQuery`：`present` = `presentNpcIds(s)`；`focus` = 傳進來的 focus，加上每個模組 `query` 掛點補充的（去重、保持順序；~~最多 12 個~~ 不限，ADR 0022）；`mentioned` = 名字或別名出現在 `text` 或 `focus` 裡、不在場的人物（`state.npcs` 與世界包的角色都算；主角不算）。順序：先用傳進來的 focus 算一次 `mentioned`，把 q 交給各模組的 `query`，補完 focus 之後**再算一次** `mentioned`（行程標題裡的名字也算被提到）。
 - `collectMemory`：依序跑 `memoryHooks(task)` 的 `collect` → 加上世界知識（這張單先把 `selectLore(...).triggered` 的整條條目做成 `{ id: 'lore:<id>', kind: 'knowledge', text: '〈名稱〉內容', importance: 3, minRelevance: 0.5, reasons: ['被關鍵字觸發'] }`；`M2-knowledge` 會換成片段）→ 依序套用所有 `filter`（回 null 的記在 `filtered`，`hook` 寫「模組 id.掛點 id」）→ 同一個 id 只留第一個、去掉空文字。
 - `memoryUnit`：`{ id, category: 'memory', text, kind, score, covers, coveredBy }`。
 - `buildPrompt`（`context.ts`）：`memory = withMemory === false ? [] : recallMemory(s, task, { text: o.scanText + 判定摘要的 facts, focus: o.focus ?? o.brief?.recall }).ranked.map(memoryUnit)`；`recentUnits` 每一段加 `covers: ['turn:<輪次>']`。刪掉 `memoryUnits`（或只留成呼叫 `recallMemory` 的薄包裝）。
@@ -180,9 +189,9 @@ export function memoryUnit(r: RankedMemory): PackUnit
 不靠工具呼叫，也達到接近「AI 主動查詢」的效果：意圖解析本來就要讀玩家的話，順便列出這一輪需要回想的人、事、約定。
 
 - 預設提示詞組（`defaults.ts`）意圖解析：
-  - 規則 `I6`（不鎖定，玩家可以關）：名稱「回想線索」，內容：「玩家這一輪提到、或要接續的過去的人、事、約定、物品，列在 recall（最多 5 個短詞，例：「阿Ken」「欠的錢」「上週的飯局」）；沒有就省略。」
+  - 規則 `I6`（不鎖定，玩家可以關）：名稱「回想線索」，內容（實作，例子改成世界觀中立的詞）：「玩家這一輪提到、或要接續的過去的人、事、約定、物品，列在 recall，遊戲會依它們想起相關的舊事：最多 5 個，每個是 20 字以內的短詞（例：「房東」「欠的錢」「上週的飯局」）；沒有就省略 recall。」條數與長度的要求只寫在這裡（ADR 0022）。
   - `outputSpec` 改成：`{"commands":[...],"summary":"一句話描述玩家這輪想做什麼","recall":["需要回想的人、事、約定（可省略）"]}`。
-- `parseIntent`：`IntentResult.recall: string[]`——只取字串（其他型別丟掉）、去頭尾空白、空字串丟掉、每個截到 20 字、取前 5 個；不是陣列或沒有時是空陣列。**舊的使用者提示詞組**（自訂了輸出格式、沒有這條規則）不會輸出 recall：一律退化成只用玩家輸入與掃描文字，不出警告。
+- `parseIntent`：`IntentResult.recall: string[]`——只取字串（其他型別丟掉）、去頭尾空白、空字串與重複的丟掉、每個夾到安全網 `RECALL_TEXT_MAX`（100 字）、**不限個數**（ADR 0022；原本寫「截到 20 字、取前 5 個」）；不是陣列或沒有時是空陣列。**舊的使用者提示詞組**（自訂了輸出格式、沒有這條規則）不會輸出 recall：一律退化成只用玩家輸入與掃描文字，不出警告。
 - `intent_parsed` 的 payload 加 `recall`；`NarrativeBrief.recall?: string[]`（有才寫；**不**寫進 `renderBrief` 的文字，判定摘要不顯示它）。
 - 正文的檢索：`focus` = `brief.recall`。重生成正文沿用 `turn_resolved` 的判定摘要，所以回想線索也一樣（不重跑意圖解析）。
 - 意圖解析的 prompt 不帶記憶（現況，`intentPrompt` 是 `withMemory: false`，這張單不改）：回想線索是它從玩家的話、最近正文與狀態提出的。之後要讓意圖解析也帶記憶，只要把 `withMemory` 打開、掛點的 `tasks` 加 `intent`。
