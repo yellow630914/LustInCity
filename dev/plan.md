@@ -50,14 +50,39 @@ M1、M2 做完，核心框架就定型；之後的里程碑只在 `modules/commo
 
 ## M2 記憶
 
-| 工單 | 內容 | 設計書 |
-|---|---|---|
-| M2-entity | 實體記憶：NPC 的筆記整理、重要度、合併 | 02 §2.4 |
-| M2-chapter | 章節摘要：每 N 輪壓縮成一段，寫入事件記憶 | 02 §2.3 |
-| M2-retrieval | 混合打分（關鍵詞、新近度、在場人物、地點）；預留向量檢索的介面 | 02 §3 |
-| M2-knowledge | 世界書知識類條目入庫，依觸發檢索 | 02、附錄 B |
+決定與取捨：`dev/adr/0010-記憶的儲存與向量檢索.md`（使用者 2026-12-16：先不做向量；系統自動檢索為主，意圖解析提出回想線索；工具呼叫之後再說）。記憶的內容都經由事件寫進狀態，分支、Swipe、重播、存讀檔自動一致；檢索是純函式，不用向量。
 
-驗證：50 輪後重遇的 NPC 能正確提起舊事。
+| 工單 | 內容 | 設計書 | 交給 | 前置 |
+|---|---|---|---|---|
+| M2-retrieval | 記憶段與記憶掛點（`GameModule.memory`）；混合打分（關鍵詞 IDF、重要度、新近度、人物與地點）；裝填去重（`covers` / `coveredBy`）；紀要重要度；意圖解析的回想線索（`recall`，舊提示詞組退化）；檢索紀錄（`ComposedPrompt.recall`） | 02 §2.2、§3；01 §4、§10 | architect | M1-entities |
+| M2-recall-ui | 「檢視」顯示每一輪送了哪些記憶、分數、各項分數、入選理由與沒送出的原因 | 02 §3 | ui | M2-retrieval |
+| M2-knowledge | 世界書知識條目切成片段，觸發時只送相關的片段；`audience: narrator`（主角不知道）；換世界觀也能用 | 02 §2.5；附錄 B | architect | M2-retrieval |
+| M2-knowledge-data | 魔都迷途世界書：st28 標 narrator；檢查每條的切法與觸發 | 02 §2.5；附錄 B | data | M2-knowledge |
+| M2-chapter | 新 AI 任務 `summarization`；`core.memory` 章節摘要（15 輪或一個遊戲週）；一輪最後的「整理記憶」階段；最近 3 章釘選；章節涵蓋的紀要去重 | 02 §2.3、§6；01 §9 | architect | M2-retrieval |
+| M2-chapter-ui | 設定的「章節摘要」路由、提示詞與世界書畫面認得新任務、回合紀要的「章節」頁籤、檢視的章節摘要 prompt、e2e 劇本 | 02 §2.3 | ui | M2-chapter（**一起提交**：M2-chapter 會讓 ui build 失敗） |
+| M2-entity | 人物事實（重要度、取代、撤銷、合併）取代 `notes`；人物檔案（重要度最高 8 條）；舊存檔轉換 | 02 §2.4 | architect | M1-entities、M2-retrieval、M2-chapter |
+| M2-entity-ui | 人物對話框改顯示人物事實；形象圖的性格描述 | 02 §2.4 | ui | M2-entity（**一起提交**：M2-entity 會讓 ui build 失敗） |
+| M2-save-store-ui | 存檔從 localStorage 搬到 IndexedDB、舊存檔自動搬家 | 01 §11 | ui | **等使用者同意**（ADR 0010 待決 1） |
+| M2-whitebox | 真 AI 長局白箱（53 輪，`LIC_E2E_LONG=1` 才跑）：重遇阿Ken能不能提起借錢與漁村；錯誤分類報告 | 02 | tester-whitebox | 以上全部 |
+
+順序：M1-entities → M2-retrieval →（M2-recall-ui、M2-knowledge、M2-chapter 可以並行）→ M2-knowledge-data、M2-chapter-ui（和 M2-chapter 一起提交）→ M2-entity + M2-entity-ui（一起提交）→ M2-longplay 驗收 → M2-whitebox。M2-save-store-ui 等使用者同意後隨時可做（在 M2-chapter-ui、M2-entity-ui 之後，免得同時改 `stores/game.ts`）。
+
+驗收測試（`engine/tests/pending/`，工單完成後由總指揮搬到 `engine/tests/`）：
+
+| 測試 | 工單 |
+|---|---|
+| `M2-retrieval.test.ts` | M2-retrieval |
+| `M2-knowledge.test.ts` | M2-knowledge |
+| `M2-knowledge-data.test.ts` | M2-knowledge-data |
+| `M2-chapter.test.ts` | M2-chapter |
+| `M2-entity.test.ts` | M2-entity |
+| `M2-longplay.test.ts` | M2 總驗收（全部 engine 工單完成後） |
+
+ui 工單的 UI 驗收步驟寫成 `ui/tests/e2e/{recall,chapter,people,saves}.spec.ts`（各工單自己寫）；白箱是 `ui/tests/e2e/memory.spec.ts`（`M2-whitebox` 工單裡已附全文）。
+
+驗證：50 輪後重遇的 NPC 能正確提起舊事——
+- 假 AI（`M2-longplay.test.ts`）：第 2 輪向阿Ken借兩百元、聊到漁村，第 4–50 輪在合租房過日子（3 章以上、周以寧的筆記合併過），第 51 輪回大堂酒吧（預算收緊）：在場人物的檔案帶著借錢與漁村，第 2 輪的紀要想得起來，預算守得住；第 52 輪問「上次借的錢」，回想線索命中；重播與存讀檔一致。
+- 真 AI（`M2-whitebox`）：同樣的劇情接真的 AI，看正文會不會自己提起、金額有沒有說對，錯誤分類寫進白箱報告。
 
 ## M3 生活基盤（題材模組）
 

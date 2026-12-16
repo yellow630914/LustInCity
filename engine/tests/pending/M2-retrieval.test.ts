@@ -32,7 +32,8 @@ const ZHOU = { id: 'roommate_zhou', name: '周以寧', role: 'present' }
 /** 每輪約 1000 token 的正文；和紀要沒有共同的詞 */
 const BODY = (t: number) => `（第 ${t} 輪）` + '雨從傍晚一直下到現在，窗玻璃上的水痕慢慢往下爬。'.repeat(40)
 const LOAN = { narrativeLine: '主角向阿Ken借錢兩百元，說好月底還', characters: [KEN], facts: ['主角欠阿Ken兩百元'], importance: 4 }
-const LIBRARY = (t: number) => ({ narrativeLine: `主角在圖書館讀第${t}章`, characters: [], facts: [] })
+/** 圖書館的日常（紀要約 50 token，和借錢、阿Ken沒有共同的詞） */
+const LIBRARY = (t: number) => ({ narrativeLine: `主角在圖書館讀第${t}章，筆記寫滿了整整三頁，操場上有人在跑步`, characters: [], facts: [] })
 
 type Plan = Record<number, { intent?: string; ex?: Record<string, unknown> }>
 
@@ -94,9 +95,11 @@ const Q = (o: Record<string, unknown> = {}) => ({
   ...o,
 })
 const item = (id: string, o: Record<string, unknown> = {}) => ({ id, kind: 'record', text: '一段普通的紀要', time: 10 * DAY, ...o })
-const rank = (items: unknown[], q = Q(), opts?: unknown) => rankMemory(items, q, opts) as { item: { id: string }; score: number; parts: Record<string, number>; reasons: string[] }[]
-const ids = (r: { item: { id: string } }[]) => r.map((x) => x.item.id)
-const byId = (r: { item: { id: string } }[], id: string) => r.find((x) => x.item.id === id)!
+type Parts = { relevance: number; importance: number; recency: number; entity: number }
+type Ranked = { item: { id: string }; score: number; parts: Parts; reasons: string[] }
+const rank = (items: unknown[], q = Q(), opts?: unknown) => rankMemory(items, q, opts) as Ranked[]
+const ids = (r: Ranked[]) => r.map((x) => x.item.id)
+const byId = (r: Ranked[], id: string) => r.find((x) => x.item.id === id)!
 
 describe('M2-retrieval：打分（rankMemory）', () => {
   it('常數照工單（暫定值集中在一處）', () => {
@@ -162,15 +165,15 @@ describe('M2-retrieval：打分（rankMemory）', () => {
     const items = [item('x', { text: '完全無關的句子' }), item('y', { text: '阿Ken借錢', entities: ['bartender_ken'] })]
     const q = Q({ text: '阿Ken借錢' })
     for (const x of rank(items, q)) {
-      const want = Object.entries(RECALL_WEIGHTS as Record<string, number>).reduce((a, [k, w]) => a + w * x.parts[k]!, 0)
+      const want = Object.entries(RECALL_WEIGHTS as Record<string, number>).reduce((a, [k, w]) => a + w * x.parts[k as keyof Parts], 0)
       expect(x.score).toBeCloseTo(want)
     }
     const onlyRel = rank(items, q, { weights: { importance: 0, recency: 0, entity: 0, relevance: 1 } })
-    for (const x of onlyRel) expect(x.score).toBeCloseTo(x.parts.relevance!)
+    for (const x of onlyRel) expect(x.score).toBeCloseTo(x.parts.relevance)
     // 換掉相關度：x 給 1，其他回 undefined 退回關鍵詞
     const custom = rank(items, q, { relevance: (it: { id: string }) => (it.id === 'x' ? 1 : undefined) })
     expect(byId(custom, 'x').parts.relevance).toBe(1)
-    expect(byId(custom, 'y').parts.relevance).toBeCloseTo(byId(rank(items, q), 'y').parts.relevance!)
+    expect(byId(custom, 'y').parts.relevance).toBeCloseTo(byId(rank(items, q), 'y').parts.relevance)
   })
 
   it('確定性：同樣的輸入、不同的順序，結果一樣；同分依時間新到舊、再依 id', () => {
@@ -370,13 +373,14 @@ describe('M2-retrieval：模組的記憶掛點', () => {
         collect: () => [{ id: 'test.memory:key', kind: 'note', text: '主角在祕密基地藏了一把鑰匙', importance: 5, reasons: ['測試掛點'] }],
         filter: (_ctx: unknown, it: { kind: string; text: string }) => (it.kind === 'record' && it.text.includes('不該想起') ? null : it),
       },
-      { id: 'both', collect: () => [{ id: 'test.memory:both', kind: 'note', text: '預設送給正文與意圖解析' }] },
+      { id: 'default', collect: () => [{ id: 'test.memory:default', kind: 'note', text: '省略 tasks 時只給正文' }] },
+      { id: 'intent', tasks: ['intent'], collect: () => [{ id: 'test.memory:intent', kind: 'note', text: '只給意圖解析' }] },
     ],
   } as unknown as GameModule
 
   it('collect 提供候選、query 補充回想線索、filter 擋掉候選（記在檢索紀錄）、tasks 限制任務', async () => {
     const { session } = playSession({ 1: { ex: { narrativeLine: '這件事不該想起', importance: 5 } } }, [probe])
-    // 預算很小，讓第 1 輪的正文不在最近正文裡也沒關係：被擋掉的紀要不管怎樣都不載入
+    // 被擋掉的紀要不管有沒有被最近正文涵蓋都不載入，檢索紀錄標 filtered
     await runTurn(session, '聊天')
     const r = await runTurn(session, '我想起一些事')
     const t = trace(r)
@@ -387,11 +391,15 @@ describe('M2-retrieval：模組的記憶掛點', () => {
     expect(filtered.status).toBe('filtered')
     expect(filtered.by).toBe('test.memory.notes')
     expect(t.items.at(-1)!.status).toBe('filtered') // 被過濾的排最後
-    // tasks：notes 只給正文；省略 tasks 的給正文與意圖解析
-    const intentMem = r.prompts.intent!.pack.memory.map((u) => u.id)
-    expect(intentMem).not.toContain('test.memory:key')
-    expect(intentMem).toContain('test.memory:both')
-    expect(memIds(r)).toContain('test.memory:both')
+    // tasks：省略時只給正文；寫了 intent 的只給意圖解析（意圖解析的 prompt 現在不帶記憶，直接用 recallMemory 驗）
+    expect(memIds(r)).toContain('test.memory:default')
+    expect(memIds(r)).not.toContain('test.memory:intent')
+    const forIntent = recallMemory(session, 'intent', { text: '' }).ranked.map((x: { item: { id: string } }) => x.item.id)
+    expect(forIntent).toContain('test.memory:intent')
+    expect(forIntent).not.toContain('test.memory:key')
+    expect(forIntent).not.toContain('test.memory:default')
+    // 意圖解析的 prompt 不帶記憶（現況不變）
+    expect(r.prompts.intent!.pack.memory).toEqual([])
   })
 })
 
@@ -427,7 +435,7 @@ describe('M2-retrieval：意圖解析的回想線索', () => {
     const rec1 = t.items.find((x) => x.id === 'rec:rec1')!
     expect(rec1.status).toBe('included')
     expect(rec1.reasons.find((x) => x.startsWith('回想線索'))).toMatch(/阿Ken.*借錢|借錢.*阿Ken/)
-    expect(memIds(r)[0] === 'rec:rec1' || memIds(r).indexOf('rec:rec1') < memIds(r).findIndex((id) => id.startsWith('rec:') && id !== 'rec:rec1') || memIds(r).filter((id) => id.startsWith('rec:')).length === 1).toBe(true)
+    expect(memIds(r).filter((id) => id.startsWith('rec:'))[0]).toBe('rec:rec1')
   })
 
   it('舊的使用者提示詞組（沒有 I6、輸出格式沒有 recall）：退化成只用玩家輸入，不出警告', async () => {
