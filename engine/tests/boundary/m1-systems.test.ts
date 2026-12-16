@@ -12,7 +12,7 @@
 // 每一節：邊界值（下限、下限−1、上限、上限+1、零、空、極大）＋性質測試（隨機輸入下不變式成立）。
 // 找到的問題用 it.fails 標出（期望的行為寫在測試裡，修好之後 it.fails 會變紅，改回 it），報告在
 // dev/reviews/2026-12-16-M1-boundary.md 與 dev/bugs/2026-12-16-BND-6～9.md。
-// BND-6～8 在 M1 收尾修正批修好、已改回 it（ADR 0018）；BND-9 等使用者決定規則，仍是 it.fails。
+// BND-6～8 在 M1 收尾修正批修好、已改回 it（ADR 0018）；BND-9 照使用者的裁決修好、已改回 it（ADR 0019）。
 
 import { describe, expect, it } from 'vitest'
 import type { GameState } from '../../src/core/state'
@@ -997,10 +997,11 @@ describe('S7b 實體的辨識：名字的寫法變體、別名、同名（INV-23
     expect(Object.values(s.state.npcs).filter((n) => n.origin === 'narrative')).toEqual([])
   })
 
-  it.fails('BND-9：名單上別人的稱呼（別名「小周」）不應變成主角的稱呼；現在會變，之後正文寫「小周」都被認成主角', async () => {
+  it('BND-9：名單上別人的稱呼（別名「小周」）不會變成主角的稱呼（警告）；之後正文寫「小周」認得是周以寧（ADR 0019）', async () => {
     const { s, ai } = scriptedSession()
     ai.extraction = j({ characters: [{ id: 'pc', aliases: ['小周'] }] })
-    await runTurn(s, '萃取誤把周以寧的稱呼記到主角身上')
+    const r1 = await runTurn(s, '萃取誤把周以寧的稱呼記到主角身上')
+    expect(r1.warnings).toContain('「小周」是周以寧的稱呼，沒有記成林夏的稱呼')
     ai.extraction = j({ characters: [{ name: '小周', role: 'present' }] })
     const r = await runTurn(s, '小周回來了')
     expect(s.state.protagonist.aliases ?? []).not.toContain('小周')
@@ -1480,7 +1481,7 @@ describe('S12 對抗性的 AI 回應', () => {
     for (const f of s.state.facts) expect(f.length).toBeLessThanOrEqual(40)
   })
 
-  it('萃取：300 條事實（含重複）→ 重複的只記一次；本輪變化與紀要不炸（目前沒有條數上限，見報告）', async () => {
+  it('萃取：300 條事實（含重複）→ 重複的只記一次；本輪變化與紀要不炸（條數不設上限：使用者裁決，ADR 0019）', async () => {
     const { s, ai } = scriptedSession()
     ai.extraction = j({ facts: Array.from({ length: 300 }, (_, i) => `事實${i % 100}`) })
     const r = await runTurn(s, '回想')
@@ -1498,7 +1499,7 @@ describe('S12 對抗性的 AI 回應', () => {
     expect(s.state.time - t0).toBe(10)
   })
 
-  it('意圖解析：一輪送 50 個 wait 720 → 每一個各自夾在上限，合計推進 50×720 分鐘（上限是「一次等待」，一輪的合計目前沒有上限，見報告）', async () => {
+  it('意圖解析：一輪送 50 個 wait 720 → 每一個各自夾在上限，合計推進 50×720 分鐘（一輪的合計不設上限：使用者裁決，ADR 0019）', async () => {
     const { s, ai } = scriptedSession()
     ai.intent = j({ commands: Array.from({ length: 50 }, () => ({ type: 'wait', params: { minutes: 9999 } })) })
     const t0 = s.state.time

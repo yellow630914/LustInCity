@@ -106,6 +106,20 @@ export interface CalendarDef {
   format?: string
 }
 
+/**
+ * 一天裡的時段（04 章 §5；ADR 0020）：從 start 開始，到下一個時段的 start 為止（最後一個跨過午夜接回第一個）。
+ * 世界包的 base 包可以自己定（dayParts）；省略時用框架的預設（world/calendar.ts 的 DEFAULT_DAY_PARTS，04 章 §5 的五個時段）。
+ * 框架目前用它決定世界包角色什麼時候回到常駐地點（pipeline/context.ts 的 presentNpcIds）；之後樓層營業、偶遇也照它。
+ */
+export interface DayPartDef {
+  /** 給程式用的 id，例 "day"（04 章 §5 的 DayPhase） */
+  id: string
+  /** 給人看的名稱，例「白天」 */
+  name: string
+  /** 開始的時刻「HH:MM」 */
+  start: string
+}
+
 export interface WorldMeta {
   id: string
   name: string
@@ -135,6 +149,8 @@ export interface WorldPack {
   start?: StartDef
   /** 曆法（只有 base 包的有效）；省略時只用「第 N 天」 */
   calendar?: CalendarDef
+  /** 一天裡的時段（只有 base 包的有效）；省略時用框架的預設（ADR 0020） */
+  dayParts?: DayPartDef[]
   /** 世界書匯入時的地名替換表（D14），例：{ "上海": "滬海市" } */
   nameMap?: Record<string, string>
   /** 世界書的掃描深度：往回看幾段正文找關鍵字 */
@@ -151,5 +167,7 @@ export interface World {
   start?: StartDef
   /** 曆法；省略時只用「第 N 天」 */
   calendar?: CalendarDef
+  /** 一天裡的時段；省略時用框架的預設（DEFAULT_DAY_PARTS，ADR 0020） */
+  dayParts?: DayPartDef[]
   scanDepth: number
 }

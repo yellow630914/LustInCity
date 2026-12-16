@@ -11,7 +11,8 @@ export function defaultPromptSet(): PromptSet {
     name: '預設',
     language: '繁體中文',
     perspective: '第二人稱（你）',
-    narrationLength: { min: 600, max: 1500 },
+    // 00 章、01 章 §4.3、14 章：正文 1500–2000 字（P-4，使用者 2026-12-16 確認）。場景模式自己的篇幅由模組給（ADR 0014）
+    narrationLength: { min: 1500, max: 2000 },
     tasks: {
       intent: {
         preamble:

@@ -4,12 +4,13 @@
 import { checkAge } from '../core/validate'
 import type { TaskId } from '../prompts/types'
 import { TASK_IDS } from '../prompts/types'
-import { calendarProblems } from './calendar'
+import { calendarProblems, dayPartProblems } from './calendar'
 import {
   WORLD_PACK_FORMAT,
   WORLD_PACK_VERSION,
   type CalendarDef,
   type CharacterDef,
+  type DayPartDef,
   type LocationDef,
   type LoreCategory,
   type LoreEntry,
@@ -118,6 +119,21 @@ function sanitizeCalendar(v: Record<string, unknown>, problems: PackProblem[]): 
   return def
 }
 
+/** 一天裡的時段（ADR 0020）：結構不對時不採用（用框架的預設時段） */
+function sanitizeDayParts(v: unknown[], problems: PackProblem[]): DayPartDef[] | undefined {
+  const parts: DayPartDef[] = v.filter(isRecord).map((p, i) => {
+    const start = str(p.start)
+    const id = str(p.id, str(p.name, `part${i + 1}`))
+    return { id, name: str(p.name, id), start }
+  })
+  const bad = [...(parts.length < v.length ? ['有不是物件的時段'] : []), ...dayPartProblems(parts)]
+  if (bad.length) {
+    problems.push({ where: 'dayParts', message: `${bad.join('；')}，時段已略過（用預設的時段）` })
+    return undefined
+  }
+  return parts
+}
+
 /** 把任意 JSON 清成世界包。回傳清過的包與問題清單（給世界編輯器顯示）。 */
 export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: PackProblem[] } {
   const problems: PackProblem[] = []
@@ -153,6 +169,10 @@ export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: Pa
     const cal = sanitizeCalendar(r.calendar, problems)
     if (cal) pack.calendar = cal
   }
+  if (Array.isArray(r.dayParts)) {
+    const parts = sanitizeDayParts(r.dayParts, problems)
+    if (parts) pack.dayParts = parts
+  }
   if (isRecord(r.start) && isRecord(r.start.protagonist)) {
     const p = r.start.protagonist
     const age = checkAge(p.age)
@@ -176,7 +196,7 @@ function byId<T extends { id: string }>(lists: T[][]): Record<string, T> {
 
 /**
  * 依序疊加世界包：後面的包以 id 覆蓋前面的同名條目、地點與角色。
- * meta、setting、start、calendar、scanDepth 取最後一個 base 包的值（沒有 base 包時取第一個包）。
+ * meta、setting、start、calendar、dayParts、scanDepth 取最後一個 base 包的值（沒有 base 包時取第一個包）。
  */
 export function mergePacks(packs: WorldPack[]): World {
   if (!packs.length) throw new Error('至少需要一個世界包')
@@ -191,6 +211,7 @@ export function mergePacks(packs: WorldPack[]): World {
     characters: byId(packs.map((p) => p.characters)),
     start: base.start,
     ...(base.calendar ? { calendar: base.calendar } : {}),
+    ...(base.dayParts ? { dayParts: base.dayParts } : {}),
     scanDepth: base.scanDepth ?? 4,
   }
 }

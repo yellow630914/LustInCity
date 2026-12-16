@@ -55,10 +55,18 @@ function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
   const known = (id: string | undefined): id is string => !!id && (!!s.state.npcs[id] || !!s.world.characters[id])
   let n = 0
   for (const m of ex.characters) {
-    // 主角：只記下正文對主角用的新稱呼（aliases；別人的名字不算）。和主角同名的另一個人要標 new
+    // 主角：只記下正文對主角用的新稱呼（aliases）。和主角同名的另一個人要標 new。
+    // 名單上的人（世界包還沒登場的也算）的名字或稱呼屬於那個人，不記成主角的稱呼，警告（BND-9、ADR 0019）：
+    // 記了之後正文每次寫那個稱呼都會被認成主角
     if (m.id === PROTAGONIST_ID || (!known(m.id) && !m.isNew && isProtagonist(ctx, m.name))) {
       const pc = s.state.protagonist
-      const names = m.aliases.filter((a) => !ctx.entities.find('npc', a).some((e) => sameName(e.name, a)))
+      const names: string[] = []
+      for (const a of m.aliases) {
+        // 已經是主角的名字或稱呼：沒有要記的（tidyAliases 也會去掉）
+        const owners = isProtagonist(ctx, a) ? [] : ctx.entities.find('npc', a)
+        if (!owners.length) names.push(a)
+        else out.warnings.push(`「${echo(a)}」是${owners.map((e) => e.name).join('、')}的${owners.some((e) => sameName(e.name, a)) ? '名字' : '稱呼'}，沒有記成${pc.name}的稱呼`)
+      }
       for (const alias of tidyAliases(names, NPC_NAME_MAX, [pc.name], pc.aliases ?? [])) emit(s, 'pc_alias_added', { alias })
       continue
     }

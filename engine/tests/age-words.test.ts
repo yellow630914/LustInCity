@@ -123,6 +123,13 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
       expect(r1.prompts.extraction!.user).toContain(seg)
       expect(r3.extractionPrompts!.some((p) => p.user.includes(seg))).toBe(true)
     }
+    // M1 裁決批的新提示句（ADR 0019）：主角的稱呼（BND-9）、事實只記之後用得到的（合成與拆開都掃到）
+    for (const line of ['主角的 aliases 只放正文用來叫主角的稱呼', 'facts 只記之後的劇情或判定用得到的事']) {
+      expect(r1.prompts.extraction!.user).toContain(line)
+      expect(r3.extractionPrompts!.some((p) => p.user.includes(line))).toBe(true)
+    }
+    // 正文的篇幅（P-4）
+    expect(r1.prompts.narration.system).toContain('正文約 1500–2000 字')
 
     // 每一個送給 AI 的請求
     const tasks = new Set(fake.calls.map((c) => c.task))

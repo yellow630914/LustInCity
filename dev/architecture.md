@@ -155,6 +155,7 @@ export const bodyModule: GameModule<BodyState> = {
    - **結構檢查**（`validate`、一般的驗證規則）：所有來源都跑。格式、對象存在、數值夾在範圍內。回傳 `reject` / `clamp`（附 `fixed`）/ `ask_player`。
    - **合理性檢查**（`plausibility`、驗證規則標 `plausibility: true`）：只在寫正文之前跑（意圖解析、介面），萃取略過。門禁、時段、「一次最多等 12 小時」這類規則寫在這裡。
    - **判定類的行動**（`judged: true`）：結果在寫正文之前由引擎決定（擲骰、花多久）。萃取不能用；萃取送來時用 `recordAs` 改成照正文記錄的指令（例：`move` → `arrive`、`wait` → `advance_time`），沒有 `recordAs` 就拒絕。
+   - **AI 輸出的限制寫在提示詞，不寫成程式**（使用者 2026-12-16，ADR 0019）：意圖解析與萃取都一樣。程式只做結構檢查——格式與型別、對象存在、年齡 ≥ 18、數字溢位（`GAME_TIME_MAX`）、資料的一致（時間不倒退、同一個名字不同時指兩個人、同一件事不重複記）——不設故事上的數量、範圍、長度上限。數值夾在欄位本身的值域內（精力 0–100）是結構；一次變化的幅度（一次最多 ±30）、合理的長短（一次最多等 12 小時）是故事上的判斷。要 AI 少寫、寫短、寫在範圍內，寫進提示詞（預設提示詞組的規則、指令的參數說明、萃取各段的說明）。新加程式上的限制時，ADR 要寫明它屬於哪一種結構檢查。本節開頭範例的 `modify_energy`（一次 ±30）與上面「合理性檢查」一行的「一次最多等 12 小時」是現狀，等使用者裁決（ADR 0019 的盤點）。
    - `reason` 是給人看的句子（會進正文的 prompt 與變化面板），不寫指令 id、來源名稱、英文欄位名。
    - 和年齡有關的理由只用正面寫法（「要 18 歲以上」），不寫反面字眼（16 章 §1.2、INV-9）。`checkAge(...).reason` 已經是正面寫法，可以直接當拒絕理由。
    - `resolve` 進行到一半才被拒絕（萃取的指令擲骰、`SceneError`）時，kernel 退回這個指令已經造成的一切，只留下被拒絕的一行（ADR 0016、INV-29）。
@@ -324,3 +325,20 @@ record_written { record }
 | 同一個重大決定 | `pipeline/bookkeep.ts` | `majorDecisions` 和這一輪已經標過的決定有共同的詞時不再標 | 0008、0018 |
 
 介面的工單：`dev/work/M1-fixes-ui.md`（兩個 e2e 測試的期望文字）。
+
+## 14. M1 裁決批（ADR 0019、0020）
+
+原則：AI 輸出（意圖解析、萃取）的故事性限制寫在提示詞，程式只做結構檢查（§4 第 3 點、ADR 0019）。
+
+| 東西 | 檔案 | 說明 | ADR |
+|---|---|---|---|
+| `narrationLength` 1500–2000、`PROMPTSET_VERSION` 2 | `prompts/defaults.ts`、`prompts/types.ts`、`prompts/promptset.ts` | 預設正文篇幅回到設計書（P-4）；讀到第 1 版、篇幅還是舊預設 600–1500 的換成新預設，玩家改過的不動。場景模式的篇幅不變 | 0019 |
+| 主角的稱呼 | `pipeline/bookkeep.ts` 的 `recordPeople`、`pipeline/extract.ts` 的角色一段 | 名單上任何人（含世界包還沒登場的角色）的名字或稱呼不記成主角的稱呼，警告（BND-9）；角色一段補一句正面說明 | 0019 |
+| 事實的提示 | `pipeline/extract.ts` 的事件與狀態一段 | 只記之後的劇情或判定用得到的事，瑣碎的感官細節留在正文；不限條數 | 0019 |
+| `DayPartDef`、`WorldPack.dayParts`、`World.dayParts` | `world/types.ts`、`world/pack.ts` | 一天裡的時段；base 包可以自己定，寫錯時列出問題、用預設 | 0020 |
+| `DEFAULT_DAY_PARTS`、`dayPartIndex`、`dayPartOf`、`dayPartProblems` | `world/calendar.ts`（kernel 公開入口也有前三個） | 預設是 04 章 §5 的五個時段；編號只比大小，相同就是同一個時段（跨午夜的時段前後兩天算同一個） | 0020 |
+| `presentNpcIds` | `pipeline/context.ts` | 場景參與者 ∪ 上一筆紀要在這裡的 present ∪ 世界包角色在常駐地點（同一個時段以萃取最後一次記錄她的紀要為準，下一個時段回到常駐地點）。判定摘要、正文與意圖解析的在場人物、記憶檢索、介面狀態欄共用（WB-3） | 0020 |
+
+不設限制（使用者裁決）：新人物的年齡上限、一輪的等待合計、萃取的條數、8 位數的 day（ADR 0019 第 5 點、INV-33）。
+
+介面的工單：`dev/work/M1-rulings-ui.md`（白箱 WB-3 拿掉 `test.fail`、白箱腳本的期望在場改成新規則）。

@@ -1,10 +1,10 @@
 // 檢索與 context 組裝（01 章 §4 第三步、02 章 §3）：把狀態、記憶、世界書整理成 composePrompt 的輸入。
 
-import type { NarrativeBrief } from '../core/types'
+import type { CharacterTag, NarrativeBrief, TurnRecord } from '../core/types'
 import { composePrompt, type ComposedPrompt, type PromptSection } from '../prompts/compose'
 import type { PackUnit } from '../prompts/packer'
 import type { TaskId } from '../prompts/types'
-import { calendarDate, formatWorldTime } from '../world/calendar'
+import { calendarDate, dayPartIndex, formatWorldTime } from '../world/calendar'
 import { selectLore } from '../world/lore'
 import type { Session } from './session'
 import { locationName, locationOf, moduleCtx, promptVars, sceneLabel } from './session'
@@ -20,12 +20,37 @@ export function settingSections(s: Session, task: TaskId, scanText: string): Pro
   return out
 }
 
-/** 在場的 NPC：進行中的場景模式的參與者、上一筆紀要標為在場的角色，加上世界設定中位於目前地點的角色。 */
+/** 最近一筆把這個人放進人物標籤的紀要（任何 role），由新到舊找 */
+function lastTagged(records: readonly TurnRecord[], id: string): { record: TurnRecord; tag: CharacterTag } | undefined {
+  for (let i = records.length - 1; i >= 0; i--) {
+    const tag = records[i]!.characters.find((c) => c.id === id)
+    if (tag) return { record: records[i]!, tag }
+  }
+  return undefined
+}
+
+/**
+ * 在場的 NPC（判定摘要的 participants、正文與意圖解析的「在場人物」、介面的狀態欄共用；WB-3、ADR 0020）：
+ * 1. 進行中的場景模式的參與者；
+ * 2. 上一筆紀要在這個地點標為在場（present）的人；
+ * 3. 世界包角色在自己的常駐地點（CharacterDef.locationId）：以萃取最後一次記錄她的那一筆紀要為準——
+ *    那一筆和現在在同一個時段（World.dayParts，預設 04 章 §5 的五個時段）時，那一筆在這裡標為在場才算；
+ *    標成被提到、遠端聯絡，或在別的地方在場，就是不在這裡。這個時段沒有記錄過她，就在常駐地點（到下一個時段回到常駐地點）。
+ */
 export function presentNpcIds(s: Session): string[] {
+  const here = s.state.locationId
   const ids = new Set<string>(s.state.scene?.participants ?? [])
-  const last = s.state.records.at(-1)
-  if (last?.location === s.state.locationId) for (const c of last.characters) if (c.role === 'present') ids.add(c.id)
-  for (const c of Object.values(s.world.characters)) if (c.locationId === s.state.locationId) ids.add(c.id)
+  const records = s.state.records
+  const last = records.at(-1)
+  if (last?.location === here) for (const c of last.characters) if (c.role === 'present') ids.add(c.id)
+  const now = dayPartIndex(s.world.dayParts, s.state.time)
+  for (const c of Object.values(s.world.characters)) {
+    if (c.locationId !== here || ids.has(c.id)) continue
+    const seen = lastTagged(records, c.id)
+    if (seen && dayPartIndex(s.world.dayParts, seen.record.time) === now) {
+      if (seen.tag.role === 'present' && seen.record.location === here) ids.add(c.id)
+    } else ids.add(c.id)
+  }
   return [...ids].filter((id) => s.state.npcs[id] || s.world.characters[id])
 }
 

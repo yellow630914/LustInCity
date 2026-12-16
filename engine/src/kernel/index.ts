@@ -23,7 +23,23 @@ export type {
 export { GAME_TIME_MAX, MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE, formatGameTime } from '../core/types'
 export { adultAge, checkAge } from '../core/validate'
 export type { Rng } from '../core/rng'
-export type { World, LocationDef, CharacterDef, CalendarDef } from '../world/types'
+export type { World, LocationDef, CharacterDef, CalendarDef, DayPartDef } from '../world/types'
 export type { CalendarDate, CalendarPeriod } from '../world/calendar'
-export { calendarDate, dayNumberOf, dayStart, findDay, formatDay, formatDuration, formatWorldTime, hasDates, parseClock, parseDayRef, periodIndex, weekdayNames } from '../world/calendar'
+export {
+  calendarDate,
+  dayNumberOf,
+  dayPartIndex,
+  dayPartOf,
+  dayStart,
+  DEFAULT_DAY_PARTS,
+  findDay,
+  formatDay,
+  formatDuration,
+  formatWorldTime,
+  hasDates,
+  parseClock,
+  parseDayRef,
+  periodIndex,
+  weekdayNames,
+} from '../world/calendar'
 export type { TaskId } from '../prompts/types'

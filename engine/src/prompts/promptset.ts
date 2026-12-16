@@ -20,6 +20,8 @@ import {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const str = (v: unknown, d: string): string => (typeof v === 'string' ? v : d)
 const POSITIONS: BlockPosition[] = ['system_end', 'user_start', 'user_end']
+/** 第 1 版提示詞組的預設篇幅 */
+const OLD_DEFAULT_LENGTH = { min: 600, max: 1500 }
 
 function tasksOf(v: unknown, d: TaskId[]): TaskId[] {
   if (!Array.isArray(v)) return d
@@ -92,6 +94,8 @@ export function loadPromptSet(raw: unknown): PromptSet {
     ? Object.fromEntries(Object.entries(raw.vars).filter(([, v]) => typeof v === 'string')) as Record<string, string>
     : {}
   const len = isRecord(raw.narrationLength) ? raw.narrationLength : {}
+  // 第 1 版的預設篇幅（600–1500）是沒改過的預設值，不是玩家的選擇：換成現在的預設（P-4、ADR 0019）
+  const oldDefault = (typeof raw.version !== 'number' || raw.version < 2) && len.min === OLD_DEFAULT_LENGTH.min && len.max === OLD_DEFAULT_LENGTH.max
 
   return {
     format: PROMPTSET_FORMAT,
@@ -106,10 +110,12 @@ export function loadPromptSet(raw: unknown): PromptSet {
     regex,
     cleanTags,
     vars,
-    narrationLength: {
-      min: typeof len.min === 'number' ? len.min : base.narrationLength.min,
-      max: typeof len.max === 'number' ? len.max : base.narrationLength.max,
-    },
+    narrationLength: oldDefault
+      ? { ...base.narrationLength }
+      : {
+          min: typeof len.min === 'number' ? len.min : base.narrationLength.min,
+          max: typeof len.max === 'number' ? len.max : base.narrationLength.max,
+        },
   }
 }
 

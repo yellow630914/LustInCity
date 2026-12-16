@@ -262,6 +262,8 @@ export const peopleSegment: ExtractionSegment = {
       // 年齡怎麼寫在規則裡（E2），這裡只給格式（P-10）
       '名單上沒有、有名字、之後可能再見到的人：{"new": true, "name": "正文裡的名字", "age": 25, "description": "外貌與身分", "role": "present|mentioned|remote", "aliases": []}。和名單上的人同名、但正文明白寫出不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
       `主角（${PROTAGONIST_ID}）不是角色，不必列出；只有正文對主角用了名單上沒有的稱呼時，寫一筆 {"id": "${PROTAGONIST_ID}", "aliases": ["稱呼"]}。`,
+      // BND-9（ADR 0019）：記帳時也會擋（名單上的人的名字或稱呼不記成主角的稱呼），這裡先用提示詞說清楚
+      '主角的 aliases 只放正文用來叫主角的稱呼；名單上每個人的名字與稱呼都屬於那個人，寫在那個人的那一筆。',
       '"npcNotes": [{"id": "名單上的 id", "note": "新得知的事"}]：新的人寫 "name"。',
       ...hintLines(s, 'people'),
     ].join('\n')
@@ -311,6 +313,8 @@ export const eventsSegment: ExtractionSegment = {
       ...knownLines(s, 'events', x.body),
       '"narrativeLine": "這一輪發生了什麼（一句話）"',
       '"facts": ["正文中新揭露、之後需要記得的事實"]',
+      // 萃取的事實太多又瑣碎（白箱 W1 13 輪記了 58 條）：用提示詞收斂，程式不限條數（ADR 0019）
+      'facts 只記之後的劇情或判定用得到的事：約定、承諾、秘密、人物的處境與打算、關係的轉折、錢或東西的去向……。當下的畫面、聲音、氣味與數字的小變化這類瑣碎的感官細節留在正文裡，不寫進 facts；這一輪沒有這樣的事就省略 facts。',
       ...(cmds
         ? [
             '"commands": [{"type": "指令", "params": {…}}]：正文寫到的其他變化，照正文記錄（判定摘要「結果」裡已經有的不要重複）。可用的指令：',

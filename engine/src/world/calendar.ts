@@ -3,7 +3,7 @@
 // 這裡只做純計算，不依賴執行環境的日期 API，所以重播與換環境都得到一樣的結果。
 
 import { MINUTES_PER_DAY, type GameTime } from '../core/types'
-import type { CalendarDef } from './types'
+import type { CalendarDef, DayPartDef } from './types'
 
 /** 公曆預設的星期名稱（從星期一開始） */
 export const DEFAULT_WEEKDAYS = ['週一', '週二', '週三', '週四', '週五', '週六', '週日']
@@ -234,6 +234,88 @@ export function periodIndex(def: CalendarDef | undefined, t: GameTime, period: C
   if (r.kind === 'plain') return fdiv(idx, PLAIN_MONTH_DAYS)
   const d = calendarDate(def, t)
   return d.year! * (r.kind === 'gregorian' ? 12 : r.months.length) + d.month! - 1
+}
+
+// ---- 一天裡的時段（04 章 §5；ADR 0020） ----
+
+/**
+ * 框架預設的時段：04 章 §5 的五個時段（morning 06:00–09:00、day 09:00–18:00、evening 18:00–22:00、
+ * night 22:00–02:00、late_night 02:00–06:00）。世界包的 base 包可以用 dayParts 換掉。
+ */
+export const DEFAULT_DAY_PARTS: readonly DayPartDef[] = Object.freeze([
+  { id: 'late_night', name: '凌晨', start: '02:00' },
+  { id: 'morning', name: '早上', start: '06:00' },
+  { id: 'day', name: '白天', start: '09:00' },
+  { id: 'evening', name: '晚上', start: '18:00' },
+  { id: 'night', name: '深夜', start: '22:00' },
+])
+
+/** 時段的開始時刻「HH:MM」→ 當天第幾分鐘；寫法不對回傳 undefined（世界包的資料只收這一種寫法） */
+export function dayPartStart(start: unknown): number | undefined {
+  const m = typeof start === 'string' ? /^\s*(\d{1,2}):(\d{2})\s*$/.exec(start) : null
+  if (!m) return undefined
+  const h = Number(m[1])
+  const mm = Number(m[2])
+  return h < 24 && mm < 60 ? h * 60 + mm : undefined
+}
+
+/** 時段設定的問題（世界包消毒時用；有問題的設定不採用，改用預設） */
+export function dayPartProblems(parts: DayPartDef[]): string[] {
+  const out: string[] = []
+  if (!parts.length) return ['至少要有一個時段']
+  const seen = new Set<number>()
+  parts.forEach((p, i) => {
+    const m = dayPartStart(p.start)
+    if (m === undefined) out.push(`第 ${i + 1} 個時段的 start 要寫成「HH:MM」`)
+    else if (seen.has(m)) out.push(`有兩個時段都從 ${p.start} 開始`)
+    else seen.add(m)
+    if (!p.id.trim()) out.push(`第 ${i + 1} 個時段沒有 id`)
+  })
+  return out
+}
+
+interface ResolvedParts {
+  /** 依開始時刻排序 */
+  parts: DayPartDef[]
+  /** 各時段開始的分鐘（遞增） */
+  starts: number[]
+}
+
+const partsCache = new WeakMap<readonly DayPartDef[], ResolvedParts>()
+
+function resolveParts(list: readonly DayPartDef[] | undefined): ResolvedParts {
+  const key = list ?? DEFAULT_DAY_PARTS
+  const hit = partsCache.get(key)
+  if (hit) return hit
+  const src = key.length && !dayPartProblems([...key]).length ? key : DEFAULT_DAY_PARTS
+  const parts = [...src].sort((a, b) => dayPartStart(a.start)! - dayPartStart(b.start)!)
+  const r = { parts, starts: parts.map((p) => dayPartStart(p.start)!) }
+  partsCache.set(key, r)
+  return r
+}
+
+/**
+ * 時段的編號：從遊戲開始算起跨過了幾個時段的界線（每跨過一個加一）。只比較大小，數字本身沒有意義；
+ * 兩個時間的編號相同，就是在同一個時段裡（跨過午夜的時段，例 22:00–02:00，前後兩天算同一個）。
+ * parts：世界的時段（World.dayParts）；省略或設定有問題時用 DEFAULT_DAY_PARTS
+ */
+export function dayPartIndex(parts: readonly DayPartDef[] | undefined, t: GameTime): number {
+  const { starts } = resolveParts(parts)
+  const day = Math.floor(t / MINUTES_PER_DAY)
+  const minute = t - day * MINUTES_PER_DAY
+  let k = 0
+  while (k < starts.length && starts[k]! <= minute) k++
+  return day * starts.length + k
+}
+
+/** 某個遊戲時間在哪一個時段（index 同 dayPartIndex） */
+export function dayPartOf(parts: readonly DayPartDef[] | undefined, t: GameTime): DayPartDef & { index: number } {
+  const r = resolveParts(parts)
+  const index = dayPartIndex(parts, t)
+  const n = r.parts.length
+  // 編號除以時段數的餘數 k：今天已經開始了 k 個時段；k 是 0 表示還在昨天最後一個時段（跨過午夜的那一個）
+  const k = mod(index, n)
+  return { ...r.parts[(k + n - 1) % n]!, index }
 }
 
 /** 曆法上的某一天是遊戲第幾天（可能 ≤ 0，表示在開局以前）；曆法沒有這一天時回傳 undefined */
