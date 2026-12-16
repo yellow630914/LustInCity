@@ -217,6 +217,19 @@ export async function inspectBrief(page: Page): Promise<{ facts: string[]; pendi
   return JSON.parse(text ?? '{}')
 }
 
+/** 工具列「檢視」→ 讀出上一輪正文的檢索紀錄（每個候選的 id、狀態與理由），再關掉對話框 */
+export async function inspectRecall(page: Page): Promise<{ focus: string; items: { id: string; status: string; text: string }[] }> {
+  await page.getByRole('button', { name: '檢視', exact: true }).click()
+  const dlg = page.locator('dialog')
+  await dlg.locator('nav.tabs button', { hasText: '敘事正文' }).click()
+  const focus = (await dlg.getByTestId('recall-query').innerText()).trim()
+  const items = await dlg.getByTestId('recall-item').evaluateAll((els) =>
+    els.map((e) => ({ id: e.getAttribute('data-id') ?? '', status: e.getAttribute('data-status') ?? '', text: (e as HTMLElement).innerText })))
+  await dlg.getByRole('button', { name: '關閉' }).click()
+  await expect(dlg).toHaveCount(0)
+  return { focus, items }
+}
+
 /** 把截圖存進 .out/shots，方便回報時附上 */
 export async function shot(page: Page, name: string) {
   await page.screenshot({ path: path.join(here, '.out', 'shots', `${name}.png`), fullPage: false })

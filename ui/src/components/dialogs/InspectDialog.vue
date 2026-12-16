@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import Dialog from '../ui/Dialog.vue'
 import GameIcon from '../ui/GameIcon.vue'
+import RecallTrace from '../game/RecallTrace.vue'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
 
@@ -44,6 +45,7 @@ async function copy(text: string) {
       </details>
       <ul v-if="last.warnings.length" class="warn-text small"><li v-for="(w, i) in last.warnings" :key="i">{{ w }}</li></ul>
       <template v-if="prompt">
+        <RecallTrace v-if="prompt.recall" :recall="prompt.recall" />
         <details v-if="pack" class="brief">
           <summary>context 打包結果</summary>
           <pre>{{ JSON.stringify(pack, (k, v) => (typeof v === 'string' && v.length > 300 ? `${v.slice(0, 300)}…` : v), 2) }}</pre>
