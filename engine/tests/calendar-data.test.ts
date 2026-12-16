@@ -1,10 +1,10 @@
 // 工單 dev/work/M1-calendar-data.md 的驗收測試：魔都迷途的世界包要有曆法（ADR 0006）。
-// 跑法（engine/）：npx vitest run tests/pending/M1-calendar-data.test.ts
+// 跑法（engine/）：npx vitest run tests/calendar-data.test.ts
 
 import { describe, expect, it } from 'vitest'
-import { calendarDate, formatWorldTime } from '../../src/world/calendar'
-import { loadWorld } from '../../src/world/load'
-import { lustincity } from '../../src/worlds'
+import { calendarDate, formatWorldTime } from './../src/world/calendar'
+import { loadWorld } from './../src/world/load'
+import { lustincity } from './../src/worlds'
 
 describe('M1-calendar-data：魔都迷途的曆法', () => {
   const { world, problems } = loadWorld(lustincity.packs)

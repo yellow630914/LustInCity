@@ -120,6 +120,7 @@
       "tags": ["building"]
     }
   ],
+  "calendar": { "system": "gregorian", "start": "2025-09-01" },
   "start": {
     "locationId": "old_compound",
     "time": 540,
