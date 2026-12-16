@@ -4,7 +4,8 @@
 // → 行事曆（萃取記下約定、到時提醒）與亂數（存檔種子 + 事件序號；重生成不重擲、重新判定重擲）
 // → 萃取照正文記錄地點與時間（新地點照正文新建、時間不設上限）、正文替主角做的重大決定不記錄、玩家的話直接執行
 // → L3 實體（ADR 0009、0011）：新人物、換稱呼（別名）、只寫稱呼也認得；新地點的別名；玩家要去世界裡沒有的地方
-// → 事件訂閱與後續指令（ADR 0012）、地點動作的按鈕（ADR 0013）、場景模式（ADR 0014）。
+// → 事件訂閱與後續指令（ADR 0012）、地點動作的按鈕（ADR 0013）、場景模式（ADR 0014）
+// → 新人物缺年齡照 18 歲建立（可撤銷）、同名另建檔並提示（不能撤銷）（ADR 0015）。
 
 import { describe, expect, it } from 'vitest'
 import { AiRouter, defaultAiConfig } from '../../src/ai/router'
@@ -239,6 +240,40 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       expect(sceneOf(s)).toBeNull()
       // 21. 存讀檔後重播一致（訂閱不重跑、模式只經由事件改變）
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules, ...roundTrip(saveGame(s)) })
+      expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
+    })
+
+    it(`${def.name}（${def.id}）：新人物缺年齡照 18 歲建立（可撤銷）、同名另建檔並提示（不能撤銷）、撤銷後重播一致`, async () => {
+      const { world } = loadWorld(def.packs)
+      const fake = createFakeProvider({
+        intent: '{"commands":[]}',
+        narration: '巷口有人影走過。'.repeat(6),
+        extraction: inSequence(
+          JSON.stringify({ narrativeLine: '遇見小雅', characters: [{ new: true, name: '小雅', age: 25, description: '咖啡店店員', role: 'present' }] }),
+          JSON.stringify({ narrativeLine: '走進大樓', characters: [{ new: true, name: '保全', role: 'present' }, { new: true, name: '小雅', age: 40, description: '房東太太', role: 'mentioned' }] }),
+        ),
+      }, 'anthropic')
+      const s = createSession({ world, prompts: defaultPromptSet(), ai: new AiRouter(defaultAiConfig(), [fake]), modules: def.modules, state: newGameFromWorld(world) })
+      const base = structuredClone(s.state)
+      const named = (st: GameState, n: string) => Object.values(st.npcs).filter((p) => p.name === n)
+      // 同名：第一個小雅存在；第二輪同名另建一個，以 id 分開
+      await runTurn(s, '買咖啡')
+      expect(named(s.state, '小雅')).toHaveLength(1)
+      const r2 = await runTurn(s, '走進大樓')
+      expect(named(s.state, '小雅')).toHaveLength(2)
+      const same = r2.changes.find((c) => c.text === '新人物「小雅」和既有人物同名')!
+      expect(same.undoable).toBe(false)
+      // 缺年齡：照 18 歲建立，變化面板有「新人物：保全（18 歲）」，可以撤銷
+      expect(named(s.state, '保全')[0]!.age).toBe(18)
+      const guard = r2.changes.find((c) => c.text === '新人物：保全（18 歲）')!
+      expect(guard.undoable).toBe(true)
+      expect(r2.changes.some((c) => c.text.includes('缺少年齡'))).toBe(false)
+      expect(undoChange(s, guard.eventId).ok).toBe(true)
+      expect(named(s.state, '保全')).toEqual([])
+      expect(turnChanges(s).find((c) => c.eventId === guard.eventId)!.undone).toBe(true)
+      // 存讀檔後重播一致（撤銷也是事件）
+      const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules: def.modules, ...roundTrip(saveGame(s)) })
+      expect(named(s2.state, '小雅')).toHaveLength(2)
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
     })
   }
