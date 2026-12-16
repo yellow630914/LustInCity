@@ -109,7 +109,6 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       // 引擎（純 TypeScript）與它的資料
       '@engine': fileURLToPath(new URL('../engine/src', import.meta.url)),
-      '@engine-data': fileURLToPath(new URL('../engine/data', import.meta.url)),
     },
   },
 })

@@ -5,7 +5,6 @@ import type { Command } from '../core/types'
 import type { ComposedPrompt } from '../prompts/compose'
 import { buildPrompt } from './context'
 import type { Session } from './session'
-import { locationName } from './session'
 
 export interface IntentResult {
   commands: Command[]
@@ -16,21 +15,13 @@ export interface IntentResult {
 }
 
 export function intentPrompt(s: Session, input: string, scanText: string): ComposedPrompt {
-  const links = s.world.locations[s.state.locationId]?.links ?? []
-  const reachable = links.map((l) => `- ${l.to}（${locationName(s, l.to)}，約 ${l.minutes} 分鐘）`).join('\n')
-  const all = Object.values(s.world.locations)
-    .map((l) => `${l.id}=${l.name}`)
-    .join('、')
+  // 可前往、所有地點這類資訊由模組的 prompt 片段提供（tasks 含 intent）
   return buildPrompt(s, {
     task: 'intent',
     scanText,
     withMemory: false,
     withRecent: true,
-    extraState: [
-      { id: 'commands', title: '可用指令', text: s.commands.describe() },
-      { id: 'reachable', title: '可前往', text: reachable || '（附近沒有登記的出口）' },
-      { id: 'places', title: '所有地點', text: all },
-    ],
+    extraState: [{ id: 'commands', title: '可用指令', text: s.kernel.describe('intent') }],
     input: [{ id: 'input', title: '玩家輸入', text: input }],
   })
 }
@@ -53,7 +44,7 @@ export async function parseIntent(
   for (const c of list) {
     if (!c || typeof c !== 'object' || typeof (c as { type?: unknown }).type !== 'string') continue
     const { type, params } = c as { type: string; params?: unknown }
-    const def = s.commands.get(type)
+    const def = s.kernel.command(type)
     commands.push({
       id: `cmd${++cmdSeq}`,
       type,

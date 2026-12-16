@@ -1,0 +1,172 @@
+# 魔都迷途 — 程式架構：核心框架、題材模組、世界觀模組
+
+> 對應設計書 01 章 §6（模組化架構）。決策紀錄見 `dev/adr/0001-三層切分與模組系統.md`。
+
+## 1. 目標
+
+**換一套世界觀時，核心框架整個沿用，只要另外開發符合那個世界觀的模組與資料。**
+
+做法是把程式分成三層：
+
+| 層 | 放什麼 | 位置 | 換世界觀時 |
+|---|---|---|---|
+| 核心框架 | 指令匯流排、事件、驗證、玩家確認、tick、AI 管線、提示詞、世界包、記憶、狀態欄機制，加上任何世界都需要的核心模組（時間、空間、人物、事實） | `engine/src/{core,ai,prompts,world,kernel,pipeline}`、`engine/src/modules/core`、`ui/` 的框架部分 | 不動 |
+| 題材模組 | 一類題材都用得上的系統（身體、經濟、物品、關係、組織、手機、平台……）。只寫機制，名詞與數值由世界包資料提供 | `engine/src/modules/common/<模組>` | 同題材的世界直接選用；不同題材的世界挑用得上的 |
+| 世界觀專屬 | 只有這個世界觀才有的規則（四季國際中心的門禁與電梯偶遇、塞壬改造、場所風聲與掃黃）＋內建世界包資料 | `engine/src/worlds/<世界>/`（`index.ts`、`modules/`、`data/`） | 重寫 |
+
+世界觀以 `WorldDefinition` 描述（`engine/src/kernel/types.ts`）：
+
+```typescript
+interface WorldDefinition {
+  id: string                 // 'lustincity'
+  name: string               // '魔都迷途'
+  packs: unknown[]           // 內建世界包（世界概述、世界書條目、地點、角色、開局）
+  modules: GameModule[]      // 選用的題材模組 + 世界觀模組；核心模組一律載入
+}
+```
+
+## 2. 分層與 import 規則
+
+```
+L0 core        型別、遊戲狀態的資料形狀、年齡驗證
+L1 infra       ai（AI 路由）、prompts（提示詞組、組裝、context 預算）、world（世界包、世界書觸發、ST 匯入）
+L2 kernel      模組系統：GameModule、Kernel
+L3 pipeline    一輪的流程、Session
+L4 modules     core（核心模組）、common（題材模組）
+L5 worlds      世界觀定義、世界觀模組、內建資料
+```
+
+| 規則 | 由誰把關 |
+|---|---|
+| 下層不 import 上層；core / infra / kernel / pipeline / modules 都不知道 `worlds/` 存在 | `engine/tests/layers.test.ts` |
+| 模組只 import `kernel/index.ts`（公開入口）與自己資料夾的檔案；**模組之間不直接 import** | 同上 |
+| 世界觀模組另外可以讀自己世界的 `data/` | 同上 |
+| 登錄檔（`modules/core/index.ts`、`modules/common/index.ts`、`worlds/<世界>/modules/index.ts`、`worlds/<世界>/index.ts`）負責把模組串起來 | 同上 |
+| 框架與題材模組的程式碼（註解以外）不出現特定世界觀的名詞（四季國際、塞壬、夜蝶、滬海……） | 同上 |
+| 只有 lic-architect 能改核心框架；lic-feature 只能寫模組與世界觀 | `.claude/lic/hooks/guard.mjs` |
+
+模組之間要互動時：
+
+- **讀別的模組的資料** → `ctx.query('模組id.查詢名', …)`（模組沒載入時回傳 `undefined`，要能退化）。
+- **回應別的模組的變化** → 事件（目前由 tick 輪詢；事件訂閱的掛點排在 M1）。
+- **需要別的模組一定存在** → `dependencies` 寫上它的 id；kernel 載入時檢查。
+
+## 3. 系統歸屬
+
+設計書每一個系統放在哪一層。「題材」欄：**任何**＝任何題材都用得上的玩法，**現代**＝現代都市題材才有意義。
+
+| 章 | 系統 | 層 | 模組 id / 位置 | 題材 |
+|---|---|---|---|---|
+| 01 §3 | 指令匯流排、三層級、驗證器、玩家確認 | 核心框架 | `kernel` | — |
+| 01 §5 | 事件溯源、重播、Swipe 與分支 | 核心框架 | `kernel`、`pipeline` | — |
+| 01 §6 | 模組介面 | 核心框架 | `kernel/types.ts` | — |
+| 01 §7 | 場景模式（登錄表；各模式由模組註冊） | 核心框架 | `kernel`（M1） | — |
+| 01 §8 | 世界模擬（tick） | 核心框架 | `kernel` | — |
+| 01 §9–10 | LLM 抽象層、context 預算 | 核心框架 | `ai`、`prompts` | — |
+| 02 | 記憶（回合紀要、實體記憶、章節摘要、檢索） | 核心框架 | `pipeline`、`core.people`、`core.memory`（M2） | — |
+| 03 | 狀態欄（Schema 驅動，由介面渲染） | 核心框架 | `kernel` 的 status 群組 + `ui` 的 StatusPanel | — |
+| 01、06 | 遊戲時間、行事曆 | 核心模組 | `core.time`、`core.calendar`（M1） | — |
+| 04 | 地點圖與移動 | 核心模組 | `core.space` | — |
+| 04 | 四季國際中心：垂直地圖、門禁、時段、電梯偶遇、居住選項 | 世界觀 | `lustincity.building` | — |
+| 04 | 城市節點 | 世界包資料 | `worlds/lustincity/data` | — |
+| 05 | 物品、容器 | 題材模組 | `inventory` | 任何 |
+| 05 | 衣櫃、分層穿著、外觀衍生 | 題材模組 | `wardrobe` | 任何 |
+| 05 | 商店（實體店、網購、議價） | 題材模組 | `shop` | 任何（網購：現代） |
+| 06 | 帳務、固定支出、帳單 | 題材模組 | `economy` | 任何 |
+| 06 | 借貸階梯 | 題材模組 | `loan` | 現代 |
+| 06 | 合約（條款、隱藏條款、簽約要確認） | 題材模組 | `contract` | 任何 |
+| 07 | 精力、壓力、狀態標籤、經歷紀錄 | 題材模組 | `body` | 任何 |
+| 07 | 外貌投資、永久性改造 | 題材模組 | `appearance` | 任何 |
+| 07 | 塞壬改造（發現、療程、維護、培訓、交付廳） | 世界觀 | `lustincity.siren` | — |
+| 08 | 組織框架（職能、生成器、四數值文化 + 氛圍）、職位清單、職業資料 | 題材模組 | `organization`、`occupation` | 任何 |
+| 08 | 直播工作室等組織原型 | 世界包資料 | `worlds/lustincity/data` | — |
+| 09 | 大學（學籍、課表、出勤與作業、宿舍） | 題材模組 | `university` | 現代 |
+| 10 | 平台、貼文與演算法、引流 | 題材模組 | `platform` | 現代 |
+| 10 | 直播（快速 / 互動、聊天室、打賞） | 題材模組 | `livestream` | 現代 |
+| 10 | 夜蝶等具體平台 | 世界包資料 | `worlds/lustincity/data` | — |
+| 11 | 手機殼與 App、訊息、通訊錄 | 題材模組 | `phone` | 現代 |
+| 12 | 關係三數值 + attitude | 題材模組 | `relations` | 任何 |
+| 12 | 秘密與知情、傳播通道、謠言、把柄與證據、身分與曝光 | 題材模組 | `social` | 任何 |
+| 13 | 場所風聲三檔、掃黃事件表、案底旗標 | 世界觀 | `lustincity.venue_heat` | — |
+| 13 | 技能（開放清單） | 題材模組 | `skills` | 任何 |
+| 13 | 知識解鎖（黑話是資料） | 題材模組 + 世界包資料 | `knowledge` | 任何 |
+| 14 | AI 導演（張力、事件密度、節奏） | 核心模組 | `core.director`（M10） | — |
+| 14 | 文風 | 核心框架 | 提示詞組（`prompts`） | — |
+| 14 | 結局軸線 | 世界觀 | `lustincity.endings`（待定 Q03） | — |
+| 15 | 開局（預設開局、自訂建角、引導期） | 核心框架 + 世界包資料 | `pipeline`、世界包的 `start` | — |
+| 16 | 年齡約束、內容偏好 | 核心框架 | `core/validate.ts`、ui 設定 | — |
+| 17 | 親密場景（三種進行方式、主導天秤、興奮度、收尾） | 題材模組 | `intimacy` | 任何 |
+| 18 | 形象圖與插圖 | 核心框架（ui） | `ui/src/services/image` | — |
+
+## 4. 模組怎麼寫
+
+一個模組是一個 `GameModule` 物件（完整欄位見 `engine/src/kernel/types.ts`）。範例：
+
+```typescript
+// engine/src/modules/common/body/index.ts
+import type { GameModule } from '../../../kernel'
+
+interface BodyState { energy: number; stress: number; tags: string[] }
+
+export const bodyModule: GameModule<BodyState> = {
+  id: 'body',
+  name: '身體狀態',
+  tier: 'common',
+  chapter: '07 章',
+  dependencies: ['core.time'],
+  initState: () => ({ energy: 80, stress: 20, tags: [] }),
+  events: {
+    // 這個模組擁有的事件；狀態只在 reducer 裡改
+    energy_changed(state, e) {
+      const st = state.modules.body as BodyState
+      st.energy = Math.max(0, Math.min(100, st.energy + Number(e.payload.delta)))
+    },
+  },
+  commands: [
+    { type: 'rest', tier: 1, description: '休息', params: {}, resolve(ctx, cmd, out) { /* ctx.emit(...)、out.facts.push(...) */ } },
+    { type: 'modify_energy', tier: 2, description: '正文中精力明顯變化', params: { delta: '-30～30' },
+      validate: (ctx, cmd) => /* 夾值：{ ok: false, severity: 'clamp', fixed } */ ({ ok: true }),
+      resolve(ctx, cmd) { ctx.emit('energy_changed', { delta: Number(cmd.params.delta) }) } },
+  ],
+  ticks: [{ id: 'drain', interval: 'hour', run(ctx, span) { /* 依時間扣精力 */ } }],
+  prompt: [{ id: 'body', title: '身體', placement: 'state', render: (ctx) => `精力 …` }],
+  extraction: [{ id: 'body', text: '主角明顯變累或恢復精神時，用 modify_energy 記下' }],
+  status: [{ id: 'body', title: '身體', icon: 'heart', render: (ctx) => [{ label: '精力', kind: 'meter', value: 80, max: 100 }] }],
+  queries: { energy: (ctx) => ctx.slice<BodyState>('body')?.energy },
+}
+```
+
+寫模組時要守的：
+
+1. **狀態只經過事件改變**：在 `resolve` / `run` 裡 `ctx.emit(type, payload)`，由自己的 reducer 改 `state.modules[id]`。不直接改 `ctx.state`。一個事件型別只能有一個擁有者。
+2. **指令分三層**（01 §3.3）：L1 介面與正文都能用；L2 通用修改、L3 新實體只開放給 AI（意圖解析與萃取）。`sources` 可以覆寫。
+3. **AI 的輸出一律驗證**：`validate` 回傳 `reject` / `clamp`（附 `fixed`）/ `ask_player`。夾值在寫正文之前。
+4. **重大變更要玩家確認**（01 §3.6）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳確認請求；系統不能替玩家確認。
+5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
+6. **給 AI 的內容走 prompt 片段**：`placement: 'state'` 是本輪狀態（保護類，不被裁剪），`tasks` 決定送給哪些任務。
+7. **狀態欄走 status 群組**：介面只負責畫 `text` / `meter` / `tags`，不在元件裡寫規則。
+8. **題材模組不寫世界觀名詞**：具體的地名、店名、平台名、數值表放世界包資料。
+9. 寫在 `modules/common/<id>/`，在 `modules/common/index.ts` 的 `COMMON_MODULES` 登錄；要用它的世界觀在自己的 `modules/index.ts` 加進清單。
+10. 測試：`testSession(replies, [模組])`（`engine/tests/helpers.ts`）＋假的 AI 服務；kernel 的用法見 `engine/tests/kernel.test.ts`。
+
+## 5. 換一套世界觀
+
+1. 在 `engine/src/worlds/` 開一個資料夾（例：`worlds/neon_harbor/`）。
+2. `data/`：一個 base 世界包（世界概述、地點、角色、開局），需要的話再加世界書。可以從 ui 的世界書畫面匯入 SillyTavern 世界書再匯出。
+3. `modules/index.ts`：從 `modules/common` 挑用得上的題材模組，加上自己的世界觀模組（`modules/<id>/`）。
+4. `index.ts`：匯出 `WorldDefinition`，在 `worlds/index.ts` 的 `WORLDS` 登錄。
+5. 提示詞組的預設是世界觀中立的（以 `{{world}}`、`{{city}}` 等巨集帶入名稱；預設文風「都市寫實」可在提示詞畫面換掉）；世界觀專屬的文風寫在世界書的 directive 條目。
+6. 冒煙測試（`engine/tests/smoke/`）會自動對 `WORLDS` 裡的每一套世界觀跑主幹流程。
+
+## 6. 還沒有的掛點（排在 M1）
+
+| 掛點 | 用途 | 設計書 |
+|---|---|---|
+| 事件訂閱 | 一個模組回應另一個模組的事件（不必等 tick） | 01 §6 |
+| 地點動作（actions） | 地點上的按鈕（上班、休息、購物），按下去送 L1 指令 | 01 §6、04 |
+| 介面面板（uiPanels） | 手機 App、模組自己的對話框 | 01 §6、11 |
+| 場景模式登錄 | 直播、親密、手機對話等模式由模組註冊自己的 prompt 與流程 | 01 §7 |
+| 亂數 | 由存檔種子 + 事件序號決定，重播得到相同結果 | 01 §3.5 |
+| L3 實體建立 | 新地點、店家、組織、職業……的 schema 與驗證 | 01 §3.3、03 |
+| 玩家確認的介面 | `TurnResult.pending` 已經有，介面與「確認後執行」的流程還沒有 | 01 §3.6 |
+| 本輪狀態變化面板 | `TurnResult.rejected` 已經有，介面還沒有 | 01 §4.4 |

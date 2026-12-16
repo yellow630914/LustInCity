@@ -2,16 +2,20 @@
 
 import type { AiRouter } from '../ai/router'
 import { newGameState, type GameState, type NpcState } from '../core/state'
+import type { GameEvent } from '../core/types'
+import { Kernel } from '../kernel/kernel'
+import type { GameModule, ModuleContext } from '../kernel/types'
+import { CORE_MODULES } from '../modules/core'
 import type { PromptSet } from '../prompts/types'
 import type { World } from '../world/types'
-import { CommandRegistry, builtinCommands } from './resolve'
 
 export interface Session {
   state: GameState
   world: World
   prompts: PromptSet
   ai: AiRouter
-  commands: CommandRegistry
+  /** 載入的模組（核心模組 + 世界觀選的題材與世界觀模組） */
+  kernel: Kernel
 }
 
 export function createSession(init: {
@@ -19,16 +23,23 @@ export function createSession(init: {
   prompts: PromptSet
   ai: AiRouter
   state?: GameState
-  commands?: CommandRegistry
+  /** 核心以外要載入的模組（通常是 WorldDefinition.modules）；核心模組一律載入 */
+  modules?: GameModule[]
 }): Session {
+  const kernel = new Kernel([...CORE_MODULES, ...(init.modules ?? [])])
   const state = init.state ?? newGameFromWorld(init.world)
-  return {
-    state,
-    world: init.world,
-    prompts: init.prompts,
-    ai: init.ai,
-    commands: init.commands ?? builtinCommands(),
-  }
+  kernel.ensureState(state, init.world)
+  return { state, world: init.world, prompts: init.prompts, ai: init.ai, kernel }
+}
+
+/** 模組的執行環境（讀到的 state 永遠是 session 目前的狀態） */
+export function moduleCtx(s: Session): ModuleContext {
+  return s.kernel.ctx(s)
+}
+
+/** 產生一個事件並套用 */
+export function emit(s: Session, type: string, payload: Record<string, unknown> = {}): GameEvent {
+  return s.kernel.emit(s.state, type, payload)
 }
 
 /** 依世界包的開局設定建立新遊戲。 */

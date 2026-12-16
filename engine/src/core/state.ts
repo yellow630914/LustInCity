@@ -1,5 +1,7 @@
-// 最小的遊戲狀態：讓 AI 管線能跑起來的部分。各模組（經濟、衣櫃、關係……）之後在這裡加欄位。
-// 狀態只能經由事件改變（01 章 R1）；applyEvent 是唯一寫入點。
+// 遊戲狀態的資料形狀：任何世界觀都有的核心欄位（時間、地點、主角、人物、事實、紀要、正文、事件日誌），
+// 加上 modules：各模組自己的狀態（state.modules[模組 id]），由模組的 initState 建立。
+// 狀態只能經由事件改變（01 章 §5）；寫入點是 kernel 的 apply（engine/src/kernel/kernel.ts），
+// 每個事件型別由擁有它的模組的 reducer 處理。
 
 import type { EntityId, GameEvent, GameTime, NarrativeEntry, TurnRecord } from './types'
 
@@ -36,6 +38,8 @@ export interface GameState {
   narrative: NarrativeEntry[]
   events: GameEvent[]
   nextSeq: number
+  /** 各模組的狀態：key 是模組 id。核心以外的系統只把資料放在這裡。 */
+  modules: Record<string, unknown>
 }
 
 export function newGameState(init: {
@@ -58,56 +62,6 @@ export function newGameState(init: {
     narrative: [],
     events: [],
     nextSeq: 1,
+    modules: {},
   }
-}
-
-/** 套用一個事件。新的事件型別在這裡加分支；未知型別只記錄、不改狀態。 */
-export function applyEvent(state: GameState, e: GameEvent): void {
-  state.events.push(e)
-  switch (e.type) {
-    case 'time_advanced':
-      state.time += Number(e.payload.minutes ?? 0)
-      break
-    case 'moved':
-      state.locationId = String(e.payload.to)
-      break
-    case 'fact_added': {
-      const text = String(e.payload.text ?? '').trim()
-      if (text && !state.facts.includes(text)) state.facts.push(text)
-      break
-    }
-    case 'npc_created': {
-      const npc = e.payload.npc as NpcState
-      state.npcs[npc.id] = npc
-      break
-    }
-    case 'npc_noted': {
-      const npc = state.npcs[String(e.payload.npcId)]
-      const note = String(e.payload.note ?? '').trim()
-      if (npc && note && !npc.notes.includes(note)) npc.notes.push(note)
-      break
-    }
-    case 'npc_seen': {
-      const npc = state.npcs[String(e.payload.npcId)]
-      if (npc) npc.lastSeenTurn = state.turn
-      break
-    }
-    default:
-      break
-  }
-}
-
-/** 產生一個事件並套用。 */
-export function emit(state: GameState, type: string, payload: Record<string, unknown>): GameEvent {
-  const e: GameEvent = {
-    id: `ev${state.nextSeq}`,
-    seq: state.nextSeq,
-    turn: state.turn,
-    type,
-    payload,
-    at: state.time,
-  }
-  state.nextSeq += 1
-  applyEvent(state, e)
-  return e
 }

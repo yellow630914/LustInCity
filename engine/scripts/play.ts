@@ -20,6 +20,7 @@ import type { AiConfig } from '../src/ai/types'
 import { formatGameTime } from '../src/core/types'
 import { loadPromptSet } from '../src/prompts/promptset'
 import { createSession, locationName } from '../src/pipeline/session'
+import { WORLDS } from '../src/worlds'
 import { runTurn, type TurnResult } from '../src/pipeline/turn'
 import { loadWorld } from '../src/world/load'
 
@@ -28,11 +29,10 @@ const readJson = (p: string) => JSON.parse(readFileSync(resolve(p), 'utf8'))
 const fake = process.argv.includes('--fake')
 
 const extraWorlds = (process.env.LIC_WORLD ?? '').split(',').filter(Boolean)
-const { world, problems } = loadWorld([
-  readJson(resolve(here, '../data/world/base.json')),
-  readJson(resolve(here, '../data/world/worldbook.json')),
-  ...extraWorlds.map(readJson),
-])
+// 世界觀：LIC_WORLD_DEF 選 engine/src/worlds 裡的哪一套（預設魔都迷途）
+const def = WORLDS[process.env.LIC_WORLD_DEF ?? 'lustincity']
+if (!def) throw new Error(`沒有世界觀「${process.env.LIC_WORLD_DEF}」；可用：${Object.keys(WORLDS).join('、')}`)
+const { world, problems } = loadWorld([...def.packs, ...extraWorlds.map(readJson)])
 for (const p of problems) console.warn(`[世界包] ${p.where}：${p.message}`)
 
 const prompts = loadPromptSet(process.env.LIC_PROMPTS ? readJson(process.env.LIC_PROMPTS) : undefined)
@@ -49,7 +49,7 @@ const providers = fake
       ),
     )
   : []
-const session = createSession({ world, prompts, ai: new AiRouter(config, providers) })
+const session = createSession({ world, prompts, ai: new AiRouter(config, providers), modules: def.modules })
 
 const status = () =>
   `【${formatGameTime(session.state.time)}｜${locationName(session)}】${session.state.protagonist.name}`

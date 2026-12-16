@@ -2,6 +2,7 @@
 // 任何一步失敗都會把狀態還原到這一輪開始前，不留下半套結果。
 
 import type { NarrativeBrief, TurnRecord } from '../core/types'
+import type { ConfirmationRequest } from '../kernel/types'
 import type { ComposedPrompt } from '../prompts/compose'
 import { bookkeep } from './bookkeep'
 import { presentNpcIds, scanTextFor } from './context'
@@ -27,6 +28,10 @@ export interface TurnResult {
   brief: NarrativeBrief
   record: TurnRecord
   warnings: string[]
+  /** 沒有發生的行動（意圖與萃取被拒絕的指令；給「本輪狀態變化」面板） */
+  rejected: string[]
+  /** 等待玩家確認的指令（01 章 §3.6）；確認介面在 M1 */
+  pending: ConfirmationRequest[]
   /** 除錯用：這一輪送出的 prompt */
   prompts: { intent: ComposedPrompt; narration: ComposedPrompt; extraction?: ComposedPrompt }
   stopReason: string
@@ -60,6 +65,7 @@ async function runTurnInner(s: Session, input: string, cb: TurnCallbacks): Promi
     participants: presentNpcIds(s),
     facts: res.facts,
     ...(res.rejected.length ? { rejected: res.rejected } : {}),
+    ...(res.pending.length ? { pending: res.pending.map((p) => p.title + (p.summary ? `：${p.summary}` : '')) } : {}),
   }
 
   cb.onStage?.('narration')
@@ -79,7 +85,7 @@ async function runTurnInner(s: Session, input: string, cb: TurnCallbacks): Promi
   }
 
   cb.onStage?.('bookkeeping')
-  const record = bookkeep(s, brief, ex, res.events)
+  const { record, rejected, pending } = bookkeep(s, brief, ex, res.events)
   s.state.records.push(record)
   s.state.narrative.push({ turn: s.state.turn, versionId: `t${s.state.turn}v1`, playerInput: input, body: nar.body, recordId: record.id })
 
@@ -89,6 +95,8 @@ async function runTurnInner(s: Session, input: string, cb: TurnCallbacks): Promi
     brief,
     record,
     warnings,
+    rejected: [...res.rejected, ...rejected],
+    pending: [...res.pending, ...pending],
     prompts: { intent: intent.prompt, narration: nar.prompt, extraction: ex?.prompt },
     stopReason: nar.stopReason,
   }

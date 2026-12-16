@@ -1,10 +1,11 @@
 // 記帳（01 章 §4 第六步、02 章 §2.2.1）：把萃取結果寫成事件，組裝回合紀要。
 
-import { emit } from '../core/state'
 import type { CharacterTag, GameEvent, NarrativeBrief, TurnRecord } from '../core/types'
 import { formatGameTime } from '../core/types'
 import type { Extraction } from './extract'
+import { resolveCommands } from './resolve'
 import type { Session } from './session'
+import { emit } from './session'
 
 export const RECORD_MAX = 120
 
@@ -35,19 +36,26 @@ export function assembleRecordText(time: number, location: string, chars: Charac
   return text.length > RECORD_MAX ? text.slice(0, RECORD_MAX - 1) + '…' : text
 }
 
+export interface Bookkeeping {
+  record: TurnRecord
+  /** 萃取指令中被拒絕、或等待玩家確認的（給「本輪狀態變化」面板） */
+  rejected: string[]
+  pending: import('../kernel/types').ConfirmationRequest[]
+}
+
 export function bookkeep(
   s: Session,
   brief: NarrativeBrief,
   ex: Extraction | null,
   resolvedEvents: GameEvent[],
-): TurnRecord {
+): Bookkeeping {
   const events: GameEvent[] = [...resolvedEvents]
   const chars: CharacterTag[] = []
   if (ex) {
     for (const n of ex.newNpcs) {
       if (findNpcId(s, n.name)) continue
       const id = newNpcId(s, n.name)
-      events.push(emit(s.state, 'npc_created', { npc: { id, name: n.name, age: n.age, description: n.description, notes: [], origin: 'narrative' } }))
+      events.push(emit(s, 'npc_created', { npc: { id, name: n.name, age: n.age, description: n.description, notes: [], origin: 'narrative' } }))
     }
     for (const c of ex.characters) {
       const id = findNpcId(s, c.name)
@@ -55,20 +63,23 @@ export function bookkeep(
       if (!s.state.npcs[id]) {
         // 世界設定中的角色第一次登場：建立狀態
         const def = s.world.characters[id]!
-        events.push(emit(s.state, 'npc_created', { npc: { id, name: def.name, age: def.age, description: def.description, notes: [], origin: 'world' } }))
+        events.push(emit(s, 'npc_created', { npc: { id, name: def.name, age: def.age, description: def.description, notes: [], origin: 'world' } }))
       }
-      if (c.role === 'present') events.push(emit(s.state, 'npc_seen', { npcId: id }))
+      if (c.role === 'present') events.push(emit(s, 'npc_seen', { npcId: id }))
       chars.push({ id, name: c.name, role: c.role })
     }
     for (const n of ex.npcNotes) {
       const id = findNpcId(s, n.name)
-      if (id && s.state.npcs[id]) events.push(emit(s.state, 'npc_noted', { npcId: id, note: n.note }))
+      if (id && s.state.npcs[id]) events.push(emit(s, 'npc_noted', { npcId: id, note: n.note }))
     }
-    for (const f of ex.facts) events.push(emit(s.state, 'fact_added', { text: f }))
+    for (const f of ex.facts) events.push(emit(s, 'fact_added', { text: f }))
   }
-  const facts = [...brief.facts, ...(ex?.facts ?? [])]
+  // 萃取器提出的指令：和意圖解析走同一條匯流排（來源 extraction，不再加環境時間）
+  const exRes = ex?.commands.length ? resolveCommands(s, ex.commands, { ambient: false }) : null
+  if (exRes) events.push(...exRes.events)
+  const facts = [...brief.facts, ...(ex?.facts ?? []), ...(exRes?.facts ?? [])]
   const line = ex?.narrativeLine ?? ''
-  return {
+  const record: TurnRecord = {
     id: `rec${s.state.turn}`,
     turn: s.state.turn,
     time: s.state.time,
@@ -82,4 +93,5 @@ export function bookkeep(
     refRecordIds: [],
     status: 'final',
   }
+  return { record, rejected: exRes?.rejected ?? [], pending: exRes?.pending ?? [] }
 }

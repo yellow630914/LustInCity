@@ -6,7 +6,7 @@ import type { PackUnit } from '../prompts/packer'
 import type { TaskId } from '../prompts/types'
 import { selectLore } from '../world/lore'
 import type { Session } from './session'
-import { locationName, promptVars } from './session'
+import { locationName, moduleCtx, promptVars } from './session'
 
 /** 狀態裡帶進 prompt 的事實上限：超過的舊事實改由記憶檢索提供 */
 const STATE_FACTS = 20
@@ -15,6 +15,7 @@ export function settingSections(s: Session, task: TaskId, scanText: string): Pro
   const out: PromptSection[] = []
   if (s.world.setting.trim()) out.push({ id: 'world', title: '世界', text: s.world.setting })
   for (const e of selectLore(s.world, task, scanText).constant) out.push({ id: `lore:${e.id}`, title: e.name, text: e.content })
+  out.push(...s.kernel.promptFragments(moduleCtx(s), task, 'setting'))
   return out
 }
 
@@ -37,7 +38,7 @@ function npcProfile(s: Session, id: string): string {
   return lines.join('\n')
 }
 
-export function stateSections(s: Session, brief?: NarrativeBrief): PromptSection[] {
+export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief): PromptSection[] {
   const st = s.state
   const loc = s.world.locations[st.locationId]
   const pc = st.protagonist
@@ -51,6 +52,8 @@ export function stateSections(s: Session, brief?: NarrativeBrief): PromptSection
   if (facts.length) out.push({ id: 'facts', title: '已知事實', text: facts.map((f) => `- ${f}`).join('\n') })
   const present = presentNpcIds(s)
   if (present.length) out.push({ id: 'npcs', title: '在場人物', text: present.map((id) => npcProfile(s, id)).join('\n\n') })
+  // 各模組的狀態片段（身體、金錢、衣著……）
+  out.push(...s.kernel.promptFragments(moduleCtx(s), task, 'state'))
   if (brief) out.push({ id: 'brief', title: '判定摘要（引擎已決定，正文必須一致）', text: renderBrief(s, brief) })
   return out
 }
@@ -60,6 +63,7 @@ export function renderBrief(s: Session, b: NarrativeBrief): string {
   if (b.facts.length) lines.push('結果：', ...b.facts.map((f) => `- ${f}`))
   else lines.push('結果：沒有需要判定的行動，依玩家輸入自然推進。')
   if (b.rejected?.length) lines.push('沒有發生的行動：', ...b.rejected.map((r) => `- ${r}`))
+  if (b.pending?.length) lines.push('等待玩家確認、還沒有發生的行動（正文不要寫成已經發生）：', ...b.pending.map((r) => `- ${r}`))
   if (b.hooks?.length) lines.push('可用的劇情鉤子：', ...b.hooks.map((h) => `- ${h}`))
   return lines.join('\n')
 }
@@ -134,7 +138,7 @@ export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
     set: s.prompts,
     vars: promptVars(s),
     setting: settingSections(s, o.task, o.scanText),
-    state: [...stateSections(s, o.brief), ...(o.extraState ?? [])],
+    state: [...stateSections(s, o.task, o.brief), ...(o.extraState ?? [])],
     memory: o.withMemory === false ? [] : memoryUnits(s, o.task, o.scanText, Math.min(recent.length, 3)),
     recent,
     input: o.input,

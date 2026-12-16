@@ -15,7 +15,7 @@ import { useGallery, portraitKey, sceneKey } from './gallery'
 import { useImageSettings } from './image'
 import { usePrompts } from './prompts'
 import { useSettings } from './settings'
-import { useWorld } from './world'
+import { useWorld, WORLD_DEF } from './world'
 import { formatGameTime } from '@engine/core/types'
 import type { PortraitSubject } from '@/services/image/imageInfo'
 
@@ -107,7 +107,7 @@ export const useGame = defineStore('game', () => {
         if (task === 'narration' && pending.value) pending.value.thinking += text
       },
     })
-    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, ...(state ? { state } : {}) }))
+    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: WORLD_DEF.modules, ...(state ? { state } : {}) }))
   }
 
   /** 世界或提示詞改了：重建 session（狀態保留） */

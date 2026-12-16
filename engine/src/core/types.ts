@@ -27,12 +27,15 @@ export type SceneMode =
   | 'elevator'
   | 'intimate'
 
+/** 指令的來源（01 章 §3.2）：介面按鈕、意圖解析、萃取、系統（tick 等）、AI 導演 */
+export type CommandSource = 'ui' | 'intent' | 'extraction' | 'system' | 'director'
+
 /** 指令（01 章 §3.1）：所有狀態變更的唯一入口。 */
 export interface Command {
   id: string
   type: string
   params: Record<string, unknown>
-  source: 'ui' | 'intent' | 'extraction' | 'system'
+  source: CommandSource
   /** L1 預定義 / L2 通用修改 / L3 新實體（01 章 §3.3） */
   tier: 1 | 2 | 3
 }
@@ -57,6 +60,8 @@ export interface NarrativeBrief {
   hooks?: string[]
   /** 被驗證器拒絕的意圖，讓 AI 知道哪些事沒有發生 */
   rejected?: string[]
+  /** 等待玩家確認、這一輪還沒有發生的行動（01 章 §3.6） */
+  pending?: string[]
 }
 
 /** 人物標籤（02 章 §2.2.1）。 */

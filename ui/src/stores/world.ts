@@ -3,8 +3,7 @@
 
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import baseJson from '@engine-data/world/base.json'
-import worldbookJson from '@engine-data/world/worldbook.json'
+import { lustincity } from '@engine/worlds'
 import { exportWorldPack, mergePacks, sanitizeWorldPack, type PackProblem } from '@engine/world/pack'
 import { WORLD_PACK_FORMAT, WORLD_PACK_VERSION, type CharacterDef, type LoreEntry, type World, type WorldPack } from '@engine/world/types'
 import { checkAge } from '@engine/core/validate'
@@ -31,7 +30,9 @@ interface Saved {
   order: string[]
 }
 
-const BUILTIN: WorldPack[] = [sanitizeWorldPack(baseJson).pack, sanitizeWorldPack(worldbookJson).pack]
+/** 目前的世界觀（engine/src/worlds）的內建世界包 */
+export const WORLD_DEF = lustincity
+const BUILTIN: WorldPack[] = WORLD_DEF.packs.map((p) => sanitizeWorldPack(p).pack)
 
 function emptyOverrides(): WorldPack {
   return {

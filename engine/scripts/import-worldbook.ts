@@ -1,4 +1,4 @@
-// 把 source/ 的 SillyTavern 世界書轉成世界包 data/world/worldbook.json。
+// 把 source/ 的 SillyTavern 世界書轉成世界包 src/worlds/lustincity/data/worldbook.json。
 // 條目的預設分類與開關依附錄 B（世界書遷移對照表）。
 // 用法：npm run import-worldbook [-- 來源.json 輸出.json]
 
@@ -11,7 +11,7 @@ import type { LoreCategory, LoreEntry } from '../src/world/types'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const src = resolve(process.argv[2] ?? resolve(here, '../../source/worldbook_v2_四季國際中心.json'))
-const out = resolve(process.argv[3] ?? resolve(here, '../data/world/worldbook.json'))
+const out = resolve(process.argv[3] ?? resolve(here, '../src/worlds/lustincity/data/worldbook.json'))
 
 /** D14：真實地名改為架空名。鍵為轉繁後的寫法。 */
 const NAME_MAP: Record<string, string> = {

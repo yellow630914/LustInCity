@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { formatGameTime } from '@engine/core/types'
 import { presentNpcIds } from '@engine/pipeline/context'
+import { moduleCtx } from '@engine/pipeline/session'
+import type { IconName } from '@/components/ui/iconPaths'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
@@ -19,6 +21,12 @@ const present = computed(() => {
   if (!s) return []
   void game.view
   return presentNpcIds(s).map((id) => ({ id, name: st.value.npcs[id]?.name ?? v.value.world.characters[id]?.name ?? id }))
+})
+// 各模組的狀態欄群組（03 章：Schema 驅動，模組在引擎端定義，這裡只負責畫）
+const groups = computed(() => {
+  const s = game.session
+  void game.view
+  return s ? s.kernel.status(moduleCtx(s)) : []
 })
 const latest = computed(() => st.value.records.at(-1))
 const known = computed(() => Object.values(st.value.npcs).filter((n) => !present.value.some((p) => p.id === n.id)))
@@ -49,6 +57,17 @@ function jump(turn: number) {
       <p class="when"><GameIcon name="clock" :size="15" />{{ formatGameTime(st.time) }}</p>
       <p class="where"><GameIcon name="pin" :size="15" />{{ loc?.name ?? st.locationId }}</p>
       <p v-if="loc?.description" class="small muted desc">{{ loc.description }}</p>
+    </section>
+
+    <section v-for="g in groups" :key="g.id" class="card group">
+      <h4><GameIcon :name="(g.icon as IconName) ?? 'sliders'" :size="14" />{{ g.title }}</h4>
+      <div v-for="(it, i) in g.items" :key="i" class="item small" :title="it.hint">
+        <span v-if="it.label" class="label muted">{{ it.label }}</span>
+        <span v-if="it.kind === 'meter'" class="meter"><span :style="{ width: `${Math.max(0, Math.min(100, ((it.value ?? 0) / (it.max || 100)) * 100))}%` }" /></span>
+        <span v-if="it.kind === 'meter'" class="num">{{ it.value }}<template v-if="it.max">/{{ it.max }}</template></span>
+        <span v-else-if="it.kind === 'tags'" class="tags"><span v-for="t in it.tags ?? []" :key="t" class="chip">{{ t }}</span></span>
+        <span v-else class="text">{{ it.text }}</span>
+      </div>
     </section>
 
     <section class="card">
@@ -95,6 +114,12 @@ function jump(turn: number) {
 
 <style scoped>
 .status { display: grid; gap: 10px; align-content: start; }
+.group .item { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.group .label { min-width: 3em; }
+.group .meter { flex: 1; height: 6px; border-radius: 3px; background: #ffffff14; overflow: hidden; }
+.group .meter > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); }
+.group .num { font-variant-numeric: tabular-nums; }
+.group .text { flex: 1; }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
 .card h4 { margin: 0 0 6px; color: var(--title); font-size: var(--fs-sm); display: flex; align-items: center; gap: 5px; }
 .who { display: flex; gap: 10px; align-items: center; cursor: pointer; }

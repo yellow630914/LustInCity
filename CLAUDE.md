@@ -5,12 +5,20 @@
 ## 程式結構
 
 - `engine/`：純 TypeScript 的引擎與 AI 管線（不依賴 Vue，也不使用瀏覽器專屬 API），說明見 `engine/README.md`。
+- 三層切分（`dev/architecture.md`）：核心框架（`engine/src/{core,ai,prompts,world,kernel,pipeline}` 與 `modules/core`）→ 題材模組（`engine/src/modules/common`）→ 世界觀專屬（`engine/src/worlds/<世界>`）。新系統一律寫成 `GameModule`；模組之間不直接 import；框架不得出現特定世界觀的名詞。`engine/tests/layers.test.ts` 檢查分層。
 - `ui/`：Vue 3 + Pinia + Vite 的遊戲畫面，包住 engine（別名 `@engine/*`），說明見 `ui/README.md`。AI 服務與生圖服務照抄 ElondiaRPG。
 - engine 指令在 `engine/` 下執行：`npm test`、`npm run typecheck`、`npm run import-worldbook`、`npm run play -- --fake`。
 - ui 指令在 `ui/` 下執行：`npm install`、`npm run dev`、`npm run build`（含 `vue-tsc` 型別檢查）。
 - 引擎直接改 `session.state`，所以 ui 用 `markRaw` 保存 session、以 tick 觸發畫面更新；讀狀態的 computed 要從 `game.view` 取（每次都是新物件）。
 - 修改程式後必須讓 typecheck 與測試都通過。API 金鑰只能放在環境變數或 `*.local.json`，不得提交。
 - prompt 不得出現反面年齡字眼（16 章 §1.2）；年齡只由 `core/validate.ts` 以結構方式把關。
+
+## 工作規則
+
+- 主 session 是總指揮（`.claude/agents/lic-lead.md`）：拆工作、派 lic- 子代理、驗證、提交、回報。每次開工先讀 `dev/status.md`、`dev/plan.md`、`dev/project.md`。
+- 誰做什麼、用什麼模型、怎麼派工：`.claude/skills/lic-workflow/SKILL.md`。派工時不要用 model 參數蓋掉代理的模型；同時最多 4 個子代理。
+- 子代理不 commit、不 stash；每一步做完由總指揮 commit 並 push 到開發分支，不開 PR。
+- 一律用繁體中文回報；要使用者決定的事寫清楚前因後果與建議。
 
 ## 資料來源與優先順序
 
