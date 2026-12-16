@@ -56,7 +56,7 @@
 
 1. 存檔搬到 IndexedDB（M2-save-store-ui），M2 一起做。
 2. 設定裡新增「章節摘要」的 AI 路由（`summarization`）。
-3. 設計書照 ADR 0010 改：00、02、附錄 C 已派人改；01 章等 M1 最後三項的架構師改完 01 再改。
+3. 設計書照 ADR 0010 改：00、02、附錄 C 已改（2026-12-16）；01 章等 M1 最後三項的架構師改完 01 再改，屆時一併：核對 03 章 NpcState 的 facts／notes、02 章引用的 01 章節號、術語表補 `summarization` 與記憶掛點（MemoryHook）。
 
 ### 下一步
 
