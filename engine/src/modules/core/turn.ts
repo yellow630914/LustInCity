@@ -1,0 +1,41 @@
+// core.turn：一輪的紀錄（01 章 §4、§5.3；02 章 §2.2.1）。輪次、正文、回合紀要都經由事件寫入，
+// LLM 的輸出（意圖解析、正文、萃取）以事件 payload 保存：重播直接讀取，不重新呼叫 LLM；
+// 重生成正文與重新判定（01 章 §5）也從這些事件找到一輪的起點、判定摘要與輸入。
+//
+// 這些事件都沒有 summary：它們是流程的紀錄，不是「本輪狀態變化」。
+
+import type { GameModule, NarrativeEntry, TurnRecord } from '../../kernel'
+
+export const turnModule: GameModule = {
+  id: 'core.turn',
+  name: '回合紀錄',
+  tier: 'core',
+  chapter: '01 章 §5、02 章 §2.2.1',
+  events: {
+    /** 一輪開始：{ turn, input, commands }（commands：介面直接送出的指令，例：回答確認請求） */
+    turn_started(state, e) {
+      state.turn = Number(e.payload.turn)
+    },
+    /** 意圖解析的結果：{ commands, summary } */
+    intent_parsed() {},
+    /** 判定完成：{ brief }。重生成正文從這裡之後分出新分支，判定不變 */
+    turn_resolved() {},
+    /** 正文：{ entry: NarrativeEntry, model, stopReason } */
+    narration_written(state, e) {
+      state.narrative.push(structuredClone(e.payload.entry as NarrativeEntry))
+    },
+    /** 萃取的結果：{ narrativeLine, characters, facts, npcNotes, newNpcs, commands } */
+    extraction_parsed() {},
+    /** 回合紀要：{ record: TurnRecord } */
+    record_written(state, e) {
+      state.records.push(structuredClone(e.payload.record as TurnRecord))
+    },
+    /** 撤銷連動（02 章 §2.2.1）：{ recordId, facts, text } */
+    record_revised(state, e) {
+      const i = state.records.findIndex((x) => x.id === e.payload.recordId)
+      if (i < 0) return
+      // 換成新物件（不就地修改）：介面以物件參照判斷要不要重畫這一輪
+      state.records[i] = { ...state.records[i]!, facts: [...(e.payload.facts as string[])], text: String(e.payload.text) }
+    },
+  },
+}

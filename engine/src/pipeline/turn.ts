@@ -1,17 +1,27 @@
 // 一輪的完整流程（01 章 §4）：意圖解析 → 判定 → 檢索 → 敘事 → 萃取 → 記帳。
 // 任何一步失敗都會把狀態還原到這一輪開始前，不留下半套結果。
+//
+// 一輪的每一步都寫成事件（01 章 §5.3：LLM 的輸出以事件 payload 保存）：
+//   turn_started → intent_parsed → （判定的事件）→ turn_resolved → narration_written → extraction_parsed → （萃取的事件）→ record_written
+// Swipe（01 章 §5.2）：
+// - 重生成正文：在 turn_resolved 之後分出新分支，判定事件原樣沿用（不重擲骰），只重跑敘事、萃取、記帳。
+// - 重新判定：在這一輪開始前分出新分支，用同樣的輸入重跑整輪。
+// 原本的版本留在原分支，可以切回去（switchVersion）。
 
-import type { NarrativeBrief, TurnRecord } from '../core/types'
-import type { ConfirmationRequest } from '../kernel/types'
+import type { GameEvent, NarrativeBrief, NarrativeEntry, TurnRecord } from '../core/types'
+import type { Command, ConfirmationRequest } from '../core/types'
+import type { ChangeLine } from '../kernel/types'
 import type { ComposedPrompt } from '../prompts/compose'
 import { bookkeep } from './bookkeep'
+import { turnChanges } from './changes'
 import { presentNpcIds, scanTextFor } from './context'
 import { extract, type Extraction } from './extract'
 import { parseIntent } from './intent'
 import { narrate } from './narrate'
 import { resolveCommands } from './resolve'
 import type { Session } from './session'
-import { locationName } from './session'
+import { emit, locationName } from './session'
+import { allEvents, checkpoint, forkAt, lineageOf, rememberSnapshot, rollback, switchBranch, syncTimeline, type Branch } from './timeline'
 
 export type TurnStage = 'intent' | 'resolve' | 'narration' | 'extraction' | 'bookkeeping'
 
@@ -22,42 +32,111 @@ export interface TurnCallbacks {
   signal?: AbortSignal
 }
 
+/** 介面直接送出的指令（不經意圖解析），例：回答確認請求、地點按鈕。來源一律是 ui */
+export interface CommandInput {
+  type: string
+  params?: Record<string, unknown>
+}
+
+export interface TurnOptions extends TurnCallbacks {
+  /** 這一輪先執行的介面指令（在意圖解析的指令之前判定） */
+  commands?: CommandInput[]
+}
+
 export interface TurnResult {
   turn: number
+  /** 這一版正文的 id（Swipe 後各版本不同；插圖以它為鍵） */
+  versionId: string
+  /** 這一版所在的分支 */
+  branchId: string
   body: string
   brief: NarrativeBrief
   record: TurnRecord
   warnings: string[]
-  /** 沒有發生的行動（意圖與萃取被拒絕的指令；給「本輪狀態變化」面板） */
+  /** 沒有發生的行動（意圖與萃取被拒絕的指令） */
   rejected: string[]
-  /** 等待玩家確認的指令（01 章 §3.6）；確認介面在 M1 */
+  /** 這一輪提出（或再次提出）、等待玩家確認的請求；所有未回答的在 state.pending */
   pending: ConfirmationRequest[]
-  /** 除錯用：這一輪送出的 prompt */
-  prompts: { intent: ComposedPrompt; narration: ComposedPrompt; extraction?: ComposedPrompt }
+  /** 本輪狀態變化（01 章 §4.4）；撤銷之後用 turnChanges 重新取 */
+  changes: ChangeLine[]
+  /** 除錯用：這一輪送出的 prompt（重生成正文時沒有意圖解析） */
+  prompts: { intent?: ComposedPrompt; narration: ComposedPrompt; extraction?: ComposedPrompt }
   stopReason: string
 }
 
-export async function runTurn(s: Session, input: string, cb: TurnCallbacks = {}): Promise<TurnResult> {
-  const snapshot = structuredClone(s.state)
+/** Swipe 版本（01 章 §5.2）：同一輪、同一個起點的各版正文 */
+export interface TurnVersion {
+  versionId: string
+  branchId: string
+  /** 第幾版（1 起，依產生順序） */
+  index: number
+  /** original：原本那一版；regenerate：重生成正文；rejudge：重新判定 */
+  kind: 'original' | NonNullable<Branch['reason']>
+  current: boolean
+}
+
+export async function runTurn(s: Session, input: string, opts: TurnOptions = {}): Promise<TurnResult> {
+  syncTimeline(s)
+  const saved = checkpoint(s)
   try {
-    return await runTurnInner(s, input.trim(), cb)
+    return await playTurn(s, input.trim(), opts)
   } catch (err) {
-    s.state = snapshot
+    rollback(s, saved)
     throw err
   }
 }
 
-async function runTurnInner(s: Session, input: string, cb: TurnCallbacks): Promise<TurnResult> {
+/** 一輪的起點與判定（目前分支上的最新一輪） */
+interface TurnMarks {
+  turn: number
+  started: GameEvent
+  resolved?: GameEvent
+  /** 這一輪開始前最後一個事件的序號（重新判定從這裡分出） */
+  beforeSeq: number
+}
+
+function marksOf(s: Session, events: GameEvent[], turn: number): TurnMarks | null {
+  let i = -1
+  for (let k = events.length - 1; k >= 0; k--) {
+    const e = events[k]!
+    if (e.type === 'turn_started' && e.payload.turn === turn) {
+      i = k
+      break
+    }
+  }
+  if (i < 0) return null
+  const after = events.slice(i)
+  return {
+    turn,
+    started: events[i]!,
+    resolved: after.find((e) => e.type === 'turn_resolved'),
+    beforeSeq: events[i - 1]?.seq ?? s.timeline.root.seq,
+  }
+}
+
+async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<TurnResult> {
   const warnings: string[] = []
+  // 每一輪開始前保存快照（01 章 §5.2）
+  rememberSnapshot(s)
+  const turn = s.state.turn + 1
+  const uiCommands: Command[] = (opts.commands ?? []).map((c, i) => ({
+    id: `t${turn}.u${i + 1}`,
+    type: c.type,
+    params: c.params ?? {},
+    source: 'ui',
+    tier: s.kernel.command(c.type)?.tier ?? 1,
+  }))
+  emit(s, 'turn_started', { turn, input, commands: uiCommands }, { turn })
   const scanText = scanTextFor(s, input)
-  s.state.turn += 1
 
-  cb.onStage?.('intent')
-  const intent = await parseIntent(s, input, scanText, cb.signal)
+  opts.onStage?.('intent')
+  const intent = await parseIntent(s, input, scanText, opts.signal)
   warnings.push(...intent.warnings)
+  emit(s, 'intent_parsed', { commands: intent.commands, summary: intent.summary })
 
-  cb.onStage?.('resolve')
-  const res = resolveCommands(s, intent.commands)
+  opts.onStage?.('resolve')
+  // 介面指令（回答確認請求等）先判定，再判定意圖解析的指令
+  const res = resolveCommands(s, [...uiCommands, ...intent.commands])
   const brief: NarrativeBrief = {
     sceneMode: 'narrative',
     location: locationName(s),
@@ -65,39 +144,145 @@ async function runTurnInner(s: Session, input: string, cb: TurnCallbacks): Promi
     participants: presentNpcIds(s),
     facts: res.facts,
     ...(res.rejected.length ? { rejected: res.rejected } : {}),
-    ...(res.pending.length ? { pending: res.pending.map((p) => p.title + (p.summary ? `：${p.summary}` : '')) } : {}),
+    // 所有還在等確認的請求：正文不能寫成已經發生
+    ...(s.state.pending.length ? { pending: s.state.pending.map((p) => p.title + (p.summary ? `：${p.summary}` : '')) } : {}),
   }
+  emit(s, 'turn_resolved', { brief })
+  // 介面送的指令被拒絕（例：確認請求已經不在）不進「本輪狀態變化」面板，改用警告告訴玩家
+  const logged = new Set(res.events.filter((e) => e.type === 'command_rejected').map((e) => e.summary))
+  for (const t of res.rejected) if (!logged.has(t)) warnings.push(`沒有執行：${t}`)
 
+  return finishTurn(s, { turn, input, brief, rejected: res.rejected, pending: res.pending, warnings, intentPrompt: intent.prompt }, opts)
+}
+
+interface Resolved {
+  turn: number
+  input: string
+  brief: NarrativeBrief
+  rejected: string[]
+  pending: ConfirmationRequest[]
+  warnings: string[]
+  intentPrompt?: ComposedPrompt
+}
+
+/** 判定之後：敘事 → 萃取 → 記帳（重生成正文只跑這一段） */
+async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<TurnResult> {
+  const { turn, input, brief, warnings } = r
   cb.onStage?.('narration')
   const nar = await narrate(s, input, brief, scanTextFor(s, input), { onText: cb.onText, signal: cb.signal })
   if (nar.stopReason === 'refusal') warnings.push('模型服務拒絕了這一輪的生成；可以重試或在設定中更換模型')
   if (nar.stopReason === 'max_tokens') warnings.push('正文達到輸出上限而中斷')
   if (!nar.body) throw new Error(`正文是空的（stop: ${nar.stopReason}）`)
+  // 版本 id 在所有分支間唯一（插圖、Swipe 以它為鍵）
+  const versionId = `t${turn}v${allEvents(s).filter((e) => e.type === 'narration_written' && e.turn === turn).length + 1}`
+  const entry: NarrativeEntry = { turn, versionId, playerInput: input, body: nar.body, recordId: `rec${turn}` }
+  emit(s, 'narration_written', { entry, model: nar.model, stopReason: nar.stopReason })
 
   cb.onStage?.('extraction')
   let ex: Extraction | null = null
   try {
     ex = await extract(s, brief, nar.body, cb.signal)
     warnings.push(...ex.warnings)
+    const { prompt: _p, raw: _r, warnings: _w, ...parsed } = ex
+    emit(s, 'extraction_parsed', parsed)
   } catch (e) {
     // 萃取失敗不影響正文：紀要只用引擎事實
     warnings.push(`萃取失敗：${(e as Error).message}`)
   }
 
   cb.onStage?.('bookkeeping')
-  const { record, rejected, pending } = bookkeep(s, brief, ex, res.events)
-  s.state.records.push(record)
-  s.state.narrative.push({ turn: s.state.turn, versionId: `t${s.state.turn}v1`, playerInput: input, body: nar.body, recordId: record.id })
+  const { record, rejected, pending } = bookkeep(s, brief, ex)
+  emit(s, 'record_written', { record })
 
   return {
-    turn: s.state.turn,
+    turn,
+    versionId,
+    branchId: s.state.branchId,
     body: nar.body,
     brief,
     record,
     warnings,
-    rejected: [...res.rejected, ...rejected],
-    pending: [...res.pending, ...pending],
-    prompts: { intent: intent.prompt, narration: nar.prompt, extraction: ex?.prompt },
+    rejected: [...r.rejected, ...rejected],
+    pending: [...r.pending, ...pending],
+    changes: turnChanges(s, turn),
+    prompts: { ...(r.intentPrompt ? { intent: r.intentPrompt } : {}), narration: nar.prompt, ...(ex ? { extraction: ex.prompt } : {}) },
     stopReason: nar.stopReason,
   }
+}
+
+// ---- Swipe（01 章 §5） ----
+
+/** 最新一輪能不能重生成正文、重新判定；不能時附原因（給介面灰掉按鈕） */
+export function swipeState(s: Session): { canRegenerate: boolean; canRejudge: boolean; reason?: string } {
+  const m = s.state.turn > 0 ? marksOf(s, s.state.events, s.state.turn) : null
+  if (!m) return { canRegenerate: false, canRejudge: false, reason: s.state.turn > 0 ? '這一輪是在舊版本存的，不能重來' : '還沒有可以重來的一輪' }
+  return { canRegenerate: !!m.resolved, canRejudge: true, ...(m.resolved ? {} : { reason: '這一輪沒有判定紀錄' }) }
+}
+
+/**
+ * 重生成正文：判定不變、不重擲骰，只重跑敘事、萃取與記帳（01 章 §3.5、§5.2）。
+ * 在最新一輪的 turn_resolved 之後分出新分支；原本的版本保留在原分支。
+ */
+export async function regenerateTurn(s: Session, cb: TurnCallbacks = {}): Promise<TurnResult> {
+  syncTimeline(s)
+  const m = marksOf(s, s.state.events, s.state.turn)
+  if (!m?.resolved) throw new Error(swipeState(s).reason ?? '這一輪不能重生成')
+  const saved = checkpoint(s)
+  try {
+    forkAt(s, m.resolved.seq, 'regenerate', m.turn)
+    const brief = structuredClone(m.resolved.payload.brief as NarrativeBrief)
+    const rejected = [...(brief.rejected ?? [])]
+    const pending = s.state.pending.filter((p) => p.turn === m.turn)
+    return await finishTurn(s, { turn: m.turn, input: String(m.started.payload.input ?? ''), brief, rejected, pending, warnings: [] }, cb)
+  } catch (err) {
+    rollback(s, saved)
+    throw err
+  }
+}
+
+/** 重新判定：回到最新一輪開始前（快照），用同樣的輸入與介面指令重跑整輪（01 章 §5.2） */
+export async function rejudgeTurn(s: Session, cb: TurnCallbacks = {}): Promise<TurnResult> {
+  syncTimeline(s)
+  const m = marksOf(s, s.state.events, s.state.turn)
+  if (!m) throw new Error(swipeState(s).reason ?? '這一輪不能重新判定')
+  const saved = checkpoint(s)
+  try {
+    forkAt(s, m.beforeSeq, 'rejudge', m.turn)
+    const commands = ((m.started.payload.commands as Command[] | undefined) ?? []).map((c) => ({ type: c.type, params: c.params }))
+    return await playTurn(s, String(m.started.payload.input ?? ''), { ...cb, commands })
+  } catch (err) {
+    rollback(s, saved)
+    throw err
+  }
+}
+
+/** 某一輪的所有版本（同一個起點的各版正文，依產生順序）。目前分支沒有這一輪時回傳空陣列 */
+export function turnVersions(s: Session, turn = s.state.turn): TurnVersion[] {
+  const cur = marksOf(s, s.state.events, turn)
+  if (!cur) return []
+  const all = allEvents(s)
+  const onCurrent = new Set(s.state.events.map((e) => e.id))
+  const out: TurnVersion[] = []
+  for (const n of all) {
+    if (n.type !== 'narration_written' || n.turn !== turn) continue
+    const m = marksOf(s, lineageOf(s.timeline, all, n.branchId, n.seq), turn)
+    if (!m || m.beforeSeq !== cur.beforeSeq) continue
+    const branch = s.timeline.branches.find((b) => b.id === n.branchId)
+    out.push({
+      versionId: (n.payload.entry as NarrativeEntry).versionId,
+      branchId: n.branchId,
+      index: out.length + 1,
+      kind: branch?.turn === turn && branch.reason ? branch.reason : 'original',
+      current: onCurrent.has(n.id),
+    })
+  }
+  return out
+}
+
+/** 切換到某一版正文：換到那一版所在分支的最新狀態（其餘分支保留） */
+export function switchVersion(s: Session, versionId: string): void {
+  const n = allEvents(s).find((e) => e.type === 'narration_written' && (e.payload.entry as NarrativeEntry).versionId === versionId)
+  if (!n) throw new Error(`沒有版本「${versionId}」`)
+  if (s.state.events.includes(n)) return
+  switchBranch(s, n.branchId)
 }

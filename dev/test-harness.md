@@ -4,12 +4,13 @@
 
 | 東西 | 位置 | 用法 |
 |---|---|---|
-| 假的 AI 服務 | `engine/src/ai/fake.ts` | `createFakeProvider({ intent, narration, extraction })`：每個任務回傳固定文字，或依請求產生（函式）；會記錄收到的請求，也會模擬串流 |
-| 測試用 Session | `engine/tests/helpers.ts` | `testSession(replies, modules?)`：載入魔都迷途的世界包、預設提示詞組、假的 AI 服務，加上要測的模組 |
-| 測試模組範例 | `engine/tests/kernel.test.ts` 的 `energyModule` | 用到所有掛點的最小模組，寫新模組的測試時可以照抄 |
+| 假的 AI 服務 | `engine/src/ai/fake.ts` | `createFakeProvider({ intent, narration, extraction })`：每個任務回傳固定文字，或依請求產生（函式）；會記錄收到的請求，也會模擬串流。`inSequence(a, b, c)`：依序回傳（用完重複最後一個），寫多輪與 Swipe 的劇本 |
+| 測試用 Session | `engine/tests/helpers.ts` | `testSession(replies, modules?)`：載入魔都迷途的世界包、預設提示詞組、假的 AI 服務，加上要測的模組。`saveAndLoad(session)`：JSON 存檔 → 讀檔（含分支樹）。`energy(session)`：測試模組的精力 |
+| 測試模組 | `engine/src/testing/fixtures.ts` 的 `energyFixture`（`FIXTURE_MODULES`） | 用到所有掛點的最小模組：事件摘要與撤銷、L1 / L2 指令、夾值、玩家確認與拒絕（`sign_contract`）、tick、prompt 片段、萃取提示、狀態欄、查詢。寫新模組時照抄；介面的 e2e 測試模式也載入它 |
 | 世界觀清單 | `engine/src/worlds/index.ts` 的 `WORLDS` | 冒煙測試會對每一套世界觀跑一次 |
+| 驗收測試 | `engine/tests/pending/` | 工單的驗收測試，主套件不跑（`vitest.config.ts` 排除）；在指令列寫出路徑時才跑 |
 
-測試不打真的 AI。需要特定的 AI 回應（壞掉的 JSON、超出上限的數值）就寫在 `createFakeProvider` 的回應裡。
+engine 的測試（冒煙、探針、邊界）不打真的 AI；白箱例外（§4）。需要特定的 AI 回應（壞掉的 JSON、超出上限的數值）就寫在 `createFakeProvider` 的回應裡。
 
 ## 2. 冒煙
 
@@ -18,8 +19,12 @@
 1. 世界觀定義載入，世界包沒有問題。
 2. 開局。
 3. 三輪輸入（其中一輪移動）：輪數、正文、紀要、地點、時間都對。
-4. 存檔（JSON）→ 讀檔 → 再一輪。
-5. 事件日誌從開局狀態重播，得到一樣的時間、地點、事實、模組狀態（INV-3）。
+4. 存檔（JSON，`saveGame` 的 state + timeline）→ 讀檔 → 再一輪。
+5. 事件日誌從開局狀態重播，得到一樣的輪次、時間、地點、事實、人物、正文、紀要、待確認請求與模組狀態（INV-3）。
+6. （加上測試模組）簽約要確認：存成請求，存讀檔後還在（INV-7）。
+7. 確認後執行；本輪變化列出萃取的變化，撤銷後標成已撤銷（INV-13）。
+8. 重生成正文（判定事件不變，INV-14）、重新判定；版本可以切換（INV-15）。
+9. 目前分支的事件日誌重播一致。
 
 新的系統做完時，在冒煙裡加一步：用假的 AI 回應觸發它的一個 L1 指令與一個萃取指令，確認狀態有變、重播一致。
 
@@ -30,17 +35,62 @@
 - `TurnResult.prompts`：每個任務實際送出的 system 與 user（看模組的 prompt 片段有沒有出現在對的任務）。
 - `session.state.events`：事件的順序與 payload。
 - `session.kernel.status(moduleCtx(session))`：狀態欄的輸出。
-- `TurnResult.rejected`、`TurnResult.pending`。
+- `TurnResult.changes`（本輪狀態變化）、`TurnResult.rejected`、`session.state.pending`。
+- Swipe：`turnVersions(session)`、`session.timeline.branches`。
 
 最後列出和設計書不一致的地方（附章節）。
 
-## 4. 白箱
+## 4. 白箱（UI 端＋真 AI）
 
-`npx vitest run --coverage <相關測試>`。重點：沒覆蓋的分支、驗證的每一種結果（reject / clamp / ask_player）、tick 的邊界（剛好整點、跨日）、模組狀態不存在時（舊存檔）的退路、`ctx.query` 在相依模組沒載入時的退化。
+白箱不是單純跑程式，而是**用 Playwright 開瀏覽器，從 UI 端實際操作遊戲，接真的 AI 服務**，把基礎功能和 AI 串接放在一起測。假的 AI 只留給冒煙與 engine 的程式層級測試。
+
+| 東西 | 位置 |
+|---|---|
+| 設定 | `ui/tests/e2e/playwright.config.ts`（自動啟動 dev server，port 5199；桌機與手機兩個 project，手機不跑 `@ai`） |
+| 共用工具 | `ui/tests/e2e/fixtures.ts`：每個測試從乾淨的 localStorage 開始、注入 AI 設定、`startGame`、`sendTurn`（這一輪失敗會直接讓測試失敗）、`shot`；畫面上未處理的例外也算失敗 |
+| 畫面流程 | `ui/tests/e2e/screens.spec.ts`（不需要 AI） |
+| 真 AI 主幹 | `ui/tests/e2e/play.spec.ts`（測試名稱帶 `@ai`） |
+| 輸出 | `ui/tests/e2e/.out/`（截圖、失敗紀錄、HTML 報告；不提交） |
+
+跑法（在 `ui/` 下）：
+
+- `npm run e2e:ui`：只跑不需要 AI 的部分（桌機＋手機，約 10 秒）。
+- `npm run e2e:ai`：真 AI（桌機）。每一輪 30 秒到 1 分鐘。
+- `npm run e2e`：全部。
+
+真 AI 的設定，依序找：
+
+1. `LIC_E2E_PROVIDER`、`LIC_E2E_API_KEY`、`LIC_E2E_MODEL`、`LIC_E2E_BASE_URL`。
+2. `ui/tests/e2e/ai.local.json`（`*.local.json` 不提交）。
+3. `CPP_API_KEY`（雲端環境已設定的 Anthropic 金鑰）：正文用 `claude-sonnet-5-5`，意圖解析與萃取用 `claude-haiku-5-5`（可用 `LIC_E2E_MODEL`、`LIC_E2E_CHEAP_MODEL` 換）。
+
+都沒有時 `@ai` 的測試會略過。金鑰不得讀出、印出或寫進檔案。
+
+雲端容器的網路：瀏覽器直連 AI 服務會失敗，經過代理時金鑰標頭又會被拿掉。所以 fixtures 用 `page.route` 把瀏覽器送給 AI 服務的請求交給測試端（Node）直連轉送。串流的回應會整段收完才交回，畫面上不會逐字出現，但結果一樣。
+
+每次白箱要檢查：
+
+- 畫面（正文、紀要、狀態欄、確認卡、變化面板）與引擎狀態一致。
+- AI 沒有改寫引擎的判定。
+- 重寫、存讀檔之後狀態正確。
+- 手機版畫面能操作。
+
+正文品質（OOC、與設定矛盾、忽略判定摘要）寫進報告 `dev/reviews/whitebox-<日期>-<目標>.md`，附截圖。
+
+每張 ui 工單的「UI 驗收步驟」就是白箱情境的來源。
+
+程式層級的覆蓋率（`npx vitest run --coverage`）仍可用來找沒走到的分支，但屬於邊界與探針的輔助，不算白箱。
 
 ## 5. 邊界
 
 - 數值：設計書寫的下限、上限、夾值；下限−1、上限+1、零、空、極大。
 - 時間：跨整點、跨日、一次等待的上限（720 分鐘）。
 - 對抗性的 AI 回應：壞掉的 JSON、少欄位、型別錯、不存在的 id、超出上限、未滿 18 歲的新角色、自行快轉時間、萃取送 L1 指令、意圖送不存在的指令、空白正文、拒絕（stop reason `refusal`）。
-- 性質測試：隨機的指令序列下，INV-2、3、4、6、7 永遠成立。
+- 性質測試：隨機的指令序列下，INV-2、3、4、6、7、12、13 永遠成立；隨機的「一輪 / 重生成 / 重新判定 / 切換版本 / 存讀檔」序列下，INV-3、14、15 永遠成立。
+
+## 6. 介面（e2e）
+
+`ui/tests/e2e/`（Playwright）。介面工單（`dev/work/M1-*-ui.md`）的「UI 驗收步驟」用玩家在瀏覽器裡的操作寫，白箱測試照著從 UI 實際操作驗收。
+
+- 不打真的 AI 的測試要用 e2e 測試模式（`dev/work/M1-e2e-mode-ui.md`）：假的 AI 依劇本回應，並載入 `FIXTURE_MODULES`（才有需要確認的簽約、可撤銷的精力變化）。
+- 標 `@ai` 的測試會用真的 AI 服務（`npm run e2e`）；`npm run e2e:ui` 只跑不用 AI 的。

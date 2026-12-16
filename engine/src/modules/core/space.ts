@@ -21,8 +21,12 @@ export const spaceModule: GameModule = {
   chapter: '04 章',
   dependencies: ['core.time'],
   events: {
-    moved(state, e) {
-      state.locationId = String(e.payload.to)
+    moved: {
+      reduce(state, e) {
+        state.locationId = String(e.payload.to)
+      },
+      summary: (e, ctx) => `來到${nameOf(ctx, String(e.payload.to))}`,
+      icon: 'pin',
     },
   },
   commands: [

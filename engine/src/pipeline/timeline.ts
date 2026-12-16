@@ -1,0 +1,210 @@
+// 事件溯源的分支與快照（01 章 §5.2）：一個存檔的事件日誌是一棵樹。
+//
+// - 序號（seq）整個存檔共用：每個事件的 seq 與 id 在所有分支間唯一。
+// - 目前分支從開局到現在的事件放在 state.events；其他分支的事件放在 timeline.offline。
+// - 根（root）是重建任何分支的起點：新局＝開局狀態；沒有分支資訊的舊存檔＝讀進來時的狀態。
+// - 快照：每一輪開始前把狀態存進 Session.snapshots（記憶體，最多 SNAPSHOT_KEEP 份）；
+//   回到某個時間點時，從最近的有效快照（沒有就從根）重播之後的事件。
+// - 分出新分支：Swipe（重生成正文、重新判定）在一輪的某個點分出；原分支保留，可以切回去（不刪除）。
+//
+// 這裡的函式不呼叫 LLM；重生成與重新判定的流程在 turn.ts。
+
+import type { GameState } from '../core/state'
+import type { GameEvent } from '../core/types'
+import { MAIN_BRANCH } from '../core/types'
+import type { Session } from './session'
+
+export interface Branch {
+  id: string
+  parentId?: string
+  /** 從父分支的哪個事件序號之後分出（含這個序號以前的事件屬於共同的過去） */
+  forkedAtSeq?: number
+  /** 為了哪一輪分出 */
+  turn?: number
+  /** regenerate：重生成正文；rejudge：重新判定 */
+  reason?: 'regenerate' | 'rejudge'
+  /** 玩家取的名字（存檔名稱，Q07 之後用） */
+  label?: string
+}
+
+export interface Timeline {
+  version: 1
+  /** 重建的起點：seq 是根狀態已經包含的最後一個事件序號；state.events 一律為空 */
+  root: { seq: number; state: GameState }
+  branches: Branch[]
+  /** 不在目前分支上的事件，依 seq 排序 */
+  offline: GameEvent[]
+}
+
+/** 記憶體裡保留的快照份數（不寫進存檔；讀檔後從根重播） */
+export const SNAPSHOT_KEEP = 8
+
+const lastSeq = (state: GameState) => state.events.at(-1)?.seq ?? state.nextSeq - 1
+
+function withoutEvents(state: GameState): GameState {
+  const { events: _events, ...rest } = state
+  return { ...structuredClone(rest), events: [] }
+}
+
+/** 以目前的狀態為根，建立一條只有主分支的時間線（新局，或沒有時間線的舊存檔） */
+export function newTimeline(state: GameState): Timeline {
+  return {
+    version: 1,
+    root: { seq: lastSeq(state), state: withoutEvents(state) },
+    branches: [{ id: state.branchId ?? MAIN_BRANCH }],
+    offline: [],
+  }
+}
+
+/** 讀進來的時間線是否和狀態對得上；對不上時呼叫端改用 newTimeline */
+export function timelineFits(tl: Timeline | undefined, state: GameState): tl is Timeline {
+  return !!tl && tl.version === 1 && !!tl.root?.state && Array.isArray(tl.offline) && Array.isArray(tl.branches) && tl.branches.some((b) => b.id === state.branchId)
+}
+
+/** 所有分支的事件，依 seq 排序 */
+export function allEvents(s: Session): GameEvent[] {
+  const a = s.state.events
+  const b = s.timeline.offline
+  if (!b.length) return [...a]
+  const out: GameEvent[] = []
+  let i = 0
+  let j = 0
+  while (i < a.length || j < b.length) {
+    if (j >= b.length || (i < a.length && a[i]!.seq <= b[j]!.seq)) out.push(a[i++]!)
+    else out.push(b[j++]!)
+  }
+  return out
+}
+
+/** 整個存檔下一個事件序號（所有分支共用） */
+export function nextSeqOf(s: Session): number {
+  const max = Math.max(s.timeline.root.seq, s.state.events.at(-1)?.seq ?? 0, s.timeline.offline.at(-1)?.seq ?? 0)
+  return Math.max(max + 1, s.state.nextSeq)
+}
+
+/** 某個分支從開局到 upto（含）的事件，依 seq 排序 */
+export function lineageOf(tl: Timeline, all: GameEvent[], branchId: string, upto = Infinity): GameEvent[] {
+  const byId = new Map(tl.branches.map((b) => [b.id, b]))
+  // 由下往上：每一段是（分支, 這一段的上限）
+  const segments = new Map<string, number>()
+  let id: string | undefined = branchId
+  let limit = upto
+  while (id !== undefined) {
+    if (segments.has(id)) throw new Error(`分支循環：${id}`)
+    segments.set(id, limit)
+    const b = byId.get(id)
+    if (!b?.parentId) break
+    limit = Math.min(limit, b.forkedAtSeq ?? Infinity)
+    id = b.parentId
+  }
+  return all.filter((e) => {
+    const lim = segments.get(e.branchId ?? MAIN_BRANCH)
+    return lim !== undefined && e.seq <= lim
+  })
+}
+
+/** 目前狀態包含的最後一個事件序號（剛從根分出、還沒有事件時是根的序號） */
+export function headSeq(s: Session): number {
+  return s.state.events.at(-1)?.seq ?? s.timeline.root.seq
+}
+
+/** 每一輪開始前保存快照（只放記憶體；key 是快照包含的最後一個事件序號，所有分支唯一） */
+export function rememberSnapshot(s: Session): void {
+  const seq = headSeq(s)
+  if (s.snapshots.has(seq)) return
+  s.snapshots.set(seq, withoutEvents(s.state))
+  while (s.snapshots.size > SNAPSHOT_KEEP) s.snapshots.delete(s.snapshots.keys().next().value!)
+}
+
+/**
+ * 重建某個分支在 seq（含）那一刻的狀態：從最近的有效快照（或根）重播之後的事件。
+ * 不改 session；回傳的狀態 events 是那一刻的完整分支歷史，nextSeq 是整個存檔的下一個序號。
+ */
+export function stateAt(s: Session, branchId: string, seq: number): GameState {
+  const all = allEvents(s)
+  const lin = lineageOf(s.timeline, all, branchId, seq)
+  const onPath = new Set(lin.map((e) => e.seq))
+  let start = s.timeline.root
+  for (const [k, st] of s.snapshots) if (k > start.seq && k <= seq && onPath.has(k)) start = { seq: k, state: st }
+  const out = structuredClone(start.state)
+  out.events = []
+  s.kernel.ensureState(out, s.world)
+  for (const e of lin) {
+    if (e.seq <= start.seq) out.events.push(e)
+    else s.kernel.apply(out, e)
+  }
+  out.branchId = branchId
+  out.nextSeq = nextSeqOf(s)
+  return out
+}
+
+/** 把 session 換到某個分支、某個時間點的狀態，其餘事件收進 offline */
+function moveTo(s: Session, branchId: string, seq: number, all = allEvents(s)): void {
+  const st = stateAt(s, branchId, seq)
+  const keep = new Set(st.events.map((e) => e.id))
+  s.timeline.offline = all.filter((e) => !keep.has(e.id))
+  s.state = st
+}
+
+/**
+ * 在目前分支的 seq（含）之後分出新分支，session 換到新分支的那一刻。原分支的事件全部保留。
+ * seq 必須是目前分支上的事件序號，或根的序號。
+ */
+export function forkAt(s: Session, seq: number, reason: Branch['reason'], turn: number): Branch {
+  const tl = s.timeline
+  if (seq !== tl.root.seq && !s.state.events.some((e) => e.seq === seq)) throw new Error(`目前的分支沒有序號 ${seq} 的事件，不能從這裡分出`)
+  const all = allEvents(s)
+  const from = s.state.branchId
+  let n = tl.branches.length + 1
+  while (tl.branches.some((b) => b.id === `b${n}`)) n++
+  const branch: Branch = { id: `b${n}`, parentId: from, forkedAtSeq: seq, turn, ...(reason ? { reason } : {}) }
+  tl.branches.push(branch)
+  moveTo(s, branch.id, seq, all)
+  return branch
+}
+
+/** 切到某個分支的最新狀態（01 章 §5.2：其餘分支保留可切換） */
+export function switchBranch(s: Session, branchId: string): void {
+  if (!s.timeline.branches.some((b) => b.id === branchId)) throw new Error(`沒有分支「${branchId}」`)
+  if (branchId === s.state.branchId) return
+  const all = allEvents(s)
+  const tip = lineageOf(s.timeline, all, branchId).at(-1)?.seq ?? s.timeline.root.seq
+  moveTo(s, branchId, tip, all)
+}
+
+/**
+ * 一輪開始前對齊時間線：
+ * - 還沒有任何事件時，以目前狀態為根（介面可能在建立 session 之後才換上開局狀態）。
+ * - 序號不得和其他分支重複。
+ */
+export function syncTimeline(s: Session): void {
+  if (!s.state.events.length && !s.timeline.offline.length) {
+    s.timeline = newTimeline(s.state)
+    s.snapshots.clear()
+  }
+  // 狀態被外部整個換掉時（例：介面自己還原），不在任何分支上的快照作廢
+  const known = new Set(allEvents(s).map((e) => e.seq))
+  for (const k of [...s.snapshots.keys()]) if (k !== s.timeline.root.seq && !known.has(k)) s.snapshots.delete(k)
+  s.state.nextSeq = nextSeqOf(s)
+}
+
+/** 失敗時還原用：狀態與時間線的複本（事件本身不可變，共用） */
+export interface Checkpoint {
+  state: GameState
+  timeline: Timeline
+}
+
+export function checkpoint(s: Session): Checkpoint {
+  const tl = s.timeline
+  return { state: structuredClone(s.state), timeline: { ...tl, branches: tl.branches.map((b) => ({ ...b })), offline: [...tl.offline] } }
+}
+
+export function rollback(s: Session, c: Checkpoint): void {
+  s.state = c.state
+  s.timeline = c.timeline
+}
+
+/** 存檔：狀態 + 時間線（JSON 可以直接序列化）。讀檔時兩者一起交給 createSession */
+export function saveGame(s: Session): { state: GameState; timeline: Timeline } {
+  return { state: s.state, timeline: s.timeline }
+}

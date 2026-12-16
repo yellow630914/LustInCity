@@ -5,7 +5,8 @@ import { factsModule } from './facts'
 import { peopleModule } from './people'
 import { spaceModule } from './space'
 import { timeModule } from './time'
+import { turnModule } from './turn'
 
-export const CORE_MODULES: GameModule[] = [timeModule, spaceModule, peopleModule, factsModule]
+export const CORE_MODULES: GameModule[] = [turnModule, timeModule, spaceModule, peopleModule, factsModule]
 
-export { factsModule, peopleModule, spaceModule, timeModule }
+export { factsModule, peopleModule, spaceModule, timeModule, turnModule }

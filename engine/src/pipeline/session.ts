@@ -3,19 +3,26 @@
 import type { AiRouter } from '../ai/router'
 import { newGameState, type GameState, type NpcState } from '../core/state'
 import type { GameEvent } from '../core/types'
+import { MAIN_BRANCH } from '../core/types'
 import { Kernel } from '../kernel/kernel'
 import type { GameModule, ModuleContext } from '../kernel/types'
 import { CORE_MODULES } from '../modules/core'
 import type { PromptSet } from '../prompts/types'
 import type { World } from '../world/types'
+import { newTimeline, timelineFits, type Timeline } from './timeline'
 
 export interface Session {
+  /** 目前分支的狀態（引擎直接改它；切換分支、重生成時整個換掉） */
   state: GameState
   world: World
   prompts: PromptSet
   ai: AiRouter
   /** 載入的模組（核心模組 + 世界觀選的題材與世界觀模組） */
   kernel: Kernel
+  /** 分支樹、根狀態、其他分支的事件（01 章 §5.2）。存檔時和 state 一起存（saveGame） */
+  timeline: Timeline
+  /** 每一輪開始前的快照（只在記憶體；key 是快照包含的最後一個事件序號） */
+  snapshots: Map<number, GameState>
 }
 
 export function createSession(init: {
@@ -23,13 +30,19 @@ export function createSession(init: {
   prompts: PromptSet
   ai: AiRouter
   state?: GameState
+  /** 讀檔時和 state 一起給（saveGame 的輸出）；省略時以 state 為根建立新的時間線 */
+  timeline?: Timeline
   /** 核心以外要載入的模組（通常是 WorldDefinition.modules）；核心模組一律載入 */
   modules?: GameModule[]
 }): Session {
   const kernel = new Kernel([...CORE_MODULES, ...(init.modules ?? [])])
   const state = init.state ?? newGameFromWorld(init.world)
   kernel.ensureState(state, init.world)
-  return { state, world: init.world, prompts: init.prompts, ai: init.ai, kernel }
+  // 沒有分支資訊的舊事件算在主分支
+  for (const e of state.events) e.branchId ??= MAIN_BRANCH
+  const timeline = timelineFits(init.timeline, state) ? init.timeline : newTimeline(state)
+  for (const e of timeline.offline) e.branchId ??= MAIN_BRANCH
+  return { state, world: init.world, prompts: init.prompts, ai: init.ai, kernel, timeline, snapshots: new Map() }
 }
 
 /** 模組的執行環境（讀到的 state 永遠是 session 目前的狀態） */
@@ -38,8 +51,8 @@ export function moduleCtx(s: Session): ModuleContext {
 }
 
 /** 產生一個事件並套用 */
-export function emit(s: Session, type: string, payload: Record<string, unknown> = {}): GameEvent {
-  return s.kernel.emit(s.state, type, payload)
+export function emit(s: Session, type: string, payload: Record<string, unknown> = {}, meta: { turn?: number } = {}): GameEvent {
+  return s.kernel.emit(s, type, payload, meta)
 }
 
 /** 依世界包的開局設定建立新遊戲。 */

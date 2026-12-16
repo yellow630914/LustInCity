@@ -9,6 +9,8 @@
 //   LIC_WORLD=a.json,b.json         疊加在預設世界之上的世界包
 //
 // 指令：/state 狀態、/prompt intent|narration|extraction 看上一輪送出的 prompt、/quit 離開
+//       /changes 本輪變化、/undo <事件 id> 撤銷、/pending 等待確認、/yes <id> 確認、/no <id> 拒絕
+//       /regen 重生成正文、/rejudge 重新判定、/versions 這一輪的版本、/switch <版本 id> 切換版本
 
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -21,7 +23,8 @@ import { formatGameTime } from '../src/core/types'
 import { loadPromptSet } from '../src/prompts/promptset'
 import { createSession, locationName } from '../src/pipeline/session'
 import { WORLDS } from '../src/worlds'
-import { runTurn, type TurnResult } from '../src/pipeline/turn'
+import { regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions, type TurnOptions, type TurnResult } from '../src/pipeline/turn'
+import { answerCommand, turnChanges, undoChange } from '../src/pipeline/changes'
 import { loadWorld } from '../src/world/load'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -79,15 +82,49 @@ async function handle(line: string): Promise<void> {
     console.log(p ? `===== system =====\n${p.system}\n\n===== user =====\n${p.user}\n\n(${p.pack.totalTokens} tokens 估計)` : '還沒有 prompt')
     return
   }
+  const [cmd, arg = ''] = line.split(/\s+/)
+  if (cmd === '/changes') return printChanges()
+  if (cmd === '/undo') {
+    const r = undoChange(session, arg)
+    console.log(r.ok ? '已撤銷' : `不能撤銷：${r.reason}`)
+    return printChanges()
+  }
+  if (cmd === '/pending') {
+    for (const p of session.state.pending) console.log(`${p.id}　${p.title}：${p.summary}${p.consequences.length ? `（${p.consequences.join('、')}）` : ''}`)
+    if (!session.state.pending.length) console.log('沒有等待確認的事')
+    return
+  }
+  if (cmd === '/versions') {
+    for (const v of turnVersions(session)) console.log(`${v.current ? '*' : ' '} ${v.versionId}（${v.kind}，分支 ${v.branchId}）`)
+    return
+  }
+  if (cmd === '/switch') {
+    switchVersion(session, arg)
+    console.log(`${status()}\n${session.state.narrative.at(-1)?.body ?? ''}`)
+    return
+  }
+  const cb: TurnOptions = {
+    onStage: (s) => s !== 'narration' && process.stderr.write(`[${s}] `),
+    onText: (d) => process.stdout.write(d),
+  }
   try {
     process.stdout.write('\n')
-    last = await runTurn(session, line, {
-      onStage: (s) => s !== 'narration' && process.stderr.write(`[${s}] `),
-      onText: (d) => process.stdout.write(d),
-    })
+    if (cmd === '/regen') last = await regenerateTurn(session, cb)
+    else if (cmd === '/rejudge') last = await rejudgeTurn(session, cb)
+    else if (cmd === '/yes' || cmd === '/no') last = await runTurn(session, '', { ...cb, commands: [answerCommand(arg, cmd === '/yes' ? 'confirm' : 'decline')] })
+    else last = await runTurn(session, line, cb)
     console.log(`\n\n${status()}\n紀要：${last.record.text}`)
     for (const w of last.warnings) console.warn(`⚠ ${w}`)
+    if (last.pending.length) console.log(`等待確認：${last.pending.map((p) => `${p.id} ${p.title}`).join('；')}（/yes 或 /no）`)
+    printChanges()
   } catch (e) {
     console.error(`\n這一輪失敗，狀態已還原：${(e as Error).message}`)
+  }
+}
+
+function printChanges(): void {
+  for (const c of turnChanges(session)) {
+    const mark = c.kind === 'rejected' ? '（已拒絕）' : c.kind === 'pending' ? '（等待確認）' : c.undone ? '（已撤銷）' : ''
+    console.log(`  · ${c.text}${mark}${c.undoable ? `　[/undo ${c.eventId}]` : ''}`)
   }
 }

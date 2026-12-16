@@ -26,8 +26,6 @@ export function intentPrompt(s: Session, input: string, scanText: string): Compo
   })
 }
 
-let cmdSeq = 0
-
 export async function parseIntent(
   s: Session,
   input: string,
@@ -46,7 +44,8 @@ export async function parseIntent(
     const { type, params } = c as { type: string; params?: unknown }
     const def = s.kernel.command(type)
     commands.push({
-      id: `cmd${++cmdSeq}`,
+      // 指令 id 由輪次決定（存讀檔後不會和存在狀態裡的確認請求撞號）
+      id: `t${s.state.turn}.i${commands.length + 1}`,
       type,
       params: params && typeof params === 'object' ? (params as Record<string, unknown>) : {},
       source: 'intent',

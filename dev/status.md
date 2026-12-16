@@ -2,7 +2,34 @@
 
 > 總指揮每次開工先讀這份、`dev/plan.md` 與 `dev/project.md`。
 
-## 目前：M0 完成，下一步 M1
+## 目前：M1 進行中（第一批的核心完成，等 ui）
+
+### M1 第一批（2026-12-16）
+
+- 使用者確認 `dev/architecture.md` §3 的系統歸屬表（定稿）。
+- lic-architect 完成 M1-confirm、M1-changes、M1-swipe 的核心：
+  - 玩家確認：`state.pending`、`answerCommand`。
+  - 本輪變化與撤銷：`TurnResult.changes`、`undoChange`。
+  - 分支快照：`regenerateTurn`、`rejudgeTurn`、`switchVersion`、`saveGame` 帶分支樹。
+  - ADR 0002–0004，INV-12～15。
+  - engine 70 個測試全過，typecheck 過。紅 0。
+- ui 工單：`dev/work/M1-e2e-mode-ui.md`（前置）→ `M1-confirm-ui` → `M1-changes-ui` → `M1-swipe-ui`，依序交給 lic-ui。
+- 白箱改為「Playwright 從 UI 操作＋真 AI」（`ui/tests/e2e`，`npm run e2e:ui` / `e2e:ai`）。
+  - e2e:ui 6 個過，e2e:ai 2 個過（正文 Sonnet、意圖與萃取 Haiku）。
+  - 小問題：手機版只剩圖示的按鈕，無障礙名稱是 title 的長句（例如「離開」變成「結束這局回到首頁…」）。之後的 ui 工單順手補 aria-label。
+
+### 待使用者決定（M1 第一批帶出來的）
+
+1. Q11：Swipe 要不要保留「重新判定」。引擎兩種都做了，介面預設顯示這個按鈕。
+2. 撤銷的範圍：目前只能撤銷最新一輪、由 AI 提出的變化（設計書沒寫範圍）。
+3. 被拒絕的 AI 嘗試預設顯示，但拒絕原因目前是技術文字。
+4. 01 §4.2 和指令分層矛盾：萃取可以產生移動或時間推進，但 `move`、`wait` 是 L1。
+5. 確認請求要不要過期。
+
+### 下一步
+
+- lic-ui 依序做四張 ui 工單。
+- 然後做 M1-calendar、M1-rng。
 
 ### M0（2026-12-16）
 
@@ -18,7 +45,7 @@
 2. lic-architect：M1-calendar、M1-rng（核心模組與 kernel，可與上一項分開派）。
 3. 上面的工單出來後，ui 的部分交給 lic-ui。
 
-## 待使用者決定
+## 待使用者決定（舊）
 
-- `dev/architecture.md` §3 的系統歸屬（哪些算題材模組、哪些算世界觀專屬）是建議版，使用者確認或調整後定稿。
+- ~~系統歸屬表~~：已確認（2026-12-16）。
 - 親密場景（17 章）排在 M10；若要提早，可以在 M3 之後插入（依賴 body、relations）。

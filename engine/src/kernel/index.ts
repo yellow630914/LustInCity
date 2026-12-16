@@ -1,10 +1,21 @@
 // 模組可以 import 的 kernel 公開介面。模組只從這裡與 core 取型別與工具。
 
 export * from './types'
-export { Kernel, KernelError, emptyResolution } from './kernel'
+export { Kernel, KernelError, emptyResolution, KERNEL_MODULE_ID, UNDO_PREFIX } from './kernel'
+export type { Scope, Cause } from './kernel'
 export type { GameState, NpcState, Protagonist } from '../core/state'
-export type { Command, CommandSource, GameEvent, GameTime, NarrativeBrief } from '../core/types'
-export { MINUTES_PER_DAY, formatGameTime } from '../core/types'
+export type {
+  CharacterTag,
+  Command,
+  CommandSource,
+  ConfirmationRequest,
+  GameEvent,
+  GameTime,
+  NarrativeBrief,
+  NarrativeEntry,
+  TurnRecord,
+} from '../core/types'
+export { MAIN_BRANCH, MINUTES_PER_DAY, formatGameTime } from '../core/types'
 export { checkAge } from '../core/validate'
 export type { World, LocationDef, CharacterDef } from '../world/types'
 export type { TaskId } from '../prompts/types'

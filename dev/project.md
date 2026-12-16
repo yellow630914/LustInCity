@@ -39,13 +39,15 @@ core → infra（ai、prompts、world）→ kernel → pipeline → modules（co
 
 - engine（在 `engine/`）：`npm test`（全部）、`npm run typecheck`、`npx vitest run tests/layers.test.ts`（分層）、`npx vitest run tests/smoke`（冒煙）、`npm run play -- --fake`（命令列試玩，不呼叫 AI）。
 - 驗收測試：工單的測試先放 `engine/tests/pending/`（主套件不跑），做完由總指揮搬到 `engine/tests/`。單跑一張：`npx vitest run tests/pending/<工單>.test.ts`。
-- ui（在 `ui/`）：`npm run build`（含 vue-tsc）、`npm run dev`。截圖用 Playwright（瀏覽器已預裝）。
+- ui（在 `ui/`）：`npm run build`（含 vue-tsc）、`npm run dev`、`npm run e2e:ui`（畫面流程）、`npm run e2e:ai`（真 AI 白箱）。截圖用 Playwright（瀏覽器已預裝）。
 
 ## 測試準則
 
 - 每張工單：做的代理跑自己工單的測試、分層檢查與 typecheck（ui 跑 build）。回報的紅燈記一句在提交訊息或 `dev/status.md`（例：「紅 1：tests/xxx，疑似 yyy」；沒有就「紅 0」），不擋下一張。
 - 全套集中在每個里程碑收尾：全套 → 冒煙 → 審查 → 修正批 → 白箱、邊界、探針。
-- 不打真的 AI：測試一律用 `engine/src/ai/fake.ts`。
+- engine 的測試（冒煙、探針、邊界、工單驗收）不打真的 AI，一律用 `engine/src/ai/fake.ts`。
+- 白箱例外：用 Playwright 從 UI 端實際操作並接真的 AI（`cd ui && npm run e2e:ai`），見 `dev/test-harness.md` §4。金鑰只從環境變數讀，不讀出、不印出、不寫檔。
+- ui 的畫面流程：`cd ui && npm run e2e:ui`（不需要 AI，桌機＋手機）。
 
 ## 工作檔案（都在 dev/，要提交）
 

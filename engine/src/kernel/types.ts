@@ -8,7 +8,7 @@
 // 模組之間不直接 import：要別的模組的資料，用 ctx.query；要回應別的模組的變化，用事件與 tick。
 
 import type { GameState } from '../core/state'
-import type { Command, CommandSource, GameEvent, GameTime } from '../core/types'
+import type { Command, CommandSource, ConfirmationRequest, GameEvent, GameTime } from '../core/types'
 import type { TaskId } from '../prompts/types'
 import type { World } from '../world/types'
 
@@ -35,21 +35,25 @@ export type ValidationResult =
   /** reject：不執行；clamp：改用 fixed 執行；ask_player：等玩家確認 */
   | { ok: false; reason: string; severity: 'reject' | 'clamp' | 'ask_player'; fixed?: Command }
 
-/** 玩家確認指令（01 章 §3.6）：越線、職位變更、改造、簽約、大額交易。系統不能替玩家按下確認。 */
-export interface ConfirmationRequest {
-  command: Command
+export type { ConfirmationRequest }
+
+/**
+ * 模組的 confirm 回傳的確認請求內容（01 章 §3.6）。id、要執行的指令與輪次由 kernel 補上，
+ * 請求存進 GameState.pending，等玩家在介面上回答。系統可以施壓，不能替玩家按下確認。
+ */
+export interface ConfirmationDraft {
   title: string
   summary: string
-  consequences: string[]
+  consequences?: string[]
 }
 
 /** 一批指令的判定結果。facts 會進判定摘要，AI 不得改變。 */
 export interface Resolution {
   facts: string[]
   events: GameEvent[]
-  /** 沒有發生的行動（給正文與「本輪狀態變化」面板） */
+  /** 沒有發生的行動（給正文；非介面來源的另外記成 command_rejected 事件，給「本輪狀態變化」面板） */
   rejected: string[]
-  /** 等待玩家確認的指令 */
+  /** 這一批提出（或再次提出）、等待玩家確認的請求 */
   pending: ConfirmationRequest[]
 }
 
@@ -68,8 +72,13 @@ export interface CommandHandler {
   sources?: CommandSource[]
   /** 驗證（數值夾值、不能做的理由）。省略時一律通過。 */
   validate?(ctx: ModuleContext, cmd: Command): ValidationResult
-  /** 需要玩家確認時回傳確認請求（01 章 §3.6）；這一輪不執行，等玩家在介面上確認 */
-  confirm?(ctx: ModuleContext, cmd: Command): ConfirmationRequest | null
+  /**
+   * 需要玩家確認時回傳確認請求（01 章 §3.6）。這時指令不執行，請求存進 GameState.pending；
+   * 玩家在介面上確認後，kernel 以「已確認」重新驗證並執行（confirm 不再呼叫）。
+   */
+  confirm?(ctx: ModuleContext, cmd: Command): ConfirmationDraft | null
+  /** 玩家拒絕確認時的後果（01 章 §3.6，例：工作室調冷門時段）：發事件、寫事實到 out.facts */
+  declined?(ctx: ModuleContext, cmd: Command, out: Resolution): void
   /** 執行：發事件、寫事實到 out.facts */
   resolve(ctx: ModuleContext, cmd: Command, out: Resolution): void
 }
@@ -142,9 +151,48 @@ export interface StatusGroup {
   render(ctx: ModuleContext): StatusItem[] | null
 }
 
+// ---- 事件 ----
+
+/** 事件的 reducer：只改 state（含 state.modules[自己的 id]），不改 e.payload，也不把 payload 的物件直接放進 state（要複製） */
+export type EventReducer = (state: GameState, e: GameEvent) => void
+
+/**
+ * 一個事件型別的定義（01 章 §3.1、§4.4）。只寫 reducer 時可以直接給函式。
+ * - summary：給人看的一句話，在事件產生時算好存進 GameEvent.summary（重播與讀檔不再計算）。
+ *   回傳空值的事件不進「本輪狀態變化」面板（例：時間、內部紀錄）。
+ *   寫成一句事實；和 resolve 推進 out.facts 的句子相同時，撤銷會連帶把它從回合紀要移除（02 章 §2.2.1）。
+ * - undo：撤銷時發出反向事件（ctx.emit）。只有最新一輪、由 AI（意圖解析、萃取）提出的變化能撤銷；引擎判定的結果不能。
+ */
+export interface EventDef {
+  reduce: EventReducer
+  summary?(e: GameEvent, ctx: ModuleContext): string | null | undefined
+  /** 不在介面顯示（01 章 §3.1 visibility） */
+  hidden?: boolean | ((e: GameEvent) => boolean)
+  /** 「本輪狀態變化」面板的圖示（介面 GameIcon 的名稱） */
+  icon?: string
+  undo?(ctx: ModuleContext, e: GameEvent): void
+  /** 有 undo 但這一次不能撤銷時回傳 false（例：物品已經被用掉） */
+  canUndo?(ctx: ModuleContext, e: GameEvent): boolean
+}
+
+/** 「本輪狀態變化」面板的一行（01 章 §4.4），由 kernel 從事件日誌整理 */
+export interface ChangeLine {
+  eventId: string
+  /** change：狀態變化；rejected：被拒絕的嘗試（灰色顯示）；pending：還在等玩家確認 */
+  kind: 'change' | 'rejected' | 'pending'
+  text: string
+  icon?: string
+  /** 誰提出的（意圖解析、萃取、介面、系統……） */
+  source?: CommandSource
+  /** 現在可以撤銷（規則在引擎：最新一輪、AI 提出、模組提供反向事件、還沒撤銷過） */
+  undoable: boolean
+  undone: boolean
+  /** kind 為 pending 時，回答用的請求 id */
+  requestId?: string
+}
+
 // ---- 模組 ----
 
-export type EventReducer = (state: GameState, e: GameEvent) => void
 export type QueryFn = (ctx: ModuleContext, ...args: unknown[]) => unknown
 
 export interface GameModule<S = unknown> {
@@ -158,8 +206,8 @@ export interface GameModule<S = unknown> {
   dependencies?: string[]
   /** 開新局（或讀到沒有這個模組狀態的舊存檔）時建立 state.modules[id] */
   initState?(world: World, state: GameState): S
-  /** 這個模組擁有的事件型別與 reducer；一個事件型別只能有一個擁有者 */
-  events?: Record<string, EventReducer>
+  /** 這個模組擁有的事件型別（reducer，或含摘要與撤銷的完整定義）；一個事件型別只能有一個擁有者 */
+  events?: Record<string, EventReducer | EventDef>
   commands?: CommandHandler[]
   validators?: ValidationRule[]
   ticks?: TickHandler[]

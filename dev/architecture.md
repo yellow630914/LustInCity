@@ -40,6 +40,7 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 |---|---|
 | 下層不 import 上層；core / infra / kernel / pipeline / modules 都不知道 `worlds/` 存在 | `engine/tests/layers.test.ts` |
 | 模組只 import `kernel/index.ts`（公開入口）與自己資料夾的檔案；**模組之間不直接 import** | 同上 |
+| `engine/src/testing/`（測試用模組）只 import kernel 的公開入口；框架與模組都不 import 它，只給測試與介面的測試模式用 | 同上 |
 | 世界觀模組另外可以讀自己世界的 `data/` | 同上 |
 | 登錄檔（`modules/core/index.ts`、`modules/common/index.ts`、`worlds/<世界>/modules/index.ts`、`worlds/<世界>/index.ts`）負責把模組串起來 | 同上 |
 | 框架與題材模組的程式碼（註解以外）不出現特定世界觀的名詞（四季國際、塞壬、夜蝶、滬海……） | 同上 |
@@ -49,6 +50,7 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 
 - **讀別的模組的資料** → `ctx.query('模組id.查詢名', …)`（模組沒載入時回傳 `undefined`，要能退化）。
 - **回應別的模組的變化** → 事件（目前由 tick 輪詢；事件訂閱的掛點排在 M1）。
+- **回應玩家拒絕確認** → 提出指令的模組寫 `CommandHandler.declined`（ADR 0002）。
 - **需要別的模組一定存在** → `dependencies` 寫上它的 id；kernel 載入時檢查。
 
 ## 3. 系統歸屬
@@ -116,17 +118,23 @@ export const bodyModule: GameModule<BodyState> = {
   dependencies: ['core.time'],
   initState: () => ({ energy: 80, stress: 20, tags: [] }),
   events: {
-    // 這個模組擁有的事件；狀態只在 reducer 裡改
-    energy_changed(state, e) {
-      const st = state.modules.body as BodyState
-      st.energy = Math.max(0, Math.min(100, st.energy + Number(e.payload.delta)))
+    // 這個模組擁有的事件；狀態只在 reducer 裡改。只要 reducer 時直接寫函式
+    energy_changed: {
+      // payload 存「實際的變化量」（resolve 先夾好值），撤銷時反向才精確
+      reduce(state, e) {
+        const st = state.modules.body as BodyState
+        st.energy += Number(e.payload.delta)
+      },
+      summary: (e) => `精力 ${Number(e.payload.delta) > 0 ? '+' : ''}${e.payload.delta}`,  // 「本輪狀態變化」面板的一行
+      icon: 'heart',
+      undo: (ctx, e) => void ctx.emit('energy_changed', { delta: -Number(e.payload.delta) }),
     },
   },
   commands: [
     { type: 'rest', tier: 1, description: '休息', params: {}, resolve(ctx, cmd, out) { /* ctx.emit(...)、out.facts.push(...) */ } },
     { type: 'modify_energy', tier: 2, description: '正文中精力明顯變化', params: { delta: '-30～30' },
       validate: (ctx, cmd) => /* 夾值：{ ok: false, severity: 'clamp', fixed } */ ({ ok: true }),
-      resolve(ctx, cmd) { ctx.emit('energy_changed', { delta: Number(cmd.params.delta) }) } },
+      resolve(ctx, cmd) { /* 先算夾值後的實際變化量 */ ctx.emit('energy_changed', { delta: Number(cmd.params.delta) }) } },
   ],
   ticks: [{ id: 'drain', interval: 'hour', run(ctx, span) { /* 依時間扣精力 */ } }],
   prompt: [{ id: 'body', title: '身體', placement: 'state', render: (ctx) => `精力 …` }],
@@ -138,16 +146,17 @@ export const bodyModule: GameModule<BodyState> = {
 
 寫模組時要守的：
 
-1. **狀態只經過事件改變**：在 `resolve` / `run` 裡 `ctx.emit(type, payload)`，由自己的 reducer 改 `state.modules[id]`。不直接改 `ctx.state`。一個事件型別只能有一個擁有者。
+1. **狀態只經過事件改變**：在 `resolve` / `run` 裡 `ctx.emit(type, payload)`，由自己的 reducer 改 `state.modules[id]`。不直接改 `ctx.state`。一個事件型別只能有一個擁有者。payload 建立後不可變（kernel 會凍結）：reducer 不改 payload，也不把 payload 的物件直接放進狀態（要複製，INV-12）。
 2. **指令分三層**（01 §3.3）：L1 介面與正文都能用；L2 通用修改、L3 新實體只開放給 AI（意圖解析與萃取）。`sources` 可以覆寫。
 3. **AI 的輸出一律驗證**：`validate` 回傳 `reject` / `clamp`（附 `fixed`）/ `ask_player`。夾值在寫正文之前。
-4. **重大變更要玩家確認**（01 §3.6）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳確認請求；系統不能替玩家確認。
+4. **重大變更要玩家確認**（01 §3.6）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`；請求存進 `state.pending`，只有玩家在介面回答（kernel 的 `answer` 指令）才會執行，執行前照常驗證。拒絕的後果寫在 `declined`。系統不能替玩家確認（ADR 0002）。
+   - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。流程性的事件不寫摘要（ADR 0003）。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
 6. **給 AI 的內容走 prompt 片段**：`placement: 'state'` 是本輪狀態（保護類，不被裁剪），`tasks` 決定送給哪些任務。
 7. **狀態欄走 status 群組**：介面只負責畫 `text` / `meter` / `tags`，不在元件裡寫規則。
 8. **題材模組不寫世界觀名詞**：具體的地名、店名、平台名、數值表放世界包資料。
 9. 寫在 `modules/common/<id>/`，在 `modules/common/index.ts` 的 `COMMON_MODULES` 登錄；要用它的世界觀在自己的 `modules/index.ts` 加進清單。
-10. 測試：`testSession(replies, [模組])`（`engine/tests/helpers.ts`）＋假的 AI 服務；kernel 的用法見 `engine/tests/kernel.test.ts`。
+10. 測試：`testSession(replies, [模組])`（`engine/tests/helpers.ts`）＋假的 AI 服務；用到每一個掛點的範例模組在 `engine/src/testing/fixtures.ts`，kernel 的用法見 `engine/tests/kernel.test.ts`。
 
 ## 5. 換一套世界觀
 
@@ -158,15 +167,40 @@ export const bodyModule: GameModule<BodyState> = {
 5. 提示詞組的預設是世界觀中立的（以 `{{world}}`、`{{city}}` 等巨集帶入名稱；預設文風「都市寫實」可在提示詞畫面換掉）；世界觀專屬的文風寫在世界書的 directive 條目。
 6. 冒煙測試（`engine/tests/smoke/`）會自動對 `WORLDS` 裡的每一套世界觀跑主幹流程。
 
-## 6. 還沒有的掛點（排在 M1）
+## 6. 一輪的事件、分支與玩家操作（M1 第一批）
+
+一輪的每一步都寫成事件（核心模組 `core.turn`，01 §5.3）：
+
+```
+turn_started { turn, input, commands }      ← 重新判定從這之前分出
+intent_parsed { commands, summary }
+（判定的事件：指令、環境時間、tick、確認請求、被拒絕的嘗試）
+turn_resolved { brief }                     ← 重生成正文從這之後分出
+narration_written { entry }
+extraction_parsed { … }
+（萃取的事件）
+record_written { record }
+```
+
+| 給介面的入口 | 檔案 | 說明 | ADR |
+|---|---|---|---|
+| `runTurn(s, input, { commands })` | `pipeline/turn.ts` | `commands`：介面直接送的指令（回答確認請求；之後的地點按鈕），先於意圖解析的指令判定 | 0002 |
+| `answerCommand(id, 'confirm' \| 'decline')` | `pipeline/changes.ts` | 回答 `state.pending` 裡的確認請求 | 0002 |
+| `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending, text, icon, source, undoable, undone }` | 0003 |
+| `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷（最新一輪、AI 提出的變化） | 0003 |
+| `regenerateTurn(s)`、`rejudgeTurn(s)`、`swipeState(s)` | `pipeline/turn.ts` | 重生成正文（判定不變）、重新判定（重跑整輪） | 0004 |
+| `turnVersions(s, turn)`、`switchVersion(s, versionId)` | `pipeline/turn.ts` | Swipe 的版本與切換 | 0004 |
+| `saveGame(s)` → `createSession({ state, timeline })` | `pipeline/timeline.ts` | 存讀檔要帶分支樹 | 0004 |
+
+介面用 `markRaw` 保存 session、以物件參照判斷要不要重畫，所以引擎的 reducer 修改已經存在的正文或紀要時要換成新物件（例：`record_revised`），不要就地修改。
+
+## 7. 還沒有的掛點（排在 M1）
 
 | 掛點 | 用途 | 設計書 |
 |---|---|---|
 | 事件訂閱 | 一個模組回應另一個模組的事件（不必等 tick） | 01 §6 |
-| 地點動作（actions） | 地點上的按鈕（上班、休息、購物），按下去送 L1 指令 | 01 §6、04 |
+| 地點動作（actions） | 地點上的按鈕（上班、休息、購物），按下去送 L1 指令（走 `runTurn` 的 `commands`） | 01 §6、04 |
 | 介面面板（uiPanels） | 手機 App、模組自己的對話框 | 01 §6、11 |
 | 場景模式登錄 | 直播、親密、手機對話等模式由模組註冊自己的 prompt 與流程 | 01 §7 |
-| 亂數 | 由存檔種子 + 事件序號決定，重播得到相同結果 | 01 §3.5 |
+| 亂數 | 由存檔種子 + 事件序號決定，重播得到相同結果；序號全存檔唯一，重新判定自然重擲（ADR 0004） | 01 §3.5 |
 | L3 實體建立 | 新地點、店家、組織、職業……的 schema 與驗證 | 01 §3.3、03 |
-| 玩家確認的介面 | `TurnResult.pending` 已經有，介面與「確認後執行」的流程還沒有 | 01 §3.6 |
-| 本輪狀態變化面板 | `TurnResult.rejected` 已經有，介面還沒有 | 01 §4.4 |

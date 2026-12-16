@@ -27,7 +27,6 @@ export interface Extraction {
   raw: string
 }
 
-let cmdSeq = 0
 const ROLES: CharacterTag['role'][] = ['present', 'mentioned', 'remote']
 const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n) : t)
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
@@ -87,8 +86,8 @@ export async function extract(s: Session, brief: NarrativeBrief, body: string, s
     newNpcs,
     commands: arr(j?.commands)
       .filter((c) => typeof c.type === 'string' && c.type)
-      .map((c) => ({
-        id: `xcmd${++cmdSeq}`,
+      .map((c, i) => ({
+        id: `t${s.state.turn}.x${i + 1}`,
         type: String(c.type),
         params: c.params && typeof c.params === 'object' ? (c.params as Record<string, unknown>) : {},
         source: 'extraction' as const,

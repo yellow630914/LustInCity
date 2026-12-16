@@ -40,7 +40,15 @@ export interface Command {
   tier: 1 | 2 | 3
 }
 
-/** 規則引擎處理後的既成事實（01 章 §3.5）。 */
+/** 開局的分支（01 章 §5.2）。舊存檔沒有分支資訊時，所有事件都算在這裡。 */
+export const MAIN_BRANCH = 'main'
+
+/**
+ * 規則引擎處理後的既成事實（01 章 §3.1、§3.5）。
+ * seq 是整個存檔（所有分支）共用的遞增序號：每個事件的 seq 與 id 在所有分支間都唯一，
+ * 亂數之後由「存檔種子 + seq」決定（M1-rng），重新判定時新分支的 seq 不同，自然重擲；重生成正文沿用判定事件，不重擲。
+ * payload 建立後不可變（kernel 會凍結），reducer 不得把 payload 的物件直接放進狀態。
+ */
 export interface GameEvent {
   id: string
   seq: number
@@ -48,6 +56,34 @@ export interface GameEvent {
   type: string
   payload: Record<string, unknown>
   at: GameTime
+  /** 所屬分支（01 章 §5.2） */
+  branchId: string
+  /** 造成這個事件的指令 id（01 章 §3.1 causedBy）；撤銷產生的事件為 `undo:<被撤銷的事件 id>` */
+  causedBy?: string
+  /** 造成這個事件的來源：指令的 source；萃取直接寫入的為 extraction；玩家確認後執行的為 ui。決定能不能撤銷 */
+  source?: CommandSource
+  /** 給人看的一句話（01 章 §3.1）：由擁有者模組的 summary 在事件產生時算好存進來；沒有就不進「本輪狀態變化」面板 */
+  summary?: string
+  /** hidden：不在介面顯示（01 章 §3.1，例：隱藏屬性的變化）。省略即 player */
+  visibility?: 'player' | 'hidden'
+}
+
+/**
+ * 玩家確認請求（01 章 §3.6）：越線、職位變更、改造、簽約、大額交易。
+ * 存在 GameState.pending，存讀檔後仍在；只有玩家在介面上回答（kernel 的 answer 指令，來源只能是 ui）才會執行或拒絕。
+ */
+export interface ConfirmationRequest {
+  /** 請求 id（cf + 提出時的事件序號），回答時用這個 id */
+  id: string
+  /** 確認後要執行的指令（原樣保存，包括原本的來源） */
+  command: Command
+  /** 例：「簽署：星芒文化 主播合約」 */
+  title: string
+  summary: string
+  /** 引擎可預知的直接後果 */
+  consequences: string[]
+  /** 提出的輪次 */
+  turn: number
 }
 
 /** 交給敘事管線的判定摘要：地點、時間、結果由引擎決定，AI 不得改變（01 章 §3.5、§4.2）。 */

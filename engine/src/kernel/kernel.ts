@@ -1,14 +1,21 @@
 // Kernel：把載入的模組組成一個遊戲。指令匯流排（01 章 §3）、事件的唯一寫入點（§5）、
 // tick、prompt 片段、萃取提示與狀態欄都從這裡出入。kernel 本身不認得任何具體的系統。
+//
+// kernel 自己帶一個內建模組（id「kernel」），負責任何世界觀都需要的機制：
+// - 玩家確認（01 章 §3.6）：confirmation_requested / confirmed / declined 事件，answer 指令（只開放給介面）。
+// - 被拒絕的嘗試（01 章 §3.4）：command_rejected 事件，給「本輪狀態變化」面板與除錯。
+// - 撤銷（01 章 §4.4）：undo 指令（只開放給介面），由事件擁有者的 undo 發出反向事件，再記一筆 undone。
 
 import type { GameState } from '../core/state'
-import type { Command, CommandSource, GameEvent } from '../core/types'
-import { MINUTES_PER_DAY } from '../core/types'
+import type { Command, CommandSource, ConfirmationRequest, GameEvent } from '../core/types'
+import { MAIN_BRANCH, MINUTES_PER_DAY } from '../core/types'
 import type { TaskId } from '../prompts/types'
 import type { World } from '../world/types'
 import type {
+  ChangeLine,
   CommandHandler,
-  EventReducer,
+  ConfirmationDraft,
+  EventDef,
   ExtractionHint,
   GameModule,
   ModuleContext,
@@ -24,13 +31,42 @@ import type {
 
 export class KernelError extends Error {}
 
+/** kernel 操作的對象：狀態 + 世界（Session 就符合） */
+export interface Scope {
+  state: GameState
+  world: World
+}
+
+/** 接下來產生的事件記在誰的帳上（GameEvent.causedBy / source） */
+export interface Cause {
+  commandId?: string
+  source?: CommandSource
+}
+
 const DEFAULT_SOURCES: Record<1 | 2 | 3, CommandSource[]> = {
   1: ['ui', 'intent', 'system', 'director'],
   2: ['intent', 'extraction', 'system', 'director'],
   3: ['intent', 'extraction', 'system', 'director'],
 }
 
+/** 由 AI 提出、玩家可以撤銷的來源（01 章 §4.4：萃取與意圖解析可能誤判） */
+const UNDOABLE_SOURCES: CommandSource[] = ['intent', 'extraction']
+
+export const KERNEL_MODULE_ID = 'kernel'
+export const UNDO_PREFIX = 'undo:'
+
 export const emptyResolution = (): Resolution => ({ facts: [], events: [], rejected: [], pending: [] })
+
+/** 事件 payload 建立後不可變：凍結，讓「reducer 把 payload 物件直接放進狀態再改它」立刻出錯（INV-12） */
+function deepFreeze<T>(o: T): T {
+  if (o && typeof o === 'object' && !Object.isFrozen(o)) {
+    Object.freeze(o)
+    for (const v of Object.values(o as Record<string, unknown>)) deepFreeze(v)
+  }
+  return o
+}
+
+const sameParams = (a: Record<string, unknown>, b: Record<string, unknown>) => JSON.stringify(a) === JSON.stringify(b)
 
 /** 依 dependencies 排序；缺少依賴或循環依賴時丟出錯誤 */
 function sortModules(mods: GameModule[]): GameModule[] {
@@ -60,7 +96,7 @@ function sortModules(mods: GameModule[]): GameModule[] {
 
 export class Kernel {
   readonly modules: readonly GameModule[]
-  private reducers = new Map<string, { module: string; fn: EventReducer }>()
+  private defs = new Map<string, { module: string; def: EventDef }>()
   private handlers = new Map<string, { module: string; def: CommandHandler }>()
   private queries = new Map<string, QueryFn>()
   private validators: ValidationRule[] = []
@@ -68,14 +104,15 @@ export class Kernel {
   private fragments: PromptFragment[] = []
   private hints: ExtractionHint[] = []
   private groups: StatusGroup[] = []
+  private cause: Cause | null = null
 
   constructor(modules: GameModule[]) {
-    this.modules = sortModules(modules)
+    this.modules = sortModules([this.builtin(), ...modules])
     for (const m of this.modules) {
-      for (const [type, fn] of Object.entries(m.events ?? {})) {
-        const prev = this.reducers.get(type)
+      for (const [type, d] of Object.entries(m.events ?? {})) {
+        const prev = this.defs.get(type)
         if (prev) throw new KernelError(`事件「${type}」同時屬於「${prev.module}」與「${m.id}」`)
-        this.reducers.set(type, { module: m.id, fn })
+        this.defs.set(type, { module: m.id, def: typeof d === 'function' ? { reduce: d } : d })
       }
       for (const def of m.commands ?? []) {
         const prev = this.handlers.get(def.type)
@@ -97,9 +134,11 @@ export class Kernel {
     return this.modules.some((m) => m.id === moduleId)
   }
 
-  /** 補上缺少的模組狀態（新局，或讀到加了新模組之前的存檔） */
+  /** 補上缺少的狀態欄位與模組狀態（新局，或讀到加了新欄位、新模組之前的存檔） */
   ensureState(state: GameState, world: World): void {
     state.modules ??= {}
+    state.pending ??= []
+    state.branchId ??= MAIN_BRANCH
     for (const m of this.modules) {
       if (m.initState && !(m.id in state.modules)) state.modules[m.id] = m.initState(world, state)
     }
@@ -107,17 +146,46 @@ export class Kernel {
 
   // ---- 事件 ----
 
-  /** 套用一個事件：記進日誌，交給擁有者的 reducer；沒有擁有者的事件只記錄 */
-  apply(state: GameState, e: GameEvent): void {
-    state.events.push(e)
-    this.reducers.get(e.type)?.fn(state, e)
+  eventDef(type: string): EventDef | undefined {
+    return this.defs.get(type)?.def
   }
 
-  emit(state: GameState, type: string, payload: Record<string, unknown> = {}): GameEvent {
-    const e: GameEvent = { id: `ev${state.nextSeq}`, seq: state.nextSeq, turn: state.turn, type, payload, at: state.time }
-    state.nextSeq += 1
-    this.apply(state, e)
+  /** 套用一個事件：記進日誌，交給擁有者的 reducer；沒有擁有者的事件只記錄 */
+  apply(state: GameState, e: GameEvent): void {
+    deepFreeze(e.payload)
+    state.events.push(e)
+    this.defs.get(e.type)?.def.reduce(state, e)
+  }
+
+  /**
+   * 產生一個事件並套用。summary 與 visibility 由擁有者的定義在套用後算好存進事件；
+   * causedBy / source 取自目前的 cause（指令執行中、萃取寫入中、撤銷中）。
+   */
+  emit(s: Scope, type: string, payload: Record<string, unknown> = {}, meta: { turn?: number } = {}): GameEvent {
+    const st = s.state
+    const e: GameEvent = { id: `ev${st.nextSeq}`, seq: st.nextSeq, turn: meta.turn ?? st.turn, type, payload, at: st.time, branchId: st.branchId ?? MAIN_BRANCH }
+    if (this.cause?.commandId) e.causedBy = this.cause.commandId
+    if (this.cause?.source) e.source = this.cause.source
+    st.nextSeq += 1
+    this.apply(st, e)
+    const def = this.defs.get(type)?.def
+    if (def) {
+      const summary = def.summary?.(e, this.ctx(s))
+      if (summary) e.summary = summary
+      if (typeof def.hidden === 'function' ? def.hidden(e) : def.hidden) e.visibility = 'hidden'
+    }
     return e
+  }
+
+  /** 在 cause 之下執行 fn：期間產生的事件都記在它的帳上（巢狀時結束後還原） */
+  withCause<T>(cause: Cause, fn: () => T): T {
+    const prev = this.cause
+    this.cause = cause
+    try {
+      return fn()
+    } finally {
+      this.cause = prev
+    }
   }
 
   /** 從事件日誌重建狀態（事件溯源）：base 是開局時的狀態 */
@@ -129,14 +197,14 @@ export class Kernel {
     return s
   }
 
-  ctx(s: { state: GameState; world: World }): ModuleContext {
+  ctx(s: Scope): ModuleContext {
     const k = this
     return {
       get state() {
         return s.state
       },
       world: s.world,
-      emit: (type, payload) => k.emit(s.state, type, payload ?? {}),
+      emit: (type, payload) => k.emit(s, type, payload ?? {}),
       slice: <T>(id: string) => s.state.modules?.[id] as T | undefined,
       query: <T>(name: string, ...args: unknown[]) => {
         const fn = k.queries.get(name)
@@ -171,21 +239,29 @@ export class Kernel {
   }
 
   /**
-   * 執行一批指令：來源檢查 → 驗證（模組的 validate 與跨指令規則）→ 需要確認的先擱置 → resolve。
-   * confirmed：玩家已在介面上確認過的指令 id（不再要求確認）。
+   * 執行一批指令：來源檢查 → 驗證（模組的 validate 與跨指令規則）→ 需要確認的存進 pending → resolve。
+   * 需要確認的指令只有一條路會執行：玩家在介面上回答確認請求（answer 指令，來源只能是 ui）。
    */
-  resolve(ctx: ModuleContext, cmds: Command[], out: Resolution = emptyResolution(), confirmed: string[] = []): Resolution {
+  resolve(ctx: ModuleContext, cmds: Command[], out: Resolution = emptyResolution()): Resolution {
     const before = ctx.state.events.length
+    this.run(ctx, cmds, out, null)
+    out.events.push(...ctx.state.events.slice(before).filter((e) => !out.events.includes(e)))
+    return out
+  }
+
+  /** confirmed：玩家已經確認過的那一個指令（只有 answer 指令會傳） */
+  private run(ctx: ModuleContext, cmds: Command[], out: Resolution, confirmed: Command | null): void {
     for (const raw of cmds) {
       const def = this.command(raw.type)
       if (!def) {
-        out.rejected.push(`「${raw.type}」不是可用的行動`)
+        this.reject(ctx, raw, `「${raw.type}」不是可用的行動`, out)
         continue
       }
       if (!this.sourcesOf(def).includes(raw.source)) {
-        out.rejected.push(`「${raw.type}」不能由 ${raw.source} 發出`)
+        this.reject(ctx, raw, `「${raw.type}」不能由 ${raw.source} 發出`, out)
         continue
       }
+      const isConfirmed = confirmed === raw
       let cmd = raw
       let ok = true
       const checks = [
@@ -200,30 +276,104 @@ export class Kernel {
           continue
         }
         if (r.severity === 'ask_player') {
-          if (confirmed.includes(cmd.id)) continue
-          out.pending.push({ command: cmd, title: cmd.type, summary: r.reason, consequences: [] })
+          if (isConfirmed) continue
+          this.request(ctx, cmd, { title: def.description || cmd.type, summary: r.reason }, out)
         } else {
-          out.rejected.push(`${cmd.type}：${r.reason}`)
+          this.reject(ctx, cmd, `${cmd.type}：${r.reason}`, out)
         }
         ok = false
         break
       }
       if (!ok) continue
-      if (def.confirm && !confirmed.includes(cmd.id)) {
-        const req = def.confirm(ctx, cmd)
-        if (req) {
-          out.pending.push(req)
+      if (def.confirm && !isConfirmed) {
+        const draft = def.confirm(ctx, cmd)
+        if (draft) {
+          this.request(ctx, cmd, draft, out)
           continue
         }
       }
-      def.resolve(ctx, cmd, out)
+      // 玩家確認後執行的指令，結果記在玩家（ui）帳上：不能再由「撤銷」推翻
+      this.withCause({ commandId: cmd.id, source: isConfirmed ? 'ui' : cmd.source }, () => def.resolve(ctx, cmd, out))
     }
-    out.events.push(...ctx.state.events.slice(before).filter((e) => !out.events.includes(e)))
-    return out
+  }
+
+  /** 被拒絕：告訴正文；不是介面發出的，另外記成事件（01 章 §3.4：不靜默丟棄，面板灰色顯示） */
+  private reject(ctx: ModuleContext, cmd: Command, text: string, out: Resolution): void {
+    out.rejected.push(text)
+    if (cmd.source === 'ui') return
+    this.withCause({ commandId: cmd.id, source: cmd.source }, () =>
+      ctx.emit('command_rejected', { commandId: cmd.id, type: cmd.type, source: cmd.source, text }),
+    )
+  }
+
+  /** 存一個確認請求（同一個指令已經在等確認時不重複） */
+  private request(ctx: ModuleContext, cmd: Command, draft: ConfirmationDraft, out: Resolution): void {
+    const same = ctx.state.pending.find((p) => p.command.type === cmd.type && sameParams(p.command.params, cmd.params))
+    if (same) {
+      out.pending.push(same)
+      return
+    }
+    const req: ConfirmationRequest = {
+      id: `cf${ctx.state.nextSeq}`,
+      command: cmd,
+      title: draft.title,
+      summary: draft.summary,
+      consequences: draft.consequences ?? [],
+      turn: ctx.state.turn,
+    }
+    this.withCause({ commandId: cmd.id, source: cmd.source }, () => ctx.emit('confirmation_requested', { request: req }))
+    out.pending.push(req)
   }
 
   private rulesFor(type: string): ValidationRule[] {
     return this.validators.filter((r) => !r.appliesTo || r.appliesTo.includes(type))
+  }
+
+  // ---- 撤銷（01 章 §4.4） ----
+
+  /** 這個事件現在能不能撤銷；不能時回傳原因 */
+  undoBlocker(ctx: ModuleContext, eventId: string): string | null {
+    const e = ctx.state.events.find((x) => x.id === eventId)
+    if (!e) return '找不到這個變化'
+    if (e.turn !== ctx.state.turn) return '只能撤銷最新一輪的變化'
+    if (e.causedBy?.startsWith(UNDO_PREFIX)) return '撤銷產生的變化不能再撤銷'
+    if (!e.source || !UNDOABLE_SOURCES.includes(e.source)) return '這是引擎判定或玩家決定的結果，不能撤銷'
+    if (ctx.state.events.some((x) => x.type === 'undone' && x.payload.eventId === e.id)) return '已經撤銷過了'
+    const def = this.eventDef(e.type)
+    if (!def?.undo) return '這種變化不能撤銷'
+    if (def.canUndo && !def.canUndo(ctx, e)) return '這個變化現在不能撤銷'
+    return null
+  }
+
+  // ---- 本輪狀態變化（01 章 §4.4） ----
+
+  /** 把一段事件整理成面板的項目：有摘要且不隱藏的變化、被拒絕的嘗試、等待確認的請求；撤銷產生的事件不列出 */
+  changeLines(ctx: ModuleContext, events: GameEvent[]): ChangeLine[] {
+    const undone = new Set(ctx.state.events.filter((e) => e.type === 'undone').map((e) => String(e.payload.eventId)))
+    const out: ChangeLine[] = []
+    for (const e of events) {
+      if (!e.summary || e.visibility === 'hidden' || e.causedBy?.startsWith(UNDO_PREFIX)) continue
+      const def = this.eventDef(e.type)
+      const line: ChangeLine = {
+        eventId: e.id,
+        kind: 'change',
+        text: e.summary,
+        ...(def?.icon ? { icon: def.icon } : {}),
+        ...(e.source ? { source: e.source } : {}),
+        undoable: false,
+        undone: undone.has(e.id),
+      }
+      if (e.type === 'command_rejected') line.kind = 'rejected'
+      else if (e.type === 'confirmation_requested') {
+        const id = (e.payload.request as ConfirmationRequest).id
+        if (ctx.state.pending.some((p) => p.id === id)) {
+          line.kind = 'pending'
+          line.requestId = id
+        }
+      } else line.undoable = this.undoBlocker(ctx, e.id) === null
+      out.push(line)
+    }
+    return out
   }
 
   // ---- 時間推進 ----
@@ -233,11 +383,13 @@ export class Kernel {
     if (span.to <= span.from) return out
     const before = ctx.state.events.length
     const crossed = (unit: number) => Math.floor(span.to / unit) > Math.floor(span.from / unit)
-    for (const t of this.ticks) {
-      if (t.interval === 'on_time_advance' || (t.interval === 'hour' && crossed(60)) || (t.interval === 'day' && crossed(MINUTES_PER_DAY))) {
-        t.run(ctx, span, out)
+    this.withCause({ source: 'system' }, () => {
+      for (const t of this.ticks) {
+        if (t.interval === 'on_time_advance' || (t.interval === 'hour' && crossed(60)) || (t.interval === 'day' && crossed(MINUTES_PER_DAY))) {
+          t.run(ctx, span, out)
+        }
       }
-    }
+    })
     out.events.push(...ctx.state.events.slice(before))
     return out
   }
@@ -265,5 +417,78 @@ export class Kernel {
       if (items && items.length) out.push({ id: g.id, title: g.title, ...(g.icon ? { icon: g.icon } : {}), items })
     }
     return out
+  }
+
+  // ---- 內建模組 ----
+
+  /** 玩家確認、被拒絕的嘗試、撤銷：任何世界觀都需要，由 kernel 自己擁有 */
+  private builtin(): GameModule {
+    const k = this
+    const requestOf = (e: GameEvent) => e.payload.request as ConfirmationRequest
+    const removePending = (state: GameState, e: GameEvent) => {
+      state.pending = state.pending.filter((p) => p.id !== e.payload.requestId)
+    }
+    return {
+      id: KERNEL_MODULE_ID,
+      name: '核心機制',
+      tier: 'core',
+      chapter: '01 章 §3.4、§3.6、§4.4',
+      events: {
+        confirmation_requested: {
+          reduce: (state, e) => void state.pending.push(structuredClone(requestOf(e))),
+          summary: (e) => `需要確認：${requestOf(e).title}`,
+          icon: 'question',
+        },
+        confirmed: { reduce: removePending, summary: (e) => `確認：${String(e.payload.title)}`, icon: 'check' },
+        declined: { reduce: removePending, summary: (e) => `拒絕：${String(e.payload.title)}`, icon: 'close' },
+        command_rejected: { reduce: () => {}, summary: (e) => String(e.payload.text), icon: 'warning' },
+        undone: { reduce: () => {} },
+      },
+      commands: [
+        {
+          type: 'answer',
+          tier: 1,
+          description: '回答確認請求',
+          params: { requestId: '確認請求的 id', answer: 'confirm 或 decline' },
+          sources: ['ui'],
+          validate(ctx, cmd) {
+            if (!ctx.state.pending.some((p) => p.id === cmd.params.requestId)) return { ok: false, severity: 'reject', reason: '沒有這個等待確認的請求' }
+            if (cmd.params.answer !== 'confirm' && cmd.params.answer !== 'decline') return { ok: false, severity: 'reject', reason: '回答只能是確認或拒絕' }
+            return { ok: true }
+          },
+          resolve(ctx, cmd, out) {
+            const req = ctx.state.pending.find((p) => p.id === cmd.params.requestId)!
+            if (cmd.params.answer === 'confirm') {
+              ctx.emit('confirmed', { requestId: req.id, title: req.title })
+              out.facts.push(`玩家確認：${req.title}`)
+              k.run(ctx, [req.command], out, req.command)
+            } else {
+              ctx.emit('declined', { requestId: req.id, title: req.title, command: req.command })
+              out.facts.push(`玩家拒絕：${req.title}`)
+              const def = k.command(req.command.type)
+              if (def?.declined) k.withCause({ commandId: req.command.id, source: 'ui' }, () => def.declined!(ctx, req.command, out))
+            }
+          },
+        },
+        {
+          type: 'undo',
+          tier: 1,
+          description: '撤銷一項變化',
+          params: { eventId: '事件 id' },
+          sources: ['ui'],
+          validate(ctx, cmd) {
+            const why = k.undoBlocker(ctx, String(cmd.params.eventId))
+            return why ? { ok: false, severity: 'reject', reason: why } : { ok: true }
+          },
+          resolve(ctx, cmd) {
+            const e = ctx.state.events.find((x) => x.id === cmd.params.eventId)!
+            k.withCause({ commandId: `${UNDO_PREFIX}${e.id}`, source: 'ui' }, () => {
+              k.eventDef(e.type)!.undo!(ctx, e)
+              ctx.emit('undone', { eventId: e.id })
+            })
+          },
+        },
+      ],
+    }
   }
 }

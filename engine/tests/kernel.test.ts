@@ -1,7 +1,8 @@
 // kernel 的模組系統（01 章 §3、§6；dev/architecture.md）：用測試專用的模組驗證每一個掛點。
+// 測試模組在 src/testing/fixtures.ts（energyFixture），寫新模組的測試時可以照抄。
 
 import { describe, expect, it } from 'vitest'
-import { emptyResolution, Kernel, KernelError } from '../src/kernel/kernel'
+import { emptyResolution, Kernel, KernelError, KERNEL_MODULE_ID } from '../src/kernel/kernel'
 import type { GameModule } from '../src/kernel/types'
 import type { Command } from '../src/core/types'
 import { CORE_MODULES } from '../src/modules/core'
@@ -9,99 +10,37 @@ import { moduleCtx } from '../src/pipeline/session'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { runTurn } from '../src/pipeline/turn'
 import { buildPrompt } from '../src/pipeline/context'
-import { testSession } from './helpers'
-
-/** 測試用的「精力」模組：狀態、事件、L1 與 L2 指令、驗證、tick、prompt 片段、萃取提示、狀態欄、查詢 */
-interface EnergyState {
-  energy: number
-}
-const energyModule: GameModule<EnergyState> = {
-  id: 'test.energy',
-  name: '精力',
-  tier: 'common',
-  dependencies: ['core.time'],
-  initState: () => ({ energy: 80 }),
-  events: {
-    energy_changed(state, e) {
-      const st = state.modules['test.energy'] as EnergyState
-      st.energy = Math.max(0, Math.min(100, st.energy + Number(e.payload.delta)))
-    },
-  },
-  commands: [
-    {
-      type: 'rest',
-      tier: 1,
-      description: '休息，恢復精力',
-      params: {},
-      resolve(ctx, _cmd, out) {
-        ctx.emit('time_advanced', { minutes: 60 })
-        ctx.emit('energy_changed', { delta: 20 })
-        out.facts.push('休息了一小時')
-      },
-    },
-    {
-      type: 'modify_energy',
-      tier: 2,
-      description: '正文中精力明顯變化時記下',
-      params: { delta: '變化量（-30～30）' },
-      validate(_ctx, cmd) {
-        const d = Number(cmd.params.delta)
-        if (!Number.isFinite(d)) return { ok: false, severity: 'reject', reason: '數值無效' }
-        if (Math.abs(d) > 30) return { ok: false, severity: 'clamp', reason: '超出單次上限', fixed: { ...cmd, params: { delta: Math.sign(d) * 30 } } }
-        return { ok: true }
-      },
-      resolve(ctx, cmd) {
-        ctx.emit('energy_changed', { delta: Number(cmd.params.delta) })
-      },
-    },
-    {
-      type: 'sign_contract',
-      tier: 1,
-      description: '簽約',
-      params: {},
-      confirm: (_ctx, cmd) => ({ command: cmd, title: '簽署：測試合約', summary: '要玩家確認', consequences: [] }),
-      resolve(_ctx, _cmd, out) {
-        out.facts.push('簽了約')
-      },
-    },
-  ],
-  ticks: [
-    {
-      id: 'drain',
-      interval: 'hour',
-      run(ctx, span) {
-        const hours = Math.floor(span.to / 60) - Math.floor(span.from / 60)
-        ctx.emit('energy_changed', { delta: -2 * hours })
-      },
-    },
-  ],
-  prompt: [{ id: 'energy', title: '精力', placement: 'state', tasks: ['narration'], render: (ctx) => `精力 ${ctx.slice<EnergyState>('test.energy')?.energy}` }],
-  extraction: [{ id: 'energy', text: '主角明顯變累或恢復精神時，用 modify_energy 記下' }],
-  status: [{ id: 'energy', title: '身體', render: (ctx) => [{ label: '精力', kind: 'meter', value: ctx.slice<EnergyState>('test.energy')!.energy, max: 100 }] }],
-  queries: { current: (ctx) => ctx.slice<EnergyState>('test.energy')?.energy },
-}
+import { energyFixture as energyModule } from '../src/testing/fixtures'
+import { energy, testSession } from './helpers'
 
 const cmd = (type: string, params: Record<string, unknown> = {}, source: Command['source'] = 'ui', id = type): Command => ({ id, type, params, source, tier: 1 })
-const energy = (s: { state: { modules: Record<string, unknown> } }) => (s.state.modules['test.energy'] as EnergyState).energy
 
 describe('Kernel：模組的載入', () => {
   it('依 dependencies 排序；缺依賴、循環、重複的事件與指令都拒絕', () => {
     const a: GameModule = { id: 'a', name: 'a', tier: 'common', dependencies: ['b'] }
     const b: GameModule = { id: 'b', name: 'b', tier: 'common' }
-    expect(new Kernel([a, b]).modules.map((m) => m.id)).toEqual(['b', 'a'])
+    expect(new Kernel([a, b]).modules.map((m) => m.id)).toEqual([KERNEL_MODULE_ID, 'b', 'a'])
     expect(() => new Kernel([a])).toThrow(KernelError)
     expect(() => new Kernel([{ ...a, dependencies: ['c'] }, { id: 'c', name: 'c', tier: 'common', dependencies: ['a'] }])).toThrow(/循環/)
     const ev = (id: string): GameModule => ({ id, name: id, tier: 'common', events: { x: () => {} } })
     expect(() => new Kernel([ev('p'), ev('q')])).toThrow(/同時屬於/)
     expect(() => new Kernel([...CORE_MODULES, { id: 'z', name: 'z', tier: 'world', commands: [{ type: 'move', tier: 1, description: '', params: {}, resolve() {} }] }])).toThrow(/move/)
+    // kernel 內建的事件與指令也不能被模組搶走
+    expect(() => new Kernel([{ id: 'y', name: 'y', tier: 'common', events: { declined: () => {} } }])).toThrow(/declined/)
+    expect(() => new Kernel([{ id: KERNEL_MODULE_ID, name: 'x', tier: 'common' }])).toThrow(/重複/)
   })
 
-  it('開局建立模組狀態；舊存檔缺少的模組狀態也補上', () => {
+  it('開局建立模組狀態；舊存檔缺少的模組狀態與欄位也補上', () => {
     const { session } = testSession({}, [energyModule])
     expect(energy(session)).toBe(80)
     delete session.state.modules['test.energy']
+    const old = session.state as unknown as Record<string, unknown>
+    delete old.pending
+    delete old.branchId
     session.kernel.ensureState(session.state, session.world)
     expect(energy(session)).toBe(80)
+    expect(session.state.pending).toEqual([])
+    expect(session.state.branchId).toBe('main')
   })
 })
 
@@ -118,11 +57,18 @@ describe('Kernel：指令匯流排', () => {
     expect(energy({ state: replayed })).toBe(energy(session))
   })
 
-  it('來源檢查：L2 指令不能由 UI 發出；未知指令拒絕', () => {
+  it('INV-6：來源檢查，L2 指令不能由 UI 發出；未知指令拒絕；非介面的拒絕記成事件', () => {
     const { session } = testSession({}, [energyModule])
     const r = resolveCommands(session, [cmd('modify_energy', { delta: 5 }), cmd('fly')], { ambient: false })
     expect(r.rejected).toHaveLength(2)
     expect(energy(session)).toBe(80)
+    // 介面自己的拒絕直接回傳，不寫日誌
+    expect(session.state.events.filter((e) => e.type === 'command_rejected')).toHaveLength(0)
+    resolveCommands(session, [cmd('fly', {}, 'extraction', 'x1')], { ambient: false })
+    const logged = session.state.events.filter((e) => e.type === 'command_rejected')
+    expect(logged).toHaveLength(1)
+    expect(logged[0]!.summary).toContain('fly')
+    expect(logged[0]!.source).toBe('extraction')
   })
 
   it('驗證：超出上限的夾值、無效的拒絕', () => {
@@ -133,23 +79,30 @@ describe('Kernel：指令匯流排', () => {
     expect(r.rejected[0]).toContain('數值無效')
   })
 
-  it('玩家確認：先擱置，不執行；確認過的 id 才執行', () => {
+  it('INV-7：需要確認的指令只存成請求，不執行；任何來源都不能繞過', () => {
     const { session } = testSession({}, [energyModule])
-    const c = cmd('sign_contract', {}, 'intent', 'c1')
-    const r1 = resolveCommands(session, [c], { ambient: false })
-    expect(r1.pending[0]?.title).toBe('簽署：測試合約')
-    expect(r1.facts).toEqual([])
-    const r2 = resolveCommands(session, [c], { ambient: false, confirmed: ['c1'] })
-    expect(r2.facts).toEqual(['簽了約'])
+    for (const source of ['ui', 'intent', 'system', 'director'] as const) {
+      const r = resolveCommands(session, [cmd('sign_contract', {}, source, `c-${source}`)], { ambient: false })
+      expect(r.facts).toEqual([])
+      expect(r.pending[0]?.title).toBe('簽署：測試合約')
+    }
+    // 同一個指令重複提出時不疊加
+    expect(session.state.pending).toHaveLength(1)
+    expect(session.state.modules['test.energy']).toMatchObject({ signed: false })
+    // AI 不能送出回答
+    const r = resolveCommands(session, [cmd('answer', { requestId: session.state.pending[0]!.id, answer: 'confirm' }, 'intent')], { ambient: false })
+    expect(r.rejected[0]).toContain('不能由 intent 發出')
+    expect(session.state.pending).toHaveLength(1)
   })
 
-  it('tick：跨過整點才跑 hour 的 tick', () => {
+  it('tick：跨過整點才跑 hour 的 tick；tick 的事件記在 system 帳上', () => {
     const { session } = testSession({}, [energyModule])
     session.state.time = 9 * 60 + 50
     resolveCommands(session, [cmd('wait', { minutes: 5 })])
     expect(energy(session)).toBe(80)
     resolveCommands(session, [cmd('wait', { minutes: 130 })])
     expect(energy(session)).toBe(74) // 9:55 → 12:05 跨過三個整點
+    expect(session.state.events.filter((e) => e.type === 'energy_changed').every((e) => e.source === 'system')).toBe(true)
   })
 
   it('核心模組：move 用名稱也能指定，等待超過上限會被夾值', () => {
@@ -161,6 +114,30 @@ describe('Kernel：指令匯流排', () => {
     const r = resolveCommands(session, [cmd('move', { to: dest.name })])
     expect(session.state.locationId).toBe(dest.id)
     expect(r.events.map((e) => e.type)).toContain('moved')
+    // 事件帶著摘要、分支與原因
+    const moved = r.events.find((e) => e.type === 'moved')!
+    expect(moved.summary).toBe(`來到${dest.name}`)
+    expect(moved.branchId).toBe('main')
+    expect(moved.causedBy).toBe('move')
+    expect(moved.source).toBe('ui')
+  })
+})
+
+describe('Kernel：事件', () => {
+  it('INV-12：事件 payload 不可變；reducer 不能把 payload 物件直接放進狀態', () => {
+    const { session } = testSession({}, [energyModule])
+    const e = session.kernel.emit(session, 'npc_created', { npc: { id: 'n1', name: '甲', age: 30, description: '', notes: [], origin: 'narrative' } })
+    expect(Object.isFrozen(e.payload)).toBe(true)
+    expect(() => ((e.payload.npc as { name: string }).name = '乙')).toThrow()
+    // core.people 的 reducer 複製了 payload：之後改狀態不受影響、也不會改到日誌
+    session.kernel.emit(session, 'npc_noted', { npcId: 'n1', note: '喜歡咖啡' })
+    expect(session.state.npcs.n1!.notes).toEqual(['喜歡咖啡'])
+    expect((e.payload.npc as { notes: string[] }).notes).toEqual([])
+
+    const bad: GameModule = { id: 'bad', name: 'bad', tier: 'common', initState: () => ({ list: [] as string[] }), events: { put: (state, ev) => void (state.modules.bad = ev.payload.obj), poke: (state) => void (state.modules.bad as { list: string[] }).list.push('x') } }
+    const { session: s2 } = testSession({}, [bad])
+    s2.kernel.emit(s2, 'put', { obj: { list: [] } })
+    expect(() => s2.kernel.emit(s2, 'poke')).toThrow()
   })
 })
 
@@ -208,9 +185,11 @@ describe('Kernel：給 AI 與介面的內容', () => {
     expect(r.record.ownedEventIds.length).toBeGreaterThan(0)
   })
 
-  it('沒有模組提出萃取指令時，萃取 prompt 不出現指令區塊', () => {
+  it('沒有模組提出萃取指令時，萃取 prompt 不出現指令區塊；介面專用的指令也不出現', () => {
     const { session } = testSession({})
     expect(session.kernel.describe('extraction')).toBe('')
+    expect(session.kernel.describe('intent')).not.toContain('answer')
+    expect(session.kernel.describe('intent')).not.toContain('undo')
     expect(emptyResolution()).toEqual({ facts: [], events: [], rejected: [], pending: [] })
   })
 })

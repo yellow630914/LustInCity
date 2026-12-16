@@ -25,3 +25,9 @@ export function createFakeProvider(replies: Partial<Record<TaskId, FakeReply>>, 
     },
   }
 }
+
+/** 依序回傳的假回應（用完之後一直回傳最後一個）：寫多輪的測試與介面的 e2e 劇本用 */
+export function inSequence(...replies: string[]): FakeReply {
+  let i = 0
+  return () => replies[Math.min(i++, replies.length - 1)] ?? ''
+}

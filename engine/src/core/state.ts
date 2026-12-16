@@ -3,7 +3,8 @@
 // 狀態只能經由事件改變（01 章 §5）；寫入點是 kernel 的 apply（engine/src/kernel/kernel.ts），
 // 每個事件型別由擁有它的模組的 reducer 處理。
 
-import type { EntityId, GameEvent, GameTime, NarrativeEntry, TurnRecord } from './types'
+import type { ConfirmationRequest, EntityId, GameEvent, GameTime, NarrativeEntry, TurnRecord } from './types'
+import { MAIN_BRANCH } from './types'
 
 export interface Protagonist {
   id: EntityId
@@ -36,8 +37,14 @@ export interface GameState {
   facts: string[]
   records: TurnRecord[]
   narrative: NarrativeEntry[]
+  /** 目前分支從開局到現在的事件（01 章 §5）；其他分支的事件在 Session.timeline */
   events: GameEvent[]
+  /** 下一個事件的序號（整個存檔共用，不分分支） */
   nextSeq: number
+  /** 目前所在的分支（01 章 §5.2） */
+  branchId: string
+  /** 等待玩家確認的請求（01 章 §3.6） */
+  pending: ConfirmationRequest[]
   /** 各模組的狀態：key 是模組 id。核心以外的系統只把資料放在這裡。 */
   modules: Record<string, unknown>
 }
@@ -62,6 +69,8 @@ export function newGameState(init: {
     narrative: [],
     events: [],
     nextSeq: 1,
+    branchId: MAIN_BRANCH,
+    pending: [],
     modules: {},
   }
 }
