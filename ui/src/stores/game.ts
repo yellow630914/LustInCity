@@ -130,7 +130,7 @@ export const useGame = defineStore('game', () => {
     if (!age.ok) return age.reason ?? '年齡不合格'
     const world = useWorld().world()
     if (!world.locations[o.locationId]) return '找不到開局地點'
-    const state = newGameFromWorld({ ...world, start: { ...(world.start ?? { npcIds: [] }), locationId: o.locationId, time: o.time, protagonist: { name: o.name, age: o.age, pronouns: o.pronouns, description: o.description } } })
+    const state = newGameFromWorld({ ...world, start: { ...(world.start ?? { npcIds: [] }), locationId: o.locationId, time: o.time, protagonist: { name: o.name, age: o.age, pronouns: o.pronouns, description: o.description } } }, e2eScript()?.seed !== undefined ? { seed: e2eScript()!.seed } : {})
     session.value = makeSession(state)
     gameId.value = newGameId()
     useUi().deferred = []

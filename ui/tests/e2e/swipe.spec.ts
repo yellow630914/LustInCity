@@ -14,7 +14,7 @@ const story = (page: Page) => page.locator('main.story')
 const btn = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const idle = (page: Page) => expect(btn(page, '送出')).toBeVisible({ timeout: 15_000 })
 const ver = (page: Page) => page.getByTestId('version-switch')
-const time = (page: Page, t: string) => expect(statusPanel(page)).toContainText(`第 1 天 ${t}`)
+const time = (page: Page, t: string) => expect(statusPanel(page)).toContainText(`第 1 天（週一）${t}`)
 
 test('Swipe：重生成、重新判定、切換版本、存讀檔與重新整理', async ({ page }) => {
   const proj = test.info().project.name

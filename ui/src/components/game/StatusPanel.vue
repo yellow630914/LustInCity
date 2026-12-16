@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { formatGameTime } from '@engine/core/types'
+import { formatWorldTime } from '@engine/world/calendar'
 import { presentNpcIds } from '@engine/pipeline/context'
 import { moduleCtx } from '@engine/pipeline/session'
 import type { IconName } from '@/components/ui/iconPaths'
@@ -54,7 +54,7 @@ function jump(turn: number) {
     </section>
 
     <section class="card">
-      <p class="when"><GameIcon name="clock" :size="15" />{{ formatGameTime(st.time) }}</p>
+      <p class="when"><GameIcon name="clock" :size="15" />{{ formatWorldTime(v.world.calendar, st.time) }}</p>
       <p class="where"><GameIcon name="pin" :size="15" />{{ loc?.name ?? st.locationId }}</p>
       <p v-if="loc?.description" class="small muted desc">{{ loc.description }}</p>
     </section>
@@ -88,7 +88,7 @@ function jump(turn: number) {
       <h4><GameIcon name="scroll" :size="14" />最近紀要</h4>
       <template v-if="latest">
         <p class="small muted rec-head" @click="jump(latest.turn)">
-          第 {{ latest.turn }} 輪 · {{ formatGameTime(latest.time) }} · {{ v.world.locations[latest.location]?.name ?? latest.location }}
+          第 {{ latest.turn }} 輪 · {{ formatWorldTime(v.world.calendar, latest.time) }} · {{ v.world.locations[latest.location]?.name ?? latest.location }}
         </p>
         <p class="tags">
           <span v-for="c in latest.characters" :key="c.id" class="chip" @click="ui.open('character', { id: c.id })">#{{ c.name }}</span>

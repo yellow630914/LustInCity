@@ -9,6 +9,8 @@ import type { ChatRequest } from '@engine/ai/types'
 export interface E2eScript {
   /** 劇本模式：每個任務依序回傳的文字（用完之後一直回傳最後一個）。沒有 replies 時 AI 照設定走（真 AI） */
   replies?: Partial<Record<'intent' | 'narration' | 'extraction', string[]>>
+  /** 新遊戲的存檔種子（固定擲骰的結果用）；省略時隨機 */
+  seed?: number
   /** 是否載入引擎的測試模組（預設 true） */
   fixtures?: boolean
   /** 劇本模式下每次呼叫 AI 的紀錄（介面寫入，測試讀） */

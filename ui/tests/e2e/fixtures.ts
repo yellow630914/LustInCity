@@ -157,10 +157,10 @@ export interface Script {
  * 劇本模式：假的 AI 依劇本依序回應（用完重複最後一個），並載入引擎的測試模組（狀態欄多「身體／精力」、有簽約確認）。
  * 要在 startGame 之前呼叫（addInitScript 在每次載入頁面時都會執行；劇本只在頁面存活期間往下走，重新整理會從頭開始）。
  */
-export async function useScript(page: Page, replies: Script) {
-  await page.addInitScript((r) => {
-    window.__LIC_E2E__ = { replies: r }
-  }, replies)
+export async function useScript(page: Page, replies: Script, seed?: number) {
+  await page.addInitScript(([r, sd]) => {
+    window.__LIC_E2E__ = { replies: r, ...(sd !== undefined ? { seed: sd } : {}) }
+  }, [replies, seed] as const)
 }
 
 /** 真 AI + 測試模組（@ai 的測試用） */

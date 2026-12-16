@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import Dialog from '../ui/Dialog.vue'
-import { formatGameTime } from '@engine/core/types'
+import { formatWorldTime } from '@engine/world/calendar'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
 
@@ -32,7 +32,7 @@ function jump(turn: number) {
       <li v-for="r in list" :key="r.id" @click="jump(r.turn)">
         <div class="row small head">
           <strong>第 {{ r.turn }} 輪</strong>
-          <span class="muted">{{ formatGameTime(r.time) }} · {{ locName(r.location) }}</span>
+          <span class="muted">{{ formatWorldTime(game.view?.world.calendar, r.time) }} · {{ locName(r.location) }}</span>
           <span v-for="c in r.characters" :key="c.id" class="chip" @click.stop="ui.open('character', { id: c.id })">#{{ c.name }}</span>
         </div>
         <p>{{ r.narrativeLine || r.text }}</p>
