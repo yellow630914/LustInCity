@@ -8,6 +8,12 @@ export type GameTime = number
 
 export const MINUTES_PER_DAY = 24 * 60
 
+/**
+ * 遊戲時間的結構上限（BND-1）：2^50 分鐘（約 21 億年）。時間推進到超過它就看成寫錯（結構檢查），不記錄；
+ * 和 JavaScript 的安全整數（2^53）之間留了餘裕，之後的推進仍然精確（INV-4）。不是劇情上的上限（ADR 0007：時間不設上限）
+ */
+export const GAME_TIME_MAX = 2 ** 50
+
 export function formatGameTime(t: GameTime): string {
   const day = Math.floor(t / MINUTES_PER_DAY) + 1
   const m = ((t % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY
@@ -113,9 +119,18 @@ export interface ConfirmationRequest {
 export interface NarrativeBrief {
   sceneMode: SceneMode
   location: string
+  /** 判定完的時間（正文開始的時刻） */
   time: GameTime
+  /** 這一輪開始時的時間（判定之前；WB-2：判定摘要寫「這一輪從幾點到幾點」）。舊的判定摘要沒有 */
+  start?: GameTime
   participants: EntityId[]
   facts: string[]
+  /**
+   * 上一段正文之後（萃取照正文推進時間時）引擎判定的結果（例：行程結束時的缺席判定）：正文還不知道，這一輪寫進正文
+   * （ADR 0012、0018）。上一輪的萃取階段沒有判定出東西時沒有
+   */
+  carried?: string[]
+  /** 可用的劇情鉤子（行事曆提醒等）；上一輪萃取階段產生的鉤子也在這裡（排在前面） */
   hooks?: string[]
   /** 被驗證器拒絕的意圖，讓 AI 知道哪些事沒有發生（給人看的文字，不含指令 id 與來源） */
   rejected?: string[]

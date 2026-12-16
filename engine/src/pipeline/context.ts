@@ -49,10 +49,13 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief):
     `時間：${formatWorldTime(s.world.calendar, st.time)}${date ? `，${date}` : ''}`,
     `地點：${locationName(s)}${loc?.description ? `——${loc.description}` : ''}`,
     `主角：${pc.name}（${pc.age} 歲，${pc.pronouns}）${pc.description ? `\n${pc.description}` : ''}`,
-    // 進行中的場景模式（ADR 0014）；一般正文不寫
-    ...(st.scene ? [`場景：${sceneLabel(s, st.scene.mode)}`] : []),
+    // 進行中的場景模式（ADR 0014）；一般正文不寫。正文與萃取從判定摘要的「場景」得知，這裡只給意圖解析（P-10：不重複）
+    ...(st.scene && task === 'intent' ? [`場景：${sceneLabel(s, st.scene.mode)}`] : []),
   ]
   const out: PromptSection[] = [{ id: 'status', title: '狀態', text: lines.join('\n') }]
+  // 場景模式自己的篇幅（ADR 0014）：寫在 user，進出模式時 system 不變（保住快取前綴，P-10）
+  const len = task === 'narration' && st.scene ? s.kernel.sceneMode(st.scene.mode)?.length : undefined
+  if (len) out.push({ id: 'length', title: '篇幅', text: `這一段是${sceneLabel(s, st.scene!.mode)}：正文約 ${len.min}–${len.max} 字（取代規則裡的篇幅）。` })
   const facts = st.facts.slice(-STATE_FACTS)
   if (facts.length) out.push({ id: 'facts', title: '已知事實', text: facts.map((f) => `- ${f}`).join('\n') })
   const present = presentNpcIds(s)
@@ -66,16 +69,31 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief):
 /** 判定摘要的固定一行：主角的重大決定停在選擇點，等玩家開口（ADR 0008） */
 export const MAJOR_DECISION_NOTE = '主角的重大決定（越線、改造、簽約、職位變更、借貸……）：上面的結果裡沒有的，正文停在選擇點，等玩家開口，不替主角決定。'
 
-export function renderBrief(s: Session, b: NarrativeBrief): string {
+/**
+ * 判定摘要的「時間」：這一輪從幾點到幾點（WB-2：一輪跨了一整夜時，正文要知道行程的「今天」是相對哪個時刻）。
+ * 終點是判定完的時刻，也就是正文開始的時刻。同一天時終點只寫時刻；舊的判定摘要沒有 start，只寫終點
+ */
+export function briefTime(s: Session, b: Pick<NarrativeBrief, 'time' | 'start'>): string {
+  const cal = s.world.calendar
+  const end = formatWorldTime(cal, b.time)
+  if (b.start === undefined || b.start === b.time) return end
+  const sameDay = calendarDate(cal, b.start).dayNumber === calendarDate(cal, b.time).dayNumber
+  return `這一輪從 ${formatWorldTime(cal, b.start)} 到 ${sameDay ? calendarDate(cal, b.time).clock : end}`
+}
+
+/** decisionNote：最後加上給正文的「重大決定停在選擇點」那一句（萃取不需要：它有自己的規則，P-10） */
+export function renderBrief(s: Session, b: NarrativeBrief, opts: { decisionNote?: boolean } = {}): string {
   // 場景模式寫給人看的名稱（ADR 0014；不寫模式 id）
-  const lines = [`場景：${sceneLabel(s, b.sceneMode)}`, `地點：${b.location}`, `時間：${formatWorldTime(s.world.calendar, b.time)}`]
+  const lines = [`場景：${sceneLabel(s, b.sceneMode)}`, `地點：${b.location}`, `時間：${briefTime(s, b)}`]
+  // 上一段正文之後（萃取照正文推進時間時）引擎判定的結果：正文還不知道（ADR 0012、0018）
+  if (b.carried?.length) lines.push('上一段正文之後，遊戲判定：', ...b.carried.map((f) => `- ${f}`))
   if (b.facts.length) lines.push('結果：', ...b.facts.map((f) => `- ${f}`))
   else lines.push('結果：沒有需要判定的行動，依玩家輸入自然推進。')
   if (b.rejected?.length) lines.push('沒有發生的行動：', ...b.rejected.map((r) => `- ${r}`))
   if (b.pending?.length) lines.push('等玩家回答、還沒有發生的行動（正文停在這個選擇點，不要寫成已經發生）：', ...b.pending.map((r) => `- ${r}`))
   if (b.hooks?.length) lines.push('可用的劇情鉤子：', ...b.hooks.map((h) => `- ${h}`))
   // 玩家自主權（ADR 0008）：主角的重大決定只能由玩家開口
-  lines.push(MAJOR_DECISION_NOTE)
+  if (opts.decisionNote !== false) lines.push(MAJOR_DECISION_NOTE)
   return lines.join('\n')
 }
 

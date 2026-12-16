@@ -26,7 +26,7 @@ test('本輪變化：四行、撤銷連動狀態欄與紀要、存讀檔、舊�
   await expect(panels(page)).toHaveCount(1)
   await expect(panels(page).locator('summary')).toHaveText('本輪變化（4）')
   await expect(lines(page)).toHaveCount(4)
-  await expect(lines(page).nth(0)).toContainText('沒有發生：遊戲裡沒有對應的規則')
+  await expect(lines(page).nth(0)).toContainText('沒有發生：這個行動：遊戲裡沒有對應的規則')
   await expect(lines(page).nth(1)).toContainText('大堂酒吧晚上八點後才營業')
   await expect(lines(page).nth(2)).toContainText('精力 -20')
   await expect(lines(page).nth(3)).toContainText('沒有記錄：碰運氣：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄')

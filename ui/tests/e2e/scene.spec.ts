@@ -55,7 +55,7 @@ test('H 萃取寫的時間比這一輪開始還早：不記錄', async ({ page }
   await sendTurn(page, '出門')
   await expect(statusPanel(page)).toContainText('第 1 天（週一）09:05')
   await expect(lines(page)).toHaveCount(1)
-  await expect(lines(page).first()).toContainText('沒有記錄：時間：時間不能倒退（正文寫的是 第 1 天（週一）08:00，這一輪開始時已經 第 1 天（週一）09:05）')
+  await expect(lines(page).first()).toContainText('沒有記錄：時間：時間不能倒退（正文寫的是 08:00，這段正文從 09:05 開始）')
   await expect(lines(page).first()).toHaveClass(/rejected/)
   await expect(undoBtn(lines(page).first())).toHaveCount(0)
 })

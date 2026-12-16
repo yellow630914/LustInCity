@@ -4,7 +4,7 @@ import type { AiRouter } from '../ai/router'
 import { newGameState, type GameState, type NpcState } from '../core/state'
 import type { GameEvent } from '../core/types'
 import { MAIN_BRANCH } from '../core/types'
-import { Kernel } from '../kernel/kernel'
+import { freezePayload, Kernel } from '../kernel/kernel'
 import type { GameModule, ModuleContext } from '../kernel/types'
 import { CORE_MODULES, PROTAGONIST_ID } from '../modules/core'
 import type { PromptSet } from '../prompts/types'
@@ -38,10 +38,10 @@ export function createSession(init: {
   const kernel = new Kernel([...CORE_MODULES, ...(init.modules ?? [])])
   const state = init.state ?? newGameFromWorld(init.world)
   kernel.ensureState(state, init.world)
-  // 沒有分支資訊的舊事件算在主分支
-  for (const e of state.events) e.branchId ??= MAIN_BRANCH
+  // 沒有分支資訊的舊事件算在主分支；讀進來的事件 payload 凍結（INV-12、BND-4：JSON 讀進來的沒有凍結）
+  for (const e of state.events) freezePayload(e).branchId ??= MAIN_BRANCH
   const timeline = timelineFits(init.timeline, state) ? init.timeline : newTimeline(state)
-  for (const e of timeline.offline) e.branchId ??= MAIN_BRANCH
+  for (const e of timeline.offline) freezePayload(e).branchId ??= MAIN_BRANCH
   // 種子整個存檔只有一個：加入種子之前的存檔，根狀態沿用剛才補上的種子（切換分支時才不會變）
   timeline.root.state.seed ??= state.seed
   return { state, world: init.world, prompts: init.prompts, ai: init.ai, kernel, timeline, snapshots: new Map() }
@@ -119,9 +119,11 @@ export function sceneOf(s: Session): SceneView | null {
   return { mode: sc.mode, label: sceneLabel(s, sc.mode), turn: sc.turn, since: sc.since, participants: sc.participants.map((id) => ({ id, name: personName(s, id) })) }
 }
 
-/** 巨集變數：提示詞組裡的 {{player}}、{{city}}……；場景模式有自己的篇幅時覆寫 {{minLength}}、{{maxLength}}（ADR 0014） */
+/**
+ * 巨集變數：提示詞組裡的 {{player}}、{{city}}……。同一局穩定的值才放這裡（system 會用到，要保住快取前綴）：
+ * {{minLength}}、{{maxLength}} 一律是提示詞組的篇幅；場景模式自己的篇幅寫在正文 prompt 的 user（「篇幅」一段，ADR 0014、P-10）
+ */
 export function promptVars(s: Session): Record<string, string> {
-  const len = s.state.scene ? s.kernel.sceneMode(s.state.scene.mode)?.length : undefined
   return {
     player: s.state.protagonist.name,
     // SillyTavern 世界書的巨集
@@ -129,6 +131,5 @@ export function promptVars(s: Session): Record<string, string> {
     city: s.world.meta.city,
     world: s.world.meta.name,
     era: s.world.meta.era,
-    ...(len ? { minLength: String(len.min), maxLength: String(len.max) } : {}),
   }
 }

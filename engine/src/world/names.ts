@@ -37,8 +37,11 @@ export function foldText(text: string): string {
   return out
 }
 
-/** 名字裡不算數的字元：空白、間隔號、引號、書名號 */
-const SEPARATORS = /[\s·‧・•∙.'"`“”‘’「」『』《》〈〉]/g
+/** 看不見的字元：零寬空白、零寬不連字、零寬連字、字詞連接號、BOM（BND-7：模型輸出或貼上的文字偶爾夾著，`\s` 不含前四個） */
+const INVISIBLE = /[\u200B-\u200D\u2060\uFEFF]/g
+
+/** 名字裡不算數的字元：空白、間隔號、引號、書名號、看不見的字元 */
+const SEPARATORS = /[\s·‧・•∙.'"`“”‘’「」『』《》〈〉\u200B-\u200D\u2060\uFEFF]/g
 
 /** 名字的比對鍵：同一個鍵就是同一個名字（周以寧 = 周以宁 = 「周 以寧」）。空字串表示沒有名字 */
 export function nameKey(name: string): string {
@@ -60,6 +63,7 @@ export function sameName(a: string, b: string): boolean {
 export function cleanName(v: unknown, max: number): string {
   const s = typeof v === 'string' ? v : typeof v === 'number' && Number.isFinite(v) ? String(v) : ''
   const t = s
+    .replace(INVISIBLE, '')
     .replace(/[　\s]+/g, ' ')
     .replace(/^[\s"'「『“‘]+|[\s"'」』”’]+$/g, '')
     .trim()
@@ -85,4 +89,12 @@ export function spellingIn(text: string, name: string): string | undefined {
 export function mentions(foldedText: string, name: string): boolean {
   const fn = foldText(name.trim())
   return [...fn].length >= 2 && foldedText.includes(fn)
+}
+
+/**
+ * 寫法像程式用的 id（英數字，以底線連接，例：loc_n99、fsic_1f）：萃取寫了名單上沒有的這種字串時，
+ * 看成寫錯的 id，不當成新地點的名稱（BND-5；正文裡的地名不會這樣寫）
+ */
+export function looksLikeId(text: string): boolean {
+  return /^[A-Za-z0-9]+(?:_[A-Za-z0-9]+)+$/.test(text.trim())
 }

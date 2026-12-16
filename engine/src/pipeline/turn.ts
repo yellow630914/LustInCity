@@ -139,7 +139,10 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
   }))
   // 地點動作的按鈕：不做意圖解析（ADR 0013）；重新判定時照樣不做
   const skip = opts.intent === false
+  // 上一輪萃取階段的判定（推進時間後的 tick、提醒的鉤子）：正文還不知道，這一輪的判定摘要帶入（ADR 0012、0018）
+  const carry = carriedFrom(s)
   emit(s, 'turn_started', { turn, input, commands: uiCommands, ...(skip ? { intent: false } : {}) }, { turn })
+  const start = s.state.time
   const scanText = scanTextFor(s, input)
 
   opts.onStage?.('intent')
@@ -154,15 +157,19 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
   const res = resolveCommands(s, [...uiCommands, ...(intent?.commands ?? [])], { scene: true })
   // 確認請求只活一輪（ADR 0008）：之前輪次問的、這一輪玩家沒有回答的，作廢（不是拒絕，不進判定摘要）
   s.kernel.expirePending(moduleCtx(s))
+  const hooks = [...carry.hooks, ...res.hooks]
   const brief: NarrativeBrief = {
     // 判定完之後的場景模式（這一輪進入的就是新的模式；結束的就是一般正文）
     sceneMode: s.state.scene?.mode ?? NARRATIVE_MODE,
     location: locationName(s),
     time: s.state.time,
+    // 這一輪從幾點開始（WB-2：判定摘要寫「這一輪從幾點到幾點」）
+    start,
     participants: presentNpcIds(s),
+    ...(carry.facts.length ? { carried: carry.facts } : {}),
     facts: res.facts,
     // 給正文的可發揮方向（行事曆提醒等）：不是已經發生的結果
-    ...(res.hooks.length ? { hooks: res.hooks } : {}),
+    ...(hooks.length ? { hooks } : {}),
     ...(res.rejected.length ? { rejected: res.rejected } : {}),
     // 這一輪問玩家的事（玩家的話有歧義時才有）：正文停在選擇點，不能寫成已經發生
     ...(s.state.pending.length ? { pending: s.state.pending.map((p) => p.title + (p.summary ? `：${p.summary}` : '')) } : {}),
@@ -173,6 +180,13 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
   for (const t of res.rejected) if (!logged.has(t)) warnings.push(`沒有執行：${t}`)
 
   return finishTurn(s, { turn, input, brief, rejected: res.rejected, pending: res.pending, warnings, ...(intent ? { intentPrompt: intent.prompt } : {}) }, opts)
+}
+
+/** 上一輪記帳留給這一輪的判定（record_written 的 carry）；目前分支上最近的一筆紀要是上一輪的才算 */
+function carriedFrom(s: Session): { facts: string[]; hooks: string[] } {
+  const e = [...s.state.events].reverse().find((x) => x.type === 'record_written')
+  const c = e && e.turn === s.state.turn ? (e.payload.carry as { facts?: string[]; hooks?: string[] } | undefined) : undefined
+  return { facts: [...(c?.facts ?? [])], hooks: [...(c?.hooks ?? [])] }
 }
 
 interface Resolved {
@@ -211,9 +225,10 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
   }
 
   cb.onStage?.('bookkeeping')
-  const { record, rejected, pending, warnings: kept } = bookkeep(s, brief, ex, nar.body)
+  const { record, rejected, pending, warnings: kept, carry } = bookkeep(s, brief, ex, nar.body)
   warnings.push(...kept)
-  emit(s, 'record_written', { record })
+  // carry：萃取階段的判定留給下一輪的判定摘要（ADR 0018）；沒有就不寫
+  emit(s, 'record_written', { record, ...(carry.facts.length || carry.hooks.length ? { carry } : {}) })
 
   return {
     turn,

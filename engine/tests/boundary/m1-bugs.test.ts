@@ -1,5 +1,5 @@
-// 邊界測試找到的問題（lic-boundary，2026-12-16）的重現。這幾個測試寫的是期望的行為，目前會失敗；
-// 主套件不跑（tests/pending/），單跑：npx vitest run tests/pending/bug-boundary-m1.test.ts
+// 邊界測試找到的問題（lic-boundary，2026-12-16）的重現：BND-1～5。寫的是期望的行為；
+// M1 收尾修正批（ADR 0018）修好之後從 tests/pending/bug-boundary-m1.test.ts 移進主套件。
 // 報告：dev/bugs/2026-12-16-BND-1.md … BND-5.md
 
 import { describe, expect, it } from 'vitest'

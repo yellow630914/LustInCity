@@ -52,7 +52,11 @@ export function intentPrompt(s: Session, input: string, scanText: string, answer
   })
 }
 
-/** answered：玩家這一輪已經在確認卡上回答的請求 id。不列給意圖解析；意圖解析仍然回答它們時略過（不算拒絕） */
+/**
+ * answered：玩家這一輪已經在確認卡上回答的請求 id。不列給意圖解析；意圖解析仍然回答它們、或又送了同一種行動時略過（不算拒絕）：
+ * 卡上的回答就是玩家的決定，同一件事不再判定第二次（P-6：卡上確認了又被意圖解析送一次 → 「已經簽過了」；
+ * 卡上拒絕了卻被意圖解析送一次 → 替玩家簽下）
+ */
 export async function parseIntent(
   s: Session,
   input: string,
@@ -66,11 +70,13 @@ export async function parseIntent(
   const j = parseJsonLoose<{ commands?: unknown; summary?: unknown }>(res.text)
   if (!j) warnings.push('意圖解析的輸出不是 JSON，本輪不執行指令')
   const list = Array.isArray(j?.commands) ? j.commands : []
+  const decided = new Set(s.state.pending.filter((p) => answered.includes(p.id)).map((p) => p.command.type))
   const commands: Command[] = []
   for (const c of list) {
     if (!c || typeof c !== 'object' || typeof (c as { type?: unknown }).type !== 'string') continue
     const { type, params, ask } = c as { type: string; params?: unknown; ask?: unknown }
     if (type === 'answer' && answered.includes(String((params as { requestId?: unknown } | undefined)?.requestId))) continue
+    if (decided.has(type)) continue
     const def = s.kernel.command(type)
     commands.push({
       // 指令 id 由輪次決定（存讀檔後不會和存在狀態裡的確認請求撞號）

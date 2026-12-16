@@ -6,7 +6,7 @@
 //    萃取自行快轉或倒退時間、萃取送判定類的行動與重大決定、意圖送不存在的指令、空白正文、拒絕（stop reason refusal）。
 // 3. 性質測試：隨機的指令序列與隨機的「一輪／重生成／重新判定／切換版本／存讀檔」序列下，不變式永遠成立。
 //
-// 會失敗的（找到的問題）放在 tests/pending/bug-boundary-m1.test.ts，報告在 dev/bugs/。
+// 找到的問題報告在 dev/bugs/；BND-1～5 的重現在 M1 收尾修正批（ADR 0018）修好後移到 tests/boundary/m1-bugs.test.ts。
 
 import { describe, expect, it } from 'vitest'
 import { inSequence, type FakeReply } from '../../src/ai/fake'
@@ -321,7 +321,7 @@ describe('B5 萃取記錄時間（01 §4.2：不設上限、不能倒退；INV-4
     expect(run1(s, cmd('advance_time', { time: '09:05', since })).rejected).toEqual([])
     expect(s.state.time).toBe(since)
     expect(s.state.events.slice(n).some((e) => e.type === 'time_advanced')).toBe(false)
-    expect(run1(s, cmd('advance_time', { time: '09:04', since })).rejected[0]).toMatch(/^時間：時間不能倒退（正文寫的是 .*09:04，這一輪開始時已經 .*09:05）$/)
+    expect(run1(s, cmd('advance_time', { time: '09:04', since })).rejected[0]).toBe('時間：時間不能倒退（正文寫的是 09:04，這段正文從 09:05 開始）')
     expect(run1(s, cmd('advance_time', { time: '09:06', since })).rejected).toEqual([])
     expect(s.state.time - since).toBe(1)
   })
@@ -456,8 +456,8 @@ describe('C 對抗性的 AI 回應', () => {
     const a = await turn({ intent: '{"commands":{"type":"wait"}}' })
     expect(a.r.rejected).toEqual([])
     const b = await turn({ intent: j({ commands: [{ type: 'teleport', params: {} }, { type: 42 }, { params: {} }, null, 'wait', { type: 'wait', params: [30] }] }) })
-    expect(b.r.rejected).toEqual(['遊戲裡沒有對應的規則', '等待：時間無效'])
-    expect(b.r.changes.filter((c) => c.kind !== 'change').map((c) => c.text)).toEqual(['沒有發生：遊戲裡沒有對應的規則', '沒有發生：等待：時間無效'])
+    expect(b.r.rejected).toEqual(['這個行動：遊戲裡沒有對應的規則', '等待：時間無效'])
+    expect(b.r.changes.filter((c) => c.kind !== 'change').map((c) => c.text)).toEqual(['沒有發生：這個行動：遊戲裡沒有對應的規則', '沒有發生：等待：時間無效'])
   })
 
   it('意圖解析：送萃取專用的同步指令（自行快轉時間、瞬移）→ 拒絕；送不存在的確認請求 → 拒絕', async () => {
@@ -512,7 +512,7 @@ describe('C 對抗性的 AI 回應', () => {
 
   it('萃取：時間倒退（負的分鐘數）→ 拒絕，時間不變', async () => {
     const { s, r } = await turn({ extraction: j({ scene: { minutes: -30 } }) })
-    expect(r.rejected[0]).toMatch(/^時間：時間不能倒退（正文寫的是 .+，這一輪開始時已經 .+）$/)
+    expect(r.rejected[0]).toMatch(/^時間：時間不能倒退（正文寫的是 .+，這段正文從 .+ 開始）$/)
     expect(s.state.time).toBe(r.brief.time)
   })
 
@@ -620,12 +620,11 @@ function randomCommand(rnd: () => number, i: number): Command {
   return { id: `r${i}`, type: pick(TYPES), params, source: pick(SOURCES), tier: 1, ...(rnd() < 0.2 ? { ask: true } : {}) }
 }
 
-/** 每一步之後都要成立的不變式 */
 /**
- * frozenAfter：只檢查序號大於它的事件的凍結。失敗還原、Swipe、切換版本與讀檔之後，之前的事件是複本、沒有凍結
- * （BND-4，重現在 tests/pending/bug-boundary-m1.test.ts），所以序列測試只檢查這一步新產生的事件
+ * 每一步之後都要成立的不變式。事件 payload 的凍結檢查全部的事件：失敗還原、Swipe、切換版本與讀檔之後也要凍結
+ * （BND-4，M1 收尾修正批修好；重現在 tests/boundary/m1-bugs.test.ts）
  */
-function checkInvariants(s: Session, prevTime: number, frozenAfter = -1) {
+function checkInvariants(s: Session, prevTime: number) {
   // INV-4：時間只會前進；每個 time_advanced 的分鐘數 > 0；時間是安全整數
   expect(s.state.time).toBeGreaterThanOrEqual(prevTime)
   expect(Number.isSafeInteger(s.state.time)).toBe(true)
@@ -638,7 +637,7 @@ function checkInvariants(s: Session, prevTime: number, frozenAfter = -1) {
   expect(en).toBeGreaterThanOrEqual(0)
   expect(en).toBeLessThanOrEqual(100)
   // INV-12：payload 凍結
-  for (const e of s.state.events) if (e.seq > frozenAfter) expect(Object.isFrozen(e.payload), `${e.type}#${e.seq}`).toBe(true)
+  for (const e of s.state.events) expect(Object.isFrozen(e.payload), `${e.type}#${e.seq}`).toBe(true)
   // 事件序號遞增、唯一
   const seqs = s.state.events.map((e) => e.seq)
   expect(new Set(seqs).size).toBe(seqs.length)
@@ -741,7 +740,7 @@ describe('D 性質測試', () => {
           continue
         }
         // 重生成、重新判定換到新分支，時間從分支點起算；同一分支上時間只前進
-        checkInvariants(s, op < 0.5 || s.state.turn === 0 ? prevTime : 0, before.nextSeq - 1)
+        checkInvariants(s, op < 0.5 || s.state.turn === 0 ? prevTime : 0)
       }
       eachBranchReplays(s)
       // 序列真的走到了每一種操作

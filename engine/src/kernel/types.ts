@@ -124,6 +124,11 @@ export interface CommandHandler {
    */
   unlisted?: boolean | CommandSource[]
   /**
+   * 照正文同步的記錄指令（萃取的時空：arrive、advance_time；ADR 0007）。記帳把萃取寫的「正文結束時在哪裡、幾點」轉成它，
+   * 不是 AI 選的行動，所以場景模式的指令清單（SceneModeDef.commands）不限制它（ADR 0014、INV-27）
+   */
+  sync?: boolean
+  /**
    * 結構檢查（所有來源都做）：格式、對象存在、數值夾在範圍內、時間不倒退、年齡。省略時一律通過。
    * 「合不合理」（到不到得了、有沒有權限、時間夠不夠）寫在 plausibility。
    */
@@ -259,12 +264,16 @@ export interface SceneModeDef {
   enter?: 'player' | 'engine'
   /**
    * 這個模式中玩家與 AI 可以用的指令（01 章 §7 availableCommands）；省略時不限制。
-   * 限制介面、意圖解析、萃取與導演的指令（系統的後續指令不受限）；kernel 的回答確認、撤銷、結束場景一律可用。
+   * 限制介面、意圖解析、萃取與導演的指令（系統的後續指令不受限）；kernel 的回答確認、撤銷、結束場景一律可用；
+   * 萃取照正文同步時空的指令（CommandHandler.sync：arrive、advance_time）也不受限。
    */
   commands?: string[]
   /** 只在這個模式中注入的 prompt 片段（例：親密場景的「不得收尾」、直播的聊天室規則）；格式同 GameModule.prompt */
   prompt?: PromptFragment[]
-  /** 正文篇幅（覆寫提示詞組的 {{minLength}}–{{maxLength}}），例：電梯短場景 100–300 */
+  /**
+   * 正文篇幅，例：電梯短場景 100–300。寫在正文 prompt 的 user（「篇幅」一段，優先於規則 N7 的字數），
+   * 不改 system（進出模式時 system 不變，保住快取前綴；P-10）
+   */
   length?: { min: number; max: number }
   /**
    * 在模式中的每一輪：這一輪開始時已經在這個模式裡、指令判定完仍在時，指令判定完之後執行一次（引擎判定，可以擲骰；

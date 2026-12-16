@@ -61,14 +61,15 @@ describe('Kernel：指令匯流排', () => {
   it('INV-6：來源檢查，L2 指令不能由 UI 發出；未知指令拒絕；非介面的拒絕記成事件；拒絕原因是給人看的文字', () => {
     const { session } = testSession({}, [energyModule])
     const r = resolveCommands(session, [cmd('modify_energy', { delta: 5 }), cmd('fly')], { ambient: false })
-    expect(r.rejected).toEqual(['精力變化：不能從畫面上直接操作', '遊戲裡沒有對應的規則'])
+    // 遊戲裡沒有的指令也寫成「行動名稱：理由」，名稱是「這個行動」（不出現指令 id；P-12）
+    expect(r.rejected).toEqual(['精力變化：不能從畫面上直接操作', '這個行動：遊戲裡沒有對應的規則'])
     expect(energy(session)).toBe(80)
     // 介面自己的拒絕直接回傳，不寫日誌
     expect(session.state.events.filter((e) => e.type === 'command_rejected')).toHaveLength(0)
     resolveCommands(session, [cmd('fly', {}, 'extraction', 'x1')], { ambient: false })
     const logged = session.state.events.filter((e) => e.type === 'command_rejected')
     expect(logged).toHaveLength(1)
-    expect(logged[0]!.summary).toBe('遊戲裡沒有對應的規則')
+    expect(logged[0]!.summary).toBe('這個行動：遊戲裡沒有對應的規則')
     expect(logged[0]!.source).toBe('extraction')
     // 指令 id 還留在 payload（除錯用），只是不出現在給人看的文字
     expect(logged[0]!.payload).toMatchObject({ type: 'fly', source: 'extraction' })

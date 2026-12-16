@@ -194,9 +194,14 @@ export interface Checkpoint {
   timeline: Timeline
 }
 
+/**
+ * 事件不複製、共用同一個物件（payload 凍結、放進日誌之後不再修改）：還原之後事件的 payload 仍然凍結（INV-12、BND-4），
+ * 也省下複製整個事件日誌的成本。事件以外的狀態整個複製
+ */
 export function checkpoint(s: Session): Checkpoint {
   const tl = s.timeline
-  return { state: structuredClone(s.state), timeline: { ...tl, branches: tl.branches.map((b) => ({ ...b })), offline: [...tl.offline] } }
+  const { events, ...rest } = s.state
+  return { state: { ...structuredClone(rest), events: [...events] }, timeline: { ...tl, branches: tl.branches.map((b) => ({ ...b })), offline: [...tl.offline] } }
 }
 
 export function rollback(s: Session, c: Checkpoint): void {

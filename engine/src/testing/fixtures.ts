@@ -206,11 +206,14 @@ export const SCHEDULE_FIXTURE_ID = 'test.schedule'
 export const FIRST_SHIFT = { ref: 'first_shift', title: '第一次上工', hour: 9, minutes: 240 }
 
 type Shift = ScheduleFixtureState['shifts'][string]
+/** 事件摘要與判定的事實共用同一句（「第一次上工：缺席」） */
+const checkedText = (title: string | undefined, attended: boolean) => `${title ?? '上工'}：${attended ? '有到' : '缺席'}`
 const shiftsOf = (state: { modules: Record<string, unknown> }) => state.modules[SCHEDULE_FIXTURE_ID] as ScheduleFixtureState
 const shiftOf = (p: Record<string, unknown>) => p.shift as Shift
 
 /**
  * 測試用的排班模組：聽別的模組的事件（不 import 它們），用後續指令排進行事曆，再聽行事曆的結束判定有沒有到。
+ * 要讓正文與記憶知道的判定結果，訂閱自己寫 out.facts（和事件摘要同一句）；單是事件摘要只進本輪變化面板（P-14）。
  * - 合約簽下（test.energy 的 contract_signed）→ 自己記一筆班（shift_planned）→ 後續指令 add_calendar_entry（ref 是班的鍵）
  * - 行事曆項目結束（core.calendar 的 calendar_entry_ended，owner 是自己）→ 查上一次上班的時間（test.energy.lastWork）→ 有到／缺席
  * 不在 FIXTURE_MODULES 裡（介面的測試模式不載入）。
@@ -233,7 +236,7 @@ export const scheduleFixture: GameModule<ScheduleFixtureState> = {
         const sh = shiftsOf(state).shifts[String(e.payload.ref)]
         if (sh) shiftsOf(state).shifts[sh.ref] = { ...sh, status: e.payload.attended ? 'done' : 'missed' }
       },
-      summary: (e, ctx) => `${ctx.slice<ScheduleFixtureState>(SCHEDULE_FIXTURE_ID)?.shifts[String(e.payload.ref)]?.title ?? '上工'}：${e.payload.attended ? '有到' : '缺席'}`,
+      summary: (e, ctx) => checkedText(ctx.slice<ScheduleFixtureState>(SCHEDULE_FIXTURE_ID)?.shifts[String(e.payload.ref)]?.title, !!e.payload.attended),
       icon: 'briefcase',
     },
   },
@@ -241,10 +244,12 @@ export const scheduleFixture: GameModule<ScheduleFixtureState> = {
     {
       id: 'schedule.on_signed',
       events: ['contract_signed'],
-      run(ctx) {
+      run(ctx, _e, out) {
         const start = dayStart(dayNumberOf(ctx.state.time) + 1) + FIRST_SHIFT.hour * 60
         const shift: Shift = { ref: FIRST_SHIFT.ref, title: FIRST_SHIFT.title, start, status: 'scheduled' }
         ctx.emit('shift_planned', { shift })
+        // 要讓正文與記憶知道的結果寫進 out.facts（事件摘要只進本輪變化面板；P-14）
+        out.facts.push(`排班：${shift.title}`)
         // 行事曆屬於別的模組：不直接改它的狀態，送它的指令（走同一條匯流排與驗證）
         ctx.dispatch('add_calendar_entry', { title: shift.title, start, minutes: FIRST_SHIFT.minutes, remind: 60, ref: shift.ref })
       },
@@ -252,12 +257,15 @@ export const scheduleFixture: GameModule<ScheduleFixtureState> = {
     {
       id: 'schedule.on_ended',
       events: ['calendar_entry_ended'],
-      run(ctx, e) {
+      run(ctx, e, out) {
         if (e.payload.owner !== SCHEDULE_FIXTURE_ID) return
         const sh = ctx.slice<ScheduleFixtureState>(SCHEDULE_FIXTURE_ID)?.shifts[String(e.payload.ref)]
         if (!sh || sh.status !== 'scheduled') return
         const last = ctx.query<number>('test.energy.lastWork') ?? -1
-        ctx.emit('shift_checked', { ref: sh.ref, attended: last >= sh.start })
+        const attended = last >= sh.start
+        ctx.emit('shift_checked', { ref: sh.ref, attended })
+        // 判定的結果：正文與記憶都要知道（判定時進這一輪的判定摘要；萃取推進時間時進紀要，並留給下一輪的判定摘要）
+        out.facts.push(checkedText(sh.title, attended))
       },
     },
   ],

@@ -124,7 +124,48 @@ export type ExtractionMode = 'combined' | 'split'
 const ROLES: CharacterTag['role'][] = ['present', 'mentioned', 'remote']
 const clip = (t: string, n: number) => (t.length > n ? t.slice(0, n) : t)
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '')
-const arr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is Record<string, unknown> => !!x && typeof x === 'object') : [])
+const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x)
+const isText = (x: unknown) => typeof x === 'string' || typeof x === 'number'
+const absent = (v: unknown) => v === undefined || v === null
+
+// 欄位的型別不對時警告，不靜默丟掉（P-11）；沒有寫（undefined、null）的欄位不警告。label 是給人看的欄位名稱
+
+/** 清單欄位：不是清單 → 警告、當成空的 */
+function listOf(v: unknown, label: string, warnings: string[]): unknown[] {
+  if (absent(v)) return []
+  if (Array.isArray(v)) return v
+  warnings.push(`萃取的${label}不是清單，沒有記錄`)
+  return []
+}
+
+/** 清單裡格式不對的筆數 → 一條警告 */
+function countBad(bad: number, label: string, warnings: string[]): void {
+  if (bad > 0) warnings.push(`萃取的${label}有 ${bad} 筆格式不對，沒有記錄`)
+}
+
+/** 物件的清單（角色、筆記、指令）：ok 判斷一筆看不看得懂 */
+function objectsOf(v: unknown, label: string, warnings: string[], ok: (x: Record<string, unknown>) => boolean = () => true): Record<string, unknown>[] {
+  const list = listOf(v, label, warnings)
+  const out = list.filter((x): x is Record<string, unknown> => isObj(x) && ok(x))
+  countBad(list.length - out.length, label, warnings)
+  return out
+}
+
+/** 文字的清單（事實、重大決定）：空字串略過，不是文字的算格式不對 */
+function textsOf(v: unknown, label: string, warnings: string[]): string[] {
+  const list = listOf(v, label, warnings)
+  countBad(list.filter((x) => !absent(x) && !isText(x)).length, label, warnings)
+  return list.filter(isText).map(str).filter(Boolean)
+}
+
+/** 文字欄位：不是文字 → 警告、當成沒有寫 */
+function textOf(v: unknown, label: string, warnings: string[]): string {
+  if (absent(v)) return ''
+  if (isText(v)) return str(v)
+  warnings.push(`萃取的${label}不是文字，沒有記錄`)
+  return ''
+}
+
 const strs = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : [])
 const hintsFor = (s: Session, seg: ExtractionSegmentId) => s.kernel.extractionHints().filter((h) => (h.segment ?? 'events') === seg)
 const hintLines = (s: Session, seg: ExtractionSegmentId) => {
@@ -172,7 +213,9 @@ export const sceneSegment: ExtractionSegment = {
     return [
       ...knownLines(s, 'scene', x.body),
       '正文結束時，主角在哪裡、幾點了。照正文記錄，不必判斷合不合理（判定在寫正文之前已經做過）；沒有移動、時間也沒有明顯流逝就整個省略。',
-      '"scene": {"location": "地點 id（名單上的地點一律寫 id）；名單上沒有的地點寫正文裡的名稱", "aliases": ["正文對這個地點用的、名單上沒有的其他叫法"], "description": "名單上沒有的新地點：一句描述", "time": "正文結束時的時刻 HH:MM（判定摘要的時間是正文開始的時刻）", "day": "跨過午夜時寫第幾天（照「日期與行程」）"}',
+      // WB-2：判定過的移動與等待已經推進了時間，萃取只記正文裡另外經過的
+      '判定摘要的「時間」已經包含這一輪判定過的移動與等待，正文從那段時間的終點開始；scene 只記正文裡另外經過的時間。',
+      '"scene": {"location": "地點 id（名單上的地點一律寫 id）；名單上沒有的地點寫正文裡的名稱", "aliases": ["正文對這個地點用的、名單上沒有的其他叫法"], "description": "名單上沒有的新地點：一句描述", "time": "正文結束時的時刻 HH:MM", "day": "跨過午夜時寫第幾天（照「日期與行程」）"}',
       '正文沒有寫出時刻、只說過了多久時，不寫 time，改寫 "minutes": 從判定摘要的時間算起經過的分鐘數。',
       ...hintLines(s, 'scene'),
     ].join('\n')
@@ -187,7 +230,8 @@ export const sceneSegment: ExtractionSegment = {
     const o = raw as Record<string, unknown>
     const scene: SceneExtraction = {}
     if (str(o.location)) scene.location = str(o.location)
-    if (strs(o.aliases).length) scene.aliases = strs(o.aliases)
+    const aliases = textsOf(o.aliases, '地點的其他叫法', warnings)
+    if (aliases.length) scene.aliases = aliases
     if (str(o.description)) scene.description = str(o.description)
     if (str(o.time)) scene.time = str(o.time)
     if (str(o.day)) scene.day = str(o.day)
@@ -213,20 +257,22 @@ export const peopleSegment: ExtractionSegment = {
       ...(npc ? knownList(s, npc, x.body, [pcLine]) : ['已知的人物（名單上的寫 id）：', pcLine]),
       ...knownLines(s, 'people', x.body, ['npc']),
       '"characters": [{"id": "名單上的 id", "role": "present|mentioned|remote", "aliases": ["正文對這個人用的、名單上沒有的稱呼"]}]：本輪出場（present）、被提到（mentioned）、遠端聯絡（remote）的角色。名單上的人一律寫 id，正文用了暱稱、小名、敬稱也一樣；稱呼是名單上沒有的就寫進 aliases。',
-      '名單上沒有、有名字、之後可能再見到的人：{"new": true, "name": "正文裡的名字", "age": 25, "description": "外貌與身分", "role": "present|mentioned|remote", "aliases": []}。age 每一位都要寫：正文寫了就照寫，沒寫就依外貌與身分估一個 18 歲以上的整數。和名單上的人同名、但正文明白寫出不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
+      // WB-2：在場以正文結束時為準
+      'present 以正文結束時在主角身邊的人為準；正文中途離開的人寫 mentioned。',
+      // 年齡怎麼寫在規則裡（E2），這裡只給格式（P-10）
+      '名單上沒有、有名字、之後可能再見到的人：{"new": true, "name": "正文裡的名字", "age": 25, "description": "外貌與身分", "role": "present|mentioned|remote", "aliases": []}。和名單上的人同名、但正文明白寫出不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
       `主角（${PROTAGONIST_ID}）不是角色，不必列出；只有正文對主角用了名單上沒有的稱呼時，寫一筆 {"id": "${PROTAGONIST_ID}", "aliases": ["稱呼"]}。`,
       '"npcNotes": [{"id": "名單上的 id", "note": "新得知的事"}]：新的人寫 "name"。',
       ...hintLines(s, 'people'),
     ].join('\n')
   },
-  parse(_s, j) {
+  parse(_s, j, warnings) {
     const list: CharacterMention[] = []
     const roleOf = (v: unknown) => (ROLES.includes(v as CharacterTag['role']) ? (v as CharacterTag['role']) : 'mentioned')
-    for (const c of arr(j.characters)) {
+    for (const c of objectsOf(j.characters, '角色', warnings, (x) => !!(str(x.id) || str(x.name)))) {
       const m: CharacterMention = { aliases: strs(c.aliases) }
       if (str(c.id)) m.id = str(c.id)
       if (str(c.name)) m.name = str(c.name)
-      if (!m.id && !m.name) continue
       // 主角只回報稱呼，不進人物標籤
       if (m.id !== PROTAGONIST_ID) m.role = roleOf(c.role)
       if (c.new === true || c.new === 'true') m.isNew = true
@@ -236,9 +282,8 @@ export const peopleSegment: ExtractionSegment = {
     }
     // 舊格式（ADR 0009 之前的提示詞組）：newNpcs 另外列出新角色，characters 只寫名字。
     // 同名的併成一筆；沒有列在 characters 的只建檔、不放進人物標籤。沒有標 new：和名單上的人同名就看成同一個人
-    for (const n of arr(j.newNpcs)) {
+    for (const n of objectsOf(j.newNpcs, '新角色', warnings, (x) => !!str(x.name))) {
       const name = str(n.name)
-      if (!name) continue
       const same = list.find((m) => !m.id && m.name === name)
       const target: CharacterMention = same ?? { name, aliases: [] }
       if (n.age !== undefined && n.age !== null) target.age = n.age
@@ -247,9 +292,9 @@ export const peopleSegment: ExtractionSegment = {
     }
     return {
       characters: list,
-      npcNotes: arr(j.npcNotes)
-        .map((x): NpcNote => ({ ...(str(x.id) ? { id: str(x.id) } : {}), ...(str(x.name) ? { name: str(x.name) } : {}), note: clip(str(x.note), 40) }))
-        .filter((x) => (x.id || x.name) && x.note),
+      npcNotes: objectsOf(j.npcNotes, '人物筆記', warnings, (x) => !!((str(x.id) || str(x.name)) && str(x.note))).map(
+        (x): NpcNote => ({ ...(str(x.id) ? { id: str(x.id) } : {}), ...(str(x.name) ? { name: str(x.name) } : {}), note: clip(str(x.note), 40) }),
+      ),
     }
   },
 }
@@ -276,12 +321,11 @@ export const eventsSegment: ExtractionSegment = {
       '"majorDecisions": ["一句話"]：正文替主角做了重大決定（越線、改造、簽約、職位變更、借貸……），但判定摘要的結果裡沒有、玩家這一輪也沒有說要做的，寫在這裡，不要用指令記錄。遊戲不會讓它生效，玩家可以重寫這段正文。',
     ].join('\n')
   },
-  parse(s, j) {
+  parse(s, j, warnings) {
     return {
-      narrativeLine: clip(str(j.narrativeLine), 60),
-      facts: strs(j.facts).map((f) => clip(f, 40)),
-      commands: arr(j.commands)
-        .filter((c) => typeof c.type === 'string' && c.type)
+      narrativeLine: clip(textOf(j.narrativeLine, '一句話摘要', warnings), 60),
+      facts: textsOf(j.facts, '事實', warnings).map((f) => clip(f, 40)),
+      commands: objectsOf(j.commands, '指令', warnings, (c) => typeof c.type === 'string' && !!c.type.trim())
         .map((c, i) => ({
           id: `t${s.state.turn}.x${i + 1}`,
           type: String(c.type),
@@ -289,7 +333,7 @@ export const eventsSegment: ExtractionSegment = {
           source: 'extraction' as const,
           tier: s.kernel.command(String(c.type))?.tier ?? 2,
         })),
-      majorDecisions: strs(j.majorDecisions).map((d) => clip(d, 60)),
+      majorDecisions: textsOf(j.majorDecisions, '重大決定', warnings).map((d) => clip(d, 60)),
     }
   },
 }
@@ -302,7 +346,8 @@ const emptyData = (): ExtractionData => ({ scene: null, characters: [], npcNotes
 /** 一個萃取請求的 prompt：共用的輸入（判定摘要、玩家輸入、正文）＋指定的段 */
 export function extractionPrompt(s: Session, x: ExtractionInput, segments: ExtractionSegment[] = EXTRACTION_SEGMENTS): ComposedPrompt {
   const input: PromptSection[] = [
-    { id: 'brief', title: '判定摘要', text: renderBrief(s, x.brief) },
+    // 萃取的判定摘要不帶給正文的「重大決定停在選擇點」那一句（萃取有自己的規則 E4 與 majorDecisions 的說明；P-10）
+    { id: 'brief', title: '判定摘要', text: renderBrief(s, x.brief, { decisionNote: false }) },
     { id: 'player', title: '玩家這一輪的輸入', text: x.input || '（沒有輸入）' },
     { id: 'body', title: '本輪正文', text: x.body },
     ...segments.map((seg) => ({ id: `seg:${seg.id}`, title: `要記錄：${seg.title}`, text: seg.render(s, x) })),

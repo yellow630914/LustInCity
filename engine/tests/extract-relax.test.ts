@@ -147,7 +147,8 @@ describe('萃取照正文記錄時間（ADR 0007）', () => {
     const r = await runTurn(s, '出門')
     expect(s.state.time).toBe(r.brief.time)
     expect(r.changes.filter((c) => c.kind === 'rejected').map((c) => c.text)).toEqual([
-      `沒有記錄：時間：時間不能倒退（正文寫的是 ${at(s, 8 * 60)}，這一輪開始時已經 ${at(s, r.brief.time)}）`,
+      // 同一天只寫時刻；since 是正文開始的時刻（P-12）
+      `沒有記錄：時間：時間不能倒退（正文寫的是 08:00，這段正文從 ${at(s, r.brief.time).slice(-5)} 開始）`,
     ])
     const r2 = resolveCommands(s, [cmd('advance_time', { minutes: -10 })], { ambient: false })
     expect(r2.rejected[0]).toMatch(/^時間：時間不能倒退/)

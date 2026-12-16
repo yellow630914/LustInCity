@@ -5,23 +5,30 @@
 //   角色（人物的辨識與建檔、別名、出場、筆記；ADR 0009）→ 事實
 //   → 萃取的指令交給指令匯流排（ADR 0007，只做結構檢查）：
 //     時空的地點（arrive）→ 事件與狀態的指令 → 時空的時間（advance_time，推進到正文結束的時刻；指令已經推進過頭時不再推進）
-// 正文替主角做的重大決定不記錄，標在本輪變化（ADR 0008）。
+// 正文替主角做的重大決定不記錄，標在本輪變化（ADR 0008）；萃取用指令與 majorDecisions 回報同一個決定時只標一行（P-7）。
+//
+// 萃取推進時間之後跑的 tick（與它引起的訂閱）是引擎在正文之後的判定（例：行事曆提醒、行程結束時的缺席判定）：
+// 寫進這一輪的紀要，也留給下一輪的判定摘要（Bookkeeping.carry → record_written 的 carry；ADR 0012、0018）。
 //
 // 人物的辨識（ADR 0009）：名單上的 id → 主角（名字或稱呼）→ 新的人（萃取標 new）→ 名字或別名（正規化後比對）。
 // 都對不上的照正文建檔（create_npc：結構檢查，不合格的在本輪變化標「沒有記錄」；年齡缺少、看不懂或未滿 18 時照 18 歲建立，ADR 0015）。
 
+import { echo } from '../core/text'
 import type { CharacterTag, Command, ConfirmationRequest, GameTime, NarrativeBrief, TurnRecord } from '../core/types'
-import { formatGameTime } from '../core/types'
+import { formatGameTime, MINUTES_PER_DAY } from '../core/types'
 import { isProtagonist, NPC_NAME_MAX, PROTAGONIST_ID } from '../modules/core'
 import { tidyAliases } from '../kernel/entities'
 import { emptyResolution } from '../kernel/kernel'
-import { nameKey, sameName, spellingIn } from '../world/names'
+import { formatDuration, formatWorldTime } from '../world/calendar'
+import { foldText, looksLikeId, nameKey, sameName, spellingIn } from '../world/names'
 import type { Extraction, SceneExtraction } from './extract'
-import { resolveCommands } from './resolve'
 import type { Session } from './session'
 import { emit, locationName, moduleCtx } from './session'
 
 export const RECORD_MAX = 120
+
+/** 萃取照正文推進的時間到這麼長（一整天）就在警告裡提醒玩家（WB-2、ADR 0018）：時間推進不能撤銷，要重生成正文 */
+export const EXTRACTION_JUMP_WARN = MINUTES_PER_DAY
 
 /** 人物標籤的強弱：同一個人在一輪裡出現好幾次時取最強的（在場 > 遠端 > 被提到） */
 const ROLE_RANK: Record<CharacterTag['role'], number> = { present: 3, remote: 2, mentioned: 1 }
@@ -57,7 +64,7 @@ function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
     }
     let id = known(m.id) ? m.id : undefined
     if (!id && !m.name) {
-      out.warnings.push(`萃取寫的人物「${m.id}」不在名單上，沒有記錄`)
+      out.warnings.push(`萃取寫的人物「${echo(m.id)}」不在名單上，沒有記錄`)
       continue
     }
     const key = m.name ? nameKey(m.name) : ''
@@ -66,7 +73,7 @@ function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
     if (!id && !m.isNew) {
       const hits = ctx.entities.find('npc', m.name)
       if (hits[0]) id = hits[0].id
-      if (hits.length > 1) out.warnings.push(`「${m.name}」有 ${hits.length} 位，萃取沒有寫是哪一位：記在最近出現的那一位`)
+      if (hits.length > 1) out.warnings.push(`「${echo(m.name)}」有 ${hits.length} 位，萃取沒有寫是哪一位：記在最近出現的那一位`)
     }
     if (!id) {
       // 名單上沒有的人：照正文建檔（結構檢查與年齡在 create_npc；同名時 create_npc 另外發一行提示）
@@ -148,19 +155,36 @@ export interface Bookkeeping {
   rejected: string[]
   /** 萃取指令中等待玩家確認的 */
   pending: ConfirmationRequest[]
-  /** 記帳時的警告（例：同名的人有好幾位、萃取寫了名單上沒有的 id） */
+  /** 記帳時的警告（例：同名的人有好幾位、萃取寫了名單上沒有的 id、萃取把時間推了一整天以上） */
   warnings: string[]
+  /**
+   * 留給下一輪判定摘要的（ADR 0012、0018）：萃取推進時間之後 tick 與它引起的訂閱寫的事實（NarrativeBrief.carried）、
+   * 記帳時產生的劇情鉤子（例：行事曆提醒；NarrativeBrief.hooks）。由 turn.ts 寫進 record_written 的 payload
+   */
+  carry: { facts: string[]; hooks: string[] }
+}
+
+/** 兩句話有沒有共同的詞（兩字片段；P-7：萃取的指令與 majorDecisions 回報的是不是同一個決定） */
+function shareWords(a: string, b: string): boolean {
+  const grams = (t: string) => {
+    const cs = [...foldText(t)].filter((c) => /[\p{L}\p{N}]/u.test(c))
+    return new Set(cs.slice(1).map((c, i) => cs[i]! + c))
+  }
+  const ga = grams(a)
+  return [...grams(b)].some((g) => ga.has(g))
 }
 
 /** body：這一輪的正文（新角色的名字照正文的寫法）；省略時取這一輪最後寫入的正文 */
 export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | null, body = [...s.state.narrative].reverse().find((n) => n.turn === s.state.turn)?.body ?? ''): Bookkeeping {
+  const ctx = moduleCtx(s)
   const turn = s.state.turn
   const startTime = s.state.time
+  const warnings: string[] = []
   let people: PeopleResult = { tags: [], rejected: [], warnings: [] }
   // 人物與事實的事件引起的訂閱與後續指令（ADR 0012）：寫的事實、被拒絕的也進紀要與本輪變化
   const side = emptyResolution()
   if (ex) {
-    s.kernel.judge(moduleCtx(s), side, () =>
+    s.kernel.judge(ctx, side, () =>
       s.kernel.withCause({ source: 'extraction' }, () => {
         people = recordPeople(s, ex, body)
         // 已經知道的事實不再記一次（撤銷時才不會把原本就知道的事實刪掉）
@@ -168,14 +192,39 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
       }),
     )
   }
+  warnings.push(...people.warnings)
   const chars = people.tags
-  // 萃取的指令：和意圖解析走同一條匯流排（來源 extraction，只做結構檢查，不再加環境時間；時間推進時照樣跑 tick）
-  const scene = sceneCommands(turn, ex?.scene ?? null, startTime)
+  // 時空的地點：名單上沒有、寫法像 id（loc_n99）的是寫錯的 id，不當成新地點的名稱；和人物一樣只警告（BND-5）
+  let sceneEx = ex?.scene ?? null
+  if (sceneEx?.location && looksLikeId(sceneEx.location) && !s.kernel.locationOf(ctx, sceneEx.location)) {
+    warnings.push(`萃取寫的地點「${echo(sceneEx.location)}」不在名單上，沒有記錄`)
+    const { location: _l, aliases: _a, description: _d, ...rest } = sceneEx
+    sceneEx = Object.keys(rest).length ? rest : null
+  }
+  // 萃取的指令：和意圖解析走同一條匯流排（來源 extraction，只做結構檢查，不再加環境時間）
+  const scene = sceneCommands(turn, sceneEx, startTime)
   const cmds = ex ? [...scene.move, ...ex.commands, ...scene.time] : []
-  const exRes = cmds.length ? resolveCommands(s, cmds, { ambient: false }) : null
-  // 正文替主角做的重大決定（萃取器回報的）：不記錄，標在本輪變化，玩家可以重生成（ADR 0008）
-  for (const d of ex?.majorDecisions ?? []) s.kernel.holdDecision(moduleCtx(s), d)
-  const facts = [...brief.facts, ...(ex?.facts ?? []), ...side.facts, ...(exRes?.facts ?? [])]
+  const exRes = emptyResolution()
+  // 萃取推進時間之後的 tick 與它引起的訂閱：引擎在正文之後的判定，分開收（留給下一輪的判定摘要）
+  const after = emptyResolution()
+  if (cmds.length) {
+    const from = s.state.time
+    s.kernel.resolve(ctx, cmds, exRes)
+    s.kernel.runTicks(ctx, { from, to: s.state.time }, after)
+    // 萃取照正文推進了一整天以上：時間推進不能撤銷，提醒玩家可以重生成（WB-2、ADR 0018）
+    const jumped = s.state.time - from
+    if (jumped >= EXTRACTION_JUMP_WARN)
+      warnings.push(`正文讓時間又過了 ${formatDuration(jumped)}（現在 ${formatWorldTime(s.world.calendar, s.state.time)}）；不是你要的，可以重生成這段正文`)
+  }
+  // 正文替主角做的重大決定（萃取器回報的）：不記錄，標在本輪變化，玩家可以重生成（ADR 0008）。
+  // 萃取的指令已經標過同一個決定（有共同的詞）時不再標一次（P-7）
+  const held = s.state.events.filter((e) => e.turn === turn && e.type === 'decision_unrecorded').map((e) => String(e.payload.text))
+  for (const d of ex?.majorDecisions ?? []) {
+    if (held.some((h) => shareWords(h, d))) continue
+    s.kernel.holdDecision(ctx, d)
+    held.push(d)
+  }
+  const facts = [...brief.facts, ...(ex?.facts ?? []), ...side.facts, ...exRes.facts, ...after.facts]
   const line = ex?.narrativeLine ?? ''
   // 紀要的時間與地點是這一輪結束時的（萃取可能照正文移動、推進時間）
   const record: TurnRecord = {
@@ -193,5 +242,11 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
     refRecordIds: [],
     status: 'final',
   }
-  return { record, rejected: [...people.rejected, ...side.rejected, ...(exRes?.rejected ?? [])], pending: [...side.pending, ...(exRes?.pending ?? [])], warnings: people.warnings }
+  return {
+    record,
+    rejected: [...people.rejected, ...side.rejected, ...exRes.rejected, ...after.rejected],
+    pending: [...side.pending, ...exRes.pending, ...after.pending],
+    warnings,
+    carry: { facts: after.facts, hooks: [...side.hooks, ...exRes.hooks, ...after.hooks] },
+  }
 }

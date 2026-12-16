@@ -44,7 +44,7 @@ export function defaultPromptSet(): PromptSet {
         rules: [
           { id: 'N1', name: '判定不可改變', text: '「判定摘要」中的地點、時間與結果已經由引擎決定，正文必須與它一致；被拒絕的行動沒有發生。', on: true, locked: true },
           { id: 'N2', name: '只輸出正文', text: '只輸出正文本身。狀態欄、場景行、摘要、選項、標題與數值結算都由遊戲處理；世界書中對這些項目的要求以本條為準。', on: true, locked: true },
-          { id: 'N3', name: '成年角色', text: '所有登場角色都是成年人（18 歲以上），以成年人的樣貌、身分與言行來描寫。', on: true, locked: true },
+          { id: 'N3', name: '成年角色', text: '所有登場角色都是成年人（18 歲以上），路人與背景人物也都是成年人；以成年人的樣貌、身分與言行來描寫。', on: true, locked: true },
           { id: 'N4', name: '玩家主權', text: '不替主角說出玩家沒有給的台詞，也不替主角做重大決定；可以描寫主角的感官與下意識反應。', on: true },
           { id: 'N5', name: '收在可回應處', text: '正文結束在一個讓玩家可以接著行動的時刻。', on: true },
           { id: 'N6', name: '世界自主', text: 'NPC 有自己的目標與情緒，會主動行動、拒絕或提出要求。', on: true },

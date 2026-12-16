@@ -51,6 +51,8 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
     const all = JSON.stringify(defaultPromptSet())
     expect(found(all)).toEqual([])
     expect(all).toContain('18 歲以上')
+    // N3 的正面寫法涵蓋路人與背景人物（M1 收尾，ADR 0018）
+    expect(defaultPromptSet().tasks.narration.rules.find((r) => r.id === 'N3')!.text).toContain('路人與背景人物也都是成年人')
   })
 
   it('L-2：checkAge 的理由只用正面寫法（會顯示在畫面上，也可能被模組當成拒絕理由送進 prompt）', () => {
@@ -116,6 +118,7 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
     expect(r3.prompts.narration.user).toContain('約會中')
     expect(r3.prompts.narration.user).toContain('場景：約會')
     expect(r3.prompts.intent!.user).toContain('date_act')
+    expect(r1.prompts.narration.system).toContain('路人與背景人物也都是成年人')
     for (const seg of ['要記錄：時空', '要記錄：角色', '要記錄：事件與狀態']) {
       expect(r1.prompts.extraction!.user).toContain(seg)
       expect(r3.extractionPrompts!.some((p) => p.user.includes(seg))).toBe(true)

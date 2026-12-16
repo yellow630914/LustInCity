@@ -32,6 +32,7 @@
 
 import type { GameState } from '../core/state'
 import { makeRng, rngUnit, seedFromText, type Rng } from '../core/rng'
+import { clipText, REASON_MAX } from '../core/text'
 import type { ActiveScene, Command, CommandSource, ConfirmationRequest, GameEvent } from '../core/types'
 import { MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE } from '../core/types'
 import type { TaskId } from '../prompts/types'
@@ -112,11 +113,17 @@ const DEFAULT_SOURCES: Record<1 | 2 | 3, CommandSource[]> = {
   3: ['intent', 'extraction', 'system', 'director'],
 }
 
-/** 給人看的行動名稱（拒絕原因、確認卡的標題） */
-const labelOf = (def: CommandHandler) => def.label || def.description || '這個行動'
+/** 給人看的行動名稱（拒絕原因、確認卡的標題）；遊戲裡沒有的指令是「這個行動」（不出現指令 id，INV-21） */
+const labelOf = (def: CommandHandler | undefined) => def?.label || def?.description || '這個行動'
 
-/** 被拒絕的一行：「行動名稱：理由」（ADR 0007）。真的送出時被拒絕、按下灰掉的按鈕都是這一句（INV-26） */
-const rejection = (def: CommandHandler, reason: string) => `${labelOf(def)}：${reason}`
+/**
+ * 被拒絕的一行：「行動名稱：理由」（ADR 0007、P-12）。真的送出時被拒絕、按下灰掉的按鈕都是這一句（INV-26）。
+ * 理由回顯 AI 的原文時由各處截短（echo）；整行再設一個上限，擋漏網的超長理由（BND-6）
+ */
+const rejection = (def: CommandHandler | undefined, reason: string) => clipText(`${labelOf(def)}：${reason}`, REASON_MAX)
+
+/** 遊戲裡沒有的指令（AI 寫錯或編出來的 type） */
+const UNKNOWN_COMMAND = '遊戲裡沒有對應的規則'
 
 /** 萃取的指令擲骰、判定類的行動由萃取送來時的理由（ADR 0007） */
 const JUDGED_BEFORE_NARRATION = '結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄'
@@ -132,7 +139,15 @@ export const UNDO_PREFIX = 'undo:'
 
 export const emptyResolution = (): Resolution => ({ facts: [], events: [], rejected: [], pending: [], hooks: [] })
 
-/** 事件 payload 建立後不可變：凍結，讓「reducer 把 payload 物件直接放進狀態再改它」立刻出錯（INV-12） */
+/**
+ * 事件 payload 建立後不可變：凍結，讓「reducer 把 payload 物件直接放進狀態再改它」立刻出錯（INV-12）。
+ * 讀檔時也要對讀進來的事件做（BND-4：JSON 讀進來的 payload 沒有凍結）
+ */
+export function freezePayload(e: GameEvent): GameEvent {
+  deepFreeze(e.payload)
+  return e
+}
+
 function deepFreeze<T>(o: T): T {
   if (o && typeof o === 'object' && !Object.isFrozen(o)) {
     Object.freeze(o)
@@ -535,7 +550,7 @@ export class Kernel {
     let raw = incoming
     let def = this.command(raw.type)
     if (!def) {
-      this.reject(ctx, raw, '遊戲裡沒有對應的規則', out)
+      this.reject(ctx, raw, rejection(undefined, UNKNOWN_COMMAND), out)
       return
     }
     // 萃取送來判定類的行動（例：move）：改用它的記錄方式（例：arrive）
@@ -703,7 +718,8 @@ export class Kernel {
 
   /**
    * 這個指令在目前的場景模式下能不能用；不能時回傳理由（不含行動名稱）。
-   * 只在模式中可用的指令（scenes）所有來源都看；模式的指令清單（SceneModeDef.commands）不限制系統的後續指令與 kernel 內建的指令
+   * 只在模式中可用的指令（scenes）所有來源都看；模式的指令清單（SceneModeDef.commands）不限制系統的後續指令、kernel 內建的指令
+   * 與萃取照正文同步時空的指令（sync）
    */
   private sceneBlock(d: CommandHandler, source: CommandSource, scene: ActiveScene | undefined): string | null {
     if (d.scenes) {
@@ -711,7 +727,8 @@ export class Kernel {
       if (Array.isArray(d.scenes) && !d.scenes.includes(scene.mode)) return `現在不在${d.scenes.map((m) => this.sceneLabel(m)).join('或')}裡`
     }
     const allowed = scene ? this.modes.get(scene.mode)?.def.commands : undefined
-    if (allowed && source !== 'system' && !ALWAYS_COMMANDS.has(d.type) && !allowed.includes(d.type)) return `${this.sceneLabel(scene!.mode)}中不能這樣做`
+    // 萃取照正文同步時空的指令（sync）不是 AI 選的行動，模式的指令清單不限制它（P-1）
+    if (allowed && source !== 'system' && !ALWAYS_COMMANDS.has(d.type) && !d.sync && !allowed.includes(d.type)) return `${this.sceneLabel(scene!.mode)}中不能這樣做`
     return null
   }
 
@@ -843,7 +860,8 @@ export class Kernel {
   }
 
   /** 被拒絕：告訴正文；不是介面發出的，另外記成事件（01 章 §3.4：不靜默丟棄，面板灰色顯示）。text 是給人看的文字 */
-  private reject(ctx: ModuleContext, cmd: Command, text: string, out: Resolution): void {
+  private reject(ctx: ModuleContext, cmd: Command, line: string, out: Resolution): void {
+    const text = clipText(line, REASON_MAX)
     out.rejected.push(text)
     if (cmd.source === 'ui') return
     this.withCause({ commandId: cmd.id, source: cmd.source }, () =>

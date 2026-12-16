@@ -63,7 +63,7 @@ describe('M1-changes：事件摘要與本輪變化', () => {
     const r = await runTurn(session, '四處看看')
     const rejected = r.changes.filter((c) => c.kind === 'rejected')
     expect(rejected.map((c) => [c.source, c.text])).toEqual([
-      ['intent', '沒有發生：遊戲裡沒有對應的規則'],
+      ['intent', '沒有發生：這個行動：遊戲裡沒有對應的規則'],
       ['intent', '沒有發生：移動：沒有「月球」這個地點'],
       ['extraction', '沒有記錄：碰運氣：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄'],
     ])

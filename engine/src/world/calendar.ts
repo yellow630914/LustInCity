@@ -250,6 +250,9 @@ export function dayNumberOfDate(def: CalendarDef | undefined, year: number, mont
   return year * r.yearLength + before + day - 1 - r.epoch + 1
 }
 
+/** findDay 沒寫年份時往後找幾年（公曆的 2/29 最多隔 8 年才有） */
+const FIND_YEARS = 8
+
 /**
  * 把 AI 寫的日期換成遊戲第幾天（行事曆用）：「第 14 天」「2025-09-12」「9/12」「9 月 12 日」「霜月 12 日」。
  * 沒寫年份時取 fromDay 當天或之後最近的那一天。認不出來回傳 undefined。
@@ -280,7 +283,8 @@ export function findDay(def: CalendarDef | undefined, text: string, fromDay: num
   }
   if (month === undefined || day === undefined) return undefined
   const year = calendarDate(def, dayStart(fromDay)).year!
-  for (const y of [year, year + 1]) {
+  // 今天或之後最近的那一天。公曆的 2/29 要往後找到閏年（BND-8；最多 8 年，例：2096 之後的下一個是 2104）
+  for (let y = year; y <= year + FIND_YEARS; y++) {
     const n = dayNumberOfDate(def, y, month, day)
     if (n !== undefined && n >= fromDay) return n
   }
@@ -291,15 +295,39 @@ export function findDay(def: CalendarDef | undefined, text: string, fromDay: num
 
 const textOf = (v: unknown) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '')
 
-/** 「20:00」「8:05」「20點」「20點30分」「晚上8點」「8點半」「20」→ 當天第幾分鐘；看不懂回傳 undefined */
+/** 一天裡的時段（只用來判斷上午或下午，也是「只寫一個數字」時允許夾在旁邊的字） */
+const DAY_PARTS = /凌晨|清晨|早上|早晨|上午|中午|下午|傍晚|晚上|夜裡|夜里|半夜|深夜|am|pm|a\.m\.|p\.m\./gi
+const AFTERNOON = /下午|傍晚|晚上|夜裡|夜里|深夜|pm|p\.m\./i
+
+/**
+ * 「20:00」「8:05」「20點」「20點30分」「晚上8點」「8點半」「20」→ 當天第幾分鐘；看不懂回傳 undefined。
+ * 帶日期的寫法（「2025-09-03 20:00」「9/3 20:00」「第3天 20:00」）取後面的時刻，日期裡的數字不當成小時（BND-3）：
+ * 1. 先找「時:分」（冒號；小時與分鐘都不和別的數字相連）；
+ * 2. 再找「N點／N時」（前面不接數字與「小」，排除「3小時」這種時間長度）；
+ * 3. 都沒有時，整段只有一個一兩位數的數字（可以夾著時段的字，例「晚上8」）才當成小時。
+ * 找到了但數值不對（25:00、20:60）就是看不懂，不再往下找。
+ */
 export function parseClock(v: unknown): number | undefined {
   if (typeof v === 'number' && Number.isFinite(v)) return v >= 0 && v <= 24 ? Math.round(v * 60) : undefined
   const t = textOf(v)
-  const m = /(?<!\d)(\d{1,2})(?!\d)\s*(?:[:：點点時时]\s*(\d{1,2})?\s*分?)?/.exec(t)
-  if (!m) return undefined
-  let h = Number(m[1])
-  const mm = m[2] ? Number(m[2]) : /半/.test(t) ? 30 : 0
-  if (/下午|晚上|傍晚|夜裡|夜里|pm/i.test(t) && h < 12) h += 12
+  if (!t) return undefined
+  let h: number
+  let mm: number
+  const colon = /(?<![\d:：])(\d{1,2})\s*[:：]\s*(\d{1,2})(?!\d)/.exec(t)
+  const word = colon ? null : /(?<![\d小])(\d{1,2})\s*[點点時时](?:\s*(\d{1,2})\s*分?)?/.exec(t)
+  if (colon) {
+    h = Number(colon[1])
+    mm = Number(colon[2])
+  } else if (word) {
+    h = Number(word[1])
+    mm = word[2] ? Number(word[2]) : /半/.test(t.slice(word.index)) ? 30 : 0
+  } else {
+    const bare = /^(\d{1,2})$/.exec(t.replace(DAY_PARTS, '').replace(/\s+/g, ''))
+    if (!bare) return undefined
+    h = Number(bare[1])
+    mm = 0
+  }
+  if (AFTERNOON.test(t) && h < 12) h += 12
   if (h > 24 || mm > 59 || (h === 24 && mm > 0)) return undefined
   return h * 60 + mm
 }

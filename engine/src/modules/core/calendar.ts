@@ -10,7 +10,7 @@
 // - 敘事為核心（P9）：項目只留介面與規則用得到的欄位（標題、時間、地點、提醒）；和誰、為什麼寫在標題裡，交給 AI。
 
 import type { GameModule, GameTime, LocationDef, ModuleContext } from '../../kernel'
-import { calendarDate, dayNumberOf, dayStart, formatDay, formatDuration, formatWorldTime, hasDates, MINUTES_PER_DAY, parseClock, parseDayRef, weekdayNames } from '../../kernel'
+import { calendarDate, dayNumberOf, dayStart, echo, formatDay, formatDuration, formatWorldTime, GAME_TIME_MAX, hasDates, MINUTES_PER_DAY, parseClock, parseDayRef, weekdayNames } from '../../kernel'
 
 /** 舊的匯入路徑（時刻的解析搬到 world/calendar.ts，萃取的時間同步也用） */
 export { parseClock }
@@ -122,14 +122,16 @@ function normalize(ctx: ModuleContext, p: Record<string, unknown>, by?: string):
   if (typeof p.start === 'number' && Number.isFinite(p.start)) start = Math.round(p.start)
   else {
     const minute = parseClock(p.time)
-    if (minute === undefined) return { ok: false, reason: `看不懂開始時間「${str(p.time)}」` }
+    if (minute === undefined) return { ok: false, reason: `看不懂開始時間「${echo(p.time)}」` }
     const when = p.day ?? p.date
     // 沒寫日期：下一個這個時刻（今天還沒過就是今天，否則明天）
     const today = dayNumberOf(ctx.state.time)
     const day = str(when) ? parseDay(ctx, when, minute) : dayStart(today) + minute >= ctx.state.time ? today : today + 1
-    if (day === undefined) return { ok: false, reason: `看不懂日期「${str(when)}」` }
+    if (day === undefined) return { ok: false, reason: `看不懂日期「${echo(when)}」` }
     start = dayStart(day) + minute
   }
+  // 結構檢查：開始時間要是遊戲能記錄的時間（BND-1）
+  if (!Number.isSafeInteger(start) || start > GAME_TIME_MAX) return { ok: false, reason: '開始時間超出遊戲能記錄的範圍' }
   if (start < ctx.state.time) return { ok: false, reason: `${formatWorldTime(ctx.world.calendar, start)} 已經過了` }
   const num = (v: unknown, d: number) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Math.round(Number(v)) : d)
   const ref = str(p.location)

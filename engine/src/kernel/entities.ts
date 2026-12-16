@@ -9,6 +9,7 @@
 // - mentionedIn：名字或別名出現在一段文字裡的實體（萃取名單的排序、記憶檢索）。
 // 這裡只檢查結構，不檢查合理性（ADR 0007）；新建、加別名的事件由擁有那種實體的模組發出。
 
+import { echo } from '../core/text'
 import { adultAge, checkAge } from '../core/validate'
 import { cleanName, foldText, mentions, nameKey } from '../world/names'
 import type { EntityCheck, EntityField, EntityKind, EntityRef, EntityRegistry } from './types'
@@ -128,7 +129,7 @@ function checkField(reg: EntityRegistry, name: string, f: EntityField, v: unknow
     case 'ref': {
       if (blank(v)) return skip(`沒有寫${f.label}`)
       const hit = reg.find(f.kind, v)[0]
-      return hit ? { ok: true, value: hit.id } : skip(`沒有「${text(v)}」這個${reg.kind(f.kind)?.label ?? f.label}`)
+      return hit ? { ok: true, value: hit.id } : skip(`沒有「${echo(v)}」這個${reg.kind(f.kind)?.label ?? f.label}`)
     }
     case 'list': {
       const items = (Array.isArray(v) ? v : []).map(text).filter(Boolean).map((t) => clip(t, f.itemMax))

@@ -7,10 +7,12 @@
 //   玩家要去世界裡沒有的地方：合不合理由意圖解析在寫正文之前判斷（ADR 0011），合理的用 create_location
 //   照玩家的描述建立，再 move 過去；世界觀的限制（例：大樓裡不能多出樓層）寫成 create_location 的合理性規則。
 // - 寫正文之後（萃取）：正文寫出來就是結果（ADR 0007）。「時空」一段照正文記錄成 arrive：不檢查到不到得了，
-//   地點不存在就照正文新建；時間另外由 advance_time 記錄（不加移動時間）。萃取送來 move 時也改用 arrive 記錄。
+//   地點不存在就照正文新建（和當時所在的地點相連，路程用預設值；04 章 §6.4）；時間另外由 advance_time 記錄（不加移動時間）。
+//   萃取送來 move 時也改用 arrive 記錄。名單上沒有、寫法像 id 的（loc_n99）是寫錯的 id，不新建（BND-5）。
 // - 世界觀專屬的空間規則（門禁、時段、偶遇）寫成自己的模組：寫正文之前的檢查用合理性規則（plausibility）疊在 move 上。
 
 import type { Command, EntityKind, EntityRef, GameModule, LocationDef, ModuleContext, ValidationResult } from '../../kernel'
+import { echo, looksLikeId } from '../../kernel'
 
 export const SPACE_ID = 'core.space'
 
@@ -210,7 +212,7 @@ export const spaceModule: GameModule<SpaceState> = {
       recordAs: (cmd) => ({ ...cmd, type: 'arrive', params: { to: cmd.params.to } }),
       validate(ctx, cmd) {
         const dest = findLocation(ctx, cmd.params.to)
-        if (!dest) return { ok: false, severity: 'reject', reason: `沒有「${str(cmd.params.to)}」這個地點` }
+        if (!dest) return { ok: false, severity: 'reject', reason: `沒有「${echo(cmd.params.to)}」這個地點` }
         return clamped(cmd, { ...cmd.params, to: dest.id }, '以名稱指定地點')
       },
       resolve(ctx, cmd, out) {
@@ -262,11 +264,16 @@ export const spaceModule: GameModule<SpaceState> = {
       params: { to: '地點 id 或名稱', description: '新地點的一句描述', aliases: '其他叫法（清單）' },
       sources: ['extraction'],
       unlisted: true,
+      // 照正文同步：場景模式的指令清單不限制它（P-1、ADR 0014）
+      sync: true,
       validate(ctx, cmd) {
         const to = str(cmd.params.to)
         if (!to) return { ok: false, severity: 'reject', reason: '沒有寫地點' }
         const dest = findLocation(ctx, to)
         if (dest) return clamped(cmd, { to: dest.id, aliases: ctx.entities.newAliases('location', dest.id, cmd.params.aliases) }, '整理地點')
+        // 名單上沒有、寫法像 id（loc_n99）：是寫錯的 id，不是新地點的名稱（BND-5）。時空一段的地點由記帳先擋下、只警告；
+        // 這裡擋從指令送來的（萃取的 move / arrive）。不回顯原文（INV-21：不出現程式用的英文）
+        if (looksLikeId(to)) return { ok: false, severity: 'reject', reason: '名單上沒有這個地點' }
         // 照正文新建：結構檢查（名稱、描述、別名）；別名和既有的地點相同就是那個地點
         const r = checkNewPlace(ctx, { name: to, description: cmd.params.description, aliases: cmd.params.aliases })
         if (!r.ok) return { ok: false, severity: 'reject', reason: r.reason }
@@ -279,7 +286,9 @@ export const spaceModule: GameModule<SpaceState> = {
         if (p.to) {
           to = String(p.to)
           addAliases(ctx, to, p.aliases)
-        } else to = createPlace(ctx, p)
+        }
+        // 照正文新建的地點和萃取當時所在的地點相連（04 章 §6.4 的連接邊；P-8），路程用預設值
+        else to = createPlace(ctx, { ...p, minutes: DEFAULT_TRAVEL_MINUTES })
         const from = ctx.state.locationId
         if (to !== from) ctx.emit('moved', { from, to })
       },

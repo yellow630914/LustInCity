@@ -164,6 +164,7 @@ export const bodyModule: GameModule<BodyState> = {
    - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`），擲骰之前發的事件、寫的事實、送的後續指令一起退回（ADR 0016）。
    - **日期與星期**（ADR 0006）：不存進狀態，用 `calendarDate(ctx.world.calendar, t)`、`formatWorldTime(...)`（kernel 公開入口）或 `ctx.query('core.calendar.date')`。要在週初、月初做事寫 `interval: 'week' | 'month'` 的 tick（界線照世界包的曆法）。
    - **給正文的可發揮方向**（不是已經發生的結果）推進 `out.hooks`，進判定摘要的「可用的劇情鉤子」。
+   - **要讓正文與記憶知道的判定結果**（tick、訂閱、指令的結果）自己推進 `out.facts`，寫成一句事實；只寫事件摘要的只進變化面板。萃取之後才判定的（萃取推進時間之後的 tick 與訂閱）由管線帶到下一輪的判定摘要（ADR 0018）。
 6. **給 AI 的內容走 prompt 片段**：`placement: 'state'` 是本輪狀態（保護類，不被裁剪），`tasks` 決定送給哪些任務。
 7. **狀態欄走 status 群組**：介面只負責畫 `text` / `meter` / `tags`，不在元件裡寫規則。
 8. **題材模組不寫世界觀名詞**：具體的地名、店名、平台名、數值表放世界包資料。
@@ -287,7 +288,7 @@ record_written { record }
 | `SceneModeDef`、`GameModule.scenes`、`CommandHandler.scenes` | `kernel/types.ts` | 模式：標籤、誰能開始（`enter`）、允許的指令、prompt 片段、篇幅、每一輪的 `turn`；只在模式中能用的指令 | 0014 |
 | `ModuleContext.scene`（`SceneControl`）、`SceneError` | `kernel/kernel.ts` | `current`、`def`、`blocked`、`enter`、`exit`；依來源把關（萃取一律不行；要玩家開口的只有 ui / intent） | 0014 |
 | `GameState.scene`（`ActiveScene`）、`scene_started`、`scene_ended`、`end_scene`、狀態欄 `scene` | `core/state.ts`、`kernel/kernel.ts` 內建模組 | 目前的模式只經由事件改變；`end_scene` 指令與「結束〈模式〉」按鈕常駐 | 0014 |
-| `brief.sceneMode`、`sceneLabel`、`sceneOf`、`promptVars` 的篇幅 | `pipeline/turn.ts`、`pipeline/session.ts`、`pipeline/context.ts`、`pipeline/resolve.ts` | 判定摘要與狀態段落寫模式的名稱；模式的參與者算在場；模式中的每一輪在指令之後跑模式的 `turn`；篇幅覆寫 `{{minLength}}`、`{{maxLength}}` | 0014 |
+| `brief.sceneMode`、`sceneLabel`、`sceneOf`、正文的「篇幅」一段 | `pipeline/turn.ts`、`pipeline/session.ts`、`pipeline/context.ts`、`pipeline/resolve.ts` | 判定摘要寫模式的名稱（意圖解析在狀態段落）；模式的參與者算在場；模式中的每一輪在指令之後跑模式的 `turn`；模式的篇幅寫在正文 user 的「篇幅」一段，正文的 system 不變（ADR 0018） | 0014、0018 |
 | `scheduleFixture`、`sceneFixture`、`ALL_FIXTURE_MODULES` | `testing/fixtures.ts` | 範例模組：合約 → 排班 → 行事曆 → 有沒有到；約會（要玩家開口）與偶遇（引擎開始）。`FIXTURE_MODULES` 不變（介面 e2e 的行數） | — |
 
 介面的工單：`dev/work/M1-actions-ui.md`（地點動作的按鈕列）、`dev/work/M1-scene-ui.md`（場景模式的標示、結束按鈕、狀態欄）。
@@ -304,3 +305,22 @@ record_written { record }
 | 字串依賴的分層檢查 | `tests/layers.test.ts` | 從所有已知模組收集 id 與實體種類，掃框架程式碼的字串常值（INV-30） | 0017 |
 | INV-9 的掃描範圍 | `tests/age-words.test.ts` | 管線實際送給 AI 的每一個請求（確認請求、場景模式、被拒絕的指令、萃取合成與拆開）都不出現反面年齡字眼；`checkAge` 的理由改成正面寫法 | — |
 
+## 13. M1 收尾修正批（ADR 0018）
+
+| 東西 | 檔案 | 說明 | ADR |
+|---|---|---|---|
+| `GAME_TIME_MAX` | `core/types.ts` | 遊戲時間的結構上限（2^50 分鐘）：`advance_time` 與行事曆的開始時間超過就拒絕。不是故事上的上限 | 0018 |
+| `echo`、`clipText`、`ECHO_MAX`、`REASON_MAX` | `core/text.ts`（kernel 公開入口也有） | 拒絕理由回顯 AI 原文時用 `echo` 截短（20 字）；kernel 把整行截到 160 字 | 0018 |
+| `CommandHandler.sync` | `kernel/types.ts` | 萃取照正文同步時空的指令（`arrive`、`advance_time`）：場景模式的指令清單不限制它 | 0014、0018 |
+| `freezePayload` | `kernel/kernel.ts` | 讀檔時凍結讀進來的事件；`checkpoint` 共用事件物件，還原後照樣凍結 | 0018 |
+| `looksLikeId` | `world/names.ts`（kernel 公開入口也有） | 寫法像 id（ASCII、有底線）：名單上沒有時不當成地點的名稱（時空一段只警告；`arrive` 指令拒絕） | 0018 |
+| `parseClock`、`findDay` | `world/calendar.ts` | 時刻依序找「HH:MM」、「N點」、只有一個數字；非閏年的 2/29 取最近的閏年（最多 8 年） | 0006、0018 |
+| `NarrativeBrief.start`、`carried` | `core/types.ts`、`pipeline/context.ts` | 判定摘要寫「這一輪從 A 到 B」；上一輪萃取之後的判定寫在「上一段正文之後，遊戲判定」 | 0018 |
+| `Bookkeeping.carry`、`record_written.carry` | `pipeline/bookkeep.ts`、`pipeline/turn.ts` | 記帳把萃取之後 tick 與訂閱寫的事實、記帳時產生的鉤子存進紀要事件，下一輪讀出來（只帶一輪；重生成、重新判定、存讀檔一致，INV-31） | 0012、0018 |
+| `EXTRACTION_JUMP_WARN` | `pipeline/bookkeep.ts` | 萃取一次推進一整天以上：這一輪多一條警告（可以重生成）；不設上限 | 0007、0018 |
+| `renderBrief(s, brief, { decisionNote })` | `pipeline/context.ts` | 萃取的判定摘要不帶 `MAJOR_DECISION_NOTE` | 0018 |
+| 萃取欄位的型別警告 | `pipeline/extract.ts` | 欄位不是清單、不是文字、清單裡有格式不對的項目時各一條警告；沒寫或 null 不警告 | 0018 |
+| 卡上回答過的行動 | `pipeline/intent.ts` | 這一輪在確認卡上回答過的請求，意圖解析又送同一種指令時略過 | 0008、0018 |
+| 同一個重大決定 | `pipeline/bookkeep.ts` | `majorDecisions` 和這一輪已經標過的決定有共同的詞時不再標 | 0008、0018 |
+
+介面的工單：`dev/work/M1-fixes-ui.md`（兩個 e2e 測試的期望文字）。

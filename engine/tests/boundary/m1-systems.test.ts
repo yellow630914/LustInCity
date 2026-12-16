@@ -12,6 +12,7 @@
 // 每一節：邊界值（下限、下限−1、上限、上限+1、零、空、極大）＋性質測試（隨機輸入下不變式成立）。
 // 找到的問題用 it.fails 標出（期望的行為寫在測試裡，修好之後 it.fails 會變紅，改回 it），報告在
 // dev/reviews/2026-12-16-M1-boundary.md 與 dev/bugs/2026-12-16-BND-6～9.md。
+// BND-6～8 在 M1 收尾修正批修好、已改回 it（ADR 0018）；BND-9 等使用者決定規則，仍是 it.fails。
 
 import { describe, expect, it } from 'vitest'
 import type { GameState } from '../../src/core/state'
@@ -337,7 +338,7 @@ describe('S2 曆法：跨月、跨年、閏年、極大的時間（ADR 0006；IN
     for (const bad of ['2/30', '13/1', '0/1', '2025-02-29']) expect(findDay(cal, bad, 1), bad).toBeUndefined()
   })
 
-  it.fails('BND-8：「2/29」在不是閏年的年份裡應該取最近的 2 月 29 日（2028），現在看不懂', () => {
+  it('BND-8：「2/29」在不是閏年的年份裡取最近的 2 月 29 日（2028；最多往後找 8 年）', () => {
     const cal = GREG('2025-09-01')
     expect(findDay(cal, '2/29', 1)).toBe(912)
   })
@@ -404,7 +405,7 @@ describe('S7a 名稱的比對鍵 nameKey（簡繁、全半形、空白；ADR 000
     }
   })
 
-  it.fails('BND-7：零寬字元（U+200B、U+200C、U+200D、U+2060）不算數：「周\\u200b以寧」＝「周以寧」', () => {
+  it('BND-7：零寬字元（U+200B、U+200C、U+200D、U+2060）不算數：「周\\u200b以寧」＝「周以寧」', () => {
     for (const z of ['​', '‌', '‍', '⁠']) expect(sameName(`周${z}以寧`, '周以寧'), JSON.stringify(z)).toBe(true)
   })
 })
@@ -1523,7 +1524,7 @@ describe('S12 對抗性的 AI 回應', () => {
     expect(s.state.scene).toBeUndefined()
   })
 
-  it.fails('BND-6：拒絕理由回顯 AI 寫的原文時要截短：1 萬字的地點名、時刻、日期 → 給人看的那一行（本輪變化、判定摘要的「沒有發生」）不超過 200 字', async () => {
+  it('BND-6：拒絕理由回顯 AI 寫的原文時要截短：1 萬字的地點名、時刻、日期 → 給人看的那一行（本輪變化、判定摘要的「沒有發生」）不超過 200 字', async () => {
     const { s, ai } = scriptedSession()
     const big = '九'.repeat(10_000)
     ai.intent = j({ commands: [{ type: 'move', params: { to: big } }, { type: 'add_calendar_entry', params: { title: '約', day: big, time: '20:00' } }] })
