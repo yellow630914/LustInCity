@@ -85,7 +85,7 @@ if (!game.session) ui.screen = 'home'
 </script>
 
 <template>
-  <div v-if="st" class="game">
+  <div v-if="st" class="game" :class="{ 'side-open': sideOpen }">
 
     <main ref="story" class="story">
       <div class="column">
@@ -121,7 +121,11 @@ if (!game.session) ui.screen = 'home'
       </div>
     </main>
 
-    <aside class="side" :class="{ open: sideOpen }"><StatusPanel /></aside>
+    <div v-if="sideOpen" class="side-mask" @click="sideOpen = false" />
+    <aside class="side" :class="{ open: sideOpen }">
+      <button class="ghost side-close" aria-label="收起側欄" @click="sideOpen = false"><GameIcon name="close" :size="14" /><span>關閉</span></button>
+      <StatusPanel />
+    </aside>
 
     <footer class="inputbar">
       <ActionBar />
@@ -152,6 +156,7 @@ if (!game.session) ui.screen = 'home'
 .tools { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; position: sticky; top: 0; z-index: 2; padding: 6px 0; background: var(--bg); border-bottom: 1px solid #ffffff0d; }
 .tools button { border-color: transparent; }
 .side-toggle { display: none; }
+.side-close, .side-mask { display: none; }
 .story { grid-area: story; overflow-y: auto; padding: 0 20px; }
 .column { max-width: 780px; margin: 0 auto; width: 100%; }
 .side { grid-area: side; overflow-y: auto; padding: 12px; border-left: 1px solid var(--border); background: #0f0b16; }
@@ -173,9 +178,13 @@ if (!game.session) ui.screen = 'home'
 
 @media (max-width: 900px) {
   .game { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'story' 'input'; }
-  .side { display: none; position: fixed; top: 49px; right: 0; bottom: 0; width: min(320px, 90vw); z-index: 5; box-shadow: -10px 0 30px #000a; }
+  .side { display: none; position: fixed; top: 93px; right: 0; bottom: 0; width: min(320px, 90vw); z-index: 5; box-shadow: -10px 0 30px #000a; }
   .side.open { display: block; }
   .side-toggle { display: inline-flex; }
+  .side-mask { display: block; position: fixed; inset: 0; z-index: 4; background: #0006; }
+  .game.side-open .tools { z-index: 6; }
+  .side-close { display: inline-flex; margin-left: auto; margin-bottom: 8px; }
   .tools span:not(.grow) { display: none; }
+  .side-close span { display: inline; }
 }
 </style>

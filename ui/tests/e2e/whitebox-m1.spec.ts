@@ -625,8 +625,6 @@ test('白箱 W2：確認卡、明確下令、地點動作、重新判定、撤�
 
 test('白箱 WB-1：手機版打開狀態欄之後，還能把它關掉', async ({ page }) => {
   test.skip(test.info().project.name !== 'mobile', '只在手機版')
-  // 已知的 bug（dev/bugs/2026-12-16-WB-1.md）：修好之後這一行要拿掉
-  test.fail(true, 'WB-1：側欄蓋住「狀態欄」鈕')
   await useScript(page, { intent: ['{"commands":[]}'], narration: ['你在房間裡坐了一會兒。'], extraction: ['{}'] })
   await startGame(page)
   const toggle = page.getByRole('button', { name: '狀態欄' })
