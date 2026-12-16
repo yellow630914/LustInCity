@@ -15,9 +15,16 @@ const TASKS = [
   { id: 'intent', name: '意圖解析' },
   { id: 'narration', name: '敘事正文' },
   { id: 'extraction', name: '記憶萃取' },
+  { id: 'summarization', name: '章節摘要' },
 ] as const
 const task = ref<(typeof TASKS)[number]['id']>('narration')
-const prompt = computed(() => last.value?.prompts[task.value])
+// 章節摘要（與人物筆記整理）在 memoryPrompts，依送出順序
+const memIdx = ref(0)
+const memCount = computed(() => last.value?.memoryPrompts?.length ?? 0)
+const prompt = computed(() =>
+  task.value === 'summarization' ? last.value?.memoryPrompts?.[memIdx.value] : last.value?.prompts[task.value as 'intent' | 'narration' | 'extraction'],
+)
+const available = (id: (typeof TASKS)[number]['id']) => (id === 'summarization' ? memCount.value > 0 : !!last.value?.prompts[id])
 const pack = computed(() => prompt.value?.pack as unknown as Record<string, unknown> | undefined)
 
 async function copy(text: string) {
@@ -35,7 +42,10 @@ async function copy(text: string) {
     <p v-if="!last" class="muted">這一局還沒有跑過任何一輪（讀檔後也要再跑一輪才看得到）。</p>
     <template v-else>
       <nav class="row tabs pages">
-        <button v-for="t in TASKS" :key="t.id" :class="{ active: task === t.id }" :disabled="!last.prompts[t.id]" @click="task = t.id">{{ t.name }}</button>
+        <button v-for="t in TASKS" :key="t.id" :class="{ active: task === t.id }" :disabled="!available(t.id)" @click="task = t.id">{{ t.name }}</button>
+        <template v-if="task === 'summarization' && memCount > 1">
+          <button v-for="n in memCount" :key="n" class="small" :class="{ active: memIdx === n - 1 }" @click="memIdx = n - 1">{{ n }}</button>
+        </template>
         <span class="grow" />
         <span class="muted small">第 {{ last.turn }} 輪 · 結束原因 {{ last.stopReason || '—' }}</span>
       </nav>

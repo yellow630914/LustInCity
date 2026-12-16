@@ -44,6 +44,9 @@ export function createSession(init: {
   for (const e of timeline.offline) freezePayload(e).branchId ??= MAIN_BRANCH
   // 種子整個存檔只有一個：加入種子之前的存檔，根狀態沿用剛才補上的種子（切換分支時才不會變）
   timeline.root.state.seed ??= state.seed
+  // 根狀態也補上新加的模組狀態（例：core.memory）：從根重播（kernel.replay）不經過 ensureState，少一塊時重播的結果會不完整。
+  // 種子已經在上一行補好，這裡不會換掉
+  kernel.ensureState(timeline.root.state, init.world)
   return { state, world: init.world, prompts: init.prompts, ai: init.ai, kernel, timeline, snapshots: new Map() }
 }
 

@@ -30,6 +30,8 @@ export interface ComposeInput {
   input: PromptSection[]
   /** 可用的 context 預算（token） */
   budget: number
+  /** 這個請求含哪些段（萃取）：有 RuleEntry.segments 的規則只在有交集時放進來；省略時規則一律放 */
+  segments?: readonly string[]
 }
 
 /** 記憶檢索的各項分數（0–1；02 章 §3.2、ADR 0010）：關鍵詞相關度、重要度、新近度、人物與地點 */
@@ -101,7 +103,8 @@ export function composePrompt(c: ComposeInput): ComposedPrompt {
 
   // ---- system（directive + setting）----
   const sys: string[] = [r(tp.preamble)]
-  const rules = tp.rules.filter((x) => x.on && x.text.trim())
+  const forThis = (x: { segments?: string[] }) => !x.segments || !c.segments || x.segments.some((g) => c.segments!.includes(g))
+  const rules = tp.rules.filter((x) => x.on && x.text.trim() && forThis(x))
   if (rules.length) sys.push(heading('規則', rules.map((x, i) => `${i + 1}. ${r(x.text)}`).join('\n')))
   const styles = set.styles.filter((s) => s.on && s.tasks.includes(task) && s.text.trim())
   if (styles.length) sys.push(heading('文風', styles.map((s) => r(s.text)).join('\n\n')))

@@ -1,22 +1,18 @@
 // 工單 dev/work/M2-knowledge-data.md 的驗收測試：魔都迷途世界書的知識條目標好「只給敘事」、切得成知識片段、關鍵字觸發得到（ADR 0010）。
-// 跑法（engine/）：npx vitest run tests/pending/M2-knowledge-data.test.ts
-// 前置：M2-knowledge（LoreEntry.audience、chunkLore）。
+// 跑法（engine/）：npx vitest run tests/M2-knowledge-data.test.ts
 //
-// 工單完成前，還不存在的模組與匯出以 @ts-ignore 引入、新欄位以 any 讀取，讓 `npm run typecheck` 不變紅。
 
 import { describe, expect, it } from 'vitest'
-import { AiRouter, defaultAiConfig } from '../../src/ai/router'
-import { createFakeProvider } from '../../src/ai/fake'
-import { defaultPromptSet } from '../../src/prompts/defaults'
-import { createSession, newGameFromWorld } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import { loadWorld } from '../../src/world/load'
-import { selectLore } from '../../src/world/lore'
-import { lustincity } from '../../src/worlds'
-// @ts-ignore 工單完成前還不存在（M2-knowledge：world/knowledge.ts）
-import { CHUNK_MAX, chunkLore } from '../../src/world/knowledge'
-// @ts-ignore 工單完成前還不存在（M2-knowledge：pipeline/memory.ts）
-import { NARRATOR_ONLY_NOTE } from '../../src/pipeline/memory'
+import { AiRouter, defaultAiConfig } from '../src/ai/router'
+import { createFakeProvider } from '../src/ai/fake'
+import { defaultPromptSet } from '../src/prompts/defaults'
+import { createSession, newGameFromWorld } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import { loadWorld } from '../src/world/load'
+import { selectLore } from '../src/world/lore'
+import { lustincity } from '../src/worlds'
+import { CHUNK_MAX, chunkLore } from '../src/world/knowledge'
+import { NARRATOR_ONLY_NOTE } from '../src/pipeline/memory'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const any = (x: unknown) => x as any

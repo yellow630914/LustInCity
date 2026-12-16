@@ -4,7 +4,7 @@
 
 | 東西 | 位置 | 用法 |
 |---|---|---|
-| 假的 AI 服務 | `engine/src/ai/fake.ts` | `createFakeProvider({ intent, narration, extraction })`：每個任務回傳固定文字，或依請求產生（函式）；會記錄收到的請求，也會模擬串流。`inSequence(a, b, c)`：依序回傳（用完重複最後一個），寫多輪與 Swipe 的劇本 |
+| 假的 AI 服務 | `engine/src/ai/fake.ts` | `createFakeProvider({ intent, narration, extraction, summarization })`：每個任務回傳固定文字，或依請求產生（函式）；會記錄收到的請求，也會模擬串流。`inSequence(a, b, c)`：依序回傳（用完重複最後一個），寫多輪與 Swipe 的劇本。`summarization`（整理記憶，ADR 0023）：章節摘要回 `{"text": "…", "keyFacts": ["…"]}`；同一個任務之後也用來整理人物筆記（`M2-entity`），寫成函式時以 `req.user` 是否含「要壓縮的回合紀要」（章節）或「要整理的人物筆記」（人物）分辨。劇本沒有寫 `summarization` 時，一章到期的那一輪會多一條警告「章節摘要失敗：…（下一輪再試）」，不影響這一輪 |
 | 測試用 Session | `engine/tests/helpers.ts` | `testSession(replies, modules?, { seed?, world? })`：載入魔都迷途的世界包、預設提示詞組、假的 AI 服務，加上要測的模組；存檔種子預設固定（`TEST_SEED`），`world` 可以改世界（例：換曆法）。`saveAndLoad(session)`：JSON 存檔 → 讀檔（含分支樹）。`energy(session)`：測試模組的精力。`coreOf(state)`、`eachBranchReplays(session)`：重播一致的比較（INV-3） |
 | 測試模組 | `engine/src/testing/fixtures.ts` 的 `energyFixture`（`FIXTURE_MODULES`） | 用到所有掛點的最小模組：事件摘要與撤銷、L1 / L2 指令、夾值、主角的重大決定（`sign_contract`：玩家的話直接執行，意圖解析標 `"ask": true` 才出確認卡；拒絕的後果）、亂數（`try_luck`：判定類的行動 `judged`，擲 1–100，結果寫進 `luck_rolled` 的 payload；萃取不能用）、tick、prompt 片段、萃取提示、狀態欄、查詢、地點動作的按鈕（`test.rest`、`test.work`：`work` 花 2 小時扣 15 精力，精力不夠時按鈕灰掉「精力不夠」，ADR 0013）、記憶掛點與事件的重要度下限（ADR 0010）。寫新模組時照抄；介面的 e2e 測試模式也載入它 |
 | 事件訂閱的範例模組 | `scheduleFixture`（不在 `FIXTURE_MODULES`；`ALL_FIXTURE_MODULES` 有） | 聽 `contract_signed`（不 import 合約的模組）→ 自己記一筆班 → 後續指令 `add_calendar_entry`（`ref` 是班的鍵）；聽 `calendar_entry_ended`（`owner` 是自己）→ 查 `test.energy.lastWork` 判定有沒有到（ADR 0012）；用法見 `engine/tests/subscribe.test.ts` |
@@ -14,6 +14,8 @@
 | 亂數的期望值 | `engine/src/core/rng.ts` 的 `rngUnit(seed, seq, n)` | 擲骰的值是（種子, 錨定的事件序號, 第幾次）的純函數：`try_luck` 的點數 = `1 + floor(rngUnit(seed, luck_rolled 的 seq, 0) × 100)`，測試可以直接算出來比對 |
 | 世界觀清單 | `engine/src/worlds/index.ts` 的 `WORLDS` | 冒煙測試會對每一套世界觀跑一次 |
 | 記憶檢索 | `engine/src/pipeline/memory.ts`；用法見 `engine/tests/M2-retrieval.test.ts` | 打分直接測純函式：`rankMemory(items, query)`（`RecallQuery` 自己組，`names` 給 id → 名稱，入選理由才寫名稱）。在一局裡看檢索：`recallMemory(session, 'narration', { text, focus })`（只讀，一輪之外也能呼叫）；看實際載入的：`TurnResult.prompts.narration.pack.memory`（id）與 `prompts.narration.recall`（每個候選的分數、入選理由、included / covered / budget / filtered）。要讓記憶和最近正文搶預算：把 `session.ai.config.contextBudget` 設成上一輪的 `pack.protectedTokens` 加一點（例：每輪正文約 1000 token 時加 3000）。模組的記憶掛點範例：`energyFixture` 的 `memory`（精力低於 `TIRED_BELOW` 時提供一段記憶）與 `contract_signed` 的 `importance: 4` |
+| 章節摘要 | `engine/src/modules/core/memory.ts`、`engine/src/pipeline/maintain.ts`；用法見 `engine/tests/M2-chapter.test.ts` | 要讓一章到期：跑滿 `CHAPTER_TURNS`（15）輪，或讓萃取每輪推進兩天（`"scene": {"minutes": 2880}`），跑到 `CHAPTER_MIN_TURNS`（3）輪以上且跨過 `CHAPTER_SPAN`（7 天）。看結果：`state.modules[MEMORY_ID].chapters`、`TurnResult.memoryPrompts`（送出的 prompt）、`onStage` 收到 `memory`；`chapterDue(state)` 不呼叫 AI，可以直接看下一章壓縮哪些紀要 |
+| 世界知識的片段 | `engine/src/world/knowledge.ts`；用法見 `engine/tests/M2-knowledge.test.ts` | `chunkLore(entry)` 是純函式，直接測切法；`knowledgeChunks(world)` / `entryChunks(world, id)` 看一個世界的片段。看一輪送了哪些：`prompts.narration.pack.memory` 的 `kn:<條目>#<段>`；`recallMemory(session, task, { text, focus })` 看別的任務拿不拿得到。要用自己的條目時 `testSession(replies, modules, { world: (w) => ({ ...w, lore: [...] }) })` |
 | 驗收測試 | `engine/tests/pending/` | 工單的驗收測試，主套件不跑（`vitest.config.ts` 排除）；在指令列寫出路徑時才跑 |
 
 engine 的測試（冒煙、探針、邊界）不打真的 AI；白箱例外（§4）。需要特定的 AI 回應（壞掉的 JSON、超出上限的數值）就寫在 `createFakeProvider` 的回應裡。
@@ -36,6 +38,16 @@ engine 的測試（冒煙、探針、邊界）不打真的 AI；白箱例外（�
 12. 存讀檔後種子不變，重播一致。
 13. 萃取照正文記錄地點與時間：清單上沒有的地點照正文新建並到達；時間照正文推進（不設上限）；正文替主角做的重大決定不記錄，標在本輪變化（INV-20、ADR 0008）。
 14. 存讀檔後新地點還在；玩家自己說要簽：直接執行、不出確認卡；重播一致。
+15. 新人物照正文建檔；新地點帶別名（ADR 0011）。
+16. 玩家要去世界裡沒有的地方：意圖解析照玩家的描述建立再前往；萃取寫 id 與新的稱呼 → 別名。
+17. 存讀檔後：只寫稱呼也認得同一個人；用別名回到同一個地點。
+18. 事件訂閱：簽約 → 排班模組（不 import 合約的模組）用後續指令排進行事曆（ADR 0012）。
+19. 地點動作的按鈕：送 L1 指令、不經意圖解析，照樣扣精力（ADR 0013）。
+20. 場景模式：按「約會」進入；模式中只剩模式允許的按鈕；一輪由模式推進；按「結束約會」回到一般正文（ADR 0014）。
+21. 存讀檔後重播一致（訂閱不重跑、模式只經由事件改變）。另一個案例：新人物缺年齡照 18 歲建立（可撤銷）、同名另建檔並提示（不能撤銷）（ADR 0015）。
+22. 整理記憶：萃取每輪推進兩天，第 5 輪最後壓縮成一章（`onStage` 最後是 `memory`；AI 的輸出在 `chapter_summarized` 的 payload）（ADR 0023）。
+23. 下一輪的正文記憶帶著這一章（最近的章節一律帶入）。
+24. 存讀檔後章節還在；重播一致、不呼叫 AI。
 
 新的系統做完時，在冒煙裡加一步：用假的 AI 回應觸發它的一個 L1 指令與一個萃取指令，確認狀態有變、重播一致。
 

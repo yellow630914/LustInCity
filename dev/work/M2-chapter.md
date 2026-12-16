@@ -18,8 +18,9 @@
   - 摘要失敗不能讓那一輪失敗或還原（正文與萃取照樣保留）。
   - 重播不能呼叫 AI：摘要的文字只存在事件 payload。
   - 不改 ui。**這張單會讓 ui 的 build 失敗**（`TaskId` 多了 `summarization`、`TurnStage` 多了 `memory`，ui 有 `Record<TaskId, …>` 與 `Record<TurnStage, …>`）：做完回報，總指揮接著派 `dev/work/M2-chapter-ui.md`，兩張一起提交。
-- 驗收測試：`engine/tests/pending/M2-chapter.test.ts` 全部通過；`npm test`、`npm run typecheck` 不變紅。
+- 驗收測試：`engine/tests/M2-chapter.test.ts`（原 `tests/pending/`，完成後移進主套件）全部通過；`npm test`、`npm run typecheck` 不變紅。
 - 完成時回報：改了哪些檔、測試結果、預設摘要提示詞的全文、ui build 的錯誤清單（給 M2-chapter-ui）。
+- 修訂（2026-12-16，ADR 0019、0021、0023）：摘要的篇幅與重要事實的條數、長度（300–500 字、最多 8 條、每條 40 字內）是對 AI 輸出的要求，寫在提示詞（「要寫的」一段）；程式只留寬鬆的安全網（摘要 3000 字、每條事實 200 字），不限條數。原本的 `CHAPTER_TEXT_MAX = 600`、`KEY_FACTS_MAX = 8`、「每條截到 40 字」作廢。送給 AI 看的篇幅另加 `CHAPTER_MAX_RECORDS`（一章最多壓縮 45 筆紀要）。
 
 ## 要做的事
 
@@ -48,9 +49,9 @@ export interface ChapterSummary {
   /** 這一章第一筆與最後一筆紀要的時間 */
   fromTime: GameTime
   toTime: GameTime
-  /** 300–500 字（上限 CHAPTER_TEXT_MAX） */
+  /** 摘要（300–500 字的要求寫在提示詞；程式只截到安全網 CHAPTER_TEXT_MAX） */
   text: string
-  /** 本章確立的重要事實（最多 KEY_FACTS_MAX 條，每條最多 40 字） */
+  /** 本章確立的重要事實（最多 8 條、每條 40 字內的要求寫在提示詞；不限條數，每條只截到安全網 KEY_FACT_TEXT_MAX） */
   keyFacts: string[]
   /** 這一章出現過的人物 id（紀要的人物標籤，引擎算的，不是 AI 寫的） */
   characters: string[]
@@ -62,11 +63,17 @@ export const CHAPTER_TURNS = 15
 export const CHAPTER_MIN_TURNS = 3
 export const CHAPTER_SPAN = 7 * MINUTES_PER_DAY
 export const PINNED_CHAPTERS = 3
-export const CHAPTER_TEXT_MAX = 600
-export const KEY_FACTS_MAX = 8
+/** 一章最多壓縮幾筆紀要（送給 AI 看的篇幅；累積太多時較早的先壓縮，其餘下一輪） */
+export const CHAPTER_MAX_RECORDS = 3 * CHAPTER_TURNS
+/** 安全網（ADR 0021 的寫法：預期長度的數倍）：摘要文字、每條重要事實 */
+export const CHAPTER_TEXT_MAX = 3000
+export const KEY_FACT_TEXT_MAX = 200
 export interface MemoryState { chapters: ChapterSummary[] }
-/** 到期了沒：到期時回傳要壓縮的紀要（依輪次），否則 null */
-export function chapterDue(state: GameState): { fromTurn: number; toTurn: number; records: TurnRecord[] } | null
+export interface ChapterDue { id: string; fromTurn: number; toTurn: number; records: TurnRecord[]; previous?: ChapterSummary }
+/** 到期了沒：到期時回傳要壓縮的紀要（依輪次）、新一章的 id、上一章，否則 null */
+export function chapterDue(state: GameState): ChapterDue | null
+/** 章節給 AI 看的寫法（記憶段與下一章的「上一章的摘要」共用） */
+export function chapterText(world: World, ch: ChapterSummary): string
 ```
 
 - 狀態：`state.modules['core.memory'] = { chapters: [] }`（`initState`；舊存檔由 `ensureState` 補上）。
@@ -77,7 +84,7 @@ export function chapterDue(state: GameState): { fromTurn: number; toTurn: number
   - 待壓縮的紀要 = `state.records` 裡輪次大於最後一章 `toTurn` 的（沒有章節時是全部）；n = 筆數。
   - 起點時間 = 最後一章的 `toTime`；沒有章節時是待壓縮的第一筆紀要的時間。
   - 到期：`n ≥ CHAPTER_TURNS`，或（`n ≥ CHAPTER_MIN_TURNS` 而且最後一筆紀要的時間 − 起點時間 ≥ `CHAPTER_SPAN`）。
-  - 範圍是全部待壓縮的紀要（之前失敗累積的也一起）。
+  - 範圍是全部待壓縮的紀要（之前失敗累積的也一起），最多 `CHAPTER_MAX_RECORDS` 筆（較早的先壓縮，其餘留到下一輪）。
 - **記憶掛點** `chapters`（`tasks` 省略，也就是只給 narration）：
   - 最近 `PINNED_CHAPTERS` 章：`pinned: true`。
   - 每一章：`{ id: 'ch:<id>', kind: 'chapter', text, importance: 3, time: toTime, entities: characters, covers: ['chapter:<id>'], reasons: pinned ? ['最近的章節'] : ['較早的章節'] }`。（打分對釘選的段只加通用的「一律帶入」，為什麼釘選由這個掛點寫；ADR 0022）
@@ -99,8 +106,9 @@ export function chapterPrompt(s: Session, due: NonNullable<ReturnType<typeof cha
 - `chapterPrompt`：用 `buildPrompt`，`task: 'summarization'`、`withMemory: false`、`withRecent: false`、`withState: false`（新選項：不放狀態區；摘要只看紀要），input 依序：
   - `{ id: 'prev', title: '上一章的摘要', text }`（有上一章才有）
   - `{ id: 'records', title: '要壓縮的回合紀要', text }`：每筆一行 `第 N 輪〔時間｜地點｜人物〕narrativeLine；事實一；事實二`（時間用 `formatWorldTime`，地點用 `locationName`）
-  - `{ id: 'spec', title: '要寫的', text: '"text": "300–500 字的章節摘要", "keyFacts": ["這段時間確立、之後要記得的事實（最多 8 條，每條 40 字內）"]' }`
-- 解析：`parseJsonLoose`；`text` 是非空字串才算成功（截到 `CHAPTER_TEXT_MAX`）；`keyFacts` 取字串、每條截到 40 字、最多 8 條。不是 JSON 或沒有 text → 警告「章節摘要失敗：…（下一輪再試）」。
+  - `{ id: 'spec', title: '要寫的', text: CHAPTER_SPEC }`：`'"text": "300–500 字的章節摘要", "keyFacts": ["這段時間確立、之後要記得的事實（最多 8 條，每條 40 字內）"]'`。有上一章時再加一行 `CHAPTER_PREV_NOTE`：「「上一章的摘要」是前情，用來接續；這一章只寫「要壓縮的回合紀要」裡的事。」篇幅與條數的要求只寫在這裡（提示詞），程式不擋。
+  - 紀要一行的人物：在場的寫名字，被提到、遠端聯絡的加「（提到）」「（遠端聯絡）」；一句話摘要與事實都沒有時寫「（沒有記下的事）」。
+- 解析（`parseChapter`，只做結構檢查）：`parseJsonLoose`；`text` 是非空字串才算成功（只截到安全網 `CHAPTER_TEXT_MAX`）；`keyFacts` 取文字（數字也收）、去掉空的與重複的、每條只截到安全網 `KEY_FACT_TEXT_MAX`，**不限條數**；`keyFacts` 不是清單或有格式不對的項目時摘要照記、附警告。不是 JSON 或沒有 text → 警告「章節摘要失敗：…（下一輪再試）」。
 - 成功時以 `withCause({ source: 'system' })` 發 `chapter_summarized`：`id = 'ch' + (章數 + 1)`，`fromTurn` / `toTurn` / `fromTime` / `toTime` 取待壓縮的第一筆與最後一筆紀要，`characters` = 這些紀要人物標籤的 id（去重，依出現順序）。
 - AI 丟出例外（含 `signal` 中止）：一律接住變成警告，不往外丟（`runTurn` 才不會把整輪還原）。
 - 分支：重生成正文在 `turn_resolved` 之後分出，舊分支的 `chapter_summarized` 不在新分支上，新分支到期時自然重新壓縮（02 §6）；切回原版本看得到原本的章節。
@@ -113,10 +121,12 @@ export function chapterPrompt(s: Session, due: NonNullable<ReturnType<typeof cha
 
 ## 驗收測試
 
-`engine/tests/pending/M2-chapter.test.ts`：
+`engine/tests/M2-chapter.test.ts`（完成後由 `tests/pending/` 移進主套件）：
 
 - 第 15 輪壓縮成一章（第 1–15 輪），AI 的輸出存在 `chapter_summarized`；第 14 輪還沒有；只有到期的那一輪有 `memory` 階段。
 - 跨一個遊戲週（至少 3 輪）也會壓縮。
+- 摘要與重要事實比提示詞要求的長、多時照記；篇幅與條數的要求在「要寫的」；只有失控的超長輸出截到安全網；`keyFacts` 格式不對時摘要照記、有警告；一章最多 `CHAPTER_MAX_RECORDS` 筆。
+- 舊的 AI 設定沒有 `summarization` 的路由時沿用萃取的（`ROUTE_FALLBACK`）。
 - 最近 3 章釘在記憶最前面（新的在前）。
 - 被章節涵蓋、重要度低於 4 的紀要不載入；4 以上的照樣載入。
 - AI 失敗：那一輪照樣完成、有警告、沒有章節；下一輪再試成功，範圍包含失敗那一輪。

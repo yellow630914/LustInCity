@@ -17,8 +17,14 @@
   - 不改世界包資料（`audience` 的資料是 `M2-knowledge-data`）。
   - 不做向量、不做「沒被觸發但語意相關」的補充（ADR 0010）。
   - 常駐條目（`constant`）照舊整條放 system，不切。
-- 驗收測試：`engine/tests/pending/M2-knowledge.test.ts` 全部通過；`npm test`、`npm run typecheck` 不變紅。
+- 驗收測試：`engine/tests/M2-knowledge.test.ts`（完成後從 `pending/` 移進主套件）全部通過；`npm test`、`npm run typecheck` 不變紅。
 - 完成時回報：改了哪些檔、測試結果、魔都迷途世界書每一條切成幾段（最長、最短）。
+- 實作備註（2026-12-16，ADR 0023）：
+  - 切法的順序是「先把超過上限的小節切開，再往後合併」（第 3、4 點對調）：短小節可以和大小節的第一段合併（例：概述併進下一節的前半）。大小節切成長短接近的幾段（不是塞滿 800 再切），避免最後剩一小段；接續段併進前一段所在的組時，補上的標題行拿掉。
+  - 最後一組太短時不往前併（照「合併只往後」）：例 st17 的「三、注意事項」只有兩行 `#` 開頭的註解，自成一段（正文 0 字、約 40 字）。
+  - 另外匯出 `entryChunks(world, entryId)`（一條條目的片段）；快取以 `World` 物件為鍵，`world.lore` 陣列換了就重算。
+  - `pipeline/memory.ts`：世界知識的候選寫成 `knowledgeItems(s, q)`（匯出，測試與之後的工具呼叫可以單獨看）；關鍵詞相關度抽成純函式 `keywordScores(texts, q)`，`rankMemory` 與片段挑選共用。`world/lore.ts` 匯出 `loreHits(entry, scanText)` 寫理由「被關鍵字觸發：命中的關鍵字」。
+  - `M2-retrieval` 的測試原本比對整條的 `lore:<id>` 與理由「被關鍵字觸發」，改成 `kn:<id>#0` 與「被關鍵字觸發：碼頭」。
 
 ## 要做的事
 
@@ -84,7 +90,7 @@ export function knowledgeChunks(world: World): KnowledgeChunk[]
 
 ## 驗收測試
 
-`engine/tests/pending/M2-knowledge.test.ts`：
+`engine/tests/M2-knowledge.test.ts`（原 `pending/`）：
 
 - 切法：長條目切成多段、每段不超過上限、不遺失不重複、順序不變、短條目一段、id 與 keys。
 - 只有會被觸發的條目（enabled、非常駐）有片段。

@@ -20,7 +20,7 @@ export interface AiSource {
   baseURL?: string
 }
 export interface AiConfig extends AiSource {
-  routes?: Partial<Record<'narration' | 'intent' | 'extraction' | 'tags', AiSource>>
+  routes?: Partial<Record<'narration' | 'intent' | 'extraction' | 'summarization' | 'tags', AiSource>>
 }
 
 export function loadAiConfig(): AiConfig | null {
@@ -35,7 +35,7 @@ export function loadAiConfig(): AiConfig | null {
     const cheap = { provider: 'anthropic', apiKey: key, model: env.LIC_E2E_CHEAP_MODEL ?? 'claude-haiku-5-5' }
     return {
       provider: 'anthropic', apiKey: key, model: env.LIC_E2E_MODEL ?? 'claude-sonnet-5-5',
-      routes: { intent: cheap, extraction: cheap },
+      routes: { intent: cheap, extraction: cheap, summarization: cheap },
     }
   }
   const file = path.join(here, 'ai.local.json')
@@ -54,7 +54,7 @@ function settingsFor(ai: AiConfig) {
     configs: { [s.provider]: { apiKey: s.apiKey, model: s.model, ...(s.baseURL ? { baseURL: s.baseURL } : {}) } },
   })
   const sources = [toSource(ai, '來源 1')]
-  const routes: Record<string, number> = { narration: 0, intent: 0, extraction: 0, tags: 0 }
+  const routes: Record<string, number> = { narration: 0, intent: 0, extraction: 0, summarization: 0, tags: 0 }
   for (const [feature, s] of Object.entries(ai.routes ?? {})) {
     if (!s) continue
     sources.push(toSource(s, `來源 ${sources.length + 1}`))
@@ -152,6 +152,7 @@ export interface Script {
   intent?: string[]
   narration?: string[]
   extraction?: string[]
+  summarization?: string[]
 }
 
 /**

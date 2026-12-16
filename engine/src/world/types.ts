@@ -29,6 +29,11 @@ export interface LoreEntry {
   order: number
   /** 送給哪些任務；省略時只送正文（narration） */
   tasks?: TaskId[]
+  /**
+   * 誰知道（02 章 §2.5「知識與主角認知分開」）：narrator＝敘事模型可以知道、用來寫伏筆，但主角不知道——只送給正文，
+   * 送的時候標明主角不知道；省略或 all＝主角也知道。知識解鎖（13 章）由模組的記憶過濾掛點把它改成 all
+   */
+  audience?: 'narrator' | 'all'
   /** 原世界書的條目 ID */
   sourceEntry?: number
   /** 玩家備註，不送給 AI */

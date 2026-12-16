@@ -202,6 +202,7 @@ narration_written { entry }
 extraction_parsed { … }
 （萃取的事件）
 record_written { record }
+（整理記憶：一章到期時 chapter_summarized { chapter }，ADR 0023）
 ```
 
 | 給介面的入口 | 檔案 | 說明 | ADR |
@@ -213,6 +214,7 @@ record_written { record }
 | `regenerateTurn(s)`、`rejudgeTurn(s)`、`swipeState(s)` | `pipeline/turn.ts` | 重生成正文（判定不變）、重新判定（重跑整輪） | 0004 |
 | `turnVersions(s, turn)`、`switchVersion(s, versionId)` | `pipeline/turn.ts` | Swipe 的版本與切換 | 0004 |
 | `saveGame(s)` → `createSession({ state, timeline })` | `pipeline/timeline.ts` | 存讀檔要帶分支樹 | 0004 |
+| `maintainMemory(s, signal?)`、`TurnStage` 的 `memory`、`TurnResult.memoryPrompts` | `pipeline/maintain.ts`、`pipeline/turn.ts` | 整理記憶：一輪記帳完（`record_written` 之後）有到期的章節時才跑（`onStage('memory')`）；失敗只有警告，下一輪再試；一輪之外也能單獨呼叫（沒有到期時什麼都不做） | 0010、0023 |
 
 `TurnResult.prompts.extraction` 是第一個萃取請求的 prompt；萃取拆成多個請求時（`AiConfig.extractionSplit`），全部在 `TurnResult.extractionPrompts`（ADR 0007）。
 
@@ -395,3 +397,51 @@ memoryQuery（在場、被提到的人物，目前地點，回想線索 focus；
 - 判定的事實不重複（P-10 d）：進入場景模式時，這一批的事實已經有提到這個模式的一句（例：模組寫的「和某人開始約會」），`scene_started` 的摘要就不再寫進事實（本輪變化照樣有）；結束的那一句帶理由，照樣寫（`pipeline/resolve.ts`）。
 - 確定性（INV-34）：同一個狀態、同樣的查詢，載入同樣的記憶段與順序；不呼叫任何外部服務。
 - 之後的擴充不擋：向量（`RankOptions.relevance`）、工具呼叫（`recallMemory(s, 'narration', { text: '', focus: [query] })`）、知情過濾（M7 的 `filter`）、章節摘要與實體記憶（`M2-chapter`、`M2-entity` 用同一組掛點）。
+
+## 17. 章節摘要與世界知識的片段（M2-chapter、M2-knowledge，ADR 0010、0023）
+
+### 章節摘要
+
+紀要累積到一定量時，由 AI（`summarization` 任務）壓縮成一章，存在核心模組 `core.memory`（02 §2.3）。
+
+```
+一輪：… → record_written → memoryDue？（chapterDue：沒壓縮的紀要 ≥ 15 輪，或 ≥ 3 輪且跨過 7 天）
+  → chapterPrompt（上一章的摘要 + 要壓縮的回合紀要 + 要寫的）→ AI → parseChapter（結構檢查 + 安全網）
+  → chapter_summarized { chapter }（AI 的輸出在 payload；重播不呼叫 AI）
+```
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `ChapterSummary`（`id`、`fromTurn` / `toTurn`、`fromTime` / `toTime`、`text`、`keyFacts`、`characters`） | `core/types.ts`（`kernel/index.ts` 匯出） | `characters`：這幾輪人物標籤裡的人（present / remote / mentioned），檢索時當 `entities` |
+| `memoryModule`（`core.memory`）、`chaptersOf`、`chapterDue`、`chapterText` | `modules/core/memory.ts` | 狀態 `{ chapters }`；事件 `chapter_summarized`；查詢 `chapters`、`chapterOf(turn)`；記憶掛點 `chapters`（`ch:<id>`，kind `chapter`，`covers: chapter:<id>`，最近 `PINNED_CHAPTERS`（3）章釘選）。`chapterText`：`〈第 a–b 輪的摘要（日子）〉` + 摘要 + 重要事實 |
+| `CHAPTER_TURNS`（15）、`CHAPTER_MIN_TURNS`（3）、`CHAPTER_SPAN`（7 天）、`CHAPTER_MAX_RECORDS`（45） | `modules/core/memory.ts` | 什麼時候壓縮；一章最多壓縮幾筆紀要（送給 AI 看的篇幅，累積太多時較早的先壓縮） |
+| `CHAPTER_TEXT_MAX`（3000）、`KEY_FACT_TEXT_MAX`（200） | `modules/core/memory.ts` | 安全網（ADR 0021 的寫法）。篇幅與條數的要求（300–500 字、最多 8 條、每條 40 字內）寫在提示詞的「要寫的」（`CHAPTER_SPEC`），程式不限條數 |
+| `CHAPTER_KEEPS_IMPORTANCE`（4） | `modules/core/turn.ts` | 紀要的記憶段：被章節涵蓋（`core.memory.chapterOf` 查得到）、重要度低於 4 的加上 `coveredBy: chapter:<id>`（INV-35） |
+| `summarization` 任務（規則 S1–S3）、`ROUTE_FALLBACK` | `prompts/defaults.ts`、`prompts/types.ts`、`ai/router.ts` | 預設路由 4000 token、思考 low；舊的 AI 設定沒有 `summarization` 的路由時沿用 `extraction` 的（`ROUTE_FALLBACK`）。舊的提示詞組沒有這個任務時由 `loadPromptSet` 補上預設 |
+| `chapterPrompt`、`parseChapter`、`CHAPTER_SPEC`、`CHAPTER_PREV_NOTE` | `pipeline/maintain.ts` | prompt 不帶狀態區、記憶與最近正文（`BuildOptions.withState: false`）；每筆紀要一行：`第 N 輪〔時間｜地點｜人物〕一句話摘要；事實` |
+
+- 存檔：`createSession` 對開局狀態（`timeline.root.state`）也跑 `ensureState`，舊存檔沒有 `core.memory` 時重播照樣能用。
+- 分支：章節是事件，隨分支走；重生成、重新判定的新分支在到期的那一輪重新壓縮（INV-36）。
+- 給 `M2-entity`：同一個 `summarization` 任務整理人物筆記；`maintainMemory` 是之後加其他整理工作的地方（依序跑，各自失敗只有警告）。
+
+### 世界知識的片段
+
+世界書會被觸發的條目（enabled、不是常駐）在第一次用到時切成片段（`world/knowledge.ts`，衍生資料，不進存檔）。條目被關鍵字觸發時，只把相關的片段送進記憶（02 §2.5、附錄 B §4）。
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `KnowledgeChunk`、`chunkLore`、`knowledgeChunks`、`entryChunks`、`CHUNK_MAX`（800）、`CHUNK_MIN`（200） | `world/knowledge.ts` | 切法只看格式：標題行（去掉開頭空白後以 `#` 開頭）分小節；超過上限的小節依行切成長短接近的幾段（單一行就超過的硬切），接續段補上小節標題；太短的往後合併。`directive` 不切。片段以 `World` 物件快取（`WeakMap`），`lore` 陣列換了就重算 |
+| `LoreEntry.audience`（`narrator` / `all`） | `world/types.ts`、`world/pack.ts` | narrator＝敘事模型知道、主角不知道；消毒只接受這兩個值；narrator 的片段只送給 `narration` |
+| `knowledgeItems`、`KNOWLEDGE_PER_ENTRY`（3）、`keywordScores`、`NARRATOR_ONLY_NOTE` | `pipeline/memory.ts` | 觸發照舊用 `selectLore`（掃描文字另外併進回想線索）；每個條目第 0 段一定在，其餘依關鍵詞相關度（只在這個條目的片段之間算 IDF）取前 2 段、相關度 0 的不取。記憶段 `kn:<條目>#<段>`、kind `knowledge`、理由「被關鍵字觸發：命中的關鍵字」；narrator 的段文字前面加 `NARRATOR_ONLY_NOTE`（INV-37） |
+| `MemoryItem.audience`、`loreHits` | `kernel/types.ts`、`world/lore.ts` | 模組的記憶過濾掛點可以把 narrator 改成 all（13 章的知識解鎖、塞壬的發現階段），或回 null 擋掉 |
+
+- 常駐條目（constant）照舊整條放在系統區，不切。
+- 片段的大小是送給 AI 看的篇幅，不是限制 AI 的輸出（ADR 0019 的原則不適用）。
+
+### 探針 P-10 f、g、i（ADR 0023 §10）
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `RuleEntry.segments`、`ComposeInput.segments`、`BuildOptions.segments` | `prompts/types.ts`、`prompts/compose.ts`、`pipeline/context.ts`、`pipeline/extract.ts` | 萃取拆成三個請求時，每個請求只帶和它的段有關的規則（E1 時空＋事件、E2 / E6 角色、E3 角色＋事件、E4 事件、E5 全部）；合成一個請求、玩家自己加的規則一律帶 |
+| `SceneControl.commandBlocked(type, source?)` | `kernel/types.ts`、`kernel/kernel.ts` | 這個指令在目前的場景模式下能不能用（和指令判定同一套規則）。`core.space` 的「可前往」「所有地點」在模式不開放移動時不注入 |
+| `wait` 的事實 | `modules/core/time.ts` | 「過了 1 天 1 小時（做什麼）」，和萃取推進時間同樣用 `formatDuration` |

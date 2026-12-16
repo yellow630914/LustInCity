@@ -516,7 +516,8 @@ describe('C 對抗性的 AI 回應', () => {
     const { s, r, before } = await turn({ intent: j({ commands: [{ type: 'wait', params: { minutes: 100000 } }] }), extraction: j({ scene: { minutes: 3 * MINUTES_PER_DAY } }) })
     expect(r.rejected).toEqual([])
     expect(r.brief.time - before.time).toBe(100000)
-    expect(r.brief.facts).toContain('過了 100000 分鐘')
+    // 和萃取推進時間的寫法一致（P-10 i）：100000 分鐘 = 69 天 10 小時 40 分鐘
+    expect(r.brief.facts).toContain('過了 69 天 10 小時 40 分鐘')
     // 經過的分鐘數從判定摘要的時間（正文開始）算起
     expect(s.state.time - r.brief.time).toBe(3 * MINUTES_PER_DAY)
   })

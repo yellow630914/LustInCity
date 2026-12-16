@@ -25,6 +25,8 @@ const NAME_MAP: Record<string, string> = {
 const DIRECTIVE = new Set([0, 12, 26])
 const RULE_DISABLED = new Set([1, 2, 3, 4, 5, 10])
 const SUPERSEDED = new Set([19])
+/** 02 §2.5、附錄 B：28 塞壬在主角發現前只給敘事（audience: narrator）。 */
+const NARRATOR_ONLY = new Set([28])
 
 /**
  * 條目 12（敘事推演思維鏈）依 01 §4.1、14 §1 改寫：刪去自行概率檢定、自行歸檔數值、
@@ -110,7 +112,7 @@ const pack = importSillyTavern(JSON.parse(readFileSync(src, 'utf8')), {
       note = '文風條目只講文風：已移除對《正文格式規範》與舊推演流程的引用（覆寫設定在 import-worldbook.ts）'
       return { category, constant, enabled, content, note }
     }
-    return { category, constant, enabled, ...(note ? { note } : {}) }
+    return { category, constant, enabled, ...(note ? { note } : {}), ...(NARRATOR_ONLY.has(n) ? { audience: 'narrator' as const } : {}) }
   },
 })
 

@@ -21,10 +21,18 @@ export function defaultAiConfig(): AiConfig {
       intent: route(2000, 'low'),
       narration: route(16000, 'medium'),
       extraction: route(4000, 'low'),
+      // 章節摘要、人物筆記的整理（02 章 §2.3）：和萃取一樣是便宜的 JSON 任務
+      summarization: route(4000, 'low'),
     },
     contextBudget: 60000,
   }
 }
+
+/**
+ * 舊設定（加入新任務之前存的 AiConfig）沒有某個任務的路由時，沿用哪個任務的路由。
+ * 介面讀設定時會補上（預設和萃取同一個來源）；這裡是引擎自己的退路（命令列、直接傳舊設定進來的呼叫端）
+ */
+export const ROUTE_FALLBACK: Partial<Record<TaskId, TaskId>> = { summarization: 'extraction' }
 
 export function createProvider(src: ModelSource): Provider {
   switch (src.kind) {
@@ -49,7 +57,9 @@ export class AiRouter {
   }
 
   route(task: TaskId): { provider: Provider; route: TaskRoute } {
-    const route = this.config.routes[task]
+    const fallback = ROUTE_FALLBACK[task]
+    const route = this.config.routes[task] ?? (fallback ? this.config.routes[fallback] : undefined)
+    if (!route) throw new Error(`任務 ${task} 沒有設定模型來源`)
     let provider = this.cache.get(route.sourceId)
     if (!provider) {
       const src = this.config.sources.find((s) => s.id === route.sourceId)

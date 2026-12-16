@@ -1,6 +1,7 @@
 // 世界包的消毒、合併與匯出。
 // 消毒只清結構（型別不對的丟掉），不審查內容；唯一的內容檢查是角色年齡（16 章 §1、D19）。
 
+import { echo } from '../core/text'
 import { checkAge } from '../core/validate'
 import type { TaskId } from '../prompts/types'
 import { TASK_IDS } from '../prompts/types'
@@ -55,6 +56,10 @@ function sanitizeLore(v: unknown, i: number, problems: PackProblem[]): LoreEntry
     order: num(v.order, 100),
   }
   if (tasks.length) entry.tasks = tasks
+  // 誰知道（02 章 §2.5）：只接受 narrator 與 all；其他值丟掉（當成 all）並回報
+  if (v.audience === 'narrator' || v.audience === 'all') entry.audience = v.audience
+  else if (v.audience !== undefined && v.audience !== null)
+    problems.push({ where: `lore[${i}] ${entry.name}`, message: `audience 只能是 narrator 或 all（寫的是「${echo(v.audience)}」），已略過這個欄位` })
   if (typeof v.sourceEntry === 'number') entry.sourceEntry = v.sourceEntry
   if (typeof v.note === 'string') entry.note = v.note
   return entry

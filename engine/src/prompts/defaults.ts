@@ -72,15 +72,28 @@ export function defaultPromptSet(): PromptSet {
       extraction: {
         preamble:
           '你是文字遊戲的記錄員。閱讀判定摘要與這一輪的正文，照正文記錄這一輪的結果：正文寫出來的就是發生了的事，不必判斷合不合理（判定在寫正文之前已經做過）。只記錄正文中確實發生的事。',
+        // segments：萃取拆成三個請求時，這條規則放進哪幾段的請求（P-10 f）；E5（名單上的寫 id）三段都用得到
         rules: [
-          { id: 'E1', name: '不重複判定', text: '判定摘要「結果」裡已經結算的事不要再記一次；地點與時間寫在 scene，不要寫進 facts；facts 只放正文中新揭露、之後需要記得的事實。', on: true, locked: true },
-          { id: 'E2', name: '新角色要有年齡', text: '名單上沒有、有名字且之後可能再見到的角色才當成新的人（"new": true），每一位都寫年齡：正文寫了就照寫，沒寫就依外貌與身分估一個 18 歲以上的整數。', on: true, locked: true },
-          { id: 'E3', name: '簡短', text: 'narrativeLine 不超過 60 字；每條 fact 與 note 不超過 40 字。', on: true },
-          { id: 'E4', name: '主角的重大決定', text: '正文替主角做了重大決定（越線、改造、簽約、職位變更、借貸），但判定摘要的結果裡沒有、玩家也沒有說要做的，只寫進 majorDecisions，不要用指令記錄。', on: true, locked: true },
+          { id: 'E1', name: '不重複判定', text: '判定摘要「結果」裡已經結算的事不要再記一次；地點與時間寫在 scene，不要寫進 facts；facts 只放正文中新揭露、之後需要記得的事實。', on: true, locked: true, segments: ['scene', 'events'] },
+          { id: 'E2', name: '新角色要有年齡', text: '名單上沒有、有名字且之後可能再見到的角色才當成新的人（"new": true），每一位都寫年齡：正文寫了就照寫，沒寫就依外貌與身分估一個 18 歲以上的整數。', on: true, locked: true, segments: ['people'] },
+          { id: 'E3', name: '簡短', text: 'narrativeLine 不超過 60 字；每條 fact 與 note 不超過 40 字。', on: true, segments: ['people', 'events'] },
+          { id: 'E4', name: '主角的重大決定', text: '正文替主角做了重大決定（越線、改造、簽約、職位變更、借貸），但判定摘要的結果裡沒有、玩家也沒有說要做的，只寫進 majorDecisions，不要用指令記錄。', on: true, locked: true, segments: ['events'] },
           { id: 'E5', name: '名單上的寫 id', text: '已知名單上的人物、地點一律寫 id；正文換了稱呼也是同一個，把新的稱呼寫進 aliases。', on: true, locked: true },
-          { id: 'E6', name: '同名的人', text: '正文裡的名字和名單上的人（包括又叫的稱呼）相同時，那通常就是名單上的那一位，寫他的 id；正文明白寫出是另一個人時，才當成新的人（"new": true）。', on: true },
+          { id: 'E6', name: '同名的人', text: '正文裡的名字和名單上的人（包括又叫的稱呼）相同時，那通常就是名單上的那一位，寫他的 id；正文明白寫出是另一個人時，才當成新的人（"new": true）。', on: true, segments: ['people'] },
         ],
         outputSpec: '只輸出一個 JSON 物件，不要其他文字。欄位照「要記錄」各段的說明；沒有內容的欄位省略。',
+      },
+      // 一輪最後的「整理記憶」（02 章 §2.3、01 章 §9）：章節摘要；之後的人物筆記整理（M2-entity）也用這個任務。
+      // 要寫多長、幾條寫在每次請求的「要寫的」一段（章節與人物筆記各自的要求），程式只留寬鬆的安全網（ADR 0019、0021、0023）
+      summarization: {
+        preamble:
+          '你是文字遊戲的記錄員，負責把一段時間的回合紀要整理成章節摘要，或把一個人物的筆記整理得更精簡。只根據提供的內容。',
+        rules: [
+          { id: 'S1', name: '只根據提供的內容', text: '只根據提供的內容：不加入紀要與筆記裡沒有的事。', on: true, locked: true },
+          { id: 'S2', name: '保留可以追查的細節', text: '保留可以追查的細節：人名、地點、金額、約定與承諾、關係的變化、第一次發生的事。', on: true, locked: true },
+          { id: 'S3', name: '寫法', text: '第三人稱、過去式、按時間順序，不評論、不預告。', on: true },
+        ],
+        outputSpec: '只輸出一個 JSON 物件，不要其他文字。欄位照「要寫的」的說明。',
       },
     },
     styles: [

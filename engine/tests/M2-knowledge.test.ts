@@ -1,23 +1,20 @@
 // 工單 dev/work/M2-knowledge.md 的驗收測試：世界書的知識條目切成片段，被觸發時只送相關的片段；只給敘事的知識標明主角不知道（ADR 0010）。
-// 跑法（engine/）：npx vitest run tests/pending/M2-knowledge.test.ts
+// 跑法（engine/）：npx vitest run tests/M2-knowledge.test.ts
 //
 // 用一個自己寫的小世界包（港口小城，不是魔都迷途）驗證：切法只看格式，換一套世界觀照樣能用。
-// 工單完成前，還不存在的模組與匯出以 @ts-ignore 引入、新欄位以 any 讀取，讓 `npm run typecheck` 不變紅。
 
 import { describe, expect, it } from 'vitest'
-import { AiRouter, defaultAiConfig } from '../../src/ai/router'
-import { createFakeProvider } from '../../src/ai/fake'
-import type { GameModule } from '../../src/kernel/types'
-import { defaultPromptSet } from '../../src/prompts/defaults'
-import { createSession, newGameFromWorld } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import { loadWorld } from '../../src/world/load'
-import { exportWorldPack, sanitizeWorldPack } from '../../src/world/pack'
-import type { LoreEntry } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在（M2-knowledge：world/knowledge.ts）
-import { CHUNK_MAX, CHUNK_MIN, chunkLore, knowledgeChunks } from '../../src/world/knowledge'
-// @ts-ignore 工單完成前還不存在（M2-retrieval、M2-knowledge：pipeline/memory.ts）
-import { NARRATOR_ONLY_NOTE, recallMemory } from '../../src/pipeline/memory'
+import { AiRouter, defaultAiConfig } from '../src/ai/router'
+import { createFakeProvider } from '../src/ai/fake'
+import type { GameModule } from '../src/kernel/types'
+import { defaultPromptSet } from '../src/prompts/defaults'
+import { createSession, newGameFromWorld } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import { loadWorld } from '../src/world/load'
+import { exportWorldPack, sanitizeWorldPack } from '../src/world/pack'
+import type { LoreEntry } from '../src/world/types'
+import { CHUNK_MAX, CHUNK_MIN, chunkLore, knowledgeChunks } from '../src/world/knowledge'
+import { NARRATOR_ONLY_NOTE, recallMemory } from '../src/pipeline/memory'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const any = (x: unknown) => x as any
@@ -218,5 +215,14 @@ describe('M2-knowledge：世界包的 audience', () => {
     expect(byId('c').audience).toBeUndefined()
     expect(ps.some((p) => p.where.includes('lore') && p.message.includes('audience'))).toBe(true)
     expect(JSON.parse(exportWorldPack(pack)).lore.find((e: { id: string }) => e.id === 'a').audience).toBe('narrator')
+  })
+})
+
+describe('M2-knowledge：切法的細節（ADR 0023）', () => {
+  it('最後一組只有標題行（結尾的註解）：併進前一段，不自成一段', () => {
+    const content = ['# 一、詞彙', ...lines('詞', 12, '碼頭工人說的行話，外人聽不懂。'), '# 二、注意事項', '# - 同一個詞在不同碼頭可能有不同意思。'].join('\n')
+    const cs = chunkLore(any(lore({ id: 'tail', name: '行話', keys: ['行話'], content }))) as Chunk[]
+    expect(cs).toHaveLength(1)
+    expect(cs[0]!.text.endsWith('# 二、注意事項\n# - 同一個詞在不同碼頭可能有不同意思。')).toBe(true)
   })
 })

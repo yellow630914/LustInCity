@@ -1,7 +1,9 @@
 // 記憶檢索（01 章 §10、02 章 §3、ADR 0010）：撈候選 → 打分 → 交給裝填（prompts/packer.ts）。
 //
-// - 候選來自模組的記憶掛點（GameModule.memory：紀要、舊事實、人物檔案……）與被關鍵字觸發的世界知識；
-//   打分與排序在這裡統一做，模組只提供候選、補充回想線索、過濾。
+// - 候選來自模組的記憶掛點（GameModule.memory：紀要、舊事實、人物檔案、章節摘要……）與被關鍵字觸發的世界知識片段
+//   （world/knowledge.ts：一個條目只送概述與最相關的幾段，KNOWLEDGE_PER_ENTRY）；打分與排序在這裡統一做，
+//   模組只提供候選、補充回想線索、過濾（知情過濾、知識解鎖）。
+// - 只給敘事的段（audience: narrator）送進 prompt 時前面加上 NARRATOR_ONLY_NOTE（02 章 §2.5）。
 // - 只讀狀態、不擲骰、不讀系統時間（INV-3）：同一個狀態、同樣的輸入一定得到同樣的結果，重播與存讀檔之後也一樣。
 //   一輪之外也能單獨呼叫（之後的工具呼叫 recall(query) 用）。
 // - 檢索紀錄（RecallTrace）給介面的「檢視」：每個候選的分數、入選理由與結果，只活在這一輪的結果裡。
@@ -11,7 +13,8 @@ import type { MemoryItem, RecallQuery } from '../kernel/types'
 import type { RecallTrace, ScoreParts } from '../prompts/compose'
 import type { PackResult, PackUnit } from '../prompts/packer'
 import type { TaskId } from '../prompts/types'
-import { selectLore } from '../world/lore'
+import { entryChunks } from '../world/knowledge'
+import { loreHits, selectLore } from '../world/lore'
 import { foldText } from '../world/names'
 import { presentNpcIds } from './context'
 import type { Session } from './session'
@@ -33,6 +36,10 @@ const KEYWORD_REASON = 0.15
 const IMPORTANCE_REASON = 4
 /** 檢索紀錄的預覽字數 */
 const PREVIEW_MAX = 40
+/** 一個被觸發的世界書條目最多送幾段（第 0 段一定在，其餘依和這一輪的相關度；送給 AI 看的篇幅，ADR 0023） */
+export const KNOWLEDGE_PER_ENTRY = 3
+/** 只給敘事的段（audience: narrator）送進 prompt 時加在最前面的一行（02 章 §2.5「知識與主角認知分開」） */
+export const NARRATOR_ONLY_NOTE = '（敘事背景：主角目前不知道這件事，正文不要讓主角或旁白說破）'
 
 export interface RankedMemory {
   item: MemoryItem
@@ -82,27 +89,52 @@ const sum = (xs: Iterable<number>) => {
  * - 重要度 (clamp(重要度, 1, 5) − 1) / 4；新近度以半衰期衰減，沒有時間取 0.5；人物與地點取在場、被提到、同一個地點的最大值。
  * - 釘選的排最前面（彼此新的在前）；其餘分數高的在前，同分新的在前（沒有時間的在後），再依 id。
  */
-export function rankMemory(items: MemoryItem[], q: RecallQuery, opts: RankOptions = {}): RankedMemory[] {
-  const w = { ...RECALL_WEIGHTS, ...opts.weights }
-  const n = items.length
-  const grams = items.map((it) => tokenize(it.text))
+/** 一段文字的關鍵詞相關度（keywordScores） */
+export interface KeywordScore {
+  /** 這一段的關鍵詞 */
+  grams: Set<string>
+  /** 這一段有多少是在講現在的場景（掃描文字） */
+  relText: number
+  /** 回想線索有多少在這一段找得到 */
+  relFocus: number
+}
+
+/**
+ * 關鍵詞相關度（純函式）：IDF 在 texts 這一組之間算（不在任何一段裡的詞——回想線索——當作只出現在一段）。
+ * relText＝這一段的關鍵詞裡有多少（IDF 加權）出現在掃描文字；relFocus＝回想線索的關鍵詞有多少出現在這一段
+ */
+export function keywordScores(texts: readonly string[], q: Pick<RecallQuery, 'text' | 'focus'>): KeywordScore[] {
+  const n = texts.length
+  const grams = texts.map(tokenize)
   const df = new Map<string, number>()
   for (const g of grams) for (const x of g) df.set(x, (df.get(x) ?? 0) + 1)
-  // 不在任何候選裡的詞（回想線索）當作只出現在一段
   const idf = (g: string) => Math.log(1 + n / Math.max(1, df.get(g) ?? 0))
   const textGrams = tokenize(q.text)
-  const cues = q.focus.map((f) => ({ cue: f, grams: tokenize(f) }))
-  const focusGrams = new Set(cues.flatMap((c) => [...c.grams]))
+  const focusGrams = new Set(q.focus.flatMap((f) => [...tokenize(f)]))
   const focusWeight = sum([...focusGrams].map(idf))
+  return grams.map((g) => {
+    const own = sum([...g].map(idf))
+    return {
+      grams: g,
+      relText: own > 0 ? sum([...g].filter((x) => textGrams.has(x)).map(idf)) / own : 0,
+      relFocus: focusWeight > 0 ? sum([...g].filter((x) => focusGrams.has(x)).map(idf)) / focusWeight : 0,
+    }
+  })
+}
+
+export function rankMemory(items: MemoryItem[], q: RecallQuery, opts: RankOptions = {}): RankedMemory[] {
+  const w = { ...RECALL_WEIGHTS, ...opts.weights }
+  const kw = keywordScores(
+    items.map((it) => it.text),
+    q,
+  )
+  const cues = q.focus.map((f) => ({ cue: f, grams: tokenize(f) }))
   const present = new Set(q.present)
   const mentioned = new Set(q.mentioned)
   const nameOf = (id: string) => q.names?.[id] ?? id
 
   const ranked = items.map((item, i): RankedMemory => {
-    const g = grams[i]!
-    const own = sum([...g].map(idf))
-    const relText = own > 0 ? sum([...g].filter((x) => textGrams.has(x)).map(idf)) / own : 0
-    const relFocus = focusWeight > 0 ? sum([...g].filter((x) => focusGrams.has(x)).map(idf)) / focusWeight : 0
+    const { grams: g, relText, relFocus } = kw[i]!
     const relevance = Math.max(item.minRelevance ?? 0, opts.relevance?.(item, q) ?? Math.max(relText, relFocus))
     const imp = clamp(item.importance ?? DEFAULT_IMPORTANCE, 1, 5)
     const recency = item.time === undefined ? 0.5 : Math.pow(0.5, Math.max(0, q.time - item.time) / RECENCY_HALF_LIFE)
@@ -180,15 +212,47 @@ export function memoryQuery(s: Session, task: TaskId, input: { text: string; foc
 }
 
 /**
- * 撈候選：各模組的 collect（依載入順序）→ 被關鍵字觸發的世界知識 → 所有模組的 filter（不分任務）→ 同一個 id 只留第一個、去掉空文字。
+ * 世界知識的候選（02 章 §2.5、§3.2；ADR 0010、0023）：
+ * 1. 這一輪被觸發的條目：掃描文字（玩家輸入、最近幾段正文、地點、判定結果）加上回想線索裡出現了條目的關鍵字。
+ * 2. 每個條目取送給這個任務的片段（只給敘事的只有 narration）。
+ * 3. 一個條目最多 KNOWLEDGE_PER_ENTRY 段：第 0 段（通常是概述）一定在；其餘依關鍵詞相關度（relText 與 relFocus 取大的，
+ *    IDF 只在這個條目的片段之間算）取前幾段，相關度 0 的不取。
+ * 之後照常進過濾掛點（知識解鎖）與打分。
+ */
+export function knowledgeItems(s: Session, q: Pick<RecallQuery, 'task' | 'text' | 'focus'>): MemoryItem[] {
+  const scan = [q.text, ...q.focus].join('\n')
+  const out: MemoryItem[] = []
+  for (const e of selectLore(s.world, q.task, scan).triggered) {
+    const chunks = entryChunks(s.world, e.id).filter((c) => c.tasks.includes(q.task))
+    if (!chunks.length) continue
+    const kw = keywordScores(
+      chunks.map((c) => c.text),
+      q,
+    )
+    const more = chunks
+      .map((c, i) => ({ i, rel: Math.max(kw[i]!.relText, kw[i]!.relFocus) }))
+      .filter((x) => x.i > 0 && x.rel > 0)
+      .sort((a, b) => b.rel - a.rel || a.i - b.i)
+      .slice(0, KNOWLEDGE_PER_ENTRY - 1)
+      .map((x) => x.i)
+    const reason = `被關鍵字觸發：${loreHits(e, scan).join('，')}`
+    for (const i of [0, ...more.sort((a, b) => a - b)]) {
+      const c = chunks[i]!
+      out.push({ id: c.id, kind: 'knowledge', text: c.text, importance: 3, minRelevance: 0.5, ...(c.audience === 'narrator' ? { audience: 'narrator' as const } : {}), reasons: [reason] })
+    }
+  }
+  return out
+}
+
+/**
+ * 撈候選：各模組的 collect（依載入順序）→ 被關鍵字觸發的世界知識片段 → 所有模組的 filter（不分任務）→ 同一個 id 只留第一個、去掉空文字。
  */
 export function collectMemory(s: Session, q: RecallQuery): { items: MemoryItem[]; filtered: FilteredMemory[] } {
   const ctx = moduleCtx(s)
   const raw: MemoryItem[] = []
   for (const { hook } of s.kernel.memoryHooks(q.task)) if (hook.collect) raw.push(...(s.kernel.readOnly(() => hook.collect!(ctx, q)) ?? []))
-  // 世界知識：被關鍵字觸發的整條條目（M2-knowledge 換成片段）
-  for (const e of selectLore(s.world, q.task, [q.text, ...q.focus].join('\n')).triggered)
-    raw.push({ id: `lore:${e.id}`, kind: 'knowledge', text: `〈${e.name}〉${e.content}`, importance: 3, minRelevance: 0.5, reasons: ['被關鍵字觸發'] })
+  // 世界知識：被關鍵字觸發的條目的片段（概述與最相關的幾段）
+  raw.push(...knowledgeItems(s, q))
   const filters = s.kernel.memoryHooks().filter((h) => h.hook.filter)
   const items: MemoryItem[] = []
   const filtered: FilteredMemory[] = []
@@ -223,13 +287,13 @@ export function recallMemory(
   return { query, ranked: rankMemory(items, query, opts), filtered }
 }
 
-/** 記憶段 → 裝填單位（kind、score 只給檢視用） */
+/** 記憶段 → 裝填單位（kind、score 只給檢視用）。只給敘事的段前面加上 NARRATOR_ONLY_NOTE */
 export function memoryUnit(r: RankedMemory): PackUnit {
   const { item } = r
   return {
     id: item.id,
     category: 'memory',
-    text: item.text,
+    text: item.audience === 'narrator' ? `${NARRATOR_ONLY_NOTE}\n${item.text}` : item.text,
     kind: item.kind,
     score: r.score,
     ...(item.covers?.length ? { covers: [...item.covers] } : {}),

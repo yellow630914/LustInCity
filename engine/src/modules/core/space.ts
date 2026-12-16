@@ -312,6 +312,8 @@ export const spaceModule: GameModule<SpaceState> = {
       placement: 'state',
       order: 10,
       render(ctx) {
+        // 場景模式不開放移動時不列（P-10 g）
+        if (ctx.scene.commandBlocked('move', 'intent')) return null
         return reachable(ctx).map((l) => `- ${l.to}（${nameOf(ctx, l.to)}，約 ${l.minutes} 分鐘）`).join('\n') || '（附近沒有登記的出口）'
       },
     },
@@ -323,6 +325,8 @@ export const spaceModule: GameModule<SpaceState> = {
       placement: 'state',
       order: 11,
       render(ctx) {
+        // 移動與新地點都不能用時（場景模式的限制）不列（P-10 g）
+        if (ctx.scene.commandBlocked('move', 'intent') && ctx.scene.commandBlocked('create_location', 'intent')) return null
         return ctx.entities
           .list('location')
           .map((l) => `${l.id}=${l.name}${l.aliases.length ? `（又叫${l.aliases.join('、')}）` : ''}`)

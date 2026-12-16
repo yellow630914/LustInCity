@@ -13,7 +13,7 @@ const game = useGame()
 const ui = useUi()
 const set = computed(() => prompts.set)
 
-const TASK_NAMES: Record<TaskId, string> = { intent: '意圖解析', narration: '敘事正文', extraction: '記憶萃取' }
+const TASK_NAMES: Record<TaskId, string> = { intent: '意圖解析', narration: '敘事正文', extraction: '記憶萃取', summarization: '章節摘要' }
 const POSITIONS: { id: BlockPosition; name: string }[] = [
   { id: 'system_end', name: 'system 最後' },
   { id: 'user_start', name: 'user 最前' },

@@ -813,7 +813,8 @@
       "constant": false,
       "enabled": true,
       "order": 100,
-      "sourceEntry": 28
+      "sourceEntry": 28,
+      "audience": "narrator"
     }
   ],
   "locations": [],

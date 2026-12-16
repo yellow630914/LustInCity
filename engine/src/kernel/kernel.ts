@@ -476,6 +476,10 @@ export class Kernel {
       },
       def: (mode) => k.modes.get(mode)?.def,
       blocked: (mode, source) => k.sceneBlocked(s.state, mode, source ?? k.cause?.source),
+      commandBlocked: (type, source) => {
+        const h = k.handlers.get(type)
+        return h ? k.sceneBlock(h.def, source ?? k.cause?.source ?? 'intent', s.state.scene ?? undefined) : '遊戲裡沒有對應的規則'
+      },
       enter: (mode, opts) => k.enterScene(s, mode, opts?.participants ?? []),
       exit: (reason) => k.exitScene(s, reason),
     }

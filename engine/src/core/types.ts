@@ -181,6 +181,27 @@ export interface TurnRecord {
   importance?: number
 }
 
+/**
+ * 章節摘要（02 章 §2.3）：一段時間的回合紀要壓縮成的一段文字。由一輪最後的「整理記憶」請 AI（summarization）寫，
+ * 存在 chapter_summarized 事件的 payload（重播不呼叫 AI；ADR 0010）。
+ * 多長、幾條寫在摘要的提示詞（300–500 字、重要事實最多 8 條、每條 40 字內），程式只截到寬鬆的安全網（ADR 0019、0021、0023）
+ */
+export interface ChapterSummary {
+  /** ch + 這個分支上的第幾章（1 起） */
+  id: string
+  fromTurn: number
+  toTurn: number
+  /** 這一章第一筆與最後一筆紀要的時間 */
+  fromTime: GameTime
+  toTime: GameTime
+  /** 摘要（安全網：CHAPTER_TEXT_MAX 字） */
+  text: string
+  /** 本章確立、之後要記得的事實（不限條數；每條的安全網：KEY_FACT_TEXT_MAX 字） */
+  keyFacts: string[]
+  /** 這一章出現過的人物 id（紀要的人物標籤，引擎算的，不是 AI 寫的；依出現順序） */
+  characters: EntityId[]
+}
+
 /** 一輪的正文（含 Swipe 後的多個版本時，以 versionId 區分）。 */
 export interface NarrativeEntry {
   turn: number

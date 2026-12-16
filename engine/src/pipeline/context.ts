@@ -136,11 +136,15 @@ export interface BuildOptions {
   /** 是否載入記憶與最近正文 */
   withMemory?: boolean
   withRecent?: boolean
+  /** false：不放狀態區（時間、地點、主角、已知事實、在場人物、模組的狀態片段、判定摘要）；extraState 照放。例：章節摘要只看紀要 */
+  withState?: boolean
   /** 最近正文最多帶幾輪（省略時全部交給裝填依預算決定） */
   recentMax?: number
   /** 回想線索（ADR 0010）；省略時用判定摘要的 recall */
   focus?: readonly string[]
   extraState?: PromptSection[]
+  /** 萃取這個請求含哪些段：規則依段挑（RuleEntry.segments；P-10 f） */
+  segments?: readonly string[]
 }
 
 export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
@@ -153,11 +157,12 @@ export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
     set: s.prompts,
     vars: promptVars(s),
     setting: settingSections(s, o.task, o.scanText),
-    state: [...stateSections(s, o.task, o.brief), ...(o.extraState ?? [])],
+    state: [...(o.withState === false ? [] : stateSections(s, o.task, o.brief)), ...(o.extraState ?? [])],
     memory: recall ? recall.ranked.map(memoryUnit) : [],
     recent,
     input: o.input,
     budget: s.ai.config.contextBudget,
+    ...(o.segments ? { segments: o.segments } : {}),
   })
   if (recall) prompt.recall = recallTrace(recall, prompt.pack)
   return prompt

@@ -5,7 +5,8 @@
 // → 萃取照正文記錄地點與時間（新地點照正文新建、時間不設上限）、正文替主角做的重大決定不記錄、玩家的話直接執行
 // → L3 實體（ADR 0009、0011）：新人物、換稱呼（別名）、只寫稱呼也認得；新地點的別名；玩家要去世界裡沒有的地方
 // → 事件訂閱與後續指令（ADR 0012）、地點動作的按鈕（ADR 0013）、場景模式（ADR 0014）
-// → 新人物缺年齡照 18 歲建立（可撤銷）、同名另建檔並提示（不能撤銷）（ADR 0015）。
+// → 新人物缺年齡照 18 歲建立（可撤銷）、同名另建檔並提示（不能撤銷）（ADR 0015）
+// → 整理記憶：章節摘要（M2-chapter，ADR 0010、0023）。
 
 import { describe, expect, it } from 'vitest'
 import { AiRouter, defaultAiConfig } from '../../src/ai/router'
@@ -16,7 +17,7 @@ import { answerCommand, turnChanges, undoChange } from '../../src/pipeline/chang
 import { saveGame } from '../../src/pipeline/timeline'
 import { regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
 import { rngUnit } from '../../src/core/rng'
-import { CALENDAR_ID, type CalendarState } from '../../src/modules/core'
+import { CALENDAR_ID, MEMORY_ID, type CalendarState, type MemoryState } from '../../src/modules/core'
 import { moduleCtx, personAliases, sceneOf } from '../../src/pipeline/session'
 import type { LocationDef } from '../../src/world/types'
 import { loadWorld } from '../../src/world/load'
@@ -275,6 +276,34 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules: def.modules, ...roundTrip(saveGame(s)) })
       expect(named(s2.state, '小雅')).toHaveLength(2)
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
+    })
+
+    it(`${def.name}（${def.id}）：整理記憶（章節摘要）、存讀檔、重播不呼叫 AI`, async () => {
+      const { world } = loadWorld(def.packs)
+      const fake = createFakeProvider({
+        intent: '{"commands":[]}',
+        narration: '窗外的車聲漸漸稀了。'.repeat(6),
+        // 每輪約兩天：第 5 輪跨過一個遊戲週，壓縮成一章
+        extraction: '{"narrativeLine":"過了兩天","characters":[],"facts":[],"scene":{"minutes":2880}}',
+        summarization: '{"text":"主角過了平靜的一週。","keyFacts":["這一週沒有出門"]}',
+      }, 'anthropic')
+      const s = createSession({ world, prompts: defaultPromptSet(), ai: new AiRouter(defaultAiConfig(), [fake]), modules: def.modules, state: newGameFromWorld(world) })
+      const base = structuredClone(s.state)
+      const chapters = (st: GameState) => (st.modules[MEMORY_ID] as MemoryState).chapters
+      const stages: string[] = []
+      for (let i = 0; i < 5; i++) await runTurn(s, '在家休息', { onStage: (x) => stages.push(x) })
+      // 22. 第 5 輪最後整理記憶，記下一章（AI 的輸出在事件 payload）
+      expect(stages.at(-1)).toBe('memory')
+      expect(chapters(s.state)).toMatchObject([{ id: 'ch1', fromTurn: 1, toTurn: 5, text: '主角過了平靜的一週。' }])
+      // 23. 下一輪的正文記憶帶著這一章（最近的章節一律帶入）
+      const r6 = await runTurn(s, '出門走走')
+      expect(r6.prompts.narration.pack.memory[0]!.id).toBe('ch:ch1')
+      // 24. 存讀檔後章節還在；重播一致、不呼叫 AI
+      const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules: def.modules, ...roundTrip(saveGame(s)) })
+      expect(chapters(s2.state)).toEqual(chapters(s.state))
+      const calls = fake.calls.length
+      expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
+      expect(fake.calls.length).toBe(calls)
     })
   }
 })

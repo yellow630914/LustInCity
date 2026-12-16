@@ -37,6 +37,7 @@ const STAGE_TEXT: Record<string, string> = {
   narration: '寫正文…',
   extraction: '整理紀要…',
   bookkeeping: '記錄中…',
+  memory: '整理記憶中…',
 }
 
 async function scrollToEnd() {

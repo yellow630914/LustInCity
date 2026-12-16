@@ -14,6 +14,13 @@ function appliesTo(entry: LoreEntry, task: TaskId): boolean {
   return (entry.tasks ?? ['narration']).includes(task)
 }
 
+/** 條目的哪些關鍵字出現在掃描文字裡（不分大小寫；依條目的順序）。記憶檢索的入選理由用 */
+export function loreHits(entry: LoreEntry, scanText: string): string[] {
+  return hitsIn(entry, scanText.toLowerCase())
+}
+
+const hitsIn = (entry: LoreEntry, hay: string) => entry.keys.filter((k) => k && hay.includes(k.toLowerCase()))
+
 /** 依掃描文字挑出條目。scanText 由呼叫端組好（玩家輸入 + 最近幾段正文 + 地點名稱）。 */
 export function selectLore(world: World, task: TaskId, scanText: string): LoreSelection {
   const constant: LoreEntry[] = []
@@ -22,7 +29,7 @@ export function selectLore(world: World, task: TaskId, scanText: string): LoreSe
   for (const e of world.lore) {
     if (!e.enabled || !appliesTo(e, task)) continue
     if (e.constant) constant.push(e)
-    else if (e.keys.some((k) => k && hay.includes(k.toLowerCase()))) triggered.push(e)
+    else if (hitsIn(e, hay).length) triggered.push(e)
   }
   return { constant, triggered }
 }

@@ -8,7 +8,7 @@ import type { ChatRequest } from '@engine/ai/types'
 
 export interface E2eScript {
   /** 劇本模式：每個任務依序回傳的文字（用完之後一直回傳最後一個）。沒有 replies 時 AI 照設定走（真 AI） */
-  replies?: Partial<Record<'intent' | 'narration' | 'extraction', string[]>>
+  replies?: Partial<Record<'intent' | 'narration' | 'extraction' | 'summarization', string[]>>
   /** 新遊戲的存檔種子（固定擲骰的結果用）；省略時隨機 */
   seed?: number
   /** 是否載入引擎的測試模組（預設 true＝只載入精力模組；'all'＝全部的測試模組） */
@@ -31,7 +31,7 @@ let cached: AiRouter | null = null
 export function e2eRouter(contextBudget: number): AiRouter {
   if (cached) return cached
   const script = window.__LIC_E2E__!
-  const seq = (task: 'intent' | 'narration' | 'extraction', fallback: string) => {
+  const seq = (task: 'intent' | 'narration' | 'extraction' | 'summarization', fallback: string) => {
     const replies = script.replies?.[task]?.length ? script.replies[task]! : [fallback]
     let i = 0
     return (req: ChatRequest) => {
@@ -41,7 +41,7 @@ export function e2eRouter(contextBudget: number): AiRouter {
     }
   }
   const provider = createFakeProvider(
-    { intent: seq('intent', '{"commands":[]}'), narration: seq('narration', '{}'), extraction: seq('extraction', '{}') },
+    { intent: seq('intent', '{"commands":[]}'), narration: seq('narration', '{}'), extraction: seq('extraction', '{}'), summarization: seq('summarization', '{"text":"（這一章的摘要）","keyFacts":[]}') },
     'anthropic',
   )
   cached = new AiRouter({ ...defaultAiConfig(), contextBudget }, [provider])

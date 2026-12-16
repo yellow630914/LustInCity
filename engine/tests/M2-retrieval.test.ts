@@ -554,14 +554,15 @@ describe('M2-retrieval：其他（ADR 0022）', () => {
   })
 
   it('世界知識：被關鍵字觸發的條目是記憶的候選（相關度下限 0.5、理由「被關鍵字觸發」）；回想線索也能觸發', () => {
+    // M2-knowledge 起，條目切成片段（kn:<條目>#<段>），理由寫出命中的關鍵字（tests/M2-knowledge.test.ts）
     const lore = { id: 'harbor', name: '碼頭', category: 'knowledge', keys: ['碼頭'], content: '城東的老碼頭，夜裡有人在那裡交易。', constant: false, enabled: true, order: 100 }
     const { session } = testSession({}, [], { world: (w) => ({ ...w, lore: [any(lore)] }) })
     const none = recallMemory(session, 'narration', { text: '我在家' }).ranked.map((x) => x.item.id)
-    expect(none).not.toContain('lore:harbor')
-    const byFocus = recallMemory(session, 'narration', { text: '我在家', focus: ['碼頭'] }).ranked.find((x) => x.item.id === 'lore:harbor')!
-    expect(byFocus.item).toMatchObject({ kind: 'knowledge', text: '〈碼頭〉城東的老碼頭，夜裡有人在那裡交易。', minRelevance: 0.5 })
+    expect(none).not.toContain('kn:harbor#0')
+    const byFocus = recallMemory(session, 'narration', { text: '我在家', focus: ['碼頭'] }).ranked.find((x) => x.item.id === 'kn:harbor#0')!
+    expect(byFocus.item).toMatchObject({ kind: 'knowledge', text: '〈碼頭〉\n城東的老碼頭，夜裡有人在那裡交易。', minRelevance: 0.5 })
     expect(byFocus.parts.relevance).toBeGreaterThanOrEqual(0.5)
-    expect(byFocus.reasons).toContain('被關鍵字觸發')
+    expect(byFocus.reasons).toContain('被關鍵字觸發：碼頭')
   })
 
   it('energyFixture 的記憶掛點範例：精力透支時提供一段記憶，理由由模組寫', () => {

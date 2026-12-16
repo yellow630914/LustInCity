@@ -8,6 +8,7 @@ export { cleanName, foldText, looksLikeId, mentions, nameKey, sameName, spelling
 export { clipText, echo, ECHO_MAX, REASON_MAX } from '../core/text'
 export type { GameState, NpcState, Protagonist } from '../core/state'
 export type {
+  ChapterSummary,
   CharacterTag,
   Command,
   CommandSource,

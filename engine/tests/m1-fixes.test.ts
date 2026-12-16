@@ -1,4 +1,5 @@
 // M1 收尾修正批（ADR 0018）：探針 P-1、P-2、P-6、P-7、P-8、P-10、P-11、P-14，白箱 WB-2，提示詞 N3。
+// P-10 f、g、i 在 M2 第二批處理（ADR 0023）。
 // 報告：dev/reviews/2026-12-16-M1-probe.md、2026-12-16-M1-whitebox.md。
 // 邊界測試的 BND-1～8 在 tests/boundary/m1-bugs.test.ts 與 m1-systems.test.ts；拒絕理由的格式（P-12）在各自的測試裡。
 
@@ -9,6 +10,7 @@ import { DEFAULT_TRAVEL_MINUTES } from '../src/modules/core/space'
 import { EXTRACTION_JUMP_WARN } from '../src/pipeline/bookkeep'
 import { answerCommand } from '../src/pipeline/changes'
 import { MAJOR_DECISION_NOTE, renderBrief } from '../src/pipeline/context'
+import { defaultPromptSet } from '../src/prompts/defaults'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { regenerateTurn, rejudgeTurn, runTurn } from '../src/pipeline/turn'
 import { energyFixture, ENERGY_FIXTURE_ID, FIRST_SHIFT, scheduleFixture, sceneFixture, type EnergyFixtureState } from '../src/testing/fixtures'
@@ -235,6 +237,52 @@ describe('P-10：prompt 裡重複的指示', () => {
     await runTurn(s, '', { commands: [{ type: 'end_scene' }] })
     expect(last(fake, 'narration').system).toBe(before)
     expect(last(fake, 'narration').user).not.toContain('【篇幅】')
+  })
+
+  it('f：萃取拆成三個請求時，規則依段挑（E2、E6 只在角色，E4 只在事件與狀態，E5 三段都有）；合成一個請求時全帶', async () => {
+    const rules = defaultPromptSet().tasks.extraction.rules
+    const text = (id: string) => rules.find((x) => x.id === id)!.text
+    const { session: s, fake } = testSession({ intent: NONE, narration: BODY, extraction: '{}' })
+    await runTurn(s, '看看')
+    const one = last(fake, 'extraction').system
+    for (const x of rules) expect(one).toContain(x.text)
+    s.ai.config.extractionSplit = true
+    const r = await runTurn(s, '再看看')
+    const sys = (seg: string) => r.extractionPrompts!.find((p) => p.user.includes(`要記錄：${seg}`))!.system
+    const has = (seg: string) => rules.filter((x) => sys(seg).includes(x.text)).map((x) => x.id)
+    expect(has('時空')).toEqual(['E1', 'E5'])
+    expect(has('角色')).toEqual(['E2', 'E3', 'E5', 'E6'])
+    expect(has('事件與狀態')).toEqual(['E1', 'E3', 'E4', 'E5'])
+    // 規則重新編號（1. 2. …），不留空號
+    expect(sys('時空')).toContain(`1. ${text('E1')}\n2. ${text('E5')}`)
+    // 玩家自己加的規則（沒有 segments）每個請求都帶
+    s.prompts.tasks.extraction.rules.push({ id: 'U1', name: '自訂', text: '玩家自己加的規則。', on: true })
+    const r2 = await runTurn(s, '再看看')
+    for (const p of r2.extractionPrompts!) expect(p.system).toContain('玩家自己加的規則。')
+  })
+
+  it('g：場景模式不開放移動時，意圖解析不列「可前往」「所有地點」；一般正文照列', async () => {
+    const { session: s, fake } = testSession({ intent: NONE, narration: BODY, extraction: '{}' }, [energyFixture, sceneFixture])
+    await runTurn(s, '看看')
+    expect(last(fake, 'intent').user).toContain('【可前往】')
+    expect(last(fake, 'intent').user).toContain('【所有地點】')
+    await runTurn(s, '約她出去', { commands: [{ type: 'start_date', params: { with: zhou(s) } }] })
+    await runTurn(s, '牽她的手')
+    expect(s.state.scene?.mode).toBe('test_date')
+    expect(last(fake, 'intent').user).not.toContain('【可前往】')
+    expect(last(fake, 'intent').user).not.toContain('【所有地點】')
+    // kernel 的判斷和指令判定同一套規則
+    const ctx = moduleCtx(s)
+    expect(ctx.scene.commandBlocked('move', 'intent')).toBe('約會中不能這樣做')
+    expect(ctx.scene.commandBlocked('wait', 'intent')).toBeNull()
+    expect(ctx.scene.commandBlocked('end_scene', 'intent')).toBeNull()
+    expect(ctx.scene.commandBlocked('fly', 'intent')).toBe('遊戲裡沒有對應的規則')
+  })
+
+  it('i：等待的事實和萃取推進時間用同樣的寫法（「1 天 1 小時」）', async () => {
+    const { session: s } = testSession({ intent: j({ commands: [{ type: 'wait', params: { minutes: 1500, activity: '睡覺' } }] }), narration: BODY, extraction: '{}' })
+    const r = await runTurn(s, '睡一整天')
+    expect(r.brief.facts).toContain('過了 1 天 1 小時（睡覺）')
   })
 })
 

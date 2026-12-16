@@ -70,3 +70,44 @@ const script = {
 ## 完成時回報
 
 改了哪些檔、build 與 e2e 結果、步驟 5、9 的截圖、引擎介面和工單不一致的地方。
+
+## 引擎完成後的補充（M2-chapter 做完時，2026-12-16）
+
+引擎介面和上面寫的一致；以下是實作時多出來或要注意的地方。
+
+**ui 的型別錯誤（`npx vue-tsc --noEmit -p tsconfig.app.json`，M2-chapter 做完時）**：
+
+| 檔案 | 錯誤 | 對應的步驟 |
+|---|---|---|
+| `src/services/ai/engineBridge.ts(22)` | `settings.sourceFor(task)`：`'summarization'` 不能指定給 `AiFeature` | 第 1 點 |
+| `src/views/PromptsView.vue(16)` | `TASK_NAMES` 少了 `summarization` | 第 2 點 |
+| `src/views/WorldView.vue(33)` | `TASK_NAMES` 少了 `summarization` | 第 2 點 |
+
+`GameView.vue` 的 `STAGE_TEXT` 是 `Record<string, string>`，不會報錯，但沒有 `memory` 時等待中的文字是空的（第 3 點照做）。
+
+**篇幅與條數寫在提示詞（ADR 0019、0021、0023）**：摘要要求 300–500 字、重要事實最多 8 條、每條 40 字內，都只寫在摘要的提示詞；引擎照收，只把失控的輸出截到安全網（摘要 3000 字、每條事實 200 字），**條數不限**。章節卡要能放比 500 字長的摘要與 8 條以上的事實：文字自動換行、卡片不設固定高度（對話框本身捲動），手機寬度不溢出（第 9 步照驗）。
+
+**可以直接用的引擎函式**（`@engine/modules/core/memory`，也從 `@engine/modules/core` 匯出）：
+
+- `chaptersOf(state)`：這個分支的章節（舊到新；沒有時是空陣列），取代第 5 點手寫的轉型。
+- `chapterText(world, chapter)`：章節給 AI 看的寫法（〈第 a–b 輪的摘要（日子）〉＋摘要＋事實）。介面照第 5 點自己排版，不必用它。
+- `CHAPTER_TURNS`（15）、`CHAPTER_SPAN`（7 天）：空狀態的說明文字若要寫數字，從這裡取。
+
+**警告**：除了「章節摘要失敗：…（下一輪再試）」，`keyFacts` 格式不對時摘要照記，另有「章節摘要的重要事實不是清單，沒有記錄」「章節摘要的重要事實有 n 筆格式不對，沒有記錄」。照現有方式顯示即可。
+
+**檢視（第 6 點）**：`TurnResult.memoryPrompts` 這一批只有章節摘要一個；有上一章時 user 依序是「上一章的摘要」「要壓縮的回合紀要」「要寫的」。人物筆記整理（M2-entity）之後才會出現第二個。
+
+**AI 路由**：介面自己替 `TASK_IDS` 的每個任務建路由（`createUiRouter`），所以第 1 點的設定一定要有 `summarization`。引擎另外有 `ROUTE_FALLBACK`（`@engine/ai/router`：設定裡沒有 `summarization` 時沿用 `extraction` 的路由），只是命令列與直接傳舊設定的退路，介面不要依賴它。
+
+**e2e**：劇本沒有 `summarization` 時，第 15 輪會有「章節摘要失敗：輸出不是 JSON（下一輪再試）」的警告；第 4 點把預設的 `seq('summarization', …)` 加上之後就不會。既有的 e2e 有跑到 15 輪以上、又檢查「沒有警告」的，要確認一次。
+
+**檢索紀錄（M2-recall-ui 的畫面）**：章節在檢索紀錄裡是 `kind: 'chapter'`，理由「最近的章節」（釘選，另有「一律帶入」）或「較早的章節」；被章節涵蓋的紀要狀態是 `covered`。檢索紀錄的種類名稱若有對照表，加上「章節」。
+
+## 同一批的其他引擎變動（M2-knowledge、探針 P-10 f、g、i；ADR 0023）
+
+不會讓 ui build 失敗，介面不改也能用；做這張單時順手確認：
+
+- **檢索紀錄的世界知識**：id 從整條的 `lore:<條目 id>` 換成片段 `kn:<條目 id>#<第幾段>`（一個條目最多 3 段），`kind` 仍是 `knowledge`；理由從「被關鍵字觸發」改成「被關鍵字觸發：命中的關鍵字」。只給敘事的片段（世界書條目 `audience: 'narrator'`）送進 prompt 時開頭多一行「（敘事背景：主角目前不知道這件事，正文不要讓主角或旁白說破）」；檢索紀錄的預覽取片段本身的文字，看不到這一行。
+- **世界書條目的新欄位 `audience?: 'narrator' | 'all'`**（`@engine/world/types` 的 `LoreEntry`）：世界編輯器目前不顯示，匯入匯出會保留。要讓玩家編輯時，另開工單（建議一個「只給敘事（主角不知道）」的勾選）。
+- **提示詞組的規則多了選填的 `segments`**（`RuleEntry`，只有預設的萃取規則有）：萃取拆成三個請求時規則依段挑。提示詞編輯器不必顯示；存回去時帶不帶都可以（讀取時以預設為準）。
+- **事實的寫法**：等待的事實從「過了 720 分鐘」改成「過了 12 小時」（和萃取推進時間一致）。e2e 有比對這句的要改。

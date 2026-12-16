@@ -108,7 +108,8 @@ export const timeModule: GameModule = {
         const m = Math.round(Number(cmd.params.minutes))
         ctx.emit('time_advanced', { minutes: m })
         const act = String(cmd.params.activity ?? '').trim()
-        out.facts.push(`過了 ${m} 分鐘${act ? `（${act}）` : ''}`)
+        // 和萃取推進時間的寫法一致（「1 天 1 小時」，P-10 i）
+        out.facts.push(`過了 ${formatDuration(m)}${act ? `（${act}）` : ''}`)
       },
     },
     {

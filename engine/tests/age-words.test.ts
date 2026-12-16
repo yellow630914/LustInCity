@@ -6,6 +6,8 @@
 // - 萃取：時空、角色、事件與狀態三段（合成一個請求、拆成三個請求），含重要度的說明
 // - 意圖解析的回想線索（規則 I6 與輸出格式的 recall；ADR 0010、0022）
 // - 模組的 prompt 片段、場景模式的片段與名稱
+// - 整理記憶：章節摘要（summarization 的規則 S1–S3、要寫的、上一章的摘要；ADR 0023）
+// - 世界知識：只給敘事的知識片段前面的提示（NARRATOR_ONLY_NOTE；ADR 0023）
 // 這裡掃的是實際送給 AI 的每一個請求（假的 AI 服務記下的 system 與 user）。
 // 玩家匯入的世界書照原樣用（我們不做內容審查），所以測試拿掉世界書條目，只看程式與模組產生的文字。
 
@@ -16,6 +18,8 @@ import { PLACE_MINUTES_HINT, WAIT_MINUTES_HINT } from '../src/modules/core'
 import { ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT } from '../src/modules/core/calendar'
 import type { GameModule } from '../src/kernel/types'
 import { MAJOR_DECISION_NOTE } from '../src/pipeline/context'
+import { NARRATOR_ONLY_NOTE } from '../src/pipeline/memory'
+import { CHAPTER_PREV_NOTE, CHAPTER_SPEC } from '../src/pipeline/maintain'
 import { runTurn } from '../src/pipeline/turn'
 import { defaultPromptSet } from '../src/prompts/defaults'
 import { ALL_FIXTURE_MODULES } from '../src/testing/fixtures'
@@ -154,6 +158,50 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
     // 每一個送給 AI 的請求
     const tasks = new Set(fake.calls.map((c) => c.task))
     expect([...tasks].sort()).toEqual(['extraction', 'intent', 'narration'])
+    for (const c of fake.calls) {
+      expect(found(c.system), `${c.task} system`).toEqual([])
+      expect(found(c.user), `${c.task} user`).toEqual([])
+    }
+  })
+
+  it('整理記憶：章節摘要的 prompt（規則 S1–S3、要寫的、上一章的摘要；ADR 0023）', async () => {
+    const { session: s, fake } = testSession(
+      {
+        intent: '{"commands":[]}',
+        narration: BODY,
+        // 每輪約兩天：第 5、9 輪各壓縮一章（第二章帶上一章的摘要）
+        extraction: JSON.stringify({ narrativeLine: '在走廊遇見陌生人', characters: [{ new: true, name: '阿青', age: 15, description: '新來的鄰居', role: 'present' }], facts: ['走廊的燈壞了'], scene: { minutes: 2880 } }),
+        summarization: '{"text":"這段時間主角在走廊遇見新鄰居。","keyFacts":["走廊的燈壞了"]}',
+      },
+      ALL_FIXTURE_MODULES,
+      { world: (w) => ({ ...w, lore: [] }) },
+    )
+    const rs: Awaited<ReturnType<typeof runTurn>>[] = []
+    for (let i = 0; i < 9; i++) rs.push(await runTurn(s, '回頭看看是誰'))
+    const sum = fake.calls.filter((c) => c.task === 'summarization')
+    expect(sum).toHaveLength(2)
+    // 確認掃到了要守的段落
+    for (const r of defaultPromptSet().tasks.summarization.rules) expect(sum[0]!.system).toContain(r.text)
+    expect(sum[0]!.user).toContain(CHAPTER_SPEC)
+    expect(sum[1]!.user).toContain('上一章的摘要')
+    expect(sum[1]!.user).toContain(CHAPTER_PREV_NOTE)
+    expect(rs[8]!.memoryPrompts?.[0]?.user).toBe(sum[1]!.user)
+    for (const c of sum) {
+      expect(found(c.system), 'summarization system').toEqual([])
+      expect(found(c.user), 'summarization user').toEqual([])
+    }
+  })
+
+  it('世界知識：只給敘事的知識片段前面的提示（NARRATOR_ONLY_NOTE；ADR 0023）', async () => {
+    expect(found(NARRATOR_ONLY_NOTE)).toEqual([])
+    const { session: s, fake } = testSession(
+      { intent: '{"commands":[]}', narration: BODY, extraction: '{}' },
+      ALL_FIXTURE_MODULES,
+      // 世界書換成一條中性的、只給敘事的條目：只看程式加上的提示
+      { world: (w) => ({ ...w, lore: [{ id: 'k1', name: '走廊', category: 'knowledge', keys: ['走廊'], content: '走廊盡頭的門通往頂樓。', constant: false, enabled: true, order: 1, audience: 'narrator' }] }) },
+    )
+    const r = await runTurn(s, '走到走廊盡頭看看')
+    expect(r.prompts.narration.user).toContain(`${NARRATOR_ONLY_NOTE}\n〈走廊〉`)
     for (const c of fake.calls) {
       expect(found(c.system), `${c.task} system`).toEqual([])
       expect(found(c.user), `${c.task} user`).toEqual([])

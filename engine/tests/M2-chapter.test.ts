@@ -1,26 +1,33 @@
-// 工單 dev/work/M2-chapter.md 的驗收測試：章節摘要（每 15 輪或跨一個遊戲週壓縮一次）、summarization 任務、整理記憶的階段（ADR 0010）。
-// 跑法（engine/）：npx vitest run tests/pending/M2-chapter.test.ts
-// 前置：M2-retrieval（記憶掛點、檢索紀錄）。
+// 工單 dev/work/M2-chapter.md 的驗收測試：章節摘要（每 15 輪或跨一個遊戲週壓縮一次）、summarization 任務、整理記憶的階段（ADR 0010、0023）。
+// 不變式：INV-35（章節涵蓋的紀要）、INV-36（記憶的內容只經由事件改變，重播不呼叫 AI）。
 //
-// 工單完成前，還不存在的模組與匯出以 @ts-ignore 引入、新欄位與新任務以 any 處理，讓 `npm run typecheck` 不變紅。
+// 篇幅與條數（摘要 300–500 字、重要事實最多 8 條、每條 40 字內）寫在提示詞，程式只截到寬鬆的安全網（ADR 0019、0021、0023）。
 
 import { describe, expect, it } from 'vitest'
-import { defaultAiConfig } from '../../src/ai/router'
-import type { ChatRequest } from '../../src/ai/types'
-import { MINUTES_PER_DAY } from '../../src/core/types'
-import { defaultPromptSet } from '../../src/prompts/defaults'
-import { loadPromptSet } from '../../src/prompts/promptset'
-import { TASK_IDS } from '../../src/prompts/types'
-import { createSession, moduleCtx, type Session } from '../../src/pipeline/session'
-import { saveGame } from '../../src/pipeline/timeline'
-import { regenerateTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../../src/pipeline/turn'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
-// @ts-ignore 工單完成前還不存在（M2-chapter：modules/core/memory.ts）
-import { CHAPTER_MIN_TURNS, CHAPTER_SPAN, CHAPTER_TEXT_MAX, CHAPTER_TURNS, KEY_FACTS_MAX, MEMORY_ID, PINNED_CHAPTERS, chapterDue } from '../../src/modules/core/memory'
-// @ts-ignore 工單完成前還不存在（M2-chapter：pipeline/maintain.ts）
-import { maintainMemory } from '../../src/pipeline/maintain'
-// @ts-ignore 工單完成前還不存在（M2-retrieval：pipeline/memory.ts）
-import { recallMemory } from '../../src/pipeline/memory'
+import { AiRouter, defaultAiConfig } from '../src/ai/router'
+import { createFakeProvider, inSequence } from '../src/ai/fake'
+import type { ChatRequest } from '../src/ai/types'
+import { MINUTES_PER_DAY } from '../src/core/types'
+import { defaultPromptSet } from '../src/prompts/defaults'
+import { loadPromptSet } from '../src/prompts/promptset'
+import { TASK_IDS } from '../src/prompts/types'
+import { createSession, moduleCtx, type Session } from '../src/pipeline/session'
+import { saveGame } from '../src/pipeline/timeline'
+import { regenerateTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../src/pipeline/turn'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import {
+  CHAPTER_MAX_RECORDS,
+  CHAPTER_MIN_TURNS,
+  CHAPTER_SPAN,
+  CHAPTER_TEXT_MAX,
+  CHAPTER_TURNS,
+  KEY_FACT_TEXT_MAX,
+  MEMORY_ID,
+  PINNED_CHAPTERS,
+  chapterDue,
+} from '../src/modules/core/memory'
+import { CHAPTER_PREV_NOTE, CHAPTER_SPEC, maintainMemory } from '../src/pipeline/maintain'
+import { recallMemory } from '../src/pipeline/memory'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const any = (x: unknown) => x as any
@@ -93,8 +100,22 @@ describe('M2-chapter：summarization 任務', () => {
     expect(any(set.tasks).summarization).toEqual(any(defaultPromptSet().tasks).summarization)
   })
 
-  it('常數', () => {
-    expect([CHAPTER_TURNS, CHAPTER_MIN_TURNS, CHAPTER_SPAN, PINNED_CHAPTERS, CHAPTER_TEXT_MAX, KEY_FACTS_MAX]).toEqual([15, 3, 7 * MINUTES_PER_DAY, 3, 600, 8])
+  it('常數：章節的時機；文字的安全網寬鬆（要求的 300–500 字、每條 40 字寫在提示詞）', () => {
+    expect([CHAPTER_TURNS, CHAPTER_MIN_TURNS, CHAPTER_SPAN, PINNED_CHAPTERS, CHAPTER_MAX_RECORDS]).toEqual([15, 3, 7 * MINUTES_PER_DAY, 3, 45])
+    expect([CHAPTER_TEXT_MAX, KEY_FACT_TEXT_MAX]).toEqual([3000, 200])
+    for (const t of ['300–500 字', '最多 8 條', '40 字內']) expect(CHAPTER_SPEC).toContain(t)
+  })
+
+  it('舊的 AI 設定（沒有 summarization 的路由）沿用萃取的路由', async () => {
+    const fake = createFakeProvider({ summarization: '{"text":"摘要"}' }, 'cheap')
+    const config = defaultAiConfig()
+    config.sources.push({ id: 'cheap', name: '便宜的', kind: 'fake' })
+    config.routes.extraction = { ...config.routes.extraction, sourceId: 'cheap', model: 'small' }
+    delete any(config.routes).summarization
+    const router = new AiRouter(config, [fake])
+    expect(router.route('summarization').route).toMatchObject({ sourceId: 'cheap', model: 'small' })
+    await router.chat('summarization', { system: 's', user: 'u' })
+    expect(fake.calls.map((c) => [c.task, c.model])).toEqual([['summarization', 'small']])
   })
 })
 
@@ -124,7 +145,7 @@ describe('M2-chapter：何時壓縮', () => {
     expect(ch).toMatchObject({ id: 'ch1', fromTurn: 1, toTurn: 15, text: '摘要：第1到15輪，主角在合租房和周以寧相處。', keyFacts: ['第15輪確立的事'], characters: ['roommate_zhou'] })
     expect(ch.fromTime).toBe(s.state.records[0]!.time)
     expect(ch.toTime).toBe(s.state.records[14]!.time)
-    // AI 的輸出存在事件 payload（重播不呼叫 AI，M2-INV-1）
+    // AI 的輸出存在事件 payload（重播不呼叫 AI，INV-36）
     expect(summarized(s)).toHaveLength(1)
     expect(summarized(s)[0]!.payload.chapter).toMatchObject({ text: ch.text })
     expect(chapterDue(s.state)).toBeNull()
@@ -146,19 +167,59 @@ describe('M2-chapter：何時壓縮', () => {
     expect(chapters(s).map((c) => [c.fromTurn, c.toTurn])).toEqual([[1, 5], [6, 9]])
   })
 
-  it('摘要的長度與重要事實有上限；第二章的 prompt 帶上一章的摘要', async () => {
-    const long = JSON.stringify({ text: '長'.repeat(700), keyFacts: Array.from({ length: 10 }, (_, i) => `事實${i}`.padEnd(50, '。')) })
+  it('摘要與重要事實照收（篇幅與條數的要求寫在提示詞，ADR 0019、0023）；第二章的 prompt 帶上一章的摘要', async () => {
+    const facts = Array.from({ length: 10 }, (_, i) => `事實${i}`.padEnd(50, '。'))
+    const long = JSON.stringify({ text: '長'.repeat(700), keyFacts: facts })
     const { session: s } = story({ minutes: 2880, summarization: long })
     const rs = await play(s, 9)
     const [c1] = chapters(s)
-    expect([...c1.text].length).toBe(CHAPTER_TEXT_MAX)
-    expect(c1.keyFacts).toHaveLength(KEY_FACTS_MAX)
-    for (const f of c1.keyFacts) expect([...f].length).toBeLessThanOrEqual(40)
+    // 比提示詞要的長、多：照樣記（不是故事上的上限，ADR 0019）
+    expect([...c1.text].length).toBe(700)
+    expect(c1.keyFacts).toEqual(facts)
+    // 要求寫在「要寫的」一段；第一章沒有上一章
+    const p1 = any(rs[4]).memoryPrompts[0]
+    expect(p1.user).toContain(`【要寫的】\n${CHAPTER_SPEC}`)
+    expect(p1.user).not.toContain('上一章的摘要')
+    expect(p1.user).not.toContain(CHAPTER_PREV_NOTE)
+    // 摘要只看紀要：沒有狀態區、記憶、最近正文
+    for (const t of ['【狀態】', '【相關記憶與知識】', '【最近的正文】', '第 5 輪的正文']) expect(p1.user).not.toContain(t)
+    expect(p1.user).toContain('第 1 輪〔第 ')
+    expect(p1.user).toContain('｜周以寧〕主角和周以寧聊天（第1輪）')
     const p2 = any(rs[8]).memoryPrompts[0]
-    expect(p2.user).toContain('上一章的摘要')
+    expect(p2.user).toContain('【上一章的摘要】\n〈第 1–5 輪的摘要（第 ')
+    expect(p2.user).toContain(CHAPTER_PREV_NOTE)
     expect(p2.user).toContain('要寫的')
     expect(p2.user).toMatch(/第 6 輪〔/)
     expect(p2.user).not.toMatch(/第 5 輪〔/)
+  })
+
+  it('失控的超長輸出才截斷：摘要截到 CHAPTER_TEXT_MAX、每條事實截到 KEY_FACT_TEXT_MAX（以字元計）；空的與重複的事實不記', async () => {
+    const huge = JSON.stringify({ text: '𠀋'.repeat(CHAPTER_TEXT_MAX + 500), keyFacts: ['甲'.repeat(KEY_FACT_TEXT_MAX + 50), '乙', '乙', '', '  ', 7] })
+    const { session: s } = story({ summarization: huge })
+    await play(s, 15)
+    const [c1] = chapters(s)
+    expect([...c1.text]).toHaveLength(CHAPTER_TEXT_MAX)
+    expect(c1.keyFacts).toEqual(['甲'.repeat(KEY_FACT_TEXT_MAX), '乙', '7'])
+  })
+
+  it('重要事實的格式不對：摘要照記，事實不記、有警告；沒有寫 keyFacts 不警告', async () => {
+    const { session: s } = story({ summarization: inSequence('{"text":"第一章","keyFacts":"不是清單"}', '{"text":"第二章","keyFacts":[null, {"x":1}, "有一條"]}', '{"text":"第三章"}') })
+    const rs = await play(s, 45)
+    expect(chapters(s).map((c) => [c.text, c.keyFacts])).toEqual([['第一章', []], ['第二章', ['有一條']], ['第三章', []]])
+    expect(rs[14]!.warnings).toContain('章節摘要的重要事實不是清單，沒有記錄')
+    expect(rs[29]!.warnings).toContain('章節摘要的重要事實有 2 筆格式不對，沒有記錄')
+    expect(rs[44]!.warnings.filter((w) => w.includes('章節摘要'))).toEqual([])
+  })
+
+  it('一章最多壓縮 CHAPTER_MAX_RECORDS 筆（送給 AI 看的篇幅）：累積太多時較早的先壓縮，其餘下一次', async () => {
+    let s!: Session
+    // 累積到 47 筆才成功：第一章是第 1–45 輪，第 46、47 輪留給下一章
+    const st = story({ summarization: (req) => (s.state.records.length >= 47 ? chapterReply(req) : '還不行') })
+    s = st.session
+    const rs = await play(s, 47)
+    expect(chapters(s).map((c) => [c.fromTurn, c.toTurn])).toEqual([[1, 45]])
+    expect(any(rs[46]).memoryPrompts[0].user).not.toMatch(/第 46 輪〔/)
+    expect(chapterDue(s.state)).toBeNull()
   })
 })
 

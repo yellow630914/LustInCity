@@ -4,7 +4,12 @@
 //
 // 這些事件都沒有 summary：它們是流程的紀錄，不是「本輪狀態變化」。
 
-import type { GameModule, MemoryItem, NarrativeEntry, TurnRecord } from '../../kernel'
+import type { GameModule, MemoryItem, ModuleContext, NarrativeEntry, TurnRecord } from '../../kernel'
+
+/** 重要度到這個數字以上的紀要，被章節涵蓋時照樣可以載入（02 章 §2.2.2 原則六） */
+export const CHAPTER_KEEPS_IMPORTANCE = 4
+/** 沒有寫重要度的紀要（舊存檔）當作普通（02 章 §2.2.1） */
+const PLAIN_IMPORTANCE = 2
 
 /**
  * 回合紀要當作記憶的一段（02 章 §3、ADR 0010）。這一輪的正文已經載入時不載入（coveredBy turn:n）；
@@ -69,5 +74,15 @@ export const turnModule: GameModule = {
       }
     },
   },
-  memory: [{ id: 'records', collect: (ctx) => ctx.state.records.map(recordMemory) }],
+  memory: [{ id: 'records', collect: (ctx) => ctx.state.records.map((r) => chapterCovered(ctx, r, recordMemory(r))) }],
+}
+
+/**
+ * 被章節涵蓋（02 章 §2.2.2 原則六、ADR 0010）：涵蓋這一輪的章節已經載入時，重要度低於 4 的紀要不載入（coveredBy chapter:<id>）；
+ * 4 以上的照樣可以載入。章節由 core.memory 提供（查詢，不 import）
+ */
+function chapterCovered(ctx: ModuleContext, r: TurnRecord, item: MemoryItem): MemoryItem {
+  if ((r.importance ?? PLAIN_IMPORTANCE) >= CHAPTER_KEEPS_IMPORTANCE) return item
+  const ch = ctx.query<{ id: string } | undefined>('core.memory.chapterOf', r.turn)
+  return ch ? { ...item, coveredBy: [...(item.coveredBy ?? []), `chapter:${ch.id}`] } : item
 }

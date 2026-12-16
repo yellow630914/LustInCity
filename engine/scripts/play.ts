@@ -8,7 +8,7 @@
 //   LIC_PROMPTS=prompts.local.json  提示詞組（PromptSet）
 //   LIC_WORLD=a.json,b.json         疊加在預設世界之上的世界包
 //
-// 指令：/state 狀態、/prompt intent|narration|extraction 看上一輪送出的 prompt、/quit 離開
+// 指令：/state 狀態、/prompt intent|narration|extraction|summarization 看上一輪送出的 prompt、/quit 離開
 //       /changes 本輪變化、/undo <事件 id> 撤銷、/pending 等待確認、/yes <id> 確認、/no <id> 拒絕
 //       /regen 重生成正文、/rejudge 重新判定、/versions 這一輪的版本、/switch <版本 id> 切換版本
 
@@ -47,6 +47,8 @@ const providers = fake
           intent: '{"commands":[]}',
           narration: (req) => `（假正文）你照著想法行動。prompt 長度：system ${req.system.length} 字、user ${req.user.length} 字。`,
           extraction: '{"narrativeLine":"主角做了一件事","characters":[],"facts":[]}',
+          // 章節摘要（每 15 輪或跨一個遊戲週，02 章 §2.3）
+          summarization: '{"text":"（假的章節摘要）主角這段時間做了幾件事。","keyFacts":[]}',
         },
         s.id,
       ),
@@ -77,8 +79,9 @@ async function handle(line: string): Promise<void> {
     return
   }
   if (line.startsWith('/prompt')) {
-    const task = (line.split(/\s+/)[1] ?? 'narration') as keyof TurnResult['prompts']
-    const p = last?.prompts[task]
+    const arg = line.split(/\s+/)[1] ?? 'narration'
+    // summarization：這一輪整理記憶時送出的第一個 prompt（章節摘要；到期的那一輪才有）
+    const p = arg === 'summarization' ? last?.memoryPrompts?.[0] : last?.prompts[arg as keyof TurnResult['prompts']]
     console.log(p ? `===== system =====\n${p.system}\n\n===== user =====\n${p.user}\n\n(${p.pack.totalTokens} tokens 估計)` : '還沒有 prompt')
     return
   }

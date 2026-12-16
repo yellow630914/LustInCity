@@ -297,6 +297,12 @@ export interface SceneControl {
    */
   blocked(mode?: string, source?: CommandSource): string | null
   /**
+   * 這個指令在目前的場景模式下能不能用（模式的指令清單、只在模式中可用的指令；和指令判定、可用指令清單同一套規則）；
+   * 不能時回傳理由，沒有登錄的指令也回傳理由。source 省略時用目前的指令來源，沒有時當成意圖解析。
+   * 例：模式不開放移動時，「可前往」「所有地點」兩段 prompt 片段不注入（P-10 g）
+   */
+  commandBlocked(type: string, source?: CommandSource): string | null
+  /**
    * 進入模式（只能在判定裡）。已經在別的模式裡時先結束那一個。participants：主角以外的參與者（人物 id）。
    * 不允許時丟出 SceneError，kernel 把那一個指令改成被拒絕的一行，已經發出的事件一起退回（ADR 0016）。
    * 還是先呼叫 enter 再發自己的事件：省掉白做的工，也讓讀程式的人一眼看出順序。
@@ -369,6 +375,11 @@ export interface MemoryItem {
   coveredBy?: string[]
   /** 給檢索紀錄的入選理由（模組可以先寫，例：「進行中的合約」）；打分會再加上自己的理由 */
   reasons?: string[]
+  /**
+   * 誰知道（02 章 §2.5）：narrator＝只給敘事當背景、主角不知道（送進 prompt 時前面加上 NARRATOR_ONLY_NOTE）；省略＝all。
+   * 世界知識的片段照條目的 audience 寫；模組的過濾掛點可以改成 all（13 章的知識解鎖）或擋掉
+   */
+  audience?: 'narrator' | 'all'
 }
 
 /** 這一輪要想起什麼（02 章 §3.1） */

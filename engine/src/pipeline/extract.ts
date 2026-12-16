@@ -380,7 +380,8 @@ export function extractionPrompt(s: Session, x: ExtractionInput, segments: Extra
     { id: 'body', title: '本輪正文', text: x.body },
     ...segments.map((seg) => ({ id: `seg:${seg.id}`, title: `要記錄：${seg.title}`, text: seg.render(s, x) })),
   ]
-  return buildPrompt(s, { task: 'extraction', scanText: x.body, withMemory: false, withRecent: false, input })
+  // 規則依段挑（P-10 f）：拆成三個請求時，每個請求只帶和它的段有關的規則；合成一個請求時三段都在，規則全帶
+  return buildPrompt(s, { task: 'extraction', scanText: x.body, withMemory: false, withRecent: false, input, segments: segments.map((g) => g.id) })
 }
 
 /** 解析一個請求的回應：交給這個請求包含的每一段 */

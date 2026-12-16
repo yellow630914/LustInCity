@@ -60,11 +60,12 @@ npm run play
   → narration   AI：判定摘要 + 狀態 + 記憶 + 最近正文 → 正文（串流），套用清理規則
   → extraction  AI：照正文記錄，分三段——時空（地點、時刻）、角色（人物、新角色（年齡驗證）、NPC 筆記）、事件與狀態（narrativeLine、事實、模組的指令、正文替主角做的重大決定）
   → bookkeeping 引擎：寫入事件，萃取指令走同一條匯流排（只做結構檢查），組裝 ≤ 120 字的回合紀要
+  → memory      AI（只在到期的那一輪，約 15 輪一次）：把累積的回合紀要壓縮成章節摘要（summarization；失敗只有警告，下一輪再試）
 ```
 
 任何一步拋出錯誤時，狀態都會還原到這一輪開始之前；只有萃取失敗例外，這時保留正文，紀要只放引擎事實。
 
-每一步都寫成事件（`turn_started` → `intent_parsed` → 判定的事件 → `turn_resolved` → `narration_written` → `extraction_parsed` → 萃取的事件 → `record_written`），LLM 的輸出以事件 payload 保存，重播不呼叫 LLM（01 §5.3）。
+每一步都寫成事件（`turn_started` → `intent_parsed` → 判定的事件 → `turn_resolved` → `narration_written` → `extraction_parsed` → 萃取的事件 → `record_written` →（到期時）`chapter_summarized`），LLM 的輸出以事件 payload 保存，重播不呼叫 LLM（01 §5.3）。
 
 - **萃取不做合理性審查**（01 §3.3、§4.2）：正文寫出來就是結果。萃取照正文記錄地點（`arrive`，沒有的地點照正文新建）與時間（`advance_time`，不設上限、不倒退）；判定類的行動（擲骰）不記錄。萃取三段可以合成一個請求（預設）或拆開並行送（`AiConfig.extractionSplit`）。
 - **主角的重大決定**（01 §3.6）：玩家自己的話（意圖解析）與介面按鈕直接執行；玩家的話有歧義時意圖解析標 `ask`，存成 `state.pending` 的請求，只活一輪。介面用 `runTurn(s, 輸入, { commands: [answerCommand(id, 'confirm')] })` 回答，玩家也可以直接打字回答。正文替主角做的重大決定不記錄，標在本輪變化。
@@ -76,7 +77,7 @@ npm run play
 - **在場人物**（ADR 0020）：`presentNpcIds(s)`——場景參與者、上一筆紀要在這裡標在場的人，加上世界包角色在常駐地點（同一個時段以萃取最後一次記錄她的紀要為準，下一個時段回到常駐地點）。判定摘要、正文的「在場人物」與介面的狀態欄共用。
 - **AI 輸出的限制寫在提示詞**（ADR 0019）：意圖解析與萃取只做結構檢查（格式、對象存在、年齡、數字溢位、資料的一致），不設故事上的條數或範圍上限。
 - **曆法與行事曆**（06 §7）：世界包的 `calendar` 決定日期與星期（`formatWorldTime`：「第 12 天（週五）21:40」）；核心模組 `core.calendar` 記下約定（`add_calendar_entry`）、到時提醒、狀態欄「行事曆」一組。
-- 決策紀錄：`../dev/adr/0002`（確認）、`0003`（變化與撤銷）、`0004`（分支與 Swipe）、`0005`（亂數）、`0006`（曆法與行事曆）、`0007`（萃取不做合理性審查）、`0008`（確認簡化）、`0019`（限制寫在提示詞）、`0020`（常駐地點與時段）。
+- 決策紀錄：`../dev/adr/0002`（確認）、`0003`（變化與撤銷）、`0004`（分支與 Swipe）、`0005`（亂數）、`0006`（曆法與行事曆）、`0007`（萃取不做合理性審查）、`0008`（確認簡化）、`0019`（限制寫在提示詞）、`0020`（常駐地點與時段）、`0022`（記憶檢索）、`0023`（章節摘要與知識片段）。
 
 ## 自訂
 
@@ -84,7 +85,7 @@ npm run play
 
 `loadPromptSet(json)` 會把玩家的設定疊在預設值上。
 
-- 每個任務（intent / narration / extraction）都有前言、規則清單和輸出格式。
+- 每個任務（intent / narration / extraction / summarization）都有前言、規則清單和輸出格式；舊的提示詞組沒有的任務補上預設。
 - 規則可以開關、改寫或新增。標記為 `locked` 的規則（判定不可改變、只輸出正文、成年角色……）一律還原為預設內容。
 - 文風條目可以同時開多條，並指定套用到哪些任務。
 - 自訂區塊可放在三個位置：`system_end`、`user_start`、`user_end`。
@@ -95,15 +96,15 @@ npm run play
 `loadWorld([...])` 依序疊加世界包。
 
 - `base` 包提供世界概述、開局與 meta；`addon` 包只增加或覆蓋條目、地點與角色。
-- 世界書條目分為四類：directive、setting、knowledge、rule。每條可以設為常駐或關鍵字觸發，也可以指定送到哪些任務。
+- 世界書條目分為四類：directive、setting、knowledge、rule。每條可以設為常駐或關鍵字觸發，也可以指定送到哪些任務。關鍵字觸發的條目切成知識片段（依 `#` 標題與長度），被觸發時只送相關的幾段；`audience: 'narrator'` 的條目只給正文、標明主角不知道（ADR 0023）。
 - 角色必須有年齡，未滿 18 歲的角色在讀入時就被略過。角色的 `locationId` 是常駐地點（ADR 0020）。
 - `base` 包可以寫 `dayParts`（一天裡的時段：`[{ id, name, start: "HH:MM" }]`）；省略時用 04 章 §5 的五個時段（`DEFAULT_DAY_PARTS`）。
 
 ### 模型
 
-`AiConfig` 由兩部分組成：模型來源清單，以及三個任務的路由（來源、模型、輸出上限、effort）。
+`AiConfig` 由兩部分組成：模型來源清單，以及每個任務的路由（來源、模型、輸出上限、effort）。舊設定沒有 summarization 的路由時沿用 extraction 的（`ROUTE_FALLBACK`）。
 
-- 預設模型是 `claude-opus-5-5`。intent 與 extraction 用 low effort，narration 用 medium effort。
+- 預設模型是 `claude-opus-5-5`。intent、extraction、summarization 用 low effort，narration 用 medium effort。
 - 匯出設定時會去掉金鑰。
 
 ### prompt 預覽

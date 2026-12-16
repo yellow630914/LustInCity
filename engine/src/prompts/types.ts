@@ -3,8 +3,11 @@
 // 規則條目可個別開關、文風條目可選擇套用的任務、自訂區塊可插入 system 尾端或 user 前後、
 // 正規表示式清理與標籤清理只作用在 AI 輸出。
 
-export const TASK_IDS = ['intent', 'narration', 'extraction'] as const
-/** 管線中會呼叫 AI 的任務（01 章 §4）。 */
+export const TASK_IDS = ['intent', 'narration', 'extraction', 'summarization'] as const
+/**
+ * 管線中會呼叫 AI 的任務（01 章 §4、§9）。summarization：一輪最後「整理記憶」的章節摘要（02 章 §2.3）與人物筆記的整理。
+ * 舊的使用者提示詞組沒有新任務時，loadPromptSet 用預設補上（不必升版本）。
+ */
 export type TaskId = (typeof TASK_IDS)[number]
 
 export const PROMPTSET_FORMAT = 'lic-promptset'
@@ -22,6 +25,11 @@ export interface RuleEntry {
   text: string
   on: boolean
   locked?: boolean
+  /**
+   * 只放進含這些段的請求（萃取的段：scene / people / events）。萃取拆成三個請求時，每個請求只帶和它的段有關的規則；
+   * 合成一個請求時一律帶。省略時每個請求都帶（玩家自己加的規則）。預設規則才有，玩家的提示詞組不能改（P-10 f）
+   */
+  segments?: string[]
 }
 
 export interface TaskPrompt {
