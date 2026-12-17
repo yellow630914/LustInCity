@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { exportWorldPack } from '../src/world/pack'
-import { importSillyTavern } from '../src/world/st'
+import { importSillyTavern, toTraditional } from '../src/world/st'
 import type { LoreCategory, LoreEntry } from '../src/world/types'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -76,6 +76,47 @@ const CHAIN_OF_THOUGHT_REWRITE = [
   '',
 ].join('\n')
 
+/**
+ * 觸發字覆寫（bug M2-WB-03）：匯入的 keys 比對是子字串且不分大小寫，原書的泛用詞
+ * （倒水、打掃、追劇、看招聘、去酒吧喝一杯都會命中）會讓性產業條目每輪被送進 prompt。
+ * remove：從 keys 拿掉的詞（以繁體寫，簡體變體一併移除；拉丁字母不分大小寫）；
+ * add：補上的較具體詞。找不到要移除的詞時匯入直接失敗，避免來源變動後悄悄失效。
+ */
+const KEY_OVERRIDES: Record<number, { remove: string[]; add?: string[] }> = {
+  6: { remove: ['助眠', '高薪', '洗耳'] },
+  7: { remove: ['會所', '技師', '保健', '泰式'], add: ['私人會所', '按摩技師', '足浴技師', '泰式按摩'] },
+  8: { remove: ['酒吧', '公主', '包廂', '夜店', '蹦迪', '果盤', '點歌'], add: ['KTV公主'] },
+  9: { remove: ['cos', '陪逛街', '陪吃飯', '地陪', '搭子', '角色扮演', '二次元', '私房'] },
+  11: {
+    remove: ['面試', '招聘', '應聘', '求職', '入職', '簡歷', '崗位', 'HR', '人事', '話術', '篩選', '底薪', '提成', '業績壓力'],
+    add: ['紅線試探'],
+  },
+  13: { remove: ['筆記', '攻略', '探店', '種草'], add: ['小紅書筆記'] },
+  14: { remove: ['筆記', '攻略', '探店', '種草'], add: ['小紅書筆記'] },
+  15: { remove: ['短視頻', '直播間', '帶貨', '熱榜', '刷視頻'], add: ['刷抖音', '抖音熱榜', '抖音直播'] },
+  16: { remove: ['短視頻', '直播間', '帶貨', '熱榜', '刷視頻'], add: ['刷抖音', '抖音熱榜', '抖音直播'] },
+  17: { remove: ['術語', '切口'] },
+  18: { remove: ['價格', '價目表', '多少錢', '服務費'], add: ['行情價', '性服務價格', '出臺價格'] },
+  20: { remove: ['禮儀小姐', '模特', '演員', '網紅', '經紀人', '通告', '試鏡'], add: ['外圍模特', '私人模特'] },
+  21: { remove: ['X', '福利', '引流', '推文', '互關', '開車', '暗號'], add: ['X平臺', 'X平台', 'X地下'] },
+  22: { remove: ['TG', '頻道', '群組', '拉群', '中介', '中間人', '騙子'], add: ['TG群', '電報群', '電報頻道'] },
+  23: { remove: ['LF', 'QM', '開課', '喝茶', '上門', '過夜', '快餐', '開房'], add: ['樓鳳接客', '快餐價'] },
+  24: { remove: ['OF', '訂閱', '訂閱制', '訂閱費', '付費內容', '付費牆', '寫真集', '會員制'], add: ['OnlyFans訂閱'] },
+  25: { remove: ['彈幕', '投幣', '硬幣', '充電', '二創'], add: ['B站彈幕', 'B站充電'] },
+  28: { remove: ['B3', '醫美', '整容', '整形', '微整', '培訓', '改造', '療程'] },
+}
+
+const keyNorm = (k: string) => toTraditional(k).toLowerCase()
+function overrideKeys(n: number, keys: string[]): string[] {
+  const o = KEY_OVERRIDES[n]
+  if (!o) return keys
+  const drop = new Set(o.remove.map(keyNorm))
+  const seen = new Set(keys.map(keyNorm))
+  for (const r of drop) if (!seen.has(r)) throw new Error(`條目 ${n} 找不到要移除的觸發字：${r}`)
+  const kept = keys.filter((k) => !drop.has(keyNorm(k)))
+  return [...new Set([...kept, ...(o.add ?? [])])]
+}
+
 const pack = importSillyTavern(JSON.parse(readFileSync(src, 'utf8')), {
   id: 'worldbook-v2',
   name: '四季國際中心世界書（v2）',
@@ -115,6 +156,8 @@ const pack = importSillyTavern(JSON.parse(readFileSync(src, 'utf8')), {
     return { category, constant, enabled, ...(note ? { note } : {}), ...(NARRATOR_ONLY.has(n) ? { audience: 'narrator' as const } : {}) }
   },
 })
+
+for (const e of pack.lore) e.keys = overrideKeys(Number(e.sourceEntry), e.keys)
 
 writeFileSync(out, exportWorldPack(pack) + '\n')
 const count = (f: (e: LoreEntry) => boolean) => pack.lore.filter(f).length
