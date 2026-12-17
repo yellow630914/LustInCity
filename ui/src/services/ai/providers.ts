@@ -4,10 +4,12 @@
 // 各家 SDK 在用到時才載入，只會下載玩家選用的那一家
 import { explainConnection } from './connectionHint'
 import { anthropicUserContent } from '@engine/ai/anthropic'
+import { openAIUserContent } from '@engine/ai/openai'
+import { USER_CACHE_MARKS_MAX } from '@engine/ai/cache'
 import type { Prompt } from './prompt'
 import { PROXY_HEADER, proxiedURL } from './localProxy'
 import { listVertexModels, parseServiceAccount, streamVertexService, vertexBody } from './vertexAuth'
-import { anthropicThinking, cacheMarkFor, geminiThinking, openAIReasoningBody, type ProviderConfig, type ProviderId, type TokenUsage } from './providerInfo'
+import { anthropicThinking, cacheMarkFor, geminiThinking, isGeminiModel, openAIReasoningBody, type ProviderConfig, type ProviderId, type TokenUsage } from './providerInfo'
 
 export type { ProviderConfig, ProviderId, TokenUsage }
 export type UsageCallback = (usage: TokenUsage) => void
@@ -186,7 +188,9 @@ export function openAIMessages(provider: ProviderId, config: ProviderConfig, pro
   const system = mark
     ? { role: 'system', content: [{ type: 'text', text: prompt.system, cache_control: { type: 'ephemeral', ...mark } }] }
     : { role: 'system', content: prompt.system }
-  return [system, { role: 'user', content: prompt.user }] as unknown as Messages
+  // OpenRouter 上的 Gemini 只認最後一個斷點，user 只標 1 個；Claude、千問用預設上限（ADR 0034）
+  const user = { role: 'user', content: openAIUserContent(prompt, mark, isGeminiModel(config.model) ? 1 : USER_CACHE_MARKS_MAX) }
+  return [system, user] as unknown as Messages
 }
 
 async function* streamGemini(provider: 'gemini' | 'vertex', config: ProviderConfig, prompt: Prompt, signal?: AbortSignal, onUsage?: UsageCallback, onThinking?: ThinkingCallback) {

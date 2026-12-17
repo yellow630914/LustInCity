@@ -60,6 +60,11 @@ export function guessCacheMark(config: Pick<ProviderConfig, 'model' | 'baseURL'>
   return /dashscope|aliyuncs/.test(config.baseURL ?? '') && /qwen/.test(model)
 }
 
+/** 模型名稱是 Gemini（OpenRouter 上的 Gemini 只認最後一個快取斷點） */
+export function isGeminiModel(model: string): boolean {
+  return /gemini/i.test(model)
+}
+
 /** 這次請求要不要標快取斷點、保留多久（只用在 OpenAI 相容格式） */
 export function cacheMarkFor(provider: ProviderId, config: ProviderConfig): { ttl?: '1h' } | null {
   if (provider !== 'openai_compatible') return null

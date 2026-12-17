@@ -27,6 +27,14 @@ const prompt = computed(() =>
 )
 const available = (id: (typeof TASKS)[number]['id']) => (id === 'summarization' ? memCount.value > 0 : !!last.value?.prompts[id])
 const pack = computed(() => prompt.value?.pack as unknown as Record<string, unknown> | undefined)
+// 最近正文的窗（ADR 0034）：pack.recent 的 covers 是 turn:n，取最小與最大的輪次
+const windowLine = computed(() => {
+  const p = prompt.value?.pack as { recent?: { covers?: string[] }[]; window?: { cap: number; dropped: number } } | undefined
+  if (!p?.window) return ''
+  const turns = (p.recent ?? []).flatMap((u) => u.covers ?? []).map((c) => /^turn:(\d+)$/.exec(c)?.[1]).filter(Boolean).map(Number)
+  if (!turns.length) return `最近正文：無（讓出 ${p.window.dropped} 段）`
+  return `最近正文：第 ${Math.min(...turns)}–${Math.max(...turns)} 輪（讓出 ${p.window.dropped} 段）`
+})
 
 async function copy(text: string) {
   try {
@@ -64,6 +72,7 @@ async function copy(text: string) {
       </details>
       <template v-if="prompt">
         <RecallTrace v-if="prompt.recall" :recall="prompt.recall" />
+        <p v-if="windowLine" class="muted small" data-testid="pack-window">{{ windowLine }}</p>
         <details v-if="pack" class="brief">
           <summary>context 打包結果</summary>
           <pre>{{ JSON.stringify(pack, (k, v) => (typeof v === 'string' && v.length > 300 ? `${v.slice(0, 300)}…` : v), 2) }}</pre>
