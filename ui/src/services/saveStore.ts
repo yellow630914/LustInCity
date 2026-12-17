@@ -108,7 +108,9 @@ async function migrate(db: IDBDatabase) {
     for (const meta of old) {
       const json = localStorage.getItem(LS_PREFIX + meta.slot)
       if (json === null) continue
-      await dbPut(db, meta.slot, json, meta)
+      // 搬家失敗之後，玩家可能已在 IndexedDB 存了同名的新檔：已有的不比舊的早就跳過，不用舊存檔蓋掉
+      const cur = (await reqDone(db.transaction(META).objectStore(META).get(meta.slot))) as SaveMeta | undefined
+      if (!cur || cur.savedAt < meta.savedAt) await dbPut(db, meta.slot, json, meta)
       keys.push(LS_PREFIX + meta.slot)
     }
     for (const k of keys) localStorage.removeItem(k)

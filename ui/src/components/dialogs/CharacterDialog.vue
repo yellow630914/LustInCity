@@ -102,13 +102,13 @@ function upload() {
           <p v-if="aliases.length" class="small muted aliases" data-testid="person-aliases">又叫：{{ aliases.join('、') }}</p>
           <div v-if="info.tags.length" class="row"><span v-for="t in info.tags" :key="t" class="chip small">{{ t }}</span></div>
           <p class="desc">{{ info.description || '（還沒有描述）' }}</p>
-          <p v-if="info.seenTime || info.seen !== undefined" class="small muted seen" data-testid="npc-seen">最後出現：{{ info.seenTime ? formatWorldTime(calendar, info.seenTime) : `第 ${info.seen} 輪` }}</p>
+          <p v-if="info.seenTime !== undefined || info.seen !== undefined" class="small muted seen" data-testid="npc-seen">最後出現：{{ info.seenTime !== undefined ? formatWorldTime(calendar, info.seenTime) : `第 ${info.seen} 輪` }}</p>
           <template v-if="activeList.length || pastList.length">
             <h4>記得的事</h4>
             <ul class="facts small" data-testid="npc-facts">
               <li v-for="f in activeList" :key="f.id" data-testid="npc-fact">
                 <span class="imp" :class="`imp${f.importance >= 5 ? 2 : f.importance === 4 ? 1 : 0}`" aria-hidden="true"></span>
-                <span class="ftext">{{ f.text }}<span v-if="f.time" class="muted"> {{ formatDay(calendar, f.time) }}</span><span v-if="f.mergedFrom?.length" class="muted">（整理過）</span></span>
+                <span class="ftext">{{ f.text }}<span v-if="f.time !== undefined" class="muted"> {{ formatDay(calendar, f.time) }}</span><span v-if="f.mergedFrom?.length" class="muted">（整理過）</span></span>
               </li>
             </ul>
             <details v-if="pastList.length" class="past small" data-testid="npc-facts-past">
@@ -116,7 +116,7 @@ function upload() {
               <ul class="facts">
                 <li v-for="f in pastList" :key="f.id" class="old">
                   <span class="imp imp0" aria-hidden="true"></span>
-                  <span class="ftext">{{ f.text }}<span v-if="f.time"> {{ formatDay(calendar, f.time) }}</span></span>
+                  <span class="ftext">{{ f.text }}<span v-if="f.time !== undefined"> {{ formatDay(calendar, f.time) }}</span></span>
                 </li>
               </ul>
             </details>

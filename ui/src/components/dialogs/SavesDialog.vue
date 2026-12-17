@@ -37,11 +37,14 @@ async function load(slot: string) {
   ui.screen = 'game'
 }
 async function remove(slot: string, name: string) {
-  if (confirm(`刪除「${name}」？`)) await game.removeSave(slot)
+  if (!confirm(`刪除「${name}」？`)) return
+  const err = await game.removeSave(slot)
+  if (err) ui.notify(err)
 }
 async function exportSlot(slot: string, name: string) {
-  const text = await game.exportSave(slot)
-  if (text) downloadText(`魔都迷途-${name}.json`, text)
+  const r = await game.exportSave(slot)
+  if (r.text) downloadText(`魔都迷途-${name}.json`, r.text)
+  else ui.notify(r.error ?? '匯出失敗')
 }
 async function doImport() {
   const f = await pickTextFile()

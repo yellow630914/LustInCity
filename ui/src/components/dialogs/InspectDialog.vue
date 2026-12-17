@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import Dialog from '../ui/Dialog.vue'
 import GameIcon from '../ui/GameIcon.vue'
 import RecallTrace from '../game/RecallTrace.vue'
@@ -21,6 +21,7 @@ const task = ref<(typeof TASKS)[number]['id']>('narration')
 // 章節摘要（與人物筆記整理）在 memoryPrompts，依送出順序
 const memIdx = ref(0)
 const memCount = computed(() => last.value?.memoryPrompts?.length ?? 0)
+watch([last, memCount], () => { memIdx.value = 0 })
 const prompt = computed(() =>
   task.value === 'summarization' ? last.value?.memoryPrompts?.[memIdx.value] : last.value?.prompts[task.value as 'intent' | 'narration' | 'extraction'],
 )

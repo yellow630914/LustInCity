@@ -38,6 +38,15 @@ test('舊的 localStorage 存檔第一次啟動時搬進 IndexedDB', async ({ pa
         }
       }),
   )
+  // 改成 M2 之前的格式：人物的 facts 換回 notes，沒有時間線
+  const data = JSON.parse(json)
+  for (const n of Object.values(data.state.npcs) as any[]) {
+    n.notes = ['舊筆記一']
+    delete n.facts
+    delete n.lastSeenTime
+  }
+  delete data.timeline
+  const oldJson = JSON.stringify(data)
   const ctx = await browser.newContext()
   const p2 = await ctx.newPage()
   const meta = [{ slot: 'old1', title: '舊的存檔', savedAt: 1, turn: 1, time: '第 1 天 09:05', location: '老小區合租房', gameId: 'gold' }]
@@ -46,7 +55,7 @@ test('舊的 localStorage 存檔第一次啟動時搬進 IndexedDB', async ({ pa
     sessionStorage.setItem('__seeded', '1')
     localStorage.setItem('lustincity.saves', m)
     localStorage.setItem('lustincity.save.old1', j)
-  }, [JSON.stringify(meta), json] as const)
+  }, [JSON.stringify(meta), oldJson] as const)
   await p2.goto('/')
   await p2.getByRole('button', { name: '讀取存檔' }).click()
   await expect(p2.locator('dialog li.row', { hasText: '舊的存檔' })).toBeVisible()

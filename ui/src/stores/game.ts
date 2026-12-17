@@ -329,9 +329,18 @@ export const useGame = defineStore('game', () => {
   // ---- 存讀檔 ----
 
   /** 載入存檔清單（第一次會把舊的 localStorage 存檔搬進 IndexedDB） */
-  async function loadSaves() {
+  async function loadSaves(mergeCurrent = false) {
     try {
-      saves.value = await listSaves()
+      const list = await listSaves()
+      if (mergeCurrent) {
+        // 啟動時排隊的讀取可能早於剛才的自動存檔：依 slot 合併，savedAt 新的優先
+        const by = new Map(list.map((m) => [m.slot, m]))
+        for (const m of saves.value) {
+          const o = by.get(m.slot)
+          if (!o || o.savedAt < m.savedAt) by.set(m.slot, m)
+        }
+        saves.value = [...by.values()]
+      } else saves.value = list
     } catch (e) {
       console.warn('[saves] 讀不到存檔清單：', e)
     } finally {
@@ -395,21 +404,29 @@ export const useGame = defineStore('game', () => {
     }
   }
 
-  async function removeSave(slot: string) {
+  /** 刪除；回傳錯誤訊息（成功是 null） */
+  async function removeSave(slot: string): Promise<string | null> {
     const meta = saves.value.find((x) => x.slot === slot)
     saves.value = saves.value.filter((x) => x.slot !== slot)
     try {
       await deleteSave(slot)
     } catch (e) {
       void loadSaves()
-      return
+      return `刪除失敗：${e instanceof Error ? e.message : String(e)}`
     }
     // 沒有別的存檔用到這一局時，順便刪掉圖片
     if (meta && !saves.value.some((x) => x.gameId === meta.gameId) && meta.gameId !== gameId.value) void useGallery().removeGame(meta.gameId)
+    return null
   }
 
-  async function exportSave(slot: string): Promise<string | null> {
-    return (await readSave(slot)) ?? null
+  /** 匯出用的存檔文字；失敗回傳 error */
+  async function exportSave(slot: string): Promise<{ text?: string; error?: string }> {
+    try {
+      const text = await readSave(slot)
+      return text ? { text } : { error: '找不到這個存檔' }
+    } catch (e) {
+      return { error: `匯出失敗：${e instanceof Error ? e.message : String(e)}` }
+    }
   }
 
   async function importSave(text: string, slot: string): Promise<string | null> {
@@ -417,13 +434,22 @@ export const useGame = defineStore('game', () => {
       const data = JSON.parse(text) as SaveData
       if (!data?.state?.protagonist) return '這不是魔都迷途的存檔'
       const s = makeSession(data.state, data.timeline)
+      const gid = data.gameId || newGameId()
+      // 先存檔，成功才換掉目前的遊戲；失敗就留在原地
+      const prevSession = session.value
+      const prevGid = gameId.value
       session.value = s
-      gameId.value = data.gameId || newGameId()
+      gameId.value = gid
+      const err = await save(slot, '匯入的存檔')
+      if (err) {
+        session.value = prevSession
+        gameId.value = prevGid
+        return `匯入失敗，目前的遊戲沒有變動。${err}`
+      }
       last.value = null
       warnings.value = []
       touch()
-      const err = await save(slot, '匯入的存檔')
-      return err
+      return null
     } catch (e) {
       return `匯入失敗：${e instanceof Error ? e.message : String(e)}`
     }
@@ -459,7 +485,7 @@ export const useGame = defineStore('game', () => {
     return session.value ? (locationOf(session.value, id)?.aliases ?? []) : []
   }
 
-  void loadSaves()
+  void loadSaves(true)
 
   return {
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
