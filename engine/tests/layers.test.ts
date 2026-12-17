@@ -206,6 +206,8 @@ describe('分層', () => {
       const kinds = zone !== 'pipeline'
       for (const { line, no } of codeLines(f))
         for (const v of literalsOf(line)) {
+          // 提示詞段落的 id（{ id: 'body', title: … }）是管線自己的字串，和模組 id 同名（例：body 模組）不算點名模組
+          if (line.includes(`id: '${v}', title:`)) continue
           const hit = namesModule(v, kinds)
           if (hit) bad.push(`${rel(f)}:${no}「${v}」`)
         }

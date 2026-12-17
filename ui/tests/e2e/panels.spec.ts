@@ -129,11 +129,13 @@ test('狀態欄：面板群組預設收起、展開、點標題打開面板；�
 
   // 人物頁
   await page.getByRole('button', { name: '人物', exact: true }).click()
-  const person = dlg(page).getByTestId('person-panel')
+  // 魔都迷途現在有真的身體、關係等人物頁：只看測試模組的那一頁
+  const personOf = () => dlg(page).locator('[data-testid="person-panel"][data-id="test.panel.person"]')
+  const person = personOf()
   await expect(person.locator('h4')).toHaveText('測試人物頁')
   await expect(person).toContainText('林夏')
   await dlg(page).locator('.people li', { hasText: '周以寧' }).click()
-  await expect(dlg(page).getByTestId('person-panel')).toContainText('周以寧')
+  await expect(personOf()).toContainText('周以寧')
   await shot(page, `panels-person-${proj}`)
   expect(await noOverflow(page)).toBe(true)
 })

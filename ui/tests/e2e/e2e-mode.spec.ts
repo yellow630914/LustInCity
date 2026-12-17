@@ -29,7 +29,8 @@ test('沒有 __LIC_E2E__：照舊要求設定 AI，沒有測試模組', async ({
   await expect(page.getByLabel('開局後直接寫出第一段')).toBeDisabled()
   await page.getByRole('button', { name: '開始' }).click()
   await expect(page.locator('footer.inputbar textarea')).toBeVisible()
-  await expect(statusPanel(page)).not.toContainText('身體')
+  // 真的 body 模組也有「身體」群組，所以改看測試模組的群組（id 以 test. 開頭）有沒有出現
+  await expect(statusPanel(page).locator('[data-testid="status-group"][data-id^="test."]')).toHaveCount(0)
   await page.locator('footer.inputbar textarea').fill('看看四周')
   await page.getByRole('button', { name: '送出' }).click()
   await expect(page.getByText('還沒設定 AI 服務')).toBeVisible()

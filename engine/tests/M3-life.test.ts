@@ -2,11 +2,11 @@
 // 工單完成前會失敗（模組還沒登錄、資料還沒寫）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import { availablePanels } from '../../src/pipeline/panels'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn, type CommandInput, type TurnResult } from '../../src/pipeline/turn'
-import { lustincity } from '../../src/worlds/lustincity'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import { availablePanels } from '../src/pipeline/panels'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn, type CommandInput, type TurnResult } from '../src/pipeline/turn'
+import { lustincity } from '../src/worlds/lustincity'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60
