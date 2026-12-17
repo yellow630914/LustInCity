@@ -10,6 +10,8 @@
 // 原本的版本留在原分支，可以切回去（switchVersion）。
 // 地點動作的按鈕（ADR 0013，pipeline/actions.ts 的 runAction）：intent: false，不做意圖解析，只判定按鈕的 L1 指令；
 //   turn_started 記下 intent: false，重新判定時照樣跳過。
+// 面板的按鈕（ADR 0030，pipeline/panels.ts 的 runStaged）：排進下一輪的介面指令帶 label；意圖解析的 prompt 多一段
+//   「玩家這一輪已經用介面做的事」（不再為這些事產生指令）；turn_started 記下 labels，重新判定時照樣帶。
 // 場景模式（ADR 0014）：判定摘要帶目前的模式（brief.sceneMode）；模式中的每一輪由 resolveCommands 跑模式的 turn。
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
@@ -40,10 +42,15 @@ export interface TurnCallbacks {
   signal?: AbortSignal
 }
 
-/** 介面直接送出的指令（不經意圖解析），例：回答確認請求、地點按鈕。來源一律是 ui */
+/** 介面直接送出的指令（不經意圖解析），例：回答確認請求、地點按鈕、面板的按鈕。來源一律是 ui */
 export interface CommandInput {
   type: string
   params?: Record<string, unknown>
+  /**
+   * 給人看的標籤（面板按鈕排進下一輪時的小標籤，例：「記一筆：買牛奶」；ADR 0030）。意圖解析的 prompt 用它告訴 AI
+   * 玩家這一輪已經用介面做了什麼；省略時用指令的名稱
+   */
+  label?: string
 }
 
 export interface TurnOptions extends TurnCallbacks {
@@ -148,18 +155,22 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
     source: 'ui',
     tier: s.kernel.command(c.type)?.tier ?? 1,
   }))
+  // 介面指令的標籤（ADR 0030）：有任何一個帶 label 時記進 turn_started（和 commands 同順序；沒有 label 的用指令的名稱），重新判定時照樣帶
+  const labels = (opts.commands ?? []).some((c) => typeof c.label === 'string' && c.label.trim()) ? (opts.commands ?? []).map((c) => commandLabelOf(s, c)) : null
   // 地點動作的按鈕：不做意圖解析（ADR 0013）；重新判定時照樣不做
   const skip = opts.intent === false
   // 上一輪萃取階段的判定（推進時間後的 tick、提醒的鉤子）：正文還不知道，這一輪的判定摘要帶入（ADR 0012、0018）
   const carry = carriedFrom(s)
-  emit(s, 'turn_started', { turn, input, commands: uiCommands, ...(skip ? { intent: false } : {}) }, { turn })
+  emit(s, 'turn_started', { turn, input, commands: uiCommands, ...(labels ? { labels } : {}), ...(skip ? { intent: false } : {}) }, { turn })
   const start = s.state.time
   const scanText = scanTextFor(s, input)
 
   opts.onStage?.('intent')
   // 玩家在確認卡上回答的請求不再交給意圖解析（避免同一個請求回答兩次）
   const answered = uiCommands.filter((c) => c.type === 'answer').map((c) => String(c.params.requestId))
-  const intent = skip ? null : await parseIntent(s, input, scanText, opts.signal, answered)
+  // 玩家這一輪已經用介面做的事（回答確認卡的不列，它在「玩家已經回答的事」）：意圖解析不再為這些事產生指令（ADR 0030）
+  const staged = (opts.commands ?? []).flatMap((c) => (c.type === 'answer' ? [] : [commandLabelOf(s, c)]))
+  const intent = skip ? null : await parseIntent(s, input, scanText, opts.signal, answered, staged)
   warnings.push(...(intent?.warnings ?? []))
   const recall = intent?.recall ?? []
   emit(s, 'intent_parsed', { commands: intent?.commands ?? [], summary: intent?.summary ?? '', ...(recall.length ? { recall } : {}), ...(skip ? { skipped: true } : {}) })
@@ -194,6 +205,12 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
   for (const t of res.rejected) if (!logged.has(t)) warnings.push(`沒有執行：${t}`)
 
   return finishTurn(s, { turn, input, brief, rejected: res.rejected, pending: res.pending, warnings, ...(intent ? { intentPrompt: intent.prompt } : {}) }, opts)
+}
+
+/** 介面指令給人看的標籤：帶了 label 就用它（去頭尾空白），否則用指令的名稱（不出現指令 id） */
+function commandLabelOf(s: Session, c: CommandInput): string {
+  const label = typeof c.label === 'string' ? c.label.trim() : ''
+  return label || s.kernel.commandLabel(c.type)
 }
 
 /** 上一輪記帳留給這一輪的判定（record_written 的 carry）；目前分支上最近的一筆紀要是上一輪的才算 */
@@ -314,7 +331,13 @@ export async function rejudgeTurn(s: Session, cb: TurnCallbacks = {}): Promise<T
   const saved = checkpoint(s)
   try {
     forkAt(s, m.beforeSeq, 'rejudge', m.turn)
-    const commands = ((m.started.payload.commands as Command[] | undefined) ?? []).map((c) => ({ type: c.type, params: c.params }))
+    // 介面指令的標籤（ADR 0030）照樣帶回去：重新判定的意圖解析看得到同樣的「玩家這一輪已經用介面做的事」
+    const labels = m.started.payload.labels as string[] | undefined
+    const commands = ((m.started.payload.commands as Command[] | undefined) ?? []).map((c, i): CommandInput => ({
+      type: c.type,
+      params: c.params,
+      ...(typeof labels?.[i] === 'string' ? { label: labels[i] } : {}),
+    }))
     return await playTurn(s, String(m.started.payload.input ?? ''), { ...cb, commands, ...(m.started.payload.intent === false ? { intent: false } : {}) })
   } catch (err) {
     rollback(s, saved)

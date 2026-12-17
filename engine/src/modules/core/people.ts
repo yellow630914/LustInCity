@@ -12,6 +12,9 @@
 //   不進人物檔案、不進檢索。人物檔案（personProfile）帶重要度最高的 PROFILE_FACTS 條（送給 AI 看的篇幅）；
 //   沒排進去的有效事實是記憶檢索的候選（overflowFacts，P-8、ADR 0027；照相關度，不算人物分數，ADR 0032）。整理產生的事實的輪次與時間取它整理的那幾條裡最晚的（P-5）。
 //   每條多長、整理成幾條寫在提示詞；這裡只截到安全網 NPC_FACT_TEXT_MAX（ADR 0019、0021）。
+// - 貢獻點 personProfile（這個模組收集；ADR 0030）：人物檔案在第一行（名字、年齡、描述）之後，接別的模組對這個人的一行。
+//   參數：npcId（人物 id）；值：一行字串（例：relations 的「關係：好感 20、信任 15、籌碼 5（欠她 ¥500）；她怎麼看你：……」）。
+//   不是字串或空白的值略過；依模組順序，一個貢獻一行。之後 social 可以加「她知道你的什麼」。
 
 import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState } from '../../kernel'
 import { formatDay, migrateNpc, sameName } from '../../kernel'
@@ -19,6 +22,8 @@ import { formatDay, migrateNpc, sameName } from '../../kernel'
 export const PEOPLE_ID = 'core.people'
 /** 主角在人物名單上的 id（萃取用它回報主角的其他稱呼） */
 export const PROTAGONIST_ID = 'pc'
+/** 貢獻點：人物檔案的一行（這個模組收集；ADR 0030）。參數 npcId，值是一行字串 */
+export const PERSON_PROFILE_POINT = 'personProfile'
 /**
  * 人物名字與別名、描述的長度安全網（ADR 0021）：只擋失控的超長輸出。要寫多短寫在提示詞（萃取「角色」一段的格式說明），
  * 不是故事上的限制
@@ -140,12 +145,21 @@ function factLine(ctx: ModuleContext, f: NpcFact, ids: boolean): string {
   return `- ${ids ? `[${f.id}] ` : ''}${f.text}${f.time !== undefined ? `（${formatDay(ctx.world.calendar, f.time)}）` : ''}`
 }
 
+/** 別的模組對這個人的檔案行（貢獻點 personProfile，ADR 0030）：依模組順序；不是字串或空白的略過 */
+export function profileLines(ctx: ModuleContext, id: string): string[] {
+  return ctx
+    .gather<unknown>(PERSON_PROFILE_POINT, id)
+    .map((c) => (typeof c.value === 'string' ? c.value.trim() : ''))
+    .filter(Boolean)
+}
+
 /**
- * 人物檔案：第一行「名字（年齡 歲）：描述」，接著重要度最高的 PROFILE_FACTS 條有效事實（依產生的順序）。
+ * 人物檔案：第一行「名字（年齡 歲）：描述」，接著別的模組的檔案行（貢獻點 personProfile，例：關係），
+ * 再接重要度最高的 PROFILE_FACTS 條有效事實（依產生的順序）。
  * prompt 的「在場人物」（保護類）與記憶檢索的人物段共用同一個寫法。opts.ids：每條事實前面加 id（萃取的 prompt 用）
  */
 export function personProfile(ctx: ModuleContext, id: string, opts: { ids?: boolean } = {}): string {
-  return [personHeadline(ctx, id), ...profileFacts(ctx.state.npcs[id]).map((f) => factLine(ctx, f, !!opts.ids))].join('\n')
+  return [personHeadline(ctx, id), ...profileLines(ctx, id), ...profileFacts(ctx.state.npcs[id]).map((f) => factLine(ctx, f, !!opts.ids))].join('\n')
 }
 
 /** 最後一次出現（任何角色標籤）的紀要時間；沒有時 undefined */

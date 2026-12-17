@@ -83,6 +83,11 @@ export interface StartDef {
   }
   /** 開局就存在的 NPC id（取自 characters） */
   npcIds?: string[]
+  /**
+   * 開局的模組初始值（模組 id → JSON 物件）：開局的錢、衣服、關係……（ADR 0030）。格式由各模組定義；
+   * 模組的 initState 從 world.start?.modules?.[自己的 id] 讀，讀進來的值自己做結構檢查與夾值（不信任資料）
+   */
+  modules?: ModuleData
 }
 
 /**
@@ -136,6 +141,13 @@ export interface WorldMeta {
 }
 
 /**
+ * 題材與世界觀模組的資料（ADR 0030）：模組 id → JSON 物件（物品目錄、衣櫃部位、生活檔次、狀態標籤範本……）。
+ * 框架不知道各模組資料的格式：清理時只確認每個值是 JSON 物件，格式由模組自己解析（GameModule.checkData 回報問題）。
+ * 合併規則見 world/pack.ts 的 mergeModuleData
+ */
+export type ModuleData = Record<string, Record<string, unknown>>
+
+/**
  * base：完整的世界（有世界概述、地點與開局），疊加時取代前面的 meta / setting / start；
  * addon：擴充包（例如匯入的世界書），只增加或覆蓋條目、地點與角色。
  */
@@ -163,6 +175,11 @@ export interface WorldPack {
    * （SessionOptions.scanDepth；ADR 0025）；省略時 DEFAULT_SCAN_DEPTH（1）
    */
   scanDepth?: number
+  /**
+   * 題材與世界觀模組的資料表（模組 id → JSON 物件；ADR 0030）。所有包依序合併（不只 base；mergeModuleData），
+   * 加購包可以補物品目錄、服裝規範。開局的模組初始值在 start.modules（跟著 start 取 base 包的）
+   */
+  modules?: ModuleData
 }
 
 /** 合併後、管線實際使用的世界。 */
@@ -179,4 +196,10 @@ export interface World {
   dayParts?: DayPartDef[]
   /** 掃描深度的預設值（0–10；玩家的設定優先，pipeline/session.ts 的 scanDepthOf） */
   scanDepth: number
+  /**
+   * 所有包合併後的模組資料（ADR 0030）；loadWorld / mergePacks 一定會填（沒有時是 {}）。
+   * 型別保留可選：舊的 World 字面值（測試、介面）不用改。模組讀自己的：world.modules?.[自己的 id]；
+   * 資料缺的欄位用模組的預設（預設不寫世界觀名詞）。載入後不變，模組可以用 WeakMap<World, 解析好的資料> 快取
+   */
+  modules?: ModuleData
 }

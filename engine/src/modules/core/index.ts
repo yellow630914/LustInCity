@@ -30,6 +30,8 @@ export {
   personLabel,
   personHeadline,
   personProfile,
+  profileLines,
+  PERSON_PROFILE_POINT,
   activeFacts,
   profileFacts,
   overflowFacts,

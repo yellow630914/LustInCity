@@ -16,6 +16,7 @@ import {
   type LocationDef,
   type LoreCategory,
   type LoreEntry,
+  type ModuleData,
   type World,
   type WorldPack,
 } from './types'
@@ -140,6 +141,35 @@ function sanitizeDayParts(v: unknown[], problems: PackProblem[]): DayPartDef[] |
   return parts
 }
 
+/** JSON 的深拷貝（模組資料原樣保留，但不和輸入共用物件）；不是 JSON 能表示的值（循環參照、BigInt）回傳 undefined */
+function jsonClone<T>(v: T): T | undefined {
+  try {
+    const s = JSON.stringify(v)
+    return s === undefined ? undefined : (JSON.parse(s) as T)
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 模組資料（ADR 0030）：每個值要是 JSON 物件（不是陣列、不是 null）才保留（深拷貝）；不是的丟掉並記一個問題（where：「<where>.<模組 id>」）。
+ * 內容不檢查格式（格式是模組的事，GameModule.checkData）。v 不是物件時回傳 undefined（有寫卻不是物件時記一個問題）
+ */
+function sanitizeModuleData(v: unknown, where: string, problems: PackProblem[]): ModuleData | undefined {
+  if (v === undefined || v === null) return undefined
+  if (!isRecord(v)) {
+    problems.push({ where, message: '模組資料要是「模組 id → 物件」，已略過' })
+    return undefined
+  }
+  const out: ModuleData = {}
+  for (const [id, data] of Object.entries(v)) {
+    const copy = isRecord(data) ? jsonClone(data) : undefined
+    if (copy && isRecord(copy)) out[id] = copy
+    else problems.push({ where: `${where}.${id}`, message: '模組資料要是物件，已略過' })
+  }
+  return out
+}
+
 /** 把任意 JSON 清成世界包。回傳清過的包與問題清單（給世界編輯器顯示）。 */
 export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: PackProblem[] } {
   const problems: PackProblem[] = []
@@ -182,19 +212,64 @@ export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: Pa
     const parts = sanitizeDayParts(r.dayParts, problems)
     if (parts) pack.dayParts = parts
   }
+  const modules = sanitizeModuleData(r.modules, 'modules', problems)
+  if (modules) pack.modules = modules
   if (isRecord(r.start) && isRecord(r.start.protagonist)) {
     const p = r.start.protagonist
     const age = checkAge(p.age)
     if (!age.ok) problems.push({ where: 'start.protagonist', message: `${age.reason}，開局設定已略過` })
-    else
+    else {
       pack.start = {
         locationId: str(r.start.locationId),
         time: num(r.start.time, 8 * 60),
         protagonist: { name: str(p.name, '你'), age: p.age as number, pronouns: str(p.pronouns, '她'), description: str(p.description) },
         npcIds: strArr(r.start.npcIds),
       }
+      const startModules = sanitizeModuleData(r.start.modules, 'start.modules', problems)
+      if (startModules) pack.start.modules = startModules
+    }
   }
   return { pack, problems }
+}
+
+/** 陣列的每個元素都是有字串 id 的物件（空陣列也算） */
+const idList = (v: unknown): v is { id: string }[] => Array.isArray(v) && v.every((x) => isRecord(x) && typeof x.id === 'string')
+
+/**
+ * 合併兩份模組資料（ADR 0030）：回傳新物件，不改輸入。對 b 的每個模組 id：a 沒有 → 用 b 的；兩邊都有 → 逐鍵：
+ * - 兩邊都是陣列、而且兩邊的每個元素都是有字串 id 的物件 → 依 id 合併：a 的順序，同 id 由 b 的整筆取代，b 新的 id 依序接在後面
+ *   （空陣列也算這一種：後面的包寫 [] 等於沒有要加的）；
+ * - 兩邊都是物件（不是陣列）→ 淺合併 { ...a[k], ...b[k] }；
+ * - 其他 → b 的值。
+ * 結果裡的物件都是深拷貝（JSON），不和輸入共用。
+ */
+export function mergeModuleData(a: ModuleData, b: ModuleData): ModuleData {
+  const out: ModuleData = jsonClone(a) ?? {}
+  for (const [id, raw] of Object.entries(b)) {
+    const data = jsonClone(raw)
+    if (!isRecord(data)) continue
+    const prev = out[id]
+    if (!isRecord(prev)) {
+      out[id] = data
+      continue
+    }
+    const merged: Record<string, unknown> = { ...prev }
+    for (const [k, bv] of Object.entries(data)) {
+      const av = prev[k]
+      if (idList(av) && idList(bv)) {
+        const list = [...av]
+        for (const item of bv) {
+          const i = list.findIndex((x) => x.id === item.id)
+          if (i >= 0) list[i] = item
+          else list.push(item)
+        }
+        merged[k] = list
+      } else if (isRecord(av) && isRecord(bv)) merged[k] = { ...av, ...bv }
+      else merged[k] = bv
+    }
+    out[id] = merged
+  }
+  return out
 }
 
 function byId<T extends { id: string }>(lists: T[][]): Record<string, T> {
@@ -205,7 +280,8 @@ function byId<T extends { id: string }>(lists: T[][]): Record<string, T> {
 
 /**
  * 依序疊加世界包：後面的包以 id 覆蓋前面的同名條目、地點與角色。
- * meta、setting、start、calendar、dayParts、scanDepth 取最後一個 base 包的值（沒有 base 包時取第一個包）。
+ * meta、setting、start（含開局的模組初始值 start.modules）、calendar、dayParts、scanDepth 取最後一個 base 包的值（沒有 base 包時取第一個包）。
+ * 模組資料（modules）是所有包依序合併（mergeModuleData，從 {} 開始；ADR 0030）。
  */
 export function mergePacks(packs: WorldPack[]): World {
   if (!packs.length) throw new Error('至少需要一個世界包')
@@ -222,6 +298,7 @@ export function mergePacks(packs: WorldPack[]): World {
     ...(base.calendar ? { calendar: base.calendar } : {}),
     ...(base.dayParts ? { dayParts: base.dayParts } : {}),
     scanDepth: base.scanDepth ?? DEFAULT_SCAN_DEPTH,
+    modules: packs.reduce<ModuleData>((acc, p) => mergeModuleData(acc, p.modules ?? {}), {}),
   }
 }
 

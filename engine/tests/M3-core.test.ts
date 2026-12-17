@@ -1,19 +1,18 @@
 // M3-core 的驗收測試（dev/work/M3-core.md、ADR 0030）：世界包的模組資料、貢獻點（ctx.gather）、面板（panels）、
 // 狀態欄的 panel / collapsed / note、介面指令的標籤進意圖解析、core.people 的人物檔案收集 personProfile。
-// 工單完成前會失敗（新的欄位與函式還不存在）；型別上用 any 存取新東西，讓 typecheck 照樣通過。
+// 寫在工單完成前，所以用 any 存取新東西（照原樣保留）。
 
 import { describe, expect, it } from 'vitest'
-import { KernelError } from '../../src/kernel/kernel'
-import type { GameModule } from '../../src/kernel/types'
-import { moduleCtx } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import * as fixtures from '../../src/testing/fixtures'
-import * as pack from '../../src/world/pack'
-import { exportWorldPack, mergePacks, sanitizeWorldPack } from '../../src/world/pack'
-import type { World } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在
-import { availablePanels, runStaged } from '../../src/pipeline/panels'
-import { dataPath, readJson, testSession } from '../helpers'
+import { KernelError } from '../src/kernel/kernel'
+import type { GameModule } from '../src/kernel/types'
+import { moduleCtx } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import * as fixtures from '../src/testing/fixtures'
+import * as pack from '../src/world/pack'
+import { exportWorldPack, mergePacks, sanitizeWorldPack } from '../src/world/pack'
+import type { World } from '../src/world/types'
+import { availablePanels, runStaged } from '../src/pipeline/panels'
+import { dataPath, readJson, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const NONE = '{"commands":[]}'

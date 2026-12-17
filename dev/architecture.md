@@ -104,48 +104,62 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 
 ## 4. 模組怎麼寫
 
-一個模組是一個 `GameModule` 物件（完整欄位見 `engine/src/kernel/types.ts`）。範例：
+一個模組是一個 `GameModule` 物件（完整欄位見 `engine/src/kernel/types.ts`）。範例（節錄自題材模組 `body`，完整規格見 `dev/work/M3-body.md`；M3-core 時 `body` 還沒寫，以工單為準）：
 
 ```typescript
 // engine/src/modules/common/body/index.ts
-import type { GameModule } from '../../../kernel'
+import type { GameModule, World } from '../../../kernel'
 
-interface BodyState { energy: number; stress: number; tags: string[] }
+export const BODY_ID = 'body'
+interface BodyState { stamina: number; stress: number; statuses: StatusTag[]; experiences: Experience[] }
+
+// 世界資料（world.modules.body）：檔位字、睡眠參數、狀態標籤範本……缺的欄位用預設（預設不寫世界觀名詞）。World 載入後不變，可以快取
+const cache = new WeakMap<World, BodyData>()
+const dataOf = (w: World) => cache.get(w) ?? (cache.set(w, parseBodyData(w.modules?.[BODY_ID])), cache.get(w)!)
 
 export const bodyModule: GameModule<BodyState> = {
-  id: 'body',
+  id: BODY_ID,
   name: '身體狀態',
   tier: 'common',
   chapter: '07 章',
   dependencies: ['core.time'],
-  initState: () => ({ energy: 80, stress: 20, tags: [] }),
+  // 開局的值在世界包的 start.modules.body；讀進來要夾值（不信任資料）
+  initState: (world) => startOf(world.start?.modules?.[BODY_ID]),
+  // 世界資料的問題（給人看的句子），Kernel.dataProblems 收集
+  checkData: (world) => bodyDataProblems(world.modules?.[BODY_ID]),
   events: {
     // 這個模組擁有的事件；狀態只在 reducer 裡改。只要 reducer 時直接寫函式
-    energy_changed: {
+    stamina_changed: {
       // payload 存「實際的變化量」（resolve 先夾好值），撤銷時反向才精確
       reduce(state, e) {
-        const st = state.modules.body as BodyState
-        st.energy += Number(e.payload.delta)
+        const st = state.modules[BODY_ID] as BodyState
+        st.stamina += Number(e.payload.delta)
       },
       summary: (e) => `精力 ${Number(e.payload.delta) > 0 ? '+' : ''}${e.payload.delta}`,  // 「本輪狀態變化」面板的一行
       icon: 'heart',
-      undo: (ctx, e) => void ctx.emit('energy_changed', { delta: -Number(e.payload.delta) }),
+      undo: (ctx, e) => void ctx.emit('stamina_changed', { delta: -Number(e.payload.delta) }),
     },
   },
   commands: [
-    // label：給人看的名稱，拒絕的理由寫成「休息：……」（ADR 0007）
-    { type: 'rest', tier: 1, label: '休息', description: '休息', params: {}, resolve(ctx, cmd, out) { /* ctx.emit(...)、out.facts.push(...) */ } },
-    // 一次變多少是故事上的判斷，寫在參數說明（提示詞）；程式只擋看不懂的數字、把精力夾在值域 0–100（ADR 0019、0021）
-    { type: 'modify_energy', tier: 2, label: '精力變化', description: '正文中精力明顯變化',
+    // label：給人看的名稱，拒絕的理由寫成「睡覺：……」（ADR 0007）；judged：花多久由引擎決定，萃取送來時用 recordAs 改成照正文記錄
+    { type: 'sleep', tier: 1, label: '睡覺', description: '睡覺', params: { hours: '睡幾小時（可省略）' }, judged: true,
+      recordAs: (cmd) => ({ ...cmd, type: 'record_sleep' }), resolve(ctx, cmd, out) { /* ctx.gather('staminaRecovery', 時數)、ctx.emit(...)、out.facts.push(...) */ } },
+    // 一次變多少是故事上的判斷，寫在參數說明（提示詞）；程式只擋看不懂的數字、把精力夾在值域 0–上限（ADR 0019、0021）
+    { type: 'modify_stamina', tier: 2, label: '精力變化', description: '正文中精力明顯變化',
       params: { delta: '變化量（正數恢復、負數消耗，照正文的程度估計，一般一次在 ±30 以內）' },
       validate: (ctx, cmd) => (Number.isFinite(Number(cmd.params.delta)) ? { ok: true } : { ok: false, severity: 'reject', reason: '數值無效' }),
-      resolve(ctx, cmd) { /* 精力夾在 0–100，事件記實際的變化量 */ ctx.emit('energy_changed', { delta: Number(cmd.params.delta) }) } },
+      resolve(ctx, cmd) { /* 精力夾在 0–上限，事件記實際的變化量 */ } },
   ],
-  ticks: [{ id: 'drain', interval: 'hour', run(ctx, span) { /* 依時間扣精力 */ } }],
-  prompt: [{ id: 'body', title: '身體', placement: 'state', render: (ctx) => `精力 …` }],
-  extraction: [{ id: 'body', text: '主角明顯變累或恢復精神時，用 modify_energy 記下' }],
-  status: [{ id: 'body', title: '身體', icon: 'heart', render: (ctx) => [{ label: '精力', kind: 'meter', value: 80, max: 100 }] }],
-  queries: { energy: (ctx) => ctx.slice<BodyState>('body')?.energy },
+  ticks: [{ id: 'body.expire', interval: 'on_time_advance', run(ctx, span, out) { /* 到期的狀態標籤 */ } }],
+  prompt: [{ id: 'body.state', title: '身體', placement: 'state', render: (ctx) => `精力 62/100（尚可）｜壓力 45（緊繃）` }],
+  extraction: [{ id: 'body', text: '主角明顯變累或恢復精神時，用 modify_stamina 記下' }],
+  // 狀態欄：note 是數值條旁的檔位字；panel 是點群組標題打開的面板；collapsed 預設摺疊
+  status: [{ id: 'body', title: '身體', icon: 'heart', render: (ctx) => [{ label: '精力', kind: 'meter', value: 62, max: 100, note: '尚可' }] }],
+  // 面板（ADR 0030）：人物對話框裡主角的一頁；按鈕只能送開放給介面的指令，灰掉的理由由引擎試算
+  panels: [{ id: 'body.person', title: '身體與經歷', scope: 'person', when: (ctx, subject) => subject === 'pc', render: (ctx) => [/* 節與列 */] }],
+  // 貢獻點（ADR 0030）：外觀由衣櫃收集；這裡只照形狀 { text } 回傳，不 import 衣櫃
+  contributes: { appearance: (ctx) => ({ text: '宿醉：眼睛浮腫' }) },
+  queries: { stamina: (ctx) => ({ value: ctx.slice<BodyState>(BODY_ID)?.stamina, max: 100 }) },
 }
 ```
 
@@ -157,7 +171,7 @@ export const bodyModule: GameModule<BodyState> = {
    - **結構檢查**（`validate`、一般的驗證規則）：所有來源都跑。格式、對象存在、數值夾在欄位本身的值域、時間不溢位（`isGameTime`）。回傳 `reject` / `clamp`（附 `fixed`）/ `ask_player`。
    - **合理性檢查**（`plausibility`、驗證規則標 `plausibility: true`）：只在寫正文之前跑（意圖解析、介面），萃取略過。門禁、時段、到不到得了、精力夠不夠上班這類世界的規則寫在這裡（引擎的判定，不是限制 AI 的輸出）。
    - **判定類的行動**（`judged: true`）：結果在寫正文之前由引擎決定（擲骰、花多久）。萃取不能用；萃取送來時用 `recordAs` 改成照正文記錄的指令（例：`move` → `arrive`、`wait` → `advance_time`），沒有 `recordAs` 就拒絕。
-   - **AI 輸出的限制寫在提示詞，不寫成程式**（使用者 2026-12-16，ADR 0019）：意圖解析與萃取都一樣。程式只做結構檢查——格式與型別、對象存在、年齡 ≥ 18、數字溢位（`GAME_TIME_MAX`）、資料的一致（時間不倒退、同一個名字不同時指兩個人、同一件事不重複記）——不設故事上的數量、範圍、長度上限。數值夾在欄位本身的值域內（精力 0–100）是結構；一次變化的幅度（一次最多 ±30）、合理的長短（一次最多等 12 小時）是故事上的判斷。要 AI 少寫、寫短、寫在範圍內，寫進提示詞（預設提示詞組的規則、指令的參數說明、萃取各段的說明）。新加程式上的限制時，ADR 要寫明它屬於哪一種結構檢查。本節開頭範例的 `modify_energy` 就是這樣寫：一次變多少寫在參數說明，程式只把精力夾在值域。文字欄位的長度上限（`EntityField.text` 的 `max`、`EntityKind.nameMax`）是擋失控輸出的安全網，寫寬一點（預期長度的數倍）；寫短的要求寫在提示詞（ADR 0021）。
+   - **AI 輸出的限制寫在提示詞，不寫成程式**（使用者 2026-12-16，ADR 0019）：意圖解析與萃取都一樣。程式只做結構檢查——格式與型別、對象存在、年齡 ≥ 18、數字溢位（`GAME_TIME_MAX`）、資料的一致（時間不倒退、同一個名字不同時指兩個人、同一件事不重複記）——不設故事上的數量、範圍、長度上限。數值夾在欄位本身的值域內（精力 0–100）是結構；一次變化的幅度（一次最多 ±30）、合理的長短（一次最多等 12 小時）是故事上的判斷。要 AI 少寫、寫短、寫在範圍內，寫進提示詞（預設提示詞組的規則、指令的參數說明、萃取各段的說明）。新加程式上的限制時，ADR 要寫明它屬於哪一種結構檢查。本節開頭範例的 `modify_stamina` 就是這樣寫：一次變多少寫在參數說明，程式只把精力夾在值域。文字欄位的長度上限（`EntityField.text` 的 `max`、`EntityKind.nameMax`）是擋失控輸出的安全網，寫寬一點（預期長度的數倍）；寫短的要求寫在提示詞（ADR 0021）。
    - `reason` 是給人看的句子（會進正文的 prompt 與變化面板），不寫指令 id、來源名稱、英文欄位名。
    - 和年齡有關的理由只用正面寫法（「要 18 歲以上」），不寫反面字眼（16 章 §1.2、INV-9）。`checkAge(...).reason` 已經是正面寫法，可以直接當拒絕理由。
    - `resolve` 進行到一半才被拒絕（萃取的指令擲骰、`SceneError`）時，kernel 退回這個指令已經造成的一切，只留下被拒絕的一行（ADR 0016、INV-29）。
@@ -179,6 +193,9 @@ export const bodyModule: GameModule<BodyState> = {
 14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
 15. **kernel 要用的能力**（ADR 0017）：kernel 與管線自己要用的東西（目前只有地點的定義 `locationDef`、人物的名稱 `personLabel`）由模組在 `services` 提供，kernel 不寫死模組名稱。一項能力最多一個提供者；目前由核心模組 `core.space`、`core.people` 提供。題材與世界觀模組通常用不到；模組之間仍用查詢、訂閱、後續指令。
 16. **記憶掛點與重要度**（ADR 0010、0022）：`memory: [{ id, tasks?, query?, collect?, filter? }]`。`collect` 回傳 `MemoryItem`（id 穩定、文字寫入後不變、大小在寫入時控制好；`importance` 1–5、`time`、`entities`、`location`、`covers` / `coveredBy`、模組自己的 `reasons`）；`query` 補充回想線索（例：行事曆把快到的行程標題加進 `focus`）；`filter` 在載入前過濾或改寫任何模組的候選（知情過濾、知識解鎖），不分任務。三個都只讀（不能擲骰、送後續指令）。打分、排序、裝填由核心做，模組不自己排。涉及合約、改造、首次經歷、身分曝光的事件在 `EventDef` 寫 `importance: 4`（紀要重要度的下限，02 §2.2.1）。範例：`energyFixture` 的 `memory` 與 `contract_signed`。
+17. **世界包的模組資料**（ADR 0030）：題材模組的資料表（物品目錄、衣櫃部位、生活檔次、狀態標籤範本……）放在世界包的 `modules.<模組 id>`，開局的值（開局的錢、衣服、關係）放在 `start.modules.<模組 id>`；模組從 `ctx.world.modules?.[id]`、`initState(world)` 的 `world.start?.modules?.[id]` 讀，格式自己定、自己解析（框架只確認值是 JSON 物件）。資料缺的欄位用模組的預設，**預設不寫世界觀名詞**（第 8 點）；讀進來的值做結構檢查與夾值（不信任資料）。`checkData(world)` 回傳資料的問題（給人看的句子），`Kernel.dataProblems(world)` 收集（冒煙測試要求每一套世界觀都是空的）。`World` 載入後不變，可以用 `WeakMap<World, 解析好的資料>` 快取。模組的測試自己帶資料（`testSession(..., { world: (w) => ({ ...w, modules: {...}, start: { ...w.start, modules: {...} } }) })`），不依賴魔都迷途的資料。合併規則見 §24。
+18. **貢獻點**（ADR 0030）：一件事由好幾個不認識彼此的模組一起決定時（外觀、精力恢復、籌碼、人物檔案的一行、物品的附註），**收集者**定義點的名稱、參數與值的形狀（寫在自己的檔頭與 §24 的表），用 `ctx.gather(點, ...參數)` 收集（依模組順序、丟掉 null / undefined）；**貢獻者**寫 `contributes: { 點: (ctx, ...參數) => 值 }`，照形狀回傳，不 import 收集者的型別。貢獻是唯讀的（不能擲骰、送後續指令、進出場景）。收集者對形狀不對的值要容忍（略過，不丟錯）。依賴因此反過來：之後的模組（住處、秘密、妝容、塞壬）只要寫 `contributes`，不用回頭改收集者。模組之間要「現在算一個值」用貢獻點；要「別的模組的狀態」用 `ctx.query`；要「發生了什麼之後做什麼」用訂閱。
+19. **面板**（ADR 0030）：模組自己的畫面（帳務、衣櫃、關係頁、經歷時間軸；之後的手機 App）寫 `panels: [{ id, title, icon?, order?, scope?, toolbar?, when?, render }]`，`render` 回傳分節、列（文字、數值條、標籤、淡色、強調）與按鈕；介面用一個通用元件畫，不為模組寫元件。`scope: 'person'` 是人物對話框裡的一頁（`subject` 是 `'pc'` 或人物 id）。按鈕只能送開放給介面的指令（否則 `Kernel.panels` 丟 `KernelError`）；規則寫在指令（`validate`、`plausibility`），灰掉的理由由引擎試算（和地點動作同一個，INV-26、INV-44）；要先問玩家一個值的按鈕寫 `ask`（不試算）。**按鈕不立刻跑一輪，排進下一輪**（`runStaged`；介面的小標籤，可以取消）。狀態欄的群組可以寫 `panel`（點標題打開，要是 game 的面板）、`collapsed`（預設摺疊），數值條可以寫 `note`（檔位字）。範例：`engine/src/testing/fixtures.ts` 的 `panelFixture`。
 
 ## 5. 換一套世界觀
 
@@ -257,9 +274,9 @@ record_written { record }
 
 | 掛點 | 用途 | 設計書 |
 |---|---|---|
-| 介面面板（uiPanels） | 手機 App、模組自己的對話框 | 01 §6、11 |
+| 手機 App（11 章） | App 圖示、通知角標；App 的畫面用面板（§24）描述，`PanelDef` 之後可能再加 `badge` | 11 |
 
-已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）；記憶掛點（§16，M2-retrieval）。店家、組織、職業由各自的模組登記實體種類。
+已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）；記憶掛點（§16，M2-retrieval）；世界包的模組資料、貢獻點、面板（§24，M3-core；01 §6 的 uiPanels）。店家、組織、職業由各自的模組登記實體種類。
 
 ## 10. L3 實體的建立與辨識（M1-entities）
 
@@ -595,3 +612,61 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 - 一章之內（預算與提示詞組不變），相鄰兩輪的正文 user 到最後一個斷點的前段是下一輪的前綴（INV-42）。章節產生後的下一輪兩層都換；窗讓出的那一輪只有第一層命中。
 - 重疊（ADR 0034 §5）：章節產生後的下一輪，正文模型看得到章節最後 3 輪的原文加上一輪（最新一輪不壓縮），一章之內最多 18 輪。重疊的輪次同時被章節摘要涵蓋：它們的紀要被那幾輪的正文蓋掉（`turn:n`，裝填時最近正文先於其餘記憶），回想線索指到也是 covered、不重複送；窗讓出時重疊的輪次也可以讓掉，讓掉之後那幾輪的紀要回到「被章節涵蓋、線索指到才是候選」。
 - 介面的 OpenAI 相容路徑要改用 `openAIUserContent` 才有 user 的斷點（工單 `dev/work/M2-cache-ui.md`）；Anthropic 路徑已經用 `anthropicUserContent`，不必改。
+
+## 24. M3 新掛點：世界包的模組資料、貢獻點、面板（ADR 0030，M3-core）
+
+使用者決定（2026-12-17）：`dev/work/M3-overview.md` §8 的 D1–D17 全部照建議。
+
+### 世界包的模組資料
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `ModuleData`、`WorldPack.modules`、`StartDef.modules`、`World.modules` | `world/types.ts` | 模組 id → JSON 物件。`World.modules` 載入後一定有（沒有時 `{}`），型別保留可選 |
+| `sanitizeWorldPack` | `world/pack.ts` | 每個值要是 JSON 物件才保留（JSON 深拷貝）；不是的丟掉並記問題（`where`：`modules.<id>`、`start.modules.<id>`；整個 `modules` 不是物件時 `modules`）。內容不檢查（格式是模組的事） |
+| `mergeModuleData(a, b)` | `world/pack.ts` | 回傳新物件、不改輸入。b 的每個模組：a 沒有 → b 的；都有 → 逐鍵：兩邊都是「元素都有字串 `id` 的陣列」（空陣列也算）→ 依 `id` 合併（a 的順序，同 id 由 b 的整筆取代，新的接在後面）；兩邊都是物件 → 淺合併；其他 → b 的 |
+| `mergePacks` | `world/pack.ts` | `modules`＝**所有包**依序合併（從 `{}` 開始）；`start`（含 `start.modules`）照舊取最後一個 base 包的 |
+| `GameModule.checkData`、`Kernel.dataProblems(world)` | `kernel/types.ts`、`kernel/kernel.ts` | `{ module, problem }[]`，依模組順序；空白的略過。冒煙測試要求每一套世界觀都是空的 |
+
+### 貢獻點
+
+`ctx.gather<T>(點, ...參數) → { module, value }[]`：依模組順序、丟掉 null / undefined、在唯讀範圍執行（判定中呼叫也一樣，結束後回到判定）。點的名稱只出現在收集它的模組；kernel 不認得任何一個點。
+
+| 點 | 收集者 | 參數 | 值的形狀 | 貢獻者（M3） | 之後 |
+|---|---|---|---|---|---|
+| `personProfile` | `core.people`（`PERSON_PROFILE_POINT`、`profileLines`） | `npcId` | `string`：人物檔案的一行，接在第一行（名字、年齡、描述）之後、人物事實之前 | `relations` | `social`（她知道你的什麼） |
+| `appearance` | `wardrobe` | — | `{ text: string; hidden?: boolean }` | `body`（可見標籤的樣子） | `appearance`（妝容）、塞壬的記號 |
+| `staminaRecovery` | `body` | `hours` | `{ factor?: number; delta?: number; why: string }` | `economy`（飲食檔次） | 住處品質 |
+| `leverage` | `relations` | `npcId` | `{ value: number; why: string }` | `economy`（欠這個人的錢） | `social`（秘密、證據） |
+| `itemStatus` | `inventory` | `itemId` | `{ text: string; hideInCarried?: boolean }` | `wardrobe`（穿著中） | 設備欄、`social`（證據） |
+
+`personProfile` 已經在 `core.people` 收集（M3-core）；其他四個點由收集者的工單實作。收集者對形狀不對的值略過、不丟錯。
+
+### 面板與排進下一輪
+
+```
+模組的 panels ──Kernel.panels(ctx, scope, subject)──→ PanelView[]（每個按鈕：指令存在且開放給介面，否則 KernelError；
+                                                       場景模式不開放 → 灰掉；沒有 ask → dryRun 試算；有 ask → 不試算）
+介面 availablePanels(s, scope?, subject?) → 畫面；按按鈕 → 小標籤（StagedCommand { label, command }，可以取消）
+送出 runStaged(s, input, staged)：
+  沒有排程              → runTurn(s, input)
+  有排程、沒有輸入      → runTurn(s, 標籤用「；」接起來, { commands（帶 label）, intent: false })   ← 不做意圖解析
+  有排程、也有輸入      → runTurn(s, input, { commands（帶 label） })                          ← 意圖解析看得到「玩家這一輪已經用介面做的事」
+  介面指令依排程的順序先判定，再判定意圖解析的指令；兩個都空丟錯
+```
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `PanelDef`、`PanelSection`、`PanelRow`、`PanelButtonDef`；`PanelView`、`PanelSectionView`、`PanelRowView`、`PanelButtonView` | `kernel/types.ts` | 面板 id 全遊戲唯一（建立 kernel 時檢查）；`scope: 'person'` 的 `toolbar` 一律 false；`order` 預設 100，同 order 照登記順序；`render` 回傳空的不列；節與列是複本 |
+| `Kernel.panels`、`Kernel.commandLabel` | `kernel/kernel.ts` | 灰掉的理由和送出時被拒絕的理由相同：`rejectionText(type, disabled)` 就是送出時被拒絕的那一行（INV-44） |
+| `availablePanels`、`runStaged`、`StagedCommand`、`STAGED_JOINER` | `pipeline/panels.ts`（`index.ts` 匯出） | 給介面的入口 |
+| `CommandInput.label`、`turn_started.labels` | `pipeline/turn.ts` | 有任何介面指令帶 label 時記 `labels`（和 `commands` 同順序；沒有 label 的用指令的名稱）；重新判定照樣帶回 |
+| `stagedSection`、`STAGED_TITLE`、`intentPrompt(…, staged)`、`parseIntent(…, staged)` | `pipeline/intent.ts` | 意圖解析的狀態區多一段「玩家這一輪已經用介面做的事」：每件一行「- 〈標籤〉」＋「這些已經排好、會先執行；不要再為這些事產生指令。」回答確認卡的（`answer`）不列。放在狀態區（快取斷點之後，ADR 0034 的前段不變） |
+| `StatusItem.note`、`StatusGroup.panel`、`StatusGroup.collapsed`、`StatusGroupView` | `kernel/types.ts` | `Kernel.status` 有值才寫；`panel` 要是已載入的 game 面板（建立 kernel 時檢查） |
+| `panelFixture`（`ALL_FIXTURE_MODULES`） | `testing/fixtures.ts` | 測試用：硬幣、筆記；遊戲面板（工具列、數值條、灰掉的按鈕、`ask`、收起的節）、人物頁、狀態欄（`panel`、`collapsed`、`note`） |
+
+### 萃取記錄引起的後續指令
+
+佇列裡的後續指令判定時，連鎖的起點（`Queued.root`，原本用來決定後續的重大決定要不要問玩家）是 `extraction` → 略過合理性（指令的 `plausibility` 與 `plausibility: true` 的驗證規則），和萃取自己的指令一樣只做結構檢查。萃取的事件引起的訂閱送的後續指令也算。來源檢查、`validate`、其他驗證規則、擲骰的規則（後續指令照舊可以擲骰）、重大決定（起點不是玩家就拒絕）都不變。介面、意圖解析、tick（含萃取推進時間之後的 tick：起點是系統）、導演引起的照舊檢查合理性。
+
+- 新的不變式：INV-43（貢獻點與面板唯讀）、INV-44（面板按鈕灰掉的理由）、INV-45（題材模組的資料在世界包）；各模組的不變式（M3-INV-1～5、9）預留 INV-46～51，由各模組的工單寫測試。
+- 測試：`tests/M3-core.test.ts`（驗收）、`tests/M3-core-hooks.test.ts`（邊界）、冒煙（`dataProblems`、場景模式中灰掉的面板按鈕、`runStaged`）。

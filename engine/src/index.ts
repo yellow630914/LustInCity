@@ -43,6 +43,7 @@ export * from './pipeline/turn'
 export * from './pipeline/timeline'
 export * from './pipeline/changes'
 export * from './pipeline/actions'
+export * from './pipeline/panels'
 
 export * from './kernel/types'
 export { Kernel, KernelError, SceneError, emptyResolution, KERNEL_MODULE_ID, NARRATIVE_LABEL, SUBSCRIPTION_DEPTH_MAX, UNDO_PREFIX } from './kernel/kernel'

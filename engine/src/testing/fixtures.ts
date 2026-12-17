@@ -3,7 +3,8 @@
 // 寫新模組時可以照抄：事件定義（摘要、圖示、撤銷）、L1 / L2 指令、驗證與值域的夾值、主角的重大決定（confirm）與拒絕的後果、
 // 判定類的行動（judged：擲骰，萃取不能用）、亂數（擲骰的結果寫進事件 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢、
 // 地點動作的按鈕（actions，ADR 0013）、記憶掛點與事件的重要度下限（memory、EventDef.importance，ADR 0010）。
-// 另外兩個不在 FIXTURE_MODULES 的範例：事件訂閱與後續指令（scheduleFixture，ADR 0012）、場景模式（sceneFixture，ADR 0014）。
+// 另外三個不在 FIXTURE_MODULES 的範例：事件訂閱與後續指令（scheduleFixture，ADR 0012）、場景模式（sceneFixture，ADR 0014）、
+// 面板與狀態欄的面板入口、摺疊、檔位字（panelFixture，ADR 0030）。
 
 import type { GameModule, ModuleContext } from '../kernel'
 import { dayNumberOf, dayStart } from '../kernel'
@@ -426,8 +427,150 @@ function latestNpc(ctx: ModuleContext): string | undefined {
   return [...list].sort((a, b) => (b.lastSeenTurn ?? -1) - (a.lastSeenTurn ?? -1))[0]?.id
 }
 
-/** 全部的測試模組（介面的測試模式要測按鈕、場景模式、訂閱時載入） */
-export const ALL_FIXTURE_MODULES: GameModule[] = [energyFixture, scheduleFixture, sceneFixture]
+// ---- 面板（ADR 0030）：之後的帳務、衣櫃、關係頁、經歷時間軸、手機 App 照這個寫 ----
+
+export interface PanelFixtureState {
+  coins: number
+  notes: string[]
+}
+
+export const PANEL_FIXTURE_ID = 'test.panel'
+/** 數值條的上限 */
+export const PANEL_COINS_MAX = 10
+
+const panelOf = (state: { modules: Record<string, unknown> }) => state.modules[PANEL_FIXTURE_ID] as PanelFixtureState
+const coinsOf = (ctx: ModuleContext) => ctx.slice<PanelFixtureState>(PANEL_FIXTURE_ID)!.coins
+/** 事件摘要與判定的事實共用同一句 */
+const spentText = (n: number) => `花掉 ${n} 枚硬幣`
+const noteText = (text: string) => `記下：${text}`
+
+/**
+ * 測試用的面板模組（介面的 e2e 用 fixtures: 'all' 載入；dev/work/M3-panels-ui.md）。示範：
+ * - 面板（panels）：遊戲的面板（工具列的入口、分節、數值條、按鈕、要先問玩家一個值的按鈕、收起的節、淡色的列）與人物頁（scope person）；
+ * - 按鈕灰掉的理由由引擎用指令的驗證試算（「花掉 99 枚」：硬幣不夠），和真的送出時被拒絕的一行相同（INV-26）；
+ * - 狀態欄的群組打開面板（panel）、預設摺疊（collapsed）、數值條旁的字（note）。
+ * 不在 FIXTURE_MODULES 裡（介面的測試模式預設不載入）。
+ */
+export const panelFixture: GameModule<PanelFixtureState> = {
+  id: PANEL_FIXTURE_ID,
+  name: '面板（測試）',
+  tier: 'common',
+  initState: () => ({ coins: 5, notes: [] }),
+  events: {
+    /** { amount } */
+    coins_spent: {
+      reduce: (state, e) => void (panelOf(state).coins -= Number(e.payload.amount)),
+      summary: (e) => spentText(Number(e.payload.amount)),
+      icon: 'clipboard',
+    },
+    /** { text } */
+    note_added: {
+      reduce: (state, e) => void panelOf(state).notes.push(String(e.payload.text)),
+      summary: (e) => noteText(String(e.payload.text)),
+      icon: 'notes',
+    },
+  },
+  commands: [
+    {
+      type: 'test_spend',
+      tier: 1,
+      label: '花硬幣',
+      description: '花掉幾枚測試用的硬幣',
+      params: { amount: '幾枚（正整數）' },
+      // 硬幣不會是負的：欄位的值域，所有來源都檢查（結構）。按鈕灰掉的理由也是這一句
+      validate(ctx, cmd) {
+        const n = Number(cmd.params.amount)
+        if (!Number.isInteger(n) || n < 1) return { ok: false, severity: 'reject', reason: '數量無效' }
+        const have = coinsOf(ctx)
+        if (n > have) return { ok: false, severity: 'reject', reason: `硬幣不夠（只有 ${have} 枚）` }
+        return { ok: true }
+      },
+      resolve(ctx, cmd, out) {
+        const n = Number(cmd.params.amount)
+        ctx.emit('coins_spent', { amount: n })
+        out.facts.push(spentText(n))
+      },
+    },
+    {
+      type: 'test_note',
+      tier: 1,
+      label: '記一筆',
+      description: '記下一件事',
+      params: { text: '要記的事' },
+      validate: (_ctx, cmd) => (typeof cmd.params.text === 'string' && cmd.params.text.trim() ? { ok: true } : { ok: false, severity: 'reject', reason: '沒有內容' }),
+      resolve(ctx, cmd, out) {
+        const text = String(cmd.params.text).trim()
+        ctx.emit('note_added', { text })
+        out.facts.push(noteText(text))
+      },
+    },
+  ],
+  panels: [
+    {
+      id: 'test.panel.main',
+      title: '測試面板',
+      icon: 'clipboard',
+      order: 50,
+      toolbar: true,
+      render(ctx) {
+        const st = ctx.slice<PanelFixtureState>(PANEL_FIXTURE_ID)!
+        return [
+          { id: 'coins', title: '硬幣', rows: [{ id: 'coins', label: '硬幣', kind: 'meter', value: st.coins, max: PANEL_COINS_MAX }] },
+          {
+            id: 'acts',
+            title: '動作',
+            rows: [
+              { id: 'spend1', text: '花一枚', buttons: [{ label: '花掉 1 枚', command: 'test_spend', params: { amount: 1 } }] },
+              // 不寫能不能按：引擎用 test_spend 的驗證試算，硬幣不夠時灰掉
+              { id: 'spend99', text: '花很多', buttons: [{ label: '花掉 99 枚', command: 'test_spend', params: { amount: 99 } }] },
+              {
+                id: 'note',
+                text: '記一筆',
+                // 要先問玩家一個值：介面把輸入填進 params.text；參數還沒有，引擎不試算
+                buttons: [{ label: '記一筆', command: 'test_note', ask: { param: 'text', label: '要記什麼', kind: 'text', placeholder: '例：買牛奶' } }],
+              },
+            ],
+          },
+          {
+            id: 'notes',
+            title: '記下的',
+            collapsed: true,
+            rows: st.notes.length ? st.notes.map((text, i) => ({ id: `n${i}`, text })) : [{ id: 'none', text: '還沒有', muted: true }],
+          },
+        ]
+      },
+    },
+    {
+      // 人物對話框裡的一頁：subject 是 'pc'（主角）或人物 id
+      id: 'test.panel.person',
+      title: '測試人物頁',
+      scope: 'person',
+      render(ctx, subject) {
+        if (!subject) return null
+        const name = subject === 'pc' ? ctx.state.protagonist.name : (ctx.query<string>('core.people.label', subject) ?? ctx.state.npcs[subject]?.name ?? ctx.world.characters[subject]?.name ?? subject)
+        return [{ id: 'who', rows: [{ id: 'who', label: '對象', text: name }] }]
+      },
+    },
+  ],
+  status: [
+    {
+      id: PANEL_FIXTURE_ID,
+      title: '測試面板',
+      icon: 'clipboard',
+      order: 90,
+      // 點群組標題打開面板；預設摺疊；數值條旁的字（檔位）
+      panel: 'test.panel.main',
+      collapsed: true,
+      render: (ctx) => {
+        const coins = coinsOf(ctx)
+        return [{ label: '硬幣', kind: 'meter', value: coins, max: PANEL_COINS_MAX, note: coins >= 3 ? '夠用' : '不多了' }]
+      },
+    },
+  ],
+}
+
+/** 全部的測試模組（介面的測試模式要測按鈕、場景模式、訂閱、面板時載入） */
+export const ALL_FIXTURE_MODULES: GameModule[] = [energyFixture, scheduleFixture, sceneFixture, panelFixture]
 
 // ---- L3 實體（ADR 0009）：之後的店家、組織……照這個寫 ----
 

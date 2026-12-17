@@ -2,7 +2,6 @@
 // 工單完成前會失敗（模組還沒登錄、資料還沒寫）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-// @ts-ignore 工單完成前還不存在
 import { availablePanels } from '../../src/pipeline/panels'
 import { moduleCtx, type Session } from '../../src/pipeline/session'
 import { runTurn, type CommandInput, type TurnResult } from '../../src/pipeline/turn'
@@ -77,7 +76,7 @@ describe('M3 生活基盤（魔都迷途）', () => {
     expect(q(s, 'economy.bills').map((b: any) => b.name)).toContain('房租')
     expect(any(s.state.modules.body).stress).toBeGreaterThan(stress0)
     expect(statusGroup(s, 'economy').items.some((i: any) => i.label === '逾期')).toBe(true)
-    const finance = availablePanels(s).find((p: any) => p.id === 'economy.finance')
+    const finance = any(availablePanels(s).find((p: any) => p.id === 'economy.finance'))
     const pay = finance.sections.find((x: any) => x.title === '逾期帳單').rows[0].buttons[0]
     expect(pay.label).toBe('付清')
     expect(pay.disabled).toContain('錢不夠')

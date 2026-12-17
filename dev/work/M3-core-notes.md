@@ -1,0 +1,38 @@
+# M3-core 完成後給下游工單的注意事項
+
+> 由 M3-core 的架構師整理（2026-12-17）。下游工單（body、economy、inventory、relations、wardrobe、panels-ui、wiring）開工前先讀。和工單衝突時以這份與 `dev/architecture.md` §24 為準。
+
+## 共通
+- 冒煙測試第 2 步要求每套內建世界觀的 `kernel.dataProblems(world)` 為空。`checkData` **只回報格式錯的資料**；缺資料用模組自己的預設值，免得 wiring 與 life-data 之間冒煙變紅。
+- 面板按鈕送的指令必須開放給 ui，否則 `availablePanels` 會丟 KernelError；這在呼叫 `availablePanels` 時才檢查，模組測試要實際呼叫一次。
+- 貢獻函式、面板的 `title`、`when`、`render` 在唯讀範圍執行：不能擲骰、不能 dispatch、不能進出場景。收集貢獻的一方遇到形狀不對的值要略過、不丟錯。
+- 萃取引起的後續指令略過 `plausibility`（含 `plausibility: true` 的規則），`validate` 照樣執行。「不在身邊」「不在隨身容器」這類檢查寫在 `plausibility`，不能寫在 `validate`。
+- 新不變式預留編號：economy INV-46、51；body 與 relations INV-47；wardrobe INV-48、49；inventory INV-50。完成時補測試、把那一列從「待實作」移到主表，測試名稱用這些編號。
+- 模組之間不直接 import；只經由指令、事件、`ctx.gather` 貢獻點、查詢。
+
+## body
+- `ctx.gather('staminaRecovery', hours)` 收集精力恢復的貢獻；外觀標籤用 `contributes.appearance` 交出；狀態欄數值條用 `note` 顯示檔位。
+- 開局值在 `initState` 從 `world.start?.modules?.[id]` 讀。
+- `body.person` 是 `scope:'person'` 的面板，subject 為 `'pc'` 時才有內容。architecture §4 的範例照 body 寫，可照抄結構。
+
+## economy
+- 貢獻 `leverage`（給 relations）與 `staminaRecovery`（給 body，生活檔次倍率）。
+- 狀態欄群組 `panel:'economy.finance'` 必須指向自己有的 game 面板，否則建立 kernel 時丟錯。
+- 要玩家填金額的按鈕（`ask`）不預先試算，參數不對時送出那一輪才被拒絕。
+
+## inventory
+- `gather('itemStatus', itemId)` 收集物品狀態（wardrobe 會貢獻「穿著中」）；面板 `inventory.items`。
+- 萃取引起的搬移是後續指令，不做合理性檢查（見共通最後一點）。
+
+## relations
+- 貢獻 `personProfile(npcId)`，值必須是**單行字串**，出現在人物檔案標題之後；空白或非字串會被略過。
+- `gather('leverage', npcId)` 收集籌碼；`relations.person` 是 person 面板；群組可 `collapsed: true` 不設 panel。
+
+## panels-ui
+- 從 `@engine/pipeline/panels` 用 `availablePanels(s, scope, subject)`、`runStaged(s, input, staged)`、`StagedCommand`。
+- `kernel.status` 回傳 `StatusGroupView[]`：`panel`、`collapsed` 只在有設定時出現，`collapsed` 只會是 true。
+- `PanelButtonView.disabled` 是理由字串，顯示用 `rejectionText(type, disabled)`（和送出被拒時同一行）。
+- 場景模式中面板按鈕是灰掉，不是藏起來（地點動作是藏起來）。
+- 排程的指令依序判定，但每個按鈕的 `disabled` 用「現在」的狀態算；介面要顯示這一輪結果裡的拒絕訊息。
+- 沒有輸入、只按按鈕時不做意圖解析，這一輪的行動是按鈕標籤用「；」接起來。
+- e2e 可用 `panelFixture`（`fixtures:'all'`）：群組 `test.panel` 預設收合，點開打開 `test.panel.main`；「花掉 99 枚」一定是灰的；「記一筆」要填字（ask）；人物頁 `test.panel.person`。

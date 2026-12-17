@@ -7,6 +7,7 @@
 // → 事件訂閱與後續指令（ADR 0012）、地點動作的按鈕（ADR 0013）、場景模式（ADR 0014）
 // → 新人物缺年齡照 18 歲建立（可撤銷）、同名另建檔並提示（不能撤銷）（ADR 0015）
 // → 整理記憶：章節摘要（M2-chapter，ADR 0010、0023）；M2 記憶：知識關鍵字、人物筆記整理、回想線索（ADR 0010、0022、0024）。
+// → M3 掛點（ADR 0030）：模組的世界資料沒有問題（checkData）；面板的按鈕在場景模式中灰掉、排進下一輪（runStaged）。
 
 import { describe, expect, it } from 'vitest'
 import { AiRouter, defaultAiConfig } from '../../src/ai/router'
@@ -24,6 +25,7 @@ import { loadWorld } from '../../src/world/load'
 import { WORLDS } from '../../src/worlds'
 import { ALL_FIXTURE_MODULES, ENERGY_FIXTURE_ID, FIXTURE_MODULES, SCHEDULE_FIXTURE_ID, type EnergyFixtureState } from '../../src/testing/fixtures'
 import { availableActions, runAction } from '../../src/pipeline/actions'
+import { availablePanels, runStaged } from '../../src/pipeline/panels'
 import type { GameState } from '../../src/core/state'
 
 const core = (st: GameState) => ({ turn: st.turn, time: st.time, locationId: st.locationId, facts: st.facts, npcs: st.npcs, records: st.records, narrative: st.narrative, pending: st.pending, scene: st.scene, seed: st.seed, modules: st.modules })
@@ -45,8 +47,9 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
         }, 'anthropic')
         return new AiRouter(defaultAiConfig(), [fake])
       }
-      // 2. 開局
+      // 2. 開局；模組的世界資料沒有問題（ADR 0030）
       const s = createSession({ world, prompts: defaultPromptSet(), ai: ai(), modules: def.modules, state: newGameFromWorld(world) })
+      expect(s.kernel.dataProblems(world)).toEqual([])
       const base = structuredClone(s.state) // 開局狀態（含模組狀態），重播的起點
       const t0 = s.state.time
       // 3. 三輪（第二輪移動）
@@ -209,7 +212,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
     })
 
-    it(`${def.name}（${def.id}）：事件訂閱、地點動作的按鈕、場景模式`, async () => {
+    it(`${def.name}（${def.id}）：事件訂閱、地點動作的按鈕、場景模式、面板`, async () => {
       const { world } = loadWorld(def.packs)
       const fake = createFakeProvider({
         intent: '{"commands":[]}',
@@ -234,12 +237,21 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       await runAction(s, 'test.start_date')
       expect(sceneOf(s)?.label).toBe('約會')
       expect(availableActions(s).map((a) => a.id)).toEqual(['test.hold_hands', 'end_scene'])
+      // 面板（ADR 0030）：模式中不開放的指令，按鈕照樣列出但灰掉（理由和送出時被拒絕的相同）
+      const spend = () => availablePanels(s).find((p) => p.id === 'test.panel.main')!.sections.flatMap((x) => x.rows.flatMap((r) => r.buttons ?? [])).find((b) => b.label === '花掉 1 枚')!
+      expect(spend().disabled).toBe('約會中不能這樣做')
       const r2 = await runTurn(s, '聊聊天')
       expect(r2.brief.sceneMode).toBe('test_date')
       expect(r2.prompts.narration.user).toContain('約會的第 1 回合')
       await runAction(s, 'end_scene')
       expect(sceneOf(s)).toBeNull()
-      // 21. 存讀檔後重播一致（訂閱不重跑、模式只經由事件改變）
+      // 21. 面板的按鈕排進下一輪（ADR 0030）：沒有打字時不做意圖解析，按鈕的標籤當這一輪的行動
+      expect(spend().disabled).toBeUndefined()
+      const n1 = intents()
+      const r3 = await runStaged(s, '', [{ label: spend().label, command: spend().command }])
+      expect(intents()).toBe(n1)
+      expect(r3.brief.facts).toContain('花掉 1 枚硬幣')
+      // 22. 存讀檔後重播一致（訂閱不重跑、模式只經由事件改變）
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules, ...roundTrip(saveGame(s)) })
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
     })
@@ -292,13 +304,13 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       const chapters = (st: GameState) => (st.modules[MEMORY_ID] as MemoryState).chapters
       const stages: string[] = []
       for (let i = 0; i < 6; i++) await runTurn(s, '在家休息', { onStage: (x) => stages.push(x) })
-      // 22. 第 6 輪最後整理記憶，記下第 1–5 輪的一章（AI 的輸出在事件 payload）
+      // 23. 第 6 輪最後整理記憶，記下第 1–5 輪的一章（AI 的輸出在事件 payload）
       expect(stages.at(-1)).toBe('memory')
       expect(chapters(s.state)).toMatchObject([{ id: 'ch1', fromTurn: 1, toTurn: 5, text: '主角過了平靜的一週。' }])
-      // 23. 下一輪的正文記憶帶著這一章（最近的章節一律帶入）
+      // 24. 下一輪的正文記憶帶著這一章（最近的章節一律帶入）
       const r7 = await runTurn(s, '出門走走')
       expect(r7.prompts.narration.pack.memory[0]!.id).toBe('ch:ch1')
-      // 24. 存讀檔後章節還在；重播一致、不呼叫 AI
+      // 25. 存讀檔後章節還在；重播一致、不呼叫 AI
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules: def.modules, ...roundTrip(saveGame(s)) })
       expect(chapters(s2.state)).toEqual(chapters(s.state))
       const calls = fake.calls.length
@@ -328,19 +340,19 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       }, 'anthropic')
       const s = createSession({ world, prompts: defaultPromptSet(), ai: new AiRouter(defaultAiConfig(), [fake]), modules: def.modules, state: newGameFromWorld(world) })
       const base = structuredClone(s.state)
-      // 25. 世界知識片段：用關鍵字觸發，只送相關的片段（M2-knowledge，ADR 0010）
+      // 26. 世界知識片段：用關鍵字觸發，只送相關的片段（M2-knowledge，ADR 0010）
       await runTurn(s, '第一輪')
       who = Object.values(s.state.npcs).find((n) => n.name === '林夏')!.id
       const rk = await runTurn(s, kid ? `我想聊聊${kid}` : '隨便聊')
       if (kn) expect(rk.prompts.narration.pack.memory.map((u) => u.id)).toContain(`kn:${kn.id}#0`)
-      // 26. 人物筆記超過 12 條觸發整理（M2-entity，ADR 0024）：整理後的事實帶 supersededBy
+      // 27. 人物筆記超過 12 條觸發整理（M2-entity，ADR 0024）：整理後的事實帶 supersededBy
       for (let i = 0; i < 13; i++) await runTurn(s, '聊工作')
       expect(s.state.events.some((e) => e.type === 'npc_facts_merged')).toBe(true)
-      // 27. 回想線索（第 30 輪）：意圖解析給的線索進檢索的理由（M2-retrieval，ADR 0022）
+      // 28. 回想線索（第 30 輪）：意圖解析給的線索進檢索的理由（M2-retrieval，ADR 0022）
       while (s.state.turn < 29) await runTurn(s, '過一天')
       const r30 = await runTurn(s, '還記得那件事嗎')
       expect(r30.brief.recall).toEqual(['那件事'])
-      // 28. 存讀檔、重播一致（記憶整理與知識都不重呼叫 AI）
+      // 29. 存讀檔、重播一致（記憶整理與知識都不重呼叫 AI）
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules: def.modules, ...roundTrip(saveGame(s)) })
       const calls = fake.calls.length
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))

@@ -29,6 +29,12 @@
 // 退回它已經造成的一切（狀態、事件與序號、事實、排進佇列的訂閱與後續指令），只留下 command_rejected。
 //
 // kernel 要用的模組能力（ADR 0017）：地點的定義、人物的名稱由模組以 GameModule.services 提供；kernel 不寫死模組 id 與查詢名稱。
+//
+// M3 的掛點（ADR 0030）：
+// - 世界資料的檢查：GameModule.checkData → Kernel.dataProblems。
+// - 貢獻點：GameModule.contributes，ModuleContext.gather 依模組順序收集（唯讀）。kernel 不認得任何一個點。
+// - 面板：GameModule.panels，Kernel.panels 算好每個按鈕灰掉的理由（和地點動作同一個試算，INV-26）；狀態欄的群組可以指向面板。
+// - 萃取記錄引起的後續指令也是記錄：連鎖的起點是萃取時，後續指令略過合理性（只做結構檢查）。
 
 import type { GameState } from '../core/state'
 import { makeRng, rngUnit, seedFromText, type Rng } from '../core/rng'
@@ -46,6 +52,8 @@ import type {
   ChangeLine,
   CommandHandler,
   ConfirmationDraft,
+  Contribution,
+  ContributionFn,
   EntityKind,
   EntityRef,
   EventDef,
@@ -53,6 +61,12 @@ import type {
   GameModule,
   MemoryHook,
   ModuleContext,
+  PanelButtonView,
+  PanelDef,
+  PanelRow,
+  PanelRowView,
+  PanelSectionView,
+  PanelView,
   PromptFragment,
   QueryFn,
   Resolution,
@@ -61,7 +75,7 @@ import type {
   EventSubscription,
   KernelServices,
   StatusGroup,
-  StatusItem,
+  StatusGroupView,
   TickHandler,
   TimeSpan,
   ValidationRule,
@@ -205,6 +219,10 @@ export class Kernel {
   private modes = new Map<string, { module: string; def: SceneModeDef }>()
   /** 模組提供給 kernel 的能力（ADR 0017）：能力名稱 → 提供的模組與函式 */
   private provided = new Map<keyof KernelServices, { module: string; fn: unknown }>()
+  /** 貢獻點（ADR 0030）：點的名稱 → 依模組順序的貢獻 */
+  private contribs = new Map<string, { module: string; fn: ContributionFn }[]>()
+  /** 面板（ADR 0030），依登記順序 */
+  private panelDefs: { module: string; def: PanelDef }[] = []
   private cause: Cause | null = null
   /** 現在在做什麼（ADR 0005、0012、0014） */
   private phase: Phase = 'read'
@@ -267,6 +285,15 @@ export class Kernel {
         if (prev) throw new KernelError(`能力「${name}」同時由「${prev.module}」與「${m.id}」提供`)
         this.provided.set(name, { module: m.id, fn })
       }
+      for (const [point, fn] of Object.entries(m.contributes ?? {})) {
+        if (typeof fn !== 'function') throw new KernelError(`模組「${m.id}」的貢獻點「${point}」不是函式`)
+        this.contribs.set(point, [...(this.contribs.get(point) ?? []), { module: m.id, fn }])
+      }
+      for (const def of m.panels ?? []) {
+        const prev = this.panelDefs.find((p) => p.def.id === def.id)
+        if (prev) throw new KernelError(`面板「${def.id}」同時屬於「${prev.module}」與「${m.id}」`)
+        this.panelDefs.push({ module: m.id, def })
+      }
       this.hints.push(...(m.extraction ?? []))
       this.groups.push(...(m.status ?? []))
       for (const k of m.entities ?? []) {
@@ -284,6 +311,13 @@ export class Kernel {
       const h = this.command(def.command)
       if (!h) throw new KernelError(`動作「${def.id}」（${module}）送的指令「${def.command}」沒有載入`)
       if (!this.sourcesOf(h).includes('ui')) throw new KernelError(`動作「${def.id}」（${module}）送的指令「${def.command}」不開放給介面`)
+    }
+    // 狀態欄的群組打開的面板要存在、而且是遊戲的面板（ADR 0030）
+    for (const g of this.groups) {
+      if (g.panel === undefined) continue
+      const p = this.panelDefs.find((x) => x.def.id === g.panel)
+      if (!p) throw new KernelError(`狀態欄「${g.id}」打開的面板「${g.panel}」沒有載入`)
+      if ((p.def.scope ?? 'game') !== 'game') throw new KernelError(`狀態欄「${g.id}」打開的面板「${g.panel}」不是遊戲的面板`)
     }
   }
 
@@ -500,7 +534,25 @@ export class Kernel {
         return fn ? (k.scoped('read', () => fn(k.ctx(s), ...args)) as T) : undefined
       },
       has: (id) => k.has(id),
+      gather: <T>(point: string, ...args: unknown[]) => k.gather<T>(s, point, args),
     }
+  }
+
+  /**
+   * 收集一個貢獻點（ModuleContext.gather，ADR 0030）：依模組順序，丟掉 null / undefined；在唯讀範圍執行，
+   * 結束後回到原本的 phase。貢獻丟出的錯誤照樣往外丟（寫錯程式）
+   */
+  private gather<T>(s: Scope, point: string, args: unknown[]): Contribution<T>[] {
+    const list = this.contribs.get(point)
+    if (!list?.length) return []
+    return this.scoped('read', () => {
+      const out: Contribution<T>[] = []
+      for (const { module, fn } of list) {
+        const value = fn(this.ctx(s), ...args)
+        if (value !== null && value !== undefined) out.push({ module, value: value as T })
+      }
+      return out
+    })
   }
 
   // ---- 指令 ----
@@ -587,7 +639,9 @@ export class Kernel {
     const isConfirmed = confirmed?.cmd === incoming
     // 萃取：記錄正文已經寫出的結果，只做結構檢查、不擲骰（ADR 0007）
     const recording = raw.source === 'extraction'
-    const checked = this.check(ctx, d, raw, recording)
+    // 萃取記錄引起的後續指令也是記錄（ADR 0030）：連鎖的起點是萃取時略過合理性；擲骰、重大決定照後續指令的規則
+    const relaxed = recording || (raw.parentCommandId !== undefined && this.chain === 'extraction')
+    const checked = this.check(ctx, d, raw, relaxed)
     if (!checked.ok) {
       this.reject(ctx, checked.cmd, rejection(d, checked.reason), out)
       return
@@ -646,6 +700,7 @@ export class Kernel {
 
   /**
    * 驗證一個指令（ADR 0007）：結構檢查（validate）→ 合理性（plausibility，萃取略過）→ 驗證規則（萃取略過合理性規則）。
+   * recording：萃取的指令、萃取記錄引起的後續指令（ADR 0030）——略過合理性。
    * clamp 改用夾好的指令往下驗；ask_player 記成重大決定；reject 停下。只讀，不能擲骰。
    * 真的送出（runOne）與按鈕的試算（dryRun）共用，所以灰掉的理由和送出時被拒絕的理由一定相同（INV-26）
    */
@@ -845,6 +900,79 @@ export class Kernel {
   rejectionText(type: string, reason: string): string {
     const d = this.command(type)
     return d ? rejection(d, reason) : reason
+  }
+
+  /** 指令給人看的名稱（label，沒有時 description；遊戲裡沒有的指令是「這個行動」）：不出現指令 id（INV-21） */
+  commandLabel(type: string): string {
+    return labelOf(this.command(type))
+  }
+
+  // ---- 面板（ADR 0030） ----
+
+  /**
+   * 目前要顯示的面板：篩 scope（預設 game）與 when，render 回傳空的不列；依 order、再依登記順序排。只讀。
+   * 每個按鈕：指令不存在或不開放給介面 → KernelError（寫錯程式）；場景模式不開放這個指令 → 灰掉，理由和送出時相同；
+   * 沒有 ask 的用和地點動作同一個試算（dryRun）填 disabled（INV-26）；有 ask 的不試算（參數還沒有）
+   */
+  panels(ctx: ModuleContext, scope: 'game' | 'person' = 'game', subject?: string): PanelView[] {
+    return this.scoped('read', () => {
+      const out: PanelView[] = []
+      for (const { module, def } of this.panelDefs) {
+        if ((def.scope ?? 'game') !== scope) continue
+        if (def.when && !def.when(ctx, subject)) continue
+        const sections = def.render(ctx, subject)
+        if (!sections?.length) continue
+        const title = typeof def.title === 'function' ? def.title(ctx, subject) : def.title
+        out.push({
+          id: def.id,
+          module,
+          title,
+          ...(def.icon ? { icon: def.icon } : {}),
+          order: def.order ?? 100,
+          scope,
+          toolbar: scope === 'game' && !!def.toolbar,
+          sections: sections.map((sec): PanelSectionView => {
+            const { rows, ...rest } = sec
+            return { ...structuredClone(rest), rows: rows.map((row) => this.panelRow(ctx, def.id, module, row)) }
+          }),
+        })
+      }
+      // sort 是穩定的：同一個 order 照登記順序
+      return out.sort((a, b) => a.order - b.order)
+    })
+  }
+
+  private panelRow(ctx: ModuleContext, panelId: string, module: string, row: PanelRow): PanelRowView {
+    const { buttons, ...rest } = row
+    const view: PanelRowView = structuredClone(rest)
+    if (buttons?.length)
+      view.buttons = buttons.map((b, i): PanelButtonView => {
+        const h = this.command(b.command)
+        if (!h) throw new KernelError(`面板「${panelId}」（${module}）的按鈕「${b.label}」送的指令「${b.command}」沒有載入`)
+        if (!this.sourcesOf(h).includes('ui')) throw new KernelError(`面板「${panelId}」（${module}）的按鈕「${b.label}」送的指令「${b.command}」不開放給介面`)
+        const params = structuredClone(b.params ?? {})
+        // 送出時的順序：場景模式的限制 → 驗證（runOne）；灰掉的理由照同樣的順序，和送出時被拒絕的理由相同
+        const sceneWhy = this.sceneBlock(h, 'ui', ctx.state.scene ?? undefined)
+        const cmd: Command = { id: `panel:${panelId}:${row.id}:${i}`, type: b.command, params, source: 'ui', tier: h.tier }
+        const disabled = sceneWhy ?? (b.ask ? null : this.dryRun(ctx, h, cmd))
+        return {
+          label: b.label,
+          command: { type: b.command, params: structuredClone(params) },
+          ...(b.ask ? { ask: { ...b.ask } } : {}),
+          ...(b.hint ? { hint: b.hint } : {}),
+          ...(disabled ? { disabled } : {}),
+        }
+      })
+    return view
+  }
+
+  // ---- 世界資料（ADR 0030） ----
+
+  /** 所有模組回報的世界資料問題（依模組順序）：GameModule.checkData。只讀 world */
+  dataProblems(world: World): { module: string; problem: string }[] {
+    const out: { module: string; problem: string }[] = []
+    for (const m of this.modules) for (const problem of m.checkData?.(world) ?? []) if (typeof problem === 'string' && problem.trim()) out.push({ module: m.id, problem })
+    return out
   }
 
   // ---- kernel 要用的模組能力（ADR 0017） ----
@@ -1065,11 +1193,13 @@ export class Kernel {
     return this.scoped('read', fn)
   }
 
-  status(ctx: ModuleContext): { id: string; title: string; icon?: string; items: StatusItem[] }[] {
-    const out: { id: string; title: string; icon?: string; items: StatusItem[] }[] = []
+  /** 狀態欄（03 章）：render 回傳空的群組不列；panel、collapsed 有值才寫（ADR 0030）。只讀 */
+  status(ctx: ModuleContext): StatusGroupView[] {
+    const out: StatusGroupView[] = []
     for (const g of this.groups) {
       const items = this.scoped('read', () => g.render(ctx))
-      if (items && items.length) out.push({ id: g.id, title: g.title, ...(g.icon ? { icon: g.icon } : {}), items })
+      if (items && items.length)
+        out.push({ id: g.id, title: g.title, ...(g.icon ? { icon: g.icon } : {}), ...(g.panel ? { panel: g.panel } : {}), ...(g.collapsed ? { collapsed: true } : {}), items })
     }
     return out
   }

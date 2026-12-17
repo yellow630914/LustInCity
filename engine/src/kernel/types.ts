@@ -6,7 +6,8 @@
 // - world：世界觀專屬模組。在 engine/src/worlds/<世界>/modules。
 //
 // 模組之間不直接 import：要別的模組的資料，用 ctx.query；要回應別的模組的變化，用事件訂閱（subscribe）與 tick；
-// 要別的模組做事，送後續指令（ctx.dispatch，走同一條匯流排與驗證；ADR 0012）。
+// 要別的模組做事，送後續指令（ctx.dispatch，走同一條匯流排與驗證；ADR 0012）；
+// 一件事由好幾個不認識彼此的模組一起決定（外觀、精力恢復、籌碼、人物檔案的一行），用貢獻點（contributes / ctx.gather；ADR 0030）。
 
 import type { GameState } from '../core/state'
 import type { Rng } from '../core/rng'
@@ -49,8 +50,17 @@ export interface ModuleContext {
    *   合理性、驗證規則），來源一律是 system。kernel 填上 parentCommandId 與 by（送出的模組 id）。
    * - 後續指令是主角的重大決定時：這一串是玩家自己的操作或話（介面、意圖解析）引起的 → 先問玩家（確認請求）；
    *   否則拒絕（系統可以施壓，不能替玩家決定）。
+   * - 萃取記錄引起的後續指令也是記錄：這一串的起點是萃取時，後續指令略過合理性（指令的 plausibility 與 plausibility: true 的驗證規則），
+   *   和萃取自己的指令一樣只做結構檢查（ADR 0030）。例：萃取記「她穿上了留在家裡的風衣」→ 衣櫃送「搬到隨身」→ 物品的「不在身邊」不擋。
+   *   來源檢查、validate、其他驗證規則、擲骰的規則、重大決定的處理照舊；介面、意圖解析、tick、導演引起的後續指令照舊檢查合理性。
    */
   dispatch(type: string, params?: Record<string, unknown>): void
+  /**
+   * 收集一個貢獻點的值（ADR 0030）：依模組的載入順序呼叫每個模組的 contributes[point](ctx, ...args)，
+   * 回傳 null / undefined 的不列。在唯讀範圍執行（不能擲骰、送後續指令、進出場景，和狀態欄、prompt 片段一樣）；判定中呼叫也一樣，結束後回到原本的狀態。
+   * 點的名稱、參數與值的形狀由收集它的模組定義（寫在收集者的檔頭與 dev/architecture.md 的貢獻點表）；收集者對形狀不對的值要容忍（略過，不丟錯）
+   */
+  gather<T = unknown>(point: string, ...args: unknown[]): Contribution<T>[]
   /** 場景模式（01 章 §7、ADR 0014）：目前的模式、進入與結束 */
   readonly scene: SceneControl
 }
@@ -462,6 +472,8 @@ export interface StatusItem {
   tags?: string[]
   /** 滑鼠移上去的說明 */
   hint?: string
+  /** 數值條旁的字（03 章 §2 bands，例：精力的檔位「疲憊」）；由模組算好，介面照寫 */
+  note?: string
 }
 
 export interface StatusGroup {
@@ -471,8 +483,147 @@ export interface StatusGroup {
   order?: number
   /** 圖示的鍵（介面的 GameIcon 名稱） */
   icon?: string
+  /** 點群組標題打開的面板 id（scope 是 game 的面板；建立 kernel 時檢查存在，ADR 0030） */
+  panel?: string
+  /** 預設摺疊（03 章 §7「▸ 人際」；03 章 §2 collapsedByDefault）。玩家展開後的狀態由介面記 */
+  collapsed?: boolean
   /** 回傳 null 或空陣列時不顯示 */
   render(ctx: ModuleContext): StatusItem[] | null
+}
+
+/** Kernel.status 給介面的一組（panel、collapsed 有值才寫） */
+export interface StatusGroupView {
+  id: string
+  title: string
+  icon?: string
+  panel?: string
+  collapsed?: boolean
+  items: StatusItem[]
+}
+
+// ---- 貢獻點（ADR 0030） ----
+
+/**
+ * 一個模組對某個貢獻點的貢獻：(ctx, ...收集者給的參數) → 值；不貢獻時回傳 null / undefined。唯讀（不能擲骰、送後續指令、進出場景）。
+ * 參數與值的形狀照收集者的文件（dev/architecture.md 的貢獻點表）；模組之間不 import 型別
+ */
+export type ContributionFn = (ctx: ModuleContext, ...args: any[]) => unknown
+
+/** ctx.gather 收集到的一份：哪個模組、值 */
+export interface Contribution<T = unknown> {
+  module: string
+  value: T
+}
+
+// ---- 面板（01 章 §6 uiPanels、11 章 §2；ADR 0030） ----
+
+/**
+ * 面板上的一個按鈕：送一個開放給介面的指令（L1、sources 含 ui）。按下去不立刻跑一輪，排進下一輪（介面的小標籤，可以取消；
+ * pipeline/panels.ts 的 runStaged）。規則寫在指令（validate、plausibility），灰掉的理由由引擎試算（和地點動作同一套，INV-26）
+ */
+export interface PanelButtonDef {
+  /** 按鈕上的字；排進下一輪時也是小標籤的字（有 ask 時介面寫成「〈按鈕〉：〈值〉」） */
+  label: string
+  /** 開放給介面（sources 含 ui）的指令 type；不是時 Kernel.panels 丟 KernelError（寫錯程式） */
+  command: string
+  params?: Record<string, unknown>
+  /** 按下去要先問玩家一個值（例：還多少錢、套裝叫什麼）；介面填進 params[param]（kind number 時轉成數字）。有 ask 的按鈕不試算（參數還沒有） */
+  ask?: { param: string; label: string; kind?: 'text' | 'number'; placeholder?: string }
+  /** 說明（滑鼠移上去、長按） */
+  hint?: string
+}
+
+/** 面板的一列 */
+export interface PanelRow {
+  /** 節內唯一 */
+  id: string
+  label?: string
+  text?: string
+  /** 第二行小字 */
+  sub?: string
+  /** text（預設）：文字；meter：數值條（value、min、max）；tags：標籤 */
+  kind?: 'text' | 'meter' | 'tags'
+  value?: number
+  /** 數值條的下限（預設 0；好感這類 −100–100 的寫 -100） */
+  min?: number
+  max?: number
+  tags?: string[]
+  /** 淡色（例：不在身邊的衣物） */
+  muted?: boolean
+  /** 強調（warn：逾期、不夠；good：剛好、達標） */
+  emphasis?: 'warn' | 'good'
+  buttons?: PanelButtonDef[]
+}
+
+/** 面板的一節 */
+export interface PanelSection {
+  /** 面板內唯一 */
+  id: string
+  title?: string
+  /** 節標題旁的小字 */
+  note?: string
+  /** 預設收起 */
+  collapsed?: boolean
+  rows: PanelRow[]
+}
+
+/**
+ * 模組自己的畫面（帳務、衣櫃、關係頁、經歷時間軸；之後的手機 App）：只是資料描述，介面用一個通用元件畫。
+ * 規則（哪些列、哪些按鈕、能不能按）都在引擎；介面不為特定模組寫元件
+ */
+export interface PanelDef {
+  /** 全遊戲唯一，慣例「模組 id.名稱」 */
+  id: string
+  title: string | ((ctx: ModuleContext, subject?: string) => string)
+  /** 介面 GameIcon 的名稱 */
+  icon?: string
+  /** 小的在前；預設 100 */
+  order?: number
+  /**
+   * game（預設）：遊戲的面板（工具列、狀態欄的群組打開）；person：人物對話框裡的一頁，subject 是 'pc'（主角）或人物 id
+   */
+  scope?: 'game' | 'person'
+  /** game 面板：在介面的工具列放一個入口 */
+  toolbar?: boolean
+  /** 顯示條件（唯讀）；省略時一律顯示 */
+  when?(ctx: ModuleContext, subject?: string): boolean
+  /** 內容（唯讀：不能擲骰、送後續指令、進出場景）；回傳 null 或空陣列時不顯示 */
+  render(ctx: ModuleContext, subject?: string): PanelSection[] | null
+}
+
+/** 介面拿到的按鈕（Kernel.panels 整理好） */
+export interface PanelButtonView {
+  label: string
+  /** 按下去排進下一輪的指令（runStaged 的 StagedCommand.command）；params 是複本 */
+  command: { type: string; params: Record<string, unknown> }
+  ask?: PanelButtonDef['ask']
+  hint?: string
+  /**
+   * 有值時灰掉，這是理由（不含行動名稱）。和真的送出這個指令時被拒絕的理由相同；
+   * 被拒絕的那一行是 Kernel.rejectionText(command.type, disabled)（「指令的名稱：理由」，INV-26）。有 ask 的按鈕不試算
+   */
+  disabled?: string
+}
+
+export interface PanelRowView extends Omit<PanelRow, 'buttons'> {
+  buttons?: PanelButtonView[]
+}
+
+export interface PanelSectionView extends Omit<PanelSection, 'rows'> {
+  rows: PanelRowView[]
+}
+
+/** 介面拿到的一個面板（Kernel.panels、pipeline 的 availablePanels） */
+export interface PanelView {
+  id: string
+  /** 登錄它的模組 */
+  module: string
+  title: string
+  icon?: string
+  order: number
+  scope: 'game' | 'person'
+  toolbar: boolean
+  sections: PanelSectionView[]
 }
 
 // ---- 事件 ----
@@ -647,8 +798,17 @@ export interface GameModule<S = unknown> {
   chapter?: string
   /** 依賴的其他模組 id；載入順序依此排序，缺少時 kernel 拒絕建立 */
   dependencies?: string[]
-  /** 開新局（或讀到沒有這個模組狀態的舊存檔）時建立 state.modules[id] */
+  /**
+   * 開新局（或讀到沒有這個模組狀態的舊存檔）時建立 state.modules[id]。
+   * 開局的值從 world.start?.modules?.[自己的 id] 讀（世界包的 start.modules，ADR 0030）：資料缺的欄位用模組的預設，
+   * 讀進來的值要做結構檢查與夾值（不信任資料）
+   */
   initState?(world: World, state: GameState): S
+  /**
+   * 世界資料的問題（ADR 0030）：world.modules?.[自己的 id] 與 world.start?.modules?.[自己的 id] 的格式問題，
+   * 給人看的句子（例：「物品目錄的 white_shirt 沒有名稱」）。只讀 world；Kernel.dataProblems 收集
+   */
+  checkData?(world: World): string[]
   /** 這個模組擁有的事件型別（reducer，或含摘要與撤銷的完整定義）；一個事件型別只能有一個擁有者 */
   events?: Record<string, EventReducer | EventDef>
   commands?: CommandHandler[]
@@ -671,6 +831,13 @@ export interface GameModule<S = unknown> {
   services?: Partial<KernelServices>
   /** 記憶掛點（02 章 §3、ADR 0010）：提供要讓 AI 想起的候選、補充回想線索、過濾 */
   memory?: MemoryHook[]
+  /**
+   * 貢獻點（ADR 0030）：點的名稱 → 這個模組的貢獻。點由收集它的模組定義（名稱、參數、值的形狀；ctx.gather）；唯讀。
+   * 例：relations 貢獻 personProfile（core.people 收集）、economy 貢獻 leverage（relations 收集）
+   */
+  contributes?: Record<string, ContributionFn>
+  /** 模組自己的畫面（ADR 0030）；面板 id 全遊戲唯一 */
+  panels?: PanelDef[]
 }
 
 /** 一套世界觀：內建的世界包資料 + 要載入的題材模組與世界觀模組（核心模組一律載入）。 */

@@ -67,9 +67,23 @@ export function pendingSection(s: Session, answered: readonly string[] = []): Pr
   }
 }
 
-export function intentPrompt(s: Session, input: string, scanText: string, answered: readonly string[] = []): ComposedPrompt {
+/** 「玩家這一輪已經用介面做的事」的標題（ADR 0030） */
+export const STAGED_TITLE = '玩家這一輪已經用介面做的事'
+
+/**
+ * 玩家這一輪已經用介面做的事（面板按鈕排進下一輪的指令、地點按鈕；回答確認卡的不列；ADR 0030）：
+ * 它們會先判定，意圖解析不要再為這些事產生指令。沒有時回傳 null
+ */
+export function stagedSection(labels: readonly string[]): PromptSection | null {
+  const list = labels.map((x) => x.trim()).filter(Boolean)
+  if (!list.length) return null
+  return { id: 'staged', title: STAGED_TITLE, text: [...list.map((x) => `- ${x}`), '這些已經排好、會先執行；不要再為這些事產生指令。'].join('\n') }
+}
+
+/** staged：玩家這一輪已經用介面做的事（介面指令的標籤，不含回答確認卡；ADR 0030） */
+export function intentPrompt(s: Session, input: string, scanText: string, answered: readonly string[] = [], staged: readonly string[] = []): ComposedPrompt {
   // 可前往、所有地點這類資訊由模組的 prompt 片段提供（tasks 含 intent）
-  const pending = pendingSection(s, answered)
+  const extra = [pendingSection(s, answered), stagedSection(staged)].filter((x): x is PromptSection => !!x)
   return buildPrompt(s, {
     task: 'intent',
     scanText,
@@ -78,12 +92,13 @@ export function intentPrompt(s: Session, input: string, scanText: string, answer
     recentMax: INTENT_RECENT,
     // 可用指令只隨場景模式變：放在 user 開頭的快取前段（ADR 0034）
     lead: [{ id: 'commands', title: '可用指令', text: s.kernel.describe('intent', { scene: s.state.scene }) }],
-    ...(pending ? { extraState: [pending] } : {}),
+    ...(extra.length ? { extraState: extra } : {}),
     input: [{ id: 'input', title: '玩家輸入', text: input }],
   })
 }
 
 /**
+ * staged：玩家這一輪已經用介面做的事（介面指令的標籤，ADR 0030），列給意圖解析看；它照樣送了同樣的指令時不特別處理（會照常判定）。
  * answered：玩家這一輪已經在確認卡上回答的請求 id。不列給意圖解析；意圖解析仍然回答它們、或又送了同一種行動時略過（不算拒絕）：
  * 卡上的回答就是玩家的決定，同一件事不再判定第二次（P-6：卡上確認了又被意圖解析送一次 → 「已經簽過了」；
  * 卡上拒絕了卻被意圖解析送一次 → 替玩家簽下）
@@ -94,8 +109,9 @@ export async function parseIntent(
   scanText: string,
   signal?: AbortSignal,
   answered: readonly string[] = [],
+  staged: readonly string[] = [],
 ): Promise<IntentResult> {
-  const prompt = intentPrompt(s, input, scanText, answered)
+  const prompt = intentPrompt(s, input, scanText, answered, staged)
   const res = await s.ai.chat('intent', prompt, { signal })
   const warnings: string[] = []
   const j = parseJsonLoose<{ commands?: unknown; summary?: unknown; recall?: unknown }>(res.text)
