@@ -1,5 +1,6 @@
 // 提示快取：以章節為界的最近正文、依穩定度重排、多層斷點、token 估算校正（ADR 0034；dev/bugs/2026-12-17-M2-WB-11.md）
-// - 最近正文的窗：只帶最後一章以後的輪次；窗只往後加，放不下時從最舊的一端一次讓出 RECENT_SLIDE_TURNS 段；
+// - 最近正文的窗：只帶最後一章的最後 RECENT_CHAPTER_OVERLAP 輪起的輪次（重疊，使用者決定）；窗只往後加，
+//   放不下時從最舊的一端一次讓出 RECENT_SLIDE_TURNS 段（重疊的輪次也可以讓掉）；
 //   窗的上限只用穩定的量算（狀態、輸入、記憶每輪變也不動）；窗的位置只看狀態（重生成、讀檔一樣）。
 // - user 的順序：開頭區塊 → 固定的任務說明 → 前情摘要（釘選的章節）→〔斷點〕→ 最近的正文 →〔斷點〕→ 記憶 → 狀態 → 輸入 → 結尾。
 // - userBlocks 最多兩個斷點；Anthropic 與 OpenAI 相容路徑的內容函式；estimateTokens 的校正。
@@ -9,8 +10,8 @@ import { anthropicUserContent } from '../src/ai/anthropic'
 import { cacheBlocks, USER_CACHE_MARKS_MAX } from '../src/ai/cache'
 import { openAIUserContent } from '../src/ai/openai'
 import type { ChatRequest, UserBlock } from '../src/ai/types'
-import { chaptersOf } from '../src/modules/core/memory'
-import { recentFloor } from '../src/pipeline/context'
+import { chaptersOf, MEMORY_ID } from '../src/modules/core/memory'
+import { RECENT_CHAPTER_OVERLAP, recentFloor } from '../src/pipeline/context'
 import { narrationPrompt } from '../src/pipeline/narrate'
 import type { Session } from '../src/pipeline/session'
 import { regenerateTurn, runTurn, type TurnResult } from '../src/pipeline/turn'
@@ -326,11 +327,15 @@ describe('長局模擬：章節為界的窗讓正文的前段每輪命中（ADR 
     // 第 31、46 輪最後產生章節：第 32、47 輪換前段（2 次），其餘 16 次命中
     expect(misses).toBe(2)
     expect(hits).toBe(16)
-    // 窗：只帶最後一章以後的輪次，最新一輪一定在
+    // 窗：只帶最後一章的最後 3 輪（重疊）起的輪次，最新一輪一定在
     const last = turns.at(-1)!.r.prompts.narration
-    expect(recentFloor(s)).toBe(45)
-    expect(recentTurns(last)).toEqual([46, 47])
+    expect(recentFloor(s)).toBe(45 - RECENT_CHAPTER_OVERLAP)
+    expect(recentTurns(last)).toEqual([43, 44, 45, 46, 47])
     expect(last.user).toContain(`【${PINNED_TITLE}】`)
+    // 章節產生後的下一輪（第 32、47 輪）：從章節的最後 3 輪帶起；一章之內最多 18 輪，預設預算放得下（不讓）
+    expect(recentTurns(turns[31]!.r.prompts.narration)).toEqual([28, 29, 30, 31])
+    expect(recentTurns(turns[46]!.r.prompts.narration)).toEqual([43, 44, 45, 46])
+    expect(recentTurns(turns[45]!.r.prompts.narration)).toEqual(Array.from({ length: 18 }, (_, i) => 28 + i))
     // 預算守得住
     for (const { r } of turns) expect(r.prompts.narration.pack.totalTokens).toBeLessThanOrEqual(60000)
   })
@@ -367,6 +372,14 @@ describe('長局模擬：章節為界的窗讓正文的前段每輪命中（ADR 
     // 有讓出，但不是每輪：18 輪裡最多幾次
     expect(slides).toBeGreaterThan(0)
     expect(slides).toBeLessThanOrEqual(4)
+    // 讓出時重疊的輪次也讓掉：這一輪之前最後一章涵蓋到第 k 輪（起點 k − 3），窗卻從 k 以後才開始
+    const overlapDropped = turns.filter(({ r }, i) => {
+      const k = 15 * (turns[i - 1]?.chapters ?? 0)
+      const p = r.prompts.narration
+      return k > 0 && p.pack.window!.dropped >= RECENT_CHAPTER_OVERLAP && recentTurns(p)[0]! > k
+    })
+    expect(overlapDropped.length).toBeGreaterThan(0)
+    for (const { r } of overlapDropped) expect(r.prompts.narration.pack.window!.dropped % RECENT_SLIDE_TURNS).toBe(0)
   })
 
   it('INV-42：窗的位置只看狀態：重生成正文、存讀檔之後，正文的 prompt 和原本一字不差', { timeout: 120_000 }, async () => {
@@ -384,19 +397,107 @@ describe('長局模擬：章節為界的窗讓正文的前段每輪命中（ADR 
     const b = narrationPrompt(loaded, '下一輪', brief, '下一輪')
     expect(b.user).toBe(a.user)
     expect(b.userBlocks).toEqual(a.userBlocks)
-    expect(recentFloor(loaded)).toBe(30)
+    expect(recentFloor(loaded)).toBe(30 - RECENT_CHAPTER_OVERLAP)
   })
 
-  it('章節產生之後：它涵蓋的輪次一次讓出，最近正文從下一輪開始（最新一輪不進章節，所以至少有上一輪）', async () => {
+  it('章節產生之後：它涵蓋的輪次除了最後 3 輪（重疊）一次讓出，之後只往後加', async () => {
     const { s } = longGame(undefined, 4)
-    const turns = await play(s, 17)
-    // 第 16 輪最後壓縮第 1–15 輪：第 17 輪的正文只帶第 16 輪
+    const turns = await play(s, 18)
+    // 第 16 輪最後壓縮第 1–15 輪：第 17 輪的正文帶第 13–16 輪（第 13–15 輪是重疊，同時也在章節摘要裡）
     expect(turns[15]!.r.prompts.narration.pack.recent).toHaveLength(15)
     const p17 = turns[16]!.r.prompts.narration
-    expect(recentTurns(p17)).toEqual([16])
+    expect(recentTurns(p17)).toEqual([13, 14, 15, 16])
     expect(p17.user).toContain(`【${PINNED_TITLE}】\n〈第 1–15 輪的摘要`)
-    // 被章節涵蓋的紀要不重複（只有線索明確指到時才回來）
+    // 被章節涵蓋的紀要不重複（只有線索明確指到時才回來）；重疊那幾輪的紀要被它們的正文蓋掉
     expect(p17.pack.memory.filter((u) => u.kind === 'record')).toEqual([])
+    // 一章之內只往後加：第 18 輪同一個起點、多一輪，上一輪的前段是前綴
+    const p18 = turns[17]!.r.prompts.narration
+    expect(recentTurns(p18)).toEqual([13, 14, 15, 16, 17])
+    expect(p18.user.startsWith(stablePrefix(p17.userBlocks)!)).toBe(true)
+  })
+})
+
+// ---------------------------------------------------------------------------------------------
+// 3b. 章節的重疊（使用者決定：最近正文保留章節的最後 3 輪）：回想不重複送同一筆紀要
+// ---------------------------------------------------------------------------------------------
+
+describe('章節的重疊：最近正文保留章節最後 RECENT_CHAPTER_OVERLAP 輪的原文（ADR 0034 §5）', () => {
+  /** 只有 chapters 的狀態 */
+  const withChapters = (...to: number[]) =>
+    any({ state: { modules: { [MEMORY_ID]: { chapters: to.map((n, i) => ({ id: `ch${i + 1}`, fromTurn: i ? to[i - 1]! + 1 : 1, toTurn: n })) } } } })
+
+  it('recentFloor＝最後一章的 toTurn − 3（不小於 0）；沒有章節時 0', () => {
+    expect(RECENT_CHAPTER_OVERLAP).toBe(3)
+    expect(recentFloor(withChapters())).toBe(0)
+    expect(recentFloor(withChapters(15))).toBe(12)
+    expect(recentFloor(withChapters(15, 30))).toBe(27)
+    // 很短的一章（跨週、至少 3 筆）：重疊可以落到上一章裡，照樣只看最後一章
+    expect(recentFloor(withChapters(15, 18))).toBe(15)
+    expect(recentFloor(withChapters(2))).toBe(0)
+  })
+
+  /** 有記號的紀要：第 5 輪（章節涵蓋、不在最近正文）、第 14 輪（章節涵蓋、在重疊裡）、第 19 輪（章節沒涵蓋、在最近正文裡） */
+  const MARK: Record<number, string> = {
+    5: '主角去便利店買了一把透明雨傘',
+    14: '主角在頂樓晾床單時遇到房東',
+    19: '主角在洗衣房撿到一隻珍珠耳環',
+  }
+  const CUE: Record<number, string> = { 5: '便利店買的透明雨傘', 14: '頂樓晾床單遇到房東', 19: '洗衣房撿到的珍珠耳環' }
+  function markedGame(cues: (turn: number) => number[]) {
+    let s!: Session
+    const t = testSession(
+      any({
+        intent: () => JSON.stringify({ commands: [], recall: cues(s.state.turn).map((n) => CUE[n]) }),
+        narration: () => BODY(s.state.turn),
+        extraction: () => JSON.stringify({ narrativeLine: MARK[s.state.turn] ?? `第${s.state.turn}輪和周以寧聊天`, characters: [{ id: 'roommate_zhou', role: 'present' }] }),
+        summarization: summarize,
+      }),
+    )
+    s = t.session
+    return s
+  }
+  type Item = { id: string; status: string }
+  const statusOf = (p: ComposedPrompt, id: string) => (any(p).recall.items as Item[]).find((x) => x.id === id)?.status
+  /** 同一筆紀要的文字在 user 裡出現幾次 */
+  const times = (p: ComposedPrompt, text: string) => p.user.split(text).length - 1
+
+  it('重疊的輪次：回想線索指到它的紀要時，被那一輪的正文蓋掉（covered），不重複送；章節涵蓋、不在正文裡的照常帶', { timeout: 60_000 }, async () => {
+    const s = markedGame((turn) => (turn === 17 ? [5, 14] : []))
+    const turns = await play(s, 17)
+    const p = turns[16]!.r.prompts.narration
+    expect(recentTurns(p)).toEqual([13, 14, 15, 16])
+    // 第 14 輪：章節涵蓋（只在線索指到時是候選）而且在重疊裡 → 被正文蓋掉
+    expect(statusOf(p, 'rec:rec14')).toBe('covered')
+    expect(p.pack.covered).toContain('rec:rec14')
+    expect(p.pack.memory.map((u) => u.id)).not.toContain('rec:rec14')
+    expect(times(p, MARK[14]!)).toBe(0)
+    // 第 5 輪：章節涵蓋、不在最近正文 → 線索指到時帶入，只一次
+    expect(statusOf(p, 'rec:rec5')).toBe('included')
+    expect(times(p, MARK[5]!)).toBe(1)
+    // 沒有線索的重疊輪次（第 13、15 輪）：不是候選
+    expect(statusOf(p, 'rec:rec13')).toBeUndefined()
+    expect(statusOf(p, 'rec:rec15')).toBeUndefined()
+  })
+
+  it('預算不夠、窗讓掉重疊的輪次時：那幾輪的紀要在線索指到時回來（只一次）；還在窗裡的照樣被正文蓋掉', { timeout: 60_000 }, async () => {
+    const s = markedGame((turn) => (turn === 22 ? [14, 19] : []))
+    const turns = await play(s, 21)
+    // 上限只放得下約 6 輪：第 22 輪可以載入第 13–21 輪（9 段）→ 讓出 5 段（第 13–17 輪，含重疊的 13–15）
+    // 上限＝(預算 − 穩定部分 − 章節) × 0.75：從上一輪的上限反推穩定部分與章節，把上限調成約 6.5 段
+    const last = turns.at(-1)!.r.prompts.narration
+    const fixed = s.ai.config.contextBudget - last.pack.window!.cap / RECENT_WINDOW_SHARE
+    s.ai.config.contextBudget = Math.floor(fixed + (estimateTokens(last.pack.recent.at(-1)!.text) * 6.5) / RECENT_WINDOW_SHARE)
+    const p = (await play(s, 1))[0]!.r.prompts.narration
+    expect(recentFloor(s)).toBe(12)
+    expect(p.pack.window!.dropped).toBe(RECENT_SLIDE_TURNS)
+    expect(recentTurns(p)).toEqual([18, 19, 20, 21])
+    // 第 14 輪：重疊被讓掉了，線索指到 → 紀要帶入，只一次
+    expect(statusOf(p, 'rec:rec14')).toBe('included')
+    expect(times(p, MARK[14]!)).toBe(1)
+    // 第 19 輪：還在窗裡 → 被正文蓋掉
+    expect(statusOf(p, 'rec:rec19')).toBe('covered')
+    expect(times(p, MARK[19]!)).toBe(0)
+    expect(p.pack.totalTokens).toBeLessThanOrEqual(s.ai.config.contextBudget)
   })
 })
 

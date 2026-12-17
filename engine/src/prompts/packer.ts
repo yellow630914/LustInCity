@@ -2,7 +2,7 @@
 // 保護類（directive / setting / state）完整載入；累積類（memory / recent）以「段」為單位裝到門檻為止，不截斷任何一段。
 // 裝填順序（ADR 0025）：最新一段正文 → 釘選的記憶（最近 3 章；不看門檻，只受硬上限）→ 其餘最近正文 → 記憶 → 最近正文回流。
 // 預算算進每一類的標題與段之間的分隔（PackPolicy.framing），整個 prompt 的估計不超過預算（探針 P-10）。
-// 最近正文的窗（PackPolicy.window，正文用；ADR 0034）：呼叫端只給章節還沒涵蓋的輪次；窗只往後加，放不下時從最舊的一端
+// 最近正文的窗（PackPolicy.window，正文用；ADR 0034）：呼叫端只給起點以後的輪次（章節還沒涵蓋的，加上章節最後幾輪的重疊）；窗只往後加，放不下時從最舊的一端
 // 一次讓出 RECENT_SLIDE_TURNS 段。窗的上限只用穩定的量算，所以窗的位置只隨正文與章節變，相鄰兩輪的前段相同（提示快取）。
 
 export type BudgetCategory = 'directive' | 'setting' | 'state' | 'memory' | 'recent'
@@ -51,7 +51,7 @@ export interface PackPolicy {
 }
 
 /**
- * 最近正文的窗（ADR 0034）。recent 是可以載入的全部（呼叫端已經去掉章節涵蓋的輪次），由新到舊。
+ * 最近正文的窗（ADR 0034）。recent 是可以載入的全部（呼叫端已經去掉章節涵蓋的輪次，只留最後幾輪當重疊；pipeline/context.ts 的 recentFloor），由新到舊。
  * 窗的段數只能是 m、m − step、m − 2×step……（m＝給的段數；起點從最舊的一段起算，每次讓出 step 段），取放得進上限的最大者；
  * 上限＝(budget − stable − 全部釘選的段) × share，只用穩定的量算：狀態、輸入、檢索到的記憶每輪變也不會讓窗前後跳。
  * 窗只往後加：上一輪放得下的起點，這一輪多一段時不是照樣放得下，就是讓出下一個 step 段，不會退回去

@@ -379,7 +379,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
                    → 所有模組的 filter → 同一個 id 只留第一個）
   → rankMemory（打分、排序；純函式）→ 分數下限（aboveFloor：釘選的一律過，其餘 ≥ RECALL_MIN_SCORE）
   → packContext（最新一段正文 → 釘選的記憶（只受硬上限）→ 其餘 recent → memory → recent 回流；covers / coveredBy 去重。
-    正文從 ADR 0034 起改用窗：只帶最後一章以後的輪次、不回流，見 §23）
+    正文從 ADR 0034 起改用窗：只帶最後一章的最後 3 輪（重疊）起的輪次、不回流，見 §23）
   → RecallTrace（每個候選的分數、理由、結果，給介面的「檢視」）
 ```
 
@@ -567,7 +567,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 
 ## 23. 提示快取：以章節為界的最近正文、依穩定度重排（ADR 0034，WB-11）
 
-使用者決定（2026-12-17）：最近正文以章節為界、依穩定度重排並分層設斷點、token 估算校正、OpenAI 相容路徑的分段內容。不做 1 小時 TTL。
+使用者決定（2026-12-17）：最近正文以章節為界、依穩定度重排並分層設斷點、token 估算校正、OpenAI 相容路徑的分段內容。不做 1 小時 TTL。之後再決定：章節產生後最近正文保留 3 輪重疊（ADR 0034 §5）。
 
 ```
 正文的 user（compose.ts）
@@ -579,7 +579,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 
 | 東西 | 檔案 | 說明 |
 |---|---|---|
-| `recentFloor`、`recentUnits(s, after)`、`BuildOptions.lead` | `pipeline/context.ts` | 起點＝最後一章的 `toTurn`；沒有給 `recentMax` 的任務（正文）用窗，只帶起點以後的輪次。只看狀態，重生成、Swipe、讀檔一樣 |
+| `recentFloor`、`RECENT_CHAPTER_OVERLAP`（3）、`recentUnits(s, after)`、`BuildOptions.lead` | `pipeline/context.ts` | 起點＝最後一章的 `toTurn` − 3（不小於 0；例：第 1 章壓縮 1–15 輪，之後從第 13 輪帶起）；沒有給 `recentMax` 的任務（正文）用窗，只帶起點以後的輪次。只看狀態，重生成、Swipe、讀檔一樣 |
 | `PackPolicy.window`（`PackWindow`：step、share、stable）、`PackResult.window`、`RECENT_SLIDE_TURNS`（5）、`RECENT_WINDOW_SHARE`（0.75） | `prompts/packer.ts` | 窗的段數只在 m、m − 5……之間選（起點從最舊的一段起算），上限＝(預算 − 穩定部分 − 全部釘選的段) × 0.75；硬上限放不下時這一輪多讓。用窗時記憶不回流給最近正文 |
 | `PackPolicy.framing.pinned`、釘選的段獨立一類（`pin`） | `prompts/packer.ts` | 釘選的段不論在 memory 的哪裡都先裝；有給 pinned 的框時自己一個部分（前情摘要），沒給時和其餘記憶同一個部分（舊行為） |
 | `estimateTokens`、`CJK_TOKENS`（1.25）、`OTHER_CHARS_PER_TOKEN`（4） | `prompts/packer.ts` | 依白箱 Anthropic 實際用量校正（原本少約 21%）；仍是次可加 |
@@ -591,5 +591,5 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `ExtractionSegment.spec` / `known` / `render`、`KNOWN_TITLE` | `pipeline/extract.ts` | 每段「要記錄：…」的說明是 lead；已知名單移到輸入的「【已知名單】」 |
 
 - 一章之內（預算與提示詞組不變），相鄰兩輪的正文 user 到最後一個斷點的前段是下一輪的前綴（INV-42）。章節產生後的下一輪兩層都換；窗讓出的那一輪只有第一層命中。
-- 章節產生後的下一輪，正文模型只看得到上一輪的原文（最新一輪不壓縮）。要不要保留幾輪重疊，等白箱結果與使用者決定（ADR 0034「不做」）。
+- 重疊（ADR 0034 §5）：章節產生後的下一輪，正文模型看得到章節最後 3 輪的原文加上一輪（最新一輪不壓縮），一章之內最多 18 輪。重疊的輪次同時被章節摘要涵蓋：它們的紀要被那幾輪的正文蓋掉（`turn:n`，裝填時最近正文先於其餘記憶），回想線索指到也是 covered、不重複送；窗讓出時重疊的輪次也可以讓掉，讓掉之後那幾輪的紀要回到「被章節涵蓋、線索指到才是候選」。
 - 介面的 OpenAI 相容路徑要改用 `openAIUserContent` 才有 user 的斷點（工單 `dev/work/M2-cache-ui.md`）；Anthropic 路徑已經用 `anthropicUserContent`，不必改。

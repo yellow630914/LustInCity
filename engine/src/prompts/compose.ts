@@ -38,7 +38,7 @@ export interface ComposeInput {
   /** recent 類：最近正文；由新到舊 */
   recent: PackUnit[]
   /**
-   * 最近正文以窗裝填（正文；ADR 0034）：recent 是可以載入的全部（章節涵蓋的輪次呼叫端已經去掉），窗只往後加，
+   * 最近正文以窗裝填（正文；ADR 0034）：recent 是可以載入的全部（呼叫端已經去掉章節涵蓋的輪次，只留最後幾輪當重疊），窗只往後加，
    * 放不下時一次讓出 RECENT_SLIDE_TURNS 段；最近正文的最後一段標斷點
    */
   recentWindow?: boolean

@@ -120,12 +120,22 @@ export function renderBrief(s: Session, b: NarrativeBrief, opts: { decisionNote?
 }
 
 /**
- * 最近正文的起點（ADR 0034）：最後一章涵蓋到第幾輪（沒有章節時 0）。正文只帶這一輪以後的最近正文——章節產生時，
- * 它涵蓋的那些輪一次讓給章節摘要（前情摘要），之後只往後加。最新一輪不壓縮（chapterDue），所以至少有上一輪的正文。
+ * 章節產生之後，最近正文保留最後幾輪已經被章節涵蓋的原文（重疊；使用者決定，ADR 0034 §5）：
+ * 章節產生後的下一輪，正文模型除了前情摘要，還看得到章節最後 3 輪的原文，接得上前文。
+ * 重疊的輪次在一章之內固定（起點只隨最後一章變），不影響快取；它們的紀要被那幾輪的正文蓋掉（turn:n），不重複送
+ */
+export const RECENT_CHAPTER_OVERLAP = 3
+
+/**
+ * 最近正文的起點（ADR 0034）：最後一章涵蓋到第幾輪，往前退 RECENT_CHAPTER_OVERLAP 輪（沒有章節時 0）。
+ * 正文只帶這一輪以後的最近正文——章節產生時，它涵蓋的輪次除了最後 RECENT_CHAPTER_OVERLAP 輪，一次讓給章節摘要（前情摘要），
+ * 之後只往後加。例：第 1 章壓縮第 1–15 輪，之後的正文從第 13 輪帶起。最新一輪不壓縮（chapterDue），所以至少還有上一輪的正文。
+ * 預算不夠時窗從最舊的一端讓（packer 的 window），重疊的輪次也可以讓掉。
  * 只看狀態（這個分支的章節），重生成、Swipe、讀檔後都一樣
  */
 export function recentFloor(s: Pick<Session, 'state'>): number {
-  return chaptersOf(s.state).at(-1)?.toTurn ?? 0
+  const last = chaptersOf(s.state).at(-1)
+  return last ? Math.max(0, last.toTurn - RECENT_CHAPTER_OVERLAP) : 0
 }
 
 /** 最近正文，由新到舊（after：只要這一輪以後的）。載入後蓋掉那一輪的紀要（turn:n；ADR 0010） */
@@ -162,7 +172,7 @@ export interface BuildOptions {
   /** false：不放狀態區（時間、地點、主角、已知事實、在場人物、模組的狀態片段、判定摘要）；extraState 照放。例：章節摘要只看紀要 */
   withState?: boolean
   /**
-   * 最近正文最多帶幾輪（意圖解析）。省略時用窗（正文；ADR 0034）：只帶最後一章以後的輪次，窗只往後加，
+   * 最近正文最多帶幾輪（意圖解析）。省略時用窗（正文；ADR 0034）：只帶 recentFloor 以後的輪次（最後一章的最後 RECENT_CHAPTER_OVERLAP 輪起），窗只往後加，
    * 放不下時一次讓出 RECENT_SLIDE_TURNS 輪
    */
   recentMax?: number
