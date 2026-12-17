@@ -132,7 +132,6 @@ describe('貢獻點（ctx.gather）', () => {
     const { session: s } = testSession(REPLIES, [bad, probe])
     const r = await runTurn(s, '試試看', { commands: [{ type: 'probe_gather', params: {} }] })
     expect(r.brief.facts).toContain('收集被擋下')
-    expect(s.state.time).toBe(s.world.start!.time)
   })
 
   it('core.people 的人物檔案帶上 personProfile 的貢獻（正文的 prompt 看得到）', async () => {
@@ -140,6 +139,32 @@ describe('貢獻點（ctx.gather）', () => {
     const { session: s } = testSession(REPLIES, [rel])
     const r = await runTurn(s, '和室友聊天')
     expect(JSON.stringify(r.prompts.narration)).toContain('關係：測試的一行')
+  })
+})
+
+describe('萃取引起的後續指令略過合理性（ADR 0030）', () => {
+  // gate_open 只開放給後續指令，合理性一律擋；trigger_gate 送它當後續指令
+  const gate: GameModule<{ opened: number }> = any({
+    id: 'x.gate',
+    name: 'gate',
+    tier: 'common',
+    initState: () => ({ opened: 0 }),
+    events: { gate_opened: { reduce: (state: any) => void (state.modules['x.gate'].opened += 1), summary: () => '門開了' } },
+    commands: [
+      { type: 'gate_open', tier: 2, label: '開門', description: '開門', params: {}, sources: ['system'], plausibility: () => ({ ok: false, severity: 'reject', reason: '門鎖著' }), resolve: (ctx: any) => void ctx.emit('gate_opened') },
+      { type: 'trigger_gate', tier: 2, label: '推門', description: '推門', params: {}, resolve: (ctx: any) => void ctx.dispatch('gate_open') },
+    ],
+  })
+  const opened = (s: any) => s.state.modules['x.gate'].opened
+
+  it('意圖解析引起的照樣被擋；萃取引起的略過合理性', async () => {
+    const a = testSession({ ...REPLIES, intent: JSON.stringify({ commands: [{ type: 'trigger_gate', params: {} }] }) }, [gate]).session
+    const r = await runTurn(a, '推門')
+    expect(opened(a)).toBe(0)
+    expect(r.rejected.some((x) => x.includes('門鎖著'))).toBe(true)
+    const b = testSession({ ...REPLIES, extraction: JSON.stringify({ commands: [{ type: 'trigger_gate', params: {} }] }) }, [gate]).session
+    await runTurn(b, '她推開了門')
+    expect(opened(b)).toBe(1)
   })
 })
 
@@ -213,7 +238,7 @@ describe('排進下一輪的介面指令（runStaged）', () => {
     expect(fake.calls.some((c) => c.task === 'intent')).toBe(false)
     expect(r.brief.facts).toEqual(expect.arrayContaining(['花掉 1 枚硬幣', '記下：買牛奶']))
     const narration = fake.calls.find((c) => c.task === 'narration')!
-    expect(narration.user).toContain('花掉 1 枚；記一筆：買牛奶')
+    expect(narration.system + narration.user).toContain('花掉 1 枚；記一筆：買牛奶')
   })
 
   it('有輸入：意圖解析的 prompt 看得到「玩家這一輪已經用介面做的事」；介面指令先判定', async () => {

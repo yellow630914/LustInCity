@@ -11,7 +11,7 @@
 
 | 工單 | 交給 | 層 | 做什麼 | 前置 |
 |---|---|---|---|---|
-| `M3-core` | lic-architect | 核心框架 | 世界包的模組資料、貢獻點（`ctx.gather`）、面板（`panels`）、狀態欄的 `panel`/`collapsed`/`note`、介面指令的標籤進意圖解析、`core.people` 的人物檔案收集關係行、測試模組 `panelFixture` | M2 全部提交 |
+| `M3-core` | lic-architect | 核心框架 | 世界包的模組資料、貢獻點（`ctx.gather`）、面板（`panels`）、狀態欄的 `panel`/`collapsed`/`note`、介面指令的標籤進意圖解析、`core.people` 的人物檔案收集關係行、萃取引起的後續指令略過合理性、測試模組 `panelFixture` | M2 全部提交 |
 | `M3-body` | lic-feature | 題材 | 精力、壓力、狀態標籤、經歷紀錄、睡覺、擺爛日、精力耗盡 | M3-core |
 | `M3-economy` | lic-feature | 題材 | 帳戶、收支、生活檔次的日扣款、固定支出與逾期帳單、私人債務、月報、帳單排進行事曆 | M3-core |
 | `M3-inventory` | lic-feature | 題材 | 物品定義與實例、容器與存取、新物品（L3）、使用、移動、丟棄、送人、標記（濕、髒、破） | M3-core |
@@ -66,6 +66,7 @@
 | **面板**：`GameModule.panels`、`Kernel.panels`、`availablePanels`、`runStaged` | 模組自己的畫面（帳務、衣櫃、關係頁、經歷時間軸）：分節、列、數值條、按鈕；按鈕送開放給介面的指令，灰掉的理由由引擎試算 | 01 §6 的 `uiPanels`；architecture §9「還沒有的掛點」。沒有它，每個模組都要在 ui 寫專用元件，介面就會反客為主 | 是：手機 App（11 章）之後也用這個描述 |
 | 狀態欄：`StatusGroup.panel`、`StatusGroup.collapsed`、`StatusItem.note` | 點群組標題打開面板；預設摺疊（03 §7「▸ 人際」）；數值條旁的檔位字（「精力 34 疲憊」） | 03 §2 的 `collapsedByDefault`、bands | 是 |
 | 介面指令的標籤進意圖解析：`CommandInput.label` | 面板按鈕排進下一輪時，意圖解析看得到「玩家這一輪已經用介面做的事」，不再重複產生同一件事 | 「先在衣櫃按換上上班裝，再打字出門」時，意圖解析不知道已經換過 | 是 |
+| 萃取引起的後續指令略過合理性 | 連鎖起點是萃取時，模組送的後續指令（例：衣櫃把萃取記的「穿上風衣」搬到隨身）和萃取自己的指令一樣只做結構檢查 | 否則「正文寫她穿上了留在家裡的風衣」會被物品的「不在身邊」擋下，穿著的東西不在隨身（M3-INV-3）；各模組各自放過 `system` 又會放過玩家行動引起的後續指令 | 是：ADR 0007 的原則（正文寫出來就是結果）延伸到它的連帶變化 |
 | `core.people` 的人物檔案收集 `personProfile` | 在場人物的檔案多一行關係（好感、信任、籌碼、態度） | 關係是題材模組；核心不能寫死它 | 是 |
 
 **不加的**：模組自己的對話框程式（面板只是資料描述）、不經回合的即時指令（面板按鈕一律排進下一輪，決定 D10）、跨模組的型別匯入（點的形狀寫在收集者的文件，貢獻者照形狀回傳）。
@@ -285,6 +286,7 @@
 | I3 | 測試模式（e2e 的 `FIXTURE_MODULES`）有 `test.energy` 的「精力」，加上真的 `body` 後狀態欄會有兩個精力 | 測試模組保留（舊的 e2e 靠它）；`M3-life-ui` 檢查既有 e2e，必要時改用 `fixtures: false` |
 | I4 | architecture §4 的範例模組叫 `body`、用 `energy` | M3-core 更新範例（改成 `stamina`，指向真的 `body` 模組） |
 | I5 | `ui/src/stores/game.ts` 的送出流程只有 `runTurn` 與 `runAction` | M3-panels-ui 加排程的指令（`runStaged`） |
+| I6 | 後續指令（`ctx.dispatch`）一律做合理性檢查，連萃取引起的也是：衣櫃把萃取記的穿著搬到隨身時會被物品的「不在身邊」擋下 | M3-core：連鎖起點是萃取的後續指令略過合理性（ADR 0030 決定「萃取記錄引起的後續指令」） |
 
 ---
 

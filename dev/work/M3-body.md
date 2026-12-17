@@ -20,6 +20,8 @@
 
 ## 要做的事
 
+入口：`engine/src/modules/common/body/index.ts` 匯出 `bodyModule`（`GameModule<BodyState>`）、`BODY_ID` 與本單列出的型別；驗收測試從這裡 import。
+
 ### 1. 型別與狀態
 
 ```typescript
@@ -143,7 +145,7 @@ interface BodyStart { stamina?: number; stress?: number; statuses?: { name: stri
 |---|---|---|---|---|
 | `stamina_changed` | `{ delta, reason? }` | 精力 += delta | `精力 +10`／`精力 -25`（有 reason 時後面加「（reason）」）；delta 0 不寫 | 反向 `stamina_changed` |
 | `stress_changed` | `{ delta, reason? }` | 壓力 += delta | `壓力 +10` 等 | 反向 |
-| `slept` | `{ minutes, delta, recorded? }` | 精力 += delta | `睡了 7 小時 30 分，精力 +56`（`formatDuration`） | 只有 `recorded`（萃取記錄的）可以撤銷：反向 `stamina_changed`（`canUndo`） |
+| `slept` | `{ minutes, delta, recorded? }` | 精力 += delta | `睡了 7 小時 30 分鐘，精力 +56`（`formatDuration`） | 只有 `recorded`（萃取記錄的）可以撤銷：反向 `stamina_changed`（`canUndo`） |
 | `status_added` | `{ tag, replaced?, staminaCut }` | 有 `replaced` 時先移除它；加入 `tag`；精力 -= `staminaCut` | `新狀態：宿醉（12 小時）`／`（要治療）` | `status_removed { id, tag, restore: staminaCut, revive: replaced }` |
 | `status_removed` | `{ id, tag, restore?, revive?, reason? }` | 移除；`revive` 放回；精力 += `restore`（夾到上限） | `宿醉好了`（`reason` 是 `undo` 時不寫摘要） | `remove_status_tag` 產生的可以撤銷：`status_added { tag, staminaCut: 0 }` |
 | `status_expired` | `{ id }` | 移除 | `宿醉好了` | 不能（時間到了） |
@@ -167,7 +169,7 @@ interface BodyStart { stamina?: number; stress?: number; statuses?: { name: stri
 新精力 = clamp(精力 + 恢復, 0, 上限)
 ```
 
-依序：發 `slept`（delta = 實際變化）→ 有精疲力盡標籤時發 `status_removed`（reason `睡醒`）→ 發 `time_advanced { minutes }`（和 `energyFixture` 的 `rest` 一樣，判定指令自己推進時間）。事實：`睡了 7 小時 30 分，精力 +56`。
+依序：發 `slept`（delta = 實際變化）→ 有精疲力盡標籤時發 `status_removed`（reason `睡醒`）→ 發 `time_advanced { minutes }`（和 `energyFixture` 的 `rest` 一樣，判定指令自己推進時間）。事實：`睡了 7 小時 30 分鐘，精力 +56`。
 
 貢獻點 `staminaRecovery`（本模組是收集者；檔頭寫明形狀）：參數 `hours`；值 `{ factor?: number; delta?: number; why: string }`。形狀不對的略過。
 

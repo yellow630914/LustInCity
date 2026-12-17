@@ -20,6 +20,8 @@
 
 ## 要做的事
 
+入口：`engine/src/modules/common/economy/index.ts` 匯出 `economyModule`（`GameModule<EconomyState>`）、`ECONOMY_ID` 與本單列出的型別；驗收測試從這裡 import。
+
 ### 1. 型別與狀態
 
 ```typescript

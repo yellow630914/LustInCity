@@ -36,7 +36,7 @@
    }
    ```
 
-   （匯出的名稱以各模組實際的為準。）
+   （匯出的名稱是各模組工單「入口」寫的名稱。）
 2. `LUSTINCITY_MODULES`：`[COMMON_MODULES.inventory, COMMON_MODULES.wardrobe, COMMON_MODULES.body, COMMON_MODULES.economy, COMMON_MODULES.relations]`（kernel 會依 `dependencies` 排；照這個順序寫是為了貢獻點的順序穩定）。
 3. 跑全部測試；`tests/layers.test.ts` 會檢查五個模組的 import 與字串（題材模組不能出現世界觀名詞）。
 4. 整合測試 `engine/tests/M3-life.test.ts`（從 pending 移過來）全部通過。

@@ -19,6 +19,8 @@
 
 ## 要做的事
 
+入口：`engine/src/modules/common/relations/index.ts` 匯出 `relationsModule`（`GameModule<RelationsState>`）、`RELATIONS_ID`、`ATTITUDE_MAX` 與本單列出的型別；驗收測試從這裡 import。
+
 ### 1. 型別與狀態
 
 ```typescript

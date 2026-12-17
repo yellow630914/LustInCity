@@ -18,6 +18,8 @@
 
 ## 要做的事
 
+入口：`engine/src/modules/common/wardrobe/index.ts` 匯出 `wardrobeModule`（`GameModule<WardrobeState>`）、`WARDROBE_ID` 與本單列出的型別；驗收測試從這裡 import。
+
 ### 1. 型別與狀態
 
 ```typescript
@@ -145,7 +147,7 @@ export interface Appearance {
 | `equip` | 1 | 預設（判定；萃取用 `recordAs` → `wear`） | `item`「衣物的 id 或名稱」 | 物品存在（`inventory.find`）、有 `wearable`、部位解析得了；已經穿著 → 拒絕「已經穿著〈名稱〉」；合理性：`inventory.accessible`，否則「〈名稱〉不在身邊（在〈容器名稱〉）」 | `outfit_changed { on, off }`（off = 佔用部位衝突的）；`time_advanced { minutes: single }`；後續指令：搬到隨身、脫下的放回 `from`；事實「換上了白色襯衫」 |
 | `unequip` | 1 | 預設（判定；`recordAs` → `take_off`） | `item`「衣物的 id 或名稱」或 `slot`「部位」 | 有穿著 | `outfit_changed { off }`、`time_advanced { single }`、放回 `from`；事實「脫下了外套」 |
 | `equip_outfit` | 1 | 預設（判定；`recordAs` → `wear { preset }`） | `preset`「套裝的 id 或名稱」 | 套裝存在；一件都穿不上 → 拒絕「〈套裝〉一件都不在身邊」 | 可存取、還在的物品換上（已經穿著的不動），衝突的脫下；清掉凌亂；`time_advanced { outfit }`；事實「換上了上班裝（白色襯衫、黑色窄裙、低跟鞋）」；有缺的另一條事實「上班裝少了：黑色窄裙（在合租房的衣櫃）」 |
-| `wear` | 2 | extraction | `item` 或 `preset` | 物品存在、能穿；套裝存在 | 同上但**不花時間、不檢查存取**（萃取照正文記錄，ADR 0007）；照樣送搬動的後續指令 |
+| `wear` | 2 | extraction | `item` 或 `preset` | 物品存在、能穿；套裝存在 | 同上但**不花時間、不檢查存取**（萃取照正文記錄，ADR 0007）；照樣送搬動的後續指令（連鎖起點是萃取，物品的合理性不擋：ADR 0030、M3-core §9） |
 | `take_off` | 2 | extraction | `item` 或 `slot` | 有穿著 | 同 `unequip`，不花時間 |
 | `save_outfit_preset` | 1 | ui、intent | `name`「套裝的名稱（例：上班裝）」 | 名稱非空（安全網 40 字）；什麼都沒穿 → 拒絕「沒有穿衣服，記不了」 | `preset_saved`（同名的取代） |
 | `delete_outfit_preset` | 1 | ui、intent | `preset` | 存在 | `preset_deleted` |

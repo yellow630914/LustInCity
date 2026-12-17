@@ -1,7 +1,7 @@
 # M3-core
 
 - 交給：lic-architect（核心框架）
-- 目標：M3 的題材模組要用到、框架還沒有的三個掛點：世界包的模組資料、貢獻點（`ctx.gather`）、面板（`panels`）；加上狀態欄的 `panel`、`collapsed`、`note`，介面指令的標籤進意圖解析，`core.people` 的人物檔案收集關係行，測試模組 `panelFixture`。
+- 目標：M3 的題材模組要用到、框架還沒有的三個掛點：世界包的模組資料、貢獻點（`ctx.gather`）、面板（`panels`）；加上狀態欄的 `panel`、`collapsed`、`note`，介面指令的標籤進意圖解析，`core.people` 的人物檔案收集關係行，萃取引起的後續指令略過合理性，測試模組 `panelFixture`。
 - 設計書出處：01 章 §6（`GameModule`、`uiPanels`）、03 章 §2、§7（狀態欄的摺疊、檔位）、11 章 §2（App 以 `uiPanels` 註冊）；`dev/adr/0030-M3新掛點（模組資料、貢獻點、面板）.md`；`dev/work/M3-overview.md` §2
 - 層：核心框架（world、kernel、pipeline、`modules/core`、testing）
 - 前置：M2 全部提交（`world/pack.ts`、`kernel/*`、`pipeline/turn.ts`、`pipeline/intent.ts`、`modules/core/people.ts` 在 M2 收尾批裡有改動，以提交後的程式為準）。
@@ -224,18 +224,27 @@ export interface PanelFixtureState { coins: number; notes: string[] }
 //   test_note { text }：label「記一筆」；text 要是非空字串（否則拒絕「沒有內容」）；resolve 發 note_added，事實「記下：text」
 // 面板：
 //   test.panel.main（game、toolbar、icon 'clipboard'、order 50、標題「測試面板」）：
-//     節「硬幣」：一列 meter（label「硬幣」、value coins、max 10）
-//     節「動作」：
+//     節 coins「硬幣」：一列 meter（label「硬幣」、value coins、max 10）
+//     節 acts「動作」：
 //       列 spend1（text「花一枚」）：按鈕「花掉 1 枚」→ test_spend { amount: 1 }
 //       列 spend99（text「花很多」）：按鈕「花掉 99 枚」→ test_spend { amount: 99 }（灰掉：硬幣不夠（只有 5 枚））
 //       列 note（text「記一筆」）：按鈕「記一筆」→ test_note，ask { param: 'text', label: '要記什麼', kind: 'text', placeholder: '例：買牛奶' }
-//     節「記下的」（collapsed）：每條 note 一列；沒有時一列 muted「還沒有」
-//   test.panel.person（person、標題「測試人物頁」）：一節一列，label「對象」，text 是主角的名字（subject 'pc'）或人物的名字
+//     節 notes「記下的」（collapsed）：每條 note 一列；沒有時一列 muted「還沒有」
+//   test.panel.person（person、標題「測試人物頁」）：一節（id who）一列（id who），label「對象」，text 是主角的名字（subject 'pc'）或人物的名字
 // 狀態欄：群組 test.panel（標題「測試面板」、icon 'clipboard'、order 90、panel 'test.panel.main'、collapsed: true）：
 //   一個 meter（label「硬幣」、value coins、max 10、note：coins ≥ 3 時「夠用」，否則「不多了」）
 ```
 
-### 9. 文件
+### 9. 萃取記錄引起的後續指令略過合理性（`kernel/kernel.ts`）
+
+ADR 0030 決定「萃取記錄引起的後續指令」。佇列裡的後續指令（`source: 'system'`）判定時，它的連鎖起點（佇列項目的 `root`，現在用來決定後續的重大決定要不要問玩家）是 `extraction` → 驗證時略過合理性（指令的 `plausibility` 與 `plausibility: true` 的驗證規則），和萃取自己的指令一樣。
+
+- 只改合理性這一項：來源檢查、`validate`、非合理性的驗證規則、擲骰的規則、重大決定的處理都照舊。
+- 介面、意圖解析、tick、導演引起的後續指令照舊檢查合理性。
+- `ModuleContext.dispatch` 的說明（`kernel/types.ts`）補一句：「萃取記錄引起的後續指令也是記錄：略過合理性（ADR 0030）」。
+- 例：萃取記「她穿上了留在家裡的風衣」（`wear`）→ 衣櫃送 `move_item { to: 'carried' }` → 物品的合理性（不在身邊）不擋。
+
+### 10. 文件
 
 - `dev/architecture.md`：
   - §4「模組怎麼寫」的範例改成真的 `body`（`stamina`、`modify_stamina`）；加三點：17 世界包的模組資料（`world.modules[id]`、`world.start.modules[id]`、`checkData`、資料缺的時候用預設、預設不寫世界觀名詞）；18 貢獻點（收集者定義點、貢獻者照形狀回傳、唯讀、貢獻點表）；19 面板（`panels`、`scope`、按鈕只能送開放給介面的指令、灰掉的理由由引擎試算、按鈕排進下一輪）。
@@ -255,3 +264,4 @@ export interface PanelFixtureState { coins: number; notes: string[] }
 - 人物檔案：在場人物的檔案帶上 `personProfile` 的貢獻（正文的 prompt 看得到）。
 - 面板：`panelFixture` 的面板與狀態欄；試算的灰掉理由和真的送出時被拒絕的一行相同；`ask` 的按鈕不試算；人物頁只在 `person` 範圍；按鈕送不開放給介面的指令 → `KernelError`。
 - `runStaged`：沒有輸入時不做意圖解析、按鈕的標籤當行動；有輸入時意圖解析的 prompt 看得到「玩家這一輪已經用介面做的事」；介面指令先判定。
+- 後續指令：意圖解析引起的照樣被合理性擋下；萃取引起的略過合理性。
