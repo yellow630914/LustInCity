@@ -1,16 +1,15 @@
 // M3-relations 的驗收測試（dev/work/M3-relations.md；12 章 §1；ADR 0031 §14）。
 // 測試自己帶開局資料（world.start.modules.relations），人物用魔都迷途世界包的周以寧（在場）與阿Ken（還沒登場）。
-// 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
+// 型別上用 any 存取模組的狀態。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { undoChange } from '../../src/pipeline/changes'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn, type TurnResult } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在
-import { ATTITUDE_MAX, relationsModule } from '../../src/modules/common/relations'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { undoChange } from '../src/pipeline/changes'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn, type TurnResult } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { ATTITUDE_MAX, relationsModule } from '../src/modules/common/relations'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 
@@ -185,5 +184,93 @@ describe('重播與存檔', () => {
     eachBranchReplays(s)
     const loaded = saveAndLoad(s)
     expect(coreOf(loaded.state)).toEqual(coreOf(s.state))
+  })
+})
+
+describe('INV-47（relations 的部分）：好感、信任在 −100–100，籌碼在 0–100 且只由貢獻點衍生', () => {
+  const big: GameModule = any({ id: 'x.big', name: 'big', tier: 'common', initState: () => ({}), contributes: { leverage: () => ({ value: 1e9, why: '很大' }) } })
+  const neg: GameModule = any({ id: 'x.neg', name: 'neg', tier: 'common', initState: () => ({}), contributes: { leverage: () => ({ value: -500, why: '負的' }) } })
+
+  it('任何來源、任何數字（含極端、文字數字）之後，好感與信任都是 −100–100 的整數；撤銷後回到原值', async () => {
+    const { s, play } = relSession()
+    const inputs = [1e9, -1e9, 33.6, -0.4, '50', '-70', Number.MAX_VALUE, -Number.MAX_VALUE, 7, 0]
+    for (const a of inputs) {
+      await play([], { commands: [cmd('adjust_relation', { npc: 'roommate_zhou', affinity: a, trust: a })] })
+      for (const r of Object.values<any>(rel(s))) {
+        for (const v of [r.affinity, r.trust]) {
+          expect(Number.isInteger(v)).toBe(true)
+          expect(v).toBeGreaterThanOrEqual(-100)
+          expect(v).toBeLessThanOrEqual(100)
+        }
+      }
+    }
+    // 不是有限數字的拒絕，狀態不變
+    const before = structuredClone(rel(s))
+    const r = await play([], { commands: [cmd('adjust_relation', { npc: 'roommate_zhou', affinity: Infinity, trust: 'x' }), cmd('adjust_relation', { npc: 'roommate_zhou', affinity: null })] })
+    expect(r.rejected.length).toBe(2)
+    expect(rel(s)).toEqual(before)
+  })
+
+  it('籌碼永遠在 0–100：貢獻再大、再負都夾住；開局資料的極端值也夾住', () => {
+    const a = relSession({ modules: [big] })
+    expect(q(a.s, 'leverage', 'roommate_zhou').value).toBe(100)
+    expect(q(a.s, 'get', 'roommate_zhou').leverage).toBe(100)
+    const b = relSession({ modules: [neg] })
+    expect(q(b.s, 'leverage', 'roommate_zhou').value).toBe(0)
+    const c = relSession({ start: { roommate_zhou: { affinity: Infinity, trust: '999999' } } })
+    expect(rel(c.s).roommate_zhou).toMatchObject({ affinity: 0, trust: 100 })
+  })
+
+  it('沒有任何指令、事件能直接寫籌碼；狀態裡也沒有籌碼欄位', async () => {
+    const { s, play } = relSession({ modules: [big] })
+    const cmds = (relationsModule as GameModule).commands ?? []
+    for (const c of cmds) expect(JSON.stringify(c.params)).not.toContain('leverage')
+    const r = await play([], { commands: [cmd('adjust_relation', { npc: 'roommate_zhou', leverage: 50 }), cmd('set_leverage', { npc: 'roommate_zhou', value: 0 })] })
+    expect(r.rejected.length).toBe(2)
+    expect(JSON.stringify(rel(s))).not.toContain('leverage')
+    expect(q(s, 'leverage', 'roommate_zhou').value).toBe(100)
+  })
+})
+
+describe('邊角', () => {
+  it('同名的好幾個人拒絕、請用 id；用 id 可以指定', async () => {
+    const { s, play } = relSession()
+    await play([], { characters: [{ new: true, name: '小雅', age: 25, description: '店員', role: 'present' }] })
+    await play([], { characters: [{ new: true, name: '小雅', age: 30, description: '房東', role: 'present' }] })
+    const twins = moduleCtx(s).entities.find('npc', '小雅')
+    expect(twins.length).toBe(2)
+    const r = await play([], { commands: [cmd('adjust_relation', { npc: '小雅', affinity: 5 })] })
+    expect(r.rejected.some((x) => x.includes('有好幾個〈小雅〉，請用 id'))).toBe(true)
+    await play([], { commands: [cmd('adjust_relation', { npc: twins[0]!.id, affinity: 5 })] })
+    expect(rel(s)[twins[0]!.id]).toMatchObject({ affinity: 5 })
+  })
+
+  it('兩個變化量都是 0、態度和現在一樣時不發事件；回到 0 / 0 且沒有態度的紀錄拿掉', async () => {
+    const { s, play } = relSession({ start: {} })
+    const r1 = await play([], { commands: [cmd('adjust_relation', { npc: '周以寧', affinity: 0, trust: 0 })] })
+    expect(r1.changes.some((c) => c.text.includes('好感'))).toBe(false)
+    expect(rel(s).roommate_zhou).toBeUndefined()
+    const r2 = await play([], { commands: [cmd('adjust_relation', { npc: '周以寧', affinity: 12 })] })
+    expect(rel(s).roommate_zhou).toMatchObject({ affinity: 12, trust: 0 })
+    expect(undoChange(s, change(r2, '周以寧：好感 +12')!.eventId).ok).toBe(true)
+    expect(rel(s).roommate_zhou).toBeUndefined()
+    const a = await play([], { commands: [cmd('set_attitude', { npc: '周以寧', attitude: '客氣但保持距離' })] })
+    expect(undoChange(s, change(a, '周以寧的態度')!.eventId).ok).toBe(true)
+    expect(rel(s).roommate_zhou).toBeUndefined()
+    await play([], { commands: [cmd('set_attitude', { npc: '周以寧', attitude: '客氣但保持距離' })] })
+    const again = await play([], { commands: [cmd('set_attitude', { npc: '周以寧', attitude: '客氣但保持距離' })] })
+    expect(again.changes.some((c) => c.text.startsWith('周以寧的態度'))).toBe(false)
+    expect(rel(s).roommate_zhou.attitude).toBe('客氣但保持距離')
+  })
+
+  it('空白態度拒絕；開局資料格式錯的由 checkData 回報、不擋開局', async () => {
+    const { s, play } = relSession()
+    const r = await play([], { commands: [cmd('set_attitude', { npc: '周以寧', attitude: '   ' })] })
+    expect(r.rejected.length).toBe(1)
+    const bad = relSession({ start: { roommate_zhou: { affinity: 'abc', attitude: 5 }, bartender_ken: 'x' } })
+    const problems: any[] = any(bad.s.kernel).dataProblems(bad.s.world)
+    expect(problems.length).toBeGreaterThanOrEqual(3)
+    expect(rel(bad.s).roommate_zhou).toBeUndefined()
+    expect(s).toBeDefined()
   })
 })

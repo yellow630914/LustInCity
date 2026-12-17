@@ -36,3 +36,14 @@
 - 排程的指令依序判定，但每個按鈕的 `disabled` 用「現在」的狀態算；介面要顯示這一輪結果裡的拒絕訊息。
 - 沒有輸入、只按按鈕時不做意圖解析，這一輪的行動是按鈕標籤用「；」接起來。
 - e2e 可用 `panelFixture`（`fixtures:'all'`）：群組 `test.panel` 預設收合，點開打開 `test.panel.main`；「花掉 99 枚」一定是灰的；「記一筆」要填字（ask）；人物頁 `test.panel.person`。
+
+---
+
+# 各模組完成後的注意事項
+
+## relations（完成）
+- wiring：`COMMON_MODULES` 登錄 `[RELATIONS_ID]: relationsModule`，世界觀模組清單也要加；沒有 `dependencies`，靠 `core.people` 的查詢與 `ctx.entities`。只有 `world.start.modules.relations`，沒有 `world.modules.relations`。
+- life-data：開局關係寫在 `start.modules.relations`，格式 `{ 人物id: { affinity?, trust?, attitude? } }`；id 必須是 `world.characters` 的角色（否則 `checkData` 回報、冒煙會紅）；值 −100–100；態度一句 60 字內。籌碼不能寫在資料，只能由別的模組貢獻。
+- panels-ui：面板 `relations.person`（scope person，subject 為 pc 時不出現）：好感、信任（−100–100）、籌碼（0–100，`sub` 是理由用「；」接）三條數值條；「對方怎麼看你」一列文字，沒有態度時 muted「還不清楚」；沒有按鈕。狀態欄群組 `relations`（「人際」、order 40、collapsed、icon users）沒有 panel；每列 `{ label: 名字, text: '好感 20｜信任 15' }`，沒有紀錄時不顯示。
+- economy（D8）：查詢 `relations.get(npcId)` → `{ affinity, trust, leverage, attitude? }`（沒紀錄 0/0）；`relations.leverage(npcId)` → `{ value, why[] }`；`relations.all()`。貢獻籌碼：`contributes.leverage: (ctx, npcId) => ({ value, why })`，加總後四捨五入、夾 0–100。
+- INV-47：relations 部分的測試在 `tests/M3-relations.test.ts`；body 完成後一起移到主表。
