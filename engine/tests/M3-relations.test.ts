@@ -161,7 +161,8 @@ describe('介面', () => {
     expect(any(s.kernel).panels(moduleCtx(s), 'person', 'pc').some((x: any) => x.id === 'relations.person')).toBe(false)
 
     const g = any(s.kernel.status(moduleCtx(s))).find((x: any) => x.id === 'relations')
-    expect(g).toMatchObject({ title: '人際', icon: 'users', collapsed: true })
+    expect(g).toMatchObject({ title: '人際', icon: 'users' })
+    expect(g?.collapsed).toBeFalsy() // 自己一頁，不預設摺疊（ADR 0035）
     expect(g.items[0]).toMatchObject({ label: '周以寧', text: '好感 20｜信任 15' })
     // 這一輪周以寧在場（萃取的人物標籤）；阿Ken 只是被談到、好感信任加得多
     await play([], { characters: [{ id: 'roommate_zhou', role: 'present' }], commands: [cmd('adjust_relation', { npc: '阿Ken', affinity: 40, trust: 40 })] })

@@ -228,7 +228,6 @@ export const relationsModule: GameModule<RelationsState> = {
       icon: 'users',
       order: 40,
       tab: 'social',
-      collapsed: true,
       render(ctx) {
         const rows = Object.entries(stateOf(ctx)).map(([id, r]) => ({ id, r, ...sortKey(ctx, id, r) }))
         if (!rows.length) return null

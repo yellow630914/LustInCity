@@ -141,7 +141,7 @@ groups:
   - id: relations
     label: 人際
     module: relations
-    collapsedByDefault: true
+    collapsedByDefault: false   # 「人際」自己一頁（狀態欄分頁，dev/adr/0035），不預設摺疊
     fields:
       - { id: relations, type: entity_map, label: 關係, entity_type: npc, value_type: object, promptExposure: conditional }
 
