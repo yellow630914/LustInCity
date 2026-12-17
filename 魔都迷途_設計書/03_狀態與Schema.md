@@ -340,6 +340,12 @@ interface FormulaContext {
 不可修改：time, location, name, service_counts, 所有 derived 欄位
 ```
 
+### 5.3 已知事實（GameState.facts）
+
+`GameState.facts` 是萃取記下的**現在成立的通用事實**的文字清單（不屬於哪個人物，例：「主角欠阿Ken兩百元」），依產生的順序；狀態區帶最後 20 條，更早的是記憶的候選。它是狀態區渲染的資料，不是 schema 欄位。
+
+完整紀錄放在模組狀態 `core.facts`（`FactsState`，內含 `FactRecord`：id、輪次、時間、被取代／過期／合併來源），`GameState.facts` ＝其中沒有 `supersededBy` 的文字，兩份由同一個 reducer 一起改。已經不成立的事實標記而不刪，不在狀態區、不進檢索，介面要列出時讀 `core.facts`。型別、id 規則與事實整理的流程見 02 章 §2.6。
+
 ---
 
 ## 6. 身體狀態欄位的變更說明
