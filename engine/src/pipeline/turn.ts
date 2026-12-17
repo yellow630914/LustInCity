@@ -12,6 +12,7 @@
 //   turn_started 記下 intent: false，重新判定時照樣跳過。
 // 場景模式（ADR 0014）：判定摘要帶目前的模式（brief.sceneMode）；模式中的每一輪由 resolveCommands 跑模式的 turn。
 
+import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
 import type { GameEvent, NarrativeBrief, NarrativeEntry, TurnRecord } from '../core/types'
 import { NARRATIVE_MODE } from '../core/types'
 import type { Command, ConfirmationRequest } from '../core/types'
@@ -77,6 +78,11 @@ export interface TurnResult {
   extractionPrompts?: ComposedPrompt[]
   /** 這一輪最後整理記憶時送出的 prompt（章節摘要、已知事實的整理、人物筆記的整理），依送出順序；有送出才有 */
   memoryPrompts?: ComposedPrompt[]
+  /**
+   * 除錯紀錄：這一輪接住、只以警告呈現的錯誤的原文（萃取、整理記憶；AI 服務回傳的英文、request_id 都在這裡）。
+   * 警告（warnings）裡只有給玩家看的簡短中文（M2-WB-08、ADR 0032）。有才有
+   */
+  errors?: ErrorNote[]
   stopReason: string
 }
 
@@ -221,15 +227,18 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
   emit(s, 'narration_written', { entry, model: nar.model, stopReason: nar.stopReason })
 
   cb.onStage?.('extraction')
+  const errors: ErrorNote[] = []
   let ex: Extraction | null = null
   try {
     ex = await extract(s, { brief, body: nar.body, input }, cb.signal)
     warnings.push(...ex.warnings)
-    const { prompt: _p, raw: _r, warnings: _w, requests: _q, ...parsed } = ex
+    errors.push(...ex.errors)
+    const { prompt: _p, raw: _r, warnings: _w, errors: _e, requests: _q, ...parsed } = ex
     emit(s, 'extraction_parsed', parsed)
   } catch (e) {
-    // 萃取失敗不影響正文：紀要只用引擎事實
-    warnings.push(`萃取失敗：${(e as Error).message}`)
+    // 萃取失敗不影響正文：紀要只用引擎事實。警告只寫簡短中文，原文在除錯紀錄（M2-WB-08）
+    warnings.push(`萃取失敗：${errorBrief(e)}`)
+    errors.push({ where: '萃取', detail: errorDetail(e) })
   }
 
   cb.onStage?.('bookkeeping')
@@ -244,6 +253,7 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
     cb.onStage?.('memory')
     const m = await maintainMemory(s, cb.signal)
     warnings.push(...m.warnings)
+    errors.push(...m.errors)
     memoryPrompts = m.prompts
   }
 
@@ -261,6 +271,7 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
     prompts: { ...(r.intentPrompt ? { intent: r.intentPrompt } : {}), narration: nar.prompt, ...(ex ? { extraction: ex.prompt } : {}) },
     ...(ex && ex.requests.length > 1 ? { extractionPrompts: ex.requests.map((q) => q.prompt) } : {}),
     ...(memoryPrompts.length ? { memoryPrompts } : {}),
+    ...(errors.length ? { errors } : {}),
     stopReason: nar.stopReason,
   }
 }

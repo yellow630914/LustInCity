@@ -11,6 +11,7 @@ import { EXTRACTION_JUMP_WARN } from '../src/pipeline/bookkeep'
 import { answerCommand } from '../src/pipeline/changes'
 import { MAJOR_DECISION_NOTE, renderBrief } from '../src/pipeline/context'
 import { defaultPromptSet } from '../src/prompts/defaults'
+import { renderTemplate } from '../src/prompts/template'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { regenerateTurn, rejudgeTurn, runTurn } from '../src/pipeline/turn'
 import { energyFixture, ENERGY_FIXTURE_ID, FIRST_SHIFT, scheduleFixture, sceneFixture, type EnergyFixtureState } from '../src/testing/fixtures'
@@ -240,7 +241,9 @@ describe('P-10：prompt 裡重複的指示', () => {
   })
 
   it('f：萃取拆成三個請求時，規則依段挑（E2、E6 只在角色，E4 只在事件與狀態，E5 三段都有）；合成一個請求時全帶', async () => {
-    const rules = defaultPromptSet().tasks.extraction.rules
+    // 規則裡的 {{language}} 照預設提示詞組代入（送出的 prompt 是代入之後的）
+    const set = defaultPromptSet()
+    const rules = set.tasks.extraction.rules.map((x) => ({ ...x, text: renderTemplate(x.text, { language: set.language }) }))
     const text = (id: string) => rules.find((x) => x.id === id)!.text
     const { session: s, fake } = testSession({ intent: NONE, narration: BODY, extraction: '{}' })
     await runTurn(s, '看看')
@@ -251,8 +254,9 @@ describe('P-10：prompt 裡重複的指示', () => {
     const sys = (seg: string) => r.extractionPrompts!.find((p) => p.user.includes(`要記錄：${seg}`))!.system
     const has = (seg: string) => rules.filter((x) => sys(seg).includes(x.text)).map((x) => x.id)
     expect(has('時空')).toEqual(['E1', 'E5'])
-    expect(has('角色')).toEqual(['E2', 'E3', 'E5', 'E6'])
-    expect(has('事件與狀態')).toEqual(['E1', 'E3', 'E4', 'E5'])
+    // E7（用語，M2-WB-06）：記下文字的兩段
+    expect(has('角色')).toEqual(['E2', 'E3', 'E5', 'E6', 'E7'])
+    expect(has('事件與狀態')).toEqual(['E1', 'E3', 'E4', 'E5', 'E7'])
     // 規則重新編號（1. 2. …），不留空號
     expect(sys('時空')).toContain(`1. ${text('E1')}\n2. ${text('E5')}`)
     // 玩家自己加的規則（沒有 segments）每個請求都帶

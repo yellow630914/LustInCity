@@ -314,7 +314,7 @@ describe('M2-chapter：失敗、分支、存讀檔', () => {
     await play(s, 3)
     const calls = fake.calls.length
     const res = await maintainMemory(s)
-    expect(res).toEqual({ warnings: [], prompts: [] })
+    expect(res).toEqual({ warnings: [], errors: [], prompts: [] })
     expect(fake.calls.length).toBe(calls)
   })
 

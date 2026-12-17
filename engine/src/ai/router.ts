@@ -4,7 +4,7 @@ import type { TaskId } from '../prompts/types'
 import { createAnthropicProvider } from './anthropic'
 import { createFakeProvider } from './fake'
 import { createOpenAICompatibleProvider } from './openai'
-import type { AiConfig, ChatResult, ModelSource, Provider, TaskRoute } from './types'
+import type { AiConfig, ChatResult, ModelSource, Provider, TaskRoute, UserBlock } from './types'
 
 export const DEFAULT_MODEL = 'claude-opus-5-5'
 
@@ -72,7 +72,7 @@ export class AiRouter {
 
   async chat(
     task: TaskId,
-    prompt: { system: string; user: string },
+    prompt: { system: string; user: string; userBlocks?: UserBlock[] },
     opts: { onText?: (d: string) => void; signal?: AbortSignal } = {},
   ): Promise<ChatResult> {
     const { provider, route } = this.route(task)
@@ -81,6 +81,7 @@ export class AiRouter {
       model: route.model,
       system: prompt.system,
       user: prompt.user,
+      ...(prompt.userBlocks?.length ? { userBlocks: prompt.userBlocks } : {}),
       maxTokens: route.maxTokens,
       effort: route.effort,
       ...opts,

@@ -387,7 +387,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `MemoryItem`、`RecallQuery`、`MemoryHook`、`GameModule.memory`、`EventDef.importance` | `kernel/types.ts` | 記憶段、這一輪的查詢、模組的記憶掛點（§4 第 16 點）。`RecallQuery.names`：id → 名稱，入選理由與檢索紀錄寫名稱 |
 | `Kernel.memoryHooks(task?)`、`eventImportance(type)`、`readOnly(fn)` | `kernel/kernel.ts` | 掛點依載入順序；`query` / `collect` 照 `tasks`（省略時只有 narration），`filter` 不分任務；掛點在只讀的範圍裡呼叫 |
 | `RECALL_WEIGHTS`（0.35 / 0.25 / 0.2 / 0.2）、`RECENCY_HALF_LIFE`（7 個遊戲日）、`ENTITY_SCORES`（在場 1、被提到 0.6、同一個地點 0.4）、`DEFAULT_IMPORTANCE`（2）、`RECALL_MIN_SCORE`（0.35）、`CUE_HIT`（0.5）、`KNOWLEDGE_KEY_HIT`（0.5） | `pipeline/memory.ts` | 暫定值，集中在這裡，白箱後調整（§20） |
-| `tokenize`、`rankMemory`、`memoryQuery`、`collectMemory`、`recallMemory`、`memoryUnit`、`recallTrace` | `pipeline/memory.ts` | 相關度：關鍵詞以 IDF 加權（候選集合內算），取「這一段有多少在講現在的場景」與「回想線索有多少在這一段找得到」的大者；`minRelevance` 是下限；`RankOptions.relevance` 可以換掉（之後的向量）。釘選的排最前面（理由「一律帶入」，為什麼釘選由掛點寫在 reasons）。只讀狀態、不擲骰、不讀系統時間，一輪之外也能單獨呼叫（之後的工具呼叫） |
+| `tokenize`、`rankMemory`、`memoryQuery`、`collectMemory`、`recallMemory`、`memoryUnit`、`recallTrace` | `pipeline/memory.ts` | 相關度：關鍵詞以 IDF 加權（候選集合內算），取「這一段有多少在講現在的場景」與「回想線索有多少在這一段找得到」（逐個線索算、取最大，§21）的大者；`minRelevance` 是下限；`RankOptions.relevance` 可以換掉（之後的向量）。釘選的排最前面（理由「一律帶入」，為什麼釘選由掛點寫在 reasons）。只讀狀態、不擲骰、不讀系統時間，一輪之外也能單獨呼叫（之後的工具呼叫） |
 | 核心模組的記憶掛點 | `modules/core/turn.ts`（`records`，`recordMemory`：在場與遠端進 `entities`、只被提到的進 `mentions`；被章節涵蓋的標 `onlyWhenCued`）、`facts.ts`（`facts`，`STATE_FACTS`）、`people.ts`（`people`，`personProfile`；人物事實見 §18）、`calendar.ts`（`schedule`，只有 query） | 紀要（`coveredBy: turn:n`、蓋掉它文字裡寫到的事實）；狀態區以外的舊事實（`coveredBy: fact:文字`）；被提到、不在場的人物檔案（含還沒登場的世界角色；和狀態區「在場人物」同一個寫法）；24 小時內或進行中的行程標題加進回想線索 |
 | `PackUnit.covers` / `coveredBy` / `kind` / `score`、`PackResult.covered` | `prompts/packer.ts` | 一段載入後把 `covers` 加進「已蓋掉的鍵」；`coveredBy` 任一個已蓋掉 → 跳過、不佔預算、記進 `covered`（id 或文字重複而跳過的也記）。最近正文蓋掉 `turn:n`（`recentUnits`） |
 | `ScoreParts`、`RecallTrace`、`ComposedPrompt.recall` | `prompts/compose.ts` | 檢索紀錄：依排序列出全部候選（被過濾的排最後），狀態 included / covered / low（分數不到下限）/ budget / filtered；不進事件與存檔。介面讀 `TurnResult.prompts.narration.recall`（`dev/work/M2-recall-ui.md`） |
@@ -489,7 +489,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
   → 依 章節 → 已知事實 → 人物 取最多 UPKEEP_PER_TURN（3）個，並行送出（summarization）
   → 依 key 排序後寫入，每個工作包在 Kernel.atomic 裡（S-1）：
       成功：chapter_summarized／facts_tidied { expired, merged }／npc_facts_merged
-      失敗：警告「〈工作〉失敗：…（N 輪後再試）」＋ upkeep_failed { job, reason, fails }（system、hidden）
+      失敗：警告「〈工作〉失敗：簡短原因（N 輪後再試）」＋ upkeep_failed { job, reason, fails, detail? }（system、hidden；§21）
 ```
 
 | 東西 | 檔案 | 說明 |
@@ -498,8 +498,8 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `fact_added`（id `g<序號>`）、`fact_removed { text, factId? }`、`facts_tidied { expired, merged: [{ from, text }] }` | `modules/core/facts.ts` | 過期的標 `supersededBy`＝整理事件的 id ＋ `expired`；被合併的標 `supersededBy`＝新事實 id（`g<序號>_n`，排在被合併的最後一條後面，輪次與時間取它們最晚的，P-5）；和另一條有效事實同文字時併進那一條。`facts_tidied` 摘要「整理已知事實：N 條已經不成立、K 條合併成 M 條」（沒改到時沒有），不能撤銷 |
 | `factsStateOf`、`deriveFactsState`、`activeFactRecords`、查詢 `core.facts.records` | `modules/core/facts.ts` | 舊存檔沒有模組狀態時，`initState` 從事件日誌用同樣的 reducer 推回（同樣的 id），對不上的以 `GameState.facts` 為準，推不出來的 `go<n>` |
 | 記憶掛點 `facts` | `modules/core/facts.ts` | 有效、而且不在狀態區（最後 `STATE_FACTS` 條以外）的事實；id `fact:<事實 id>`（S-7，不再是清單位置） |
-| 記憶掛點 `people` 的 `nf:<人物>:<事實>` | `modules/core/people.ts` | 在場與被提到的人，沒排進檔案的有效事實（`overflowFacts`）各一段，kind `fact`、`entities: [人物]`（P-8） |
-| `FACT_TIDY_AT`（20）、`FACT_TIDY_TURNS`（10）、`FACT_TIDY_GAP`（3）、`FACT_TIDY_RECORDS`（20）、`factsTidyDue`、`tidyPrompt`、`parseTidy`、`FACT_TIDY_SPEC`、`FACT_TEXT_MAX`（200） | `pipeline/maintain.ts`、`modules/core/facts.ts` | 時機（暫定）：上一輪以前的有效事實多於 20 條（有新的、距上次整理至少 3 輪），或距上次整理滿 10 輪。prompt：現在、要整理的已知事實（`[id] 文字（第 N 天）`）、最近的回合紀要（上次整理以來，最多 20 筆）、要寫的。條數與長度寫在 `FACT_TIDY_SPEC`，程式只對 id、截安全網 |
+| 記憶掛點 `people` 的 `nf:<人物>:<事實>` | `modules/core/people.ts` | 在場與被提到的人，沒排進檔案的有效事實（`overflowFacts`）各一段，kind `fact`；不帶 `entities`（人物分數不算），`matchText`＝事實本身，理由「人物檔案以外：名字」（P-8；ADR 0032 取代原本的 `entities: [人物]`，§21） |
+| `FACT_TIDY_AT`（20）、`FACT_TIDY_TURNS`（10）、`FACT_TIDY_GAP`（3）、`FACT_TIDY_RECORDS`（20）、`factsTidyDue`、`tidyPrompt`、`parseTidy`、`FACT_TIDY_SPEC`、`FACT_TEXT_MAX`（200） | `pipeline/maintain.ts`、`modules/core/facts.ts` | 時機（暫定）：上一輪以前的有效事實多於 20 條（有新的、距上次整理至少 3 輪），或距上次整理滿 10 輪。prompt：現在、要整理的已知事實（`[id] 文字（第 N 天）`）、最近的回合紀要（上次整理以來，最多 20 筆）、要寫的。條數與長度寫在 `FACT_TIDY_SPEC`（整理後 15 條以下＝`FACT_TIDY_TARGET`，user 段另有 `factTidyCount`「現在有 N 條，至少要少幾條」；§21），程式只對 id、截安全網 |
 | `UPKEEP_PER_TURN`（3）、`UPKEEP_BACKOFF`（2、4、8）、`upkeepWait`、`lastUpkeepFailure`、`upkeepBlocked` | `pipeline/maintain.ts` | 退避只從事件日誌推算（往回看最長的間隔 8 輪）；成功的事件（`chapter_summarized`、`facts_tidied`、該人物的 `npc_facts_merged`）之後歸零；玩家按停止不記失敗 |
 | `upkeep_failed`、`Kernel.atomic(scope, fn)` | `kernel/kernel.ts` | builtin 事件（hidden、不改狀態）：pipeline 不能擁有事件。`atomic`：fn 丟出例外時退回它寫的一切（ADR 0016 的還原點），再往外丟 |
 | `parseMerge` 的 `from`、`npc_facts_merged` 的 `facts[].from` | `pipeline/maintain.ts`、`modules/core/people.ts` | 整理產生的人物事實記下整理自哪幾條；輪次與時間取它們最晚的（P-5）。舊事件沒有 `from`：照舊用整理的那一輪 |
@@ -521,12 +521,29 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `MemoryItem.mentions` / `matchText` / `onlyWhenCued` | `kernel/types.ts` | 只被提到的人（打分打折）；算關鍵詞相關度的文字；只在回想線索明確指到時才是候選 |
 | `cueHits`、`CUE_HIT`（0.5） | `pipeline/memory.ts` | 「明確指到」：某一個回想線索的關鍵詞至少一半在這段文字裡（只看線索，不看掃描文字） |
 | `RECALL_MIN_SCORE`（0.35）、`aboveFloor` | `pipeline/memory.ts` | 非釘選的段分數不到下限不交給裝填；檢索紀錄記 `low` |
-| `knowledgeItems` 的逐段相關度、`KNOWLEDGE_KEY_HIT`（0.5）、`KNOWLEDGE_IMPORTANCE`（3） | `pipeline/memory.ts` | 取最大：自己的關鍵字命中（第 0 段一定算）0.5；回想線索「分到多少」（最高 1）；掃描文字與地點「分到多少」× 0.5；`relText`。「分到多少」：條目有、但不是每一段都有的關鍵詞，出現在幾段就平分 |
+| `knowledgeItems` 的逐段相關度、`KNOWLEDGE_KEY_HIT`（0.5）、`KNOWLEDGE_IMPORTANCE`（3） | `pipeline/memory.ts` | 取最大：自己的關鍵字命中（第 0 段一定算）0.5；回想線索「分到多少」（最高 1；線索沒有明確指到這個條目時 × 0.5，§21）；掃描文字與地點「分到多少」× 0.5；`relText`。「分到多少」：條目有、但不是每一段都有的關鍵詞，出現在幾段就平分 |
 | `PackUnit.pinned`、`PackFraming`、`PackPolicy.framing` | `prompts/packer.ts` | 裝填順序：最新一段正文 → 釘選（不看門檻、只受硬上限）→ 其餘最近正文 → 記憶 → 回流；每類的標題與分隔算進 token |
 | user 的順序、`framing` | `prompts/compose.ts` | 開頭區塊 → 最近的正文 → 相關記憶與知識 → 狀態 → 輸入 → 結尾（P-7）；保護類照實際的寫法算 |
 | `chapterDue` | `modules/core/memory.ts` | 不壓縮最新一輪（M-2）：第 16 輪的最後壓縮第 1–15 輪 |
 | 一個指令一步 | `pipeline/resolve.ts` | `resolveCommands` 逐一呼叫 `kernel.resolve`，記下每一步的事實與事件序號範圍；進入模式的那一句只和同一步的事實比（S-6） |
 
 - 分數的決定性（INV-34）：重要度、時間、相關度不是有限的數字時當作沒有寫；沒有時間的排在有時間的後面（BND-10）。
-- 提示快取：自動快取前綴的服務多命中最近正文的開頭；Anthropic 目前只在 system 標 `cache_control`，要在 user 加第二個斷點是之後的選項（ADR 0025 決定 8）。
+- 提示快取：自動快取前綴的服務多命中最近正文的開頭；Anthropic 在 user 加第二個斷點見 §21（ADR 0032）。
 - 介面的工單：`dev/work/M2-fixes-ui.md` 的「批 A」一節（掃描深度的設定、檢索紀錄的 `low`、「只給敘事」鎖定、章節 e2e 改成 16 輪）。
+
+## 21. M2 白箱修正批（ADR 0032）
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `keywordScores` 的 `relFocus` | `pipeline/memory.ts` | 每個回想線索各自算（IDF 加權的覆蓋率），取最大；沒有二字詞的線索不算（WB-01）。和 `cueHits` 一樣以「某一個線索」計 |
+| `knowledgeItems` 的線索「分到多少」 | `pipeline/memory.ts` | 線索明確指到這個條目（條目的關鍵詞與全部片段的內文，覆蓋率 ≥ `CUE_HIT`）時 ×1，否則 ×`KNOWLEDGE_KEY_HIT`（0.5，和掃描文字、地點同權重；WB-04） |
+| 規則 I6、意圖解析輸出格式的 recall、`OLD_RULE_TEXTS`、`OLD_OUTPUT_SPECS` | `prompts/defaults.ts`、`prompts/promptset.ts` | 線索寫要想起的那件事，不要只寫人名（WB-02）。存檔裡還是舊預設文字（沒改過）的規則與輸出格式，載入時換成新預設；改過的照留 |
+| 規則 E7、S4（用語）；萃取事件段的 facts 說明、`NPC_NOTES_SPEC` | `prompts/defaults.ts`、`pipeline/extract.ts` | 記下的文字用 `{{language}}`，專有名詞照原文；瑣碎、一次性的小事不寫進 facts，一輪通常 0–2 條；筆記不記一時的狀態與當天的行程（WB-06） |
+| `FACT_TIDY_TARGET`（15）、`factTidyCount`、`FACT_TIDY_SPEC` | `pipeline/maintain.ts` | 只用在提示詞：整理後 15 條以下，依序列出過期、瑣碎、合併、還超過時繼續合併（WB-05）。程式不砍條數 |
+| `AiHttpError`、`errorBrief`、`errorDetail`、`ErrorNote` | `ai/errors.ts`（`index.ts` 匯出） | 給玩家看的簡短中文原因：停止、HTTP 狀態碼（額度不足另外判斷）、以中日文開頭的訊息照原文第一行（最多 60 字）、逾時、連不上，其餘「發生了預期之外的錯誤」。`errorDetail` 是原始錯誤（WB-08）。`openai.ts` 的 HTTP 錯誤改丟 `AiHttpError` |
+| `TurnResult.errors`、`MaintainResult.errors`、`Extraction.errors`、`upkeep_failed.detail` | `pipeline/turn.ts`、`pipeline/maintain.ts`、`pipeline/extract.ts` | 除錯紀錄 `{ where, detail }`：萃取與整理記憶的原始錯誤；`detail` 最多 500 字（`DETAIL_MAX`），解析失敗沒有。警告只放 `errorBrief` |
+| `UserBlock`、`ChatRequest.userBlocks`、`ComposedPrompt.userBlocks`、`ComposeInput.recentTotal` | `ai/types.ts`、`ai/router.ts`、`prompts/compose.ts`、`pipeline/context.ts` | user 切成「開頭區塊＋第一輪正文」「第二輪正文」…「其餘」，最後一個穩定塊標 `cache`；只在最近的正文全部載入時給（`recentTotal`＝正文的輪數；意圖解析只帶 2 輪，超過後不給）。接起來一定等於 `user`（INV-41） |
+| `anthropicUserContent` | `ai/anthropic.ts` | `userBlocks` 接起來等於 `user`、每塊都有非空白的字時送 text 區塊，標 cache 的最後一塊加 `cache_control`（system 一個、user 一個）；否則送字串 |
+
+- 介面的 AI 服務（`ui/src/services/ai/engineBridge.ts`、`providers.ts`）是另外一套：要轉送 `userBlocks`，Anthropic 那條路改用 `anthropicUserContent`，P-7 在遊戲裡才生效（交介面）。`TurnResult.errors` 可以放進檢視畫面。
+- 窗滑動之後（最近正文超過預算）user 沒有斷點；要正文窗每 N 輪才滑動（ADR 0025 決定 8 的 C）才有，之後再決定。

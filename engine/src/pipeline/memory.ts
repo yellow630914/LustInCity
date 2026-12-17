@@ -97,13 +97,16 @@ export interface KeywordScore {
   grams: Set<string>
   /** 這一段有多少是在講現在的場景（掃描文字） */
   relText: number
-  /** 回想線索有多少在這一段找得到 */
+  /** 回想線索有多少在這一段找得到：每個線索各算，取最大（M2-WB-01） */
   relFocus: number
 }
 
 /**
  * 關鍵詞相關度（純函式）：IDF 在 texts 這一組之間算（不在任何一段裡的詞——回想線索——當作只出現在一段）。
- * relText＝這一段的關鍵詞裡有多少（IDF 加權）出現在掃描文字；relFocus＝回想線索的關鍵詞有多少出現在這一段
+ * relText＝這一段的關鍵詞裡有多少（IDF 加權）出現在掃描文字；
+ * relFocus＝每個回想線索各算「它的關鍵詞有多少（IDF 加權）出現在這一段」，取最大（M2-WB-01）。和「明確指到」（cueHits）一樣以
+ * 一個線索為單位：線索多時，被其中一個線索指到的段不會被其他線索稀釋（原本把全部線索併成一個集合算比例，四個線索時
+ * 只被一個指到的舊紀要從 0.67 掉到 0.29）。沒有關鍵詞的線索（一個字、只有標點）不算
  */
 export function keywordScores(texts: readonly string[], q: Pick<RecallQuery, 'text' | 'focus'>): KeywordScore[] {
   const n = texts.length
@@ -112,14 +115,15 @@ export function keywordScores(texts: readonly string[], q: Pick<RecallQuery, 'te
   for (const g of grams) for (const x of g) df.set(x, (df.get(x) ?? 0) + 1)
   const idf = (g: string) => Math.log(1 + n / Math.max(1, df.get(g) ?? 0))
   const textGrams = tokenize(q.text)
-  const focusGrams = new Set(q.focus.flatMap((f) => [...tokenize(f)]))
-  const focusWeight = sum([...focusGrams].map(idf))
+  // 每個線索自己的關鍵詞（沒有關鍵詞的線索——一個字、只有標點——不算相關度，和原本一樣）
+  const cues = q.focus.map((f) => [...tokenize(f)]).filter((c) => c.length)
+  const focusOf = (cue: string[], g: Set<string>) => sum(cue.filter((x) => g.has(x)).map(idf)) / sum(cue.map(idf))
   return grams.map((g) => {
     const own = sum([...g].map(idf))
     return {
       grams: g,
       relText: own > 0 ? sum([...g].filter((x) => textGrams.has(x)).map(idf)) / own : 0,
-      relFocus: focusWeight > 0 ? sum([...g].filter((x) => focusGrams.has(x)).map(idf)) / focusWeight : 0,
+      relFocus: Math.max(0, ...cues.map((c) => focusOf(c, g))),
     }
   })
 }
@@ -280,7 +284,8 @@ export const KNOWLEDGE_KEY_HIT = 0.5
  *    - 「分到多少」：一段文字裡、這個條目有、但不是每一段都有的關鍵詞（IDF 只在這個條目的片段之間算），出現在幾段就平分，
  *      這一段分到多少（0–1，各段加起來是 1）。
  *      每個回想線索各算（取最大，最高 1：這一輪明確要想起的）；掃描文字（玩家輸入、正文、判定結果）與目前地點的名稱、別名
- *      乘上 KNOWLEDGE_KEY_HIT（背景，和關鍵字命中同一級）；
+ *      乘上 KNOWLEDGE_KEY_HIT（背景，和關鍵字命中同一級）。回想線索要明確指到這個條目（關鍵詞至少一半在條目裡，CUE_HIT）
+ *      才不乘；只有一部分在的線索也是背景（一組偶然重疊的二字詞不會拿到滿分，M2-WB-04）；
  *    - 這一段有多少在講現在的場景（relText）。
  *    相關度寫在 minRelevance，打分時就是這一段的相關度（不再是整個條目固定的 0.5，探針 P-2）。
  * 4. 一個條目最多 KNOWLEDGE_PER_ENTRY 段：第 0 段一定是候選；其餘取相關度最高的幾段（同分時線索與地點命中得多的在前），
@@ -317,8 +322,17 @@ export function knowledgeItems(s: Session, q: Pick<RecallQuery, 'task' | 'text' 
       const total = sum(gs.map(idf))
       return kw.map((k) => (total > 0 ? sum(gs.filter((g) => k.grams.has(g)).map((g) => idf(g) / df.get(g)!)) / total : 0))
     }
+    // 回想線索：明確指到這個條目（線索的關鍵詞至少一半在這個條目裡，和 cueHits 同一個門檻 CUE_HIT）才是「這一輪要想起的」，
+    // 分到的最高 1；只有一部分在（例：「《城市社會學》應還日期」和「社會經驗」只共用「社會」一組）時和掃描文字一樣是背景，
+    // 乘上 KNOWLEDGE_KEY_HIT（M2-WB-04：一組偶然重疊的二字詞不再直接給滿分）
+    const entryGrams = new Set(kw.flatMap((k) => [...k.grams]))
+    const entryText = chunks.map((c) => c.body).join('\n')
+    const cueShare = (cue: string) => {
+      const w = coverage(cue, entryGrams, entryText) >= CUE_HIT ? 1 : KNOWLEDGE_KEY_HIT
+      return shareOf(cue).map((x) => x * w)
+    }
     const byScan = shareOf(q.text)
-    const byCue = q.focus.map(shareOf)
+    const byCue = q.focus.map(cueShare)
     const byPlace = place.map(shareOf)
     const scored = chunks.map((c, i) => {
       const own = i === 0 || keys.some((k) => c.body.toLowerCase().includes(k)) ? KNOWLEDGE_KEY_HIT : 0

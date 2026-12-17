@@ -173,6 +173,8 @@ export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
     // 分數不到下限的不載入（釘選的不看下限；ADR 0025）
     memory: recall ? recall.ranked.filter(aboveFloor).map(memoryUnit) : [],
     recent,
+    // 最近正文一共幾輪（意圖解析只帶最近幾輪）：全部載入時才標出穩定的前段（提示快取，ADR 0032）
+    recentTotal: o.withRecent === false ? 0 : s.state.narrative.length,
     input: o.input,
     budget: s.ai.config.contextBudget,
     ...(o.segments ? { segments: o.segments } : {}),

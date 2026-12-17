@@ -15,6 +15,7 @@
 //   文字只截到寬鬆的安全網（CHAPTER_TEXT_MAX、KEY_FACT_TEXT_MAX、FACT_TEXT_MAX、NPC_FACT_TEXT_MAX），不限條數（ADR 0019、0021、0023、0024）。
 //   什麼時候送（MERGE_AT、MERGE_PER_TURN、FACT_TIDY_AT、FACT_TIDY_TURNS、UPKEEP_PER_TURN、UPKEEP_BACKOFF）是引擎決定的時機，留在程式。
 
+import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
 import { parseJsonLoose } from '../ai/json'
 import type { GameState, NpcFact } from '../core/state'
 import type { ChapterSummary, GameEvent, TurnRecord } from '../core/types'
@@ -40,7 +41,10 @@ import type { Session } from './session'
 import { emit, locationName, moduleCtx, personName } from './session'
 
 export interface MaintainResult {
+  /** 給玩家看的警告：失敗的只寫簡短中文（errorBrief），不帶 AI 服務回傳的原文（M2-WB-08） */
   warnings: string[]
+  /** 除錯紀錄：失敗的工作的錯誤原文（AI 服務回傳的英文、request_id 都在這裡） */
+  errors: ErrorNote[]
   /** 這一輪送出的整理記憶 prompt（章節摘要、已知事實的整理、人物筆記的整理），依送出順序。沒有送出時是空的 */
   prompts: ComposedPrompt[]
 }
@@ -74,11 +78,30 @@ export const FACT_TIDY_GAP = 3
 /** 整理已知事實時附上的最近幾筆紀要（判斷過期用；送給 AI 看的篇幅，不是限制 AI 的輸出） */
 export const FACT_TIDY_RECORDS = 20
 /**
- * 整理已知事實要寫什麼（「要寫的」一段）：哪些過期、哪些合併由 AI 判斷；整理後幾條、每條多長是對 AI 輸出的要求，寫在這裡（提示詞），
- * 程式只檢查 id 對得上、文字只截到安全網 FACT_TEXT_MAX（ADR 0019、0021、0027）
+ * 整理後的已知事實要在幾條以下（寫在提示詞 FACT_TIDY_SPEC 的目標，程式不檢查、不截：ADR 0019、0021）。
+ * 比 FACT_TIDY_AT 少，照做的話整理完不會過幾輪又因為條數到期（M2-WB-05）
  */
-export const FACT_TIDY_SPEC =
-  '"expired": ["已經不成立的事實 id"], "merged": [{"from": ["說的是同一件事的幾條事實 id"], "text": "合併後的一條事實（40 字內）"}]：已經不成立＝被後來的事實或紀要推翻、約定已經履行或錯過、狀態已經結束；說的是同一件事的幾條合併成一條，以最新的情況為準。整理後的已知事實盡量不超過 15 條。仍然成立、不必合併的不用列出；沒有要改的就輸出 {"expired": [], "merged": []}。'
+export const FACT_TIDY_TARGET = 15
+/**
+ * 整理已知事實要寫什麼（「要寫的」一段）：哪些過期、哪些合併由 AI 判斷；整理後幾條、每條多長是對 AI 輸出的要求，寫在這裡（提示詞），
+ * 程式只檢查 id 對得上、文字只截到安全網 FACT_TEXT_MAX（ADR 0019、0021、0027）。
+ * M2 白箱：只寫「盡量不超過 15 條」時，32 條只整理到 26 條（瑣碎與一時的狀態都留著），3 輪後又到期（M2-WB-05）——
+ * 改成依序做的步驟，瑣事也算過期，做完還超過就繼續；tidyPrompt 另外附上現在的條數與至少要少幾條
+ */
+export const FACT_TIDY_SPEC = [
+  '"expired": ["已經不成立、或不必再記的事實 id"], "merged": [{"from": ["說的是同一件事或同一類的幾條事實 id"], "text": "合併後的一條事實（40 字內）"}]',
+  `整理後留下的已知事實要在 ${FACT_TIDY_TARGET} 條以下。依序做：`,
+  '1. 已經不成立的列進 expired：被後來的事實或紀要推翻、約定已經履行或錯過、狀態已經結束、日期已經過去的安排。',
+  '2. 瑣碎、一次性、之後的劇情用不到的也列進 expired：場所的設施、擺設與規矩，一般的價錢，一時的狀態（幾點開門、還沒做的小動作），某個時刻的小事。',
+  '3. 說同一件事或同一類的幾條合併成一條，以最新的情況為準：同一個人的處境、同一份工作、同一個地方、同一筆錢或東西。',
+  `4. 做完還超過 ${FACT_TIDY_TARGET} 條時，再把最不重要的列進 expired、或再合併，直到 ${FACT_TIDY_TARGET} 條以下；約定、欠債、秘密、人物的處境、錢或東西的去向最後才動。`,
+  '仍然成立又重要、不必合併的不用列出；沒有要改的就輸出 {"expired": [], "merged": []}。',
+].join('\n')
+
+/** 「要寫的」後面附上的條數：現在幾條、整理後至少要少幾條（照 FACT_TIDY_TARGET；提示詞，不是程式的限制） */
+export function factTidyCount(n: number): string {
+  return n > FACT_TIDY_TARGET ? `現在有 ${n} 條，整理後至少要少 ${n - FACT_TIDY_TARGET} 條。` : `現在有 ${n} 條。`
+}
 
 /**
  * 章節摘要要寫什麼（「要寫的」一段）：篇幅與條數的要求寫在這裡（提示詞），程式不擋（ADR 0019、0021、0023）
@@ -324,7 +347,7 @@ export function tidyPrompt(s: Session, due: FactsTidyDue): ComposedPrompt {
     { id: 'now', title: '現在', text: formatWorldTime(s.world.calendar, s.state.time) },
     { id: 'facts', title: '要整理的已知事實', text: due.facts.map((f) => tidyLine(s, f)).join('\n') },
     ...(due.records.length ? [{ id: 'records', title: '最近的回合紀要（判斷用，不必整理）', text: due.records.map((r) => recordLine(s, r)).join('\n') }] : []),
-    { id: 'spec', title: '要寫的', text: FACT_TIDY_SPEC },
+    { id: 'spec', title: '要寫的', text: `${FACT_TIDY_SPEC}\n${factTidyCount(due.facts.length)}` },
   ]
   return buildPrompt(s, { task: 'summarization', scanText: '', withMemory: false, withRecent: false, withState: false, input })
 }
@@ -391,7 +414,8 @@ interface Job {
   finish(text: string, warnings: string[]): string | null
 }
 
-const errorText = (e: unknown) => (e as Error)?.message ?? String(e)
+/** upkeep_failed 的 detail（錯誤原文）存進事件時的長度安全網：事件跟著存檔走 */
+const DETAIL_MAX = 500
 
 /** 章節摘要：記成 chapter_summarized */
 function chapterJob(s: Session, due: ChapterDue): Job {
@@ -468,21 +492,31 @@ function mergeJob(s: Session, due: MergeDue): Job {
  */
 export async function maintainMemory(s: Session, signal?: AbortSignal): Promise<MaintainResult> {
   const warnings: string[] = []
+  const errors: ErrorNote[] = []
   const jobs: Job[] = []
-  /** 記下一個工作的失敗：警告，並記 upkeep_failed（退避）。玩家按停止的不算失敗 */
-  const fail = (job: string, label: string, reason: string) => {
+  /**
+   * 記下一個工作的失敗：警告，並記 upkeep_failed（退避）。玩家按停止的不算失敗。
+   * reason 是給玩家看的簡短中文；error 是丟出的例外（有的話）：原文記在除錯紀錄與 upkeep_failed 的 detail（M2-WB-08）
+   */
+  const fail = (job: string, label: string, reason: string, error?: unknown) => {
+    const detail = error === undefined ? undefined : errorDetail(error)
+    if (detail !== undefined) errors.push({ where: label, detail })
     if (signal?.aborted) return void warnings.push(`${label}失敗：已停止（下一輪再試）`)
     const fails = (lastUpkeepFailure(s.state, job)?.fails ?? 0) + 1
-    s.kernel.withCause({ source: 'system' }, () => emit(s, 'upkeep_failed', { job, reason, fails }))
+    s.kernel.withCause({ source: 'system' }, () =>
+      emit(s, 'upkeep_failed', { job, reason, fails, ...(detail !== undefined ? { detail: clip(detail, DETAIL_MAX) } : {}) }),
+    )
     warnings.push(`${label}失敗：${reason}（${upkeepWait(fails)} 輪後再試）`)
   }
+  /** 例外（AI 服務、組 prompt、寫入）造成的失敗：警告只寫簡短中文 */
+  const failWith = (job: string, label: string, e: unknown) => fail(job, label, errorBrief(e), e)
   /** 建立工作（組 prompt）時丟出例外也算這個工作失敗 */
   const add = (job: string, label: string, make: () => Job) => {
     if (jobs.length >= UPKEEP_PER_TURN) return
     try {
       jobs.push(make())
     } catch (e) {
-      fail(job, label, errorText(e))
+      failWith(job, label, e)
     }
   }
   const chapter = chapterReady(s.state)
@@ -490,24 +524,26 @@ export async function maintainMemory(s: Session, signal?: AbortSignal): Promise<
   const facts = factsReady(s.state)
   if (facts) add('facts', '整理已知事實', () => factsJob(s, facts))
   for (const due of mergeDue(s.state)) add(`npc:${due.npcId}`, `整理${personName(s, due.npcId)}的筆記`, () => mergeJob(s, due))
-  if (!jobs.length) return { warnings, prompts: [] }
+  if (!jobs.length) return { warnings, errors, prompts: [] }
   // AI 丟出例外（含中止）：接住變成警告，這一輪照樣完成
   const settled = await Promise.allSettled(jobs.map((j) => s.ai.chat('summarization', j.prompt, { signal })))
   const order = jobs.map((j, i) => ({ j, r: settled[i]! })).sort((a, b) => (a.j.key < b.j.key ? -1 : a.j.key > b.j.key ? 1 : 0))
   for (const { j, r } of order) {
-    let reason: string | null
-    if (r.status === 'rejected') reason = errorText(r.reason)
-    else {
-      // 寫入要嘛全部成立、要嘛全部退回（S-1）：reducer 或它引起的訂閱丟出例外時，這個工作寫的事件都退回，算失敗
-      const extra: string[] = []
-      try {
-        reason = s.kernel.atomic(s, () => j.finish(r.value.text, extra))
-      } catch (e) {
-        reason = errorText(e)
-      }
-      if (reason === null) warnings.push(...extra)
+    if (r.status === 'rejected') {
+      failWith(j.job, j.label, r.reason)
+      continue
     }
-    if (reason !== null) fail(j.job, j.label, reason)
+    // 寫入要嘛全部成立、要嘛全部退回（S-1）：reducer 或它引起的訂閱丟出例外時，這個工作寫的事件都退回，算失敗
+    const extra: string[] = []
+    let reason: string | null
+    try {
+      reason = s.kernel.atomic(s, () => j.finish(r.value.text, extra))
+    } catch (e) {
+      failWith(j.job, j.label, e)
+      continue
+    }
+    if (reason === null) warnings.push(...extra)
+    else fail(j.job, j.label, reason)
   }
-  return { warnings, prompts: jobs.map((j) => j.prompt) }
+  return { warnings, errors, prompts: jobs.map((j) => j.prompt) }
 }

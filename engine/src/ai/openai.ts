@@ -1,5 +1,6 @@
 // OpenAI 相容的 Chat Completions 介面（OpenRouter、本機 LLM 伺服器等）。以 fetch 與 SSE 實作，不依賴 SDK。
 
+import { AiHttpError } from './errors'
 import type { ChatRequest, ChatResult, ModelSource, Provider } from './types'
 
 export function createOpenAICompatibleProvider(src: ModelSource, fetchImpl: typeof fetch = fetch): Provider {
@@ -25,7 +26,8 @@ export function createOpenAICompatibleProvider(src: ModelSource, fetchImpl: type
         }),
         signal: req.signal,
       })
-      if (!res.ok || !res.body) throw new Error(`${src.name}: HTTP ${res.status} ${await res.text().catch(() => '')}`)
+      // 狀態碼給 errorBrief 分類（給玩家看的簡短中文）；訊息是原文，留在除錯紀錄（M2-WB-08）
+      if (!res.ok || !res.body) throw new AiHttpError(`${src.name}: HTTP ${res.status} ${await res.text().catch(() => '')}`, res.status)
       let text = ''
       let stopReason = 'unknown'
       let model = req.model

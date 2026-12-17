@@ -103,8 +103,11 @@ describe('萃取的事實：用提示詞收斂，程式不限條數（ADR 0019�
     const { s } = scripted()
     const r = await runTurn(s, '看看')
     const u = r.prompts.extraction!.user
-    expect(u).toContain('facts 只記之後的劇情或判定用得到的事')
-    expect(u).toContain('瑣碎的感官細節留在正文裡，不寫進 facts')
+    expect(u).toContain('facts 只記過了這一輪仍然成立、之後的劇情或判定用得到的事')
+    // M2-WB-06：瑣碎、一次性的小事（感官細節、場所的設施、一般的價錢、一時的狀態）留在正文
+    expect(u).toContain('瑣碎、一次性的小事留在正文裡，不寫進 facts')
+    expect(u).toContain('當下的畫面、聲音與氣味')
+    expect(u).toContain('一輪通常 0–2 條')
   })
 
   it('寫了 30 條就記 30 條（條數不設上限）', async () => {

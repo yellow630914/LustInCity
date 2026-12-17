@@ -164,7 +164,9 @@ describe('M2-entity：人物事實', () => {
     const { ranked } = recallMemory(s, 'narration', { text: '' })
     const extra = ranked.filter((x) => x.item.id.startsWith(`nf:${ZHOU_ID}:`)).map((x) => x.item)
     expect(extra.map((x) => x.text).sort()).toEqual([expect.stringMatching(/^周以寧：第2條筆記（第 1 天/), expect.stringMatching(/^周以寧：第7條筆記（第 1 天/)].sort())
-    for (const x of extra) expect([x.kind, x.importance, x.entities]).toEqual(['fact', 1, [ZHOU_ID]])
+    // 人物分數不算（在場只決定是不是候選）；相關度只比對事實本身（M2-WB-07、ADR 0032）
+    for (const x of extra) expect([x.kind, x.importance, x.entities, x.mentions]).toEqual(['fact', 1, undefined, undefined])
+    expect(extra.map((x) => x.matchText).sort()).toEqual(['第2條筆記', '第7條筆記'])
   })
 
   it('最後出現的時間', async () => {

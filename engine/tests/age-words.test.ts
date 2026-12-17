@@ -26,8 +26,12 @@ import { CHAPTER_PREV_NOTE, CHAPTER_SPEC, FACT_TIDY_SPEC, NPC_MERGE_SPEC } from 
 import { NPC_NOTES_SPEC } from '../src/pipeline/extract'
 import { runTurn } from '../src/pipeline/turn'
 import { defaultPromptSet } from '../src/prompts/defaults'
+import { renderTemplate } from '../src/prompts/template'
 import { ALL_FIXTURE_MODULES } from '../src/testing/fixtures'
 import { testSession } from './helpers'
+
+/** 規則裡的 {{language}} 之類照預設提示詞組代入（送出的 prompt 是代入之後的） */
+const rendered = (t: string) => renderTemplate(t, { language: defaultPromptSet().language })
 
 /** 反面年齡字眼（16 章 §1.2）：prompt 裡一律不出現 */
 export const NEGATIVE_AGE_WORDS = ['未成年', '幼態', '兒童', '蘿莉', '未滿'] as const
@@ -134,8 +138,9 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
       expect(r1.prompts.extraction!.user).toContain(seg)
       expect(r3.extractionPrompts!.some((p) => p.user.includes(seg))).toBe(true)
     }
-    // M1 裁決批的新提示句（ADR 0019）：主角的稱呼（BND-9）、事實只記之後用得到的（合成與拆開都掃到）
-    for (const line of ['主角的 aliases 只放正文用來叫主角的稱呼', 'facts 只記之後的劇情或判定用得到的事']) {
+    // M1 裁決批的新提示句（ADR 0019）：主角的稱呼（BND-9）、事實只記之後用得到的（合成與拆開都掃到）；
+    // M2 白箱：瑣碎、一次性的小事不記（M2-WB-06）、人物筆記不記一時的行程、整理已知事實的條數
+    for (const line of ['主角的 aliases 只放正文用來叫主角的稱呼', '之後的劇情或判定用得到的事', '瑣碎、一次性的小事留在正文裡', '一時的狀態與當天的行程']) {
       expect(r1.prompts.extraction!.user).toContain(line)
       expect(r3.extractionPrompts!.some((p) => p.user.includes(line))).toBe(true)
     }
@@ -187,7 +192,7 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
     const sum = fake.calls.filter((c) => c.task === 'summarization' && c.user.includes('要壓縮的回合紀要'))
     expect(sum).toHaveLength(2)
     // 確認掃到了要守的段落
-    for (const r of defaultPromptSet().tasks.summarization.rules) expect(sum[0]!.system).toContain(r.text)
+    for (const r of defaultPromptSet().tasks.summarization.rules) expect(sum[0]!.system).toContain(rendered(r.text))
     expect(sum[0]!.user).toContain(CHAPTER_SPEC)
     expect(sum[1]!.user).toContain('上一章的摘要')
     expect(sum[1]!.user).toContain(CHAPTER_PREV_NOTE)
@@ -257,7 +262,7 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
     const tidy = fake.calls.filter((c) => c.task === 'summarization')
     expect(tidy).toHaveLength(1)
     // 確認掃到了要守的段落
-    for (const r of defaultPromptSet().tasks.summarization.rules) expect(tidy[0]!.system).toContain(r.text)
+    for (const r of defaultPromptSet().tasks.summarization.rules) expect(tidy[0]!.system).toContain(rendered(r.text))
     for (const title of ['【現在】', '【要整理的已知事實】', '【最近的回合紀要（判斷用，不必整理）】', '【要寫的】']) expect(tidy[0]!.user).toContain(title)
     expect(tidy[0]!.user).toContain(FACT_TIDY_SPEC)
     expect(rs[7]!.memoryPrompts?.[0]?.user).toBe(tidy[0]!.user)

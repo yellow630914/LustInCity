@@ -29,17 +29,36 @@ const OLD_INTENT_OUTPUT =
 /** M2 收尾以前 summarization 的預設前言（沒有提到已知事實的整理；ADR 0027）：沒改過的換成現在的預設 */
 const OLD_SUMMARIZATION_PREAMBLE = '你是文字遊戲的記錄員，負責把一段時間的回合紀要整理成章節摘要，或把一個人物的筆記整理得更精簡。只根據提供的內容。'
 
+/**
+ * 以前的預設規則文字（沒鎖定的規則）：玩家存下的提示詞組裡還是這段文字（沒改過）時，換成現在的預設。
+ * 介面存提示詞組時整組一起存，沒有這一步，改過的預設規則到不了舊玩家手上。玩家自己改過的照舊
+ */
+const OLD_RULE_TEXTS: Partial<Record<TaskId, Record<string, string[]>>> = {
+  intent: {
+    // M2 白箱以前的回想線索（例子有人名「房東」，沒說不要只寫人名；M2-WB-02）
+    I6: ['玩家這一輪提到、或要接續的過去的人、事、約定、物品，列在 recall，遊戲會依它們想起相關的舊事：最多 5 個，每個是 20 字以內的短詞（例：「房東」「欠的錢」「上週的飯局」）；沒有就省略 recall。'],
+  },
+}
+
+/** 以前的預設輸出格式：沒改過的換成現在的預設（意圖解析第 3 版的 recall 說明寫「需要回想的人、事、約定」；M2-WB-02） */
+const OLD_OUTPUT_SPECS: Partial<Record<TaskId, string[]>> = {
+  intent: [
+    '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼","recall":["需要回想的人、事、約定（可省略）"]}\n沒有指令時 commands 為空陣列；重大行動的話有歧義時，那個指令加上 "ask": true。',
+  ],
+}
+
 function tasksOf(v: unknown, d: TaskId[]): TaskId[] {
   if (!Array.isArray(v)) return d
   return v.filter((t): t is TaskId => (TASK_IDS as readonly string[]).includes(t as string))
 }
 
-function mergeRules(base: RuleEntry[], raw: unknown): RuleEntry[] {
+function mergeRules(base: RuleEntry[], raw: unknown, old: Record<string, string[]> = {}): RuleEntry[] {
   const user = Array.isArray(raw) ? raw.filter(isRecord) : []
   const out: RuleEntry[] = base.map((b) => {
     const u = user.find((x) => x.id === b.id)
     if (b.locked || !u) return { ...b }
-    return { ...b, name: str(u.name, b.name), text: str(u.text, b.text), on: u.on !== false }
+    const text = str(u.text, b.text)
+    return { ...b, name: str(u.name, b.name), text: old[b.id]?.includes(text) ? b.text : text, on: u.on !== false }
   })
   for (const u of user) {
     if (typeof u.id !== 'string' || base.some((b) => b.id === u.id)) continue
@@ -48,12 +67,13 @@ function mergeRules(base: RuleEntry[], raw: unknown): RuleEntry[] {
   return out
 }
 
-function mergeTask(base: TaskPrompt, raw: unknown): TaskPrompt {
+function mergeTask(task: TaskId, base: TaskPrompt, raw: unknown): TaskPrompt {
   const r = isRecord(raw) ? raw : {}
+  const outputSpec = str(r.outputSpec, base.outputSpec)
   return {
     preamble: str(r.preamble, base.preamble),
-    rules: mergeRules(base.rules, r.rules),
-    outputSpec: str(r.outputSpec, base.outputSpec),
+    rules: mergeRules(base.rules, r.rules, OLD_RULE_TEXTS[task]),
+    outputSpec: OLD_OUTPUT_SPECS[task]?.includes(outputSpec) ? base.outputSpec : outputSpec,
   }
 }
 
@@ -62,7 +82,7 @@ export function loadPromptSet(raw: unknown): PromptSet {
   const base = defaultPromptSet()
   if (!isRecord(raw)) return base
   const rawTasks = isRecord(raw.tasks) ? raw.tasks : {}
-  const tasks = Object.fromEntries(TASK_IDS.map((t) => [t, mergeTask(base.tasks[t], rawTasks[t])])) as Record<TaskId, TaskPrompt>
+  const tasks = Object.fromEntries(TASK_IDS.map((t) => [t, mergeTask(t, base.tasks[t], rawTasks[t])])) as Record<TaskId, TaskPrompt>
   // 第 2 版以前、意圖解析的輸出格式沒改過（還是舊預設）：換成現在的預設（加上回想線索；ADR 0010）。玩家自訂過的照舊
   const before3 = typeof raw.version !== 'number' || raw.version < 3
   if (before3 && tasks.intent.outputSpec === OLD_INTENT_OUTPUT) tasks.intent.outputSpec = base.tasks.intent.outputSpec

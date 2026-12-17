@@ -36,11 +36,13 @@ export function defaultPromptSet(): PromptSet {
             on: true,
           },
           // 01 章 §3.4 的「金錢變動超出合理範圍」「意圖與已確定的事實矛盾」改由提示詞判斷，程式不擋（ADR 0021）。
-          // 回想線索（02 章 §3.1、ADR 0010）：條數與長度的要求寫在這裡，程式只留寬鬆的長度安全網（ADR 0019、0021）
+          // 回想線索（02 章 §3.1、ADR 0010）：條數與長度的要求寫在這裡，程式只留寬鬆的長度安全網（ADR 0019、0021）。
+          // 人名不當線索（M2-WB-02）：名字的兩組二字詞在那個人出現過的每一筆舊紀要裡都找得到，會讓被章節涵蓋的紀要全部「被指到」。
+          // 限制寫在提示詞，程式不過濾人名（使用者原則，ADR 0019、0032）
           {
             id: 'I6',
             name: '回想線索',
-            text: '玩家這一輪提到、或要接續的過去的人、事、約定、物品，列在 recall，遊戲會依它們想起相關的舊事：最多 5 個，每個是 20 字以內的短詞（例：「房東」「欠的錢」「上週的飯局」）；沒有就省略 recall。',
+            text: '玩家這一輪提到、或要接續的過去的事（事件、約定、物品、地方），列在 recall，遊戲會依它們想起相關的舊事：最多 5 個，每個是 20 字以內的短詞。回想線索寫要想起的那件事，不要只寫人名：在場與被提到的人遊戲已經會帶上他們的檔案，線索寫和那個人有關的那件事（例：「欠房東的房租」「上週的飯局」「借走的雨傘」「和室友約好的週末」）；沒有就省略 recall。',
             on: true,
           },
           {
@@ -51,7 +53,7 @@ export function defaultPromptSet(): PromptSet {
           },
         ],
         outputSpec:
-          '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼","recall":["需要回想的人、事、約定（可省略）"]}\n沒有指令時 commands 為空陣列；重大行動的話有歧義時，那個指令加上 "ask": true。',
+          '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼","recall":["要想起的事、約定、物品（可省略）"]}\n沒有指令時 commands 為空陣列；重大行動的話有歧義時，那個指令加上 "ask": true。',
       },
       narration: {
         preamble:
@@ -80,6 +82,8 @@ export function defaultPromptSet(): PromptSet {
           { id: 'E4', name: '主角的重大決定', text: '正文替主角做了重大決定（越線、改造、簽約、職位變更、借貸），但判定摘要的結果裡沒有、玩家也沒有說要做的，只寫進 majorDecisions，不要用指令記錄。', on: true, locked: true, segments: ['events'] },
           { id: 'E5', name: '名單上的寫 id', text: '已知名單上的人物、地點一律寫 id；正文換了稱呼也是同一個，把新的稱呼寫進 aliases。', on: true, locked: true },
           { id: 'E6', name: '同名的人', text: '正文裡的名字和名單上的人（包括又叫的稱呼）相同時，那通常就是名單上的那一位，寫他的 id；正文明白寫出是另一個人時，才當成新的人（"new": true）。', on: true, segments: ['people'] },
+          // M2-WB-06：萃取偶爾夾雜英文字（「店員小蔓answer可幫忙留貨」）
+          { id: 'E7', name: '用語', text: '記下的文字（narrativeLine、facts、筆記）一律用{{language}}寫；人名、店名、品牌這類專有名詞照正文的寫法，其餘不夾雜其他語言的字。', on: true, segments: ['people', 'events'] },
         ],
         outputSpec: '只輸出一個 JSON 物件，不要其他文字。欄位照「要記錄」各段的說明；沒有內容的欄位省略。',
       },
@@ -92,6 +96,7 @@ export function defaultPromptSet(): PromptSet {
           { id: 'S1', name: '只根據提供的內容', text: '只根據提供的內容：不加入紀要與筆記裡沒有的事。', on: true, locked: true },
           { id: 'S2', name: '保留可以追查的細節', text: '保留可以追查的細節：人名、地點、金額、約定與承諾、關係的變化、第一次發生的事。', on: true, locked: true },
           { id: 'S3', name: '寫法', text: '第三人稱、過去式、按時間順序，不評論、不預告。', on: true },
+          { id: 'S4', name: '用語', text: '一律用{{language}}寫；人名、店名、品牌這類專有名詞照原文的寫法，其餘不夾雜其他語言的字。', on: true },
         ],
         outputSpec: '只輸出一個 JSON 物件，不要其他文字。欄位照「要寫的」的說明。',
       },

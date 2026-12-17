@@ -15,6 +15,7 @@
 // 送出方式（ExtractionMode）：combined＝合成一個請求（預設）；split＝每段一個請求、並行送出（AiConfig.extractionSplit）。
 // 兩種方式用同一套提示片段與解析，要換只改送出方式。
 
+import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
 import { parseJsonLoose } from '../ai/json'
 import type { CharacterTag, Command, NarrativeBrief } from '../core/types'
 import type { EntityKind, ExtractionSegmentId } from '../kernel/types'
@@ -100,7 +101,10 @@ export interface ExtractionRequest {
 }
 
 export interface Extraction extends ExtractionData {
+  /** 給玩家看的警告：請求失敗的只寫簡短中文（errorBrief，M2-WB-08） */
   warnings: string[]
+  /** 除錯紀錄：失敗的請求的錯誤原文 */
+  errors: ErrorNote[]
   /** 這一輪送出的萃取請求（合成一個請求時只有一個） */
   requests: ExtractionRequest[]
   /** 第一個請求的 prompt（除錯用；合成一個請求時就是全部） */
@@ -203,6 +207,8 @@ function npcNoteOf(x: Record<string, unknown>, warnings: string[]): NpcNote {
 export const NPC_NOTES_SPEC = [
   '"npcNotes": [{"id": "名單上的 id", "note": "新得知的事（一句話）", "importance": 1–5, "replaces": "被這條取代的舊筆記的 id"}]：新的人寫 "name"。',
   'importance 是這件事對這個人和主角的關係有多重要：1 外表或瑣事、3 值得記住、4 約定、欠債、秘密、衝突、5 改變關係的大事；沒寫就當 3。',
+  // M2-WB-06：一時的行程（「週一公司彈性居家，視訊例會開到十一點半」）也被記成人物筆記
+  '筆記只記之後再見到這個人時用得到的事；一時的狀態與當天的行程（今天幾點下班、正在做什麼）留在正文裡。',
   '「在場人物」的每條筆記前面有 id（例：[f12]）。新的事讓其中一條不再成立（還清了錢、搬了家、換了工作）時，寫 "replaces": 那一條的 id；沒有要取代的就不寫 replaces。',
 ].join('\n')
 
@@ -360,8 +366,8 @@ export const eventsSegment: ExtractionSegment = {
       '"narrativeLine": "這一輪發生了什麼（一句話）"',
       '"importance": 1–5：這一輪對主角的重要度（1 日常瑣事、2 普通、3 值得記住、4 重大轉折：約定、衝突、第一次、5 改變人生）',
       '"facts": ["正文中新揭露、之後需要記得的事實（每條一句話）"]',
-      // 萃取的事實太多又瑣碎（白箱 W1 13 輪記了 58 條）：用提示詞收斂，程式不限條數（ADR 0019）
-      'facts 只記之後的劇情或判定用得到的事：約定、承諾、秘密、人物的處境與打算、關係的轉折、錢或東西的去向……。當下的畫面、聲音、氣味與數字的小變化這類瑣碎的感官細節留在正文裡，不寫進 facts；這一輪沒有這樣的事就省略 facts。',
+      // 萃取的事實太多又瑣碎（白箱 W1 13 輪記了 58 條；M2 白箱 18 輪 35 條，很多是場景細節，M2-WB-06）：用提示詞收斂，程式不限條數（ADR 0019）
+      'facts 只記過了這一輪仍然成立、之後的劇情或判定用得到的事：約定、承諾、秘密、人物的處境與打算、關係的轉折、錢或東西的去向……。瑣碎、一次性的小事留在正文裡，不寫進 facts：當下的畫面、聲音與氣味，場所的設施、擺設與規矩，點了什麼、一般的價錢，一時的狀態（誰正在做什麼、幾點才開門、還沒按下的按鈕）。一輪通常 0–2 條；這一輪沒有這樣的事就省略 facts。',
       ...(cmds
         ? [
             '"commands": [{"type": "指令", "params": {…}}]：正文寫到的其他變化，照正文記錄（判定摘要「結果」裡已經有的不要重複）。可用的指令：',
@@ -422,6 +428,7 @@ function parseInto(s: Session, data: ExtractionData, segments: ExtractionSegment
 
 export async function extract(s: Session, x: ExtractionInput, signal?: AbortSignal, mode: ExtractionMode = s.ai.config.extractionSplit ? 'split' : 'combined'): Promise<Extraction> {
   const warnings: string[] = []
+  const errors: ErrorNote[] = []
   const data = emptyData()
   const groups = mode === 'split' ? EXTRACTION_SEGMENTS.map((seg) => [seg]) : [EXTRACTION_SEGMENTS]
   const prompts = groups.map((g) => extractionPrompt(s, x, g))
@@ -432,11 +439,13 @@ export async function extract(s: Session, x: ExtractionInput, signal?: AbortSign
   settled.forEach((r, i) => {
     const segs = groups[i]!
     if (r.status === 'rejected') {
-      warnings.push(`萃取（${segs.map((x) => x.title).join('、')}）失敗：${(r.reason as Error)?.message ?? r.reason}`)
+      const where = `萃取（${segs.map((x) => x.title).join('、')}）`
+      warnings.push(`${where}失敗：${errorBrief(r.reason)}`)
+      errors.push({ where, detail: errorDetail(r.reason) })
       return
     }
     requests.push({ segments: segs.map((x) => x.id), prompt: prompts[i]!, raw: r.value.text })
     parseInto(s, data, segs, r.value.text, warnings)
   })
-  return { ...data, warnings, requests, prompt: requests[0]?.prompt ?? prompts[0]!, raw: requests.map((r) => r.raw).join('\n') }
+  return { ...data, warnings, errors, requests, prompt: requests[0]?.prompt ?? prompts[0]!, raw: requests.map((r) => r.raw).join('\n') }
 }

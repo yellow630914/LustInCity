@@ -10,7 +10,7 @@
 // - 人物事實（NpcFact，ADR 0024）：萃取的人物筆記（npc_noted，帶重要度；可以取代一條舊的）、一輪最後的整理
 //   （npc_facts_merged，pipeline/maintain.ts 請 AI 整理，AI 的輸出在 payload）。被取代、整理掉的標 supersededBy，
 //   不進人物檔案、不進檢索。人物檔案（personProfile）帶重要度最高的 PROFILE_FACTS 條（送給 AI 看的篇幅）；
-//   沒排進去的有效事實是記憶檢索的候選（overflowFacts，P-8、ADR 0027）。整理產生的事實的輪次與時間取它整理的那幾條裡最晚的（P-5）。
+//   沒排進去的有效事實是記憶檢索的候選（overflowFacts，P-8、ADR 0027；照相關度，不算人物分數，ADR 0032）。整理產生的事實的輪次與時間取它整理的那幾條裡最晚的（P-5）。
 //   每條多長、整理成幾條寫在提示詞；這裡只截到安全網 NPC_FACT_TEXT_MAX（ADR 0019、0021）。
 
 import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState } from '../../kernel'
@@ -356,7 +356,9 @@ export const peopleModule: GameModule = {
     {
       // 被提到、不在場的人物的檔案（02 章 §2.4、§3）。在場的已經在狀態區（保護類），不重複。
       // 重要度＝有效事實的最高重要度（沒有事實時 3）；時間＝最後一次在場（沒有在場過時用最後一次被標進人物標籤的紀要）。
-      // 在場與被提到的人，沒有排進檔案的有效事實（overflowFacts）各自是一段候選（P-8、ADR 0027）：和這一輪相關時照分數回到 prompt
+      // 在場與被提到的人，沒有排進檔案的有效事實（overflowFacts）各自是一段候選（P-8、ADR 0027）：和這一輪相關時照分數回到 prompt。
+      // 那個人在場或被提到只決定它是不是候選，不再算人物分數；相關度只比對事實本身的文字（不含名字與日子）。
+      // 否則人物分數加上新近度就過了分數下限，只要那個人在場，重要度最低的幾條每輪都送（M2-WB-07、ADR 0032）
       id: 'people',
       collect(ctx, q) {
         const known = (id: string) => !!(ctx.state.npcs[id] || ctx.world.characters[id])
@@ -375,9 +377,10 @@ export const peopleModule: GameModule = {
               id: `nf:${id}:${f.id}`,
               kind: 'fact',
               text: `${nameOf(ctx, id)}：${f.text}${f.time !== undefined ? `（${formatDay(ctx.world.calendar, f.time)}）` : ''}`,
+              matchText: f.text,
               importance: f.importance,
               ...(f.time !== undefined ? { time: f.time } : {}),
-              entities: [id],
+              reasons: [`人物檔案以外：${nameOf(ctx, id)}`],
             }),
           ),
         )

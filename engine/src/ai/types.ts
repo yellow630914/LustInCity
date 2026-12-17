@@ -10,12 +10,24 @@ export interface ChatRequest {
   system: string
   /** 每輪變動的內容 */
   user: string
+  /**
+   * user 切成的幾塊（提示快取用，探針 P-7、ADR 0032）：依序接起來就是 user。cache 標在「相鄰兩輪之間不變的前段」的最後一塊
+   * （開頭的自訂區塊與最近的正文，一輪的正文一塊）。Anthropic 在那一塊加第二個 cache_control 斷點；其他服務只用 user
+   */
+  userBlocks?: UserBlock[]
   maxTokens: number
   /** 思考深度（Anthropic 的 effort）；不支援的服務忽略 */
   effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   signal?: AbortSignal
   /** 串流：每收到一段文字就呼叫 */
   onText?: (delta: string) => void
+}
+
+/** user 的一塊（ChatRequest.userBlocks） */
+export interface UserBlock {
+  text: string
+  /** 穩定前段的最後一塊：在這裡結束可以快取的前綴 */
+  cache?: boolean
 }
 
 export interface ChatUsage {
