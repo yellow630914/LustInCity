@@ -1,17 +1,16 @@
 // M3-body 的驗收測試（dev/work/M3-body.md；07 章 §1、§2.1–2.6；ADR 0031 §9–11）。
 // 測試自己帶資料（world.modules.body、world.start.modules.body），不依賴魔都迷途的世界包。
-// 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { undoChange } from '../../src/pipeline/changes'
-import { AMBIENT_MINUTES } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn, type CommandInput, type TurnResult } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在
-import { bodyModule } from '../../src/modules/common/body'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { undoChange } from '../src/pipeline/changes'
+import { availablePanels } from '../src/pipeline/panels'
+import { AMBIENT_MINUTES } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn, type CommandInput, type TurnResult } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { bodyModule } from '../src/modules/common/body'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60
@@ -118,18 +117,16 @@ describe('精力與壓力', () => {
     const c1 = change(r1, '精力 +30')!
     expect(c1.undoable).toBe(true)
 
-    const r2 = await play([cmd('modify_stress', { delta: 55 })])
-    expect(body(s).stress).toBe(85)
-    const r3 = await play([cmd('modify_stress', { delta: -100 })])
+    // 撤銷只限最新一輪（kernel 的 undoBlocker）：精力的先撤銷，壓力的兩項放同一輪、由後往前撤銷
+    expect(undoChange(s, c1.eventId).ok).toBe(true)
+    expect(body(s).stamina).toBe(70)
+    const r2 = await play([cmd('modify_stress', { delta: 55 }), cmd('modify_stress', { delta: -100 })])
     expect(body(s).stress).toBe(0)
     expect(lastEvent(s, 'stress_changed')!.payload.delta).toBe(-85)
-
-    expect(undoChange(s, change(r3, '壓力 -85')!.eventId).ok).toBe(true)
+    expect(undoChange(s, change(r2, '壓力 -85')!.eventId).ok).toBe(true)
     expect(body(s).stress).toBe(85)
     expect(undoChange(s, change(r2, '壓力 +55')!.eventId).ok).toBe(true)
     expect(body(s).stress).toBe(30)
-    expect(undoChange(s, c1.eventId).ok).toBe(true)
-    expect(body(s).stamina).toBe(70)
   })
 
   it('精力到 0 → 精疲力盡（標籤、事實）；睡覺拿掉', async () => {
@@ -328,5 +325,162 @@ describe('重播與存檔', () => {
     const loaded = saveAndLoad(s)
     expect(coreOf(loaded.state)).toEqual(coreOf(s.state))
     expect(any(loaded.kernel.status(moduleCtx(loaded)))).toEqual(any(s.kernel.status(moduleCtx(s))))
+  })
+})
+
+// ---- 補充：驗收測試沒有涵蓋的邊角 ----
+
+describe('補充：資料與結構檢查', () => {
+  it('壞資料丟掉用預設，不丟錯；checkData 回報格式問題與開局的範本', () => {
+    const bad = { bands: { stamina: [{ min: 'x', label: '' }, 5] }, sleep: { perHour: 'many', wake: '不是時間' }, slump: { resetTo: 500 }, statusTemplates: [{ id: 'a', name: '甲' }, { id: 'a', name: '乙' }, 'junk'] }
+    const { s } = bodySession({ statuses: [{ name: '甲', template: 'missing' }, { hours: 3 }] }, { data: bad })
+    const problems = any(s.kernel).dataProblems(s.world) as { module: string; message?: string }[]
+    expect(problems.length).toBeGreaterThanOrEqual(5)
+    expect(problems.every((p) => p.module === 'body')).toBe(true)
+    // 仍可以玩：預設的檔位、起床時間
+    expect(any(s.kernel.status(moduleCtx(s))).find((x: any) => x.id === 'body').items[0].note).toBe('尚可')
+    expect(body(s).statuses).toHaveLength(1)
+  })
+
+  it('指令的參數說明不含「；」（描述清單用它分隔）', () => {
+    for (const c of bodyModule.commands ?? []) for (const [k, v] of Object.entries(c.params)) expect(v, `${c.type}.${k}`).not.toContain('；')
+  })
+})
+
+describe('補充：睡覺與狀態', () => {
+  it('睡覺的參數看不懂時拒絕；record_sleep 沒有時數時拒絕', async () => {
+    const { s, ui, play } = bodySession({ stamina: 50, stress: 0 })
+    const t0 = s.state.time
+    const r1 = await ui([cmd('sleep', { hours: -2 })])
+    expect(r1.rejected.some((x) => x.includes('睡多久看不懂'))).toBe(true)
+    const r2 = await ui([cmd('sleep', { until: '不知道' })])
+    expect(r2.rejected.length).toBeGreaterThan(0)
+    expect(body(s).stamina).toBe(50)
+    expect(s.state.time - t0).toBeLessThan(60)
+    const r3 = await play([], [cmd('record_sleep', {})], '睡了一覺')
+    expect(r3.rejected.some((x) => x.includes('睡了多久不清楚'))).toBe(true)
+  })
+
+  it('睡覺的恢復量可以是負的（標籤的 recovery），精力不低於 0', async () => {
+    const { s, play, ui } = bodySession({ stamina: 5, stress: 0 })
+    await play([cmd('add_status_tag', { name: '感冒' })])
+    await ui([cmd('sleep', { hours: 0.5 })])
+    // 0.5 小時 × 10 − 10 = −5
+    expect(lastEvent(s, 'slept')!.payload.delta).toBe(-5)
+    expect(body(s).stamina).toBe(0)
+  })
+
+  it('精疲力盡後再睡不夠醒也不會重複加標籤', async () => {
+    const { s, play } = bodySession({ stamina: 10, stress: 0 })
+    await play([cmd('modify_stamina', { delta: -50 })])
+    await play([cmd('modify_stamina', { delta: -5 })])
+    expect(body(s).statuses.filter((t: any) => t.name === '精疲力盡')).toHaveLength(1)
+  })
+
+  it('擺爛日期間壓力又到 100：標籤換成新的、壓力再回到 60', async () => {
+    const { s, play } = bodySession({ stamina: 70, stress: 90 })
+    await play([cmd('modify_stress', { delta: 50 })])
+    expect(body(s).stress).toBe(60)
+    await play([cmd('modify_stress', { delta: 50 })])
+    expect(body(s).stress).toBe(60)
+    expect(body(s).statuses.filter((t: any) => t.name === '擺爛')).toHaveLength(1)
+  })
+
+  it('撤銷 remove_status_tag 還回標籤；標籤被取代後撤銷新的，舊的回來', async () => {
+    const { s, play } = bodySession({ stamina: 95, stress: 10 })
+    await play([cmd('add_status_tag', { name: '宿醉' })])
+    const oldId = tag(s, '宿醉').id
+    const r = await play([cmd('add_status_tag', { name: '宿醉', hours: 2, staminaMax: -50 })])
+    expect(q(s, 'stamina')).toEqual({ value: 50, max: 50 })
+    expect(undoChange(s, change(r, '新狀態：宿醉')!.eventId).ok).toBe(true)
+    expect(tag(s, '宿醉').id).toBe(oldId)
+    expect(q(s, 'stamina')).toEqual({ value: 80, max: 80 })
+  })
+
+  it('標籤到期不還精力', async () => {
+    const { s, play, ui } = bodySession({ stamina: 95, stress: 10 })
+    await play([cmd('add_status_tag', { name: '宿醉' })])
+    expect(q(s, 'stamina')).toEqual({ value: 80, max: 80 })
+    await ui([cmd('wait', { minutes: 800, activity: '補眠' })])
+    expect(q(s, 'stamina')).toEqual({ value: 80, max: 100 })
+  })
+
+  it('exhausted 與 slump 是引擎判定，不能撤銷', async () => {
+    const { s, play } = bodySession({ stamina: 10, stress: 99 })
+    const r = await play([cmd('modify_stamina', { delta: -10 }), cmd('modify_stress', { delta: 5 })])
+    for (const type of ['exhausted', 'slump_started']) {
+      const e = lastEvent(s, type)!
+      expect(r.changes.find((c) => c.eventId === e.id)?.undoable).toBe(false)
+    }
+  })
+})
+
+describe('補充：面板與查詢', () => {
+  it('人物頁面板只在主角（pc）有內容；狀態與經歷各一節', async () => {
+    const { s, play } = bodySession({ stamina: 60, stress: 10 })
+    expect(availablePanels(s, 'person', 'roommate_zhou').some((p) => p.id === 'body.person')).toBe(false)
+    let panel = availablePanels(s, 'person', 'pc').find((p) => p.id === 'body.person')!
+    expect(panel.sections.map((x) => x.id)).toEqual(['status', 'experiences'])
+    expect(panel.sections[0]!.rows[0]).toMatchObject({ text: '沒有特別的狀況', muted: true })
+    expect(panel.sections[1]!.rows[0]).toMatchObject({ text: '還沒有', muted: true })
+    await play([cmd('add_status_tag', { name: '宿醉' }), cmd('record_experience', { key: 'a', context: '第一件事' })])
+    await play([cmd('record_experience', { key: 'a', context: '又一件' })])
+    panel = availablePanels(s, 'person', 'pc').find((p) => p.id === 'body.person')!
+    expect(panel.sections[0]!.rows[0]).toMatchObject({ label: '宿醉', text: '頭痛、反胃' })
+    expect(panel.sections[0]!.rows[0]!.sub).toContain('還有')
+    expect(panel.sections[0]!.rows[0]!.sub).toContain('眼睛浮腫')
+    expect(panel.sections[1]!.rows[0]!.sub).toContain('（共 2 次）')
+    const g = any(s.kernel.status(moduleCtx(s))).find((x: any) => x.id === 'body')
+    expect(g.items[2]).toMatchObject({ label: '狀態', kind: 'tags' })
+    expect(g.items[2].tags[0]).toMatch(/^宿醉（\d+h）$/)
+  })
+
+  it('查詢：statuses 與 experiences 是複本，改了不影響狀態', async () => {
+    const { s, play } = bodySession({ stamina: 60, stress: 10 })
+    await play([cmd('add_status_tag', { name: '宿醉' })])
+    q(s, 'statuses')[0].name = '被改了'
+    expect(q(s, 'has', '宿醉')).toBe(true)
+    expect(q(s, 'experience', '沒有')).toBeNull()
+  })
+})
+
+describe('INV-47（body）：精力、壓力在 0–100，精力不超過上限', () => {
+  it('隨機的指令序列之後，每一輪的狀態都在值域內；重播一致', async () => {
+    // 簡單的可重現亂數（不依賴 Math.random）
+    let seed = 47
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff)
+    const pick = <T,>(xs: T[]) => xs[Math.floor(rnd() * xs.length)]!
+    const { s, play, ui } = bodySession({ stamina: 60, stress: 40 })
+    const names = ['宿醉', '感冒', '扭到腳', '喝多了', '宿醉']
+    for (let i = 0; i < 40; i++) {
+      const delta = Math.round((rnd() - 0.5) * 400)
+      const choice = Math.floor(rnd() * 7)
+      if (choice === 0) await play([cmd('modify_stamina', { delta })])
+      else if (choice === 1) await play([cmd('modify_stress', { delta })])
+      else if (choice === 2) await play([cmd('add_status_tag', { name: pick(names), staminaMax: Math.round((rnd() - 0.7) * 300), hours: 1 + Math.floor(rnd() * 30) })])
+      else if (choice === 3) await play([cmd('remove_status_tag', { tag: pick(names) })])
+      else if (choice === 4) await ui([cmd('sleep', { hours: 0.5 + rnd() * 12 })])
+      else if (choice === 5) await ui([cmd('wait', { minutes: 60 + Math.floor(rnd() * 3000), activity: '等' })])
+      else await play([], [cmd('record_sleep', { hours: rnd() * 10 })])
+      const b = body(s)
+      const max = q(s, 'stamina').max as number
+      expect(Number.isInteger(b.stamina) && Number.isInteger(b.stress), `第 ${i} 輪`).toBe(true)
+      expect(b.stamina).toBeGreaterThanOrEqual(0)
+      expect(b.stamina).toBeLessThanOrEqual(max)
+      expect(max).toBeLessThanOrEqual(100)
+      expect(max).toBeGreaterThanOrEqual(0)
+      expect(b.stress).toBeGreaterThanOrEqual(0)
+      expect(b.stress).toBeLessThanOrEqual(100)
+    }
+    eachBranchReplays(s)
+  })
+
+  it('沒有指令能直接把精力設超過上限或壓力設出值域（資料給再大的數字也夾住）', async () => {
+    const { s, play } = bodySession({ stamina: 9999, stress: -50 })
+    expect(body(s)).toMatchObject({ stamina: 100, stress: 0 })
+    await play([cmd('modify_stamina', { delta: 1e300 }), cmd('modify_stress', { delta: -1e300 })])
+    expect(body(s)).toMatchObject({ stamina: 100, stress: 0 })
+    const r = await play([cmd('modify_stamina', { delta: Infinity }), cmd('modify_stress', { delta: 'abc' })])
+    expect(r.rejected.length).toBe(2)
   })
 })

@@ -47,3 +47,9 @@
 - panels-ui：面板 `relations.person`（scope person，subject 為 pc 時不出現）：好感、信任（−100–100）、籌碼（0–100，`sub` 是理由用「；」接）三條數值條；「對方怎麼看你」一列文字，沒有態度時 muted「還不清楚」；沒有按鈕。狀態欄群組 `relations`（「人際」、order 40、collapsed、icon users）沒有 panel；每列 `{ label: 名字, text: '好感 20｜信任 15' }`，沒有紀錄時不顯示。
 - economy（D8）：查詢 `relations.get(npcId)` → `{ affinity, trust, leverage, attitude? }`（沒紀錄 0/0）；`relations.leverage(npcId)` → `{ value, why[] }`；`relations.all()`。貢獻籌碼：`contributes.leverage: (ctx, npcId) => ({ value, why })`，加總後四捨五入、夾 0–100。
 - INV-47：relations 部分的測試在 `tests/M3-relations.test.ts`；body 完成後一起移到主表。
+
+## body（完成）
+- wiring：登錄 `'body'`（`BODY_ID`），依賴 `core.time`，從 `./body` 匯出 `bodyModule`。economy 的 `bill_overdue` 可送 `modify_stress`（來源 system）。
+- life-data：資料放 `base.json` 的 `modules.body`（可省略，用預設），開局 `start.modules.body`；格式見 `engine/src/modules/common/body/data.ts` 的 `BodyData`、`BodyStart`（bands、sleep、slump、exhausted.tag、defaultHours、statusTemplates）。statusTemplates 每項要 `id`、`name`，id 不重複；開局 `statuses[].template` 填範本 id。資料裡不要寫「；」，名稱與描述要短。
+- panels-ui：面板 `body.person`（scope person，subject 為 pc 才有內容）沒有按鈕，兩節：`status`（標籤）與 `experiences`（經歷時間軸）。狀態欄群組 `body`（「身體」、order 10）兩條 meter（`note` 是檔位字）＋ tags 列，沒有 panel。精力 meter 的 `max` 會隨標籤降低，不要寫死 100。沒有「睡覺」按鈕；介面要放可送 `sleep`（ui 來源，`hours` 或 `until`）。
+- INV-47：body 部分測試在 `tests/M3-body.test.ts`；與 relations 一起移到主表（總指揮做）。
