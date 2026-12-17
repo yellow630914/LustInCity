@@ -1,0 +1,1071 @@
+// economy（題材模組）：主角的錢（06 章 §1–§5.5、§7；01 章 §3.6；dev/work/M3-economy.md；ADR 0031 §4–8）。
+//
+// - 帳戶、收入與支出、轉帳；餘額是整數元、不會是負的（INV-46）：不夠付是結構上的拒絕（所有來源），只有引擎判定的固定支出會變成逾期帳單。
+// - 生活費與固定支出由本模組的每日 tick 逐日結算、自動扣款（決定 D6）：連續的生活費合成一個事件，帳單日先把生活費結算到那天；
+//   跨很多天的等待和一天一天等的結果相同（INV-51）。行事曆只顯示與提醒（owner economy），不負責扣款。
+// - 私人借款（決定 D8、D9）：borrow 是主角的重大決定，也是判定行動——對方肯不肯借由引擎依好感＋信任判定（有 relations 模組時）。
+//   不做借貸產品、利率、催收（那是 loan 模組）。
+// - 金額沒有故事上的上限（寫在參數說明）；程式只做結構檢查：正整數、帳戶存在、餘額不變負、不溢位（ADR 0019、0021）。
+// - 資料（貨幣、檔次、門檻、開局的錢）在世界包的 modules.economy 與 start.modules.economy（INV-45）。
+// - 對別的模組：有 relations 時查 relations.get；有 body 時逾期送 modify_stress；貢獻 leverage（欠這個人的錢）與 staminaRecovery（飲食檔次的倍率）。
+
+import type { GameEvent, GameModule, GameState, MemoryItem, ModuleContext, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
+import { calendarDate, clipText, dayNumberOf, dayStart, echo, formatDay, isGameTime, MINUTES_PER_DAY, parseDayRef, periodIndex } from '../../../kernel'
+import { dataOf, dataProblems, formatMoney, startOf } from './data'
+import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, planPay, stateOf, totalBalance, wealthLabel } from './rules'
+import { ECONOMY_ID, type Account, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
+
+export { ECONOMY_ID } from './types'
+export type { Account, AccountKind, Bill, Debt, EconomyData, EconomyStart, EconomyState, Expense, ExpenseEvery, MonthReport, Tier, Transaction } from './types'
+export { formatMoney, parseEconomyData } from './data'
+
+// ---- 常數與小工具 ----
+
+/** 文字欄位的長度安全網（要寫短寫在提示詞；ADR 0021） */
+const NAME_MAX = 40
+const WHAT_MAX = 80
+const CATEGORY_MAX = 20
+const PARTY_MAX = 40
+const NOTE_MAX = 80
+/** 生活費與沒有類別的固定支出在明細與月報裡的類別 */
+const LIVING_CATEGORY = '生活費'
+const FIXED_CATEGORY = '固定支出'
+const TRANSFER_CATEGORY = '轉帳'
+/** 接下來的帳單：往後幾天 */
+const UPCOMING_DAYS = 14
+/** 帳務面板「最近收支」的筆數 */
+const RECENT_TX = 10
+
+const EVERY_WORD: Record<ExpenseEvery, string> = { day: '每天', week: '每週', month: '每月' }
+
+const str = (v: unknown, max?: number): string => {
+  const s = typeof v === 'string' ? v.trim() : typeof v === 'number' && Number.isFinite(v) ? String(v) : ''
+  return max ? clipText(s, max) : s
+}
+const has = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== ''
+const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
+
+/** 金額：正整數的元（AI 寫的小數四捨五入；逗號與貨幣符號略過）。看不懂、不是正的、不是安全整數時回傳 undefined */
+export function parseAmount(v: unknown): number | undefined {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.replace(/[,，\s¥￥$元]/g, '')) : NaN
+  if (!Number.isFinite(n)) return undefined
+  const r = Math.round(n)
+  return r >= 1 && Number.isSafeInteger(r) ? r : undefined
+}
+
+const money = (ctx: ModuleContext, n: number) => formatMoney(dataOf(ctx.world), n)
+const slice = (state: GameState) => state.modules[ECONOMY_ID] as EconomyState
+const txOf = (e: GameEvent) => e.payload.tx as Transaction
+const accountName = (ctx: ModuleContext, id: string) => stateOf(ctx).accounts.find((a) => a.id === id)?.name ?? id
+const personName = (ctx: ModuleContext, id: string) => ctx.query<string>('core.people.label', id) ?? id
+
+// ---- reducer 的共用部分 ----
+
+const clampBalance = (n: number) => Math.max(0, Math.min(Number.MAX_SAFE_INTEGER, n))
+
+function applyParts(st: EconomyState, parts: Transaction['parts'], sign: 1 | -1) {
+  for (const p of parts) {
+    const a = st.accounts.find((x) => x.id === p.account)
+    if (a) a.balance = clampBalance(a.balance + sign * p.amount)
+  }
+}
+/** 一筆收支生效：各帳戶改餘額、明細加一筆（INV-46：餘額夾在 0 以上） */
+function book(st: EconomyState, tx: Transaction) {
+  applyParts(st, tx.parts, 1)
+  st.ledger.push(structuredClone(tx))
+}
+/** 一筆收支撤回：各帳戶反向、明細移除 */
+function unbook(st: EconomyState, tx: Transaction) {
+  applyParts(st, tx.parts, -1)
+  st.ledger = st.ledger.filter((x) => x.id !== tx.id)
+}
+/** 撤回之後每個帳戶的餘額還是 0 以上（不然這個事件不能撤銷） */
+function revertable(ctx: ModuleContext, tx: Transaction): boolean {
+  const st = stateOf(ctx)
+  return tx.parts.every((p) => {
+    const a = st.accounts.find((x) => x.id === p.account)
+    return !a || (a.balance - p.amount >= 0 && a.balance - p.amount <= Number.MAX_SAFE_INTEGER)
+  })
+}
+const byDue = (a: Bill, b: Bill) => a.due - b.due || a.id.localeCompare(b.id)
+
+// ---- 給人看的句子（事件摘要與判定事實共用同一句，撤銷時才會連帶從回合紀要移除） ----
+
+const spentText = (data: EconomyData, tx: Transaction) => `花了 ${formatMoney(data, -tx.amount)}${tx.what ? `（${tx.what}）` : ''}`
+const earnedText = (data: EconomyData, tx: Transaction) => `收入 ${formatMoney(data, tx.amount)}${tx.what ? `（${tx.what}）` : ''}`
+const expenseWhen = (e: Pick<Expense, 'every' | 'dueDay'>) => (e.every === 'month' && e.dueDay !== undefined ? `（${e.dueDay === -1 ? '月底' : `${e.dueDay} 日`}）` : '')
+const dueWord = (ctx: ModuleContext, t: number) => formatDay(ctx.world.calendar, t)
+
+function borrowText(ctx: ModuleContext, name: string, debt: Debt): string {
+  return `向${name}借了 ${money(ctx, debt.principal)}${debt.due !== undefined ? `，說好${dueWord(ctx, debt.due)}還` : ''}`
+}
+
+function reportText(ctx: ModuleContext, r: MonthReport): string {
+  return `${r.label}收支：收入 ${money(ctx, sum(r.income))}；支出 ${money(ctx, sum(r.expense))}；結餘 ${money(ctx, r.net)}`
+}
+const sum = (o: Record<string, number>) => Object.values(o).reduce((n, v) => n + v, 0)
+
+// ---- 參數的整理與檢查（結構） ----
+
+type Arg<T> = { ok: true; value: T } | { ok: false; reason: string }
+
+/** 帳戶參數：沒寫 → 用 fallback（可以是 undefined）；寫了找不到 → 拒絕 */
+function accountArg(ctx: ModuleContext, raw: unknown, fallback?: (st: EconomyState) => Account | undefined): Arg<Account | undefined> {
+  const st = stateOf(ctx)
+  if (!has(raw)) return { ok: true, value: fallback?.(st) }
+  const a = findAccount(st, raw)
+  return a ? { ok: true, value: a } : { ok: false, reason: `沒有「${echo(raw)}」這個帳戶` }
+}
+const cashAccount = (st: EconomyState) => st.accounts.find((a) => a.kind === 'cash') ?? st.accounts[0]
+
+/** 付款的檢查：錢夠不夠（指定帳戶只看它；沒指定時依扣款順序加總）。style diff：只寫還差多少 */
+function payCheck(ctx: ModuleContext, amount: number, raw: unknown, style: 'have' | 'diff' = 'have'): Arg<{ account?: Account; parts: Transaction['parts'] }> {
+  const acc = accountArg(ctx, raw)
+  if (!acc.ok) return acc
+  const plan = planPay(stateOf(ctx), dataOf(ctx.world), amount, acc.value?.id)
+  if (plan.short > 0)
+    return { ok: false, reason: style === 'diff' ? `錢不夠（還差 ${money(ctx, plan.short)}）` : `錢不夠（${acc.value ? `${acc.value.name}只有` : '全部只有'} ${money(ctx, plan.have)}）` }
+  return { ok: true, value: { ...(acc.value ? { account: acc.value } : {}), parts: plan.parts } }
+}
+
+/** 對方：認得的人物存成 id，其他存成（截短的）名稱 */
+function partyOf(ctx: ModuleContext, raw: unknown): string | undefined {
+  const t = str(raw)
+  if (!t) return undefined
+  const found = ctx.entities.find('npc', t)
+  return found.length === 1 ? found[0]!.id : clipText(t, PARTY_MAX)
+}
+
+const everyOf = (v: unknown): ExpenseEvery | undefined => {
+  const t = str(v).toLowerCase()
+  if (['day', 'daily', '每天', '每日', '天', '日'].includes(t)) return 'day'
+  if (['week', 'weekly', '每週', '每周', '週', '周'].includes(t)) return 'week'
+  if (['month', 'monthly', '每月', '月'].includes(t)) return 'month'
+  return undefined
+}
+
+/** 債務：id、債主 id、債主的名字（同一個債主最舊的優先） */
+function findDebt(ctx: ModuleContext, ref: unknown): Debt | undefined {
+  const t = str(ref)
+  if (!t) return undefined
+  const debts = stateOf(ctx).debts
+  const byId = debts.find((d) => d.id === t)
+  if (byId) return byId
+  const ids = new Set(ctx.entities.find('npc', t).map((x) => x.id))
+  return debts.find((d) => ids.has(d.creditor)) ?? debts.find((d) => d.creditor === t || personName(ctx, d.creditor) === t)
+}
+
+function findBill(ctx: ModuleContext, ref: unknown): Bill | undefined {
+  const t = str(ref)
+  if (!t) return undefined
+  const bills = stateOf(ctx).bills
+  return bills.find((b) => b.id === t) ?? bills.find((b) => b.name === t) ?? bills.find((b) => b.name.includes(t) || t.includes(b.name))
+}
+
+function findExpense(ctx: ModuleContext, ref: unknown): Expense | undefined {
+  const t = str(ref)
+  if (!t) return undefined
+  const list = stateOf(ctx).expenses
+  return list.find((e) => e.id === t) ?? list.find((e) => e.name === t) ?? list.find((e) => e.name.includes(t) || t.includes(e.name))
+}
+
+/** 類別與檔次：id 或顯示名稱 */
+function findTier(ctx: ModuleContext, category: unknown, tier: unknown) {
+  const data = dataOf(ctx.world)
+  const c = str(category)
+  const cat = Object.keys(data.lifestyle).find((k) => k === c || data.lifestyleNames[k] === c)
+  if (!cat) return { ok: false as const, reason: '沒有這個生活類別' }
+  const t = str(tier)
+  const found = data.lifestyle[cat]!.find((x) => x.id === t || x.name === t)
+  return found ? { ok: true as const, category: cat, tier: found } : { ok: false as const, reason: '沒有這個檔次' }
+}
+
+/** 向誰借：認得的、剛好一個人物；不能是主角自己 */
+function lender(ctx: ModuleContext, raw: unknown): Arg<{ id: string; name: string }> {
+  const t = str(raw)
+  if (!t) return { ok: false, reason: '要說向誰借' }
+  if (ctx.query<boolean>('core.people.isProtagonist', t)) return { ok: false, reason: '不能向自己借錢' }
+  const found = ctx.entities.find('npc', t)
+  if (found.length === 0) return { ok: false, reason: `不認識「${echo(t)}」這個人` }
+  if (found.length > 1) return { ok: false, reason: `有好幾位叫「${echo(t)}」的人，要說清楚是哪一位` }
+  return { ok: true, value: { id: found[0]!.id, name: personName(ctx, found[0]!.id) } }
+}
+
+/** 說好哪天還：沒寫 → undefined；看不懂 → 錯誤 */
+function dueArg(ctx: ModuleContext, raw: unknown): Arg<number | undefined> {
+  if (!has(raw)) return { ok: true, value: undefined }
+  const day = parseDayRef(ctx.world.calendar, raw, ctx.state.time)
+  if (day === undefined || day < 1 || !isGameTime(dayStart(day))) return { ok: false, reason: `看不懂還款日「${echo(raw)}」` }
+  return { ok: true, value: dayStart(day) }
+}
+
+/** 入帳不能讓全部的錢超過安全整數（結構：不溢位） */
+const overflows = (ctx: ModuleContext, amount: number) => totalBalance(stateOf(ctx)) + amount > Number.MAX_SAFE_INTEGER
+
+const AMOUNT_HINT = '金額（元，照正文寫的；正文沒寫時照情境與狀態區的生活水準估一個合理的數目）'
+
+// ---- 每日結算 ----
+
+/** 這一天到期的固定支出：扣款或記成逾期帳單（不從別的帳戶湊） */
+function chargeExpense(ctx: ModuleContext, e: Expense, T: number, out: Resolution) {
+  const data = dataOf(ctx.world)
+  const acc = stateOf(ctx).accounts.find((a) => a.id === e.account)
+  if (acc && acc.balance >= e.amount) {
+    const tx = newTx(ctx, { at: T, amount: -e.amount, category: e.category ?? FIXED_CATEGORY, what: e.name, parts: [{ account: acc.id, amount: -e.amount }] })
+    ctx.emit('bill_charged', { expense: e.id, name: e.name, amount: e.amount, account: acc.id, tx })
+    out.facts.push(`${e.name} ${formatMoney(data, e.amount)} 已扣款`)
+    return
+  }
+  const bill: Bill = { id: `bill${ctx.state.nextSeq}`, expense: e.id, name: e.name, amount: e.amount, due: T }
+  ctx.emit('bill_overdue', { bill, account: e.account })
+  out.facts.push(`${e.name}逾期：${acc?.name ?? '帳戶'}的錢不夠`)
+  out.hooks.push(`${e.name}逾期了：房東或催款的人可能會找上門`)
+  // 有 body 模組時加壓力（沒有它照樣能玩）
+  if (ctx.has('body') && data.overdueStress !== 0) ctx.dispatch('modify_stress', { delta: data.overdueStress, reason: `${e.name}逾期` })
+}
+
+function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: Resolution) {
+  const data = dataOf(ctx.world)
+  const cal = ctx.world.calendar
+  const { first, last } = boundaries(span.from, span.to)
+  let owed = 0
+  let days = 0
+  let firstT = 0
+  let lastT = 0
+  let warned = false
+  /** 把累加的生活費結算成一個事件：依扣款順序從各帳戶扣，付不出的記在 unpaid */
+  const flush = () => {
+    const amount = owed
+    const n = days
+    owed = 0
+    days = 0
+    if (!n || amount <= 0) return
+    const plan = planPay(stateOf(ctx), data, amount)
+    const paid = amount - plan.short
+    const tx = paid > 0 ? newTx(ctx, { at: lastT, amount: -paid, category: LIVING_CATEGORY, what: LIVING_CATEGORY, parts: plan.parts }) : undefined
+    ctx.emit('living_charged', { from: firstT, to: lastT, days: n, amount, parts: plan.parts, unpaid: plan.short, ...(tx ? { tx } : {}) })
+    if (plan.short > 0 && !warned) {
+      warned = true
+      out.facts.push('錢花光了，這幾天吃住都很省')
+      out.hooks.push('錢花光了：正文可以寫主角怎麼省吃儉用、向誰開口，或這幾天的狼狽')
+    }
+  }
+  for (let k = first; k <= last; k++) {
+    const T = k * MINUTES_PER_DAY
+    // 新的一個月：上個月的生活費先結算，月報才分得清楚
+    if (days && isMonthStart(cal, T)) flush()
+    if (!days) firstT = T
+    owed += livingPerDay(stateOf(ctx), data)
+    days++
+    lastT = T
+    const due = stateOf(ctx).expenses.filter((e) => isDue(cal, e, T))
+    if (due.length) {
+      flush()
+      for (const e of due) chargeExpense(ctx, e, T, out)
+    }
+    for (const d of stateOf(ctx).debts)
+      if (d.due !== undefined && d.due <= T && !d.dueNoticed) {
+        const name = personName(ctx, d.creditor)
+        ctx.emit('debt_due', { debtId: d.id, name, amount: d.amount })
+        out.facts.push(`說好還${name}錢的日子到了（${money(ctx, d.amount)}）`)
+        out.hooks.push(`欠${name}的錢到期了：正文可以寫主角想起這件事，或對方開口提起`)
+      }
+  }
+  flush()
+  scheduleBills(ctx, span.to)
+}
+
+/** span.to 之後 billLookaheadDays 天內到期的每月固定支出，排進行事曆（owner economy；ref 去重） */
+function scheduleBills(ctx: ModuleContext, now: number) {
+  const data = dataOf(ctx.world)
+  if (!ctx.has('core.calendar') || data.billLookaheadDays <= 0) return
+  const have = new Set((ctx.query<{ owner?: string; ref?: string }[]>('core.calendar.entries') ?? []).filter((x) => x.owner === ECONOMY_ID).map((x) => x.ref))
+  const cal = ctx.world.calendar
+  const k0 = Math.floor(now / MINUTES_PER_DAY) + 1
+  const k1 = Math.floor((now + data.billLookaheadDays * MINUTES_PER_DAY) / MINUTES_PER_DAY)
+  for (const e of stateOf(ctx).expenses) {
+    if (e.every !== 'month') continue
+    for (let k = k0; k <= k1; k++) {
+      const T = k * MINUTES_PER_DAY
+      if (!isDue(cal, e, T) || !isGameTime(T + 1)) continue
+      const ref = `bill:${e.id}:${dayNumberOf(T)}`
+      if (have.has(ref)) continue
+      ctx.dispatch('add_calendar_entry', { title: `${e.name}扣款（${money(ctx, e.amount)}，${accountName(ctx, e.account)}）`, day: dayNumberOf(T), time: '00:00', minutes: 1, remind: 1440, ref })
+    }
+  }
+}
+
+/** 每一個在 span 裡結束的月份：依明細算月報 */
+function monthlyRun(ctx: ModuleContext, span: { from: number; to: number }) {
+  const cal = ctx.world.calendar
+  const { first, last } = boundaries(span.from, span.to)
+  const ended: { T: number; idx: number }[] = []
+  for (let k = first; k <= last; k++) {
+    const T = k * MINUTES_PER_DAY
+    if (isMonthStart(cal, T)) ended.push({ T, idx: periodIndex(cal, T - 1, 'month') })
+  }
+  if (!ended.length) return
+  const wanted = new Map(ended.map((m) => [m.idx, [] as Transaction[]]))
+  for (const tx of stateOf(ctx).ledger) wanted.get(periodIndex(cal, tx.at, 'month'))?.push(tx)
+  for (const { T, idx } of ended) {
+    const income: Record<string, number> = {}
+    const expense: Record<string, number> = {}
+    for (const tx of wanted.get(idx) ?? []) {
+      if (tx.amount > 0) income[tx.category] = (income[tx.category] ?? 0) + tx.amount
+      else if (tx.amount < 0) expense[tx.category] = (expense[tx.category] ?? 0) - tx.amount
+    }
+    const d = calendarDate(cal, T - 1)
+    const label = d.year !== undefined ? `${d.year} 年 ${d.monthName ?? `${d.month} 月`}` : `第 ${idx + 1} 個月`
+    const report: MonthReport = { id: `rep${ctx.state.nextSeq}`, label, income, expense, net: sum(income) - sum(expense), at: T }
+    ctx.emit('month_settled', { report })
+  }
+}
+
+// ---- 給 AI 的內容 ----
+
+function upcomingBills(ctx: ModuleContext): { e: Expense; T: number }[] {
+  const cal = ctx.world.calendar
+  return stateOf(ctx)
+    .expenses.flatMap((e) => {
+      const T = nextDue(cal, e, ctx.state.time, UPCOMING_DAYS)
+      return T === undefined ? [] : [{ e, T }]
+    })
+    .sort((a, b) => a.T - b.T)
+}
+
+function stateLines(ctx: ModuleContext, ids: boolean): string[] {
+  const st = stateOf(ctx)
+  const data = dataOf(ctx.world)
+  const m = (n: number) => money(ctx, n)
+  const tag = (id: string) => (ids ? `[${id}] ` : '')
+  const lines: string[] = []
+  const total = totalBalance(st)
+  const band = wealthLabel(data, total)
+  lines.push(`錢：${st.accounts.map((a) => `${tag(a.id)}${a.name} ${m(a.balance)}`).join('、')}（共 ${m(total)}${band ? `，${band}` : ''}）`)
+  if (st.bills.length) lines.push(`逾期：${st.bills.map((b) => `${tag(b.id)}${b.name} ${m(b.amount)}，${dueWord(ctx, b.due)}到期`).join('；')}`)
+  if (st.debts.length) lines.push(`欠款：${st.debts.map((d) => `${tag(d.id)}${personName(ctx, d.creditor)} ${m(d.amount)}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`).join('；')}`)
+  if (ids && st.expenses.length) lines.push(`固定支出：${st.expenses.map((e) => `${tag(e.id)}${e.name} ${EVERY_WORD[e.every]} ${m(e.amount)}${expenseWhen(e)}`).join('；')}`)
+  const next = upcomingBills(ctx)
+  if (next.length) lines.push(`接下來的帳單：${next.map(({ e, T }) => `${dueWord(ctx, T)} ${e.name} ${m(e.amount)}`).join('；')}`)
+  const tiers = currentTiers(st, data)
+  const per = livingPerDay(st, data)
+  if (tiers.length) lines.push(`生活：${tiers.map((x) => x.tier.name).join('、')}${per > 0 ? `（每天約 ${m(per)}）` : ''}`)
+  if (ids && Object.keys(data.lifestyle).length)
+    lines.push(`可選的生活檔次：${Object.entries(data.lifestyle).map(([cat, list]) => `${data.lifestyleNames[cat] ?? cat}（${cat}）：${list.map((t) => `[${t.id}] ${t.name}`).join('、')}`).join('；')}`)
+  return lines
+}
+
+// ---- 帳務面板 ----
+
+function financeSections(ctx: ModuleContext): PanelSection[] {
+  const st = stateOf(ctx)
+  const data = dataOf(ctx.world)
+  const cal = ctx.world.calendar
+  const m = (n: number) => money(ctx, n)
+  const sections: PanelSection[] = []
+  sections.push({ id: 'accounts', title: '帳戶', rows: st.accounts.map((a): PanelRow => ({ id: a.id, label: a.name, text: m(a.balance) })) })
+  if (st.bills.length)
+    sections.push({
+      id: 'bills',
+      title: '逾期帳單',
+      rows: st.bills.map((b): PanelRow => ({ id: b.id, label: b.name, text: m(b.amount), sub: `${dueWord(ctx, b.due)}到期`, emphasis: 'warn', buttons: [{ label: '付清', command: 'pay_bill', params: { bill: b.id } }] })),
+    })
+  if (st.debts.length)
+    sections.push({
+      id: 'debts',
+      title: '欠款',
+      rows: st.debts.map(
+        (d): PanelRow => ({
+          id: d.id,
+          label: personName(ctx, d.creditor),
+          text: m(d.amount),
+          sub: `${dueWord(ctx, d.since)}借的${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`,
+          buttons: [{ label: '還錢', command: 'repay', params: { debt: d.id }, ask: { param: 'amount', label: '還多少（元）', kind: 'number' } }],
+        }),
+      ),
+    })
+  if (st.expenses.length)
+    sections.push({
+      id: 'expenses',
+      title: '固定支出',
+      rows: st.expenses.map((e): PanelRow => {
+        const next = nextDue(cal, e, ctx.state.time)
+        return {
+          id: e.id,
+          label: e.name,
+          text: `${m(e.amount)} ${EVERY_WORD[e.every]}${expenseWhen(e)}`,
+          ...(next !== undefined ? { sub: `下一次扣款：${dueWord(ctx, next)}` } : {}),
+          ...(e.locked ? {} : { buttons: [{ label: '取消', command: 'remove_expense', params: { expense: e.id } }] }),
+        }
+      }),
+    })
+  const cats = Object.entries(data.lifestyle)
+  if (cats.length)
+    sections.push({
+      id: 'lifestyle',
+      title: '生活檔次',
+      rows: cats.map(([cat, list]): PanelRow => {
+        const cur = list.find((t) => t.id === st.lifestyle[cat])
+        return {
+          id: cat,
+          label: data.lifestyleNames[cat] ?? cat,
+          text: cur ? `${cur.name}（每月 ${m(cur.monthly)}）` : '還沒決定',
+          buttons: list.filter((t) => t.id !== cur?.id).map((t) => ({ label: `改成${t.name}`, command: 'set_lifestyle', params: { category: cat, tier: t.id } })),
+        }
+      }),
+    })
+  const recent = st.ledger.slice(-RECENT_TX).reverse()
+  if (recent.length)
+    sections.push({
+      id: 'recent',
+      title: '最近收支',
+      collapsed: true,
+      rows: recent.map((tx): PanelRow => ({ id: tx.id, label: tx.what || tx.category, text: tx.amount > 0 ? `+${m(tx.amount)}` : tx.amount < 0 ? m(tx.amount) : m(0), sub: `${dueWord(ctx, tx.at)}・${tx.category}` })),
+    })
+  if (st.reports.length)
+    sections.push({
+      id: 'reports',
+      title: '月報',
+      collapsed: true,
+      rows: [...st.reports].reverse().map((r): PanelRow => ({ id: r.id, label: r.label, text: `收入 ${m(sum(r.income))}；支出 ${m(sum(r.expense))}；結餘 ${m(r.net)}` })),
+    })
+  return sections
+}
+
+// ---- 模組 ----
+
+export const economyModule: GameModule<EconomyState> = {
+  id: ECONOMY_ID,
+  name: '經濟',
+  tier: 'common',
+  chapter: '06 章',
+  dependencies: ['core.time', 'core.calendar', 'core.people'],
+  initState: (world, state) => startOf(world, state.time),
+  checkData: (world) => dataProblems(world),
+
+  events: {
+    /** { tx }：花錢（AI 提出的可以撤銷） */
+    money_spent: {
+      reduce: (state, e) => book(slice(state), txOf(e)),
+      summary: (e, ctx) => spentText(dataOf(ctx.world), txOf(e)),
+      icon: 'wallet',
+      undo: (ctx, e) => void ctx.emit('transaction_reverted', { tx: txOf(e) }),
+      canUndo: (ctx, e) => revertable(ctx, txOf(e)),
+    },
+    /** { tx }：收入 */
+    money_earned: {
+      reduce: (state, e) => book(slice(state), txOf(e)),
+      summary: (e, ctx) => earnedText(dataOf(ctx.world), txOf(e)),
+      icon: 'wallet',
+      undo: (ctx, e) => void ctx.emit('transaction_reverted', { tx: txOf(e) }),
+      canUndo: (ctx, e) => revertable(ctx, txOf(e)),
+    },
+    /** { tx }：撤銷收支（各帳戶還原、明細移除） */
+    transaction_reverted: (state, e) => unbook(slice(state), txOf(e)),
+    /** { from, to, amount, txId, tx }：自己的帳戶之間轉帳 */
+    money_transferred: {
+      reduce: (state, e) => book(slice(state), txOf(e)),
+      summary: (e, ctx) => `從${accountName(ctx, String(e.payload.from))}轉 ${money(ctx, Number(e.payload.amount))} 到${accountName(ctx, String(e.payload.to))}`,
+      icon: 'wallet',
+      undo: (ctx, e) => void ctx.emit('transaction_reverted', { tx: txOf(e) }),
+      canUndo: (ctx, e) => revertable(ctx, txOf(e)),
+    },
+    /** { bill, tx }：繳清逾期帳單 */
+    bill_paid: {
+      reduce(state, e) {
+        const st = slice(state)
+        st.bills = st.bills.filter((b) => b.id !== (e.payload.bill as Bill).id)
+        book(st, txOf(e))
+      },
+      summary: (e, ctx) => `繳清${(e.payload.bill as Bill).name} ${money(ctx, (e.payload.bill as Bill).amount)}`,
+      icon: 'wallet',
+      undo: (ctx, e) => void ctx.emit('bill_reopened', { bill: e.payload.bill, tx: e.payload.tx }),
+      canUndo: (ctx, e) => revertable(ctx, txOf(e)),
+    },
+    /** { bill, tx }：撤銷繳清（帳單回到逾期、錢還原） */
+    bill_reopened: (state, e) => {
+      const st = slice(state)
+      unbook(st, txOf(e))
+      const bill = e.payload.bill as Bill
+      if (!st.bills.some((b) => b.id === bill.id)) st.bills = [...st.bills, structuredClone(bill)].sort(byDue)
+    },
+    /** { debt, tx, name }：向人借錢 */
+    debt_added: {
+      reduce(state, e) {
+        const st = slice(state)
+        st.debts.push(structuredClone(e.payload.debt as Debt))
+        book(st, txOf(e))
+      },
+      summary: (e, ctx) => borrowText(ctx, String(e.payload.name), e.payload.debt as Debt),
+      icon: 'wallet',
+      undo: (ctx, e) => void ctx.emit('debt_removed', { debt: e.payload.debt, tx: e.payload.tx }),
+      canUndo: (ctx, e) => stateOf(ctx).debts.some((d) => d.id === (e.payload.debt as Debt).id),
+    },
+    /** { debt, tx }：撤銷借錢（債務拿掉、錢扣回；扣不回的部分照扣到 0） */
+    debt_removed: (state, e) => {
+      const st = slice(state)
+      st.debts = st.debts.filter((d) => d.id !== (e.payload.debt as Debt).id)
+      unbook(st, txOf(e))
+    },
+    /** { debtId, amount, tx, cleared, debt, name }：還錢（debt 是還之前的樣子，撤銷時還原用） */
+    debt_repaid: {
+      reduce(state, e) {
+        const st = slice(state)
+        if (e.payload.cleared) st.debts = st.debts.filter((d) => d.id !== e.payload.debtId)
+        else {
+          const d = st.debts.find((x) => x.id === e.payload.debtId)
+          if (d) d.amount -= Number(e.payload.amount)
+        }
+        book(st, txOf(e))
+      },
+      summary(e, ctx) {
+        const name = String(e.payload.name)
+        const amount = Number(e.payload.amount)
+        return e.payload.cleared ? `還清${name} ${money(ctx, amount)}` : `還${name} ${money(ctx, amount)}（還欠 ${money(ctx, (e.payload.debt as Debt).amount - amount)}）`
+      },
+      icon: 'wallet',
+      undo: (ctx, e) => void ctx.emit('debt_repay_reverted', { debt: e.payload.debt, tx: e.payload.tx }),
+      canUndo: (ctx, e) => revertable(ctx, txOf(e)),
+    },
+    /** { debt, tx }：撤銷還錢（債務與錢都還原） */
+    debt_repay_reverted: (state, e) => {
+      const st = slice(state)
+      unbook(st, txOf(e))
+      const debt = structuredClone(e.payload.debt as Debt)
+      const i = st.debts.findIndex((d) => d.id === debt.id)
+      if (i >= 0) st.debts[i] = debt
+      else st.debts.push(debt)
+    },
+    /** { debtId, name, amount }：說好還錢的日子到了（引擎判定） */
+    debt_due: {
+      reduce(state, e) {
+        const d = slice(state).debts.find((x) => x.id === e.payload.debtId)
+        if (d) d.dueNoticed = true
+      },
+      summary: (e, ctx) => `說好還${String(e.payload.name)}錢的日子到了（${money(ctx, Number(e.payload.amount))}）`,
+      icon: 'bell',
+    },
+    /** { from, amount, name }：對方不肯借（引擎判定） */
+    borrow_refused: {
+      reduce: () => {},
+      summary: (e, ctx) => `${String(e.payload.name)}不肯借 ${money(ctx, Number(e.payload.amount))}`,
+      icon: 'wallet',
+    },
+    /** { expense }：新的固定支出 */
+    expense_added: {
+      reduce: (state, e) => void slice(state).expenses.push(structuredClone(e.payload.expense as Expense)),
+      summary(e, ctx) {
+        const x = e.payload.expense as Expense
+        return `新的固定支出：${x.name} ${money(ctx, x.amount)}（${EVERY_WORD[x.every].slice(1)}）`
+      },
+      icon: 'wallet',
+      undo: (ctx, e) => void ctx.emit('expense_removed', { expense: e.payload.expense }),
+      canUndo: (ctx, e) => stateOf(ctx).expenses.some((x) => x.id === (e.payload.expense as Expense).id),
+    },
+    /** { expense }：取消固定支出 */
+    expense_removed: {
+      reduce(state, e) {
+        const st = slice(state)
+        st.expenses = st.expenses.filter((x) => x.id !== (e.payload.expense as Expense).id)
+      },
+      summary: (e) => `取消固定支出：${(e.payload.expense as Expense).name}`,
+      icon: 'wallet',
+      undo: (ctx, e) => void ctx.emit('expense_added', { expense: e.payload.expense }),
+      canUndo: (ctx, e) => !stateOf(ctx).expenses.some((x) => x.id === (e.payload.expense as Expense).id),
+    },
+    /** { category, tier, previous }：改生活檔次（tier、previous 空字串＝沒有） */
+    lifestyle_set: {
+      reduce(state, e) {
+        const st = slice(state)
+        const tier = String(e.payload.tier)
+        if (tier) st.lifestyle[String(e.payload.category)] = tier
+        else delete st.lifestyle[String(e.payload.category)]
+      },
+      summary(e, ctx) {
+        const data = dataOf(ctx.world)
+        const cat = String(e.payload.category)
+        const tier = String(e.payload.tier)
+        if (!tier) return null
+        return `${data.lifestyleNames[cat] ?? cat}改成${data.lifestyle[cat]?.find((t) => t.id === tier)?.name ?? tier}`
+      },
+      icon: 'wallet',
+      undo: (ctx, e) => void ctx.emit('lifestyle_set', { category: e.payload.category, tier: e.payload.previous, previous: e.payload.tier }),
+    },
+    /** { from, to, days, amount, parts, unpaid, tx? }：一段日子的生活費（引擎判定） */
+    living_charged: {
+      reduce(state, e) {
+        if (e.payload.tx) book(slice(state), txOf(e))
+      },
+      summary(e, ctx) {
+        const unpaid = Number(e.payload.unpaid)
+        return `生活費 ${money(ctx, Number(e.payload.amount))}（${Number(e.payload.days)} 天）${unpaid > 0 ? `，有 ${money(ctx, unpaid)} 付不出來` : ''}`
+      },
+      icon: 'wallet',
+    },
+    /** { expense, name, amount, account, tx }：固定支出扣款（引擎判定） */
+    bill_charged: {
+      reduce: (state, e) => book(slice(state), txOf(e)),
+      summary: (e, ctx) => `${String(e.payload.name)} ${money(ctx, Number(e.payload.amount))} 已扣款`,
+      icon: 'wallet',
+    },
+    /** { bill, account }：帳戶的錢不夠，記成逾期帳單（引擎判定） */
+    bill_overdue: {
+      reduce(state, e) {
+        const st = slice(state)
+        // 帳單依到期日產生，直接接在後面（不用每次排序：長時間的等待會產生很多筆）
+        st.bills.push(structuredClone(e.payload.bill as Bill))
+      },
+      summary(e, ctx) {
+        const b = e.payload.bill as Bill
+        return `${b.name}逾期：${accountName(ctx, String(e.payload.account))}的錢不夠（${money(ctx, b.amount)}）`
+      },
+      icon: 'alert',
+    },
+    /** { report }：月報（引擎判定） */
+    month_settled: {
+      reduce: (state, e) => void slice(state).reports.push(structuredClone(e.payload.report as MonthReport)),
+      summary: (e, ctx) => reportText(ctx, e.payload.report as MonthReport),
+      icon: 'wallet',
+    },
+  },
+
+  commands: [
+    {
+      type: 'spend',
+      tier: 2,
+      label: '花錢',
+      description: '主角花了錢（買東西、付費、請客、打車）',
+      sources: ['intent', 'extraction', 'system', 'director'],
+      params: {
+        amount: AMOUNT_HINT,
+        what: '買了什麼、花在哪',
+        account: '哪個帳戶付（帳戶 id，見狀態區；正文沒寫就省略）',
+        category: '類別（餐飲、交通、購物、娛樂……）',
+        to: '付給誰（可省略）',
+      },
+      validate(ctx, cmd) {
+        const amount = parseAmount(cmd.params.amount)
+        if (amount === undefined) return reject('金額要是正整數（元）')
+        const r = payCheck(ctx, amount, cmd.params.account)
+        return r.ok ? { ok: true } : reject(r.reason)
+      },
+      // 大額交易是主角的重大決定（01 章 §3.6、決定 D7）：玩家自己說的直接執行，正文寫到的不記錄
+      confirm(ctx, cmd) {
+        const amount = parseAmount(cmd.params.amount)
+        const major = dataOf(ctx.world).majorAmount
+        if (amount === undefined || major === null || amount < major) return null
+        const what = str(cmd.params.what, WHAT_MAX)
+        return { title: `花 ${money(ctx, amount)}`, summary: what ? `花 ${money(ctx, amount)}：${what}` : `花 ${money(ctx, amount)}`, consequences: [`手上的錢少 ${money(ctx, amount)}`] }
+      },
+      resolve(ctx, cmd, out) {
+        const p = cmd.params
+        const amount = parseAmount(p.amount)!
+        const acc = payCheck(ctx, amount, p.account)
+        if (!acc.ok) throw new Error(acc.reason)
+        const party = partyOf(ctx, p.to)
+        const tx = newTx(ctx, { amount: -amount, category: str(p.category, CATEGORY_MAX) || '其他', what: str(p.what, WHAT_MAX), ...(party ? { party } : {}), parts: acc.value.parts })
+        ctx.emit('money_spent', { tx })
+        out.facts.push(spentText(dataOf(ctx.world), tx))
+      },
+    },
+    {
+      type: 'earn',
+      tier: 2,
+      label: '收入',
+      description: '主角收到了錢（打賞、工資、賣東西、別人給的）',
+      sources: ['intent', 'extraction', 'system', 'director'],
+      params: {
+        amount: AMOUNT_HINT,
+        what: '什麼收入（打賞、工資、賣掉舊衣服）',
+        account: '入哪個帳戶（帳戶 id；省略：現金）',
+        category: '類別（工資、打賞、賣東西……）',
+        from: '誰給的（可省略）',
+      },
+      validate(ctx, cmd) {
+        const amount = parseAmount(cmd.params.amount)
+        if (amount === undefined) return reject('金額要是正整數（元）')
+        const acc = accountArg(ctx, cmd.params.account, cashAccount)
+        if (!acc.ok) return reject(acc.reason)
+        if (overflows(ctx, amount)) return reject('金額太大，超出能記錄的範圍')
+        return { ok: true }
+      },
+      resolve(ctx, cmd, out) {
+        const p = cmd.params
+        const amount = parseAmount(p.amount)!
+        const acc = accountArg(ctx, p.account, cashAccount)
+        if (!acc.ok || !acc.value) throw new Error('沒有這個帳戶')
+        const party = partyOf(ctx, p.from)
+        const tx = newTx(ctx, { amount, category: str(p.category, CATEGORY_MAX) || '收入', what: str(p.what, WHAT_MAX), ...(party ? { party } : {}), parts: [{ account: acc.value.id, amount }] })
+        ctx.emit('money_earned', { tx })
+        out.facts.push(earnedText(dataOf(ctx.world), tx))
+      },
+    },
+    {
+      type: 'transfer',
+      tier: 1,
+      label: '轉帳',
+      description: '在自己的帳戶之間轉錢（例：從銀行卡轉到現金）',
+      params: { from: '從哪個帳戶（帳戶 id）', to: '轉到哪個帳戶（帳戶 id）', amount: '金額（元）' },
+      validate(ctx, cmd) {
+        const st = stateOf(ctx)
+        const from = findAccount(st, cmd.params.from)
+        const to = findAccount(st, cmd.params.to)
+        if (!from || !to) return reject('沒有這個帳戶')
+        if (from.id === to.id) return reject('要轉到不同的帳戶')
+        const amount = parseAmount(cmd.params.amount)
+        if (amount === undefined) return reject('金額要是正整數（元）')
+        if (from.balance < amount) return reject(`錢不夠（${from.name}只有 ${money(ctx, from.balance)}）`)
+        return { ok: true }
+      },
+      resolve(ctx, cmd, out) {
+        const st = stateOf(ctx)
+        const from = findAccount(st, cmd.params.from)!
+        const to = findAccount(st, cmd.params.to)!
+        const amount = parseAmount(cmd.params.amount)!
+        const tx = newTx(ctx, {
+          amount: 0,
+          category: TRANSFER_CATEGORY,
+          what: `${from.name}轉到${to.name}`,
+          parts: [
+            { account: from.id, amount: -amount },
+            { account: to.id, amount },
+          ],
+        })
+        const e = ctx.emit('money_transferred', { from: from.id, to: to.id, amount, txId: tx.id, tx })
+        if (e.summary) out.facts.push(e.summary)
+      },
+    },
+    {
+      type: 'pay_bill',
+      tier: 1,
+      label: '繳帳單',
+      description: '付清一筆逾期的帳單',
+      params: { bill: '逾期帳單的 id 或名稱（見狀態區的「逾期」）', account: '哪個帳戶付（帳戶 id；可省略）' },
+      validate(ctx, cmd) {
+        const bill = findBill(ctx, cmd.params.bill)
+        if (!bill) return reject('沒有這筆逾期的帳單')
+        const r = payCheck(ctx, bill.amount, cmd.params.account, 'diff')
+        return r.ok ? { ok: true } : reject(r.reason)
+      },
+      resolve(ctx, cmd, out) {
+        const bill = findBill(ctx, cmd.params.bill)!
+        const acc = payCheck(ctx, bill.amount, cmd.params.account, 'diff')
+        if (!acc.ok) throw new Error(acc.reason)
+        const category = stateOf(ctx).expenses.find((x) => x.id === bill.expense)?.category ?? FIXED_CATEGORY
+        const tx = newTx(ctx, { amount: -bill.amount, category, what: bill.name, parts: acc.value.parts })
+        const e = ctx.emit('bill_paid', { bill: structuredClone(bill), tx })
+        if (e.summary) out.facts.push(e.summary)
+      },
+    },
+    {
+      type: 'borrow',
+      tier: 1,
+      label: '借錢',
+      description: '主角向某個人借錢（對方肯不肯借由引擎判定）',
+      // 重大決定、結果由引擎判定：萃取不能記（沒有 recordAs）
+      sources: ['ui', 'intent'],
+      judged: true,
+      params: {
+        from: '向誰借（人物 id 或名字）',
+        amount: '金額（元）',
+        due: '說好什麼時候還（第幾天或日期，可省略）',
+        note: '一句說明（可省略）',
+        account: '入哪個帳戶（帳戶 id；省略：現金）',
+      },
+      validate(ctx, cmd) {
+        const who = lender(ctx, cmd.params.from)
+        if (!who.ok) return reject(who.reason)
+        const amount = parseAmount(cmd.params.amount)
+        if (amount === undefined) return reject('金額要是正整數（元）')
+        const due = dueArg(ctx, cmd.params.due)
+        if (!due.ok) return reject(due.reason)
+        const acc = accountArg(ctx, cmd.params.account, cashAccount)
+        if (!acc.ok) return reject(acc.reason)
+        if (overflows(ctx, amount)) return reject('金額太大，超出能記錄的範圍')
+        return { ok: true }
+      },
+      // 借錢一律是重大決定（01 章 §3.6）：玩家自己說的直接執行
+      confirm(ctx, cmd) {
+        const who = lender(ctx, cmd.params.from)
+        const amount = parseAmount(cmd.params.amount)
+        if (!who.ok || amount === undefined) return null
+        const due = dueArg(ctx, cmd.params.due)
+        return {
+          title: `向${who.value.name}借 ${money(ctx, amount)}`,
+          summary: `向${who.value.name}借 ${money(ctx, amount)}${due.ok && due.value !== undefined ? `，說好${dueWord(ctx, due.value)}還` : ''}`,
+          consequences: [`欠${who.value.name} ${money(ctx, amount)}`],
+        }
+      },
+      resolve(ctx, cmd, out) {
+        const p = cmd.params
+        const who = lender(ctx, p.from)
+        const amount = parseAmount(p.amount)
+        const due = dueArg(ctx, p.due)
+        const acc = accountArg(ctx, p.account, cashAccount)
+        if (!who.ok || amount === undefined || !due.ok || !acc.ok || !acc.value) throw new Error('借錢的參數不對')
+        const data = dataOf(ctx.world)
+        // 對方肯不肯借：好感＋信任 ≥ 門檻＋金額 ÷ 比例；沒有 relations 模組時不判定、一律借到（決定 D8）
+        let granted = true
+        if (ctx.has('relations')) {
+          const r = ctx.query<{ affinity?: unknown; trust?: unknown }>('relations.get', who.value.id)
+          const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+          granted = n(r?.affinity) + n(r?.trust) >= data.personalLoan.minScore + amount / data.personalLoan.yuanPerPoint
+        }
+        if (!granted) {
+          const e = ctx.emit('borrow_refused', { from: who.value.id, amount, name: who.value.name })
+          out.facts.push(e.summary ?? `${who.value.name}不肯借 ${money(ctx, amount)}`)
+          out.hooks.push('被拒絕了：正文寫對方怎麼拒絕')
+          return
+        }
+        const note = str(p.note, NOTE_MAX)
+        const debt: Debt = { id: `debt${ctx.state.nextSeq}`, creditor: who.value.id, amount, principal: amount, ...(due.value !== undefined ? { due: due.value } : {}), ...(note ? { note } : {}), since: ctx.state.time }
+        const tx = newTx(ctx, { amount, category: '借款', what: `向${who.value.name}借錢`, party: who.value.id, parts: [{ account: acc.value.id, amount }] })
+        ctx.emit('debt_added', { debt, tx, name: who.value.name })
+        out.facts.push(borrowText(ctx, who.value.name, debt))
+      },
+    },
+    {
+      type: 'repay',
+      tier: 1,
+      label: '還錢',
+      description: '還一筆私人欠款（還清或還一部分）',
+      params: { debt: '欠款的 id 或債主的名字（見狀態區的「欠款」）', amount: '還多少（元，省略：全部還清）', account: '哪個帳戶付（帳戶 id；可省略）' },
+      validate(ctx, cmd) {
+        const debt = findDebt(ctx, cmd.params.debt)
+        if (!debt) return reject('沒有這筆欠款')
+        const amount = has(cmd.params.amount) ? parseAmount(cmd.params.amount) : debt.amount
+        if (amount === undefined) return reject('金額要是正整數（元）')
+        const eff = Math.min(amount, debt.amount)
+        const r = payCheck(ctx, eff, cmd.params.account)
+        if (!r.ok) return reject(r.reason)
+        if (eff !== amount) return { ok: false, severity: 'clamp', reason: '最多還到還清', fixed: { ...cmd, params: { ...cmd.params, debt: debt.id, amount: eff } } }
+        return { ok: true }
+      },
+      confirm(ctx, cmd) {
+        const debt = findDebt(ctx, cmd.params.debt)
+        const major = dataOf(ctx.world).majorAmount
+        if (!debt || major === null) return null
+        const amount = Math.min(has(cmd.params.amount) ? (parseAmount(cmd.params.amount) ?? 0) : debt.amount, debt.amount)
+        if (amount < major) return null
+        const name = personName(ctx, debt.creditor)
+        return { title: `還${name} ${money(ctx, amount)}`, summary: `還${name} ${money(ctx, amount)}`, consequences: [`手上的錢少 ${money(ctx, amount)}`] }
+      },
+      resolve(ctx, cmd, out) {
+        const debt = findDebt(ctx, cmd.params.debt)!
+        const amount = Math.min(has(cmd.params.amount) ? (parseAmount(cmd.params.amount) ?? debt.amount) : debt.amount, debt.amount)
+        const acc = payCheck(ctx, amount, cmd.params.account)
+        if (!acc.ok) throw new Error(acc.reason)
+        const name = personName(ctx, debt.creditor)
+        const tx = newTx(ctx, { amount: -amount, category: '還款', what: `還${name}`, party: debt.creditor, parts: acc.value.parts })
+        const e = ctx.emit('debt_repaid', { debtId: debt.id, amount, tx, cleared: amount >= debt.amount, debt: structuredClone(debt), name })
+        if (e.summary) out.facts.push(e.summary)
+      },
+    },
+    {
+      type: 'add_expense',
+      tier: 2,
+      label: '新的固定支出',
+      description: '主角有了新的固定支出（月費、訂閱、房租、分期）',
+      sources: ['intent', 'extraction', 'system', 'director'],
+      params: {
+        name: '名稱（例：健身房月費）',
+        amount: '每期的金額（元）',
+        every: '多久一次（day、week、month）',
+        dueDay: '每月幾號扣（1 到 31，月底寫 -1；每月以外的省略）',
+        account: '從哪個帳戶扣（帳戶 id；省略：銀行卡）',
+        category: '類別（住、通訊、娛樂……）',
+      },
+      validate(ctx, cmd) {
+        const p = cmd.params
+        if (!str(p.name)) return reject('缺少名稱')
+        if (parseAmount(p.amount) === undefined) return reject('金額要是正整數（元）')
+        const every = everyOf(p.every)
+        if (!every) return reject('要寫多久扣一次（每天、每週、每月）')
+        if (every === 'month' && has(p.dueDay) && !(Number.isInteger(Number(p.dueDay)) && ((Number(p.dueDay) >= 1 && Number(p.dueDay) <= 31) || Number(p.dueDay) === -1))) return reject('每月幾號要是 1 到 31（月底寫 -1）')
+        const acc = accountArg(ctx, p.account, (st) => st.accounts.find((a) => a.kind === 'bank') ?? st.accounts[0])
+        if (!acc.ok) return reject(acc.reason)
+        const name = str(p.name, NAME_MAX)
+        if (stateOf(ctx).expenses.some((e) => e.name === name)) return reject(`已經有「${name}」這筆固定支出`)
+        return { ok: true }
+      },
+      resolve(ctx, cmd, out) {
+        const p = cmd.params
+        const every = everyOf(p.every)!
+        const acc = accountArg(ctx, p.account, (st) => st.accounts.find((a) => a.kind === 'bank') ?? st.accounts[0])
+        if (!acc.ok || !acc.value) throw new Error('沒有這個帳戶')
+        const today = calendarDate(ctx.world.calendar, ctx.state.time)
+        const dueDay = every === 'month' ? (has(p.dueDay) ? Number(p.dueDay) : (today.day ?? ((dayNumberOf(ctx.state.time) - 1) % 30) + 1)) : undefined
+        const expense: Expense = {
+          id: `exp${ctx.state.nextSeq}`,
+          name: str(p.name, NAME_MAX),
+          amount: parseAmount(p.amount)!,
+          every,
+          ...(dueDay !== undefined ? { dueDay } : {}),
+          account: acc.value.id,
+          ...(str(p.category, CATEGORY_MAX) ? { category: str(p.category, CATEGORY_MAX) } : {}),
+          since: ctx.state.time,
+        }
+        const e = ctx.emit('expense_added', { expense })
+        if (e.summary) out.facts.push(e.summary)
+      },
+    },
+    {
+      type: 'remove_expense',
+      tier: 1,
+      label: '取消固定支出',
+      description: '取消一筆固定支出（退訂、停掉）',
+      params: { expense: '固定支出的 id 或名稱（見狀態區的「固定支出」）' },
+      validate(ctx, cmd) {
+        const e = findExpense(ctx, cmd.params.expense)
+        if (!e) return reject('沒有這筆固定支出')
+        if (e.locked) return reject(`${e.name}要等相關的事結束才會停`)
+        return { ok: true }
+      },
+      resolve(ctx, cmd, out) {
+        const expense = findExpense(ctx, cmd.params.expense)!
+        const e = ctx.emit('expense_removed', { expense: structuredClone(expense) })
+        if (e.summary) out.facts.push(e.summary)
+      },
+    },
+    {
+      type: 'set_lifestyle',
+      tier: 1,
+      label: '生活檔次',
+      description: '主角改變生活的方式（吃得好一點、改搭計程車、開始省吃儉用）',
+      sources: ['ui', 'intent'],
+      params: { category: '生活類別（id 或名稱，見狀態區的「可選的生活檔次」）', tier: '檔次（id 或名稱）' },
+      validate(ctx, cmd) {
+        const r = findTier(ctx, cmd.params.category, cmd.params.tier)
+        if (!r.ok) return reject(r.reason)
+        if (stateOf(ctx).lifestyle[r.category] === r.tier.id) return reject('已經是這個檔次')
+        return { ok: true }
+      },
+      resolve(ctx, cmd, out) {
+        const r = findTier(ctx, cmd.params.category, cmd.params.tier)
+        if (!r.ok) throw new Error(r.reason)
+        const e = ctx.emit('lifestyle_set', { category: r.category, tier: r.tier.id, previous: stateOf(ctx).lifestyle[r.category] ?? '' })
+        if (e.summary) out.facts.push(e.summary)
+      },
+    },
+  ],
+
+  ticks: [
+    { id: 'economy.daily', interval: 'day', run: (ctx, span, out) => dailyRun(ctx, span, out) },
+    { id: 'economy.monthly', interval: 'month', run: (ctx, span) => monthlyRun(ctx, span) },
+  ],
+
+  prompt: [
+    { id: 'economy.state', title: '經濟', tasks: ['narration'], placement: 'state', order: 25, render: (ctx) => stateLines(ctx, false).join('\n') },
+    { id: 'economy.state.ids', title: '經濟', tasks: ['intent', 'extraction'], placement: 'state', order: 25, render: (ctx) => stateLines(ctx, true).join('\n') },
+  ],
+
+  extraction: [
+    {
+      id: 'economy',
+      segment: 'events',
+      text: '主角花錢、收錢時用 spend、earn 記（金額照正文；付款方式照正文，沒寫就省略帳戶），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人用 repay；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。錢不夠付的事不要記。錢的收支、借還都用指令記，不寫成已知事實。新的月費、訂閱用 add_expense。',
+    },
+  ],
+
+  status: [
+    {
+      id: ECONOMY_ID,
+      title: '經濟',
+      icon: 'wallet',
+      order: 20,
+      panel: 'economy.finance',
+      render(ctx) {
+        const st = stateOf(ctx)
+        const data = dataOf(ctx.world)
+        const band = wealthLabel(data, totalBalance(st))
+        const items: StatusItem[] = [{ label: '錢', text: `${money(ctx, totalBalance(st))}${band ? `｜${band}` : ''}` }]
+        if (st.bills.length) items.push({ label: '逾期', text: st.bills.map((b) => `${b.name} ${money(ctx, b.amount)}`).join('、'), hint: '到帳務面板付清' })
+        if (st.debts.length) items.push({ label: '欠款', text: st.debts.map((d) => `${personName(ctx, d.creditor)} ${money(ctx, d.amount)}`).join('、') })
+        return items
+      },
+    },
+  ],
+
+  panels: [
+    {
+      id: 'economy.finance',
+      title: '帳務',
+      icon: 'wallet',
+      toolbar: true,
+      order: 20,
+      render: (ctx) => financeSections(ctx),
+    },
+  ],
+
+  contributes: {
+    /** relations 收集：欠這個人的錢 → 籌碼 */
+    leverage(ctx, npcId) {
+      const owed = stateOf(ctx)
+        .debts.filter((d) => d.creditor === npcId)
+        .reduce((n, d) => n + d.amount, 0)
+      if (owed <= 0) return null
+      const { per, points, max } = dataOf(ctx.world).leverage
+      const value = Math.min(max, Math.round((owed / per) * points))
+      return value > 0 ? { value, why: `欠${personName(ctx, String(npcId))} ${money(ctx, owed)}` } : null
+    },
+    /** body 收集：目前各檔次的恢復倍率相乘 */
+    staminaRecovery(ctx) {
+      const tiers = currentTiers(stateOf(ctx), dataOf(ctx.world)).filter((x) => x.tier.recovery !== undefined && x.tier.recovery !== 1)
+      if (!tiers.length) return null
+      const factor = Math.round(tiers.reduce((n, x) => n * x.tier.recovery!, 1) * 10000) / 10000
+      return factor === 1 ? null : { factor, why: tiers.map((x) => x.tier.name).join('、') }
+    },
+  },
+
+  memory: [
+    {
+      id: 'economy.memory',
+      collect(ctx) {
+        const st = stateOf(ctx)
+        const items: MemoryItem[] = []
+        for (const d of st.debts) {
+          items.push({
+            id: `economy:debt:${d.id}:${d.amount}`,
+            kind: 'debt',
+            text: `欠${personName(ctx, d.creditor)}${money(ctx, d.amount)}，${dueWord(ctx, d.since)}借的${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`,
+            importance: 3,
+            time: d.since,
+            entities: [d.creditor],
+          })
+        }
+        for (const r of st.reports) items.push({ id: `economy:month:${r.id}`, kind: 'report', text: reportText(ctx, r), importance: 2, time: r.at })
+        return items
+      },
+    },
+  ],
+
+  queries: {
+    /** 餘額：給帳戶 id 時是那個帳戶，省略時全部 */
+    balance(ctx, account) {
+      const st = stateOf(ctx)
+      if (!has(account)) return totalBalance(st)
+      return findAccount(st, account)?.balance ?? 0
+    },
+    accounts: (ctx) => structuredClone(stateOf(ctx).accounts),
+    bills: (ctx) => structuredClone(stateOf(ctx).bills),
+    debts: (ctx) => structuredClone(stateOf(ctx).debts),
+    /** 欠某個人物的總額 */
+    debtsTo: (ctx, npc) => stateOf(ctx).debts.filter((d) => d.creditor === npc).reduce((n, d) => n + d.amount, 0),
+    /** 下一筆要扣款的固定支出（時間最近的） */
+    nextBill(ctx) {
+      const cal = ctx.world.calendar
+      let best: { name: string; amount: number; due: number } | null = null
+      for (const e of stateOf(ctx).expenses) {
+        const T = nextDue(cal, e, ctx.state.time)
+        if (T !== undefined && (!best || T < best.due)) best = { name: e.name, amount: e.amount, due: T }
+      }
+      return best
+    },
+    /** 資產的檔位字（現金＋帳戶的總額） */
+    wealth: (ctx) => wealthLabel(dataOf(ctx.world), totalBalance(stateOf(ctx))),
+    /** 每天的生活費 */
+    dailyLiving: (ctx) => livingPerDay(stateOf(ctx), dataOf(ctx.world)),
+    /** 給人看的金額（別的模組寫金額時用） */
+    format: (ctx, n) => money(ctx, Number(n)),
+  },
+}

@@ -67,3 +67,10 @@
 - store：`staged`（shallowRef）、`stage/unstage/clearStaged/panels/toolbarPanels/rejectionOf`；有排程時 `send` 走 `runStaged`；新遊戲、讀檔、切換版本、重生成、重新判定都清空排程。
 - 「人際」群組還沒用真 relations 驗過（世界還沒掛 relations）；wiring 後由 life-ui 補 e2e。
 - 確認卡的回答（answer）不帶上排程，之後再決定要不要一起送。
+
+## economy（完成）
+- wiring：依賴 `core.time`、`core.calendar`、`core.people`；登錄進 `COMMON_MODULES` 與世界觀模組清單，順序不限。有 body 才送 `modify_stress`；有 relations 才查 `relations.get`。貢獻 `leverage { value, why }`、`staminaRecovery { factor, why }`。
+- life-data：`world.modules.economy`（`EconomyData`，全部選填；`currency`、`lifestyle[類別]` 檔次清單 `id/name/monthly/recovery?`、`lifestyleNames`、`wealthBands`、`majorAmount`、`overdueStress` 等）；`start.modules.economy`：`accounts`（id、name、kind cash/wallet/bank、balance）、`expenses`（id、name、amount、every、dueDay 1–31 或 -1 月底、account、category、locked）、`lifestyle`（類別→檔次 id）、`debts`（creditor 人物 id、due）。房租 `locked: true`、`dueDay: -1`、帳戶銀行卡；水電每月 15 日。完成後 `kernel.dataProblems(world)` 必須為空。
+- 萃取方向：借出用 `spend`（what「借給〈名字〉」）；主角還錢用 `repay`，別人還主角用 `earn`；贈與 spend／earn；借入萃取不記（要玩家開口）。
+- panels-ui／life-ui：帳務面板 `economy.finance`（toolbar、wallet、order 20），節 accounts、bills、debts、expenses、lifestyle、recent（收起）、reports（收起）；「付清」送 `pay_bill`（錢不夠灰掉）、「還錢」送 `repay`（ask 金額，超過剩餘夾到還清）、「取消」送 `remove_expense`（locked 沒按鈕）、生活檔次「改成〈檔次〉」送 `set_lifestyle`。沒有「借錢」按鈕（`borrow` 開放給 ui，要接在人物頁的話由 life-ui 決定）。狀態欄群組 `economy`（「經濟」、panel economy.finance）：「錢」（`¥3,100｜捉襟見肘`）、逾期、欠款。
+- 逐日結算一次最多 3660 天（結構安全網）。INV-46、51 測試在 `tests/M3-economy.test.ts`（總指揮移到主表）。
