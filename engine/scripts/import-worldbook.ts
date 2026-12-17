@@ -103,7 +103,7 @@ const KEY_OVERRIDES: Record<number, { remove: string[]; add?: string[] }> = {
   23: { remove: ['LF', 'QM', '開課', '喝茶', '上門', '過夜', '快餐', '開房'], add: ['樓鳳接客', '快餐價'] },
   24: { remove: ['OF', '訂閱', '訂閱制', '訂閱費', '付費內容', '付費牆', '寫真集', '會員制'], add: ['OnlyFans訂閱'] },
   25: { remove: ['彈幕', '投幣', '硬幣', '充電', '二創'], add: ['B站彈幕', 'B站充電'] },
-  28: { remove: ['B3', '醫美', '整容', '整形', '微整', '培訓', '改造', '療程'] },
+  28: { remove: ['醫美', '整容', '整形', '微整', '培訓', '改造', '療程'] },
 }
 
 const keyNorm = (k: string) => toTraditional(k).toLowerCase()
