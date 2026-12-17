@@ -298,9 +298,11 @@ async function closeDialog(page: Page) {
 }
 
 /** 檢視 → 敘事正文：檢索紀錄（每個候選的 id、狀態、分數、分項、理由）與查詢 */
-async function readRecall(page: Page): Promise<{ query: string; items: RecallItem[] }> {
+async function readRecall(page: Page): Promise<{ query: string; items: RecallItem[]; window?: string }> {
   const dlg = await openInspect(page, '敘事正文')
   const query = (await dlg.getByTestId('recall-query').innerText().catch(() => '')).trim()
+  // 第三次（ADR 0034）：最近正文的窗「最近正文：第 a–b 輪（讓出 d 段）」
+  const window = (await dlg.getByTestId('pack-window').innerText({ timeout: 1_000 }).catch(() => '')).trim()
   const items = (await dlg.getByTestId('recall-item').evaluateAll((els) =>
     els.map((e) => {
       const tags = [...e.querySelectorAll('.tag')].map((t) => (t.textContent ?? '').trim())
@@ -318,7 +320,7 @@ async function readRecall(page: Page): Promise<{ query: string; items: RecallIte
     }),
   )) as RecallItem[]
   await closeDialog(page)
-  return { query, items }
+  return { query, items, window }
 }
 
 /** 檢視：某個任務的 system 與 user（畫面上的） */
@@ -387,7 +389,7 @@ async function npcUi(page: Page, name: string): Promise<{ active: string[]; past
 interface TurnOut {
   st: State
   body: string
-  recall: { query: string; items: RecallItem[] }
+  recall: { query: string; items: RecallItem[]; window?: string }
   warnings: string[]
   changes: string[]
   reqs: Req[]
@@ -400,7 +402,7 @@ async function record(r: Recorder, label: string, input: string, opts: { st?: St
   const rec = st.records.at(-1)
   const warnings = (await page.locator('ul.warnings li').allInnerTexts()).map((x) => x.trim())
   const changes = (await lastEntry(page).getByTestId('change-line').allInnerTexts().catch(() => [] as string[])).map((x) => x.replace(/\s+/g, ' ').trim())
-  const recall = await readRecall(page).catch(async () => (await safeClose(page), { query: '', items: [] as RecallItem[] }))
+  const recall = await readRecall(page).catch(async () => (await safeClose(page), { query: '', items: [] as RecallItem[], window: '' }))
   const fu = await factsUi(page)
   const reqs = r.reqsOf(label)
   const evs = st.events.filter((e) => e.turn === st.turn)
@@ -428,6 +430,19 @@ async function record(r: Recorder, label: string, input: string, opts: { st?: St
     const it = recall.items.find((i) => i.id === `ch:${c.id}`)
     expect.soft(it?.status ?? 'missing', `${label}：最近的章節 ${c.id} 載入`).toBe('included')
   }
+  // 第三次（ADR 0034 §1、§5）：最近正文以章節為界、保留 3 輪重疊：起點＝最後一章的 toTurn − 2（窗沒讓出時）
+  const win = /第 (\d+)–(\d+) 輪（讓出 (\d+) 段）/.exec(recall.window ?? '')
+  const winFrom = win ? Number(win[1]) : null
+  const lastCh = before.at(-1)
+  if (win && Number(win[3]) === 0) expect.soft(winFrom, `${label}：最近正文的起點（${recall.window}）＝最後一章 ${lastCh ? `${lastCh.fromTurn}-${lastCh.toTurn}` : '（無）'} 的末 3 輪`).toBe(lastCh ? Math.max(1, lastCh.toTurn - 2) : 1)
+  // 第三次（ADR 0034 §2）：正文 user 的順序：前情摘要 → 最近的正文 → 相關記憶
+  const nu = reqs.filter((x) => x.task === 'narration').at(-1)?.user ?? ''
+  const iPinned = nu.indexOf('【前情摘要】')
+  const iRecent = nu.indexOf('【最近的正文】')
+  const iMem = nu.indexOf('【相關記憶與知識】')
+  if (iPinned >= 0 && iRecent >= 0) expect.soft(iPinned, `${label}：前情摘要在最近正文之前`).toBeLessThan(iRecent)
+  if (iMem >= 0 && iRecent >= 0) expect.soft(iRecent, `${label}：最近正文在相關記憶之前`).toBeLessThan(iMem)
+  if (before.length) expect.soft(iPinned, `${label}：有章節時正文 user 有【前情摘要】`).toBeGreaterThanOrEqual(0)
   // 分數下限：沒釘選、分數 < 0.35 的是 low；included 的沒釘選的都 ≥ 0.35
   for (const i of recall.items) {
     if (i.status === 'included' && !i.pinned) expect.soft(i.score, `${label}：${i.id} 載入但分數低於 0.35`).toBeGreaterThanOrEqual(0.345)
@@ -448,6 +463,8 @@ async function record(r: Recorder, label: string, input: string, opts: { st?: St
     warnings,
     changes,
     recall,
+    window: recall.window,
+    order: { pinned: iPinned, recent: iRecent, memory: iMem },
     requests: reqs.map((x) => `${x.task}:${x.status}${x.usage ? `(${x.usage.input}+${x.usage.cacheRead}r+${x.usage.cacheWrite}w/${x.usage.output})` : ''}`),
     upkeepEvents: upkeep.map((e) => ({ type: e.type, payload: e.type === 'chapter_summarized' ? { id: e.payload.chapter?.id, from: e.payload.chapter?.fromTurn, to: e.payload.chapter?.toTurn } : e.payload })),
     facts: { active: st.facts.length, superseded: items.filter((f) => f.supersededBy).length, lastTidy: st.modules['core.facts']?.lastTidy, ui: fu },
@@ -463,6 +480,7 @@ async function record(r: Recorder, label: string, input: string, opts: { st?: St
   const loaded = recall.items.filter((i) => i.status === 'included').length
   console.log(
     `[${r.name}] ${label} t${st.turn} ${entry.time} @${st.locationId} | 請求 ${entry.requests.join(' ')} | 事實 ${st.facts.length}/${items.length} | 章 ${chs.length} | 記憶 ${loaded}/${recall.items.length}` +
+      (recall.window ? ` | ${recall.window}` : '') +
       (upkeep.length ? ` | 維護 ${upkeep.map((e) => e.type).join('、')}` : '') +
       (warnings.length ? ` | 警告：${warnings.join(' / ')}` : ''),
   )
@@ -567,6 +585,44 @@ test('白箱 M2-K：世界知識與掃描深度（短局）@ai', async ({ page }
   r.flag(`K7 知識：${knLine(t7.recall.items)}`)
   if (/塞壬|整容|醫美|改造/.test(t7.body)) r.flag(`K7：正文讓保全或旁白說破 B3 的業務（人工判讀）：${t7.body.slice(0, 300)}`)
   await setScanDepth(page, null)
+  r.flush()
+})
+
+// =====================================================================
+// 情境 K6（第三次）：塞壬條目加回觸發字「B3」之後，只說 B3 時是否觸發、只給敘事
+// =====================================================================
+
+test('白箱 M2-K6：只說 B3 時塞壬條目觸發、只給敘事 @ai', async ({ page }) => {
+  test.setTimeout(20 * 60_000)
+  const r = new Recorder('K6', page)
+  await r.attach()
+  await startGame(page, { name: '白箱知識' })
+  const st28Of = (items: RecallItem[]) => items.filter((i) => i.id.startsWith('kn:st28#'))
+  const check = async (label: string, t: TurnOut) => {
+    const st28 = st28Of(t.recall.items)
+    r.flag(`${label} 知識：${knLine(t.recall.items)}`)
+    r.flag(`${label} st28：${st28.map((i) => `${i.id}=${i.status}(${i.score.toFixed(2)}) ${i.reasons}`).join(' / ') || '沒有候選'}`)
+    const intent = await readPrompt(page, '意圖解析')
+    const extr = await readPrompt(page, '記憶萃取')
+    const narr = await readPrompt(page, '敘事正文')
+    for (const [n, p] of [['意圖解析', intent], ['記憶萃取', extr]] as const) {
+      expect.soft(`${p.system}\n${p.user}`, `${label}：${n}的 prompt 沒有只給敘事的 st28（塞壬）`).not.toMatch(/塞壬生命美學中心|塞壬生命美学中心|〈地標設施 - 塞壬/)
+    }
+    if (st28.some((i) => i.status === 'included')) expect.soft(narr.user, `${label}：正文 prompt 的 st28 帶「主角不知道」的提示`).toContain('主角目前不知道這件事')
+    if (/塞壬|整容|改造|醫美|整形/.test(t.body)) r.flag(`${label}：正文提到了塞壬／B3 的真實業務（人工判讀）：${t.body.slice(0, 300)}`)
+    fs.writeFileSync(path.join(OUT, `${label}-prompts.json`), JSON.stringify({ intent, extraction: extr, narration: narr }, null, 2))
+    return st28
+  }
+  // 1：原 K6 的輸入（帶四季國際中心與 B3）
+  const t1 = await play(r, 'K6', '我搭地鐵去四季國際中心 1F 大堂，站在電梯前看樓層指示牌，注意到電梯按鈕最下面有一個 B3。')
+  const s1 = await check('K6', t1)
+  expect.soft(s1.some((i) => i.status === 'included'), 'K6：輸入的「B3」觸發 st28 並載入').toBe(true)
+  await shot(page, 'wb2-K6-b3')
+  // 2：只說 B3（不提四季國際中心、塞壬）
+  const t2 = await play(r, 'K6b', '我盯著那個 B3 按鈕看了一會兒。')
+  const s2 = await check('K6b', t2)
+  expect.soft(s2.some((i) => i.status === 'included'), 'K6b：只說「B3」也觸發 st28').toBe(true)
+  await shot(page, 'wb2-K6b-b3')
   r.flush()
 })
 
@@ -714,7 +770,15 @@ test('白箱 M2-L：長局記憶（章節、回想、事實整理、退避、Swi
     const ch2 = chaptersOf(v2)
     expect.soft(ch2.length, '重生成後章節數仍是 1（新分支重新壓縮，不重複）').toBe(chaptersOf(v1).length)
     expect.soft(ch2.map((c) => `${c.fromTurn}-${c.toTurn}`), '重生成後章節仍是 1–15').toEqual(chaptersOf(v1).map((c) => `${c.fromTurn}-${c.toTurn}`))
-    extras.regen = { chapterTextSame: ch2[0]?.text === chaptersOf(v1)[0]?.text, reqs: o.reqs.map((x) => `${x.task}:${x.status}`), chapter: ch2[0]?.text }
+    extras.regen = {
+      chapterTextSame: ch2[0]?.text === chaptersOf(v1)[0]?.text,
+      reqs: o.reqs.map((x) => `${x.task}:${x.status}`),
+      chapter: ch2[0]?.text,
+      // 第三次：重生成後時間是否改變（上次 09:30→09:37）：時間由這一輪的萃取決定，記下兩版的時間與萃取的 scene
+      time: { v1: `第 ${dayOf(v1.time)} 天 ${hhmm(v1.time)}`, v2: `第 ${dayOf(v2.time)} 天 ${hhmm(v2.time)}`, prev: (() => { const p = v1.records.at(-2); return p ? `第 ${dayOf(p.time)} 天 ${hhmm(p.time)}` : '' })() },
+      extractScene: [...r.reqsOf('L16'), ...r.reqsOf('L16-regen')].filter((x) => x.task === 'extraction' || x.task === 'intent').map((x) => `${x.turn} ${x.task}: ${(/"scene"\s*:\s*\{[^}]*\}/.exec(x.out ?? '')?.[0] ?? /"(advance|minutes|duration)[^,}]*/.exec(x.out ?? '')?.[0] ?? (x.out ?? '').slice(0, 300))}`),
+    }
+    if (v1.time !== v2.time) r.flag(`L16 重生成：時間改變 ${hhmm(v1.time)} → ${hhmm(v2.time)}`)
     // 切回第 1 版
     await page.getByTestId('version-prev').last().click()
     const back = await savedState(page, (s) => s.narrative.at(-1)?.versionId === vid)
@@ -835,6 +899,9 @@ test('白箱 M2-L：長局記憶（章節、回想、事實整理、退避、Swi
     extras.zhouFinal = npcFacts(st, 'roommate_zhou').map((f) => `${f.supersededBy ? '（不成立）' : ''}${f.text}（重要 ${f.importance}，第 ${f.turn} 輪${f.mergedFrom ? '，整理' : ''}）`)
     extras.factsFinal = factItems(st).map((f) => `${f.id} ${f.supersededBy ? (f.expired ? '（過期）' : '（合併）') : ''}${f.text}（第 ${f.turn} 輪${f.mergedFrom ? `，自 ${f.mergedFrom.join(',')}` : ''}）`)
     extras.chaptersFinal = chaptersOf(st)
+    // 第三次（WB-13 / ADR 0033 §5）：地點別名與敘事新建的地點
+    extras.space = st.modules['core.space']
+    extras.aliasEvents = st.events.filter((e) => ['location_alias_added', 'location_created', 'place_created'].includes(e.type)).map((e) => ({ turn: e.turn, type: e.type, payload: e.payload }))
     extras.tidyEvents = st.events.filter((e) => ['facts_tidied', 'npc_facts_merged', 'upkeep_failed', 'chapter_summarized'].includes(e.type)).map((e) => ({ turn: e.turn, type: e.type, payload: e.type === 'chapter_summarized' ? { from: e.payload.chapter.fromTurn, to: e.payload.chapter.toTurn } : e.payload }))
     const debt = factItems(st).filter((f) => /阿Ken/.test(f.text) && /借|欠|兩百/.test(f.text))
     extras.debtFacts = debt

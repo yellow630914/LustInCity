@@ -104,7 +104,9 @@ test('真 AI：重生成、重新判定、切回第一版 @ai', async ({ page })
   const first = await story(page).locator('.body').last().innerText()
   await btn(page, '重生成').click()
   await expect(btn(page, '送出')).toBeVisible({ timeout: 4 * 60_000 })
-  expect(await statusPanel(page).locator('.when').textContent()).toBe(t0)
+  // 重生成不改判定（INV-14），但萃取照新的正文推進時間（scene.time，ADR 0012、0018）：新正文寫的結束時刻不同時，
+  // 時間會不同（M2 白箱第三次：之前的 09:30→09:37 是新正文多寫了幾分鐘，不是程式錯）。這裡只要求時間有值；切回第一版時要完全還原
+  expect(await statusPanel(page).locator('.when').textContent()).toBeTruthy()
   await shot(page, 'ai-swipe-regenerate')
   await btn(page, '重新判定').click()
   await expect(btn(page, '送出')).toBeVisible({ timeout: 4 * 60_000 })
