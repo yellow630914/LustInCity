@@ -91,16 +91,21 @@ function memorySnapshot(st: State) {
 // ---- AI 請求的紀錄與注入 ----
 
 type Task = 'intent' | 'narration' | 'extraction' | 'chapter' | 'facts' | 'npc' | 'other'
-interface Req { turn: string; task: Task; status: 'ok' | 'failed' | 'injected-abort' | 'injected-garbage'; usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }; out?: string; system?: string; user?: string }
+interface Req { turn: string; task: Task; userBlocks?: number; cacheMarks?: number; status: 'ok' | 'failed' | 'injected-abort' | 'injected-garbage'; usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }; out?: string; system?: string; user?: string }
 
-function classify(post: string): { task: Task; system: string; user: string } {
+function classify(post: string): { task: Task; system: string; user: string; userBlocks: number; cacheMarks: number } {
   let system = ''
   let user = ''
+  let userBlocks = 0
+  let cacheMarks = 0
   try {
     const j = JSON.parse(post)
     system = typeof j.system === 'string' ? j.system : (j.system ?? []).map((b: { text?: string }) => b.text ?? '').join('\n')
     const m = (j.messages ?? []).find((x: { role: string }) => x.role === 'user')
-    user = typeof m?.content === 'string' ? m.content : (m?.content ?? []).map((b: { text?: string }) => b.text ?? '').join('\n')
+    // ADR 0032：user 可能拆成多個區塊（接起來等於 user）
+    user = typeof m?.content === 'string' ? m.content : (m?.content ?? []).map((b: { text?: string }) => b.text ?? '').join('')
+    userBlocks = typeof m?.content === 'string' ? 0 : (m?.content ?? []).length
+    cacheMarks = (post.match(/"cache_control"/g) ?? []).length
   } catch {
     /* 不是 JSON */
   }
@@ -119,7 +124,7 @@ function classify(post: string): { task: Task; system: string; user: string } {
         : system.includes('的敘事者')
           ? 'narration'
           : 'other'
-  return { task, system, user }
+  return { task, system, user, userBlocks, cacheMarks }
 }
 
 /** SSE 或一般 JSON 的回應：模型寫的文字與 token */
@@ -189,8 +194,8 @@ class Recorder {
     const page = this.page
     page.on('request', (req) => {
       if (!AI_URL.test(req.url()) || req.method() !== 'POST') return
-      const { task, system, user } = classify(req.postData() ?? '')
-      const r: Req = { turn: this.label, task, status: 'ok', system, user }
+      const { task, system, user, userBlocks, cacheMarks } = classify(req.postData() ?? '')
+      const r: Req = { turn: this.label, task, status: 'ok', system, user, userBlocks, cacheMarks }
       this.pending.set(req, r)
       this.reqs.push(r)
     })
@@ -268,6 +273,8 @@ class Recorder {
       task: r.task,
       status: r.status,
       usage: r.usage,
+      userBlocks: r.userBlocks,
+      cacheMarks: r.cacheMarks,
       // 整理記憶的 prompt 與輸出全部留下；其他的只留輸出（正文的 user 另外存，見 record）
       ...(['chapter', 'facts', 'npc'].includes(r.task) ? { user: r.user, out: r.out } : { out: r.task === 'narration' ? undefined : r.out }),
     }))
@@ -441,11 +448,15 @@ async function record(r: Recorder, label: string, input: string, opts: { st?: St
     warnings,
     changes,
     recall,
-    requests: reqs.map((x) => `${x.task}:${x.status}${x.usage ? `(${x.usage.input}+${x.usage.cacheRead}r/${x.usage.output})` : ''}`),
+    requests: reqs.map((x) => `${x.task}:${x.status}${x.usage ? `(${x.usage.input}+${x.usage.cacheRead}r+${x.usage.cacheWrite}w/${x.usage.output})` : ''}`),
     upkeepEvents: upkeep.map((e) => ({ type: e.type, payload: e.type === 'chapter_summarized' ? { id: e.payload.chapter?.id, from: e.payload.chapter?.fromTurn, to: e.payload.chapter?.toTurn } : e.payload })),
     facts: { active: st.facts.length, superseded: items.filter((f) => f.supersededBy).length, lastTidy: st.modules['core.facts']?.lastTidy, ui: fu },
     npcFacts: Object.fromEntries(Object.values(st.npcs).map((n) => [n.name, { active: (n.facts ?? []).filter((f) => !f.supersededBy).length, all: (n.facts ?? []).length }])),
     chapters: chs.map((c) => `${c.id} ${c.fromTurn}-${c.toTurn}`),
+    // 重跑（ADR 0032 之後）：這一輪萃取新記的通用事實與人物事實（整理合併出來的不算）
+    newFacts: items.filter((f) => f.turn === st.turn && !f.mergedFrom).map((f) => f.text),
+    newNpcFacts: Object.values(st.npcs).flatMap((n) => (n.facts ?? []).filter((f) => f.turn === st.turn && !f.mergedFrom).map((f) => `${n.name}：${f.text}（重要 ${f.importance}）`)),
+    errors: evs.filter((e) => e.type === 'upkeep_failed').map((e) => e.payload.detail ? String(e.payload.detail).slice(0, 160) : ''),
   }
   r.turns.push(entry)
   r.flush()
@@ -828,16 +839,24 @@ test('白箱 M2-L：長局記憶（章節、回想、事實整理、退避、Swi
     const debt = factItems(st).filter((f) => /阿Ken/.test(f.text) && /借|欠|兩百/.test(f.text))
     extras.debtFacts = debt
     if (debt.length && debt.every((f) => !f.supersededBy) && !st.facts.some((f) => /還/.test(f))) r.flag('還錢之後，欠阿Ken的事實仍然成立，也沒有「還了」的事實')
-    // 手機寬度的狀態欄與人物
-    await page.setViewportSize({ width: 390, height: 844 })
-    const toggle = page.getByRole('button', { name: '狀態欄', exact: true })
-    if (await toggle.isVisible()) await toggle.click()
-    const panel = statusPanel(page)
-    const pastSum = panel.getByTestId('facts-past').locator('summary')
-    if (await pastSum.count()) await pastSum.click()
-    expect.soft(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), '手機：狀態欄不溢出').toBe(true)
-    await shot(page, 'wb2-L-final-mobile-status')
-    if (await toggle.isVisible()) await toggle.click()
+    // 先把收集到的寫下來：後面畫面的步驟出錯也不丟資料（重跑時第一次就在這裡斷掉）
+    fs.writeFileSync(path.join(OUT, 'L-extras.json'), JSON.stringify(extras, null, 2))
+    // 手機寬度的狀態欄：「已經不成立的」收在「已知事實」的 details 裡，要先展開外層（2026-12-17 重跑：直接點內層的 summary 逾時）
+    try {
+      await page.setViewportSize({ width: 390, height: 844 })
+      const toggle = page.getByRole('button', { name: '狀態欄', exact: true })
+      if (await toggle.isVisible()) await toggle.click()
+      const panel = statusPanel(page)
+      const known = panel.locator('summary', { hasText: '已知事實（' }).first()
+      if (await known.count()) await known.click()
+      const pastSum = panel.getByTestId('facts-past').locator('summary')
+      if ((await pastSum.count()) && (await pastSum.isVisible())) await pastSum.click()
+      expect.soft(await panel.evaluate((e) => e.scrollWidth <= e.clientWidth + 1), '手機：狀態欄不溢出').toBe(true)
+      await shot(page, 'wb2-L-final-mobile-status')
+      if (await toggle.isVisible()) await toggle.click()
+    } catch (e) {
+      r.flag(`手機寬度的截圖步驟出錯（測試的畫面工具）：${String(e).slice(0, 200)}`)
+    }
     await page.setViewportSize({ width: 1366, height: 860 })
     await shot(page, 'wb2-L-final')
   }
