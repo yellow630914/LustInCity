@@ -113,7 +113,7 @@ ui 工單的 UI 驗收步驟寫成 `ui/tests/e2e/{recall,chapter,people,saves}.s
 
 | 里程碑 | 題材模組 | 世界觀 |
 |---|---|---|
-| M6 | `phone`、`shop` | 店家與商品資料 |
+| M6 | `phone`、`shop`（敘事中的店由玩家按鈕觸發建立，05 §6.1.1） | 店家與商品資料 |
 | M7 | `social` | 傳播通道（大樓高速圈、校園論壇）資料 |
 | M8 | `university`、`appearance` | `lustincity.siren`、學校資料 |
 | M9 | `platform`、`livestream`、`skills`、`knowledge` | `lustincity.venue_heat`、夜蝶等平台資料、黑話資料 |
