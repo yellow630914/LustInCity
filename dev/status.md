@@ -5,7 +5,8 @@
 ## 目前：M3 開工（M2 已於 2026-12-17 完成；M1 已於 2026-12-16 完成）
 
 - M2 結案：三次真 AI 白箱，最後一次（a31f865）引擎檢查 0 失敗；WB-14、15 修正（53310dc）待 M3 白箱順帶確認。
-- M3 第 0 步：M3-core（lic-architect）。
+- M3 進度：core、relations、body、inventory、panels-ui、economy、wardrobe 已提交（624761e）；下一步 life-data。
+- 使用者追加（2026-12-17）：狀態欄與面板用頁籤分區（經濟、角色狀態、衣著、性經歷／服務經歷…以此類推），寫進 `dev/work/M3-life-ui.md`。
 
 ### M3 規劃（2026-12-17）
 
