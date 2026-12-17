@@ -392,7 +392,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `PackUnit.covers` / `coveredBy` / `kind` / `score`、`PackResult.covered` | `prompts/packer.ts` | 一段載入後把 `covers` 加進「已蓋掉的鍵」；`coveredBy` 任一個已蓋掉 → 跳過、不佔預算、記進 `covered`（id 或文字重複而跳過的也記）。最近正文蓋掉 `turn:n`（`recentUnits`） |
 | `ScoreParts`、`RecallTrace`、`ComposedPrompt.recall` | `prompts/compose.ts` | 檢索紀錄：依排序列出全部候選（被過濾的排最後），狀態 included / covered / low（分數不到下限）/ budget / filtered；不進事件與存檔。介面讀 `TurnResult.prompts.narration.recall`（`dev/work/M2-recall-ui.md`） |
 | `TurnRecord.importance`、萃取的 `importance` | `core/types.ts`、`pipeline/extract.ts`、`pipeline/bookkeep.ts` | 萃取初判（整數、夾在 1–5，不是數字時省略並警告），沒有給時 2；再取這一輪事件的 `EventDef.importance` 的最大值 |
-| 回想線索：規則 I6、`recall`、`parseRecall`、`RECALL_TEXT_MAX`（100） | `prompts/defaults.ts`、`pipeline/intent.ts`、`pipeline/turn.ts` | 意圖解析順便列出這一輪需要回想的人、事、約定（I6 寫「最多 5 個、每個 20 字以內」；程式只留長度安全網、不限個數，ADR 0019、0021）。寫進 `intent_parsed` 與 `NarrativeBrief.recall`（不寫進判定摘要的文字）；正文的檢索用它當 `focus`，重生成沿用。`PROMPTSET_VERSION` 3：輸出格式還是舊預設的換成有 recall 的新預設 |
+| 回想線索：規則 I6、`recall`、`parseRecall`、`RECALL_TEXT_MAX`（100） | `prompts/defaults.ts`、`pipeline/intent.ts`、`pipeline/turn.ts` | 意圖解析順便列出這一輪需要回想的事（I6 寫「一件事一條、最多 5 個，只寫關鍵詞，通常 2–8 字、最長 20 字，不必加人名」，§22；程式只留長度安全網、不限個數，ADR 0019、0021、0033）。寫進 `intent_parsed` 與 `NarrativeBrief.recall`（不寫進判定摘要的文字）；正文的檢索用它當 `focus`，重生成沿用。`PROMPTSET_VERSION` 3：輸出格式還是舊預設的換成有 recall 的新預設 |
 | `INTENT_RECENT`（2）、`BuildOptions.recentMax` / `focus` | `pipeline/intent.ts`、`pipeline/context.ts` | 意圖解析只帶最近 2 輪正文（P-9）；意圖解析的 prompt 仍不帶記憶 |
 
 - 去重（INV-35）：最近正文已經載入的輪次，紀要不載入；紀要載入後，它文字裡寫到的舊事實不再載入；同一個 id 或同一段文字只載入一次；被章節涵蓋的紀要只在回想線索明確指到時才是候選（§20）。已知的小例外：recent 回流（最後一次裝填）載入的較早正文，它的紀要可能已經在記憶裡。接受。
@@ -498,8 +498,8 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `fact_added`（id `g<序號>`）、`fact_removed { text, factId? }`、`facts_tidied { expired, merged: [{ from, text }] }` | `modules/core/facts.ts` | 過期的標 `supersededBy`＝整理事件的 id ＋ `expired`；被合併的標 `supersededBy`＝新事實 id（`g<序號>_n`，排在被合併的最後一條後面，輪次與時間取它們最晚的，P-5）；和另一條有效事實同文字時併進那一條。`facts_tidied` 摘要「整理已知事實：N 條已經不成立、K 條合併成 M 條」（沒改到時沒有），不能撤銷 |
 | `factsStateOf`、`deriveFactsState`、`activeFactRecords`、查詢 `core.facts.records` | `modules/core/facts.ts` | 舊存檔沒有模組狀態時，`initState` 從事件日誌用同樣的 reducer 推回（同樣的 id），對不上的以 `GameState.facts` 為準，推不出來的 `go<n>` |
 | 記憶掛點 `facts` | `modules/core/facts.ts` | 有效、而且不在狀態區（最後 `STATE_FACTS` 條以外）的事實；id `fact:<事實 id>`（S-7，不再是清單位置） |
-| 記憶掛點 `people` 的 `nf:<人物>:<事實>` | `modules/core/people.ts` | 在場與被提到的人，沒排進檔案的有效事實（`overflowFacts`）各一段，kind `fact`；不帶 `entities`（人物分數不算），`matchText`＝事實本身，理由「人物檔案以外：名字」（P-8；ADR 0032 取代原本的 `entities: [人物]`，§21） |
-| `FACT_TIDY_AT`（20）、`FACT_TIDY_TURNS`（10）、`FACT_TIDY_GAP`（3）、`FACT_TIDY_RECORDS`（20）、`factsTidyDue`、`tidyPrompt`、`parseTidy`、`FACT_TIDY_SPEC`、`FACT_TEXT_MAX`（200） | `pipeline/maintain.ts`、`modules/core/facts.ts` | 時機（暫定）：上一輪以前的有效事實多於 20 條（有新的、距上次整理至少 3 輪），或距上次整理滿 10 輪。prompt：現在、要整理的已知事實（`[id] 文字（第 N 天）`）、最近的回合紀要（上次整理以來，最多 20 筆）、要寫的。條數與長度寫在 `FACT_TIDY_SPEC`（整理後 15 條以下＝`FACT_TIDY_TARGET`，user 段另有 `factTidyCount`「現在有 N 條，至少要少幾條」；§21），程式只對 id、截安全網 |
+| 記憶掛點 `people` 的 `nf:<人物>:<事實>` | `modules/core/people.ts` | 在場與被提到的人，沒排進檔案的有效事實（`overflowFacts`）各一段，kind `fact`；不帶 `entities`（人物分數不算），`matchText`＝事實本身，`cueOmit`＝名字與別名（線索裡那個人的名字不算，§22），理由「人物檔案以外：名字」（P-8；ADR 0032 取代原本的 `entities: [人物]`，§21；ADR 0033） |
+| `FACT_TIDY_AT`（20）、`FACT_TIDY_TURNS`（10）、`FACT_TIDY_GAP`（3）、`FACT_TIDY_RECORDS`（20）、`factsTidyDue`、`tidyPrompt`、`parseTidy`、`FACT_TIDY_SPEC`、`FACT_TEXT_MAX`（200） | `pipeline/maintain.ts`、`modules/core/facts.ts` | 時機（暫定）：上一輪以前的有效事實多於 20 條（有新的、距上次整理至少 3 輪），或距上次整理滿 10 輪。prompt：現在、要整理的已知事實（`[id] 文字（第 N 天）`）、最近的回合紀要（上次整理以來，最多 20 筆）、要寫的。條數與長度寫在 `FACT_TIDY_SPEC`（盡量整理到 15 條以下＝`FACT_TIDY_TARGET`，正確優先：只合併同一件事、要看到結果才算過期；user 段另有 `factTidyCount`「現在有 N 條，要達到目標得少幾條」；§21、§22），程式只對 id、截安全網 |
 | `UPKEEP_PER_TURN`（3）、`UPKEEP_BACKOFF`（2、4、8）、`upkeepWait`、`lastUpkeepFailure`、`upkeepBlocked` | `pipeline/maintain.ts` | 退避只從事件日誌推算（往回看最長的間隔 8 輪）；成功的事件（`chapter_summarized`、`facts_tidied`、該人物的 `npc_facts_merged`）之後歸零；玩家按停止不記失敗 |
 | `upkeep_failed`、`Kernel.atomic(scope, fn)` | `kernel/kernel.ts` | builtin 事件（hidden、不改狀態）：pipeline 不能擁有事件。`atomic`：fn 丟出例外時退回它寫的一切（ADR 0016 的還原點），再往外丟 |
 | `parseMerge` 的 `from`、`npc_facts_merged` 的 `facts[].from` | `pipeline/maintain.ts`、`modules/core/people.ts` | 整理產生的人物事實記下整理自哪幾條；輪次與時間取它們最晚的（P-5）。舊事件沒有 `from`：照舊用整理的那一輪 |
@@ -518,7 +518,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `WorldPack.scanDepth` / `World.scanDepth` | `world/types.ts`、`world/pack.ts` | 只是預設值：省略時 1，消毒時夾在 0–10 並列出問題。魔都迷途的 `base.json` 是 1 |
 | `SessionOptions { scanDepth? }`、`Session.options`、`scanDepthOf(s)` | `pipeline/session.ts` | 玩家設定，不進存檔、不影響重播；`createSession` 可以給，介面可以隨時改。`scanDepthOf`＝玩家設定 ?? 世界包 ?? 1 |
 | `scanTextFor` | `pipeline/context.ts` | 玩家輸入＋最近 `scanDepth` 輪正文（0 時不帶）＋目前地點；記憶檢索再併判定結果與回想線索 |
-| `MemoryItem.mentions` / `matchText` / `onlyWhenCued` | `kernel/types.ts` | 只被提到的人（打分打折）；算關鍵詞相關度的文字；只在回想線索明確指到時才是候選 |
+| `MemoryItem.mentions` / `matchText` / `cueOmit` / `onlyWhenCued` | `kernel/types.ts` | 只被提到的人（打分打折）；算關鍵詞相關度的文字；算這一段的線索相關度時線索裡不算的詞（比對文字刻意不含的，§22）；只在回想線索明確指到時才是候選 |
 | `cueHits`、`CUE_HIT`（0.5） | `pipeline/memory.ts` | 「明確指到」：某一個回想線索的關鍵詞至少一半在這段文字裡（只看線索，不看掃描文字） |
 | `RECALL_MIN_SCORE`（0.35）、`aboveFloor` | `pipeline/memory.ts` | 非釘選的段分數不到下限不交給裝填；檢索紀錄記 `low` |
 | `knowledgeItems` 的逐段相關度、`KNOWLEDGE_KEY_HIT`（0.5）、`KNOWLEDGE_IMPORTANCE`（3） | `pipeline/memory.ts` | 取最大：自己的關鍵字命中（第 0 段一定算）0.5；回想線索「分到多少」（最高 1；線索沒有明確指到這個條目時 × 0.5，§21）；掃描文字與地點「分到多少」× 0.5；`relText`。「分到多少」：條目有、但不是每一段都有的關鍵詞，出現在幾段就平分 |
@@ -547,3 +547,19 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 
 - 介面的 AI 服務（`ui/src/services/ai/engineBridge.ts`、`providers.ts`）是另外一套：要轉送 `userBlocks`，Anthropic 那條路改用 `anthropicUserContent`，P-7 在遊戲裡才生效（交介面）。`TurnResult.errors` 可以放進檢視畫面。
 - 窗滑動之後（最近正文超過預算）user 沒有斷點；要正文窗每 N 輪才滑動（ADR 0025 決定 8 的 C）才有，之後再決定。
+
+## 22. M2 白箱重跑修正批（ADR 0033）
+
+使用者原則：限制寫在提示詞，程式只做結構檢查。程式只改了打分（`cueOmit`）與萃取的結構檢查（沒有 note 的筆記略過）。
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| 規則 N10「照玩家說的做」、改寫 N5 | `prompts/defaults.ts`、`prompts/promptset.ts` | 玩家這一輪說要做的事寫成做了；判定摘要寫成沒有發生、失敗、等玩家回答的，和結果裡沒有的重大決定照判定摘要；上一段停在半途的照原意帶過（WB-09）。N5 先寫完玩家要做的事再收尾；舊文字在 `OLD_RULE_TEXTS.narration` |
+| `FACT_TIDY_SPEC`、`factTidyCount`、`CHAPTER_SPEC`、規則 S5「故事裡的說法」 | `pipeline/maintain.ts`、`prompts/defaults.ts` | 15 條是盡量的目標、正確優先：只合併同一件事（同一個人的不同事分開），要看到結果才算過期；條數那一行改成「要達到目標得少 N 條」。章節的重要事實一條一件事。摘要任務不寫「紀要」「第幾輪」「回合」「已知事實」「玩家」（WB-10） |
+| 規則 I6、意圖解析輸出格式的 recall | `prompts/defaults.ts`、`prompts/promptset.ts` | 一件事一條、只寫關鍵詞（通常 2–8 字）、不必加人名（WB-12）。ADR 0032 版本列進 `OLD_RULE_TEXTS`、`OLD_OUTPUT_SPECS` |
+| `MemoryItem.cueOmit`、`cueWithout`、`keywordScores(texts, q, omit?)` | `kernel/types.ts`、`pipeline/memory.ts` | 算這一段的回想線索相關度（與入選理由、`onlyWhenCued` 的 `cueHits`）時，線索先拿掉這些詞：正規化後比對、拿掉的地方換空白、長的先拿、一個字的不拿。只影響那一段 |
+| `nf:` 的 `cueOmit` | `modules/core/people.ts` | 名字與別名。比對文字仍不含名字（名字放回去，只寫名字的線索會讓那個人的每一條都是 1） |
+| `NPC_NOTES_SPEC`、角色一段的新人物格式、`notesOf` | `pipeline/extract.ts` | 每一筆都要寫 note；新的人只把 id 換成 name，外貌身分年齡寫在 characters（WB-13）。沒有寫 note 的一筆（省略、null、空白）略過不警告；寫了 note 卻丟掉的照舊警告 |
+| 時空一段的別名說明 | `pipeline/extract.ts` | 地點的 aliases 只放同一個地點的其他叫法；地點裡的建築、設施、房間、店面不是別名 |
+
+- WB-11（最近正文的窗滑動與快取）等使用者決定，這一批沒做。

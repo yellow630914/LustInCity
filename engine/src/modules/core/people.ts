@@ -358,7 +358,9 @@ export const peopleModule: GameModule = {
       // 重要度＝有效事實的最高重要度（沒有事實時 3）；時間＝最後一次在場（沒有在場過時用最後一次被標進人物標籤的紀要）。
       // 在場與被提到的人，沒有排進檔案的有效事實（overflowFacts）各自是一段候選（P-8、ADR 0027）：和這一輪相關時照分數回到 prompt。
       // 那個人在場或被提到只決定它是不是候選，不再算人物分數；相關度只比對事實本身的文字（不含名字與日子）。
-      // 否則人物分數加上新近度就過了分數下限，只要那個人在場，重要度最低的幾條每輪都送（M2-WB-07、ADR 0032）
+      // 否則人物分數加上新近度就過了分數下限，只要那個人在場，重要度最低的幾條每輪都送（M2-WB-07、ADR 0032）。
+      // 比對文字不含名字，回想線索裡那個人的名字與稱呼也不算（cueOmit）：線索「向阿Ken借的兩百元」對「林夏曾開口向他借兩百元」
+      // 不再被名字的二字詞稀釋；名字也不放回比對文字——那樣提到他的每一輪、帶他名字的每個線索都讓他的每一條「相關」（M2-WB-12、ADR 0033）
       id: 'people',
       collect(ctx, q) {
         const known = (id: string) => !!(ctx.state.npcs[id] || ctx.world.characters[id])
@@ -371,19 +373,21 @@ export const peopleModule: GameModule = {
             const importance = act.length ? Math.max(...act.map((f) => f.importance)) : DEFAULT_FACT_IMPORTANCE
             return { id: `ent:${id}`, kind: 'entity', text: personProfile(ctx, id), importance, ...(time !== undefined ? { time } : {}), entities: [id] }
           })
-        const extra = [...new Set([...q.present, ...q.mentioned])].filter(known).flatMap((id) =>
-          overflowFacts(ctx.state.npcs[id]).map(
+        const extra = [...new Set([...q.present, ...q.mentioned])].filter(known).flatMap((id) => {
+          const names = [nameOf(ctx, id), ...(ctx.state.npcs[id]?.aliases ?? [])]
+          return overflowFacts(ctx.state.npcs[id]).map(
             (f): MemoryItem => ({
               id: `nf:${id}:${f.id}`,
               kind: 'fact',
               text: `${nameOf(ctx, id)}：${f.text}${f.time !== undefined ? `（${formatDay(ctx.world.calendar, f.time)}）` : ''}`,
               matchText: f.text,
+              cueOmit: names,
               importance: f.importance,
               ...(f.time !== undefined ? { time: f.time } : {}),
               reasons: [`人物檔案以外：${nameOf(ctx, id)}`],
             }),
-          ),
-        )
+          )
+        })
         return [...profiles, ...extra]
       },
     },

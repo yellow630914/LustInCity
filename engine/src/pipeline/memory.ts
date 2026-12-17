@@ -101,14 +101,37 @@ export interface KeywordScore {
   relFocus: number
 }
 
+/** 線索裡要拿掉的詞：文字、兩個字以上（正規化後）才算，一個字的會誤傷別的詞；長的先拿。不是清單時當作沒有寫（模組寫錯不中斷檢索） */
+const omitWords = (words: readonly string[] | undefined) =>
+  [...new Set((Array.isArray(words) ? words : []).filter((w): w is string => typeof w === 'string').map((w) => foldText(w).trim()))]
+    .filter((w) => [...w].length >= 2)
+    .sort((a, b) => [...b].length - [...a].length)
+
+/**
+ * 線索拿掉這些詞之後的文字（MemoryItem.cueOmit；ADR 0033）：正規化後比對，拿掉的地方換成空白，前後的字不會接成新的二字詞。
+ * 例：「向阿Ken借的兩百元」拿掉「阿Ken」→「向 借的兩百元」（關鍵詞：借的、的兩、兩百、百元）
+ */
+export function cueWithout(cue: string, words: readonly string[] | undefined): string {
+  const ws = omitWords(words)
+  if (!ws.length) return cue
+  let t = foldText(cue)
+  for (const w of ws) t = t.split(w).join(' ')
+  return t
+}
+
 /**
  * 關鍵詞相關度（純函式）：IDF 在 texts 這一組之間算（不在任何一段裡的詞——回想線索——當作只出現在一段）。
  * relText＝這一段的關鍵詞裡有多少（IDF 加權）出現在掃描文字；
  * relFocus＝每個回想線索各算「它的關鍵詞有多少（IDF 加權）出現在這一段」，取最大（M2-WB-01）。和「明確指到」（cueHits）一樣以
  * 一個線索為單位：線索多時，被其中一個線索指到的段不會被其他線索稀釋（原本把全部線索併成一個集合算比例，四個線索時
- * 只被一個指到的舊紀要從 0.67 掉到 0.29）。沒有關鍵詞的線索（一個字、只有標點）不算
+ * 只被一個指到的舊紀要從 0.67 掉到 0.29）。沒有關鍵詞的線索（一個字、只有標點）不算。
+ * omit[i]：第 i 段的 MemoryItem.cueOmit——算這一段的 relFocus 時，線索先拿掉這些詞（拿掉之後沒有關鍵詞的線索不算；ADR 0033）
  */
-export function keywordScores(texts: readonly string[], q: Pick<RecallQuery, 'text' | 'focus'>): KeywordScore[] {
+export function keywordScores(
+  texts: readonly string[],
+  q: Pick<RecallQuery, 'text' | 'focus'>,
+  omit: readonly (readonly string[] | undefined)[] = [],
+): KeywordScore[] {
   const n = texts.length
   const grams = texts.map(tokenize)
   const df = new Map<string, number>()
@@ -116,14 +139,16 @@ export function keywordScores(texts: readonly string[], q: Pick<RecallQuery, 'te
   const idf = (g: string) => Math.log(1 + n / Math.max(1, df.get(g) ?? 0))
   const textGrams = tokenize(q.text)
   // 每個線索自己的關鍵詞（沒有關鍵詞的線索——一個字、只有標點——不算相關度，和原本一樣）
-  const cues = q.focus.map((f) => [...tokenize(f)]).filter((c) => c.length)
+  const cueGrams = (focus: readonly string[]) => focus.map((f) => [...tokenize(f)]).filter((c) => c.length)
+  const cues = cueGrams(q.focus)
   const focusOf = (cue: string[], g: Set<string>) => sum(cue.filter((x) => g.has(x)).map(idf)) / sum(cue.map(idf))
-  return grams.map((g) => {
+  return grams.map((g, i) => {
     const own = sum([...g].map(idf))
+    const mine = omitWords(omit[i]).length ? cueGrams(q.focus.map((f) => cueWithout(f, omit[i]))) : cues
     return {
       grams: g,
       relText: own > 0 ? sum([...g].filter((x) => textGrams.has(x)).map(idf)) / own : 0,
-      relFocus: Math.max(0, ...cues.map((c) => focusOf(c, g))),
+      relFocus: Math.max(0, ...mine.map((c) => focusOf(c, g))),
     }
   })
 }
@@ -142,8 +167,11 @@ export function rankMemory(items: MemoryItem[], q: RecallQuery, opts: RankOption
   const kw = keywordScores(
     items.map((it) => it.matchText ?? it.text),
     q,
+    items.map((it) => it.cueOmit),
   )
   const cues = q.focus.map((f) => ({ cue: f, grams: tokenize(f) }))
+  // 入選理由「回想線索」也照這一段的 cueOmit 算（和相關度一致）
+  const cuesOf = (it: MemoryItem) => (omitWords(it.cueOmit).length ? q.focus.map((f) => ({ cue: f, grams: tokenize(cueWithout(f, it.cueOmit)) })) : cues)
   const present = new Set(q.present)
   const mentioned = new Set(q.mentioned)
   const nameOf = (id: string) => q.names?.[id] ?? id
@@ -173,7 +201,7 @@ export function rankMemory(items: MemoryItem[], q: RecallQuery, opts: RankOption
     const entity = personScore || (here ? L : 0)
     const parts: ScoreParts = { relevance, importance: (imp - 1) / 4, recency, entity }
     const score = w.relevance * parts.relevance + w.importance * parts.importance + w.recency * parts.recency + w.entity * parts.entity
-    const hits = cues.filter((c) => [...c.grams].some((x) => g.has(x))).map((c) => c.cue)
+    const hits = cuesOf(item).filter((c) => [...c.grams].some((x) => g.has(x))).map((c) => c.cue)
     const reasons = [
       ...(item.reasons ?? []),
       ...(item.pinned ? ['一律帶入'] : []),
@@ -380,7 +408,7 @@ export function collectMemory(s: Session, q: RecallQuery): { items: MemoryItem[]
   // 被章節涵蓋的紀要之類：這一輪的回想線索明確指到才是候選（使用者 2026-12-17 裁決 3、ADR 0025）
   for (let i = raw.length - 1; i >= 0; i--) {
     const it = raw[i]!
-    if (it.onlyWhenCued && !cueHits(it.matchText ?? it.text ?? '', q.focus).length) raw.splice(i, 1)
+    if (it.onlyWhenCued && !cueHits(it.matchText ?? it.text ?? '', q.focus.map((f) => cueWithout(f, it.cueOmit))).length) raw.splice(i, 1)
   }
   const filters = s.kernel.memoryHooks().filter((h) => h.hook.filter)
   const items: MemoryItem[] = []

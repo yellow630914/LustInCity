@@ -203,9 +203,27 @@ function npcNoteOf(x: Record<string, unknown>, warnings: string[]): NpcNote {
   }
 }
 
-/** 人物筆記的寫法與重要度、取代的說明（角色一段；ADR 0024）。寫短的要求在 E3 */
+/**
+ * 人物筆記的清單（角色一段）：沒有寫 note（省略、null、空白）的一筆是「沒有要記的筆記」，略過、不警告——和空的事實一樣，
+ * 沒有丟掉任何筆記（M2-WB-13：AI 把新人物的資料寫進 npcNotes、沒有 note，玩家看到「格式不對」卻什麼也不能做）。
+ * 寫了 note 卻沒有對象（id 或 name）、note 不是文字、或這一筆不是物件，是丟掉了一條筆記 → 格式不對，警告
+ */
+function notesOf(v: unknown, warnings: string[]): NpcNote[] {
+  const list = listOf(v, '人物筆記', warnings).filter((x) => !absent(x))
+  const noNote = (x: unknown) => isObj(x) && (absent(x.note) || (typeof x.note === 'string' && !x.note.trim()))
+  const rest = list.filter((x) => !noNote(x))
+  const ok = rest.filter((x): x is Record<string, unknown> => isObj(x) && isText(x.note) && !!(str(x.id) || str(x.name)))
+  countBad(rest.length - ok.length, '人物筆記', warnings)
+  return ok.map((x) => npcNoteOf(x, warnings))
+}
+
+/**
+ * 人物筆記的寫法與重要度、取代的說明（角色一段；ADR 0024）。寫短的要求在 E3。
+ * M2-WB-13：只寫「新的人寫 "name"」時，Haiku 把新人物的資料（description、age、new）寫進 npcNotes、沒有 note——
+ * 寫明每一筆都要有 note、新的人只換掉 id，人物的外貌與身分寫在 characters
+ */
 export const NPC_NOTES_SPEC = [
-  '"npcNotes": [{"id": "名單上的 id", "note": "新得知的事（一句話）", "importance": 1–5, "replaces": "被這條取代的舊筆記的 id"}]：新的人寫 "name"。',
+  '"npcNotes": [{"id": "名單上的 id", "note": "新得知的事（一句話）", "importance": 1–5, "replaces": "被這條取代的舊筆記的 id"}]：每一筆都要寫 note，沒有新得知的事就不必替這個人寫筆記。名單上沒有的人把 "id" 換成 "name"（正文裡的名字），其他欄位一樣；這個人的外貌、身分與年齡寫在 characters 那一筆（"new": true），不寫在 npcNotes。',
   'importance 是這件事對這個人和主角的關係有多重要：1 外表或瑣事、3 值得記住、4 約定、欠債、秘密、衝突、5 改變關係的大事；沒寫就當 3。',
   // M2-WB-06：一時的行程（「週一公司彈性居家，視訊例會開到十一點半」）也被記成人物筆記
   '筆記只記之後再見到這個人時用得到的事；一時的狀態與當天的行程（今天幾點下班、正在做什麼）留在正文裡。',
@@ -270,6 +288,8 @@ export const sceneSegment: ExtractionSegment = {
       // WB-2：判定過的移動與等待已經推進了時間，萃取只記正文裡另外經過的
       '判定摘要的「時間」已經包含這一輪判定過的移動與等待，正文從那段時間的終點開始；scene 只記正文裡另外經過的時間。',
       '"scene": {"location": "地點 id（名單上的地點一律寫 id）；名單上沒有的地點寫正文裡的名稱", "aliases": ["正文對這個地點用的、名單上沒有的其他叫法"], "description": "名單上沒有的新地點：一句描述", "time": "正文結束時的時刻 HH:MM", "day": "跨過午夜時寫第幾天（照「日期與行程」）"}',
+      // 白箱長局：萃取記了「大學又叫『圖書館』」「大學又叫『學生活動中心』」——把地點裡的設施當成地點的別名（ADR 0033）
+      '地點的 aliases 只放同一個地點的其他叫法（簡稱、俗稱、別的寫法）；地點裡面的建築、設施、房間、店面（例：大學裡的圖書館、大樓裡的某間辦公室）不是這個地點的別名，不寫進 aliases。',
       '正文沒有寫出時刻、只說過了多久時，不寫 time，改寫 "minutes": 從判定摘要的時間算起經過的分鐘數。',
       ...hintLines(s, 'scene'),
     ].join('\n')
@@ -314,7 +334,7 @@ export const peopleSegment: ExtractionSegment = {
       // WB-2：在場以正文結束時為準
       'present 以正文結束時在主角身邊的人為準；正文中途離開的人寫 mentioned。',
       // 年齡怎麼寫在規則裡（E2），這裡只給格式（P-10）
-      '名單上沒有、有名字、之後可能再見到的人：{"new": true, "name": "正文裡的名字", "age": 25, "description": "外貌與身分（一兩句）", "role": "present|mentioned|remote", "aliases": []}。和名單上的人同名、但正文明白寫出不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
+      '名單上沒有、有名字、之後可能再見到的人，在 characters 裡寫一筆：{"new": true, "name": "正文裡的名字", "age": 25, "description": "外貌與身分（一兩句）", "role": "present|mentioned|remote", "aliases": []}。和名單上的人同名、但正文明白寫出不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
       `主角（${PROTAGONIST_ID}）不是角色，不必列出；只有正文對主角用了名單上沒有的稱呼時，寫一筆 {"id": "${PROTAGONIST_ID}", "aliases": ["稱呼"]}。`,
       // BND-9（ADR 0019）：記帳時也會擋（名單上的人的名字或稱呼不記成主角的稱呼），這裡先用提示詞說清楚
       '主角的 aliases 只放正文用來叫主角的稱呼；名單上每個人的名字與稱呼都屬於那個人，寫在那個人的那一筆。',
@@ -348,7 +368,7 @@ export const peopleSegment: ExtractionSegment = {
     }
     return {
       characters: list,
-      npcNotes: objectsOf(j.npcNotes, '人物筆記', warnings, (x) => !!((str(x.id) || str(x.name)) && str(x.note))).map((x) => npcNoteOf(x, warnings)),
+      npcNotes: notesOf(j.npcNotes, warnings),
     }
   },
 }

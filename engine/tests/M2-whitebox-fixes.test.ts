@@ -103,13 +103,15 @@ describe('WB-02：意圖解析的回想線索寫要想起的那件事，不要�
   const OLD_OUTPUT =
     '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼","recall":["需要回想的人、事、約定（可省略）"]}\n沒有指令時 commands 為空陣列；重大行動的話有歧義時，那個指令加上 "ask": true。'
 
-  it('I6 寫明：線索寫要想起的那件事、不要只寫人名；例子沒有只有人名的；輸出格式的說明也不寫「人」', () => {
+  // ADR 0033（M2-WB-12）改寫了 I6：寫那件事的關鍵詞、一件事一條、不必加人名；「只寫人名的線索沒有用」仍在
+  it('I6 寫明：只寫人名的線索沒有用、不必加人名；例子沒有只有人名的；輸出格式的說明也不寫「人」', () => {
     const intent = defaultPromptSet().tasks.intent
     const i6 = intent.rules.find((r) => r.id === 'I6')!.text
-    expect(i6).toContain('回想線索寫要想起的那件事，不要只寫人名')
+    expect(i6).toContain('只寫人名的線索沒有用')
+    expect(i6).toContain('也不必加人名')
     expect(i6).toContain('最多 5 個')
     expect(i6).not.toContain('「房東」')
-    expect(intent.outputSpec).toContain('"recall":["要想起的事、約定、物品（可省略）"]')
+    expect(intent.outputSpec).toContain('"recall":["那件事的關鍵詞（一件事一條，可省略）"]')
     expect(intent.outputSpec).not.toContain('需要回想的人')
   })
 
@@ -117,7 +119,8 @@ describe('WB-02：意圖解析的回想線索寫要想起的那件事，不要�
     const { session: s, fake } = testSession(any({ intent: '{"commands":[]}', narration: '正文。', extraction: '{}' }))
     await runTurn(s, '聊天')
     const req = fake.calls.find((c) => c.task === 'intent')!
-    expect(req.system).toContain('回想線索寫要想起的那件事，不要只寫人名')
+    expect(req.system).toContain(defaultPromptSet().tasks.intent.rules.find((r) => r.id === 'I6')!.text)
+    expect(req.system).toContain('只寫人名的線索沒有用')
   })
 
   it('存著舊預設的提示詞組（沒改過）讀進來換成新的；玩家改過的照舊；人名不由程式過濾', () => {
@@ -173,10 +176,11 @@ describe('WB-04：知識片段的「分到多少」：偶然重疊的一組二�
 })
 
 describe('WB-05：事實整理的提示詞', () => {
-  it('依序做的步驟、瑣事也算過期、目標 FACT_TIDY_TARGET 條以下；附上現在的條數與至少要少幾條', () => {
+  // ADR 0033（M2-WB-10）：只合併同一件事、條數是盡量的目標、user 段只說差幾條
+  it('依序做的步驟、瑣事也算過期、目標 FACT_TIDY_TARGET 條以下；附上現在的條數與差幾條', () => {
     expect(FACT_TIDY_TARGET).toBe(15)
-    for (const line of ['已經不成立的列進 expired', '瑣碎、一次性、之後的劇情用不到的也列進 expired', '說同一件事或同一類的幾條合併成一條', '直到 15 條以下']) expect(FACT_TIDY_SPEC).toContain(line)
-    expect(factTidyCount(32)).toBe('現在有 32 條，整理後至少要少 17 條。')
+    for (const line of ['已經不成立的列進 expired', '瑣碎、一次性、之後的劇情用不到的也列進 expired', '說同一件事的幾條合併成一條', '做完還超過 15 條時']) expect(FACT_TIDY_SPEC).toContain(line)
+    expect(factTidyCount(32)).toBe('現在有 32 條，要達到目標得少 17 條。')
     expect(factTidyCount(15)).toBe('現在有 15 條。')
     expect(factTidyCount(3)).toBe('現在有 3 條。')
   })
@@ -195,7 +199,7 @@ describe('WB-05：事實整理的提示詞', () => {
     await runTurn(s, '聊天')
     await runTurn(s, '聊天')
     const tidy = fake.calls.find((c) => c.task === 'summarization' && c.user.includes('【要整理的已知事實】'))!
-    expect(tidy.user).toContain(`${FACT_TIDY_SPEC}\n現在有 22 條，整理後至少要少 7 條。`)
+    expect(tidy.user).toContain(`${FACT_TIDY_SPEC}\n現在有 22 條，要達到目標得少 7 條。`)
   })
 })
 

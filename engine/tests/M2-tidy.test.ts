@@ -86,11 +86,12 @@ describe('M2 收尾 批 B：已知事實的整理（ADR 0027）', () => {
     expect(FACT_TIDY_SPEC).toContain('"expired"')
     expect(FACT_TIDY_SPEC).toContain('"merged"')
     expect(FACT_TIDY_SPEC).toContain('40 字內')
-    // 整理後的目標條數寫在提示詞（M2-WB-05：依序做的步驟，瑣事也算過期，做完還超過就繼續）
+    // 整理後的目標條數寫在提示詞（M2-WB-05：依序做的步驟，瑣事也算過期，做完還超過就繼續；
+    // M2-WB-10：條數是盡量的目標，正確優先，ADR 0033）
     expect(FACT_TIDY_TARGET).toBe(15)
-    expect(FACT_TIDY_SPEC).toContain('整理後留下的已知事實要在 15 條以下')
+    expect(FACT_TIDY_SPEC).toContain('目標是整理後留下的已知事實在 15 條以下')
     expect(FACT_TIDY_SPEC).toContain('瑣碎、一次性、之後的劇情用不到的也列進 expired')
-    expect(FACT_TIDY_SPEC).toContain('直到 15 條以下')
+    expect(FACT_TIDY_SPEC).toContain('做完還超過 15 條時')
     // summarization 的前言說明它也整理已知事實；存著舊預設前言（沒改過）的提示詞組讀進來時換成新的，改過的照舊
     const preamble = defaultPromptSet().tasks.summarization.preamble
     expect(preamble).toContain('已知事實')
