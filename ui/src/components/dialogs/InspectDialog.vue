@@ -55,6 +55,13 @@ async function copy(text: string) {
         <pre>{{ JSON.stringify(last.brief, null, 2) }}</pre>
       </details>
       <ul v-if="last.warnings.length" class="warn-text small"><li v-for="(w, i) in last.warnings" :key="i">{{ w }}</li></ul>
+      <details v-if="last.errors?.length" class="brief" data-testid="raw-errors" open>
+        <summary>原始錯誤（{{ last.errors.length }}）</summary>
+        <div v-for="(e, i) in last.errors" :key="i" class="err">
+          <strong>{{ e.where }}</strong>
+          <pre>{{ e.detail }}</pre>
+        </div>
+      </details>
       <template v-if="prompt">
         <RecallTrace v-if="prompt.recall" :recall="prompt.recall" />
         <details v-if="pack" class="brief">
@@ -74,5 +81,7 @@ async function copy(text: string) {
 .pages { margin-bottom: 10px; }
 .brief { margin: 6px 0; }
 .brief pre, .text { white-space: pre-wrap; word-break: break-word; font-size: var(--fs-sm); background: #00000040; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; max-height: 46vh; overflow: auto; }
+.err { margin: 6px 0; }
+.err pre { margin: 2px 0 0; }
 h4 { margin: 14px 0 6px; color: var(--accent-2); }
 </style>

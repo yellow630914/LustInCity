@@ -3,6 +3,7 @@
 
 // 各家 SDK 在用到時才載入，只會下載玩家選用的那一家
 import { explainConnection } from './connectionHint'
+import { anthropicUserContent } from '@engine/ai/anthropic'
 import type { Prompt } from './prompt'
 import { PROXY_HEADER, proxiedURL } from './localProxy'
 import { listVertexModels, parseServiceAccount, streamVertexService, vertexBody } from './vertexAuth'
@@ -76,7 +77,7 @@ async function* streamAnthropic(config: ProviderConfig, prompt: Prompt, signal?:
     // system 只放不太變動的內容（規則、常駐世界書、文風），在這裡設快取斷點：
     // 下一次請求的 system 相同時直接讀快取，輸入費用與延遲都會下降
     system: [{ type: 'text' as const, text: prompt.system, cache_control: { type: 'ephemeral' as const } }],
-    messages: [{ role: 'user' as const, content: prompt.user }],
+    messages: [{ role: 'user' as const, content: anthropicUserContent(prompt) }],
   }
   // 支援的模型開啟伺服器端備援：被安全分類器拒絕時，自動改由建議的備援模型完成
   // 思考參數（display、output_config）依模型而定，SDK 的型別不一定跟得上，交給服務檢查

@@ -25,7 +25,7 @@ function taskProvider(task: TaskId, hooks: BridgeHooks): Provider {
       for await (const chunk of streamNarration(
         src.provider,
         src.config,
-        { system: req.system, user: req.user },
+        { system: req.system, user: req.user, ...(req.userBlocks?.length ? { userBlocks: req.userBlocks } : {}) },
         req.signal,
         (u) => hooks.onUsage?.(task, { input: u.input, output: u.output, cached: u.cached ?? 0 }),
         hooks.onThinking ? (t) => hooks.onThinking!(task, t) : undefined,
