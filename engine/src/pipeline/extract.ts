@@ -123,7 +123,11 @@ export interface ExtractionInput {
 export interface ExtractionSegment {
   id: ExtractionSegmentId
   title: string
-  /** 這一段要記什麼、用哪些 JSON 欄位 */
+  /** 這一段要記什麼、用哪些 JSON 欄位：同一局幾乎不變（只隨載入的模組與場景模式變），放在 user 開頭的快取前段（ADR 0034） */
+  spec(s: Session): string
+  /** 這一段的已知名單（依這一輪的正文挑，每輪會變）：放在輸入的「已知名單」 */
+  known(s: Session, x: ExtractionInput): string[]
+  /** 名單＋要記什麼（舊的寫法：一段的完整說明；檢視與測試用） */
   render(s: Session, x: ExtractionInput): string
   /** 從 AI 回傳的 JSON 取出這一段的欄位（只讀自己的欄位；合成一個請求時，同一個 JSON 交給每一段） */
   parse(s: Session, j: Record<string, unknown>, warnings: string[]): Partial<ExtractionData>
@@ -278,12 +282,18 @@ const knownLines = (s: Session, seg: ExtractionSegmentId, body: string, skip: st
 
 // ---- 時空 ----
 
+/** 名單＋要記什麼（ExtractionSegment.render） */
+function renderSegment(this: ExtractionSegment, s: Session, x: ExtractionInput): string {
+  return [...this.known(s, x), this.spec(s)].join('\n')
+}
+
 export const sceneSegment: ExtractionSegment = {
   id: 'scene',
   title: '時空',
-  render(s, x) {
+  render: renderSegment,
+  known: (s, x) => knownLines(s, 'scene', x.body),
+  spec(s) {
     return [
-      ...knownLines(s, 'scene', x.body),
       '正文結束時，主角在哪裡、幾點了。照正文記錄，不必判斷合不合理（判定在寫正文之前已經做過）；沒有移動、時間也沒有明顯流逝就整個省略。',
       // WB-2：判定過的移動與等待已經推進了時間，萃取只記正文裡另外經過的
       '判定摘要的「時間」已經包含這一輪判定過的移動與等待，正文從那段時間的終點開始；scene 只記正文裡另外經過的時間。',
@@ -323,13 +333,15 @@ export const sceneSegment: ExtractionSegment = {
 export const peopleSegment: ExtractionSegment = {
   id: 'people',
   title: '角色',
-  render(s, x) {
+  render: renderSegment,
+  known(s, x) {
     const pc = s.state.protagonist
     const npc = moduleCtx(s).entities.kind('npc')
     const pcLine = `- ${PROTAGONIST_ID}：${pc.name}（主角）${pc.aliases?.length ? `，又叫${pc.aliases.join('、')}` : ''}`
+    return [...(npc ? knownList(s, npc, x.body, [pcLine]) : ['已知的人物（名單上的寫 id）：', pcLine]), ...knownLines(s, 'people', x.body, ['npc'])]
+  },
+  spec(s) {
     return [
-      ...(npc ? knownList(s, npc, x.body, [pcLine]) : ['已知的人物（名單上的寫 id）：', pcLine]),
-      ...knownLines(s, 'people', x.body, ['npc']),
       '"characters": [{"id": "名單上的 id", "role": "present|mentioned|remote", "aliases": ["正文對這個人用的、名單上沒有的稱呼"]}]：本輪出場（present）、被提到（mentioned）、遠端聯絡（remote）的角色。名單上的人一律寫 id，正文用了暱稱、小名、敬稱也一樣；稱呼是名單上沒有的就寫進 aliases。',
       // WB-2：在場以正文結束時為準
       'present 以正文結束時在主角身邊的人為準；正文中途離開的人寫 mentioned。',
@@ -378,11 +390,12 @@ export const peopleSegment: ExtractionSegment = {
 export const eventsSegment: ExtractionSegment = {
   id: 'events',
   title: '事件與狀態',
-  render(s, x) {
+  render: renderSegment,
+  // 之後的模組（店家、組織……）登記在這一段的實體名單
+  known: (s, x) => knownLines(s, 'events', x.body),
+  spec(s) {
     const cmds = s.kernel.describe('extraction', { scene: s.state.scene })
     return [
-      // 之後的模組（店家、組織……）登記在這一段的實體名單
-      ...knownLines(s, 'events', x.body),
       '"narrativeLine": "這一輪發生了什麼（一句話）"',
       '"importance": 1–5：這一輪對主角的重要度（1 日常瑣事、2 普通、3 值得記住、4 重大轉折：約定、衝突、第一次、5 改變人生）',
       '"facts": ["正文中新揭露、之後需要記得的事實（每條一句話）"]',
@@ -422,17 +435,25 @@ export const EXTRACTION_SEGMENTS: ExtractionSegment[] = [sceneSegment, peopleSeg
 
 const emptyData = (): ExtractionData => ({ scene: null, characters: [], npcNotes: [], narrativeLine: '', facts: [], commands: [], majorDecisions: [] })
 
-/** 一個萃取請求的 prompt：共用的輸入（判定摘要、玩家輸入、正文）＋指定的段 */
+/** 萃取的已知名單的標題（各段的名單接在一起，放在輸入） */
+export const KNOWN_TITLE = '已知名單'
+
+/**
+ * 一個萃取請求的 prompt：指定的段要記什麼（user 開頭的快取前段，ADR 0034）＋共用的輸入（判定摘要、玩家輸入、正文）＋這幾段的已知名單。
+ * 要記什麼同一局幾乎不變，放在前面標斷點；名單依正文挑、每輪會變，放在輸入
+ */
 export function extractionPrompt(s: Session, x: ExtractionInput, segments: ExtractionSegment[] = EXTRACTION_SEGMENTS): ComposedPrompt {
+  const lead: PromptSection[] = segments.map((seg) => ({ id: `seg:${seg.id}`, title: `要記錄：${seg.title}`, text: seg.spec(s) }))
+  const known = segments.flatMap((seg) => seg.known(s, x))
   const input: PromptSection[] = [
     // 萃取的判定摘要不帶給正文的「重大決定停在選擇點」那一句（萃取有自己的規則 E4 與 majorDecisions 的說明；P-10）
     { id: 'brief', title: '判定摘要', text: renderBrief(s, x.brief, { decisionNote: false }) },
     { id: 'player', title: '玩家這一輪的輸入', text: x.input || '（沒有輸入）' },
     { id: 'body', title: '本輪正文', text: x.body },
-    ...segments.map((seg) => ({ id: `seg:${seg.id}`, title: `要記錄：${seg.title}`, text: seg.render(s, x) })),
+    ...(known.length ? [{ id: 'known', title: KNOWN_TITLE, text: known.join('\n') }] : []),
   ]
   // 規則依段挑（P-10 f）：拆成三個請求時，每個請求只帶和它的段有關的規則；合成一個請求時三段都在，規則全帶
-  return buildPrompt(s, { task: 'extraction', scanText: x.body, withMemory: false, withRecent: false, input, segments: segments.map((g) => g.id) })
+  return buildPrompt(s, { task: 'extraction', scanText: x.body, withMemory: false, withRecent: false, lead, input, segments: segments.map((g) => g.id) })
 }
 
 /** 解析一個請求的回應：交給這個請求包含的每一段 */

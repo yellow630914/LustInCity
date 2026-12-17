@@ -1,7 +1,7 @@
 // 檢索與 context 組裝（01 章 §4 第三步、02 章 §3）：把狀態、記憶、世界書整理成 composePrompt 的輸入。
 
 import type { CharacterTag, NarrativeBrief, TurnRecord } from '../core/types'
-import { personProfile, STATE_FACTS } from '../modules/core'
+import { chaptersOf, personProfile, STATE_FACTS } from '../modules/core'
 import { composePrompt, type ComposedPrompt, type PromptSection } from '../prompts/compose'
 import type { PackUnit } from '../prompts/packer'
 import type { TaskId } from '../prompts/types'
@@ -119,9 +119,18 @@ export function renderBrief(s: Session, b: NarrativeBrief, opts: { decisionNote?
   return lines.join('\n')
 }
 
-/** 最近正文，由新到舊。載入後蓋掉那一輪的紀要（turn:n；ADR 0010） */
-export function recentUnits(s: Session): PackUnit[] {
-  return [...s.state.narrative].reverse().map((n) => ({
+/**
+ * 最近正文的起點（ADR 0034）：最後一章涵蓋到第幾輪（沒有章節時 0）。正文只帶這一輪以後的最近正文——章節產生時，
+ * 它涵蓋的那些輪一次讓給章節摘要（前情摘要），之後只往後加。最新一輪不壓縮（chapterDue），所以至少有上一輪的正文。
+ * 只看狀態（這個分支的章節），重生成、Swipe、讀檔後都一樣
+ */
+export function recentFloor(s: Pick<Session, 'state'>): number {
+  return chaptersOf(s.state).at(-1)?.toTurn ?? 0
+}
+
+/** 最近正文，由新到舊（after：只要這一輪以後的）。載入後蓋掉那一輪的紀要（turn:n；ADR 0010） */
+export function recentUnits(s: Session, after = 0): PackUnit[] {
+  return [...s.state.narrative].filter((n) => n.turn > after).reverse().map((n) => ({
     id: `nar:${n.versionId}`,
     category: 'recent' as const,
     text: n.playerInput ? `> ${n.playerInput}\n\n${n.body}` : n.body,
@@ -142,6 +151,8 @@ export function scanTextFor(s: Session, input: string): string {
 
 export interface BuildOptions {
   task: TaskId
+  /** user 開頭的固定任務說明（同一局幾乎不變；意圖解析的可用指令、萃取各段要記什麼）：放在快取的前段（ADR 0034） */
+  lead?: PromptSection[]
   input: PromptSection[]
   brief?: NarrativeBrief
   scanText: string
@@ -150,7 +161,10 @@ export interface BuildOptions {
   withRecent?: boolean
   /** false：不放狀態區（時間、地點、主角、已知事實、在場人物、模組的狀態片段、判定摘要）；extraState 照放。例：章節摘要只看紀要 */
   withState?: boolean
-  /** 最近正文最多帶幾輪（省略時全部交給裝填依預算決定） */
+  /**
+   * 最近正文最多帶幾輪（意圖解析）。省略時用窗（正文；ADR 0034）：只帶最後一章以後的輪次，窗只往後加，
+   * 放不下時一次讓出 RECENT_SLIDE_TURNS 輪
+   */
   recentMax?: number
   /** 回想線索（ADR 0010）；省略時用判定摘要的 recall */
   focus?: readonly string[]
@@ -160,7 +174,8 @@ export interface BuildOptions {
 }
 
 export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
-  const recent = o.withRecent === false ? [] : recentUnits(s).slice(0, o.recentMax ?? Infinity)
+  const windowed = o.withRecent !== false && o.recentMax === undefined
+  const recent = o.withRecent === false ? [] : windowed ? recentUnits(s, recentFloor(s)) : recentUnits(s).slice(0, o.recentMax)
   // 記憶檢索（ADR 0010）：掃描文字加上判定結果；回想線索是意圖解析提出的
   const recall =
     o.withMemory === false ? null : recallMemory(s, o.task, { text: [o.scanText, ...(o.brief?.facts ?? [])].join('\n'), focus: o.focus ?? o.brief?.recall ?? [] })
@@ -173,7 +188,9 @@ export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
     // 分數不到下限的不載入（釘選的不看下限；ADR 0025）
     memory: recall ? recall.ranked.filter(aboveFloor).map(memoryUnit) : [],
     recent,
-    // 最近正文一共幾輪（意圖解析只帶最近幾輪）：全部載入時才標出穩定的前段（提示快取，ADR 0032）
+    ...(o.lead ? { lead: o.lead } : {}),
+    // 正文用窗（ADR 0034）；意圖解析只帶最近幾輪：全部載入時才標最近正文的斷點（ADR 0032）
+    recentWindow: windowed,
     recentTotal: o.withRecent === false ? 0 : s.state.narrative.length,
     input: o.input,
     budget: s.ai.config.contextBudget,

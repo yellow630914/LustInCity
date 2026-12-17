@@ -62,7 +62,8 @@ describe('邊界 M2：packContext 的預算（01 章 §10.2）', () => {
   })
 
   it('保護類 + 最新一段剛好等於預算 → 最新一段載入；少 1 → 不載入並警告', () => {
-    const prot = ['字'.repeat(20)]
+    // 16 字 × 1.25 ＝ 20 token（ADR 0034 的校正）
+    const prot = ['字'.repeat(16)]
     const ok = packContext(prot, [u('m1', 1)], [u('r1', 30, 'recent')], pol(50))
     expect(ids(ok.recent)).toEqual(['r1'])
     expect(ok.memory).toEqual([]) // 硬上限用完
@@ -107,11 +108,13 @@ describe('邊界 M2：packContext 的預算（01 章 §10.2）', () => {
     }
   })
 
-  it('estimateTokens：空字串 0；中日韓一字 1；英文 4 字 1；5 字 2', () => {
+  it('estimateTokens（ADR 0034 校正）：空字串 0；中日韓一字 1.25（無條件進位）；英文 4 字 1；5 字 2；混合的一起進位', () => {
     expect(estimateTokens('')).toBe(0)
-    expect(estimateTokens('字')).toBe(1)
+    expect(estimateTokens('字')).toBe(2)
+    expect(estimateTokens('字字字字')).toBe(5)
     expect(estimateTokens('abcd')).toBe(1)
     expect(estimateTokens('abcde')).toBe(2)
+    expect(estimateTokens('字abc')).toBe(2)
   })
 })
 

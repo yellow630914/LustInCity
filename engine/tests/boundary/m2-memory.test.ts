@@ -842,8 +842,9 @@ describe('邊界 M2：最近 3 章一律帶入', () => {
 
   it('M2-BND-13（裁決 5）：最近 3 章不看記憶的門檻、只受硬上限：緊接在最新一段正文之後裝，最近正文多時也不會被擠掉', async () => {
     const s = await fourChapters()
-    // 先讓最近正文多幾段（每段都短）：舊的順序（最近正文先裝到 0.6R、記憶只到 0.4R＋最近正文沒用完的）會擠掉第三章
-    const [probe] = await play(s, 1)
+    // 先讓最近正文多幾段（每段都短）：舊的順序（最近正文先裝到 0.6R、記憶只到 0.4R＋最近正文沒用完的）會擠掉第三章。
+    // ADR 0034 之後最近正文只帶最後一章以後的輪次：再玩幾輪（不跨週、不到 15 輪，不會產生新的一章）
+    const probe = (await play(s, 4)).at(-1)
     const pack = probe!.prompts.narration.pack
     const tok = (u: { text: string; tokens?: number }) => u.tokens ?? estimateTokens(u.text)
     const pinned = ['ch:ch4', 'ch:ch3', 'ch:ch2'].map((id) => pack.memory.find((u) => u.id === id)!)

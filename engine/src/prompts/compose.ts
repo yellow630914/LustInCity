@@ -1,14 +1,15 @@
 // 組裝一個任務的 prompt。
 // 快取友善的順序（參考 ElondiaRPG）：system 只放同一局中穩定的內容（任務說明、規則、文風、世界概述、常駐世界書、
 // system_end 區塊）；每輪變動的內容（狀態、判定摘要、記憶與世界知識、最近正文、本輪輸入）一律放在 user。
-// user 的順序（ADR 0025、探針 P-7）：user_start 區塊 → 最近的正文 → 相關記憶與知識 → 狀態 → 本輪輸入 → user_end 與輸出格式。
-// 最近正文一輪只在最後多一段（窗還沒滿時），放在最前面讓「system + 最近正文」成為每輪相同的前綴；每輪都會變的記憶放在它後面。
-// 最近正文全部裝得下（窗還沒開始滑動）時另外給 userBlocks：user 切成「開頭區塊＋第一輪正文」「第二輪正文」…「其餘」，
-// 標出穩定前段的最後一塊，Anthropic 在那裡加第二個快取斷點（探針 P-7、ADR 0032）。
+// user 依穩定度排（ADR 0034，取代 ADR 0025 決定 8 的順序）：
+//   user_start 區塊 → 固定的任務說明（lead：意圖解析的可用指令、萃取各段要記什麼）→ 前情摘要（釘選的章節，約 15 輪才變）
+//   →〔斷點〕→ 最近的正文（只往後加）→〔斷點〕→ 相關記憶與知識 → 狀態 → 本輪輸入 → user_end 與輸出格式。
+// userBlocks 把 user 切成幾塊、標出斷點（Anthropic 的 cache_control，OpenAI 相容路徑見 ai/openai.ts）：
+// 正文那一層換了（窗讓出幾段、新的一章）時，前面那一層照樣命中。
 // composePrompt 不呼叫 AI，可以直接拿來做「提示詞預覽」。
 
 import type { UserBlock } from '../ai/types'
-import { estimateTokens, packContext, type PackResult, type PackUnit, DEFAULT_SHARES } from './packer'
+import { estimateTokens, packContext, type PackResult, type PackUnit, DEFAULT_SHARES, RECENT_SLIDE_TURNS, RECENT_WINDOW_SHARE } from './packer'
 import { renderTemplate, type Vars } from './template'
 import type { BlockPosition, PromptSet, TaskId } from './types'
 
@@ -25,6 +26,11 @@ export interface ComposeInput {
   vars: Vars
   /** setting 類：世界概述、常駐世界書（穩定） */
   setting: PromptSection[]
+  /**
+   * user 開頭的固定任務說明（保護類；ADR 0034）：同一局幾乎不變的部分（意圖解析的可用指令、萃取各段要記什麼），
+   * 放在 user_start 區塊之後、前情摘要之前，和它們一起是第一個快取斷點之前的前段
+   */
+  lead?: PromptSection[]
   /** state 類：狀態摘要、判定摘要、在場 NPC（每輪變動，保護類） */
   state: PromptSection[]
   /** memory 類：觸發的世界書、檢索到的回合紀要；已依分數排序 */
@@ -32,8 +38,13 @@ export interface ComposeInput {
   /** recent 類：最近正文；由新到舊 */
   recent: PackUnit[]
   /**
-   * 最近正文一共有幾段（含呼叫端沒交給裝填的，例：意圖解析只帶最近幾輪）；省略時是 recent 的段數。
-   * 載入的段數等於它（最近正文還沒滑動）時才給 userBlocks（提示快取，ADR 0032）
+   * 最近正文以窗裝填（正文；ADR 0034）：recent 是可以載入的全部（章節涵蓋的輪次呼叫端已經去掉），窗只往後加，
+   * 放不下時一次讓出 RECENT_SLIDE_TURNS 段；最近正文的最後一段標斷點
+   */
+  recentWindow?: boolean
+  /**
+   * 沒有用窗時（意圖解析只帶最近幾輪）：最近正文一共有幾段（含呼叫端沒交給裝填的）；省略時是 recent 的段數。
+   * 載入的段數等於它（還沒開始滑動）時最近正文的最後一段才標斷點（ADR 0032）
    */
   recentTotal?: number
   /** 本輪的任務輸入（玩家輸入、要萃取的正文……） */
@@ -93,9 +104,11 @@ export interface ComposedPrompt {
   system: string
   user: string
   /**
-   * user 切成的幾塊（依序接起來就是 user；提示快取用，探針 P-7、ADR 0032）：開頭的自訂區塊與最近的正文（一輪一塊）是相鄰兩輪之間
-   * 不變的前段，最後一塊標 cache；其餘（記憶、狀態、輸入、結尾）是最後一塊。最近正文全部裝得下時才有：
-   * 窗開始滑動之後最舊的一輪每輪都換，前段每輪都不同，標了只多付寫入快取的費用
+   * user 切成的幾塊（依序接起來就是 user；提示快取用，ADR 0032、0034），最多兩個斷點（cache）：
+   * 1. 開頭區塊＋固定的任務說明＋前情摘要（一塊，結尾標 cache）；
+   * 2. 最近的正文一輪一塊（下一輪多一段時，這一輪標的位置仍是區塊的邊界），最後一塊標 cache——用窗的正文一律標，
+   *    沒用窗的只在全部載入時標；
+   * 其餘（記憶、狀態、輸入、結尾）是最後一塊。沒有任何斷點時省略
    */
   userBlocks?: UserBlock[]
   pack: PackResult
@@ -110,6 +123,8 @@ const MEMORY_SEP = '\n\n'
 const RECENT_SEP = '\n\n---\n\n'
 const MEMORY_TITLE = '相關記憶與知識'
 const RECENT_TITLE = '最近的正文'
+/** 釘選的記憶（最近 3 章的摘要）自己一個部分，放在最近的正文前面（ADR 0034） */
+export const PINNED_TITLE = '前情摘要'
 /** 一類累積內容的框佔的 token：第一段多出「和前一部分的分隔＋標題」，之後每段多出段與段的分隔（探針 P-10） */
 const framing = (title: string, sep: string) => ({ head: estimateTokens(PART_SEP + heading(title, '')), sep: estimateTokens(sep) })
 
@@ -140,59 +155,111 @@ export function composePrompt(c: ComposeInput): ComposedPrompt {
   const system = sys.join('\n\n')
 
   // ---- user：保護類先算，累積類交給 packer ----
+  const sections = (xs: PromptSection[]) => xs.filter((s) => s.text.trim()).map((s) => heading(s.title, s.text))
   const head = blocks('user_start')
-  const state = c.state.filter((s) => s.text.trim()).map((s) => heading(s.title, s.text))
-  const input = c.input.filter((s) => s.text.trim()).map((s) => heading(s.title, s.text))
+  const lead = sections(c.lead ?? [])
+  const state = sections(c.state)
+  const input = sections(c.input)
   const tail = [...blocks('user_end'), r(tp.outputSpec)]
-  // 保護類照 prompt 裡實際的樣子算（各部分之間的分隔也算進去）；記憶與最近正文的標題、分隔由 framing 算
-  const fixed = [...head, ...state, ...input, ...tail].filter((x) => x.trim())
+  // 保護類照 prompt 裡實際的樣子算（各部分之間的分隔也算進去）；記憶、前情摘要與最近正文的標題、分隔由 framing 算
+  const fixed = [...head, ...lead, ...state, ...input, ...tail].filter((x) => x.trim())
+  // 穩定的部分（窗的上限只用它算，ADR 0034）：system、開頭區塊、固定的任務說明、結尾
+  const stable = estimateTokens(system) + estimateTokens([...head, ...lead, ...tail].filter((x) => x.trim()).join(PART_SEP))
   const pack = packContext([system, fixed.join(PART_SEP)], c.memory, c.recent, {
     budget: c.budget,
     shares: DEFAULT_SHARES,
-    framing: { memory: framing(MEMORY_TITLE, MEMORY_SEP), recent: framing(RECENT_TITLE, RECENT_SEP) },
+    framing: { memory: framing(MEMORY_TITLE, MEMORY_SEP), recent: framing(RECENT_TITLE, RECENT_SEP), pinned: framing(PINNED_TITLE, MEMORY_SEP) },
+    ...(c.recentWindow ? { window: { step: RECENT_SLIDE_TURNS, share: RECENT_WINDOW_SHARE, stable } } : {}),
   })
 
-  const user: string[] = [...head]
-  if (pack.recent.length) user.push(heading(RECENT_TITLE, pack.recent.map((u) => u.text).join(RECENT_SEP)))
-  if (pack.memory.length) user.push(heading(MEMORY_TITLE, pack.memory.map((u) => u.text).join(MEMORY_SEP)))
-  user.push(...state, ...input, ...tail)
-  const text = user.filter((s) => s.trim()).join(PART_SEP)
-  const userBlocks = pack.recent.length >= (c.recentTotal ?? c.recent.length) ? stableBlocks(head, pack.recent, text) : undefined
-  return { system, user: text, ...(userBlocks ? { userBlocks } : {}), pack }
+  // 釘選的段（載入順序是新的先）依時間由舊到新寫；其餘記憶依分數
+  const pinned = pack.memory.filter((u) => u.pinned).reverse()
+  const others = pack.memory.filter((u) => !u.pinned)
+  const u = new UserText()
+  for (const x of [...head, ...lead]) u.add(x)
+  if (pinned.length) u.add(heading(PINNED_TITLE, pinned.map((x) => x.text).join(MEMORY_SEP)))
+  // 第一個斷點：開頭區塊、固定的任務說明、前情摘要
+  u.cut(true)
+  if (pack.recent.length) {
+    const stableRecent = !!c.recentWindow || pack.recent.length >= (c.recentTotal ?? c.recent.length)
+    u.addRecent(pack.recent.map((x) => x.text), stableRecent)
+  }
+  if (others.length) u.add(heading(MEMORY_TITLE, others.map((x) => x.text).join(MEMORY_SEP)))
+  for (const x of [...state, ...input, ...tail]) u.add(x)
+  const userBlocks = u.blocks()
+  return { system, user: u.text, ...(userBlocks ? { userBlocks } : {}), pack }
 }
 
 /**
- * 把 user 切成「穩定的前段（開頭區塊＋最近的正文，一輪一塊）」與「其餘」（提示快取，ADR 0032）。
- * 每一塊照 user 裡實際的字切（接起來一定等於 user，對不上就不切）；只有空白的一塊併進前一塊（服務不收空白的區塊）。
- * 一輪一塊：下一輪多一段正文時，這一輪標記的位置仍是區塊的邊界，下一輪往回找得到它
+ * 一邊接 user 的文字、一邊記下切塊的位置（ADR 0034）。各部分以 PART_SEP 接起來（只有空白的部分不接）；
+ * cut 在目前的結尾切一刀（cache：這一刀是斷點）。切出來的塊照 user 裡實際的字，接起來一定等於 user（INV-41）
  */
-function stableBlocks(head: string[], recent: PackUnit[], user: string): UserBlock[] | undefined {
-  if (!recent.length) return undefined
-  const kept = head.filter((s) => s.trim())
-  const lead = `${kept.length ? kept.join(PART_SEP) + PART_SEP : ''}【${RECENT_TITLE}】\n`
-  // heading() 把接起來的正文去掉頭尾空白：每一段的邊界照去掉之後的位置算
-  const joined = recent.map((u) => u.text).join(RECENT_SEP)
-  const body = joined.trim()
-  const shift = joined.length - joined.trimStart().length
-  const cuts: number[] = []
-  let at = 0
-  for (const u of recent.slice(0, -1)) {
-    at += u.text.length
-    cuts.push(Math.min(body.length, Math.max(0, at - shift)))
-    at += RECENT_SEP.length
+class UserText {
+  text = ''
+  private cuts: { at: number; cache: boolean }[] = []
+
+  add(part: string) {
+    if (!part.trim()) return
+    this.text += (this.text ? PART_SEP : '') + part
   }
-  const pieces = [0, ...cuts].map((from, i) => body.slice(from, i < cuts.length ? cuts[i] : body.length))
-  pieces[0] = lead + pieces[0]
-  const stable = pieces.join('')
-  if (!user.startsWith(stable)) return undefined
-  const blocks: UserBlock[] = []
-  for (const p of pieces) {
-    if (p.trim() || !blocks.length) blocks.push({ text: p })
-    else blocks[blocks.length - 1]!.text += p
+
+  /** 在目前的結尾切一刀；cache：這一刀是斷點 */
+  cut(cache: boolean) {
+    if (this.text) this.cutAt(this.text.length, cache)
   }
-  blocks[blocks.length - 1]!.cache = true
-  const rest = user.slice(stable.length)
-  if (rest.trim()) blocks.push({ text: rest })
-  else blocks[blocks.length - 1]!.text += rest
-  return blocks
+
+  private cutAt(at: number, cache: boolean) {
+    const last = this.cuts.at(-1)
+    if (last && at <= last.at) {
+      if (at === last.at) last.cache ||= cache
+      return
+    }
+    this.cuts.push({ at, cache })
+  }
+
+  /**
+   * 最近的正文：一個部分（【最近的正文】＋各輪以 RECENT_SEP 接起來，頭尾去掉空白）。
+   * mark 時一輪一塊（每一輪的結尾切一刀，下一塊從分隔開始）、最後一刀是斷點；heading() 去掉了頭尾的空白，切的位置照去掉之後算
+   */
+  addRecent(texts: string[], mark: boolean) {
+    const joined = texts.join(RECENT_SEP)
+    this.add(heading(RECENT_TITLE, joined))
+    if (!mark) return
+    const body = joined.trim()
+    const bodyStart = this.text.length - body.length
+    const shift = joined.length - joined.trimStart().length
+    let at = 0
+    for (const t of texts.slice(0, -1)) {
+      at += t.length
+      this.cutAt(bodyStart + Math.min(body.length, Math.max(0, at - shift)), false)
+      at += RECENT_SEP.length
+    }
+    this.cut(true)
+  }
+
+  /** 切好的塊：只有空白的一塊併進前一塊（服務不收空白的區塊）；沒有任何斷點時 undefined */
+  blocks(): UserBlock[] | undefined {
+    if (!this.cuts.some((x) => x.cache)) return undefined
+    const bounds = this.cuts.filter((x) => x.at > 0)
+    if (!bounds.length || bounds.at(-1)!.at < this.text.length) bounds.push({ at: this.text.length, cache: false })
+    const out: UserBlock[] = []
+    let from = 0
+    let carry = ''
+    for (const { at, cache } of bounds) {
+      const piece = carry + this.text.slice(from, at)
+      from = at
+      carry = ''
+      if (!piece.trim()) {
+        const prev = out.at(-1)
+        if (prev) {
+          prev.text += piece
+          if (cache) prev.cache = true
+        } else carry = piece
+        continue
+      }
+      out.push(cache ? { text: piece, cache: true } : { text: piece })
+    }
+    if (out.map((x) => x.text).join('') !== this.text || !out.some((x) => x.cache)) return undefined
+    return out
+  }
 }

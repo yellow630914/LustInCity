@@ -378,7 +378,8 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
   → collectMemory（模組的 collect → 被關鍵字觸發的世界知識 → 沒有線索指到的 onlyWhenCued 拿掉
                    → 所有模組的 filter → 同一個 id 只留第一個）
   → rankMemory（打分、排序；純函式）→ 分數下限（aboveFloor：釘選的一律過，其餘 ≥ RECALL_MIN_SCORE）
-  → packContext（最新一段正文 → 釘選的記憶（只受硬上限）→ 其餘 recent → memory → recent 回流；covers / coveredBy 去重）
+  → packContext（最新一段正文 → 釘選的記憶（只受硬上限）→ 其餘 recent → memory → recent 回流；covers / coveredBy 去重。
+    正文從 ADR 0034 起改用窗：只帶最後一章以後的輪次、不回流，見 §23）
   → RecallTrace（每個候選的分數、理由、結果，給介面的「檢視」）
 ```
 
@@ -523,7 +524,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `RECALL_MIN_SCORE`（0.35）、`aboveFloor` | `pipeline/memory.ts` | 非釘選的段分數不到下限不交給裝填；檢索紀錄記 `low` |
 | `knowledgeItems` 的逐段相關度、`KNOWLEDGE_KEY_HIT`（0.5）、`KNOWLEDGE_IMPORTANCE`（3） | `pipeline/memory.ts` | 取最大：自己的關鍵字命中（第 0 段一定算）0.5；回想線索「分到多少」（最高 1；線索沒有明確指到這個條目時 × 0.5，§21）；掃描文字與地點「分到多少」× 0.5；`relText`。「分到多少」：條目有、但不是每一段都有的關鍵詞，出現在幾段就平分 |
 | `PackUnit.pinned`、`PackFraming`、`PackPolicy.framing` | `prompts/packer.ts` | 裝填順序：最新一段正文 → 釘選（不看門檻、只受硬上限）→ 其餘最近正文 → 記憶 → 回流；每類的標題與分隔算進 token |
-| user 的順序、`framing` | `prompts/compose.ts` | 開頭區塊 → 最近的正文 → 相關記憶與知識 → 狀態 → 輸入 → 結尾（P-7）；保護類照實際的寫法算 |
+| user 的順序、`framing` | `prompts/compose.ts` | 開頭區塊 → 最近的正文 → 相關記憶與知識 → 狀態 → 輸入 → 結尾（P-7；ADR 0034 改成釘選的章節在最近正文前面，見 §23）；保護類照實際的寫法算 |
 | `chapterDue` | `modules/core/memory.ts` | 不壓縮最新一輪（M-2）：第 16 輪的最後壓縮第 1–15 輪 |
 | 一個指令一步 | `pipeline/resolve.ts` | `resolveCommands` 逐一呼叫 `kernel.resolve`，記下每一步的事實與事件序號範圍；進入模式的那一句只和同一步的事實比（S-6） |
 
@@ -546,7 +547,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `anthropicUserContent` | `ai/anthropic.ts` | `userBlocks` 接起來等於 `user`、每塊都有非空白的字時送 text 區塊，標 cache 的最後一塊加 `cache_control`（system 一個、user 一個）；否則送字串 |
 
 - 介面的 AI 服務（`ui/src/services/ai/engineBridge.ts`、`providers.ts`）是另外一套：要轉送 `userBlocks`，Anthropic 那條路改用 `anthropicUserContent`，P-7 在遊戲裡才生效（交介面）。`TurnResult.errors` 可以放進檢視畫面。
-- 窗滑動之後（最近正文超過預算）user 沒有斷點；要正文窗每 N 輪才滑動（ADR 0025 決定 8 的 C）才有，之後再決定。
+- 窗滑動之後（最近正文超過預算）user 沒有斷點——ADR 0034 改成以章節為界的窗、斷點兩層（§23）。
 
 ## 22. M2 白箱重跑修正批（ADR 0033）
 
@@ -562,4 +563,33 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `NPC_NOTES_SPEC`、角色一段的新人物格式、`notesOf` | `pipeline/extract.ts` | 每一筆都要寫 note；新的人只把 id 換成 name，外貌身分年齡寫在 characters（WB-13）。沒有寫 note 的一筆（省略、null、空白）略過不警告；寫了 note 卻丟掉的照舊警告 |
 | 時空一段的別名說明 | `pipeline/extract.ts` | 地點的 aliases 只放同一個地點的其他叫法；地點裡的建築、設施、房間、店面不是別名 |
 
-- WB-11（最近正文的窗滑動與快取）等使用者決定，這一批沒做。
+- WB-11（最近正文的窗滑動與快取）由 ADR 0034 處理（§23）。
+
+## 23. 提示快取：以章節為界的最近正文、依穩定度重排（ADR 0034，WB-11）
+
+使用者決定（2026-12-17）：最近正文以章節為界、依穩定度重排並分層設斷點、token 估算校正、OpenAI 相容路徑的分段內容。不做 1 小時 TTL。
+
+```
+正文的 user（compose.ts）
+  user_start 區塊 → 固定的任務說明（lead）→【前情摘要】（釘選的章節，舊到新）→〔斷點 1〕
+  →【最近的正文】（recentFloor 以後的輪次，一輪一塊，只往後加）→〔斷點 2〕
+  →【相關記憶與知識】→ 狀態 → 本輪輸入 → user_end 與輸出格式
+system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 Anthropic 的 4 個
+```
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `recentFloor`、`recentUnits(s, after)`、`BuildOptions.lead` | `pipeline/context.ts` | 起點＝最後一章的 `toTurn`；沒有給 `recentMax` 的任務（正文）用窗，只帶起點以後的輪次。只看狀態，重生成、Swipe、讀檔一樣 |
+| `PackPolicy.window`（`PackWindow`：step、share、stable）、`PackResult.window`、`RECENT_SLIDE_TURNS`（5）、`RECENT_WINDOW_SHARE`（0.75） | `prompts/packer.ts` | 窗的段數只在 m、m − 5……之間選（起點從最舊的一段起算），上限＝(預算 − 穩定部分 − 全部釘選的段) × 0.75；硬上限放不下時這一輪多讓。用窗時記憶不回流給最近正文 |
+| `PackPolicy.framing.pinned`、釘選的段獨立一類（`pin`） | `prompts/packer.ts` | 釘選的段不論在 memory 的哪裡都先裝；有給 pinned 的框時自己一個部分（前情摘要），沒給時和其餘記憶同一個部分（舊行為） |
+| `estimateTokens`、`CJK_TOKENS`（1.25）、`OTHER_CHARS_PER_TOKEN`（4） | `prompts/packer.ts` | 依白箱 Anthropic 實際用量校正（原本少約 21%）；仍是次可加 |
+| `ComposeInput.lead`、`ComposeInput.recentWindow`、`PINNED_TITLE`、`UserText` | `prompts/compose.ts` | 順序如上；`UserText` 記下每個切點（單調、相同位置合併），只有空白的塊併進前一塊；最多兩個斷點 |
+| `CACHE_BREAKPOINTS_MAX`、`USER_CACHE_MARKS_MAX`、`cacheBlocks` | `ai/cache.ts`（`index.ts` 匯出） | 可以拆開送時回傳每一塊與要不要標；標太多時留最後的 |
+| `anthropicUserContent` | `ai/anthropic.ts` | 每個標 cache 的塊都加 `cache_control`（user 最多 3 個） |
+| `openAIUserContent`、`OpenAITextPart` | `ai/openai.ts` | OpenAI 相容路徑：`mark`（介面 `cacheMarkFor` 的結果）非 null 時送 text 區塊陣列；引擎自己的 provider 不用（交介面接線） |
+| 意圖解析的 lead | `pipeline/intent.ts` | 可用指令（`kernel.describe('intent', { scene })`）從輸入移到 lead |
+| `ExtractionSegment.spec` / `known` / `render`、`KNOWN_TITLE` | `pipeline/extract.ts` | 每段「要記錄：…」的說明是 lead；已知名單移到輸入的「【已知名單】」 |
+
+- 一章之內（預算與提示詞組不變），相鄰兩輪的正文 user 到最後一個斷點的前段是下一輪的前綴（INV-42）。章節產生後的下一輪兩層都換；窗讓出的那一輪只有第一層命中。
+- 章節產生後的下一輪，正文模型只看得到上一輪的原文（最新一輪不壓縮）。要不要保留幾輪重疊，等白箱結果與使用者決定（ADR 0034「不做」）。
+- 介面的 OpenAI 相容路徑要改用 `openAIUserContent` 才有 user 的斷點（工單 `dev/work/M2-cache-ui.md`）；Anthropic 路徑已經用 `anthropicUserContent`，不必改。

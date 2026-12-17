@@ -22,6 +22,7 @@ export * from './prompts/compose'
 export * from './prompts/promptset'
 
 export * from './ai/types'
+export * from './ai/cache'
 export * from './ai/json'
 export * from './ai/errors'
 export * from './ai/fake'

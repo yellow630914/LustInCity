@@ -8,6 +8,7 @@
 // - WB-07：沒排進人物檔案的人物事實不算人物分數（在場只決定是不是候選），相關度只比對事實本身：不相關時不再每輪都送。
 // - WB-08：整理記憶與萃取失敗的警告只寫簡短中文；原始錯誤在除錯紀錄（TurnResult.errors、upkeep_failed 的 detail）。
 // - P-7：Anthropic 在 user 的穩定前段（開頭區塊與最近的正文，一輪一塊）之後加第二個 cache_control 斷點。
+//   （ADR 0034 之後：開頭區塊＋固定的任務說明＋前情摘要是第一層、最近正文是第二層，各自一個斷點；詳見 tests/M2-cache-window.test.ts）
 
 import { describe, expect, it } from 'vitest'
 import { anthropicUserContent } from '../src/ai/anthropic'
@@ -418,17 +419,18 @@ describe('P-7：Anthropic 在 user 的穩定前段之後加第二個快取斷點
     })
   }
 
-  it('composePrompt：最近正文一輪一塊，接起來等於 user；cache 標在最後一段正文；開頭區塊在第一塊', () => {
+  it('composePrompt：最近正文一輪一塊，接起來等於 user；cache 標在最後一段正文；開頭區塊自己一塊、也標 cache（ADR 0034）', () => {
     const p = compose([unit(3), unit(2), unit(1)], { head: '玩家的開頭區塊' })
     const b = p.userBlocks!
     expect(b.map((x) => x.text).join('')).toBe(p.user)
-    expect(b).toHaveLength(4)
-    expect(b[0]!.text.startsWith('玩家的開頭區塊\n\n【最近的正文】\n第1輪的正文。')).toBe(true)
-    expect(b[1]!.text).toBe('\n\n---\n\n第2輪的正文。')
-    expect(b[2]!.text).toBe('\n\n---\n\n第3輪的正文。')
-    expect(b.map((x) => !!x.cache)).toEqual([false, false, true, false])
-    expect(b[3]!.text).toContain('【相關記憶與知識】')
-    expect(b[3]!.text).toContain('【玩家輸入】')
+    expect(b).toHaveLength(5)
+    expect(b[0]!.text).toBe('玩家的開頭區塊')
+    expect(b[1]!.text).toBe('\n\n【最近的正文】\n第1輪的正文。')
+    expect(b[2]!.text).toBe('\n\n---\n\n第2輪的正文。')
+    expect(b[3]!.text).toBe('\n\n---\n\n第3輪的正文。')
+    expect(b.map((x) => !!x.cache)).toEqual([true, false, false, true, false])
+    expect(b[4]!.text).toContain('【相關記憶與知識】')
+    expect(b[4]!.text).toContain('【玩家輸入】')
     for (const x of b) expect(x.text.trim()).not.toBe('')
   })
 
@@ -467,12 +469,17 @@ describe('P-7：Anthropic 在 user 的穩定前段之後加第二個快取斷點
         expect(bounds).toContain(prev)
       }
     }
-    // 意圖解析只帶最近 INTENT_RECENT 輪：正文多於它之後不標（窗每輪都滑動）
+    // 意圖解析只帶最近 INTENT_RECENT 輪：正文多於它之後最近正文不標（每輪都滑動）；可用指令（固定的任務說明）照樣標（ADR 0034）
     const intents = fake.calls.filter((c) => c.task === 'intent')
     expect(INTENT_RECENT).toBe(2)
-    expect(intents[3]!.userBlocks).toBeUndefined()
-    // 整理記憶與萃取不帶最近正文：不標
-    expect(fake.calls.filter((c) => c.task === 'extraction').every((c) => !c.userBlocks)).toBe(true)
+    const marks = (req: ChatRequest) => req.userBlocks!.filter((x) => x.cache).map((x) => x.text)
+    expect(marks(intents[3]!)).toHaveLength(1)
+    expect(marks(intents[3]!)[0]!.startsWith('【可用指令】')).toBe(true)
+    // 萃取不帶最近正文：只有固定的任務說明（要記錄的各段）一個斷點
+    for (const c of fake.calls.filter((x) => x.task === 'extraction')) {
+      expect(marks(c)).toHaveLength(1)
+      expect(marks(c)[0]!.startsWith('【要記錄：時空】')).toBe(true)
+    }
   })
 
   it('anthropicUserContent：拆成 text 區塊，只有一塊有 cache_control；對不上或有空白的一塊時照原本送一段文字', () => {
@@ -484,8 +491,10 @@ describe('P-7：Anthropic 在 user 的穩定前段之後加第二個快取斷點
     expect(anthropicUserContent({ user: p.user })).toBe(p.user)
     expect(anthropicUserContent({ user: `${p.user}多`, userBlocks: p.userBlocks })).toBe(`${p.user}多`)
     expect(anthropicUserContent({ user: 'a  b', userBlocks: [{ text: 'a' }, { text: '  ', cache: true }, { text: 'b' }] })).toBe('a  b')
-    // 標了好幾塊：只取最後一塊（加上 system 不超過 4 個斷點）
-    const many = anthropicUserContent({ user: 'abc', userBlocks: [{ text: 'a', cache: true }, { text: 'b', cache: true }, { text: 'c' }] }) as { cache_control?: unknown }[]
-    expect(many.map((x) => !!x.cache_control)).toEqual([false, true, false])
+    // 標了好幾塊：user 最多 3 個（加上 system 不超過 4 個斷點），太多時留最後 3 個（ADR 0034）
+    const two = anthropicUserContent({ user: 'abc', userBlocks: [{ text: 'a', cache: true }, { text: 'b', cache: true }, { text: 'c' }] }) as { cache_control?: unknown }[]
+    expect(two.map((x) => !!x.cache_control)).toEqual([true, true, false])
+    const four = anthropicUserContent({ user: 'abcde', userBlocks: [{ text: 'a', cache: true }, { text: 'b', cache: true }, { text: 'c', cache: true }, { text: 'd', cache: true }, { text: 'e' }] }) as { cache_control?: unknown }[]
+    expect(four.map((x) => !!x.cache_control)).toEqual([false, true, true, true, false])
   })
 })

@@ -76,7 +76,9 @@ export function intentPrompt(s: Session, input: string, scanText: string, answer
     withMemory: false,
     withRecent: true,
     recentMax: INTENT_RECENT,
-    extraState: [{ id: 'commands', title: '可用指令', text: s.kernel.describe('intent', { scene: s.state.scene }) }, ...(pending ? [pending] : [])],
+    // 可用指令只隨場景模式變：放在 user 開頭的快取前段（ADR 0034）
+    lead: [{ id: 'commands', title: '可用指令', text: s.kernel.describe('intent', { scene: s.state.scene }) }],
+    ...(pending ? { extraState: [pending] } : {}),
     input: [{ id: 'input', title: '玩家輸入', text: input }],
   })
 }

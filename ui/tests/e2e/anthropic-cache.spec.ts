@@ -1,4 +1,4 @@
-// Anthropic 請求的第二個快取斷點（ADR 0032）與檢視畫面的原始錯誤：
+// Anthropic 請求 user 裡的快取斷點（ADR 0032；ADR 0034 起最多兩個：前段一個、最近正文一個）與檢視畫面的原始錯誤：
 // 用真的 Anthropic 路徑（假金鑰），瀏覽器的請求在這裡攔下來，回罐頭的串流；不連外網、不花錢。
 import { test, expect, startGame, sendTurn, shot } from './fixtures'
 import type { Page } from '@playwright/test'
@@ -55,17 +55,26 @@ test('Anthropic 的 user 是帶 cache_control 的區塊陣列，接起來等於�
   for (const s of blocked) {
     const blocks = s.content as { type: string; text: string; cache_control?: { type: string } }[]
     expect(blocks.every((b) => b.type === 'text' && b.text.trim())).toBe(true)
-    expect(blocks.filter((b) => b.cache_control).length).toBe(1)
-    expect(blocks.filter((b) => b.cache_control)[0]!.cache_control).toEqual({ type: 'ephemeral' })
+    // ADR 0034：user 最多兩個斷點（固定的說明／前情摘要、最近正文），加上 system 的一個，不超過 Anthropic 的 4 個
+    const marks = blocks.filter((b) => b.cache_control)
+    expect(marks.length).toBeGreaterThanOrEqual(1)
+    expect(marks.length).toBeLessThanOrEqual(2)
+    for (const b of marks) expect(b.cache_control).toEqual({ type: 'ephemeral' })
   }
+  // ADR 0034：意圖解析與萃取把固定的說明放在 user 開頭、標斷點（可用指令、要記錄的各段）
+  const firstText = (s: Captured) => (s.content as { text: string }[])[0]!.text
+  expect(blocked.some((s) => s.system.includes('意圖解析器') && firstText(s).startsWith('【可用指令】'))).toBe(true)
+  expect(blocked.some((s) => s.system.includes('記錄員') && firstText(s).startsWith('【要記錄：'))).toBe(true)
   // 接起來等於引擎原本的 user（檢視畫面顯示的就是引擎送出的 user）
   await page.getByRole('button', { name: '檢視', exact: true }).click()
   const dlg = page.locator('dialog')
   await dlg.locator('nav.tabs button', { hasText: '敘事正文' }).click()
   const user = await dlg.locator('pre.text').nth(1).textContent()
-  const last = blocked[blocked.length - 1]!.content as { text: string }[]
+  // ADR 0034 起意圖解析與萃取也切區塊：取最後一個正文請求
+  const narration = blocked.filter((s) => !s.system.includes('記錄員') && !s.system.includes('意圖解析器'))
+  const last = narration[narration.length - 1]!.content as { text: string }[]
   expect(last.map((b) => b.text).join('')).toBe(user)
-  // 沒有 userBlocks 的請求（意圖、萃取）照舊送一段文字
+  // 沒有 userBlocks 的請求（第一輪的正文：還沒有最近正文與章節）照舊送一段文字
   expect(seen.some((s) => typeof s.content === 'string')).toBe(true)
 })
 

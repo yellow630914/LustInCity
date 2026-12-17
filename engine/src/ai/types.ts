@@ -11,8 +11,9 @@ export interface ChatRequest {
   /** 每輪變動的內容 */
   user: string
   /**
-   * user 切成的幾塊（提示快取用，探針 P-7、ADR 0032）：依序接起來就是 user。cache 標在「相鄰兩輪之間不變的前段」的最後一塊
-   * （開頭的自訂區塊與最近的正文，一輪的正文一塊）。Anthropic 在那一塊加第二個 cache_control 斷點；其他服務只用 user
+   * user 切成的幾塊（提示快取用，ADR 0032、0034）：依序接起來就是 user。cache 標在穩定前段的結尾（最多兩處：
+   * 開頭區塊＋固定的任務說明＋前情摘要、最近正文的最後一輪）。Anthropic 在那些塊加 cache_control（anthropicUserContent）；
+   * OpenAI 相容路徑要手動標的服務用 openAIUserContent；其他服務只用 user
    */
   userBlocks?: UserBlock[]
   maxTokens: number
@@ -26,7 +27,7 @@ export interface ChatRequest {
 /** user 的一塊（ChatRequest.userBlocks） */
 export interface UserBlock {
   text: string
-  /** 穩定前段的最後一塊：在這裡結束可以快取的前綴 */
+  /** 穩定前段的結尾（斷點）：在這一塊結束可以快取的前綴 */
   cache?: boolean
 }
 
