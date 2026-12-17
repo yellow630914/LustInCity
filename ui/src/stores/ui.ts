@@ -3,12 +3,31 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
-export type DialogName = 'settings' | 'saves' | 'character' | 'inspect' | 'image' | 'records'
+export type DialogName = 'settings' | 'saves' | 'character' | 'inspect' | 'image' | 'records' | 'panel'
+
+const OPEN_KEY = 'lustincity.ui.openGroups'
+function readOpen(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]')
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
 
 export const useUi = defineStore('ui', () => {
   const screen = ref<'home' | 'game' | 'newGame' | 'world' | 'prompts'>('home')
   const dialog = ref<{ name: DialogName; props: Record<string, unknown> } | null>(null)
   const toast = ref('')
+  /** 狀態欄中玩家展開過的摺疊群組（重新整理後保持；不進存檔） */
+  const openGroups = ref<string[]>(readOpen())
+  function toggleGroup(id: string, open: boolean) {
+    const set = new Set(openGroups.value)
+    if (open) set.add(id)
+    else set.delete(id)
+    openGroups.value = [...set]
+    try { localStorage.setItem(OPEN_KEY, JSON.stringify(openGroups.value)) } catch { /* 沒有儲存空間就只在這次有效 */ }
+  }
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function open(name: DialogName, props: Record<string, unknown> = {}) {
@@ -22,7 +41,7 @@ export const useUi = defineStore('ui', () => {
     clearTimeout(timer)
     timer = setTimeout(() => (toast.value = ''), 3200)
   }
-  return { screen, dialog, toast, open, close, notify }
+  return { screen, dialog, toast, openGroups, toggleGroup, open, close, notify }
 })
 
 /** 下載一段文字成檔案 */

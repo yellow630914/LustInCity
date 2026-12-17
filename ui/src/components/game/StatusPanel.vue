@@ -29,6 +29,7 @@ const groups = computed(() => {
   void game.view
   return s ? s.kernel.status(moduleCtx(s)) : []
 })
+const isOpen = (id: string) => ui.openGroups.includes(id)
 const whereTitle = computed(() => {
   void game.view
   const a = game.placeAliases(st.value.locationId)
@@ -80,15 +81,22 @@ function jump(turn: number) {
       <p v-if="loc?.description" class="small muted desc">{{ loc.description }}</p>
     </section>
 
-    <section v-for="g in groups" :key="g.id" class="card group">
-      <h4><GameIcon :name="(g.icon as IconName) ?? 'sliders'" :size="14" />{{ g.title }}</h4>
-      <div v-for="(it, i) in g.items" :key="i" class="item small" :title="it.hint">
-        <span v-if="it.label" class="label muted">{{ it.label }}</span>
-        <span v-if="it.kind === 'meter'" class="meter"><span :style="{ width: `${Math.max(0, Math.min(100, ((it.value ?? 0) / (it.max || 100)) * 100))}%` }" /></span>
-        <span v-if="it.kind === 'meter'" class="num">{{ it.value }}<template v-if="it.max">/{{ it.max }}</template></span>
-        <span v-else-if="it.kind === 'tags'" class="tags"><span v-for="t in it.tags ?? []" :key="t" class="chip">{{ t }}</span></span>
-        <span v-else class="text">{{ it.text }}</span>
-      </div>
+    <section v-for="g in groups" :key="g.id" class="card group" data-testid="status-group" :data-id="g.id">
+      <h4>
+        <button v-if="g.collapsed" class="ghost fold" :aria-expanded="isOpen(g.id)" :aria-label="`${isOpen(g.id) ? '收起' : '展開'}${g.title}`" data-testid="status-group-toggle" @click="ui.toggleGroup(g.id, !isOpen(g.id))">{{ isOpen(g.id) ? '▾' : '▸' }}</button>
+        <GameIcon :name="(g.icon as IconName) ?? 'sliders'" :size="14" />
+        <button v-if="g.panel" class="ghost gtitle" :title="`打開「${g.title}」`" data-testid="status-group-open" @click="ui.open('panel', { id: g.panel })">{{ g.title }}</button>
+        <span v-else class="gtitle">{{ g.title }}</span>
+      </h4>
+      <template v-if="!g.collapsed || isOpen(g.id)">
+        <div v-for="(it, i) in g.items" :key="i" class="item small" :title="it.hint">
+          <span v-if="it.label" class="label muted">{{ it.label }}</span>
+          <span v-if="it.kind === 'meter'" class="meter"><span :style="{ width: `${Math.max(0, Math.min(100, ((it.value ?? 0) / (it.max || 100)) * 100))}%` }" /></span>
+          <span v-if="it.kind === 'meter'" class="num">{{ it.value }}<template v-if="it.max">/{{ it.max }}</template><span v-if="it.note" class="muted note-inline">{{ it.note }}</span></span>
+          <span v-else-if="it.kind === 'tags'" class="tags"><span v-for="t in it.tags ?? []" :key="t" class="chip">{{ t }}</span></span>
+          <span v-else class="text">{{ it.text }}</span>
+        </div>
+      </template>
     </section>
 
     <section class="card">
@@ -149,7 +157,12 @@ function jump(turn: number) {
 .group .meter { flex: 1; height: 6px; border-radius: 3px; background: #ffffff14; overflow: hidden; }
 .group .meter > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent-2), var(--accent)); }
 .group .num { font-variant-numeric: tabular-nums; }
-.group .text { flex: 1; }
+.group .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.group h4 { gap: 4px; }
+.group .fold { border: none; padding: 0 4px; min-width: 1.4em; line-height: 1; }
+.group .gtitle { color: inherit; font-size: inherit; font-weight: inherit; }
+button.gtitle { border: none; padding: 0; background: transparent; text-decoration: underline dotted; text-underline-offset: 3px; }
+.note-inline { white-space: nowrap; margin-left: 4px; }
 .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
 .card h4 { margin: 0 0 6px; color: var(--title); font-size: var(--fs-sm); display: flex; align-items: center; gap: 5px; }
 .who { display: flex; gap: 10px; align-items: center; cursor: pointer; }

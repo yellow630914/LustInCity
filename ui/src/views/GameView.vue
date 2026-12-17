@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
+import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
 import StoryEntry from '@/components/game/StoryEntry.vue'
 import ConfirmCards from '@/components/game/ConfirmCards.vue'
 import ActionBar from '@/components/game/ActionBar.vue'
+import StagedCommands from '@/components/game/StagedCommands.vue'
 import SceneBanner from '@/components/game/SceneBanner.vue'
 import StatusPanel from '@/components/game/StatusPanel.vue'
 import { useGame } from '@/stores/game'
@@ -15,6 +17,7 @@ const ui = useUi()
 const input = ref('')
 const story = ref<HTMLElement | null>(null)
 const sideOpen = ref(false)
+const panelIcon = (n?: string): IconName => (n && n in ICON_PATHS ? (n as IconName) : 'clipboard')
 
 // 狀態物件本身不換（引擎直接改它），淺複製一份，tick 變了下游的 computed 才會重算
 const st = computed(() => (game.view ? { ...game.view.state } : undefined))
@@ -48,7 +51,7 @@ async function scrollToEnd() {
 watch(() => [entries.value.length, game.pending?.text.length, game.view?.state.pending.length], scrollToEnd)
 
 /** 送出輸入框的文字：AI 沒設定時提示並打開設定，成功後清空，失敗時把文字放回輸入框 */
-async function submit(run: (text: string) => Promise<void>) {
+async function submit(run: (text: string) => Promise<unknown>) {
   const text = input.value.trim()
   if (game.busy) return
   if (!game.aiReady) {
@@ -93,6 +96,7 @@ if (!game.session) ui.screen = 'home'
         <nav class="tools">
           <button class="ghost" title="快速存檔" aria-label="快速存檔" @click="quickSave"><GameIcon name="save" :size="16" /><span>快速存檔</span></button>
           <button class="ghost" title="人物" aria-label="人物" @click="ui.open('character', { id: 'pc' })"><GameIcon name="users" :size="16" /><span>人物</span></button>
+          <button v-for="p in game.toolbarPanels" :key="p.id" class="ghost" :title="p.title" :aria-label="p.title" data-testid="panel-tool" :data-id="p.id" @click="ui.open('panel', { id: p.id })"><GameIcon :name="panelIcon(p.icon)" :size="16" /><span>{{ p.title }}</span></button>
           <button class="ghost" title="回合紀要與章節" aria-label="紀要" @click="ui.open('records')"><GameIcon name="bookmark" :size="16" /><span>紀要</span></button>
           <button class="ghost" title="檢視上一輪送出的提示詞" aria-label="檢視" @click="ui.open('inspect')"><GameIcon name="code" :size="16" /><span>檢視</span></button>
           <span class="grow" />
@@ -131,11 +135,12 @@ if (!game.session) ui.screen = 'home'
 
     <footer class="inputbar">
       <ActionBar />
+      <StagedCommands />
       <div class="column row">
         <textarea
           v-model="input"
           rows="2"
-          placeholder="你想做什麼？（Enter 送出，Shift+Enter 換行）"
+          :placeholder="game.staged.length ? '再補充一句，或直接送出（Enter 送出）' : '你想做什麼？（Enter 送出，Shift+Enter 換行）'"
           :disabled="game.busy"
           @keydown="onKey"
         />

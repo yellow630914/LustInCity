@@ -61,3 +61,9 @@
 - wiring：`import { inventoryModule } from './inventory'`，id `inventory`，依賴 `core.time`、`core.space`、`core.people`；對 body 是可選依賴；wardrobe 要排在它之後。
 - life-data：目錄 `world.modules.inventory = { items: ItemDef[], marks?: MarkDef[] }`（寫了 marks 就整份取代預設三種）；開局 `world.start.modules.inventory = { containers?, items? }`；開局容器 `location` 要是存在的地點、id 不可用 `carried`；開局物品 `def` 要在目錄。目錄裡有 access、evidence、fixture、device 組件的物品敘事不能建立。
 - panels-ui：面板 `inventory.items`（toolbar、order 40、icon backpack），節 `carried`、`box:<容器id>`、`away`（collapsed、muted）；按鈕 use_item、discard_item、move_item（不帶 ask），「放進〈容器〉」最多 3 個；沒有狀態欄群組。
+
+## panels-ui（完成）
+- 工具列的面板入口在 GameView 的 `.tools` 列；灰掉的按鈕用 `aria-disabled`＋`.off`（測試要 `click({ force: true })`）。
+- store：`staged`（shallowRef）、`stage/unstage/clearStaged/panels/toolbarPanels/rejectionOf`；有排程時 `send` 走 `runStaged`；新遊戲、讀檔、切換版本、重生成、重新判定都清空排程。
+- 「人際」群組還沒用真 relations 驗過（世界還沒掛 relations）；wiring 後由 life-ui 補 e2e。
+- 確認卡的回答（answer）不帶上排程，之後再決定要不要一起送。

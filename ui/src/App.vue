@@ -14,6 +14,7 @@ import CharacterDialog from './components/dialogs/CharacterDialog.vue'
 import InspectDialog from './components/dialogs/InspectDialog.vue'
 import ImageDialog from './components/dialogs/ImageDialog.vue'
 import RecordsDialog from './components/dialogs/RecordsDialog.vue'
+import PanelDialog from './components/dialogs/PanelDialog.vue'
 
 const ui = useUi()
 const settings = useSettings()
@@ -25,6 +26,7 @@ const DIALOGS = {
   inspect: InspectDialog,
   image: ImageDialog,
   records: RecordsDialog,
+  panel: PanelDialog,
 }
 const current = computed(() => (ui.dialog ? DIALOGS[ui.dialog.name] : null))
 

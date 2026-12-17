@@ -1,0 +1,144 @@
+<script setup lang="ts">
+import { ref } from 'vue'
+import type { PanelButtonView, PanelRowView, PanelSectionView } from '@engine/kernel/types'
+import { useGame } from '@/stores/game'
+import { useUi } from '@/stores/ui'
+
+// 通用的面板內容（ADR 0030）：畫引擎給的 PanelSectionView[]，不認得任何模組。
+// 哪些列、哪些按鈕、能不能按都來自引擎；按鈕只是把指令排進下一輪（輸入框上方的小標籤）。
+// 面板對話框與人物對話框共用。
+defineProps<{ sections: PanelSectionView[] }>()
+const game = useGame()
+const ui = useUi()
+
+/** 正在填值的按鈕（節 / 列 / 第幾個）與輸入的字 */
+const asking = ref('')
+const askText = ref('')
+/** 灰掉的按鈕被按時顯示的那一行（列的鍵 → 文字） */
+const refused = ref<Record<string, string>>({})
+
+const rowKey = (s: PanelSectionView, r: PanelRowView) => `${s.id}/${r.id}`
+const btnKey = (s: PanelSectionView, r: PanelRowView, i: number) => `${rowKey(s, r)}/${i}`
+
+function pct(r: PanelRowView): number {
+  const min = r.min ?? 0
+  const max = r.max ?? 100
+  return max > min ? Math.max(0, Math.min(1, ((r.value ?? 0) - min) / (max - min))) : 0
+}
+/** 有負值的數值條：從中間往兩邊畫 */
+const signed = (r: PanelRowView) => (r.min ?? 0) < 0
+const fillStyle = (r: PanelRowView) => {
+  if (!signed(r)) return { width: `${pct(r) * 100}%` }
+  const min = r.min!
+  const max = r.max ?? 100
+  const zero = max > min ? (0 - min) / (max - min) : 0
+  const at = pct(r)
+  return { left: `${Math.min(zero, at) * 100}%`, width: `${Math.abs(at - zero) * 100}%` }
+}
+const numText = (r: PanelRowView) => `${r.value ?? 0}${r.max !== undefined && !signed(r) ? `/${r.max}` : ''}`
+
+function press(s: PanelSectionView, r: PanelRowView, b: PanelButtonView, i: number) {
+  const rk = rowKey(s, r)
+  if (b.disabled) {
+    refused.value = { ...refused.value, [rk]: game.rejectionOf(b) }
+    return
+  }
+  refused.value = { ...refused.value, [rk]: '' }
+  if (b.ask) {
+    asking.value = asking.value === btnKey(s, r, i) ? '' : btnKey(s, r, i)
+    askText.value = ''
+    return
+  }
+  if (!game.stage(b)) ui.notify('這件事已經排進下一輪了')
+}
+
+function confirmAsk(b: PanelButtonView) {
+  if (!askText.value.trim()) return
+  if (b.ask?.kind === 'number' && !Number.isFinite(Number(askText.value))) {
+    ui.notify('請輸入數字')
+    return
+  }
+  if (!game.stage(b, askText.value)) ui.notify('這件事已經排進下一輪了')
+  asking.value = ''
+  askText.value = ''
+}
+</script>
+
+<template>
+  <div class="sections">
+    <component
+      :is="s.collapsed ? 'details' : 'section'"
+      v-for="s in sections"
+      :key="s.id"
+      class="psec"
+      data-testid="panel-section"
+      :data-id="s.id"
+    >
+      <component :is="s.collapsed ? 'summary' : 'h4'" v-if="s.title || s.collapsed" class="phead">
+        {{ s.title ?? '更多' }}<span v-if="s.note" class="muted small pnote">{{ s.note }}</span>
+      </component>
+      <p v-else-if="s.note" class="muted small pnote">{{ s.note }}</p>
+      <div v-for="r in s.rows" :key="r.id" class="prow" :class="[r.emphasis, { muted: r.muted }]" data-testid="panel-row" :data-id="r.id">
+        <div class="line">
+          <span v-if="r.label" class="plabel muted small">{{ r.label }}</span>
+          <template v-if="r.kind === 'meter'">
+            <span class="meter" :class="{ signed: signed(r) }"><span :style="fillStyle(r)" /></span>
+            <span class="num small">{{ numText(r) }}</span>
+          </template>
+          <span v-else-if="r.kind === 'tags'" class="ptags"><span v-for="t in r.tags ?? []" :key="t" class="chip small">{{ t }}</span></span>
+          <span v-else-if="r.text" class="ptext">{{ r.text }}</span>
+          <span v-if="r.buttons?.length" class="pbtns">
+            <button
+              v-for="(b, i) in r.buttons"
+              :key="i"
+              class="small"
+              :class="{ off: !!b.disabled }"
+              :aria-disabled="b.disabled ? 'true' : undefined"
+              :title="b.disabled ? `不能按：${b.disabled}` : b.hint"
+              data-testid="panel-button"
+              @click="press(s, r, b, i)"
+            >{{ b.label }}</button>
+          </span>
+        </div>
+        <p v-if="r.sub" class="sub muted small">{{ r.sub }}</p>
+        <p v-if="refused[rowKey(s, r)]" class="refused small" data-testid="panel-refused">{{ refused[rowKey(s, r)] }}</p>
+        <template v-for="(b, i) in r.buttons ?? []" :key="`ask${i}`">
+          <form v-if="b.ask && asking === btnKey(s, r, i)" class="ask" data-testid="panel-ask" @submit.prevent="confirmAsk(b)">
+            <input v-model="askText" :type="b.ask.kind === 'number' ? 'number' : 'text'" :placeholder="b.ask.placeholder ?? b.ask.label" :aria-label="b.ask.label" autofocus />
+            <button class="small primary" type="submit" :disabled="!askText.trim()">確定</button>
+            <button class="small ghost" type="button" @click="asking = ''">取消</button>
+          </form>
+        </template>
+      </div>
+    </component>
+  </div>
+</template>
+
+<style scoped>
+.sections { display: grid; gap: 12px; }
+.psec { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; background: var(--panel); }
+.phead { margin: 0 0 6px; color: var(--title); font-size: var(--fs-sm); font-weight: 700; cursor: default; }
+summary.phead { cursor: pointer; }
+.pnote { margin-left: 8px; font-weight: 400; }
+p.pnote { margin: 0 0 6px; }
+.prow { padding: 4px 0; }
+.prow + .prow { border-top: 1px solid #ffffff0a; }
+.line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.plabel { min-width: 3em; }
+.ptext { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ptags { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
+.meter { position: relative; flex: 1; min-width: 80px; height: 8px; border-radius: 4px; background: #ffffff14; overflow: hidden; }
+.meter > span { position: absolute; top: 0; bottom: 0; left: 0; background: linear-gradient(90deg, var(--accent-2), var(--accent)); }
+.meter.signed::after { content: ''; position: absolute; top: 0; bottom: 0; left: 50%; width: 1px; background: #ffffff55; }
+.num { font-variant-numeric: tabular-nums; min-width: 3em; text-align: right; }
+.sub { margin: 2px 0 0; overflow-wrap: anywhere; }
+.muted { color: var(--muted); }
+.prow.muted .ptext { opacity: 0.6; }
+.warn .ptext, .warn .num, .warn .plabel { color: var(--warn); }
+.good .ptext, .good .num, .good .plabel { color: var(--good); }
+.pbtns { display: flex; gap: 4px; flex-wrap: wrap; margin-left: auto; }
+button.off { opacity: 0.45; cursor: not-allowed; }
+.refused { margin: 4px 0 0; color: var(--warn); }
+.ask { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.ask input { flex: 1; min-width: 0; }
+</style>

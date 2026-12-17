@@ -9,6 +9,7 @@ import { createSession, sceneLabel, sceneOf, locationName, locationOf, newGameFr
 import { answerCommand, turnChanges, undoChange } from '@engine/pipeline/changes'
 import { regenerateTurn, rejudgeTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { availableActions, runAction } from '@engine/pipeline/actions'
+import { availablePanels, runStaged, STAGED_JOINER, type StagedCommand } from '@engine/pipeline/panels'
 import { saveGame, type Timeline } from '@engine/pipeline/timeline'
 import type { GameState } from '@engine/core/state'
 import { checkAge } from '@engine/core/validate'
@@ -25,7 +26,7 @@ import { useUi } from './ui'
 import { useWorld, WORLD_DEF } from './world'
 import { activeFacts } from '@engine/modules/core/people'
 import { formatGameTime } from '@engine/core/types'
-import type { ChangeLine } from '@engine/kernel/types'
+import type { ChangeLine, PanelButtonView, PanelView } from '@engine/kernel/types'
 import type { PortraitSubject } from '@/services/image/imageInfo'
 
 export const AUTO_SLOT = 'auto'
@@ -76,6 +77,8 @@ export const useGame = defineStore('game', () => {
   const tick = ref(0)
   const pending = ref<Pending | null>(null)
   const last = shallowRef<TurnResult | null>(null)
+  /** 面板按鈕排進下一輪的指令（暫時的，不進存檔；送出成功、新遊戲、讀檔、Swipe 時清空） */
+  const staged = shallowRef<StagedCommand[]>([])
   const error = ref('')
   const warnings = ref<string[]>([])
   const usage = ref<Record<string, UsageTotal>>({})
@@ -132,6 +135,7 @@ export const useGame = defineStore('game', () => {
     const state = newGameFromWorld({ ...world, start: { ...(world.start ?? { npcIds: [] }), locationId: o.locationId, time: o.time, protagonist: { name: o.name, age: o.age, pronouns: o.pronouns, description: o.description } } }, e2eScript()?.seed !== undefined ? { seed: e2eScript()!.seed } : {})
     session.value = makeSession(state)
     gameId.value = newGameId()
+    staged.value = []
     last.value = null
     warnings.value = []
     error.value = ''
@@ -142,9 +146,9 @@ export const useGame = defineStore('game', () => {
   }
 
   /** 跑一輪（一般、重生成、重新判定共用）：建 pending、可中止、存 last / warnings、自動存檔、錯誤訊息 */
-  async function play(input: string, run: (s: Session, cb: TurnCallbacks) => Promise<TurnResult>, replace = false) {
+  async function play(input: string, run: (s: Session, cb: TurnCallbacks) => Promise<TurnResult>, replace = false): Promise<boolean> {
     const s = session.value
-    if (!s || pending.value) return
+    if (!s || pending.value) return false
     error.value = ''
     // 每一輪都用最新的提示詞組（設定畫面改了立刻生效）
     s.prompts = usePrompts().snapshot()
@@ -161,18 +165,62 @@ export const useGame = defineStore('game', () => {
       touch()
       autoSave()
       afterTurn(r)
+      return true
     } catch (e) {
       error.value = controller.signal.aborted ? '已停止，這一輪沒有寫入。' : `這一輪失敗，狀態已還原：${e instanceof Error ? e.message : String(e)}`
       touch()
+      return false
     } finally {
       pending.value = null
       controller = null
     }
   }
 
-  function send(input: string, opts: { commands?: { type: string; params?: Record<string, unknown> }[] } = {}) {
+  async function send(input: string, opts: { commands?: { type: string; params?: Record<string, unknown> }[] } = {}) {
+    // 有排進下一輪的面板指令：介面指令先判定；沒打字時按鈕標籤就是這一輪的行動（不做意圖解析）。成功才清空，失敗保留
+    if (!opts.commands && staged.value.length) {
+      const list = [...staged.value]
+      const shown = input.trim() || list.map((x) => x.label.trim()).filter(Boolean).join(STAGED_JOINER)
+      const ok = await play(shown, (s, cb) => runStaged(s, input, list, cb))
+      if (ok) staged.value = []
+      return ok
+    }
     return play(input, (s, cb) => runTurn(s, input, { ...cb, ...(opts.commands ? { commands: opts.commands } : {}) }))
   }
+
+  // ---- 面板（ADR 0030）：按鈕排進下一輪，不立刻跑 ----
+
+  /** 目前的面板（引擎算好每一節、每一列與按鈕灰掉的理由）；tick 變了就重算。scope 'person' 的 subject 是 'pc' 或人物 id */
+  function panels(scope: 'game' | 'person' = 'game', subject?: string): PanelView[] {
+    void tick.value
+    const s = session.value
+    return s ? availablePanels(s, scope, subject) : []
+  }
+  const toolbarPanels = computed(() => panels('game').filter((p) => p.toolbar))
+
+  /** 灰掉的按鈕被按時顯示的一行（和真的送出被拒絕的一樣，INV-26） */
+  function rejectionOf(button: PanelButtonView): string {
+    const s = session.value
+    return s && button.disabled ? s.kernel.rejectionText(button.command.type, button.disabled) : (button.disabled ?? '')
+  }
+
+  /** 把按鈕排進下一輪；有 ask 時 askValue 是玩家填的值（number 轉數字）。相同指令與參數不重複排；回傳是否新增 */
+  function stage(button: PanelButtonView, askValue?: string): boolean {
+    const params: Record<string, unknown> = { ...button.command.params }
+    let label = button.label
+    if (button.ask) {
+      const text = (askValue ?? '').trim()
+      if (!text) return false
+      params[button.ask.param] = button.ask.kind === 'number' ? Number(text) : text
+      label = `${button.label}：${text}`
+    }
+    const key = JSON.stringify([button.command.type, params])
+    if (staged.value.some((x) => JSON.stringify([x.command.type, x.command.params]) === key)) return false
+    staged.value = [...staged.value, { label, command: { type: button.command.type, params } }]
+    return true
+  }
+  const unstage = (i: number) => void (staged.value = staged.value.filter((_, j) => j !== i))
+  const clearStaged = () => void (staged.value = [])
 
   /** 目前畫面上的地點動作按鈕（引擎給，已排序；灰掉的帶理由） */
   const actions = computed(() => {
@@ -204,11 +252,13 @@ export const useGame = defineStore('game', () => {
 
   /** 重生成：判定不變，只重寫最新一段正文 */
   function regenerate() {
+    clearStaged()
     return play(latestInput(), (s, cb) => regenerateTurn(s, cb), true)
   }
 
   /** 重新判定：回到這一輪開始前，用同樣的輸入整輪重跑 */
   function rejudge() {
+    clearStaged()
     return play(latestInput(), (s, cb) => rejudgeTurn(s, cb), true)
   }
 
@@ -230,6 +280,7 @@ export const useGame = defineStore('game', () => {
     const s = session.value
     if (!s || pending.value) return
     switchVersion(s, versionId)
+    clearStaged()
     last.value = null
     warnings.value = []
     touch()
@@ -399,6 +450,7 @@ export const useGame = defineStore('game', () => {
       const data = JSON.parse(raw) as SaveData
       session.value = makeSession(data.state, data.timeline)
       gameId.value = data.gameId
+      staged.value = []
       last.value = null
       warnings.value = []
       error.value = ''
@@ -451,6 +503,7 @@ export const useGame = defineStore('game', () => {
         gameId.value = prevGid
         return `匯入失敗，目前的遊戲沒有變動。${err}`
       }
+      staged.value = []
       last.value = null
       warnings.value = []
       touch()
@@ -462,6 +515,7 @@ export const useGame = defineStore('game', () => {
 
   function quit() {
     stop()
+    staged.value = []
     session.value = null
     touch()
   }
@@ -503,6 +557,6 @@ export const useGame = defineStore('game', () => {
   return {
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    newGame, send, act, answer, changesOf, undo, regenerate, rejudge, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
+    staged, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, regenerate, rejudge, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })

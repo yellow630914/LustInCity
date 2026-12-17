@@ -2,6 +2,7 @@
 import { computed, ref, watchEffect } from 'vue'
 import Dialog from '../ui/Dialog.vue'
 import GameIcon from '../ui/GameIcon.vue'
+import PanelSections from '../game/PanelSections.vue'
 import { portraitKey, useGallery } from '@/stores/gallery'
 import { useGame } from '@/stores/game'
 import { useImageSettings } from '@/stores/image'
@@ -58,6 +59,9 @@ const aliases = computed(() => {
   return game.personAliases(sel.value)
 })
 const records = computed(() => (st.value?.records ?? []).filter((r) => r.characters.some((c) => c.id === sel.value)).slice(-6).reverse())
+
+// 模組的人物頁（ADR 0030，scope person）：接在既有內容之後，每個面板一個小標題
+const personPanels = computed(() => game.panels('person', sel.value))
 
 const key = computed(() => portraitKey(game.gameId, sel.value))
 watchEffect(() => void gallery.load(key.value))
@@ -125,6 +129,10 @@ function upload() {
             <h4>最近的交集</h4>
             <ul class="notes small"><li v-for="r in records" :key="r.id">第 {{ r.turn }} 輪：{{ r.narrativeLine || r.text }}</li></ul>
           </template>
+          <section v-for="p in personPanels" :key="p.id" class="ppanel" data-testid="person-panel" :data-id="p.id">
+            <h4>{{ p.title }}</h4>
+            <PanelSections :sections="p.sections" />
+          </section>
         </div>
       </div>
       <p v-else class="muted">這個人還沒有資料。</p>
