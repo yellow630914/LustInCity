@@ -189,7 +189,8 @@ describe('Kernel：給 AI 與介面的內容', () => {
     const { session } = testSession({}, [energyModule])
     const ctx = moduleCtx(session)
     // 只比對測試模組的面板：世界包有沒有曆法（行事曆面板）不影響這個測試
-    expect(session.kernel.status(ctx).find((g) => g.id === 'energy')).toEqual({ id: 'energy', title: '身體', items: [{ label: '精力', kind: 'meter', value: 80, max: 100 }] })
+    // 沒有指定分頁的群組放在預設分頁（ADR 0035）
+    expect(session.kernel.status(ctx).find((g) => g.id === 'energy')).toEqual({ id: 'energy', title: '身體', tab: 'other', items: [{ label: '精力', kind: 'meter', value: 80, max: 100 }] })
     expect(ctx.query('test.energy.current')).toBe(80)
     expect(ctx.query('nope.x')).toBeUndefined()
   })

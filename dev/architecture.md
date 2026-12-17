@@ -153,10 +153,15 @@ export const bodyModule: GameModule<BodyState> = {
   ticks: [{ id: 'body.expire', interval: 'on_time_advance', run(ctx, span, out) { /* 到期的狀態標籤 */ } }],
   prompt: [{ id: 'body.state', title: '身體', placement: 'state', render: (ctx) => `精力 62/100（尚可）｜壓力 45（緊繃）` }],
   extraction: [{ id: 'body', text: '主角明顯變累或恢復精神時，用 modify_stamina 記下' }],
-  // 狀態欄：note 是數值條旁的檔位字；panel 是點群組標題打開的面板；collapsed 預設摺疊
-  status: [{ id: 'body', title: '身體', icon: 'heart', render: (ctx) => [{ label: '精力', kind: 'meter', value: 62, max: 100, note: '尚可' }] }],
-  // 面板（ADR 0030）：人物對話框裡主角的一頁；按鈕只能送開放給介面的指令，灰掉的理由由引擎試算
-  panels: [{ id: 'body.person', title: '身體與經歷', scope: 'person', when: (ctx, subject) => subject === 'pc', render: (ctx) => [/* 節與列 */] }],
+  // 分頁（ADR 0035）：依類別，不依模組；用到的分頁自己宣告（同 id 以先載入的為準）
+  tabs: [{ id: 'condition', title: '角色狀態', icon: 'heart', order: 10 }, { id: 'history', title: '經歷', icon: 'hourglass', order: 40 }],
+  // 狀態欄：note 是數值條旁的檔位字；panel 是點群組標題打開的面板；collapsed 預設摺疊；tab 是放在哪一頁
+  status: [{ id: 'body', title: '身體', icon: 'heart', tab: 'condition', render: (ctx) => [{ label: '精力', kind: 'meter', value: 62, max: 100, note: '尚可' }] }],
+  // 面板（ADR 0030）：人物對話框裡主角的一頁；按鈕只能送開放給介面的指令，灰掉的理由由引擎試算。一個面板只在一頁，要分頁就拆
+  panels: [
+    { id: 'body.person', title: '身體', scope: 'person', tab: 'condition', when: (ctx, subject) => subject === 'pc', render: (ctx) => [/* 狀態標籤 */] },
+    { id: 'body.experiences', title: '經歷', scope: 'person', tab: 'history', when: (ctx, subject) => subject === 'pc', render: (ctx) => [/* 經歷時間軸 */] },
+  ],
   // 貢獻點（ADR 0030）：外觀由衣櫃收集；這裡只照形狀 { text } 回傳，不 import 衣櫃
   contributes: { appearance: (ctx) => ({ text: '宿醉：眼睛浮腫' }) },
   queries: { stamina: (ctx) => ({ value: ctx.slice<BodyState>(BODY_ID)?.stamina, max: 100 }) },
@@ -196,6 +201,7 @@ export const bodyModule: GameModule<BodyState> = {
 17. **世界包的模組資料**（ADR 0030）：題材模組的資料表（物品目錄、衣櫃部位、生活檔次、狀態標籤範本……）放在世界包的 `modules.<模組 id>`，開局的值（開局的錢、衣服、關係）放在 `start.modules.<模組 id>`；模組從 `ctx.world.modules?.[id]`、`initState(world)` 的 `world.start?.modules?.[id]` 讀，格式自己定、自己解析（框架只確認值是 JSON 物件）。資料缺的欄位用模組的預設，**預設不寫世界觀名詞**（第 8 點）；讀進來的值做結構檢查與夾值（不信任資料）。`checkData(world)` 回傳資料的問題（給人看的句子），`Kernel.dataProblems(world)` 收集（冒煙測試要求每一套世界觀都是空的）。`World` 載入後不變，可以用 `WeakMap<World, 解析好的資料>` 快取。模組的測試自己帶資料（`testSession(..., { world: (w) => ({ ...w, modules: {...}, start: { ...w.start, modules: {...} } }) })`），不依賴魔都迷途的資料。合併規則見 §24。
 18. **貢獻點**（ADR 0030）：一件事由好幾個不認識彼此的模組一起決定時（外觀、精力恢復、籌碼、人物檔案的一行、物品的附註），**收集者**定義點的名稱、參數與值的形狀（寫在自己的檔頭與 §24 的表），用 `ctx.gather(點, ...參數)` 收集（依模組順序、丟掉 null / undefined）；**貢獻者**寫 `contributes: { 點: (ctx, ...參數) => 值 }`，照形狀回傳，不 import 收集者的型別。貢獻是唯讀的（不能擲骰、送後續指令、進出場景）。收集者對形狀不對的值要容忍（略過，不丟錯）。依賴因此反過來：之後的模組（住處、秘密、妝容、塞壬）只要寫 `contributes`，不用回頭改收集者。模組之間要「現在算一個值」用貢獻點；要「別的模組的狀態」用 `ctx.query`；要「發生了什麼之後做什麼」用訂閱。
 19. **面板**（ADR 0030）：模組自己的畫面（帳務、衣櫃、關係頁、經歷時間軸；之後的手機 App）寫 `panels: [{ id, title, icon?, order?, scope?, toolbar?, when?, render }]`，`render` 回傳分節、列（文字、數值條、標籤、淡色、強調）與按鈕；介面用一個通用元件畫，不為模組寫元件。`scope: 'person'` 是人物對話框裡的一頁（`subject` 是 `'pc'` 或人物 id）。按鈕只能送開放給介面的指令（否則 `Kernel.panels` 丟 `KernelError`）；規則寫在指令（`validate`、`plausibility`），灰掉的理由由引擎試算（和地點動作同一個，INV-26、INV-44）；要先問玩家一個值的按鈕寫 `ask`（不試算）。**按鈕不立刻跑一輪，排進下一輪**（`runStaged`；介面的小標籤，可以取消）。狀態欄的群組可以寫 `panel`（點標題打開，要是 game 的面板）、`collapsed`（預設摺疊），數值條可以寫 `note`（檔位字）。範例：`engine/src/testing/fixtures.ts` 的 `panelFixture`。
+20. **分頁**（ADR 0035）：狀態欄群組與面板（game、person）寫 `tab: '分頁 id'`，放在哪一頁由「類別」決定（錢、身體、衣著、經歷……），不是由模組決定；用到的分頁在 `tabs: [{ id, title, icon?, order? }]` 自己宣告一份（別的模組也宣告同一個 id 時以先載入的為準；沒有模組宣告的分頁，建立 kernel 時 `KernelError`）。分頁 id 用類別的英文小寫，不用模組 id。沒寫 `tab` 的放預設分頁（`DEFAULT_TAB_ID`，「其他」）。一個面板只在一頁，內容要分在兩頁就拆成兩個面板（例：`body.person` 與 `body.experiences`）。世界包的 `tabs` 可以改名、改順序、加分頁、改放（§24）。介面用 `statusTabs`、`personTabs`（`pipeline/panels.ts`）畫，不寫死分頁或模組 id。
 
 ## 5. 換一套世界觀
 
@@ -663,6 +669,44 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `stagedSection`、`STAGED_TITLE`、`intentPrompt(…, staged)`、`parseIntent(…, staged)` | `pipeline/intent.ts` | 意圖解析的狀態區多一段「玩家這一輪已經用介面做的事」：每件一行「- 〈標籤〉」＋「這些已經排好、會先執行；不要再為這些事產生指令。」回答確認卡的（`answer`）不列。放在狀態區（快取斷點之後，ADR 0034 的前段不變） |
 | `StatusItem.note`、`StatusGroup.panel`、`StatusGroup.collapsed`、`StatusGroupView` | `kernel/types.ts` | `Kernel.status` 有值才寫；`panel` 要是已載入的 game 面板（建立 kernel 時檢查） |
 | `panelFixture`（`ALL_FIXTURE_MODULES`） | `testing/fixtures.ts` | 測試用：硬幣、筆記；遊戲面板（工具列、數值條、灰掉的按鈕、`ask`、收起的節）、人物頁、狀態欄（`panel`、`collapsed`、`note`） |
+
+### 分頁（ADR 0035，使用者 2026-12-17）
+
+狀態欄與面板依「類別」分頁（使用者：「經濟面板類的放一區、角色狀態類的放一區、衣著類的放一區、性經歷/服務經歷的放一區……用頁籤分開」）。分頁的名稱、順序、誰放哪一頁都由引擎給：模組宣告、世界包覆蓋；介面照著畫，不寫死分頁或模組 id。
+
+```
+模組的 tabs（宣告：id、title、icon?、order?；同 id 以先載入的為準；kernel 內建模組宣告預設分頁 other「其他」order 1000）
+   ＋ 世界包的 tabs.defs（同 id 逐欄覆蓋、新的接在後面）              ──Kernel.tabs(world)──→ TabView[]（依 order，同 order 照宣告順序）
+StatusGroup.tab / PanelDef.tab（要有模組宣告，建立 kernel 時檢查；省略 → other）
+   ＋ 世界包的 tabs.assign[群組或面板 id]（指到認得的分頁才算）        ──Kernel.status / Kernel.panels──→ 每一項的 tab（一定有）
+pipeline：statusTabs(s) → [{ tab, groups, panels（game）, person（主角的人物頁面板）}]；personTabs(s, subject) → [{ tab, panels }]；沒有內容的分頁不列
+```
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `TabDef`、`TabLayout`、`WorldPack.tabs`、`World.tabs` | `world/types.ts`（`kernel/index.ts` 轉出型別） | `TabLayout { defs?: TabDef[]; assign?: Record<群組或面板 id, 分頁 id> }`；`World.tabs` 載入後一定有（`{ defs: [], assign: {} }`），型別保留可選 |
+| `sanitizeWorldPack` 的 `tabs`、`mergeTabLayouts` | `world/pack.ts` | 清理：定義要有非空白的 id 與 title（icon 是字串、order 是有限數字才留；同一包裡同 id 逐欄合併）、指定的值要是非空白字串，不合格的丟掉並記問題（`where`：`tabs`、`tabs.defs`、`tabs.defs[i]`、`tabs.assign`、`tabs.assign.<鍵>`）。合併：所有包依序，defs 依 id 逐欄覆蓋（位置照第一次出現）、assign 逐鍵取代；不改輸入 |
+| `GameModule.tabs`、`StatusGroup.tab`、`PanelDef.tab`；`StatusGroupView.tab`、`PanelView.tab`、`TabView` | `kernel/types.ts` | 群組與面板指到沒有模組宣告的分頁、分頁沒有 id 或名稱 → `KernelError`（寫錯程式）。view 的 `tab` 已經套用世界包的改放 |
+| `DEFAULT_TAB_ID`（`'other'`）、`Kernel.tabs(world)` | `kernel/kernel.ts`（`kernel/index.ts`、`index.ts` 匯出） | 預設分頁由內建模組宣告（「其他」、`icon: 'more'`、order 1000），世界包可以改名、改順序。`Kernel.tabs` 回傳複本，不論有沒有內容都列 |
+| 內建模組的 `checkData` | `kernel/kernel.ts` | 世界包的 `tabs.assign` 指到不存在的分頁（不改，照模組的）、改放的群組或面板沒有載入 → `Kernel.dataProblems` 的問題（module `kernel`） |
+| `statusTabs`、`personTabs`、`StatusTab`、`PersonTab` | `pipeline/panels.ts`（`index.ts` 匯出） | 給介面的入口；只讀。主角的人物頁面板（`availablePanels(s, 'person', 'pc')`）也列在狀態欄的分頁（`person`），經歷時間軸因此在「經歷」頁 |
+| `panelFixture` 的分頁 | `testing/fixtures.ts` | 「測試」（`test`，order 900）：遊戲面板與狀態欄群組；人物頁面板沒有指定（預設分頁） |
+
+M3 的分類：
+
+| 分頁 id | 名稱 | 宣告者（order、icon） | 狀態欄群組 | 遊戲面板 | 人物頁面板 |
+|---|---|---|---|---|---|
+| `condition` | 角色狀態 | body（10、heart） | `body` | — | `body.person`（主角的狀態標籤） |
+| `money` | 經濟 | economy（20、wallet） | `economy` | `economy.finance` | — |
+| `clothing` | 衣著 | wardrobe（30、shirt） | `wardrobe` | `wardrobe.closet` | — |
+| `items` | 物品 | inventory（35、backpack） | — | `inventory.items` | — |
+| `history` | 經歷 | body（40、hourglass） | — | — | `body.experiences`（主角的經歷時間軸；之後的性經歷、服務紀錄也放這頁） |
+| `social` | 人際 | relations（50、users） | `relations` | — | `relations.person`（人物的關係） |
+| `other` | 其他 | kernel（1000、more） | `scene`、`calendar`、沒有指定的 | 沒有指定的 | 沒有指定的 |
+
+- 物品自己一頁（決定與理由見 ADR 0035 §4）；世界要和衣櫃放一起時，世界包寫 `"tabs": { "assign": { "inventory.items": "clothing" } }`。
+- `body.person` 拆成兩個面板：`body.person`（「身體」：狀態一節）與 `body.experiences`（「經歷」：經歷一節）。03 §6「經歷不顯示在主狀態欄，於角色頁面以時間軸呈現」：時間軸仍是人物頁的面板，分頁之後放在自己的「經歷」頁，不和精力、壓力擠在一起。
+- 不變式：INV-52。測試：`tests/M3-tabs.test.ts`。
 
 ### 萃取記錄引起的後續指令
 

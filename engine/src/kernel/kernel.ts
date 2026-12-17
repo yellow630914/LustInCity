@@ -34,6 +34,8 @@
 // - 世界資料的檢查：GameModule.checkData → Kernel.dataProblems。
 // - 貢獻點：GameModule.contributes，ModuleContext.gather 依模組順序收集（唯讀）。kernel 不認得任何一個點。
 // - 面板：GameModule.panels，Kernel.panels 算好每個按鈕灰掉的理由（和地點動作同一個試算，INV-26）；狀態欄的群組可以指向面板。
+// - 分頁（ADR 0035）：GameModule.tabs 宣告、StatusGroup.tab / PanelDef.tab 指定；世界包的 tabs 改名、改順序、加分頁、改放。
+//   Kernel.tabs 給分頁清單，Kernel.status / Kernel.panels 的每一項帶 tab；沒有指定的放 DEFAULT_TAB_ID（內建模組宣告）。
 // - 萃取記錄引起的後續指令也是記錄：連鎖的起點是萃取時，後續指令略過合理性（只做結構檢查）。
 
 import type { GameState } from '../core/state'
@@ -43,7 +45,7 @@ import type { ActiveScene, Command, CommandSource, ConfirmationRequest, GameEven
 import { MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE } from '../core/types'
 import type { TaskId } from '../prompts/types'
 import { formatDuration, periodIndex } from '../world/calendar'
-import type { LocationDef, World } from '../world/types'
+import type { LocationDef, TabDef, World } from '../world/types'
 import { entityRegistry } from './entities'
 import { savepoint } from './savepoint'
 import type {
@@ -76,6 +78,7 @@ import type {
   KernelServices,
   StatusGroup,
   StatusGroupView,
+  TabView,
   TickHandler,
   TimeSpan,
   ValidationRule,
@@ -94,6 +97,27 @@ export const SUBSCRIPTION_DEPTH_MAX = 4
 
 /** 一般正文的名稱（沒有在任何場景模式裡） */
 export const NARRATIVE_LABEL = '一般正文'
+
+/**
+ * 預設分頁（ADR 0035）：沒有指定分頁的狀態欄群組與面板放這裡。kernel 的內建模組宣告它（「其他」、排最後）；
+ * 世界包的 tabs.defs 可以改名、改順序（例：{ "id": "other", "title": "一般", "order": 0 }）
+ */
+export const DEFAULT_TAB_ID = 'other'
+const DEFAULT_TAB: TabDef = { id: DEFAULT_TAB_ID, title: '其他', icon: 'more', order: 1000 }
+/** 分頁沒有寫 order 時 */
+const TAB_ORDER = 100
+
+/** 合好的分頁（模組宣告的＋世界包的）：清單、認得的 id、有效的改放（指到認得的分頁的） */
+interface TabLayoutResolved {
+  tabs: TabView[]
+  known: Set<string>
+  assign: Record<string, string>
+}
+
+const isTabDef = (d: unknown): d is TabDef => {
+  const x = d as TabDef | null
+  return !!x && typeof x === 'object' && typeof x.id === 'string' && x.id.trim() !== '' && typeof x.title === 'string' && x.title.trim() !== ''
+}
 
 /** kernel 內建、任何場景模式中都可以用的指令 */
 const ALWAYS_COMMANDS = new Set(['answer', 'undo', 'end_scene'])
@@ -223,6 +247,8 @@ export class Kernel {
   private contribs = new Map<string, { module: string; fn: ContributionFn }[]>()
   /** 面板（ADR 0030），依登記順序 */
   private panelDefs: { module: string; def: PanelDef }[] = []
+  /** 分頁（ADR 0035）：模組宣告的，依載入順序；同 id 以先宣告的為準 */
+  private tabDefs: TabDef[] = []
   private cause: Cause | null = null
   /** 現在在做什麼（ADR 0005、0012、0014） */
   private phase: Phase = 'read'
@@ -294,6 +320,10 @@ export class Kernel {
         if (prev) throw new KernelError(`面板「${def.id}」同時屬於「${prev.module}」與「${m.id}」`)
         this.panelDefs.push({ module: m.id, def })
       }
+      for (const def of m.tabs ?? []) {
+        if (!isTabDef(def)) throw new KernelError(`模組「${m.id}」宣告的分頁要有 id 與名稱`)
+        if (!this.tabDefs.some((t) => t.id === def.id)) this.tabDefs.push({ ...def })
+      }
       this.hints.push(...(m.extraction ?? []))
       this.groups.push(...(m.status ?? []))
       for (const k of m.entities ?? []) {
@@ -318,6 +348,14 @@ export class Kernel {
       const p = this.panelDefs.find((x) => x.def.id === g.panel)
       if (!p) throw new KernelError(`狀態欄「${g.id}」打開的面板「${g.panel}」沒有載入`)
       if ((p.def.scope ?? 'game') !== 'game') throw new KernelError(`狀態欄「${g.id}」打開的面板「${g.panel}」不是遊戲的面板`)
+    }
+    // 群組與面板指定的分頁要有模組宣告（ADR 0035）
+    const declared = new Set(this.tabDefs.map((t) => t.id))
+    for (const g of this.groups) {
+      if (g.tab !== undefined && !declared.has(g.tab)) throw new KernelError(`狀態欄「${g.id}」的分頁「${g.tab}」沒有模組宣告（GameModule.tabs）`)
+    }
+    for (const { module, def } of this.panelDefs) {
+      if (def.tab !== undefined && !declared.has(def.tab)) throw new KernelError(`面板「${def.id}」（${module}）的分頁「${def.tab}」沒有模組宣告（GameModule.tabs）`)
     }
   }
 
@@ -915,6 +953,7 @@ export class Kernel {
    * 沒有 ask 的用和地點動作同一個試算（dryRun）填 disabled（INV-26）；有 ask 的不試算（參數還沒有）
    */
   panels(ctx: ModuleContext, scope: 'game' | 'person' = 'game', subject?: string): PanelView[] {
+    const layout = this.tabLayout(ctx.world)
     return this.scoped('read', () => {
       const out: PanelView[] = []
       for (const { module, def } of this.panelDefs) {
@@ -931,6 +970,7 @@ export class Kernel {
           order: def.order ?? 100,
           scope,
           toolbar: scope === 'game' && !!def.toolbar,
+          tab: this.tabIn(layout, def.id, def.tab),
           sections: sections.map((sec): PanelSectionView => {
             const { rows, ...rest } = sec
             return { ...structuredClone(rest), rows: rows.map((row) => this.panelRow(ctx, def.id, module, row)) }
@@ -1193,15 +1233,71 @@ export class Kernel {
     return this.scoped('read', fn)
   }
 
-  /** 狀態欄（03 章）：render 回傳空的群組不列；panel、collapsed 有值才寫（ADR 0030）。只讀 */
+  /** 狀態欄（03 章）：render 回傳空的群組不列；panel、collapsed 有值才寫（ADR 0030）；tab 一定有（ADR 0035）。只讀 */
   status(ctx: ModuleContext): StatusGroupView[] {
+    const layout = this.tabLayout(ctx.world)
     const out: StatusGroupView[] = []
     for (const g of this.groups) {
       const items = this.scoped('read', () => g.render(ctx))
       if (items && items.length)
-        out.push({ id: g.id, title: g.title, ...(g.icon ? { icon: g.icon } : {}), ...(g.panel ? { panel: g.panel } : {}), ...(g.collapsed ? { collapsed: true } : {}), items })
+        out.push({
+          id: g.id,
+          title: g.title,
+          tab: this.tabIn(layout, g.id, g.tab),
+          ...(g.icon ? { icon: g.icon } : {}),
+          ...(g.panel ? { panel: g.panel } : {}),
+          ...(g.collapsed ? { collapsed: true } : {}),
+          items,
+        })
     }
     return out
+  }
+
+  // ---- 分頁（ADR 0035） ----
+
+  /**
+   * 分頁清單：模組宣告的（依載入順序，同 id 以先宣告的為準；內建模組宣告預設分頁）加上世界包的 tabs.defs
+   * （同 id 逐欄覆蓋、新的接在後面），依 order（預設 100）、同 order 照宣告順序。不管有沒有內容都列；
+   * 哪些頁有內容看 Kernel.status / Kernel.panels 每一項的 tab（pipeline 的 statusTabs、personTabs 整理好）。回傳複本
+   */
+  tabs(world: World): TabView[] {
+    return this.tabLayout(world).tabs.map((t) => ({ ...t }))
+  }
+
+  /** 世界包 tabs 的問題（內建模組的 checkData）：改放指到不存在的分頁、改放的群組或面板沒有載入 */
+  private tabProblems(world: World): string[] {
+    const layout = this.tabLayout(world)
+    const ids = new Set([...this.groups.map((g) => g.id), ...this.panelDefs.map((p) => p.def.id)])
+    const out: string[] = []
+    for (const [key, tab] of Object.entries(world.tabs?.assign ?? {})) {
+      if (!ids.has(key)) out.push(`分頁的指定：沒有「${key}」這個狀態欄群組或面板`)
+      if (typeof tab !== 'string' || !layout.known.has(tab)) out.push(`分頁的指定：「${key}」要放的分頁「${String(tab)}」不存在`)
+    }
+    return out
+  }
+
+  private tabLayout(world: World): TabLayoutResolved {
+    const defs = this.tabDefs.map((d) => ({ ...d }))
+    // 世界包的（World 字面值可能沒經過清理：不合格的略過）
+    for (const d of world.tabs?.defs ?? []) {
+      if (!isTabDef(d)) continue
+      const at = defs.findIndex((x) => x.id === d.id)
+      if (at >= 0) defs[at] = { ...defs[at]!, ...d }
+      else defs.push({ ...d })
+    }
+    // sort 是穩定的：同 order 照宣告順序
+    const tabs = defs
+      .map((d): TabView => ({ id: d.id, title: d.title, ...(d.icon ? { icon: d.icon } : {}), order: typeof d.order === 'number' && Number.isFinite(d.order) ? d.order : TAB_ORDER }))
+      .sort((a, b) => a.order - b.order)
+    const known = new Set(tabs.map((t) => t.id))
+    const assign: Record<string, string> = {}
+    for (const [key, tab] of Object.entries(world.tabs?.assign ?? {})) if (typeof tab === 'string' && known.has(tab)) assign[key] = tab
+    return { tabs, known, assign }
+  }
+
+  /** 一個群組或面板放在哪一頁：世界包的改放（指到認得的分頁時）→ 自己指定的 → 預設分頁 */
+  private tabIn(layout: TabLayoutResolved, id: string, own: string | undefined): string {
+    return (Object.hasOwn(layout.assign, id) ? layout.assign[id] : undefined) ?? own ?? DEFAULT_TAB_ID
   }
 
   // ---- 內建模組 ----
@@ -1218,6 +1314,9 @@ export class Kernel {
       name: '核心機制',
       tier: 'core',
       chapter: '01 章 §3.4、§3.6、§4.4、§7',
+      // 預設分頁與世界包分頁設定的檢查（ADR 0035）
+      tabs: [DEFAULT_TAB],
+      checkData: (world) => k.tabProblems(world),
       events: {
         confirmation_requested: {
           reduce: (state, e) => void state.pending.push(structuredClone(requestOf(e))),

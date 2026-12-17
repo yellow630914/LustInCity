@@ -13,7 +13,7 @@ import type { GameState } from '../core/state'
 import type { Rng } from '../core/rng'
 import type { ActiveScene, Command, CommandSource, ConfirmationRequest, GameEvent, GameTime } from '../core/types'
 import type { TaskId } from '../prompts/types'
-import type { LocationDef, World } from '../world/types'
+import type { LocationDef, TabDef, World } from '../world/types'
 
 export type ModuleTier = 'core' | 'common' | 'world'
 
@@ -487,14 +487,21 @@ export interface StatusGroup {
   panel?: string
   /** 預設摺疊（03 章 §7「▸ 人際」；03 章 §2 collapsedByDefault）。玩家展開後的狀態由介面記 */
   collapsed?: boolean
+  /**
+   * 放在哪一個分頁（ADR 0035）：分頁 id，要是某個載入的模組在 GameModule.tabs 宣告過的（建立 kernel 時檢查）。
+   * 省略時放在預設分頁（DEFAULT_TAB_ID）；世界包的 tabs.assign 可以改放
+   */
+  tab?: string
   /** 回傳 null 或空陣列時不顯示 */
   render(ctx: ModuleContext): StatusItem[] | null
 }
 
-/** Kernel.status 給介面的一組（panel、collapsed 有值才寫） */
+/** Kernel.status 給介面的一組（panel、collapsed 有值才寫；tab 一定有） */
 export interface StatusGroupView {
   id: string
   title: string
+  /** 放在哪一個分頁（已經套用世界包的 tabs.assign；沒有指定時 DEFAULT_TAB_ID）；分頁的名稱與順序看 Kernel.tabs */
+  tab: string
   icon?: string
   panel?: string
   collapsed?: boolean
@@ -585,6 +592,11 @@ export interface PanelDef {
   scope?: 'game' | 'person'
   /** game 面板：在介面的工具列放一個入口 */
   toolbar?: boolean
+  /**
+   * 放在哪一個分頁（ADR 0035；和 StatusGroup.tab 同一套）。一個面板只在一頁；內容要分在兩頁就拆成兩個面板。
+   * person 面板也有分頁（人物對話框依分頁排；主角的人物頁面板也列在狀態欄的分頁裡，pipeline 的 statusTabs）
+   */
+  tab?: string
   /** 顯示條件（唯讀）；省略時一律顯示 */
   when?(ctx: ModuleContext, subject?: string): boolean
   /** 內容（唯讀：不能擲骰、送後續指令、進出場景）；回傳 null 或空陣列時不顯示 */
@@ -623,7 +635,19 @@ export interface PanelView {
   order: number
   scope: 'game' | 'person'
   toolbar: boolean
+  /** 放在哪一個分頁（已經套用世界包的 tabs.assign；沒有指定時 DEFAULT_TAB_ID） */
+  tab: string
   sections: PanelSectionView[]
+}
+
+// ---- 分頁（ADR 0035） ----
+
+/** 介面拿到的一個分頁（Kernel.tabs）：模組宣告的與世界包的合在一起，order 已經補上預設 */
+export interface TabView {
+  id: string
+  title: string
+  icon?: string
+  order: number
 }
 
 // ---- 事件 ----
@@ -838,6 +862,12 @@ export interface GameModule<S = unknown> {
   contributes?: Record<string, ContributionFn>
   /** 模組自己的畫面（ADR 0030）；面板 id 全遊戲唯一 */
   panels?: PanelDef[]
+  /**
+   * 這個模組用到的分頁（ADR 0035）：StatusGroup.tab、PanelDef.tab 指到的分頁要有模組宣告。依「類別」命名，不依模組；
+   * 好幾個模組可以宣告同一個 id（例：之後的服務紀錄也放「經歷」），名稱、圖示、順序以先載入的為準——用到的分頁自己宣告一份，
+   * 別的模組沒載入時才不會缺。世界包的 tabs.defs 可以逐欄覆蓋（改名、改圖示、改順序）
+   */
+  tabs?: TabDef[]
 }
 
 /** 一套世界觀：內建的世界包資料 + 要載入的題材模組與世界觀模組（核心模組一律載入）。 */

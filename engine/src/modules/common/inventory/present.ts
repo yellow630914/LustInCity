@@ -1,6 +1,6 @@
 // inventory 給 AI 與玩家看的內容：L3 實體 item 的名單、prompt 片段、萃取提示、面板。都是唯讀的。
 
-import type { EntityKind, EntityRef, ExtractionHint, ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment } from '../../../kernel'
+import type { EntityKind, EntityRef, ExtractionHint, ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment, TabDef } from '../../../kernel'
 import { componentsOf, containerAccessible, containerName, itemAccessible, qtyText, statusOf, stateOf, tagsOf } from './access'
 import { dataOf } from './data'
 import { CARRIED } from './types'
@@ -95,12 +95,19 @@ export const inventoryExtraction: ExtractionHint[] = [
 /** 「放進〈容器〉」按鈕最多幾個 */
 const MOVE_BUTTONS = 3
 
+/**
+ * 分頁（ADR 0035）：物品面板自己一頁「物品」。隨身的東西、容器、消耗品不只是衣物；要和衣櫃放一起的世界，
+ * 在世界包寫 tabs.assign：{ "inventory.items": "clothing" }
+ */
+export const inventoryTabs: TabDef[] = [{ id: 'items', title: '物品', icon: 'backpack', order: 35 }]
+
 export const inventoryPanel: PanelDef = {
   id: 'inventory.items',
   title: '物品',
   icon: 'backpack',
   toolbar: true,
   order: 40,
+  tab: 'items',
   render(ctx) {
     const st = stateOf(ctx)
     const here = st.containers.filter((c) => c.id !== CARRIED && containerAccessible(ctx, c.id))

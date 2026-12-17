@@ -967,12 +967,16 @@ export const economyModule: GameModule<EconomyState> = {
     },
   ],
 
+  // 分頁（ADR 0035）：狀態欄群組與帳務面板都在「經濟」
+  tabs: [{ id: 'money', title: '經濟', icon: 'wallet', order: 20 }],
+
   status: [
     {
       id: ECONOMY_ID,
       title: '經濟',
       icon: 'wallet',
       order: 20,
+      tab: 'money',
       panel: 'economy.finance',
       render(ctx) {
         const st = stateOf(ctx)
@@ -993,6 +997,7 @@ export const economyModule: GameModule<EconomyState> = {
       icon: 'wallet',
       toolbar: true,
       order: 20,
+      tab: 'money',
       render: (ctx) => financeSections(ctx),
     },
   ],

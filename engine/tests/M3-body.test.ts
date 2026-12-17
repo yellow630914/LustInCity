@@ -416,20 +416,26 @@ describe('補充：睡覺與狀態', () => {
 })
 
 describe('補充：面板與查詢', () => {
-  it('人物頁面板只在主角（pc）有內容；狀態與經歷各一節', async () => {
+  it('人物頁面板只在主角（pc）有內容；狀態（角色狀態分頁）與經歷（經歷分頁）各一個面板（ADR 0035）', async () => {
     const { s, play } = bodySession({ stamina: 60, stress: 10 })
-    expect(availablePanels(s, 'person', 'roommate_zhou').some((p) => p.id === 'body.person')).toBe(false)
-    let panel = availablePanels(s, 'person', 'pc').find((p) => p.id === 'body.person')!
-    expect(panel.sections.map((x) => x.id)).toEqual(['status', 'experiences'])
+    for (const id of ['body.person', 'body.experiences']) expect(availablePanels(s, 'person', 'roommate_zhou').some((p) => p.id === id)).toBe(false)
+    const pcPanel = (id: string) => availablePanels(s, 'person', 'pc').find((p) => p.id === id)!
+    let panel = pcPanel('body.person')
+    let exp = pcPanel('body.experiences')
+    expect(panel).toMatchObject({ title: '身體', tab: 'condition' })
+    expect(exp).toMatchObject({ title: '經歷', tab: 'history' })
+    expect(panel.sections.map((x) => x.id)).toEqual(['status'])
+    expect(exp.sections.map((x) => x.id)).toEqual(['experiences'])
     expect(panel.sections[0]!.rows[0]).toMatchObject({ text: '沒有特別的狀況', muted: true })
-    expect(panel.sections[1]!.rows[0]).toMatchObject({ text: '還沒有', muted: true })
+    expect(exp.sections[0]!.rows[0]).toMatchObject({ text: '還沒有', muted: true })
     await play([cmd('add_status_tag', { name: '宿醉' }), cmd('record_experience', { key: 'a', context: '第一件事' })])
     await play([cmd('record_experience', { key: 'a', context: '又一件' })])
-    panel = availablePanels(s, 'person', 'pc').find((p) => p.id === 'body.person')!
+    panel = pcPanel('body.person')
+    exp = pcPanel('body.experiences')
     expect(panel.sections[0]!.rows[0]).toMatchObject({ label: '宿醉', text: '頭痛、反胃' })
     expect(panel.sections[0]!.rows[0]!.sub).toContain('還有')
     expect(panel.sections[0]!.rows[0]!.sub).toContain('眼睛浮腫')
-    expect(panel.sections[1]!.rows[0]!.sub).toContain('（共 2 次）')
+    expect(exp.sections[0]!.rows[0]!.sub).toContain('（共 2 次）')
     const g = any(s.kernel.status(moduleCtx(s))).find((x: any) => x.id === 'body')
     expect(g.items[2]).toMatchObject({ label: '狀態', kind: 'tags' })
     expect(g.items[2].tags[0]).toMatch(/^宿醉（\d+h）$/)

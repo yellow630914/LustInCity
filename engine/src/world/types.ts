@@ -148,6 +148,36 @@ export interface WorldMeta {
 export type ModuleData = Record<string, Record<string, unknown>>
 
 /**
+ * 狀態欄與面板的一個分頁（ADR 0035）：依「類別」分頁（例：錢、身體、衣著），不依模組。
+ * 模組以 GameModule.tabs 宣告自己用到的分頁、以 StatusGroup.tab / PanelDef.tab 指定放在哪一頁；
+ * 世界包以 WorldPack.tabs 改名、改順序、加新的分頁，或把某個群組、面板改放到別頁
+ */
+export interface TabDef {
+  /** 分頁 id：整個遊戲一個命名空間，慣例用類別的英文小寫（例：money），不用模組 id */
+  id: string
+  /** 頁籤上的字 */
+  title: string
+  /** 介面 GameIcon 的名稱 */
+  icon?: string
+  /** 小的在前；預設 100 */
+  order?: number
+}
+
+/** 世界包對分頁的設定（ADR 0035）。所有包依序合併：defs 依 id（同 id 逐欄覆蓋、新的接在後面），assign 逐鍵取代 */
+export interface TabLayout {
+  /**
+   * 分頁的定義：同 id 的逐欄覆蓋模組宣告的（有寫的欄位取代：改名、改圖示、改順序；沒寫的照模組的）；新的 id 是新的分頁。
+   * 每一筆都要有 id 與 title（清理時檢查）
+   */
+  defs?: TabDef[]
+  /**
+   * 狀態欄群組或面板的 id → 分頁 id：改放到別頁（例：{ "inventory.items": "clothing" }）。群組與面板同 id 時兩個一起改。
+   * 指到不存在的分頁時不改（照模組的），Kernel.dataProblems 回報
+   */
+  assign?: Record<string, string>
+}
+
+/**
  * base：完整的世界（有世界概述、地點與開局），疊加時取代前面的 meta / setting / start；
  * addon：擴充包（例如匯入的世界書），只增加或覆蓋條目、地點與角色。
  */
@@ -180,6 +210,8 @@ export interface WorldPack {
    * 加購包可以補物品目錄、服裝規範。開局的模組初始值在 start.modules（跟著 start 取 base 包的）
    */
   modules?: ModuleData
+  /** 狀態欄與面板的分頁（ADR 0035）：改名、改順序、加分頁、改放；所有包依序合併 */
+  tabs?: TabLayout
 }
 
 /** 合併後、管線實際使用的世界。 */
@@ -202,4 +234,9 @@ export interface World {
    * 資料缺的欄位用模組的預設（預設不寫世界觀名詞）。載入後不變，模組可以用 WeakMap<World, 解析好的資料> 快取
    */
   modules?: ModuleData
+  /**
+   * 所有包合併後的分頁設定（ADR 0035）；loadWorld / mergePacks 一定會填（沒有時 { defs: [], assign: {} }）。
+   * 型別保留可選（舊的 World 字面值）。kernel 讀它（Kernel.tabs、Kernel.status、Kernel.panels）
+   */
+  tabs?: TabLayout
 }

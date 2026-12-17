@@ -28,7 +28,7 @@ import { containerAccessible, componentsOf, itemAccessible, marksOf, resolveItem
 import { inventoryCommands } from './commands'
 import { CARRIED_NAME, defOf, inventoryDataProblems, startOf } from './data'
 import { inventoryEvents } from './events'
-import { inventoryExtraction, inventoryPanel, inventoryPrompt, itemKind } from './present'
+import { inventoryExtraction, inventoryPanel, inventoryPrompt, inventoryTabs, itemKind } from './present'
 import { CARRIED, INVENTORY_ID } from './types'
 import type { Container, InventoryState, ItemInstance } from './types'
 
@@ -105,6 +105,7 @@ export const inventoryModule: GameModule<InventoryState> = {
   ],
   prompt: inventoryPrompt,
   extraction: inventoryExtraction,
+  tabs: inventoryTabs,
   panels: [inventoryPanel],
   queries: {
     items: (ctx) => clone(stateOf(ctx).items),

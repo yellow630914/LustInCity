@@ -55,6 +55,7 @@
 | INV-49 | 外觀不存進狀態，每次由穿著、物品標記（inventory）、凌亂、額外服飾與貢獻點 `appearance` 衍生：`WardrobeState` 只有 `worn`、`extras`、`presets`（與有凌亂時的 `disarray`），沒有任何外觀欄位或外觀事件；物品標記或貢獻者的內容改變時，外觀跟著變而衣櫃的狀態不動；重播與存讀檔算出同樣的外觀；`wardrobe.appearance` 回傳複本；貢獻點的值形狀不對（不是物件、沒有文字）時略過，不丟錯 | 05 §5.1 | tests/M3-wardrobe.test.ts（INV-49） |
 | INV-50 | 會改變規則判定的物品組件不能由 `create_item` 建立：敘事建立的物品只有 `SAFE_COMPONENTS`（`wearable`、`consumable`、`stackable`、`giftable`、`perishable`），組件由參數 `kind` 決定，AI 在參數裡塞的 `components` 與其他欄位一律忽略；名稱或別名（或 id）符合的目錄物品有 `SAFE_COMPONENTS` 以外的組件（`access`、`evidence`、`fixture`、`device`……，含混合的）時拒絕「〈名稱〉要由對應的系統取得」，狀態不變；介面不能直接建立（L3）。價格、數量沒有故事上的上限（提示詞寫「照正文與主角的處境估」），程式只擋看不懂的數字與溢位 | 05 §2.3；ADR 0031 §12 | tests/M3-inventory.test.ts（INV-50） |
 | INV-51 | 帳單、生活費的結算逐日照時間順序，跨多天的等待和一天一天等的結果相同（餘額、逾期、明細的金額） | ADR 0031 | tests/M3-economy.test.ts（INV-51） |
+| INV-52 | 分頁：`Kernel.status` 的每個群組與 `Kernel.panels` 的每個面板（game、person）都在恰好一頁（`tab` 一定有），而且那一頁在 `Kernel.tabs` 裡；頁由世界包的改放（指到存在的分頁時）→ 模組指定的 → 預設分頁（`DEFAULT_TAB_ID`）決定。模組指定的分頁要有模組宣告（建立 kernel 時檢查）；同 id 的分頁以先載入的模組為準，世界包逐欄覆蓋；世界包指到不存在的分頁或沒有載入的群組、面板時不改，`Kernel.dataProblems` 回報。分頁只是呈現：算分頁只讀、不改狀態，存讀檔後相同；介面依 `statusTabs` / `personTabs` 畫，不寫死分頁或模組 id | 03 §7；使用者 2026-12-17；ADR 0035 | tests/M3-tabs.test.ts |
 
 ## 待實作
 

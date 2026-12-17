@@ -219,12 +219,15 @@ export const relationsModule: GameModule<RelationsState> = {
       text: '人物對主角的好感、信任明顯改變時用 adjust_relation（幅度照參數說明）；對方怎麼看主角有了新的變化時用 set_attitude，寫一句話。',
     },
   ],
+  // 分頁（ADR 0035）：狀態欄群組與人物頁的「關係」都在「人際」
+  tabs: [{ id: 'social', title: '人際', icon: 'users', order: 50 }],
   status: [
     {
       id: 'relations',
       title: '人際',
       icon: 'users',
       order: 40,
+      tab: 'social',
       collapsed: true,
       render(ctx) {
         const rows = Object.entries(stateOf(ctx)).map(([id, r]) => ({ id, r, ...sortKey(ctx, id, r) }))
@@ -241,6 +244,7 @@ export const relationsModule: GameModule<RelationsState> = {
       title: '關係',
       icon: 'users',
       scope: 'person',
+      tab: 'social',
       when: (_ctx, subject) => typeof subject === 'string' && subject !== 'pc',
       render(ctx, subject) {
         if (typeof subject !== 'string' || subject === 'pc') return null

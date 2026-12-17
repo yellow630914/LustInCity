@@ -12,6 +12,9 @@
 //   值 { factor?: number; delta?: number; why: string }——factor 是倍率（≥ 0，全部相乘）、delta 是恢復量的加減（全部相加）、why 是原因。
 //   形狀不對（不是物件、factor 或 delta 不是有限數字、兩個都沒有）的略過，不丟錯。
 // - 貢獻 appearance：{ text: string }，可見而且有 look 的標籤接成一段（沒有時回傳 null）。
+//
+// 分頁（ADR 0035）：狀態欄群組與人物頁的「身體」在「角色狀態」（condition）；經歷時間軸是另一個面板，在「經歷」（history），
+// 之後的性經歷、服務紀錄也放這一頁。
 
 import type { CalendarDef, EventDef, GameModule, GameState, GameTime, MemoryItem, ModuleContext, PanelRow, PanelSection, StatusItem } from '../../../kernel'
 import { dayNumberOf, dayStart, echo, formatDay, formatDuration, isGameTime, MINUTES_PER_DAY, nameKey, parseClock, periodIndex } from '../../../kernel'
@@ -610,12 +613,17 @@ export const bodyModule: GameModule<BodyState> = {
       },
     },
   ],
+  tabs: [
+    { id: 'condition', title: '角色狀態', icon: 'heart', order: 10 },
+    { id: 'history', title: '經歷', icon: 'hourglass', order: 40 },
+  ],
   status: [
     {
       id: 'body',
       title: '身體',
       icon: 'heart',
       order: 10,
+      tab: 'condition',
       render(ctx) {
         const b = bodyOf(ctx)
         const data = dataOf(ctx.world)
@@ -630,21 +638,34 @@ export const bodyModule: GameModule<BodyState> = {
   ],
   panels: [
     {
-      // 人物頁的一頁（subject 是 'pc' 時才有內容）：狀態標籤與經歷時間軸（03 章 §6）
+      // 人物頁的一頁（subject 是 'pc' 時才有內容）：狀態標籤（03 章 §6）
       id: 'body.person',
-      title: '身體與經歷',
+      title: '身體',
       icon: 'heart',
       scope: 'person',
+      tab: 'condition',
       when: (_ctx, subject) => subject === 'pc',
       render(ctx, subject): PanelSection[] | null {
         if (subject !== 'pc') return null
         const b = bodyOf(ctx)
+        return [{ id: 'status', title: '狀態', rows: b.statuses.length ? b.statuses.map((t) => statusRow(t, ctx.state.time)) : [{ id: 'none', text: '沒有特別的狀況', muted: true }] }]
+      },
+    },
+    {
+      // 人物頁的一頁（subject 是 'pc' 時才有內容）：經歷時間軸（03 章 §6）。和狀態分開，才能放在「經歷」分頁（ADR 0035）
+      id: 'body.experiences',
+      title: '經歷',
+      icon: 'hourglass',
+      scope: 'person',
+      tab: 'history',
+      when: (_ctx, subject) => subject === 'pc',
+      render(ctx, subject): PanelSection[] | null {
+        if (subject !== 'pc') return null
         const cal = ctx.world.calendar
-        const exps = b.experiences.map((x, i) => ({ x, i })).sort((p, q) => p.x.first - q.x.first || p.i - q.i)
-        return [
-          { id: 'status', title: '狀態', rows: b.statuses.length ? b.statuses.map((t) => statusRow(t, ctx.state.time)) : [{ id: 'none', text: '沒有特別的狀況', muted: true }] },
-          { id: 'experiences', title: '經歷', rows: exps.length ? exps.map(({ x, i }) => expRow(x, i, cal)) : [{ id: 'none', text: '還沒有', muted: true }] },
-        ]
+        const exps = bodyOf(ctx)
+          .experiences.map((x, i) => ({ x, i }))
+          .sort((p, q) => p.x.first - q.x.first || p.i - q.i)
+        return [{ id: 'experiences', title: '經歷', rows: exps.length ? exps.map(({ x, i }) => expRow(x, i, cal)) : [{ id: 'none', text: '還沒有', muted: true }] }]
       },
     },
   ],

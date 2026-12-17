@@ -17,6 +17,8 @@ import {
   type LoreCategory,
   type LoreEntry,
   type ModuleData,
+  type TabDef,
+  type TabLayout,
   type World,
   type WorldPack,
 } from './types'
@@ -170,6 +172,53 @@ function sanitizeModuleData(v: unknown, where: string, problems: PackProblem[]):
   return out
 }
 
+/**
+ * 分頁設定（ADR 0035）：defs 每筆要有非空白的字串 id 與 title（icon 是字串、order 是有限數字才留），assign 的值要是非空白字串；
+ * 不合格的丟掉並記問題（where：tabs、tabs.defs、tabs.defs[i]、tabs.assign、tabs.assign.<鍵>）。同一個包裡同 id 的定義逐欄合併（後面有寫的欄位取代前面的，位置照第一次出現；和合併一樣）。
+ * 指到的分頁、群組、面板存不存在要等模組載入才知道（Kernel.dataProblems）
+ */
+function sanitizeTabs(v: unknown, problems: PackProblem[]): TabLayout | undefined {
+  if (v === undefined) return undefined
+  if (!isRecord(v)) {
+    problems.push({ where: 'tabs', message: '分頁設定要是物件，已略過' })
+    return undefined
+  }
+  const out: TabLayout = {}
+  if (v.defs !== undefined) {
+    if (!Array.isArray(v.defs)) problems.push({ where: 'tabs.defs', message: '分頁的定義要是陣列，已略過' })
+    else {
+      const defs: TabDef[] = []
+      v.defs.forEach((d, i) => {
+        const id = isRecord(d) ? str(d.id).trim() : ''
+        const title = isRecord(d) ? str(d.title).trim() : ''
+        if (!isRecord(d) || !id || !title) {
+          problems.push({ where: `tabs.defs[${i}]`, message: '分頁要有 id 與名稱，已略過' })
+          return
+        }
+        const def: TabDef = { id, title }
+        if (typeof d.icon === 'string' && d.icon.trim()) def.icon = d.icon.trim()
+        if (typeof d.order === 'number' && Number.isFinite(d.order)) def.order = d.order
+        const at = defs.findIndex((x) => x.id === id)
+        if (at >= 0) defs[at] = { ...defs[at]!, ...def }
+        else defs.push(def)
+      })
+      out.defs = defs
+    }
+  }
+  if (v.assign !== undefined) {
+    if (!isRecord(v.assign)) problems.push({ where: 'tabs.assign', message: '分頁的指定要是「群組或面板 id → 分頁 id」，已略過' })
+    else {
+      const assign: Record<string, string> = {}
+      for (const [k, t] of Object.entries(v.assign)) {
+        if (typeof t === 'string' && t.trim() && k.trim()) assign[k.trim()] = t.trim()
+        else problems.push({ where: `tabs.assign.${k}`, message: '要放的分頁 id 要是文字，已略過' })
+      }
+      out.assign = assign
+    }
+  }
+  return out
+}
+
 /** 把任意 JSON 清成世界包。回傳清過的包與問題清單（給世界編輯器顯示）。 */
 export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: PackProblem[] } {
   const problems: PackProblem[] = []
@@ -214,6 +263,8 @@ export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: Pa
   }
   const modules = sanitizeModuleData(r.modules, 'modules', problems)
   if (modules) pack.modules = modules
+  const tabs = sanitizeTabs(r.tabs, problems)
+  if (tabs) pack.tabs = tabs
   if (isRecord(r.start) && isRecord(r.start.protagonist)) {
     const p = r.start.protagonist
     const age = checkAge(p.age)
@@ -272,6 +323,24 @@ export function mergeModuleData(a: ModuleData, b: ModuleData): ModuleData {
   return out
 }
 
+/**
+ * 合併分頁設定（ADR 0035）：依序疊加，回傳新物件、不改輸入。defs 依 id：同 id 逐欄覆蓋（後面有寫的欄位取代前面的；
+ * 位置照第一次出現），新的接在後面；assign 逐鍵取代。kernel 再用同樣的規則把結果疊在模組宣告的分頁上
+ */
+export function mergeTabLayouts(layouts: readonly (TabLayout | undefined)[]): { defs: TabDef[]; assign: Record<string, string> } {
+  const defs: TabDef[] = []
+  const assign: Record<string, string> = {}
+  for (const l of layouts) {
+    for (const d of l?.defs ?? []) {
+      const at = defs.findIndex((x) => x.id === d.id)
+      if (at >= 0) defs[at] = { ...defs[at]!, ...d }
+      else defs.push({ ...d })
+    }
+    Object.assign(assign, l?.assign ?? {})
+  }
+  return { defs, assign }
+}
+
 function byId<T extends { id: string }>(lists: T[][]): Record<string, T> {
   const out: Record<string, T> = {}
   for (const list of lists) for (const item of list) out[item.id] = item
@@ -281,7 +350,7 @@ function byId<T extends { id: string }>(lists: T[][]): Record<string, T> {
 /**
  * 依序疊加世界包：後面的包以 id 覆蓋前面的同名條目、地點與角色。
  * meta、setting、start（含開局的模組初始值 start.modules）、calendar、dayParts、scanDepth 取最後一個 base 包的值（沒有 base 包時取第一個包）。
- * 模組資料（modules）是所有包依序合併（mergeModuleData，從 {} 開始；ADR 0030）。
+ * 模組資料（modules）是所有包依序合併（mergeModuleData，從 {} 開始；ADR 0030）；分頁設定（tabs）也是（mergeTabLayouts；ADR 0035）。
  */
 export function mergePacks(packs: WorldPack[]): World {
   if (!packs.length) throw new Error('至少需要一個世界包')
@@ -299,6 +368,7 @@ export function mergePacks(packs: WorldPack[]): World {
     ...(base.dayParts ? { dayParts: base.dayParts } : {}),
     scanDepth: base.scanDepth ?? DEFAULT_SCAN_DEPTH,
     modules: packs.reduce<ModuleData>((acc, p) => mergeModuleData(acc, p.modules ?? {}), {}),
+    tabs: mergeTabLayouts(packs.map((p) => p.tabs)),
   }
 }
 

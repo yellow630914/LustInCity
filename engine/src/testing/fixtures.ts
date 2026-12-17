@@ -4,7 +4,7 @@
 // 判定類的行動（judged：擲骰，萃取不能用）、亂數（擲骰的結果寫進事件 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢、
 // 地點動作的按鈕（actions，ADR 0013）、記憶掛點與事件的重要度下限（memory、EventDef.importance，ADR 0010）。
 // 另外三個不在 FIXTURE_MODULES 的範例：事件訂閱與後續指令（scheduleFixture，ADR 0012）、場景模式（sceneFixture，ADR 0014）、
-// 面板與狀態欄的面板入口、摺疊、檔位字（panelFixture，ADR 0030）。
+// 面板與狀態欄的面板入口、摺疊、檔位字、分頁（panelFixture，ADR 0030、0035）。
 
 import type { GameModule, ModuleContext } from '../kernel'
 import { dayNumberOf, dayStart } from '../kernel'
@@ -505,6 +505,8 @@ export const panelFixture: GameModule<PanelFixtureState> = {
       },
     },
   ],
+  // 分頁（ADR 0035）：遊戲面板與狀態欄群組在「測試」頁；人物頁沒有指定，在預設分頁
+  tabs: [{ id: 'test', title: '測試', icon: 'clipboard', order: 900 }],
   panels: [
     {
       id: 'test.panel.main',
@@ -512,6 +514,7 @@ export const panelFixture: GameModule<PanelFixtureState> = {
       icon: 'clipboard',
       order: 50,
       toolbar: true,
+      tab: 'test',
       render(ctx) {
         const st = ctx.slice<PanelFixtureState>(PANEL_FIXTURE_ID)!
         return [
@@ -558,6 +561,7 @@ export const panelFixture: GameModule<PanelFixtureState> = {
       title: '測試面板',
       icon: 'clipboard',
       order: 90,
+      tab: 'test',
       // 點群組標題打開面板；預設摺疊；數值條旁的字（檔位）
       panel: 'test.panel.main',
       collapsed: true,

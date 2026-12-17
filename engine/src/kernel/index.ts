@@ -1,7 +1,7 @@
 // 模組可以 import 的 kernel 公開介面。模組只從這裡與 core 取型別與工具。
 
 export * from './types'
-export { Kernel, KernelError, RollError, SceneError, emptyResolution, KERNEL_MODULE_ID, NARRATIVE_LABEL, SUBSCRIPTION_DEPTH_MAX, UNDO_PREFIX } from './kernel'
+export { Kernel, KernelError, RollError, SceneError, emptyResolution, DEFAULT_TAB_ID, KERNEL_MODULE_ID, NARRATIVE_LABEL, SUBSCRIPTION_DEPTH_MAX, UNDO_PREFIX } from './kernel'
 export type { Scope, Cause } from './kernel'
 export { ALIAS_MIN, byRank, tidyAliases } from './entities'
 export { cleanName, foldText, looksLikeId, mentions, nameKey, sameName, spellingIn } from '../world/names'
@@ -25,7 +25,7 @@ export type {
 export { GAME_TIME_MAX, MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE, formatGameTime, isGameTime } from '../core/types'
 export { adultAge, checkAge } from '../core/validate'
 export type { Rng } from '../core/rng'
-export type { World, LocationDef, CharacterDef, CalendarDef, DayPartDef } from '../world/types'
+export type { World, LocationDef, CharacterDef, CalendarDef, DayPartDef, TabDef, TabLayout } from '../world/types'
 export type { CalendarDate, CalendarPeriod } from '../world/calendar'
 export {
   calendarDate,

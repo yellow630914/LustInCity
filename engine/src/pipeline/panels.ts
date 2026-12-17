@@ -4,8 +4,10 @@
 //   介面用一個通用元件畫，不為特定模組寫元件。scope 'person' 是人物對話框裡的一頁（subject 是 'pc' 或人物 id）。
 // - runStaged：面板的按鈕不立刻跑一輪，排進下一輪（介面輸入框上方的小標籤，可以取消；決定 D10）。送出時介面指令先判定，
 //   意圖解析看得到「玩家這一輪已經用介面做的事」；沒有打字時不做意圖解析，按鈕的標籤當這一輪的行動（和地點動作一樣）。
+// - statusTabs、personTabs（ADR 0035）：狀態欄與人物對話框依「類別」分頁。分頁的名稱、順序、誰放哪一頁都由引擎給
+//   （模組宣告、世界包覆蓋）；介面只照著畫，不寫死模組或分頁 id。
 
-import type { PanelView } from '../kernel/types'
+import type { PanelView, StatusGroupView, TabView } from '../kernel/types'
 import type { Session } from './session'
 import { moduleCtx } from './session'
 import { runTurn, type CommandInput, type TurnCallbacks, type TurnResult } from './turn'
@@ -13,6 +15,47 @@ import { runTurn, type CommandInput, type TurnCallbacks, type TurnResult } from 
 /** 目前要顯示的面板（依 order）；按鈕的 disabled 有值的要灰掉並顯示理由。只讀 */
 export function availablePanels(s: Session, scope: 'game' | 'person' = 'game', subject?: string): PanelView[] {
   return s.kernel.panels(moduleCtx(s), scope, subject)
+}
+
+/** 狀態欄的一個分頁（ADR 0035） */
+export interface StatusTab {
+  tab: TabView
+  /** 這一頁的狀態欄群組（Kernel.status 的順序） */
+  groups: StatusGroupView[]
+  /** 這一頁的遊戲面板（scope game，availablePanels 的順序；含工具列的） */
+  panels: PanelView[]
+  /** 這一頁的主角人物頁面板（scope person、subject 'pc'；例：狀態標籤、經歷時間軸） */
+  person: PanelView[]
+}
+
+/** 人物對話框的一個分頁（ADR 0035） */
+export interface PersonTab {
+  tab: TabView
+  panels: PanelView[]
+}
+
+/**
+ * 狀態欄的分頁（ADR 0035）：狀態欄群組、遊戲面板、主角的人物頁面板依分頁整理；依分頁的 order，三樣都沒有的分頁不列。
+ * 每一項的分頁是 Kernel.status / Kernel.panels 給的 tab（已套用世界包的改放）。只讀
+ */
+export function statusTabs(s: Session): StatusTab[] {
+  const ctx = moduleCtx(s)
+  const groups = s.kernel.status(ctx)
+  const panels = s.kernel.panels(ctx, 'game')
+  const person = s.kernel.panels(ctx, 'person', 'pc')
+  return s.kernel
+    .tabs(s.world)
+    .map((tab) => ({ tab, groups: groups.filter((g) => g.tab === tab.id), panels: panels.filter((p) => p.tab === tab.id), person: person.filter((p) => p.tab === tab.id) }))
+    .filter((t) => t.groups.length || t.panels.length || t.person.length)
+}
+
+/** 人物對話框的分頁（ADR 0035）：subject（'pc' 或人物 id）的人物頁面板依分頁整理；依分頁的 order，沒有面板的分頁不列。只讀 */
+export function personTabs(s: Session, subject: string): PersonTab[] {
+  const panels = s.kernel.panels(moduleCtx(s), 'person', subject)
+  return s.kernel
+    .tabs(s.world)
+    .map((tab) => ({ tab, panels: panels.filter((p) => p.tab === tab.id) }))
+    .filter((t) => t.panels.length)
 }
 
 /** 排進下一輪的一個介面指令：小標籤的字與指令（面板按鈕的 PanelButtonView.command，有 ask 時介面把值填進 params） */

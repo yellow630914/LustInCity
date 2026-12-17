@@ -26,7 +26,7 @@ import { startOf, startPresets, startWorn, wardrobeDataProblems } from './data'
 import { wardrobeEvents } from './events'
 import { carriedId, invItem } from './inv'
 import { appearanceOf, dressCheck, dressCodeHere, stateOf } from './look'
-import { wardrobeActions, wardrobeExtraction, wardrobePanel, wardrobePrompt, wardrobeStatus } from './present'
+import { wardrobeActions, wardrobeExtraction, wardrobePanel, wardrobePrompt, wardrobeStatus, wardrobeTabs } from './present'
 import { WARDROBE_ID } from './types'
 import type { WardrobeState, WornEntry } from './types'
 
@@ -121,6 +121,7 @@ export const wardrobeModule: GameModule<WardrobeState> = {
   ],
   prompt: wardrobePrompt,
   extraction: wardrobeExtraction,
+  tabs: wardrobeTabs,
   status: wardrobeStatus,
   panels: [wardrobePanel],
   actions: wardrobeActions,

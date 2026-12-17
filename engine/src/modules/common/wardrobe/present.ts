@@ -1,6 +1,6 @@
 // wardrobe 給 AI 與玩家看的內容：prompt 片段、萃取提示、狀態欄、面板、地點動作。都是唯讀的。
 
-import type { ActionDef, ExtractionHint, ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment, StatusGroup, StatusItem } from '../../../kernel'
+import type { ActionDef, ExtractionHint, ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment, StatusGroup, StatusItem, TabDef } from '../../../kernel'
 import { inLaundry, washTargets } from './commands'
 import { dataOf, resolveSlots, slotById } from './data'
 import { containerName, invAccessible, invItem, invItems, invMarks, wearableOf } from './inv'
@@ -64,12 +64,16 @@ export const wardrobeExtraction: ExtractionHint[] = [
 
 // ---- 狀態欄 ----
 
+/** 分頁（ADR 0035）：狀態欄群組與衣櫃面板都在「衣著」 */
+export const wardrobeTabs: TabDef[] = [{ id: 'clothing', title: '衣著', icon: 'shirt', order: 30 }]
+
 export const wardrobeStatus: StatusGroup[] = [
   {
     id: 'wardrobe',
     title: '形象',
     icon: 'shirt',
     order: 30,
+    tab: 'clothing',
     panel: 'wardrobe.closet',
     render(ctx) {
       const a = appearanceOf(ctx)
@@ -92,6 +96,7 @@ export const wardrobePanel: PanelDef = {
   icon: 'shirt',
   toolbar: true,
   order: 30,
+  tab: 'clothing',
   render(ctx: ModuleContext): PanelSection[] {
     const data = dataOf(ctx.world)
     const st = stateOf(ctx)
