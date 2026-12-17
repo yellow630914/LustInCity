@@ -65,9 +65,9 @@ const createItem: CommandHandler = {
   type: 'create_item',
   tier: 3,
   label: '新物品',
-  description: '正文裡主角拿到、買到或身邊出現的新東西（門禁卡、證件、合約這類東西不要用）',
+  description: '正文裡主角拿到、買到或身邊出現的新東西（門禁卡、證件、合約這類東西不要用）。買來當場吃掉、喝掉的東西：先 create_item，再 use_item',
   params: {
-    name: '物品名稱（例：客人留下的打火機）',
+    name: '物品名稱（例：客人留下的打火機）。名稱有對應的「目錄裡的消耗品」時照目錄名稱寫（例：便利店飯糰，不要寫成肉鬆飯糰）',
     kind: '衣物／消耗品／其他',
     description: '一句描述',
     wear: '衣物才寫：穿在哪裡（照「穿著部位」）',
@@ -136,7 +136,7 @@ const useItem: CommandHandler = {
   type: 'use_item',
   tier: 1,
   label: '使用',
-  description: '使用、吃掉、喝掉或用掉一件消耗品',
+  description: '使用、吃掉、喝掉或用掉一件消耗品（精力、壓力的效果由遊戲算，不要另外再記一次精力或壓力的變化）',
   params: { item: '物品 id 或名稱（見「隨身與這裡的物品」）', quantity: '用幾個（省略：1）' },
   validate(ctx, cmd) {
     const it = itemOf(ctx, cmd)

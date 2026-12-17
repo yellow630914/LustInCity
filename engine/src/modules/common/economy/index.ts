@@ -96,8 +96,14 @@ const earnedText = (data: EconomyData, tx: Transaction) => `收入 ${formatMoney
 const expenseWhen = (e: Pick<Expense, 'every' | 'dueDay'>) => (e.every === 'month' && e.dueDay !== undefined ? `（${e.dueDay === -1 ? '月底' : `${e.dueDay} 日`}）` : '')
 const dueWord = (ctx: ModuleContext, t: number) => formatDay(ctx.world.calendar, t)
 
-function borrowText(ctx: ModuleContext, name: string, debt: Debt): string {
-  return `向${name}借了 ${money(ctx, debt.principal)}${debt.due !== undefined ? `，說好${dueWord(ctx, debt.due)}還` : ''}`
+/** 借到的錢入哪個帳戶（寫進事實，正文照著寫；帳戶不在了就不寫） */
+const intoText = (ctx: ModuleContext, tx: Transaction | undefined) => {
+  const id = tx?.parts[0]?.account
+  return id ? `（入${accountName(ctx, id)}）` : ''
+}
+
+function borrowText(ctx: ModuleContext, name: string, debt: Debt, tx?: Transaction): string {
+  return `向${name}借了 ${money(ctx, debt.principal)}${intoText(ctx, tx)}${debt.due !== undefined ? `，說好${dueWord(ctx, debt.due)}還` : ''}`
 }
 
 function reportText(ctx: ModuleContext, r: MonthReport): string {
@@ -496,7 +502,7 @@ export const economyModule: GameModule<EconomyState> = {
         st.debts.push(structuredClone(e.payload.debt as Debt))
         book(st, txOf(e))
       },
-      summary: (e, ctx) => borrowText(ctx, String(e.payload.name), e.payload.debt as Debt),
+      summary: (e, ctx) => borrowText(ctx, String(e.payload.name), e.payload.debt as Debt, e.payload.tx as Transaction),
       icon: 'wallet',
       undo: (ctx, e) => void ctx.emit('debt_removed', { debt: e.payload.debt, tx: e.payload.tx }),
       canUndo: (ctx, e) => stateOf(ctx).debts.some((d) => d.id === (e.payload.debt as Debt).id),
@@ -821,7 +827,7 @@ export const economyModule: GameModule<EconomyState> = {
         const debt: Debt = { id: `debt${ctx.state.nextSeq}`, creditor: who.value.id, amount, principal: amount, ...(due.value !== undefined ? { due: due.value } : {}), ...(note ? { note } : {}), since: ctx.state.time }
         const tx = newTx(ctx, { amount, category: '借款', what: `向${who.value.name}借錢`, party: who.value.id, parts: [{ account: acc.value.id, amount }] })
         ctx.emit('debt_added', { debt, tx, name: who.value.name })
-        out.facts.push(borrowText(ctx, who.value.name, debt))
+        out.facts.push(borrowText(ctx, who.value.name, debt, tx))
       },
     },
     {

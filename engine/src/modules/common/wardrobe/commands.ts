@@ -212,6 +212,11 @@ function followUps(ctx: ModuleContext, on: WornEntry[], off: WornEntry[], stow: 
 
 // ---- 換一件、脫一件 ----
 
+/** 推進 minutes 分鐘後不能超出遊戲能記錄的時間（結構檢查，INV-4）；不花時間的（0 分鐘）一律通過 */
+function timeFits(ctx: ModuleContext, minutes: number): ValidationResult {
+  return minutes > 0 && !isGameTime(ctx.state.time + minutes) ? reject('時間超出遊戲能記錄的範圍') : OK
+}
+
 const itemParams = { item: '衣物的 id 或名稱（見「穿著」與「隨身與這裡的物品」）' }
 const SLOT_PARAM = '或寫部位（照「穿著部位」）'
 /** 脫下時的選填去處：正文寫到衣服放在場景中才填，沒寫就不填（走包、衣櫃、拿在手上） */
@@ -274,7 +279,8 @@ const equip: CommandHandler = {
   validate(ctx, cmd) {
     const t = wearTarget(ctx, cmd.params.item)
     if ('reason' in t) return reject(t.reason)
-    return wornEntry(ctx, t.id) ? reject(`已經穿著${t.name}`) : OK
+    if (wornEntry(ctx, t.id)) return reject(`已經穿著${t.name}`)
+    return timeFits(ctx, dataOf(ctx.world).minutes.single)
   },
   plausibility(ctx, cmd) {
     const t = wearTarget(ctx, cmd.params.item)
@@ -295,7 +301,7 @@ const unequip: CommandHandler = {
   recordAs: (cmd) => ({ ...cmd, type: 'take_off', params: { item: cmd.params.item, slot: cmd.params.slot, to: cmd.params.to, where: cmd.params.where } }),
   validate(ctx, cmd) {
     const f = findWorn(ctx, cmd.params)
-    return 'reason' in f ? reject(f.reason) : OK
+    return 'reason' in f ? reject(f.reason) : timeFits(ctx, dataOf(ctx.world).minutes.single)
   },
   resolve: (ctx, cmd, out) => takeOff(ctx, cmd, out, false),
 }
@@ -362,7 +368,8 @@ const equipOutfit: CommandHandler = {
     const { wants } = presetWants(ctx, preset, false)
     if (!wants.length) return reject(`${preset.name}一件衣物都沒有了`)
     const plan = planWear(ctx, wants)
-    return plan.on.length || plan.off.length ? OK : reject(`已經穿著${preset.name}`)
+    if (!plan.on.length && !plan.off.length) return reject(`已經穿著${preset.name}`)
+    return timeFits(ctx, dataOf(ctx.world).minutes.outfit)
   },
   plausibility(ctx, cmd) {
     const preset = findPreset(ctx, cmd.params.preset)
@@ -378,7 +385,7 @@ const wear: CommandHandler = {
   type: 'wear',
   tier: 2,
   label: '穿上',
-  description: '正文裡主角換上了衣物或一整套套裝：照正文記下（時間由正文同步記）',
+  description: '正文裡主角穿上、換上了衣物或一整套套裝（包含重新穿上剛脫下的）：照正文記下（時間由正文同步記）',
   params: { ...itemParams, preset: '換上整套時寫套裝的 id 或名稱（見「套裝」）' },
   sources: ['extraction'],
   validate(ctx, cmd) {
@@ -553,7 +560,7 @@ const tidyUp: CommandHandler = {
   params: {},
   sources: ['ui', 'intent'],
   judged: true,
-  validate: (ctx) => (stateOf(ctx).disarray ? OK : reject('衣著已經很整齊')),
+  validate: (ctx) => (stateOf(ctx).disarray ? timeFits(ctx, dataOf(ctx.world).minutes.tidy) : reject('衣著已經很整齊')),
   resolve(ctx, cmd, out) {
     ctx.emit('disarray_set', { note: '', previous: stateOf(ctx).disarray ?? '', tidy: true })
     if (dataOf(ctx.world).minutes.tidy > 0) ctx.emit('time_advanced', { minutes: dataOf(ctx.world).minutes.tidy })
@@ -590,6 +597,7 @@ const washClothes: CommandHandler = {
   params: {},
   sources: ['ui', 'intent'],
   judged: true,
+  validate: (ctx) => timeFits(ctx, dataOf(ctx.world).minutes.wash),
   plausibility(ctx) {
     if (!inLaundry(ctx)) return reject('這裡沒有地方洗衣服')
     return washTargets(ctx).length ? OK : reject('沒有要洗的衣服')

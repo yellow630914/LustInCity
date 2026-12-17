@@ -9,6 +9,7 @@ import { AMBIENT_MINUTES } from '../src/pipeline/resolve'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { runTurn, type CommandInput, type TurnResult } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
+import { GAME_TIME_MAX } from '../src/kernel'
 import { inventoryModule } from '../src/modules/common/inventory'
 import { wardrobeModule } from '../src/modules/common/wardrobe'
 import { undoChange } from '../src/pipeline/changes'
@@ -882,5 +883,54 @@ describe('時間與事實', () => {
     expect(dup.rejected.length).toBe(1)
     await ui([cmd('equip_outfit', { preset: '上班裝' })])
     expect(look(s).disarray).toBeUndefined()
+  })
+})
+
+describe('INV-4：花時間的衣櫃指令不讓時間超出遊戲能記錄的範圍（審查 S-4）', () => {
+  const TOO_LATE = '時間超出遊戲能記錄的範圍'
+
+  it('equip、unequip、equip_outfit：快到上限時整個拒絕，狀態不變', async () => {
+    const { s, ui } = wardrobeSession()
+    s.state.time = GAME_TIME_MAX - 1
+    const before = worn(s)
+    const r = await ui([cmd('equip', { item: '黑色窄裙' }), cmd('unequip', { slot: '下身' }), cmd('equip_outfit', { preset: '上班裝' })])
+    expect(r.rejected).toHaveLength(3)
+    for (const x of r.rejected) expect(x).toContain(TOO_LATE)
+    expect(worn(s)).toEqual(before)
+  })
+
+  it('tidy_up、wash_clothes：快到上限時拒絕；時間夠時照常', async () => {
+    const { s, ui, play } = wardrobeSession()
+    await play([], [cmd('set_disarray', { note: '襯衫皺了' }), cmd('mark_item', { item: '寬鬆T恤', mark: '髒了' })])
+    const t = GAME_TIME_MAX - 1
+    s.state.time = t
+    const r = await ui([cmd('tidy_up'), cmd('wash_clothes')])
+    expect(r.rejected).toHaveLength(2)
+    for (const x of r.rejected) expect(x).toContain(TOO_LATE)
+    expect(look(s).disarray).toBe('襯衫皺了')
+    // 離上限還有一段距離時，照常執行
+    s.state.time = START
+    const ok = await ui([cmd('tidy_up')])
+    expect(ok.rejected).toEqual([])
+    expect(look(s).disarray).toBeUndefined()
+  })
+
+  it('剛好到上限（推進後等於 GAME_TIME_MAX）不擋', async () => {
+    const { s, ui } = wardrobeSession()
+    s.state.time = GAME_TIME_MAX - 2
+    const r = await ui([cmd('equip', { item: '黑色窄裙' })])
+    expect(r.rejected).toEqual([])
+    expect(worn(s)).toContain('t_skirt')
+  })
+})
+
+describe('重新穿上（白箱 M3 該記沒記 #2）', () => {
+  it('萃取提示寫明：穿上（含重新穿上剛脫下的）一律用 wear；萃取照記後衣物回到身上', async () => {
+    const { s, play } = wardrobeSession()
+    const r = await play([], [cmd('take_off', { item: '帆布鞋' })], '她把鞋脫了')
+    expect(worn(s)).not.toContain('t_sneakers')
+    expect(JSON.stringify(r.prompts.extraction)).toContain('包含重新穿上剛脫下的')
+    await play([], [cmd('wear', { item: '帆布鞋' })], '她又把鞋穿上')
+    expect(worn(s)).toContain('t_sneakers')
   })
 })

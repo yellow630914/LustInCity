@@ -57,7 +57,7 @@ export const wardrobeExtraction: ExtractionHint[] = [
     id: 'wardrobe',
     segment: 'events',
     text:
-      '主角換衣服、脫衣服時用 wear、take_off 照正文記（換上整套用 preset）；脫下的衣服正文寫丟在床上、扔在地上、留在某處時，take_off 加 to 填「這裡」、where 寫位置（例：床上），沒寫就不要填；衣服弄濕、弄髒、扯破用 mark_item；衣著凌亂用 set_disarray；' +
+      '主角換衣服、脫衣服時用 wear、take_off 照正文記（換上整套用 preset）。正文寫主角穿上衣物時一律用 wear，包含重新穿上剛脫下的（例：脫下的絲襪、鞋子又穿回去）；寫到穿上、套上、換上、穿回去就要記，沒記的話狀態裡主角就還是沒穿；脫下的衣服正文寫丟在床上、扔在地上、留在某處時，take_off 加 to 填「這裡」、where 寫位置（例：床上），沒寫就不要填；衣服弄濕、弄髒、扯破用 mark_item；衣著凌亂用 set_disarray；' +
       '綁上、貼上、戴上難以歸類的東西用 add_extra_wear（一般同時不超過 8 件）。正文裡穿不在身邊的衣服是寫錯了，不要記。',
   },
 ]

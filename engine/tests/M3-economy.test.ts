@@ -209,6 +209,17 @@ describe('逐日的生活費與帳單', () => {
 })
 
 describe('借錢與還錢', () => {
+  it('借錢的事實與摘要寫明入了哪個帳戶（建議 6）：預設現金、指定銀行卡；兩處是同一句', async () => {
+    const a = econSession()
+    const r1 = await a.play([cmd('borrow', { from: 'roommate_zhou', amount: 500, due: '第 40 天' })], [], '跟以寧借五百')
+    expect(facts(r1).some((f) => f.startsWith('向周以寧借了 ¥500（入現金）'))).toBe(true)
+    expect(change(r1, '向周以寧借了 ¥500（入現金）')).toBeTruthy()
+    const b = econSession()
+    const r2 = await b.play([cmd('borrow', { from: 'roommate_zhou', amount: 800, account: 'bank' })], [], '跟以寧借八百轉到銀行卡')
+    expect(facts(r2)).toContain('向周以寧借了 ¥800（入銀行卡）')
+    expect(change(r2, '向周以寧借了 ¥800（入銀行卡）')).toBeTruthy()
+  })
+
   it('意圖解析直接借到（沒有 relations 模組時不判定）；籌碼的貢獻；還錢夾到還清', async () => {
     const { s, play, ui } = econSession()
     const r = await play([cmd('borrow', { from: 'roommate_zhou', amount: 500, note: '先周轉一下' })], [], '跟以寧借五百')

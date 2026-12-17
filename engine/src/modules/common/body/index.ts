@@ -136,7 +136,8 @@ function sleepDelta(ctx: ModuleContext, minutes: number): number {
   const { factor, delta } = recoveryContributions(ctx, hours)
   const penalty = b.stress >= data.sleep.stressPenaltyAt ? data.sleep.stressPenalty : 1
   const adjust = b.statuses.reduce((a, t) => a + (t.recovery ?? 0), 0) + delta
-  const gain = Math.round(hours * data.sleep.perHour * factor * penalty + adjust)
+  // 恢復量本身夾在 0 以上（07 §2.2）：負的加減只會讓睡覺恢復得少，不會越睡越累
+  const gain = Math.max(0, Math.round(hours * data.sleep.perHour * factor * penalty + adjust))
   const next = clampInt(b.stamina + gain, 0, staminaMaxOf(b.statuses))
   return next - b.stamina
 }
@@ -347,7 +348,11 @@ const commands: GameModule<BodyState>['commands'] = [
     tier: 1,
     label: '睡覺',
     description: '睡覺：由引擎決定睡多久與恢復多少精力，並推進時間',
-    params: { hours: '睡幾小時（可省略）', until: '睡到幾點 HH:MM（可省略，都沒寫時睡到早上起床的時間）' },
+    params: {
+      hours: '睡幾小時（可省略）',
+      until:
+        '睡到幾點 HH:MM（可省略，都沒寫時睡到早上起床的時間）。until 是「下一次到這個時刻」：現在已經過了這個時刻，就睡到明天的這個時刻，所以現在是白天、玩家說「明天早上」時，不要直接寫早上的時刻（會睡將近一整天）：先用 wait 過完白天，晚上再 sleep，或照實際時間算好 hours。一次不要睡超過一夜',
+    },
     // 睡多久、恢復多少由引擎決定：萃取送來時改成照正文記錄的 record_sleep（不推進時間，時間由萃取的時間同步記）
     judged: true,
     recordAs: (cmd) => ({ ...cmd, type: 'record_sleep', params: { hours: cmd.params.hours } }),
@@ -430,12 +435,12 @@ const commands: GameModule<BodyState>['commands'] = [
       hours: '幾小時後自己好（照正文估）',
       until_treated: '要治療才會好時寫 true',
       description: '給 AI 的一句描述',
-      staminaMax: '精力上限的增減（例：-20，沒有就省略）',
-      recovery: '睡覺恢復量的增減（沒有就省略）',
-      stressDaily: '每天壓力的增減（沒有就省略）',
+      staminaMax: '精力上限的增減（通常 -10～-30，嚴重的傷病才更多，沒有就省略）',
+      recovery: '睡覺恢復量的增減（通常 -5～-20，沒有就省略）',
+      stressDaily: '每天壓力的增減（通常 +2～+10，沒有就省略）',
       look: '別人看得出來的樣子（例：眼睛浮腫）',
       visible: '別人看得出來時寫 true',
-      blocks: '暫時不能做的行動（指令名稱清單，少用）',
+      blocks: '暫時不能做的行動（指令名稱清單，少用）：只列這個狀況下明顯做不了的具體活動（例：扭到腳 → 運動），不要列移動、等待、睡覺這類基本行動',
     },
     validate(ctx, cmd) {
       if (!specOf(cmd.params)) return { ok: false, severity: 'reject', reason: '沒有狀態名稱' }

@@ -398,6 +398,19 @@ describe('補充：資料與結構檢查', () => {
     expect(body(s).statuses).toHaveLength(1)
   })
 
+  it('S-2、白箱：add_status_tag 的效果參數寫常見範圍、blocks 不列基本行動；sleep 的 until 寫明「下一次到這個時刻」', () => {
+    const find = (t: string) => bodyModule.commands!.find((c) => c.type === t)!
+    const add = find('add_status_tag').params
+    expect(add.staminaMax).toMatch(/-10～-30/)
+    expect(add.recovery).toMatch(/-5～-20/)
+    expect(add.stressDaily).toMatch(/\+2～\+10/)
+    expect(add.blocks).toContain('不要列移動、等待、睡覺')
+    const until = find('sleep').params.until
+    expect(until).toContain('下一次')
+    expect(until).toContain('wait')
+    expect(until).toContain('不要睡超過一夜')
+  })
+
   it('指令的參數說明不含「；」（描述清單用它分隔）', () => {
     for (const c of bodyModule.commands ?? []) for (const [k, v] of Object.entries(c.params)) expect(v, `${c.type}.${k}`).not.toContain('；')
   })
@@ -417,13 +430,27 @@ describe('補充：睡覺與狀態', () => {
     expect(r3.rejected.some((x) => x.includes('睡了多久不清楚'))).toBe(true)
   })
 
-  it('睡覺的恢復量可以是負的（標籤的 recovery），精力不低於 0', async () => {
+  it('S-3：睡覺的恢復量本身夾在 0 以上（07 §2.2）：標籤的 recovery 太負只會讓睡覺沒有恢復，精力不會越睡越少', async () => {
     const { s, play, ui } = bodySession({ stamina: 5, stress: 0 })
     await play([cmd('add_status_tag', { name: '感冒' })])
     await ui([cmd('sleep', { hours: 0.5 })])
-    // 0.5 小時 × 10 − 10 = −5
-    expect(lastEvent(s, 'slept')!.payload.delta).toBe(-5)
-    expect(body(s).stamina).toBe(0)
+    // 0.5 小時 × 10 − 10 = −5 → 夾到 0
+    expect(lastEvent(s, 'slept')!.payload.delta).toBe(0)
+    expect(body(s).stamina).toBe(5)
+    const r = await ui([cmd('sleep', { hours: 0.5 })])
+    expect(facts(r)).toContain('睡了 30 分鐘，精力 +0')
+  })
+
+  it('S-3：很負的 recovery 標籤與貢獻點的負加減都不會讓睡覺變成扣精力（含萃取記錄的 record_sleep）', async () => {
+    const bad: GameModule = any({ id: 'x.bad', name: 'bad', tier: 'common', initState: () => ({}), contributes: { staminaRecovery: () => ({ delta: -500, why: '睡在工地' }) } })
+    const { s, play, ui } = bodySession({ stamina: 60, stress: 0 }, { modules: [bad] })
+    await play([cmd('add_status_tag', { name: '怪病', recovery: -9999 })])
+    await ui([cmd('sleep', { hours: 8 })])
+    expect(lastEvent(s, 'slept')!.payload.delta).toBe(0)
+    expect(body(s).stamina).toBe(60)
+    await play([], [cmd('sleep', { hours: 6 })], '她睡了一覺')
+    expect(lastEvent(s, 'slept')!.payload.delta).toBe(0)
+    expect(body(s).stamina).toBe(60)
   })
 
   it('精疲力盡後再睡不夠醒也不會重複加標籤', async () => {

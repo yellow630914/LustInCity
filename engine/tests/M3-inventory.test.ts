@@ -453,3 +453,43 @@ describe('資料', () => {
     expect(any(session.kernel).dataProblems(session.world)).toEqual([])
   })
 })
+
+describe('吃喝的東西（白箱 M3 該記沒記 #1）', () => {
+  it('意圖解析與萃取的名單列出目錄裡的消耗品名稱（衣物與一般物品不列）；萃取提示寫明先 create_item 再 use_item、名稱照目錄', async () => {
+    const { play } = invSession()
+    const r = await play()
+    for (const p of [JSON.stringify(r.prompts.intent), JSON.stringify(r.prompts.extraction)]) {
+      expect(p).toContain('目錄裡的消耗品（建立時名稱照這裡寫）：止痛藥')
+      expect(p).not.toContain('目錄裡的消耗品（建立時名稱照這裡寫）：止痛藥、')
+    }
+    const ex = JSON.stringify(r.prompts.extraction)
+    expect(ex).toContain('先 create_item，再 use_item')
+    expect(ex).toContain('照目錄名稱寫')
+    expect(ex).toContain('不要另外再記一次精力或壓力的變化')
+    const create = inventoryModule.commands!.find((c) => c.type === 'create_item')!
+    expect(create.params.name).toContain('照目錄名稱寫')
+  })
+
+  it('目錄裡沒有消耗品時，不多出這一行', async () => {
+    const { play } = invSession({ data: { ...DATA, items: DATA.items.filter((d) => d.id !== 'painkiller') } })
+    const r = await play()
+    expect(JSON.stringify(r.prompts.intent)).not.toContain('建立時名稱照這裡寫')
+  })
+
+  it('用目錄名稱建立再使用：效果照目錄算（沒有目錄名稱的敘事物品沒有效果）', async () => {
+    const log: { type: string; delta: unknown }[] = []
+    const body: GameModule = any({
+      id: 'body',
+      name: 'body',
+      tier: 'common',
+      initState: () => ({}),
+      commands: ['modify_stamina', 'modify_stress'].map((type) => ({ type, tier: 2, label: type, description: type, params: { delta: 'd', reason: 'r' }, resolve: (_c: any, c: any) => void log.push({ type, delta: c.params.delta }) })),
+    })
+    const { play } = invSession({ modules: [body] })
+    await play([], [cmd('create_item', { name: '止痛藥', kind: '消耗品' }), cmd('use_item', { item: '止痛藥' })], '買了藥當場吞下')
+    expect(log).toEqual([
+      { type: 'modify_stamina', delta: 5 },
+      { type: 'modify_stress', delta: -5 },
+    ])
+  })
+})

@@ -77,7 +77,16 @@ export const inventoryPrompt: PromptFragment[] = [
       const items = accessibleItems(ctx).map((i) => `[${i.id}] ${i.name}${qtyText(i)}（${[containerName(ctx, i.container), ...tagsOf(ctx, i)].join('，')}）`)
       const boxes = st.containers.filter((c) => containerAccessible(ctx, c.id)).map((c) => `[${c.id}] ${c.name}${c.location ? '（在這裡）' : ''}`)
       const marks = dataOf(ctx.world).marks.map((m) => m.name)
-      return [`隨身與這裡的物品：${items.length ? items.join('、') : '（沒有）'}`, `容器：${boxes.join('、')}`, ...(marks.length ? [`標記：${marks.join('、')}`] : [])].join('\n')
+      // 目錄裡的消耗品名稱：create_item 的名稱照這裡寫，use_item 才有目錄的效果
+      const foods = dataOf(ctx.world)
+        .items.filter((d) => !!(d.components ?? {}).consumable)
+        .map((d) => d.name)
+      return [
+        `隨身與這裡的物品：${items.length ? items.join('、') : '（沒有）'}`,
+        `容器：${boxes.join('、')}`,
+        ...(marks.length ? [`標記：${marks.join('、')}`] : []),
+        ...(foods.length ? [`目錄裡的消耗品（建立時名稱照這裡寫）：${foods.join('、')}`] : []),
+      ].join('\n')
     },
   },
 ]
@@ -86,7 +95,8 @@ export const inventoryExtraction: ExtractionHint[] = [
   {
     id: 'inventory',
     segment: 'events',
-    text: '正文裡主角拿到新東西用 create_item（目錄裡有的寫一樣的名稱，價格照正文與處境估）；用掉、丟掉、送人、放到別處用 use_item、discard_item、give_item、move_item（use_item 的精力、壓力效果由遊戲算，不要另外再記一次精力或壓力的變化）；東西被弄濕、弄髒、弄破用 mark_item。門禁卡、證件、合約這類東西不要用 create_item。',
+    text: '正文裡主角拿到新東西用 create_item（目錄裡有的寫一樣的名稱，價格照正文與處境估）；用掉、丟掉、送人、放到別處用 use_item、discard_item、give_item、move_item（use_item 的精力、壓力效果由遊戲算，不要另外再記一次精力或壓力的變化）；東西被弄濕、弄髒、弄破用 mark_item。門禁卡、證件、合約這類東西不要用 create_item。' +
+      '主角買來當場吃掉、喝掉的東西（飯糰、咖啡……）：先 create_item，再 use_item（兩個都要記）；名稱有對應的「目錄裡的消耗品」時照目錄名稱寫（例：「便利店飯糰」，不要寫成「肉鬆飯糰」），遊戲才會算效果；目錄裡沒有的才自己取名。',
   },
 ]
 
