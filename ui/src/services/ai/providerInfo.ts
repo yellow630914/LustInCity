@@ -232,24 +232,49 @@ export function openAIReasoningBody(provider: ProviderId, config: ProviderConfig
 const CLAUDE_ADAPTIVE = /claude-(opus|sonnet|haiku|fable|mythos)-(5|4-[6-9])/
 /** 預設就會思考的模型（Claude 5 系列） */
 const CLAUDE_THINKS_BY_DEFAULT = /claude-(opus|sonnet|haiku|fable|mythos)-5/
-/** 不能關閉思考的模型 */
+/** 不能關閉思考的模型（thinking: disabled 一律 400）：關閉時改用最低的強度 */
 const CLAUDE_ALWAYS_THINKS = /claude-(opus-5-5|fable|mythos)/
+/** 關閉思考要送 thinking: between_tools 的模型（Sonnet 5.5：disabled 會 400；between_tools 不能帶其他欄位） */
+const CLAUDE_OFF_BETWEEN_TOOLS = /claude-sonnet-5-5/
 const CLAUDE_BUDGET: Record<Exclude<ReasoningLevel, 'off'>, number> = { low: 2048, medium: 8192, high: 16384 }
 
-/** Claude：思考的參數（thinking、output_config.effort）；回傳空物件時不送 */
+/**
+ * Claude：思考的參數（thinking、output_config.effort）；回傳空物件時不送。
+ * 關閉（off）依模型（Claude API 文件，2026-12 查證）：Opus 5.5、Fable、Mythos 不能關 → 自適應思考＋effort low；
+ * Sonnet 5.5 → between_tools（disabled 會 400）；其他自適應的模型（Haiku 5.5、Sonnet 5、Opus 5、4.6–4.8）→ disabled
+ */
 export function anthropicThinking(config: ProviderConfig): Record<string, unknown> {
   const level = config.reasoning
   const show = config.showThinking !== false
   const model = config.model
+  // 思考內容預設不回傳（display: omitted），要顯示時要求摘要
+  const adaptive = { thinking: { type: 'adaptive', display: show ? 'summarized' : 'omitted' } }
   if (CLAUDE_ADAPTIVE.test(model)) {
-    if (level === 'off') return CLAUDE_ALWAYS_THINKS.test(model) ? {} : { thinking: { type: 'disabled' } }
-    // 思考內容預設不回傳（display: omitted），要顯示時要求摘要
-    const thinking = level || CLAUDE_THINKS_BY_DEFAULT.test(model) ? { thinking: { type: 'adaptive', display: show ? 'summarized' : 'omitted' } } : {}
+    if (level === 'off') {
+      if (CLAUDE_ALWAYS_THINKS.test(model)) return { ...adaptive, output_config: { effort: 'low' } }
+      return { thinking: { type: CLAUDE_OFF_BETWEEN_TOOLS.test(model) ? 'between_tools' : 'disabled' } }
+    }
+    const thinking = level || CLAUDE_THINKS_BY_DEFAULT.test(model) ? adaptive : {}
     return { ...thinking, ...(level ? { output_config: { effort: level } } : {}) }
   }
   // 舊的模型：指定思考的預算（要小於 max_tokens）
   if (!level || level === 'off') return {}
   return { thinking: { type: 'enabled', budget_tokens: CLAUDE_BUDGET[level] } }
+}
+
+/** 引擎路由的思考強度（effort）對應到這裡的思考強度 */
+const LEVEL_OF_EFFORT: Record<string, Exclude<ReasoningLevel, 'off'>> = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' }
+
+/**
+ * 任務的思考強度（引擎的 LIGHT_TASK_EFFORT：意圖解析、萃取用 low；ADR 0037）。來源沒有指定思考強度（「預設」）時才用，
+ * 而且只用在「不設就會思考、設了一定比較省」的服務與模型：Anthropic 直連的 Claude 5 系列（output_config.effort）。
+ * 其他的照來源的設定（不設就不送）：Claude 4.6 以前不設就不思考，設了反而打開；OpenAI、Gemini、相容格式從模型名稱看不出
+ * 支不支援思考參數（送錯會 400，通義千問的開關還可能反而打開思考），要省的話在來源設定裡指定思考強度。正文與整理記憶沒有 effort，不受影響
+ */
+export function taskReasoning(provider: ProviderId, config: ProviderConfig, effort?: string): ProviderConfig {
+  const level = effort ? LEVEL_OF_EFFORT[effort] : undefined
+  if (!level || config.reasoning || provider !== 'anthropic' || !CLAUDE_THINKS_BY_DEFAULT.test(config.model)) return config
+  return { ...config, reasoning: level }
 }
 
 const GEMINI_BUDGET: Record<ReasoningLevel, number> = { off: 0, low: 1024, medium: 8192, high: 24576 }

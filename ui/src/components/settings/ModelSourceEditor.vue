@@ -125,7 +125,7 @@ const extraError = computed(() => {
   }
 })
 const REASONING_NOTE: Record<ProviderId, string> = {
-  anthropic: 'Claude 5 系列與 4.6 之後的模型用自適應思考（強度是 effort）；舊模型用思考預算。Opus 5.5 不能關閉思考。',
+  anthropic: 'Claude 5 系列與 4.6 之後的模型用自適應思考（強度是 effort）；舊模型用思考預算。Opus 5.5 不能關閉思考（選關閉時用最低強度）。選「預設」時，意圖解析與記憶萃取在 Claude 5 系列用「低」，其他功能用模型的預設。',
   openai: 'reasoning_effort（推理模型才有效；關閉對應 minimal）。OpenAI 不回傳思考內容。',
   gemini: 'thinkingBudget（Gemini 3 用 thinkingLevel）；部分 Pro 模型不能關閉思考。',
   vertex: 'thinkingBudget（Gemini 3 用 thinkingLevel）；部分 Pro 模型不能關閉思考。',

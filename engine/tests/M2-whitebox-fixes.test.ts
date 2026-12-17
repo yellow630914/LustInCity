@@ -212,14 +212,13 @@ describe('WB-06：萃取的提示詞', () => {
     expect(ex.user).toContain('瑣碎、一次性的小事留在正文裡，不寫進 facts')
     expect(ex.user).toContain('一輪通常 0–2 條')
     expect(ex.user).toContain('一時的狀態與當天的行程（今天幾點下班、正在做什麼）留在正文裡')
-    expect(ex.system).toContain('記下的文字（narrativeLine、facts、筆記）一律用繁體中文寫')
+    expect(ex.system).toContain('記下的每一段文字（narrativeLine、facts、筆記、新人物與新地點的名稱與描述、指令參數裡的文字）一律用繁體中文寫，字形也照繁體中文')
     expect(ex.system).not.toContain('{{language}}')
     s.ai.config.extractionSplit = true
     const r2 = await runTurn(s, '再看看')
     const sys = (seg: string) => r2.extractionPrompts!.find((p) => p.user.includes(`要記錄：${seg}`))!.system
-    expect(sys('角色')).toContain('一律用繁體中文寫')
-    expect(sys('事件與狀態')).toContain('一律用繁體中文寫')
-    expect(sys('時空')).not.toContain('一律用繁體中文寫')
+    // ADR 0037：三段都帶（時空也寫新地點的名稱與描述）
+    for (const seg of ['時空', '角色', '事件與狀態']) expect(sys(seg)).toContain('一律用繁體中文寫')
   })
 
   it('提示詞組換了語言：E7 跟著換（{{language}}）；summarization 也有同樣的一條（S4）', async () => {

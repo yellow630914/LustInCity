@@ -3,6 +3,14 @@
 
 import { PROMPTSET_FORMAT, PROMPTSET_VERSION, type PromptSet } from './types'
 
+/**
+ * 只回 JSON 的任務（意圖解析 I8、萃取 E7、整理記憶 S4）的用語規則（ADR 0037）：輸出的文字一律用提示詞組的語言（{{language}}），
+ * 字形也照它（例：繁體中文的輸出不混簡體字）。語言不寫死在框架：換提示詞組的 language 就跟著換。
+ * what：這個任務會輸出哪些文字；names：專有名詞照誰的寫法
+ */
+export const LANGUAGE_RULE = (what: string, names: string) =>
+  `${what}一律用{{language}}寫，字形也照{{language}}；人名、店名、品牌這類專有名詞照${names}的寫法，其餘不夾雜其他語言或其他字形的字。`
+
 export function defaultPromptSet(): PromptSet {
   return {
     format: PROMPTSET_FORMAT,
@@ -54,6 +62,9 @@ export function defaultPromptSet(): PromptSet {
             text: '「已知事實」與狀態是已經確定的事。玩家的話和它們對不上時（例：要找已經離開這座城市的人、要花或要拿到的錢和主角的處境差太多），照已知的事理解：參數照已知的事填，玩家說的結果不寫進參數；做不到的事不必產生指令，結果由遊戲判定，正文會照已知的事寫。',
             on: true,
           },
+          // M3 白箱 AI 問題 4：萃取的輸出混了簡體字。意圖解析的 summary、recall、參數裡的名稱也會寫進狀態與記憶，
+          // 和萃取、整理記憶一樣寫明輸出的語言（語言照提示詞組的 language；鎖定：記憶檢索與名字比對靠同一種寫法，ADR 0037）
+          { id: 'I8', name: '用語', text: LANGUAGE_RULE('輸出的文字（summary、recall、指令參數裡的名稱與描述）', '玩家與正文'), on: true, locked: true },
         ],
         outputSpec:
           '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼","recall":["那件事的關鍵詞（一件事一條，可省略）"]}\n沒有指令時 commands 為空陣列；重大行動的話有歧義時，那個指令加上 "ask": true。',
@@ -94,8 +105,9 @@ export function defaultPromptSet(): PromptSet {
           { id: 'E4', name: '主角的重大決定', text: '正文替主角做了重大決定（越線、改造、簽約、職位變更、借貸），但判定摘要的結果裡沒有、玩家也沒有說要做的，只寫進 majorDecisions，不要用指令記錄。', on: true, locked: true, segments: ['events'] },
           { id: 'E5', name: '名單上的寫 id', text: '已知名單上的人物、地點一律寫 id；正文換了稱呼也是同一個，把新的稱呼寫進 aliases。', on: true, locked: true },
           { id: 'E6', name: '同名的人', text: '正文裡的名字和名單上的人（包括又叫的稱呼）相同時，那通常就是名單上的那一位，寫他的 id；正文明白寫出是另一個人時，才當成新的人（"new": true）。', on: true, segments: ['people'] },
-          // M2-WB-06：萃取偶爾夾雜英文字（「店員小蔓answer可幫忙留貨」）
-          { id: 'E7', name: '用語', text: '記下的文字（narrativeLine、facts、筆記）一律用{{language}}寫；人名、店名、品牌這類專有名詞照正文的寫法，其餘不夾雜其他語言的字。', on: true, segments: ['people', 'events'] },
+          // M2-WB-06：萃取偶爾夾雜英文字（「店員小蔓answer可幫忙留貨」）。M3 白箱：Haiku 的人物筆記與事實混了簡體字——
+          // 寫明字形也照語言、涵蓋每一段的文字（時空的新地點名稱與描述也是），鎖定（ADR 0037）
+          { id: 'E7', name: '用語', text: LANGUAGE_RULE('記下的每一段文字（narrativeLine、facts、筆記、新人物與新地點的名稱與描述、指令參數裡的文字）', '正文'), on: true, locked: true },
           // M2-WB-15：正文寫對方把前一輪說好借的錢轉過來，萃取的紀要寫成「收到200元還款」，重生成的章節照抄。限制寫在提示詞（ADR 0019、0033 補註）
           { id: 'E8', name: '錢與東西的往來', text: '記下錢或東西的往來時，寫清楚誰給誰、是哪一種：借出、借入、還款、贈與或付款。是哪一種照正文寫的事實與前因判斷（收到的錢可能是借來的、還來的或送的），不自己換詞。', on: true, segments: ['people', 'events'] },
         ],
@@ -110,7 +122,7 @@ export function defaultPromptSet(): PromptSet {
           { id: 'S1', name: '只根據提供的內容', text: '只根據提供的內容：不加入紀要與筆記裡沒有的事。', on: true, locked: true },
           { id: 'S2', name: '保留可以追查的細節', text: '保留可以追查的細節：人名、地點、金額、約定與承諾、關係的變化、第一次發生的事。', on: true, locked: true },
           { id: 'S3', name: '寫法', text: '第三人稱、過去式、按時間順序，不評論、不預告。', on: true },
-          { id: 'S4', name: '用語', text: '一律用{{language}}寫；人名、店名、品牌這類專有名詞照原文的寫法，其餘不夾雜其他語言的字。', on: true },
+          { id: 'S4', name: '用語', text: LANGUAGE_RULE('寫出的每一段文字（摘要、事實、筆記）', '原文'), on: true, locked: true },
           // M2-WB-10：章節的重要事實寫出「紀要記載林夏直到下週日晚上才交出期末報告」
           { id: 'S5', name: '故事裡的說法', text: '寫成故事裡的事：不寫「紀要」「第幾輪」「回合」「已知事實」「玩家」這類遊戲的記錄用語（寫「她週日晚上交出報告」，不寫「紀要記載她週日晚上交出報告」）。', on: true },
         ],

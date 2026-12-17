@@ -11,6 +11,8 @@
 //   人物筆記的整理（要整理的人物筆記、NPC_MERGE_SPEC）
 // - 已知事實的整理（ADR 0027）：現在、要整理的已知事實、最近的回合紀要、FACT_TIDY_SPEC、summarization 的前言
 // - 世界知識：只給敘事的知識片段前面的提示（NARRATOR_ONLY_NOTE；ADR 0023）
+// - 真正的模組（審查 M3 的 S-1）：魔都迷途實際載入的模組（lustincity.modules：身體、經濟、物品、衣櫃、關係……）的
+//   指令說明、prompt 片段、鉤子、拒絕理由與事實——模組清單換了，這個案例自動跟著換
 // 這裡掃的是實際送給 AI 的每一個請求（假的 AI 服務記下的 system 與 user）。
 // 玩家匯入的世界書照原樣用（我們不做內容審查），所以測試拿掉世界書條目，只看程式與模組產生的文字。
 
@@ -28,6 +30,7 @@ import { runTurn } from '../src/pipeline/turn'
 import { defaultPromptSet } from '../src/prompts/defaults'
 import { renderTemplate } from '../src/prompts/template'
 import { ALL_FIXTURE_MODULES } from '../src/testing/fixtures'
+import { lustincity } from '../src/worlds/lustincity'
 import { testSession } from './helpers'
 
 /** 規則裡的 {{language}} 之類照預設提示詞組代入（送出的 prompt 是代入之後的） */
@@ -286,6 +289,73 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
     )
     const r = await runTurn(s, '走到走廊盡頭看看')
     expect(r.prompts.narration.user).toContain(`${NARRATOR_ONLY_NOTE}\n〈走廊〉`)
+    for (const c of fake.calls) {
+      expect(found(c.system), `${c.task} system`).toEqual([])
+      expect(found(c.user), `${c.task} user`).toEqual([])
+    }
+  })
+
+  it('S-1：魔都迷途實際載入的模組（lustincity.modules）送出的每一個 prompt：意圖解析、正文、萃取（合成與拆開）、整理記憶', async () => {
+    const DAY = 24 * 60
+    const { session: s, fake } = testSession(
+      {
+        intent: inSequence(
+          // 換裝、花錢、移動；不認得的參數（拒絕理由也會進判定摘要）
+          JSON.stringify({ commands: [{ type: 'equip_outfit', params: { preset: 'pre_work' } }, { type: 'spend', params: { amount: 30, what: '地鐵和咖啡' } }, { type: 'move', params: { to: 'riverside_office' } }] }),
+          // 含糊的借錢（確認請求）、錢不夠的花費（拒絕理由）
+          JSON.stringify({ commands: [{ type: 'borrow', params: { from: 'roommate_zhou', amount: 500 }, ask: true }, { type: 'spend', params: { amount: 999999, what: '名牌包' } }] }),
+          // 睡覺
+          JSON.stringify({ commands: [{ type: 'sleep', params: {} }] }),
+          '{"commands":[]}',
+        ),
+        narration: BODY,
+        extraction: inSequence(
+          // 各模組萃取用得到的指令：狀態標籤、經歷、物品、記號、衣物、關係
+          JSON.stringify({
+            narrativeLine: '面試前在便利店買了早餐',
+            commands: [
+              { type: 'add_status_tag', params: { name: '感冒', hours: 48, staminaMax: -10, look: '鼻子有點紅', visible: true } },
+              { type: 'record_experience', params: { key: '第一次面試', context: '第一次去公司面試' } },
+              { type: 'create_item', params: { name: '便利店飯糰' } },
+              { type: 'use_item', params: { item: '便利店飯糰' } },
+              { type: 'mark_item', params: { item: '白色襯衫', mark: '濕了', note: '被雨淋濕' } },
+              { type: 'take_off', params: { item: '絲襪' } },
+              { type: 'adjust_relation', params: { npc: 'roommate_zhou', affinity: 3, trust: 2 } },
+              { type: 'set_attitude', params: { npc: 'roommate_zhou', attitude: '把主角當成需要照顧的室友' } },
+              { type: 'modify_stress', params: { delta: 5 } },
+            ],
+          }),
+          '{}',
+        ),
+        summarization: '{"text":"這段時間主角去面試、跟室友借了錢。","keyFacts":["主角跟室友借了錢"]}',
+      },
+      lustincity.modules,
+      // 世界書是玩家的資料（照原樣用）；這裡看程式、模組與內建資料產生的文字
+      { world: (w) => ({ ...w, lore: [] }) },
+    )
+    const r1 = await runTurn(s, '換好衣服去面試')
+    const r2 = await runTurn(s, '跟以寧借五百塊，再去買那個包')
+    const r3 = await runTurn(s, '回家睡覺')
+    // 等到月底：固定支出、逾期、行事曆、壓力的鉤子；拆成三個萃取請求
+    s.ai.config.extractionSplit = true
+    const r4 = await runTurn(s, '這個月都待在家裡投履歷', { commands: [{ type: 'wait', params: { minutes: 29 * DAY - s.state.time, activity: '投履歷' } }] })
+    expect(r4.extractionPrompts).toHaveLength(3)
+
+    // 確認這次掃描真的涵蓋了模組的文字：各模組的狀態片段、指令說明、確認請求、拒絕理由、鉤子
+    const ids = lustincity.modules.map((m) => m.id)
+    for (const id of ['body', 'economy', 'inventory', 'wardrobe', 'relations']) expect(ids).toContain(id)
+    const all = (r: typeof r1) => JSON.stringify([r.prompts, r.extractionPrompts ?? []])
+    for (const line of ['精力', '現金', '主角的模樣', '隨身']) expect(all(r1)).toContain(line)
+    for (const cmd of ['spend', 'borrow', 'equip_outfit', 'sleep']) expect(r1.prompts.intent!.user).toContain(cmd)
+    for (const cmd of ['add_status_tag', 'use_item', 'mark_item', 'adjust_relation', 'set_attitude']) expect(r1.prompts.extraction!.user).toContain(cmd)
+    expect(r2.pending.length).toBeGreaterThan(0)
+    expect(r2.rejected.length).toBeGreaterThan(0)
+    expect(r2.prompts.narration.user).toContain('沒有發生的行動')
+    expect(r3.prompts.intent!.user).toContain('等玩家回答的事')
+    expect(all(r4)).toContain('房租')
+
+    const tasks = new Set(fake.calls.map((c) => c.task))
+    for (const t of ['intent', 'narration', 'extraction']) expect(tasks.has(t as never), t).toBe(true)
     for (const c of fake.calls) {
       expect(found(c.system), `${c.task} system`).toEqual([])
       expect(found(c.user), `${c.task} user`).toEqual([])

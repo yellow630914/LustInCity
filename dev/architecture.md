@@ -714,3 +714,16 @@ M3 的分類：
 
 - 新的不變式：INV-43（貢獻點與面板唯讀）、INV-44（面板按鈕灰掉的理由）、INV-45（題材模組的資料在世界包）；各模組的不變式（M3-INV-1～5、9）預留 INV-46～51，由各模組的工單寫測試。
 - 測試：`tests/M3-core.test.ts`（驗收）、`tests/M3-core-hooks.test.ts`（邊界）、冒煙（`dataProblems`、場景模式中灰掉的面板按鈕、`runStaged`）。
+
+## 25. M3 白箱的核心修正（ADR 0037）
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| 時空段的說明（`sceneSegment.spec`） | `pipeline/extract.ts` | 只有正文寫主角離開判定摘要的地點、去了另一個地點才寫 location；地點裡的大樓、大堂、樓層、房間不是另一個已知地點；名稱只有一部分相同（通稱）不算同一個地點。限制只寫在提示詞（ADR 0007），只用通稱、不寫世界觀名詞 |
+| `LANGUAGE_RULE(what, names)`；規則 I8（新）、E7、S4 | `prompts/defaults.ts` | 「一律用{{language}}寫，字形也照{{language}}」，專有名詞照原文。三條都 `locked`（`mergeRules` 一律還原預設文字並開啟，舊提示詞組自動升級）；E7 不再分段（`segments` 拿掉，三段都帶）。語言從提示詞組的 `language`（介面「輸出語言」）來 |
+| `LIGHT_TASK_EFFORT`（`{ intent: 'low', extraction: 'low' }`） | `ai/router.ts`（`defaultAiConfig` 用它） | 只回 JSON 的便宜任務的思考強度；正文（`medium`）與整理記憶（`low`）不在這裡 |
+| `createUiRouter` 的路由 effort、`taskReasoning(provider, config, effort)` | `ui/src/services/ai/engineBridge.ts`、`providerInfo.ts` | 意圖解析與萃取的路由帶 `LIGHT_TASK_EFFORT`；只在 Anthropic 直連、Claude 5 系列、來源的思考強度是「預設」時換成 `output_config.effort`；其他照來源設定 |
+| `anthropicThinking` 的「關」 | `ui/src/services/ai/providerInfo.ts` | Opus 5.5／Fable／Mythos 不能關 → adaptive＋effort low；Sonnet 5.5 → `between_tools`（`disabled` 會 400）；其他自適應模型 → `disabled` |
+
+- 第二個快取斷點：評估後不加（ADR 0037 決定 4；ADR 0034 補充）。意圖解析、萃取仍是 system 一個、user 的固定說明一個。
+- 不變式：INV-33（I8、E7、S4 鎖定；萃取的地點限制）。測試：`tests/M3-whitebox-core.test.ts`；介面 `ui/tests/e2e/anthropic-cache.spec.ts`。

@@ -8,6 +8,14 @@ import type { AiConfig, ChatResult, ModelSource, Provider, TaskRoute, UserBlock 
 
 export const DEFAULT_MODEL = 'claude-opus-5-5'
 
+/**
+ * 只回 JSON 的便宜任務（意圖解析、萃取）的思考強度（ADR 0037）：預設會思考的模型（Claude 5 世代）不設就用模型的預設強度思考，
+ * M3 白箱量到這兩個任務的輸出 token 大半是思考（萃取回 152 字、計 1,505 個輸出 token）。
+ * 介面的模型來源沒有指定思考強度時用它（ui 的 engineBridge 把它放進路由，各服務的寫法由 providerInfo 換算）；
+ * 正文與整理記憶不在這裡（不動，用模型或來源的設定）
+ */
+export const LIGHT_TASK_EFFORT: Partial<Record<TaskId, NonNullable<TaskRoute['effort']>>> = { intent: 'low', extraction: 'low' }
+
 export function defaultAiConfig(): AiConfig {
   const route = (maxTokens: number, effort: TaskRoute['effort']): TaskRoute => ({
     sourceId: 'anthropic',
@@ -18,9 +26,9 @@ export function defaultAiConfig(): AiConfig {
   return {
     sources: [{ id: 'anthropic', name: 'Anthropic', kind: 'anthropic', fallback: true }],
     routes: {
-      intent: route(2000, 'low'),
+      intent: route(2000, LIGHT_TASK_EFFORT.intent),
       narration: route(16000, 'medium'),
-      extraction: route(4000, 'low'),
+      extraction: route(4000, LIGHT_TASK_EFFORT.extraction),
       // 章節摘要、人物筆記的整理（02 章 §2.3）：和萃取一樣是便宜的 JSON 任務
       summarization: route(4000, 'low'),
     },

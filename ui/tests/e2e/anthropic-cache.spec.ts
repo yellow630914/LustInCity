@@ -2,11 +2,12 @@
 // 用真的 Anthropic 路徑（假金鑰），瀏覽器的請求在這裡攔下來，回罐頭的串流；不連外網、不花錢。
 import { test, expect, startGame, sendTurn, shot } from './fixtures'
 import type { Page } from '@playwright/test'
+import { anthropicThinking, taskReasoning } from '../../src/services/ai/providerInfo'
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
 const RAW = 'overloaded_error: upstream exploded (request_id req_011RAWRAWRAW)'
 
-interface Captured { system: string; content: unknown }
+interface Captured { system: string; content: unknown; thinking?: { type: string }; output?: { effort?: string } }
 
 function sse(text: string): string {
   const ev = (type: string, data: object) => `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`
@@ -20,22 +21,22 @@ function sse(text: string): string {
   ].join('')
 }
 
-async function fakeAnthropic(page: Page, failExtraction: boolean): Promise<Captured[]> {
+async function fakeAnthropic(page: Page, failExtraction: boolean, reasoning?: string): Promise<Captured[]> {
   const seen: Captured[] = []
-  await page.addInitScript(() => {
+  await page.addInitScript((reasoning) => {
     if (sessionStorage.getItem('__anthropic_cfg')) return
     sessionStorage.setItem('__anthropic_cfg', '1')
     localStorage.setItem('lustincity.settings', JSON.stringify({
-      sources: [{ name: '來源 1', provider: 'anthropic', configs: { anthropic: { apiKey: 'sk-ant-fake', model: 'claude-sonnet-5-5' } } }],
+      sources: [{ name: '來源 1', provider: 'anthropic', configs: { anthropic: { apiKey: 'sk-ant-fake', model: 'claude-sonnet-5-5', ...(reasoning ? { reasoning } : {}) } } }],
       routes: { narration: 0, intent: 0, extraction: 0, summarization: 0, tags: 0 }, fontSize: 17,
     }))
-  })
+  }, reasoning ?? '')
   await page.route(/^https:\/\/api\.anthropic\.com\//, async (route) => {
     const req = route.request()
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: CORS })
-    const body = req.postDataJSON() as { system: { text: string }[]; messages: { content: unknown }[] }
+    const body = req.postDataJSON() as { system: { text: string }[]; messages: { content: unknown }[]; thinking?: { type: string }; output_config?: { effort?: string } }
     const system = body.system.map((b) => b.text).join('')
-    seen.push({ system, content: body.messages[0]!.content })
+    seen.push({ system, content: body.messages[0]!.content, ...(body.thinking ? { thinking: body.thinking } : {}), ...(body.output_config ? { output: body.output_config } : {}) })
     if (failExtraction && system.includes('記錄員')) {
       return route.fulfill({ status: 529, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify({ type: 'error', error: { type: 'overloaded_error', message: RAW } }) })
     }
@@ -92,4 +93,57 @@ test('檢視畫面看得到每輪的原始錯誤，一般畫面只有簡短警�
   await expect(raw).toContainText('req_011RAWRAWRAW')
   await shot(page, 'inspect-raw-errors')
   await dlg.getByRole('button', { name: '關閉' }).click()
+})
+
+// ADR 0037：意圖解析與萃取只回 JSON，來源沒有指定思考強度時用 low（Claude 5 系列不設就會用預設強度思考）；正文的思考設定不動
+const userOf = (s: Captured) => (typeof s.content === 'string' ? s.content : (s.content as { text: string }[]).map((b) => b.text).join(''))
+const isIntent = (s: Captured) => s.system.includes('意圖解析器')
+// 整理記憶的前言也是「記錄員」：萃取以「要記錄」的說明開頭
+const isExtraction = (s: Captured) => s.system.includes('記錄員') && userOf(s).startsWith('【要記錄：')
+const isNarration = (s: Captured) => !s.system.includes('記錄員') && !isIntent(s)
+
+test('思考強度：來源是「預設」時，意圖解析與萃取送 effort low，正文不送 effort（ADR 0037）', async ({ page }) => {
+  const seen = await fakeAnthropic(page, false)
+  await startGame(page)
+  await sendTurn(page, '我看著她。', 30_000)
+  const light = seen.filter((s) => isIntent(s) || isExtraction(s))
+  expect(light.some(isIntent) && light.some(isExtraction)).toBe(true)
+  for (const s of light) {
+    expect(s.output).toEqual({ effort: 'low' })
+    expect(s.thinking?.type).toBe('adaptive')
+  }
+  const narration = seen.filter(isNarration)
+  expect(narration.length).toBeGreaterThan(0)
+  // 正文照舊：Claude 5 系列預設就思考（只送 display），不指定強度
+  for (const s of narration) {
+    expect(s.output).toBeUndefined()
+    expect(s.thinking?.type).toBe('adaptive')
+  }
+})
+
+test('思考強度：來源指定了強度時照來源的設定，每個功能都一樣（ADR 0037）', async ({ page }) => {
+  const seen = await fakeAnthropic(page, false, 'high')
+  await startGame(page)
+  await sendTurn(page, '我看著她。', 30_000)
+  expect(seen.length).toBeGreaterThan(2)
+  for (const s of seen) expect(s.output).toEqual({ effort: 'high' })
+})
+
+test('Claude 的思考參數：關閉依模型換寫法；任務的強度只用在 Claude 5 系列、來源是「預設」時（ADR 0037）', () => {
+  const cfg = (model: string, reasoning?: 'off' | 'low' | 'medium' | 'high') => ({ apiKey: 'k', model, ...(reasoning ? { reasoning } : {}), showThinking: false })
+  // 關閉：Opus 5.5 不能關（改用最低強度）、Sonnet 5.5 用 between_tools（disabled 會 400，也不能帶其他欄位）、Haiku 5.5 用 disabled
+  expect(anthropicThinking(cfg('claude-opus-5-5', 'off'))).toEqual({ thinking: { type: 'adaptive', display: 'omitted' }, output_config: { effort: 'low' } })
+  expect(anthropicThinking(cfg('claude-sonnet-5-5', 'off'))).toEqual({ thinking: { type: 'between_tools' } })
+  expect(anthropicThinking(cfg('claude-haiku-5-5', 'off'))).toEqual({ thinking: { type: 'disabled' } })
+  expect(anthropicThinking(cfg('claude-haiku-5-5', 'low'))).toEqual({ thinking: { type: 'adaptive', display: 'omitted' }, output_config: { effort: 'low' } })
+  // 預設：Claude 5 系列只開自適應思考、不送強度；舊模型不送
+  expect(anthropicThinking(cfg('claude-haiku-5-5'))).toEqual({ thinking: { type: 'adaptive', display: 'omitted' } })
+  expect(anthropicThinking(cfg('claude-haiku-4-5'))).toEqual({})
+  // 任務的強度：來源是預設、Claude 5 系列才套用
+  expect(taskReasoning('anthropic', cfg('claude-haiku-5-5'), 'low').reasoning).toBe('low')
+  expect(taskReasoning('anthropic', cfg('claude-haiku-5-5', 'high'), 'low').reasoning).toBe('high')
+  expect(taskReasoning('anthropic', cfg('claude-haiku-5-5'), undefined).reasoning).toBeUndefined()
+  expect(taskReasoning('anthropic', cfg('claude-haiku-4-5'), 'low').reasoning).toBeUndefined()
+  expect(taskReasoning('openai_compatible', cfg('anthropic/claude-haiku-5-5'), 'low').reasoning).toBeUndefined()
+  expect(taskReasoning('gemini', cfg('gemini-flash-latest'), 'low').reasoning).toBeUndefined()
 })
