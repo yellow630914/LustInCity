@@ -104,7 +104,7 @@ type Snap = ReturnType<typeof snap>
 // ---- AI 請求的紀錄與注入 ----
 
 type Task = 'intent' | 'narration' | 'extraction' | 'chapter' | 'facts' | 'npc' | 'other'
-interface Req { turn: string; task: Task; status: string; usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }; out?: string; system?: string; user?: string; sysLen?: number; userLen?: number }
+interface Req { turn: string; task: Task; status: string; effort?: string; thinking?: string; model?: string; usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }; out?: string; system?: string; user?: string; sysLen?: number; userLen?: number }
 
 function classify(post: string): { task: Task; system: string; user: string } {
   let system = ''
@@ -194,6 +194,15 @@ class Recorder {
       if (!AI_URL.test(req.url()) || req.method() !== 'POST') return
       const { task, system, user } = classify(req.postData() ?? '')
       const r: Req = { turn: this.label, task, status: 'ok', system, user, sysLen: system.length, userLen: user.length }
+      // 思考的參數（請求本文，不含標頭）：思考強度 low 有沒有送出去（ADR 0037）
+      try {
+        const j = JSON.parse(req.postData() ?? '{}')
+        r.effort = j.output_config?.effort
+        r.thinking = j.thinking?.type
+        r.model = j.model
+      } catch {
+        /* 不是 JSON */
+      }
       this.pending.set(req, r)
       this.reqs.push(r)
     })
@@ -256,7 +265,7 @@ class Recorder {
 
   flush(extra: Record<string, unknown> = {}) {
     const reqs = this.reqs.map((r) => ({
-      turn: r.turn, task: r.task, status: r.status, usage: r.usage, sysLen: r.sysLen, userLen: r.userLen,
+      turn: r.turn, task: r.task, status: r.status, model: r.model, thinking: r.thinking, effort: r.effort, usage: r.usage, sysLen: r.sysLen, userLen: r.userLen,
       out: r.task === 'narration' ? undefined : r.out,
     }))
     fs.writeFileSync(path.join(OUT, this.file), JSON.stringify({ turns: this.turns, flags: this.flags, usage: this.usageTotal(), reqs, ...extra }, null, 2))
@@ -732,5 +741,198 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
     expect.soft(snap((await readSlot(page))!), '[引擎] P：存讀檔前後相同').toEqual(pre)
     expect.soft(await panelText(page, '經濟', 'economy', '帳務'), '[引擎] P：存讀檔後帳務相同').toBe(fin)
     r.flush({ usageUi: await usageUi(page) })
+  })
+  // ===== 複驗：M3 白箱後的調整（14432ee、748ce12、ba6fff5；ADR 0037）=====
+  // 報告：dev/reviews/whitebox-2026-12-17-M3-recheck.md。跑法：npm run e2e:ai -- life-ai.spec.ts -g 複驗
+  // 劇本乾跑（不花錢，只檢查操作流程）：LIC_M3WB_DRY=1
+  test('複驗：面試地點、吃喝照目錄、重新穿上、睡覺、繁體、借錢帳戶、思考強度 low @ai', async ({ page }) => {
+    test.setTimeout(45 * 60_000)
+    const r = new Recorder(page, 'recheck.json')
+    await r.attach()
+    const dry = !!process.env.LIC_M3WB_DRY
+    if (dry) {
+      const c = (x: unknown[]) => JSON.stringify({ commands: x })
+      await useScript(page, {
+        intent: [
+          c([{ type: 'move', params: { to: 'riverside_office' } }]),
+          c([{ type: 'spend', params: { amount: 26, what: '飯糰和咖啡' } }, { type: 'create_item', params: { name: '便利店飯糰' } }, { type: 'create_item', params: { name: '咖啡' } }]),
+          c([{ type: 'wait', params: { minutes: 60 } }]),
+          c([{ type: 'sleep', params: { hours: 14 } }]),
+          c([{ type: 'wait', params: { minutes: 11000 } }]),
+          c([{ type: 'borrow', params: { from: 'roommate_zhou', amount: 1500 } }]),
+          c([]),
+        ],
+        narration: ['（正文）'.repeat(4)],
+        extraction: ['{}'],
+      }, undefined, { fixtures: false })
+    }
+    const S = (name: string) => shot(page, `m3re-${name}`)
+    // 簡體常見字（繁體裡不用的寫法）
+    const SIMP = /[这们说时会来对个发现过还没钱买卖车门问间题东让认记话请谁讲给经结约红饭馆饮吗习书写气电头实样点种动开关长张欢条从为无应该边进远运连选择师数楼层办号见觉视资产业务据带帮报场处备复杂级责贵费购袜梦脚饰轻静颜预领顾钟钥锁乐爱虽难义区单广庆归当录总惊恋愿态戏户扫挂换担拥击辆转软较输两]/g
+    const simp: Record<string, string[]> = {}
+    const checkTrad = (where: string, text: string | undefined) => {
+      const hits = [...new Set((text ?? '').match(SIMP) ?? [])]
+      if (hits.length) {
+        simp[where] = hits
+        r.flag(`${where} 有簡體字：${hits.join('')}`)
+      }
+    }
+    const checkJson = (label: string, t: TurnOut) => {
+      checkTrad(`${label} 意圖解析`, r.reqsOf(label, 'intent').at(-1)?.out)
+      checkTrad(`${label} 萃取`, r.reqsOf(label, 'extraction').at(-1)?.out)
+    }
+
+    await startGame(page)
+    const st0 = await savedState(page, (s) => s.turn >= 0)
+    r.turns.push({ label: 'R0', snap: snap(st0) })
+
+    // ---- R1 地點：換上上班裝，去濱江金融區面試（不該被記到四季 1F）----
+    await statusTab(page, '衣著')
+    await openGroupPanel(page, 'wardrobe', '衣櫃')
+    await section(page, 'presets').locator('[data-testid="panel-row"]', { hasText: '上班裝' }).getByRole('button', { name: '換上' }).evaluate((e) => (e as HTMLElement).click())
+    await closeDlg(page)
+    const t1 = await turn(r, 'R1', '我換好衣服，拎著包出門，搭地鐵去濱江金融區面試', 0)
+    checkJson('R1', t1)
+    const nreq1 = r.reqsOf('R1', 'narration').at(-1)
+    const narr1 = `${nreq1?.system ?? ''}\n${nreq1?.user ?? ''}`
+    if (!dry) {
+      // 上一輪報告在劇本模式下紅的 soft 斷言（劇本不經網路，narr1 是空的）：真 AI 下要過
+      expect.soft(narr1, '[引擎] R1：正文的 prompt 有「主角的模樣」').toContain('主角的模樣')
+      expect.soft(narr1, '[引擎] R1：正文的 prompt 有白色襯衫').toContain('白色襯衫')
+      expect.soft(narr1, '[引擎] R1：正文的 prompt 有裙子').toMatch(/窄裙|黑色.{0,4}裙/)
+    }
+    const insp1 = await inspectNarrationPrompt(page).catch(async (e) => (await safeClose(page), `讀不到：${e}`))
+    expect.soft(insp1, '[引擎] R1：「檢視」的正文 prompt 有主角的模樣').toContain('主角的模樣')
+    const scene1 = t1.extraction?.scene
+    r.turns.push({ label: 'R1-check', location: t1.s.location, extractionScene: scene1, lobbyInBody: /大堂/.test(t1.body), fsicInBody: /四季/.test(t1.body) })
+    if (t1.s.location === 'fsic_1f' || String(scene1?.location ?? '').startsWith('fsic')) r.flag(`R1 地點又被記到四季（${t1.s.location}，萃取 scene ${JSON.stringify(scene1)}）`)
+    if (t1.s.location !== 'riverside_office') r.flag(`R1 地點是 ${t1.s.location}，不是濱江金融區`)
+    await S('01-R1')
+
+    // ---- R2 吃喝：便利店飯糰、咖啡（create_item＋use_item，名稱照目錄；精力照目錄、不重複記）----
+    const t2 = await turn(r, 'R2', '面試完，我在樓下便利店買了一個飯糰和一杯咖啡，坐下來吃', t1.st.turn)
+    checkJson('R2', t2)
+    const allCmds2 = [...cmdsOf(t2.intent).map((c) => ({ by: 'intent', ...c })), ...cmdsOf(t2.extraction).map((c) => ({ by: 'extraction', ...c }))]
+    const created2 = allCmds2.filter((c) => c.type === 'create_item').map((c) => `${c.by}:${String(c.params?.name ?? c.params?.def ?? '')}`)
+    const used2 = evOf(t2, 'item_used')
+    const stam2 = evOf(t2, 'stamina_changed').map((e) => ({ source: e.source, delta: e.payload.delta, reason: String(e.payload.reason ?? '') }))
+    const fromUse = stam2.filter((e) => /^用了/.test(e.reason))
+    const otherFood = stam2.filter((e) => !/^用了/.test(e.reason) && /吃|喝|飯糰|咖啡|食|餐/.test(e.reason))
+    r.turns.push({ label: 'R2-check', created: created2, used: used2.map((e) => e.summary ?? JSON.stringify(e.payload).slice(0, 120)), stamina: [t1.s.stamina, t2.s.stamina], staminaEvents: stam2, spent: t1.s.money - t2.s.money, allCmds: allCmds2 })
+    if (!created2.some((n) => /便利店飯糰/.test(n))) r.flag(`R2 沒有用目錄名稱「便利店飯糰」建立（${created2.join('、') || '沒有 create_item'}）`)
+    if (!created2.some((n) => /:咖啡$/.test(n))) r.flag(`R2 沒有用目錄名稱「咖啡」建立（${created2.join('、') || '沒有 create_item'}）`)
+    if (!used2.length) r.flag('R2 沒有 use_item')
+    if (fromUse.length && otherFood.length) r.flag(`R2 精力重複記：use_item ${fromUse.map((e) => e.delta).join('+')}，另外 ${otherFood.map((e) => `${e.source}:${e.delta}（${e.reason}）`).join('、')}`)
+    if (!dry) {
+      const expectUse = fromUse.reduce((a, e) => a + Number(e.delta), 0)
+      const want = (fromUse.some((e) => /便利店飯糰/.test(e.reason)) ? 8 : 0) + (fromUse.some((e) => /咖啡/.test(e.reason)) ? 10 : 0)
+      if (fromUse.length) expect.soft(expectUse, '[引擎] R2：use_item 的精力照目錄（飯糰 +8、咖啡 +10）').toBe(want)
+    }
+    await S('02-R2')
+
+    // ---- 重生成（上一輪劇本模式下「正文換了」紅；真 AI 下要過）----
+    const regenBtn = lastEntry(page).locator('footer').getByRole('button', { name: '重生成' })
+    let t2r = t2
+    if ((await regenBtn.count()) && (await regenBtn.first().isEnabled())) {
+      r.label = 'R2-regen'
+      await regenBtn.first().click()
+      await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 4 * 60_000 })
+      const oldVersion = t2.st.narrative.at(-1)?.versionId
+      t2r = await record(r, 'R2-regen', '（重生成）', t1.st.turn, (s) => s.narrative.at(-1)?.versionId !== oldVersion)
+      checkTrad('R2-regen 萃取', r.reqsOf('R2-regen', 'extraction').at(-1)?.out)
+      expect.soft(t2r.s.turn, '[引擎] 重生成：回合數不變').toBe(t2.s.turn)
+      if (!dry) expect.soft(t2r.st.narrative.at(-1)?.body, '[引擎] 重生成：正文換了').not.toBe(t2.body)
+      const exSpend = (t: TurnOut) => cmdsOf(t.extraction).filter((c) => c.type === 'spend').reduce((a, c) => a + (Number(c.params?.amount) || 0), 0)
+      expect.soft((t1.s.money - t2r.s.money) - exSpend(t2r), '[引擎] 重生成：意圖解析的花費只記一次').toBe((t1.s.money - t2.s.money) - exSpend(t2))
+      r.turns.push({ label: 'R2-regen-check', stamina: [t2.s.stamina, t2r.s.stamina], newItems: [t2.s.newItems, t2r.s.newItems], usedRegen: evOf(t2r, 'item_used').length })
+      await S('03-R2-regen')
+    } else r.flag('R2 沒有重生成鍵')
+
+    // ---- R3 重新穿上：公園長椅脫鞋揉腳，再穿回去 ----
+    const before3 = await savedState(page, () => true)
+    const t3 = await turn(r, 'R3', '下午我去附近的公園散步，走累了在長椅上脫了鞋揉腳，休息完把鞋穿回去，繼續走', before3.turn)
+    checkJson('R3', t3)
+    const ex3 = cmdsOf(t3.extraction).concat(cmdsOf(t3.intent))
+    const off3 = ex3.filter((c) => c.type === 'take_off')
+    const on3 = ex3.filter((c) => /^(wear|equip_outfit)$/.test(c.type))
+    r.turns.push({ label: 'R3-check', takeOff: off3, wear: on3, worn: t3.s.worn, wardrobeEvents: t3.evs.filter((e) => /worn|wear|take|dress|cloth/.test(e.type)).map((e) => `${e.type}:${e.source}:${e.summary ?? ''}`) })
+    if (!off3.length) r.flag('R3 沒有記 take_off')
+    if (!on3.length) r.flag('R3 沒有記 wear')
+    const wornIds3 = JSON.stringify(t3.s.worn)
+    if (!dry && !/low_heels/.test(wornIds3)) r.flag(`R3 最後鞋子不是穿著的（worn：${wornIds3}）`)
+    await S('04-R3')
+
+    // ---- R4 睡覺：白天說「睡到明天早上」，不該睡超過一夜 ----
+    const t4 = await turn(r, 'R4', '我回家睡到明天早上', t3.st.turn)
+    checkJson('R4', t4)
+    const slept = t4.st.time - t3.st.time
+    r.turns.push({ label: 'R4-check', from: `${t3.s.day} ${t3.s.time}`, to: `${t4.s.day} ${t4.s.time}`, minutes: slept, intentCmds: cmdsOf(t4.intent), sleepEvents: t4.evs.filter((e) => /sleep|slept/.test(e.type)).map((e) => e.summary ?? JSON.stringify(e.payload).slice(0, 160)) })
+    if (slept > 24 * 60) r.flag(`R4 睡太久：${t3.s.day}日 ${t3.s.time} → ${t4.s.day}日 ${t4.s.time}（${Math.round(slept / 60)} 小時）`)
+    if (t4.s.day !== t3.s.day + 1) r.flag(`R4 醒來不是隔天（${t3.s.day}→${t4.s.day}）`)
+    await S('05-R4')
+
+    // ---- R5 等一週（讓下一輪壓縮章節）----
+    const t5 = await turn(r, 'R5', '接下來一個多星期我都待在家裡投履歷，等到九月十號早上', t4.st.turn)
+    checkJson('R5', t5)
+
+    // ---- R6 借錢：正文說的帳戶和引擎的事實一致 ----
+    const t6 = await turn(r, 'R6', '我跟周以寧開口借一千五，說好下個月發薪水就還', t5.st.turn)
+    checkJson('R6', t6)
+    let t6b = t6
+    if (await page.getByTestId('confirm-card').count()) {
+      r.flag('R6 借錢出了確認卡 → 按確認')
+      r.label = 'R6-confirm'
+      await page.getByTestId('confirm-card').first().getByRole('button', { name: '確認' }).click()
+      await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 4 * 60_000 })
+      t6b = await record(r, 'R6-confirm', '（按確認）', t6.st.turn)
+    }
+    const added = evOf(t6b, 'debt_added')
+    const borrowFact = [...added.map((e) => e.summary ?? ''), ...(t6b.st.records.at(-1)?.facts ?? [])].find((f) => /借了/.test(f)) ?? ''
+    const acct = /（入([^）]+)）/.exec(borrowFact)?.[1]
+    const body6 = t6b.body
+    const says = {
+      cash: /現金|鈔票|紙鈔|一疊|一沓|零錢/.test(body6),
+      transfer: /轉帳|轉賬|轉了|微信|支付寶|收款|到帳|入帳/.test(body6),
+      bank: /銀行卡|銀行帳戶|卡裡/.test(body6),
+    }
+    r.turns.push({ label: 'R6-check', debts: t6b.s.debts, accounts: [t5.s.accounts, t6b.s.accounts], borrowFact, account: acct, narrationSays: says })
+    if (!added.length) r.flag('R6 沒有借到（沒有 debt_added）')
+    if (added.length && !acct) r.flag(`R6 借錢的事實沒有寫帳戶：${borrowFact}`)
+    if (acct === '現金' && says.transfer && !says.cash) r.flag('R6 引擎入現金，正文寫成轉帳')
+    if (acct && acct !== '現金' && says.cash && !says.transfer) r.flag(`R6 引擎入${acct}，正文寫成現金`)
+    await S('06-R6')
+
+    // ---- 章節摘要（R6 的最後壓縮 R1–R5）與人物筆記的繁體、地點 ----
+    let st = await savedState(page, () => true)
+    let chapters = (st.modules['core.memory']?.chapters ?? []) as { text: string; keyFacts: string[]; fromTurn: number; toTurn: number }[]
+    let tLast = t6b
+    if (!chapters.length && !dry) {
+      tLast = await turn(r, 'R7', '我把借來的錢收好，晚上在房間裡整理面試的筆記', t6b.st.turn)
+      checkJson('R7', tLast)
+      st = await savedState(page, () => true)
+      chapters = (st.modules['core.memory']?.chapters ?? []) as typeof chapters
+    }
+    const chapterReqs = r.reqs.filter((x) => x.task === 'chapter')
+    for (const c of chapters) {
+      checkTrad(`章節 ${c.fromTurn}-${c.toTurn}`, `${c.text}\n${c.keyFacts.join('\n')}`)
+      if (/四季/.test(`${c.text}${c.keyFacts.join('')}`)) r.flag(`章節 ${c.fromTurn}-${c.toTurn} 提到四季：${c.text.slice(0, 200)}`)
+    }
+    const notes = Object.values(st.npcs).flatMap((n) => (n.facts ?? []).map((f) => `${n.name}：${f.text}`))
+    notes.forEach((n, i) => checkTrad(`人物筆記 ${i + 1}`, n))
+    st.records.forEach((rec) => checkTrad(`紀要 ${rec.turn}`, `${rec.narrativeLine}\n${rec.facts.join('\n')}`))
+    r.turns.push({ label: 'memory', chapters, chapterReqs: chapterReqs.map((x) => ({ turn: x.turn, status: x.status, out: x.out })), notes, facts: st.facts, records: st.records.map((x) => ({ turn: x.turn, narrativeLine: x.narrativeLine, facts: x.facts })) })
+    if (!dry && !chapters.length) r.flag('沒有產生章節')
+
+    // ---- 存讀檔後一樣 ----
+    const pre = snap(await savedState(page, () => true))
+    await saveAndReload(page)
+    expect.soft(snap((await readSlot(page))!), '[引擎] 存讀檔前後相同').toEqual(pre)
+
+    // ---- 費用：每次的 output tokens、cache read、思考參數 ----
+    const perCall = r.reqs
+      .filter((x) => x.task !== 'narration')
+      .map((x) => ({ turn: x.turn, task: x.task, model: x.model, thinking: x.thinking, effort: x.effort, out: x.usage?.output, cacheRead: x.usage?.cacheRead, input: x.usage?.input, cacheWrite: x.usage?.cacheWrite, chars: x.out?.length }))
+    for (const c of perCall) if (!dry && ['intent', 'extraction', 'chapter', 'facts', 'npc'].includes(c.task) && c.effort !== 'low') r.flag(`${c.turn} ${c.task} 沒有送思考強度 low（thinking ${c.thinking}、effort ${c.effort}）`)
+    r.flush({ simplified: simp, perCall, usageUi: await usageUi(page) })
   })
 })
