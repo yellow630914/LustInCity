@@ -266,7 +266,7 @@ export function anthropicThinking(config: ProviderConfig): Record<string, unknow
 const LEVEL_OF_EFFORT: Record<string, Exclude<ReasoningLevel, 'off'>> = { low: 'low', medium: 'medium', high: 'high', xhigh: 'high', max: 'high' }
 
 /**
- * 任務的思考強度（引擎的 LIGHT_TASK_EFFORT：意圖解析、萃取用 low；ADR 0037）。來源沒有指定思考強度（「預設」）時才用，
+ * 任務的思考強度（引擎的 LIGHT_TASK_EFFORT：意圖解析、萃取、章節整理用 low；ADR 0037）。來源沒有指定思考強度（「預設」）時才用，
  * 而且只用在「不設就會思考、設了一定比較省」的服務與模型：Anthropic 直連的 Claude 5 系列（output_config.effort）。
  * 其他的照來源的設定（不設就不送）：Claude 4.6 以前不設就不思考，設了反而打開；OpenAI、Gemini、相容格式從模型名稱看不出
  * 支不支援思考參數（送錯會 400，通義千問的開關還可能反而打開思考），要省的話在來源設定裡指定思考強度。正文與整理記憶沒有 effort，不受影響

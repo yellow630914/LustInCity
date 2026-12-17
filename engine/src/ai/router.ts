@@ -14,7 +14,7 @@ export const DEFAULT_MODEL = 'claude-opus-5-5'
  * 介面的模型來源沒有指定思考強度時用它（ui 的 engineBridge 把它放進路由，各服務的寫法由 providerInfo 換算）；
  * 正文與整理記憶不在這裡（不動，用模型或來源的設定）
  */
-export const LIGHT_TASK_EFFORT: Partial<Record<TaskId, NonNullable<TaskRoute['effort']>>> = { intent: 'low', extraction: 'low' }
+export const LIGHT_TASK_EFFORT: Partial<Record<TaskId, NonNullable<TaskRoute['effort']>>> = { intent: 'low', extraction: 'low', summarization: 'low' }
 
 export function defaultAiConfig(): AiConfig {
   const route = (maxTokens: number, effort: TaskRoute['effort']): TaskRoute => ({
@@ -30,7 +30,7 @@ export function defaultAiConfig(): AiConfig {
       narration: route(16000, 'medium'),
       extraction: route(4000, LIGHT_TASK_EFFORT.extraction),
       // 章節摘要、人物筆記的整理（02 章 §2.3）：和萃取一樣是便宜的 JSON 任務
-      summarization: route(4000, 'low'),
+      summarization: route(4000, LIGHT_TASK_EFFORT.summarization),
     },
     contextBudget: 60000,
   }

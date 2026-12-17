@@ -114,9 +114,10 @@ describe('AI 問題 4：只回 JSON 的任務寫明輸出的語言（I8、E7、S
   })
 })
 
-describe('建議 8：意圖解析與萃取的思考強度', () => {
-  it('LIGHT_TASK_EFFORT 只有意圖解析與萃取（low）；正文與整理記憶不在裡面', () => {
-    expect(LIGHT_TASK_EFFORT).toEqual({ intent: 'low', extraction: 'low' })
+describe('建議 8：意圖解析、萃取與章節整理的思考強度', () => {
+  it('LIGHT_TASK_EFFORT 是意圖解析、萃取、章節整理（low）；正文不在裡面', () => {
+    expect(LIGHT_TASK_EFFORT).toEqual({ intent: 'low', extraction: 'low', summarization: 'low' })
+    expect(defaultAiConfig().routes.summarization.effort).toBe('low')
     const routes = defaultAiConfig().routes
     expect(routes.intent.effort).toBe('low')
     expect(routes.extraction.effort).toBe('low')
