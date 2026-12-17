@@ -254,9 +254,9 @@ describe('P-10：prompt 裡重複的指示', () => {
     const sys = (seg: string) => r.extractionPrompts!.find((p) => p.user.includes(`要記錄：${seg}`))!.system
     const has = (seg: string) => rules.filter((x) => sys(seg).includes(x.text)).map((x) => x.id)
     expect(has('時空')).toEqual(['E1', 'E5'])
-    // E7（用語，M2-WB-06）：記下文字的兩段
-    expect(has('角色')).toEqual(['E2', 'E3', 'E5', 'E6', 'E7'])
-    expect(has('事件與狀態')).toEqual(['E1', 'E3', 'E4', 'E5', 'E7'])
+    // E7（用語，M2-WB-06）、E8（錢與東西的往來，M2-WB-15）：記下文字的兩段
+    expect(has('角色')).toEqual(['E2', 'E3', 'E5', 'E6', 'E7', 'E8'])
+    expect(has('事件與狀態')).toEqual(['E1', 'E3', 'E4', 'E5', 'E7', 'E8'])
     // 規則重新編號（1. 2. …），不留空號
     expect(sys('時空')).toContain(`1. ${text('E1')}\n2. ${text('E5')}`)
     // 玩家自己加的規則（沒有 segments）每個請求都帶

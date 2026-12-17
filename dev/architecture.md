@@ -562,6 +562,8 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `nf:` 的 `cueOmit` | `modules/core/people.ts` | 名字與別名。比對文字仍不含名字（名字放回去，只寫名字的線索會讓那個人的每一條都是 1） |
 | `NPC_NOTES_SPEC`、角色一段的新人物格式、`notesOf` | `pipeline/extract.ts` | 每一筆都要寫 note；新的人只把 id 換成 name，外貌身分年齡寫在 characters（WB-13）。沒有寫 note 的一筆（省略、null、空白）略過不警告；寫了 note 卻丟掉的照舊警告 |
 | 時空一段的別名說明 | `pipeline/extract.ts` | 地點的 aliases 只放同一個地點的其他叫法；地點裡的建築、設施、房間、店面不是別名 |
+| 補註：規則 I6 的例子、`OLD_RULE_TEXTS.intent.I6` | `prompts/defaults.ts`、`prompts/promptset.ts` | 例子換成和劇本無關的「備用鑰匙」「答應的生日禮物」「搬家那天」，寫明例子只示範寫法、不要照抄，線索的詞用玩家的說法或那件事原本的關鍵詞（WB-14）。ADR 0033 版本列進 `OLD_RULE_TEXTS` |
+| 補註：萃取規則 E8「錢與東西的往來」 | `prompts/defaults.ts` | 誰給誰、是哪一種（借出、借入、還款、贈與、付款），照正文的事實與前因（WB-15）。角色與事件兩段、不鎖定；舊存檔照合併規則補進來 |
 
 - WB-11（最近正文的窗滑動與快取）由 ADR 0034 處理（§23）。
 

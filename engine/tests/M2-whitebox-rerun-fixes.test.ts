@@ -143,7 +143,8 @@ describe('WB-12：回想線索寫短、寫關鍵詞（I6）；nf: 的線索拿�
     const i6 = rule(defaultPromptSet(), 'intent', 'I6')!.text
     for (const t of ['一件事一條，最多 5 個', '每條只寫那件事的關鍵詞', '通常 2–8 個字、最長 20 字', '不加細節與說明，也不必加人名', '只寫人名的線索沒有用']) expect(i6).toContain(t)
     const examples = [...i6.matchAll(/「([^」]+)」/g)].map((m) => m[1]!)
-    expect(examples.length).toBeGreaterThanOrEqual(4)
+    // 例子在 M2-WB-14 換成和劇本無關的 3 個（tests/M2-whitebox-third-fixes.test.ts）
+    expect(examples.length).toBeGreaterThanOrEqual(3)
     for (const e of examples) expect([...e].length, e).toBeLessThanOrEqual(8)
     expect(defaultPromptSet().tasks.intent.outputSpec).toContain('"recall":["那件事的關鍵詞（一件事一條，可省略）"]')
   })
