@@ -4,7 +4,7 @@
 // World 載入後不變，解析結果用 WeakMap 快取。checkData 只回報「格式錯」的資料；缺資料用預設，不算問題。
 
 import type { GameTime, World } from '../../../kernel'
-import { clipText, nameKey, parseClock } from '../../../kernel'
+import { ALWAYS_COMMANDS, clipText, nameKey, parseClock } from '../../../kernel'
 
 export const BODY_ID = 'body'
 
@@ -153,6 +153,15 @@ export function textList(v: unknown): string[] | undefined {
   return out
 }
 
+/**
+ * 標籤的 blocks（暫時不能做的行動）：文字清單，去掉 kernel 內建、永遠要能用的指令（回答確認、撤銷、結束場景；ALWAYS_COMMANDS，ADR 0036）。
+ * 結構檢查，不判斷合不合理；模組讀不到「有哪些指令已登錄」，不認得的名稱留著（不會有指令對得上，不造成影響）。
+ * 世界資料的範本、擺爛日標籤與 AI 加的標籤都走這一個（審查 M-1、ADR 0031 §9）
+ */
+export function blocksOf(v: unknown): string[] | undefined {
+  return textList(v)?.filter((t) => !ALWAYS_COMMANDS.has(t))
+}
+
 export const clampInt = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.round(v)))
 
 function bandsOf(v: unknown, fallback: Band[]): Band[] {
@@ -193,7 +202,7 @@ function templateOf(v: unknown): StatusTemplate | null {
   const hours = num(o.hours)
   const untilTreated = o.untilTreated === true
   const look = text(o.look, TEXT_MAX)
-  const blocks = textList(o.blocks)
+  const blocks = blocksOf(o.blocks)
   const t: StatusTemplate = { id, name }
   if (aliases?.length) t.aliases = aliases
   if (description) t.description = description
@@ -238,7 +247,7 @@ export function parseBodyData(raw: unknown): BodyData {
       stressPenalty: penalty !== undefined && penalty >= 0 ? penalty : 0.7,
     },
     // 擺爛後壓力回到的值要低於 100，否則下一次變化又觸發
-    slump: { resetTo: resetTo !== undefined ? clampInt(resetTo, 0, 99) : 60, tag: text(slump.tag, NAME_MAX) ?? '擺爛', blocks: textList(slump.blocks) ?? [] },
+    slump: { resetTo: resetTo !== undefined ? clampInt(resetTo, 0, 99) : 60, tag: text(slump.tag, NAME_MAX) ?? '擺爛', blocks: blocksOf(slump.blocks) ?? [] },
     exhausted: { tag: text(exhausted.tag, NAME_MAX) ?? '精疲力盡' },
     defaultHours: defaultHours !== undefined && defaultHours > 0 ? defaultHours : 24,
     statusTemplates: templates,

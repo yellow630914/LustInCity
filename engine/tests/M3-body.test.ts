@@ -276,6 +276,62 @@ describe('狀態標籤', () => {
     expect(any(s.state.modules['x.study']).count).toBe(1)
   })
 
+  it('M-1：blocks 只擋玩家的行動（介面、意圖解析）；後續指令、系統送的不擋', async () => {
+    // 一個行動做完會送後續指令 test_study（系統來源）
+    const chain: GameModule<{ n: number }> = any({
+      id: 'x.chain',
+      name: '連動（測試）',
+      tier: 'common',
+      initState: () => ({ n: 0 }),
+      events: { chained: { reduce: (state: any) => void (state.modules['x.chain'].n += 1), summary: () => '連動了' } },
+      commands: [{ type: 'test_chain', tier: 1, label: '連動', description: '連動', params: {}, resolve: (ctx: any) => (ctx.emit('chained'), ctx.dispatch('test_study', {})) }],
+    })
+    const { s, play, ui } = bodySession({ stamina: 60, stress: 10 }, { modules: [studyModule, chain] })
+    await play([cmd('add_status_tag', { name: '宿醉' })])
+    // 介面與意圖解析直接送：擋
+    const r1 = await ui([cmd('test_study')])
+    expect(r1.rejected.some((x) => x.includes('宿醉，現在做不了'))).toBe(true)
+    const r2 = await play([cmd('test_study')], [], '去讀書')
+    expect(r2.rejected.some((x) => x.includes('宿醉，現在做不了'))).toBe(true)
+    expect(any(s.state.modules['x.study']).count).toBe(0)
+    // 別的行動引起的後續指令（來源 system）：不擋
+    const r3 = await play([cmd('test_chain')], [], '連動')
+    expect(r3.rejected.filter((x) => x.includes('現在做不了'))).toEqual([])
+    expect(any(s.state.modules['x.study']).count).toBe(1)
+  })
+
+  it('M-1 探針：萃取加的標籤 blocks 列了 undo、answer、end_scene、sleep、wait：意圖解析的 sleep、wait 照擋，撤銷這個標籤與結束場景不受影響', async () => {
+    const { s, play } = bodySession({ stamina: 60, stress: 10 })
+    const r = await play([], [cmd('add_status_tag', { name: '怪病', blocks: ['undo', 'answer', 'end_scene', 'sleep', 'wait'] })], '她病了')
+    const added = r.changes.find((c) => c.text.includes('怪病'))!
+    expect(added).toMatchObject({ source: 'extraction', undoable: true })
+    // (c) 加標籤時 blocks 去掉 kernel 內建、永遠要能用的指令；其餘照存
+    expect(tag(s, '怪病').blocks).toEqual(['sleep', 'wait'])
+    // sleep、wait 是玩家想做的行動：照擋
+    const r1 = await play([cmd('wait', { minutes: 10 })], [], '等一下')
+    expect(r1.rejected.some((x) => x.includes('怪病，現在做不了'))).toBe(true)
+    // 撤銷（介面）與結束場景（意圖解析）、回答確認：不受標籤影響
+    expect(undoChange(s, added.eventId).ok).toBe(false) // 不是最新一輪了
+    const r2 = await play([], [cmd('add_status_tag', { name: '怪病二號', blocks: ['undo', 'answer', 'end_scene'] })], '又病了')
+    const added2 = r2.changes.find((c) => c.text.includes('怪病二號'))!
+    expect(tag(s, '怪病二號').blocks).toBeUndefined()
+    // 就算舊存檔或別的路徑讓 blocks 帶了常駐指令，kernel 也不讓驗證規則擋它們（ADR 0036）
+    tag(s, '怪病二號').blocks = ['undo', 'answer', 'end_scene']
+    expect(undoChange(s, added2.eventId)).toMatchObject({ ok: true })
+    const r3 = await play([cmd('end_scene')], [], '結束')
+    expect(r3.rejected.some((x) => x.includes('怪病，現在做不了'))).toBe(false)
+    expect(r3.rejected.some((x) => x.includes('怪病二號'))).toBe(false)
+  })
+
+  it('M-1：世界資料範本與擺爛日標籤的 blocks 也去掉常駐指令', async () => {
+    const data = { ...DATA, slump: { ...DATA.slump, blocks: ['undo', 'test_study'] }, statusTemplates: [{ id: 'bad', name: '壞範本', blocks: ['answer', 'end_scene', 'test_study'] }] }
+    const { s, play } = bodySession({ stamina: 60, stress: 10 }, { data })
+    await play([cmd('add_status_tag', { name: '壞範本' })])
+    expect(tag(s, '壞範本').blocks).toEqual(['test_study'])
+    await play([cmd('modify_stress', { delta: 100 })])
+    expect(tag(s, '擺爛').blocks).toEqual(['test_study'])
+  })
+
   it('外觀的貢獻：看得出來而且有 look 的標籤', async () => {
     const { s, play } = bodySession({ stamina: 60, stress: 10 })
     expect(any(moduleCtx(s)).gather('appearance')).toEqual([])

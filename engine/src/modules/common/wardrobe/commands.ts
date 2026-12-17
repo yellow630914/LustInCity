@@ -3,6 +3,8 @@
 // 穿在身上的東西一律在隨身容器（ADR 0031 §2、INV-48）：換上時送 move_item 搬到隨身；
 // 脫下或被換下的衣物放哪裡（使用者決定 2026-12-17，ADR 0031 §2 修訂），依序：身上有包（部位資料標 holdsItems、穿著中）就留在隨身 = 收進包；
 // 沒有包就送 move_item 放進這裡可存取的衣櫃類容器（第一個）；都沒有就留在隨身 = 拿在手上。不追蹤穿上前在哪個容器。
+// 脫下類指令（unequip、take_off）可以再選填 to（「這裡」或這裡可存取的容器）與 where（位置描述）：正文寫到把衣服丟在床上、扔在地上時，
+// 衣物直接放在場景中（inventory 的 here 容器），摘要寫「放在這裡：床上」；沒填或看不懂就走上面的三步（使用者決定 2026-12-17，ADR 0031 §2 第二次修訂）。
 // 這些是後續指令，連鎖起點是萃取時當記錄，不做合理性檢查。
 // 額外服飾「一般不超過 8 件」寫在參數說明（提示詞），程式不限筆數（ADR 0019、0021）；只有擋失控輸出的長度安全網。
 
@@ -12,7 +14,7 @@ import { cut, dataOf, layerOf, matchSlot, resolveSlots, slotById, text } from '.
 import { carriedId, containerName, invAccessible, invContainerAccessible, invContainers, invFind, invItem, invItems, invMarks, wearableOf } from './inv'
 import { stateOf } from './look'
 import type { ExtraWear, OutfitPreset, WornEntry } from './types'
-import { WARDROBE_KIND } from './types'
+import { CARRIED_KIND, WARDROBE_KIND } from './types'
 
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
 const OK: ValidationResult = { ok: true }
@@ -22,6 +24,10 @@ const NAME_MAX = 40
 const LABEL_MAX = 60
 const POSITION_MAX = 40
 const NOTE_MAX = 100
+const WHERE_MAX = 30
+/** 「放在這裡」的各種寫法（照 inventory 認得的「這裡」；到 move_item 時也用「這裡」，由 inventory 建立容器） */
+const HERE_WORDS = ['這裡', '这里', '這邊', '这边', '地上', '地面上', 'here']
+const HERE_TARGET = '這裡'
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
 
 /** 這個指令的結果（給判定摘要）：萃取照正文記錄的不寫事實（正文已經寫了） */
@@ -135,20 +141,49 @@ function namesOf(ctx: ModuleContext, entries: WornEntry[]): Record<string, strin
   return out
 }
 
-/** 脫下的衣物的去處：to 有值 = 要搬進那個容器；沒有 = 留在隨身。text 給摘要（收進通勤包／收進衣櫃／拿在手上） */
+/** 脫下的衣物的去處：to 有值 = 要搬進那個容器；沒有 = 留在隨身。text 給摘要（收進通勤包／收進衣櫃／拿在手上／放在這裡：床上） */
 interface Stow {
   to?: string
   text: string
+  /** 放在場景中時正文寫的位置（例：床上）；記進狀態，讓 AI 看得到 */
+  note?: string
+}
+
+/** 脫下類指令的選填參數：放哪裡 */
+interface Want {
+  here: boolean
+  /** 指定的容器（這裡可存取的，不是隨身） */
+  box?: { id: string; name: string }
+  where?: string
+}
+
+/**
+ * 讀 to、where（結構檢查，不判斷合不合理）：to 是「這裡」或這裡可存取的容器（id 或名稱）；沒填、看不懂、容器不在身邊、指到隨身都當沒填，
+ * 走預設的三步。where 只在 to 是「這裡」時有用，截到安全網長度
+ */
+function wantOf(ctx: ModuleContext, params: Record<string, unknown>): Want | null {
+  const to = text(params.to)
+  if (!to) return null
+  if (HERE_WORDS.some((w) => sameName(w, to))) {
+    const where = cut(text(params.where), WHERE_MAX)
+    return { here: true, ...(where ? { where } : {}) }
+  }
+  const box = invContainers(ctx).find((c) => c.id === to) ?? invContainers(ctx).find((c) => sameName(c.name, to))
+  if (!box || box.kind === CARRIED_KIND || !invContainerAccessible(ctx, box.id)) return null
+  return { here: false, box: { id: box.id, name: box.name } }
 }
 
 /**
  * 脫下或被換下的衣物放哪裡（依序判斷，不看穿上前在哪）：
+ * 0. 指令指定了去處（want：「這裡」或某個容器）→ 照指定放；
  * 1. 身上有包（穿著中、部位資料標 holdsItems、不是這次脫下的）→ 留在隨身（在包裡）；
  * 2. 沒有包，這裡有可存取的衣櫃類容器 → 搬進第一個（順序由容器清單決定）；
  * 3. 都沒有 → 留在隨身，當作拿在手上。
  * 穿著清單用「現在的穿著扣掉 off、加上 on」算，所以可以在送穿脫事件之前呼叫
  */
-function stowFor(ctx: ModuleContext, on: WornEntry[], off: WornEntry[]): Stow {
+function stowFor(ctx: ModuleContext, on: WornEntry[], off: WornEntry[], want: Want | null = null): Stow {
+  if (want?.here) return { to: HERE_TARGET, text: `放在這裡${want.where ? `：${want.where}` : ''}`, ...(want.where ? { note: want.where } : {}) }
+  if (want?.box) return { to: want.box.id, text: `放進${want.box.name}` }
   const data = dataOf(ctx.world)
   const gone = new Set(off.map((w) => w.item))
   const now = [...stateOf(ctx).worn.filter((w) => !gone.has(w.item) && !on.some((o) => o.item === w.item)), ...on]
@@ -179,6 +214,11 @@ function followUps(ctx: ModuleContext, on: WornEntry[], off: WornEntry[], stow: 
 
 const itemParams = { item: '衣物的 id 或名稱（見「穿著」與「隨身與這裡的物品」）' }
 const SLOT_PARAM = '或寫部位（照「穿著部位」）'
+/** 脫下時的選填去處：正文寫到衣服放在場景中才填，沒寫就不填（走包、衣櫃、拿在手上） */
+const STOW_PARAMS = {
+  to: '正文寫到把脫下的衣服丟在床上、扔在地上、留在某處（不在包或衣櫃裡）時填「這裡」；沒寫就不要填',
+  where: '填了「這裡」時再寫位置（例：床上、椅背上、地上），可省略',
+}
 
 /** 送穿脫事件（脫下的去處寫進 payload 的 stowed，給摘要）；回傳去處，後續搬動用 */
 function dispatchOutfit(ctx: ModuleContext, plan: Plan, extra: Record<string, unknown>): Stow {
@@ -207,8 +247,16 @@ function takeOff(ctx: ModuleContext, cmd: Command, out: Resolution, record: bool
   const f = findWorn(ctx, cmd.params)
   if ('reason' in f) return
   const names = namesOf(ctx, [f.entry])
-  const stow = stowFor(ctx, [], [f.entry])
-  ctx.emit('outfit_changed', { on: [], off: [structuredClone(f.entry)], names, stowed: stow.text, ...(record ? { recorded: true } : {}) })
+  const stow = stowFor(ctx, [], [f.entry], wantOf(ctx, cmd.params))
+  // placed：放在場景中時的位置描述與地點（放下時主角所在的地點），reducer 記進狀態
+  ctx.emit('outfit_changed', {
+    on: [],
+    off: [structuredClone(f.entry)],
+    names,
+    stowed: stow.text,
+    ...(stow.note ? { placed: { note: stow.note, location: ctx.state.locationId } } : {}),
+    ...(record ? { recorded: true } : {}),
+  })
   if (!record && dataOf(ctx.world).minutes.single > 0) ctx.emit('time_advanced', { minutes: dataOf(ctx.world).minutes.single })
   followUps(ctx, [], [f.entry], stow)
   say(cmd, out, `脫下了${names[f.entry.item]}（${stow.text}）`)
@@ -242,9 +290,9 @@ const unequip: CommandHandler = {
   tier: 1,
   label: '脫下',
   description: '脫下身上的一件衣物或飾品（引擎決定花多少時間）',
-  params: { ...itemParams, slot: SLOT_PARAM },
+  params: { ...itemParams, slot: SLOT_PARAM, ...STOW_PARAMS },
   judged: true,
-  recordAs: (cmd) => ({ ...cmd, type: 'take_off', params: { item: cmd.params.item, slot: cmd.params.slot } }),
+  recordAs: (cmd) => ({ ...cmd, type: 'take_off', params: { item: cmd.params.item, slot: cmd.params.slot, to: cmd.params.to, where: cmd.params.where } }),
   validate(ctx, cmd) {
     const f = findWorn(ctx, cmd.params)
     return 'reason' in f ? reject(f.reason) : OK
@@ -357,7 +405,7 @@ const takeOffCmd: CommandHandler = {
   tier: 2,
   label: '脫下',
   description: '正文裡主角脫下了衣物或飾品：照正文記下（時間由正文同步記）',
-  params: { ...itemParams, slot: SLOT_PARAM },
+  params: { ...itemParams, slot: SLOT_PARAM, ...STOW_PARAMS },
   sources: ['extraction'],
   validate(ctx, cmd) {
     const f = findWorn(ctx, cmd.params)

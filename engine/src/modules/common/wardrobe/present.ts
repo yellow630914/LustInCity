@@ -4,7 +4,7 @@ import type { ActionDef, ExtractionHint, ModuleContext, PanelDef, PanelRow, Pane
 import { inLaundry, washTargets } from './commands'
 import { dataOf, resolveSlots, slotById } from './data'
 import { containerName, invAccessible, invItem, invItems, invMarks, wearableOf } from './inv'
-import { appearanceOf, dressCodeHere, extraText, markedName, stateOf, wornViews } from './look'
+import { appearanceOf, dressCodeHere, extraText, markedName, placementNote, stateOf, wornViews } from './look'
 import type { WardrobeData } from './types'
 
 const slotName = (data: WardrobeData, id: string | undefined) => (id ? (slotById(data, id)?.name ?? id) : '')
@@ -57,7 +57,7 @@ export const wardrobeExtraction: ExtractionHint[] = [
     id: 'wardrobe',
     segment: 'events',
     text:
-      '主角換衣服、脫衣服時用 wear、take_off 照正文記（換上整套用 preset）；衣服弄濕、弄髒、扯破用 mark_item；衣著凌亂用 set_disarray；' +
+      '主角換衣服、脫衣服時用 wear、take_off 照正文記（換上整套用 preset）；脫下的衣服正文寫丟在床上、扔在地上、留在某處時，take_off 加 to 填「這裡」、where 寫位置（例：床上），沒寫就不要填；衣服弄濕、弄髒、扯破用 mark_item；衣著凌亂用 set_disarray；' +
       '綁上、貼上、戴上難以歸類的東西用 add_extra_wear（一般同時不超過 8 件）。正文裡穿不在身邊的衣服是寫錯了，不要記。',
   },
 ]
@@ -158,8 +158,10 @@ export const wardrobePanel: PanelDef = {
       const slots = resolveSlots(data, w.slot)
       if (!slots.length) continue
       const text = markedName(it.name, invMarks(ctx, it.id))
-      if (invAccessible(ctx, it.id)) here.push({ id: it.id, label: slotName(data, slots[0]), text, buttons: [{ label: '穿上', command: 'equip', params: { item: it.id } }] })
-      else away.push({ id: it.id, label: slotName(data, slots[0]), text, sub: containerName(ctx, it.container), muted: true })
+      const placed = placementNote(ctx, it.id)
+      if (invAccessible(ctx, it.id))
+        here.push({ id: it.id, label: slotName(data, slots[0]), text, ...(placed ? { sub: `放在${placed}` } : {}), buttons: [{ label: '穿上', command: 'equip', params: { item: it.id } }] })
+      else away.push({ id: it.id, label: slotName(data, slots[0]), text, sub: `${containerName(ctx, it.container)}${placed ? `（${placed}）` : ''}`, muted: true })
     }
     if (here.length) sections.push({ id: 'available', title: '可以換的衣物', rows: here })
     if (away.length) sections.push({ id: 'away', title: '不在身邊', collapsed: true, rows: away })

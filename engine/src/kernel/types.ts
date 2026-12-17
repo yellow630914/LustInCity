@@ -171,10 +171,13 @@ export interface CommandHandler {
   resolve(ctx: ModuleContext, cmd: Command, out: Resolution): void
 }
 
-/** 跨指令的驗證規則（01 章 §3.4），例：年齡、門禁 */
+/**
+ * 跨指令的驗證規則（01 章 §3.4），例：年齡、門禁。
+ * kernel 內建的常駐指令（ALWAYS_COMMANDS：answer、undo、end_scene）不套用任何驗證規則（ADR 0036）
+ */
 export interface ValidationRule {
   id: string
-  /** 適用的指令型別；省略時適用全部 */
+  /** 適用的指令型別；省略時適用全部（kernel 內建的常駐指令除外）。不能列常駐指令（建立 kernel 時 KernelError） */
   appliesTo?: string[]
   /**
    * 合理性規則（例：門禁、營業時間、單次金錢變動的合理範圍）：只檢查寫正文之前的指令，萃取的不檢查（ADR 0007）。

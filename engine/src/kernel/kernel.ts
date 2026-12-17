@@ -25,6 +25,9 @@
 // 場景模式（01 章 §7、ADR 0014）：模組登錄的模式（GameModule.scenes）；進行中的模式在 GameState.scene，
 // 只經由內建的 scene_started / scene_ended 改變。進入時依來源把關（玩家自主權），玩家隨時可以用 end_scene 結束。
 //
+// 常駐指令（ADR 0036）：kernel 內建的 answer、undo、end_scene（ALWAYS_COMMANDS）不受場景模式的指令清單限制，
+// 也不套用模組的驗證規則（GameModule.validators），所以任何模組都擋不住撤銷、回答確認與結束場景。
+//
 // 被拒絕＝沒有發生（01 章 §3.4、ADR 0016）：指令的 resolve 進行到一半才被拒絕（萃取的指令擲骰、不能進出場景模式）時，
 // 退回它已經造成的一切（狀態、事件與序號、事實、排進佇列的訂閱與後續指令），只留下 command_rejected。
 //
@@ -119,8 +122,15 @@ const isTabDef = (d: unknown): d is TabDef => {
   return !!x && typeof x === 'object' && typeof x.id === 'string' && x.id.trim() !== '' && typeof x.title === 'string' && x.title.trim() !== ''
 }
 
-/** kernel 內建、任何場景模式中都可以用的指令 */
-const ALWAYS_COMMANDS = new Set(['answer', 'undo', 'end_scene'])
+/**
+ * kernel 內建、永遠要能用的指令（ADR 0036）：回答確認（answer）、撤銷（undo）、結束場景（end_scene）。
+ * - 不受場景模式的指令清單限制（INV-27）；
+ * - 不套用模組的驗證規則（GameModule.validators：結構規則與合理性規則都不套用，INV-13、INV-27）。
+ *   指令自己的檢查照做：來源（sources）、validate（例：撤銷的 undoBlocker 與事件的 canUndo）、只在模式中可用（scenes）。
+ *   回答「確認」之後執行的那個指令照樣套用全部驗證（確認時重新驗證，ADR 0008）。
+ * 模組可以拿它過濾（例：狀態標籤擋住的行動不列這幾個）。只讀；驗證規則的 appliesTo 列了它們時建立 kernel 就 KernelError
+ */
+export const ALWAYS_COMMANDS: ReadonlySet<string> = new Set(['answer', 'undo', 'end_scene'])
 
 /**
  * 現在在做什麼（決定能不能擲骰、送後續指令、進出場景模式）：
@@ -281,7 +291,12 @@ export class Kernel {
         this.handlers.set(def.type, { module: m.id, def })
       }
       for (const [name, fn] of Object.entries(m.queries ?? {})) this.queries.set(`${m.id}.${name}`, fn)
-      this.validators.push(...(m.validators ?? []))
+      for (const r of m.validators ?? []) {
+        // kernel 內建的常駐指令不套用驗證規則（ADR 0036）：指名它們的規則不會生效，是寫錯程式
+        const always = (r.appliesTo ?? []).filter((t) => ALWAYS_COMMANDS.has(t))
+        if (always.length) throw new KernelError(`驗證規則「${r.id}」（${m.id}）不能用在 kernel 內建的指令：${always.join('、')}`)
+        this.validators.push(r)
+      }
       for (const t of m.ticks ?? []) {
         this.ticks.push(t)
         this.tickOwner.set(t, m.id)
@@ -737,7 +752,8 @@ export class Kernel {
   }
 
   /**
-   * 驗證一個指令（ADR 0007）：結構檢查（validate）→ 合理性（plausibility，萃取略過）→ 驗證規則（萃取略過合理性規則）。
+   * 驗證一個指令（ADR 0007）：結構檢查（validate）→ 合理性（plausibility，萃取略過）→ 驗證規則（萃取略過合理性規則；
+   * kernel 內建的常駐指令一條都不套用，ADR 0036）。
    * recording：萃取的指令、萃取記錄引起的後續指令（ADR 0030）——略過合理性。
    * clamp 改用夾好的指令往下驗；ask_player 記成重大決定；reject 停下。只讀，不能擲骰。
    * 真的送出（runOne）與按鈕的試算（dryRun）共用，所以灰掉的理由和送出時被拒絕的理由一定相同（INV-26）
@@ -1105,7 +1121,9 @@ export class Kernel {
     }
   }
 
+  /** 套用在這種指令的驗證規則。kernel 內建的常駐指令（ALWAYS_COMMANDS）一條都不套用（ADR 0036） */
   private rulesFor(type: string): ValidationRule[] {
+    if (ALWAYS_COMMANDS.has(type)) return []
     return this.validators.filter((r) => !r.appliesTo || r.appliesTo.includes(type))
   }
 

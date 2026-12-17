@@ -3,14 +3,23 @@
 
 import type { ModuleContext } from '../../../kernel'
 import { dataOf, slotById } from './data'
-import { invItem, invMarks, wearableOf } from './inv'
+import { invContainers, invItem, invMarks, wearableOf } from './inv'
 import type { InvMark, Wearable } from './inv'
-import { APPEARANCE_POINT, WARDROBE_ID } from './types'
+import { APPEARANCE_POINT, HERE_KIND, WARDROBE_ID } from './types'
 import type { Appearance, DressCode, ExtraWear, SlotDef, WardrobeData, WardrobeState, WornEntry } from './types'
 
 export const stateOf = (ctx: ModuleContext): WardrobeState => ctx.slice<WardrobeState>(WARDROBE_ID) ?? { worn: [], extras: [], presets: [] }
 
 export const NOTHING_WORN = '沒有穿衣服'
+
+/** 脫下的衣物放在場景中時的位置描述（例：床上）：物品還在放下時那個地點的「這裡」容器才有；搬走了或沒寫位置時 undefined */
+export function placementNote(ctx: ModuleContext, itemId: string): string | undefined {
+  const p = stateOf(ctx).placed?.[itemId]
+  if (!p || typeof p.note !== 'string' || !p.note) return undefined
+  const it = invItem(ctx, itemId)
+  const box = it ? invContainers(ctx).find((c) => c.id === it.container) : undefined
+  return box?.kind === HERE_KIND && box.location === p.location ? p.note : undefined
+}
 
 /** 排序用：層大的在前，同層照主要部位在資料裡的順序（再同樣照穿上的順序） */
 function orderKey(data: WardrobeData, e: WornEntry): [number, number] {

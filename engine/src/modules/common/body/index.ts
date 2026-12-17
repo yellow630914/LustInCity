@@ -23,6 +23,7 @@ import {
   bandLabel,
   bodyDataProblems,
   buildTag,
+  blocksOf,
   clampInt,
   dataOf,
   effect,
@@ -33,7 +34,6 @@ import {
   staminaMaxOf,
   text,
   TEXT_MAX,
-  textList,
   type BodyData,
   type BodyState,
   type Experience,
@@ -328,7 +328,7 @@ function specOf(p: Record<string, unknown>): TagSpec | null {
   const look = text(p.look, TEXT_MAX)
   if (look) spec.look = look
   if (has(p.visible)) spec.visible = bool(p.visible)
-  const blocks = textList(p.blocks)
+  const blocks = blocksOf(p.blocks)
   if (blocks) spec.blocks = blocks
   return spec
 }
@@ -523,10 +523,12 @@ export const bodyModule: GameModule<BodyState> = {
   commands,
   validators: [
     {
-      // 標籤的 blocks：這些行動在寫正文之前拒絕（合理性，萃取不擋：正文寫出來就是結果）
+      // 標籤的 blocks：玩家這一輪想做的行動（介面按鈕、意圖解析）在寫正文之前拒絕（合理性，萃取不擋：正文寫出來就是結果）。
+      // 系統、tick、導演與後續指令（parentCommandId 有值）不擋：標籤只限制玩家的行動，不能卡住引擎自己的連動（INV-13、INV-27、INV-48；審查 M-1）
       id: 'body.blocks',
       plausibility: true,
       check(ctx, cmd) {
+        if ((cmd.source !== 'ui' && cmd.source !== 'intent') || cmd.parentCommandId !== undefined) return { ok: true }
         const t = bodyOf(ctx).statuses.find((x) => x.blocks?.includes(cmd.type))
         return t ? { ok: false, severity: 'reject', reason: `${t.name}，現在做不了` } : { ok: true }
       },

@@ -410,6 +410,88 @@ describe('INV-48：穿在身上的物品存在、在隨身容器、同一個部�
     expectWornInvariant(s)
   })
 
+  it('INV-48：萃取記錄脫下並放在這裡（床上）：衣物進「這裡」容器、位置描述記下給 AI 看；離開後不在身邊；穿上時清掉', async () => {
+    const { s, ui, play } = wardrobeSession()
+    const r = await play([], [cmd('take_off', { item: '牛仔褲', to: '這裡', where: '床上' })], '她把牛仔褲丟在床上')
+    expect(containerOf(s, 't_jeans')).toBe(`here:${s.state.locationId}`)
+    expect(q(s, 'wardrobe.isWorn', 't_jeans')).toBe(false)
+    expect(change(r, '脫下牛仔褲（放在這裡：床上）')).toBeTruthy()
+    expect(ward(s).placed).toEqual({ t_jeans: { location: s.state.locationId, note: '床上' } })
+    expect(any(moduleCtx(s)).gather('itemStatus', 't_jeans').map((c: any) => c.value.text)).toContain('放在床上')
+    expectWornInvariant(s)
+    // 存檔讀檔後一樣
+    expect(any(saveAndLoad(s).state.modules.wardrobe).placed).toEqual(ward(s).placed)
+    // 還在這裡：在「可以換的衣物」，註明放在哪；離開後移到「不在身邊」
+    const panel = () => availablePanels(s).find((p) => p.id === 'wardrobe.closet')!
+    expect(panel().sections.find((x) => x.id === 'available')!.rows.find((x) => x.text === '牛仔褲')).toMatchObject({ sub: '放在床上' })
+    await ui([cmd('move', { to: 'university' })], '去學校')
+    expect(any(moduleCtx(s)).query('inventory.accessible', 't_jeans')).toBe(false)
+    const away = panel().sections.find((x) => x.id === 'away')!.rows.find((x) => x.text === '牛仔褲')!
+    expect(away.sub).toContain('（床上）')
+    expect(away.buttons).toBeUndefined()
+    // 回來穿上：搬到隨身、位置描述清掉
+    await ui([cmd('move', { to: 'old_compound' })], '回家')
+    await ui([cmd('equip', { item: '牛仔褲' })])
+    expect(containerOf(s, 't_jeans')).toBe('carried')
+    expect(ward(s).placed?.t_jeans).toBeUndefined()
+    expect(any(moduleCtx(s)).gather('itemStatus', 't_jeans').map((c: any) => c.value.text)).not.toContain('放在床上')
+    expectWornInvariant(s)
+  })
+
+  it('INV-48：意圖解析脫下並指定這裡：不寫位置也行（摘要只寫「放在這裡」）；有包也照指定放在場景中；撤銷（萃取記錄的）穿回去', async () => {
+    const { s, ui, play } = wardrobeSession(BAG)
+    await ui([cmd('equip', { item: '通勤包' })])
+    const r = await play([cmd('unequip', { item: '寬鬆T恤', to: '這裡' })], [], '把T恤脫了丟在地上')
+    expect(containerOf(s, 't_tee')).toBe(`here:${s.state.locationId}`)
+    expect(facts(r)).toContain('脫下了寬鬆T恤（放在這裡）')
+    expect(ward(s).placed?.t_tee).toBeUndefined()
+    // 用「地上」之類的說法也認得
+    await play([cmd('unequip', { item: '牛仔褲', to: '地上', where: '地上' })], [], '褲子也脫了')
+    expect(containerOf(s, 't_jeans')).toBe(`here:${s.state.locationId}`)
+    // 萃取記錄的可以撤銷：穿回去、衣物回到隨身
+    const r2 = await play([], [cmd('take_off', { item: '帆布鞋', to: '這裡', where: '門口' })], '鞋子踢在門口')
+    const c = change(r2, '脫下帆布鞋（放在這裡：門口）')!
+    expect(c.undoable).toBe(true)
+    expect(undoChange(s, c.eventId).ok).toBe(true)
+    expect(q(s, 'wardrobe.isWorn', 't_sneakers')).toBe(true)
+    expect(containerOf(s, 't_sneakers')).toBe('carried')
+    expect(ward(s).placed?.t_sneakers).toBeUndefined()
+    expectWornInvariant(s)
+  })
+
+  it('INV-48：沒指定去處、指定看不懂或不在身邊、只寫位置沒寫 to：維持包、衣櫃、拿在手上的原規則；指定這裡可存取的容器照放', async () => {
+    const a = wardrobeSession()
+    await a.ui([cmd('unequip', { item: '寬鬆T恤' })])
+    expect(containerOf(a.s, 't_tee')).toBe('home_closet')
+    // 看不懂的去處、只有位置：當沒填（不拒絕、不丟脫衣）
+    const r = await a.ui([cmd('unequip', { item: '牛仔褲', to: '月球上', where: '床上' })])
+    expect(containerOf(a.s, 't_jeans')).toBe('home_closet')
+    expect(facts(r)).toContain('脫下了牛仔褲（收進合租房的衣櫃）')
+    await a.play([], [cmd('take_off', { item: '帆布鞋', where: '床上' })])
+    expect(containerOf(a.s, 't_sneakers')).toBe('home_closet')
+    expect(ward(a.s).placed).toBeUndefined()
+    // 指定到隨身：當沒填
+    await a.ui([cmd('equip', { item: '寬鬆T恤' })])
+    await a.ui([cmd('unequip', { item: '寬鬆T恤', to: '隨身' })])
+    expect(containerOf(a.s, 't_tee')).toBe('home_closet')
+    // 去別處：衣櫃不在身邊，指定它也當沒填（拿在手上）
+    const b = wardrobeSession()
+    await b.ui([cmd('move', { to: 'university' })], '去學校')
+    await b.ui([cmd('unequip', { item: '牛仔褲', to: '合租房的衣櫃' })])
+    expect(containerOf(b.s, 't_jeans')).toBe('carried')
+    // 指定這裡可存取的容器（名稱或 id）：照放，摘要寫「放進」
+    const c = wardrobeSession(BAG)
+    await c.ui([cmd('equip', { item: '通勤包' })])
+    const r3 = await c.ui([cmd('unequip', { item: '牛仔褲', to: 'home_closet' })])
+    expect(containerOf(c.s, 't_jeans')).toBe('home_closet')
+    expect(facts(r3)).toContain('脫下了牛仔褲（放進合租房的衣櫃）')
+    // 位置描述太長：截到安全網
+    const d = wardrobeSession()
+    await d.ui([cmd('unequip', { item: '牛仔褲', to: '這裡', where: '床'.repeat(200) })])
+    expect(ward(d.s).placed.t_jeans.note.length).toBeLessThanOrEqual(30)
+    expectWornInvariant(d.s)
+  })
+
   it('INV-48：換套裝時被換下的也照同一套（沒有包 → 衣櫃；有包 → 留在隨身）', async () => {
     const a = wardrobeSession()
     const r = await a.ui([cmd('equip_outfit', { preset: '上班裝' })])

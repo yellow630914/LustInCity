@@ -7,6 +7,9 @@ export const WARDROBE_ID = 'wardrobe'
 /** 隨身容器的種類（inventory 的容器 kind；id 也是 'carried'，但以查詢到的為準，不 import inventory） */
 export const CARRIED_KIND = 'carried'
 export const CARRIED_FALLBACK_ID = 'carried'
+/** 「這裡」容器的種類（inventory 的容器 kind；移動物品的目標寫「這裡」時才建立）：脫下的衣物照正文放在場景中 */
+export const HERE_KIND = 'here'
+
 /** 衣櫃類容器的種類（inventory 的容器 kind）：沒有包時，脫下的衣物放進這裡 */
 export const WARDROBE_KIND = 'wardrobe'
 
@@ -44,12 +47,21 @@ export interface OutfitPreset {
   extras?: Omit<ExtraWear, 'id' | 'until'>[]
 }
 
+/** 脫下的衣物放在場景中時，正文寫的位置（例：床上）；只在物品還留在那個地點的「這裡」容器時有效，穿上時清掉 */
+export interface Placement {
+  /** 地點 id（放下時主角所在的地點） */
+  location: string
+  note: string
+}
+
 export interface WardrobeState {
   worn: WornEntry[]
   extras: ExtraWear[]
   /** 衣著凌亂（一句話）；整理後清掉 */
   disarray?: string
   presets: OutfitPreset[]
+  /** 物品 id → 位置描述；舊存檔沒有 */
+  placed?: Record<string, Placement>
 }
 
 // ---- 世界資料（world.modules.wardrobe）與開局（world.start.modules.wardrobe） ----

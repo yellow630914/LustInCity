@@ -46,7 +46,7 @@ const canRewear = (ctx: ModuleContext, e: GameEvent) =>
   e.payload.recorded === true && entries(e.payload.off).every((w) => !!invItem(ctx, w.item) && invAccessible(ctx, w.item))
 
 export const wardrobeEvents: Record<string, EventDef> = {
-  /** { on, off, names, preset?, recorded?, reason? }：on 穿上、off 脫下（reason：gone 東西不見了、undo 撤銷） */
+  /** { on, off, names, stowed?, placed?, preset?, recorded?, reason? }：on 穿上、off 脫下（stowed：脫下的去處，給摘要；placed：{ note, location }，單件脫下放在場景中時的位置描述；reason：gone 東西不見了、undo 撤銷） */
   outfit_changed: {
     reduce(state, e) {
       const st = slice(state)
@@ -55,6 +55,13 @@ export const wardrobeEvents: Record<string, EventDef> = {
       // 同一個部位最多一件（INV-48）：穿上的取代佔用同樣部位的
       st.worn = st.worn.filter((w) => !off.has(w.item) && !on.some((o) => o.item === w.item || o.slots.some((s) => w.slots.includes(s))))
       st.worn.push(...on)
+      // 脫下的衣物放在場景中時記下位置描述（placed）；穿上或改放別處就清掉
+      for (const w of [...on, ...entries(e.payload.off)]) if (st.placed) delete st.placed[w.item]
+      const placed = e.payload.placed as { note?: unknown; location?: unknown } | undefined
+      if (placed && typeof placed.note === 'string' && typeof placed.location === 'string') {
+        const first = entries(e.payload.off)[0]
+        if (first) (st.placed ??= {})[first.item] = { note: placed.note, location: placed.location }
+      }
     },
     summary: outfitSummary,
     icon: 'shirt',

@@ -3,6 +3,8 @@
 //
 // - 穿在身上的物品一律在隨身容器（INV-48）：換上時送 move_item 搬到隨身；脫下時有包就收進包（留在隨身）、沒有包放進這裡的衣櫃、都沒有就拿在手上（commands.ts 開頭）。
 //   同一個部位最多一件；洋裝這類 occupies 的部位一起佔用。物品被丟掉、送人、用掉、搬離隨身時自動脫下（訂閱 inventory 的事件）。
+//   脫下類指令可以選填 to（「這裡」）與 where（位置描述）：正文寫把衣服丟在床上、扔在地上時，衣物直接放在場景中（inventory 的「這裡」容器），位置描述記在狀態的 placed
+//   （物品還留在那個地點時，由貢獻點 itemStatus 給 AI 看；穿上或搬走就失效）。沒填就走上面的三步。
 // - 外觀（wardrobe.appearance）不存進狀態，每次由穿著、物品標記、凌亂、額外服飾與貢獻點 appearance 衍生（INV-49）。
 // - 衣物的狀態是 inventory 的「標記」（濕了、髒了、破了），不是數值；整套衣著的「凌亂」是一句話（決定 D1）。不做保暖、尺寸（決定 D17）。
 // - 額外服飾不限筆數：「一般同時不超過 8 件」寫在指令的參數說明（提示詞），程式只有擋失控輸出的長度安全網（決定 D15 之後的 05 §4.1.1）。
@@ -25,7 +27,7 @@ import { wardrobeCommands } from './commands'
 import { startOf, startPresets, startWorn, wardrobeDataProblems } from './data'
 import { wardrobeEvents } from './events'
 import { carriedId, invItem } from './inv'
-import { appearanceOf, dressCheck, dressCodeHere, stateOf } from './look'
+import { appearanceOf, dressCheck, dressCodeHere, placementNote, stateOf } from './look'
 import { wardrobeActions, wardrobeExtraction, wardrobePanel, wardrobePrompt, wardrobeStatus, wardrobeTabs } from './present'
 import { WARDROBE_ID } from './types'
 import type { WardrobeState, WornEntry } from './types'
@@ -131,7 +133,9 @@ export const wardrobeModule: GameModule<WardrobeState> = {
       const st = stateOf(ctx)
       if (st.worn.some((w) => w.item === id)) return { text: '穿著中', hideInCarried: true }
       if (st.extras.some((x) => x.item === id)) return { text: '配戴中', hideInCarried: true }
-      return null
+      // 脫下後放在場景中（例：床上）：還留在那裡時給 AI 看
+      const note = placementNote(ctx, id)
+      return note ? { text: `放在${note}` } : null
     },
   },
   queries: {
