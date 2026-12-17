@@ -80,3 +80,8 @@
 - life-data：`world.modules.wardrobe = { slots?, minutes?, laundry?, dressCodes? }`（slots 寫了就整份取代預設 15 部位；laundry 是地點 id；dressCodes `{ id, text, check?: { formalityMin?, exposureMax? }, locations? }`）。開局 `start.modules.wardrobe = { worn?: [物品id], presets?: [{ id?, name, items }], extras? }`；穿著的物品必須在 `start.modules.inventory.items`、在隨身（不寫 container）、目錄有 `wearable` 且 slot 對得到部位，否則 checkData 回報、冒煙紅。衣物 slot 寫部位 id 或標準名稱。不寫保暖、尺寸（D17）。
 - life-ui：面板 `wardrobe.closet`（toolbar、order 30、shirt）：節 worn（脫下、拿掉、凌亂時「整理衣著」）、presets（換上、刪除、缺件 sub、「記下目前的穿搭」ask name）、available（穿上）、away（collapsed）；節可能不存在。狀態欄群組 `wardrobe`「形象」（panel wardrobe.closet）：服裝、配戴、衣著、氣質。地點動作 `wardrobe.tidy`、`wardrobe.wash`。介面做的穿脫不能撤銷。外觀讀 `wardrobe.appearance`，不要自己算。
 - 05 章落差（總指揮處理）：§4.4「檢查衣物是否乾淨」不做（D1 標記不擋穿衣）；§4.2 包包內換裝只靠 inventory 存取判斷。
+
+## life-data（完成）
+- base.json 加了 `modules`（body、economy、inventory、wardrobe）與 `start.modules`（加 relations）。物品目錄 44 件（價格照 06 §3 估）、標記 4 種、狀態標籤範本 10 個、服裝規範 3 條（office_formal 限 riverside_office、hotel_lobby 限 fsic_1f、nightclub 限 fsic_mixed）、洗衣地點 old_compound、fsic_b1。
+- 開局：精力 75、壓力 35；錢 3,100；容器 carried、home_closet、home_room；開局物品 25 件（id `it_`＋目錄 id）；套裝 pre_work（6 件，不含米色風衣）、pre_casual、pre_sleep；身上穿日常五件；周以寧 20/15。
+- wiring：登錄五個模組（inventory 在 wardrobe 前）；之後不傳模組的冒煙也要 `dataProblems` 為空（目前只驗了傳五個模組）；斷言空 inventory、空 economy 的舊測試會失敗（M3-inventory 那項已改成清掉資料）。

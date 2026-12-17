@@ -3,19 +3,14 @@
 // 工單完成前會失敗（模組與資料還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-// @ts-ignore 工單完成前還不存在
-import { bodyModule } from '../../src/modules/common/body'
-// @ts-ignore 工單完成前還不存在
-import { economyModule } from '../../src/modules/common/economy'
-// @ts-ignore 工單完成前還不存在
-import { inventoryModule } from '../../src/modules/common/inventory'
-// @ts-ignore 工單完成前還不存在
-import { relationsModule } from '../../src/modules/common/relations'
-// @ts-ignore 工單完成前還不存在
-import { wardrobeModule } from '../../src/modules/common/wardrobe'
-import { dataPath, readJson, testSession } from '../helpers'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import { bodyModule } from '../src/modules/common/body'
+import { economyModule } from '../src/modules/common/economy'
+import { inventoryModule } from '../src/modules/common/inventory'
+import { relationsModule } from '../src/modules/common/relations'
+import { wardrobeModule } from '../src/modules/common/wardrobe'
+import { dataPath, readJson, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60

@@ -138,6 +138,189 @@
       "pronouns": "她",
       "description": "剛從外地來到滬海的年輕女性，大學畢業不久，行李箱還沒完全打開。手頭只剩一個月的房租。"
     },
-    "npcIds": ["roommate_zhou"]
+    "npcIds": ["roommate_zhou"],
+    "modules": {
+      "body": {
+        "stamina": 75,
+        "stress": 35
+      },
+      "economy": {
+        "accounts": [{"id": "cash", "name": "現金", "kind": "cash", "balance": 300}, {"id": "wechat", "name": "微信錢包", "kind": "wallet", "balance": 150}, {"id": "bank", "name": "銀行卡", "kind": "bank", "balance": 2650}],
+        "expenses": [{"id": "rent", "name": "房租", "amount": 2500, "every": "month", "dueDay": -1, "account": "bank", "category": "住房", "locked": true}, {"id": "utilities", "name": "水電網路通訊", "amount": 400, "every": "month", "dueDay": 15, "account": "bank", "category": "固定雜項", "locked": true}],
+        "lifestyle": {"food": "frugal", "transport": "public"}
+      },
+      "inventory": {
+        "containers": [{"id": "home_closet", "name": "合租房的衣櫃", "kind": "wardrobe", "location": "old_compound"}, {"id": "home_room", "name": "合租房的房間", "kind": "storage", "location": "old_compound"}],
+        "items": [{"id": "it_tee", "def": "tee", "container": "carried"}, {"id": "it_jeans", "def": "jeans", "container": "carried"}, {"id": "it_canvas_shoes", "def": "canvas_shoes", "container": "carried"}, {"id": "it_sports_bra", "def": "sports_bra", "container": "carried"}, {"id": "it_briefs", "def": "briefs", "container": "carried"}, {"id": "it_phone", "def": "phone", "container": "carried"}, {"id": "it_wallet", "def": "wallet", "container": "carried"}, {"id": "it_keys", "def": "keys", "container": "carried"}, {"id": "it_white_shirt", "def": "white_shirt", "container": "home_closet"}, {"id": "it_black_skirt", "def": "black_skirt", "container": "home_closet"}, {"id": "it_nude_stockings", "def": "nude_stockings", "container": "home_closet"}, {"id": "it_low_heels", "def": "low_heels", "container": "home_closet"}, {"id": "it_beige_trench", "def": "beige_trench", "container": "home_closet"}, {"id": "it_lace_bra", "def": "lace_bra", "container": "home_closet"}, {"id": "it_lace_panty", "def": "lace_panty", "container": "home_closet"}, {"id": "it_pajama_top", "def": "pajama_top", "container": "home_closet"}, {"id": "it_pajama_pants", "def": "pajama_pants", "container": "home_closet"}, {"id": "it_sundress", "def": "sundress", "container": "home_closet"}, {"id": "it_jacket", "def": "jacket", "container": "home_closet"}, {"id": "it_commute_bag", "def": "commute_bag", "container": "home_closet"}, {"id": "it_tote_bag", "def": "tote_bag", "container": "home_room"}, {"id": "it_umbrella", "def": "umbrella", "container": "home_room"}, {"id": "it_makeup_pouch", "def": "makeup_pouch", "container": "home_room"}, {"id": "it_painkiller", "def": "painkiller", "container": "home_room"}, {"id": "it_earbuds", "def": "earbuds", "container": "home_room"}]
+      },
+      "wardrobe": {
+        "worn": ["it_tee", "it_jeans", "it_canvas_shoes", "it_sports_bra", "it_briefs"],
+        "presets": [{"id": "pre_work", "name": "上班裝", "items": ["it_white_shirt", "it_black_skirt", "it_nude_stockings", "it_low_heels", "it_lace_bra", "it_lace_panty"]}, {"id": "pre_casual", "name": "休假裝", "items": ["it_tee", "it_jeans", "it_canvas_shoes", "it_sports_bra", "it_briefs"]}, {"id": "pre_sleep", "name": "睡衣", "items": ["it_pajama_top", "it_pajama_pants"]}]
+      },
+      "relations": {
+        "roommate_zhou": {"affinity": 20, "trust": 15, "attitude": "把你當成好相處的室友，但不太過問你的事"}
+      }
+    }
+  },
+  "modules": {
+    "body": {
+      "bands": {
+        "stamina": [{"min": 0, "label": "筋疲力盡"}, {"min": 21, "label": "疲憊"}, {"min": 51, "label": "尚可"}, {"min": 81, "label": "精神很好"}],
+        "stress": [{"min": 0, "label": "平靜"}, {"min": 30, "label": "有點緊繃"}, {"min": 60, "label": "壓力很大"}, {"min": 85, "label": "快撐不住"}]
+      },
+      "sleep": {
+        "perHour": 10,
+        "wake": "07:00",
+        "stressPenaltyAt": 70,
+        "stressPenalty": 0.7
+      },
+      "slump": {
+        "resetTo": 60,
+        "tag": "擺爛",
+        "blocks": []
+      },
+      "exhausted": {
+        "tag": "精疲力盡"
+      },
+      "defaultHours": 24,
+      "statusTemplates": [
+        {"id": "hangover", "name": "宿醉", "aliases": ["宿醉未醒"], "description": "頭痛、口乾、反應遲鈍；吃解酒藥或多喝水、睡一覺會好些。", "hours": 12, "staminaMax": -20, "look": "眼睛浮腫、帶著酒氣", "visible": true},
+        {"id": "cold", "name": "感冒", "aliases": ["著涼"], "description": "鼻塞、喉嚨痛、渾身無力；休息與吃藥會好得比較快。", "hours": 72, "staminaMax": -15, "look": "鼻子紅、說話帶鼻音", "visible": true},
+        {"id": "lumbar_strain", "name": "腰肌勞損", "aliases": ["腰痛"], "description": "久站或久坐後腰部痠痛，需要治療與休養；睡覺的恢復打折。", "untilTreated": true, "recovery": -5, "visible": false},
+        {"id": "injured", "name": "受傷", "aliases": ["傷勢"], "description": "身上有傷，需要處理與治療才會好；行動明顯受影響。", "untilTreated": true, "staminaMax": -30, "look": "動作小心翼翼，看得出有傷", "visible": true},
+        {"id": "std_generic", "name": "感染", "aliases": ["身體不適"], "description": "身體出現不適症狀，需要就醫檢查與治療；拖著會讓人心神不寧。", "untilTreated": true, "stressDaily": 10, "visible": false},
+        {"id": "post_op", "name": "術後恢復", "aliases": ["術後"], "description": "手術後的恢復期，需要治療與回診才會好；體力明顯下降。", "untilTreated": true, "staminaMax": -40, "look": "動作緩慢，臉色偏白", "visible": true},
+        {"id": "sunburn", "name": "曬傷", "description": "皮膚紅腫刺痛，過幾天會退。", "hours": 72, "staminaMax": -5, "look": "皮膚發紅", "visible": true},
+        {"id": "sprain", "name": "扭傷", "description": "腳踝或手腕扭到，走動時會痛，休養幾天會好。", "hours": 96, "staminaMax": -10, "look": "走路一跛一跛", "visible": true},
+        {"id": "insomnia", "name": "失眠", "description": "翻來覆去睡不著，睡了也睡不沉。", "hours": 72, "recovery": -10, "stressDaily": 3, "look": "黑眼圈明顯", "visible": true},
+        {"id": "hoarse", "name": "嗓子啞了", "aliases": ["聲音沙啞"], "description": "說話沙啞，講久了會痛。", "hours": 48, "look": "聲音沙啞", "visible": true}
+      ]
+    },
+    "economy": {
+      "currency": {
+        "prefix": "¥",
+        "suffix": ""
+      },
+      "payOrder": [
+        "cash",
+        "wallet",
+        "bank"
+      ],
+      "lifestyle": {
+        "food": [{"id": "frugal", "name": "極限節約", "monthly": 1200, "recovery": 0.9}, {"id": "standard", "name": "日常標準", "monthly": 2500}, {"id": "social", "name": "社交達人", "monthly": 5000}],
+        "transport": [{"id": "public", "name": "公共交通", "monthly": 300}, {"id": "mixed", "name": "公共交通＋偶爾網約車", "monthly": 800}, {"id": "car", "name": "駕車出行", "monthly": 2000}]
+      },
+      "lifestyleNames": {
+        "food": "飲食",
+        "transport": "交通"
+      },
+      "majorAmount": 3000,
+      "overdueStress": 10,
+      "billLookaheadDays": 7,
+      "wealthBands": [
+        {"min": 0, "label": "身無分文"},
+        {"min": 1, "label": "捉襟見肘"},
+        {"min": 5000, "label": "勉強過活"},
+        {"min": 20000, "label": "手頭寬裕"},
+        {"min": 100000, "label": "小有積蓄"}
+      ],
+      "leverage": {
+        "per": 1000,
+        "points": 10,
+        "max": 60
+      },
+      "personalLoan": {
+        "minScore": -20,
+        "yuanPerPoint": 100
+      }
+    },
+    "inventory": {
+      "marks": [
+        {"id": "wet", "name": "濕了", "hours": 3, "cleared": "乾了"},
+        {"id": "dirty", "name": "髒了", "washable": true, "cleared": "洗乾淨了"},
+        {"id": "damaged", "name": "破了"},
+        {"id": "stained", "name": "沾了污漬", "washable": true, "cleared": "洗乾淨了"}
+      ],
+      "items": [
+        {"id": "tee", "name": "快時尚的 T 恤", "aliases": ["T 恤", "T恤"], "description": "棉質圓領 T 恤，洗過很多次，領口有點鬆。", "price": 99, "components": {"wearable": {"slot": "top", "formality": 20, "exposure": 0, "style": ["休閒"]}}},
+        {"id": "jeans", "name": "牛仔褲", "description": "藍色直筒牛仔褲，膝蓋處微微泛白。", "price": 199, "components": {"wearable": {"slot": "bottom", "formality": 25, "exposure": 0, "style": ["休閒"]}}},
+        {"id": "canvas_shoes", "name": "帆布鞋", "description": "白色低筒帆布鞋，鞋頭有些磨損。", "price": 159, "components": {"wearable": {"slot": "shoes", "formality": 20, "exposure": 0, "style": ["休閒"]}}},
+        {"id": "sports_bra", "name": "運動內衣", "aliases": ["內衣"], "description": "無鋼圈的棉質運動內衣，日常穿著舒服。", "price": 89, "components": {"wearable": {"slot": "underwear_top", "formality": 0, "exposure": 5, "style": ["運動", "日常"]}}},
+        {"id": "briefs", "name": "棉質內褲", "aliases": ["內褲"], "description": "素色棉質內褲。", "price": 39, "components": {"wearable": {"slot": "underwear_bottom", "formality": 0, "exposure": 0, "style": ["日常"]}}},
+        {"id": "white_shirt", "name": "白色襯衫", "description": "挺括的白色襯衫，適合面試與上班。", "price": 259, "components": {"wearable": {"slot": "top", "formality": 70, "exposure": 0, "style": ["正式", "通勤"]}}},
+        {"id": "black_skirt", "name": "黑色窄裙", "description": "膝上一點的黑色窄裙，剪裁俐落。", "price": 299, "components": {"wearable": {"slot": "bottom", "formality": 70, "exposure": 5, "style": ["正式", "通勤"]}}},
+        {"id": "nude_stockings", "name": "肉色絲襪", "description": "薄款肉色絲襪，容易勾絲。", "price": 39, "components": {"wearable": {"slot": "legwear", "formality": 60, "exposure": 0, "style": ["正式"]}, "stackable": true}},
+        {"id": "low_heels", "name": "低跟鞋", "aliases": ["低跟鞋"], "description": "黑色三公分低跟鞋，面試用。", "price": 329, "components": {"wearable": {"slot": "shoes", "formality": 65, "exposure": 0, "style": ["正式", "通勤"]}}},
+        {"id": "beige_trench", "name": "米色風衣", "aliases": ["風衣"], "description": "中長款米色風衣，腰間有綁帶。", "price": 599, "components": {"wearable": {"slot": "outerwear", "formality": 65, "exposure": -5, "style": ["正式", "通勤"]}}},
+        {"id": "lace_bra", "name": "成對的內衣（上）", "description": "與內褲成對的素雅內衣，淺色。", "price": 169, "components": {"wearable": {"slot": "underwear_top", "formality": 0, "exposure": 10, "style": ["成對內衣"]}}},
+        {"id": "lace_panty", "name": "成對的內褲（下）", "description": "與內衣成對的素雅內褲，淺色。", "price": 89, "components": {"wearable": {"slot": "underwear_bottom", "formality": 0, "exposure": 10, "style": ["成對內衣"]}}},
+        {"id": "pajama_top", "name": "睡衣上衣", "description": "寬鬆的棉質睡衣上衣。", "price": 129, "components": {"wearable": {"slot": "top", "formality": 5, "exposure": 5, "style": ["居家"]}}},
+        {"id": "pajama_pants", "name": "睡衣褲", "description": "與上衣成套的棉質睡褲。", "price": 129, "components": {"wearable": {"slot": "bottom", "formality": 5, "exposure": 0, "style": ["居家"]}}},
+        {"id": "sundress", "name": "連身洋裝", "aliases": ["洋裝"], "description": "碎花連身洋裝，過膝長度，適合休假。", "price": 399, "components": {"wearable": {"slot": "dress", "formality": 45, "exposure": 5, "style": ["可愛", "休閒"]}}},
+        {"id": "jacket", "name": "薄外套", "aliases": ["外套"], "description": "淺卡其色薄外套，有口袋。", "price": 359, "components": {"wearable": {"slot": "outerwear", "formality": 35, "exposure": -5, "style": ["休閒"]}}},
+        {"id": "tote_bag", "name": "帆布包", "aliases": ["帆布包"], "description": "素色帆布托特包，容量夠大。", "price": 89, "components": {"wearable": {"slot": "bag", "formality": 25, "exposure": 0, "style": ["休閒"]}}},
+        {"id": "commute_bag", "name": "通勤包", "description": "黑色人造皮革通勤包，放得下電腦。", "price": 499, "components": {"wearable": {"slot": "bag", "formality": 65, "exposure": 0, "style": ["正式", "通勤"]}}},
+        {"id": "knit_top", "name": "針織上衣", "description": "柔軟的針織上衣，顏色溫和。", "price": 229, "components": {"wearable": {"slot": "top", "formality": 45, "exposure": 0, "style": ["休閒", "可愛"]}}},
+        {"id": "blouse", "name": "雪紡襯衫", "description": "輕薄的雪紡襯衫，帶點垂墜感。", "price": 269, "components": {"wearable": {"slot": "top", "formality": 55, "exposure": 5, "style": ["通勤", "可愛"]}}},
+        {"id": "crop_top", "name": "露臍短上衣", "description": "短版上衣，露出腰線。", "price": 149, "components": {"wearable": {"slot": "top", "formality": 15, "exposure": 15, "style": ["性感", "休閒"]}}},
+        {"id": "mini_skirt", "name": "短裙", "description": "及大腿的短裙。", "price": 199, "components": {"wearable": {"slot": "bottom", "formality": 25, "exposure": 15, "style": ["可愛", "性感"]}}},
+        {"id": "slacks", "name": "西裝褲", "description": "九分直筒西裝褲。", "price": 329, "components": {"wearable": {"slot": "bottom", "formality": 75, "exposure": 0, "style": ["正式", "通勤"]}}},
+        {"id": "high_heels", "name": "高跟鞋", "description": "七公分細跟高跟鞋。", "price": 459, "components": {"wearable": {"slot": "shoes", "formality": 70, "exposure": 5, "style": ["正式", "性感"]}}},
+        {"id": "sneakers", "name": "運動鞋", "description": "輕量的慢跑鞋。", "price": 399, "components": {"wearable": {"slot": "shoes", "formality": 15, "exposure": 0, "style": ["運動"]}}},
+        {"id": "sports_top", "name": "運動上衣", "description": "排汗材質的運動上衣。", "price": 149, "components": {"wearable": {"slot": "top", "formality": 10, "exposure": 5, "style": ["運動"]}}},
+        {"id": "sports_leggings", "name": "運動緊身褲", "description": "高彈力的運動緊身褲。", "price": 179, "components": {"wearable": {"slot": "bottom", "formality": 10, "exposure": 10, "style": ["運動"]}}},
+        {"id": "evening_dress", "name": "晚宴小禮服", "aliases": ["小禮服"], "description": "貼身的黑色小禮服，適合夜間場合。", "price": 1299, "components": {"wearable": {"slot": "dress", "formality": 85, "exposure": 20, "style": ["正式", "性感"]}}},
+        {"id": "silk_scarf", "name": "絲巾", "description": "印花絲巾，可繫在脖子或包上。", "price": 129, "components": {"wearable": {"slot": "accessory_neck", "formality": 50, "exposure": 0, "style": ["正式", "可愛"]}}},
+        {"id": "earrings", "name": "耳環", "description": "細巧的金屬耳環。", "price": 79, "components": {"wearable": {"slot": "accessory_ear", "formality": 50, "exposure": 0, "style": ["可愛"]}}},
+        {"id": "bracelet", "name": "手鍊", "description": "細鏈手鍊。", "price": 99, "components": {"wearable": {"slot": "accessory_hand", "formality": 40, "exposure": 0, "style": ["可愛"]}}},
+        {"id": "belt", "name": "皮帶", "description": "黑色細皮帶。", "price": 119, "components": {"wearable": {"slot": "accessory_waist", "formality": 60, "exposure": 0, "style": ["正式"]}}},
+        {"id": "painkiller", "name": "止痛藥", "description": "成藥止痛藥，緩解頭痛與痠痛。", "price": 25, "components": {"consumable": {"stamina": 5}, "stackable": true}},
+        {"id": "hangover_pill", "name": "解酒藥", "description": "宿醉時吃的成藥。", "price": 35, "components": {"consumable": {"stamina": 3}, "stackable": true}},
+        {"id": "coffee", "name": "咖啡", "description": "一杯熱的美式咖啡。", "price": 18, "components": {"consumable": {"stamina": 10}, "stackable": true}},
+        {"id": "rice_ball", "name": "便利店飯糰", "description": "便利店的飯糰，微波過還是熱的。", "price": 8, "components": {"consumable": {"stamina": 8}, "stackable": true}},
+        {"id": "energy_drink", "name": "能量飲料", "description": "高咖啡因的能量飲料，喝完有點心悸。", "price": 12, "components": {"consumable": {"stamina": 15, "stress": 3}, "stackable": true}},
+        {"id": "phone", "name": "手機", "aliases": ["電話"], "description": "智慧型手機，螢幕有一道細細的裂痕。", "price": 2999},
+        {"id": "wallet", "name": "錢包", "description": "摺疊短夾，裡面有一些零錢。", "price": 129},
+        {"id": "keys", "name": "鑰匙", "description": "合租房的大門鑰匙與房間鑰匙，串在同一個圈上。", "price": 10},
+        {"id": "umbrella", "name": "雨傘", "description": "摺疊雨傘。", "price": 39},
+        {"id": "makeup_pouch", "name": "化妝包", "description": "裝著基本化妝品與保養品的小包。", "price": 149, "components": {"giftable": true}},
+        {"id": "earbuds", "name": "耳機", "description": "有線耳機。", "price": 199, "components": {"giftable": true}},
+        {"id": "notebook", "name": "筆記本", "description": "可以隨手記東西的小本子。", "price": 25, "components": {"giftable": true}}
+      ]
+    },
+    "wardrobe": {
+      "slots": [
+        {"id": "underwear_top", "name": "內衣", "aliases": ["胸罩", "內衣褲"], "layer": 0, "coveredBy": ["top", "dress"], "bare": 10},
+        {"id": "underwear_bottom", "name": "內褲", "aliases": ["底褲"], "layer": 0, "coveredBy": ["bottom", "dress"], "bare": 10},
+        {"id": "top", "name": "上衣", "aliases": ["上身"], "layer": 1, "bare": 30, "formality": 30},
+        {"id": "bottom", "name": "下身", "aliases": ["褲子", "裙子", "下半身"], "layer": 1, "bare": 30, "formality": 30},
+        {"id": "dress", "name": "洋裝", "aliases": ["連身裙", "連衣裙"], "layer": 1, "occupies": ["top", "bottom"], "formality": 40},
+        {"id": "outerwear", "name": "外套", "aliases": ["外衣", "大衣"], "layer": 2, "formality": 40},
+        {"id": "legwear", "name": "襪子", "aliases": ["絲襪", "襪"], "layer": 1},
+        {"id": "shoes", "name": "鞋", "aliases": ["鞋子", "靴子"], "layer": 1, "bare": 5, "formality": 30},
+        {"id": "accessory_head", "name": "頭飾", "layer": 1},
+        {"id": "accessory_neck", "name": "頸飾", "aliases": ["項鍊", "項圈"], "layer": 1},
+        {"id": "accessory_ear", "name": "耳飾", "aliases": ["耳環"], "layer": 1},
+        {"id": "accessory_hand", "name": "手飾", "aliases": ["手環", "手鍊", "戒指"], "layer": 1},
+        {"id": "accessory_waist", "name": "腰飾", "aliases": ["腰帶", "腰鏈"], "layer": 1},
+        {"id": "accessory_ankle", "name": "腳飾", "aliases": ["腳鍊"], "layer": 1},
+        {"id": "bag", "name": "包", "aliases": ["包包", "背包"], "layer": 3}
+      ],
+      "minutes": {
+        "single": 2,
+        "outfit": 10,
+        "tidy": 5,
+        "wash": 60
+      },
+      "laundry": [
+        "old_compound",
+        "fsic_b1"
+      ],
+      "dressCodes": [
+        {"id": "office_formal", "text": "商務正裝，不能穿運動服", "check": {"formalityMin": 60, "exposureMax": 30}, "locations": ["riverside_office"]},
+        {"id": "hotel_lobby", "text": "衣衫不整會引來保全的目光", "locations": ["fsic_1f"]},
+        {"id": "nightclub", "text": "不收穿拖鞋短褲的人", "locations": ["fsic_mixed"]}
+      ]
+    }
   }
 }

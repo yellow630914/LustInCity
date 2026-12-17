@@ -447,7 +447,7 @@ describe('資料', () => {
   })
 
   it('沒有資料也能開局：隨身容器、預設標記（濕了 3 小時乾）', async () => {
-    const { session } = testSession({ intent: '{"commands":[]}', narration: '。', extraction: '{"narrativeLine":"。","facts":[],"commands":[]}' }, [inventoryModule])
+    const { session } = testSession({ intent: '{"commands":[]}', narration: '。', extraction: '{"narrativeLine":"。","facts":[],"commands":[]}' }, [inventoryModule], { world: (w) => ({ ...w, modules: undefined, start: { ...w.start, modules: undefined } }) as typeof w })
     expect(any(session.state.modules.inventory)).toEqual({ containers: [{ id: 'carried', name: '隨身', kind: 'carried' }], items: [] })
     expect(any(moduleCtx(session)).query('inventory.marks', 'none')).toEqual([])
     expect(any(session.kernel).dataProblems(session.world)).toEqual([])
