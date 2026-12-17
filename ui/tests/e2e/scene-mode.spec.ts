@@ -1,5 +1,5 @@
 // M1-scene-ui 的驗收：場景模式（劇本模式，全部的測試模組）。
-import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, inspectBrief, actionBar, actionButton, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, statusTab, inspectBrief, actionBar, actionButton, shot } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
@@ -19,6 +19,7 @@ test('A 按「約會」進入；模式中的按鈕、標示、狀態欄', async 
   const proj = test.info().project.name
   await useScript(page, script(), undefined, { fixtures: 'all' })
   await startGame(page)
+  await statusTab(page, '其他')
   await expect(banner(page)).toHaveCount(0)
   await expect(actionButton(page, '約會')).toBeVisible()
   await clickAction(page, '約會')

@@ -15,6 +15,15 @@ function readOpen(): string[] {
   }
 }
 
+const TAB_KEY = 'lustincity.ui.statusTab'
+function readTab(): string {
+  try {
+    return localStorage.getItem(TAB_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
+
 export const useUi = defineStore('ui', () => {
   const screen = ref<'home' | 'game' | 'newGame' | 'world' | 'prompts'>('home')
   const dialog = ref<{ name: DialogName; props: Record<string, unknown> } | null>(null)
@@ -27,6 +36,12 @@ export const useUi = defineStore('ui', () => {
     else set.delete(id)
     openGroups.value = [...set]
     try { localStorage.setItem(OPEN_KEY, JSON.stringify(openGroups.value)) } catch { /* 沒有儲存空間就只在這次有效 */ }
+  }
+  /** 狀態欄目前開的頁籤（分頁 id；重新整理後保持；不進存檔） */
+  const statusTab = ref(readTab())
+  function setStatusTab(id: string) {
+    statusTab.value = id
+    try { localStorage.setItem(TAB_KEY, id) } catch { /* 沒有儲存空間就只在這次有效 */ }
   }
   let timer: ReturnType<typeof setTimeout> | undefined
 
@@ -41,7 +56,7 @@ export const useUi = defineStore('ui', () => {
     clearTimeout(timer)
     timer = setTimeout(() => (toast.value = ''), 3200)
   }
-  return { screen, dialog, toast, openGroups, toggleGroup, open, close, notify }
+  return { screen, dialog, toast, openGroups, toggleGroup, statusTab, setStatusTab, open, close, notify }
 })
 
 /** 下載一段文字成檔案 */

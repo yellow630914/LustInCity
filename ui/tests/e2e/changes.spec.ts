@@ -1,5 +1,5 @@
 // M1-changes-ui 的驗收：本輪變化面板與撤銷（劇本模式）。
-import { test, expect, startGame, sendTurn, useScript, useFixtures, saveAndReload, statusPanel, shot, type Script } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, useFixtures, saveAndReload, statusPanel, statusTab, shot, type Script } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const script: Script = {
@@ -20,6 +20,7 @@ test('本輪變化：四行、撤銷連動狀態欄與紀要、存讀檔、舊�
   const proj = test.info().project.name
   await useScript(page, script)
   await startGame(page)
+  await statusTab(page, '其他')
   await expect(statusPanel(page)).toContainText('80/100')
 
   await sendTurn(page, '坐一下')

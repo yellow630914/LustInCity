@@ -1,13 +1,15 @@
 // M1-e2e-mode-ui 的驗收：劇本模式（假 AI）、沒有劇本時照舊、真 AI + 測試模組。
-import { test, expect, startGame, sendTurn, useScript, useFixtures, saveAndReload, scriptCalls, statusPanel, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, useFixtures, saveAndReload, scriptCalls, statusPanel, statusTab, shot } from './fixtures'
 
 const story = (page: import('@playwright/test').Page) => page.locator('main.story')
 
 test('劇本模式：正文依劇本、存讀檔後劇本接著走、三個任務都有被呼叫', async ({ page }) => {
   await useScript(page, { narration: ['測試正文一。', '測試正文二。'] })
   await startGame(page)
+  // 真的 body 模組的精力是 75（「角色狀態」頁）；測試模組自己的精力 80 在沒有分類的「其他」頁（群組 energy）
   await expect(statusPanel(page)).toContainText('身體')
-  await expect(statusPanel(page)).toContainText('80')
+  await statusTab(page, '其他')
+  await expect(statusPanel(page).locator('[data-testid="status-group"][data-id="energy"]')).toContainText('80')
   await shot(page, `e2e-mode-game-${test.info().project.name}`)
 
   await sendTurn(page, '看看四周')

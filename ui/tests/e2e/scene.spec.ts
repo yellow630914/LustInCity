@@ -1,5 +1,5 @@
 // M1-confirm-simplify-ui：萃取照正文記錄地點與時間，不做合理性審查（ADR 0007）。
-import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, statusTab, shot } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const lines = (page: Page) => page.getByTestId('change-line')
@@ -13,6 +13,7 @@ test('G 萃取照正文到了新地點、時間過了一下午', async ({ page }
     extraction: ['{"narrativeLine":"逛舊書店","scene":{"location":"巷口的舊書店","description":"堆滿二手書的小店","time":"16:30"}}', '{}'],
   })
   await startGame(page)
+  await statusTab(page, '其他')
   await sendTurn(page, '出門走走')
   await expect(statusPanel(page)).toContainText('巷口的舊書店')
   await expect(statusPanel(page)).not.toContainText('loc_n')

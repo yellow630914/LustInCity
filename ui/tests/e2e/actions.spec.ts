@@ -1,5 +1,5 @@
 // M1-actions-ui 的驗收：地點動作按鈕列（劇本模式）。
-import { test, expect, startGame, sendTurn, useScript, scriptCalls, saveAndReload, statusPanel, actionBar, actionButton, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, scriptCalls, saveAndReload, statusPanel, statusTab, actionBar, actionButton, shot } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
@@ -20,6 +20,7 @@ test('A 按鈕列：順序、說明、按下去不經意圖解析', async ({ pag
   const proj = test.info().project.name
   await useScript(page, { intent: [NONE], narration: [BODY], extraction: ['{}'] })
   await startGame(page)
+  await statusTab(page, '其他')
   await expect(actionBar(page)).toBeVisible()
   expect(await labels(page)).toEqual(['休息', '上班'])
   await expect(actionButton(page, '上班')).toHaveAttribute('title', /花 2 小時，精力 −15/)
@@ -42,6 +43,7 @@ test('A 按鈕列：順序、說明、按下去不經意圖解析', async ({ pag
 test('B 打字和按鈕一樣扣精力', async ({ page }) => {
   await useScript(page, { intent: ['{"commands":[{"type":"work","params":{}}]}'], narration: [BODY], extraction: ['{}'] })
   await startGame(page)
+  await statusTab(page, '其他')
   await sendTurn(page, '去上班')
   await energy(page, '61/100')
   await expect(lines(page).filter({ hasText: '精力 -15' })).toHaveCount(1)
@@ -55,6 +57,7 @@ test('C 灰掉的按鈕與理由', async ({ page }) => {
     extraction: ['{"commands":[{"type":"modify_energy","params":{"delta":-30}}]}'],
   })
   await startGame(page)
+  await statusTab(page, '其他')
   for (const t of ['一', '二', '三']) await sendTurn(page, t)
   await energy(page, '0/100')
   const work = actionButton(page, '上班')

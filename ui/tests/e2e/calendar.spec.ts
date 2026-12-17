@@ -1,5 +1,5 @@
 // M1-calendar-ui 的驗收：時間帶星期、行事曆狀態群組、行程與提醒的變化行、存檔種子固定的擲骰（劇本模式）。
-import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, shot, type Script } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, statusTab, shot, type Script } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const when = (page: Page) => statusPanel(page).locator('.when')
@@ -28,6 +28,7 @@ test('行程與提醒：星期、行事曆群組、變化行、撤銷、提醒�
   const proj = test.info().project.name
   await useScript(page, scriptA)
   await startGame(page)
+  await statusTab(page, '其他')
 
   // 1
   await expect(when(page)).toHaveText('第 1 天（週一）09:00')
@@ -90,6 +91,7 @@ test('手機版也看得到行事曆一組', async ({ page }) => {
   test.skip(test.info().project.name !== 'mobile', '只在手機版')
   await useScript(page, scriptA)
   await startGame(page)
+  await statusTab(page, '其他')
   await sendTurn(page, '答應小魚')
   await page.getByRole('button', { name: '狀態欄' }).click()
   await expect(group(page)).toBeVisible()

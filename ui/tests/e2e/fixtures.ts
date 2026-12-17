@@ -235,3 +235,14 @@ export async function inspectRecall(page: Page): Promise<{ focus: string; items:
 export async function shot(page: Page, name: string) {
   await page.screenshot({ path: path.join(here, '.out', 'shots', `${name}.png`), fullPage: false })
 }
+
+/**
+ * 狀態欄切到某一頁（依頁籤的字；名稱與順序來自引擎，不寫死分頁 id）。頁籤開在哪一頁會記在瀏覽器裡，所以只要點一次。
+ * 手機版狀態欄收在側欄裡：用程式點，不要求側欄已經打開。
+ */
+export async function statusTab(page: Page, title: string) {
+  const btn = statusPanel(page).getByTestId('status-tabs-tab').filter({ hasText: title })
+  await expect(btn).toHaveCount(1)
+  await btn.evaluate((el) => (el as HTMLElement).click())
+  await expect(btn).toHaveAttribute('aria-selected', 'true')
+}

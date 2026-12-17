@@ -1,5 +1,5 @@
 // M1-confirm-simplify-ui 的驗收：確認卡只活一輪、沒有「稍後」（劇本模式）。ADR 0008。
-import { test, expect, startGame, sendTurn, useScript, useFixtures, saveAndReload, inspectBrief, shot, statusPanel, type Script } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, useFixtures, saveAndReload, inspectBrief, shot, statusPanel, statusTab, type Script } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const ASK = '{"commands":[{"type":"sign_contract","params":{},"ask":true}]}'
@@ -84,6 +84,7 @@ test('B 拒絕', async ({ page }) => {
 test('C 沒有回答：下一輪作廢，不是拒絕', async ({ page }) => {
   await useScript(page, { intent: [ASK, NONE], narration: ['經理把合約推到你面前。', '你看向窗外。'], extraction: ['{}'] })
   await startGame(page)
+  await statusTab(page, '其他')
   await sendTurn(page, '好吧……')
   await expect(card(page)).toHaveCount(1)
   await sendTurn(page, '先不管這個，看看窗外')

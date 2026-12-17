@@ -3,9 +3,11 @@ import { computed } from 'vue'
 import { formatDay, formatWorldTime } from '@engine/world/calendar'
 import { presentNpcIds } from '@engine/pipeline/context'
 import { factsStateOf } from '@engine/modules/core'
-import { moduleCtx } from '@engine/pipeline/session'
-import type { IconName } from '@/components/ui/iconPaths'
+import { statusTabs } from '@engine/pipeline/panels'
+import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
 import GameIcon from '@/components/ui/GameIcon.vue'
+import TabBar from '@/components/ui/TabBar.vue'
+import PanelSections from './PanelSections.vue'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
 import Avatar from './Avatar.vue'
@@ -24,11 +26,21 @@ const present = computed(() => {
   return presentNpcIds(s).map((id) => ({ id, name: game.personName(id) }))
 })
 // 各模組的狀態欄群組（03 章：Schema 驅動，模組在引擎端定義，這裡只負責畫）
-const groups = computed(() => {
+const tabs = computed(() => {
   const s = game.session
   void game.view
-  return s ? s.kernel.status(moduleCtx(s)) : []
+  return s ? statusTabs(s) : []
 })
+// 記住的頁不在目前的分頁裡（沒有內容了）時，顯示第一頁
+const current = computed(() => tabs.value.find((t) => t.tab.id === ui.statusTab) ?? tabs.value[0])
+// 這一頁的遊戲面板：被群組標題指到的不重複放按鈕
+const entryPanels = computed(() => {
+  const c = current.value
+  if (!c) return []
+  const linked = new Set(c.groups.map((g) => g.panel).filter(Boolean))
+  return c.panels.filter((p) => !linked.has(p.id))
+})
+const panelIcon = (n?: string): IconName => (n && n in ICON_PATHS ? (n as IconName) : 'clipboard')
 const isOpen = (id: string) => ui.openGroups.includes(id)
 const whereTitle = computed(() => {
   void game.view
@@ -81,7 +93,9 @@ function jump(turn: number) {
       <p v-if="loc?.description" class="small muted desc">{{ loc.description }}</p>
     </section>
 
-    <section v-for="g in groups" :key="g.id" class="card group" data-testid="status-group" :data-id="g.id">
+    <TabBar v-if="tabs.length > 1" :tabs="tabs.map((t) => t.tab)" :model-value="current?.tab.id ?? ''" testid="status-tabs" @update:model-value="ui.setStatusTab" />
+    <template v-if="current">
+    <section v-for="g in current.groups" :key="g.id" class="card group" data-testid="status-group" :data-id="g.id">
       <h4>
         <button v-if="g.collapsed" class="ghost fold" :aria-expanded="isOpen(g.id)" :aria-label="`${isOpen(g.id) ? '收起' : '展開'}${g.title}`" data-testid="status-group-toggle" @click="ui.toggleGroup(g.id, !isOpen(g.id))">{{ isOpen(g.id) ? '▾' : '▸' }}</button>
         <GameIcon :name="(g.icon as IconName) ?? 'sliders'" :size="14" />
@@ -98,6 +112,14 @@ function jump(turn: number) {
         </div>
       </template>
     </section>
+    <section v-for="p in current.person" :key="p.id" class="card ppanel" data-testid="status-person-panel" :data-id="p.id">
+      <h4><GameIcon :name="panelIcon(p.icon)" :size="14" />{{ p.title }}</h4>
+      <PanelSections :sections="p.sections" />
+    </section>
+    <section v-if="entryPanels.length" class="card entries">
+      <button v-for="p in entryPanels" :key="p.id" class="ghost entry" data-testid="status-panel-open" :data-id="p.id" @click="ui.open('panel', { id: p.id })"><GameIcon :name="panelIcon(p.icon)" :size="15" />{{ p.title }}</button>
+    </section>
+    </template>
 
     <section class="card">
       <h4><GameIcon name="users" :size="14" />在場</h4>
@@ -151,7 +173,9 @@ function jump(turn: number) {
 </template>
 
 <style scoped>
-.status { display: grid; gap: 10px; align-content: start; }
+.entries { display: flex; flex-wrap: wrap; gap: 6px; }
+.entry { display: inline-flex; align-items: center; gap: 5px; }
+.status { display: grid; min-width: 0; gap: 10px; align-content: start; }
 .group .item { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
 .group .label { min-width: 3em; }
 .group .meter { flex: 1; height: 6px; border-radius: 3px; background: #ffffff14; overflow: hidden; }

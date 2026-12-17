@@ -1,5 +1,5 @@
 // M3-panels-ui 的驗收：模組面板（ADR 0030）、按鈕排進下一輪、狀態欄的面板入口與摺疊、人物頁（劇本模式，panelFixture）。
-import { test, expect, startGame, useScript, saveAndReload, scriptCalls, statusPanel, shot } from './fixtures'
+import { test, expect, startGame, useScript, saveAndReload, scriptCalls, statusPanel, statusTab, shot } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const script = (intent: string[] = ['{"commands":[]}']) => ({ intent, narration: ['（正文）'.repeat(4)], extraction: ['{}'] })
@@ -112,6 +112,8 @@ test('狀態欄：面板群組預設收起、展開、點標題打開面板；�
   const proj = test.info().project.name
   await useScript(page, script(), undefined, { fixtures: 'all' })
   await startGame(page)
+  // 測試模組的群組在「測試」頁（引擎的分頁）
+  await statusTab(page, '測試')
   const group = statusPanel(page).locator('[data-testid="status-group"][data-id="test.panel"]')
   await expect(group).toHaveCount(1)
   await expect(group).not.toContainText('硬幣')
@@ -130,6 +132,8 @@ test('狀態欄：面板群組預設收起、展開、點標題打開面板；�
   // 人物頁
   await page.getByRole('button', { name: '人物', exact: true }).click()
   // 魔都迷途現在有真的身體、關係等人物頁：只看測試模組的那一頁
+  // 人物對話框也分頁：測試模組的人物頁在預設的「其他」頁
+  await dlg(page).getByTestId('person-tabs-tab').filter({ hasText: '其他' }).click()
   const personOf = () => dlg(page).locator('[data-testid="person-panel"][data-id="test.panel.person"]')
   const person = personOf()
   await expect(person.locator('h4')).toHaveText('測試人物頁')
