@@ -49,17 +49,14 @@
 | INV-43 | 貢獻點、面板、狀態欄是唯讀的：`ctx.gather` 收集的每一個貢獻、面板的 `title` / `when` / `render`、按鈕的試算都在唯讀範圍執行——不能擲骰（`RollError`）、送後續指令、進出場景模式（`KernelError`），算面板與狀態欄不改狀態；判定中收集完回到判定（照樣可以擲骰）。貢獻依模組順序，回傳 null / undefined 的不列；收集者對形狀不對的值略過、不丟錯（`core.people` 的 `personProfile` 只收非空白的字串）。貢獻點的名稱只出現在收集它的模組，kernel 不認得任何一個點 | 01 §6；ADR 0030（M3-INV-6） | tests/M3-core.test.ts、tests/M3-core-hooks.test.ts |
 | INV-44 | 面板按鈕灰掉的理由和真的送出時被拒絕的理由相同（INV-26 的面板版）：`Kernel.panels` 對每個按鈕照送出時的順序——場景模式的限制（`sceneBlock`）→ 和送出共用的驗證試算（`dryRun`：`validate`、合理性、驗證規則）——填 `disabled`；`rejectionText(type, disabled)` 就是送出時被拒絕的那一行。按鈕只能送開放給介面的指令（否則 `KernelError`，寫錯程式）；有 `ask` 的不試算驗證（參數還沒有），場景模式的限制照樣灰掉。面板按鈕不立刻跑一輪，排進下一輪（`runStaged`）：排程的指令依順序先於意圖解析的指令判定；沒有輸入時不做意圖解析、標籤當這一輪的行動；有輸入時意圖解析看得到「玩家這一輪已經用介面做的事」（回答確認卡的不列）；`turn_started` 記下標籤，重新判定照樣帶。面板 id 唯一；狀態欄群組的 `panel` 指向已載入的 game 面板（建立 kernel 時檢查） | 01 §3.6、§6；03 §7；ADR 0013、0030（M3-INV-7） | tests/M3-core.test.ts、tests/M3-core-hooks.test.ts、tests/smoke |
 | INV-45 | 題材模組的具體資料（物品、價格、地點 id、規範文字、開局值）只在世界包（`modules`、`start.modules`）；模組的預設值不含世界觀名詞。世界包的模組資料清理時只留 JSON 物件（不是的丟掉並記問題），所有包依序合併（`mergeModuleData`：有 id 的陣列依 id、物件淺合併、其他取代；不改輸入），`start.modules` 取 base 包的；匯出再讀回來相同。`Kernel.dataProblems` 收集各模組 `checkData` 的問題，每一套內建世界觀都是空的 | architecture §4 第 8、17 點；ADR 0030（M3-INV-8） | tests/layers.test.ts、tests/M3-core.test.ts、tests/M3-core-hooks.test.ts、tests/smoke |
+| INV-46 | 錢不會是負的：任何來源的支出、轉帳、還款、扣款都不會讓帳戶餘額小於 0；不夠時拒絕或記成逾期帳單 | 06 §2；ADR 0031 | tests/M3-economy.test.ts（INV-46） |
+| INV-47 | 精力、壓力在 0–100，精力不超過上限；好感、信任在 −100–100；籌碼在 0–100 且只由貢獻點衍生（沒有指令能直接改） | 07 §2、12 §1 | tests/M3-body.test.ts、tests/M3-relations.test.ts（INV-47） |
+| INV-48 | 穿在身上的物品一定存在、一定在隨身容器，同一個部位最多一件（洋裝這類 `occupies` 的部位一起佔用，穿上時取代佔用同樣部位的）：換上時衣櫃送 `move_item` 搬到隨身，脫下時搬回穿上前的容器（還拿得到、而且不是隨身時）；物品被丟掉、送人、用完（訂閱 `item_removed`、`item_given`、`item_used`）或被搬離隨身（`item_moved`）時自動脫下，額外服飾對應的物品不見了也拿掉；萃取亂記的穿脫（不是衣物、部位對不到、已經穿著、沒穿著）被結構檢查擋住，狀態不變；萃取記錄的穿衣連它引起的搬動都不做合理性檢查（ADR 0030），所以「穿了不在身邊的衣服」照記、衣物搬到隨身；`wardrobe.sync` tick 是安全網（不在隨身的穿著在下一次時間前進時脫下） | 05 §4；ADR 0031 §2 | tests/M3-wardrobe.test.ts（INV-48） |
+| INV-49 | 外觀不存進狀態，每次由穿著、物品標記（inventory）、凌亂、額外服飾與貢獻點 `appearance` 衍生：`WardrobeState` 只有 `worn`、`extras`、`presets`（與有凌亂時的 `disarray`），沒有任何外觀欄位或外觀事件；物品標記或貢獻者的內容改變時，外觀跟著變而衣櫃的狀態不動；重播與存讀檔算出同樣的外觀；`wardrobe.appearance` 回傳複本；貢獻點的值形狀不對（不是物件、沒有文字）時略過，不丟錯 | 05 §5.1 | tests/M3-wardrobe.test.ts（INV-49） |
 | INV-50 | 會改變規則判定的物品組件不能由 `create_item` 建立：敘事建立的物品只有 `SAFE_COMPONENTS`（`wearable`、`consumable`、`stackable`、`giftable`、`perishable`），組件由參數 `kind` 決定，AI 在參數裡塞的 `components` 與其他欄位一律忽略；名稱或別名（或 id）符合的目錄物品有 `SAFE_COMPONENTS` 以外的組件（`access`、`evidence`、`fixture`、`device`……，含混合的）時拒絕「〈名稱〉要由對應的系統取得」，狀態不變；介面不能直接建立（L3）。價格、數量沒有故事上的上限（提示詞寫「照正文與主角的處境估」），程式只擋看不懂的數字與溢位 | 05 §2.3；ADR 0031 §12 | tests/M3-inventory.test.ts（INV-50） |
+| INV-51 | 帳單、生活費的結算逐日照時間順序，跨多天的等待和一天一天等的結果相同（餘額、逾期、明細的金額） | ADR 0031 | tests/M3-economy.test.ts（INV-51） |
 
-## 待實作（M3 各模組的工單完成時把測試寫進「目前的測試」，再移到上表）
+## 待實作
 
-編號先預留，各模組工單的測試引用這裡的編號（工單裡寫的是暫編 M3-INV-n，`dev/work/M3-overview.md` §10）。
-
-| 編號 | 暫編 | 不變式 | 設計書 | 由誰寫測試 |
-|---|---|---|---|---|
-| INV-46 | M3-INV-1 | 錢不會是負的：任何來源的支出、轉帳、還款、扣款都不會讓帳戶餘額小於 0；不夠時拒絕或記成逾期帳單 | 06 §2；ADR 0031 | M3-economy |
-| INV-47 | M3-INV-2 | 精力、壓力在 0–100，精力不超過上限；好感、信任在 −100–100；籌碼在 0–100 且只由貢獻點衍生（沒有指令能直接改） | 07 §2、12 §1 | M3-body（精力、壓力的部分已有測試：tests/M3-body.test.ts「INV-47（body）」）、M3-relations（好感、信任、籌碼的部分待寫；兩邊都完成再移到上表） |
-| INV-48 | M3-INV-3 | 穿在身上的物品一定存在、一定在隨身容器；同一個部位最多一件 | 05 §4；ADR 0031 | M3-wardrobe |
-| INV-49 | M3-INV-4 | 外觀不存進狀態，每次由穿著、標記、凌亂與貢獻點衍生 | 05 §5.1 | M3-wardrobe |
-| INV-51 | M3-INV-9 | 帳單、生活費的結算逐日照時間順序，跨多天的等待和一天一天等的結果相同（餘額、逾期、明細的金額） | ADR 0031 | M3-economy |
+（M3 預留的 INV-46～51 已全部實作，移到上表。）
 

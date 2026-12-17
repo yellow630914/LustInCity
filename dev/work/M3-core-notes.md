@@ -74,3 +74,9 @@
 - 萃取方向：借出用 `spend`（what「借給〈名字〉」）；主角還錢用 `repay`，別人還主角用 `earn`；贈與 spend／earn；借入萃取不記（要玩家開口）。
 - panels-ui／life-ui：帳務面板 `economy.finance`（toolbar、wallet、order 20），節 accounts、bills、debts、expenses、lifestyle、recent（收起）、reports（收起）；「付清」送 `pay_bill`（錢不夠灰掉）、「還錢」送 `repay`（ask 金額，超過剩餘夾到還清）、「取消」送 `remove_expense`（locked 沒按鈕）、生活檔次「改成〈檔次〉」送 `set_lifestyle`。沒有「借錢」按鈕（`borrow` 開放給 ui，要接在人物頁的話由 life-ui 決定）。狀態欄群組 `economy`（「經濟」、panel economy.finance）：「錢」（`¥3,100｜捉襟見肘`）、逾期、欠款。
 - 逐日結算一次最多 3660 天（結構安全網）。INV-46、51 測試在 `tests/M3-economy.test.ts`（總指揮移到主表）。
+
+## wardrobe（完成）
+- wiring：`COMMON_MODULES` 登錄 `[WARDROBE_ID]: wardrobeModule`（id `wardrobe`），世界觀清單也要加；依賴 `core.time`、`inventory`，排在 inventory 之後。
+- life-data：`world.modules.wardrobe = { slots?, minutes?, laundry?, dressCodes? }`（slots 寫了就整份取代預設 15 部位；laundry 是地點 id；dressCodes `{ id, text, check?: { formalityMin?, exposureMax? }, locations? }`）。開局 `start.modules.wardrobe = { worn?: [物品id], presets?: [{ id?, name, items }], extras? }`；穿著的物品必須在 `start.modules.inventory.items`、在隨身（不寫 container）、目錄有 `wearable` 且 slot 對得到部位，否則 checkData 回報、冒煙紅。衣物 slot 寫部位 id 或標準名稱。不寫保暖、尺寸（D17）。
+- life-ui：面板 `wardrobe.closet`（toolbar、order 30、shirt）：節 worn（脫下、拿掉、凌亂時「整理衣著」）、presets（換上、刪除、缺件 sub、「記下目前的穿搭」ask name）、available（穿上）、away（collapsed）；節可能不存在。狀態欄群組 `wardrobe`「形象」（panel wardrobe.closet）：服裝、配戴、衣著、氣質。地點動作 `wardrobe.tidy`、`wardrobe.wash`。介面做的穿脫不能撤銷。外觀讀 `wardrobe.appearance`，不要自己算。
+- 05 章落差（總指揮處理）：§4.4「檢查衣物是否乾淨」不做（D1 標記不擋穿衣）；§4.2 包包內換裝只靠 inventory 存取判斷。
