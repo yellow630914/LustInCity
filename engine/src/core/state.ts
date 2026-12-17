@@ -59,7 +59,8 @@ export const OLD_NOTE_IMPORTANCE = 3
 
 /**
  * 舊格式的人物（M2 之前：notes: string[]，沒有 facts）就地轉成新格式（ADR 0024）：notes 依序變成 fo1、fo2…
- * （重要度 OLD_NOTE_IMPORTANCE、輪次 lastSeenTurn ?? 0、沒有時間），刪掉 notes。已經是新格式的不動。
+ * （重要度 OLD_NOTE_IMPORTANCE、輪次 lastSeenTurn ?? 0、沒有時間），刪掉 notes。同樣的文字（去掉頭尾空白後）只留第一次出現的
+ * （INV-38「同一個人同樣文字的有效事實只記一次」，M2-BND-15）。已經是新格式的不動。
  * 確定的（同樣的輸入得到同樣的結果），讀檔與重播（舊的 npc_created 事件）共用。回傳有沒有轉換
  */
 export function migrateNpc(npc: NpcState): boolean {
@@ -67,10 +68,8 @@ export function migrateNpc(npc: NpcState): boolean {
   if (Array.isArray(npc.facts) && !('notes' in old)) return false
   if (!Array.isArray(npc.facts)) {
     const notes = Array.isArray(old.notes) ? old.notes : []
-    npc.facts = notes
-      .map((x) => (typeof x === 'string' ? x.trim() : typeof x === 'number' ? String(x) : ''))
-      .filter(Boolean)
-      .map((text, i) => ({ id: `fo${i + 1}`, text, turn: npc.lastSeenTurn ?? 0, importance: OLD_NOTE_IMPORTANCE }))
+    const texts = notes.map((x) => (typeof x === 'string' ? x.trim() : typeof x === 'number' ? String(x) : '')).filter(Boolean)
+    npc.facts = [...new Set(texts)].map((text, i) => ({ id: `fo${i + 1}`, text, turn: npc.lastSeenTurn ?? 0, importance: OLD_NOTE_IMPORTANCE }))
   }
   delete old.notes
   return true
@@ -90,7 +89,11 @@ export interface GameState {
   locationId: string
   protagonist: Protagonist
   npcs: Record<EntityId, NpcState>
-  /** 世界中所有已確認的事實（例：「主角在 23 樓借住」） */
+  /**
+   * 世界中現在成立的已確認事實（通用事實，例：「主角在 23 樓借住」），依產生的順序。狀態區（「已知事實」）與檢索讀它。
+   * 完整的紀錄（id、記下的時間、已經不成立的）在 core.facts 的模組狀態（modules/core/facts.ts 的 FactsState，ADR 0027）：
+   * 事實整理判定過期或合併掉的不在這裡；兩邊由 core.facts 的 reducer 一起改
+   */
   facts: string[]
   records: TurnRecord[]
   narrative: NarrativeEntry[]

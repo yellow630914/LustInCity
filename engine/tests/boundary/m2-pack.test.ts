@@ -5,7 +5,7 @@
 // - packContext：預算 0、剛好、多 1；門檻剛好與跨過；硬上限剛好與多 1；去重（covers / coveredBy、同 id、同文字）不佔預算。
 // - keywordScores：空語料、單一段、全部相同、線索不在語料、打亂順序。
 // - 名字與關鍵詞的正規化：全形、大小寫、簡繁。
-// - 章節摘要連續失敗累積超過 CHAPTER_MAX_RECORDS：一章最多 45 筆，較早的先做，其餘下一輪補。
+// - 章節摘要連續失敗累積超過 CHAPTER_MAX_RECORDS：一章最多 45 筆，較早的先做，其餘下一次補；失敗之後依退避再送（ADR 0026）。
 // - chunkLore：只有標題、只有標題與空行、CRLF、單一字。
 // - 舊存檔：notes → facts（migrateNpc）、沒有 importance 的紀要。
 // 找到的問題用 it.fails 標出，bug 報告在 dev/bugs/2026-12-16-M2-BND-*.md。
@@ -276,7 +276,7 @@ describe('邊界 M2：關鍵詞與名字的正規化（全形、大小寫、簡�
 // ---------------------------------------------------------------------------------------------
 
 describe('邊界 M2：章節摘要連續失敗、累積超過 CHAPTER_MAX_RECORDS（45）', () => {
-  it('第 15–50 輪都失敗，第 51 輪成功 → 第一章只有第 1–45 輪；每輪只送一次摘要；之後再補', async () => {
+  it('章節摘要一直失敗：依退避送出（隔 2、4、8、8…輪），每次送出才有警告；成功時第一章只有第 1–45 輪；之後再補', async () => {
     expect(CHAPTER_MAX_RECORDS).toBe(3 * CHAPTER_TURNS)
     let ok = false
     const seen: number[] = []
@@ -294,22 +294,30 @@ describe('邊界 M2：章節摘要連續失敗、累積超過 CHAPTER_MAX_RECORD
       }),
     )
     s = session
+    const warnedAt: number[] = []
     for (let t = 1; t <= 50; t++) {
       const r = await runTurn(s, '過日子')
       expect(r.turn).toBe(t)
-      if (t >= CHAPTER_TURNS) expect(r.warnings.some((w) => w.startsWith('章節摘要失敗'))).toBe(true)
+      if (r.warnings.some((w) => w.startsWith('章節摘要失敗'))) warnedAt.push(t)
     }
     expect(chapters(s)).toEqual([])
-    // 每一輪最多送一次（不會因為累積而重送好幾次）
-    expect(seen).toEqual(Array.from({ length: 50 - CHAPTER_TURNS + 1 }, (_, i) => i + CHAPTER_TURNS))
+    // 退避（ADR 0026）：連續第 1 次失敗隔 2 輪、第 2 次 4 輪、之後 8 輪；不在退避中的那一輪才送、才有警告
+    const first = seen[0]!
+    expect(first).toBeGreaterThanOrEqual(CHAPTER_TURNS)
+    const sends = [0, 2, 6, 14, 22, 30].map((d) => first + d)
+    expect(seen).toEqual(sends)
+    expect(warnedAt).toEqual(sends)
     ok = true
-    await runTurn(s, '過日子')
+    // 下一次送出（最後一次失敗之後 8 輪）成功
+    const next = sends.at(-1)! + 8
+    while (s.state.turn < next) await runTurn(s, '過日子')
+    expect(seen).toEqual([...sends, next])
     expect(chapters(s).map((c) => [c.id, c.fromTurn, c.toTurn])).toEqual([['ch1', 1, 45]])
     // 送出的 prompt 只含 45 筆（第 46 輪的紀要不在）
     const last = fake.calls.filter((c) => (c.task as string) === 'summarization' && isChapter(c)).at(-1)!
     expect(last.user).toContain('第45輪')
     expect(last.user).not.toContain('第46輪')
-    // 剩下 46–51 共 6 筆，不到 15 筆、時間也沒跨一週：下一輪不到期
+    // 剩下第 46 輪以後的不到 15 筆、時間也沒跨一週：下一輪不到期
     const before = fake.calls.length
     await runTurn(s, '過日子')
     expect(fake.calls.slice(before).filter((c) => (c.task as string) === 'summarization' && isChapter(c))).toHaveLength(0)
@@ -404,7 +412,7 @@ describe('邊界 M2：舊存檔的人物筆記 notes → facts（migrateNpc）',
     expect(mergeDue({ npcs: { n1: n } } as any).map((x: any) => x.npc?.id ?? x.id ?? x)).toHaveLength(1)
   })
 
-  it.fails('M2-BND-15：舊存檔的 notes 有同樣的文字時，轉換後同一個人出現兩條同樣文字的有效事實（INV-38「同樣文字的有效事實只記一次」）', () => {
+  it('M2-BND-15：舊存檔的 notes 有同樣的文字時，轉換後只留一條（INV-38「同樣文字的有效事實只記一次」）', () => {
     const n = oldNpc({ notes: ['欠房租', '欠房租', ' 欠房租 '] })
     migrateNpc(n)
     expect(n.facts.map((f) => f.text)).toEqual(['欠房租'])

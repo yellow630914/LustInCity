@@ -4,8 +4,10 @@
 //   maintainMemory）請 AI（summarization）把它們壓縮成一章。到不到期由這裡的 chapterDue 決定（引擎決定，介面不判斷）。
 // - 章節是 chapter_summarized 事件：AI 寫的摘要存在 payload，重播不呼叫 AI；章節隨分支走（重生成正文的新分支沒有舊分支的章節，
 //   到期時自然重新壓縮，02 章 §6）。沒有摘要：不是「本輪狀態變化」，不能撤銷。
-// - 記憶掛點 chapters：最近 PINNED_CHAPTERS 章一律帶入（釘選），更早的照分數。章節蓋掉 chapter:<id>，
-//   被它涵蓋、重要度低於 4 的紀要不再載入（core.turn 的紀要掛點，02 章 §2.2.2 原則六）。
+// - 最新一輪（state.turn）的紀要不壓縮：這一輪的變化還可以撤銷（INV-13），撤銷只改紀要，不改章節。
+//   所以第 16 輪的最後才壓縮第 1–15 輪（審查 M-2、ADR 0025）。
+// - 記憶掛點 chapters：最近 PINNED_CHAPTERS 章一律帶入（釘選，只受硬上限），更早的照分數。章節蓋掉 chapter:<id>；
+//   被它涵蓋的紀要只在回想線索明確指到時才是候選（core.turn 的紀要掛點，02 章 §2.2.2 原則六、ADR 0025）。
 // - 多長、幾條寫在提示詞（pipeline/maintain.ts 的 CHAPTER_SPEC）；這裡的 *_MAX 只是擋失控輸出的安全網（ADR 0019、0021）。
 
 import type { ChapterSummary, GameModule, GameState, MemoryItem, TurnRecord, World } from '../../kernel'
@@ -55,15 +57,15 @@ export function chaptersOf(state: Pick<GameState, 'modules'>): ChapterSummary[] 
 
 /**
  * 到期了沒（02 章 §2.3）：到期時回傳要壓縮的紀要，否則 null。
- * - 待壓縮的紀要＝輪次大於最後一章 toTurn 的（沒有章節時是全部）；n＝筆數。
+ * - 待壓縮的紀要＝輪次大於最後一章 toTurn、而且小於目前輪次（state.turn）的（最新一輪還能撤銷，不壓縮；審查 M-2）；n＝筆數。
  * - 起點時間＝最後一章的 toTime；沒有章節時是待壓縮的第一筆紀要的時間。
  * - 到期：n ≥ CHAPTER_TURNS，或（n ≥ CHAPTER_MIN_TURNS 而且最後一筆紀要的時間 − 起點時間 ≥ CHAPTER_SPAN）。
  * - 範圍是全部待壓縮的紀要（之前失敗累積的也一起），最多 CHAPTER_MAX_RECORDS 筆（較早的先壓縮，其餘下一輪再做）。
  */
-export function chapterDue(state: Pick<GameState, 'modules' | 'records'>): ChapterDue | null {
+export function chapterDue(state: Pick<GameState, 'modules' | 'records' | 'turn'>): ChapterDue | null {
   const chapters = chaptersOf(state)
   const last = chapters.at(-1)
-  const pending = state.records.filter((r) => !last || r.turn > last.toTurn)
+  const pending = state.records.filter((r) => (!last || r.turn > last.toTurn) && r.turn < state.turn)
   const n = pending.length
   if (n === 0) return null
   const start = last ? last.toTime : pending[0]!.time

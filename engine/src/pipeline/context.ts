@@ -6,15 +6,20 @@ import { composePrompt, type ComposedPrompt, type PromptSection } from '../promp
 import type { PackUnit } from '../prompts/packer'
 import type { TaskId } from '../prompts/types'
 import { calendarDate, dayPartIndex, formatWorldTime } from '../world/calendar'
-import { selectLore } from '../world/lore'
-import { memoryUnit, recallMemory, recallTrace } from './memory'
+import { NARRATOR_ONLY_NOTE, selectLore } from '../world/lore'
+import { aboveFloor, memoryUnit, recallMemory, recallTrace } from './memory'
 import type { Session } from './session'
-import { locationName, locationOf, moduleCtx, promptVars, sceneLabel } from './session'
+import { locationName, locationOf, moduleCtx, promptVars, scanDepthOf, sceneLabel } from './session'
 
+/**
+ * 系統區的穩定內容：世界概述、常駐的世界書條目、模組的 setting 片段。
+ * 只給敘事的常駐條目只有正文拿得到（selectLore），文字前面加上 NARRATOR_ONLY_NOTE（INV-37、審查 M-1）
+ */
 export function settingSections(s: Session, task: TaskId, scanText: string): PromptSection[] {
   const out: PromptSection[] = []
   if (s.world.setting.trim()) out.push({ id: 'world', title: '世界', text: s.world.setting })
-  for (const e of selectLore(s.world, task, scanText).constant) out.push({ id: `lore:${e.id}`, title: e.name, text: e.content })
+  for (const e of selectLore(s.world, task, scanText).constant)
+    out.push({ id: `lore:${e.id}`, title: e.name, text: e.audience === 'narrator' ? `${NARRATOR_ONLY_NOTE}\n${e.content}` : e.content })
   out.push(...s.kernel.promptFragments(moduleCtx(s), task, 'setting'))
   return out
 }
@@ -124,9 +129,14 @@ export function recentUnits(s: Session): PackUnit[] {
   }))
 }
 
-/** 掃描文字：玩家輸入 + 最近幾段正文 + 目前地點。 */
+/**
+ * 掃描文字（記憶查詢與世界知識的觸發）：玩家輸入 + 最近 scanDepth 輪的正文 + 目前地點（ADR 0025）。
+ * 掃描深度 0 時不帶正文；玩家輸入與地點一律在（回想線索與判定結果由檢索另外併進來，pipeline/memory.ts）
+ */
 export function scanTextFor(s: Session, input: string): string {
-  const recent = s.state.narrative.slice(-s.world.scanDepth).map((n) => `${n.playerInput}\n${n.body}`)
+  const depth = scanDepthOf(s)
+  // slice(-0) 是整個陣列：0 要另外處理
+  const recent = depth > 0 ? s.state.narrative.slice(-depth).map((n) => `${n.playerInput}\n${n.body}`) : []
   return [input, ...recent, locationName(s)].join('\n')
 }
 
@@ -160,7 +170,8 @@ export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
     vars: promptVars(s),
     setting: settingSections(s, o.task, o.scanText),
     state: [...(o.withState === false ? [] : stateSections(s, o.task, o.brief)), ...(o.extraState ?? [])],
-    memory: recall ? recall.ranked.map(memoryUnit) : [],
+    // 分數不到下限的不載入（釘選的不看下限；ADR 0025）
+    memory: recall ? recall.ranked.filter(aboveFloor).map(memoryUnit) : [],
     recent,
     input: o.input,
     budget: s.ai.config.contextBudget,

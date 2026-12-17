@@ -9,7 +9,8 @@
 // - 主角不是人物實體；正文對主角用的其他稱呼記在 state.protagonist.aliases，辨識人物時排除主角。
 // - 人物事實（NpcFact，ADR 0024）：萃取的人物筆記（npc_noted，帶重要度；可以取代一條舊的）、一輪最後的整理
 //   （npc_facts_merged，pipeline/maintain.ts 請 AI 整理，AI 的輸出在 payload）。被取代、整理掉的標 supersededBy，
-//   不進人物檔案、不進檢索。人物檔案（personProfile）帶重要度最高的 PROFILE_FACTS 條（送給 AI 看的篇幅）。
+//   不進人物檔案、不進檢索。人物檔案（personProfile）帶重要度最高的 PROFILE_FACTS 條（送給 AI 看的篇幅）；
+//   沒排進去的有效事實是記憶檢索的候選（overflowFacts，P-8、ADR 0027）。整理產生的事實的輪次與時間取它整理的那幾條裡最晚的（P-5）。
 //   每條多長、整理成幾條寫在提示詞；這裡只截到安全網 NPC_FACT_TEXT_MAX（ADR 0019、0021）。
 
 import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState } from '../../kernel'
@@ -99,18 +100,32 @@ export function activeFacts(npc: Pick<NpcState, 'facts'> | undefined): NpcFact[]
   return (npc?.facts ?? []).filter((f) => !f.supersededBy)
 }
 
+/** 有效事實依重要度高到低、輪次新到舊、產生的順序排（人物檔案取前 PROFILE_FACTS 條） */
+function byWeight(npc: Pick<NpcState, 'facts'> | undefined): NpcFact[] {
+  const order = new Map((npc?.facts ?? []).map((f, i) => [f, i]))
+  return activeFacts(npc).sort((a, b) => b.importance - a.importance || b.turn - a.turn || order.get(a)! - order.get(b)!)
+}
+
+/** 依記下的輪次排（同一輪依產生的順序）：讀起來是時間順序（整理產生的事實的輪次是它整理的那幾條裡最晚的，P-5） */
+function byTurn(npc: Pick<NpcState, 'facts'> | undefined, facts: NpcFact[]): NpcFact[] {
+  const order = new Map((npc?.facts ?? []).map((f, i) => [f, i]))
+  return [...facts].sort((a, b) => a.turn - b.turn || order.get(a)! - order.get(b)!)
+}
+
 /**
- * 人物檔案要帶的事實：有效事實依重要度高到低、輪次新到舊、產生的順序取前 PROFILE_FACTS 條，再依產生的順序排
+ * 人物檔案要帶的事實：有效事實依重要度高到低、輪次新到舊、產生的順序取前 PROFILE_FACTS 條，再依記下的輪次排
  * （讀起來是時間順序）
  */
 export function profileFacts(npc: Pick<NpcState, 'facts'> | undefined): NpcFact[] {
-  const all = npc?.facts ?? []
-  const order = new Map(all.map((f, i) => [f, i]))
-  const at = (f: NpcFact) => order.get(f)!
-  return activeFacts(npc)
-    .sort((a, b) => b.importance - a.importance || b.turn - a.turn || at(a) - at(b))
-    .slice(0, PROFILE_FACTS)
-    .sort((a, b) => at(a) - at(b))
+  return byTurn(npc, byWeight(npc).slice(0, PROFILE_FACTS))
+}
+
+/**
+ * 沒有排進人物檔案的有效事實（P-8）：重要度排在 PROFILE_FACTS 條以後的。它們是記憶檢索的候選（記憶掛點 people），
+ * 和這一輪相關時回到 prompt；依記下的輪次排
+ */
+export function overflowFacts(npc: Pick<NpcState, 'facts'> | undefined): NpcFact[] {
+  return byTurn(npc, byWeight(npc).slice(PROFILE_FACTS))
 }
 
 /** 人物檔案的第一行：「名字（年齡 歲）：描述」（還沒登場的世界角色用世界包的資料） */
@@ -240,7 +255,13 @@ export const peopleModule: GameModule = {
       const id = typeof e.payload.factId === 'string' ? e.payload.factId : (activeFacts(npc).find((f) => f.text === note) ?? npc.facts.find((f) => f.text === note))?.id
       if (!id) return
       npc.facts = npc.facts.filter((f) => f.id !== id)
-      for (const f of npc.facts) if (f.supersededBy === id) delete f.supersededBy
+      // 被它取代的恢復成有效的；已經有同樣文字的有效事實時不恢復成第二條，改成被那一條取代（INV-38，M2-BND-12）
+      for (const f of npc.facts) {
+        if (f.supersededBy !== id) continue
+        const twin = npc.facts.find((g) => g !== f && !g.supersededBy && g.text === f.text)
+        if (twin) f.supersededBy = twin.id
+        else delete f.supersededBy
+      }
     },
     npc_seen(state, e) {
       const npc = state.npcs[String(e.payload.npcId)]
@@ -249,8 +270,12 @@ export const peopleModule: GameModule = {
       npc.lastSeenTime = e.at
     },
     /**
-     * 整理人物筆記（一輪的最後，pipeline/maintain.ts；ADR 0024）：{ npcId, merged: 事實 id[], facts: { text, importance }[] }。
-     * 新事實的 id = f + 事件序號 + _第幾條（1 起），mergedFrom = merged；merged 裡的有效事實標成被第一條新事實取代。
+     * 整理人物筆記（一輪的最後，pipeline/maintain.ts；ADR 0024、0027）：
+     * { npcId, merged: 事實 id[], facts: { text, importance, from?: 事實 id[] }[] }。
+     * 新事實的 id = f + 事件序號 + _第幾條（1 起）。from（整理自哪幾條；ADR 0027 之後的事件一律有這個欄位，可以是空的）：
+     * mergedFrom＝from 裡屬於 merged 的（沒有時是整個 merged），輪次與時間取 mergedFrom 裡最晚的那一條（P-5）。
+     * 之前的事件沒有 from：mergedFrom＝merged，輪次與時間是整理的那一輪（照舊，重播一致）。
+     * merged 裡的有效事實標成被「第一條把它列在 mergedFrom 的新事實」取代（沒有的話第一條新事實）。
      * AI 的輸出在 payload，重播不呼叫 AI。整理記憶的流程，不是狀態變化：沒有摘要、不能撤銷
      */
     npc_facts_merged(state, e) {
@@ -258,13 +283,22 @@ export const peopleModule: GameModule = {
       if (!npc) return
       npc.facts ??= []
       const merged = Array.isArray(e.payload.merged) ? e.payload.merged.map(String) : []
-      const made: NpcFact[] = (Array.isArray(e.payload.facts) ? (e.payload.facts as { text?: unknown; importance?: unknown }[]) : [])
-        .map((x) => ({ text: cut(String(x?.text ?? '').trim(), NPC_FACT_TEXT_MAX), importance: factImportance(x?.importance) }))
+      const sources = (ids: string[]) => npc.facts.filter((f) => ids.includes(f.id))
+      const made: NpcFact[] = (Array.isArray(e.payload.facts) ? (e.payload.facts as { text?: unknown; importance?: unknown; from?: unknown }[]) : [])
+        .map((x) => ({ text: cut(String(x?.text ?? '').trim(), NPC_FACT_TEXT_MAX), importance: factImportance(x?.importance), from: x?.from }))
         .filter((x) => x.text)
-        .map((x, i) => ({ id: `f${e.seq}_${i + 1}`, text: x.text, turn: e.turn, time: e.at, importance: x.importance, mergedFrom: [...merged] }))
+        .map((x, i) => {
+          const base = { id: `f${e.seq}_${i + 1}`, text: x.text, importance: x.importance }
+          if (!Array.isArray(x.from)) return { ...base, turn: e.turn, time: e.at, mergedFrom: [...merged] }
+          const own = [...new Set(x.from.map(String))].filter((id) => merged.includes(id))
+          const from = own.length ? own : [...merged]
+          const src = sources(from)
+          const times = src.map((f) => f.time).filter((t): t is GameTime => t !== undefined)
+          return { ...base, turn: src.length ? Math.max(...src.map((f) => f.turn)) : e.turn, ...(times.length ? { time: Math.max(...times) } : {}), mergedFrom: from }
+        })
       if (!made.length) return
+      for (const f of npc.facts) if (merged.includes(f.id) && !f.supersededBy) f.supersededBy = (made.find((m) => m.mergedFrom?.includes(f.id)) ?? made[0]!).id
       npc.facts.push(...made)
-      for (const f of npc.facts) if (merged.includes(f.id) && !f.supersededBy) f.supersededBy = made[0]!.id
     },
   },
   commands: [
@@ -321,11 +355,13 @@ export const peopleModule: GameModule = {
   memory: [
     {
       // 被提到、不在場的人物的檔案（02 章 §2.4、§3）。在場的已經在狀態區（保護類），不重複。
-      // 重要度＝有效事實的最高重要度（沒有事實時 3）；時間＝最後一次在場（沒有在場過時用最後一次被標進人物標籤的紀要）
+      // 重要度＝有效事實的最高重要度（沒有事實時 3）；時間＝最後一次在場（沒有在場過時用最後一次被標進人物標籤的紀要）。
+      // 在場與被提到的人，沒有排進檔案的有效事實（overflowFacts）各自是一段候選（P-8、ADR 0027）：和這一輪相關時照分數回到 prompt
       id: 'people',
       collect(ctx, q) {
-        return q.mentioned
-          .filter((id) => !q.present.includes(id) && (ctx.state.npcs[id] || ctx.world.characters[id]))
+        const known = (id: string) => !!(ctx.state.npcs[id] || ctx.world.characters[id])
+        const profiles = q.mentioned
+          .filter((id) => !q.present.includes(id) && known(id))
           .map((id): MemoryItem => {
             const n = ctx.state.npcs[id]
             const time = n?.lastSeenTime ?? lastSeenAt(ctx, id)
@@ -333,6 +369,19 @@ export const peopleModule: GameModule = {
             const importance = act.length ? Math.max(...act.map((f) => f.importance)) : DEFAULT_FACT_IMPORTANCE
             return { id: `ent:${id}`, kind: 'entity', text: personProfile(ctx, id), importance, ...(time !== undefined ? { time } : {}), entities: [id] }
           })
+        const extra = [...new Set([...q.present, ...q.mentioned])].filter(known).flatMap((id) =>
+          overflowFacts(ctx.state.npcs[id]).map(
+            (f): MemoryItem => ({
+              id: `nf:${id}:${f.id}`,
+              kind: 'fact',
+              text: `${nameOf(ctx, id)}：${f.text}${f.time !== undefined ? `（${formatDay(ctx.world.calendar, f.time)}）` : ''}`,
+              importance: f.importance,
+              ...(f.time !== undefined ? { time: f.time } : {}),
+              entities: [id],
+            }),
+          ),
+        )
+        return [...profiles, ...extra]
       },
     },
   ],

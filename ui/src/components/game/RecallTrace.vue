@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import type { RecallTrace } from '@engine/prompts/compose'
+import { RECALL_MIN_SCORE } from '@engine/pipeline/memory'
 
 // 檢視用：每一輪送了哪些記憶給 AI（照引擎給的順序顯示，不重算）
 const props = defineProps<{ recall: RecallTrace }>()
 const onlyIncluded = ref(false)
 
-const STATUS = { included: '載入', covered: '已涵蓋', budget: '預算不夠', filtered: '被過濾' } as const
+const STATUS = { included: '載入', covered: '已涵蓋', low: '分數太低', budget: '預算不夠', filtered: '被過濾' } as const
 const KIND: Record<string, string> = { record: '紀要', fact: '事實', entity: '人物', chapter: '章節', knowledge: '知識' }
 const loaded = computed(() => props.recall.items.filter((i) => i.status === 'included').length)
 const shown = computed(() => (onlyIncluded.value ? props.recall.items.filter((i) => i.status === 'included') : props.recall.items))
@@ -25,7 +26,7 @@ const partsTitle = (p: RecallTrace['items'][number]['parts']) =>
     <label class="small only"><input v-model="onlyIncluded" type="checkbox" /> 只看載入的</label>
     <ol class="items small">
       <li v-for="it in shown" :key="it.id" class="item" :class="it.status" data-testid="recall-item" :data-status="it.status" :data-id="it.id">
-        <span class="tag status">{{ STATUS[it.status] }}<template v-if="it.status === 'filtered' && it.by">（{{ it.by }}）</template></span>
+        <span class="tag status" :title="it.status === 'low' ? `分數不到 ${RECALL_MIN_SCORE}（RECALL_MIN_SCORE），沒有載入` : undefined">{{ STATUS[it.status] }}<template v-if="it.status === 'filtered' && it.by">（{{ it.by }}）</template></span>
         <span class="tag">{{ KIND[it.kind] ?? it.kind }}</span>
         <span v-if="it.pinned" class="tag">釘選</span>
         <span class="score" :title="partsTitle(it.parts)">{{ f2(it.score) }}</span>

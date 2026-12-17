@@ -3,6 +3,7 @@
 
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
+import { clampScanDepth } from '@engine/world/lore'
 import { PROVIDERS, type ProviderConfig, type ProviderId } from '@/services/ai/providerInfo'
 
 const KEY = 'lustincity.settings'
@@ -34,6 +35,8 @@ interface SavedSettings {
   routes: Record<AiFeature, number>
   /** 正文字體大小（px） */
   fontSize: number
+  /** 世界書掃描最近幾輪正文；null＝用世界包的預設 */
+  scanDepth: number | null
 }
 
 function defaultConfigs(): Record<ProviderId, ProviderConfig> {
@@ -56,6 +59,7 @@ function defaults(): SavedSettings {
     sources: [first, cloneSource(first, '來源 2'), cloneSource(first, '來源 3')],
     routes: defaultRoutes(),
     fontSize: 17,
+    scanDepth: null,
   }
 }
 
@@ -75,7 +79,8 @@ function load(): SavedSettings {
     // 舊設定沒有章節摘要的路由：沿用記憶萃取的來源
     if (saved.routes?.summarization === undefined) routes.summarization = routes.extraction
     for (const k of Object.keys(routes) as AiFeature[]) if (!(routes[k] >= 0 && routes[k] < sources.length)) routes[k] = 0
-    return { ...base, ...saved, sources, routes }
+    const scanDepth = typeof saved.scanDepth === 'number' ? clampScanDepth(saved.scanDepth) : null
+    return { ...base, ...saved, sources, routes, scanDepth }
   } catch {
     return base
   }
@@ -86,12 +91,16 @@ export const useSettings = defineStore('settings', () => {
   const sources = ref(initial.sources)
   const routes = ref(initial.routes)
   const fontSize = ref(initial.fontSize)
+  const scanDepth = ref<number | null>(initial.scanDepth)
+  function setScanDepth(v: number | null) {
+    scanDepth.value = v === null ? null : clampScanDepth(v)
+  }
 
   watch(
-    [sources, routes, fontSize],
+    [sources, routes, fontSize, scanDepth],
     () => {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ sources: sources.value, routes: routes.value, fontSize: fontSize.value }))
+        localStorage.setItem(KEY, JSON.stringify({ sources: sources.value, routes: routes.value, fontSize: fontSize.value, scanDepth: scanDepth.value }))
       } catch {
         // 無痕模式等情況下寫不進去，設定只在本次有效
       }
@@ -147,5 +156,5 @@ export const useSettings = defineStore('settings', () => {
     sources.value[to] = cloneSource(src, sources.value[to]!.name)
   }
 
-  return { sources, routes, fontSize, sourceReady, sourceIndex, sourceFor, ready, addSource, removeSource, copySource }
+  return { sources, routes, fontSize, scanDepth, setScanDepth, sourceReady, sourceIndex, sourceFor, ready, addSource, removeSource, copySource }
 })

@@ -160,7 +160,11 @@ describe('M2-entity：人物事實', () => {
     // 在場人物（狀態區，保護類）用的就是這個檔案
     const r = (await play(s, 1))[0]!
     expect(r.prompts.narration.user).toContain(lines[1]!)
-    expect(r.prompts.narration.user).not.toContain('第2條筆記')
+    // 沒排進檔案的（第 2、7 條）不在狀態區的檔案裡，是記憶檢索的候選（P-8、ADR 0027）：每條一段，照分數載入
+    const { ranked } = recallMemory(s, 'narration', { text: '' })
+    const extra = ranked.filter((x) => x.item.id.startsWith(`nf:${ZHOU_ID}:`)).map((x) => x.item)
+    expect(extra.map((x) => x.text).sort()).toEqual([expect.stringMatching(/^周以寧：第2條筆記（第 1 天/), expect.stringMatching(/^周以寧：第7條筆記（第 1 天/)].sort())
+    for (const x of extra) expect([x.kind, x.importance, x.entities]).toEqual(['fact', 1, [ZHOU_ID]])
   })
 
   it('最後出現的時間', async () => {
@@ -206,10 +210,11 @@ describe('M2-entity：合併', () => {
     expect(NPC_MERGE_SPEC).toContain('40 字內')
   })
 
-  it('有效事實超過 12 條時請 AI 合併：舊的標成被合併、不再出現在檔案；prompt 列出每條事實的 id', async () => {
+  it('有效事實超過 12 條時請 AI 合併（只整理上一輪以前記下的，ADR 0026）：舊的標成被合併、不再出現在檔案；prompt 列出每條事實的 id', async () => {
     const { session: s, fake } = story({ 1: () => ({ npcNotes: notes(1, 7) }), 2: () => ({ npcNotes: notes(8, 6) }) }, (req) => (isMerge(req) ? MERGED : '{}'))
-    const [r1, r2] = await play(s, 2)
+    const [r1, r2b, r2] = await play(s, 3)
     expect(any(r1).memoryPrompts).toBeUndefined() // 7 條，還不用合併
+    expect(any(r2b).memoryPrompts).toBeUndefined() // 第 2 輪的 6 條這一輪還可以撤銷，下一輪才整理
     const before = factsOf(s).filter((f) => f.text.startsWith('第'))
     expect(before).toHaveLength(13)
     const merges = fake.calls.filter((c) => (c.task as string) === 'summarization' && isMerge(c))
@@ -233,7 +238,7 @@ describe('M2-entity：合併', () => {
   it('整理後的條數與長度不截（要求在提示詞）：AI 寫 8 條就記 8 條，41–200 字照記，超過 200 才截；重要度省略時取被合併的最高值', async () => {
     const eight = Array.from({ length: 8 }, (_, i) => ({ text: i === 0 ? '長'.repeat(60) : i === 1 ? '爆'.repeat(250) : `整理後第${i + 1}條`, ...(i === 2 ? {} : { importance: 2 }) }))
     const { session: s } = story({ 1: () => ({ npcNotes: [...notes(1, 12), note(ZHOU, '第13條筆記', { importance: 5 })] }) }, (req) => (isMerge(req) ? JSON.stringify({ facts: eight }) : '{}'))
-    await play(s, 1)
+    await play(s, 2)
     const now = active(s)
     expect(now).toHaveLength(8)
     expect(now[0]!.text).toBe('長'.repeat(60))
@@ -245,11 +250,14 @@ describe('M2-entity：合併', () => {
     const many = JSON.stringify({ facts: Array.from({ length: 13 }, (_, i) => ({ text: `整理後第${i + 1}條`, importance: 3 })) })
     const { session: s, fake } = story({ 1: () => ({ npcNotes: notes(1, 13) }), 3: () => ({ npcNotes: [note(ZHOU, '新的一條')] }) }, (req) => (isMerge(req) ? many : '{}'))
     const merges = () => fake.calls.filter((c) => isMerge(c)).length
-    await play(s, 1)
+    await play(s, 2)
     expect(merges()).toBe(1)
     expect(active(s)).toHaveLength(13)
+    // 整理產生的事實的輪次取被整理的最晚那一條（P-5）：第 1 輪
+    expect(active(s).map((f) => f.turn)).toEqual(Array(13).fill(1))
     await play(s, 1)
     expect(merges()).toBe(1)
+    // 第 3 輪的新事實第 4 輪才算
     await play(s, 1)
     expect(merges()).toBe(2)
   })
@@ -272,7 +280,7 @@ describe('M2-entity：合併', () => {
     s = session
     const mei = Object.values(s.state.npcs).find((n) => n.name === '林小美')
     expect(mei).toBeUndefined()
-    const [r1] = await play(s, 1)
+    const [, r1] = await play(s, 2)
     const meiId = Object.values(s.state.npcs).find((n) => n.name === '林小美')!.id
     const sent = fake.calls.filter((c) => isMerge(c))
     expect(sent).toHaveLength(MERGE_PER_TURN)

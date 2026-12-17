@@ -12,7 +12,7 @@ import { loadWorld } from '../src/world/load'
 import { selectLore } from '../src/world/lore'
 import { lustincity } from '../src/worlds'
 import { CHUNK_MAX, chunkLore } from '../src/world/knowledge'
-import { NARRATOR_ONLY_NOTE } from '../src/pipeline/memory'
+import { NARRATOR_ONLY_NOTE } from '../src/world/lore'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const any = (x: unknown) => x as any

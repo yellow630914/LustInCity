@@ -26,6 +26,9 @@ const OLD_DEFAULT_LENGTH = { min: 600, max: 1500 }
 const OLD_INTENT_OUTPUT =
   '只輸出一個 JSON 物件，不要其他文字：\n{"commands":[{"type":"指令","params":{}}],"summary":"一句話描述玩家這輪想做什麼"}\n沒有指令時 commands 為空陣列；重大行動的話有歧義時，那個指令加上 "ask": true。'
 
+/** M2 收尾以前 summarization 的預設前言（沒有提到已知事實的整理；ADR 0027）：沒改過的換成現在的預設 */
+const OLD_SUMMARIZATION_PREAMBLE = '你是文字遊戲的記錄員，負責把一段時間的回合紀要整理成章節摘要，或把一個人物的筆記整理得更精簡。只根據提供的內容。'
+
 function tasksOf(v: unknown, d: TaskId[]): TaskId[] {
   if (!Array.isArray(v)) return d
   return v.filter((t): t is TaskId => (TASK_IDS as readonly string[]).includes(t as string))
@@ -63,6 +66,7 @@ export function loadPromptSet(raw: unknown): PromptSet {
   // 第 2 版以前、意圖解析的輸出格式沒改過（還是舊預設）：換成現在的預設（加上回想線索；ADR 0010）。玩家自訂過的照舊
   const before3 = typeof raw.version !== 'number' || raw.version < 3
   if (before3 && tasks.intent.outputSpec === OLD_INTENT_OUTPUT) tasks.intent.outputSpec = base.tasks.intent.outputSpec
+  if (tasks.summarization.preamble === OLD_SUMMARIZATION_PREAMBLE) tasks.summarization.preamble = base.tasks.summarization.preamble
   const list = (v: unknown) => (Array.isArray(v) ? v.filter(isRecord) : null)
 
   const styles: StyleEntry[] =

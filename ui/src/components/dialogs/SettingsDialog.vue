@@ -1,15 +1,29 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import Dialog from '../ui/Dialog.vue'
 import GameIcon from '../ui/GameIcon.vue'
 import Hint from '../ui/Hint.vue'
 import ModelSourceEditor from '../settings/ModelSourceEditor.vue'
 import ImageSettings from '../settings/ImageSettings.vue'
 import { AI_FEATURES, SOURCE_MAX, useSettings } from '@/stores/settings'
+import { useGame } from '@/stores/game'
+import { useWorld } from '@/stores/world'
+import { DEFAULT_SCAN_DEPTH, SCAN_DEPTH_MAX } from '@engine/world/lore'
 
 // 設定：AI 服務（模型來源 + 功能分配，照 ElondiaRPG 的設定頁）、插圖生成、顯示
 const emit = defineEmits<{ close: [] }>()
 const settings = useSettings()
+const game = useGame()
+const worldStore = useWorld()
+const worldDepth = computed(() => game.view?.world.scanDepth ?? worldStore.world().scanDepth ?? DEFAULT_SCAN_DEPTH)
+const useDefaultDepth = computed({
+  get: () => settings.scanDepth === null,
+  set: (v: boolean) => settings.setScanDepth(v ? null : worldDepth.value),
+})
+function onDepth(e: Event) {
+  const n = (e.target as HTMLInputElement).valueAsNumber
+  if (Number.isFinite(n)) settings.setScanDepth(n)
+}
 
 const PAGES = [
   { id: 'models', label: 'AI 服務', icon: 'settings' },
@@ -75,6 +89,15 @@ function removeSource() {
             </tr>
           </tbody>
         </table>
+      </section>
+
+      <section class="panel">
+        <h3 class="head"><GameIcon name="book" :size="18" />世界書</h3>
+        <label class="row small"><input v-model="useDefaultDepth" type="checkbox" data-testid="scan-depth-default" />用世界的預設（{{ worldDepth }}）</label>
+        <label class="lab small">掃描最近幾輪正文
+          <input type="number" :min="0" :max="SCAN_DEPTH_MAX" step="1" :value="settings.scanDepth ?? worldDepth" :disabled="useDefaultDepth" data-testid="scan-depth" @change="onDepth" />
+        </label>
+        <p class="small muted">世界書的關鍵字會在玩家這一輪的話、回想線索、目前地點，以及最近幾輪的正文裡找。0＝不看正文；數字越大越容易觸發，也越佔 prompt。</p>
       </section>
     </template>
 

@@ -3,7 +3,7 @@
 //
 // 一輪的每一步都寫成事件（01 章 §5.3：LLM 的輸出以事件 payload 保存）：
 //   turn_started → intent_parsed → （判定的事件）→ turn_resolved → narration_written → extraction_parsed → （萃取的事件）→ record_written
-//   →（到期時）chapter_summarized、npc_facts_merged（整理記憶，pipeline/maintain.ts；失敗只有警告，不還原這一輪）
+//   →（到期時）chapter_summarized、facts_tidied、npc_facts_merged（整理記憶，pipeline/maintain.ts；失敗只有警告與 upkeep_failed，不還原這一輪）
 // Swipe（01 章 §5.2）：
 // - 重生成正文：在 turn_resolved 之後分出新分支，判定事件原樣沿用（不重擲骰），只重跑敘事、萃取、記帳。
 // - 重新判定：在這一輪開始前分出新分支，用同樣的輸入重跑整輪。
@@ -29,7 +29,7 @@ import type { Session } from './session'
 import { emit, locationName, moduleCtx } from './session'
 import { allEvents, checkpoint, forkAt, lineageOf, rememberSnapshot, rollback, switchBranch, syncTimeline, type Branch } from './timeline'
 
-/** memory：一輪的最後整理記憶（章節摘要、人物筆記的整理；有東西到期時才有這個階段） */
+/** memory：一輪的最後整理記憶（章節摘要、已知事實的整理、人物筆記的整理；有東西到期時才有這個階段） */
 export type TurnStage = 'intent' | 'resolve' | 'narration' | 'extraction' | 'bookkeeping' | 'memory'
 
 export interface TurnCallbacks {
@@ -75,7 +75,7 @@ export interface TurnResult {
   prompts: { intent?: ComposedPrompt; narration: ComposedPrompt; extraction?: ComposedPrompt }
   /** 萃取拆成多個請求時（AiConfig.extractionSplit），每個請求的 prompt（ADR 0007） */
   extractionPrompts?: ComposedPrompt[]
-  /** 這一輪最後整理記憶時送出的 prompt（章節摘要、人物筆記的整理），依送出順序；有送出才有 */
+  /** 這一輪最後整理記憶時送出的 prompt（章節摘要、已知事實的整理、人物筆記的整理），依送出順序；有送出才有 */
   memoryPrompts?: ComposedPrompt[]
   stopReason: string
 }

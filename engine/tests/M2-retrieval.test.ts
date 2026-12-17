@@ -17,7 +17,7 @@ import { Kernel, KernelError } from '../src/kernel/kernel'
 import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 import { DEFAULT_IMPORTANCE, RECALL_WEIGHTS, RECENCY_HALF_LIFE, ENTITY_SCORES, memoryQuery, memoryUnit, rankMemory, recallMemory, type RankOptions } from '../src/pipeline/memory'
 import { INTENT_RECENT, RECALL_TEXT_MAX } from '../src/pipeline/intent'
-import { STATE_FACTS } from '../src/modules/core/facts'
+import { STATE_FACTS, factsStateOf } from '../src/modules/core/facts'
 import type { MemoryItem, RecallQuery } from '../src/kernel/types'
 import { loadPromptSet } from '../src/prompts/promptset'
 
@@ -269,12 +269,16 @@ describe('M2-retrieval：在一局裡', () => {
     expect(session.state.facts.length).toBe(22)
     const factsText = stateSections(session, 'narration').find((x) => x.id === 'facts')!.text
     expect(factsText).not.toContain('漁村')
-    const idx = session.state.facts.indexOf('周以寧的老家在海邊的漁村')
+    // 事實的 id 是穩定的（g + 寫入它的事件序號；S-7、ADR 0027），不是在清單裡的位置
+    const records = factsStateOf(session.state).items
+    const id = records.find((f) => f.text === '周以寧的老家在海邊的漁村')!.id
+    const added = session.state.events.find((e) => e.type === 'fact_added' && e.payload.text === '周以寧的老家在海邊的漁村')!
+    expect(id).toBe(`g${added.seq}`)
     const { ranked } = recallMemory(session, 'narration', { text: '漁村' })
-    const fact = ranked.find((x: { item: { id: string } }) => x.item.id === `fact:${idx}`)
+    const fact = ranked.find((x: { item: { id: string } }) => x.item.id === `fact:${id}`)
     expect(fact?.item).toMatchObject({ kind: 'fact', text: '周以寧的老家在海邊的漁村', importance: 3, coveredBy: ['fact:周以寧的老家在海邊的漁村'] })
     // 狀態區裡已經有的事實不重複提供
-    const inState = new Set(session.state.facts.slice(-20).map((_, i) => `fact:${session.state.facts.length - 20 + i}`))
+    const inState = new Set(records.slice(-20).map((f) => `fact:${f.id}`))
     expect(ranked.filter((x: { item: { id: string } }) => inState.has(x.item.id))).toEqual([])
   })
 
@@ -378,8 +382,9 @@ describe('M2-retrieval：模組的記憶掛點', () => {
         collect: () => [{ id: 'test.memory:key', kind: 'note', text: '主角在祕密基地藏了一把鑰匙', importance: 5, reasons: ['測試掛點'] }],
         filter: (_ctx: unknown, it: { kind: string; text: string }) => (it.kind === 'record' && it.text.includes('不該想起') ? null : it),
       },
-      { id: 'default', collect: () => [{ id: 'test.memory:default', kind: 'note', text: '省略 tasks 時只給正文' }] },
-      { id: 'intent', tasks: ['intent'], collect: () => [{ id: 'test.memory:intent', kind: 'note', text: '只給意圖解析' }] },
+      // minRelevance：讓它過得了相關度下限（RECALL_MIN_SCORE，ADR 0025），這裡只驗 tasks
+      { id: 'default', collect: () => [{ id: 'test.memory:default', kind: 'note', text: '省略 tasks 時只給正文', minRelevance: 1 }] },
+      { id: 'intent', tasks: ['intent'], collect: () => [{ id: 'test.memory:intent', kind: 'note', text: '只給意圖解析', minRelevance: 1 }] },
     ],
   } as unknown as GameModule
 
@@ -553,14 +558,15 @@ describe('M2-retrieval：其他（ADR 0022）', () => {
     expect(r.totalTokens).toBe(estimateTokens('同一句話'))
   })
 
-  it('世界知識：被關鍵字觸發的條目是記憶的候選（相關度下限 0.5、理由「被關鍵字觸發」）；回想線索也能觸發', () => {
+  it('世界知識：被關鍵字觸發的條目是記憶的候選（相關度至少 0.5、理由「被關鍵字觸發」）；回想線索也能觸發', () => {
     // M2-knowledge 起，條目切成片段（kn:<條目>#<段>），理由寫出命中的關鍵字（tests/M2-knowledge.test.ts）
     const lore = { id: 'harbor', name: '碼頭', category: 'knowledge', keys: ['碼頭'], content: '城東的老碼頭，夜裡有人在那裡交易。', constant: false, enabled: true, order: 100 }
     const { session } = testSession({}, [], { world: (w) => ({ ...w, lore: [any(lore)] }) })
     const none = recallMemory(session, 'narration', { text: '我在家' }).ranked.map((x) => x.item.id)
     expect(none).not.toContain('kn:harbor#0')
     const byFocus = recallMemory(session, 'narration', { text: '我在家', focus: ['碼頭'] }).ranked.find((x) => x.item.id === 'kn:harbor#0')!
-    expect(byFocus.item).toMatchObject({ kind: 'knowledge', text: '〈碼頭〉\n城東的老碼頭，夜裡有人在那裡交易。', minRelevance: 0.5 })
+    // 相關度下限依片段自己算（ADR 0025）：第 0 段 0.5，回想線索的關鍵詞都在片段裡 → 1
+    expect(byFocus.item).toMatchObject({ kind: 'knowledge', text: '〈碼頭〉\n城東的老碼頭，夜裡有人在那裡交易。', minRelevance: 1 })
     expect(byFocus.parts.relevance).toBeGreaterThanOrEqual(0.5)
     expect(byFocus.reasons).toContain('被關鍵字觸發：碼頭')
   })

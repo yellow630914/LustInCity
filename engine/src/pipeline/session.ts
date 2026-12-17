@@ -8,8 +8,21 @@ import { freezePayload, Kernel } from '../kernel/kernel'
 import type { GameModule, ModuleContext } from '../kernel/types'
 import { CORE_MODULES, PROTAGONIST_ID } from '../modules/core'
 import type { PromptSet } from '../prompts/types'
+import { clampScanDepth } from '../world/lore'
 import type { LocationDef, World } from '../world/types'
 import { newTimeline, stateAt, timelineFits, type Timeline } from './timeline'
+
+/**
+ * 玩家的設定裡會影響這一局怎麼組 prompt 的項目（ADR 0025）。不進存檔、不影響重播（重播不組 prompt）；
+ * 介面可以隨時直接改（例：s.options.scanDepth = 3），下一次組 prompt 就生效
+ */
+export interface SessionOptions {
+  /**
+   * 掃描深度：記憶查詢與世界知識觸發帶最近幾輪正文（0–10，0＝不用正文；玩家輸入、回想線索、目前地點、判定結果一律在）。
+   * 省略時用世界包的 scanDepth（世界包也沒寫時 1）
+   */
+  scanDepth?: number
+}
 
 export interface Session {
   /** 目前分支的狀態（引擎直接改它；切換分支、重生成時整個換掉） */
@@ -23,6 +36,8 @@ export interface Session {
   timeline: Timeline
   /** 每一輪開始前的快照（只在記憶體；key 是快照包含的最後一個事件序號） */
   snapshots: Map<number, GameState>
+  /** 玩家的設定（掃描深度……）；不進存檔 */
+  options: SessionOptions
 }
 
 export function createSession(init: {
@@ -34,6 +49,8 @@ export function createSession(init: {
   timeline?: Timeline
   /** 核心以外要載入的模組（通常是 WorldDefinition.modules）；核心模組一律載入 */
   modules?: GameModule[]
+  /** 玩家的設定（掃描深度……）；省略時都用預設 */
+  options?: SessionOptions
 }): Session {
   const kernel = new Kernel([...CORE_MODULES, ...(init.modules ?? [])])
   const state = init.state ?? newGameFromWorld(init.world)
@@ -51,11 +68,16 @@ export function createSession(init: {
   // 種子已經在上一行補好，這裡不會換掉
   kernel.ensureState(timeline.root.state, init.world)
   migrateNpcNotes(timeline.root.state)
-  const s: Session = { state, world: init.world, prompts: init.prompts, ai: init.ai, kernel, timeline, snapshots: new Map() }
+  const s: Session = { state, world: init.world, prompts: init.prompts, ai: init.ai, kernel, timeline, snapshots: new Map(), options: { ...init.options } }
   // 有時間線的舊存檔：目前的狀態不直接轉，從（轉好的）根重播重建（舊格式的 npc_noted 重播出 f<序號> 的事實），
   // 讀檔後的狀態和「從根重播」完全一樣（INV-3），之後的 Swipe、撤銷看到的事實 id 不會變
   if (oldNotes && fits) s.state = stateAt(s, state.branchId, state.events.at(-1)?.seq ?? timeline.root.seq)
   return s
+}
+
+/** 這一局的掃描深度（0–10）：玩家的設定優先，其次世界包的 scanDepth（ADR 0025） */
+export function scanDepthOf(s: Pick<Session, 'options' | 'world'>): number {
+  return clampScanDepth(s.options?.scanDepth, clampScanDepth(s.world.scanDepth))
 }
 
 /** 模組的執行環境（讀到的 state 永遠是 session 目前的狀態） */

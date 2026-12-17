@@ -32,10 +32,12 @@ export {
   personProfile,
   activeFacts,
   profileFacts,
+  overflowFacts,
   factImportance,
 } from './people'
-export { STATE_FACTS } from './facts'
-export { recordMemory, CHAPTER_KEEPS_IMPORTANCE } from './turn'
+export type { FactRecord, FactsState } from './facts'
+export { FACTS_ID, STATE_FACTS, FACT_TEXT_MAX, activeFactRecords, factsStateOf, deriveFactsState } from './facts'
+export { recordMemory } from './turn'
 export type { ChapterDue, MemoryState } from './memory'
 export {
   MEMORY_ID,

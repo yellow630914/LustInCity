@@ -158,7 +158,10 @@ export interface WorldPack {
   dayParts?: DayPartDef[]
   /** 世界書匯入時的地名替換表（D14），例：{ "上海": "滬海市" } */
   nameMap?: Record<string, string>
-  /** 世界書的掃描深度：往回看幾段正文找關鍵字 */
+  /**
+   * 世界書的掃描深度：往回看幾輪正文找關鍵字（0–10，0＝不用正文）。只是這個世界的預設值，玩家的設定優先
+   * （SessionOptions.scanDepth；ADR 0025）；省略時 DEFAULT_SCAN_DEPTH（1）
+   */
   scanDepth?: number
 }
 
@@ -174,5 +177,6 @@ export interface World {
   calendar?: CalendarDef
   /** 一天裡的時段；省略時用框架的預設（DEFAULT_DAY_PARTS，ADR 0020） */
   dayParts?: DayPartDef[]
+  /** 掃描深度的預設值（0–10；玩家的設定優先，pipeline/session.ts 的 scanDepthOf） */
   scanDepth: number
 }

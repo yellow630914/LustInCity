@@ -35,7 +35,7 @@ test('檢視：每一輪送出的記憶、分數與理由', async ({ page }) => 
   await expect(q).toContainText('回想線索：阿Ken、欠的錢')
   await expect(q).toContainText('在場：阿Ken')
   await expect(q).toContainText('地點：四季國際中心 1F 大堂')
-  await expect(q).toContainText('提到：周以寧')
+  await expect(q).toContainText('提到：無') // ADR 0025：提到的人只從玩家這一輪的話與回想線索找，不再看最近的正文
 
   const r1 = dlg.locator('[data-testid=recall-item][data-id="rec:rec1"]')
   await expect(r1).toHaveAttribute('data-status', 'included')

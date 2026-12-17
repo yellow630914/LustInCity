@@ -6,14 +6,10 @@
 
 import type { GameModule, MemoryItem, ModuleContext, NarrativeEntry, TurnRecord } from '../../kernel'
 
-/** 重要度到這個數字以上的紀要，被章節涵蓋時照樣可以載入（02 章 §2.2.2 原則六） */
-export const CHAPTER_KEEPS_IMPORTANCE = 4
-/** 沒有寫重要度的紀要（舊存檔）當作普通（02 章 §2.2.1） */
-const PLAIN_IMPORTANCE = 2
-
 /**
  * 回合紀要當作記憶的一段（02 章 §3、ADR 0010）。這一輪的正文已經載入時不載入（coveredBy turn:n）；
  * 載入後蓋掉它文字裡寫到的事實（同一件事不重複）。
+ * 人物標籤依角色分開（探針 P-9、ADR 0025）：在場與遠端（電話、訊息，一起做了事）算 entities，只被提到的算 mentions（打分打折）。
  */
 export function recordMemory(r: TurnRecord): MemoryItem {
   return {
@@ -23,7 +19,8 @@ export function recordMemory(r: TurnRecord): MemoryItem {
     // 舊存檔的紀要沒有重要度：省略，打分當作預設的 2
     ...(r.importance !== undefined ? { importance: r.importance } : {}),
     time: r.time,
-    entities: [...new Set(r.characters.map((c) => c.id))],
+    entities: [...new Set(r.characters.filter((c) => c.role !== 'mentioned').map((c) => c.id))],
+    ...mentionsOf(r),
     location: r.location,
     covers: r.facts.filter((f) => f && r.text.includes(f)).map((f) => `fact:${f}`),
     coveredBy: [`turn:${r.turn}`],
@@ -77,12 +74,19 @@ export const turnModule: GameModule = {
   memory: [{ id: 'records', collect: (ctx) => ctx.state.records.map((r) => chapterCovered(ctx, r, recordMemory(r))) }],
 }
 
+/** 只被提到、沒有在場也沒有遠端參與的人（同一個人有其他角色時算 entities） */
+function mentionsOf(r: TurnRecord): Pick<MemoryItem, 'mentions'> {
+  const active = new Set(r.characters.filter((c) => c.role !== 'mentioned').map((c) => c.id))
+  const ids = [...new Set(r.characters.filter((c) => c.role === 'mentioned' && !active.has(c.id)).map((c) => c.id))]
+  return ids.length ? { mentions: ids } : {}
+}
+
 /**
- * 被章節涵蓋（02 章 §2.2.2 原則六、ADR 0010）：涵蓋這一輪的章節已經載入時，重要度低於 4 的紀要不載入（coveredBy chapter:<id>）；
- * 4 以上的照樣可以載入。章節由 core.memory 提供（查詢，不 import）
+ * 被章節涵蓋（02 章 §2.2.2 原則六、使用者裁決 2026-12-17 第 3 點、ADR 0025）：有章節涵蓋這一輪之後，
+ * 不論重要度，紀要只在本輪的回想線索明確指到它時才是候選（onlyWhenCued；「明確指到」的定義見 pipeline/memory.ts cueHits）。
+ * 章節由 core.memory 提供（查詢，不 import）
  */
 function chapterCovered(ctx: ModuleContext, r: TurnRecord, item: MemoryItem): MemoryItem {
-  if ((r.importance ?? PLAIN_IMPORTANCE) >= CHAPTER_KEEPS_IMPORTANCE) return item
   const ch = ctx.query<{ id: string } | undefined>('core.memory.chapterOf', r.turn)
-  return ch ? { ...item, coveredBy: [...(item.coveredBy ?? []), `chapter:${ch.id}`] } : item
+  return ch ? { ...item, onlyWhenCued: true } : item
 }

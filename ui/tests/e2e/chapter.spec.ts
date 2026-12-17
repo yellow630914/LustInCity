@@ -32,11 +32,11 @@ test.describe('章節摘要', () => {
     await expect(page.getByLabel('摘要', { exact: true })).toBeVisible()
   })
 
-  test('15 輪後出現章節、檢視、讀檔、手機版', async ({ page }) => {
+  test('16 輪後出現章節、檢視、讀檔、手機版', async ({ page }) => {
     test.setTimeout(180_000)
     await useScript(page, script)
     await startGame(page)
-    for (let i = 1; i <= 15; i++) await sendTurn(page, `聊天 ${i}`)
+    for (let i = 1; i <= 16; i++) await sendTurn(page, `聊天 ${i}`)
     await expect(page.getByText(/章節摘要失敗/)).toHaveCount(0)
 
     await openRecords(page)

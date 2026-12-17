@@ -4,7 +4,7 @@
 // 所以 session 用 markRaw 保存，改完之後把 tick 加一，畫面依 view 重新讀。
 
 import { defineStore } from 'pinia'
-import { computed, markRaw, ref, shallowRef } from 'vue'
+import { computed, markRaw, ref, shallowRef, watch } from 'vue'
 import { createSession, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
 import { answerCommand, turnChanges, undoChange } from '@engine/pipeline/changes'
 import { regenerateTurn, rejudgeTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
@@ -95,6 +95,11 @@ export const useGame = defineStore('game', () => {
     tick.value++
   }
 
+  function settingsScanDepth() {
+    const d = useSettings().scanDepth
+    return d !== null ? { scanDepth: d } : {}
+  }
+
   function makeSession(state?: GameState, timeline?: Timeline): Session {
     const world = useWorld().world()
     const e2e = e2eScript()
@@ -109,7 +114,7 @@ export const useGame = defineStore('game', () => {
         if (task === 'narration' && pending.value) pending.value.thinking += text
       },
     })
-    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures === 'all' ? [...WORLD_DEF.modules, ...ALL_FIXTURE_MODULES] : e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, ...(state ? { state } : {}), ...(timeline ? { timeline } : {}) }))
+    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures === 'all' ? [...WORLD_DEF.modules, ...ALL_FIXTURE_MODULES] : e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, ...(state ? { state } : {}), ...(timeline ? { timeline } : {}), options: settingsScanDepth() }))
   }
 
   /** 世界或提示詞改了：重建 session（狀態保留） */
@@ -484,6 +489,14 @@ export const useGame = defineStore('game', () => {
     void tick.value
     return session.value ? (locationOf(session.value, id)?.aliases ?? []) : []
   }
+
+  // 掃描深度是玩家的偏好：直接套用到目前的 session，不重建、不進存檔
+  watch(() => useSettings().scanDepth, (d) => {
+    const s = session.value
+    if (!s) return
+    if (d === null) delete s.options.scanDepth
+    else s.options.scanDepth = d
+  })
 
   void loadSaves(true)
 

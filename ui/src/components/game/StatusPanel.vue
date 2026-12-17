@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { formatWorldTime } from '@engine/world/calendar'
+import { formatDay, formatWorldTime } from '@engine/world/calendar'
 import { presentNpcIds } from '@engine/pipeline/context'
+import { factsStateOf } from '@engine/modules/core'
 import { moduleCtx } from '@engine/pipeline/session'
 import type { IconName } from '@/components/ui/iconPaths'
 import GameIcon from '@/components/ui/GameIcon.vue'
@@ -33,6 +34,21 @@ const whereTitle = computed(() => {
   const a = game.placeAliases(st.value.locationId)
   return a.length ? `又叫：${a.join('、')}` : undefined
 })
+// 已經不成立的事實（只看 supersededBy，不在介面判斷）；依記下的輪次新到舊
+const factItems = computed(() => {
+  void game.view
+  return [...factsStateOf(v.value.state).items]
+})
+const past = computed(() =>
+  factItems.value
+    .map((f, i) => ({ f, i }))
+    .filter((x) => x.f.supersededBy)
+    .sort((a, b) => b.f.turn - a.f.turn || b.i - a.i)
+    .map((x) => x.f),
+)
+const tidied = computed(() => new Set(factItems.value.filter((f) => !f.supersededBy && f.mergedFrom?.length).map((f) => f.text)))
+const mergedInto = (f: { supersededBy?: string; expired?: true }) => (f.expired ? undefined : factItems.value.find((x) => x.id === f.supersededBy)?.text)
+const pastDay = (t: (typeof past.value)[number]['time']) => (t ? formatDay(v.value.world.calendar, t) : '')
 const latest = computed(() => st.value.records.at(-1))
 const known = computed(() => Object.values(st.value.npcs).filter((n) => !present.value.some((p) => p.id === n.id)))
 const usageText = computed(() => {
@@ -104,12 +120,21 @@ function jump(turn: number) {
       <p v-else class="small muted">還沒有紀要。</p>
     </section>
 
-    <section v-if="st.facts.length" class="card">
+    <section v-if="st.facts.length || past.length" class="card">
       <details>
         <summary><GameIcon name="notebook" :size="14" /> 已知事實（{{ st.facts.length }}）</summary>
-        <ul class="facts small">
-          <li v-for="(f, i) in [...st.facts].reverse()" :key="i">{{ f }}</li>
+        <ul class="facts small" data-testid="known-facts">
+          <li v-for="(f, i) in [...st.facts].reverse()" :key="i">{{ f }}<span v-if="tidied.has(f)" class="muted">（整理過）</span></li>
         </ul>
+        <details v-if="past.length" class="past small" data-testid="facts-past">
+          <summary>已經不成立的（{{ past.length }}）</summary>
+          <ul class="facts">
+            <li v-for="f in past" :key="f.id" data-testid="fact-past" :title="mergedInto(f)">
+              <s class="muted">{{ f.text }}</s>
+              <span class="muted note">{{ f.expired ? '已過期' : '已合併' }}<template v-if="f.time">・{{ pastDay(f.time) }}</template></span>
+            </li>
+          </ul>
+        </details>
       </details>
     </section>
 
@@ -140,5 +165,8 @@ function jump(turn: number) {
 .rec { margin: 0 0 6px; }
 .facts { padding-left: 1.2em; margin: 6px 0 0; }
 summary { cursor: pointer; color: var(--muted); }
+li { word-break: break-word; overflow-wrap: anywhere; }
+.past { margin-top: 6px; }
+.note { margin-left: 6px; font-size: var(--fs-sm); }
 .usage { text-align: center; }
 </style>

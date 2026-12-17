@@ -283,7 +283,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       const fake = createFakeProvider({
         intent: '{"commands":[]}',
         narration: '窗外的車聲漸漸稀了。'.repeat(6),
-        // 每輪約兩天：第 5 輪跨過一個遊戲週，壓縮成一章
+        // 每輪約兩天：第 5 輪跨過一個遊戲週，第 6 輪的最後壓縮成一章（最新一輪不壓縮）
         extraction: '{"narrativeLine":"過了兩天","characters":[],"facts":[],"scene":{"minutes":2880}}',
         summarization: '{"text":"主角過了平靜的一週。","keyFacts":["這一週沒有出門"]}',
       }, 'anthropic')
@@ -291,13 +291,13 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       const base = structuredClone(s.state)
       const chapters = (st: GameState) => (st.modules[MEMORY_ID] as MemoryState).chapters
       const stages: string[] = []
-      for (let i = 0; i < 5; i++) await runTurn(s, '在家休息', { onStage: (x) => stages.push(x) })
-      // 22. 第 5 輪最後整理記憶，記下一章（AI 的輸出在事件 payload）
+      for (let i = 0; i < 6; i++) await runTurn(s, '在家休息', { onStage: (x) => stages.push(x) })
+      // 22. 第 6 輪最後整理記憶，記下第 1–5 輪的一章（AI 的輸出在事件 payload）
       expect(stages.at(-1)).toBe('memory')
       expect(chapters(s.state)).toMatchObject([{ id: 'ch1', fromTurn: 1, toTurn: 5, text: '主角過了平靜的一週。' }])
       // 23. 下一輪的正文記憶帶著這一章（最近的章節一律帶入）
-      const r6 = await runTurn(s, '出門走走')
-      expect(r6.prompts.narration.pack.memory[0]!.id).toBe('ch:ch1')
+      const r7 = await runTurn(s, '出門走走')
+      expect(r7.prompts.narration.pack.memory[0]!.id).toBe('ch:ch1')
       // 24. 存讀檔後章節還在；重播一致、不呼叫 AI
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules: def.modules, ...roundTrip(saveGame(s)) })
       expect(chapters(s2.state)).toEqual(chapters(s.state))

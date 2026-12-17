@@ -695,6 +695,21 @@ export class Kernel {
     }
   }
 
+  /**
+   * 管線直接寫入的一批事件要嘛全部成立、要嘛全部退回（ADR 0016 的還原點；ADR 0026）：fn 丟出錯誤時（例：reducer 或它引起的訂閱
+   * 丟出例外），它已經造成的一切——狀態（含事件日誌與序號、模組狀態）、排進佇列的訂閱與後續指令、擲骰與後續指令的計數——退回，
+   * 錯誤照樣往外丟。例：整理記憶寫入 AI 的結果
+   */
+  atomic<T>(s: Scope, fn: () => T): T {
+    const restore = this.savepoint(this.ctx(s), emptyResolution())
+    try {
+      return fn()
+    } catch (err) {
+      restore()
+      throw err
+    }
+  }
+
   /** 送後續指令（ModuleContext.dispatch，ADR 0012）：排進佇列，這一步判定完之後執行 */
   private dispatch(s: Scope, type: string, params: Record<string, unknown>): void {
     if (this.phase === 'read') throw new KernelError('後續指令只能在判定裡送出：指令的 resolve、declined、tick 的 run、事件訂閱、場景模式的 turn')
@@ -1101,6 +1116,11 @@ export class Kernel {
         },
         /** 事件訂閱或後續指令連鎖太深而停止（ADR 0012）：{ subscription?, module?, event?, type?, command?, by?, gen }。除錯用，不顯示 */
         subscription_halted: { reduce: () => {}, hidden: true },
+        /**
+         * 一輪最後的背景工作（管線的整理記憶）失敗：{ job, reason, fails }（job：工作的鍵；fails：連續第幾次失敗）。
+         * 不改狀態、不顯示；管線從事件日誌推算下一次什麼時候再試（退避，ADR 0026），所以存讀檔、分支、重播都一致
+         */
+        upkeep_failed: { reduce: () => {}, hidden: true },
       },
       commands: [
         {

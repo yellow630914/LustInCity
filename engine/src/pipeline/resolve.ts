@@ -23,19 +23,30 @@ export function resolveCommands(s: Session, cmds: Command[], opts: { ambient?: b
   const from = s.state.time
   const firstSeq = s.state.nextSeq
   const before = s.state.scene
-  const out = s.kernel.resolve(ctx, cmds, emptyResolution())
+  const out = emptyResolution()
+  // 一個指令一步（和一次送整批相同：kernel 本來就每個指令判定完就跑它引起的訂閱與後續指令，ADR 0012），
+  // 記下每一步寫的事實與事件序號範圍：進入模式的那一句只和同一步寫的事實比（審查 S-6）
+  const steps: { from: number; to: number; facts: string[] }[] = []
+  for (const c of cmds) {
+    const seq = s.state.nextSeq
+    const n = out.facts.length
+    s.kernel.resolve(ctx, [c], out)
+    steps.push({ from: seq, to: s.state.nextSeq, facts: out.facts.slice(n) })
+  }
   if (opts.scene) s.kernel.sceneTurn(ctx, before, out)
   if (opts.ambient !== false && s.state.time === from) s.kernel.judge(ctx, out, () => ctx.emit('time_advanced', { minutes: AMBIENT_MINUTES }))
   s.kernel.runTicks(ctx, { from, to: s.state.time }, out)
   // 這一批產生的所有事件（指令、後續、環境時間、tick）
   out.events = s.state.events.filter((e) => e.seq >= firstSeq)
   // 進出場景模式：和事件摘要同一句，寫進判定的事實（正文與紀要都看得到）。
-  // 進入模式時，模組自己已經寫了提到這個模式的一句（例：「和某人開始約會」）就不再重複（P-10：同一件事寫兩次，紀要與記憶也跟著重複）；
-  // 結束的那一句帶著理由（有人敲門……），照樣寫
+  // 進入模式時，同一個指令（含它引起的訂閱與後續指令）已經寫了提到這個模式的一句（例：「和某人開始約會」）就不再重複
+  // （P-10：同一件事寫兩次，紀要與記憶也跟著重複）。只看同一步：別的指令剛好寫到模式名稱（例：「關係變得親密」）不算（審查 S-6）。
+  // 不在任何指令裡進入的（模式的 turn、tick）照樣寫。結束的那一句帶著理由（有人敲門……），照樣寫
   for (const e of out.events) {
     if ((e.type !== 'scene_started' && e.type !== 'scene_ended') || !e.summary || out.facts.includes(e.summary)) continue
     const label = String(e.payload.label ?? '')
-    if (e.type === 'scene_started' && label && out.facts.some((f) => f.includes(label))) continue
+    const step = steps.find((x) => x.from <= e.seq && e.seq < x.to)
+    if (e.type === 'scene_started' && label && step?.facts.some((f) => f.includes(label))) continue
     out.facts.push(e.summary)
   }
   return out

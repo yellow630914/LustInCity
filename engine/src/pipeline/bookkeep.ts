@@ -121,10 +121,21 @@ function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
   }
   for (const t of tags.values()) if (t.role === 'present') emit(s, 'npc_seen', { npcId: t.id })
   // 人物筆記 → 人物事實（ADR 0024）：同一個人已經有同樣文字的有效事實就不記（不多一行沒有作用的變化）；
-  // replaces 要是這個人現在的有效事實（對象存在），對不上時新筆記照記、不取代，警告
+  // replaces 要是這個人現在的有效事實（對象存在），對不上時新筆記照記、不取代，警告。
+  // 筆記寫給世界包裡還沒登場的角色（角色一段沒有列出他）：先建立他的狀態再記（使用者 2026-12-17，M2-BND-11）；
+  // 名單上沒有的 id 或名字和角色一段一樣警告，不靜靜丟掉。主角（pc）不是人物，不記
   for (const note of ex.npcNotes) {
+    if (note.id === PROTAGONIST_ID || (!known(note.id) && isProtagonist(ctx, note.name))) continue
     const id = known(note.id) ? note.id : note.name ? (seen.get(nameKey(note.name)) ?? ctx.entities.find('npc', note.name)[0]?.id) : undefined
-    const npc = id ? s.state.npcs[id] : undefined
+    if (!id) {
+      out.warnings.push(`萃取寫的人物「${echo(note.id ?? note.name ?? '')}」不在名單上，沒有記錄`)
+      continue
+    }
+    if (!s.state.npcs[id] && s.world.characters[id]) {
+      const def = s.world.characters[id]!
+      emit(s, 'npc_created', { npc: { id, name: def.name, aliases: [...(def.aliases ?? [])], age: def.age, description: def.description, facts: [], origin: 'world' } })
+    }
+    const npc = s.state.npcs[id]
     if (!npc || activeFacts(npc).some((f) => f.text === note.note)) continue
     let replaces = note.replaces
     if (replaces !== undefined && !activeFacts(npc).some((f) => f.id === replaces)) {

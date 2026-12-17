@@ -352,7 +352,7 @@ export interface PromptFragment {
  * id 穩定、文字寫入後不變（之後要加向量時，用文字雜湊當快取的鍵；ADR 0010）。
  */
 export interface MemoryItem {
-  /** 例：rec:rec12、fact:3、ent:npc_x、ch:ch1、kn:st17#2；模組自訂的用「模組 id:…」 */
+  /** 例：rec:rec12、fact:g3、ent:npc_x、ch:ch1、kn:st17#2；模組自訂的用「模組 id:…」 */
   id: string
   /** record / fact / entity / chapter / knowledge，或模組自訂（給檢視與檢索紀錄用） */
   kind: string
@@ -361,8 +361,10 @@ export interface MemoryItem {
   importance?: number
   /** 發生的遊戲時間（算新近度）；沒有時間的（世界知識）新近度取 0.5 */
   time?: GameTime
-  /** 相關的實體 id（人物；之後的組織、物品……） */
+  /** 相關的實體 id（人物；之後的組織、物品……）：在場、一起做了事的（打分照「在場」算） */
   entities?: string[]
+  /** 只被提到的人物 id（紀要的人物標籤 role mentioned）：打分打折（ENTITY_SCORES.mentioned），理由寫「提到」（探針 P-9） */
+  mentions?: string[]
   /** 發生的地點 id */
   location?: string
   /** 一律排在最前面（例：最近 3 章的章節摘要） */
@@ -375,6 +377,15 @@ export interface MemoryItem {
   coveredBy?: string[]
   /** 給檢索紀錄的入選理由（模組可以先寫，例：「進行中的合約」）；打分會再加上自己的理由 */
   reasons?: string[]
+  /**
+   * 算關鍵詞相關度用的文字（省略時用 text）。例：世界知識的片段不含開頭的〈條目名稱〉——每一段都有，拿來比對會讓每一段都「相關」（M2-BND-14）
+   */
+  matchText?: string
+  /**
+   * 只在這一輪的查詢明確指到時才是候選（回想線索命中，pipeline/memory.ts 的 cueHits；ADR 0025）。
+   * 例：被章節涵蓋的紀要——章節載入就夠了，玩家問到那件事時才另外帶（使用者 2026-12-17）
+   */
+  onlyWhenCued?: boolean
   /**
    * 誰知道（02 章 §2.5）：narrator＝只給敘事當背景、主角不知道（送進 prompt 時前面加上 NARRATOR_ONLY_NOTE）；省略＝all。
    * 世界知識的片段照條目的 audience 寫；模組的過濾掛點可以改成 all（13 章的知識解鎖）或擋掉

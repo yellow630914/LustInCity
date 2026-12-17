@@ -94,7 +94,10 @@ function resetLore(id: string) {
 }
 function toggleAudience(narratorOnly: boolean) {
   if (!lore.value) return
-  if (narratorOnly) lore.value.audience = 'narrator'
+  if (narratorOnly) {
+    lore.value.audience = 'narrator'
+    lore.value.tasks = ['narration']
+  }
   else delete lore.value.audience
 }
 function toggleTask(t: TaskId) {
@@ -212,7 +215,7 @@ onBeforeUnmount(() => {
         <div class="row">
           <label class="lab">分類<select v-model="lore.category"><option v-for="c in CATEGORIES" :key="c.id" :value="c.id">{{ c.name }}</option></select></label>
           <label class="lab">排序<input v-model.number="lore.order" type="number" class="num" /></label>
-          <div class="lab">送給<div class="row"><label v-for="t in TASK_IDS" :key="t" class="check small"><input type="checkbox" :checked="(lore.tasks ?? ['narration']).includes(t)" @change="toggleTask(t)" />{{ TASK_NAMES[t] }}</label></div></div>
+          <div class="lab">送給<div class="row"><label v-for="t in TASK_IDS" :key="t" class="check small" :title="lore.audience === 'narrator' ? '只給敘事的條目只送給正文' : undefined"><input type="checkbox" :data-testid="`lore-task-${t}`" :disabled="lore.audience === 'narrator'" :checked="lore.audience === 'narrator' ? t === 'narration' : (lore.tasks ?? ['narration']).includes(t)" @change="toggleTask(t)" />{{ TASK_NAMES[t] }}</label></div></div>
         </div>
         <label class="lab">觸發關鍵字（用頓號或逗號分隔）<input v-model="loreKeys" :disabled="lore.constant" /></label>
         <label class="lab">內容<textarea v-model="lore.content" rows="14" /></label>

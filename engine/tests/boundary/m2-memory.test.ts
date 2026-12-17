@@ -24,6 +24,7 @@ import { RECALL_TEXT_MAX, parseRecall } from '../../src/pipeline/intent'
 import type { Session } from '../../src/pipeline/session'
 import { regenerateTurn, runTurn, type TurnResult } from '../../src/pipeline/turn'
 import { CHUNK_MAX, CHUNK_MIN, chunkLore } from '../../src/world/knowledge'
+import { estimateTokens } from '../../src/prompts/packer'
 import type { LoreEntry } from '../../src/world/types'
 import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
 
@@ -172,7 +173,7 @@ describe('邊界 M2：打分（02 章 §3.2）', () => {
     expect(full.score).toBeCloseTo(1, 12)
   })
 
-  it.fails('M2-BND-10：模組給的重要度或時間不是有限的數字（NaN）時，分數仍是有限的數字（夾值），排序與輸入順序無關', () => {
+  it('M2-BND-10：模組給的重要度或時間不是有限的數字（NaN）時，分數仍是有限的數字（夾值），排序與輸入順序無關', () => {
     const items = [item({ id: 'a', importance: NaN, time: T0 }), item({ id: 'b', importance: 3, time: NaN }), item({ id: 'c', importance: 5, time: T0 })]
     const r1 = rankMemory(items, query())
     for (const x of r1) expect(Number.isFinite(x.score), x.item.id).toBe(true)
@@ -303,11 +304,14 @@ describe('邊界 M2：人物筆記整理 parseMerge 與重要度 factImportance'
     const r = parseMerge(JSON.stringify({ facts: ['住在合租房', 7, null, '  ', [], {}, { text: '' }, { text: '欠房租', importance: 9 }] }), 2)
     if (!r.ok) throw new Error(r.reason)
     expect(r.facts).toEqual([
-      { text: '住在合租房', importance: 2 },
-      { text: '7', importance: 2 },
-      { text: '欠房租', importance: 5 },
+      { text: '住在合租房', importance: 2, from: [] },
+      { text: '7', importance: 2, from: [] },
+      { text: '欠房租', importance: 5, from: [] },
     ])
     expect(r.bad).toBe(5)
+    // from（整理自哪幾條，P-5）：文字或數字、去重、去掉空的；不是清單時當作沒有寫
+    const f = parseMerge(JSON.stringify({ facts: [{ text: '甲', from: ['f1', ' f2 ', 'f1', '', null, 3] }, { text: '乙', from: 'f1' }] }), 2)
+    expect(f.ok && f.facts.map((x) => x.from)).toEqual([['f1', 'f2', '3'], []])
     expect(parseMerge(JSON.stringify({ facts: [null, '', {}] }), 3).ok).toBe(false)
   })
 
@@ -324,41 +328,46 @@ describe('邊界 M2：人物筆記整理 parseMerge 與重要度 factImportance'
 
 const rec = (turn: number, time: number) => ({ id: `rec${turn}`, turn, time, location: 'x', characters: [], facts: [], narrativeLine: '', text: '' })
 const recs = (n: number, step = 10, from = 1) => Array.from({ length: n }, (_, i) => rec(from + i, T0 + i * step))
-const memState = (records: any[], chs: any[] = []) => any({ records, modules: { [MEMORY_ID]: { chapters: chs } } })
+/** turn：目前輪次，省略時是最後一筆紀要的輪次（整理記憶在這一輪的紀要寫完之後跑） */
+const memState = (records: any[], chs: any[] = [], turn = records.at(-1)?.turn ?? 0) => any({ records, turn, modules: { [MEMORY_ID]: { chapters: chs } } })
+/** 再加一筆「最新一輪」的紀要（不壓縮，審查 M-2） */
+const plusLatest = (records: any[]) => [...records, rec(records.at(-1)!.turn + 1, records.at(-1)!.time + 1)]
 
-describe('邊界 M2：chapterDue（02 章 §2.3：15 段，或跨一週且至少 3 段；一章最多 45 筆）', () => {
-  it('0 筆 → 沒到期；14 筆 → 沒到期；15 筆 → 第 1–15 輪', () => {
+describe('邊界 M2：chapterDue（02 章 §2.3：15 段，或跨一週且至少 3 段；一章最多 45 筆；最新一輪不壓縮）', () => {
+  it('0 筆 → 沒到期；15 筆（第 15 輪是最新一輪）→ 沒到期；16 筆 → 第 1–15 輪；輪次已經往前走（最後一筆不是這一輪的）→ 15 筆就到期', () => {
     expect(chapterDue(memState([]))).toBeNull()
-    expect(chapterDue(memState(recs(CHAPTER_TURNS - 1)))).toBeNull()
-    const d = chapterDue(memState(recs(CHAPTER_TURNS)))!
+    expect(chapterDue(memState(recs(CHAPTER_TURNS)))).toBeNull()
+    const d = chapterDue(memState(recs(CHAPTER_TURNS + 1)))!
     expect([d.id, d.fromTurn, d.toTurn, d.records.length]).toEqual(['ch1', 1, 15, 15])
+    expect(chapterDue(memState(recs(CHAPTER_TURNS), [], CHAPTER_TURNS + 1))?.toTurn).toBe(15)
   })
 
-  it('跨一週：3 筆剛好 7 天 → 到期；差 1 分鐘 → 沒到期；2 筆跨了 100 天 → 沒到期（至少 3 筆）', () => {
+  it('跨一週：3 筆剛好 7 天 → 到期；差 1 分鐘 → 沒到期；2 筆跨了 100 天 → 沒到期（至少 3 筆）；最新一輪不算進 3 筆', () => {
     const three = (span: number) => [rec(1, T0), rec(2, T0 + 1), rec(3, T0 + span)]
-    expect(chapterDue(memState(three(CHAPTER_SPAN)))?.toTurn).toBe(3)
-    expect(chapterDue(memState(three(CHAPTER_SPAN - 1)))).toBeNull()
-    expect(chapterDue(memState([rec(1, T0), rec(2, T0 + 100 * MINUTES_PER_DAY)]))).toBeNull()
+    expect(chapterDue(memState(plusLatest(three(CHAPTER_SPAN))))?.toTurn).toBe(3)
+    expect(chapterDue(memState(three(CHAPTER_SPAN)))).toBeNull()
+    expect(chapterDue(memState(plusLatest(three(CHAPTER_SPAN - 1))))).toBeNull()
+    expect(chapterDue(memState(plusLatest([rec(1, T0), rec(2, T0 + 100 * MINUTES_PER_DAY)])))).toBeNull()
   })
 
   it('有上一章時從上一章的結束時間算：剛好 7 天 → 到期（就算這幾筆之間不到 7 天）；差 1 分鐘 → 沒到期', () => {
     const prev = { id: 'ch1', fromTurn: 1, toTurn: 15, fromTime: T0 - 20, toTime: T0, text: '摘要', keyFacts: [], characters: [] }
     const after = (end: number) => [rec(16, T0 + end - 2), rec(17, T0 + end - 1), rec(18, T0 + end)]
-    const d = chapterDue(memState([...recs(15, 0, 1), ...after(CHAPTER_SPAN)], [prev]))!
+    const d = chapterDue(memState(plusLatest([...recs(15, 0, 1), ...after(CHAPTER_SPAN)]), [prev]))!
     expect([d.id, d.fromTurn, d.toTurn, d.previous?.id]).toEqual(['ch2', 16, 18, 'ch1'])
-    expect(chapterDue(memState([...recs(15, 0, 1), ...after(CHAPTER_SPAN - 1)], [prev]))).toBeNull()
+    expect(chapterDue(memState(plusLatest([...recs(15, 0, 1), ...after(CHAPTER_SPAN - 1)]), [prev]))).toBeNull()
   })
 
   it('累積 45 筆 → 一章 45 筆；46 筆 → 先壓縮較早的 45 筆；輪次有缺號照樣照筆數算', () => {
-    expect(chapterDue(memState(recs(CHAPTER_MAX_RECORDS)))!.records).toHaveLength(45)
-    const d = chapterDue(memState(recs(CHAPTER_MAX_RECORDS + 1)))!
+    expect(chapterDue(memState(recs(CHAPTER_MAX_RECORDS + 1)))!.records).toHaveLength(45)
+    const d = chapterDue(memState(recs(CHAPTER_MAX_RECORDS + 2)))!
     expect([d.fromTurn, d.toTurn, d.records.length]).toEqual([1, 45, 45])
     const gaps = Array.from({ length: 15 }, (_, i) => rec(1 + i * 3, T0 + i))
-    expect(chapterDue(memState(gaps))?.toTurn).toBe(43)
+    expect(chapterDue(memState(plusLatest(gaps)))?.toTurn).toBe(43)
   })
 
   it('狀態裡沒有 core.memory（舊存檔）→ 當作沒有章節', () => {
-    expect(chapterDue(any({ records: recs(15), modules: {} }))?.id).toBe('ch1')
+    expect(chapterDue(any({ records: recs(16), turn: 16, modules: {} }))?.id).toBe('ch1')
   })
 })
 
@@ -470,7 +479,7 @@ describe('邊界 M2：一個被觸發的條目最多送 KNOWLEDGE_PER_ENTRY 段�
     expect(kn(s, '紅茶 綠茶')).toEqual([])
   })
 
-  it.fails('M2-BND-14：條目名稱含觸發詞（魔都迷途的世界書每一條都是）時，和這一輪無關的片段也被當成相關、一律送滿 3 段', () => {
+  it('M2-BND-14：條目名稱含觸發詞（魔都迷途的世界書每一條都是）時，和這一輪無關的片段不因為名稱而被當成相關（比對不含〈條目名稱〉）', () => {
     const s = withLore([lore({ id: 'tea', name: '茶館', keys: ['茶館'], content })])
     expect(kn(s, '去茶館點烏龍')).toEqual(['kn:tea#0', 'kn:tea#3'])
     expect(kn(s, '去茶館')).toEqual(['kn:tea#0'])
@@ -584,13 +593,15 @@ describe('邊界 M2：萃取的人物筆記（對抗性；02 章 §2.4、§4）'
     for (const n of Object.values(s.state.npcs)) for (const f of any(n).facts ?? []) expect(f.text).not.toContain('沒有這個人')
   })
 
-  it.fails('M2-BND-11：筆記寫給名單上的人（世界包還沒登場的角色、不存在的 id）但角色一段沒有列出：要嘛記下、要嘛警告，不能靜靜丟掉', async () => {
+  it('M2-BND-11（裁決 6）：筆記寫給世界包還沒登場的角色（角色一段沒有列出）：替他建檔並記下；不存在的 id 照舊警告「不在名單上」', async () => {
     const { session: s } = story({ plan: { 1: () => ({ npcNotes: [{ id: KEN_ID, name: '阿Ken', note: '阿Ken借給主角兩百元' }, { id: 'npc_nobody', note: '沒有這個人' }] }) } })
+    expect(s.state.npcs[KEN_ID]).toBeUndefined()
     const [r] = await play(s, 1)
-    const recorded = active(s, KEN_ID).some((f) => f.text === '阿Ken借給主角兩百元')
-    const warnedKen = r!.warnings.some((w) => w.includes('阿Ken'))
-    expect(recorded || warnedKen).toBe(true)
-    expect(r!.warnings.some((w) => w.includes('npc_nobody') || w.includes('不在名單上'))).toBe(true)
+    expect(s.state.npcs[KEN_ID]).toBeDefined()
+    expect(active(s, KEN_ID).map((f) => f.text)).toEqual(['阿Ken借給主角兩百元'])
+    expect(r!.warnings.some((w) => w.includes('阿Ken'))).toBe(false)
+    expect(r!.warnings.some((w) => w.includes('npc_nobody') && w.includes('不在名單上'))).toBe(true)
+    eachBranchReplays(s)
   })
 
   it('未滿 18 歲、年齡缺少、看不懂的新人物：照 18 歲建檔；同一份萃取用名字寫的筆記記在新人物身上', async () => {
@@ -610,7 +621,7 @@ describe('邊界 M2：萃取的人物筆記（對抗性；02 章 §2.4、§4）'
     }
   })
 
-  it.fails('M2-BND-12：同一輪「B 取代 A」又寫了和 A 同樣的話（C）；撤銷 B 之後 A 回來，同一個人出現兩條同樣文字的有效事實（INV-38）', async () => {
+  it('M2-BND-12：同一輪「B 取代 A」又寫了和 A 同樣的話（C）；撤銷 B 之後 A 不恢復成第二條同樣文字的有效事實（改由 C 取代；INV-38）', async () => {
     let a = ''
     const { session: s } = story({
       plan: {
@@ -630,18 +641,19 @@ describe('邊界 M2：萃取的人物筆記（對抗性；02 章 §2.4、§4）'
 })
 
 describe('邊界 M2：萃取自行快轉時間 × 章節（02 章 §2.3「跨越一週」）', () => {
-  it('每輪快轉 7 天：第 2 輪（2 筆）還不壓縮，第 3 輪（3 筆）壓縮；章節的時間範圍跟紀要一致、只前進', async () => {
+  it('每輪快轉 7 天：第 3 輪（最新一輪不壓縮，只有 2 筆）還不壓縮，第 4 輪壓縮第 1–3 輪；章節的時間範圍跟紀要一致、只前進', async () => {
     const reply = (req: ChatRequest) => (isChapter(req) ? '{"text":"一週又一週","keyFacts":[]}' : '{}')
     const week = { scene: { minutes: 7 * MINUTES_PER_DAY } }
     const { session: s } = story({ plan: { 1: () => week, 2: () => week, 3: () => week }, summarization: reply })
-    const [r1, r2, r3] = await play(s, 3)
+    const [r1, r2, r3, r4] = await play(s, 4)
     expect(r1!.memoryPrompts).toBeUndefined()
     expect(r2!.memoryPrompts).toBeUndefined()
-    expect(r3!.memoryPrompts?.length).toBe(1)
+    expect(r3!.memoryPrompts).toBeUndefined()
+    expect(r4!.memoryPrompts?.length).toBe(1)
     const ch = chapters(s)
     expect(ch.map((c) => [c.fromTurn, c.toTurn])).toEqual([[1, 3]])
     expect(ch[0].fromTime).toBeLessThan(ch[0].toTime)
-    expect(ch[0].toTime).toBe(s.state.records.at(-1)!.time)
+    expect(ch[0].toTime).toBe(s.state.records[2]!.time)
   })
 
   it('萃取把時間往回寫：不倒退（章節的時間只前進）', async () => {
@@ -652,7 +664,7 @@ describe('邊界 M2：萃取自行快轉時間 × 章節（02 章 §2.3「跨越
   })
 })
 
-describe('邊界 M2：章節摘要的 AI 回應（對抗性；失敗不影響這一輪、下一輪再試，INV-36）', () => {
+describe('邊界 M2：章節摘要的 AI 回應（對抗性；失敗不影響這一輪、依退避再試，INV-36、ADR 0026）', () => {
   const week = { scene: { minutes: 7 * MINUTES_PER_DAY } }
   const plan = { 1: () => week, 2: () => week, 3: () => week }
   const bad: [string, string | { refusal?: string; throw?: string }][] = [
@@ -667,7 +679,7 @@ describe('邊界 M2：章節摘要的 AI 回應（對抗性；失敗不影響這
     ['丟例外', { throw: 'overloaded' }],
   ]
   for (const [label, reply] of bad) {
-    it(`${label}：這一輪完成、警告「章節摘要失敗：…（下一輪再試）」、沒有章節；下一輪成功時涵蓋失敗那一輪`, async () => {
+    it(`${label}：這一輪完成、警告「章節摘要失敗：…（2 輪後再試）」、沒有章節；下一輪不送，再下一輪成功時涵蓋失敗那一輪`, async () => {
       let n = 0
       const good = '{"text":"補上的摘要","keyFacts":["k"]}'
       const sum = (req: ChatRequest) => (isChapter(req) ? (n++ === 0 && typeof reply === 'string' ? reply : good) : '{}')
@@ -689,15 +701,25 @@ describe('邊界 M2：章節摘要的 AI 回應（對抗性；失敗不影響這
         } as Provider
         ;(s as any).ai = new AiRouter(defaultAiConfig(), [provider])
       }
-      const [, , r3] = await play(s, 3)
-      expect(r3!.turn).toBe(3)
-      expect(r3!.body).toContain('第 3 輪')
-      expect(r3!.warnings.some((w) => w.startsWith('章節摘要失敗：') && w.endsWith('（下一輪再試）'))).toBe(true)
+      // 第一次送出（章節到期）的那一輪失敗
+      let r!: TurnResult
+      while (n === 0 && s.state.turn < 6) r = (await play(s, 1))[0]!
+      const t = r.turn
+      expect(n).toBe(1)
+      expect(r.body).toContain(`第 ${t} 輪`)
+      expect(r.warnings.some((w) => w.startsWith('章節摘要失敗：') && w.endsWith('（2 輪後再試）'))).toBe(true)
       expect(chapters(s)).toEqual([])
-      expect(s.state.records).toHaveLength(3)
-      const [r4] = await play(s, 1)
-      expect(r4!.warnings.some((w) => w.startsWith('章節摘要失敗'))).toBe(false)
-      expect(chapters(s).map((c) => [c.fromTurn, c.toTurn, c.text])).toEqual([[1, 4, '補上的摘要']])
+      expect(s.state.records).toHaveLength(t)
+      // 退避中：下一輪不送、沒有警告
+      const [r1] = await play(s, 1)
+      expect(r1!.warnings.some((w) => w.startsWith('章節摘要失敗'))).toBe(false)
+      expect(r1!.memoryPrompts).toBeUndefined()
+      expect(n).toBe(1)
+      const [r2] = await play(s, 1)
+      expect(r2!.warnings.some((w) => w.startsWith('章節摘要失敗'))).toBe(false)
+      const [c] = chapters(s)
+      expect([c.fromTurn, c.text]).toEqual([1, '補上的摘要'])
+      expect(c.toTurn).toBeGreaterThanOrEqual(t + 1)
       eachBranchReplays(s)
     })
   }
@@ -705,7 +727,7 @@ describe('邊界 M2：章節摘要的 AI 回應（對抗性；失敗不影響這
   it('重要事實 1000 條、每條 250 字：全收、每條截到 200；摘要 5000 字截到 3000；記憶段照樣能載入', async () => {
     const huge = JSON.stringify({ text: '長'.repeat(5000), keyFacts: Array.from({ length: 1000 }, (_, i) => `${i}`.padEnd(250, '事')) })
     const { session: s } = story({ plan, summarization: (req) => (isChapter(req) ? huge : '{}') })
-    await play(s, 3)
+    await play(s, 4)
     const [c] = chapters(s)
     expect(len(c.text)).toBe(CHAPTER_TEXT_MAX)
     expect(c.keyFacts).toHaveLength(1000)
@@ -726,14 +748,21 @@ describe('邊界 M2：人物筆記整理的 AI 回應（對抗性）', () => {
     ['每一條都不對', '{"facts": [null, "", {"importance": 3}]}'],
     ['空字串', ''],
   ] as [string, string][]) {
-    it(`${label}：事實不變（13 條有效）、警告；下一輪再送一次`, async () => {
+    it(`${label}：事實不變（13 條有效）、警告「（2 輪後再試）」；退避中不送，2 輪後再送一次`, async () => {
       const { session: s, fake } = story({ plan, summarization: (req) => (isMerge(req) ? raw : '{}') })
-      const [r1] = await play(s, 1)
+      const merges = () => fake.calls.filter((c) => (c.task as string) === 'summarization' && isMerge(c)).length
+      // 第 1 輪記下的筆記，第 2 輪才整理（只整理上一輪以前的，ADR 0026）
+      const [r1, r2] = await play(s, 2)
+      expect(r1!.warnings.some((w) => w.includes('整理周以寧的筆記'))).toBe(false)
       expect(active(s)).toHaveLength(13)
-      expect(r1!.warnings.some((w) => w.includes('整理周以寧的筆記失敗') && w.includes('下一輪再試'))).toBe(true)
+      expect(r2!.warnings.some((w) => w.includes('整理周以寧的筆記失敗') && w.includes('（2 輪後再試）'))).toBe(true)
       expect(s.state.events.some((e) => e.type === 'npc_facts_merged')).toBe(false)
+      expect(merges()).toBe(1)
       await play(s, 1)
-      expect(fake.calls.filter((c) => (c.task as string) === 'summarization' && isMerge(c))).toHaveLength(2)
+      expect(merges()).toBe(1)
+      const [r4] = await play(s, 1)
+      expect(merges()).toBe(2)
+      expect(r4!.warnings.some((w) => w.includes('整理周以寧的筆記失敗') && w.includes('（4 輪後再試）'))).toBe(true)
     })
   }
 
@@ -741,16 +770,16 @@ describe('邊界 M2：人物筆記整理的 AI 回應（對抗性）', () => {
     for (const how of [{ refusal: 'I cannot.' }, { throw: 'timeout' }]) {
       const { session: s, fake } = story({ plan })
       overrideWith(s, fake, { summarization: how })
-      const [r1] = await play(s, 1)
+      const [, r2] = await play(s, 2)
       expect(active(s)).toHaveLength(13)
-      expect(r1!.warnings.some((w) => w.includes('整理周以寧的筆記失敗'))).toBe(true)
+      expect(r2!.warnings.some((w) => w.includes('整理周以寧的筆記失敗'))).toBe(true)
     }
   })
 
   it('重要度 0、9、"高"、省略：夾在 1–5，看不懂或省略時取被整理的最高重要度（5）', async () => {
     const out = JSON.stringify({ facts: [{ text: '甲', importance: 0 }, { text: '乙', importance: 9 }, { text: '丙', importance: '高' }, { text: '丁' }] })
     const { session: s } = story({ plan, summarization: (req) => (isMerge(req) ? out : '{}') })
-    await play(s, 1)
+    await play(s, 2)
     expect(active(s).map((f) => [f.text, f.importance])).toEqual([
       ['甲', 1],
       ['乙', 5],
@@ -762,24 +791,28 @@ describe('邊界 M2：人物筆記整理的 AI 回應（對抗性）', () => {
   it('整理成 100 條：全收、不再重送；人物檔案只帶 8 條', async () => {
     const out = JSON.stringify({ facts: Array.from({ length: 100 }, (_, i) => ({ text: `整理${i}`, importance: 3 })) })
     const { session: s, fake } = story({ plan, summarization: (req) => (isMerge(req) ? out : '{}') })
-    await play(s, 2)
+    await play(s, 3)
     expect(active(s)).toHaveLength(100)
     expect(fake.calls.filter((c) => (c.task as string) === 'summarization' && isMerge(c))).toHaveLength(1)
     expect(profileFacts(any(s.state.npcs[ZHOU_ID]))).toHaveLength(PROFILE_FACTS)
   })
 
-  it('這一輪的筆記被整理掉之後：本輪變化不能撤銷它（undoable false），硬送撤銷被拒絕、事實不變', async () => {
+  it('這一輪的筆記不會被整理掉（只整理上一輪以前的，ADR 0026）：本輪變化照樣能撤銷；下一輪才整理', async () => {
     const out = JSON.stringify({ facts: [{ text: '整理後', importance: 3 }] })
-    const { session: s } = story({ plan, summarization: (req) => (isMerge(req) ? out : '{}') })
+    const { session: s, fake } = story({ plan, summarization: (req) => (isMerge(req) ? out : '{}') })
     await play(s, 1)
     const noted = s.state.events.filter((e) => e.type === 'npc_noted')
     expect(noted).toHaveLength(13)
+    expect(fake.calls.filter((c) => (c.task as string) === 'summarization' && isMerge(c))).toHaveLength(0)
     const lines = turnChanges(s).filter((c) => noted.some((e) => e.id === c.eventId))
     expect(lines.length).toBeGreaterThan(0)
-    for (const l of lines) expect(l.undoable, l.text).toBe(false)
-    const before = structuredClone(factsOf(s))
-    expect(undoChange(s, noted[0]!.id).ok).toBe(false)
-    expect(factsOf(s)).toEqual(before)
+    for (const l of lines) expect(l.undoable, l.text).toBe(true)
+    expect(undoChange(s, noted[0]!.id).ok).toBe(true)
+    expect(active(s)).toHaveLength(12)
+    // 撤銷之後剩 12 條，不到 MERGE_AT 以上：下一輪不整理
+    await play(s, 1)
+    expect(fake.calls.filter((c) => (c.task as string) === 'summarization' && isMerge(c))).toHaveLength(0)
+    eachBranchReplays(s)
   })
 })
 
@@ -794,7 +827,8 @@ describe('邊界 M2：最近 3 章一律帶入', () => {
     for (let t = 1; t <= 12; t++) plan[t] = () => week
     let k = 0
     const { session: s } = story({ plan, summarization: (req) => (isChapter(req) ? JSON.stringify({ text: `第${++k}章：${'這一週主角在合租房裡過日子。'.repeat(40)}`, keyFacts: [] }) : '{}') })
-    await play(s, 12)
+    // 最新一輪不壓縮（審查 M-2）：第 4 章（第 10–12 輪）在第 13 輪的最後才壓縮
+    await play(s, 13)
     expect(chapters(s)).toHaveLength(4)
     return s
   }
@@ -806,19 +840,41 @@ describe('邊界 M2：最近 3 章一律帶入', () => {
     expect(ids.slice(0, 3)).toEqual(['ch:ch4', 'ch:ch3', 'ch:ch2'])
   })
 
-  it.fails('M2-BND-13：預算吃緊（記憶的門檻只容得下兩章）時，最近 3 章仍然一律帶入', async () => {
+  it('M2-BND-13（裁決 5）：最近 3 章不看記憶的門檻、只受硬上限：緊接在最新一段正文之後裝，最近正文多時也不會被擠掉', async () => {
+    const s = await fourChapters()
+    // 先讓最近正文多幾段（每段都短）：舊的順序（最近正文先裝到 0.6R、記憶只到 0.4R＋最近正文沒用完的）會擠掉第三章
+    const [probe] = await play(s, 1)
+    const pack = probe!.prompts.narration.pack
+    const tok = (u: { text: string; tokens?: number }) => u.tokens ?? estimateTokens(u.text)
+    const pinned = ['ch:ch4', 'ch:ch3', 'ch:ch2'].map((id) => pack.memory.find((u) => u.id === id)!)
+    expect(tok(pinned[0]!)).toBeGreaterThan(400)
+    const latest = tok(pack.recent.at(-1)!)
+    const older = pack.recent.slice(0, -1).reduce((a, u) => a + tok(u), 0)
+    expect(older).toBeGreaterThan(60)
+    // 硬上限：最新一段＋三章＋標題與分隔（約 20）＋一點餘裕，容不下其餘的最近正文
+    const budget = pack.protectedTokens + latest + pinned.reduce((a, u) => a + tok(u), 0) + 40
+    s.ai.config.contextBudget = budget
+    const [r] = await play(s, 1)
+    const got = r!.prompts.narration.pack
+    expect(got.memory.map((u) => u.id).slice(0, 3)).toEqual(['ch:ch4', 'ch:ch3', 'ch:ch2'])
+    expect(got.recent.length).toBeGreaterThanOrEqual(1)
+    expect(got.totalTokens).toBeLessThanOrEqual(budget)
+  })
+
+  it('M2-BND-13（裁決 5）：硬上限連第三章都放不下時不超出預算：裝得下的章節照新到舊裝，其餘不裝', async () => {
     const s = await fourChapters()
     const [probe] = await play(s, 1)
     const pack = probe!.prompts.narration.pack
-    const chapterTokens = pack.memory.find((u) => u.id === 'ch:ch4')!.tokens ?? 0
-    const recentTokens = pack.recent.reduce((a, u) => a + (u.tokens ?? 0), 0)
-    expect(chapterTokens).toBeGreaterThan(400)
-    // 最近正文全部裝得下、硬上限還容得下兩章多：記憶的門檻（0.4R＋最近正文沒用完的）在第二章之後就到了
-    s.ai.config.contextBudget = pack.protectedTokens + recentTokens + 2 * chapterTokens + 80
+    const tok = (u: { text: string; tokens?: number }) => u.tokens ?? estimateTokens(u.text)
+    const ch = (id: string) => tok(pack.memory.find((u) => u.id === id)!)
+    const budget = pack.protectedTokens + tok(pack.recent.at(-1)!) + ch('ch:ch4') + ch('ch:ch3') + 40
+    s.ai.config.contextBudget = budget
     const [r] = await play(s, 1)
-    const ids = r!.prompts.narration.pack.memory.map((u) => u.id)
+    const got = r!.prompts.narration.pack
+    const ids = got.memory.map((u) => u.id)
     expect(ids.slice(0, 2)).toEqual(['ch:ch4', 'ch:ch3'])
-    expect(ids).toContain('ch:ch2')
+    expect(ids).not.toContain('ch:ch2')
+    expect(got.totalTokens).toBeLessThanOrEqual(budget)
   })
 })
 

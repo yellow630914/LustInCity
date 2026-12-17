@@ -14,7 +14,8 @@ import { loadWorld } from '../src/world/load'
 import { exportWorldPack, sanitizeWorldPack } from '../src/world/pack'
 import type { LoreEntry } from '../src/world/types'
 import { CHUNK_MAX, CHUNK_MIN, chunkLore, knowledgeChunks } from '../src/world/knowledge'
-import { NARRATOR_ONLY_NOTE, recallMemory } from '../src/pipeline/memory'
+import { recallMemory } from '../src/pipeline/memory'
+import { NARRATOR_ONLY_NOTE } from '../src/world/lore'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const any = (x: unknown) => x as any

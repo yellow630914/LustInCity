@@ -6,6 +6,7 @@ import { checkAge } from '../core/validate'
 import type { TaskId } from '../prompts/types'
 import { TASK_IDS } from '../prompts/types'
 import { calendarProblems, dayPartProblems } from './calendar'
+import { clampScanDepth, DEFAULT_SCAN_DEPTH, SCAN_DEPTH_MAX } from './lore'
 import {
   WORLD_PACK_FORMAT,
   WORLD_PACK_VERSION,
@@ -166,7 +167,10 @@ export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: Pa
       .filter((x): x is CharacterDef => !!x),
   }
   if (typeof meta.author === 'string') pack.meta.author = meta.author
-  if (typeof r.scanDepth === 'number') pack.scanDepth = r.scanDepth
+  if (typeof r.scanDepth === 'number') {
+    pack.scanDepth = clampScanDepth(r.scanDepth)
+    if (pack.scanDepth !== r.scanDepth) problems.push({ where: 'scanDepth', message: `掃描深度要是 0–${SCAN_DEPTH_MAX} 的整數，改成 ${pack.scanDepth}` })
+  }
   if (isRecord(r.nameMap)) {
     pack.nameMap = Object.fromEntries(Object.entries(r.nameMap).filter(([, v]) => typeof v === 'string')) as Record<string, string>
   }
@@ -217,7 +221,7 @@ export function mergePacks(packs: WorldPack[]): World {
     start: base.start,
     ...(base.calendar ? { calendar: base.calendar } : {}),
     ...(base.dayParts ? { dayParts: base.dayParts } : {}),
-    scanDepth: base.scanDepth ?? 4,
+    scanDepth: base.scanDepth ?? DEFAULT_SCAN_DEPTH,
   }
 }
 

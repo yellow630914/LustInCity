@@ -9,6 +9,7 @@
 // - 整理記憶：章節摘要（summarization 的規則 S1–S3、要寫的、上一章的摘要；ADR 0023）
 // - 人物事實（ADR 0024）：萃取角色一段的筆記寫法（重要度、取代：NPC_NOTES_SPEC）、在場人物帶事實 id 的檔案、
 //   人物筆記的整理（要整理的人物筆記、NPC_MERGE_SPEC）
+// - 已知事實的整理（ADR 0027）：現在、要整理的已知事實、最近的回合紀要、FACT_TIDY_SPEC、summarization 的前言
 // - 世界知識：只給敘事的知識片段前面的提示（NARRATOR_ONLY_NOTE；ADR 0023）
 // 這裡掃的是實際送給 AI 的每一個請求（假的 AI 服務記下的 system 與 user）。
 // 玩家匯入的世界書照原樣用（我們不做內容審查），所以測試拿掉世界書條目，只看程式與模組產生的文字。
@@ -20,8 +21,8 @@ import { PLACE_MINUTES_HINT, WAIT_MINUTES_HINT } from '../src/modules/core'
 import { ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT } from '../src/modules/core/calendar'
 import type { GameModule } from '../src/kernel/types'
 import { MAJOR_DECISION_NOTE } from '../src/pipeline/context'
-import { NARRATOR_ONLY_NOTE } from '../src/pipeline/memory'
-import { CHAPTER_PREV_NOTE, CHAPTER_SPEC, NPC_MERGE_SPEC } from '../src/pipeline/maintain'
+import { NARRATOR_ONLY_NOTE } from '../src/world/lore'
+import { CHAPTER_PREV_NOTE, CHAPTER_SPEC, FACT_TIDY_SPEC, NPC_MERGE_SPEC } from '../src/pipeline/maintain'
 import { NPC_NOTES_SPEC } from '../src/pipeline/extract'
 import { runTurn } from '../src/pipeline/turn'
 import { defaultPromptSet } from '../src/prompts/defaults'
@@ -173,7 +174,7 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
       {
         intent: '{"commands":[]}',
         narration: BODY,
-        // 每輪約兩天：第 5、9 輪各壓縮一章（第二章帶上一章的摘要）
+        // 每輪約兩天：第 6、10 輪的最後各壓縮一章（最新一輪不壓縮；第二章帶上一章的摘要）
         extraction: JSON.stringify({ narrativeLine: '在走廊遇見陌生人', characters: [{ new: true, name: '阿青', age: 15, description: '新來的鄰居', role: 'present' }], facts: ['走廊的燈壞了'], scene: { minutes: 2880 } }),
         summarization: '{"text":"這段時間主角在走廊遇見新鄰居。","keyFacts":["走廊的燈壞了"]}',
       },
@@ -181,15 +182,16 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
       { world: (w) => ({ ...w, lore: [] }) },
     )
     const rs: Awaited<ReturnType<typeof runTurn>>[] = []
-    for (let i = 0; i < 9; i++) rs.push(await runTurn(s, '回頭看看是誰'))
-    const sum = fake.calls.filter((c) => c.task === 'summarization')
+    for (let i = 0; i < 10; i++) rs.push(await runTurn(s, '回頭看看是誰'))
+    // 章節摘要的請求（同一個路由的已知事實整理另外測，ADR 0027）
+    const sum = fake.calls.filter((c) => c.task === 'summarization' && c.user.includes('要壓縮的回合紀要'))
     expect(sum).toHaveLength(2)
     // 確認掃到了要守的段落
     for (const r of defaultPromptSet().tasks.summarization.rules) expect(sum[0]!.system).toContain(r.text)
     expect(sum[0]!.user).toContain(CHAPTER_SPEC)
     expect(sum[1]!.user).toContain('上一章的摘要')
     expect(sum[1]!.user).toContain(CHAPTER_PREV_NOTE)
-    expect(rs[8]!.memoryPrompts?.[0]?.user).toBe(sum[1]!.user)
+    expect(rs[9]!.memoryPrompts?.[0]?.user).toBe(sum[1]!.user)
     for (const c of sum) {
       expect(found(c.system), 'summarization system').toEqual([])
       expect(found(c.user), 'summarization user').toEqual([])
@@ -213,14 +215,56 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
     )
     const r1 = await runTurn(s, '和周以寧聊天')
     const r2 = await runTurn(s, '再聊一會')
-    // 確認掃到了要守的段落
+    const r3 = await runTurn(s, '再聊一會')
+    // 確認掃到了要守的段落（第 1 輪的筆記第 2 輪才整理：只整理上一輪以前的，ADR 0026）
     const merge = fake.calls.filter((c) => c.task === 'summarization')
     expect(merge).toHaveLength(1)
     expect(merge[0]!.user).toContain('要整理的人物筆記')
     expect(merge[0]!.user).toContain(NPC_MERGE_SPEC)
-    expect(r1.memoryPrompts?.[0]?.user).toBe(merge[0]!.user)
-    expect(r2.prompts.extraction!.user).toMatch(/- \[f\d+_1\] 周以寧是合租的室友/)
-    expect(r2.prompts.extraction!.user).toContain(NPC_NOTES_SPEC)
+    expect(r1.memoryPrompts).toBeUndefined()
+    expect(r2.memoryPrompts?.[0]?.user).toBe(merge[0]!.user)
+    expect(r3.prompts.extraction!.user).toMatch(/- \[f\d+_1\] 周以寧是合租的室友/)
+    expect(r3.prompts.extraction!.user).toContain(NPC_NOTES_SPEC)
+    for (const c of fake.calls) {
+      expect(found(c.system), `${c.task} system`).toEqual([])
+      expect(found(c.user), `${c.task} user`).toEqual([])
+    }
+  })
+
+  it('已知事實的整理：現在、要整理的已知事實、最近的回合紀要、FACT_TIDY_SPEC（ADR 0027）', async () => {
+    expect(found(FACT_TIDY_SPEC)).toEqual([])
+    let n = 0
+    const { session: s, fake } = testSession(
+      {
+        intent: '{"commands":[]}',
+        narration: BODY,
+        // 每輪 3 條新的事實：第 8 輪時上一輪以前的有 21 條（多於 FACT_TIDY_AT），送整理
+        extraction: () => {
+          n++
+          return JSON.stringify({ narrativeLine: `第${n}次在走廊和室友聊天`, characters: [{ id: 'roommate_zhou', role: 'present' }], facts: [`走廊的事${n}甲`, `走廊的事${n}乙`, `走廊的事${n}丙`] })
+        },
+        // 第一條過期、第二三條合併
+        summarization: (req) => {
+          const ids = [...req.user.matchAll(/\[(g\d+)\]/g)].map((m) => m[1]!)
+          return JSON.stringify({ expired: ids.slice(0, 1), merged: [{ from: ids.slice(1, 3), text: '走廊的事都處理好了' }] })
+        },
+      },
+      ALL_FIXTURE_MODULES,
+      { world: (w) => ({ ...w, lore: [] }) },
+    )
+    const rs: Awaited<ReturnType<typeof runTurn>>[] = []
+    for (let i = 0; i < 9; i++) rs.push(await runTurn(s, '在走廊和周以寧聊天'))
+    const tidy = fake.calls.filter((c) => c.task === 'summarization')
+    expect(tidy).toHaveLength(1)
+    // 確認掃到了要守的段落
+    for (const r of defaultPromptSet().tasks.summarization.rules) expect(tidy[0]!.system).toContain(r.text)
+    for (const title of ['【現在】', '【要整理的已知事實】', '【最近的回合紀要（判斷用，不必整理）】', '【要寫的】']) expect(tidy[0]!.user).toContain(title)
+    expect(tidy[0]!.user).toContain(FACT_TIDY_SPEC)
+    expect(rs[7]!.memoryPrompts?.[0]?.user).toBe(tidy[0]!.user)
+    // 整理的結果：第一條已經不成立、第二三條合併成一條
+    expect(s.state.facts).toContain('走廊的事都處理好了')
+    expect(s.state.facts).not.toContain('走廊的事1甲')
+    expect(s.state.facts).not.toContain('走廊的事1乙')
     for (const c of fake.calls) {
       expect(found(c.system), `${c.task} system`).toEqual([])
       expect(found(c.user), `${c.task} user`).toEqual([])

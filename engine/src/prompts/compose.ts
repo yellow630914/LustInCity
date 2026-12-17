@@ -1,9 +1,11 @@
 // 組裝一個任務的 prompt。
 // 快取友善的順序（參考 ElondiaRPG）：system 只放同一局中穩定的內容（任務說明、規則、文風、世界概述、常駐世界書、
-// system_end 區塊）；每輪變動的內容（狀態、判定摘要、觸發的世界書、記憶、最近正文、本輪輸入）一律放在 user。
+// system_end 區塊）；每輪變動的內容（狀態、判定摘要、記憶與世界知識、最近正文、本輪輸入）一律放在 user。
+// user 的順序（ADR 0025、探針 P-7）：user_start 區塊 → 最近的正文 → 相關記憶與知識 → 狀態 → 本輪輸入 → user_end 與輸出格式。
+// 最近正文一輪只在最後多一段（窗還沒滿時），放在最前面讓「system + 最近正文」成為每輪相同的前綴；每輪都會變的記憶放在它後面。
 // composePrompt 不呼叫 AI，可以直接拿來做「提示詞預覽」。
 
-import { packContext, type PackResult, type PackUnit, DEFAULT_SHARES } from './packer'
+import { estimateTokens, packContext, type PackResult, type PackUnit, DEFAULT_SHARES } from './packer'
 import { renderTemplate, type Vars } from './template'
 import type { BlockPosition, PromptSet, TaskId } from './types'
 
@@ -69,8 +71,11 @@ export interface RecallTrace {
     pinned: boolean
     /** 入選理由（中文短句，例：「在場：〈名字〉」「回想線索：欠的錢」「重要度 4」） */
     reasons: string[]
-    /** included：載入；covered：已經被最近正文、章節摘要或其他已載入的段涵蓋；budget：預算用完沒載入；filtered：被模組過濾 */
-    status: 'included' | 'covered' | 'budget' | 'filtered'
+    /**
+     * included：載入；covered：已經被最近正文、章節摘要或其他已載入的段涵蓋；low：分數不到下限（沒有釘選的段，ADR 0025）；
+     * budget：預算用完沒載入；filtered：被模組過濾
+     */
+    status: 'included' | 'covered' | 'low' | 'budget' | 'filtered'
     /** filtered 時是哪個掛點（「模組 id.掛點 id」） */
     by?: string
   }[]
@@ -85,6 +90,14 @@ export interface ComposedPrompt {
 }
 
 const heading = (title: string, text: string) => `【${title}】\n${text.trim()}`
+/** user 裡各部分之間、記憶段之間、最近正文之間的分隔 */
+const PART_SEP = '\n\n'
+const MEMORY_SEP = '\n\n'
+const RECENT_SEP = '\n\n---\n\n'
+const MEMORY_TITLE = '相關記憶與知識'
+const RECENT_TITLE = '最近的正文'
+/** 一類累積內容的框佔的 token：第一段多出「和前一部分的分隔＋標題」，之後每段多出段與段的分隔（探針 P-10） */
+const framing = (title: string, sep: string) => ({ head: estimateTokens(PART_SEP + heading(title, '')), sep: estimateTokens(sep) })
 
 export function composePrompt(c: ComposeInput): ComposedPrompt {
   const { set, task } = c
@@ -117,14 +130,17 @@ export function composePrompt(c: ComposeInput): ComposedPrompt {
   const state = c.state.filter((s) => s.text.trim()).map((s) => heading(s.title, s.text))
   const input = c.input.filter((s) => s.text.trim()).map((s) => heading(s.title, s.text))
   const tail = [...blocks('user_end'), r(tp.outputSpec)]
-  const pack = packContext([system, ...head, ...state, ...input, ...tail], c.memory, c.recent, {
+  // 保護類照 prompt 裡實際的樣子算（各部分之間的分隔也算進去）；記憶與最近正文的標題、分隔由 framing 算
+  const fixed = [...head, ...state, ...input, ...tail].filter((x) => x.trim())
+  const pack = packContext([system, fixed.join(PART_SEP)], c.memory, c.recent, {
     budget: c.budget,
     shares: DEFAULT_SHARES,
+    framing: { memory: framing(MEMORY_TITLE, MEMORY_SEP), recent: framing(RECENT_TITLE, RECENT_SEP) },
   })
 
   const user: string[] = [...head]
-  if (pack.memory.length) user.push(heading('相關記憶與知識', pack.memory.map((u) => u.text).join('\n\n')))
-  if (pack.recent.length) user.push(heading('最近的正文', pack.recent.map((u) => u.text).join('\n\n---\n\n')))
+  if (pack.recent.length) user.push(heading(RECENT_TITLE, pack.recent.map((u) => u.text).join(RECENT_SEP)))
+  if (pack.memory.length) user.push(heading(MEMORY_TITLE, pack.memory.map((u) => u.text).join(MEMORY_SEP)))
   user.push(...state, ...input, ...tail)
-  return { system, user: user.filter((s) => s.trim()).join('\n\n'), pack }
+  return { system, user: user.filter((s) => s.trim()).join(PART_SEP), pack }
 }
