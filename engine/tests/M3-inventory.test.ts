@@ -1,16 +1,15 @@
 // M3-inventory 的驗收測試（dev/work/M3-inventory.md；05 章 §2–§3；ADR 0031 §12）。
 // 測試自己帶資料（world.modules.inventory、world.start.modules.inventory），不依賴魔都迷途的世界包。
-// 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { undoChange } from '../../src/pipeline/changes'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn, type CommandInput, type TurnResult } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在
-import { inventoryModule } from '../../src/modules/common/inventory'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { undoChange } from '../src/pipeline/changes'
+import { availablePanels } from '../src/pipeline/panels'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn, type CommandInput, type TurnResult } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { inventoryModule } from '../src/modules/common/inventory'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60
@@ -39,9 +38,9 @@ const START_DATA = {
   ],
 }
 
-function invSession(opts: { modules?: GameModule[] } = {}) {
+function invSession(opts: { modules?: GameModule[]; data?: unknown } = {}) {
   const next: { intent: unknown[]; extraction: unknown[] } = { intent: [], extraction: [] }
-  const world = (w: World): World => any({ ...w, modules: { inventory: DATA }, start: { ...w.start, modules: { inventory: START_DATA } } })
+  const world = (w: World): World => any({ ...w, modules: { inventory: opts.data ?? DATA }, start: { ...w.start, modules: { inventory: START_DATA } } })
   const { session: s, fake } = testSession(
     {
       intent: () => JSON.stringify({ commands: next.intent.splice(0) }),
@@ -160,16 +159,20 @@ describe('使用、移動、送人', () => {
   })
 
   it('move_item 到「這裡」：建立地點的容器（名稱是地點名稱）；已經在那裡拒絕；可以撤銷', async () => {
-    const { s, ui } = invSession()
+    const { s, play, ui } = invSession()
     await ui([cmd('move', { to: 'university' })], '去學校')
-    const r = await ui([cmd('move_item', { item: '手機', to: '這裡' })], '把手機放在桌上')
+    // 玩家自己按的結果不能撤銷（只有 AI 提出的能撤銷，kernel 規則），所以這裡走意圖解析
+    const r = await play([cmd('move_item', { item: '手機', to: '這裡' })], [], '把手機放在桌上')
     expect(item(s, '手機').container).toBe('here:university')
     expect(inv(s).containers.find((c: any) => c.id === 'here:university')).toMatchObject({ location: 'university', name: s.world.locations.university!.name })
-    const again = await ui([cmd('move_item', { item: '手機', to: '這裡' })])
-    expect(again.rejected.some((x) => x.includes('已經在那裡'))).toBe(true)
+    // 撤銷只能撤最新一輪：先撤銷，再放一次，最後確認「已經在那裡」
     const moved = r.changes.find((c) => c.undoable && c.text.includes('手機'))!
     expect(undoChange(s, moved.eventId).ok).toBe(true)
     expect(item(s, '手機').container).toBe('carried')
+    await play([cmd('move_item', { item: '手機', to: '這裡' })], [], '把手機放在桌上')
+    expect(inv(s).containers.filter((c: any) => c.id === 'here:university')).toHaveLength(1)
+    const again = await ui([cmd('move_item', { item: '手機', to: '這裡' })])
+    expect(again.rejected.some((x) => x.includes('已經在那裡'))).toBe(true)
   })
 
   it('give_item：送給認得的人物（物品離開主角）；不認得的人拒絕', async () => {
@@ -185,8 +188,9 @@ describe('使用、移動、送人', () => {
   })
 
   it('discard_item：丟掉可以撤銷（放回快照）', async () => {
-    const { s, ui } = invSession()
-    const r = await ui([cmd('discard_item', { item: '手機' })], '把手機丟了')
+    const { s, play } = invSession()
+    // 只有 AI 提出的能撤銷（kernel 規則），所以走意圖解析
+    const r = await play([cmd('discard_item', { item: '手機' })], [], '把手機丟了')
     expect(item(s, '手機')).toBeUndefined()
     expect(undoChange(s, change(r, '丟掉了手機')!.eventId).ok).toBe(true)
     expect(item(s, '手機')).toMatchObject({ id: 'phone1', container: 'carried' })
@@ -247,5 +251,205 @@ describe('重播與存檔', () => {
     eachBranchReplays(s)
     const loaded = saveAndLoad(s)
     expect(coreOf(loaded.state)).toEqual(coreOf(s.state))
+  })
+})
+
+
+// ---- 補充測試（實作時加的） ----
+
+describe('INV-50：會改變規則判定的組件不能由 create_item 建立', () => {
+  const SAFE = ['wearable', 'consumable', 'stackable', 'giftable', 'perishable']
+  const unsafeDATA = {
+    ...DATA,
+    items: [
+      ...DATA.items,
+      { id: 'evidence_photo', name: '照片', aliases: ['合照'], components: { evidence: { about: 'x' } } },
+      { id: 'mixed', name: '多功能手環', components: { wearable: { slot: 'wrist' }, device: { kind: 'tracker' } } },
+    ],
+  }
+  const unsafeSession = () => invSession({ data: unsafeDATA })
+
+  it('INV-50：目錄裡有別的系統的組件（門禁、證據、設備、混合）：用名稱或別名建立都拒絕，狀態不變', async () => {
+    const { s, play } = unsafeSession()
+    const before = inv(s).items.length
+    const r = await play([], [cmd('create_item', { name: '門禁卡' }), cmd('create_item', { name: '合照' }), cmd('create_item', { name: '多功能手環', kind: '衣物' }), cmd('create_item', { name: 'access_card' })])
+    expect(r.rejected.filter((x) => x.includes('要由對應的系統取得'))).toHaveLength(4)
+    expect(inv(s).items).toHaveLength(before)
+  })
+
+  it('INV-50：敘事自己的參數塞不進組件（components、access 之類的欄位忽略），敘事物品的組件只會是安全的', async () => {
+    const { s, play, ui } = unsafeSession()
+    await play([], [
+      cmd('create_item', { name: '神祕卡片', kind: '其他', components: { access: { area: 'office' } }, access: true }),
+      cmd('create_item', { name: '黑色外套', kind: '衣物', wear: '外套', components: { evidence: {} } }),
+      cmd('create_item', { name: '提神糖', kind: '消耗品', device: { x: 1 } }),
+    ])
+    const made = inv(s).items.filter((x: any) => x.origin === 'narrative')
+    expect(made).toHaveLength(3)
+    for (const it of made) for (const k of Object.keys(q(s, 'components', it.id))) expect(SAFE).toContain(k)
+    // 目錄的安全物品照用（組件是目錄的 wearable）；介面不能直接建立
+    await play([], [cmd('create_item', { name: '襯衫' })])
+    expect(Object.keys(q(s, 'components', inv(s).items.at(-1).id))).toEqual(['wearable'])
+    const r = await ui([cmd('create_item', { name: '打火機' })])
+    expect(r.rejected.length).toBeGreaterThan(0)
+    expect(item(s, '打火機')).toBeUndefined()
+  })
+})
+
+describe('其他指令的細節', () => {
+  it('create_item：沒寫名字拒絕、不認得的容器拒絕、指定容器、數量照寫', async () => {
+    const { s, play } = invSession()
+    const r = await play([], [cmd('create_item', { name: '' }), cmd('create_item', { name: '備用鑰匙', to: '不存在的箱子' }), cmd('create_item', { name: '備用鑰匙', quantity: 2, to: '合租房的衣櫃' })])
+    expect(r.rejected).toHaveLength(2)
+    expect(item(s, '備用鑰匙')).toMatchObject({ container: 'home_closet', quantity: 2 })
+  })
+
+  it('create_item 到「這裡」：建立容器；使用、丟棄的數量看不懂拒絕', async () => {
+    const { s, play, ui } = invSession()
+    await ui([cmd('move', { to: 'university' })], '去學校')
+    await play([], [cmd('create_item', { name: '遺落的筆記本', to: '這裡' })])
+    expect(item(s, '遺落的筆記本').container).toBe('here:university')
+    const r = await ui([cmd('use_item', { item: '止痛藥', quantity: 0 }), cmd('discard_item', { item: '止痛藥', quantity: 'x' })])
+    expect(r.rejected).toHaveLength(2)
+    expect(item(s, '止痛藥').quantity).toBe(2)
+  })
+
+  it('discard_item、give_item 省略數量 = 全部；give_item 不認得的人與主角自己拒絕', async () => {
+    const { s, ui } = invSession()
+    await ui([cmd('discard_item', { item: '止痛藥' })])
+    expect(item(s, '止痛藥')).toBeUndefined()
+    const r = await ui([cmd('give_item', { item: '手機', to: 'pc' })])
+    expect(r.rejected.some((x) => x.includes('不能送給自己'))).toBe(true)
+  })
+
+  it('同名的兩件並存：取可存取的第一件；離開之後只剩不在身邊的那件，意圖解析被擋、萃取照記', async () => {
+    const { s, play, ui } = invSession()
+    await play([], [cmd('create_item', { name: '白色襯衫' })])
+    expect(inv(s).items.filter((x: any) => x.name === '白色襯衫')).toHaveLength(2)
+    // 都在身邊時隨身的優先
+    const carriedShirt = inv(s).items.find((x: any) => x.name === '白色襯衫' && x.container === 'carried')
+    expect(q(s, 'find', '白色襯衫')).toBe(carriedShirt.id)
+    await ui([cmd('move', { to: 'university' })], '去學校')
+    expect(q(s, 'find', '白色襯衫')).toBe(carriedShirt.id)
+    await ui([cmd('discard_item', { item: carriedShirt.id })])
+    const r = await play([cmd('discard_item', { item: '白色襯衫' })], [], '把襯衫丟掉')
+    expect(r.rejected.some((x) => x.includes('白色襯衫不在身邊'))).toBe(true)
+    await play([], [cmd('discard_item', { item: '白色襯衫' })], '想起早上把襯衫丟進了垃圾桶')
+    expect(item(s, '白色襯衫')).toBeUndefined()
+  })
+
+  it('撤銷：使用放回快照、標記反向（含被取代的舊標記）、清除標記放回', async () => {
+    const { s, play } = invSession()
+    const used = await play([cmd('use_item', { item: '止痛藥' })], [], '吃藥')
+    expect(item(s, '止痛藥').quantity).toBe(1)
+    expect(undoChange(s, change(used, '用了止痛藥')!.eventId).ok).toBe(true)
+    expect(item(s, '止痛藥').quantity).toBe(2)
+
+    await play([], [cmd('mark_item', { item: '手機', mark: '濕了', note: '掉進水杯' })])
+    const again = await play([], [cmd('mark_item', { item: '手機', mark: '濕了', note: '又被淋濕' })])
+    expect(undoChange(s, change(again, '手機濕了')!.eventId).ok).toBe(true)
+    expect(q(s, 'marks', 'phone1')).toEqual([expect.objectContaining({ kind: 'wet', note: '掉進水杯' })])
+    const cleared = await play([], [cmd('clear_item_mark', { item: '手機', mark: '濕了' })])
+    expect(q(s, 'marks', 'phone1')).toEqual([])
+    expect(undoChange(s, change(cleared, '手機乾了')!.eventId).ok).toBe(true)
+    expect(q(s, 'marks', 'phone1')).toEqual([expect.objectContaining({ kind: 'wet', note: '掉進水杯' })])
+    const nope = await play([], [cmd('clear_item_mark', { item: '手機', mark: '破了' })])
+    expect(nope.rejected.some((x) => x.includes('手機沒有這個狀況'))).toBe(true)
+  })
+
+  it('give_item 撤銷：物品回來', async () => {
+    const { s, play } = invSession()
+    const r = await play([cmd('give_item', { item: '止痛藥', to: '周以寧', quantity: 1 })], [], '給以寧一顆止痛藥')
+    expect(item(s, '止痛藥').quantity).toBe(1)
+    expect(undoChange(s, change(r, '把止痛藥送給周以寧')!.eventId).ok).toBe(true)
+    expect(item(s, '止痛藥').quantity).toBe(2)
+  })
+})
+
+describe('效果（有 body 時）', () => {
+  /** 假的身體：收 modify_stamina、modify_stress，記下變化 */
+  const log: { type: string; delta: unknown; reason: unknown }[] = []
+  const body: GameModule = any({
+    id: 'body',
+    name: 'body',
+    tier: 'common',
+    initState: () => ({}),
+    commands: ['modify_stamina', 'modify_stress'].map((type) => ({ type, tier: 2, label: type, description: type, params: { delta: 'd', reason: 'r' }, resolve: (_c: any, cmd: any) => void log.push({ type, delta: cmd.params.delta, reason: cmd.params.reason }) })),
+  })
+
+  it('用消耗品：目錄的效果 × 數量送 modify_stamina、modify_stress；沒有效果的不送；沒有 body 時只是用掉', async () => {
+    log.length = 0
+    const { s, ui } = invSession({ modules: [body] })
+    await ui([cmd('use_item', { item: '止痛藥', quantity: 2 })])
+    expect(log).toEqual([
+      { type: 'modify_stamina', delta: 10, reason: '用了止痛藥' },
+      { type: 'modify_stress', delta: -10, reason: '用了止痛藥' },
+    ])
+    expect(item(s, '止痛藥')).toBeUndefined()
+    log.length = 0
+    const plain = invSession()
+    await plain.ui([cmd('use_item', { item: '止痛藥' })])
+    expect(log).toEqual([])
+  })
+})
+
+describe('貢獻點與介面', () => {
+  const junk: GameModule = any({ id: 'x.junk', name: 'junk', tier: 'common', initState: () => ({}), contributes: { itemStatus: () => 'not an object' } })
+  const blank: GameModule = any({ id: 'x.blank', name: 'blank', tier: 'common', initState: () => ({}), contributes: { itemStatus: () => ({ text: '   ' }) } })
+
+  it('形狀不對的貢獻略過，不丟錯', async () => {
+    const { play } = invSession({ modules: [junk, blank] })
+    const r = await play()
+    expect(JSON.stringify(r.prompts.narration)).toContain('隨身：手機、止痛藥 ×2')
+  })
+
+  it('意圖解析與萃取的名單：物品帶 id 與容器、標記', async () => {
+    const { play } = invSession()
+    const r = await play()
+    const intent = JSON.stringify(r.prompts.intent)
+    expect(intent).toContain('[shirt1] 白色襯衫（合租房的衣櫃）')
+    expect(intent).toContain('[carried] 隨身')
+    expect(intent).toContain('[home_closet] 合租房的衣櫃（在這裡）')
+    expect(intent).toContain('標記：濕了、髒了、破了')
+    expect(JSON.stringify(r.prompts.extraction)).toContain('用 create_item')
+  })
+
+  it('面板「物品」：隨身與這裡的容器各一節、別處收起來；按鈕都開放給介面（availablePanels 不丟錯）', async () => {
+    const { s, ui, play } = invSession()
+    const panel = () => availablePanels(s).find((p) => p.id === 'inventory.items')!
+    let sections = panel().sections
+    expect(sections.map((x) => x.title)).toEqual(['隨身', '合租房的衣櫃'])
+    const pill = sections[0]!.rows.find((r) => r.text === '止痛藥 ×2')!
+    expect(pill.buttons!.map((b) => b.label)).toEqual(['使用', '丟掉', '放進合租房的衣櫃'])
+    expect(pill.buttons!.every((b) => b.disabled === undefined)).toBe(true)
+    expect(sections[1]!.rows[0]!.buttons![0]).toMatchObject({ label: '拿出來', command: { type: 'move_item', params: { item: 'shirt1', to: 'carried' } } })
+    expect(panel()).toMatchObject({ toolbar: true, icon: 'backpack', order: 40 })
+    // 離開之後：家裡的衣櫃收進「別處」（淡色）；手機的「放進」按鈕消失
+    await ui([cmd('move', { to: 'university' })], '去學校')
+    await play([], [cmd('mark_item', { item: '手機', mark: '濕了' })])
+    sections = panel().sections
+    expect(sections.map((x) => x.title)).toEqual(['隨身', '別處'])
+    expect(sections[1]).toMatchObject({ collapsed: true, rows: [{ text: '白色襯衫', sub: '合租房的衣櫃', muted: true }] })
+    expect(sections[0]!.rows.find((r) => r.text === '手機')).toMatchObject({ sub: '濕了' })
+  })
+})
+
+describe('資料', () => {
+  it('checkData 只回報格式錯的資料；缺資料用預設標記', () => {
+    const { s } = invSession()
+    const problems = (data: unknown, start: unknown = {}) => any(s.kernel).dataProblems({ ...s.world, modules: { inventory: data }, start: { ...s.world.start, modules: { inventory: start } } }).map((x: any) => x.problem as string)
+    expect(problems({})).toEqual([])
+    expect(problems({ items: [{ id: 'a', name: 'A' }, { id: 'a', name: 'B' }, { id: 'c' }, 5], marks: [{ id: 'm' }, { id: 'm', name: 'M' }] }).length).toBe(5)
+    expect(problems({ items: [{ id: 'a', name: 'A' }] }, { containers: [{ id: 'box', name: '箱子' }], items: [{ def: 'a', container: 'box', quantity: 2 }] })).toEqual([])
+    const bad = problems({ items: [{ id: 'a', name: 'A' }] }, { items: [{ def: 'zzz' }, { def: 'a', container: 'nowhere' }, { def: 'a', quantity: 0 }, {}] })
+    expect(bad.length).toBe(4)
+    expect(problems({ items: 'x' }).length).toBe(1)
+  })
+
+  it('沒有資料也能開局：隨身容器、預設標記（濕了 3 小時乾）', async () => {
+    const { session } = testSession({ intent: '{"commands":[]}', narration: '。', extraction: '{"narrativeLine":"。","facts":[],"commands":[]}' }, [inventoryModule])
+    expect(any(session.state.modules.inventory)).toEqual({ containers: [{ id: 'carried', name: '隨身', kind: 'carried' }], items: [] })
+    expect(any(moduleCtx(session)).query('inventory.marks', 'none')).toEqual([])
+    expect(any(session.kernel).dataProblems(session.world)).toEqual([])
   })
 })

@@ -1,0 +1,307 @@
+// inventory 的指令（工單 M3-inventory §5）。
+// 結構檢查寫在 validate（所有來源）；「不在身邊」這類合理性寫在 plausibility（萃取與萃取引起的後續指令略過，ADR 0007、0030）。
+// 一次多少、價格多高是故事上的判斷，寫在參數說明（提示詞），程式只擋看不懂的數字（ADR 0019、0021）。
+
+import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
+import { echo, sameName } from '../../../kernel'
+import { componentsOf, containerAccessible, containerName, itemAccessible, markName, qtyText, resolveContainer, resolveItem, stateOf, str } from './access'
+import type { ContainerRef } from './access'
+import { dataOf, findMarkDef } from './data'
+import { CARRIED, SAFE_COMPONENTS } from './types'
+import type { ConsumableComponent, ItemDef, ItemInstance, ItemMark } from './types'
+
+const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
+const OK: ValidationResult = { ok: true }
+
+/** 給人看的文字欄位的安全網（只擋失控的超長輸出；要寫多短寫在提示詞） */
+const NOTE_MAX = 120
+const KIND_MAX = 30
+const cut = (t: string, n: number) => ([...t].length > n ? [...t].slice(0, n).join('') : t)
+/** 價格與數量的結構上限：整數不溢位（不是故事上的上限） */
+const clampInt = (n: number) => Math.min(Number.MAX_SAFE_INTEGER, Math.max(0, Math.round(n)))
+
+/** 數量參數：省略 → ok（n 為 undefined）；看不懂或小於 1 → null */
+function qtyParam(v: unknown): { n?: number } | null {
+  if (v === undefined || v === null || v === '') return {}
+  const n = typeof v === 'number' ? v : typeof v === 'string' && v.trim() ? Number(v) : NaN
+  if (!Number.isFinite(n) || Math.round(n) < 1) return null
+  return { n: clampInt(n) }
+}
+
+const notFound = () => reject('沒有這個東西')
+
+/** 動到的物品（validate 與 resolve 用同一個比對，所以是同一件） */
+const itemOf = (ctx: ModuleContext, cmd: Command) => resolveItem(ctx, cmd.params.item)
+
+/** 不在身邊（合理性）：萃取與萃取引起的後續指令不檢查 */
+function nearby(ctx: ModuleContext, cmd: Command): ValidationResult {
+  const it = itemOf(ctx, cmd)
+  return !it || itemAccessible(ctx, it) ? OK : reject(`${it.name}不在身邊`)
+}
+
+/** 這個指令的結果（給判定摘要）：萃取照正文記錄的不寫事實（正文已經寫了） */
+const say = (cmd: Command, out: { facts: string[] }, line: string) => {
+  if (cmd.source !== 'extraction') out.facts.push(line)
+}
+
+// ---- 目錄 ----
+
+/** 名稱或別名（或 id）符合的目錄物品 */
+function catalogMatch(ctx: ModuleContext, names: string[]): ItemDef | undefined {
+  return dataOf(ctx.world).items.find((d) => names.some((n) => n === d.id || [d.name, ...(d.aliases ?? [])].some((x) => sameName(x, n))))
+}
+
+/** 目錄物品有 SAFE_COMPONENTS 以外的組件時，敘事不能建立（INV-50） */
+const unsafe = (d: ItemDef) => Object.keys(d.components ?? {}).some((k) => !SAFE_COMPONENTS.includes(k))
+
+function draftOf(ctx: ModuleContext, params: Record<string, unknown>) {
+  const r = ctx.entities.check('item', params)
+  return r.ok ? r.draft : null
+}
+
+// ---- 建立 ----
+
+const createItem: CommandHandler = {
+  type: 'create_item',
+  tier: 3,
+  label: '新物品',
+  description: '正文裡主角拿到、買到或身邊出現的新東西（門禁卡、證件、合約這類東西不要用）',
+  params: {
+    name: '物品名稱（例：客人留下的打火機）',
+    kind: '衣物／消耗品／其他',
+    description: '一句描述',
+    wear: '衣物才寫：穿在哪裡（照「穿著部位」）',
+    style: '衣物的風格（清單）',
+    quantity: '數量（省略：1）',
+    price: '大約值多少錢（元，照正文與主角的處境估，不要憑空出現名貴的東西）',
+    from: '從哪裡來',
+    to: '放到哪裡（容器 id 或名稱，省略：隨身）',
+  },
+  validate(ctx, cmd) {
+    const r = ctx.entities.check('item', cmd.params)
+    if (!r.ok) return reject(r.reason)
+    // 會改變規則判定的組件（門禁、證據、設備……）不能由敘事建立：結構（05 章 §2.3）
+    const def = catalogMatch(ctx, [r.draft.name, ...r.draft.aliases])
+    if (def && unsafe(def)) return reject(`${def.name}要由對應的系統取得`)
+    const to = str(cmd.params.to)
+    if (to && !resolveContainer(ctx, to)) return reject(`沒有「${echo(to)}」這個容器`)
+    return OK
+  },
+  resolve(ctx, cmd, out) {
+    const draft = draftOf(ctx, cmd.params)
+    if (!draft) return
+    const f = draft.fields
+    const def = catalogMatch(ctx, [draft.name, ...draft.aliases])
+    const to = str(cmd.params.to)
+    const target: ContainerRef = (to ? resolveContainer(ctx, to) : null) ?? { id: CARRIED }
+    if (target.fresh) ctx.emit('container_created', { container: target.fresh })
+    const taken = new Set(stateOf(ctx).items.map((i) => i.id))
+    let n = ctx.state.nextSeq
+    while (taken.has(`it${n}`)) n++
+
+    const price = def ? def.price : f.price !== undefined ? clampInt(Number(f.price)) : undefined
+    const description = def?.description ?? (f.description as string | undefined)
+    const item: ItemInstance = {
+      id: `it${n}`,
+      ...(def ? { def: def.id } : {}),
+      name: def ? def.name : draft.name,
+      ...(description ? { description } : {}),
+      quantity: f.quantity !== undefined ? Math.max(1, clampInt(Number(f.quantity))) : 1,
+      container: target.id,
+      ...(f.from ? { from: String(f.from) } : {}),
+      at: ctx.state.time,
+      origin: 'narrative',
+      ...(price !== undefined ? { price } : {}),
+      marks: [],
+      // 目錄物品的組件用目錄的（不寫進實例）；敘事物品只能有安全的組件，由參數 kind 決定（效果由正文與萃取記）
+      ...(def ? {} : narrativeComponents(f)),
+    }
+    ctx.emit('item_created', { item })
+    say(cmd, out, `新物品：${item.name}${qtyText(item)}`)
+  },
+}
+
+function narrativeComponents(f: Record<string, unknown>): { components?: Record<string, unknown> } {
+  if (f.kind === '衣物') {
+    const style = Array.isArray(f.style) ? (f.style as string[]) : []
+    return { components: { wearable: { slot: typeof f.wear === 'string' ? f.wear : '', ...(style.length ? { style } : {}) } } }
+  }
+  if (f.kind === '消耗品') return { components: { consumable: {} } }
+  return {}
+}
+
+// ---- 使用 ----
+
+const useItem: CommandHandler = {
+  type: 'use_item',
+  tier: 1,
+  label: '使用',
+  description: '使用、吃掉、喝掉或用掉一件消耗品',
+  params: { item: '物品 id 或名稱（見「隨身與這裡的物品」）', quantity: '用幾個（省略：1）' },
+  validate(ctx, cmd) {
+    const it = itemOf(ctx, cmd)
+    if (!it) return notFound()
+    if (!componentsOf(ctx, it).consumable) return reject(`${it.name}不能使用`)
+    return qtyParam(cmd.params.quantity) ? OK : reject('數量無效')
+  },
+  plausibility: nearby,
+  resolve(ctx, cmd, out) {
+    const it = itemOf(ctx, cmd)!
+    const q = Math.min(it.quantity, qtyParam(cmd.params.quantity)?.n ?? 1)
+    ctx.emit('item_used', { id: it.id, quantity: q, item: structuredClone(it) })
+    say(cmd, out, `用了${it.name}${q > 1 ? ` ×${q}` : ''}`)
+    // 目錄的效果 × 數量：身體模組在時送精力、壓力的變化（沒有 body 時只是用掉）
+    const eff = (componentsOf(ctx, it).consumable ?? {}) as ConsumableComponent
+    if (!ctx.has('body')) return
+    for (const [type, v] of [['modify_stamina', eff.stamina], ['modify_stress', eff.stress]] as const) {
+      if (typeof v === 'number' && Number.isFinite(v) && v !== 0) ctx.dispatch(type, { delta: v * q, reason: `用了${it.name}` })
+    }
+  },
+}
+
+// ---- 移動 ----
+
+const moveItem: CommandHandler = {
+  type: 'move_item',
+  tier: 1,
+  label: '移動物品',
+  description: '把東西放到別的地方、從容器裡拿出來帶在身上',
+  params: { item: '物品 id 或名稱（見「隨身與這裡的物品」）', to: '放到哪裡（容器 id、名稱、隨身、這裡）' },
+  validate(ctx, cmd) {
+    const it = itemOf(ctx, cmd)
+    if (!it) return notFound()
+    const to = resolveContainer(ctx, cmd.params.to)
+    if (!to) return reject(`沒有「${echo(cmd.params.to)}」這個容器`)
+    return it.container === to.id ? reject('已經在那裡') : OK
+  },
+  plausibility(ctx, cmd) {
+    const it = itemOf(ctx, cmd)
+    const to = resolveContainer(ctx, cmd.params.to)
+    if (!it || !to) return OK
+    if (!itemAccessible(ctx, it)) return reject(`${it.name}不在身邊`)
+    if (!to.fresh && !containerAccessible(ctx, to.id)) return reject(`${containerName(ctx, to.id)}不在身邊`)
+    return OK
+  },
+  resolve(ctx, cmd, out) {
+    const it = itemOf(ctx, cmd)!
+    const to = resolveContainer(ctx, cmd.params.to)!
+    if (to.fresh) ctx.emit('container_created', { container: to.fresh })
+    const e = ctx.emit('item_moved', { id: it.id, from: it.container, to: to.id })
+    if (e.summary) say(cmd, out, e.summary)
+  },
+}
+
+// ---- 丟棄、送人 ----
+
+const discardItem: CommandHandler = {
+  type: 'discard_item',
+  tier: 1,
+  label: '丟掉',
+  description: '把東西丟掉',
+  params: { item: '物品 id 或名稱（見「隨身與這裡的物品」）', quantity: '丟幾個（省略：全部）' },
+  validate(ctx, cmd) {
+    if (!itemOf(ctx, cmd)) return notFound()
+    return qtyParam(cmd.params.quantity) ? OK : reject('數量無效')
+  },
+  plausibility: nearby,
+  resolve(ctx, cmd, out) {
+    const it = itemOf(ctx, cmd)!
+    const q = Math.min(it.quantity, qtyParam(cmd.params.quantity)?.n ?? it.quantity)
+    ctx.emit('item_removed', { id: it.id, quantity: q, item: structuredClone(it), reason: 'discarded' })
+    say(cmd, out, `丟掉了${it.name}${q > 1 ? ` ×${q}` : ''}`)
+  },
+}
+
+/** 送給誰：人物 id 或名字；主角自己、不認得的人拒絕 */
+function recipient(ctx: ModuleContext, ref: unknown): { id: string } | { reason: string } {
+  const s = str(ref)
+  if (!s) return { reason: '沒有說送給誰' }
+  if (s === ctx.state.protagonist.id || ctx.query<boolean>('core.people.isProtagonist', s)) return { reason: '不能送給自己' }
+  const hit = ctx.entities.find('npc', s)[0]
+  return hit ? { id: hit.id } : { reason: `沒有「${echo(s)}」這個人` }
+}
+
+const giveItem: CommandHandler = {
+  type: 'give_item',
+  tier: 1,
+  label: '送人',
+  description: '把東西送給、交給某個人（物品離開主角）',
+  params: { item: '物品 id 或名稱（見「隨身與這裡的物品」）', to: '送給誰（人物 id 或名字）', quantity: '給幾個（省略：全部）' },
+  validate(ctx, cmd) {
+    if (!itemOf(ctx, cmd)) return notFound()
+    const to = recipient(ctx, cmd.params.to)
+    if ('reason' in to) return reject(to.reason)
+    return qtyParam(cmd.params.quantity) ? OK : reject('數量無效')
+  },
+  plausibility: nearby,
+  resolve(ctx, cmd, out) {
+    const it = itemOf(ctx, cmd)!
+    const to = recipient(ctx, cmd.params.to) as { id: string }
+    const q = Math.min(it.quantity, qtyParam(cmd.params.quantity)?.n ?? it.quantity)
+    const e = ctx.emit('item_given', { id: it.id, to: to.id, quantity: q, item: structuredClone(it) })
+    if (e.summary) say(cmd, out, e.summary)
+  },
+}
+
+// ---- 標記 ----
+
+/** 標記的種類：認得的用資料的 id，不認得的照寫（只給 AI 看） */
+const kindOf = (ctx: ModuleContext, v: unknown): string => findMarkDef(ctx.world, str(v))?.id ?? cut(str(v), KIND_MAX)
+
+const MARK_PARAM = '濕了／髒了／破了……（照「標記」）'
+
+const markItem: CommandHandler = {
+  type: 'mark_item',
+  tier: 2,
+  label: '物品的狀況',
+  description: '東西被弄濕、弄髒、弄破或有了別的狀況',
+  params: { item: '物品 id 或名稱（見「隨身與這裡的物品」）', mark: MARK_PARAM, note: '一句說明（例：被雨淋濕、沾了酒漬）' },
+  validate(ctx, cmd) {
+    if (!itemOf(ctx, cmd)) return notFound()
+    return str(cmd.params.mark) ? OK : reject('沒有寫是什麼狀況')
+  },
+  resolve(ctx, cmd, out) {
+    const it = itemOf(ctx, cmd)!
+    const kind = kindOf(ctx, cmd.params.mark)
+    const def = findMarkDef(ctx.world, kind)
+    const note = cut(str(cmd.params.note), NOTE_MAX)
+    const mark: ItemMark = {
+      kind,
+      ...(note ? { note } : {}),
+      since: ctx.state.time,
+      ...(def?.hours ? { until: ctx.state.time + Math.round(def.hours * 60) } : {}),
+    }
+    const previous = it.marks.find((m) => m.kind === kind)
+    const e = ctx.emit('item_marked', { id: it.id, mark, ...(previous ? { previous: structuredClone(previous) } : {}) })
+    if (e.summary) say(cmd, out, e.summary)
+  },
+}
+
+/** 物品上符合說法的標記（種類、名稱都認） */
+function findMark(ctx: ModuleContext, it: ItemInstance, ref: unknown): ItemMark | undefined {
+  const s = str(ref)
+  if (!s) return undefined
+  const kind = findMarkDef(ctx.world, s)?.id
+  return it.marks.find((m) => m.kind === kind || m.kind === s || sameName(m.kind, s) || sameName(markName(ctx, m.kind), s))
+}
+
+const clearMark: CommandHandler = {
+  type: 'clear_item_mark',
+  tier: 2,
+  label: '物品恢復',
+  description: '東西的狀況沒了（洗乾淨了、修好了、乾了）',
+  params: { item: '物品 id 或名稱（見「隨身與這裡的物品」）', mark: MARK_PARAM },
+  validate(ctx, cmd) {
+    const it = itemOf(ctx, cmd)
+    if (!it) return notFound()
+    return findMark(ctx, it, cmd.params.mark) ? OK : reject(`${it.name}沒有這個狀況`)
+  },
+  resolve(ctx, cmd, out) {
+    const it = itemOf(ctx, cmd)!
+    const m = findMark(ctx, it, cmd.params.mark)!
+    const e = ctx.emit('item_mark_cleared', { id: it.id, kind: m.kind, removed: structuredClone(m) })
+    if (e.summary) say(cmd, out, e.summary)
+  },
+}
+
+export const inventoryCommands: CommandHandler[] = [createItem, useItem, moveItem, discardItem, giveItem, markItem, clearMark]

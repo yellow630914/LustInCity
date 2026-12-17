@@ -53,3 +53,11 @@
 - life-data：資料放 `base.json` 的 `modules.body`（可省略，用預設），開局 `start.modules.body`；格式見 `engine/src/modules/common/body/data.ts` 的 `BodyData`、`BodyStart`（bands、sleep、slump、exhausted.tag、defaultHours、statusTemplates）。statusTemplates 每項要 `id`、`name`，id 不重複；開局 `statuses[].template` 填範本 id。資料裡不要寫「；」，名稱與描述要短。
 - panels-ui：面板 `body.person`（scope person，subject 為 pc 才有內容）沒有按鈕，兩節：`status`（標籤）與 `experiences`（經歷時間軸）。狀態欄群組 `body`（「身體」、order 10）兩條 meter（`note` 是檔位字）＋ tags 列，沒有 panel。精力 meter 的 `max` 會隨標籤降低，不要寫死 100。沒有「睡覺」按鈕；介面要放可送 `sleep`（ui 來源，`hours` 或 `until`）。
 - INV-47：body 部分測試在 `tests/M3-body.test.ts`；與 relations 一起移到主表（總指揮做）。
+
+## inventory（完成）
+- 總指揮裁決：萃取來源的 `use_item` 照樣套效果（引擎算），萃取提示寫明「use_item 的精力、壓力效果由遊戲算，不要另外再記一次」（提示詞，不用程式）。萃取 prompt 裡 L3 名單與 `inventory.ids` 片段重疊，先保留，白箱看 token 再決定。
+- 面板按鈕（ui 來源）做的丟掉、移動**不能撤銷**（kernel 的 `UNDOABLE_SOURCES` 只有 intent、extraction）。
+- wardrobe：貢獻 `itemStatus` `{ text: '穿著中', hideInCarried: true }`（參數 itemId）。穿著搬移走 `move_item { item, to: 'carried' | 容器id }`；已在目標容器會被拒，先看 `inventory.item(id).container`；非萃取起點會做合理性（物品與目標要可存取），換上前自己確認 `inventory.accessible(id)`。查詢：`inventory.item/accessible/containerAccessible/components/marks/find/here/containers`；`wearable` 形狀 `{ slot: string | string[]; style?; exposure?; formality?; identifying? }`，敘事衣物 `slot` 是原文（可能 ''），自己對應部位。洗衣清標記送 `clear_item_mark { item, mark: kind }`（ui 不行）。可訂閱 `item_moved/item_removed/item_given/item_used/item_restored/item_created/item_marked/item_mark_cleared/item_mark_expired`；數量減到 0 才移除；`item_restored` 視同回到快照容器。衣櫃容器是開局資料（kind 例 'wardrobe'），隨身容器 id `carried`。
+- wiring：`import { inventoryModule } from './inventory'`，id `inventory`，依賴 `core.time`、`core.space`、`core.people`；對 body 是可選依賴；wardrobe 要排在它之後。
+- life-data：目錄 `world.modules.inventory = { items: ItemDef[], marks?: MarkDef[] }`（寫了 marks 就整份取代預設三種）；開局 `world.start.modules.inventory = { containers?, items? }`；開局容器 `location` 要是存在的地點、id 不可用 `carried`；開局物品 `def` 要在目錄。目錄裡有 access、evidence、fixture、device 組件的物品敘事不能建立。
+- panels-ui：面板 `inventory.items`（toolbar、order 40、icon backpack），節 `carried`、`box:<容器id>`、`away`（collapsed、muted）；按鈕 use_item、discard_item、move_item（不帶 ask），「放進〈容器〉」最多 3 個；沒有狀態欄群組。

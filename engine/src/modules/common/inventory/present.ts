@@ -1,0 +1,136 @@
+// inventory 給 AI 與玩家看的內容：L3 實體 item 的名單、prompt 片段、萃取提示、面板。都是唯讀的。
+
+import type { EntityKind, EntityRef, ExtractionHint, ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment } from '../../../kernel'
+import { componentsOf, containerAccessible, containerName, itemAccessible, qtyText, statusOf, stateOf, tagsOf } from './access'
+import { dataOf } from './data'
+import { CARRIED } from './types'
+import type { ItemInstance } from './types'
+
+const accessibleItems = (ctx: ModuleContext) => stateOf(ctx).items.filter((i) => itemAccessible(ctx, i))
+
+/** 括號附註：標記與收集到的附註（例：「濕了，穿著中」） */
+const parens = (tags: string[]) => (tags.length ? `（${tags.join('，')}）` : '')
+
+// ---- L3 實體 item（辨識與萃取名單） ----
+
+export const itemKind: EntityKind = {
+  kind: 'item',
+  label: '物品',
+  // 名稱長度的安全網（要寫多短寫在提示詞）
+  nameMax: 40,
+  // 兩件一樣的 T 恤可以並存
+  sameName: 'allow',
+  segment: 'events',
+  fields: {
+    description: { type: 'text', label: '描述', max: 300 },
+    kind: { type: 'enum', label: '種類', options: ['衣物', '消耗品', '其他'] },
+    wear: { type: 'text', label: '穿在哪裡', max: 20 },
+    style: { type: 'list', label: '風格', itemMax: 20 },
+    quantity: { type: 'number', label: '數量', min: 1, integer: true },
+    price: { type: 'number', label: '價格', min: 0, integer: true },
+    from: { type: 'text', label: '來源', max: 60 },
+  },
+  // 名單：主角身邊與目前可存取的容器裡的物品；hint：容器名稱＋標記＋收集到的附註（例：「隨身，穿著中」）
+  list(ctx): EntityRef[] {
+    return accessibleItems(ctx).map((i) => ({
+      id: i.id,
+      name: i.name,
+      aliases: [...(dataOf(ctx.world).items.find((d) => d.id === i.def)?.aliases ?? [])],
+      hint: [containerName(ctx, i.container), ...tagsOf(ctx, i)].join('，'),
+      origin: i.origin,
+      // 隨身的優先
+      rank: i.container === CARRIED ? 2 : 1,
+    }))
+  },
+}
+
+// ---- prompt 片段 ----
+
+const label = (ctx: ModuleContext, i: ItemInstance, status = statusOf(ctx, i)) => `${i.name}${qtyText(i)}${parens(tagsOf(ctx, i, status))}`
+
+export const inventoryPrompt: PromptFragment[] = [
+  {
+    // 正文：隨身的東西（穿在身上的由衣櫃寫，這裡不重複）
+    id: 'inventory.carried',
+    title: '隨身物品',
+    tasks: ['narration'],
+    placement: 'state',
+    order: 35,
+    render(ctx) {
+      const lines = stateOf(ctx)
+        .items.filter((i) => i.container === CARRIED)
+        .map((i) => ({ i, status: statusOf(ctx, i) }))
+        .filter((x) => !x.status.hideInCarried)
+        .map((x) => label(ctx, x.i, x.status))
+      return lines.length ? `隨身：${lines.join('、')}` : null
+    },
+  },
+  {
+    // 意圖解析與萃取：帶 id 的物品、容器與標記，指令的 item、to、mark 照這裡的寫
+    id: 'inventory.ids',
+    title: '物品與容器',
+    tasks: ['intent', 'extraction'],
+    placement: 'state',
+    order: 36,
+    render(ctx) {
+      const st = stateOf(ctx)
+      const items = accessibleItems(ctx).map((i) => `[${i.id}] ${i.name}${qtyText(i)}（${[containerName(ctx, i.container), ...tagsOf(ctx, i)].join('，')}）`)
+      const boxes = st.containers.filter((c) => containerAccessible(ctx, c.id)).map((c) => `[${c.id}] ${c.name}${c.location ? '（在這裡）' : ''}`)
+      const marks = dataOf(ctx.world).marks.map((m) => m.name)
+      return [`隨身與這裡的物品：${items.length ? items.join('、') : '（沒有）'}`, `容器：${boxes.join('、')}`, ...(marks.length ? [`標記：${marks.join('、')}`] : [])].join('\n')
+    },
+  },
+]
+
+export const inventoryExtraction: ExtractionHint[] = [
+  {
+    id: 'inventory',
+    segment: 'events',
+    text: '正文裡主角拿到新東西用 create_item（目錄裡有的寫一樣的名稱，價格照正文與處境估）；用掉、丟掉、送人、放到別處用 use_item、discard_item、give_item、move_item（use_item 的精力、壓力效果由遊戲算，不要另外再記一次精力或壓力的變化）；東西被弄濕、弄髒、弄破用 mark_item。門禁卡、證件、合約這類東西不要用 create_item。',
+  },
+]
+
+// ---- 面板 ----
+
+/** 「放進〈容器〉」按鈕最多幾個 */
+const MOVE_BUTTONS = 3
+
+export const inventoryPanel: PanelDef = {
+  id: 'inventory.items',
+  title: '物品',
+  icon: 'backpack',
+  toolbar: true,
+  order: 40,
+  render(ctx) {
+    const st = stateOf(ctx)
+    const here = st.containers.filter((c) => c.id !== CARRIED && containerAccessible(ctx, c.id))
+    const sections: PanelSection[] = []
+
+    const carried: PanelRow[] = st.items
+      .filter((i) => i.container === CARRIED)
+      .map((i): PanelRow => {
+        const status = statusOf(ctx, i)
+        const tags = tagsOf(ctx, i, status)
+        const buttons: NonNullable<PanelRow['buttons']> = []
+        if (componentsOf(ctx, i).consumable) buttons.push({ label: '使用', command: 'use_item', params: { item: i.id } })
+        if (!status.hideInCarried) buttons.push({ label: '丟掉', command: 'discard_item', params: { item: i.id } })
+        for (const c of here.slice(0, MOVE_BUTTONS)) buttons.push({ label: `放進${c.name}`, command: 'move_item', params: { item: i.id, to: c.id } })
+        return { id: i.id, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), ...(buttons.length ? { buttons } : {}) }
+      })
+    sections.push({ id: 'carried', title: '隨身', rows: carried.length ? carried : [{ id: 'none', text: '身上沒有東西', muted: true }] })
+
+    for (const c of here) {
+      const rows = st.items
+        .filter((i) => i.container === c.id)
+        .map((i): PanelRow => {
+          const tags = tagsOf(ctx, i)
+          return { id: i.id, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), buttons: [{ label: '拿出來', command: 'move_item', params: { item: i.id, to: CARRIED } }] }
+        })
+      if (rows.length) sections.push({ id: `box:${c.id}`, title: c.name, rows })
+    }
+
+    const away = st.items.filter((i) => !itemAccessible(ctx, i)).map((i): PanelRow => ({ id: i.id, text: `${i.name}${qtyText(i)}`, sub: containerName(ctx, i.container), muted: true }))
+    if (away.length) sections.push({ id: 'away', title: '別處', collapsed: true, rows: away })
+    return sections
+  },
+}
