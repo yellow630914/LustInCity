@@ -140,7 +140,7 @@ groups:
 
   - id: relations
     label: 人際
-    module: social_network
+    module: relations
     collapsedByDefault: true
     fields:
       - { id: relations, type: entity_map, label: 關係, entity_type: npc, value_type: object, promptExposure: conditional }
@@ -335,7 +335,7 @@ interface FormulaContext {
 可修改欄位：
 - stamina（精力，0–100）
 - stress（壓力，0–100）
-- statuses（狀態標籤：只能從以下清單加入：hangover, wet_clothes, minor_injury, ...）
+- statuses（狀態標籤：開放清單，可沿用既有標籤（例：hangover, wet_clothes, minor_injury），也可依正文新建；完整定義與效果種類詳見 07 章 §2.4）
 - relations.<npc>.<dimension>（-100–100）
 不可修改：time, location, name, service_counts, 所有 derived 欄位
 ```
