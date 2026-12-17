@@ -35,7 +35,7 @@ export const DEFAULT_SLOTS: SlotDef[] = [
   { id: 'accessory_hand', name: '手飾', aliases: ['手環', '手鍊', '戒指'], layer: 1 },
   { id: 'accessory_waist', name: '腰飾', aliases: ['腰帶', '腰鏈'], layer: 1 },
   { id: 'accessory_ankle', name: '腳飾', aliases: ['腳鍊'], layer: 1 },
-  { id: 'bag', name: '包', aliases: ['包包', '背包'], layer: 3 },
+  { id: 'bag', name: '包', aliases: ['包包', '背包'], layer: 3, holdsItems: true },
 ]
 
 // ---- 清理 ----
@@ -56,6 +56,7 @@ function slotDef(raw: unknown): SlotDef | null {
   if (bare !== undefined) out.bare = clamp(bare, 0, 100)
   const formality = finite(raw.formality)
   if (formality !== undefined) out.formality = clamp(formality, 0, 100)
+  if (raw.holdsItems === true) out.holdsItems = true
   return out
 }
 

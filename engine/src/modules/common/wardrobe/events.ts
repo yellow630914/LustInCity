@@ -16,15 +16,17 @@ const names = (e: GameEvent): Record<string, string> => (typeof e.payload.names 
 const nameOf = (e: GameEvent, w: WornEntry) => names(e)[w.item] ?? w.item
 const list = (e: GameEvent, ws: WornEntry[]) => ws.map((w) => nameOf(e, w)).join('、')
 
-/** 穿脫的摘要：換上上班裝／換上白色襯衫／脫下外套／（東西不見了）白色襯衫不在身上了 */
+/** 穿脫的摘要：換上上班裝／換上白色襯衫／脫下外套（收進衣櫃）／（東西不見了）白色襯衫不在身上了 */
 function outfitSummary(e: GameEvent): string | null {
   const on = entries(e.payload.on)
   const off = entries(e.payload.off)
   if (e.payload.reason === 'gone') return off.length ? `${list(e, off)}不在身上了` : null
   if (e.payload.reason === 'undo') return null
   const preset = typeof e.payload.preset === 'string' ? e.payload.preset : ''
-  if (on.length) return `換上${preset || list(e, on)}`
-  return off.length ? `脫下${list(e, off)}` : null
+  // stowed：脫下的衣物的去處（收進通勤包／收進衣櫃／拿在手上）；舊事件沒有
+  const stowed = off.length && typeof e.payload.stowed === 'string' && e.payload.stowed ? `（${e.payload.stowed}）` : ''
+  if (on.length) return `換上${preset || list(e, on)}${off.length ? `，換下${list(e, off)}${stowed}` : ''}`
+  return off.length ? `脫下${list(e, off)}${stowed}` : null
 }
 
 /** 撤銷穿脫：反向（on ↔ off）；要重新穿上的不在隨身時搬回隨身（和一般穿上一樣，由 move_item 做） */

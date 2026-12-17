@@ -141,8 +141,8 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await expect(group(page, 'wardrobe')).toContainText('襯衫')
     await expect(group(page, 'wardrobe')).not.toContainText('T 恤')
     await openGroupPanel(page, 'wardrobe', '衣櫃')
-    // 換下來的日常衣物還在身上帶著（可以換）；睡衣、風衣在合租房的衣櫃（不在身邊）
-    await expect(section(page, 'available')).toContainText('T 恤')
+    // 換下來的日常衣物放進合租房的衣櫃（沒有包；脫下的規則見 ADR 0031 §2 修訂），出門後和睡衣、風衣一樣不在身邊
+    await expect(section(page, 'away')).toContainText('T 恤')
     await expect(section(page, 'away')).toContainText('合租房的衣櫃')
     await shot(page, `life-wardrobe-after-${proj}`)
     await closeDlg(page)

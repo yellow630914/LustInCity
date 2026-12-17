@@ -1,15 +1,18 @@
 // wardrobe 的指令（工單 M3-wardrobe §5）。
 // 結構檢查寫在 validate（所有來源）；「不在身邊」「這裡沒有地方洗衣服」這類合理性寫在 plausibility（萃取與萃取引起的後續指令略過，ADR 0007、0030）。
-// 穿在身上的東西一律在隨身容器（ADR 0031 §2、INV-48）：換上時送 move_item 搬到隨身，脫下時搬回穿上前的容器（還拿得到的話）；
+// 穿在身上的東西一律在隨身容器（ADR 0031 §2、INV-48）：換上時送 move_item 搬到隨身；
+// 脫下或被換下的衣物放哪裡（使用者決定 2026-12-17，ADR 0031 §2 修訂），依序：身上有包（部位資料標 holdsItems、穿著中）就留在隨身 = 收進包；
+// 沒有包就送 move_item 放進這裡可存取的衣櫃類容器（第一個）；都沒有就留在隨身 = 拿在手上。不追蹤穿上前在哪個容器。
 // 這些是後續指令，連鎖起點是萃取時當記錄，不做合理性檢查。
 // 額外服飾「一般不超過 8 件」寫在參數說明（提示詞），程式不限筆數（ADR 0019、0021）；只有擋失控輸出的長度安全網。
 
 import type { Command, CommandHandler, ModuleContext, Resolution, ValidationResult } from '../../../kernel'
 import { echo, isGameTime, nameKey, sameName } from '../../../kernel'
-import { cut, dataOf, layerOf, matchSlot, resolveSlots, text } from './data'
-import { carriedId, containerName, invAccessible, invContainerAccessible, invFind, invItem, invItems, invMarks, wearableOf } from './inv'
+import { cut, dataOf, layerOf, matchSlot, resolveSlots, slotById, text } from './data'
+import { carriedId, containerName, invAccessible, invContainerAccessible, invContainers, invFind, invItem, invItems, invMarks, wearableOf } from './inv'
 import { stateOf } from './look'
 import type { ExtraWear, OutfitPreset, WornEntry } from './types'
+import { WARDROBE_KIND } from './types'
 
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
 const OK: ValidationResult = { ok: true }
@@ -103,12 +106,6 @@ interface Plan {
   names: Record<string, string>
 }
 
-/** 穿上之前所在的容器（本來就在隨身的不寫） */
-function fromOf(ctx: ModuleContext, id: string): string | undefined {
-  const it = invItem(ctx, id)
-  return it && it.container !== carriedId(ctx) ? it.container : undefined
-}
-
 /**
  * 依序穿上 wants：同一個部位後來的取代先穿的（含這一批裡先穿上的）；已經穿著的不動。
  * 回傳穿上與脫下的（脫下的是原本就穿著的），以及名稱（事件摘要在物品被丟掉之後還要用）
@@ -125,8 +122,7 @@ function planWear(ctx: ModuleContext, wants: { id: string; slots: string[] }[]):
       if (i >= 0) on.splice(i, 1)
       else off.push(c)
     }
-    const from = fromOf(ctx, want.id)
-    const entry: WornEntry = { item: want.id, slots: [...want.slots], ...(from ? { from } : {}) }
+    const entry: WornEntry = { item: want.id, slots: [...want.slots] }
     cur.push(entry)
     on.push(entry)
   }
@@ -139,19 +135,43 @@ function namesOf(ctx: ModuleContext, entries: WornEntry[]): Record<string, strin
   return out
 }
 
+/** 脫下的衣物的去處：to 有值 = 要搬進那個容器；沒有 = 留在隨身。text 給摘要（收進通勤包／收進衣櫃／拿在手上） */
+interface Stow {
+  to?: string
+  text: string
+}
+
 /**
- * 穿脫之後的搬動（後續指令）：穿上的搬到隨身；脫下的放回穿上前的容器（還拿得到、而且不是隨身時）。
+ * 脫下或被換下的衣物放哪裡（依序判斷，不看穿上前在哪）：
+ * 1. 身上有包（穿著中、部位資料標 holdsItems、不是這次脫下的）→ 留在隨身（在包裡）；
+ * 2. 沒有包，這裡有可存取的衣櫃類容器 → 搬進第一個（順序由容器清單決定）；
+ * 3. 都沒有 → 留在隨身，當作拿在手上。
+ * 穿著清單用「現在的穿著扣掉 off、加上 on」算，所以可以在送穿脫事件之前呼叫
+ */
+function stowFor(ctx: ModuleContext, on: WornEntry[], off: WornEntry[]): Stow {
+  const data = dataOf(ctx.world)
+  const gone = new Set(off.map((w) => w.item))
+  const now = [...stateOf(ctx).worn.filter((w) => !gone.has(w.item) && !on.some((o) => o.item === w.item)), ...on]
+  const bag = now.find((w) => w.slots.some((s) => slotById(data, s)?.holdsItems))
+  if (bag) return { text: `收進${invItem(ctx, bag.item)?.name ?? bag.item}` }
+  const box = invContainers(ctx).find((c) => c.kind === WARDROBE_KIND && invContainerAccessible(ctx, c.id))
+  return box ? { to: box.id, text: `收進${box.name}` } : { text: '拿在手上' }
+}
+
+/**
+ * 穿脫之後的搬動（後續指令）：穿上的搬到隨身；脫下的依 stow 放（有包或沒地方放就留在隨身，不用動）。
  * 連鎖起點是萃取時略過合理性（ADR 0030），所以萃取記錄「穿了不在身邊的衣服」也成立
  */
-function followUps(ctx: ModuleContext, on: WornEntry[], off: WornEntry[]) {
+function followUps(ctx: ModuleContext, on: WornEntry[], off: WornEntry[], stow: Stow) {
   const carried = carriedId(ctx)
   for (const w of on) {
     const it = invItem(ctx, w.item)
     if (it && it.container !== carried) ctx.dispatch('move_item', { item: w.item, to: carried })
   }
+  if (!stow.to) return
   for (const w of off) {
     const it = invItem(ctx, w.item)
-    if (w.from && w.from !== carried && it && it.container === carried && invContainerAccessible(ctx, w.from)) ctx.dispatch('move_item', { item: w.item, to: w.from })
+    if (it && it.container === carried) ctx.dispatch('move_item', { item: w.item, to: stow.to })
   }
 }
 
@@ -160,29 +180,38 @@ function followUps(ctx: ModuleContext, on: WornEntry[], off: WornEntry[]) {
 const itemParams = { item: '衣物的 id 或名稱（見「穿著」與「隨身與這裡的物品」）' }
 const SLOT_PARAM = '或寫部位（照「穿著部位」）'
 
-function dispatchOutfit(ctx: ModuleContext, plan: Plan, extra: Record<string, unknown>) {
-  if (!plan.on.length && !plan.off.length) return
-  ctx.emit('outfit_changed', { on: plan.on, off: plan.off, names: plan.names, ...extra })
+/** 送穿脫事件（脫下的去處寫進 payload 的 stowed，給摘要）；回傳去處，後續搬動用 */
+function dispatchOutfit(ctx: ModuleContext, plan: Plan, extra: Record<string, unknown>): Stow {
+  const stow = stowFor(ctx, plan.on, plan.off)
+  if (plan.on.length || plan.off.length) ctx.emit('outfit_changed', { on: plan.on, off: plan.off, names: plan.names, ...(plan.off.length ? { stowed: stow.text } : {}), ...extra })
+  return stow
+}
+
+/** 被換下的衣物的去處（判定摘要） */
+const sayOff = (cmd: Command, out: Resolution, plan: Plan, stow: Stow) => {
+  if (plan.off.length) say(cmd, out, `換下了${plan.off.map((w) => plan.names[w.item]).join('、')}（${stow.text}）`)
 }
 
 function putOn(ctx: ModuleContext, cmd: Command, out: Resolution, record: boolean) {
   const t = wearTarget(ctx, cmd.params.item)
   if ('reason' in t) return
   const plan = planWear(ctx, [{ id: t.id, slots: t.slots }])
-  dispatchOutfit(ctx, plan, record ? { recorded: true } : {})
+  const stow = dispatchOutfit(ctx, plan, record ? { recorded: true } : {})
   if (!record && dataOf(ctx.world).minutes.single > 0) ctx.emit('time_advanced', { minutes: dataOf(ctx.world).minutes.single })
-  followUps(ctx, plan.on, plan.off)
+  followUps(ctx, plan.on, plan.off, stow)
   say(cmd, out, `換上了${t.name}`)
+  sayOff(cmd, out, plan, stow)
 }
 
 function takeOff(ctx: ModuleContext, cmd: Command, out: Resolution, record: boolean) {
   const f = findWorn(ctx, cmd.params)
   if ('reason' in f) return
   const names = namesOf(ctx, [f.entry])
-  ctx.emit('outfit_changed', { on: [], off: [structuredClone(f.entry)], names, ...(record ? { recorded: true } : {}) })
+  const stow = stowFor(ctx, [], [f.entry])
+  ctx.emit('outfit_changed', { on: [], off: [structuredClone(f.entry)], names, stowed: stow.text, ...(record ? { recorded: true } : {}) })
   if (!record && dataOf(ctx.world).minutes.single > 0) ctx.emit('time_advanced', { minutes: dataOf(ctx.world).minutes.single })
-  followUps(ctx, [], [f.entry])
-  say(cmd, out, `脫下了${names[f.entry.item]}`)
+  followUps(ctx, [], [f.entry], stow)
+  say(cmd, out, `脫下了${names[f.entry.item]}（${stow.text}）`)
 }
 
 const equip: CommandHandler = {
@@ -257,16 +286,17 @@ function putOnPreset(ctx: ModuleContext, cmd: Command, out: Resolution, record: 
   if (!preset) return
   const { wants, missing } = presetWants(ctx, preset, !record)
   const plan = planWear(ctx, wants)
-  dispatchOutfit(ctx, plan, { preset: preset.name, ...(record ? { recorded: true } : {}) })
+  const stow = dispatchOutfit(ctx, plan, { preset: preset.name, ...(record ? { recorded: true } : {}) })
   const prev = stateOf(ctx).disarray
   if (prev) ctx.emit('disarray_set', { note: '', previous: prev })
   for (const x of presetExtras(ctx, preset, !record)) ctx.emit('extra_added', { extra: { ...structuredClone(x), id: `ex${ctx.state.nextSeq}` } })
   if (!record && dataOf(ctx.world).minutes.outfit > 0) ctx.emit('time_advanced', { minutes: dataOf(ctx.world).minutes.outfit })
-  followUps(ctx, plan.on, plan.off)
+  followUps(ctx, plan.on, plan.off, stow)
   const now = stateOf(ctx).worn
   const nameOf = (id: string) => plan.names[id] ?? invItem(ctx, id)?.name ?? id
   const worn = wants.filter((w) => now.some((x) => x.item === w.id)).map((w) => nameOf(w.id))
   say(cmd, out, `換上了${preset.name}${worn.length ? `（${worn.join('、')}）` : ''}`)
+  sayOff(cmd, out, plan, stow)
   if (missing.length) say(cmd, out, `${preset.name}少了：${missing.join('、')}`)
 }
 

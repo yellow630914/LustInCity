@@ -7,6 +7,8 @@ export const WARDROBE_ID = 'wardrobe'
 /** 隨身容器的種類（inventory 的容器 kind；id 也是 'carried'，但以查詢到的為準，不 import inventory） */
 export const CARRIED_KIND = 'carried'
 export const CARRIED_FALLBACK_ID = 'carried'
+/** 衣櫃類容器的種類（inventory 的容器 kind）：沒有包時，脫下的衣物放進這裡 */
+export const WARDROBE_KIND = 'wardrobe'
 
 /** 貢獻點 appearance（本模組收集）：值 { text: string; hidden?: boolean }，形狀不對的略過 */
 export const APPEARANCE_POINT = 'appearance'
@@ -15,8 +17,6 @@ export interface WornEntry {
   item: string
   /** 佔用的部位（含 occupies 展開的，例：洋裝 → dress、top、bottom；第一個是主要部位） */
   slots: string[]
-  /** 穿上前所在的容器（脫下時放回去，還能存取的話）；本來就在隨身的不寫 */
-  from?: string
 }
 
 export type ExtraLayer = 'skin' | 'under' | 'over'
@@ -68,6 +68,8 @@ export interface SlotDef {
   bare?: number
   /** 這個部位的衣物沒寫正式度時用的預設；沒有的部位（飾品）不算進正式度 */
   formality?: number
+  /** 穿著這個部位的東西是包：身上有包時，脫下的衣物收進包裡（留在隨身）；資料決定哪些部位是包，程式不認部位的 id */
+  holdsItems?: boolean
 }
 
 export interface DressCode {

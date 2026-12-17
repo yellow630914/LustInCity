@@ -304,7 +304,7 @@
         {"id": "accessory_hand", "name": "手飾", "aliases": ["手環", "手鍊", "戒指"], "layer": 1},
         {"id": "accessory_waist", "name": "腰飾", "aliases": ["腰帶", "腰鏈"], "layer": 1},
         {"id": "accessory_ankle", "name": "腳飾", "aliases": ["腳鍊"], "layer": 1},
-        {"id": "bag", "name": "包", "aliases": ["包包", "背包"], "layer": 3}
+        {"id": "bag", "name": "包", "aliases": ["包包", "背包"], "layer": 3, "holdsItems": true}
       ],
       "minutes": {
         "single": 2,
