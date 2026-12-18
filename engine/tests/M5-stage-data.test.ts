@@ -65,7 +65,7 @@ describe('組織（08 §4、§6）', () => {
       expect(o.description.length).toBeGreaterThan(0)
       const ps = Object.fromEntries(o.positions.map((p: any) => [p.id, p]))
       expect(ps.assistant).toMatchObject({ occupation: 'studio_assistant', contract: 'assistant_basic', backstage: true })
-      expect(ps.streamer).toMatchObject({ occupation: 'streamer', contract: 'streamer_standard' })
+      expect(ps.streamer).toMatchObject({ occupation: 'streamer', contract: o === a ? 'streamer_standard' : 'streamer_small' })
       for (const p of o.positions) {
         expect(occupation(p.occupation), p.occupation).toBeDefined()
         if (p.contract) expect(template(p.contract), p.contract).toBeDefined()
@@ -127,6 +127,40 @@ describe('職業與合約（06 §6.7–6.8）', () => {
     expect(c63.trigger.text.length).toBeGreaterThan(0)
     expect(clause(t, '7.1')).toMatchObject({ type: 'debt_offset' })
     expect(clause(t, '9.2')).toMatchObject({ type: 'penalty', hidden: 60 })
+  })
+
+  it('主播職業：每小時流水 10–500、一班 6 小時（一個月約 20 天達到 4.2 條的 120 小時）', () => {
+    expect(occupation('streamer').pay.revenue).toEqual([10, 500])
+    expect(occupation('streamer').shift.hours).toBe(6)
+    expect(20 * occupation('streamer').shift.hours).toBeGreaterThanOrEqual(clause(template('streamer_standard'), '4.2').params.hours)
+  })
+
+  it('兩間工作室的主播約拉開差距（D3）：小工作室分成高，但墊付與違約金更重', () => {
+    const terms = (id: string) => {
+      const o = mod('organization').orgs.find((x: any) => x.id === id)
+      const t = (o.culture.exploitation as number) / 100
+      const tpl = template(o.positions.find((p: any) => p.id === 'streamer').contract)
+      const pick = (v: any) => (Array.isArray(v) ? Math.round((v[0] + (v[1] - v[0]) * t) * 100) / 100 : v)
+      const p = (n: string, k: string) => pick(clause(tpl, n).params[k])
+      return { share: p('3.1', 'share'), studio: p('3.1', 'studio'), debt: p('7.1', 'total'), monthly: p('7.1', 'monthly'), penalty: p('9.2', 'amount') }
+    }
+    const big = terms('org_xingqiao')
+    const small = terms('org_studio_b')
+    expect(big).toEqual({ share: 0.14, studio: 0.36, debt: 7000, monthly: 500, penalty: 21000 })
+    expect(small).toEqual({ share: 0.24, studio: 0.26, debt: 10320, monthly: 800, penalty: 30960 })
+    // 平台 50% 之後，工作室＋主播剛好 50%（四捨五入不能多出 1%）
+    expect(Math.round((big.share + big.studio) * 100)).toBe(50)
+    expect(Math.round((small.share + small.studio) * 100)).toBe(50)
+    expect(small.share).toBeGreaterThan(big.share)
+    expect(small.debt).toBeGreaterThan(big.debt)
+    expect(small.penalty).toBeGreaterThan(big.penalty)
+  })
+
+  it('條文不寫「每週／按月結算」（引擎每班入帳）', () => {
+    const texts = ['assistant_basic', 'streamer_standard', 'streamer_small'].flatMap((id) => template(id).clauses.map((c: any) => c.text as string))
+    for (const t of texts) expect(t).not.toMatch(/每週結算|按月結算/)
+    expect(clause(template('streamer_standard'), '3.1').text).toContain('皆以總流水計')
+    expect(clause(template('streamer_small'), '3.1').text).toContain('皆以總流水計')
   })
 
   it('助理約：低綁定、沒有違約金', () => {
