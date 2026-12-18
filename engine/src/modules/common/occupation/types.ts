@@ -53,7 +53,7 @@ export interface JobView {
   /** 工作的地點 id：主角在它或它的下層（core.space.within）才能上班 */
   workplace: string
   org?: string
-  /** 組織的名稱（意圖解析寫「去星橋上班」時比對用） */
+  /** 組織的名稱（意圖解析寫「去工作室上班」時比對用） */
   orgName?: string
   position?: string
   contract?: string

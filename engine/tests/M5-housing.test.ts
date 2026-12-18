@@ -26,7 +26,7 @@ const lease = (id: string, title: string, rent: number, prepay: number, deposit?
   ],
 })
 
-const CONTRACT = { templates: [lease('t_2307', '2307 租約', 3000, 3, 3000), lease('t_old', '合租房租約', 2500, 0), lease('t_cheap', '便宜套房租約', 1000, 1)] }
+const CONTRACT = { templates: [lease('t_2307', '2307 租約', 3000, 3, 3000), lease('t_old', '合租房租約', 2500, 0), lease('t_cheap', '便宜套房租約', 1000, 1), lease('t_2307b', '2307 續約（漲租）', 3500, 0)] }
 const CONTRACT_START = { contracts: [{ id: 'lease_home', template: 't_old', party: '老房東', subject: 'old_compound' }] }
 const HOUSING = {
   places: {
@@ -187,6 +187,29 @@ describe('搬出（INV-69）', () => {
     expect(items(s).find((i) => i.id === 'it_phone')?.container).toBe('home_closet')
     expect(items(s).some((i) => i.def === 'card_resident')).toBe(false)
     expect(evs(s, 'item_removed').some((e) => (e.payload as any).reason === 'revoked')).toBe(true)
+    eachBranchReplays(s)
+  })
+
+  it('換約（同一個房東、同一間房）：卡換成新合約的、只有一張；之後退掉新合約卡會收回（審查建議-1）', () => {
+    const s = stage()
+    const old = rent2307(s)
+    expect(run(s, cmd('system', 'offer_contract', { template: 't_2307b', party: 'manager_gu', partyName: '顧明遠', subject: 'fsic_2307' })).rejected).toEqual([])
+    const of = q(s, 'contract.offers').find((x: any) => x.subject === 'fsic_2307')
+    expect(run(s, cmd('ui', 'sign_contract', { offer: of.id })).rejected).toEqual([])
+    const next = q(s, 'contract.active', 'manager_gu')[0]
+    expect(next.id).not.toBe(old.id)
+    expect(q(s, 'contract.get', old.id)).toMatchObject({ status: 'ended', endReason: 'replaced' })
+    expect(evs(s, 'contract_signed').at(-1)!.payload).toMatchObject({ replaces: [old.id] })
+    // 住處不重搬：沒有第二次 moved_in、容器沒重建
+    expect(evs(s, 'moved_in').length).toBe(1)
+    expect(q(s, 'housing.homes')).toEqual(['old_compound', 'fsic_2307'])
+    expect(containers(s).filter((x) => x.location === 'fsic_2307').length).toBe(2)
+    const cards = items(s).filter((i) => i.def === 'card_resident')
+    expect(cards.map((i) => i.ref)).toEqual([next.id])
+    const r = run(s, cmd('ui', 'terminate_contract', { contract: next.id }))
+    expect(r.rejected).toEqual([])
+    expect(items(s).some((i) => i.def === 'card_resident')).toBe(false)
+    expect(q(s, 'housing.homes')).toEqual(['old_compound'])
     eachBranchReplays(s)
   })
 })

@@ -137,7 +137,19 @@ const subscribe: GameModule<HousingState>['subscribe'] = [
       if (!isObj(c) || c.kind !== 'lease') return
       const place = str(c.subject)
       const id = str(c.id)
-      if (!place || !id || homesOf(ctx).includes(place)) return
+      if (!place || !id) return
+      if (homesOf(ctx).includes(place)) {
+        // 換約（續約、漲租）：住處已經是住處，不重新搬入；舊租約發的卡帶的是舊合約 id，換成新合約的（之後結束新合約才收得回；ADR 0042 §4）
+        const replaced = Array.isArray(e.payload.replaces) ? (e.payload.replaces as unknown[]).map(str).filter(Boolean) : []
+        const data = listing(ctx, place)
+        if (!replaced.length || !data?.card || !ctx.has('inventory')) return
+        const held = ctx.query<{ ref?: string }[]>('inventory.items') ?? []
+        const stale = replaced.filter((r) => held.some((i) => i.ref === r))
+        if (!stale.length) return
+        for (const r of stale) ctx.dispatch('revoke_item', { ref: r })
+        ctx.dispatch('grant_item', { def: data.card, ref: id, from: str(c.partyName) || str(c.party) })
+        return
+      }
       ctx.emit('moved_in', { place, contract: id })
       out.facts.push(`${placeName(ctx, place)}成了主角的住處`)
       const data = listing(ctx, place)
