@@ -5,6 +5,8 @@ import type { GameTime } from '../../../kernel'
 export const INVENTORY_ID = 'inventory'
 /** 隨身容器的 id（一定存在；沒有地點，隨時可用） */
 export const CARRIED = 'carried'
+/** id、名稱、ref 的長度安全網（結構；ADR 0021） */
+export const ID_MAX = 60
 /** 目前地點的容器 id 前綴：`here:<地點 id>`（move_item、create_item 的目標寫「這裡」時才建立） */
 export const HERE_PREFIX = 'here:'
 
@@ -43,6 +45,8 @@ export interface ItemInstance {
   marks: ItemMark[]
   /** 敘事物品自己的組件（目錄物品用目錄的） */
   components?: Record<string, unknown>
+  /** 系統給的物品記下來源（合約 id 等）：revoke_item { ref } 收回 */
+  ref?: string
 }
 
 export interface InventoryState {

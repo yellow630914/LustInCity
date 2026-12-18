@@ -4,11 +4,11 @@
 
 import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
 import { echo, sameName, spaceAfter } from '../../../kernel'
-import { componentsOf, containerAccessible, containerName, itemAccessible, markName, qtyText, resolveContainer, resolveItem, stateOf, str } from './access'
+import { componentsOf, containerAccessible, containerById, containerName, itemAccessible, markName, qtyText, resolveContainer, resolveItem, stateOf, str } from './access'
 import type { ContainerRef } from './access'
 import { dataOf, findMarkDef } from './data'
-import { CARRIED, SAFE_COMPONENTS } from './types'
-import type { ConsumableComponent, ItemDef, ItemInstance, ItemMark } from './types'
+import { CARRIED, ID_MAX, SAFE_COMPONENTS } from './types'
+import type { ConsumableComponent, Container, ItemDef, ItemInstance, ItemMark } from './types'
 
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
 const OK: ValidationResult = { ok: true }
@@ -304,4 +304,114 @@ const clearMark: CommandHandler = {
   },
 }
 
-export const inventoryCommands: CommandHandler[] = [createItem, useItem, moveItem, discardItem, giveItem, markItem, clearMark]
+// ---- 系統的發卡、收卡與容器（M5-support；INV-70）：只限系統，意圖解析、萃取、導演與介面都不能送 ----
+
+/** 已經存在的容器（id 或名稱；「這裡」之類還沒建立的不算） */
+function existingContainer(ctx: ModuleContext, ref: unknown): Container | undefined {
+  const r = resolveContainer(ctx, ref)
+  return r && !r.fresh ? containerById(ctx, r.id) : undefined
+}
+
+const grantItem: CommandHandler = {
+  type: 'grant_item',
+  tier: 2,
+  label: '發物品',
+  description: '系統把目錄裡的物品交給主角（門禁卡、鑰匙這類）；只有系統用',
+  sources: ['system'],
+  params: { def: '目錄物品 id', to: '放到哪個容器（省略：隨身）', ref: '來源（合約 id 等，收回時用）', from: '從哪裡來', quantity: '數量（省略：1）' },
+  validate(ctx, cmd) {
+    if (!catalogMatch(ctx, [str(cmd.params.def)])) return reject('沒有這種物品')
+    const to = str(cmd.params.to)
+    if (to && !existingContainer(ctx, to)) return reject('沒有這個容器')
+    return qtyParam(cmd.params.quantity) ? OK : reject('數量無效')
+  },
+  resolve(ctx, cmd, out) {
+    const p = cmd.params
+    const def = catalogMatch(ctx, [str(p.def)])!
+    const to = str(p.to)
+    const taken = new Set(stateOf(ctx).items.map((i) => i.id))
+    let n = ctx.state.nextSeq
+    while (taken.has(`it${n}`)) n++
+    const ref = cut(str(p.ref), ID_MAX)
+    const from = cut(str(p.from), NOTE_MAX)
+    const item: ItemInstance = {
+      id: `it${n}`,
+      def: def.id,
+      name: def.name,
+      ...(def.description ? { description: def.description } : {}),
+      quantity: qtyParam(p.quantity)?.n ?? 1,
+      container: (to ? existingContainer(ctx, to)?.id : undefined) ?? CARRIED,
+      ...(from ? { from } : {}),
+      at: ctx.state.time,
+      origin: 'world',
+      ...(def.price !== undefined ? { price: def.price } : {}),
+      marks: [],
+      ...(ref ? { ref } : {}),
+    }
+    const e = ctx.emit('item_granted', { item })
+    if (e.summary) out.facts.push(e.summary)
+  },
+}
+
+const revokeItem: CommandHandler = {
+  type: 'revoke_item',
+  tier: 2,
+  label: '收回物品',
+  description: '系統收回某件事（合約）發出的所有物品，不管放在哪；只有系統用',
+  sources: ['system'],
+  params: { ref: '來源（合約 id 等）' },
+  validate: (ctx, cmd) => (str(cmd.params.ref) && stateOf(ctx).items.some((i) => i.ref === str(cmd.params.ref)) ? OK : reject('沒有要收回的物品')),
+  resolve(ctx, cmd, out) {
+    const ref = str(cmd.params.ref)
+    for (const it of stateOf(ctx).items.filter((i) => i.ref === ref)) {
+      const e = ctx.emit('item_removed', { id: it.id, item: structuredClone(it), reason: 'revoked' })
+      if (e.summary) out.facts.push(e.summary)
+    }
+  },
+}
+
+const addContainer: CommandHandler = {
+  type: 'add_container',
+  tier: 2,
+  label: '新容器',
+  description: '系統給主角一個新的容器（住處的衣櫃、儲物櫃）；只有系統用',
+  sources: ['system'],
+  params: { id: '容器 id', name: '名稱', kind: '種類（storage、wardrobe……）', location: '在哪個地點（省略：跟著主角）' },
+  validate(ctx, cmd) {
+    const id = str(cmd.params.id)
+    const name = str(cmd.params.name)
+    if (!id || !name || [...id].length > ID_MAX || [...name].length > ID_MAX) return reject(`id 與名稱要是 1–${ID_MAX} 字的文字`)
+    return containerById(ctx, id) ? reject('已經有這個容器') : OK
+  },
+  resolve(ctx, cmd) {
+    const p = cmd.params
+    const location = cut(str(p.location), ID_MAX)
+    const container: Container = { id: str(p.id), name: str(p.name), kind: cut(str(p.kind), KIND_MAX) || 'storage', ...(location ? { location } : {}) }
+    ctx.emit('container_created', { container })
+  },
+}
+
+const removeContainer: CommandHandler = {
+  type: 'remove_container',
+  tier: 2,
+  label: '拿掉容器',
+  description: '系統拿掉一個容器，裡面的物品搬到另一個容器；只有系統用',
+  sources: ['system'],
+  params: { id: '要拿掉的容器 id', into: '物品搬到哪個容器 id' },
+  validate(ctx, cmd) {
+    const c = existingContainer(ctx, cmd.params.id)
+    const into = existingContainer(ctx, cmd.params.into)
+    if (!c || !into) return reject('沒有這個容器')
+    if (c.id === CARRIED || c.kind === 'carried') return reject('隨身的不能拿掉')
+    return c.id === into.id ? reject('要搬到另一個容器') : OK
+  },
+  resolve(ctx, cmd, out) {
+    const c = existingContainer(ctx, cmd.params.id)!
+    const into = existingContainer(ctx, cmd.params.into)!
+    const items = stateOf(ctx).items.filter((i) => i.container === c.id).map((i) => i.id)
+    const e = ctx.emit('container_removed', { container: structuredClone(c), into: into.id, items })
+    if (e.summary) out.facts.push(e.summary)
+  },
+}
+
+export const inventoryCommands: CommandHandler[] = [createItem, useItem, moveItem, discardItem, giveItem, markItem, clearMark, grantItem, revokeItem, addContainer, removeContainer]

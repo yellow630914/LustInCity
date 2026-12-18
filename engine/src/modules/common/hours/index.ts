@@ -7,7 +7,8 @@
 //   萃取記錄的到達不擋（正文寫了就照記，INV-54）。沒有狀態、不發事件。
 //   移動帶了同行的人（params.with 非空）時不擋，不看對方是誰：有人帶著進沒營業的地方（老闆、店員、熟人）是常有的事；
 //   「誰才算真的帶路」交給意圖解析的提示（hours.with），程式只做結構檢查（使用者決定 2026-12-18）。地圖移動沒有同行的人，照舊用到達時間灰掉。
-//   待 M5：員工身分（在那裡上班的人本來就能在非營業時段進去）等組織／職業系統再做。
+//   員工例外（04 章 §5、決定 D16、INV-68）：貢獻點 hoursPass(地點 id) → { why } | null（本模組收集，由組織模組貢獻；形狀不對的值略過）。
+//   目的地通過時 hours.move 不擋、地圖註記改寫「營業時間外（why）」；「在那裡工作的人」含不含下層由貢獻者決定。本模組不認得組織。
 // - 給 AI：現在時段的氛圍（這裡與上層）、這一層各單位的實際營業鐘點與現在開不開（「18:00–02:00（現在沒開）」；相連時段合併、跨午夜照寫）。
 // - 貢獻點 placeNote（core.space 收集）：地圖上的「到達時營業中」「到達時沒開（晚上開）」——和 hours.move 同一個時間（到達時間）。
 // - 查詢：hours.isOpen、hours.openParts、hours.openChildren、hours.ambiance。
@@ -46,6 +47,19 @@ function blocker(ctx: ModuleContext, id: string, t: number): { id: string; open:
 const routeOf = (ctx: ModuleContext, to: string) => ctx.query<{ minutes: number } | null>('core.space.route', ctx.state.locationId, to)
 /** 從現在的地點走到 to 的到達時間（走不到：現在） */
 const arrivalAt = (ctx: ModuleContext, to: string): number => ctx.state.time + (routeOf(ctx, to)?.minutes ?? 0)
+
+/**
+ * 貢獻點 hoursPass（本模組收集）：參數 locId；值 { why: 非空字串 }（例：主角在那裡工作）。
+ * 有任何一個貢獻通過就算通過，取第一個的 why；形狀不對的值略過
+ */
+export const HOURS_PASS_POINT = 'hoursPass'
+function passOf(ctx: ModuleContext, id: string): { why: string } | null {
+  for (const c of ctx.gather<{ why?: unknown }>(HOURS_PASS_POINT, id)) {
+    const v = c.value
+    if (v && typeof v === 'object' && typeof v.why === 'string' && v.why.trim()) return { why: v.why.trim() }
+  }
+  return null
+}
 
 const isOpen = (ctx: ModuleContext, id: string, t: number): boolean => !blocker(ctx, id, t)
 /** 灰掉的理由與地圖註記共用：都是用到達時間判斷的 */
@@ -118,6 +132,7 @@ export const hoursModule: GameModule = {
         const to = String(cmd.params.to ?? '')
         if (!routeOf(ctx, to)) return { ok: true }
         const b = blocker(ctx, to, arrivalAt(ctx, to))
+        if (b && passOf(ctx, to)) return { ok: true }
         return b ? { ok: false, severity: 'reject', reason: `${spaceAfter(nameOf(ctx, b.id))}${closedText(ctx, b.open)}` } : { ok: true }
       },
     },
@@ -158,7 +173,10 @@ export const hoursModule: GameModule = {
     // 最先擋住的那一層（自己或上層）沒開時寫它的那一句；沒有 open 且上層也沒擋：null
     placeNote(ctx, id: string) {
       const b = blocker(ctx, id, arrivalAt(ctx, id))
-      if (b) return { text: closedText(ctx, b.open), icon: 'clock' }
+      if (b) {
+        const pass = passOf(ctx, id)
+        return { text: pass ? `營業時間外（${pass.why}）` : closedText(ctx, b.open), icon: 'clock' }
+      }
       return ownOpen(ctx, id) ? { text: '到達時營業中', icon: 'clock' } : null
     },
   },

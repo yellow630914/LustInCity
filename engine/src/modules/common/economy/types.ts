@@ -3,6 +3,8 @@
 import type { GameTime } from '../../../kernel'
 
 export const ECONOMY_ID = 'economy'
+/** 固定支出的 ref（合約 id 等）的長度安全網（結構；ADR 0021） */
+export const REF_MAX = 60
 
 export type AccountKind = 'cash' | 'bank' | 'wallet'
 export const ACCOUNT_KINDS: readonly AccountKind[] = ['cash', 'wallet', 'bank']
@@ -30,6 +32,10 @@ export interface Expense {
   category?: string
   /** 開局或之後的模組（住處、合約）設的：remove_expense 不能拿掉 */
   locked?: boolean
+  /** 開這筆支出的東西（合約 id 等）：系統用 end_expense { ref } 停掉 */
+  ref?: string
+  /** 從這個時間起才扣（預付的月份）；省略：立刻 */
+  start?: GameTime
   since: GameTime
 }
 

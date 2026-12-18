@@ -13,7 +13,7 @@ import type { GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Panel
 import { calendarDate, clipText, dayNumberOf, dayStart, echo, formatDay, isGameTime, MINUTES_PER_DAY, parseDayRef, periodIndex } from '../../../kernel'
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, planPay, stateOf, totalBalance, wealthLabel } from './rules'
-import { ECONOMY_ID, type Account, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
+import { ECONOMY_ID, REF_MAX, type Account, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
 
 export { ECONOMY_ID } from './types'
 export type { Account, AccountKind, Bill, Debt, EconomyData, EconomyStart, EconomyState, Expense, ExpenseEvery, MonthReport, Tier, Transaction } from './types'
@@ -226,8 +226,13 @@ function chargeExpense(ctx: ModuleContext, e: Expense, T: number, out: Resolutio
   ctx.emit('bill_overdue', { bill, account: e.account })
   out.facts.push(`${e.name}逾期：${acc?.name ?? '帳戶'}的錢不夠`)
   out.hooks.push(`${e.name}逾期了：房東或催款的人可能會找上門`)
-  // 有 body 模組時加壓力（沒有它照樣能玩）
-  if (ctx.has('body') && data.overdueStress !== 0) ctx.dispatch('modify_stress', { delta: data.overdueStress, reason: `${e.name}逾期` })
+  overdueStress(ctx, e.name)
+}
+
+/** 有 body 模組時逾期加壓力（沒有它照樣能玩） */
+function overdueStress(ctx: ModuleContext, name: string) {
+  const data = dataOf(ctx.world)
+  if (ctx.has('body') && data.overdueStress !== 0) ctx.dispatch('modify_stress', { delta: data.overdueStress, reason: `${name}逾期` })
 }
 
 function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: Resolution) {
@@ -614,7 +619,7 @@ export const economyModule: GameModule<EconomyState> = {
       summary: (e, ctx) => `${String(e.payload.name)} ${money(ctx, Number(e.payload.amount))} 已扣款`,
       icon: 'wallet',
     },
-    /** { bill, account }：帳戶的錢不夠，記成逾期帳單（引擎判定） */
+    /** { bill, account? }：帳戶的錢不夠，記成逾期帳單（引擎判定）；系統的扣款（charge）付不出時沒有帳戶 */
     bill_overdue: {
       reduce(state, e) {
         const st = slice(state)
@@ -623,6 +628,8 @@ export const economyModule: GameModule<EconomyState> = {
       },
       summary(e, ctx) {
         const b = e.payload.bill as Bill
+        // 沒有帳戶：系統的扣款（charge）全部帳戶都付不出
+        if (e.payload.account === undefined) return `${b.name}付不出來，記成逾期帳單（${money(ctx, b.amount)}）`
         return `${b.name}逾期：${accountName(ctx, String(e.payload.account))}的錢不夠（${money(ctx, b.amount)}）`
       },
       icon: 'alert',
@@ -672,6 +679,35 @@ export const economyModule: GameModule<EconomyState> = {
         const tx = newTx(ctx, { amount: -amount, category: str(p.category, CATEGORY_MAX) || '其他', what: str(p.what, WHAT_MAX), ...(party ? { party } : {}), parts: acc.value.parts })
         ctx.emit('money_spent', { tx })
         out.facts.push(spentText(dataOf(ctx.world), tx))
+      },
+    },
+    {
+      type: 'charge',
+      tier: 2,
+      label: '扣款',
+      description: '系統替已經由玩家決定的事付款（押金、預付、違約金、墊付）；只有系統用',
+      sources: ['system'],
+      params: { amount: '金額（元，正整數）', what: '付什麼', category: '類別（省略：其他）', to: '付給誰（可省略）' },
+      // 不是重大決定（沒有 confirm）：事情已經由玩家決定，這裡只是後果。錢不夠不拒絕，resolve 記成逾期帳單
+      validate: (_ctx, cmd) => (parseAmount(cmd.params.amount) === undefined ? reject('金額要是正整數（元）') : { ok: true }),
+      resolve(ctx, cmd, out) {
+        const p = cmd.params
+        const amount = parseAmount(p.amount)!
+        const what = str(p.what, WHAT_MAX) || '付款'
+        const data = dataOf(ctx.world)
+        const plan = planPay(stateOf(ctx), data, amount)
+        if (plan.short > 0) {
+          const bill: Bill = { id: `bill${ctx.state.nextSeq}`, name: what, amount, due: ctx.state.time }
+          ctx.emit('bill_overdue', { bill })
+          out.facts.push(`${what}付不出來，記成逾期帳單`)
+          out.hooks.push(`${what}的 ${money(ctx, amount)} 還沒付`)
+          overdueStress(ctx, what)
+          return
+        }
+        const party = partyOf(ctx, p.to)
+        const tx = newTx(ctx, { amount: -amount, category: str(p.category, CATEGORY_MAX) || '其他', what, ...(party ? { party } : {}), parts: plan.parts })
+        ctx.emit('money_spent', { tx })
+        out.facts.push(spentText(data, tx))
       },
     },
     {
@@ -892,6 +928,8 @@ export const economyModule: GameModule<EconomyState> = {
         if (!acc.ok) return reject(acc.reason)
         const name = str(p.name, NAME_MAX)
         if (stateOf(ctx).expenses.some((e) => e.name === name)) return reject(`已經有「${name}」這筆固定支出`)
+        // 系統參數：只有系統送的才算（其他來源的忽略）；start 要是遊戲時間的整數（結構：不溢位）
+        if (cmd.source === 'system' && has(p.start) && !(typeof p.start === 'number' && isGameTime(p.start))) return reject('開始扣款的時間要是遊戲時間的整數')
         return { ok: true }
       },
       resolve(ctx, cmd, out) {
@@ -901,6 +939,9 @@ export const economyModule: GameModule<EconomyState> = {
         if (!acc.ok || !acc.value) throw new Error('沒有這個帳戶')
         const today = calendarDate(ctx.world.calendar, ctx.state.time)
         const dueDay = every === 'month' ? (has(p.dueDay) ? Number(p.dueDay) : (today.day ?? ((dayNumberOf(ctx.state.time) - 1) % 30) + 1)) : undefined
+        // 系統參數（locked、ref、start）：只有系統送的才存，其他來源的一律忽略（INV-70）
+        const sys = cmd.source === 'system'
+        const ref = sys ? str(p.ref, REF_MAX) : ''
         const expense: Expense = {
           id: `exp${ctx.state.nextSeq}`,
           name: str(p.name, NAME_MAX),
@@ -909,6 +950,9 @@ export const economyModule: GameModule<EconomyState> = {
           ...(dueDay !== undefined ? { dueDay } : {}),
           account: acc.value.id,
           ...(str(p.category, CATEGORY_MAX) ? { category: str(p.category, CATEGORY_MAX) } : {}),
+          ...(sys && p.locked === true ? { locked: true } : {}),
+          ...(ref ? { ref } : {}),
+          ...(sys && typeof p.start === 'number' && isGameTime(p.start) ? { start: p.start } : {}),
           since: ctx.state.time,
         }
         const e = ctx.emit('expense_added', { expense })
@@ -931,6 +975,22 @@ export const economyModule: GameModule<EconomyState> = {
         const expense = findExpense(ctx, cmd.params.expense)!
         const e = ctx.emit('expense_removed', { expense: structuredClone(expense) })
         if (e.summary) out.facts.push(e.summary)
+      },
+    },
+    {
+      type: 'end_expense',
+      tier: 2,
+      label: '停掉固定支出',
+      description: '系統停掉某件事（合約、租約）開的固定支出，包括鎖住的；只有系統用',
+      sources: ['system'],
+      params: { ref: '開這些固定支出的東西（合約 id 等）' },
+      validate: (ctx, cmd) => (str(cmd.params.ref) && stateOf(ctx).expenses.some((e) => e.ref === str(cmd.params.ref)) ? { ok: true } : reject('沒有這筆固定支出')),
+      resolve(ctx, cmd, out) {
+        const ref = str(cmd.params.ref)
+        for (const expense of stateOf(ctx).expenses.filter((e) => e.ref === ref)) {
+          const e = ctx.emit('expense_removed', { expense: structuredClone(expense) })
+          if (e.summary) out.facts.push(e.summary)
+        }
       },
     },
     {

@@ -22,6 +22,9 @@
 // 事件：container_created、item_created、item_used、item_moved、item_removed、item_given、item_restored、item_marked、
 //   item_mark_cleared、item_mark_expired（payload 見 events.ts）。
 // 指令：create_item（L3）、use_item、move_item、discard_item、give_item（L1）、mark_item、clear_item_mark（L2）。
+// 只限系統的指令（M5-support；INV-70；合約與住處用）：grant_item（目錄物品，任何組件都可以，記 ref）、revoke_item（依 ref 收回）、
+//   add_container、remove_container（裡面的物品搬到另一個容器）；事件 item_granted、container_removed。意圖解析、萃取、介面都不能送，
+//   所以敘事發不了門禁卡（INV-50 的 create_item 限制照舊）。
 
 import type { GameModule } from '../../../kernel'
 import { containerAccessible, componentsOf, itemAccessible, marksOf, resolveItem, stateOf } from './access'

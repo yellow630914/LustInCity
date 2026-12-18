@@ -2,8 +2,8 @@
 // 預設不寫世界觀名詞（INV-45）；具體的貨幣、檔次、金額都在世界包。
 
 import type { World } from '../../../kernel'
-import { dayStart, parseDayRef } from '../../../kernel'
-import { ACCOUNT_KINDS, EXPENSE_EVERY, type Account, type AccountKind, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type Tier } from './types'
+import { clipText, dayStart, parseDayRef } from '../../../kernel'
+import { ACCOUNT_KINDS, EXPENSE_EVERY, REF_MAX, type Account, type AccountKind, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type Tier } from './types'
 
 export const DEFAULT_DATA: EconomyData = {
   currency: { prefix: '', suffix: ' 元' },
@@ -116,6 +116,9 @@ function startAccounts(raw: unknown): Account[] {
   return out.length ? out : [{ ...DEFAULT_ACCOUNT }]
 }
 
+/** 開局固定支出的 ref：1–60 字的字串（超過的截短）；不是字串時沒有 */
+const refOf = (v: unknown): string => (typeof v === 'string' ? clipText(v.trim(), REF_MAX) : '')
+
 export function startOf(world: World, now: number): EconomyState {
   const raw = world.start?.modules?.economy
   const r = isObj(raw) ? raw : {}
@@ -137,6 +140,7 @@ export function startOf(world: World, now: number): EconomyState {
         account: e.account as string,
         ...(str(e.category) ? { category: str(e.category) } : {}),
         ...(e.locked === true ? { locked: true } : {}),
+        ...(refOf(e.ref) ? { ref: refOf(e.ref) } : {}),
         since: now,
       })
     }
@@ -230,6 +234,7 @@ export function dataProblems(world: World): string[] {
         if (!isEvery(e.every)) out.push(`開局的固定支出 ${id} 的週期要是 day、week、month 之一`)
         if (e.dueDay !== undefined && !isDueDay(e.dueDay)) out.push(`開局的固定支出 ${id} 的扣款日要是 1–31 或 -1（月底）`)
         if (typeof e.account !== 'string' || !known.has(e.account)) out.push(`開局的固定支出 ${id} 的帳戶不存在`)
+        if (e.ref !== undefined && !(typeof e.ref === 'string' && e.ref.trim())) out.push(`開局的固定支出 ${id} 的 ref 要是 1–${REF_MAX} 字的文字`)
       })
     }
     if (s.lifestyle !== undefined && !isObj(s.lifestyle)) out.push('開局的生活檔次（lifestyle）要是「類別 → 檔次 id」')

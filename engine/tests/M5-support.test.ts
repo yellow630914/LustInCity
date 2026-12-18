@@ -1,18 +1,17 @@
 // M5-support 的驗收測試（dev/work/M5-support.md；ADR 0042 §2、§9；INV-68、INV-70）。
 // economy 的 charge、end_expense、固定支出的系統參數；inventory 的 grant_item、revoke_item、add_container、remove_container；
 // hours 的員工例外（貢獻點 hoursPass）。用魔都迷途的世界包（開局：現金 300、微信 150、銀行卡 2650；目錄有 card_resident、card_hotel）。
-// 工單完成前會失敗（指令還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import { MINUTES_PER_DAY } from '../../src/kernel'
-import type { GameModule } from '../../src/kernel/types'
-import { economyModule } from '../../src/modules/common/economy'
-import { hoursModule } from '../../src/modules/common/hours'
-import { inventoryModule } from '../../src/modules/common/inventory'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import type { World } from '../../src/world/types'
-import { eachBranchReplays, testSession } from '../helpers'
+import { MINUTES_PER_DAY } from '../src/kernel'
+import type { GameModule } from '../src/kernel/types'
+import { economyModule } from '../src/modules/common/economy'
+import { hoursModule } from '../src/modules/common/hours'
+import { inventoryModule } from '../src/modules/common/inventory'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import type { World } from '../src/world/types'
+import { eachBranchReplays, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 let n = 0

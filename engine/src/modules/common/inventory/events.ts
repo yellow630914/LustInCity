@@ -42,6 +42,32 @@ export const inventoryEvents: Record<string, EventDef | ((state: GameState, e: G
     if (!st.containers.some((x) => x.id === c.id)) st.containers.push(structuredClone(c))
   },
 
+  /**
+   * { item }：系統給的物品（grant_item；目錄的任何組件都可以，包括門禁卡）；不能撤銷（玩家不能把系統發的東西當成 AI 的誤判撤掉）。
+   * item.ref 是來源（合約 id 等），revoke_item 用它收回
+   */
+  item_granted: {
+    reduce: (state, e) => void slice(state).items.push(structuredClone(itemOf(e.payload))),
+    summary: (e) => `拿到了${nameIn(e)}${times(itemOf(e.payload).quantity)}`,
+    icon: 'handbag',
+  },
+
+  /** { container, into, items }：系統拿掉容器（remove_container）：items（物品 id）全部改到 into，容器拿掉；沒有物品時沒有摘要 */
+  container_removed: {
+    reduce(state, e) {
+      const st = slice(state)
+      const ids = new Set((e.payload.items as string[]) ?? [])
+      for (const it of st.items) if (ids.has(it.id)) it.container = String(e.payload.into)
+      st.containers = st.containers.filter((c) => c.id !== (e.payload.container as Container).id)
+    },
+    summary(e, ctx) {
+      if (!((e.payload.items as string[]) ?? []).length) return null
+      const into = stateOf(ctx).containers.find((c) => c.id === String(e.payload.into))
+      return `${(e.payload.container as Container).name}的東西搬到了${into?.name ?? String(e.payload.into)}`
+    },
+    icon: 'arrowRight',
+  },
+
   /** { item } */
   item_created: {
     reduce: (state, e) => void slice(state).items.push(structuredClone(itemOf(e.payload))),
@@ -82,13 +108,13 @@ export const inventoryEvents: Record<string, EventDef | ((state: GameState, e: G
     canUndo: (ctx, e) => stateOf(ctx).items.some((i) => i.id === String(e.payload.id) && i.container === String(e.payload.to)),
   },
 
-  /** { id, quantity?, item, reason }：reason 'discarded'（丟掉）或 'undo'（撤銷新物品，不寫摘要）；省略 quantity = 全部 */
+  /** { id, quantity?, item, reason }：reason 'discarded'（丟掉）、'undo'（撤銷新物品，不寫摘要）或 'revoked'（系統收回，revoke_item；不能撤銷）；省略 quantity = 全部 */
   item_removed: {
     reduce: take,
-    summary: (e) => (e.payload.reason === 'undo' ? null : `丟掉了${nameIn(e)}${times(e.payload.quantity)}`),
+    summary: (e) => (e.payload.reason === 'undo' ? null : e.payload.reason === 'revoked' ? `交還了${nameIn(e)}${times(e.payload.quantity)}` : `丟掉了${nameIn(e)}${times(e.payload.quantity)}`),
     icon: 'trash',
     undo: restore,
-    canUndo: (_ctx, e) => e.payload.reason !== 'undo',
+    canUndo: (_ctx, e) => e.payload.reason !== 'undo' && e.payload.reason !== 'revoked',
   },
 
   /** { id, to, quantity?, item }：to 是人物 id；物品離開主角 */

@@ -79,6 +79,8 @@ export const livingPerDay = (st: EconomyState, data: EconomyData) => Math.round(
 /** 到期日的 0:00（時刻 T）這筆固定支出要不要扣 */
 export function isDue(cal: CalendarDef | undefined, e: Expense, T: GameTime): boolean {
   if (T <= e.since) return false
+  // 預付的固定支出：start 之前不扣（也不記逾期）
+  if (e.start !== undefined && e.start > T) return false
   if (e.every === 'day') return true
   if (e.every === 'week') return periodIndex(cal, T, 'week') > periodIndex(cal, T - 1, 'week')
   const dueDay = e.dueDay ?? -1
