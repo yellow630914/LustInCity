@@ -8,7 +8,8 @@
 //   玩家要去世界裡沒有的地方：合不合理由意圖解析在寫正文之前判斷（ADR 0011），合理的用 create_location
 //   照玩家的描述建立，再 move 過去。
 // - 寫正文之後（萃取）：正文寫出來就是結果（ADR 0007）。「時空」一段照正文記錄成 arrive：不檢查到不到得了，
-//   地點不存在就照正文新建（和當時所在的地點相連，路程用預設值；上層照時空段寫的 parentId，沒有寫是獨立的地點；04 章 §6.4）；
+//   地點不存在就照正文新建（上層照時空段寫的 parentId；沒有寫時掛在當時所在的地點底下，當時在城市層級（沒有上層）的地點時是獨立的地點。
+//   有上層時和上層相連、路程 1 分鐘，獨立的地點和當時所在的地點相連、路程用預設值；04 章 §6.4、ADR 0038「實作」第 11 點）；
 //   時間另外由 advance_time 記錄（不加移動時間）。
 //   萃取送來 move 時也改用 arrive 記錄。名單上沒有、寫法像 id 的（loc_n99）是寫錯的 id，不新建（BND-5）。
 // - 層級（places.ts；ADR 0038 §2）：parentId 表示在哪裡面（大樓 → 區 → 樓層 → 單位），查詢 ancestors、within、children。
@@ -22,14 +23,14 @@
 // 收集的貢獻點（名稱只出現在這個模組；dev/architecture.md §24）：placeNote（地圖的註記）、placeFeatures（地點開了的功能 id）。
 
 import type { Command, EntityKind, EntityRef, GameModule, LocationDef, ModuleContext, ValidationResult } from '../../../kernel'
-import { echo, GAME_TIME_MAX, isGameTime, looksLikeId } from '../../../kernel'
+import { echo, GAME_TIME_MAX, isGameTime, looksLikeId, spaceAfter } from '../../../kernel'
 import { mapNodes } from './map'
 import { aliasesOf, allPlaces, ancestors, children, learnedOf, nameOf, placeOf, placesOf, SPACE_ID, type SpaceState, within } from './places'
-import { DEFAULT_TRAVEL_MINUTES, directRoute, route, type Route, viasOf } from './route'
+import { DEFAULT_TRAVEL_MINUTES, directRoute, NESTED_TRAVEL_MINUTES, route, type Route, viasOf } from './route'
 import { addedTags, cleanTags, featureDataProblems, storedTags, tagsOf } from './tags'
 
 export { SPACE_ID, ancestors, children, within, type SpaceState } from './places'
-export { DEFAULT_TRAVEL_MINUTES, route, routesFrom, viasOf, type Route, type RouteLeg } from './route'
+export { DEFAULT_TRAVEL_MINUTES, NESTED_TRAVEL_MINUTES, route, routesFrom, viasOf, type Route, type RouteLeg } from './route'
 export { cleanTags, FEATURE_POINT, featureTagsOf, TAG_MAX_CHARS, TAGS_MAX, tagsOf } from './tags'
 export { mapNodes, NOTE_POINT } from './map'
 
@@ -145,7 +146,8 @@ function companions(ctx: ModuleContext, raw: unknown): { ids: string[]; dropped:
 function moveFact(ctx: ModuleContext, from: string, to: string, r: Route, company: readonly string[]): string {
   const vias = viasOf(r)
   const who = company.length ? `主角和${company.map((id) => personName(ctx, id)).join('、')}` : '主角'
-  return `${who}從${nameOf(ctx, from)}來到${nameOf(ctx, to)}（${vias.length ? `經${vias.join('、')}，` : ''}約 ${r.minutes} 分鐘）`
+  // 名稱以英數字結尾時（「…23F」）和「來到」之間空一格（M4 白箱）
+  return `${who}從${spaceAfter(nameOf(ctx, from))}來到${nameOf(ctx, to)}（${vias.length ? `經${vias.join('、')}，` : ''}約 ${r.minutes} 分鐘）`
 }
 
 /**
@@ -183,8 +185,11 @@ function addTags(ctx: ModuleContext, id: string, raw: unknown): void {
   if (tags.length) ctx.emit('location_tagged', { id, tags })
 }
 
-/** 照整理好的參數新建地點（id 用事件序號，整個存檔唯一）；回傳新地點的 id */
-function createPlace(ctx: ModuleContext, p: Record<string, unknown>): string {
+/**
+ * 照整理好的參數新建地點（id 用事件序號，整個存檔唯一）；回傳新地點的 id。
+ * 連接邊：link 有給時照它（萃取的到達），否則 p.minutes 有值時和建立時所在的地點相連（玩家說的路程；移動時兩個方向都算）
+ */
+function createPlace(ctx: ModuleContext, p: Record<string, unknown>, link?: { to: string; minutes: number }): string {
   const aliases = (p.aliases as string[] | undefined) ?? []
   const def: LocationDef = {
     id: `loc_n${ctx.state.nextSeq}`,
@@ -192,8 +197,7 @@ function createPlace(ctx: ModuleContext, p: Record<string, unknown>): string {
     ...(aliases.length ? { aliases: [...aliases] } : {}),
     description: String(p.description ?? ''),
     ...(p.parentId ? { parentId: String(p.parentId) } : {}),
-    // 玩家說的路程：和建立時所在的地點相連（移動時兩個方向都算）
-    ...(p.minutes ? { links: [{ to: ctx.state.locationId, minutes: Number(p.minutes) }] } : {}),
+    ...(link ? { links: [link] } : p.minutes ? { links: [{ to: ctx.state.locationId, minutes: Number(p.minutes) }] } : {}),
   }
   ctx.emit('location_created', { location: def })
   // 標籤存在模組狀態（遊戲中加的，可以撤銷），不寫進地點的定義
@@ -204,6 +208,16 @@ function createPlace(ctx: ModuleContext, p: Record<string, unknown>): string {
 /** 給既有的地點加上正文用過的叫法 */
 function addAliases(ctx: ModuleContext, id: string, aliases: unknown): void {
   for (const alias of ctx.entities.newAliases('location', id, aliases)) ctx.emit('location_alias_added', { id, alias })
+}
+
+/**
+ * 照正文新建的地點沒有寫上層時的預設上層（M4-WB-01 方向 A；使用者 2026-12-18「先這樣試試看」）：萃取當時所在的地點——
+ * 在 23F 建的儲藏室掛 23F、在 KTV 裡建的包廂掛 KTV，承接那裡的門禁與時段（04 §6.4）。當時所在的地點自己沒有上層
+ * （城市層級的地方，例：老小區）時不預設（獨立的地點）：那裡沒有門禁與時段要承接，正文多半是去了城裡別處
+ */
+function defaultParent(ctx: ModuleContext): string | undefined {
+  const here = ctx.state.locationId
+  return ancestors(ctx, here).length ? here : undefined
 }
 
 const clamped = (cmd: Command, params: Record<string, unknown>, reason: string): ValidationResult =>
@@ -266,7 +280,7 @@ export const spaceModule: GameModule<SpaceState> = {
         const alias = aliasOf(e.payload)
         if (alias && !list.includes(alias)) st.aliases = { ...(st.aliases ?? {}), [id]: [...list, alias] }
       },
-      summary: (e, ctx) => `${nameOf(ctx, String(e.payload.id))}又叫「${aliasOf(e.payload)}」`,
+      summary: (e, ctx) => `${spaceAfter(nameOf(ctx, String(e.payload.id)))}又叫「${aliasOf(e.payload)}」`,
       icon: 'link',
       undo: (ctx, e) => void ctx.emit('location_alias_removed', { id: e.payload.id, alias: aliasOf(e.payload) }),
       canUndo: (ctx, e) => learnedOf(ctx, String(e.payload.id)).includes(aliasOf(e.payload)),
@@ -347,7 +361,7 @@ export const spaceModule: GameModule<SpaceState> = {
         description: '一句簡短的描述',
         aliases: '其他叫法（清單，可省略）',
         minutes: PLACE_MINUTES_HINT,
-        parentId: '在哪個地點裡面（例：某一層樓、某棟建築；省略：獨立的地點）',
+        parentId: '在哪個地點裡面（例：某一層樓、某棟建築；目前所在的地點裡的房間、店面、角落寫目前地點的 id；省略：獨立的地點）',
         tags: TAGS_HINT,
       },
       unlisted: ['extraction'],
@@ -373,12 +387,12 @@ export const spaceModule: GameModule<SpaceState> = {
       // 萃取的時空同步（ADR 0007）：正文結束時主角在哪裡。不檢查到不到得了；地點不存在就照正文新建。
       // 已經有的地點，正文的新叫法記成別名（ADR 0009）；tags 是這個地點的標籤（ADR 0038 §3）。
       // parentId：新地點在哪個地點裡面（萃取的時空段寫的；04 §3.2、§6.4：掛在哪一層就承接那一層的門禁、時段）。
-      // 不認得的上層去掉（和 create_location 一樣）；沒有寫就是獨立的地點（M4-WB-01）
+      // 不認得的上層去掉（和 create_location 一樣）；沒有寫（或被去掉）時掛在萃取當時所在的地點底下（defaultParent；M4-WB-01）
       type: 'arrive',
       tier: 3,
       label: '地點',
       description: '正文結束時主角所在的地點（照正文記錄）',
-      params: { to: '地點 id 或名稱', description: '新地點的一句描述', aliases: '其他叫法（清單）', tags: TAGS_HINT, parentId: '新地點在哪個地點裡面（地點 id；省略：獨立的地點）' },
+      params: { to: '地點 id 或名稱', description: '新地點的一句描述', aliases: '其他叫法（清單）', tags: TAGS_HINT, parentId: '新地點在哪個地點裡面（地點 id；省略：主角當時所在的地點）' },
       sources: ['extraction'],
       unlisted: true,
       // 照正文同步：場景模式的指令清單不限制它（P-1、ADR 0014）
@@ -395,10 +409,15 @@ export const spaceModule: GameModule<SpaceState> = {
         // 這裡擋從指令送來的（萃取的 move / arrive）。不回顯原文（INV-21：不出現程式用的英文）
         if (looksLikeId(to)) return { ok: false, severity: 'reject', reason: '名單上沒有這個地點' }
         // 照正文新建：結構檢查（名稱、描述、別名、標籤、上層）；別名和既有的地點相同就是那個地點。
-        // 路程不收（resolve 用預設值）；上層保留（M4-WB-01：丟掉時新地點變成「區域外、只和那一層相連」，從它出發都要再進入那一層的門禁）
+        // 路程不收（resolve 決定）；上層保留（M4-WB-01：丟掉時新地點變成「區域外、只和那一層相連」，從它出發都要再進入那一層的門禁），
+        // 沒有寫時用預設的上層（萃取當時所在的地點）
         const r = checkNewPlace(ctx, { name: to, description: cmd.params.description, aliases: cmd.params.aliases, tags: cmd.params.tags, parentId: cmd.params.parentId })
         if (!r.ok) return { ok: false, severity: 'reject', reason: r.reason }
         const { minutes: _m, ...params } = r.params
+        if (!params.to && !params.parentId) {
+          const parent = defaultParent(ctx)
+          if (parent) params.parentId = parent
+        }
         return clamped(cmd, params, '整理地點')
       },
       resolve(ctx, cmd) {
@@ -409,8 +428,9 @@ export const spaceModule: GameModule<SpaceState> = {
           addAliases(ctx, to, p.aliases)
           addTags(ctx, to, p.tags)
         }
-        // 照正文新建的地點和萃取當時所在的地點相連（04 章 §6.4 的連接邊；P-8），路程用預設值；上層照萃取寫的（validate 整理過）
-        else to = createPlace(ctx, { ...p, minutes: DEFAULT_TRAVEL_MINUTES })
+        // 照正文新建（04 章 §6.4 的連接邊；P-8）：有上層時和上層相連、路程 1 分鐘（和世界包裡單位與樓層的連結一樣；
+        // 上層不是當時所在的地點時也不會只能經過別一區走出來）；獨立的地點和萃取當時所在的地點相連，路程用預設值。上層 validate 整理過
+        else to = createPlace(ctx, p, p.parentId ? { to: String(p.parentId), minutes: NESTED_TRAVEL_MINUTES } : { to: ctx.state.locationId, minutes: DEFAULT_TRAVEL_MINUTES })
         const from = ctx.state.locationId
         if (to !== from) ctx.emit('moved', { from, to })
       },

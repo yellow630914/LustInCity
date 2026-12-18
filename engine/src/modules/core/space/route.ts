@@ -9,6 +9,8 @@ import { allPlaces, placeOf } from './places'
 
 /** 沒有路的兩地之間，移動預設花的分鐘數 */
 export const DEFAULT_TRAVEL_MINUTES = 15
+/** 照正文新建、有上層的地點和上層之間的路程（分鐘；和世界包裡單位與樓層的連結一樣；ADR 0038「實作」第 11 點） */
+export const NESTED_TRAVEL_MINUTES = 1
 
 /** 路上的一段（moved 事件的 legs 是完整的複本，重播不重算） */
 export interface RouteLeg {

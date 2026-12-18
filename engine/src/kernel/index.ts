@@ -5,7 +5,7 @@ export { Kernel, KernelError, RollError, SceneError, emptyResolution, ALWAYS_COM
 export type { Scope, Cause } from './kernel'
 export { ALIAS_MIN, byRank, tidyAliases } from './entities'
 export { cleanName, foldText, looksLikeId, mentions, nameKey, sameName, spellingIn } from '../world/names'
-export { clipText, echo, ECHO_MAX, REASON_MAX } from '../core/text'
+export { clipText, echo, ECHO_MAX, REASON_MAX, spaceAfter } from '../core/text'
 export type { GameState, NpcFact, NpcState, Protagonist } from '../core/state'
 export { migrateNpc } from '../core/state'
 export type {

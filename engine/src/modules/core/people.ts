@@ -17,7 +17,7 @@
 //   不是字串或空白的值略過；依模組順序，一個貢獻一行。之後 social 可以加「她知道你的什麼」。
 
 import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState } from '../../kernel'
-import { formatDay, migrateNpc, sameName } from '../../kernel'
+import { formatDay, migrateNpc, sameName, spaceAfter } from '../../kernel'
 
 export const PEOPLE_ID = 'core.people'
 /** 主角在人物名單上的 id（萃取用它回報主角的其他稱呼） */
@@ -209,7 +209,7 @@ export const peopleModule: GameModule = {
         const alias = aliasOf(e.payload)
         if (npc && alias && !(npc.aliases ?? []).includes(alias)) npc.aliases = [...(npc.aliases ?? []), alias]
       },
-      summary: (e, ctx) => `${nameOf(ctx, String(e.payload.npcId))}又叫「${aliasOf(e.payload)}」`,
+      summary: (e, ctx) => `${spaceAfter(nameOf(ctx, String(e.payload.npcId)))}又叫「${aliasOf(e.payload)}」`,
       icon: 'link',
       undo: (ctx, e) => void ctx.emit('npc_alias_removed', { npcId: e.payload.npcId, alias: aliasOf(e.payload) }),
       canUndo: (ctx, e) => !!ctx.state.npcs[String(e.payload.npcId)]?.aliases?.includes(aliasOf(e.payload)),
@@ -225,7 +225,7 @@ export const peopleModule: GameModule = {
         const pc = state.protagonist
         if (alias && !(pc.aliases ?? []).includes(alias)) pc.aliases = [...(pc.aliases ?? []), alias]
       },
-      summary: (e, ctx) => `${ctx.state.protagonist.name}又叫「${aliasOf(e.payload)}」`,
+      summary: (e, ctx) => `${spaceAfter(ctx.state.protagonist.name)}又叫「${aliasOf(e.payload)}」`,
       icon: 'link',
       undo: (ctx, e) => void ctx.emit('pc_alias_removed', { alias: aliasOf(e.payload) }),
       canUndo: (ctx, e) => !!ctx.state.protagonist.aliases?.includes(aliasOf(e.payload)),

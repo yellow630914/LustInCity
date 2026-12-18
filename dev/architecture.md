@@ -756,7 +756,7 @@ M4 的題材模組（`access`、`hours`、`encounters`）與地圖介面要用�
 
 | 東西 | 說明 |
 |---|---|
-| `LocationDef.parentId`、`LocationDef.level?` | `parentId`：在哪裡面（大樓 → 區 → 樓層 → 單位）。`level`：樓層數（整數），**只來自世界包**；`create_location` 與萃取的 `arrive`（時空段的 `parentId`，M4-WB-01）收 `parentId`、不收 `level`（敘事不能建立樓層，INV-55）；不認得的上層去掉、地點照建；沒有寫就是獨立的地點（不預設掛在目前地點）。`sanitizeWorldPack`：`level` 不是整數丟掉；`parentId` 指到這個包沒有的地點回報（不丟，可能在別的包）；形成環時回報並丟掉環上第一個被檢查到的地點的 `parentId` |
+| `LocationDef.parentId`、`LocationDef.level?` | `parentId`：在哪裡面（大樓 → 區 → 樓層 → 單位）。`level`：樓層數（整數），**只來自世界包**；`create_location` 與萃取的 `arrive`（時空段的 `parentId`，M4-WB-01）收 `parentId`、不收 `level`（敘事不能建立樓層，INV-55）；不認得的上層去掉、地點照建；`create_location` 沒有寫就是獨立的地點，萃取的 `arrive` 沒有寫（或寫的不認得）時掛在萃取當時所在的地點底下（那個地點沒有上層、在城市層級時是獨立的地點）；照正文新建、有上層的地點和上層相連 1 分鐘（`NESTED_TRAVEL_MINUTES`），獨立的和當時所在的地點相連 15 分鐘（ADR 0038「實作」第 11 點）。`sanitizeWorldPack`：`level` 不是整數丟掉；`parentId` 指到這個包沒有的地點回報（不丟，可能在別的包）；形成環時回報並丟掉環上第一個被檢查到的地點的 `parentId` |
 | 查詢 `core.space.ancestors(id)` | 由近到遠的上層 id；不認得 → `[]`；有環也會停 |
 | 查詢 `core.space.within(id, area)` | `id` 是 `area` 或在 `area` 裡面；不認得的 id → `false`。題材模組沿層級繼承（門禁的區域）用它 |
 | 查詢 `core.space.children(id)` | 直接在裡面的地點 id（世界包的順序，再接敘事建立的） |

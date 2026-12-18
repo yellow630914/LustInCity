@@ -1,11 +1,13 @@
 // M4-core 的補充測試（ADR 0038）：驗收測試（tests/M4-core.test.ts）沒有涵蓋的邊界——世界包的清理（via、level、分鐘、上層的環）、
 // Kernel.preview 與 Kernel.mapNodes 的退路、placeNote 形狀不對時略過、標籤的安全網與合併、同行的人、安靜的一輪的細節、舊存檔。
 // M4 收尾修正：安靜的一輪遇到劇情鉤子（審查必修-2）、萃取新建的地點保留上層（M4-WB-01）。
+// M4 白箱後：萃取沒寫上層時預設掛在當時所在的地點底下、有上層的新地點和上層相連 1 分鐘（另見 tests/M4-whitebox-core.test.ts）。
 
 import { describe, expect, it } from 'vitest'
 import { Kernel } from '../src/kernel/kernel'
 import type { GameModule } from '../src/kernel/types'
 import { CORE_MODULES, TAG_MAX_CHARS, TAGS_MAX } from '../src/modules/core'
+import { DEFAULT_TRAVEL_MINUTES, NESTED_TRAVEL_MINUTES } from '../src/modules/core/space'
 import { undoChange } from '../src/pipeline/changes'
 import { QUIET_MARK } from '../src/pipeline/context'
 import { mapView, runTravel } from '../src/pipeline/map'
@@ -345,11 +347,11 @@ describe('萃取照正文新建的地點保留上層（M4-WB-01；04 §3.2、§6
     return places.at(-1)!
   }
 
-  it('時空段寫 parentId（id 或名稱）：新地點掛在那裡，地圖畫在它底下、承接它的上層；和當時所在的地點相連（預設路程）', async () => {
+  it('時空段寫 parentId（id 或名稱）：新地點掛在那裡，地圖畫在它底下、承接它的上層；和上層相連（1 分鐘，不是當時所在的地點）', async () => {
     const { s, play } = scenes({ location: '乙地後面的小倉庫', parentId: 't_b', tags: ['倉庫'] }, { location: '乙地樓上的閣樓', parentId: '測試乙地' })
     await play([])
     const a = made(s)
-    expect(a).toMatchObject({ name: '乙地後面的小倉庫', parentId: 't_b', links: [{ to: 't_a', minutes: 15 }] })
+    expect(a).toMatchObject({ name: '乙地後面的小倉庫', parentId: 't_b', links: [{ to: 't_b', minutes: NESTED_TRAVEL_MINUTES }] })
     expect(s.state.locationId).toBe(a.id)
     expect(q(s, 'core.space.ancestors', a.id)).toEqual(['t_b'])
     expect(q<string[]>(s, 'core.space.children', 't_b')).toContain(a.id)
@@ -362,11 +364,12 @@ describe('萃取照正文新建的地點保留上層（M4-WB-01；04 §3.2、§6
     expect(q<LocationDef[]>(loaded, 'core.space.places')!.map((l) => l.parentId)).toEqual(['t_b', 't_b'])
   })
 
-  it('沒有寫 parentId：獨立的地點（不預設掛在目前地點）；不認得的上層去掉、地點照建；名單上已經有的地點不看 parentId', async () => {
+  it('沒有寫 parentId、當時所在的地點在城市層級（沒有上層）：獨立的地點，和當時所在的地點相連（預設路程）；不認得的上層去掉、地點照建；名單上已經有的地點不看 parentId', async () => {
     const { s, play } = scenes({ location: '河邊的小亭子' }, { location: '不知道在哪的密室', parentId: '不存在的地方' }, { location: 't_b', parentId: 't_a' })
     await play([])
     expect(made(s).name).toBe('河邊的小亭子')
     expect(made(s).parentId).toBeUndefined()
+    expect(made(s).links).toEqual([{ to: 't_a', minutes: DEFAULT_TRAVEL_MINUTES }])
     const r = await play([])
     expect(made(s)).toMatchObject({ name: '不知道在哪的密室' })
     expect(made(s).parentId).toBeUndefined()
@@ -382,10 +385,11 @@ describe('萃取照正文新建的地點保留上層（M4-WB-01；04 §3.2、§6
     expect(JSON.stringify(fake.calls.find((c) => c.task === 'extraction'))).toContain('parentId')
   })
 
-  it('魔都迷途：在 23F 照正文新建的房間掛在 23F，地圖回得了 23F 與大堂（沒有被居住層的門禁困住）', async () => {
+  it('魔都迷途：在 23F 照正文新建的房間（沒有寫 parentId）掛在 23F，地圖回得了 23F 與大堂（沒有被居住層的門禁困住）', async () => {
+    // 萃取沒寫上層：預設掛在當時所在的地點（M4 白箱後；以前要寫 parentId 才不會被困住）
     const q2 = [
       { narrativeLine: '被帶上 23F', scene: { location: 'fsic_23f' } },
-      { narrativeLine: '進了 23F 的儲藏室', scene: { location: '23F 走廊盡頭的儲藏室', parentId: 'fsic_23f', tags: ['儲藏室'] } },
+      { narrativeLine: '進了 23F 的儲藏室', scene: { location: '23F 走廊盡頭的儲藏室', tags: ['儲藏室'] } },
     ].map((x) => JSON.stringify(x))
     const { session: s } = testSession({ intent: '{"commands":[]}', narration: '（正文）', extraction: () => q2.shift() ?? '{}' }, lustincity.modules)
     await runTurn(s, '跟著室友上樓')
@@ -394,6 +398,7 @@ describe('萃取照正文新建的地點保留上層（M4-WB-01；04 §3.2、§6
     const room = made(s)
     expect(s.state.locationId).toBe(room.id)
     expect(room.parentId).toBe('fsic_23f')
+    expect(room.links).toEqual([{ to: 'fsic_23f', minutes: NESTED_TRAVEL_MINUTES }])
     const nodes = mapView(s)
     expect(nodes.find((n) => n.id === 'fsic_23f')!.disabled).toBeNull()
     expect(nodes.find((n) => n.id === 'fsic_1f')!.disabled).toBeNull()
