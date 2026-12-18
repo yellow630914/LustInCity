@@ -1,5 +1,7 @@
 // 測試用的模組（測試基礎建設，dev/test-harness.md）：用到 kernel 每一個掛點的最小模組。
 // engine 的測試與 ui 的 e2e 測試模式共用；不在任何 WorldDefinition 裡，正式遊戲不會載入。
+// 名稱不得和正式模組的指令、事件相同（e2e 的測試模式同時載世界模組與測試模組，名稱全域唯一，重複時 kernel 丟錯）；
+// 撞到正式模組要用的名稱時改成 test_ 開頭（ADR 0041 §3：test_sign_contract、test_contract_signed、test_contract_declined）。
 // 寫新模組時可以照抄：事件定義（摘要、圖示、撤銷）、L1 / L2 指令、驗證與值域的夾值、主角的重大決定（confirm）與拒絕的後果、
 // 判定類的行動（judged：擲骰，萃取不能用）、亂數（擲骰的結果寫進事件 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢、
 // 地點動作的按鈕（actions，ADR 0013）、記憶掛點與事件的重要度下限（memory、EventDef.importance，ADR 0010）。
@@ -50,14 +52,14 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
       icon: 'heart',
       undo: (ctx, e) => void ctx.emit('energy_changed', { delta: -Number(e.payload.delta) }),
     },
-    contract_signed: {
+    test_contract_signed: {
       reduce: (state) => void (slice(state).signed = true),
       summary: () => '簽下測試合約',
       icon: 'scroll',
       // 涉及合約的紀要重要度至少 4（02 章 §2.2.1）：萃取給得再低，這一輪的紀要也是 4
       importance: 4,
     },
-    contract_declined: {
+    test_contract_declined: {
       reduce: (state) => void (slice(state).declined += 1),
       summary: () => '對方記下你拒絕了',
       icon: 'frown',
@@ -146,7 +148,7 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
       },
     },
     {
-      type: 'sign_contract',
+      type: 'test_sign_contract',
       tier: 1,
       label: '簽約',
       description: '簽下測試合約',
@@ -155,11 +157,11 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
       // 主角的重大決定（ADR 0008）：玩家自己說要簽就直接簽；話有歧義時用這張確認卡問；萃取寫到的不記錄
       confirm: () => ({ title: '簽署：測試合約', summary: '簽了就不能反悔', consequences: ['每天要上工'] }),
       declined(ctx, _cmd, out) {
-        ctx.emit('contract_declined')
+        ctx.emit('test_contract_declined')
         out.facts.push('對方臉色沉了下來')
       },
       resolve(ctx, _cmd, out) {
-        ctx.emit('contract_signed')
+        ctx.emit('test_contract_signed')
         out.facts.push('簽了約')
       },
     },
@@ -231,7 +233,7 @@ const shiftOf = (p: Record<string, unknown>) => p.shift as Shift
 /**
  * 測試用的排班模組：聽別的模組的事件（不 import 它們），用後續指令排進行事曆，再聽行事曆的結束判定有沒有到。
  * 要讓正文與記憶知道的判定結果，訂閱自己寫 out.facts（和事件摘要同一句）；單是事件摘要只進本輪變化面板（P-14）。
- * - 合約簽下（test.energy 的 contract_signed）→ 自己記一筆班（shift_planned）→ 後續指令 add_calendar_entry（ref 是班的鍵）
+ * - 合約簽下（test.energy 的 test_contract_signed）→ 自己記一筆班（shift_planned）→ 後續指令 add_calendar_entry（ref 是班的鍵）
  * - 行事曆項目結束（core.calendar 的 calendar_entry_ended，owner 是自己）→ 查上一次上班的時間（test.energy.lastWork）→ 有到／缺席
  * 不在 FIXTURE_MODULES 裡（介面的測試模式不載入）。
  */
@@ -260,7 +262,7 @@ export const scheduleFixture: GameModule<ScheduleFixtureState> = {
   subscribe: [
     {
       id: 'schedule.on_signed',
-      events: ['contract_signed'],
+      events: ['test_contract_signed'],
       run(ctx, _e, out) {
         const start = dayStart(dayNumberOf(ctx.state.time) + 1) + FIRST_SHIFT.hour * 60
         const shift: Shift = { ref: FIRST_SHIFT.ref, title: FIRST_SHIFT.title, start, status: 'scheduled' }

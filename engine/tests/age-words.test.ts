@@ -87,7 +87,7 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
       {
         intent: inSequence(
           // 第 1 輪：含糊的重大決定（確認請求）、被 checkAge 擋下的指令、不認得的指令
-          JSON.stringify({ commands: [{ type: 'sign_contract', ask: true }, { type: 'meet', params: { age: 16 } }, { type: 'fly' }] }),
+          JSON.stringify({ commands: [{ type: 'test_sign_contract', ask: true }, { type: 'meet', params: { age: 16 } }, { type: 'fly' }] }),
           // 第 2 輪：進入約會（場景模式）
           JSON.stringify({ commands: [{ type: 'start_date', params: { with: 'roommate_zhou' } }] }),
           // 第 3 輪：約會中的行動、場景限制下被拒絕的行動
@@ -103,7 +103,7 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
               { new: true, name: '小麥', description: '新來的鄰居', role: 'mentioned' },
             ],
             facts: ['走廊的燈壞了'],
-            commands: [{ type: 'try_luck' }, { type: 'sign_contract' }],
+            commands: [{ type: 'try_luck' }, { type: 'test_sign_contract' }],
             majorDecisions: ['主角答應了搬去對方家'],
           }),
           '{}',

@@ -565,7 +565,7 @@ describe('C 對抗性的 AI 回應', () => {
 
   it('萃取：判定類的行動（擲骰）、回答確認、重大決定、結束場景 → 不記錄；等待照正文記成時間', async () => {
     const { s, r } = await turn({
-      extraction: j({ commands: [{ type: 'try_luck', params: {} }, { type: 'answer', params: { requestId: 'x', answer: 'confirm' } }, { type: 'sign_contract', params: {} }, { type: 'end_scene', params: {} }, { type: 'wait', params: { minutes: 3000 } }] }),
+      extraction: j({ commands: [{ type: 'try_luck', params: {} }, { type: 'answer', params: { requestId: 'x', answer: 'confirm' } }, { type: 'test_sign_contract', params: {} }, { type: 'end_scene', params: {} }, { type: 'wait', params: { minutes: 3000 } }] }),
     })
     const fix = s.state.modules[ENERGY_FIXTURE_ID] as EnergyFixtureState
     expect(fix.signed).toBe(false)
@@ -648,7 +648,7 @@ describe('C 對抗性的 AI 回應', () => {
 /** 對抗性的參數值（數字、字串、空、極大、型別錯） */
 const WEIRD: unknown[] = [0, 1, -1, 5, 17, 18, 30, 31, 719, 720, 721, 1e6, -1e6, 0.4, 0.5, '', ' ', '30', 'abc', '十七', null, undefined, true, [], {}, '08:00', '23:59', '24:00', '25:00', '明天', '第 3 天']
 const SOURCES: Command['source'][] = ['ui', 'intent', 'extraction', 'system', 'director']
-const TYPES = ['wait', 'advance_time', 'move', 'arrive', 'create_location', 'create_npc', 'add_calendar_entry', 'cancel_calendar_entry', 'modify_energy', 'rest', 'work', 'try_luck', 'sign_contract', 'answer', 'end_scene', 'teleport']
+const TYPES = ['wait', 'advance_time', 'move', 'arrive', 'create_location', 'create_npc', 'add_calendar_entry', 'cancel_calendar_entry', 'modify_energy', 'rest', 'work', 'try_luck', 'test_sign_contract', 'answer', 'end_scene', 'teleport']
 const KEYS = ['minutes', 'time', 'day', 'until', 'since', 'to', 'name', 'age', 'title', 'delta', 'description', 'remind', 'start', 'requestId', 'answer']
 
 function randomCommand(rnd: () => number, i: number): Command {
@@ -714,7 +714,7 @@ describe('D 性質測試', () => {
         }
         // INV-7：重大決定只在玩家說得明確時執行（介面、意圖解析不帶 ask）
         const signed = (s.state.modules[ENERGY_FIXTURE_ID] as EnergyFixtureState).signed
-        if (!prevSigned && signed) expect(c.type === 'sign_contract' && (c.source === 'ui' || (c.source === 'intent' && !c.ask)), `${c.source} ${String(c.ask)}`).toBe(true)
+        if (!prevSigned && signed) expect(c.type === 'test_sign_contract' && (c.source === 'ui' || (c.source === 'intent' && !c.ask)), `${c.source} ${String(c.ask)}`).toBe(true)
         // 萃取的指令不擲骰
         if (c.source === 'extraction') expect(added.some((e) => e.type === 'luck_rolled')).toBe(false)
         // INV-19：行事曆項目開始時間不早於加入時的遊戲時間
@@ -730,7 +730,7 @@ describe('D 性質測試', () => {
       '{"commands":[{"type":"wait","params":{"minutes":30}}',
       j({ commands: [{ type: 'wait', params: { minutes: 100000 } }] }),
       j({ commands: [{ type: 'try_luck', params: {} }] }),
-      j({ commands: [{ type: 'sign_contract', params: {}, ask: true }] }),
+      j({ commands: [{ type: 'test_sign_contract', params: {}, ask: true }] }),
       j({ commands: [{ type: 'advance_time', params: { minutes: 6000 } }, { type: 'teleport' }] }),
       j({ commands: [{ type: 'move', params: { to: 'fsic_1f' } }] }),
       j({ commands: [{ type: 'create_npc', params: { name: '路過的學姊', age: 16 } }] }),
@@ -744,7 +744,7 @@ describe('D 性質測試', () => {
       j({ scene: { time: '00:00' } }),
       j({ scene: { time: '25:00' } }),
       j({ characters: [{ new: true, name: '阿甲', age: 12, role: 'present' }, { id: 'npc_zzz' }] }),
-      j({ commands: [{ type: 'modify_energy', params: { delta: -99 } }, { type: 'try_luck' }, { type: 'sign_contract' }] }),
+      j({ commands: [{ type: 'modify_energy', params: { delta: -99 } }, { type: 'try_luck' }, { type: 'test_sign_contract' }] }),
       j({ narrativeLine: '句'.repeat(200), facts: ['事'.repeat(100)] }),
       j({ commands: [{ type: 'add_calendar_entry', params: { title: '和阿甲見面', day: '明天', time: '20:00', minutes: 1e9, remind: -5 } }] }),
     ]

@@ -935,7 +935,7 @@ export class Kernel {
         const label = typeof def.label === 'function' ? def.label(ctx) : def.label
         const hint = typeof def.hint === 'function' ? def.hint(ctx) : def.hint
         const disabled = def.blocked ? def.blocked(ctx) : this.preview(ctx, { type: def.command, params }, 'ui')
-        out.push({ id: def.id, module, label, ...(hint ? { hint } : {}), ...(def.icon ? { icon: def.icon } : {}), command: { type: def.command, params }, ...(disabled ? { disabled } : {}) })
+        out.push({ id: def.id, module, label, ...(hint ? { hint } : {}), ...(def.icon ? { icon: def.icon } : {}), command: { type: def.command, params }, ...(disabled ? { disabled } : {}), ...(def.quiet === true ? { quiet: true as const } : {}) })
       }
       return out
     })

@@ -109,20 +109,20 @@ describe('Kernel：指令匯流排', () => {
       const r = resolveCommands(session, [c], { ambient: false })
       return { session, r, signed: (session.state.modules['test.energy'] as { signed: boolean }).signed, types: session.state.events.map((e) => e.type) }
     }
-    expect(run(cmd('sign_contract', {}, 'ui')).signed).toBe(true)
-    expect(run(cmd('sign_contract', {}, 'intent')).signed).toBe(true)
-    const asked = run({ ...cmd('sign_contract', {}, 'intent'), ask: true })
+    expect(run(cmd('test_sign_contract', {}, 'ui')).signed).toBe(true)
+    expect(run(cmd('test_sign_contract', {}, 'intent')).signed).toBe(true)
+    const asked = run({ ...cmd('test_sign_contract', {}, 'intent'), ask: true })
     expect(asked.signed).toBe(false)
     expect(asked.r.pending[0]?.title).toBe('簽署：測試合約')
     expect(asked.session.state.pending).toHaveLength(1)
     // ask 只對重大決定有作用
     expect(run({ ...cmd('rest', {}, 'intent'), ask: true }).r.facts).toEqual(['休息了一小時'])
-    const ex = run(cmd('sign_contract', {}, 'extraction'))
+    const ex = run(cmd('test_sign_contract', {}, 'extraction'))
     expect(ex.signed).toBe(false)
     expect(ex.types).toContain('decision_unrecorded')
     expect(ex.session.state.pending).toEqual([])
     for (const source of ['system', 'director'] as const) {
-      const sys = run(cmd('sign_contract', {}, source))
+      const sys = run(cmd('test_sign_contract', {}, source))
       expect(sys.signed).toBe(false)
       expect(sys.r.rejected).toEqual(['簽署：測試合約：主角的重大決定要等玩家開口'])
     }

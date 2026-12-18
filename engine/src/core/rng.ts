@@ -48,6 +48,26 @@ export function rngUnit(seed: number, seq: number, n: number): number {
   return h / TWO_32
 }
 
+/** 穩定雜湊的鹽：讓 stableUnit 和 rngUnit、seedFromText 的值錯開 */
+const STABLE_SALT = 0x5bd1e995
+
+/**
+ * 同一個存檔裡固定、和 key 有關的 [0, 1) 值（ADR 0041 §2、INV-67）。不是擲骰：不消耗序號，唯讀階段（查詢、貢獻、prompt、initState）也能用。
+ * 用途：組織文化的偏移、工資在範圍內的落點、條款幾天後發作——「這一局固定、兩個不同」的性質。
+ * 不得用在「這一次會不會發生」（那是擲骰：ModuleContext.rng，ADR 0005）。
+ *
+ * 純函數：同樣的 (seed, key) 永遠同樣的值。種子先混合（fmix32）成 FNV-1a 的起點，再照 UTF-16 code unit 雜湊 key，最後 fmix32 收尾。
+ * FNV-1a 的每一步與 fmix32 都是 32 位元上的一對一函數，所以同一個 key、不同的種子一定不同；同一個種子、不同的 key 只有雜湊碰撞時相同。
+ */
+export function stableUnit(seed: number, key: string): number {
+  let h = (0x811c9dc5 ^ fmix32(((seed >>> 0) ^ STABLE_SALT) >>> 0)) >>> 0
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i)
+    h = Math.imul(h, 0x01000193)
+  }
+  return fmix32(h >>> 0) / TWO_32
+}
+
 /** 用一個 [0, 1) 的來源組出 Rng 的各種方法 */
 export function makeRng(next: () => number): Rng {
   const int = (min: number, max: number) => {

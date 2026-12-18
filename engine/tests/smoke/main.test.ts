@@ -71,7 +71,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
     it(`${def.name}（${def.id}）：玩家確認、撤銷、重生成正文與重新判定`, async () => {
       const { world } = loadWorld(def.packs)
       const fake = createFakeProvider({
-        intent: inSequence('{"commands":[{"type":"sign_contract","params":{},"ask":true}]}', '{"commands":[]}'),
+        intent: inSequence('{"commands":[{"type":"test_sign_contract","params":{},"ask":true}]}', '{"commands":[]}'),
         narration: inSequence('第一版正文。'.repeat(10), '第二版正文。'.repeat(10), '第三版正文。'.repeat(10)),
         extraction: '{"narrativeLine":"一輪過去","characters":[],"facts":["測試事實"],"commands":[{"type":"modify_energy","params":{"delta":-10}}]}',
       }, 'anthropic')
@@ -145,7 +145,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
     it(`${def.name}（${def.id}）：萃取照正文記錄地點與時間、重大決定只聽玩家的`, async () => {
       const { world } = loadWorld(def.packs)
       const fake = createFakeProvider({
-        intent: inSequence('{"commands":[]}', '{"commands":[{"type":"sign_contract","params":{}}]}'),
+        intent: inSequence('{"commands":[]}', '{"commands":[{"type":"test_sign_contract","params":{}}]}'),
         narration: '雨一直下，你沿著河走了很久。'.repeat(6),
         extraction: inSequence(
           JSON.stringify({ narrativeLine: '走到河邊', scene: { location: '河邊的舊倉庫', description: '鐵門半掩的倉庫', minutes: 1000 }, majorDecisions: ['主角答應替對方送貨'] }),
@@ -225,7 +225,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       const energy = () => (s.state.modules[ENERGY_FIXTURE_ID] as EnergyFixtureState).energy
       const intents = () => fake.calls.filter((c) => c.task === 'intent').length
       // 18. 事件訂閱：簽約 → 排班模組（不 import 合約的模組）用後續指令排進行事曆
-      const r1 = await runTurn(s, '', { commands: [{ type: 'sign_contract' }] })
+      const r1 = await runTurn(s, '', { commands: [{ type: 'test_sign_contract' }] })
       expect(r1.changes.map((c) => c.text)).toEqual(expect.arrayContaining(['簽下測試合約', '排班：第一次上工']))
       expect((s.state.modules[CALENDAR_ID] as CalendarState).entries).toEqual([expect.objectContaining({ title: '第一次上工', owner: SCHEDULE_FIXTURE_ID })])
       // 19. 地點動作的按鈕：送 L1 指令、不經意圖解析，照樣扣精力

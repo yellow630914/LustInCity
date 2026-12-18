@@ -347,9 +347,9 @@ describe('M2-retrieval：紀要的重要度', () => {
     expect(session.state.records.map((r) => any(r).importance)).toEqual([4, 2, 2, 5, 1])
   })
 
-  it('事件的下限：模組在事件上寫 importance，紀要至少是那個值（energyFixture 的 contract_signed 是 4）', async () => {
-    const { session } = testSession({ intent: '{"commands":[{"type":"sign_contract","params":{}}]}', narration: '你簽了。', extraction: '{"narrativeLine":"主角簽約","importance":1}' }, [energyFixture])
-    expect(any(session.kernel).eventImportance('contract_signed')).toBe(4)
+  it('事件的下限：模組在事件上寫 importance，紀要至少是那個值（energyFixture 的 test_contract_signed 是 4）', async () => {
+    const { session } = testSession({ intent: '{"commands":[{"type":"test_sign_contract","params":{}}]}', narration: '你簽了。', extraction: '{"narrativeLine":"主角簽約","importance":1}' }, [energyFixture])
+    expect(any(session.kernel).eventImportance('test_contract_signed')).toBe(4)
     expect(any(session.kernel).eventImportance('energy_changed')).toBeUndefined()
     await runTurn(session, '我要簽約')
     expect(any(session.state.records[0]).importance).toBe(4)

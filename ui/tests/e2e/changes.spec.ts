@@ -10,7 +10,7 @@ const script: Script = {
     '{}',
   ],
 }
-const ASK = '{"commands":[{"type":"sign_contract","params":{},"ask":true}]}'
+const ASK = '{"commands":[{"type":"test_sign_contract","params":{},"ask":true}]}'
 const panels = (page: Page) => page.getByTestId('changes-panel')
 const lines = (page: Page) => page.getByTestId('change-line')
 const recordTitle = (page: Page, n = 0) => page.locator('footer.meta .record').nth(n).getAttribute('title')

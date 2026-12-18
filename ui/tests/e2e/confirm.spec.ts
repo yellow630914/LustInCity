@@ -2,8 +2,8 @@
 import { test, expect, startGame, sendTurn, useScript, useFixtures, saveAndReload, inspectBrief, shot, statusPanel, statusTab, type Script } from './fixtures'
 import type { Page } from '@playwright/test'
 
-const ASK = '{"commands":[{"type":"sign_contract","params":{},"ask":true}]}'
-const SIGN = '{"commands":[{"type":"sign_contract","params":{}}]}'
+const ASK = '{"commands":[{"type":"test_sign_contract","params":{},"ask":true}]}'
+const SIGN = '{"commands":[{"type":"test_sign_contract","params":{}}]}'
 const NONE = '{"commands":[]}'
 const askScript: Script = {
   intent: [ASK, NONE],

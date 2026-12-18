@@ -1,13 +1,11 @@
 // M5-core 的驗收測試（dev/work/M5-core.md；ADR 0041）：安靜的地點動作、穩定雜湊、測試模組讓出合約的名稱。
-// 工單完成前會失敗（欄位與函式還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { availableActions, runAction } from '../../src/pipeline/actions'
-import { ALL_FIXTURE_MODULES, energyFixture } from '../../src/testing/fixtures'
-// @ts-ignore 工單完成前還不存在
-import { stableUnit } from '../../src/kernel'
-import { eachBranchReplays, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { availableActions, runAction } from '../src/pipeline/actions'
+import { ALL_FIXTURE_MODULES, energyFixture } from '../src/testing/fixtures'
+import { stableUnit } from '../src/kernel'
+import { eachBranchReplays, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 
@@ -37,7 +35,7 @@ describe('stableUnit：同一個存檔固定、和 key 有關的 [0, 1) 值（IN
   })
 
   it('和 rngUnit 放在 core/rng（kernel 匯出的是同一個）', async () => {
-    const rng = any(await import('../../src/core/rng'))
+    const rng = any(await import('../src/core/rng'))
     expect(rng.stableUnit(7, 'x')).toBe(stableUnit(7, 'x'))
   })
 })
@@ -87,8 +85,8 @@ describe('安靜的地點動作（ActionDef.quiet；ADR 0041 §1）', () => {
   it('ActionView 帶 quiet；沒有寫的按鈕沒有這個欄位', () => {
     const { s } = stage()
     const views = availableActions(s)
-    expect(any(views.find((a) => a.id === 'x.chores.quiet')).quiet).toBe(true)
-    expect(any(views.find((a) => a.id === 'x.chores.loud')).quiet).toBeUndefined()
+    expect(views.find((a) => a.id === 'x.chores.quiet')!.quiet).toBe(true)
+    expect(views.find((a) => a.id === 'x.chores.loud')!.quiet).toBeUndefined()
   })
 
   it('按下安靜的按鈕：不呼叫正文與萃取，正文是系統紀錄，時間照走', async () => {
@@ -106,7 +104,7 @@ describe('安靜的地點動作（ActionDef.quiet；ADR 0041 §1）', () => {
 
   it('describe: true（介面的設定「上班時寫正文」）：照常寫正文', async () => {
     const { s, count } = stage()
-    const r = await any(runAction)(s, 'x.chores.quiet', { describe: true })
+    const r = await runAction(s, 'x.chores.quiet', { describe: true })
     expect(count('narration')).toBe(1)
     expect(r.quiet).toBeFalsy()
   })

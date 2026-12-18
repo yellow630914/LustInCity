@@ -240,6 +240,12 @@ export interface ActionDef {
    * 省略時由引擎用指令的驗證試算（validate、合理性、驗證規則），被拒絕就用那個理由。
    */
   blocked?(ctx: ModuleContext): string | null
+  /**
+   * 按下去是安靜的一輪（INV-59、ADR 0041 §1）：判定照走；判定後沒有場景模式、被拒絕的行動、待確認的事、劇情鉤子時
+   * 不呼叫正文與萃取，正文由引擎照判定摘要寫成系統紀錄。例：上班（02 章 §5：機械化批次沒有 narrativeLine）。
+   * 要交棒給正文時（中斷），指令在 out.hooks 寫鉤子。介面的設定可以改成寫正文（pipeline 的 runAction 的 describe）
+   */
+  quiet?: boolean
 }
 
 /** 介面拿到的一個按鈕（Kernel.actions 整理好；文字都是給人看的完整句子） */
@@ -257,6 +263,8 @@ export interface ActionView {
    * 被拒絕的那一行是 Kernel.rejectionText(command.type, disabled)（「指令的名稱：理由」，INV-26）
    */
   disabled?: string
+  /** 這個按鈕是安靜的一輪（ActionDef.quiet；ADR 0041 §1）。介面的設定可以改成寫正文：runAction 的 describe */
+  quiet?: true
 }
 
 // ---- 場景模式（01 章 §7、ADR 0014） ----

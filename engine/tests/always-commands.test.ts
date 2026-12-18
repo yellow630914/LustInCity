@@ -117,7 +117,7 @@ describe('ADR 0036：kernel 內建的常駐指令', () => {
         const { session: s } = testSession({}, [energyFixture, b.module])
         const ask = () => {
           b.set('off')
-          run(s, [cmd('sign_contract', {}, 'intent', { ask: true })])
+          run(s, [cmd('test_sign_contract', {}, 'intent', { ask: true })])
           expect(s.state.pending).toHaveLength(1)
           const id = s.state.pending[0]!.id
           b.set(mode)

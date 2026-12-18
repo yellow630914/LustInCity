@@ -415,7 +415,7 @@ describe('S7a 名稱的比對鍵 nameKey（簡繁、全半形、空白；ADR 000
 // S3 確認卡只活一輪（ADR 0008；INV-22）
 // ============================================================================================
 
-const ASK = j({ commands: [{ type: 'sign_contract', params: {}, ask: true }] })
+const ASK = j({ commands: [{ type: 'test_sign_contract', params: {}, ask: true }] })
 const signed = (s: Session) => (s.state.modules[ENERGY_FIXTURE_ID] as EnergyFixtureState).signed
 const answerBy = (id: string | undefined, answer: unknown) => j({ commands: [{ type: 'answer', params: { requestId: id, answer } }] })
 
@@ -486,7 +486,7 @@ describe('S3 確認卡只活一輪（ADR 0008；INV-22）', () => {
 
   it('同一輪問兩次同一件事只建立一個請求；下一輪又問 → 新的請求、舊的作廢（永遠最多一個）', async () => {
     const { s, ai } = scriptedSession()
-    ai.intent = j({ commands: [{ type: 'sign_contract', params: {}, ask: true }, { type: 'sign_contract', params: {}, ask: true }] })
+    ai.intent = j({ commands: [{ type: 'test_sign_contract', params: {}, ask: true }, { type: 'test_sign_contract', params: {}, ask: true }] })
     await runTurn(s, '簽嗎？簽嗎？')
     expect(s.state.pending).toHaveLength(1)
     const first = s.state.pending[0]!.id
@@ -520,7 +520,7 @@ describe('S3 確認卡只活一輪（ADR 0008；INV-22）', () => {
       for (let i = 0; i < 25; i++) {
         const cur = s.state.pending[0]?.id
         const k = Math.floor(r() * 7)
-        ai.intent = [ASK, ASK, NONE, j({ commands: [{ type: 'sign_contract', params: {} }] }), answerBy(cur, pickOf(r, ['confirm', 'decline'])), answerBy(cur, 'maybe'), answerBy('cf1', 'confirm')][k]!
+        ai.intent = [ASK, ASK, NONE, j({ commands: [{ type: 'test_sign_contract', params: {} }] }), answerBy(cur, pickOf(r, ['confirm', 'decline'])), answerBy(cur, 'maybe'), answerBy('cf1', 'confirm')][k]!
         const ui = r() < 0.2 && cur ? [answerCommand(cur, pickOf(r, ['confirm', 'decline'] as const))] : []
         await runTurn(s, `第 ${i} 輪`, { commands: ui })
         for (const p of s.state.pending) expect(p.turn).toBe(s.state.turn)
@@ -530,7 +530,7 @@ describe('S3 確認卡只活一輪（ADR 0008；INV-22）', () => {
       const ends = s.state.events.filter((e) => ['confirmed', 'declined', 'confirmation_expired'].includes(e.type)).map((e) => String(e.payload.requestId))
       expect(new Set(ends).size).toBe(ends.length)
       // 合約只簽一次
-      expect(ofType(s, 'contract_signed').length).toBeLessThanOrEqual(1)
+      expect(ofType(s, 'test_contract_signed').length).toBeLessThanOrEqual(1)
       replays(s, base)
     }
   })

@@ -73,19 +73,21 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 | 04 | 地點圖與移動（最短路徑與路程、地點的層級、地點標籤、同行的人、地圖、點地圖移動的安靜的一輪） | 核心模組 | `core.space`、`pipeline/map.ts`（§26，ADR 0038） | — |
 | 04 | 垂直地圖、門禁、時段、偶遇 | 題材模組＋世界包資料 | `access`、`hours`、`encounters`＋`worlds/lustincity/data`（ADR 0039，M4 決定 D1） | 任何 |
 | 04 | 四季國際中心的層級、樓層、單位、門禁表、時段表、偶遇表 | 世界包資料 | `worlds/lustincity/data` | — |
-| 04 | 居住選項（租下、搬家、住處品質） | 題材模組 | M5（M4 決定 D3） | 任何 |
+| 04 §9 | 居住選項（住處、租下、搬家、住處品質） | 題材模組＋世界包資料 | `housing`（M5，M4 決定 D3、M5 決定 D1、D10）；租約是 `contract` 的合約 | 任何 |
 | 04 | 城市節點 | 世界包資料 | `worlds/lustincity/data` | — |
 | 05 | 物品、容器 | 題材模組 | `inventory` | 任何 |
+| 05 §3.3 | 場所設備欄 | 題材模組 | M9（和直播設備一起；M5 決定 D11） | 任何 |
 | 05 | 衣櫃、分層穿著、外觀衍生 | 題材模組 | `wardrobe` | 任何 |
 | 05 | 商店（實體店、網購、議價） | 題材模組 | `shop` | 任何（網購：現代） |
 | 06 | 帳務、固定支出、帳單 | 題材模組 | `economy` | 任何 |
 | 06 | 借貸階梯 | 題材模組 | `loan` | 現代 |
-| 06 | 合約（條款、隱藏條款、簽約要確認） | 題材模組 | `contract` | 任何 |
+| 06 §6 | 合約（邀約、條款、隱藏條款、簽約與解約要確認、換約） | 題材模組＋世界包資料（範本、條文） | `contract`（M5） | 任何 |
 | 07 | 精力、壓力、狀態標籤、經歷紀錄 | 題材模組 | `body` | 任何 |
 | 07 | 外貌投資、永久性改造 | 題材模組 | `appearance` | 任何 |
 | 07 | 塞壬改造（發現、療程、維護、培訓、交付廳） | 世界觀 | `lustincity.siren` | — |
-| 08 | 組織框架（職能、生成器、四數值文化 + 氛圍）、職位清單、職業資料 | 題材模組 | `organization`、`occupation` | 任何 |
-| 08 | 直播工作室等組織原型 | 世界包資料 | `worlds/lustincity/data` | — |
+| 08 §3–7 | 組織框架（職能、生成器、四數值文化 + 氛圍）、主角的雇用與職位清單、組織事件、職場暗流 | 題材模組 | `organization`（M5） | 任何 |
+| 08 §2、01 §3 | 職業資料、上班（批次動作、中斷交棒） | 題材模組 | `occupation`（M5） | 任何 |
+| 08 | 直播工作室等組織原型、組織、職位、職業、合約範本、組織事件 | 世界包資料 | `worlds/lustincity/data`（M5-stage-data） | — |
 | 09 | 大學（學籍、課表、出勤與作業、宿舍） | 題材模組 | `university` | 現代 |
 | 10 | 平台、貼文與演算法、引流 | 題材模組 | `platform` | 現代 |
 | 10 | 直播（快速 / 互動、聊天室、打賞） | 題材模組 | `livestream` | 現代 |
@@ -186,6 +188,7 @@ export const bodyModule: GameModule<BodyState> = {
    - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。流程性的事件不寫摘要（ADR 0003）。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
    - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`），擲骰之前發的事件、寫的事實、送的後續指令一起退回（ADR 0016）。
+   - **這一局固定、兩個不同的值**（ADR 0041 §2、INV-67）：組織文化的偏移、工資在範圍內的落點、條款幾天後發作，用 `stableUnit(ctx.state.seed, key)`（kernel 公開入口；`[0, 1)`，不消耗擲骰，查詢、貢獻、prompt、`initState` 也能用）。key 帶種類、東西的 id 與用途（例：`org:<組織 id>:<文化欄位>`）。**不得**用它決定「這一次會不會發生」（那是 `ctx.rng`）。見 §27。
    - **日期與星期**（ADR 0006）：不存進狀態，用 `calendarDate(ctx.world.calendar, t)`、`formatWorldTime(...)`（kernel 公開入口）或 `ctx.query('core.calendar.date')`。要在週初、月初做事寫 `interval: 'week' | 'month'` 的 tick（界線照世界包的曆法）。
    - **給正文的可發揮方向**（不是已經發生的結果）推進 `out.hooks`，進判定摘要的「可用的劇情鉤子」。
    - **要讓正文與記憶知道的判定結果**（tick、訂閱、指令的結果）自己推進 `out.facts`，寫成一句事實；只寫事件摘要的只進變化面板。萃取之後才判定的（萃取推進時間之後的 tick 與訂閱）由管線帶到下一輪的判定摘要（ADR 0018）。
@@ -196,10 +199,10 @@ export const bodyModule: GameModule<BodyState> = {
 10. 測試：`testSession(replies, [模組])`（`engine/tests/helpers.ts`）＋假的 AI 服務；用到每一個掛點的範例模組在 `engine/src/testing/fixtures.ts`，kernel 的用法見 `engine/tests/kernel.test.ts`。
 11. **新的一種 L3 實體**（店家、組織、職業……；ADR 0009）：在 `GameModule.entities` 登記 `EntityKind`（名稱、名字長度、欄位 schema、`sameName`、萃取名單放哪一段、`list`），新建的指令（tier 3）在 `validate` 裡呼叫 `ctx.entities.check(kind, params)` 做結構檢查，`same` 不是空的就照 `sameName` 合併或拒絕；辨識一律用 `ctx.entities.find`，不要自己比字串。範例：`engine/src/testing/fixtures.ts` 的 `shopFixture`。
 12. **聽別的模組、叫別的模組做事**（ADR 0012）：`subscribe: [{ id, events: ['別的模組的事件'], run(ctx, e, out) }]`；要改別的模組的狀態就 `ctx.dispatch('它的指令', params)`，不直接改。訂閱與後續指令在判定的每一步之後執行，記在 system 帳上（不能撤銷），連鎖超過 4 代就停；重播不執行。後續指令做主角的重大決定時，連鎖的起點是玩家才會問玩家，否則拒絕。範例：`scheduleFixture`。
-13. **地點動作的按鈕**（ADR 0013）：`actions: [{ id, label, command, params?, hint?, icon?, order?, at?, when?, blocked? }]`，只能送開放給介面的 L1 指令。規則寫在指令裡（`validate`、`plausibility`），按鈕灰掉的理由由引擎試算；地點專屬的按鈕用 `at: 'listed'`，由世界包在 `LocationDef.actions` 列出。範例：`energyFixture` 的 `test.work`。
+13. **地點動作的按鈕**（ADR 0013）：`actions: [{ id, label, command, params?, hint?, icon?, order?, at?, when?, blocked?, quiet? }]`，只能送開放給介面的 L1 指令。規則寫在指令裡（`validate`、`plausibility`），按鈕灰掉的理由由引擎試算；地點專屬的按鈕用 `at: 'listed'`，由世界包在 `LocationDef.actions` 列出。重複的機械動作（上班）寫 `quiet: true`：按下去是安靜的一輪，要交棒給正文時（中斷）在 `out.hooks` 寫鉤子（ADR 0041 §1、§27）。範例：`energyFixture` 的 `test.work`。
 14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
 15. **kernel 要用的能力**（ADR 0017）：kernel 與管線自己要用的東西（目前有地點的定義 `locationDef`、人物的名稱 `personLabel`、地圖的節點 `mapNodes`）由模組在 `services` 提供，kernel 不寫死模組名稱。一項能力最多一個提供者；目前由核心模組 `core.space`、`core.people` 提供。題材與世界觀模組通常用不到；模組之間仍用查詢、訂閱、後續指令。
-16. **記憶掛點與重要度**（ADR 0010、0022）：`memory: [{ id, tasks?, query?, collect?, filter? }]`。`collect` 回傳 `MemoryItem`（id 穩定、文字寫入後不變、大小在寫入時控制好；`importance` 1–5、`time`、`entities`、`location`、`covers` / `coveredBy`、模組自己的 `reasons`）；`query` 補充回想線索（例：行事曆把快到的行程標題加進 `focus`）；`filter` 在載入前過濾或改寫任何模組的候選（知情過濾、知識解鎖），不分任務。三個都只讀（不能擲骰、送後續指令）。打分、排序、裝填由核心做，模組不自己排。涉及合約、改造、首次經歷、身分曝光的事件在 `EventDef` 寫 `importance: 4`（紀要重要度的下限，02 §2.2.1）。範例：`energyFixture` 的 `memory` 與 `contract_signed`。
+16. **記憶掛點與重要度**（ADR 0010、0022）：`memory: [{ id, tasks?, query?, collect?, filter? }]`。`collect` 回傳 `MemoryItem`（id 穩定、文字寫入後不變、大小在寫入時控制好；`importance` 1–5、`time`、`entities`、`location`、`covers` / `coveredBy`、模組自己的 `reasons`）；`query` 補充回想線索（例：行事曆把快到的行程標題加進 `focus`）；`filter` 在載入前過濾或改寫任何模組的候選（知情過濾、知識解鎖），不分任務。三個都只讀（不能擲骰、送後續指令）。打分、排序、裝填由核心做，模組不自己排。涉及合約、改造、首次經歷、身分曝光的事件在 `EventDef` 寫 `importance: 4`（紀要重要度的下限，02 §2.2.1）。範例：`energyFixture` 的 `memory` 與 `test_contract_signed`。
 17. **世界包的模組資料**（ADR 0030）：題材模組的資料表（物品目錄、衣櫃部位、生活檔次、狀態標籤範本……）放在世界包的 `modules.<模組 id>`，開局的值（開局的錢、衣服、關係）放在 `start.modules.<模組 id>`；模組從 `ctx.world.modules?.[id]`、`initState(world)` 的 `world.start?.modules?.[id]` 讀，格式自己定、自己解析（框架只確認值是 JSON 物件）。資料缺的欄位用模組的預設，**預設不寫世界觀名詞**（第 8 點）；讀進來的值做結構檢查與夾值（不信任資料）。`checkData(world)` 回傳資料的問題（給人看的句子），`Kernel.dataProblems(world)` 收集（冒煙測試要求每一套世界觀都是空的）。`World` 載入後不變，可以用 `WeakMap<World, 解析好的資料>` 快取。模組的測試自己帶資料（`testSession(..., { world: (w) => ({ ...w, modules: {...}, start: { ...w.start, modules: {...} } }) })`），不依賴魔都迷途的資料。合併規則見 §24。
 18. **貢獻點**（ADR 0030）：一件事由好幾個不認識彼此的模組一起決定時（外觀、精力恢復、籌碼、人物檔案的一行、物品的附註），**收集者**定義點的名稱、參數與值的形狀（寫在自己的檔頭與 §24 的表），用 `ctx.gather(點, ...參數)` 收集（依模組順序、丟掉 null / undefined）；**貢獻者**寫 `contributes: { 點: (ctx, ...參數) => 值 }`，照形狀回傳，不 import 收集者的型別。貢獻是唯讀的（不能擲骰、送後續指令、進出場景）。收集者對形狀不對的值要容忍（略過，不丟錯）。依賴因此反過來：之後的模組（住處、秘密、妝容、塞壬）只要寫 `contributes`，不用回頭改收集者。模組之間要「現在算一個值」用貢獻點；要「別的模組的狀態」用 `ctx.query`；要「發生了什麼之後做什麼」用訂閱。
 19. **面板**（ADR 0030）：模組自己的畫面（帳務、衣櫃、關係頁、經歷時間軸；之後的手機 App）寫 `panels: [{ id, title, icon?, order?, scope?, toolbar?, when?, render }]`，`render` 回傳分節、列（文字、數值條、標籤、淡色、強調）與按鈕；介面用一個通用元件畫，不為模組寫元件。`scope: 'person'` 是人物對話框裡的一頁（`subject` 是 `'pc'` 或人物 id）。按鈕只能送開放給介面的指令（否則 `Kernel.panels` 丟 `KernelError`）；規則寫在指令（`validate`、`plausibility`），灰掉的理由由引擎試算（和地點動作同一個，INV-26、INV-44）；要先問玩家一個值的按鈕寫 `ask`（不試算）。**按鈕不立刻跑一輪，排進下一輪**（`runStaged`；介面的小標籤，可以取消）。狀態欄的群組可以寫 `panel`（點標題打開，要是 game 的面板）、`collapsed`（預設摺疊），數值條可以寫 `note`（檔位字）。範例：`engine/src/testing/fixtures.ts` 的 `panelFixture`。
@@ -286,7 +289,7 @@ record_written { record }
 |---|---|---|
 | 手機 App（11 章） | App 圖示、通知角標；App 的畫面用面板（§24）描述，`PanelDef` 之後可能再加 `badge` | 11 |
 
-已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）；記憶掛點（§16，M2-retrieval）；世界包的模組資料、貢獻點、面板（§24，M3-core；01 §6 的 uiPanels）；最短路徑、地點的層級與標籤、同行的人、安靜的一輪、地圖（§26，M4-core）。店家、組織、職業由各自的模組登記實體種類。
+已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）；記憶掛點（§16，M2-retrieval）；世界包的模組資料、貢獻點、面板（§24，M3-core；01 §6 的 uiPanels）；最短路徑、地點的層級與標籤、同行的人、安靜的一輪、地圖（§26，M4-core）；安靜的地點動作、穩定雜湊（§27，M5-core）。店家、組織、職業由各自的模組登記實體種類。
 
 ## 10. L3 實體的建立與辨識（M1-entities）
 
@@ -645,13 +648,19 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 |---|---|---|---|---|---|
 | `personProfile` | `core.people`（`PERSON_PROFILE_POINT`、`profileLines`） | `npcId` | `string`：人物檔案的一行，接在第一行（名字、年齡、描述）之後、人物事實之前 | `relations` | `social`（她知道你的什麼） |
 | `appearance` | `wardrobe` | — | `{ text: string; hidden?: boolean }` | `body`（可見標籤的樣子） | `appearance`（妝容）、塞壬的記號 |
-| `staminaRecovery` | `body` | `hours` | `{ factor?: number; delta?: number; why: string }` | `economy`（飲食檔次） | 住處品質 |
+| `staminaRecovery` | `body` | `hours` | `{ factor?: number; delta?: number; why: string }` | `economy`（飲食檔次） | `housing`（住處品質，M5） |
 | `leverage` | `relations` | `npcId` | `{ value: number; why: string }` | `economy`（欠這個人的錢） | `social`（秘密、證據） |
 | `itemStatus` | `inventory` | `itemId` | `{ text: string; hideInCarried?: boolean }` | `wardrobe`（穿著中） | 設備欄、`social`（證據） |
-| `placeNote` | `core.space`（`NOTE_POINT`、`notesOf`） | `locId` | `{ text: string; icon?: string }` 或它的陣列：地圖上這個地點的一行附註（M4-core） | 無（M4-core） | `access`（門禁）、`hours`（到達時營業中、到達時沒開） |
-| `placeFeatures` | `core.space`（`FEATURE_POINT`、`featureTags`） | `locId` | `string[]`：這個地點開了的功能 id，由世界包的 `modules['core.space'].featureTags` 對照成標籤（M4-core） | 無（M4-core） | 商品清單（M6）、住處（M5） |
+| `placeNote` | `core.space`（`NOTE_POINT`、`notesOf`） | `locId` | `{ text: string; icon?: string }` 或它的陣列：地圖上這個地點的一行附註（M4-core） | 無（M4-core） | `access`（門禁）、`hours`（到達時營業中、到達時沒開）；`organization`（工作地點）、`housing`（住處）（M5） |
+| `placeFeatures` | `core.space`（`FEATURE_POINT`、`featureTags`） | `locId` | `string[]`：這個地點開了的功能 id，由世界包的 `modules['core.space'].featureTags` 對照成標籤（M4-core） | 無（M4-core） | 商品清單（M6）、`housing`（`residence`，M5） |
 
-`personProfile` 已經在 `core.people` 收集（M3-core）；其他四個點由收集者的工單實作。`placeNote`、`placeFeatures` 在 `core.space` 收集（M4-core，§26）。收集者對形狀不對的值略過、不丟錯。
+| `jobs` | `occupation`（M5） | — | `JobView[]`：主角的工作（`key`、職位名稱、職業、工作地點、組織、職位、合約、薪資覆寫；完整形狀見 `dev/work/M5-occupation.md`） | `organization`（M5） | 個體戶（獨立主播，M9） |
+| `shiftRisks` | `occupation`（M5） | `job: JobView` | `{ id, chance, text, hook? }[]`：這一班每小時可能發生的中斷 | `organization`（M5：組織事件、職場暗流） | — |
+| `shiftTerms` | `occupation`（M5） | `job: JobView` | `{ share?, factor?, why? }`：分成與收入倍率 | `contract`（分成）、`organization`（拒絕後的冷處理）（M5） | — |
+| `hoursPass` | `hours`（M5-support） | `locId` | `{ why }`：主角在這裡不受營業時段限制（INV-68） | `organization`（員工，M5） | — |
+| `contractInsight` | `contract`（M5） | `party` | `{ why }`：主角見過這一方的隱藏條款（INV-63） | `organization`（後台職位，M5） | — |
+
+`personProfile` 已經在 `core.people` 收集（M3-core）；其他四個點由收集者的工單實作。M5 的五個點（`jobs`、`shiftRisks`、`shiftTerms`、`hoursPass`、`contractInsight`）由收集者的工單定義與實作（`dev/work/M5-overview.md` §2），形狀以收集者的工單與檔頭為準。`placeNote`、`placeFeatures` 在 `core.space` 收集（M4-core，§26）。收集者對形狀不對的值略過、不丟錯。
 
 ### 面板與排進下一輪
 
@@ -812,3 +821,68 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 - 不變式：INV-53（`legs` 只在判定的 move）、INV-54（地圖灰掉的理由＝送出時的理由；門禁與營業時段只擋玩家的行動）、INV-55（等級只來自世界包；上層不成環；新地點承接上層的門禁）、INV-56（標籤只是描述）、INV-57（功能標籤的對照在世界包）、INV-58（偶遇一次移動最多一則）、INV-59（安靜的一輪不呼叫 AI、紀錄可見、有鉤子就寫正文）。
 - 測試：`tests/M4-core.test.ts`（驗收）、`tests/M4-core-hooks.test.ts`（邊界：世界包的清理、`preview`、`mapNodes` 的退路、標籤的安全網、同行的人、安靜的一輪的細節與鉤子、萃取新建地點的上層、舊存檔）。
+
+## 27. M5 的掛點：安靜的地點動作、穩定雜湊、後果的付款、替身模組（ADR 0041，M5-core）
+
+使用者決定（2026-12-18）：`dev/work/M5-overview.md` §8 的 D1–D16 全部照建議。M5 的題材模組（`occupation`、`contract`、`organization`、`housing`，§3）與介面要用、換一套世界觀也用得上的掛點（打工、練功、採集也是安靜的按鈕；任何「這一局固定」的性質都用穩定雜湊）。**不加**的：kernel 的同意繼承、`work_shift` 場景模式、不經回合的即時上班（ADR 0041 §4）。
+
+### 安靜的地點動作（`kernel/types.ts`、`kernel/kernel.ts`、`pipeline/actions.ts`）
+
+```
+模組的 actions: [{ …, quiet: true }] ──Kernel.actions──→ ActionView.quiet = true（false 或省略時沒有這個欄位）
+介面按下按鈕 runAction(s, id, { describe?, ...callbacks })
+  → runTurn(s, 按鈕上的字, { commands: [按鈕的指令], intent: false, quiet: view.quiet === true && !describe })
+  → 安靜的一輪的規則照 §26（INV-59）：判定之後有場景模式、被拒絕的行動、等玩家確認的事、劇情鉤子（含上一輪帶過來的），
+    或判定摘要沒有任何事實時，改寫一般的正文並萃取
+```
+
+| 東西 | 說明 |
+|---|---|
+| `ActionDef.quiet?: boolean` | 按下去是安靜的一輪。用在重複的機械動作（上班：02 §5「機械化批次沒有 narrativeLine」）。規則仍然寫在指令裡；按鈕只多一個旗標 |
+| `ActionView.quiet?: true` | `Kernel.actions` 只在 `quiet === true` 時抄過去；介面用它決定要不要傳 `describe`（設定「上班時寫正文」，預設關，M5-work-ui） |
+| `runAction(s, actionId, opts: TurnCallbacks & { describe?: boolean })` | 和 `runTravel` 的 `describe` 同一套：`describe: true` 時安靜的按鈕也寫正文；對一般的按鈕沒有作用。其餘參數照舊傳給 `runTurn`；呼叫端不用改 |
+| 中斷交棒（01 §3） | 指令在 `resolve` 寫 `out.hooks`（例：上班被頂班打斷）→ 這一輪自動改寫正文。要玩家回答的（確認請求）、被拒絕的也一樣 |
+| 打字說去上班 | 走意圖解析（`intent` 不是 `false`），不是安靜的一輪，照常寫正文 |
+| 重新判定、重生成正文 | 照 §26：`turn_started.quiet` 記下，重新判定沿用（照新的判定再決定一次）；重生成正文一律寫真正的正文 |
+
+### 穩定雜湊（`core/rng.ts`，kernel 公開入口匯出）
+
+`stableUnit(seed: number, key: string): number` —— 同一個存檔裡固定、和 `key` 有關的 `[0, 1)` 值（INV-67）。
+
+| | `ctx.rng`（擲骰，ADR 0005） | `stableUnit`（穩定雜湊，ADR 0041 §2） |
+|---|---|---|
+| 決定什麼 | 這一次會不會發生、這一次擲出多少（中斷、暗流的嚴重度、碰運氣） | 這一局固定的性質（組織文化的 ±偏移、工資在範圍內的落點、條款幾天後發作） |
+| 值由什麼決定 | 種子＋錨定的事件序號＋第幾次（`rngUnit`） | 種子＋`key`（純函數，不看事件序號） |
+| 在哪裡能用 | 只在判定（`resolve`、`declined`、tick、訂閱、場景模式的 `turn`）；結果寫進事件 payload | 任何地方：查詢、貢獻點、prompt、面板、`initState`、判定；不用寫進事件（重播、讀檔算出同一個值） |
+| 消耗擲骰 | 是 | 否 |
+| 重新判定 | 重擲（新的序號） | 不變 |
+
+- 實作：種子先 `fmix32`（加鹽，和 `rngUnit`、`seedFromText` 錯開）當 FNV-1a 的起點，照 UTF-16 code unit 雜湊 `key`，最後 `fmix32` 收尾，除以 2³²。FNV-1a 的每一步與 `fmix32` 都是一對一，所以同一個 `key`、不同的種子一定不同；同一個種子、不同的 `key` 只有雜湊碰撞時相同。不讀環境（INV-17）。
+- 種子用 `ctx.state.seed`（存檔種子；舊存檔沒有時由內容推導，`seedFromText`）。所以不同存檔不同、同一個存檔永遠一樣。
+- `key` 的慣例：`<種類>:<東西的 id>:<用途>`，照各工單寫的（`org:<組織 id>:<文化欄位>`、`occupation:<工作的 key>:<薪資欄位>`、`contract:<合約 id>:<條款編號>`）。換用途就換 `key`，不要拿同一個值算兩件事。
+- 審查看的：用 `stableUnit` 的地方不能是「這一次會不會發生」——那樣玩家讀檔重來永遠得到同一個結果，而且重新判定不會重擲。
+
+### 後果的付款不是重大決定（ADR 0042 §2）
+
+主角的重大決定（01 §3.6；ADR 0008）在 M5 只有入口指令：`sign_contract`、`terminate_contract`、`change_position`、`leave_job`、`org_ask`（INV-61）。這些決定引起的後果（押金、預付租金、違約金、墊付扣款、月租、發卡與收卡、搬家的容器）**不再問一次**：
+
+- 後果用**只限系統**的 L2 指令（`sources: ['system']`，沒有 `confirm`）：`economy` 的 `charge`、`end_expense`、`add_expense` 的 `locked`／`ref`／`start`；`inventory` 的 `grant_item`、`revoke_item`、`add_container`、`remove_container`（M5-support，INV-70）。AI（意圖解析、萃取、導演）與介面送不了，所以「繞過確認」只可能是模組自己的程式。
+- 送它們的模組只能在「玩家已經下令的事」的後果裡送（訂閱 `contract_signed`、`contract_ended`，或合約的條款在 tick 裡執行簽過的約定）。**審查時看這一點**。
+- 不用既有的 `spend` 付後果（大額的 `spend` 是重大決定，會在玩家簽約之後再問一次；從 tick 送會被拒絕）。
+- kernel 不加「同意繼承」（已確認的決定引起的重大後續指令自動通過）：規則留在 kernel 一處、不讓任何模組借別人的確認做大事。
+
+### 模組的測試用同名的替身模組
+
+模組之間不直接 import（§2），M5 的四個新模組又是分開做、分開提交的。測試要另一個還沒做好（或不想載）的模組時：
+
+- 測試自己寫一個**同 id、同指令名、同事件名**的最小模組（替身），只做這張測試要的那一點。例：`organization` 的測試用替身 `contract`——收 `offer_contract`、發 `contract_signed { contract: { id, party, kind, subject, position } }`；`housing` 的測試用真的 `contract`（前置已提交）。
+- 替身的事件 payload 照**發事件那一張工單**的「事件」表抄（模組之間的約定只寫在一個地方）；不要讓替身多出真模組沒有的欄位。
+- 替身寫在測試檔裡（或 `engine/tests/` 的 helper），不放進 `engine/src/testing/fixtures.ts`（那裡是 e2e 測試模式也會載的模組，名稱不能和正式模組重複；ADR 0041 §3）。
+- 已經提交的模組用真的（例：`organization` 的測試用真的 `occupation`）。整合測試（M5-wiring、`M5-stage.test.ts`）全部用真的模組與世界包。
+
+### 測試模組改名（ADR 0041 §3）
+
+`energyFixture` 的 `sign_contract` → `test_sign_contract`、`contract_signed` → `test_contract_signed`、`contract_declined` → `test_contract_declined`；`scheduleFixture` 訂閱 `test_contract_signed`。行為、標籤、說明不變。原因：e2e 的測試模式同時載世界模組與測試模組，指令與事件的名稱全域唯一，合約模組（06 §6.4 的名稱）登錄後會撞名。之後測試模組撞到正式模組要用的名稱時一樣加 `test_`。
+
+- 不變式：INV-59（安靜的一輪；地點動作也適用）、INV-67（穩定雜湊；M5-core 做了 `stableUnit` 本身，組織文化與工資的落點由 `organization`、`occupation` 實作）。
+- 測試：`tests/M5-core.test.ts`（驗收：`stableUnit` 的範圍、固定、分布、匯出；安靜的地點動作的四種情況與重播；測試模組的名稱）。

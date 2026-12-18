@@ -45,8 +45,8 @@ describe('事件訂閱：合約 → 排班 → 行事曆（模組之間不直接
   it('合約簽下後，排班模組用後續指令排進行事曆；項目記下排入的模組與鍵；後續事件記在 system 帳上、不能撤銷', async () => {
     const { session: s } = testSession({ intent: NONE, narration: BODY, extraction: '{}' }, [energyFixture, scheduleFixture])
     const base = structuredClone(s.state)
-    const r = await runTurn(s, '', { commands: [{ type: 'sign_contract' }] })
-    const signed = ofType(s, 'contract_signed')[0]!
+    const r = await runTurn(s, '', { commands: [{ type: 'test_sign_contract' }] })
+    const signed = ofType(s, 'test_contract_signed')[0]!
     const planned = ofType(s, 'shift_planned')[0]!
     const added = ofType(s, 'calendar_entry_added')[0]!
     // 依序：觸發的事件 → 訂閱的事件 → 後續指令的事件
@@ -73,7 +73,7 @@ describe('事件訂閱：合約 → 排班 → 行事曆（模組之間不直接
     const play = async (work: boolean) => {
       const { session } = testSession({ intent: NONE, narration: BODY, extraction: '{}' }, [energyFixture, scheduleFixture])
       const base = structuredClone(session.state)
-      await runTurn(session, '', { commands: [{ type: 'sign_contract' }] })
+      await runTurn(session, '', { commands: [{ type: 'test_sign_contract' }] })
       const s = saveAndLoad(session)
       const start = entries(s)[0]!.start
       advanceTo(s, start)
@@ -166,8 +166,8 @@ describe('後續指令：同一條匯流排與驗證', () => {
   })
 
   it('INV-6：來源一律是 system：L2 可以；只開放給介面、只給萃取的指令拒絕；驗證照跑，拒絕的理由是給人看的句子', () => {
-    const { session: s } = testSession({}, [energyFixture, sender('worked', 'modify_energy', { delta: -99 }), sender('contract_signed', 'arrive', { to: '天台' })])
-    resolveCommands(s, [cmd('work'), cmd('sign_contract')])
+    const { session: s } = testSession({}, [energyFixture, sender('worked', 'modify_energy', { delta: -99 }), sender('test_contract_signed', 'arrive', { to: '天台' })])
+    resolveCommands(s, [cmd('work'), cmd('test_sign_contract')])
     // modify_energy 照送的值（一次變多少不設上限，ADR 0021），精力夾在值域 0–100：扣到 0
     const drop = ofType(s, 'energy_changed').find((e) => e.causedBy?.startsWith('f'))!
     expect(drop.source).toBe('system')
@@ -180,20 +180,20 @@ describe('後續指令：同一條匯流排與驗證', () => {
   })
 
   it('INV-7：後續指令裡的主角重大決定——玩家自己的操作引起的先問玩家；tick（系統）引起的拒絕', async () => {
-    const { session: s } = testSession({ intent: NONE, narration: '正文。'.repeat(10), extraction: '{}' }, [energyFixture, sender('worked', 'sign_contract')])
+    const { session: s } = testSession({ intent: NONE, narration: '正文。'.repeat(10), extraction: '{}' }, [energyFixture, sender('worked', 'test_sign_contract')])
     const r1 = await runTurn(s, '', { commands: [{ type: 'work' }] })
-    expect(ofType(s, 'contract_signed')).toHaveLength(0)
+    expect(ofType(s, 'test_contract_signed')).toHaveLength(0)
     expect(s.state.pending).toHaveLength(1)
-    expect(s.state.pending[0]!.command).toMatchObject({ type: 'sign_contract', source: 'system', by: 'send.sign_contract' })
+    expect(s.state.pending[0]!.command).toMatchObject({ type: 'test_sign_contract', source: 'system', by: 'send.test_sign_contract' })
     expect(r1.brief.pending).toEqual(['簽署：測試合約：簽了就不能反悔'])
     // 玩家確認後執行
     await runTurn(s, '', { commands: [answerCommand(s.state.pending[0]!.id, 'confirm')] })
-    expect(ofType(s, 'contract_signed')).toHaveLength(1)
+    expect(ofType(s, 'test_contract_signed')).toHaveLength(1)
 
     const alarm: GameModule = { id: 'alarm', name: 'alarm', tier: 'common', events: { alarmed: () => {} }, ticks: [{ id: 'alarm', interval: 'hour', run: (ctx) => void ctx.emit('alarmed') }] }
-    const { session: t } = testSession({}, [energyFixture, alarm, sender('alarmed', 'sign_contract')])
+    const { session: t } = testSession({}, [energyFixture, alarm, sender('alarmed', 'test_sign_contract')])
     resolveCommands(t, [cmd('wait', { minutes: 120 })])
-    expect(ofType(t, 'contract_signed')).toHaveLength(0)
+    expect(ofType(t, 'test_contract_signed')).toHaveLength(0)
     expect(t.state.pending).toEqual([])
     expect(ofType(t, 'command_rejected').map((e) => e.summary)).toContain('簽署：測試合約：主角的重大決定要等玩家開口')
   })

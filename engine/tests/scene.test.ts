@@ -90,10 +90,10 @@ describe('進入場景模式：玩家開口才進得去', () => {
       id: 'x.matchmaker',
       name: '媒人',
       tier: 'common',
-      subscribe: [{ id: 'x.on_signed', events: ['contract_signed'], run: (ctx) => ctx.dispatch('start_date', { with: Object.keys(ctx.state.npcs)[0] }) }],
+      subscribe: [{ id: 'x.on_signed', events: ['test_contract_signed'], run: (ctx) => ctx.dispatch('start_date', { with: Object.keys(ctx.state.npcs)[0] }) }],
     }
     const { session: s } = testSession({ intent: NONE, narration: BODY, extraction: '{}' }, [energyFixture, sceneFixture, matchmaker])
-    const r = await runTurn(s, '', { commands: [{ type: 'sign_contract' }] })
+    const r = await runTurn(s, '', { commands: [{ type: 'test_sign_contract' }] })
     expect((s.state.modules[ENERGY_FIXTURE_ID] as EnergyFixtureState).signed).toBe(true)
     expect(r.rejected).toContain('約會：進入約會要等玩家開口')
     expect(s.state.scene).toBeUndefined()

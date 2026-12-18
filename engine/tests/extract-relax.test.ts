@@ -248,11 +248,11 @@ describe('分段萃取：時空、角色、事件與狀態', () => {
 
 describe('INV-21：拒絕與提示的文字是給人看的', () => {
   it('不出現指令 id、來源名稱或程式用的英文', async () => {
-    const { session: s } = session(ex({ scene: { time: '08:00' }, commands: [{ type: 'fly', params: {} }, { type: 'try_luck', params: {} }, { type: 'sign_contract', params: {} }, { type: 'undo', params: { eventId: 'ev1' } }, { type: 'answer', params: { requestId: 'cf1', answer: 'confirm' } }] }), JSON.stringify({ commands: [{ type: 'arrive', params: { to: '月球' } }, { type: 'move', params: { to: '月球' } }, { type: 'fly', params: {} }] }))
+    const { session: s } = session(ex({ scene: { time: '08:00' }, commands: [{ type: 'fly', params: {} }, { type: 'try_luck', params: {} }, { type: 'test_sign_contract', params: {} }, { type: 'undo', params: { eventId: 'ev1' } }, { type: 'answer', params: { requestId: 'cf1', answer: 'confirm' } }] }), JSON.stringify({ commands: [{ type: 'arrive', params: { to: '月球' } }, { type: 'move', params: { to: '月球' } }, { type: 'fly', params: {} }] }))
     const r = await runTurn(s, '亂來')
     const more = resolveCommands(
       s,
-      [cmd('modify_energy', { delta: 1 }, 'ui'), cmd('sign_contract', {}, 'system'), cmd('sign_contract', {}, 'director'), cmd('answer', { requestId: 'cf1', answer: 'confirm' }, 'ui'), cmd('advance_time', {}, 'extraction')],
+      [cmd('modify_energy', { delta: 1 }, 'ui'), cmd('test_sign_contract', {}, 'system'), cmd('test_sign_contract', {}, 'director'), cmd('answer', { requestId: 'cf1', answer: 'confirm' }, 'ui'), cmd('advance_time', {}, 'extraction')],
       { ambient: false },
     )
     const texts = [...r.rejected, ...more.rejected, ...r.changes.map((c) => c.text), ...(r.brief.rejected ?? [])]

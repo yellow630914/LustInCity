@@ -522,7 +522,7 @@ test('白箱 W2：確認卡、明確下令、地點動作、重新判定、撤�
     expect.soft(await card(page).count(), 'S6：說得明確不出確認卡').toBe(0)
     const e = st.modules['test.energy'] as { signed: boolean }
     if (!wasSigned) {
-      if (!e.signed) r.flag('S6：明確說要簽卻沒有簽（意圖解析沒送 sign_contract）')
+      if (!e.signed) r.flag('S6：明確說要簽卻沒有簽（意圖解析沒送 test_sign_contract）')
       else {
         expect.soft(has(changes, '簽下測試合約'), 'S6：變化面板有簽約').toBe(true)
         expect.soft(has(changes, '排班：第一次上工'), 'S6：簽約後排班（訂閱）').toBe(true)

@@ -136,7 +136,7 @@ describe('回到這一輪之前：一般輸入', () => {
 
   it('確認請求跟著倒回：倒回回答的那一輪，請求回到等待回答，下一輪可以重新回答', async () => {
     const { session: s } = testSession(
-      { intent: inSequence('{"commands":[{"type":"sign_contract","params":{},"ask":true}]}', '{"commands":[]}'), narration: '她想了想。', extraction: '{}' },
+      { intent: inSequence('{"commands":[{"type":"test_sign_contract","params":{},"ask":true}]}', '{"commands":[]}'), narration: '她想了想。', extraction: '{}' },
       [energyFixture],
     )
     await runTurn(s, '好吧……')

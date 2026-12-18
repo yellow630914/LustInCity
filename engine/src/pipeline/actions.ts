@@ -3,6 +3,9 @@
 // - availableActions：目前畫面上該有的按鈕（模組登錄的動作，引擎算好顯示條件與灰掉的理由）。
 // - runAction：按下按鈕。送那個動作的 L1 指令（來源 ui），不經意圖解析；按鈕上的字當成玩家這一輪的行動（給正文與萃取）。
 //   和 runTurn 一樣是一整輪（判定 → 正文 → 萃取 → 記帳），可以重生成正文、重新判定。
+// - 安靜的按鈕（ActionDef.quiet，ADR 0041 §1）：按下去是安靜的一輪（INV-59，和地圖移動 runTravel 同一套）——判定照走；
+//   判定後沒有場景模式、被拒絕的行動、待確認的事、劇情鉤子時不呼叫正文與萃取，正文由引擎照判定摘要寫成系統紀錄。
+//   describe: true（介面的設定，例：「上班時寫正文」）時照常寫正文。
 
 import type { ActionView } from '../kernel/types'
 import type { Session } from './session'
@@ -17,10 +20,12 @@ export function availableActions(s: Session): ActionView[] {
 /**
  * 按下按鈕：不在清單上或灰掉的按鈕丟出錯誤，不開始這一輪。
  * 灰掉的按鈕的錯誤和真的送出那個指令時被拒絕的那一行相同（「行動名稱：理由」，行動名稱是指令的名稱，不是按鈕上的字；INV-26）
+ * describe：安靜的按鈕（ActionView.quiet）也寫一般的正文（呼叫 AI）；對一般的按鈕沒有作用
  */
-export async function runAction(s: Session, actionId: string, cb: TurnCallbacks = {}): Promise<TurnResult> {
+export async function runAction(s: Session, actionId: string, opts: TurnCallbacks & { describe?: boolean } = {}): Promise<TurnResult> {
+  const { describe, ...cb } = opts
   const a = availableActions(s).find((x) => x.id === actionId)
   if (!a) throw new Error('現在沒有這個動作')
   if (a.disabled) throw new Error(s.kernel.rejectionText(a.command.type, a.disabled))
-  return runTurn(s, a.label, { ...cb, commands: [a.command], intent: false })
+  return runTurn(s, a.label, { ...cb, commands: [a.command], intent: false, quiet: a.quiet === true && !describe })
 }

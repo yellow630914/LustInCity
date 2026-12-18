@@ -114,7 +114,7 @@ describe('M1 探針', () => {
         characters: [],
         narrativeLine: '你上了一段班。',
         facts: [],
-        commands: [{ type: 'work' }, { type: 'try_luck' }, { type: 'sign_contract' }, { type: 'nonexistent_cmd' }, { type: 'modify_energy', params: { delta: 'abc' } }, { type: 'create_npc', params: { name: '不該出現', age: 15 } }],
+        commands: [{ type: 'work' }, { type: 'try_luck' }, { type: 'test_sign_contract' }, { type: 'nonexistent_cmd' }, { type: 'modify_energy', params: { delta: 'abc' } }, { type: 'create_npc', params: { name: '不該出現', age: 15 } }],
       }),
       // 第 3 輪：跨過午夜、時間經過用 minutes、回到原地
       j({ scene: { location: 'old_compound', minutes: 1500 }, characters: [{ id: 'roommate_zhou', role: 'present' }], narrativeLine: '你回家睡了一覺。', facts: [], commands: [{ type: 'add_calendar_entry', params: { title: '和阿Ken吃飯', day: '第 3 天', time: '20:00', minutes: 90 } }] }),
@@ -167,17 +167,17 @@ describe('M1 探針', () => {
     const { session: s } = testSession(
       {
         intent: intentSeq(
-          { commands: [{ type: 'sign_contract', ask: true }], summary: '玩家含糊地應了一聲' },
+          { commands: [{ type: 'test_sign_contract', ask: true }], summary: '玩家含糊地應了一聲' },
           // 第 2 輪：玩家在回答
           (() => ({ commands: [{ type: 'answer', params: { requestId: 'PLACEHOLDER', answer: 'confirm' } }], summary: '同意簽約' }))(),
           NONE,
-          { commands: [{ type: 'sign_contract', ask: true }] },
+          { commands: [{ type: 'test_sign_contract', ask: true }] },
           NONE,
-          { commands: [{ type: 'sign_contract' }] },
+          { commands: [{ type: 'test_sign_contract' }] },
         ),
         narration: BODY,
         extraction: inSequence(
-          j({ narrativeLine: 'x', commands: [{ type: 'sign_contract' }], majorDecisions: ['簽下合約'] }),
+          j({ narrativeLine: 'x', commands: [{ type: 'test_sign_contract' }], majorDecisions: ['簽下合約'] }),
           '{}',
           '{}',
           '{}',
@@ -220,7 +220,7 @@ describe('M1 探針', () => {
         intent: (req) => {
           const m = /- (c\w+\.?\w*)：簽署/.exec(req.user)
           if (m) return j({ commands: [{ type: 'answer', params: { requestId: m[1], answer: 'decline' } }], summary: '拒絕' })
-          return j({ commands: [{ type: 'sign_contract', ask: true }], summary: '含糊' })
+          return j({ commands: [{ type: 'test_sign_contract', ask: true }], summary: '含糊' })
         },
         narration: BODY,
         extraction: '{}',
@@ -239,7 +239,7 @@ describe('M1 探針', () => {
     section('S4 行事曆與訂閱鏈')
     const { session: s } = testSession(
       {
-        intent: intentSeq({ commands: [{ type: 'sign_contract' }] }, { commands: [{ type: 'wait', params: { minutes: 720 } }] }, { commands: [{ type: 'wait', params: { minutes: 700 } }] }, { commands: [{ type: 'wait', params: { minutes: 240 } }] }, { commands: [{ type: 'wait', params: { minutes: 30 } }] }),
+        intent: intentSeq({ commands: [{ type: 'test_sign_contract' }] }, { commands: [{ type: 'wait', params: { minutes: 720 } }] }, { commands: [{ type: 'wait', params: { minutes: 700 } }] }, { commands: [{ type: 'wait', params: { minutes: 240 } }] }, { commands: [{ type: 'wait', params: { minutes: 30 } }] }),
         narration: BODY,
         extraction: '{}',
       },
@@ -382,7 +382,7 @@ describe('M1 探針', () => {
     section('S8 完整 prompt（場景模式 + 待確認 + 行程 + 提醒 + 拒絕 + 新地點）')
     const { session: s } = testSession(
       {
-        intent: intentSeq({ commands: [{ type: 'add_calendar_entry', params: { title: '和阿Ken碰面', day: '第 1 天', time: '09:20', minutes: 30, remind: 15 } }] }, { commands: [{ type: 'start_date', params: { with: 'bartender_ken' } }, { type: 'move', params: { to: '月球' } }, { type: 'sign_contract', ask: true }, { type: 'wait', params: { minutes: 15 } }] }),
+        intent: intentSeq({ commands: [{ type: 'add_calendar_entry', params: { title: '和阿Ken碰面', day: '第 1 天', time: '09:20', minutes: 30, remind: 15 } }] }, { commands: [{ type: 'start_date', params: { with: 'bartender_ken' } }, { type: 'move', params: { to: '月球' } }, { type: 'test_sign_contract', ask: true }, { type: 'wait', params: { minutes: 15 } }] }),
         narration: BODY,
         extraction: j({ scene: { time: '09:40' }, narrativeLine: 'n' }),
       },
@@ -401,7 +401,7 @@ describe('M1 探針', () => {
   it('S3c 確認作廢：含糊 → 下一輪沒有回答 → 作廢（不是拒絕）；舊輪的那一行改標沒有回答', async () => {
     section('S3c 確認只活一輪')
     const { session: s } = testSession(
-      { intent: intentSeq({ commands: [{ type: 'sign_contract', ask: true }] }, NONE, { commands: [{ type: 'sign_contract', ask: true }] }, { commands: [{ type: 'sign_contract' }] }), narration: BODY, extraction: '{}' },
+      { intent: intentSeq({ commands: [{ type: 'test_sign_contract', ask: true }] }, NONE, { commands: [{ type: 'test_sign_contract', ask: true }] }, { commands: [{ type: 'test_sign_contract' }] }), narration: BODY, extraction: '{}' },
       [energyFixture, scheduleFixture],
     )
     const r1 = await runTurn(s, '嗯……')
@@ -414,8 +414,8 @@ describe('M1 探針', () => {
     dumpTurn(s, '第 3 輪（又含糊：再問一次，id 應不同）', r3)
     // 玩家按確認卡，但同時 intent 也不重複
     const r4 = await runTurn(s, '簽', { commands: [answerCommand(s.state.pending[0]!.id, 'confirm')] })
-    dumpTurn(s, '第 4 輪（確認卡 confirm + 意圖解析也送 sign_contract：同一輪簽兩次？）', r4)
-    w(`簽約事件數：${s.state.events.filter((e) => e.type === 'contract_signed').length}`)
+    dumpTurn(s, '第 4 輪（確認卡 confirm + 意圖解析也送 test_sign_contract：同一輪簽兩次？）', r4)
+    w(`簽約事件數：${s.state.events.filter((e) => e.type === 'test_contract_signed').length}`)
   })
 
   it('S5b 場景：約會到引擎結束；玩家按結束鈕；結束後篇幅與片段恢復', async () => {

@@ -98,7 +98,7 @@ describe('M1-swipe：重生成正文', () => {
   it('萃取記下的變化與「正文寫了重大決定」的提示，重生成時一起丟掉；判定時提出的確認請求保留', async () => {
     const { session } = testSession(
       {
-        intent: '{"commands":[{"type":"sign_contract","params":{},"ask":true}]}',
+        intent: '{"commands":[{"type":"test_sign_contract","params":{},"ask":true}]}',
         narration: inSequence(NAR_A, NAR_B),
         extraction: inSequence(JSON.stringify({ ...JSON.parse(ex('事實 A', -10)), majorDecisions: ['主角簽了字'] }), ex('事實 B')),
       },
@@ -140,7 +140,7 @@ describe('M1-swipe：重新判定', () => {
   })
 
   it('原本那一輪有回答確認請求時，重新判定照樣回答', async () => {
-    const { session } = testSession({ intent: inSequence('{"commands":[{"type":"sign_contract","params":{},"ask":true}]}', '{"commands":[]}'), narration: NAR_A, extraction: '{}' }, [energyFixture])
+    const { session } = testSession({ intent: inSequence('{"commands":[{"type":"test_sign_contract","params":{},"ask":true}]}', '{"commands":[]}'), narration: NAR_A, extraction: '{}' }, [energyFixture])
     await runTurn(session, '好吧……')
     await runTurn(session, '', { commands: [answerCommand(session.state.pending[0]!.id, 'confirm')] })
     await rejudgeTurn(session)

@@ -89,7 +89,7 @@ describe('P-14：訂閱與 tick 的判定結果進判定摘要與紀要（schedu
 
   it('判定時：行程結束的缺席判定進這一輪的判定摘要與紀要', async () => {
     const { session: s } = play(j({ commands: [1, 2, 3].map(() => ({ type: 'wait', params: { minutes: 720 } })) }), '{}')
-    const r1 = await runTurn(s, '', { commands: [{ type: 'sign_contract' }] })
+    const r1 = await runTurn(s, '', { commands: [{ type: 'test_sign_contract' }] })
     expect(r1.brief.facts).toEqual(expect.arrayContaining(['簽了約', '排班：第一次上工']))
     const r2 = await runTurn(s, '睡很久')
     expect(r2.brief.facts).toContain(`${FIRST_SHIFT.title}：缺席`)
@@ -99,7 +99,7 @@ describe('P-14：訂閱與 tick 的判定結果進判定摘要與紀要（schedu
 
   it('萃取推進時間時：缺席判定進這一輪的紀要；下一輪的判定摘要寫在「上一段正文之後，遊戲判定」', async () => {
     const { session: s, fake } = play(NONE, j({ scene: { time: '14:00', day: '2' } }))
-    await runTurn(s, '', { commands: [{ type: 'sign_contract' }] })
+    await runTurn(s, '', { commands: [{ type: 'test_sign_contract' }] })
     const r2 = await runTurn(s, '一覺睡到隔天下午')
     expect(r2.brief.facts).not.toContain(`${FIRST_SHIFT.title}：缺席`)
     expect(r2.record.facts).toContain(`${FIRST_SHIFT.title}：缺席`)
@@ -134,8 +134,8 @@ describe('P-8：萃取照正文新建的地點和當時所在的地點相連（0
 })
 
 describe('P-6：玩家在確認卡上回答了，意圖解析又送同一種行動：不再判定第二次', () => {
-  const ask = j({ commands: [{ type: 'sign_contract', params: {}, ask: true }] })
-  const sign = j({ commands: [{ type: 'sign_contract', params: {} }] })
+  const ask = j({ commands: [{ type: 'test_sign_contract', params: {}, ask: true }] })
+  const sign = j({ commands: [{ type: 'test_sign_contract', params: {} }] })
 
   it('卡上確認：簽一次，判定摘要沒有「已經簽過了」', async () => {
     const { session: s } = testSession({ intent: inSequence(ask, sign), narration: BODY, extraction: '{}' }, [energyFixture])
@@ -161,10 +161,10 @@ describe('P-7：萃取用指令和 majorDecisions 回報同一個重大決定時
   const decisions = (r: { changes: { kind: string; text: string }[] }) => r.changes.filter((c) => c.kind === 'decision').map((c) => c.text)
 
   it('同一個決定（有共同的詞）：一行，以指令的那一行為準；不同的決定照樣各一行', async () => {
-    const one = testSession({ intent: NONE, narration: BODY, extraction: j({ commands: [{ type: 'sign_contract' }], majorDecisions: ['簽下合約'] }) }, [energyFixture])
+    const one = testSession({ intent: NONE, narration: BODY, extraction: j({ commands: [{ type: 'test_sign_contract' }], majorDecisions: ['簽下合約'] }) }, [energyFixture])
     expect(decisions(await runTurn(one.session, '看看'))).toEqual(['正文寫了主角的重大決定，未記錄：簽署：測試合約'])
     const two = testSession(
-      { intent: NONE, narration: BODY, extraction: j({ commands: [{ type: 'sign_contract' }], majorDecisions: ['簽下合約', '向地下錢莊借錢', '向地下錢莊借錢'] }) },
+      { intent: NONE, narration: BODY, extraction: j({ commands: [{ type: 'test_sign_contract' }], majorDecisions: ['簽下合約', '向地下錢莊借錢', '向地下錢莊借錢'] }) },
       [energyFixture],
     )
     expect(decisions(await runTurn(two.session, '看看'))).toEqual(['正文寫了主角的重大決定，未記錄：簽署：測試合約', '正文寫了主角的重大決定，未記錄：向地下錢莊借錢'])

@@ -13,8 +13,8 @@ import { energyFixture, type EnergyFixtureState } from '../src/testing/fixtures'
 import { saveAndLoad, testSession } from './helpers'
 
 const NAR = '經理把合約推到你面前，指尖在簽名欄上敲了兩下。'.repeat(4)
-const SIGN = '{"commands":[{"type":"sign_contract","params":{}}]}'
-const ASK = '{"commands":[{"type":"sign_contract","params":{},"ask":true}]}'
+const SIGN = '{"commands":[{"type":"test_sign_contract","params":{}}]}'
+const ASK = '{"commands":[{"type":"test_sign_contract","params":{},"ask":true}]}'
 const NONE = '{"commands":[]}'
 const fixture = (s: { state: { modules: Record<string, unknown> } }) => s.state.modules['test.energy'] as EnergyFixtureState
 const types = (s: { state: { events: { type: string }[] } }) => s.state.events.map((e) => e.type)
@@ -32,20 +32,20 @@ describe('M1-confirm：玩家自己的話就是確認', () => {
     expect(session.state.pending).toEqual([])
     expect(r.brief.facts).toEqual(['簽了約'])
     expect(r.brief.pending).toBeUndefined()
-    expect(session.state.events.find((e) => e.type === 'contract_signed')!.source).toBe('intent')
+    expect(session.state.events.find((e) => e.type === 'test_contract_signed')!.source).toBe('intent')
     expect(r.changes.map((c) => c.kind)).not.toContain('pending')
   })
 
   it('介面按鈕送出的重大行動也直接執行', async () => {
     const { session } = testSession({ intent: NONE, narration: NAR, extraction: '{}' }, [energyFixture])
-    await runTurn(session, '', { commands: [{ type: 'sign_contract' }] })
+    await runTurn(session, '', { commands: [{ type: 'test_sign_contract' }] })
     expect(fixture(session).signed).toBe(true)
-    expect(session.state.events.find((e) => e.type === 'contract_signed')!.source).toBe('ui')
+    expect(session.state.events.find((e) => e.type === 'test_contract_signed')!.source).toBe('ui')
   })
 
   it('INV-7：系統與導演不能替玩家做重大決定（拒絕，給人看的理由）', () => {
     const { session } = testSession({}, [energyFixture])
-    const cmd = (source: Command['source']): Command => ({ id: `c-${source}`, type: 'sign_contract', params: {}, source, tier: 1 })
+    const cmd = (source: Command['source']): Command => ({ id: `c-${source}`, type: 'test_sign_contract', params: {}, source, tier: 1 })
     const r = resolveCommands(session, [cmd('system'), cmd('director')], { ambient: false })
     expect(r.rejected).toEqual(['簽署：測試合約：主角的重大決定要等玩家開口', '簽署：測試合約：主角的重大決定要等玩家開口'])
     expect(fixture(session).signed).toBe(false)
@@ -67,7 +67,7 @@ describe('M1-confirm：話有歧義時才問（確認請求）', () => {
     expect(r.pending).toHaveLength(1)
     const req = session.state.pending[0]!
     expect(req).toMatchObject({ title: '簽署：測試合約', summary: '簽了就不能反悔', consequences: ['每天要上工'], turn: 1 })
-    expect(req.command).toMatchObject({ type: 'sign_contract', source: 'intent', ask: true })
+    expect(req.command).toMatchObject({ type: 'test_sign_contract', source: 'intent', ask: true })
     expect(r.brief.pending).toEqual(['簽署：測試合約：簽了就不能反悔'])
     expect(fake.calls.find((c) => c.task === 'narration')!.user).toContain('等玩家回答、還沒有發生的行動')
     expect(r.changes.find((c) => c.kind === 'pending')).toMatchObject({ requestId: req.id, text: '需要確認：簽署：測試合約', undoable: false })
@@ -84,7 +84,7 @@ describe('M1-confirm：話有歧義時才問（確認請求）', () => {
     expect(loaded.state.pending).toEqual([])
     expect(r.brief.facts).toEqual(['玩家確認：簽署：測試合約', '簽了約'])
     expect(r.brief.pending).toBeUndefined()
-    expect(loaded.state.events.find((e) => e.type === 'contract_signed')!.source).toBe('ui')
+    expect(loaded.state.events.find((e) => e.type === 'test_contract_signed')!.source).toBe('ui')
     expect(r.changes.map((c) => c.text)).toEqual(expect.arrayContaining(['確認：簽署：測試合約', '簽下測試合約']))
     expect(r.changes.every((c) => !c.undoable)).toBe(true)
     const first = loaded.state.events.find((e) => e.type === 'confirmation_requested')!
@@ -193,7 +193,7 @@ describe('M1-confirm：確認請求只活一輪', () => {
 
   it('INV-22：同一輪重複提出同一個行動：只問一次', () => {
     const { session } = testSession({}, [energyFixture])
-    const ask = (id: string): Command => ({ id, type: 'sign_contract', params: {}, source: 'intent', tier: 1, ask: true })
+    const ask = (id: string): Command => ({ id, type: 'test_sign_contract', params: {}, source: 'intent', tier: 1, ask: true })
     const r = resolveCommands(session, [ask('a'), ask('b')], { ambient: false })
     expect(r.pending).toHaveLength(2)
     expect(session.state.pending).toHaveLength(1)
@@ -203,7 +203,7 @@ describe('M1-confirm：確認請求只活一輪', () => {
 describe('M1-confirm：萃取寫到的重大決定不記錄（ADR 0008）', () => {
   it('萃取送來重大指令：不執行、不建立確認請求；本輪變化標出「正文寫了主角的重大決定，未記錄」', async () => {
     const { session } = testSession(
-      { intent: NONE, narration: NAR, extraction: JSON.stringify({ commands: [{ type: 'sign_contract', params: {} }], majorDecisions: ['主角答應去陪酒'] }) },
+      { intent: NONE, narration: NAR, extraction: JSON.stringify({ commands: [{ type: 'test_sign_contract', params: {} }], majorDecisions: ['主角答應去陪酒'] }) },
       [energyFixture],
     )
     const r = await runTurn(session, '看看合約')
@@ -227,7 +227,7 @@ describe('M1-confirm：萃取寫到的重大決定不記錄（ADR 0008）', () =
     const it: Command = { ...ex, id: 'i', source: 'intent' }
     resolveCommands(session, [it], { ambient: false })
     expect(fixture(session).signed).toBe(true)
-    expect(session.state.events.find((e) => e.type === 'contract_signed')!.source).toBe('intent')
+    expect(session.state.events.find((e) => e.type === 'test_contract_signed')!.source).toBe('intent')
   })
 })
 
@@ -254,11 +254,11 @@ describe('M1-confirm：驗證與重播', () => {
     const { session } = askSession()
     await runTurn(session, '好吧……')
     const id = session.state.pending[0]!.id
-    session.kernel.emit(session, 'contract_signed')
+    session.kernel.emit(session, 'test_contract_signed')
     const r = await runTurn(session, '', { commands: [answerCommand(id, 'confirm')] })
     expect(session.state.pending).toEqual([])
     expect(r.rejected).toEqual(['簽約：已經簽過了'])
-    expect(session.state.events.filter((e) => e.type === 'contract_signed')).toHaveLength(1)
+    expect(session.state.events.filter((e) => e.type === 'test_contract_signed')).toHaveLength(1)
   })
 
   it('回答不是確認／拒絕時拒絕，介面看到警告、不寫進面板', async () => {
