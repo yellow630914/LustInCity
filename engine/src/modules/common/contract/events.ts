@@ -1,0 +1,118 @@
+// contract 的事件（工單 §5）：狀態只在 reducer 裡改；payload 建立後不可變，進狀態的物件一律複製（INV-12）。
+// 約定：contract_signed.contract 與 contract_ended.contract 是完整的 Contract 複本（organization 讀 party、kind、position、positionTitle、id；housing 讀 kind、subject、id）。
+
+import type { EventDef, EventReducer, GameEvent, GameState, ModuleContext } from '../../../kernel'
+import { nameOfParty } from './rules'
+import { CONTRACT_ID, PROGRESS_MONTHS, type Contract, type ContractState, type Offer } from './types'
+
+const st = (state: GameState) => state.modules[CONTRACT_ID] as ContractState
+const obj = <T>(v: unknown) => v as T
+
+/** 事件 payload 裡的合約 id → 標題（摘要用；找不到回傳 id） */
+function titleOf(ctx: ModuleContext, id: unknown): string {
+  const s = ctx.slice<ContractState>(CONTRACT_ID)
+  return s?.contracts.find((c) => c.id === id)?.title ?? s?.offers.find((o) => o.id === id)?.title ?? String(id)
+}
+
+const removeOffer = (state: GameState, id: unknown) => {
+  const s = st(state)
+  s.offers = s.offers.filter((o) => o.id !== id)
+}
+
+const clauseOf = (state: GameState, contract: unknown, number: unknown) => st(state).contracts.find((c) => c.id === contract)?.clauses.find((c) => c.number === number)
+
+const reduceOfferMade: EventReducer = (state, e) => void st(state).offers.push(structuredClone(obj<Offer>(e.payload.offer)))
+const reduceOfferGone: EventReducer = (state, e) => removeOffer(state, obj<Offer>(e.payload.offer).id)
+
+const reduceRead: EventReducer = (state, e) => {
+  const s = st(state)
+  const target = e.payload.target
+  const list = e.payload.kind === 'offer' ? s.offers.find((o) => o.id === target)?.clauses : s.contracts.find((c) => c.id === target)?.clauses
+  for (const c of list ?? []) c.read = true
+}
+
+const reduceSigned: EventReducer = (state, e) => {
+  st(state).contracts.push(structuredClone(obj<Contract>(e.payload.contract)))
+  removeOffer(state, e.payload.offer)
+}
+
+const reduceEnded: EventReducer = (state, e) => {
+  const c = st(state).contracts.find((x) => x.id === e.payload.id)
+  if (!c) return
+  c.status = 'ended'
+  c.endedAt = e.at
+  c.endReason = e.payload.reason as Contract['endReason']
+  // 沒扣完的墊付：換約時已經併進新合約，解約時付清，對方終止不追
+  c.owed = 0
+  // 主角自己解約時一切攤開（INV-63）
+  if (e.payload.reason === 'player') for (const k of c.clauses) k.read = true
+}
+
+const reduceTriggered: EventReducer = (state, e) => {
+  const c = clauseOf(state, e.payload.contract, e.payload.number)
+  if (!c) return
+  c.triggered = e.at
+  c.read = true
+}
+
+const reduceBreached: EventReducer = (state, e) => {
+  st(state).contracts.find((c) => c.id === e.payload.contract)?.breaches.push({ period: Number(e.payload.period), number: String(e.payload.number), note: String(e.payload.note) })
+}
+
+const reduceBreachRemoved: EventReducer = (state, e) => {
+  const c = st(state).contracts.find((x) => x.id === e.payload.contract)
+  if (!c) return
+  for (let i = c.breaches.length - 1; i >= 0; i--) {
+    const b = c.breaches[i]!
+    if (b.period === Number(e.payload.period) && b.number === e.payload.number && b.note === e.payload.note) {
+      c.breaches.splice(i, 1)
+      return
+    }
+  }
+}
+
+const reduceOffset: EventReducer = (state, e) => {
+  const c = st(state).contracts.find((x) => x.id === e.payload.contract)
+  if (c) c.owed = Math.max(0, c.owed - Number(e.payload.amount))
+}
+
+const reduceWork: EventReducer = (state, e) => {
+  const s = st(state)
+  const id = String(e.payload.contract)
+  const period = Number(e.payload.period)
+  const months = (s.progress[id] ??= {})
+  const cell = (months[period] ??= { minutes: 0, pay: 0 })
+  cell.minutes += Number(e.payload.minutes)
+  cell.pay += Number(e.payload.pay)
+  // 只留最近幾個月
+  for (const k of Object.keys(months).map(Number).sort((a, b) => b - a).slice(PROGRESS_MONTHS)) delete months[k]
+}
+
+export const contractEvents: Record<string, EventReducer | EventDef> = {
+  offer_made: { reduce: reduceOfferMade, summary: (e) => `${nameOfParty(obj<Offer>(e.payload.offer))}提出${obj<Offer>(e.payload.offer).title}`, icon: 'file' },
+  offer_declined: { reduce: reduceOfferGone, summary: (e) => `拒絕了${obj<Offer>(e.payload.offer).title}`, icon: 'file' },
+  offer_expired: { reduce: reduceOfferGone, summary: (e) => `${obj<Offer>(e.payload.offer).title}的邀約過期了`, icon: 'file' },
+  contract_read: { reduce: reduceRead, summary: (e, ctx) => `細讀了${titleOf(ctx, e.payload.target)}`, icon: 'file' },
+  contract_signed: { reduce: reduceSigned, summary: (e) => `簽下${obj<Contract>(e.payload.contract).title}`, icon: 'file', importance: 4 },
+  contract_ended: { reduce: reduceEnded, summary: (e) => `${obj<Contract>(e.payload.contract).title}終止`, icon: 'file' },
+  clause_triggered: { reduce: reduceTriggered, summary: (e, ctx) => `${titleOf(ctx, e.payload.contract)}第 ${e.payload.number} 條生效`, icon: 'file', importance: 4 },
+  clause_breached: {
+    reduce: reduceBreached,
+    // 和 resolve 寫的事實同一句：撤銷時連回合紀要裡的那一句一起移除
+    summary: (e, ctx) => breachText(ctx, e),
+    icon: 'file',
+    undo: (ctx, e) => void ctx.emit('breach_removed', { ...e.payload }),
+  },
+  breach_removed: { reduce: reduceBreachRemoved, hidden: true },
+  hours_checked: {
+    reduce: () => {},
+    summary: (e, ctx) => (e.payload.met === true ? undefined : `${titleOf(ctx, e.payload.contract)}第 ${e.payload.number} 條：時數不足`),
+    icon: 'clock',
+  },
+  offset_charged: { reduce: reduceOffset, hidden: true },
+  work_counted: { reduce: reduceWork, hidden: true },
+}
+
+export function breachText(ctx: ModuleContext, e: Pick<GameEvent, 'payload'>): string {
+  return `違反了${titleOf(ctx, e.payload.contract)}第 ${e.payload.number} 條：${e.payload.note}`
+}

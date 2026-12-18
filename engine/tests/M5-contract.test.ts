@@ -1,21 +1,20 @@
 // M5-contract 的驗收測試（dev/work/M5-contract.md；06 章 §6；08 章 §5.4–5.5；01 章 §3.6；ADR 0042 §2、§5、§6；INV-61、INV-62、INV-63）。
 // 測試自己帶合約範本（world.modules.contract）；錢用真的 economy（開局改成一個銀行帳戶、沒有固定支出，金額才好算），
 // body 用替身（modify_stamina、modify_stress 記下來），上班用替身（x.shifts 發 shift_worked；這裡沒有載入 occupation）。
-// 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
+// 型別上用 any 存取。
 
 import { describe, expect, it } from 'vitest'
-import { inSequence } from '../../src/ai/fake'
-import { MINUTES_PER_DAY } from '../../src/kernel'
-import type { GameModule } from '../../src/kernel/types'
-import { economyModule } from '../../src/modules/common/economy'
-import { answerCommand } from '../../src/pipeline/changes'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在
-import { contractModule } from '../../src/modules/common/contract'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import { inSequence } from '../src/ai/fake'
+import { MINUTES_PER_DAY } from '../src/kernel'
+import type { GameModule } from '../src/kernel/types'
+import { economyModule } from '../src/modules/common/economy'
+import { answerCommand } from '../src/pipeline/changes'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { contractModule } from '../src/modules/common/contract'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = MINUTES_PER_DAY

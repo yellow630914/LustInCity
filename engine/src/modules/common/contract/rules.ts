@@ -1,0 +1,182 @@
+// contract 的規則：參數內插、條文換字、觸發日子、看得到的條款、查找、給人看的句子（工單 §2、§3）。
+// 不認得組織、住處、職業：只認得 party、subject、position 這些字串。
+
+import type { GameTime, ModuleContext } from '../../../kernel'
+import { MINUTES_PER_DAY, clipText, periodIndex, sameName, stableUnit } from '../../../kernel'
+import { CONTRACT_ID, INSIGHT_POINT, type Amount, type Clause, type ClauseBase, type ClauseType, type ContractState, type ContractTemplate, type Contract, type Offer, type OfferClause } from './types'
+
+export const stateOf = (ctx: ModuleContext): ContractState => ctx.slice<ContractState>(CONTRACT_ID)!
+
+// ---- 參數與條文 ----
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v))
+const round2 = (v: number) => Math.round(v * 100) / 100
+
+/** 範圍照 tilt 內插；兩端都是整數時四捨五入，否則取到小數兩位 */
+export function pick(a: Amount, tilt: number): number {
+  if (typeof a === 'number') return a
+  const [x, y] = a
+  const v = x + (y - x) * clamp(tilt, 0, 1)
+  return Number.isInteger(x) && Number.isInteger(y) ? Math.round(v) : round2(v)
+}
+
+const commas = (n: number) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+export const plainNumber = (n: number) => (Number.isInteger(n) ? commas(n) : String(n))
+
+/** {名稱} → 數字（整數加千分位）；{名稱%} → 百分比（0.2 → 20%）；沒有的參數原樣留著 */
+export function fillText(text: string, params: Record<string, number>): string {
+  return text.replace(/\{([A-Za-z_][A-Za-z0-9_]*)(%?)\}/g, (all, name: string, pct: string) => {
+    const v = params[name]
+    if (v === undefined) return all
+    return pct ? `${round2(v * 100)}%` : plainNumber(v)
+  })
+}
+
+export interface Terms {
+  tilt: number
+  transparency: number
+}
+export const DEFAULT_TERMS: Terms = { tilt: 0.5, transparency: 100 }
+
+/** 邀約指令的 terms：超出範圍時夾到範圍（不拒絕），不是數字時用預設 */
+export function termsOf(raw: unknown): Terms {
+  const o = typeof raw === 'object' && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {}
+  const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? clamp(v, lo, hi) : d)
+  return { tilt: num(o.tilt, 0, 1, DEFAULT_TERMS.tilt), transparency: num(o.transparency, 0, 100, DEFAULT_TERMS.transparency) }
+}
+
+/** 邀約時定下：參數照 tilt 內插、條文換好、隱藏照透明度（INV-62） */
+export function buildClauses(t: ContractTemplate, terms: Terms): OfferClause[] {
+  return t.clauses.map((def) => {
+    const params: Record<string, number> = {}
+    for (const [k, v] of Object.entries(def.params ?? {})) params[k] = pick(v, terms.tilt)
+    return {
+      number: def.number,
+      ...(def.type ? { type: def.type } : {}),
+      text: fillText(def.text, params),
+      params,
+      hidden: def.hidden === true || (typeof def.hidden === 'number' && terms.transparency < def.hidden),
+      read: false,
+      ...(def.trigger ? { trigger: structuredClone(def.trigger) } : {}),
+    }
+  })
+}
+
+/** 簽約時定下：發作的日子；範圍用 stableUnit（同一個存檔固定，不消耗擲骰，INV-67） */
+export function signClauses(clauses: OfferClause[], contractId: string, signedAt: GameTime, seed: number): Clause[] {
+  return clauses.map((c) => {
+    const { trigger, ...rest } = structuredClone(c)
+    if (!trigger) return rest
+    const a = trigger.afterDays
+    const days = typeof a === 'number' ? a : a[0] + Math.floor(stableUnit(seed, `contract:${contractId}:${c.number}`) * (a[1] - a[0] + 1))
+    return { ...rest, trigger: { at: signedAt + days * MINUTES_PER_DAY, text: trigger.text, ...(trigger.stress !== undefined ? { stress: trigger.stress } : {}) } }
+  })
+}
+
+// ---- 條款的查詢 ----
+
+export const ofType = <C extends { type?: string }>(clauses: readonly C[], type: ClauseType): C[] => clauses.filter((c) => c.type === type)
+export const param = (c: { params: Record<string, number> }, name: string, dflt = 0) => (Number.isFinite(c.params[name]) ? c.params[name]! : dflt)
+
+/** 墊付款的總額（debt_offset 的 total 合計） */
+export const owedOf = (clauses: readonly ClauseBase[]) => ofType(clauses, 'debt_offset').reduce((n, c) => n + Math.max(0, Math.round(param(c, 'total'))), 0)
+
+const prepayOf = (c: { params: Record<string, number> }) => Math.max(0, Math.floor(param(c, 'prepay')))
+
+/** 簽約要先付的：fee ＋ rent × prepay ＋ deposit */
+export function upfrontOf(clauses: readonly ClauseBase[]): number {
+  let n = 0
+  for (const c of ofType(clauses, 'fee')) n += Math.max(0, Math.round(param(c, 'amount')))
+  for (const c of ofType(clauses, 'rent')) n += Math.max(0, Math.round(param(c, 'amount'))) * prepayOf(c)
+  for (const c of ofType(clauses, 'deposit')) n += Math.max(0, Math.round(param(c, 'amount')))
+  return n
+}
+
+export const monthlyOf = (clauses: readonly ClauseBase[]) => ofType(clauses, 'rent').reduce((n, c) => n + Math.max(0, Math.round(param(c, 'amount'))), 0)
+export const prepayMonths = prepayOf
+
+// ---- 看得到的條款（INV-63） ----
+
+/** 有沒有人（別的模組）說主角見過這一方的內情：收集到任何一個就算（形狀不對的略過） */
+export function hasInsight(ctx: ModuleContext, party: string): boolean {
+  return ctx.gather<unknown>(INSIGHT_POINT, party).some((c) => typeof c.value === 'object' && c.value !== null)
+}
+
+export interface Seeable {
+  hidden: boolean
+  read: boolean
+  triggered?: GameTime
+}
+
+/** 看得到：沒隱藏、細讀過、發作過，或這一方收集到 contractInsight */
+export function isVisible(c: Seeable, insight: boolean): boolean {
+  return !c.hidden || c.read || c.triggered !== undefined || insight
+}
+
+/** 隱藏的條款因為「你見過這條」才看得到 */
+export const isSeen = (c: Seeable, insight: boolean) => c.hidden && !c.read && c.triggered === undefined && insight
+
+export function visibleOf<C extends Seeable>(ctx: ModuleContext, clauses: readonly C[], party: string): { shown: C[]; folded: C[]; insight: boolean } {
+  const insight = hasInsight(ctx, party)
+  return { shown: clauses.filter((c) => isVisible(c, insight)), folded: clauses.filter((c) => !isVisible(c, insight)), insight }
+}
+
+// ---- 查找（id 或名稱） ----
+
+export function findOffer(ctx: ModuleContext, ref: unknown): Offer | undefined {
+  const s = typeof ref === 'string' ? ref.trim() : ''
+  if (!s) return undefined
+  const list = stateOf(ctx).offers
+  return list.find((o) => o.id === s) ?? list.find((o) => sameName(o.title, s))
+}
+
+/** id 或名稱；名稱只找生效中的，id 可以找已結束的（any） */
+export function findContract(ctx: ModuleContext, ref: unknown, any = false): Contract | undefined {
+  const s = typeof ref === 'string' ? ref.trim() : ''
+  if (!s) return undefined
+  const list = stateOf(ctx).contracts
+  return (any ? list.find((c) => c.id === s) : list.find((c) => c.id === s && c.status === 'active')) ?? list.find((c) => c.status === 'active' && sameName(c.title, s))
+}
+
+export const activeContracts = (ctx: ModuleContext) => stateOf(ctx).contracts.filter((c) => c.status === 'active')
+
+/** 同一方、同一種、同一個標的（都沒有也算相同）的生效中合約：換約時被取代的 */
+export const replacedBy = (ctx: ModuleContext, o: { party: string; kind: string; subject?: string }) =>
+  activeContracts(ctx).filter((c) => c.party === o.party && c.kind === o.kind && (c.subject ?? '') === (o.subject ?? ''))
+
+export const monthOf = (ctx: ModuleContext, t: GameTime) => periodIndex(ctx.world.calendar, t, 'month')
+export const nameOfParty = (x: { party: string; partyName?: string }) => x.partyName ?? x.party
+
+// ---- 給人看的句子 ----
+
+/** 給人看的金額（有 economy 時用它的幣別） */
+export function money(ctx: ModuleContext, n: number): string {
+  return (ctx.has('economy') ? ctx.query<string>('economy.format', n) : undefined) ?? `${commas(Math.round(n))} 元`
+}
+
+const pct = (v: number) => `${round2(v * 100)}%`
+
+/** 一條的一句話（確認卡、說明用）。叙事條款用原文（截短）。clauses：同一份合約的條款（保底的說明要看有沒有時數條款） */
+export function describeClause(ctx: ModuleContext, c: ClauseBase, siblings: readonly ClauseBase[]): string {
+  const p = (name: string) => param(c, name)
+  switch (c.type as ClauseType | undefined) {
+    case 'revenue_share':
+      return `分成：主角拿 ${pct(p('share'))}`
+    case 'min_hours':
+      return `每月至少 ${plainNumber(p('hours'))} 小時`
+    case 'guarantee':
+      return `保底 ${money(ctx, p('amount'))}${siblings.some((x) => x.type === 'min_hours') ? '（時數達標時）' : ''}`
+    case 'debt_offset':
+      return `前期投入 ${money(ctx, p('total'))}，每月從錢裡扣 ${money(ctx, p('monthly'))}`
+    case 'penalty':
+      return `自己解約要賠 ${money(ctx, p('amount'))}`
+    case 'fee':
+      return `簽約時付 ${money(ctx, p('amount'))}`
+    case 'rent':
+      return `月租 ${money(ctx, p('amount'))}${prepayOf(c) > 0 ? `（先付 ${prepayOf(c)} 個月）` : ''}`
+    case 'deposit':
+      return `押金 ${money(ctx, p('amount'))}`
+    default:
+      return clipText(c.text, 120)
+  }
+}

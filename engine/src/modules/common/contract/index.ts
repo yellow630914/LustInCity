@@ -1,0 +1,119 @@
+// contract：合約系統（06 章 §6；08 章 §5.4–5.5；01 章 §3.6；ADR 0042 §2、§5、§6；決定 D6–D9；工單 M5-contract）。題材模組：範本都在世界包資料，預設沒有範本。
+//
+// - 所有合約都從邀約來（D6）：邀約有期限，可以細讀（花時間，攤開附件）、簽字（重大決定）、拒絕；拒絕與過期沒有引擎的後果。
+// - 參數、隱藏與否在邀約時定下，發作的日子在簽約時定下（INV-62）；之後世界資料或組織文化改變不影響已提出的邀約與已簽的合約。
+// - 引擎執行的條款（D7）：分成（shiftTerms）、每月時數、保底、墊付扣款、違約金、一次付清、預付租金與鎖住的月租、押金；其他都是敘事條款（照樣顯示、可以設幾天後發作）。
+//   不做議約、合約期限、附件、行事曆排班、自動罰款或自動解約（D7、D8）。
+// - 看得到的條款（INV-63）：隱藏的條款沒細讀、沒見過（貢獻點 contractInsight）、還沒發作時，不進介面、prompt、確認卡，只寫「還有 N 條附件沒細讀」。主角自己解約時一切攤開。
+// - 簽約與解約是重大決定（INV-61）；對方終止（end_contract）不是。限制靠提示詞，程式只做結構檢查。
+// - 不認得組織、住處、職業：只認得 party、subject、position 這些字串，與 shift_worked 的 payload（contract、minutes、pay）。
+//   contract_signed.contract 與 contract_ended.contract 是完整的 Contract 複本，組織與住處模組訂閱它。
+// - 查詢：contract.contracts、contract.get、contract.offers、contract.offer、contract.view、contract.active、contract.preview。
+// - 貢獻：shiftTerms（occupation 收集）；收集：contractInsight（參數 party；值 { why }）。
+
+import type { GameModule } from '../../../kernel'
+import { contractCommands } from './commands'
+import { contractDataProblems, startOf, templateOf } from './data'
+import { contractEvents } from './events'
+import { EXTRACTION_TEXT, INTENT_TEXT, panelSections, previewOf, stateLines, statusItems, viewOf } from './present'
+import { activeContracts, buildClauses, findContract, findOffer, signClauses, stateOf, DEFAULT_TERMS } from './rules'
+import { contractSubscriptions, contractTicks } from './ticks'
+import { CONTRACT_ID, SHIFT_TERMS_POINT, type Contract, type ContractState, type Offer } from './types'
+
+export { CONTRACT_ID, INSIGHT_POINT, SHIFT_TERMS_POINT } from './types'
+export type { Amount, Clause, ClauseDef, ClauseView, Contract, ContractData, ContractPreview, ContractStart, ContractState, ContractTemplate, ContractView, Offer, OfferClause } from './types'
+
+const copy = <T>(x: T): T => structuredClone(x)
+
+/** 開局的合約：tilt 0.5、透明度 100、signedAt 是開局時間，照樣定下觸發日子；不扣錢、不加支出 */
+function initState(world: Parameters<NonNullable<GameModule['initState']>>[0], state: Parameters<NonNullable<GameModule['initState']>>[1]): ContractState {
+  const contracts: Contract[] = []
+  for (const s of startOf(world).contracts) {
+    const t = templateOf(world, s.template)
+    if (!t) continue
+    const clauses = signClauses(buildClauses(t, DEFAULT_TERMS), s.id, state.time, state.seed)
+    contracts.push({
+      id: s.id,
+      template: t.id,
+      kind: t.kind,
+      title: t.title,
+      party: s.party,
+      ...(s.partyName ? { partyName: s.partyName } : {}),
+      ...(s.subject ? { subject: s.subject } : {}),
+      ...(s.position ? { position: s.position } : {}),
+      ...(s.positionTitle ? { positionTitle: s.positionTitle } : {}),
+      signedAt: state.time,
+      status: 'active',
+      clauses,
+      owed: clauses.reduce((n, c) => (c.type === 'debt_offset' ? n + Math.max(0, Math.round(c.params.total ?? 0)) : n), 0),
+      breaches: [],
+    })
+  }
+  return { contracts, offers: [], progress: {} }
+}
+
+export const contractModule: GameModule<ContractState> = {
+  id: CONTRACT_ID,
+  name: '合約',
+  tier: 'common',
+  chapter: '06 章 §6',
+
+  initState,
+  checkData: contractDataProblems,
+  events: contractEvents,
+  commands: contractCommands,
+  ticks: contractTicks,
+  subscribe: contractSubscriptions,
+
+  contributes: {
+    /** 分成：job.contract 是這份生效中的合約，且有 revenue_share 條款 */
+    [SHIFT_TERMS_POINT](ctx, job) {
+      const id = (job as { contract?: unknown } | null)?.contract
+      const c = typeof id === 'string' ? activeContracts(ctx).find((x) => x.id === id) : undefined
+      const k = c?.clauses.find((x) => x.type === 'revenue_share')
+      if (!c || !k || !Number.isFinite(k.params.share)) return null
+      return { share: k.params.share, why: `${c.title}第 ${k.number} 條` }
+    },
+  },
+
+  queries: {
+    /** 生效中的合約（複本） */
+    contracts: (ctx) => copy(activeContracts(ctx)),
+    /** 任一份合約（含已結束；id 或名稱，名稱只找生效中的）；沒有時 null */
+    get: (ctx, ref) => {
+      const c = findContract(ctx, ref, true)
+      return c ? copy(c) : null
+    },
+    offers: (ctx) => copy(stateOf(ctx).offers),
+    offer: (ctx, ref): Offer | null => {
+      const o = findOffer(ctx, ref)
+      return o ? copy(o) : null
+    },
+    view: (ctx, ref) => viewOf(ctx, ref),
+    /** 這一方生效中的合約（複本） */
+    active: (ctx, party, kind) => copy(activeContracts(ctx).filter((c) => c.party === party && (kind === undefined || c.kind === kind))),
+    preview: (ctx, template, terms) => previewOf(ctx, template, terms),
+  },
+
+  prompt: [
+    { id: 'contract.state', title: '合約', tasks: ['narration'], placement: 'state', order: 30, render: (ctx) => stateLines(ctx, false).join('\n') || null },
+    { id: 'contract.state.ids', title: '合約', tasks: ['intent', 'extraction'], placement: 'state', order: 30, render: (ctx) => stateLines(ctx, true).join('\n') || null },
+    {
+      id: 'contract.intent',
+      title: '合約',
+      tasks: ['intent'],
+      placement: 'setting',
+      order: 45,
+      render: (ctx) => (stateOf(ctx).offers.length || activeContracts(ctx).length ? INTENT_TEXT : null),
+    },
+  ],
+
+  extraction: [{ id: 'contract', segment: 'events', text: EXTRACTION_TEXT }],
+
+  // 分頁（ADR 0035）：合約與（之後的）住處都放「合約」；同 id 以先載入的為準
+  tabs: [{ id: 'contracts', title: '合約', icon: 'file', order: 28 }],
+
+  status: [{ id: 'contract', title: '合約', icon: 'file', order: 28, tab: 'contracts', panel: 'contract.list', render: statusItems }],
+
+  panels: [{ id: 'contract.list', title: '合約', icon: 'file', order: 28, tab: 'contracts', render: (ctx) => panelSections(ctx) }],
+}

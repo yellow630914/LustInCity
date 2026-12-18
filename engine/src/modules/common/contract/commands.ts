@@ -1,0 +1,296 @@
+// contract 的指令（工單 §4）。簽約與解約是主角的重大決定（INV-61）：只有介面與意圖解析（玩家自己的話）直接執行，
+// 意圖解析標 ask 的先問，萃取記成待決定，系統與導演不在來源裡（被拒絕）。對方終止（end_contract）不是主角的決定。
+// 錢的後果（付款、扣款、退款、房租）一律是系統送的後續指令，只在有 economy 時送。
+
+import type { CommandHandler, ConfirmationDraft, ModuleContext, ValidationResult } from '../../../kernel'
+import { MINUTES_PER_DAY, clipText } from '../../../kernel'
+import { DEFAULT_OFFER_DAYS, DEFAULT_READ_MINUTES, NAME_MAX, OFFER_DAYS_MAX, templateOf } from './data'
+import {
+  buildClauses, describeClause, findContract, findOffer, monthOf, money, nameOfParty, ofType, owedOf, param, prepayMonths, replacedBy, signClauses, stateOf, termsOf, upfrontOf, visibleOf,
+} from './rules'
+import { breachText } from './events'
+import type { ClauseBase, Contract, Offer, Parties } from './types'
+
+const reject = (reason: string): ValidationResult => ({ ok: false, reason, severity: 'reject' })
+const str = (v: unknown, max = NAME_MAX) => (typeof v === 'string' ? clipText(v.trim(), max) : '')
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+const optional = (k: string, v: string) => (v ? { [k]: v } : {})
+
+const SIGN_SOURCES = ['ui', 'intent', 'extraction'] as const
+const CATEGORY = '合約'
+
+/** 邀約與合約共有的對象欄位 */
+const partiesOf = (x: Parties): Parties => ({ party: x.party, ...optional('partyName', x.partyName ?? ''), ...optional('subject', x.subject ?? ''), ...optional('position', x.position ?? ''), ...optional('positionTitle', x.positionTitle ?? '') })
+
+// ---- 錢的連動（工單 §3；只在有 economy 時送） ----
+
+const clauseWhat = (c: Contract, number: string, what: string) => `${c.title}第 ${number} 條${what}`
+
+function rentName(c: Contract) {
+  return `${c.title}月租（${nameOfParty(c)}${c.subject ? `・${c.subject}` : ''}）`
+}
+
+/** 簽約：fee、rent（預付、鎖住的月租）、deposit */
+function startEffects(ctx: ModuleContext, c: Contract) {
+  if (!ctx.has('economy')) return
+  for (const k of ofType(c.clauses, 'fee')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '簽約費'), category: CATEGORY })
+  for (const k of ofType(c.clauses, 'rent')) {
+    const amount = Math.round(param(k, 'amount'))
+    const prepay = prepayMonths(k)
+    if (prepay > 0) ctx.dispatch('charge', { amount: amount * prepay, what: clauseWhat(c, k.number, `預付 ${prepay} 個月租金`), category: CATEGORY })
+    ctx.dispatch('add_expense', { name: rentName(c), amount, every: 'month', locked: true, ref: c.id, start: c.signedAt + prepay * 30 * MINUTES_PER_DAY, category: '租金' })
+  }
+  for (const k of ofType(c.clauses, 'deposit')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '押金'), category: CATEGORY })
+}
+
+/** 結束：rent 停；deposit 退（主角自己解約時不退）；主角解約時付違約金與沒扣完的墊付（付不起由 economy 記成逾期帳單） */
+function endEffects(ctx: ModuleContext, c: Contract, reason: 'replaced' | 'player' | 'party') {
+  if (!ctx.has('economy')) return
+  if (c.expense) ctx.dispatch('end_expense', { ref: c.id })
+  if (reason !== 'player') for (const k of ofType(c.clauses, 'deposit')) ctx.dispatch('earn', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '押金退回'), category: '押金' })
+  if (reason === 'player') {
+    for (const k of ofType(c.clauses, 'penalty')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '違約金'), category: CATEGORY })
+    if (c.owed > 0) {
+      const k = ofType(c.clauses, 'debt_offset')[0]
+      ctx.dispatch('charge', { amount: c.owed, what: k ? clauseWhat(c, k.number, '墊付款結清') : `${c.title}墊付款結清`, category: CATEGORY })
+    }
+  }
+}
+
+/** 發 contract_ended（完整的 Contract 複本）並做結束的連動 */
+function endContract(ctx: ModuleContext, c: Contract, reason: 'replaced' | 'player' | 'party', note?: string) {
+  // c 是狀態裡的物件，事件一發出 reducer 就改它（owed 歸零）：先複製，連動用結束前的樣子
+  const before: Contract = structuredClone(c)
+  const copy: Contract = structuredClone(c)
+  copy.status = 'ended'
+  copy.endedAt = ctx.state.time
+  copy.endReason = reason
+  if (reason === 'player') for (const k of copy.clauses) k.read = true
+  ctx.emit('contract_ended', { id: c.id, reason, ...(note ? { note } : {}), contract: copy })
+  endEffects(ctx, before, reason)
+}
+
+// ---- 指令 ----
+
+const offerContract: CommandHandler = {
+  type: 'offer_contract',
+  tier: 2,
+  label: '合約邀約',
+  description: '對方提出一份合約邀約（工作、租約）；只有引擎與導演用，主角在合約分頁細讀、簽字或拒絕',
+  sources: ['system', 'director'],
+  params: {
+    template: '合約範本 id',
+    party: '對方（組織、房東等）的 id',
+    partyName: '對方給人看的名稱（可省略）',
+    subject: '合約的標的（例：哪一間房；可省略）',
+    position: '職位 id（可省略）',
+    positionTitle: '職位名稱（可省略）',
+    from: '誰提出的（人物 id，可省略）',
+    days: '幾天內有效（1 到 30；省略用範本的）',
+    terms: '條件：{ tilt: 0 到 1，條款的數值偏向哪一邊；transparency: 0 到 100，對方有多坦白 }',
+  },
+  validate(ctx, cmd) {
+    const p = cmd.params
+    const t = templateOf(ctx.world, p.template)
+    if (!t) return reject('沒有這個合約範本')
+    const party = typeof p.party === 'string' ? p.party.trim() : ''
+    if (!party || [...party].length > 60) return reject('對方要寫 1 到 60 個字')
+    if (p.days !== undefined && !(typeof p.days === 'number' && Number.isInteger(p.days) && p.days >= 1 && p.days <= OFFER_DAYS_MAX)) return reject(`有效天數要是 1 到 ${OFFER_DAYS_MAX} 的整數`)
+    const subject = str(p.subject)
+    const s = stateOf(ctx)
+    if (s.offers.some((o) => o.template === t.id && o.party === party && (o.subject ?? '') === subject)) return reject('已經有這份邀約')
+    if (s.contracts.some((c) => c.status === 'active' && c.template === t.id && c.party === party && (c.subject ?? '') === subject)) return reject('已經簽了這份合約')
+    return { ok: true }
+  },
+  resolve(ctx, cmd, out) {
+    const p = cmd.params
+    const t = templateOf(ctx.world, p.template)!
+    const days = typeof p.days === 'number' ? p.days : (t.days ?? DEFAULT_OFFER_DAYS)
+    const now = ctx.state.time
+    const offer: Offer = {
+      id: `of${ctx.state.nextSeq}`,
+      template: t.id,
+      kind: t.kind,
+      title: t.title,
+      ...partiesOf({ party: str(p.party), ...optional('partyName', str(p.partyName)), ...optional('subject', str(p.subject)), ...optional('position', str(p.position)), ...optional('positionTitle', str(p.positionTitle)) }),
+      ...optional('from', str(p.from)),
+      at: now,
+      expires: now + days * MINUTES_PER_DAY,
+      clauses: buildClauses(t, termsOf(p.terms)),
+    }
+    ctx.emit('offer_made', { offer })
+    out.facts.push(`${nameOfParty(offer)}提出${offer.title}（${days} 天內回覆）`)
+  },
+}
+
+/** 條款攤開之前看不到的那幾條，寫成一句 */
+const foldedLine = (title: string, folded: { number: string; text: string }[]) => `${title}的附件裡還有：${folded.map((c) => `第 ${c.number} 條（${clipText(c.text, 60)}）`).join('、')}`
+
+const readContract: CommandHandler = {
+  type: 'read_contract',
+  tier: 1,
+  label: '細讀合約',
+  description: '主角細讀一份合約或邀約（花時間，附件裡摺疊的條款會攤開）',
+  sources: ['ui', 'intent'],
+  params: { target: '合約或邀約的 id 或名稱（見狀態區的「合約」「邀約」）' },
+  validate(ctx, cmd) {
+    const t = findOffer(ctx, cmd.params.target) ?? findContract(ctx, cmd.params.target)
+    if (!t) return reject('沒有這份合約')
+    return t.clauses.every((c) => c.read) ? reject('已經細讀過了') : { ok: true }
+  },
+  resolve(ctx, cmd, out) {
+    const offer = findOffer(ctx, cmd.params.target)
+    const t = offer ?? findContract(ctx, cmd.params.target)!
+    const all: ClauseBase[] = t.clauses
+    const hidden = visibleOf(ctx, all, t.party).folded
+    const minutes = templateOf(ctx.world, t.template)?.readMinutes ?? DEFAULT_READ_MINUTES
+    ctx.emit('time_advanced', { minutes })
+    ctx.emit('contract_read', { target: t.id, kind: offer ? 'offer' : 'contract' })
+    if (ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -5, reason: '細讀合約' })
+    out.facts.push(`細讀了${t.title}`)
+    if (hidden.length) out.facts.push(foldedLine(t.title, hidden))
+  },
+}
+
+// ---- 簽約 ----
+
+const signConfirm = (ctx: ModuleContext, offer: Offer): ConfirmationDraft => {
+  const { shown, folded } = visibleOf(ctx, offer.clauses, offer.party)
+  const lines = shown.map((c) => describeClause(ctx, c, offer.clauses))
+  for (const old of replacedBy(ctx, offer)) lines.push(`取代${old.title}`)
+  if (offer.positionTitle) lines.push(`職位：${offer.positionTitle}`)
+  if (folded.length) lines.push(`還有 ${folded.length} 條附件沒細讀`)
+  return { title: `簽下${offer.title}`, summary: `和${nameOfParty(offer)}簽${offer.title}`, consequences: lines }
+}
+
+const signContract: CommandHandler = {
+  type: 'sign_contract',
+  tier: 1,
+  label: '簽約',
+  description: '主角簽下一份合約邀約（重大決定：只有玩家自己決定；玩家猶豫時標 ask）',
+  sources: [...SIGN_SOURCES],
+  params: { offer: '邀約的 id 或名稱（見狀態區的「邀約」）' },
+  validate: (ctx, cmd) => (findOffer(ctx, cmd.params.offer) ? { ok: true } : reject('沒有這份邀約')),
+  plausibility(ctx, cmd) {
+    const offer = findOffer(ctx, cmd.params.offer)
+    if (!offer || !ctx.has('economy')) return { ok: true }
+    const upfront = upfrontOf(offer.clauses)
+    const have = ctx.query<number>('economy.balance') ?? 0
+    return upfront > have ? reject(`錢不夠：簽約時要先付 ${money(ctx, upfront)}`) : { ok: true }
+  },
+  confirm: (ctx, cmd) => {
+    const offer = findOffer(ctx, cmd.params.offer)
+    return offer ? signConfirm(ctx, offer) : null
+  },
+  resolve(ctx, cmd, out) {
+    const offer = findOffer(ctx, cmd.params.offer)!
+    const id = `ct${ctx.state.nextSeq}`
+    const now = ctx.state.time
+    const clauses = signClauses(offer.clauses, id, now, ctx.state.seed)
+    const old = replacedBy(ctx, offer)
+    const contract: Contract = {
+      id,
+      template: offer.template,
+      kind: offer.kind,
+      title: offer.title,
+      ...partiesOf(offer),
+      signedAt: now,
+      status: 'active',
+      clauses,
+      owed: owedOf(clauses) + old.reduce((n, c) => n + c.owed, 0),
+      breaches: [],
+      ...(ctx.has('economy') && ofType(clauses, 'rent').length ? { expense: true as const } : {}),
+    }
+    // 換約：舊的先結束（rent 停、deposit 退，墊付併進新合約），再簽新的
+    for (const c of old) endContract(ctx, c, 'replaced')
+    ctx.emit('contract_signed', { contract, offer: offer.id, replaces: old.map((c) => c.id) })
+    startEffects(ctx, contract)
+    out.facts.push(`簽下${contract.title}`)
+  },
+}
+
+const declineOffer: CommandHandler = {
+  type: 'decline_offer',
+  tier: 1,
+  label: '拒絕邀約',
+  description: '主角拒絕一份合約邀約',
+  sources: ['ui', 'intent'],
+  params: { offer: '邀約的 id 或名稱（見狀態區的「邀約」）' },
+  validate: (ctx, cmd) => (findOffer(ctx, cmd.params.offer) ? { ok: true } : reject('沒有這份邀約')),
+  resolve(ctx, cmd, out) {
+    const offer = findOffer(ctx, cmd.params.offer)!
+    ctx.emit('offer_declined', { offer: structuredClone(offer) })
+    out.facts.push(`拒絕了${nameOfParty(offer)}的${offer.title}`)
+  },
+}
+
+// ---- 解約與對方終止 ----
+
+const terminateConfirm = (ctx: ModuleContext, c: Contract): ConfirmationDraft => {
+  const lines: string[] = []
+  // 解約時一切攤開：違約金即使是隱藏條款也寫（發作就在這一刻）
+  for (const k of ofType(c.clauses, 'penalty')) lines.push(`要賠 ${money(ctx, param(k, 'amount'))}（第 ${k.number} 條）`)
+  if (c.owed > 0) lines.push(`還沒扣完的墊付 ${money(ctx, c.owed)} 一次付清`)
+  for (const k of ofType(c.clauses, 'deposit')) lines.push(`押金 ${money(ctx, param(k, 'amount'))} 不退`)
+  if (ofType(c.clauses, 'rent').length) lines.push('房租停止')
+  return { title: `解除${c.title}`, summary: `和${nameOfParty(c)}解除${c.title}`, consequences: lines }
+}
+
+const terminateContract: CommandHandler = {
+  type: 'terminate_contract',
+  tier: 1,
+  label: '解約',
+  description: '主角自己解除一份生效中的合約（重大決定：只有玩家自己決定；玩家猶豫時標 ask）',
+  sources: [...SIGN_SOURCES],
+  params: { contract: '合約的 id 或名稱（見狀態區的「合約」）' },
+  validate: (ctx, cmd) => (findContract(ctx, cmd.params.contract) ? { ok: true } : reject('沒有這份合約')),
+  confirm: (ctx, cmd) => {
+    const c = findContract(ctx, cmd.params.contract)
+    return c ? terminateConfirm(ctx, c) : null
+  },
+  resolve(ctx, cmd, out) {
+    const c = findContract(ctx, cmd.params.contract)!
+    endContract(ctx, c, 'player')
+    out.facts.push(`解除了${c.title}`)
+  },
+}
+
+const endContractCmd: CommandHandler = {
+  type: 'end_contract',
+  tier: 2,
+  label: '合約終止',
+  description: '對方終止了主角的合約（開除、趕走、到期）；主角自己解約不是這個，要玩家開口',
+  sources: ['extraction', 'system', 'director'],
+  params: { contract: '合約的 id 或名稱（見狀態區的「合約」）', note: '原因（可省略）' },
+  validate: (ctx, cmd) => (findContract(ctx, cmd.params.contract) ? { ok: true } : reject('沒有這份合約')),
+  resolve(ctx, cmd, out) {
+    const c = findContract(ctx, cmd.params.contract)!
+    const note = str(cmd.params.note, 120)
+    endContract(ctx, c, 'party', note || undefined)
+    out.facts.push(`${c.title}被對方終止${note ? `（${note}）` : ''}`)
+  },
+}
+
+const noteBreach: CommandHandler = {
+  type: 'note_breach',
+  tier: 2,
+  label: '違反條款',
+  description: '主角做了違反合約條文的事（缺席、違規、拒絕條文要求的事）',
+  sources: ['intent', 'extraction', 'system', 'director'],
+  params: { contract: '合約的 id 或名稱（見狀態區的「合約」）', clause: '條款編號（例：6.3）', note: '違反了什麼（一句話）' },
+  validate(ctx, cmd) {
+    const c = findContract(ctx, cmd.params.contract)
+    if (!c) return reject('沒有這份合約')
+    const number = String(cmd.params.clause ?? '').trim()
+    if (!c.clauses.some((k) => k.number === number)) return reject('沒有這一條')
+    return str(cmd.params.note, 120) ? { ok: true } : reject('缺少說明')
+  },
+  resolve(ctx, cmd, out) {
+    const c = findContract(ctx, cmd.params.contract)!
+    const e = ctx.emit('clause_breached', { contract: c.id, number: String(cmd.params.clause).trim(), note: str(cmd.params.note, 120), period: monthOf(ctx, ctx.state.time) })
+    out.facts.push(breachText(ctx, e))
+  },
+}
+
+export const contractCommands: CommandHandler[] = [offerContract, readContract, signContract, declineOffer, terminateContract, endContractCmd, noteBreach]
+
