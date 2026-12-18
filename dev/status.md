@@ -2,7 +2,14 @@
 
 > 總指揮每次開工先讀這份、`dev/plan.md` 與 `dev/project.md`。
 
-## 目前：M4 已完成，下一步 M5 規劃（M4、M3 已於 2026-12-18 完成）（M2 已於 2026-12-17 完成；M1 已於 2026-12-16 完成）
+## 目前：M5 規劃完成，等使用者決定 D1–D16（M4、M3 已於 2026-12-18 完成）（M2 已於 2026-12-17 完成；M1 已於 2026-12-16 完成）
+
+### M5 規劃（2026-12-18）
+
+- 產出：dev/work/M5-overview.md 與 10 張工單（core、support、occupation、contract、organization、housing、stage-data、wiring、work-ui、whitebox）；ADR 0041、0042（提議）；INV-61–70 預留；engine/tests/pending/M5-*.test.ts 8 檔。
+- 順序：core →（support ‖ occupation）→（contract ‖ organization）→（housing ‖ stage-data）→ wiring → work-ui → 白箱與審查。
+- 待使用者決定：D1–D16（總覽 §8），衝突 C1–C24、I1–I9（總覽 §9）。照建議做就不用回覆。
+- 驗證：engine typecheck 0、1274 過（不含 pending）。
 
 ### M4 收尾（2026-12-18）
 

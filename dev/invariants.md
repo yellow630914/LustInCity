@@ -70,3 +70,18 @@
 （M3 預留的 INV-46～51 已全部實作，移到上表。）
 
 （M4 預留的 INV-53～59 已全部實作，移到上表：INV-53、56、57、59 在 M4-core（2026-12-18）；INV-54、55、58 在 M4-access、M4-hours、M4-encounters 與 M4 收尾修正（2026-12-18）。INV-60 是 M4 新增的「回到這一輪之前」。）
+
+M5 預留（`dev/work/M5-overview.md` §10；完成的工單把那一條移到上表，寫上設計書出處與測試）：
+
+| 編號 | 不變式 | 設計書 | 由誰實作 | 驗收測試 |
+|---|---|---|---|---|
+| INV-61 | 簽約（`sign_contract`）、解約（`terminate_contract`）、換職位（`change_position`）、離職（`leave_job`）、答應組織的要求（`org_ask`）是主角的重大決定：介面與意圖解析直接執行、意圖解析標了 `ask` 的先問、萃取只記成待決定、系統與導演被拒絕；`org_ask` 只在玩家的操作引起的連鎖裡變成確認請求。對方終止合約（`end_contract`）不是主角的決定 | 01 §3.6；06 §6.4、§6.6；08 §2.6、§5.1、§6.4；ADR 0042 §2、§5 | M5-contract、M5-organization | tests/pending/M5-contract.test.ts、M5-organization.test.ts |
+| INV-62 | 合約條款的參數、隱藏與否在提出邀約時定下，條款的發作日子在簽約時定下，都存在邀約與合約裡；之後世界資料或組織文化改變不影響已提出的邀約與已簽的合約 | 06 §6.2–6.4；ADR 0042 §6 | M5-contract | tests/pending/M5-contract.test.ts |
+| INV-63 | 隱藏條款沒細讀、沒見過（`contractInsight`）、還沒發作時，不進介面的條文（`contract.view`、面板）、不進 prompt、不進簽約的確認卡；只寫「還有 N 條附件沒細讀」。主角自己解約時一切攤開 | 06 §6.4；08 §5.4；ADR 0042 §6 | M5-contract | tests/pending/M5-contract.test.ts |
+| INV-64 | 上班（`work_shift`）是判定的指令：收入、中斷、精力、花的時間由引擎擲與算，萃取不能記；一班最多一個中斷，中斷那一小時做完就停；中斷寫鉤子（安靜的一輪改寫正文） | 01 §3；02 §5；08 §2.1；ADR 0042 §4 | M5-occupation | tests/pending/M5-occupation.test.ts |
+| INV-65 | 拒絕組織的要求有後果（收入倍率、壓力、事實與鉤子，依文化三檔），但後果不改主角的職位、不送任何重大決定、不替主角做事；確認請求沒回答（作廢）沒有後果 | 08 §2.6、§6.4；01 §3.6；ADR 0042 §5 | M5-organization | tests/pending/M5-organization.test.ts |
+| INV-66 | 組織文化的數值（剝削、透明、保護、內部關係、升級壓力）不進 prompt、不進面板；介面只顯示印象（或表層氛圍）；prompt 在看穿之前只有表層氛圍 | 08 §4.3、§4.6；ADR 0042 §7 | M5-organization | tests/pending/M5-organization.test.ts |
+| INV-67 | 穩定雜湊（`stableUnit`）：同一個存檔裡組織文化的偏移、工資在範圍內的落點、條款發作的日子固定，讀檔與重播不變；同原型的不同組織、同職業的不同工作不同。它不消耗擲骰，不得用來決定「這一次會不會發生」 | 08 §4.4；06 §6.4；ADR 0041 §2 | M5-core、M5-organization、M5-occupation | tests/pending/M5-core.test.ts、M5-organization.test.ts、M5-occupation.test.ts |
+| INV-68 | 營業時段的例外：主角是某個組織的成員時，那個組織的工作地點（含下層）不受營業時段擋（`hoursPass`），地圖註記寫「營業時間外（…）」；這是 INV-54 的例外，其餘照 INV-54 | 04 §5；ADR 0042 §9 | M5-support、M5-organization | tests/pending/M5-support.test.ts、M5-organization.test.ts |
+| INV-69 | 主角不能自己退掉最後一個住處（合理性規則）；租約結束（不是換約）時，那裡的容器併到另一個住處的容器、這份租約發的物品收回；對方終止不擋 | 04 §9；ADR 0042 §8 | M5-housing | tests/pending/M5-housing.test.ts |
+| INV-70 | 只限系統的指令（`charge`、`end_expense`、`add_expense` 的 `locked`／`ref`／`start`、`grant_item`、`revoke_item`、`add_container`、`remove_container`；`offer_contract` 另外開放給導演）不能由意圖解析、萃取、介面送；敘事不能發門禁卡、不能停掉鎖住的固定支出 | 05 §2.3；06 §6.5；ADR 0042 §2 | M5-support | tests/pending/M5-support.test.ts |
