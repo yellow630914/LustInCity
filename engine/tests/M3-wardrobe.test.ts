@@ -925,11 +925,11 @@ describe('INV-4：花時間的衣櫃指令不讓時間超出遊戲能記錄的�
 })
 
 describe('重新穿上（白箱 M3 該記沒記 #2）', () => {
-  it('萃取提示寫明：穿上（含重新穿上剛脫下的）一律用 wear；萃取照記後衣物回到身上', async () => {
+  it('萃取提示寫明：只記結束時的結果、和目前穿著比對；萃取照記後衣物回到身上', async () => {
     const { s, play } = wardrobeSession()
     const r = await play([], [cmd('take_off', { item: '帆布鞋' })], '她把鞋脫了')
     expect(worn(s)).not.toContain('t_sneakers')
-    expect(JSON.stringify(r.prompts.extraction)).toContain('包含重新穿上剛脫下的')
+    expect(JSON.stringify(r.prompts.extraction)).toContain('中間穿了又脫、脫了又穿的不用記')
     await play([], [cmd('wear', { item: '帆布鞋' })], '她又把鞋穿上')
     expect(worn(s)).toContain('t_sneakers')
   })
@@ -954,10 +954,10 @@ describe('萃取看得到目前穿著、衣著規則（白箱複驗 M3 問題 1�
     const { play } = wardrobeSession()
     const ex = JSON.stringify((await play()).prompts.extraction)
     for (const k of [
-      '從頭讀到尾',
-      '每一次穿上、脫下、換掉、丟掉衣物都要記',
-      '先脫後穿的，照順序兩個都記',
-      '和「主角目前穿著」不同時',
+      '只記這一輪結束時的結果',
+      '和「主角目前穿著」比對',
+      '最後穿著的用 wear',
+      '最後沒穿的用 take_off',
       'discard_item',
       '引擎會自動脫下',
       'to 填「這裡」',
