@@ -2,8 +2,11 @@
 // 每個模組一個資料夾（例：body/、economy/），做完在這裡加一行。
 
 import type { GameModule } from '../../kernel'
+import { accessModule } from './access'
 import { bodyModule } from './body'
 import { economyModule } from './economy'
+import { encountersModule } from './encounters'
+import { hoursModule } from './hours'
 import { inventoryModule } from './inventory'
 import { relationsModule } from './relations'
 import { wardrobeModule } from './wardrobe'
@@ -14,4 +17,7 @@ export const COMMON_MODULES: Record<string, GameModule> = {
   inventory: inventoryModule,
   wardrobe: wardrobeModule,
   relations: relationsModule,
+  access: accessModule,
+  hours: hoursModule,
+  encounters: encountersModule,
 }

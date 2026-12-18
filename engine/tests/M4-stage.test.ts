@@ -2,14 +2,14 @@
 // 工單完成前會失敗（模組還沒登錄、資料還沒寫）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { allEvents } from '../../src/pipeline/timeline'
-import { runTurn } from '../../src/pipeline/turn'
-import { lustincity } from '../../src/worlds/lustincity'
-import type { World } from '../../src/world/types'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { allEvents } from '../src/pipeline/timeline'
+import { runTurn } from '../src/pipeline/turn'
+import { lustincity } from '../src/worlds/lustincity'
+import type { World } from '../src/world/types'
 // @ts-ignore 工單完成前還不存在
-import { mapView, runTravel } from '../../src/pipeline/map'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import { mapView, runTravel } from '../src/pipeline/map'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const at = (h: number, m = 0) => h * 60 + m
