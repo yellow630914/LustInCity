@@ -42,7 +42,7 @@ npm run play
 | `src/world/` | 世界包（`lic-world`）：世界概述、世界書條目、地點、角色、開局、曆法；消毒、疊加、匯出；曆法計算（`calendar.ts`）；世界書觸發；SillyTavern 匯入 | 04、06 §7、附錄 B、D14 |
 | `src/prompts/` | 提示詞組（`lic-promptset`）：任務規則（可開關，locked 不可關）、文風、自訂區塊、正規表示式與標籤清理、巨集；prompt 組裝；Context 預算分配器 | 01 §10、14、16 |
 | `src/ai/` | Provider 介面；Anthropic（官方 SDK，prompt 快取、服務端 fallback）、OpenAI 相容（fetch + SSE）、假服務；模型來源與任務路由 | 01 §11 |
-| `src/pipeline/` | 一輪的流程：意圖解析 → 判定 → 檢索 → 敘事 → 萃取 → 記帳；`Session`；分支與快照（`timeline.ts`）；Swipe（重生成正文、重新判定、版本切換）；本輪狀態變化、撤銷、回答確認（`changes.ts`）；地點動作的按鈕（`actions.ts`） | 01 §4、§5 |
+| `src/pipeline/` | 一輪的流程：意圖解析 → 判定 → 檢索 → 敘事 → 萃取 → 記帳；`Session`；分支與快照（`timeline.ts`）；Swipe（重生成正文、重新判定、版本切換）；本輪狀態變化、撤銷、回答確認（`changes.ts`）；地點動作的按鈕（`actions.ts`）；地圖與點地圖前往（`map.ts`） | 01 §4、§5 |
 | `src/modules/core/` | 核心模組（任何世界觀都載入）：回合紀錄、時間、行事曆、空間、人物、事實 | 01、02、04、06 §7 |
 | `src/testing/` | 測試用模組（`FIXTURE_MODULES`；`ALL_FIXTURE_MODULES` 另有事件訂閱與場景模式的範例）：用到每一個掛點的範例；engine 的測試與介面的 e2e 測試模式共用，正式遊戲不載入 | — |
 | `src/modules/common/` | 題材模組（現代都市生活，同題材的世界可沿用）：身體、經濟、衣櫃、關係…（陸續實作） | 05–13 |
@@ -70,6 +70,7 @@ npm run play
 - **萃取不做合理性審查**（01 §3.3、§4.2）：正文寫出來就是結果。萃取照正文記錄地點（`arrive`，沒有的地點照正文新建）與時間（`advance_time`，不設上限、不倒退）；判定類的行動（擲骰）不記錄。萃取三段可以合成一個請求（預設）或拆開並行送（`AiConfig.extractionSplit`）。
 - **主角的重大決定**（01 §3.6）：玩家自己的話（意圖解析）與介面按鈕直接執行；玩家的話有歧義時意圖解析標 `ask`，存成 `state.pending` 的請求，只活一輪。介面用 `runTurn(s, 輸入, { commands: [answerCommand(id, 'confirm')] })` 回答，玩家也可以直接打字回答。正文替主角做的重大決定不記錄，標在本輪變化。
 - **地點動作**（ADR 0013）：`availableActions(s)` 是畫面上的按鈕（灰掉的附理由）；`runAction(s, id)` 送那個 L1 指令跑一整輪，不經意圖解析。
+- **地圖與安靜的一輪**（ADR 0038）：`mapView(s)` 是地圖的節點（層級、標籤、各模組的註記、路程，灰掉的附理由）；`runTravel(s, 地點 id)` 送移動跑一整輪，預設是安靜的一輪（`TurnOptions.quiet`：不呼叫正文與萃取，正文是判定摘要的系統紀錄，`NarrativeEntry.quiet`），`describe: true` 寫一般的正文。
 - **場景模式**（ADR 0014）：`sceneOf(s)` 是進行中的模式（一般正文時 `null`）；判定摘要帶 `sceneMode`；模式中常駐「結束〈模式〉」按鈕。
 - **本輪狀態變化**（01 §4.4）：`TurnResult.changes` / `turnChanges(s)`；`undoChange(s, eventId)` 撤銷最新一輪由 AI 提出的變化。
 - **Swipe**（01 §5）：`regenerateTurn(s)` 判定不變、只重寫正文；`rejudgeTurn(s)` 重跑整輪；`turnVersions(s)`、`switchVersion(s, versionId)` 切換版本。分支樹在 `session.timeline`，存檔用 `saveGame(s)`（state + timeline），讀檔交給 `createSession`。

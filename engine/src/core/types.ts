@@ -146,6 +146,11 @@ export interface NarrativeBrief {
    * 不寫進判定摘要的文字。重生成正文沿用（判定摘要存在 turn_resolved）。沒有就省略
    */
   recall?: string[]
+  /**
+   * 安靜的一輪（ADR 0038 §5、INV-59）：判定之後沒有進行中的場景模式、沒有被拒絕的行動、沒有等玩家確認的事，
+   * 不呼叫正文與萃取，正文由引擎照判定摘要寫成系統紀錄。重生成正文時不沿用（寫真正的正文）
+   */
+  quiet?: boolean
 }
 
 /** 人物標籤（02 章 §2.2.1）。 */
@@ -209,4 +214,6 @@ export interface NarrativeEntry {
   playerInput: string
   body: string
   recordId: string
+  /** 安靜的一輪（ADR 0038 §5）：body 是引擎寫的系統紀錄（判定摘要的事實），不是 AI 的正文。之後的 prompt 標成（系統紀錄） */
+  quiet?: boolean
 }

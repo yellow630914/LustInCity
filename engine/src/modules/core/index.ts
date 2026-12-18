@@ -15,8 +15,8 @@ export { calendarModule, factsModule, memoryModule, peopleModule, spaceModule, t
 export type { CalendarEntry, CalendarState } from './calendar'
 export { CALENDAR_ID } from './calendar'
 export { WAIT_MINUTES_HINT, WAIT_UNTIL_HINT } from './time'
-export type { SpaceState } from './space'
-export { SPACE_ID, locationKind, DEFAULT_TRAVEL_MINUTES, PLACE_NAME_MAX, PLACE_DESC_MAX, PLACE_MINUTES_HINT } from './space'
+export type { SpaceState, Route, RouteLeg } from './space'
+export { SPACE_ID, locationKind, DEFAULT_TRAVEL_MINUTES, PLACE_NAME_MAX, PLACE_DESC_MAX, PLACE_MINUTES_HINT, TAG_MAX_CHARS, TAGS_MAX } from './space'
 export {
   PEOPLE_ID,
   PROTAGONIST_ID,

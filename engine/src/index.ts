@@ -44,6 +44,7 @@ export * from './pipeline/timeline'
 export * from './pipeline/changes'
 export * from './pipeline/actions'
 export * from './pipeline/panels'
+export * from './pipeline/map'
 
 export * from './kernel/types'
 export { Kernel, KernelError, SceneError, emptyResolution, DEFAULT_TAB_ID, KERNEL_MODULE_ID, NARRATIVE_LABEL, SUBSCRIPTION_DEPTH_MAX, UNDO_PREFIX } from './kernel/kernel'

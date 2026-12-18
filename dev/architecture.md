@@ -70,8 +70,10 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 | 02 | 記憶（回合紀要、實體記憶、章節摘要、檢索） | 核心框架 | 檢索：`pipeline/memory.ts`；候選：各模組的記憶掛點（`core.turn`、`core.facts`、`core.people`、`core.calendar`、`core.memory`）（§16）；章節摘要（§17）；人物事實（§18）；整理記憶：`pipeline/maintain.ts` | — |
 | 03 | 狀態欄（Schema 驅動，由介面渲染） | 核心框架 | `kernel` 的 status 群組 + `ui` 的 StatusPanel | — |
 | 01、06 | 遊戲時間、行事曆 | 核心模組 | `core.time`、`core.calendar`（M1） | — |
-| 04 | 地點圖與移動 | 核心模組 | `core.space` | — |
-| 04 | 四季國際中心：垂直地圖、門禁、時段、電梯偶遇、居住選項 | 世界觀 | `lustincity.building` | — |
+| 04 | 地點圖與移動（最短路徑與路程、地點的層級、地點標籤、同行的人、地圖、點地圖移動的安靜的一輪） | 核心模組 | `core.space`、`pipeline/map.ts`（§26，ADR 0038） | — |
+| 04 | 垂直地圖、門禁、時段、偶遇 | 題材模組＋世界包資料 | `access`、`hours`、`encounters`＋`worlds/lustincity/data`（ADR 0039，M4 決定 D1） | 任何 |
+| 04 | 四季國際中心的層級、樓層、單位、門禁表、時段表、偶遇表 | 世界包資料 | `worlds/lustincity/data` | — |
+| 04 | 居住選項（租下、搬家、住處品質） | 題材模組 | M5（M4 決定 D3） | 任何 |
 | 04 | 城市節點 | 世界包資料 | `worlds/lustincity/data` | — |
 | 05 | 物品、容器 | 題材模組 | `inventory` | 任何 |
 | 05 | 衣櫃、分層穿著、外觀衍生 | 題材模組 | `wardrobe` | 任何 |
@@ -196,12 +198,13 @@ export const bodyModule: GameModule<BodyState> = {
 12. **聽別的模組、叫別的模組做事**（ADR 0012）：`subscribe: [{ id, events: ['別的模組的事件'], run(ctx, e, out) }]`；要改別的模組的狀態就 `ctx.dispatch('它的指令', params)`，不直接改。訂閱與後續指令在判定的每一步之後執行，記在 system 帳上（不能撤銷），連鎖超過 4 代就停；重播不執行。後續指令做主角的重大決定時，連鎖的起點是玩家才會問玩家，否則拒絕。範例：`scheduleFixture`。
 13. **地點動作的按鈕**（ADR 0013）：`actions: [{ id, label, command, params?, hint?, icon?, order?, at?, when?, blocked? }]`，只能送開放給介面的 L1 指令。規則寫在指令裡（`validate`、`plausibility`），按鈕灰掉的理由由引擎試算；地點專屬的按鈕用 `at: 'listed'`，由世界包在 `LocationDef.actions` 列出。範例：`energyFixture` 的 `test.work`。
 14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
-15. **kernel 要用的能力**（ADR 0017）：kernel 與管線自己要用的東西（目前只有地點的定義 `locationDef`、人物的名稱 `personLabel`）由模組在 `services` 提供，kernel 不寫死模組名稱。一項能力最多一個提供者；目前由核心模組 `core.space`、`core.people` 提供。題材與世界觀模組通常用不到；模組之間仍用查詢、訂閱、後續指令。
+15. **kernel 要用的能力**（ADR 0017）：kernel 與管線自己要用的東西（目前有地點的定義 `locationDef`、人物的名稱 `personLabel`、地圖的節點 `mapNodes`）由模組在 `services` 提供，kernel 不寫死模組名稱。一項能力最多一個提供者；目前由核心模組 `core.space`、`core.people` 提供。題材與世界觀模組通常用不到；模組之間仍用查詢、訂閱、後續指令。
 16. **記憶掛點與重要度**（ADR 0010、0022）：`memory: [{ id, tasks?, query?, collect?, filter? }]`。`collect` 回傳 `MemoryItem`（id 穩定、文字寫入後不變、大小在寫入時控制好；`importance` 1–5、`time`、`entities`、`location`、`covers` / `coveredBy`、模組自己的 `reasons`）；`query` 補充回想線索（例：行事曆把快到的行程標題加進 `focus`）；`filter` 在載入前過濾或改寫任何模組的候選（知情過濾、知識解鎖），不分任務。三個都只讀（不能擲骰、送後續指令）。打分、排序、裝填由核心做，模組不自己排。涉及合約、改造、首次經歷、身分曝光的事件在 `EventDef` 寫 `importance: 4`（紀要重要度的下限，02 §2.2.1）。範例：`energyFixture` 的 `memory` 與 `contract_signed`。
 17. **世界包的模組資料**（ADR 0030）：題材模組的資料表（物品目錄、衣櫃部位、生活檔次、狀態標籤範本……）放在世界包的 `modules.<模組 id>`，開局的值（開局的錢、衣服、關係）放在 `start.modules.<模組 id>`；模組從 `ctx.world.modules?.[id]`、`initState(world)` 的 `world.start?.modules?.[id]` 讀，格式自己定、自己解析（框架只確認值是 JSON 物件）。資料缺的欄位用模組的預設，**預設不寫世界觀名詞**（第 8 點）；讀進來的值做結構檢查與夾值（不信任資料）。`checkData(world)` 回傳資料的問題（給人看的句子），`Kernel.dataProblems(world)` 收集（冒煙測試要求每一套世界觀都是空的）。`World` 載入後不變，可以用 `WeakMap<World, 解析好的資料>` 快取。模組的測試自己帶資料（`testSession(..., { world: (w) => ({ ...w, modules: {...}, start: { ...w.start, modules: {...} } }) })`），不依賴魔都迷途的資料。合併規則見 §24。
 18. **貢獻點**（ADR 0030）：一件事由好幾個不認識彼此的模組一起決定時（外觀、精力恢復、籌碼、人物檔案的一行、物品的附註），**收集者**定義點的名稱、參數與值的形狀（寫在自己的檔頭與 §24 的表），用 `ctx.gather(點, ...參數)` 收集（依模組順序、丟掉 null / undefined）；**貢獻者**寫 `contributes: { 點: (ctx, ...參數) => 值 }`，照形狀回傳，不 import 收集者的型別。貢獻是唯讀的（不能擲骰、送後續指令、進出場景）。收集者對形狀不對的值要容忍（略過，不丟錯）。依賴因此反過來：之後的模組（住處、秘密、妝容、塞壬）只要寫 `contributes`，不用回頭改收集者。模組之間要「現在算一個值」用貢獻點；要「別的模組的狀態」用 `ctx.query`；要「發生了什麼之後做什麼」用訂閱。
 19. **面板**（ADR 0030）：模組自己的畫面（帳務、衣櫃、關係頁、經歷時間軸；之後的手機 App）寫 `panels: [{ id, title, icon?, order?, scope?, toolbar?, when?, render }]`，`render` 回傳分節、列（文字、數值條、標籤、淡色、強調）與按鈕；介面用一個通用元件畫，不為模組寫元件。`scope: 'person'` 是人物對話框裡的一頁（`subject` 是 `'pc'` 或人物 id）。按鈕只能送開放給介面的指令（否則 `Kernel.panels` 丟 `KernelError`）；規則寫在指令（`validate`、`plausibility`），灰掉的理由由引擎試算（和地點動作同一個，INV-26、INV-44）；要先問玩家一個值的按鈕寫 `ask`（不試算）。**按鈕不立刻跑一輪，排進下一輪**（`runStaged`；介面的小標籤，可以取消）。狀態欄的群組可以寫 `panel`（點標題打開，要是 game 的面板）、`collapsed`（預設摺疊），數值條可以寫 `note`（檔位字）。範例：`engine/src/testing/fixtures.ts` 的 `panelFixture`。
 20. **分頁**（ADR 0035）：狀態欄群組與面板（game、person）寫 `tab: '分頁 id'`，放在哪一頁由「類別」決定（錢、身體、衣著、經歷……），不是由模組決定；用到的分頁在 `tabs: [{ id, title, icon?, order? }]` 自己宣告一份（別的模組也宣告同一個 id 時以先載入的為準；沒有模組宣告的分頁，建立 kernel 時 `KernelError`）。分頁 id 用類別的英文小寫，不用模組 id。沒寫 `tab` 的放預設分頁（`DEFAULT_TAB_ID`，「其他」）。一個面板只在一頁，內容要分在兩頁就拆成兩個面板（例：`body.person` 與 `body.experiences`）。世界包的 `tabs` 可以改名、改順序、加分頁、改放（§24）。介面用 `statusTabs`、`personTabs`（`pipeline/panels.ts`）畫，不寫死分頁或模組 id。
+21. **地點的功能**（ADR 0038 §4，04 §6.5）：會建立資料、AI 掌控不了的功能（商品清單、住處、診所的療程……）是 L1 指令 `sources: ['ui']`，由地點動作或面板的按鈕開（規則寫在指令，灰掉的理由由引擎試算）；開了之後模組貢獻 `placeFeatures`（`(ctx, 地點 id) => string[]`，功能 id），由世界包的 `modules['core.space'].featureTags` 對照成地點標籤（只影響描述與顯示）。功能不檢查地點的上下層、不檢查標籤（要提示寫在按鈕的 `hint`，不擋）。AI 只能用 `tag_location` 加描述用的標籤，不能開功能。地圖上的一行附註（門禁、營業）貢獻 `placeNote`（§24、§26）。
 
 ## 5. 換一套世界觀
 
@@ -264,7 +267,7 @@ record_written { record }
 |---|---|---|---|
 | 判定的順序 | `kernel/kernel.ts` | 來源檢查 → `validate` → `plausibility`（萃取略過）→ 驗證規則（萃取略過 `plausibility: true` 的）→ 重大決定 → `resolve`。萃取的 `resolve` 裡擲骰（`RollError`）→ 拒絕那一個指令，退回它已經造成的變化（ADR 0016） | 0007、0016 |
 | `CommandHandler.label` / `judged` / `recordAs` / `plausibility` / `unlisted`、`ValidationRule.plausibility` | `kernel/types.ts` | 給人看的名稱、寫正文之前判定的行動、萃取送來時的記錄方式、合理性檢查、不列給 AI | 0007 |
-| `arrive`（`core.space`）、`advance_time`（`core.time`） | `modules/core/space.ts`、`time.ts` | 萃取專用的時空同步：照正文到達（找不到就新建地點）、推進到正文結束的時刻（不設上限、不倒退） | 0007 |
+| `arrive`（`core.space`）、`advance_time`（`core.time`） | `modules/core/space/index.ts`、`time.ts` | 萃取專用的時空同步：照正文到達（找不到就新建地點）、推進到正文結束的時刻（不設上限、不倒退） | 0007 |
 | 敘事生成的地點 | `state.modules['core.space'].places`；查詢 `core.space.find`、`core.space.places` | L3 schema、別名與合併見 §10 | 0007、0009 |
 | `locationName(s, id)`、`locationOf(s, id)` | `pipeline/session.ts` | 地點的名稱與定義（世界包的與敘事生成的）。介面與管線一律用它，不直接查 `world.locations`；撤銷「來到……」時紀要的地點跟著改（`record_revised` 的 `location`） | 0007 |
 | 萃取的三段 `ExtractionSegment`（`sceneSegment`、`peopleSegment`、`eventsSegment`） | `pipeline/extract.ts` | 各有提示片段與解析；`extract(s, { brief, body, input }, signal, mode)`，`mode` 預設照 `AiConfig.extractionSplit`（combined / split）；`ExtractionHint.segment` 指定模組的萃取提示放哪一段 | 0007 |
@@ -282,7 +285,7 @@ record_written { record }
 |---|---|---|
 | 手機 App（11 章） | App 圖示、通知角標；App 的畫面用面板（§24）描述，`PanelDef` 之後可能再加 `badge` | 11 |
 
-已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）；記憶掛點（§16，M2-retrieval）；世界包的模組資料、貢獻點、面板（§24，M3-core；01 §6 的 uiPanels）。店家、組織、職業由各自的模組登記實體種類。
+已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）；記憶掛點（§16，M2-retrieval）；世界包的模組資料、貢獻點、面板（§24，M3-core；01 §6 的 uiPanels）；最短路徑、地點的層級與標籤、同行的人、安靜的一輪、地圖（§26，M4-core）。店家、組織、職業由各自的模組登記實體種類。
 
 ## 10. L3 實體的建立與辨識（M1-entities）
 
@@ -294,7 +297,7 @@ record_written { record }
 | `ModuleContext.entities`（`EntityRegistry`） | `kernel/entities.ts` | `find(kind, ref)`：id 優先，再比名字與別名（正規化後；同名的全部回傳，`rank` 大的在前）；`check(kind, raw)`：新建前的結構檢查（名字、別名、欄位；年齡交給 `checkAge`，缺少或未滿 18 一律拒絕）；`newAliases(kind, id, aliases)`；`mentionedIn(kind, text)`：名字或別名出現在文字裡的實體 | 0009 |
 | `nameKey`、`sameName`、`foldText`、`cleanName`、`spellingIn`、`mentions` | `world/names.ts`（kernel 公開入口也有） | 名字的正規化：全形、大小寫、空白與間隔號、簡繁往簡體摺（opencc-js 的 `t2cn`，engine 自己的相依套件）。比對鍵只用來比對；顯示的名字照正文的寫法（`spellingIn`） | 0009 |
 | 人物（`npcKind`，`core.people`） | `modules/core/people.ts` | `create_npc`（L3，萃取記帳時送出，`unlisted`）；`npc_alias_added`、`pc_alias_added`（可撤銷）；`NpcState.aliases`、`Protagonist.aliases`；查詢 `core.people.find` / `label` / `isProtagonist`。敘事生成的人物 id 是 `npc_<序號 36 進位>` | 0009 |
-| 地點（`locationKind`，`core.space`） | `modules/core/space.ts` | `create_location`（L3，只列給意圖解析；萃取照正文記錄地點用 `arrive`）；`location_alias_added`（可撤銷；別名存在 `SpaceState.aliases`）；新地點的 `aliases`、`parentId`、`links`（`minutes` 與建立時所在的地點相連，兩個方向都算） | 0009、0011 |
+| 地點（`locationKind`，`core.space`） | `modules/core/space/index.ts` | `create_location`（L3，只列給意圖解析；萃取照正文記錄地點用 `arrive`）；`location_alias_added`（可撤銷；別名存在 `SpaceState.aliases`）；新地點的 `aliases`、`parentId`、`links`（`minutes` 與建立時所在的地點相連，兩個方向都算） | 0009、0011 |
 | 萃取的已知名單 | `pipeline/extract.ts` 的 `knownList`、`KNOWN_MAX` | 每一段列出登記在那一段的實體（`- id：名字（分辨用的描述），又叫……`），正文提到的優先、最多 40 個；人物名單第一行是主角（`pc`）。角色一段的新寫法：`{"id"}`、`{"new": true, "name", "age", "description"}`、`aliases`；舊的 `newNpcs` 照樣讀 | 0009 |
 | 人物的記帳 | `pipeline/bookkeep.ts` 的 `recordPeople` | 名單上的 id → 主角（名字或稱呼）→ 新的人 → 名字或別名（同名的有好幾位時取最近出現的並警告）→ 都對不上的照正文建檔（`create_npc`，不合格的在變化面板標「沒有記錄」）。正文用了名單上沒有的稱呼就記成別名。`Bookkeeping.warnings` | 0009 |
 | `personName(s, id)`、`personAliases(s, id)`、`locationOf(s, id).aliases` | `pipeline/session.ts` | 給介面：人物的名稱（同名的加上描述分辨）、其他稱呼；地點的別名（世界包的加上正文用過的） | 0009 |
@@ -379,7 +382,7 @@ record_written { record }
 |---|---|---|---|
 | `isGameTime(t)` | `core/types.ts`（kernel 公開入口也有） | 遊戲能記錄的時間：安全整數、絕對值不超過 `GAME_TIME_MAX`。推進時間、移動、行程的開始與結束都用它擋溢位 | 0018、0021 |
 | `WAIT_MINUTES_HINT` | `modules/core/time.ts` | `wait` 的參數說明（玩家說了多久就照記，沒說時估計，一般 12 小時以內；和 `until` 擇一，§25）。`WAIT_MAX` 與 `wait` 的 `plausibility` 拿掉；`validate` 只擋看不懂、不是正的、推進後溢位 | 0021 |
-| `PLACE_MINUTES_HINT` | `modules/core/space.ts` | `create_location` 的路程說明（一般 1–240）。欄位只夾值域（至少 1、不超過 `GAME_TIME_MAX`）；`move` 推進後溢位就拒絕。`PLACE_MINUTES_MAX` 拿掉 | 0021 |
+| `PLACE_MINUTES_HINT` | `modules/core/space/index.ts` | `create_location` 的路程說明（一般 1–240）。欄位只夾值域（至少 1、不超過 `GAME_TIME_MAX`）；`move` 推進後溢位就拒絕。`PLACE_MINUTES_MAX` 拿掉 | 0021 |
 | `ENTRY_MINUTES_HINT`、`REMIND_MINUTES_HINT` | `modules/core/calendar.ts` | 行程長度（一般 5 分鐘到 7 天）與提前提醒（一般不超過一天）的說明。程式：長度至少 1 分鐘、提醒不是負的、結束溢位就拒絕。`MIN_ENTRY_MINUTES`、`MAX_ENTRY_MINUTES`、`MAX_REMIND_MINUTES` 拿掉 | 0006、0021 |
 | `modify_energy`（`energyFixture`） | `testing/fixtures.ts` | 新模組的範本：只夾值域 0–100，一次變多少寫在參數說明 | 0021 |
 | `ALIAS_MIN`（保留）、`ALIAS_MAX`（拿掉） | `kernel/entities.ts` | 單字的別名不記是辨識的正確性（結構）；別名的個數不設上限 | 0009、0021 |
@@ -644,14 +647,16 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `staminaRecovery` | `body` | `hours` | `{ factor?: number; delta?: number; why: string }` | `economy`（飲食檔次） | 住處品質 |
 | `leverage` | `relations` | `npcId` | `{ value: number; why: string }` | `economy`（欠這個人的錢） | `social`（秘密、證據） |
 | `itemStatus` | `inventory` | `itemId` | `{ text: string; hideInCarried?: boolean }` | `wardrobe`（穿著中） | 設備欄、`social`（證據） |
+| `placeNote` | `core.space`（`NOTE_POINT`、`notesOf`） | `locId` | `{ text: string; icon?: string }` 或它的陣列：地圖上這個地點的一行附註（M4-core） | 無（M4-core） | `access`（門禁）、`hours`（營業中、打烊） |
+| `placeFeatures` | `core.space`（`FEATURE_POINT`、`featureTags`） | `locId` | `string[]`：這個地點開了的功能 id，由世界包的 `modules['core.space'].featureTags` 對照成標籤（M4-core） | 無（M4-core） | 商品清單（M6）、住處（M5） |
 
-`personProfile` 已經在 `core.people` 收集（M3-core）；其他四個點由收集者的工單實作。收集者對形狀不對的值略過、不丟錯。
+`personProfile` 已經在 `core.people` 收集（M3-core）；其他四個點由收集者的工單實作。`placeNote`、`placeFeatures` 在 `core.space` 收集（M4-core，§26）。收集者對形狀不對的值略過、不丟錯。
 
 ### 面板與排進下一輪
 
 ```
 模組的 panels ──Kernel.panels(ctx, scope, subject)──→ PanelView[]（每個按鈕：指令存在且開放給介面，否則 KernelError；
-                                                       場景模式不開放 → 灰掉；沒有 ask → dryRun 試算；有 ask → 不試算）
+                                                       場景模式不開放 → 灰掉；沒有 ask → Kernel.preview 試算；有 ask → 不試算）
 介面 availablePanels(s, scope?, subject?) → 畫面；按按鈕 → 小標籤（StagedCommand { label, command }，可以取消）
 送出 runStaged(s, input, staged)：
   沒有排程              → runTurn(s, input)
@@ -731,3 +736,76 @@ M3 的分類：
 
 - 第二個快取斷點：評估後不加（ADR 0037 決定 4；ADR 0034 補充）。意圖解析、萃取仍是 system 一個、user 的固定說明一個。
 - 不變式：INV-33（I8、E7、S4 鎖定；萃取的地點限制）、INV-4、INV-51（`until` 的等待）。測試：`tests/M3-whitebox-core.test.ts`、`tests/M3-wait-until.test.ts`；介面 `ui/tests/e2e/anthropic-cache.spec.ts`。
+
+## 26. M4 的掛點：路徑、地點的層級與標籤、同行的人、安靜的一輪、地圖（ADR 0038，M4-core）
+
+M4 的題材模組（`access`、`hours`、`encounters`）與地圖介面要用、換一套世界觀也用得上的掛點。四季國際中心的樓層、門禁、時段、偶遇都是題材模組＋世界包資料（§3），框架只認「地點、上層、等級、連結、標籤」。
+
+### 路徑與路程（`modules/core/space/route.ts`）
+
+| 東西 | 說明 |
+|---|---|
+| `LocationLink.via?`（`world/types.ts`） | 交通方式的字（電梯、地鐵……），1–`LINK_VIA_MAX`（20）字；不合的丟掉並回報（`sanitizeWorldPack`）。連結的分鐘數是正整數（取整、至少 1，改過時回報） |
+| `routesFrom(ctx, from)`、`route(ctx, from, to)`、查詢 `core.space.route` | 連結雙向；Dijkstra 最短路徑，同分照「分鐘 → 段數 → 地點順序（`allPlaces`）」決定（結果固定）。回傳 `{ minutes, legs: RouteLeg[] }`（`RouteLeg = { from, to, minutes, via? }`）；同一地點或不認得的地點 → `null`；連不到 → 一段預設路程（`DEFAULT_TRAVEL_MINUTES`，15 分鐘） |
+| `move` | 判定類（`judged`）。花的時間＝最短路徑各段相加；`moved` 的 payload `{ from, to, minutes, legs, with? }`。**只有判定的 move 有 `legs`**；萃取的 `arrive`、撤銷、介面的其他移動沒有（INV-53）。題材模組的偶遇、護送訂閱「有 `legs` 的 `moved`」 |
+| 「可前往」片段 | 一行一個：`- id（名稱，電梯，約 N 分鐘）`（交通方式是路上經過的 `via`，照順序去重） |
+| 事實 | `主角和X、Y從A來到B（經電梯、地鐵，約 N 分鐘）` |
+
+### 地點的層級（`places.ts`）
+
+| 東西 | 說明 |
+|---|---|
+| `LocationDef.parentId`、`LocationDef.level?` | `parentId`：在哪裡面（大樓 → 區 → 樓層 → 單位）。`level`：樓層數（整數），**只來自世界包**；`create_location` 收 `parentId`、不收 `level`（敘事不能建立樓層，INV-55）。`sanitizeWorldPack`：`level` 不是整數丟掉；`parentId` 指到這個包沒有的地點回報（不丟，可能在別的包）；形成環時回報並丟掉環上第一個被檢查到的地點的 `parentId` |
+| 查詢 `core.space.ancestors(id)` | 由近到遠的上層 id；不認得 → `[]`；有環也會停 |
+| 查詢 `core.space.within(id, area)` | `id` 是 `area` 或在 `area` 裡面；不認得的 id → `false`。題材模組沿層級繼承（門禁的區域）用它 |
+| 查詢 `core.space.children(id)` | 直接在裡面的地點 id（世界包的順序，再接敘事建立的） |
+| 查詢 `core.space.all()` | 所有地點（世界包的順序，再接敘事建立的順序），帶別名與合併後的標籤 |
+| 狀態行（`pipeline/context.ts` 的 `locationLine`） | `地點：名稱（上層名稱）〔標籤〕——描述`；只寫最近的一層上層 |
+
+### 地點標籤（`tags.ts`）
+
+只是描述：進 prompt 與地圖，**規則不讀標籤**（INV-56）。合併的順序是「世界包的 → 遊戲中加的 → 功能衍生的」，照 `nameKey` 去重（全形半形、簡繁算同一個）。
+
+| 東西 | 說明 |
+|---|---|
+| `SpaceState.tags?: Record<id, string[]>` | 遊戲中加的（舊存檔沒有也能讀）。撤銷 `location_created`、`location_removed` 時一起拿掉 |
+| `tag_location`（L2，介面不能送） | `{ location?, tags }`（字串可以用頓號、逗號分開）。一個標籤最多 `TAG_MAX_CHARS`（12）字、一個地點合計最多 `TAGS_MAX`（20）個（安全網，ADR 0021）；全都已經有 → 拒絕「已經有這些標籤」，滿了 → 「這個地點的標籤已經夠多了」。事件 `location_tagged { id, tags }`（只記新加的；可以撤銷） |
+| `create_location`、`arrive` 的 `tags`；萃取的時空段的 `tags` | 新地點或到達時順手寫；萃取的說明只寫在提示詞（`pipeline/extract.ts`） |
+| `placeFeatures`（貢獻點）＋世界包的 `modules['core.space'].featureTags` | 模組貢獻地點開了的功能 id（`string[]`），對照表把功能 id 換成標籤；對照表沒有的不顯示；對照表格式不對由 `checkData` 回報（INV-57）。功能怎麼開見 §4 第 21 點 |
+| 查詢 `core.space.tags(id)`、`services.locationDef` 的 `tags` | 合併後的標籤；不認得的地點 → `[]` |
+
+### 同行的人
+
+`move` 的 `with`（人物 id 的清單，或用頓號分開的字串）：`validate` 去掉不認得的人、主角、重複的（clamp，理由「不認得的同行者不算」）。寫進 `moved.with` 與事實。題材模組的護送（`access`）讀 `with`；kernel 不知道這個欄位。
+
+### 安靜的一輪（`pipeline/turn.ts`）
+
+```
+runTurn(s, input, { commands, intent: false, quiet: true })
+  turn_started 記 quiet（只在 intent: false 時；重新判定沿用）
+  判定 → 安靜 = 沒有場景模式 && 沒有被拒絕的 && 沒有等玩家確認的 && 判定摘要（含上一輪帶過來的）至少一句事實
+    是 → 正文 = quietBody(brief)（每句補句號、一句一行；不呼叫 AI；onText 一次送完）
+         narration_written { entry.quiet: true, model: '', stopReason: 'quiet' }；prompts.narration 是空的 ComposedPrompt
+         沒有萃取；回合紀要的人物標籤是 brief.participants（在場）
+    否 → 照一般的流程寫正文、萃取
+```
+
+| 東西 | 說明 |
+|---|---|
+| `TurnOptions.quiet`、`NarrativeBrief.quiet`、`NarrativeEntry.quiet`、`TurnResult.quiet` | 都是可選的；介面看 `NarrativeEntry.quiet` 畫系統紀錄的樣式 |
+| `QUIET_MARK`（`（系統紀錄）`，`pipeline/context.ts`） | 「最近的正文」（正文、萃取、意圖解析）把安靜的一輪寫成「（系統紀錄）〈正文〉」（不寫玩家的輸入）；正文的規則 N11 說明照它接續（提示詞，INV-59） |
+| `regenerateTurn` | 一律寫真正的正文並跑萃取（新版本不是安靜的） |
+
+### 地圖
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `MapNote { text, icon? }`、`MapNode { id, name, parentId?, level?, tags, notes, route, go }`、`KernelServices.mapNodes` | `kernel/types.ts` | `route`：從目前地點過去 `{ minutes, via }`（和 `move` 花的時間相同：連不到時是預設路程；目前地點、目前地點不認得時 `null`）；`go`：前往要送的指令（`{ type: 'move', params: { to } }`；目前地點 `null`） |
+| `Kernel.mapNodes(ctx)` | `kernel/kernel.ts` | 有提供者就用它；沒有時退回世界包的地點與標籤（沒有註記、路程、指令） |
+| `placeNote`（貢獻點） | `modules/core/space/map.ts` | `(ctx, locId) => { text, icon? } \| { text, icon? }[]`：地圖上這個地點的附註（門禁、營業中）；形狀不對的略過 |
+| `Kernel.preview(ctx, cmd, source = 'ui')` | `kernel/kernel.ts` | 公開的試算（原本私有的 `dryRun`）：在唯讀範圍跑一次指令（萃取來源時照 `recordAs` 轉換），回傳拒絕的理由或 `null`，不改狀態。地點動作、面板按鈕、地圖都用它（INV-26、INV-44、INV-54） |
+| `mapView(s)`、`MapNodeView { here, disabled }` | `pipeline/map.ts` | 介面的地圖：`disabled` 是 `preview(go, 'ui')` 的理由（和送出時被拒絕的理由相同，INV-54） |
+| `runTravel(s, to, { describe?, ...callbacks })`、`travelLabel(name)` | `pipeline/map.ts` | 點地圖前往：送 `go`（介面來源、不經意圖解析），預設安靜的一輪；`describe: true` 寫一般的正文（設定「移動時寫抵達描寫」）。不認得、已經在這裡、不能前往、灰掉的丟錯（不開始這一輪） |
+
+- 不變式：INV-53（`legs` 只在判定的 move）、INV-54（地圖灰掉的理由＝送出時的理由）、INV-55（等級只來自世界包；上層不成環）、INV-56（標籤只是描述）、INV-57（功能標籤的對照在世界包）、INV-59（安靜的一輪不呼叫 AI、紀錄可見）。INV-58（偶遇一次移動最多一則）由 `encounters` 的工單測。
+- 測試：`tests/M4-core.test.ts`（驗收）、`tests/M4-core-hooks.test.ts`（邊界：世界包的清理、`preview`、`mapNodes` 的退路、標籤的安全網、同行的人、安靜的一輪的細節、舊存檔）。

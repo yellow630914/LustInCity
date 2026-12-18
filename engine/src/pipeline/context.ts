@@ -58,15 +58,25 @@ export function presentNpcIds(s: Session): string[] {
   return [...ids].filter((id) => s.state.npcs[id] || s.world.characters[id])
 }
 
+/**
+ * 狀態區的「地點」一行（ADR 0038 §3）：`地點：名稱（上層的名稱）〔標籤、標籤〕——描述`。上層只寫最近的一層；
+ * 沒有上層、沒有標籤、沒有描述的部分省略。標籤是合併後的（Kernel.locationOf；只是描述，INV-56）
+ */
+export function locationLine(s: Session): string {
+  const loc = locationOf(s)
+  const parent = loc?.parentId ? locationName(s, loc.parentId) : ''
+  const tags = loc?.tags ?? []
+  return `地點：${locationName(s)}${parent ? `（${parent}）` : ''}${tags.length ? `〔${tags.join('、')}〕` : ''}${loc?.description ? `——${loc.description}` : ''}`
+}
+
 export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief): PromptSection[] {
   const st = s.state
-  const loc = locationOf(s)
   const pc = st.protagonist
   const date = calendarDate(s.world.calendar, st.time).label
   const lines = [
     // 星期與日期由世界包的曆法推導（01 章 §3.1）；沒有曆法的世界只有「第 N 天」
     `時間：${formatWorldTime(s.world.calendar, st.time)}${date ? `，${date}` : ''}`,
-    `地點：${locationName(s)}${loc?.description ? `——${loc.description}` : ''}`,
+    locationLine(s),
     `主角：${pc.name}（${pc.age} 歲，${pc.pronouns}）${pc.description ? `\n${pc.description}` : ''}`,
     // 進行中的場景模式（ADR 0014）；一般正文不寫。正文與萃取從判定摘要的「場景」得知，這裡只給意圖解析（P-10：不重複）
     ...(st.scene && task === 'intent' ? [`場景：${sceneLabel(s, st.scene.mode)}`] : []),
@@ -138,12 +148,18 @@ export function recentFloor(s: Pick<Session, 'state'>): number {
   return last ? Math.max(0, last.toTurn - RECENT_CHAPTER_OVERLAP) : 0
 }
 
-/** 最近正文，由新到舊（after：只要這一輪以後的）。載入後蓋掉那一輪的紀要（turn:n；ADR 0010） */
+/** 安靜的一輪在「最近的正文」裡的標記（ADR 0038 §5）：AI 知道這一段是引擎的紀錄，不是正文的文風 */
+export const QUIET_MARK = '（系統紀錄）'
+
+/**
+ * 最近正文，由新到舊（after：只要這一輪以後的）。載入後蓋掉那一輪的紀要（turn:n；ADR 0010）。
+ * 安靜的一輪寫成「（系統紀錄）〈正文〉」，不帶玩家的輸入（它是介面組的「前往……」，事實裡已經有）
+ */
 export function recentUnits(s: Session, after = 0): PackUnit[] {
   return [...s.state.narrative].filter((n) => n.turn > after).reverse().map((n) => ({
     id: `nar:${n.versionId}`,
     category: 'recent' as const,
-    text: n.playerInput ? `> ${n.playerInput}\n\n${n.body}` : n.body,
+    text: n.quiet ? `${QUIET_MARK}${n.body}` : n.playerInput ? `> ${n.playerInput}\n\n${n.body}` : n.body,
     covers: [`turn:${n.turn}`],
   }))
 }

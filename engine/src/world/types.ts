@@ -42,8 +42,10 @@ export interface LoreEntry {
 
 export interface LocationLink {
   to: string
-  /** 移動所需的遊戲分鐘 */
+  /** 移動所需的遊戲分鐘（連結是雙向的；判定的移動沿連結走最短路徑，ADR 0038） */
   minutes: number
+  /** 交通方式（給人看、偶遇表比對），例：電梯、地鐵。1–20 字；省略：走路或不重要（ADR 0038） */
+  via?: string
 }
 
 export interface LocationDef {
@@ -52,7 +54,16 @@ export interface LocationDef {
   /** 其他叫法（例：「大堂」）。比對時正規化（簡繁、全形、空白），見 ADR 0009 */
   aliases?: string[]
   description: string
+  /** 在哪個地點裡面（大樓 → 區 → 樓層 → 單位；ADR 0038）。門禁、時段這類規則沿上層往上找 */
   parentId?: string
+  /**
+   * 樓層（整數，地下是負數）：只給地圖排版與顯示。只來自世界包，敘事新建的地點沒有（敘事不能建立樓層，INV-55）
+   */
+  level?: number
+  /**
+   * 這個地點是什麼樣的地方（只是描述，規則與判定不讀，INV-56）。世界包寫的；遊戲中加的與功能衍生的由 core.space 合併
+   * （Kernel.locationOf 回傳的就是合併後的）
+   */
   tags?: string[]
   links?: LocationLink[]
   /** 這個地點有的動作按鈕（模組登錄的動作 id，04 章 §3.1 Location.actions；只影響 at: 'listed' 的動作，ADR 0013） */

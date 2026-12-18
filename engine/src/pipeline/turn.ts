@@ -13,6 +13,9 @@
 // 面板的按鈕（ADR 0030，pipeline/panels.ts 的 runStaged）：排進下一輪的介面指令帶 label；意圖解析的 prompt 多一段
 //   「玩家這一輪已經用介面做的事」（不再為這些事產生指令）；turn_started 記下 labels，重新判定時照樣帶。
 // 場景模式（ADR 0014）：判定摘要帶目前的模式（brief.sceneMode）；模式中的每一輪由 resolveCommands 跑模式的 turn。
+// 安靜的一輪（ADR 0038 §5、INV-59；pipeline/map.ts 的 runTravel）：intent: false 時才有效。判定照舊；判定完之後沒有進行中的
+//   場景模式、沒有被拒絕的行動、沒有等玩家確認的事時，不呼叫正文與萃取，正文由引擎照判定摘要寫成系統紀錄（NarrativeEntry.quiet）。
+//   turn_started 記下 quiet：重新判定沿用（照新的判定再決定一次）；重生成正文一律寫真正的正文並萃取。
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
 import type { GameEvent, NarrativeBrief, NarrativeEntry, TurnRecord } from '../core/types'
@@ -61,6 +64,28 @@ export interface TurnOptions extends TurnCallbacks {
    * input 仍然是「玩家這一輪的行動」（給正文與萃取看，例：按鈕上的字）
    */
   intent?: boolean
+  /**
+   * 安靜的一輪（ADR 0038 §5）：只在 intent: false 時有效。判定照舊；判定完之後沒有進行中的場景模式、沒有被拒絕的行動、
+   * 沒有等玩家確認的事（而且判定摘要有事實）時，不呼叫正文與萃取，正文由引擎照判定摘要寫成系統紀錄
+   */
+  quiet?: boolean
+}
+
+/** 安靜的一輪的結束原因（TurnResult.stopReason、narration_written 的 stopReason） */
+export const QUIET_STOP_REASON = 'quiet'
+
+/** 安靜的一輪的正文：判定摘要的 carried 與 facts 依序，每句補上句號，一句一行（引擎組的，不呼叫 AI） */
+export function quietBody(brief: Pick<NarrativeBrief, 'carried' | 'facts'>): string {
+  return [...(brief.carried ?? []), ...brief.facts]
+    .map((f) => f.trim())
+    .filter(Boolean)
+    .map((f) => (/[。！？!?…」』]$/.test(f) ? f : `${f}。`))
+    .join('\n')
+}
+
+/** 安靜的一輪沒有正文的 prompt：空的 ComposedPrompt（TurnResult.prompts.narration 的型別不變） */
+function emptyPrompt(): ComposedPrompt {
+  return { system: '', user: '', pack: { memory: [], recent: [], stoppedAt: {}, covered: [], protectedTokens: 0, totalTokens: 0, warnings: [] } }
 }
 
 export interface TurnResult {
@@ -79,7 +104,12 @@ export interface TurnResult {
   pending: ConfirmationRequest[]
   /** 本輪狀態變化（01 章 §4.4）；撤銷之後用 turnChanges 重新取 */
   changes: ChangeLine[]
-  /** 除錯用：這一輪送出的 prompt（重生成正文時沒有意圖解析）。萃取拆成多個請求時 extraction 是第一個 */
+  /** 安靜的一輪（ADR 0038 §5）：正文是引擎寫的系統紀錄，沒有呼叫正文與萃取。介面以系統紀錄的樣式顯示 */
+  quiet?: boolean
+  /**
+   * 除錯用：這一輪送出的 prompt（重生成正文時沒有意圖解析）。萃取拆成多個請求時 extraction 是第一個。
+   * 安靜的一輪沒有送正文：narration 是空的（system、user 都是空字串），沒有 extraction
+   */
   prompts: { intent?: ComposedPrompt; narration: ComposedPrompt; extraction?: ComposedPrompt }
   /** 萃取拆成多個請求時（AiConfig.extractionSplit），每個請求的 prompt（ADR 0007） */
   extractionPrompts?: ComposedPrompt[]
@@ -161,7 +191,9 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
   const skip = opts.intent === false
   // 上一輪萃取階段的判定（推進時間後的 tick、提醒的鉤子）：正文還不知道，這一輪的判定摘要帶入（ADR 0012、0018）
   const carry = carriedFrom(s)
-  emit(s, 'turn_started', { turn, input, commands: uiCommands, ...(labels ? { labels } : {}), ...(skip ? { intent: false } : {}) }, { turn })
+  // 安靜的一輪只在不做意圖解析時有效（ADR 0038 §5）；記進 turn_started，重新判定時照樣帶
+  const quietAsked = skip && opts.quiet === true
+  emit(s, 'turn_started', { turn, input, commands: uiCommands, ...(labels ? { labels } : {}), ...(skip ? { intent: false } : {}), ...(quietAsked ? { quiet: true } : {}) }, { turn })
   const start = s.state.time
   const scanText = scanTextFor(s, input)
 
@@ -181,6 +213,9 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
   // 確認請求只活一輪（ADR 0008）：之前輪次問的、這一輪玩家沒有回答的，作廢（不是拒絕，不進判定摘要）
   s.kernel.expirePending(moduleCtx(s))
   const hooks = [...carry.hooks, ...res.hooks]
+  // 安靜的一輪（ADR 0038 §5）：判定完才知道要不要改寫正文——在場景模式裡（例：偶遇的短場景）、有被拒絕的行動、有等玩家確認的事時寫正文。
+  // 判定摘要沒有任何事實時也寫正文（沒有東西可以記成系統紀錄）
+  const quiet = quietAsked && !s.state.scene && !res.rejected.length && !s.state.pending.length && carry.facts.length + res.facts.length > 0
   const brief: NarrativeBrief = {
     // 判定完之後的場景模式（這一輪進入的就是新的模式；結束的就是一般正文）
     sceneMode: s.state.scene?.mode ?? NARRATIVE_MODE,
@@ -198,6 +233,7 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
     ...(s.state.pending.length ? { pending: s.state.pending.map((p) => p.title + (p.summary ? `：${p.summary}` : '')) } : {}),
     // 回想線索（ADR 0010）：正文的記憶檢索用，不寫進判定摘要的文字；重生成正文沿用
     ...(recall.length ? { recall } : {}),
+    ...(quiet ? { quiet: true } : {}),
   }
   emit(s, 'turn_resolved', { brief })
   // 介面送的指令被拒絕（例：確認請求已經不在）不進「本輪狀態變化」面板，改用警告告訴玩家
@@ -230,36 +266,56 @@ interface Resolved {
   intentPrompt?: ComposedPrompt
 }
 
-/** 判定之後：敘事 → 萃取 → 記帳（重生成正文只跑這一段） */
+/**
+ * 判定之後：敘事 → 萃取 → 記帳（重生成正文只跑這一段）。
+ * 安靜的一輪（brief.quiet）：不呼叫正文與萃取，正文是判定摘要的事實（quietBody），onText 一次送完；記帳沒有萃取（ADR 0038 §5）
+ */
 async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<TurnResult> {
   const { turn, input, brief, warnings } = r
+  const quiet = brief.quiet === true
   cb.onStage?.('narration')
-  const nar = await narrate(s, input, brief, scanTextFor(s, input), { onText: cb.onText, signal: cb.signal })
-  if (nar.stopReason === 'refusal') warnings.push('模型服務拒絕了這一輪的生成；可以重試或在設定中更換模型')
-  if (nar.stopReason === 'max_tokens') warnings.push('正文達到輸出上限而中斷')
-  if (!nar.body) throw new Error(`正文是空的（stop: ${nar.stopReason}）`)
+  let body: string
+  let model = ''
+  let stopReason = QUIET_STOP_REASON
+  let narrationPrompt: ComposedPrompt
+  if (quiet) {
+    body = quietBody(brief)
+    narrationPrompt = emptyPrompt()
+    cb.onText?.(body)
+  } else {
+    const nar = await narrate(s, input, brief, scanTextFor(s, input), { onText: cb.onText, signal: cb.signal })
+    if (nar.stopReason === 'refusal') warnings.push('模型服務拒絕了這一輪的生成；可以重試或在設定中更換模型')
+    if (nar.stopReason === 'max_tokens') warnings.push('正文達到輸出上限而中斷')
+    if (!nar.body) throw new Error(`正文是空的（stop: ${nar.stopReason}）`)
+    body = nar.body
+    model = nar.model
+    stopReason = nar.stopReason
+    narrationPrompt = nar.prompt
+  }
   // 版本 id 在所有分支間唯一（插圖、Swipe 以它為鍵）
   const versionId = `t${turn}v${allEvents(s).filter((e) => e.type === 'narration_written' && e.turn === turn).length + 1}`
-  const entry: NarrativeEntry = { turn, versionId, playerInput: input, body: nar.body, recordId: `rec${turn}` }
-  emit(s, 'narration_written', { entry, model: nar.model, stopReason: nar.stopReason })
+  const entry: NarrativeEntry = { turn, versionId, playerInput: input, body, recordId: `rec${turn}`, ...(quiet ? { quiet: true } : {}) }
+  emit(s, 'narration_written', { entry, model, stopReason })
 
-  cb.onStage?.('extraction')
   const errors: ErrorNote[] = []
   let ex: Extraction | null = null
-  try {
-    ex = await extract(s, { brief, body: nar.body, input }, cb.signal)
-    warnings.push(...ex.warnings)
-    errors.push(...ex.errors)
-    const { prompt: _p, raw: _r, warnings: _w, errors: _e, requests: _q, ...parsed } = ex
-    emit(s, 'extraction_parsed', parsed)
-  } catch (e) {
-    // 萃取失敗不影響正文：紀要只用引擎事實。警告只寫簡短中文，原文在除錯紀錄（M2-WB-08）
-    warnings.push(`萃取失敗：${errorBrief(e)}`)
-    errors.push({ where: '萃取', detail: errorDetail(e) })
+  if (!quiet) {
+    cb.onStage?.('extraction')
+    try {
+      ex = await extract(s, { brief, body, input }, cb.signal)
+      warnings.push(...ex.warnings)
+      errors.push(...ex.errors)
+      const { prompt: _p, raw: _r, warnings: _w, errors: _e, requests: _q, ...parsed } = ex
+      emit(s, 'extraction_parsed', parsed)
+    } catch (e) {
+      // 萃取失敗不影響正文：紀要只用引擎事實。警告只寫簡短中文，原文在除錯紀錄（M2-WB-08）
+      warnings.push(`萃取失敗：${errorBrief(e)}`)
+      errors.push({ where: '萃取', detail: errorDetail(e) })
+    }
   }
 
   cb.onStage?.('bookkeeping')
-  const { record, rejected, pending, warnings: kept, carry } = bookkeep(s, brief, ex, nar.body)
+  const { record, rejected, pending, warnings: kept, carry } = bookkeep(s, brief, ex, body)
   warnings.push(...kept)
   // carry：萃取階段的判定留給下一輪的判定摘要（ADR 0018）；沒有就不寫
   emit(s, 'record_written', { record, ...(carry.facts.length || carry.hooks.length ? { carry } : {}) })
@@ -278,18 +334,19 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
     turn,
     versionId,
     branchId: s.state.branchId,
-    body: nar.body,
+    body,
     brief,
     record,
     warnings,
     rejected: [...r.rejected, ...rejected],
     pending: [...r.pending, ...pending],
     changes: turnChanges(s, turn),
-    prompts: { ...(r.intentPrompt ? { intent: r.intentPrompt } : {}), narration: nar.prompt, ...(ex ? { extraction: ex.prompt } : {}) },
+    ...(quiet ? { quiet: true } : {}),
+    prompts: { ...(r.intentPrompt ? { intent: r.intentPrompt } : {}), narration: narrationPrompt, ...(ex ? { extraction: ex.prompt } : {}) },
     ...(ex && ex.requests.length > 1 ? { extractionPrompts: ex.requests.map((q) => q.prompt) } : {}),
     ...(memoryPrompts.length ? { memoryPrompts } : {}),
     ...(errors.length ? { errors } : {}),
-    stopReason: nar.stopReason,
+    stopReason,
   }
 }
 
@@ -313,7 +370,8 @@ export async function regenerateTurn(s: Session, cb: TurnCallbacks = {}): Promis
   const saved = checkpoint(s)
   try {
     forkAt(s, m.resolved.seq, 'regenerate', m.turn)
-    const brief = structuredClone(m.resolved.payload.brief as NarrativeBrief)
+    // 安靜的一輪重生成：玩家想看描寫，一律寫真正的正文並萃取（新版本不是安靜的，ADR 0038 §5）
+    const { quiet: _quiet, ...brief } = structuredClone(m.resolved.payload.brief as NarrativeBrief)
     const rejected = [...(brief.rejected ?? [])]
     const pending = s.state.pending.filter((p) => p.turn === m.turn)
     return await finishTurn(s, { turn: m.turn, input: String(m.started.payload.input ?? ''), brief, rejected, pending, warnings: [] }, cb)
@@ -338,7 +396,13 @@ export async function rejudgeTurn(s: Session, cb: TurnCallbacks = {}): Promise<T
       params: c.params,
       ...(typeof labels?.[i] === 'string' ? { label: labels[i] } : {}),
     }))
-    return await playTurn(s, String(m.started.payload.input ?? ''), { ...cb, commands, ...(m.started.payload.intent === false ? { intent: false } : {}) })
+    // 不做意圖解析、安靜的一輪（ADR 0013、0038）照樣帶：安靜與否照新的判定結果再決定一次
+    return await playTurn(s, String(m.started.payload.input ?? ''), {
+      ...cb,
+      commands,
+      ...(m.started.payload.intent === false ? { intent: false } : {}),
+      ...(m.started.payload.quiet === true ? { quiet: true } : {}),
+    })
   } catch (err) {
     rollback(s, saved)
     throw err

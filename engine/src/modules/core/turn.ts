@@ -33,7 +33,10 @@ export const turnModule: GameModule = {
   tier: 'core',
   chapter: '01 章 §5、02 章 §2.2.1',
   events: {
-    /** 一輪開始：{ turn, input, commands, intent? }（commands：介面直接送出的指令，例：回答確認請求、按鈕；intent: false：按鈕的一輪，不做意圖解析） */
+    /**
+     * 一輪開始：{ turn, input, commands, labels?, intent?, quiet? }（commands：介面直接送出的指令，例：回答確認請求、按鈕；
+     * intent: false：按鈕的一輪，不做意圖解析；quiet：安靜的一輪，重新判定時沿用，ADR 0038 §5）
+     */
     turn_started(state, e) {
       state.turn = Number(e.payload.turn)
     },

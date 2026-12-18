@@ -56,6 +56,10 @@
 | INV-50 | 會改變規則判定的物品組件不能由 `create_item` 建立：敘事建立的物品只有 `SAFE_COMPONENTS`（`wearable`、`consumable`、`stackable`、`giftable`、`perishable`），組件由參數 `kind` 決定，AI 在參數裡塞的 `components` 與其他欄位一律忽略；名稱或別名（或 id）符合的目錄物品有 `SAFE_COMPONENTS` 以外的組件（`access`、`evidence`、`fixture`、`device`……，含混合的）時拒絕「〈名稱〉要由對應的系統取得」，狀態不變；介面不能直接建立（L3）。價格、數量沒有故事上的上限（提示詞寫「照正文與主角的處境估」），程式只擋看不懂的數字與溢位 | 05 §2.3；ADR 0031 §12 | tests/M3-inventory.test.ts（INV-50） |
 | INV-51 | 帳單、生活費的結算逐日照時間順序，跨多天的等待和一天一天等的結果相同（餘額、逾期、明細的金額）；等待寫成分鐘數或「等到某天某時」（`wait` 的 `until`）都一樣。例外：一次結算最多逐日模擬 `MAX_SIM_DAYS`（3660 天，約十年；`economy/rules.ts`）——一次等超過十年時，超過的日界不結算（帳單與月報停在那一天），和一天一天等不同；這是運算預算的安全網（INV-33 的結構檢查，數字溢位一類），不是故事上的限制 | ADR 0031（「實作」第 4 列）、ADR 0037 補充 2 | tests/M3-economy.test.ts（INV-51）、tests/M3-wait-until.test.ts |
 | INV-52 | 分頁：`Kernel.status` 的每個群組與 `Kernel.panels` 的每個面板（game、person）都在恰好一頁（`tab` 一定有），而且那一頁在 `Kernel.tabs` 裡；頁由世界包的改放（指到存在的分頁時）→ 模組指定的 → 預設分頁（`DEFAULT_TAB_ID`）決定。模組指定的分頁要有模組宣告（建立 kernel 時檢查）；同 id 的分頁以先載入的模組為準，世界包逐欄覆蓋；世界包指到不存在的分頁或沒有載入的群組、面板時不改，`Kernel.dataProblems` 回報。分頁只是呈現：算分頁只讀、不改狀態，存讀檔後相同；介面依 `statusTabs` / `personTabs` 畫，不寫死分頁或模組 id | 03 §7；使用者 2026-12-17；ADR 0035 | tests/M3-tabs.test.ts |
+| INV-53 | 移動的路程：判定的移動（`move`，介面或意圖解析）沿連結走最短路徑（連結雙向、權重是分鐘；同分時段數少的優先、再依資料順序，結果確定）；花的時間是各段相加；`moved` 記下各段（`legs`，含交通方式 `via`）與同行的人（`with`）。萃取記錄的到達（`arrive`）與撤銷造成的反向移動沒有 `legs`。兩端都認得但沒有路時算一段預設分鐘 | 04 §3.1、§6.2、§6.3；ADR 0038 §1 | tests/M4-core.test.ts、tests/M4-core-hooks.test.ts |
+| INV-56 | 地點標籤只是描述：任何規則與判定都不讀標籤（只給 prompt、介面與地圖）；開放清單；只做結構檢查（字數與筆數的安全網、`nameKey` 去重、地點存在）；遊戲中加的標籤（`location_tagged`）可以撤銷，世界包的標籤拿不掉；`core.space.tags` 是世界包＋遊戲中加的＋功能衍生的 | 04 §6.5；ADR 0038 §3 | tests/M4-core.test.ts、tests/M4-core-hooks.test.ts |
+| INV-57 | 會建立資料的功能（商品清單、住處……）只由玩家的介面按鈕開：那個指令的來源只有 `ui`（意圖解析、萃取、系統送來都拒絕）；開了功能的地點由貢獻點 `placeFeatures` 經世界包的 `featureTags` 衍生標籤（不存；功能撤銷時標籤跟著消失）；不檢查上層或下層有沒有同樣的功能（只提示，不擋） | 04 §6.5；05 §6.1.1；ADR 0038 §4 | tests/M4-core.test.ts（測試模組；真的功能在 M6） |
+| INV-59 | 安靜的一輪（`TurnOptions.quiet`，只在不做意圖解析時）：判定照舊、進時間線、可以撤銷；判定之後沒有進行中的場景模式、沒有被拒絕的行動、沒有等玩家確認的事，而且判定摘要至少有一句事實時，不呼叫正文與萃取，正文是判定摘要的事實（引擎組的），`NarrativeEntry.quiet` 為真，之後的 prompt（正文、萃取、意圖解析的最近正文）把它標成「（系統紀錄）」，正文的規則 N11 說明照它接續；否則照一般流程寫正文（例：偶遇的短場景）。重新判定沿用安靜；重生成正文寫真正的正文並萃取 | 04 §6.1、§6.2；ADR 0038 §5、§6 | tests/M4-core.test.ts、tests/M4-core-hooks.test.ts（偶遇的短場景另由 M4-encounters.test.ts、M4-stage.test.ts 測） |
 
 ## 待實作
 
@@ -63,13 +67,11 @@
 
 M4 預留（`dev/work/M4-overview.md` §10；ADR 0038、0039）。實作的工單完成時移到上表、填上測試的位置；驗收測試在 `engine/tests/pending/M4-*.test.ts`。
 
+M4-core 已實作核心的部分：INV-53、56、57、59 移到上表（2026-12-18）。INV-54 的地圖部分（`mapView` 的 `disabled`＝`Kernel.preview`＝送出時被拒絕的理由、`runTravel` 按灰掉的地點時丟出那一行）與 INV-55 的結構部分（`level` 只來自世界包、`create_location` 不收、`parentId` 的環由 `sanitizeWorldPack` 拆掉）已在 `tests/M4-core.test.ts`、`tests/M4-core-hooks.test.ts`；門禁、營業時段的部分等 M4-access、M4-hours 完成後整條移上去。
+
 | 編號 | 不變式 | 設計書 | 預定的測試 |
 |---|---|---|---|
-| INV-53 | 移動的路程：判定的移動（`move`，介面或意圖解析）沿連結走最短路徑（連結雙向、權重是分鐘；同分時段數少的優先、再依資料順序，結果確定）；花的時間是各段相加；`moved` 記下各段（`legs`，含交通方式 `via`）與同行的人（`with`）。萃取記錄的到達（`arrive`）與撤銷造成的反向移動沒有 `legs`。兩端都認得但沒有路時算一段預設分鐘 | 04 §3.1、§6.2、§6.3；ADR 0038 §1 | M4-core.test.ts |
 | INV-54 | 世界規則在寫正文之前檢查：門禁（`access.move`）與營業時段（`hours.move`）是合理性規則，擋介面與意圖解析的移動，萃取記錄的到達與它引起的後續指令不擋（正文寫了就照記）。營業時段以到達時間（現在＋路程）判斷。地圖上灰掉的理由（`mapView` 的 `disabled`，`Kernel.preview`）和送出那個移動時被拒絕的那一行的理由相同；`runTravel` 按灰掉的地點時丟出的就是那一行，不開始這一輪 | 04 §4.3、§5、§6.4；01 §4.2；ADR 0007、0038 §7、0039 §3、§5 | M4-core.test.ts、M4-access.test.ts、M4-hours.test.ts、M4-stage.test.ts |
 | INV-55 | 門禁跟著地點的層級：地點沒有自己的門禁等級時用最近的上層的；走一條路時，每一段進入等級不同的地方都要檢查（離開不檢查）。敘事新建的地點掛在哪一層就承接那一層的門禁；`level` 只來自世界包（`create_location` 不收），敘事不能建立樓層；門禁卡是物品的 `access` 組件，敘事不能建立（INV-50），門禁模組也不發卡 | 04 §4.2、§6.4；05 §2.3；ADR 0039 §2、§3 | M4-access.test.ts、M4-core.test.ts |
-| INV-56 | 地點標籤只是描述：任何規則與判定都不讀標籤（只給 prompt、介面與地圖）；開放清單；只做結構檢查（字數與筆數的安全網、`nameKey` 去重、地點存在）；遊戲中加的標籤（`location_tagged`）可以撤銷，世界包的標籤拿不掉；`core.space.tags` 是世界包＋遊戲中加的＋功能衍生的 | 04 §6.5；ADR 0038 §3 | M4-core.test.ts |
-| INV-57 | 會建立資料的功能（商品清單、住處……）只由玩家的介面按鈕開：那個指令的來源只有 `ui`（意圖解析、萃取、系統送來都拒絕）；開了功能的地點由貢獻點 `placeFeatures` 經世界包的 `featureTags` 衍生標籤（不存；功能撤銷時標籤跟著消失）；不檢查上層或下層有沒有同樣的功能（只提示，不擋） | 04 §6.5；05 §6.1.1；ADR 0038 §4 | M4-core.test.ts（測試模組；真的功能在 M6） |
 | INV-58 | 偶遇只在判定的移動之後擲（`moved` 有 `legs`）：萃取的到達、撤銷、重播、讀檔都不擲；一次移動最多一則；結果（條目、文字、人物）寫進 `encounter_happened`，重播照日誌不再擲；冷卻與只發生一次依事件記錄；同一個種子與同樣的操作抽到同一則 | 04 §6.3、§7；ADR 0039 §6 | M4-encounters.test.ts、M4-stage.test.ts |
-| INV-59 | 安靜的一輪（`TurnOptions.quiet`，只在不做意圖解析時）：判定照舊、進時間線、可以撤銷；判定之後沒有進行中的場景模式、沒有被拒絕的行動、沒有等玩家確認的事時，不呼叫正文與萃取，正文是判定摘要的事實（引擎組的），`NarrativeEntry.quiet` 為真，之後的 prompt 把它標成系統紀錄；否則照一般流程寫正文（例：偶遇的短場景）。重新判定沿用安靜；重生成正文寫真正的正文並萃取 | 04 §6.1、§6.2；ADR 0038 §5、§6 | M4-core.test.ts、M4-encounters.test.ts、M4-stage.test.ts |
 

@@ -1,19 +1,18 @@
 // M4-core 的驗收測試（dev/work/M4-core.md、ADR 0038）：最短路徑與路程、地點的層級、地點標籤（遊戲中加的與功能衍生的）、
 // 同行的人、地圖（mapNodes、placeNote、Kernel.preview、pipeline/map.ts）、安靜的一輪。
 // 測試世界：魔都迷途的世界包加上一組 t_ 開頭的地點；規則與功能用測試裡的模組（不依賴題材模組）。
-// 工單完成前會失敗（新的欄位與函式還不存在）；型別上用 any 存取新東西，讓 typecheck 照樣通過。
+// 寫在工單完成前（新的欄位與函式還不存在），所以有些地方用 any 存取；行為以這裡為準。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { DEFAULT_TRAVEL_MINUTES } from '../../src/modules/core/space'
-import { undoChange } from '../../src/pipeline/changes'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { allEvents } from '../../src/pipeline/timeline'
-import { regenerateTurn, rejudgeTurn, runTurn, type CommandInput } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在
-import { mapView, runTravel } from '../../src/pipeline/map'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { DEFAULT_TRAVEL_MINUTES } from '../src/modules/core/space'
+import { undoChange } from '../src/pipeline/changes'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { allEvents } from '../src/pipeline/timeline'
+import { regenerateTurn, rejudgeTurn, runTurn, type CommandInput } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { mapView, runTravel } from '../src/pipeline/map'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 

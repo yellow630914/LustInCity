@@ -792,6 +792,33 @@ export interface EntityRegistry {
   mentionedIn(kind: string, text: string): EntityRef[]
 }
 
+// ---- 地圖（04 章 §6、ADR 0038 §7） ----
+
+/** 地圖上的一則註記（貢獻點 placeNote，例：「門禁：居住層」「現在沒開（晚上開）」） */
+export interface MapNote {
+  text: string
+  /** 介面 GameIcon 的名稱 */
+  icon?: string
+}
+
+/** 地圖上的一個地點（KernelServices.mapNodes）：只是資料，介面照著畫，不自己判斷到不到得了 */
+export interface MapNode {
+  id: string
+  name: string
+  /** 在哪個地點裡面（大樓 → 區 → 樓層 → 單位） */
+  parentId?: string
+  /** 樓層（整數，地下是負數；只來自世界包）：地圖排版用 */
+  level?: number
+  /** 合併後的標籤（世界包的＋遊戲中加的＋功能衍生的；只是描述） */
+  tags: string[]
+  /** 各模組的註記（貢獻點 placeNote，依模組順序） */
+  notes: MapNote[]
+  /** 從目前地點過去的路程（via：路上用到的交通方式，去重、依序）；目前地點是 null */
+  route: { minutes: number; via: string[] } | null
+  /** 去那裡要送的指令（介面來源）；目前地點是 null */
+  go: { type: string; params: Record<string, unknown> } | null
+}
+
 // ---- kernel 要用的模組能力（ADR 0017） ----
 
 /**
@@ -810,6 +837,11 @@ export interface KernelServices {
    * 場景模式的參與者、管線與介面的人物名稱用它（Kernel.personLabel）。核心模組 core.people 提供
    */
   personLabel(ctx: ModuleContext, id: string): string | undefined
+  /**
+   * 地圖（04 章 §6、ADR 0038 §7）：所有知道的地點（世界包與敘事），依世界包的順序、再依建立順序；含層級、標籤、註記、
+   * 從目前地點過去的路程與去那裡要送的指令。只讀。介面與管線用 Kernel.mapNodes（pipeline/map.ts 的 mapView）。核心模組 core.space 提供
+   */
+  mapNodes(ctx: ModuleContext): MapNode[]
 }
 
 // ---- 模組 ----

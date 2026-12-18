@@ -14,6 +14,7 @@ import {
   type CharacterDef,
   type DayPartDef,
   type LocationDef,
+  type LocationLink,
   type LoreCategory,
   type LoreEntry,
   type ModuleData,
@@ -69,15 +70,24 @@ function sanitizeLore(v: unknown, i: number, problems: PackProblem[]): LoreEntry
   return entry
 }
 
+/** 連結的交通方式（LocationLink.via）最多幾個字（結構檢查：給人看的短標籤，ADR 0038） */
+export const LINK_VIA_MAX = 20
+
 function sanitizeLocation(v: unknown, i: number, problems: PackProblem[]): LocationDef | null {
   if (!isRecord(v) || !str(v.id)) {
     problems.push({ where: `locations[${i}]`, message: '缺少 id，已略過' })
     return null
   }
   const loc: LocationDef = { id: str(v.id), name: str(v.name, str(v.id)), description: str(v.description) }
+  const where = `locations[${i}] ${loc.name}`
   const aliases = aliasesOf(v.aliases)
   if (aliases.length) loc.aliases = aliases
   if (typeof v.parentId === 'string') loc.parentId = v.parentId
+  // 樓層（ADR 0038）：整數才收（地圖排版用）
+  if (v.level !== undefined && v.level !== null) {
+    if (Number.isInteger(v.level)) loc.level = v.level as number
+    else problems.push({ where, message: `level 要是整數（寫的是「${echo(v.level)}」），已略過這個欄位` })
+  }
   const tags = strArr(v.tags)
   if (tags.length) loc.tags = tags
   const actions = strArr(v.actions)
@@ -86,9 +96,46 @@ function sanitizeLocation(v: unknown, i: number, problems: PackProblem[]): Locat
     loc.links = v.links
       .filter(isRecord)
       .filter((l) => typeof l.to === 'string')
-      .map((l) => ({ to: String(l.to), minutes: num(l.minutes, 10) }))
+      .map((l) => {
+        // 分鐘：正整數（結構檢查：移動一定讓時間前進，INV-4）。不是正整數時取整、至少 1，並回報
+        const raw = num(l.minutes, 10)
+        const minutes = Math.max(1, Math.round(raw))
+        if (minutes !== raw) problems.push({ where, message: `往「${String(l.to)}」的分鐘數要是正整數（寫的是「${echo(l.minutes)}」），改成 ${minutes}` })
+        const link: LocationLink = { to: String(l.to), minutes }
+        // 交通方式（ADR 0038）：1–LINK_VIA_MAX 字的字串，否則丟掉並回報
+        if (l.via !== undefined && l.via !== null) {
+          const via = typeof l.via === 'string' ? l.via.trim() : ''
+          if (via && [...via].length <= LINK_VIA_MAX) link.via = via
+          else problems.push({ where, message: `往「${link.to}」的交通方式要是 1–${LINK_VIA_MAX} 字（寫的是「${echo(l.via)}」），已略過這個欄位` })
+        }
+        return link
+      })
   }
   return loc
+}
+
+/**
+ * 地點的上層（ADR 0038）：parentId 指到這個包裡沒有的地點時回報（不丟掉：可能在別的包，和其他參照一樣）；
+ * 上層形成環時回報，並丟掉造成環的那一個 parentId（依資料順序，先檢查到的那一個）
+ */
+function checkParents(locations: LocationDef[], problems: PackProblem[]): void {
+  const byId = new Map(locations.map((l) => [l.id, l]))
+  for (const loc of locations) {
+    if (loc.parentId === undefined) continue
+    if (!byId.has(loc.parentId)) {
+      problems.push({ where: `locations ${loc.name}`, message: `上層地點「${echo(loc.parentId)}」不在這個世界包裡（仍保留）` })
+      continue
+    }
+    const seen = new Set<string>()
+    for (let p = byId.get(loc.parentId); p && !seen.has(p.id); p = p.parentId ? byId.get(p.parentId) : undefined) {
+      if (p.id === loc.id) {
+        problems.push({ where: `locations ${loc.name}`, message: `上層地點「${echo(loc.parentId)}」繞回自己，已略過這個欄位` })
+        delete loc.parentId
+        break
+      }
+      seen.add(p.id)
+    }
+  }
 }
 
 function sanitizeCharacter(v: unknown, i: number, problems: PackProblem[]): CharacterDef | null {
@@ -245,6 +292,7 @@ export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: Pa
       .map((v, i) => sanitizeCharacter(v, i, problems))
       .filter((x): x is CharacterDef => !!x),
   }
+  checkParents(pack.locations, problems)
   if (typeof meta.author === 'string') pack.meta.author = meta.author
   if (typeof r.scanDepth === 'number') {
     pack.scanDepth = clampScanDepth(r.scanDepth)

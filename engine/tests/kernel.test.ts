@@ -273,10 +273,11 @@ describe('Kernel：給 AI 與介面的內容', () => {
     expect(resolveCommands(session, [cmd('roll', {}, 'intent', 'i')], { ambient: false }).events.some((e) => e.type === 'rolled')).toBe(true)
   })
 
-  it('只載入核心模組時，萃取可用的指令只有核心的行事曆；介面專用的指令不出現', () => {
+  it('只載入核心模組時，萃取可用的指令只有核心的行事曆與地點標籤；介面專用的指令不出現', () => {
     const { session } = testSession({})
     const lines = session.kernel.describe('extraction').split('\n').map((l) => l.split('：')[0])
-    expect(lines).toEqual(['- add_calendar_entry', '- cancel_calendar_entry'])
+    // tag_location（L2，ADR 0038 §3）：萃取可以照正文標記地點是什麼樣的地方
+    expect(lines).toEqual(['- add_calendar_entry', '- cancel_calendar_entry', '- tag_location'])
     expect(session.kernel.describe('intent')).not.toContain('answer')
     expect(session.kernel.describe('intent')).not.toContain('undo')
     expect(emptyResolution()).toEqual({ facts: [], events: [], rejected: [], pending: [], hooks: [] })

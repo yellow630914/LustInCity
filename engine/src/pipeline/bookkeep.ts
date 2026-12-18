@@ -164,8 +164,16 @@ export function assembleRecordText(time: number, location: string, chars: Charac
 /** 時空一段 → 萃取的同步指令：地點（arrive）放在最前面，時間（advance_time）放在最後面 */
 export function sceneCommands(turn: number, scene: SceneExtraction | null, startTime: GameTime): { move: Command[]; time: Command[] } {
   const cmd = (n: number, type: string, params: Record<string, unknown>): Command => ({ id: `t${turn}.s${n}`, type, params, source: 'extraction', tier: 2 })
+  // 地點的標籤（ADR 0038 §3）只跟著到達一起記：沒有寫 location 時不記
   const move = scene?.location
-    ? [cmd(1, 'arrive', { to: scene.location, ...(scene.description ? { description: scene.description } : {}), ...(scene.aliases?.length ? { aliases: scene.aliases } : {}) })]
+    ? [
+        cmd(1, 'arrive', {
+          to: scene.location,
+          ...(scene.description ? { description: scene.description } : {}),
+          ...(scene.aliases?.length ? { aliases: scene.aliases } : {}),
+          ...(scene.tags?.length ? { tags: scene.tags } : {}),
+        }),
+      ]
     : []
   // 時間從正文開始的時刻（判定摘要的時間，since）算起：和這一輪其他指令推進的時間不重複計算，
   // 其他指令已經推進過頭時不再推進；早於正文開始才算倒退
@@ -222,12 +230,17 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
     )
   }
   warnings.push(...people.warnings)
-  const chars = people.tags
+  // 安靜的一輪沒有萃取（ADR 0038 §5）：人物標籤是判定摘要的在場人物
+  const chars: CharacterTag[] = ex
+    ? people.tags
+    : brief.quiet
+      ? brief.participants.map((id) => ({ id, name: s.state.npcs[id]?.name ?? s.world.characters[id]?.name ?? id, role: 'present' as const }))
+      : []
   // 時空的地點：名單上沒有、寫法像 id（loc_n99）的是寫錯的 id，不當成新地點的名稱；和人物一樣只警告（BND-5）
   let sceneEx = ex?.scene ?? null
   if (sceneEx?.location && looksLikeId(sceneEx.location) && !s.kernel.locationOf(ctx, sceneEx.location)) {
     warnings.push(`萃取寫的地點「${echo(sceneEx.location)}」不在名單上，沒有記錄`)
-    const { location: _l, aliases: _a, description: _d, ...rest } = sceneEx
+    const { location: _l, aliases: _a, description: _d, tags: _t, ...rest } = sceneEx
     sceneEx = Object.keys(rest).length ? rest : null
   }
   // 萃取的指令：和意圖解析走同一條匯流排（來源 extraction，只做結構檢查，不再加環境時間）

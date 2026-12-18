@@ -40,6 +40,10 @@
 // - 分頁（ADR 0035）：GameModule.tabs 宣告、StatusGroup.tab / PanelDef.tab 指定；世界包的 tabs 改名、改順序、加分頁、改放。
 //   Kernel.tabs 給分頁清單，Kernel.status / Kernel.panels 的每一項帶 tab；沒有指定的放 DEFAULT_TAB_ID（內建模組宣告）。
 // - 萃取記錄引起的後續指令也是記錄：連鎖的起點是萃取時，後續指令略過合理性（只做結構檢查）。
+//
+// M4 的掛點（ADR 0038）：
+// - Kernel.preview：公開的試算（原本私有的 dryRun），地點動作、面板的按鈕、地圖灰掉的理由都用它（INV-26、INV-44、INV-54）。
+// - Kernel.mapNodes：地圖的資料，問提供 KernelServices.mapNodes 的模組（core.space），沒有時退回世界包的地點。
 
 import type { GameState } from '../core/state'
 import { makeRng, rngUnit, seedFromText, type Rng } from '../core/rng'
@@ -64,6 +68,7 @@ import type {
   EventDef,
   ExtractionHint,
   GameModule,
+  MapNode,
   MemoryHook,
   ModuleContext,
   PanelButtonView,
@@ -929,8 +934,7 @@ export class Kernel {
         const params = typeof def.params === 'function' ? def.params(ctx) : structuredClone(def.params ?? {})
         const label = typeof def.label === 'function' ? def.label(ctx) : def.label
         const hint = typeof def.hint === 'function' ? def.hint(ctx) : def.hint
-        const cmd: Command = { id: `action:${def.id}`, type: def.command, params, source: 'ui', tier: h.tier }
-        const disabled = def.blocked ? def.blocked(ctx) : this.dryRun(ctx, h, cmd)
+        const disabled = def.blocked ? def.blocked(ctx) : this.preview(ctx, { type: def.command, params }, 'ui')
         out.push({ id: def.id, module, label, ...(hint ? { hint } : {}), ...(def.icon ? { icon: def.icon } : {}), command: { type: def.command, params }, ...(disabled ? { disabled } : {}) })
       }
       return out
@@ -938,13 +942,31 @@ export class Kernel {
   }
 
   /**
-   * 試算一個介面指令的驗證（不執行、不產生事件）：被拒絕時回傳理由（不含行動名稱）。
-   * 和真的送出用同一個 check，所以理由和送出時被拒絕的那一行（rejectionText）的理由相同（INV-26）。
-   * 介面送的重大決定直接執行（ADR 0008），所以 ask_player 不算擋住
+   * 試算一個指令（不執行、不產生事件、不擲骰）：被拒絕時回傳理由（不含行動名稱），可以送時 null。
+   * 和真的送出（runOne）照同樣的順序、用同一個 check：指令不存在 → 萃取送來判定類的行動時換成記錄方式（recordAs）→ 來源 →
+   * 場景模式的限制（sceneBlock）→ 驗證（validate、合理性、驗證規則；萃取略過合理性）。所以理由和送出時被拒絕的那一行
+   * （rejectionText(type, 理由)）的理由部分相同（INV-26、INV-44、INV-54）。
+   * 重大決定（confirm、ask_player）不算擋住：介面與玩家自己的話直接執行（ADR 0008）。地點動作、面板的按鈕、地圖（pipeline/map.ts）用它
    */
-  private dryRun(ctx: ModuleContext, d: CommandHandler, raw: Command): string | null {
-    const r = this.check(ctx, d, raw, false)
-    return r.ok ? null : r.reason
+  preview(ctx: ModuleContext, cmd: { type: string; params?: Record<string, unknown> }, source: CommandSource = 'ui'): string | null {
+    return this.scoped('read', () => {
+      let def = this.command(cmd.type)
+      if (!def) return UNKNOWN_COMMAND
+      let raw: Command = { id: 'preview', type: cmd.type, params: structuredClone(cmd.params ?? {}), source, tier: def.tier }
+      if (source === 'extraction' && !this.sourcesOf(def).includes('extraction') && def.recordAs) {
+        const rec = def.recordAs(raw)
+        const recDef = rec ? this.command(rec.type) : undefined
+        if (rec && recDef) {
+          raw = { ...rec, id: raw.id, source, tier: recDef.tier }
+          def = recDef
+        }
+      }
+      if (!this.sourcesOf(def).includes(source)) return this.sourceText(def, source)
+      const sceneWhy = this.sceneBlock(def, source, ctx.state.scene ?? undefined)
+      if (sceneWhy) return sceneWhy
+      const r = this.check(ctx, def, raw, source === 'extraction')
+      return r.ok ? null : r.reason
+    })
   }
 
   /**
@@ -1002,15 +1024,14 @@ export class Kernel {
     const { buttons, ...rest } = row
     const view: PanelRowView = structuredClone(rest)
     if (buttons?.length)
-      view.buttons = buttons.map((b, i): PanelButtonView => {
+      view.buttons = buttons.map((b): PanelButtonView => {
         const h = this.command(b.command)
         if (!h) throw new KernelError(`面板「${panelId}」（${module}）的按鈕「${b.label}」送的指令「${b.command}」沒有載入`)
         if (!this.sourcesOf(h).includes('ui')) throw new KernelError(`面板「${panelId}」（${module}）的按鈕「${b.label}」送的指令「${b.command}」不開放給介面`)
         const params = structuredClone(b.params ?? {})
-        // 送出時的順序：場景模式的限制 → 驗證（runOne）；灰掉的理由照同樣的順序，和送出時被拒絕的理由相同
-        const sceneWhy = this.sceneBlock(h, 'ui', ctx.state.scene ?? undefined)
-        const cmd: Command = { id: `panel:${panelId}:${row.id}:${i}`, type: b.command, params, source: 'ui', tier: h.tier }
-        const disabled = sceneWhy ?? (b.ask ? null : this.dryRun(ctx, h, cmd))
+        // 送出時的順序：場景模式的限制 → 驗證（runOne）；灰掉的理由照同樣的順序（preview），和送出時被拒絕的理由相同。
+        // 有 ask 的只看場景模式（參數還沒有）
+        const disabled = b.ask ? this.sceneBlock(h, 'ui', ctx.state.scene ?? undefined) : this.preview(ctx, { type: b.command, params }, 'ui')
         return {
           label: b.label,
           command: { type: b.command, params: structuredClone(params) },
@@ -1042,6 +1063,25 @@ export class Kernel {
     const fn = this.service('locationDef')
     const def = fn ? this.scoped('read', () => fn(ctx, id)) : undefined
     return def?.id === id ? def : ctx.world.locations[id]
+  }
+
+  /**
+   * 地圖（ADR 0038 §7）：問提供 mapNodes 的模組（核心模組 core.space）。沒有提供者時的退路：世界包的地點（資料順序）、
+   * 世界包的標籤、沒有註記與路程、go 為 null（不能從地圖前往）。只讀
+   */
+  mapNodes(ctx: ModuleContext): MapNode[] {
+    const fn = this.service('mapNodes')
+    if (fn) return this.scoped('read', () => fn(ctx))
+    return Object.values(ctx.world.locations).map((l) => ({
+      id: l.id,
+      name: l.name,
+      ...(l.parentId ? { parentId: l.parentId } : {}),
+      ...(typeof l.level === 'number' ? { level: l.level } : {}),
+      tags: [...(l.tags ?? [])],
+      notes: [],
+      route: null,
+      go: null,
+    }))
   }
 
   /** 人物給人看的名稱：主角是主角的名字；其他人問提供 personLabel 的模組，沒有時用人物或世界包角色的名字，都沒有時是 id。只讀 */

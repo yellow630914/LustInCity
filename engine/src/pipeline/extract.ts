@@ -66,6 +66,8 @@ export interface SceneExtraction {
   aliases?: string[]
   /** 新地點的一句描述 */
   description?: string
+  /** 這是什麼樣的地方（商店、餐廳、診所……；只影響描述）：記帳時和 location 一起轉成 arrive 的 tags（ADR 0038 §3） */
+  tags?: string[]
   /** 正文結束時的時刻（HH:MM） */
   time?: string
   /** 跨日時的日子（第幾天、明天……） */
@@ -297,7 +299,9 @@ export const sceneSegment: ExtractionSegment = {
       '正文結束時，主角在哪裡、幾點了。照正文記錄，不必判斷合不合理（判定在寫正文之前已經做過）；沒有移動到另一個地點、時間也沒有明顯流逝就整個省略。',
       // WB-2：判定過的移動與等待已經推進了時間，萃取只記正文裡另外經過的
       '判定摘要的「時間」已經包含這一輪判定過的移動與等待，正文從那段時間的終點開始；scene 只記正文裡另外經過的時間。',
-      '"scene": {"location": "地點 id（名單上的地點一律寫 id）；名單上沒有的地點寫正文裡的名稱", "aliases": ["正文對這個地點用的、名單上沒有的其他叫法"], "description": "名單上沒有的新地點：一句描述", "time": "正文結束時的時刻 HH:MM", "day": "跨過午夜時寫第幾天（照「日期與行程」）"}',
+      '"scene": {"location": "地點 id（名單上的地點一律寫 id）；名單上沒有的地點寫正文裡的名稱", "aliases": ["正文對這個地點用的、名單上沒有的其他叫法"], "description": "名單上沒有的新地點：一句描述", "tags": ["這是什麼樣的地方"], "time": "正文結束時的時刻 HH:MM", "day": "跨過午夜時寫第幾天（照「日期與行程」）"}',
+      // 地點標籤（ADR 0038 §3）：只是描述，規則不讀（INV-56）
+      '新地點或到達時可以寫 tags：這是什麼樣的地方（商店、餐廳、診所……），只影響描述；名單上已經有的標籤不用再寫。',
       // M3 白箱：正文寫主角在面試的辦公樓「走進大堂」，萃取把它對到名單上另一處、別名有通稱「大堂」的地點，主角瞬移。
       // 限制寫在提示詞，程式不判斷移動合不合理（ADR 0007、0019、0037）
       '只有正文寫主角離開判定摘要的地點、去了另一個地點時，才寫 location。主角還在原本的地點（包括在那裡面走動：走進那裡的大樓、大堂、某一層、某個房間）不算移動，不寫 location。',
@@ -322,6 +326,8 @@ export const sceneSegment: ExtractionSegment = {
     const aliases = textsOf(o.aliases, '地點的其他叫法', warnings)
     if (aliases.length) scene.aliases = aliases
     if (str(o.description)) scene.description = str(o.description)
+    const tags = textsOf(o.tags, '地點的標籤', warnings)
+    if (tags.length) scene.tags = tags
     if (str(o.time)) scene.time = str(o.time)
     if (str(o.day)) scene.day = str(o.day)
     if (o.minutes !== undefined && o.minutes !== null && str(o.minutes) !== '') {
