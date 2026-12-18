@@ -119,6 +119,10 @@ if (!game.session) ui.screen = 'home'
           <p class="stage small"><span class="spinner" />{{ STAGE_TEXT[game.pending.stage] }}</p>
         </article>
 
+        <p v-if="game.rewound.length && !game.pending" class="rewound small muted" data-testid="rewound">
+          已回到第 {{ game.rewound.at(-1)!.turn }} 輪之前（共倒回 {{ game.rewound.length }} 次）。倒回前的狀態留在另一個分支：
+          <button class="small ghost" data-testid="unrewind" :disabled="game.busy" @click="game.unrewind()">切回倒回前</button>
+        </p>
         <div v-if="game.error" class="error small">{{ game.error }}</div>
         <ul v-if="game.warnings.length && !game.pending" class="warnings small">
           <li v-for="(w, i) in game.warnings" :key="i">⚠ {{ w }}</li>
@@ -181,6 +185,7 @@ if (!game.session) ui.screen = 'home'
 @keyframes spin { to { transform: rotate(360deg); } }
 .thinking pre { white-space: pre-wrap; color: var(--muted); max-height: 200px; overflow: auto; font-family: inherit; }
 .error { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--radius); color: var(--danger); background: #ff6b6b14; }
+.rewound { margin: 10px 0; padding: 6px 10px; border: 1px dashed var(--border); border-radius: var(--radius); }
 .warnings { color: var(--warn); padding-left: 1.2em; margin: 8px 0 16px; }
 
 @media (max-width: 900px) {

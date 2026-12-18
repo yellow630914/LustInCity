@@ -70,6 +70,7 @@ const canDraw = computed(() => image.ready(image.sceneService(false)))
           </span>
           <button class="ghost small" :disabled="game.busy || !game.swipe.canRegenerate" :title="game.busy || game.swipe.canRegenerate ? '判定不變，只重寫這段正文' : game.swipe.reason" @click="game.regenerate()"><GameIcon name="refresh" :size="14" />重生成</button>
           <button class="ghost small" :disabled="game.busy || !game.swipe.canRejudge" :title="game.busy || game.swipe.canRejudge ? '回到這一輪開始前，用同樣的輸入整輪重跑，結果可能不同' : game.swipe.reason" @click="game.rejudge()"><GameIcon name="shuffle" :size="14" />重新判定</button>
+          <button class="ghost small" :disabled="game.busy || !!game.rewindReason" :title="game.busy ? '這一輪還在進行' : game.rewindReason ?? '狀態回到這一輪開始前，不重跑；原本這一輪會留成另一個分支，可以切回來'" data-testid="rewind" @click="game.rewind()"><GameIcon name="undo" :size="14" />回到這一輪之前</button>
         </template>
       </span>
     </footer>

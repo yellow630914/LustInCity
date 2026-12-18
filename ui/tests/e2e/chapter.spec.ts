@@ -49,12 +49,15 @@ test.describe('章節摘要', () => {
     await expect(card).toContainText('行政助理')
     await expect(card.getByText('#周以寧')).toBeVisible()
     await shot(page, 'chapter-card')
+    const wide = page.viewportSize()!
     await page.setViewportSize({ width: 375, height: 700 })
     const box = await card.boundingBox()
     const dbox = await dlg.boundingBox()
     expect(box!.x + box!.width).toBeLessThanOrEqual(dbox!.x + dbox!.width + 1)
     expect(await card.evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true)
     await shot(page, 'chapter-card-mobile')
+    // 手機模擬的視窗被縮小後，固定定位的側欄會比看得到的區域高，捲動點不到最下面的按鈕：後面的步驟換回原本的視窗
+    await page.setViewportSize(wide)
     await dlg.getByRole('button', { name: '關閉' }).click()
 
     await page.getByRole('button', { name: '檢視', exact: true }).click()

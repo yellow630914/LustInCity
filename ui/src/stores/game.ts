@@ -7,11 +7,11 @@ import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef, watch } from 'vue'
 import { createSession, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
 import { answerCommand, turnChanges, undoChange } from '@engine/pipeline/changes'
-import { regenerateTurn, rejudgeTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
+import { canRewind, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { availableActions, runAction } from '@engine/pipeline/actions'
 import { mapView, runTravel, travelLabel, type MapNodeView } from '@engine/pipeline/map'
 import { availablePanels, runStaged, STAGED_JOINER, type StagedCommand } from '@engine/pipeline/panels'
-import { saveGame, type Timeline } from '@engine/pipeline/timeline'
+import { saveGame, switchBranch, type Timeline } from '@engine/pipeline/timeline'
 import type { GameState } from '@engine/core/state'
 import { checkAge } from '@engine/core/validate'
 import type { TaskId } from '@engine/prompts/types'
@@ -135,6 +135,7 @@ export const useGame = defineStore('game', () => {
     if (!world.locations[o.locationId]) return '找不到開局地點'
     const state = newGameFromWorld({ ...world, start: { ...(world.start ?? { npcIds: [] }), locationId: o.locationId, time: o.time, protagonist: { name: o.name, age: o.age, pronouns: o.pronouns, description: o.description } } }, e2eScript()?.seed !== undefined ? { seed: e2eScript()!.seed } : {})
     session.value = makeSession(state)
+    rewound.value = []
     gameId.value = newGameId()
     staged.value = []
     last.value = null
@@ -151,6 +152,7 @@ export const useGame = defineStore('game', () => {
     const s = session.value
     if (!s || pending.value) return false
     error.value = ''
+    rewound.value = []
     // 每一輪都用最新的提示詞組（設定畫面改了立刻生效）
     s.prompts = usePrompts().snapshot()
     pending.value = { input, stage: replace ? 'narration' : 'intent', text: '', thinking: '', replace }
@@ -285,6 +287,53 @@ export const useGame = defineStore('game', () => {
     return s ? swipeState(s) : { canRegenerate: false, canRejudge: false }
   })
 
+  /**
+   * 回到這一輪之前：狀態回到最新一輪開始前（引擎在該處分出新分支，不呼叫 AI）；原本那一輪留在原分支。
+   * 倒回後目前分支沒有那一輪，版本切換看不到它，所以記下原本那段正文的版本，給「切回原本那一輪」用。
+   */
+  const rewound = ref<{ branchId: string; turn: number }[]>([])
+  const rewindReason = computed<string | null>(() => {
+    void tick.value
+    const s = session.value
+    return s ? canRewind(s) : '沒有進行中的遊戲'
+  })
+  function rewind(): string | null {
+    const s = session.value
+    if (!s) return '沒有進行中的遊戲'
+    if (pending.value) return '現在不能倒回'
+    const why = canRewind(s)
+    if (why) return why
+    const turn = s.state.turn
+    let from: string | undefined
+    try {
+      from = rewindTurn(s).parentId ?? undefined
+    } catch (e) {
+      return e instanceof Error ? e.message : String(e)
+    }
+    clearStaged()
+    last.value = null
+    warnings.value = []
+    error.value = ''
+    if (from) rewound.value = [...rewound.value, { branchId: from, turn }]
+    touch()
+    autoSave()
+    return null
+  }
+  /** 倒回之後想反悔：切回原本那一輪 */
+  function unrewind() {
+    const s = session.value
+    const r = rewound.value.at(-1)
+    if (!s || !r || pending.value) return
+    switchBranch(s, r.branchId)
+    const rest = rewound.value.slice(0, -1)
+    clearStaged()
+    last.value = null
+    warnings.value = []
+    rewound.value = rest
+    touch()
+    autoSave()
+  }
+
   /** 某一輪的各版本（Swipe） */
   function versionsOf(turn: number): TurnVersion[] {
     const s = session.value
@@ -296,6 +345,7 @@ export const useGame = defineStore('game', () => {
     const s = session.value
     if (!s || pending.value) return
     switchVersion(s, versionId)
+    rewound.value = []
     clearStaged()
     last.value = null
     warnings.value = []
@@ -465,6 +515,7 @@ export const useGame = defineStore('game', () => {
       if (!raw) return '找不到這個存檔'
       const data = JSON.parse(raw) as SaveData
       session.value = makeSession(data.state, data.timeline)
+      rewound.value = []
       gameId.value = data.gameId
       staged.value = []
       last.value = null
@@ -573,6 +624,6 @@ export const useGame = defineStore('game', () => {
   return {
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, regenerate, rejudge, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
+    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, regenerate, rejudge, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })
