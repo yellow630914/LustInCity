@@ -220,7 +220,7 @@ export const bodyModule: GameModule<BodyState> = {
 一輪的每一步都寫成事件（核心模組 `core.turn`，01 §5.3）：
 
 ```
-turn_started { turn, input, commands }      ← 重新判定從這之前分出
+turn_started { turn, input, commands }      ← 重新判定、回到這一輪之前（倒回）從這之前分出
 intent_parsed { commands, summary }
 （判定的事件：指令、環境時間、tick、確認請求、被拒絕的嘗試）
 turn_resolved { brief }                     ← 重生成正文從這之後分出
@@ -239,6 +239,7 @@ record_written { record }
 | `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷（最新一輪、AI 提出的變化） | 0003 |
 | `regenerateTurn(s)`、`rejudgeTurn(s)`、`swipeState(s)` | `pipeline/turn.ts` | 重生成正文（判定不變）、重新判定（重跑整輪） | 0004 |
 | `turnVersions(s, turn)`、`switchVersion(s, versionId)` | `pipeline/turn.ts` | Swipe 的版本與切換 | 0004 |
+| `rewindTurn(s)` → `Branch`、`canRewind(s)` → `string \| null` | `pipeline/turn.ts` | 回到這一輪之前：在最新一輪開始前分出 `reason: 'rewind'` 的新分支、不重跑（不呼叫 AI）；原本那一輪在 `branch.parentId`，`switchBranch` 切回去；倒回後重玩的同一輪在 `turnVersions` 裡是 `rewind` 版本。`canRewind` 是灰掉的理由（INV-60） | 0040 |
 | `saveGame(s)` → `createSession({ state, timeline })` | `pipeline/timeline.ts` | 存讀檔要帶分支樹 | 0004 |
 | `maintainMemory(s, signal?)`、`TurnStage` 的 `memory`、`TurnResult.memoryPrompts` | `pipeline/maintain.ts`、`pipeline/turn.ts` | 整理記憶：一輪記帳完（`record_written` 之後）有到期的章節時才跑（`onStage('memory')`）；失敗只有警告，下一輪再試；一輪之外也能單獨呼叫（沒有到期時什麼都不做） | 0010、0023 |
 

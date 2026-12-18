@@ -8,6 +8,8 @@
 // - 重生成正文：在 turn_resolved 之後分出新分支，判定事件原樣沿用（不重擲骰），只重跑敘事、萃取、記帳。
 // - 重新判定：在這一輪開始前分出新分支，用同樣的輸入重跑整輪。
 // 原本的版本留在原分支，可以切回去（switchVersion）。
+// 回到這一輪之前（ADR 0040，rewindTurn）：在最新一輪開始前（重新判定分出的同一個位置）分出新分支，不重跑、不呼叫 AI；
+//   狀態回到這一輪開始前。任何一輪都適用（玩家輸入、介面動作、地圖移動、安靜的一輪）；原本那一輪留在原分支。
 // 地點動作的按鈕（ADR 0013，pipeline/actions.ts 的 runAction）：intent: false，不做意圖解析，只判定按鈕的 L1 指令；
 //   turn_started 記下 intent: false，重新判定時照樣跳過。
 // 面板的按鈕（ADR 0030，pipeline/panels.ts 的 runStaged）：排進下一輪的介面指令帶 label；意圖解析的 prompt 多一段
@@ -129,7 +131,10 @@ export interface TurnVersion {
   branchId: string
   /** 第幾版（1 起，依產生順序） */
   index: number
-  /** original：原本那一版；regenerate：重生成正文；rejudge：重新判定 */
+  /**
+   * original：原本那一版；regenerate：重生成正文；rejudge：重新判定；
+   * rewind：倒回（rewindTurn）之後在新分支重新玩的這一輪（輸入可能和原本那一版不同，ADR 0040）
+   */
   kind: 'original' | NonNullable<Branch['reason']>
   current: boolean
 }
@@ -403,6 +408,39 @@ export async function rejudgeTurn(s: Session, cb: TurnCallbacks = {}): Promise<T
       ...(m.started.payload.intent === false ? { intent: false } : {}),
       ...(m.started.payload.quiet === true ? { quiet: true } : {}),
     })
+  } catch (err) {
+    rollback(s, saved)
+    throw err
+  }
+}
+
+// ---- 回到這一輪之前（ADR 0040） ----
+
+/** 倒回的理由（給介面灰掉按鈕）：可以倒回時 null */
+export function canRewind(s: Session): string | null {
+  if (s.state.turn <= 0) return '還沒有可以倒回的一輪'
+  const m = marksOf(s, s.state.events, s.state.turn)
+  // 舊存檔：沒有回合事件，或這一輪在存檔的起點（時間線的根）之前，重建不出這一輪開始前的狀態
+  if (!m || m.beforeSeq < s.timeline.root.seq) return '這一輪是在舊版本存的，不能倒回'
+  return null
+}
+
+/**
+ * 回到這一輪之前：在目前分支最新一輪開始前（重新判定分出的同一個位置）分出新分支，不重跑、不呼叫 AI。
+ * 狀態整個回到這一輪開始前（輪次、時間、地點、場景模式、各模組狀態、正文與紀要、確認請求……；從快照或根重播事件）；
+ * 原本那一輪留在原分支（回傳的 branch.parentId），switchBranch 可以切回去。之後在新分支玩的同一輪和原本那一輪是同一輪的兩個版本
+ * （turnVersions：原本的 original、新的 rewind）。
+ * 只倒回最新一輪；倒回之後前一輪就是最新一輪，再倒回一次就回到前一輪開始前（每次倒回都分出一個新分支）。
+ * 不能倒回時丟出 canRewind 的理由，狀態與分支不變
+ */
+export function rewindTurn(s: Session): Branch {
+  syncTimeline(s)
+  const why = canRewind(s)
+  if (why) throw new Error(why)
+  const m = marksOf(s, s.state.events, s.state.turn)!
+  const saved = checkpoint(s)
+  try {
+    return forkAt(s, m.beforeSeq, 'rewind', m.turn)
   } catch (err) {
     rollback(s, saved)
     throw err

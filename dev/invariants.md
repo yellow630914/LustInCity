@@ -18,7 +18,7 @@
 | INV-12 | 事件 payload 建立後不可變：kernel 凍結 payload；reducer 不改 payload，也不把 payload 的物件直接放進狀態（要複製）；一輪失敗還原後、讀檔後照樣凍結 | 01 §5；ADR 0018 | tests/kernel.test.ts、tests/boundary/m1-core.test.ts、tests/boundary/m1-bugs.test.ts |
 | INV-13 | 撤銷只對「最新一輪、由 AI（意圖解析、萃取）提出、模組有提供反向事件、還沒撤銷過」的變化有效；撤銷寫成反向事件（`causedBy: undo:<事件 id>`）與 `undone`，重播一致；引擎判定、tick、介面送出與在確認卡上確認的結果不能撤銷（玩家打字直接執行的重大決定記在意圖解析的帳上，由模組決定能不能撤銷，ADR 0008）；時間推進不能撤銷。符合條件的撤銷一定做得到：撤銷（`undo`）是 kernel 的常駐指令（`ALWAYS_COMMANDS`），不套用任何模組的驗證規則（結構、合理性、`ask_player` 都不套用），模組只能用事件定義的 `undo` / `canUndo` 決定一種變化能不能撤銷（ADR 0036） | 01 §4.4、02 §2.2.1；ADR 0036 | tests/changes.test.ts、tests/extract-relax.test.ts、tests/always-commands.test.ts |
 | INV-14 | 重生成正文不改變判定：新版本沿用原本 `turn_resolved` 以前的同一批事件與判定摘要，不重跑意圖解析、不重擲骰 | 01 §3.5、§5.2 | tests/swipe.test.ts、tests/smoke |
-| INV-15 | 分支不遺失：Swipe 與切換版本只增加分支，不刪事件；事件的 seq 與 id 在所有分支間唯一；存讀檔保留所有分支 | 01 §5.2 | tests/swipe.test.ts |
+| INV-15 | 分支不遺失：Swipe、倒回（ADR 0040）與切換版本只增加分支，不刪事件；事件的 seq 與 id 在所有分支間唯一；存讀檔保留所有分支 | 01 §5.2 | tests/swipe.test.ts |
 | INV-16 | 亂數由「存檔種子 + 事件序號」決定：同一個存檔狀態、同樣的指令擲出同樣的結果；擲骰的結果寫進事件 payload，重播不擲骰；重生成正文沿用判定事件（不重擲），重新判定在新的序號上重擲，一輪失敗後重試用同樣的序號；只能在判定（指令的 resolve、declined、tick 的 run、事件訂閱的 run、場景模式的 turn）中擲骰，萃取記錄的指令與只讀的地方（查詢、狀態欄、prompt 片段、按鈕清單）不能擲；種子開局後不變、存讀檔不變、不進 prompt | 01 §3.5、§5.2；03 §5；ADR 0005、0012 | tests/rng.test.ts、tests/subscribe.test.ts、tests/scene.test.ts、tests/smoke |
 | INV-17 | 重播確定性：引擎的程式碼不使用未種子化的亂數與系統時間（`Math.random`、`Date.now`、`new Date()`、`performance.now`、`crypto`），只有 `core/rng.ts` 開新局產生種子時例外 | 01 §5.2、§12 | tests/layers.test.ts |
 | INV-18 | 日期、星期、週與月的界線由「遊戲時間 + 世界包的曆法」推導，不存進狀態；換曆法不必改核心；沒有曆法的世界只用「第 N 天」（tick 的週 = 7 天、月 = 30 天） | 01 §3.1、06 §7.1 | tests/calendar.test.ts |
@@ -60,6 +60,7 @@
 | INV-56 | 地點標籤只是描述：任何規則與判定都不讀標籤（只給 prompt、介面與地圖）；開放清單；只做結構檢查（字數與筆數的安全網、`nameKey` 去重、地點存在）；遊戲中加的標籤（`location_tagged`）可以撤銷，世界包的標籤拿不掉；`core.space.tags` 是世界包＋遊戲中加的＋功能衍生的 | 04 §6.5；ADR 0038 §3 | tests/M4-core.test.ts、tests/M4-core-hooks.test.ts |
 | INV-57 | 會建立資料的功能（商品清單、住處……）只由玩家的介面按鈕開：那個指令的來源只有 `ui`（意圖解析、萃取、系統送來都拒絕）；開了功能的地點由貢獻點 `placeFeatures` 經世界包的 `featureTags` 衍生標籤（不存；功能撤銷時標籤跟著消失）；不檢查上層或下層有沒有同樣的功能（只提示，不擋） | 04 §6.5；05 §6.1.1；ADR 0038 §4 | tests/M4-core.test.ts（測試模組；真的功能在 M6） |
 | INV-59 | 安靜的一輪（`TurnOptions.quiet`，只在不做意圖解析時）：判定照舊、進時間線、可以撤銷；判定之後沒有進行中的場景模式、沒有被拒絕的行動、沒有等玩家確認的事，而且判定摘要至少有一句事實時，不呼叫正文與萃取，正文是判定摘要的事實（引擎組的），`NarrativeEntry.quiet` 為真，之後的 prompt（正文、萃取、意圖解析的最近正文）把它標成「（系統紀錄）」，正文的規則 N11 說明照它接續；否則照一般流程寫正文（例：偶遇的短場景）。重新判定沿用安靜；重生成正文寫真正的正文並萃取 | 04 §6.1、§6.2；ADR 0038 §5、§6 | tests/M4-core.test.ts、tests/M4-core-hooks.test.ts（偶遇的短場景另由 M4-encounters.test.ts、M4-stage.test.ts 測） |
+| INV-60 | 回到這一輪之前（`rewindTurn`）不呼叫 AI、不重跑：在目前分支最新一輪的 `turn_started` 之前（重新判定分出的同一個位置）分出 `reason: 'rewind'` 的新分支，狀態（輪次、時間、地點、事實、人物、正文、紀要、確認請求、場景模式、種子、模組狀態）等於這一輪開始前，讀檔後（沒有快照、從根重播）也一樣；原本那一輪留在原分支，可以切回去；只倒回最新一輪（倒回後前一輪成為最新一輪）。任何一輪都適用（玩家輸入、介面指令、地圖移動、安靜的一輪）；還沒有任何一輪或舊存檔時不能倒回，`canRewind` 的理由就是 `rewindTurn` 丟出的錯誤，狀態與分支不變 | 01 §5.2；ADR 0040 | tests/M4-rewind.test.ts |
 
 ## 待實作
 

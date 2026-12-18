@@ -73,7 +73,7 @@ npm run play
 - **地圖與安靜的一輪**（ADR 0038）：`mapView(s)` 是地圖的節點（層級、標籤、各模組的註記、路程，灰掉的附理由）；`runTravel(s, 地點 id)` 送移動跑一整輪，預設是安靜的一輪（`TurnOptions.quiet`：不呼叫正文與萃取，正文是判定摘要的系統紀錄，`NarrativeEntry.quiet`），`describe: true` 寫一般的正文。
 - **場景模式**（ADR 0014）：`sceneOf(s)` 是進行中的模式（一般正文時 `null`）；判定摘要帶 `sceneMode`；模式中常駐「結束〈模式〉」按鈕。
 - **本輪狀態變化**（01 §4.4）：`TurnResult.changes` / `turnChanges(s)`；`undoChange(s, eventId)` 撤銷最新一輪由 AI 提出的變化。
-- **Swipe**（01 §5）：`regenerateTurn(s)` 判定不變、只重寫正文；`rejudgeTurn(s)` 重跑整輪；`turnVersions(s)`、`switchVersion(s, versionId)` 切換版本。分支樹在 `session.timeline`，存檔用 `saveGame(s)`（state + timeline），讀檔交給 `createSession`。
+- **Swipe**（01 §5）：`regenerateTurn(s)` 判定不變、只重寫正文；`rejudgeTurn(s)` 重跑整輪；`turnVersions(s)`、`switchVersion(s, versionId)` 切換版本。`rewindTurn(s)` 回到最新一輪開始前（分出新分支、不重跑；原本那一輪留在 `branch.parentId`，`switchBranch` 切回去），`canRewind(s)` 是不能倒回的理由（ADR 0040）。分支樹在 `session.timeline`，存檔用 `saveGame(s)`（state + timeline），讀檔交給 `createSession`。
 - **亂數**（01 §3.5）：模組在判定裡用 `ctx.rng`，值由「存檔種子（`state.seed`）+ 事件序號」決定，結果寫進事件 payload；重播不擲骰，重生成正文不重擲，重新判定重擲。
 - **在場人物**（ADR 0020）：`presentNpcIds(s)`——場景參與者、上一筆紀要在這裡標在場的人，加上世界包角色在常駐地點（同一個時段以萃取最後一次記錄她的紀要為準，下一個時段回到常駐地點）。判定摘要、正文的「在場人物」與介面的狀態欄共用。
 - **AI 輸出的限制寫在提示詞**（ADR 0019）：意圖解析與萃取只做結構檢查（格式、對象存在、年齡、數字溢位、資料的一致），不設故事上的條數或範圍上限。

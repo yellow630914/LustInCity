@@ -5,9 +5,10 @@
 // - 根（root）是重建任何分支的起點：新局＝開局狀態；沒有分支資訊的舊存檔＝讀進來時的狀態。
 // - 快照：每一輪開始前把狀態存進 Session.snapshots（記憶體，最多 SNAPSHOT_KEEP 份）；
 //   回到某個時間點時，從最近的有效快照（沒有就從根）重播之後的事件。
-// - 分出新分支：Swipe（重生成正文、重新判定）在一輪的某個點分出；原分支保留，可以切回去（不刪除）。
+// - 分出新分支：Swipe（重生成正文、重新判定）與倒回（回到這一輪之前，ADR 0040）在一輪的某個點分出；
+//   原分支保留，可以切回去（不刪除）。
 //
-// 這裡的函式不呼叫 LLM；重生成與重新判定的流程在 turn.ts。
+// 這裡的函式不呼叫 LLM；重生成、重新判定與倒回的流程在 turn.ts。
 
 import type { GameState } from '../core/state'
 import type { GameEvent } from '../core/types'
@@ -21,8 +22,8 @@ export interface Branch {
   forkedAtSeq?: number
   /** 為了哪一輪分出 */
   turn?: number
-  /** regenerate：重生成正文；rejudge：重新判定 */
-  reason?: 'regenerate' | 'rejudge'
+  /** regenerate：重生成正文；rejudge：重新判定；rewind：回到這一輪之前（不重跑，ADR 0040） */
+  reason?: 'regenerate' | 'rejudge' | 'rewind'
   /** 玩家取的名字（存檔名稱，Q07 之後用） */
   label?: string
 }
