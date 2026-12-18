@@ -3,18 +3,18 @@
 // 工單完成前會失敗（資料與模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import { checkAge } from '../../src/core/validate'
-import type { GameModule } from '../../src/kernel/types'
-import { lustincity } from '../../src/worlds/lustincity'
+import { checkAge } from '../src/core/validate'
+import type { GameModule } from '../src/kernel/types'
+import { lustincity } from '../src/worlds/lustincity'
 // @ts-ignore 工單完成前還不存在
-import { occupationModule } from '../../src/modules/common/occupation'
+import { occupationModule } from '../src/modules/common/occupation'
 // @ts-ignore 工單完成前還不存在
-import { contractModule } from '../../src/modules/common/contract'
+import { contractModule } from '../src/modules/common/contract'
 // @ts-ignore 工單完成前還不存在
-import { organizationModule } from '../../src/modules/common/organization'
+import { organizationModule } from '../src/modules/common/organization'
 // @ts-ignore 工單完成前還不存在
-import { housingModule } from '../../src/modules/common/housing'
-import { dataPath, readJson, testSession } from '../helpers'
+import { housingModule } from '../src/modules/common/housing'
+import { dataPath, readJson, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const raw = () => readJson(dataPath('base.json'))

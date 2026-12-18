@@ -15,7 +15,7 @@ const any = (x: unknown) => x as any
 const at = (h: number, m = 0) => h * 60 + m
 const STAGE = ['body', 'economy', 'inventory', 'wardrobe', 'relations', 'access', 'hours', 'encounters']
 const UNITS_DAY = ['fsic_15f_startup', 'fsic_15f_trade']
-const UNITS_NIGHT = ['fsic_15f_club', 'fsic_15f_ktv', 'fsic_15f_studio']
+const UNITS_NIGHT = ['fsic_15f_club', 'fsic_15f_ktv', 'fsic_15f_studio', 'fsic_15f_studio_b']
 
 type Patch = (w: any) => void
 

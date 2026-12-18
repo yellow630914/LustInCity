@@ -37,7 +37,7 @@ const OLD = {
   shopping_district: '商圈',
   hospital: '醫院',
 }
-const UNITS = ['fsic_15f_startup', 'fsic_15f_trade', 'fsic_15f_ktv', 'fsic_15f_club', 'fsic_15f_studio']
+const UNITS = ['fsic_15f_startup', 'fsic_15f_trade', 'fsic_15f_ktv', 'fsic_15f_club', 'fsic_15f_studio', 'fsic_15f_studio_b']
 const NEW = ['fsic', 'fsic_garage', 'fsic_hotel', 'fsic_15f', ...UNITS, 'fsic_23f', 'fsic_2307', 'fsic_top', 'fsic_41f', 'expo_center']
 
 describe('M4 舞台資料：地點', () => {
@@ -132,7 +132,7 @@ describe('M4 舞台資料：時段', () => {
   it('15F：10:00 開兩個（新創公司、貿易公司），21:00 開三個（KTV、會所、直播工作室）', () => {
     const s = stageSession()
     expect([...q(s, 'hours.openChildren', 'fsic_15f', at(10))].sort()).toEqual(['fsic_15f_startup', 'fsic_15f_trade'])
-    expect([...q(s, 'hours.openChildren', 'fsic_15f', at(21))].sort()).toEqual(['fsic_15f_club', 'fsic_15f_ktv', 'fsic_15f_studio'])
+    expect([...q(s, 'hours.openChildren', 'fsic_15f', at(21))].sort()).toEqual(['fsic_15f_club', 'fsic_15f_ktv', 'fsic_15f_studio', 'fsic_15f_studio_b'])
   })
 
   it('15F 與大堂有白天與晚上的氛圍；城市節點一直開', () => {
@@ -171,7 +171,7 @@ describe('M4 舞台資料：人物', () => {
   it('新增 2–4 個大樓的人物，都成年、年齡明確；開局認識的人不變', () => {
     const r = raw()
     for (const c of r.characters) expect(checkAge(c.age), c.id).toEqual({ ok: true })
-    const added = r.characters.filter((c: any) => !['roommate_zhou', 'bartender_ken'].includes(c.id))
+    const added = r.characters.filter((c: any) => !['roommate_zhou', 'bartender_ken', 'ops_fang', 'boss_shao'].includes(c.id))
     expect(added.length).toBeGreaterThanOrEqual(2)
     expect(added.length).toBeLessThanOrEqual(4)
     for (const c of added) expect(String(c.locationId), c.id).toMatch(/^fsic/)

@@ -94,7 +94,7 @@
       "name": "老小區合租房",
       "aliases": ["合租房", "出租屋", "老小區"],
       "description": "通勤要四十五分鐘的老小區，六樓無電梯，一套三室分租給三戶。牆薄、熱水器要排隊。",
-      "tags": ["城市", "住處"],
+      "tags": ["城市"],
       "links": [
         { "to": "fsic_1f", "minutes": 45, "via": "地鐵" },
         { "to": "shopping_district", "minutes": 30, "via": "地鐵" },
@@ -223,6 +223,15 @@
       "links": [{ "to": "fsic_15f", "minutes": 1 }]
     },
     {
+      "id": "fsic_15f_studio_b",
+      "name": "棉花糖直播間",
+      "aliases": ["棉花糖", "棉花糖工作室"],
+      "description": "走廊盡頭隔出來的小工作室，一間粉色佈景小房、一張堆滿零食的長桌，牆上貼滿手寫的生日卡片，主播多在晚上開播。",
+      "tags": ["娛樂", "直播"],
+      "parentId": "fsic_15f",
+      "links": [{ "to": "fsic_15f", "minutes": 1 }]
+    },
+    {
       "id": "fsic_23f",
       "name": "四季國際中心 23F",
       "aliases": ["23 樓", "二十三樓"],
@@ -239,7 +248,7 @@
       "id": "fsic_2307",
       "name": "2307 小開間",
       "aliases": ["2307", "2307 房", "小開間"],
-      "description": "23F 的一間小開間：一個房間兼客廳，一個小廚台、一個小浴室與一扇看得到對面樓的窗。月租屬入門價位（21–28F 的價位，具體金額留待居住選項決定）；目前只是一個可以到達的地方，還不能租下。",
+      "description": "23F 的一間小開間：一個房間兼客廳，一個小廚台、一個小浴室與一扇看得到對面樓的窗。牆面刷得很白，窗台上有前一位住戶留下的一圈水漬，推開門就能一眼看完整個房間。",
       "tags": ["住宅"],
       "parentId": "fsic_23f",
       "links": [{ "to": "fsic_23f", "minutes": 1 }]
@@ -321,6 +330,24 @@
       "description": "15F 新創公司的創辦人，總是抱著筆電與文件奔走，缺人手也缺資金，話多、愛聊樓裡的八卦。",
       "locationId": "fsic_15f_startup",
       "tags": ["辦公"]
+    },
+    {
+      "id": "ops_fang",
+      "name": "方若瑜",
+      "aliases": ["若瑜", "運營小姐姐"],
+      "age": 29,
+      "description": "星橋直播工作室的運營，笑起來很甜，群聊裡永遠第一個回訊息；排班、人設與數據都歸她管，口頭禪是「姐姐們都是這樣過來的」。",
+      "locationId": "fsic_15f_studio",
+      "tags": ["直播"]
+    },
+    {
+      "id": "boss_shao",
+      "name": "邵芷安",
+      "aliases": ["芷安", "安姐"],
+      "age": 27,
+      "description": "棉花糖直播間的老闆兼運營，一個人當三個人用；記得每個人的生日，也記得每個人還欠工作室多少。",
+      "locationId": "fsic_15f_studio_b",
+      "tags": ["直播"]
     }
   ],
   "calendar": { "system": "gregorian", "start": "2025-09-01" },
@@ -335,6 +362,12 @@
     },
     "npcIds": ["roommate_zhou"],
     "modules": {
+      "contract": {
+        "contracts": [
+          { "id": "lease_home", "template": "lease_old_compound", "party": "房東", "partyName": "二房東", "subject": "old_compound" }
+        ]
+      },
+      "housing": { "homes": ["old_compound"] },
       "body": { "stamina": 75, "stress": 35 },
       "economy": {
         "accounts": [
@@ -351,7 +384,8 @@
             "dueDay": -1,
             "account": "bank",
             "category": "住房",
-            "locked": true
+            "locked": true,
+            "ref": "lease_home"
           },
           {
             "id": "utilities",
@@ -1409,7 +1443,8 @@
         "fsic_top": "high_zone"
       },
       "holders": {
-        "resident_xu": ["resident"]
+        "resident_xu": ["resident"],
+        "manager_gu": ["hotel_guest", "resident"]
       },
       "escort": { "minAffinity": 0 }
     },
@@ -1428,6 +1463,9 @@
           "open": ["evening", "night"]
         },
         "fsic_15f_studio": {
+          "open": ["evening", "night"]
+        },
+        "fsic_15f_studio_b": {
           "open": ["evening", "night"]
         },
         "fsic_15f": {
@@ -1575,6 +1613,524 @@
           ]
         }
       ]
+    },
+    "occupation": {
+      "occupations": [
+        {
+          "id": "studio_assistant",
+          "name": "工作室助理",
+          "aliases": [
+            "助理",
+            "直播助理"
+          ],
+          "category": "service",
+          "pay": {
+            "hourly": [
+              26,
+              34
+            ]
+          },
+          "shift": {
+            "hours": 6,
+            "stamina": 25
+          },
+          "description": "直播工作室的幕後雜工：整理排班表與分帳表、架設燈光與道具、訂餐、場控時幫忙看彈幕與回私訊。時間長、薪水低但穩定，在後台能看到合約與分帳的真實樣子，認識所有人。"
+        },
+        {
+          "id": "streamer",
+          "name": "主播",
+          "aliases": [
+            "直播主播"
+          ],
+          "category": "gig",
+          "pay": {
+            "revenue": [
+              80,
+              260
+            ],
+            "commission": [
+              0.2,
+              0.35
+            ]
+          },
+          "shift": {
+            "hours": 4,
+            "stamina": 25
+          },
+          "description": "在鏡頭前開播：聊天、才藝、陪伴與互動，收入來自觀眾的打賞與禮物。每小時的流水波動很大，簽約主播要被工作室與平台分成；沒有合約時主角拿到的比例取決於自己的談判。"
+        }
+      ],
+      "categories": {
+        "formal": {
+          "hours": 8,
+          "stamina": 25
+        },
+        "service": {
+          "hours": 8,
+          "stamina": 30
+        },
+        "gig": {
+          "hours": 4,
+          "stamina": 25
+        },
+        "gray": {
+          "hours": 6,
+          "stamina": 35
+        },
+        "underground": {
+          "hours": 4,
+          "stamina": 40
+        }
+      }
+    },
+    "contract": {
+      "templates": [
+        {
+          "id": "assistant_basic",
+          "kind": "employment",
+          "title": "助理勞務協議",
+          "readMinutes": 10,
+          "days": 3,
+          "clauses": [
+            {
+              "number": "1.1",
+              "text": "甲方（工作室）聘用乙方擔任直播助理，工作內容為排班協助、場務、道具、訂餐與運營交辦的雜務。"
+            },
+            {
+              "number": "2.1",
+              "text": "工資按實際上班的小時計算，每週結算；班表由運營在前一週排定，臨時調動需提前一天告知。"
+            },
+            {
+              "number": "3.1",
+              "text": "乙方可隨時離職，只需提前三天告知，無須賠償。"
+            },
+            {
+              "number": "4.1",
+              "text": "乙方在工作中接觸到的帳號、分帳與主播資料屬於工作室的內部資料，請勿對外傳播。"
+            }
+          ]
+        },
+        {
+          "id": "streamer_standard",
+          "kind": "employment",
+          "title": "主播經紀合作協議",
+          "readMinutes": 30,
+          "days": 3,
+          "clauses": [
+            {
+              "number": "3.1",
+              "type": "revenue_share",
+              "text": "直播收入先扣除平台抽成 50%，餘下由工作室與主播分配：工作室 {studio%}、主播 {share%}。主播的那一份由工作室按月結算。",
+              "params": {
+                "share": [
+                  0.3,
+                  0.1
+                ],
+                "studio": [
+                  0.2,
+                  0.4
+                ]
+              },
+              "hidden": false
+            },
+            {
+              "number": "4.2",
+              "type": "min_hours",
+              "text": "主播每月有效直播時數不少於 {hours} 小時；單日開播滿兩小時才算一個有效天，不足的時段不計入。",
+              "params": {
+                "hours": 120
+              },
+              "hidden": false
+            },
+            {
+              "number": "4.3",
+              "type": "guarantee",
+              "text": "保底薪資 ¥{amount}：每月達成第 4.2 條時數、且未違反直播間守則時，主播當月收入不足的部分由工作室補足。是否違反守則，以運營的判斷為準。",
+              "params": {
+                "amount": 4000
+              },
+              "hidden": false
+            },
+            {
+              "number": "5.1",
+              "type": "account_ownership",
+              "text": "直播所用的社群與平台帳號，所有權歸工作室；主播離開時，帳號、粉絲與歷史內容均不帶走。",
+              "hidden": false
+            },
+            {
+              "number": "6.3",
+              "type": "image_rights",
+              "text": "主播在合約期內及期滿後三年內，於工作室場地與設備產生的影像、聲音與衍生素材，其使用、剪輯與轉授權的權利歸工作室所有，無須另行徵得主播同意。",
+              "hidden": true,
+              "trigger": {
+                "afterDays": [
+                  30,
+                  45
+                ],
+                "text": "運營傳來一支連結：你直播的片段被剪進了別人的廣告裡，片尾還掛著工作室的名字。",
+                "stress": 8
+              }
+            },
+            {
+              "number": "7.1",
+              "type": "debt_offset",
+              "text": "工作室為主播預先墊付的設備、培訓與流量扶持費用，合計約 ¥{total}，自每月收入中按 ¥{monthly} 扣還，直到還清為止。",
+              "params": {
+                "total": [
+                  3000,
+                  8000
+                ],
+                "monthly": 500
+              },
+              "hidden": false
+            },
+            {
+              "number": "9.2",
+              "type": "penalty",
+              "text": "主播單方提前解約，須賠償違約金 ¥{amount}（以前期投入的三倍計）。",
+              "params": {
+                "amount": [
+                  9000,
+                  24000
+                ]
+              },
+              "hidden": 60
+            }
+          ]
+        },
+        {
+          "id": "lease_2307",
+          "kind": "lease",
+          "title": "2307 小開間租約",
+          "readMinutes": 10,
+          "days": 3,
+          "clauses": [
+            {
+              "number": "1.1",
+              "type": "rent",
+              "text": "月租 ¥{amount}，每月月底前支付；簽約時先付 {prepay} 個月的租金。",
+              "params": {
+                "amount": 4500,
+                "prepay": 3
+              },
+              "hidden": false
+            },
+            {
+              "number": "1.2",
+              "type": "deposit",
+              "text": "押金 ¥{amount}，由出租方保管；出租方終止租約時全額退還，承租人自行提前退租則不退。",
+              "params": {
+                "amount": 4500
+              },
+              "hidden": false
+            },
+            {
+              "number": "2.1",
+              "text": "水電、網路與物業費另計，依物業帳單繳付；室內禁止養寵物與明火。"
+            },
+            {
+              "number": "3.1",
+              "text": "租約附門禁卡一張，用於居住層電梯；遺失請向物業補辦，退租時須交還。"
+            }
+          ]
+        },
+        {
+          "id": "lease_old_compound",
+          "kind": "lease",
+          "title": "老小區合租房租約",
+          "readMinutes": 5,
+          "days": 3,
+          "clauses": [
+            {
+              "number": "1.1",
+              "type": "rent",
+              "text": "每月房租 ¥{amount}，月底前轉給二房東。",
+              "params": {
+                "amount": 2500
+              },
+              "hidden": false
+            },
+            {
+              "number": "2.1",
+              "text": "廚房、浴室與熱水器由三戶輪流使用，晚上十一點後請保持安靜。"
+            },
+            {
+              "number": "3.1",
+              "text": "水電與網路按戶均攤，由二房東月初統一收取。"
+            }
+          ]
+        }
+      ]
+    },
+    "organization": {
+      "archetypes": {
+        "true_family": {
+          "name": "姐妹小作坊",
+          "culture": {
+            "exploitation": 20,
+            "transparency": 75,
+            "protection": 70,
+            "cohesion": 85
+          },
+          "vibe": "熱絡、隨性、沒什麼制度；老闆是退役主播，會幫你煮宵夜，也會因為交不出房租跟你一起發愁"
+        },
+        "sugarcoated_family": {
+          "name": "糖衣大家庭",
+          "culture": {
+            "exploitation": 80,
+            "transparency": 20,
+            "protection": 40,
+            "cohesion": 70
+          },
+          "vibe": "非常熱絡、有野心；每週團建、生日有蛋糕、群聊永遠熱鬧；合約附件三沒人細看過"
+        },
+        "cold_fair": {
+          "name": "規範公司",
+          "culture": {
+            "exploitation": 35,
+            "transparency": 85,
+            "protection": 55,
+            "cohesion": 40
+          },
+          "vibe": "冷淡、制度嚴密；員工手冊 47 頁，一條不多一條不少，連離職流程都有 SOP"
+        },
+        "content_factory": {
+          "name": "素材工廠",
+          "culture": {
+            "exploitation": 90,
+            "transparency": 40,
+            "protection": 10,
+            "cohesion": 15
+          },
+          "vibe": "冷漠、流程化、只看數據；工位編號比名字好用，排行榜每小時刷新一次"
+        },
+        "chaotic_hustle": {
+          "name": "草台班子",
+          "culture": {
+            "exploitation": 50,
+            "transparency": 50,
+            "protection": 30,
+            "cohesion": 50
+          },
+          "vibe": "親切但混亂，想紅想瘋了；今天說要轉型帶貨，明天說要做 ASMR，後天老闆失聯了"
+        }
+      },
+      "functionTitles": {
+        "*": {
+          "leadership": "負責人",
+          "talent_ops": "運營",
+          "live_control": "場控",
+          "patron_relations": "客戶維護",
+          "training": "培訓",
+          "production": "製作",
+          "recruiting": "招募",
+          "finance": "財務",
+          "support": "助理"
+        },
+        "sugarcoated_family": {
+          "leadership": "老闆娘",
+          "talent_ops": "運營小姐姐",
+          "live_control": "場控哥",
+          "patron_relations": "經紀總監",
+          "training": "培訓姐姐",
+          "production": "攝影化妝",
+          "recruiting": "招募專員",
+          "finance": "財務",
+          "support": "小助理"
+        }
+      },
+      "orgs": [
+        {
+          "id": "org_xingqiao",
+          "name": "星橋直播工作室",
+          "aliases": [
+            "星橋",
+            "星橋工作室"
+          ],
+          "type": "studio",
+          "location": "fsic_15f_studio",
+          "scale": 8,
+          "archetype": "sugarcoated_family",
+          "presentedVibe": "一進門就有人喊你「新來的妹妹」，茶水間有蛋糕，牆上貼著大家的合照與每週的團建行程；每個人都很忙，也都很樂意拉你一把。",
+          "description": "租下 15F 半層的直播工作室，約二十人：幾間佈景小房、一個公用化妝區、一間堆滿設備的後場。老闆娘待人親熱，叫大家「姐妹」，群聊永遠在發紅包與打氣；運營小姐姐掌管排班與數據，主播多在晚上開播。助理做的是排班表、道具、訂餐與場控的雜活，上班時間長但穩定。",
+          "facade": "姐妹互助的直播工作室，幫新人孵化、包裝並提供設備與流量扶持。",
+          "trueBusiness": "靠分成與附件裡的條款把主播的收入、帳號與影像握在工作室手上；培訓與設備先墊後扣，業績榜與「機會」一步步把人往更大的尺度與飯局推。",
+          "positions": [
+            {
+              "id": "assistant",
+              "title": "助理",
+              "occupation": "studio_assistant",
+              "contract": "assistant_basic",
+              "backstage": true
+            },
+            {
+              "id": "streamer",
+              "title": "主播",
+              "occupation": "streamer",
+              "contract": "streamer_standard"
+            }
+          ],
+          "hire": "assistant",
+          "policies": [
+            "每週一晚上全員週會，業績榜貼在茶水間，前三名優先排黃金時段。",
+            "新人的設備與培訓費用由工作室先墊付，自分成中按月扣還。",
+            "直播間守則共二十三條，是否違反以運營的判斷為準。",
+            "工作群的訊息請於十分鐘內回覆，已讀不回視為不夠努力。"
+          ]
+        },
+        {
+          "id": "org_studio_b",
+          "name": "棉花糖直播間",
+          "aliases": [
+            "棉花糖",
+            "棉花糖工作室"
+          ],
+          "type": "studio",
+          "location": "fsic_15f_studio_b",
+          "scale": 3,
+          "archetype": "sugarcoated_family",
+          "presentedVibe": "小小的、暖暖的，老闆親手烤的餅乾擺在桌上；大家喊她「安姐」，說這裡就像另一個家，沒有那些大公司的規矩。",
+          "description": "走廊盡頭的小工作室，一個老闆兼運營、兩位主播，加上偶爾來幫忙的朋友。邵芷安一個人管排班、剪輯與財務，記得每個人的生日，也記得每筆賬。人少，所以助理什麼都要做：架燈、剪片段、回私訊、幫忙訂宵夜。",
+          "facade": "像家一樣的直播小站，老闆親自帶新人，不用熬大公司的資歷。",
+          "trueBusiness": "人手與資金都緊，靠情分與口頭承諾留人；條款與星橋同一套範本，墊付款與影像權利一樣握在老闆手裡，只是更靠交情，也更難開口談。",
+          "positions": [
+            {
+              "id": "assistant",
+              "title": "小助理",
+              "occupation": "studio_assistant",
+              "contract": "assistant_basic",
+              "backstage": true
+            },
+            {
+              "id": "streamer",
+              "title": "主播",
+              "occupation": "streamer",
+              "contract": "streamer_standard"
+            }
+          ],
+          "hire": "assistant",
+          "policies": [
+            "每週五晚上聚餐，不來要提前說。",
+            "設備是老闆自己的，請愛惜；弄壞的自己想辦法。",
+            "有大客人點名時，請無論如何配合。"
+          ]
+        }
+      ],
+      "events": [
+        {
+          "id": "substitute_stream",
+          "kind": "opportunity",
+          "orgs": [
+            "studio"
+          ],
+          "positions": [
+            "assistant"
+          ],
+          "chance": 0.01,
+          "text": "有位主播臨時請假，運營的目光停在正在收線的主角身上",
+          "hook": "運營看了一圈，目光停在正在收線的你身上：「今晚的檔期空出來了，要不要上去試一場？」",
+          "ask": "頂班上播",
+          "offer": {
+            "position": "streamer"
+          }
+        },
+        {
+          "id": "background_cameo",
+          "kind": "opportunity",
+          "orgs": [
+            "studio"
+          ],
+          "positions": [
+            "assistant"
+          ],
+          "chance": 0.006,
+          "text": "主角在直播背景裡入鏡，彈幕開始問她是誰",
+          "hook": "彈幕開始刷「後面那個小姐姐是誰」，運營拿著手機走過來，表情像是撿到了什麼。",
+          "ask": "意外走紅",
+          "offer": {
+            "position": "streamer"
+          },
+          "cooldownDays": 30
+        },
+        {
+          "id": "ranking_pressure",
+          "kind": "escalation",
+          "orgs": [
+            "studio"
+          ],
+          "positions": [
+            "streamer"
+          ],
+          "chance": 0.015,
+          "text": "這週的業績榜貼在茶水間，主角排在後段",
+          "hook": "業績榜貼在茶水間：前三名的尺度明顯更大，也拿到了最好的檔期，有人若無其事地提起「你要不要也試試」。",
+          "ask": "業績榜上的壓力",
+          "cooldownDays": 7
+        },
+        {
+          "id": "patron_dinner",
+          "kind": "escalation",
+          "orgs": [
+            "studio"
+          ],
+          "positions": [
+            "streamer"
+          ],
+          "chance": 0.02,
+          "text": "運營說榜一大哥很欣賞主角，下週有個飯局",
+          "hook": "「榜一大哥很欣賞你，下週有個飯局，姐姐們都去過。」運營把話說得很輕。",
+          "ask": "榜一大哥的飯局",
+          "cooldownDays": 10
+        },
+        {
+          "id": "workplace_incident",
+          "kind": "incident",
+          "chance": 0.008,
+          "text": "工作中發生了不愉快的事",
+          "hook": "工作場合裡有人越了界：可能是一句玩笑、一個動作，也可能是一件被默許的規矩。"
+        }
+      ],
+      "decline": {
+        "light": {
+          "text": "運營笑笑說「沒關係，下次再說」，語氣和平常差不多"
+        },
+        "medium": {
+          "factor": 0.85,
+          "days": 7,
+          "stress": 5,
+          "text": "運營小姐姐的語氣冷了下來，之後的排班變差了"
+        },
+        "heavy": {
+          "factor": 0.7,
+          "days": 14,
+          "stress": 10,
+          "text": "流量扶持被撤，排班被調到冷門時段，群聊裡沒人再提到主角"
+        }
+      }
+    },
+    "housing": {
+      "places": {
+        "fsic_2307": {
+          "lease": "lease_2307",
+          "landlord": "manager_gu",
+          "quality": 1.1,
+          "card": "card_resident",
+          "containers": [
+            {
+              "name": "2307 的衣櫃",
+              "kind": "wardrobe"
+            },
+            {
+              "name": "2307 的收納",
+              "kind": "storage"
+            }
+          ]
+        },
+        "old_compound": {
+          "lease": "lease_old_compound",
+          "quality": 0.9
+        }
+      }
     }
   }
 }
