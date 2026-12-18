@@ -1,19 +1,16 @@
 // M4-encounters 的驗收測試（dev/work/M4-encounters.md；04 章 §6.3、§7；ADR 0039 §6）。
 // 測試自己帶資料（e_ 開頭的地點、world.modules.encounters），不依賴四季國際中心的資料。
-// 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { undoChange } from '../../src/pipeline/changes'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { allEvents } from '../../src/pipeline/timeline'
-import { runTurn, type CommandInput } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在
-import { encountersModule, ENCOUNTER_SCENE } from '../../src/modules/common/encounters'
-// @ts-ignore 工單完成前還不存在
-import { runTravel } from '../../src/pipeline/map'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { undoChange } from '../src/pipeline/changes'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { allEvents } from '../src/pipeline/timeline'
+import { runTurn, type CommandInput } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { encountersModule, ENCOUNTER_SCENE } from '../src/modules/common/encounters'
+import { runTravel } from '../src/pipeline/map'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const at = (h: number, m = 0) => h * 60 + m
@@ -191,7 +188,7 @@ describe('encounters：短場景（交棒給正文）', () => {
     expect(r.brief.hooks ?? []).toContain('他好像有話想說')
     expect(narration()).toContain('100–300')
     await play([], {}, '跟他點個頭')
-    expect(s.state.scene).toBeNull()
+    expect(s.state.scene).toBeUndefined()
   })
 
   it('安靜的一輪：小插曲寫進系統紀錄、不呼叫正文；短場景改寫正文', async () => {
