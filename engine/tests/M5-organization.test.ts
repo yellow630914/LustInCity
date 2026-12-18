@@ -4,20 +4,18 @@
 // 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import { inSequence } from '../../src/ai/fake'
-import { MINUTES_PER_DAY } from '../../src/kernel'
-import type { GameModule } from '../../src/kernel/types'
-import { availableActions, runAction } from '../../src/pipeline/actions'
-import { answerCommand } from '../../src/pipeline/changes'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在
-import { occupationModule } from '../../src/modules/common/occupation'
-// @ts-ignore 工單完成前還不存在
-import { organizationModule } from '../../src/modules/common/organization'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import { inSequence } from '../src/ai/fake'
+import { MINUTES_PER_DAY } from '../src/kernel'
+import type { GameModule } from '../src/kernel/types'
+import { availableActions, runAction } from '../src/pipeline/actions'
+import { answerCommand } from '../src/pipeline/changes'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { occupationModule } from '../src/modules/common/occupation'
+import { organizationModule } from '../src/modules/common/organization'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = MINUTES_PER_DAY
@@ -82,7 +80,7 @@ const contractStub: GameModule = any({
   initState: () => ({ offers: [] as unknown[], contracts: {} as Record<string, any> }),
   events: {
     stub_offer: (st: any, e: any) => void st.modules.contract.offers.push(e.payload),
-    contract_signed: (st: any, e: any) => void (st.modules.contract.contracts[e.payload.contract.id] = e.payload.contract),
+    contract_signed: (st: any, e: any) => void (st.modules.contract.contracts[e.payload.contract.id] = { ...e.payload.contract }),
     contract_ended: (st: any, e: any) => void (st.modules.contract.contracts[e.payload.id].status = 'ended'),
   },
   commands: [
