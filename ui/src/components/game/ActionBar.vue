@@ -2,16 +2,20 @@
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
 import { useGame } from '@/stores/game'
+import { useSettings } from '@/stores/settings'
 import { useUi } from '@/stores/ui'
 
 // 地點動作按鈕列：按鈕與灰掉的理由都由引擎給，這裡只畫與按。
 const game = useGame()
 const ui = useUi()
+const settings = useSettings()
 
 const hasIcon = (n?: string): n is IconName => !!n && n in ICON_PATHS
 
 function press(id: string) {
-  if (!game.aiReady) {
+  // 安靜的按鈕（上班）不用 AI；設定「上班時寫正文」開了或一般按鈕才需要服務
+  const quiet = game.actions.find((a) => a.id === id)?.quiet === true && !settings.workNarration
+  if (!quiet && !game.aiReady) {
     ui.notify('還沒設定 AI 服務')
     ui.open('settings')
     return

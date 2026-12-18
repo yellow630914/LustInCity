@@ -25,6 +25,11 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 | `src/services/image/` | 照抄 ElondiaRPG 的生圖服務（OpenAI / NovelAI / ComfyUI、提示詞預處理） |
 | `src/stores/` | settings（模型來源與功能分配）、prompts（提示詞組）、world（世界包與玩家修改）、game（進行中的遊戲與存檔）、gallery（IndexedDB 圖庫）、image / imageQueue、ui（畫面與對話框） |
 
+## 設定與模組面板
+
+- 設定 →「顯示」：「移動時寫抵達描寫」「上班時寫正文」（皆預設關，存在本機設定）。地點動作按鈕若是安靜的（`ActionView.quiet`，如「上班」）且「上班時寫正文」開著，才以 `describe: true` 呼叫 `runAction`；否則由引擎寫系統紀錄（被打斷、要回答時引擎自動改寫正文）。
+- 「工作」「合約」等分頁、面板與確認卡都是通用元件畫引擎給的資料（`Kernel.tabs`／`panels`、`state.pending`）；介面不為特定模組寫元件，條款可見與否、按鈕灰不灰都由引擎判斷。
+
 ## 資料保存
 
 - API key、設定、提示詞組、世界書修改、存檔：這個瀏覽器的 localStorage（`lustincity.*`）。請求直接從瀏覽器送到各服務。

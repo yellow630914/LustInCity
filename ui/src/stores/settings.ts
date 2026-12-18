@@ -39,6 +39,8 @@ interface SavedSettings {
   scanDepth: number | null
   /** 點地圖移動時寫一段抵達的正文（呼叫 AI）；預設關：由系統直接記錄抵達 */
   travelNarration: boolean
+  /** 按「上班」等安靜的按鈕時也寫一段正文（呼叫 AI）；預設關：由系統直接記錄 */
+  workNarration: boolean
 }
 
 function defaultConfigs(): Record<ProviderId, ProviderConfig> {
@@ -63,6 +65,7 @@ function defaults(): SavedSettings {
     fontSize: 17,
     scanDepth: null,
     travelNarration: false,
+    workNarration: false,
   }
 }
 
@@ -83,7 +86,7 @@ function load(): SavedSettings {
     if (saved.routes?.summarization === undefined) routes.summarization = routes.extraction
     for (const k of Object.keys(routes) as AiFeature[]) if (!(routes[k] >= 0 && routes[k] < sources.length)) routes[k] = 0
     const scanDepth = typeof saved.scanDepth === 'number' ? clampScanDepth(saved.scanDepth) : null
-    return { ...base, ...saved, sources, routes, scanDepth, travelNarration: saved.travelNarration === true }
+    return { ...base, ...saved, sources, routes, scanDepth, travelNarration: saved.travelNarration === true, workNarration: saved.workNarration === true }
   } catch {
     return base
   }
@@ -96,15 +99,16 @@ export const useSettings = defineStore('settings', () => {
   const fontSize = ref(initial.fontSize)
   const scanDepth = ref<number | null>(initial.scanDepth)
   const travelNarration = ref(initial.travelNarration)
+  const workNarration = ref(initial.workNarration)
   function setScanDepth(v: number | null) {
     scanDepth.value = v === null ? null : clampScanDepth(v)
   }
 
   watch(
-    [sources, routes, fontSize, scanDepth, travelNarration],
+    [sources, routes, fontSize, scanDepth, travelNarration, workNarration],
     () => {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ sources: sources.value, routes: routes.value, fontSize: fontSize.value, scanDepth: scanDepth.value, travelNarration: travelNarration.value }))
+        localStorage.setItem(KEY, JSON.stringify({ sources: sources.value, routes: routes.value, fontSize: fontSize.value, scanDepth: scanDepth.value, travelNarration: travelNarration.value, workNarration: workNarration.value }))
       } catch {
         // 無痕模式等情況下寫不進去，設定只在本次有效
       }
@@ -160,5 +164,5 @@ export const useSettings = defineStore('settings', () => {
     sources.value[to] = cloneSource(src, sources.value[to]!.name)
   }
 
-  return { sources, routes, fontSize, scanDepth, travelNarration, setScanDepth, sourceReady, sourceIndex, sourceFor, ready, addSource, removeSource, copySource }
+  return { sources, routes, fontSize, scanDepth, travelNarration, workNarration, setScanDepth, sourceReady, sourceIndex, sourceFor, ready, addSource, removeSource, copySource }
 })

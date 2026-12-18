@@ -246,8 +246,11 @@ export const useGame = defineStore('game', () => {
   /** 按下動作按鈕：一整輪，不經意圖解析 */
   function act(id: string) {
     if (pending.value) return
-    const label = actions.value.find((a) => a.id === id)?.label ?? id
-    return play(label, (s, cb) => runAction(s, id, cb))
+    const a = actions.value.find((x) => x.id === id)
+    const label = a?.label ?? id
+    // 安靜的按鈕（上班等）預設由引擎寫系統紀錄；設定「上班時寫正文」開了才寫一般正文
+    const describe = a?.quiet === true && useSettings().workNarration
+    return play(label, (s, cb) => runAction(s, id, describe ? { ...cb, describe: true } : cb))
   }
 
   /** 地圖：所有知道的地點、路程、註記與灰掉的理由（引擎算好，介面只畫） */

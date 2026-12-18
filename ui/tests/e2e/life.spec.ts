@@ -47,9 +47,11 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await useScript(page, { intent: [NONE], narration: ['（正文）'.repeat(4)], extraction: ['{}'] }, undefined, { fixtures: false })
     await startGame(page)
 
-    // 頁籤順序來自引擎：角色狀態、經濟、衣著、物品、經歷、人際（其他有內容才出現）
-    const names = await statusPanel(page).getByTestId('status-tabs-tab').allInnerTexts()
-    expect(names.slice(0, 6).map((n) => n.trim())).toEqual(['角色狀態', '經濟', '衣著', '物品', '經歷', '人際'])
+    // 頁籤順序來自引擎：角色狀態、經濟、合約（開局有老小區租約）、衣著、物品、經歷、人際（其他有內容才出現）
+    const names = (await statusPanel(page).getByTestId('status-tabs-tab').allInnerTexts()).map((n) => n.trim())
+    expect(names).toEqual(expect.arrayContaining(['角色狀態', '經濟', '合約', '衣著', '物品', '經歷', '人際']))
+    const order = ['角色狀態', '經濟', '衣著', '物品', '經歷', '人際'].map((n) => names.indexOf(n))
+    expect(order).toEqual([...order].sort((a, b) => a - b))
     // 預設第一頁：身體群組（精力、壓力）與主角的「身體」卡片；看不到經濟群組
     await expect(tabBtn(page, '角色狀態')).toHaveAttribute('aria-selected', 'true')
     await expect(group(page, 'body')).toContainText('75')
