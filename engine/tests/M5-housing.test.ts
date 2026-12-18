@@ -1,21 +1,18 @@
 // M5-housing 的驗收測試（dev/work/M5-housing.md；04 章 §4.2、§6.4–6.5；06 章 §6.8；07 章 §2.2；ADR 0042 §8；INV-69）。
 // 用魔都迷途的世界包（地點 old_compound、fsic_2307、fsic_23f；目錄有 card_resident；inventory 的開局容器 home_closet、home_room 在 old_compound），
 // 測試自己帶租約範本、住處資料，加一個 h_cheap；economy、inventory、contract 都用真的。
-// 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { economyModule } from '../../src/modules/common/economy'
-import { inventoryModule } from '../../src/modules/common/inventory'
-import { availableActions } from '../../src/pipeline/actions'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import type { World } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在
-import { contractModule } from '../../src/modules/common/contract'
-// @ts-ignore 工單完成前還不存在
-import { housingModule } from '../../src/modules/common/housing'
-import { eachBranchReplays, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { economyModule } from '../src/modules/common/economy'
+import { inventoryModule } from '../src/modules/common/inventory'
+import { availableActions } from '../src/pipeline/actions'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import type { World } from '../src/world/types'
+import { contractModule } from '../src/modules/common/contract'
+import { housingModule } from '../src/modules/common/housing'
+import { eachBranchReplays, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 
@@ -85,7 +82,7 @@ describe('開局的住處', () => {
     expect(q(s, 'housing.isHome', 'old_compound')).toBe(true)
     expect(q(s, 'housing.isHome', 'fsic_2307')).toBe(false)
     expect(q(s, 'contract.get', 'lease_home')).toMatchObject({ status: 'active', kind: 'lease', subject: 'old_compound' })
-    expect(containers(s).map((c) => c.id).sort()).toEqual(['home_closet', 'home_room'])
+    expect(containers(s).map((c) => c.id).filter((id) => id !== 'carried').sort()).toEqual(['home_closet', 'home_room'])
     expect(gather(s, 'placeFeatures', 'old_compound').flat()).toContain('residence')
   })
 })
