@@ -221,77 +221,131 @@ culture_jitter: 10
 # ─────────────────────────────────────────────
 # 七、職業與職位範例（詳見 08 章 §2、§5）
 # 職業只有基礎欄位；職位只是清單，流動由敘事產生
+# 數值：一個數，或 [下限, 上限]（每份工作的落點依存檔種子固定）
 # ─────────────────────────────────────────────
-occupations:
+occupations:                       # world.modules.occupation.occupations
   - id: ear_cleaner
     name: 採耳師
     category: service
-    pay: { base_salary: [3000, 5000], commission_rate: [0.2, 0.7] }
-    shift: { hours: 8, stamina_cost: 30 }
+    pay: { hourly: [14, 24], revenue: [40, 120], commission: [0.2, 0.7] }   # 時薪、每小時的流水、主角拿流水的比例；tips：每小時的小費
+    shift: { hours: 8, stamina: 30 }
     description: 在養生館或採耳工作室替客人清理耳道、按摩；新式工作室有提成更高的「進階」項目
-    knowledge_entries: [6]
-    origin: data
+  - id: studio_assistant
+    name: 工作室助理
+    aliases: [助理, 直播助理]
+    category: service
+    pay: { hourly: [26, 34] }
+    shift: { hours: 6, stamina: 25 }
+    description: 直播工作室的幕後雜工：排班表、分帳表、燈光道具、訂餐、場控時幫忙看彈幕
+  - id: streamer
+    name: 主播
+    category: gig
+    pay: { revenue: [10, 500], commission: [0.2, 0.35] }   # 每小時流水 ¥10–500（使用者決定 2026-12-18；直播收入 M9 再細做）；簽約時分成以合約為準
+    shift: { hours: 6, stamina: 25 }
+    description: 在鏡頭前開播：聊天、才藝、陪伴與互動，收入來自觀眾的打賞與禮物，每小時的流水波動很大
 
-occupation_defaults_by_category:   # AI 新建職業未給數值時套用；數值待定
-  formal:      { shift: { hours: 8, stamina_cost: 25 } }
-  service:     { shift: { hours: 8, stamina_cost: 30 } }
-  gig:         { shift: { hours: 4, stamina_cost: 20 } }
-  gray:        { shift: { hours: 6, stamina_cost: 35 } }
-  underground: { shift: { hours: 4, stamina_cost: 35 } }
+categories:                        # 類別 → 一班的預設（職業沒寫 shift 時用；沒有寫的類別：8 小時、精力 30）
+  formal:      { hours: 8, stamina: 25 }
+  service:     { hours: 8, stamina: 30 }
+  gig:         { hours: 4, stamina: 25 }
+  gray:        { hours: 6, stamina: 35 }
+  underground: { hours: 4, stamina: 40 }
 
-studio_positions_example:          # 直播工作室的職位清單（不含轉換關係）
-  - { id: errand_assistant, title: 雜務助理, functions: [support] }
-  - { id: live_controller, title: 場控, functions: [live_control] }
-  - { id: makeup_assistant, title: 化妝服裝助理, functions: [production] }
-  - { id: streamer, title: 主播, functions: [] }
-  - { id: talent_ops, title: 運營, functions: [talent_ops, patron_relations] }
+# 組織（world.modules.organization.orgs）：職位帶職業與合約範本（08 章 §3.1、§5.1）
+orgs:
+  - id: org_xingqiao
+    name: 星橋直播工作室
+    type: studio
+    location: fsic_15f_studio
+    archetype: sugarcoated_family
+    scale: 8
+    presentedVibe: 一進門就有人喊你「新來的妹妹」，茶水間有蛋糕，牆上貼著大家的合照與每週的團建行程
+    positions:
+      - { id: assistant, title: 助理, occupation: studio_assistant, contract: assistant_basic, backstage: true }
+      - { id: streamer, title: 主播, occupation: streamer, contract: streamer_standard }
 
-opportunity_events:
-  - id: substitute_stream
-    name: 頂班
-    trigger: 某位主播臨時請假，且主角當天在班
-    setup: "運營看了一圈，目光停在正在收線的你身上"
-    outcome: 一場試播，數據決定之後還有沒有下次
-  - id: background_cameo
-    name: 意外入鏡
-    trigger: 主角在直播背景中出現
-    setup: "彈幕開始刷『後面那個小姐姐是誰』"
-    outcome: 熱度累積，運營開始注意你
-  - id: boss_noticed
-    name: 被看中
-    trigger: 外貌屬性達標 + 與老闆有接觸
-    setup: 依文化不同，可能是真心賞識，也可能另有所圖
-  - id: self_pitch
-    name: 毛遂自薦
-    trigger: 玩家主動申請
-    outcome: 依關係與技能檢定，可能被拒絕或給予試播
+# 組織事件（world.modules.organization.events）：機會、升級、職場暗流同一種格式（08 章 §5.3、§6.4、§7）
+events:
+  - id: substitute_stream          # 頂班
+    kind: opportunity
+    orgs: [studio]
+    positions: [assistant]
+    chance: 0.01                   # 每小時的基本機率
+    text: 有位主播臨時請假，運營的目光停在正在收線的主角身上
+    ask: 頂班上播
+    offer: { position: streamer }  # 答應之後給主播合約的邀約；拒絕沒有後果
+  - id: background_cameo           # 意外入鏡
+    kind: opportunity
+    orgs: [studio]
+    positions: [assistant]
+    chance: 0.006
+    text: 主角在直播背景裡入鏡，彈幕開始問她是誰
+    ask: 意外走紅
+    offer: { position: streamer }
+    cooldownDays: 30
+  - id: patron_dinner              # 升級：拒絕的後果依文化三檔
+    kind: escalation
+    orgs: [studio]
+    positions: [streamer]
+    chance: 0.02                   # × 升級壓力 / 50
+    text: 運營說榜一大哥很欣賞主角，下週有個飯局
+    ask: 榜一大哥的飯局
+    cooldownDays: 10
+  - id: workplace_incident         # 職場暗流：× (100 − 保護) / 50，輕重 0.6 / 0.3 / 0.1
+    kind: incident
+    chance: 0.008
+    text: 工作中發生了不愉快的事      # 輕重的說法在組織資料，戲交給正文
+# 「被看中」「毛遂自薦」不寫成事件：緣由交給正文；玩家自己開口是 change_position（08 章 §5.3）
 
 # ─────────────────────────────────────────────
-# 八、合約範本：主播標準約（詳見 06 章）
-# hidden: true 的條款在簽約介面中摺疊於附件
+# 八、合約範本（詳見 06 章 §6.2、§6.7）
+# world.modules.contract.templates
+# 參數的範圍照對方的剝削度內插；hidden: true 或數字（透明度低於它時隱藏）的條款摺疊在附件
+# 引擎執行的 type：revenue_share、min_hours、guarantee、debt_offset、penalty、fee、rent、deposit；其他都是敘事條款
 # ─────────────────────────────────────────────
 contract_templates:
-  studio_streamer_standard:
-    type: streamer
+  - id: streamer_standard
+    kind: employment
+    title: 主播經紀合作協議
+    readMinutes: 30                # 細讀要幾分鐘（預設 20）
+    days: 3                        # 邀約幾天內有效（預設 3）
     clauses:
-      - { number: "3.1", type: revenue_share, params: { platform: 0.5, studio: 0.3, streamer: 0.2 } }
-      - { number: "4.2", type: min_hours, params: { monthly_hours: 120, valid_day_hours: 2 } }
-      - { number: "5.1", type: account_ownership, params: { owner: studio } }
-      - { number: "6.3", type: image_rights, params: { scope: "合約期內及期滿後三年" }, hidden: true }
-      - { number: "7.1", type: debt_offset, params: { items: [設備, 培訓, 流量扶持] } }
-      - { number: "9.2", type: penalty, params: { formula: "前期投入 × 3" }, hidden: true,
-          text: "乙方於合約期內單方解約，應賠償甲方前期投入之培訓費、設備費、流量扶持費，合計以附件三之計算方式為準。" }
-    guarantee:
-      monthly_base: 4000
-      condition: "達成 4.2 條時數，且未違反直播間守則"
-  studio_assistant_basic:
-    type: employment
+      - { number: "3.1", type: revenue_share, params: { share: [0.3, 0.1], studio: [0.2, 0.4] },
+          text: "直播收入先扣除平台抽成 50%，餘下由工作室與主播分配：工作室 {studio%}、主播 {share%}。" }
+      - { number: "4.2", type: min_hours, params: { hours: 120 },
+          text: "主播每月有效直播時數不少於 {hours} 小時；單日開播滿兩小時才算一個有效天。" }
+      - { number: "4.3", type: guarantee, params: { amount: 4000 },
+          text: "保底薪資 ¥{amount}：每月達成第 4.2 條時數、且未違反直播間守則時，不足的部分由工作室補足。" }
+      - { number: "5.1", type: account_ownership,      # 敘事條款（M9 再執行）
+          text: "直播所用的社群與平台帳號，所有權歸工作室；主播離開時，帳號、粉絲與歷史內容均不帶走。" }
+      - { number: "6.3", type: image_rights, hidden: true,
+          trigger: { afterDays: [30, 45], stress: 8, text: "你直播的片段被剪進了別人的廣告裡，片尾還掛著工作室的名字。" },
+          text: "主播在合約期內及期滿後三年內，於工作室場地與設備產生的影像……其權利歸工作室所有。" }
+      - { number: "7.1", type: debt_offset, params: { total: [3000, 8000], monthly: 500 },
+          text: "工作室預先墊付的設備、培訓與流量扶持費用，合計約 ¥{total}，自每月收入中按 ¥{monthly} 扣還，直到還清為止。" }
+      - { number: "9.2", type: penalty, params: { amount: [9000, 24000] }, hidden: 60,
+          text: "主播單方提前解約，須賠償違約金 ¥{amount}（以前期投入的三倍計）。" }
+  - id: assistant_basic
+    kind: employment
+    title: 助理勞務協議
+    readMinutes: 10
+    clauses:                       # 全是敘事條款：工資照職業的時薪，隨時可以離職
+      - { number: "2.1", text: "工資按實際上班的小時計算，每週結算；班表由運營在前一週排定。" }
+      - { number: "3.1", text: "乙方可隨時離職，只需提前三天告知，無須賠償。" }
+      - { number: "4.1", text: "乙方在工作中接觸到的帳號、分帳與主播資料屬於工作室的內部資料，請勿對外傳播。" }
+  - id: lease_2307
+    kind: lease
+    title: 2307 小開間租約
     clauses:
-      - { number: "2.1", type: min_hours, params: { shift: "每週五天，每天 8 小時" } }
-      - { number: "3.1", type: confidentiality, params: { scope: 工作室內部資訊 } }
-    pay: { monthly_base: 4500 }
+      - { number: "1.1", type: rent, params: { amount: 4500, prepay: 3 }, text: "月租 ¥{amount}；簽約時先付 {prepay} 個月的租金。" }
+      - { number: "1.2", type: deposit, params: { amount: 4500 }, text: "押金 ¥{amount}；出租方終止租約時全額退還，承租人自行提前退租則不退。" }
+      - { number: "3.1", text: "租約附門禁卡一張，用於居住層電梯；退租時須交還。" }
 
-clause_types: [revenue_share, min_hours, exclusivity, account_ownership, penalty, debt_offset, residence_binding, image_rights, confidentiality, guarantee, termination, maintenance, narrative]   # narrative：只顯示原文，引擎不執行（06 章 §6.2）
+# 住處（world.modules.housing.places；04 章 §9）
+housing:
+  fsic_2307: { lease: lease_2307, landlord: manager_gu, quality: 1.1, card: card_resident,
+               containers: [ { name: 2307 的衣櫃, kind: wardrobe }, { name: 2307 的收納, kind: storage } ] }
+  old_compound: { lease: lease_old_compound, quality: 0.9 }
 
 # ─────────────────────────────────────────────
 # 九、場所風聲與掃黃事件表（詳見 13 章）
