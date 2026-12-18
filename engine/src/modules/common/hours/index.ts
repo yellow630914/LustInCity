@@ -5,6 +5,9 @@
 // - 一個地點開不開 = 它自己與每一層上層（core.space.ancestors）有 open 的都包含這個時間的時段。
 // - 規則 hours.move（合理性，只擋介面與意圖解析的移動）：用到達時間（現在 + core.space.route 的分鐘）判斷；
 //   萃取記錄的到達不擋（正文寫了就照記，INV-54）。沒有狀態、不發事件。
+//   移動帶了同行的人（params.with 非空）時不擋，不看對方是誰：有人帶著進沒營業的地方（老闆、店員、熟人）是常有的事；
+//   「誰才算真的帶路」交給意圖解析的提示（hours.with），程式只做結構檢查（使用者決定 2026-12-18）。地圖移動沒有同行的人，照舊用到達時間灰掉。
+//   待 M5：員工身分（在那裡上班的人本來就能在非營業時段進去）等組織／職業系統再做。
 // - 給 AI：現在時段的氛圍（這裡與上層）、這一層各單位的實際營業鐘點與現在開不開（「18:00–02:00（現在沒開）」；相連時段合併、跨午夜照寫）。
 // - 貢獻點 placeNote（core.space 收集）：地圖上的「到達時營業中」「到達時沒開（晚上開）」——和 hours.move 同一個時間（到達時間）。
 // - 查詢：hours.isOpen、hours.openParts、hours.openChildren、hours.ambiance。
@@ -103,12 +106,15 @@ export const hoursModule: GameModule = {
   validators: [
     {
       // 合理性：到達時間（現在 + 路程）目的地或它的上層沒開 → 拒絕；萃取不查（正文寫了就照記，INV-54）。
-      // 只擋玩家的行動（介面、意圖解析）；系統、導演與後續指令不擋（同 body.blocks，INV-13、INV-27）
+      // 只擋玩家的行動（介面、意圖解析）；系統、導演與後續指令不擋（同 body.blocks，INV-13、INV-27）；帶了同行的人也不擋
       id: 'hours.move',
       appliesTo: ['move'],
       plausibility: true,
       check(ctx, cmd) {
         if ((cmd.source !== 'ui' && cmd.source !== 'intent') || cmd.parentCommandId !== undefined) return { ok: true }
+        // 有同行的人帶著：不擋（只看有沒有，不看是誰）
+        const w = cmd.params.with
+        if (Array.isArray(w) ? w.some((x) => String(x).trim()) : typeof w === 'string' && w.trim()) return { ok: true }
         const to = String(cmd.params.to ?? '')
         if (!routeOf(ctx, to)) return { ok: true }
         const b = blocker(ctx, to, arrivalAt(ctx, to))
@@ -117,6 +123,18 @@ export const hoursModule: GameModule = {
     },
   ],
   prompt: [
+    {
+      // 給意圖解析：with 只在真的有人帶主角進去時填（程式只檢查有沒有同行的人，不看是誰）
+      id: 'hours.with',
+      title: '帶路',
+      placement: 'setting',
+      tasks: ['intent'],
+      order: 30,
+      render: (ctx) =>
+        Object.values(placesOf(ctx.world)).some((p) => p.open)
+          ? '有些地點只在特定時段營業。移動的 with 只在真的有人帶主角進去（老闆、店員、熟人帶進沒營業的地方）時才填；只是一起走、一起聊天的人不算。'
+          : null,
+    },
     { id: 'hours.ambiance', title: '此刻的氛圍', placement: 'state', tasks: ['narration'], order: 30, render: ambianceText },
     { id: 'hours.units', title: '這一層的營業', placement: 'state', tasks: ['narration'], order: 31, render: unitsText },
   ],

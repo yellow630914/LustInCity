@@ -150,6 +150,52 @@ describe('hours：到達時間、上層、萃取', () => {
   })
 })
 
+describe('hours：有人帶著進沒營業的地方不擋（使用者決定 2026-12-18）', () => {
+  const goWith = (to: string, w: unknown) => [{ type: 'move', params: { to, with: w } }]
+
+  it('帶了同行的人（非空）放行，不看對方是誰', async () => {
+    const { s, play } = stage()
+    const r = await play(goWith('h_bar', ['周以寧']), {}, '老闆帶她進酒吧')
+    expect(r.rejected).toEqual([])
+    expect(s.state.locationId).toBe('h_bar')
+  })
+
+  it('沒有同行的人（沒填、空清單、空字串）照擋', async () => {
+    for (const w of [undefined, [], [''], '  ']) {
+      const { s, play } = stage()
+      const r = await play(goWith('h_bar', w), {}, '去酒吧')
+      expect(r.rejected).toContain(line(s, BAR_CLOSED))
+      expect(s.state.locationId).toBe('h_floor')
+    }
+  })
+
+  it('規則本身：介面來源帶 with 放行；不帶 with 照擋', () => {
+    const a = stage()
+    const move = { type: 'move', tier: 2 as const, source: 'ui' }
+    expect(resolveCommands(a.s, [{ ...move, id: 'ui.move.1', params: { to: 'h_bar', with: ['周以寧'] } }] as any).rejected).toEqual([])
+    const b = stage()
+    expect(resolveCommands(b.s, [{ ...move, id: 'ui.move.1', params: { to: 'h_bar' } }] as any).rejected).toContain(line(b.s, BAR_CLOSED))
+  })
+
+  it('萃取記錄的到達照舊不擋；地圖移動沒有同行的人，酒吧照舊灰掉', async () => {
+    const { s, play } = stage()
+    await play([], { scene: { location: 'h_bar' } }, '老闆開門讓她進了酒吧')
+    expect(s.state.locationId).toBe('h_bar')
+    const m = stage()
+    expect((mapView(m.s) as any[]).find((n) => n.id === 'h_bar').disabled).toBe(BAR_CLOSED)
+  })
+
+  it('給意圖解析的提示：有營業時段資料時才帶 with 的說明', async () => {
+    const { fake, play } = stage()
+    await play()
+    const intent = JSON.stringify(fake.calls.filter((c) => c.task === 'intent').at(-1))
+    expect(intent).toContain('真的有人帶主角進去')
+    const none = stage({ hours: {} })
+    await none.play()
+    expect(JSON.stringify(none.fake.calls.filter((c) => c.task === 'intent').at(-1))).not.toContain('真的有人帶主角進去')
+  })
+})
+
 describe('hours：給 AI 與介面', () => {
   it('正文的 prompt：現在時段的氛圍、這一層開著與關著的單位', async () => {
     const { play, narration } = stage()
