@@ -1,17 +1,15 @@
 // M4-hours 的驗收測試（dev/work/M4-hours.md；04 章 §5；ADR 0039 §5）。
 // 測試自己帶資料（h_ 開頭的地點、world.modules.hours；時段用框架預設：凌晨 02、早上 06、白天 09、晚上 18、深夜 22）。
-// 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
+// 驗收測試已轉正（M4-hours 完成）。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在
-import { hoursModule } from '../../src/modules/common/hours'
-// @ts-ignore 工單完成前還不存在
-import { mapView, runTravel } from '../../src/pipeline/map'
-import { testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { hoursModule } from '../src/modules/common/hours'
+import { mapView, runTravel } from '../src/pipeline/map'
+import { testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const at = (h: number, m = 0) => h * 60 + m
@@ -41,12 +39,13 @@ const HOURS = {
 
 const BAR_CLOSED = '時段測試酒吧現在沒開（晚上、深夜開）'
 
-function stage(o: { start?: string; time?: number; hours?: unknown } = {}) {
+function stage(o: { start?: string; time?: number; hours?: unknown; dayParts?: unknown } = {}) {
   const next: { intent: unknown[]; extraction: Record<string, unknown> } = { intent: [], extraction: {} }
   const world = (w: World): World =>
     any({
       ...w,
       locations: { ...w.locations, ...Object.fromEntries(PLACES.map((p) => [p.id, p])) },
+      ...(o.dayParts ? { dayParts: o.dayParts } : {}),
       modules: { ...(w.modules ?? {}), hours: o.hours ?? HOURS },
       start: { ...w.start, locationId: o.start ?? 'h_floor', time: o.time ?? at(10) },
     })
@@ -166,5 +165,43 @@ describe('hours：給 AI 與介面', () => {
     const r = await none.play(go('h_bar'))
     expect(r.rejected).toEqual([])
     expect(none.s.state.locationId).toBe('h_bar')
+  })
+})
+
+describe('hours：補充（時段順序、近的氛圍在前、單位裡看同層、系統不擋）', () => {
+  it('自訂時段：名稱依一天裡的順序；不認得的預設時段 id 被 checkData 抓到', () => {
+    const dayParts = [
+      { id: 'late', name: '夜裡', start: '20:00' },
+      { id: 'early', name: '清晨', start: '05:00' },
+    ]
+    const { s } = stage({ dayParts, hours: { places: { h_bar: { open: ['late'] } } }, time: at(12) })
+    expect(q(s, 'hours.dayParts')).toEqual([
+      { id: 'early', name: '清晨' },
+      { id: 'late', name: '夜裡' },
+    ])
+    expect(q(s, 'hours.isOpen', 'h_bar')).toBe(false)
+    expect(q(s, 'hours.isOpen', 'h_bar', at(21))).toBe(true)
+    expect(any(s.kernel).dataProblems(s.world)).toEqual([])
+    const bad = stage({ dayParts, hours: { places: { h_bar: { open: ['evening'] } } } })
+    expect(any(bad.s.kernel).dataProblems(bad.s.world).length).toBe(1)
+  })
+
+  it('氛圍：近的在前；在單位裡時看上層的單位', async () => {
+    const hours = { places: { ...HOURS.places, h_office: { open: ['morning', 'day'], ambiance: { day: '日光燈嗡嗡響' } } } }
+    const { s, play, narration } = stage({ start: 'h_office', hours })
+    expect(q(s, 'hours.ambiance', 'h_office')).toEqual(['日光燈嗡嗡響', '上班族進出，走廊安靜'])
+    await play()
+    const text = narration()
+    expect(text.indexOf('日光燈嗡嗡響')).toBeLessThan(text.indexOf('上班族進出，走廊安靜'))
+    expect(text).toContain('關著：時段測試酒吧（晚上、深夜開）')
+  })
+
+  it('系統來源的移動不擋；沒有 open 的單位不列出', async () => {
+    const { s } = stage()
+    expect(any(s.kernel).preview(moduleCtx(s), { type: 'move', params: { to: 'h_bar' } }, 'ui')).toBe(BAR_CLOSED)
+    expect(any(s.kernel).preview(moduleCtx(s), { type: 'move', params: { to: 'h_bar' } }, 'system')).toBeNull()
+    const none = stage({ hours: { places: { h_floor: { ambiance: { day: '安靜' } } } } })
+    await none.play()
+    expect(none.narration()).not.toContain('開著：')
   })
 })
