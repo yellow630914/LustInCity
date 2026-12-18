@@ -1,19 +1,16 @@
 // M4-stage-data 的驗收測試（dev/work/M4-stage-data.md；04 章 §2、§3.3、§4、§5、§7、§8、§10；M4-overview 決定 D8–D12）：
 // 四季國際中心與城市的資料。三個題材模組在 M4-wiring 之前還沒登錄，這裡自己加進來（已登錄時去重）。
-// 工單完成前會失敗（資料與模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
+// 型別上用 any 存取。
 
 import { describe, expect, it } from 'vitest'
-import { checkAge } from '../../src/core/validate'
-import type { GameModule } from '../../src/kernel/types'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { lustincity } from '../../src/worlds/lustincity'
-// @ts-ignore 工單完成前還不存在
-import { accessModule } from '../../src/modules/common/access'
-// @ts-ignore 工單完成前還不存在
-import { hoursModule } from '../../src/modules/common/hours'
-// @ts-ignore 工單完成前還不存在
-import { encountersModule } from '../../src/modules/common/encounters'
-import { dataPath, readJson, testSession } from '../helpers'
+import { checkAge } from '../src/core/validate'
+import type { GameModule } from '../src/kernel/types'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { lustincity } from '../src/worlds/lustincity'
+import { accessModule } from '../src/modules/common/access'
+import { hoursModule } from '../src/modules/common/hours'
+import { encountersModule } from '../src/modules/common/encounters'
+import { dataPath, readJson, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const at = (h: number, m = 0) => h * 60 + m

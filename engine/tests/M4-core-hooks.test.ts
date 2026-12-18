@@ -238,7 +238,11 @@ describe('安靜的一輪的細節（INV-59）', () => {
     expect(r.prompts.narration.user).toBe('')
     expect(r.prompts.extraction).toBeUndefined()
     expect(fake.calls.filter((c) => c.task === 'narration' || c.task === 'extraction')).toEqual([])
-    expect(r.record.characters).toEqual([{ id: 'bartender_ken', name: '阿Ken', role: 'present' }])
+    // 1F 大堂的常駐人物：阿Ken 與物業經理（M4-stage-data 加的）
+    expect(r.record.characters).toEqual([
+      { id: 'bartender_ken', name: '阿Ken', role: 'present' },
+      { id: 'manager_gu', name: '顧明遠', role: 'present' },
+    ])
     expect(r.brief.quiet).toBe(true)
   })
 
@@ -285,6 +289,6 @@ describe('核心模組只載入時也能用', () => {
     const nodes = k.mapNodes(k.ctx({ state, world }))
     expect(nodes.find((n) => n.id === state.locationId)!.go).toBeNull()
     expect(nodes.find((n) => n.id === 'fsic_1f')!.go).toEqual({ type: 'move', params: { to: 'fsic_1f' } })
-    expect(nodes.find((n) => n.id === 'fsic_1f')!.route).toEqual({ minutes: 45, via: [] })
+    expect(nodes.find((n) => n.id === 'fsic_1f')!.route).toEqual({ minutes: 45, via: ['地鐵'] })
   })
 })

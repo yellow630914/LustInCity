@@ -77,11 +77,16 @@ describe('魔都迷途的 M3 資料', () => {
     expect(q(s, 'wardrobe.presets').map((p: any) => p.id)).toEqual(expect.arrayContaining(['pre_work', 'pre_casual', 'pre_sleep']))
   })
 
-  it('目錄：30 件以上；沒有會改變規則的組件', () => {
+  it('目錄：30 件以上；沒有會改變規則的組件（card_ 門禁卡只有 access 除外）', () => {
     const items = raw().modules.inventory.items as any[]
     expect(items.length).toBeGreaterThanOrEqual(30)
     for (const it of items) {
       const keys = Object.keys(it.components ?? {})
+      // M4：目錄裡 card_ 開頭的門禁卡可以有 access（而且只有 access）；AI 敘事建立的物品仍不行（INV-50）
+      if (it.id.startsWith('card_')) {
+        expect(keys, it.id).toEqual(['access'])
+        continue
+      }
       for (const k of keys) {
         expect(RULE_COMPONENTS, `${it.id}.${k}`).not.toContain(k)
         expect(SAFE_COMPONENTS, `${it.id}.${k}`).toContain(k)
