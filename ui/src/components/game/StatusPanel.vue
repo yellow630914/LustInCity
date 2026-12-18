@@ -40,6 +40,13 @@ const entryPanels = computed(() => {
   const linked = new Set(c.groups.map((g) => g.panel).filter(Boolean))
   return c.panels.filter((p) => !linked.has(p.id))
 })
+// 主角的人物頁面板：和同一頁已有的群組同名時，群組已經涵蓋了，詳情留給點主角打開的人物對話框
+const personPanels = computed(() => {
+  const c = current.value
+  if (!c) return []
+  const titles = new Set(c.groups.map((g) => g.title))
+  return c.person.filter((p) => !titles.has(p.title))
+})
 const panelIcon = (n?: string): IconName => (n && n in ICON_PATHS ? (n as IconName) : 'clipboard')
 const isOpen = (id: string) => ui.openGroups.includes(id)
 const whereTitle = computed(() => {
@@ -112,7 +119,7 @@ function jump(turn: number) {
         </div>
       </template>
     </section>
-    <section v-for="p in current.person" :key="p.id" class="card ppanel" data-testid="status-person-panel" :data-id="p.id">
+    <section v-for="p in personPanels" :key="p.id" class="card ppanel" data-testid="status-person-panel" :data-id="p.id">
       <h4><GameIcon :name="panelIcon(p.icon)" :size="14" />{{ p.title }}</h4>
       <PanelSections :sections="p.sections" />
     </section>

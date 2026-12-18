@@ -3,7 +3,7 @@
 // 一次多少、價格多高是故事上的判斷，寫在參數說明（提示詞），程式只擋看不懂的數字（ADR 0019、0021）。
 
 import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
-import { echo, sameName } from '../../../kernel'
+import { echo, sameName, spaceAfter } from '../../../kernel'
 import { componentsOf, containerAccessible, containerName, itemAccessible, markName, qtyText, resolveContainer, resolveItem, stateOf, str } from './access'
 import type { ContainerRef } from './access'
 import { dataOf, findMarkDef } from './data'
@@ -36,7 +36,7 @@ const itemOf = (ctx: ModuleContext, cmd: Command) => resolveItem(ctx, cmd.params
 /** 不在身邊（合理性）：萃取與萃取引起的後續指令不檢查 */
 function nearby(ctx: ModuleContext, cmd: Command): ValidationResult {
   const it = itemOf(ctx, cmd)
-  return !it || itemAccessible(ctx, it) ? OK : reject(`${it.name}不在身邊`)
+  return !it || itemAccessible(ctx, it) ? OK : reject(`${spaceAfter(it.name)}不在身邊`)
 }
 
 /** 這個指令的結果（給判定摘要）：萃取照正文記錄的不寫事實（正文已經寫了） */
@@ -141,7 +141,7 @@ const useItem: CommandHandler = {
   validate(ctx, cmd) {
     const it = itemOf(ctx, cmd)
     if (!it) return notFound()
-    if (!componentsOf(ctx, it).consumable) return reject(`${it.name}不能使用`)
+    if (!componentsOf(ctx, it).consumable) return reject(`${spaceAfter(it.name)}不能使用`)
     return qtyParam(cmd.params.quantity) ? OK : reject('數量無效')
   },
   plausibility: nearby,
@@ -178,7 +178,7 @@ const moveItem: CommandHandler = {
     const it = itemOf(ctx, cmd)
     const to = resolveContainer(ctx, cmd.params.to)
     if (!it || !to) return OK
-    if (!itemAccessible(ctx, it)) return reject(`${it.name}不在身邊`)
+    if (!itemAccessible(ctx, it)) return reject(`${spaceAfter(it.name)}不在身邊`)
     if (!to.fresh && !containerAccessible(ctx, to.id)) return reject(`${containerName(ctx, to.id)}不在身邊`)
     return OK
   },

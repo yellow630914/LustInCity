@@ -12,7 +12,7 @@
 // - 這個模組不 import 別的模組：用 core.space 的 route / ancestors、core.people 的 label、inventory 與 relations 的查詢（有才用）。
 
 import type { Command, GameModule, ModuleContext, PanelRow, ValidationResult } from '../../../kernel'
-import { echo, looksLikeId, sameName } from '../../../kernel'
+import { echo, looksLikeId, sameName, spaceAfter } from '../../../kernel'
 import { accessDataProblems, dataOf, grantsOf } from './data'
 import { ACCESS_ID, PLACE_NOTE_POINT, type AccessLevel, type AccessState, type Credential } from './types'
 
@@ -105,7 +105,7 @@ function denial(ctx: ModuleContext, to: string, withIds: readonly string[]): str
     if (hasCard(cards, g.level.id)) continue
     const holders = withIds.filter((id) => holdersOf(ctx, g.level.id).includes(id))
     if (holders.some((id) => willing(ctx, id))) continue
-    if (holders.length) return `${nameOfPerson(ctx, holders[0]!)}不肯帶你進${g.level.name}`
+    if (holders.length) return `${spaceAfter(nameOfPerson(ctx, holders[0]!))}不肯帶你進${g.level.name}`
     return g.level.denied ?? `進不去${g.level.name}：沒有門禁卡`
   }
   return null

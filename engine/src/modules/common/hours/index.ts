@@ -14,7 +14,7 @@
 // 不讀地點標籤（INV-56）；不寫世界觀名詞（地點與時段的文字都在世界包）。
 
 import type { GameModule, ModuleContext } from '../../../kernel'
-import { dayPartOf } from '../../../kernel'
+import { dayPartOf, spaceAfter } from '../../../kernel'
 import { dayPartsOf, HOURS_ID, hoursDataProblems, openSpans, partNames, placesOf } from './data'
 
 export { HOURS_ID } from './data'
@@ -118,7 +118,7 @@ export const hoursModule: GameModule = {
         const to = String(cmd.params.to ?? '')
         if (!routeOf(ctx, to)) return { ok: true }
         const b = blocker(ctx, to, arrivalAt(ctx, to))
-        return b ? { ok: false, severity: 'reject', reason: `${nameOf(ctx, b.id)}${closedText(ctx, b.open)}` } : { ok: true }
+        return b ? { ok: false, severity: 'reject', reason: `${spaceAfter(nameOf(ctx, b.id))}${closedText(ctx, b.open)}` } : { ok: true }
       },
     },
   ],

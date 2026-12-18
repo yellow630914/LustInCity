@@ -56,7 +56,10 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await expect(group(page, 'body')).toContainText('35')
     await expect(group(page, 'body')).toContainText('尚可')
     await expect(group(page, 'body')).toContainText('有點緊繃')
-    await expect(statusPanel(page).getByTestId('status-person-panel').filter({ hasText: '沒有特別的狀況' })).toHaveCount(1)
+    await expect(statusPanel(page).getByTestId('status-person-panel').filter({ hasText: '沒有特別的狀況' })).toHaveCount(0)
+    // 狀態欄只有一個「身體」（群組）；詳情在人物對話框
+    await expect(group(page, 'body').locator('h4')).toContainText('身體')
+    await expect(statusPanel(page).getByTestId('status-person-panel').filter({ hasText: '身體' })).toHaveCount(0)
     await expect(group(page, 'economy')).toHaveCount(0)
     await shotStatus(page, `life-tab-condition-${proj}`)
 
@@ -95,6 +98,7 @@ test.describe('M3 生活基盤（真的模組）', () => {
     expect((await ptabs.allInnerTexts()).map((n) => n.trim())).toEqual(['角色狀態', '經歷'])
     await expect(dlg(page).getByTestId('person-panel')).toHaveCount(1)
     await expect(dlg(page).getByTestId('person-panel').first().locator('h4').first()).toHaveText('身體')
+    await expect(dlg(page).getByTestId('person-panel').first()).toContainText('沒有特別的狀況')
     await ptabs.filter({ hasText: '經歷' }).click()
     await expect(dlg(page).getByTestId('person-panel').first().locator('h4').first()).toHaveText('經歷')
     await expect(dlg(page).getByTestId('person-panel').first()).toContainText('還沒有')
