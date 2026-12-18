@@ -9,6 +9,7 @@ import { createSession, sceneLabel, sceneOf, locationName, locationOf, newGameFr
 import { answerCommand, turnChanges, undoChange } from '@engine/pipeline/changes'
 import { regenerateTurn, rejudgeTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { availableActions, runAction } from '@engine/pipeline/actions'
+import { mapView, runTravel, travelLabel, type MapNodeView } from '@engine/pipeline/map'
 import { availablePanels, runStaged, STAGED_JOINER, type StagedCommand } from '@engine/pipeline/panels'
 import { saveGame, type Timeline } from '@engine/pipeline/timeline'
 import type { GameState } from '@engine/core/state'
@@ -245,6 +246,21 @@ export const useGame = defineStore('game', () => {
     if (pending.value) return
     const label = actions.value.find((a) => a.id === id)?.label ?? id
     return play(label, (s, cb) => runAction(s, id, cb))
+  }
+
+  /** 地圖：所有知道的地點、路程、註記與灰掉的理由（引擎算好，介面只畫） */
+  const map = computed<MapNodeView[]>(() => {
+    void tick.value
+    const s = session.value
+    return s ? mapView(s) : []
+  })
+
+  /** 點地圖前往：一整輪（預設是安靜的一輪，不等 AI；設定「移動時寫抵達描寫」開了才寫正文）。灰掉的地點照 runAction 的錯誤顯示 */
+  function travel(to: string) {
+    if (pending.value) return
+    const name = map.value.find((n) => n.id === to)?.name ?? to
+    const describe = useSettings().travelNarration
+    return play(travelLabel(name), (s, cb) => runTravel(s, to, { ...cb, describe }))
   }
 
   /** 最新一段正文的玩家輸入（重生成、重新判定用同樣的輸入） */
@@ -557,6 +573,6 @@ export const useGame = defineStore('game', () => {
   return {
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    staged, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, regenerate, rejudge, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
+    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, regenerate, rejudge, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })

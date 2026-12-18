@@ -33,9 +33,10 @@ const canDraw = computed(() => image.ready(image.sceneService(false)))
 </script>
 
 <template>
-  <article :id="`turn-${entry.turn}`" class="entry">
+  <article :id="`turn-${entry.turn}`" class="entry" :class="{ quiet: entry.quiet }" :data-quiet="entry.quiet ? '1' : undefined">
     <p v-if="entry.playerInput" class="input"><GameIcon name="right" :size="14" />{{ entry.playerInput }}</p>
     <div class="body">
+      <GameIcon v-if="entry.quiet" class="quiet-icon" name="road" :size="14" />
       <p v-for="(p, i) in paragraphs" :key="i">{{ p }}</p>
     </div>
 
@@ -80,6 +81,11 @@ const canDraw = computed(() => image.ready(image.sceneService(false)))
 .input { display: flex; gap: 6px; align-items: baseline; color: var(--accent-2); font-size: var(--fs-sm); margin: 0 0 10px; white-space: pre-wrap; }
 .body { font-family: var(--font-story); font-size: var(--story-size); line-height: 1.95; }
 .body p { margin: 0 0 0.85em; text-indent: 2em; }
+.entry.quiet { padding: 8px 0 6px; }
+.entry.quiet .input { margin-bottom: 4px; }
+.entry.quiet .body { position: relative; font-family: inherit; font-size: var(--fs-sm); line-height: 1.7; color: var(--muted); padding-left: 22px; }
+.entry.quiet .body p { text-indent: 0; margin: 0 0 0.3em; }
+.quiet-icon { position: absolute; left: 2px; top: 0.35em; color: var(--accent-2); }
 .illus { margin: 6px 0 10px; }
 .illus img { max-width: 100%; max-height: 420px; border-radius: 8px; border: 1px solid var(--border); cursor: zoom-in; display: block; }
 .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; color: var(--muted); }

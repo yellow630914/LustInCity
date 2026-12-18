@@ -70,7 +70,8 @@ async function copy(text: string) {
           <pre>{{ e.detail }}</pre>
         </div>
       </details>
-      <template v-if="prompt">
+      <p v-if="last.quiet && (task === 'narration' || task === 'extraction')" class="muted small" data-testid="quiet-note">這一輪是安靜的一輪：沒有呼叫正文與萃取，正文由引擎照判定摘要寫成系統紀錄。按「重生成」才會寫真正的正文。</p>
+      <template v-if="prompt && !(last.quiet && task === 'narration')">
         <RecallTrace v-if="prompt.recall" :recall="prompt.recall" />
         <p v-if="windowLine" class="muted small" data-testid="pack-window">{{ windowLine }}</p>
         <details v-if="pack" class="brief">

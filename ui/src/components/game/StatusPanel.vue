@@ -89,7 +89,7 @@ function jump(turn: number) {
 
     <section class="card">
       <p class="when"><GameIcon name="clock" :size="15" />{{ formatWorldTime(v.world.calendar, st.time) }}</p>
-      <p class="where" :title="whereTitle"><GameIcon name="pin" :size="15" />{{ game.placeName(st.locationId) }}</p>
+      <button class="where ghost" :title="whereTitle ?? '打開地圖'" data-testid="where-map" @click="ui.open('map')"><GameIcon name="pin" :size="15" />{{ game.placeName(st.locationId) }}</button>
       <p v-if="loc?.description" class="small muted desc">{{ loc.description }}</p>
     </section>
 
@@ -193,7 +193,8 @@ button.gtitle { border: none; padding: 0; background: transparent; text-decorati
 .who h3 { margin: 0; }
 .who p { margin: 0; }
 .when, .where { margin: 0; display: flex; gap: 6px; align-items: center; }
-.where { color: var(--accent-2); font-weight: 700; }
+.where { color: var(--accent-2); font-weight: 700; border: none; padding: 0; width: 100%; justify-content: flex-start; text-align: left; font-size: inherit; cursor: pointer; }
+.where:hover:not(:disabled) { color: var(--title); }
 .desc { display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .person { display: flex; width: 100%; gap: 8px; border: none; padding: 3px 2px; justify-content: flex-start; }
 .rec-head { cursor: pointer; margin: 0; }

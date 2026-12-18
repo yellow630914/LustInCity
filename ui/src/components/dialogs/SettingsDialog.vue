@@ -109,6 +109,9 @@ function removeSource() {
         <input v-model.number="settings.fontSize" type="range" min="13" max="26" step="1" />
       </label>
       <p class="sample" :style="{ fontSize: `${settings.fontSize}px` }">霓虹在雨裡暈開，四季國際中心的玻璃幕牆映著整條街的燈。</p>
+      <h3 class="head"><GameIcon name="map" :size="18" />地圖</h3>
+      <label class="row small"><input v-model="settings.travelNarration" type="checkbox" data-testid="travel-narration" />移動時寫抵達描寫</label>
+      <p class="small muted">點地圖移動時寫一段抵達的正文（會呼叫 AI）。關掉時由系統直接記錄抵達，遇到需要描寫的偶遇仍會寫。</p>
     </section>
   </Dialog>
 </template>
