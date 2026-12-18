@@ -1,7 +1,12 @@
 // M5-work-ui 的驗收：應徵 → 合約分頁的邀約 → 簽字（確認卡）→ 工作分頁 → 安靜的「上班」→ 設定「上班時寫正文」。
 // 劇本模式、真模組（fixtures: false）、魔都迷途的世界；文字照引擎給的比對。
 import { test, expect, startGame, sendTurn, useScript, statusPanel, shot, actionBar, scriptCalls } from './fixtures'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
 
 const WAIT = '{"commands":[{"type":"wait","params":{"minutes":700}}]}'
 const NONE = '{"commands":[]}'
@@ -155,9 +160,35 @@ test('M5 確認卡：猶豫時簽約出確認卡；拒絕、沒回答（下一�
   await expect(dlg(page).getByRole('button', { name: '簽字' }).first()).toBeVisible()
 })
 
-test('M5 組織的要求：上班時有人請假，頂班是確認卡（拒絕、不回答都沒有替玩家決定）', async ({ page }) => {
-  const proj = test.info().project.name
-  await useScript(page, { intent: [WAIT, NONE], narration: ['（正文）'], extraction: ['{}'] }, 8, { fixtures: false })
+/** 世界覆寫：組織事件只剩「頂班」機率 1（其他 0），不靠固定種子觸發 */
+function substituteWorld() {
+  const base = JSON.parse(fs.readFileSync(path.join(here, '../../../engine/src/worlds/lustincity/data/base.json'), 'utf8'))
+  const events = (base.modules.organization.events as any[]).map((e) => ({ ...e, chance: e.id === 'substitute_stream' ? 1 : 0 }))
+  const pack = {
+    format: base.format,
+    version: base.version,
+    kind: 'base',
+    meta: base.meta,
+    setting: base.setting,
+    ...(base.scanDepth !== undefined ? { scanDepth: base.scanDepth } : {}),
+    ...(base.calendar ? { calendar: base.calendar } : {}),
+    lore: [],
+    locations: [],
+    characters: [],
+    start: base.start,
+    modules: { organization: { events } },
+  }
+  return { enabled: {}, userPacks: [pack] }
+}
+
+/** 簽下助理約、按「上班」：頂班（機率 1）打斷，出確認卡 */
+async function toSubstituteCard(page: Page) {
+  await page.addInitScript((saved) => {
+    if (sessionStorage.getItem('__work_world')) return
+    sessionStorage.setItem('__work_world', '1')
+    localStorage.setItem('lustincity.worlds', JSON.stringify(saved))
+  }, substituteWorld())
+  await useScript(page, { intent: [WAIT, NONE], narration: ['（正文）'], extraction: ['{}'] }, 1, { fixtures: false })
   await startGame(page)
   await sendTurn(page, '等到晚上')
   await goStudio(page)
@@ -172,12 +203,35 @@ test('M5 組織的要求：上班時有人請假，頂班是確認卡（拒絕�
   await done(page)
   // 被打斷：改寫成一般的正文，並出確認卡
   await expect(card(page)).toHaveCount(1)
+  await expect(card(page)).toContainText('頂班')
   await expect(card(page)).toContainText('答應的話')
   expect(await noOverflow(page)).toBe(true)
+}
+
+test('M5 組織的要求：上班時有人請假，頂班的確認卡按「拒絕」：這次就算了、職位不變', async ({ page }) => {
+  const proj = test.info().project.name
+  await toSubstituteCard(page)
+  await expect(card(page)).toContainText('這次就算了')
   await shot(page, `work-ask-${proj}`)
+  await card(page).getByRole('button', { name: '拒絕', exact: true }).click()
+  await done(page)
+  await expect(card(page)).toHaveCount(0)
+  // 拒絕沒有替玩家答應：沒有主播約的邀約，職位仍是助理
+  await openGroup(page, '工作', 'organization.jobs')
+  await expect(dlg(page)).toContainText('助理')
+  await closeDlg(page)
+  await openGroup(page, '合約', 'contract')
+  await expect(dlg(page)).not.toContainText('主播經紀合作協議')
+})
+
+test('M5 組織的要求：頂班的確認卡不回答（打字做別的事）：下一輪作廢、職位不變', async ({ page }) => {
+  await toSubstituteCard(page)
   // 這一輪不回答：下一輪作廢，職位不變
   await sendTurn(page, '先不管這個')
   await expect(card(page)).toHaveCount(0)
   await openGroup(page, '工作', 'organization.jobs')
   await expect(dlg(page)).toContainText('助理')
+  await closeDlg(page)
+  await openGroup(page, '合約', 'contract')
+  await expect(dlg(page)).not.toContainText('主播經紀合作協議')
 })

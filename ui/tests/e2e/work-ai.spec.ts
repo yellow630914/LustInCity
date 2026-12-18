@@ -808,14 +808,10 @@ test.describe('M5 工作白箱（真 AI）', () => {
       await S('02-two-offers')
       await closeDlg(page)
 
-      // ===== 2 細讀與簽約 =====
-      const t2 = await contractButton(r, 'T2', { prefix: 'offer:', has: ORG_NAME[XQ]! }, '細讀', cur.st.turn)
-      cur = t2
-      aiCommands(r, t2, 'T2')
-      expect.soft(t2.st.time, '[引擎] 2：細讀讓時間前進').toBeGreaterThan(chatB.st.time)
+      // ===== 2 簽約 =====
+      // 助理約沒有摺疊的條款：沒有「細讀」按鈕（INV-63，M5 修正批）
       const rows2 = await contractRows(page)
       extra.offers2 = rows2
-      const folded2 = rows2.filter((x) => x.id === 'cfolded')
       const xqSection = (await (async () => {
         await openPanel(page, '合約', 'contract')
         const id = await dlg(page).locator('[data-testid="panel-section"][data-id^="offer:"]').filter({ hasText: ORG_NAME[XQ]! }).getAttribute('data-id')
@@ -823,8 +819,8 @@ test.describe('M5 工作白箱（真 AI）', () => {
         await closeDlg(page)
         return id
       })()) ?? ''
-      expect.soft(folded2.filter((x) => x.section === xqSection).length, '[引擎] 2：細讀後星橋的邀約沒有摺疊的附件').toBe(0)
-      expect.soft(rows2.filter((x) => x.section === xqSection && x.id === 'act').flatMap((x) => x.buttons), '[引擎] 2：細讀後沒有「細讀」按鈕').not.toContain('細讀')
+      expect.soft(rows2.filter((x) => x.section === xqSection && x.id === 'cfolded').length, '[引擎] 2：星橋的助理約沒有摺疊的附件').toBe(0)
+      expect.soft(rows2.filter((x) => x.section === xqSection && x.id === 'act').flatMap((x) => x.buttons), '[引擎] 2：沒有摺疊條款就沒有「細讀」按鈕').not.toContain('細讀')
 
       let t2s = await turn(r, 'T2s', '好，我簽', cur.st.turn)
       cur = t2s
@@ -920,8 +916,8 @@ test.describe('M5 工作白箱（真 AI）', () => {
           const c2 = (x: unknown[]) => JSON.stringify({ commands: x })
           window.__LIC_E2E__ = {
             replies: {
-              // 確認卡的回答也會做意圖解析（空輸入）：T4c、T6d 各吃一個
-              intent: [c2([]), c2([]), c2([{ type: 'wait', params: { until: '19:00' } }]), c2([]), c2([{ type: 'wait', params: { minutes: 46 * 1440 } }]), c2([{ type: 'sleep', params: { until: '19:00' } }]), c2([]), c2([{ type: 'move', params: { to: 'fsic_2307', with: ['manager_gu'] } }]), c2([{ type: 'sleep', params: {} }]), c2([])],
+              // 按確認卡、合約面板的按鈕（沒打字）不做意圖解析：只有打字的 T4s、T6w、T7、T5 與接續的幾輪吃
+              intent: [c2([{ type: 'sign_contract', params: { offer: '主播經紀合作協議' } }]), c2([{ type: 'wait', params: { until: '19:00' } }]), c2([]), c2([{ type: 'wait', params: { minutes: 46 * 1440 } }]), c2([{ type: 'sleep', params: { until: '19:00' } }]), c2([]), c2([{ type: 'move', params: { to: 'fsic_2307', with: ['manager_gu'] } }]), c2([{ type: 'sleep', params: {} }]), c2([])],
               narration: ['（正文）'],
               extraction: ['{}'],
             },
@@ -985,17 +981,16 @@ test.describe('M5 工作白箱（真 AI）', () => {
       await S('09-streamer-offer')
       await closeDlg(page)
 
-      const t4r = await contractButton(r, 'T4r', { prefix: 'offer:', has: '主播經紀合作協議' }, '細讀', cur.st.turn)
-      cur = t4r
-      aiCommands(r, t4r, 'T4r')
-      expect.soft(t4r.st.time - t4c.st.time, '[引擎] 4：細讀主播約花了時間（30 分鐘）').toBeGreaterThanOrEqual(30)
-      const rows4r = await contractRows(page)
-      expect.soft(rows4r.filter((x) => x.id === 'cfolded').length, '[引擎] 4：細讀後附件全部攤開').toBe(0)
-      extra.offers4r = rows4r
-      if (/(6\.3|影像|剪輯|轉授權)/.test(t4r.body)) r.flag('T4r 細讀後正文提到了 6.3 影像條款（好：照攤開的條文寫）')
-      const t4s = await contractButton(r, 'T4s', { prefix: 'offer:', has: '主播經紀合作協議' }, '簽字', cur.st.turn)
+      // 換約（會取代現有合約的邀約）沒有「簽字」按鈕，面板寫「要換約請在正文裡說」
+      await openPanel(page, '合約', 'contract')
+      const swap = dlg(page).locator('[data-testid="panel-section"][data-id^="offer:"]').filter({ hasText: '主播經紀合作協議' })
+      await expect.soft(swap, '[引擎] 4：換約的邀約寫「要換約請在正文裡說」').toContainText('要換約請在正文裡說')
+      await expect.soft(swap.getByRole('button', { name: '簽字', exact: true }), '[引擎] 4：換約的邀約沒有簽字按鈕').toHaveCount(0)
+      await closeDlg(page)
+      const t4s = await turn(r, 'T4s', '我簽下星橋的主播經紀合作協議，換成主播', cur.st.turn)
       cur = t4s
       aiCommands(r, t4s, 'T4s')
+      if (!cmdsOf(t4s.intent).some((x) => x.type === 'sign_contract')) r.flag('T4s 「我簽下主播合約」意圖解析沒有送 sign_contract（該記沒記）')
       expect.soft(t4s.s.contracts.some((x) => x.includes(':assistant_basic:ended(replaced):')), '[引擎] 4：助理約被取代（換約）').toBe(true)
       expect.soft(t4s.s.members[0]?.split(':')[1], '[引擎] 4：職位是主播').toBe('streamer')
       const streamerContract = t4s.s.members[0]?.split(':')[2] ?? ''
@@ -1135,8 +1130,12 @@ test.describe('M5 工作白箱（真 AI）', () => {
       sessionStorage.setItem('__wb5_world', '1')
       localStorage.setItem('lustincity.worlds', JSON.stringify(saved))
     }, PHASE2)
+    const signStreamer = JSON.stringify({ commands: [{ type: 'sign_contract', params: { offer: '主播經紀合作協議' } }] })
+    // 劇本跨讀檔接著走：P5 簽主播（打字），讀檔後 T6bx 不回答、T8 找顧明遠上 2307、T8z 睡一晚（真 AI 時讀檔後換真的）
     const none = JSON.stringify({ commands: [] })
-    await useScript(page, { intent: [none], narration: ['（正文）'], extraction: ['{}'] }, SEED, { fixtures: false })
+    const mv = JSON.stringify({ commands: [{ type: 'move', params: { to: 'fsic_2307', with: ['manager_gu'] } }] })
+    const sl = JSON.stringify({ commands: [{ type: 'sleep', params: {} }] })
+    await useScript(page, { intent: [signStreamer, none, mv, sl, none], narration: ['（正文）'], extraction: ['{}'] }, SEED, { fixtures: false })
     const shots: string[] = []
     const S = async (name: string) => {
       await shot(page, `m5wb-tail-${name}`)
@@ -1160,7 +1159,7 @@ test.describe('M5 工作白箱（真 AI）', () => {
       const c1 = await act(r, 'P3', '上班', b.st.turn)
       expect.soft(c1.s.pending.join(''), '[引擎] P：頂班的確認卡').toContain('頂班')
       const d = await answer(r, 'P4', '確認', c1.st.turn)
-      const e = await contractButton(r, 'P5', { prefix: 'offer:', has: '主播經紀合作協議' }, '簽字', d.st.turn)
+      const e = await turn(r, 'P5', '我簽下星橋的主播經紀合作協議', d.st.turn)
       expect.soft(e.s.members[0], '[引擎] P：簽下主播').toMatch(/^org_xingqiao:streamer:/)
       const f = await act(r, 'P6', '上班', e.st.turn)
       expect.soft(f.s.pending.join(''), '[引擎] P：飯局的確認卡').toContain('飯局')
