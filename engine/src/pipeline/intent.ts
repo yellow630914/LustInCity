@@ -77,7 +77,7 @@ export const STAGED_TITLE = '玩家這一輪已經用介面做的事'
 export function stagedSection(labels: readonly string[]): PromptSection | null {
   const list = labels.map((x) => x.trim()).filter(Boolean)
   if (!list.length) return null
-  return { id: 'staged', title: STAGED_TITLE, text: [...list.map((x) => `- ${x}`), '這些已經排好、會先執行；不要再為這些事產生指令。'].join('\n') }
+  return { id: 'staged', title: STAGED_TITLE, text: [...list.map((x) => `- ${x}`), '這些已經排好、會先執行；不要再為這些事產生指令。提示裡列的狀態（穿著、物品、地點等）是這些事執行之前的樣子，執行後會照它們改變（例：排好了換裝，就當作已經換好），不要為了配合舊狀態補送指令。'].join('\n') }
 }
 
 /** staged：玩家這一輪已經用介面做的事（介面指令的標籤，不含回答確認卡；ADR 0030） */

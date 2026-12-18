@@ -197,6 +197,7 @@ describe('排進下一輪的介面指令', () => {
     expect(started.payload.labels).toEqual(['記一筆：帶傘', '花硬幣'])
     const intent1 = fake.calls.filter((c) => c.task === 'intent').at(-1)!
     expect(intent1.user).toContain('- 記一筆：帶傘\n- 花硬幣\n這些已經排好、會先執行；不要再為這些事產生指令。')
+    expect(intent1.user).toContain('是這些事執行之前的樣子')
     await rejudgeTurn(s)
     const intent2 = fake.calls.filter((c) => c.task === 'intent').at(-1)!
     expect(intent2.user).toContain('- 記一筆：帶傘\n- 花硬幣')
