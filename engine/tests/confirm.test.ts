@@ -240,7 +240,8 @@ describe('M1-confirm：驗證與重播', () => {
       dependencies: ['test.energy'],
       validators: [{ id: 'big', appliesTo: ['modify_energy'], check: (_ctx, c) => (Number(c.params.delta) <= -25 ? { ok: false, severity: 'ask_player', reason: '一次掉這麼多精力要你同意' } : { ok: true }) }],
     }
-    const { session } = testSession({ intent: inSequence('{"commands":[{"type":"modify_energy","params":{"delta":-40},"ask":true}]}', NONE, '{"commands":[{"type":"modify_energy","params":{"delta":-40}}]}'), narration: NAR, extraction: '{}' }, [energyFixture, big])
+    // 回答確認卡的那一輪沒有打字：不做意圖解析（ADR 0043），所以只有兩個意圖解析的回應
+    const { session } = testSession({ intent: inSequence('{"commands":[{"type":"modify_energy","params":{"delta":-40},"ask":true}]}', '{"commands":[{"type":"modify_energy","params":{"delta":-40}}]}'), narration: NAR, extraction: '{}' }, [energyFixture, big])
     const r = await runTurn(session, '拚命？')
     expect(r.pending[0]).toMatchObject({ title: '精力變化', summary: '一次掉這麼多精力要你同意' })
     expect(fixture(session).energy).toBe(80)

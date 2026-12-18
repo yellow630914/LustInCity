@@ -161,7 +161,16 @@ describe('分層', () => {
   })
 
   it('框架的程式碼不出現特定世界觀的名詞（只檢查註解以外）', () => {
-    const WORDS = /四季國際|塞壬|夜蝶|滬海|魔都迷途|林夏|周以寧/
+    // 固定清單：世界、城市、場所、組織的專名（組織的簡稱也擋，例：「星橋」「棉花糖」；M5 審查建議-9）。
+    // 內建世界包的人物名字（含主角）另外從資料收，新加的人物不必記得來這裡登記（別名不收：常是「房東」「曼姐」這類一般稱呼）
+    const FIXED = ['四季國際', '塞壬', '夜蝶', '滬海', '魔都迷途', '林夏', '周以寧', '星橋', '棉花糖', '方若瑜', '邵芷安']
+    const named = Object.values(WORLDS)
+      .flatMap((w) => w.packs as { characters?: { name?: unknown }[]; start?: { protagonist?: { name?: unknown } } }[])
+      .flatMap((p) => [...(p.characters ?? []).map((c) => c.name), p.start?.protagonist?.name])
+      .filter((n): n is string => typeof n === 'string' && [...n.trim()].length >= 2)
+      .map((n) => n.trim())
+    expect(named).toEqual(expect.arrayContaining(['林夏', '方若瑜', '邵芷安']))
+    const WORDS = new RegExp([...new Set([...FIXED, ...named])].map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'))
     const bad: string[] = []
     for (const f of files) {
       const r = rel(f)

@@ -84,8 +84,9 @@ describe('P-2：萃取把時間推過行事曆的提醒：提醒的鉤子進下�
 })
 
 describe('P-14：訂閱與 tick 的判定結果進判定摘要與紀要（scheduleFixture 的範本寫 out.facts）', () => {
+  // 第一輪是介面指令、沒有打字：不做意圖解析（ADR 0043），意圖解析的回應從第二輪開始用
   const play = (intent: string, extraction: string) =>
-    testSession({ intent: inSequence(NONE, intent, NONE), narration: BODY, extraction: inSequence('{}', extraction, '{}') }, [energyFixture, scheduleFixture])
+    testSession({ intent: inSequence(intent, NONE), narration: BODY, extraction: inSequence('{}', extraction, '{}') }, [energyFixture, scheduleFixture])
 
   it('判定時：行程結束的缺席判定進這一輪的判定摘要與紀要', async () => {
     const { session: s } = play(j({ commands: [1, 2, 3].map(() => ({ type: 'wait', params: { minutes: 720 } })) }), '{}')

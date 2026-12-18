@@ -52,8 +52,8 @@ describe('wait 的 until：引擎換算要等多久（ADR 0037 補充 2）', () 
     expect(date(s)).toBe('9/10 08:00')
     expect(s.state.time - t0).toBe(8 * DAY + 60)
     expect(r.brief.facts).toContain('過了 8 天 1 小時（在家投履歷）')
-    // 記下來的只有分鐘數（validate 把 until 換算成 minutes）：重播與撤銷只看事件
-    expect(s.state.events.filter((e) => e.type === 'time_advanced').at(-1)!.payload).toEqual({ minutes: 8 * DAY + 60 })
+    // 記下來的只有分鐘數（validate 把 until 換算成 minutes）：重播與撤銷只看事件。wait 推進的標 wait（ADR 0043）
+    expect(s.state.events.filter((e) => e.type === 'time_advanced').at(-1)!.payload).toEqual({ minutes: 8 * DAY + 60, wait: true })
     eachBranchReplays(s)
   })
 

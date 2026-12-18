@@ -12,6 +12,7 @@
 //   狀態回到這一輪開始前。任何一輪都適用（玩家輸入、介面動作、地圖移動、安靜的一輪）；原本那一輪留在原分支。
 // 地點動作的按鈕（ADR 0013，pipeline/actions.ts 的 runAction）：intent: false，不做意圖解析，只判定按鈕的 L1 指令；
 //   turn_started 記下 intent: false，重新判定時照樣跳過。
+// 玩家沒有打字、只用介面送了指令（確認卡的「確認／拒絕」等；ADR 0043、M5-WB-02）：同樣不做意圖解析，turn_started 記下 intent: false。
 // 面板的按鈕（ADR 0030，pipeline/panels.ts 的 runStaged）：排進下一輪的介面指令帶 label；意圖解析的 prompt 多一段
 //   「玩家這一輪已經用介面做的事」（不再為這些事產生指令）；turn_started 記下 labels，重新判定時照樣帶。
 // 場景模式（ADR 0014）：判定摘要帶目前的模式（brief.sceneMode）；模式中的每一輪由 resolveCommands 跑模式的 turn。
@@ -64,7 +65,8 @@ export interface TurnOptions extends TurnCallbacks {
   commands?: CommandInput[]
   /**
    * false：不做意圖解析，只判定介面的指令（地點動作的按鈕，ADR 0013；用 runAction）。
-   * input 仍然是「玩家這一輪的行動」（給正文與萃取看，例：按鈕上的字）
+   * input 仍然是「玩家這一輪的行動」（給正文與萃取看，例：按鈕上的字）。
+   * 省略時：input 是空白、又有 commands（玩家沒打字，只按了確認卡之類的按鈕）也不做意圖解析（ADR 0043）
    */
   intent?: boolean
   /**
@@ -201,8 +203,9 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
   }))
   // 介面指令的標籤（ADR 0030）：有任何一個帶 label 時記進 turn_started（和 commands 同順序；沒有 label 的用指令的名稱），重新判定時照樣帶
   const labels = (opts.commands ?? []).some((c) => typeof c.label === 'string' && c.label.trim()) ? (opts.commands ?? []).map((c) => commandLabelOf(s, c)) : null
-  // 地點動作的按鈕：不做意圖解析（ADR 0013）；重新判定時照樣不做
-  const skip = opts.intent === false
+  // 不做意圖解析：地點動作與面板的按鈕（intent: false，ADR 0013、0030）；玩家沒有打字、只用介面送了指令時也不做
+  // （確認卡的按鈕，ADR 0043、M5-WB-02）——介面指令就是這一輪的全部行動，沒有話可以解析。記進 turn_started，重新判定時照樣不做
+  const skip = opts.intent === false || (!input && uiCommands.length > 0)
   // 上一輪萃取階段的判定（推進時間後的 tick、提醒的鉤子）：正文還不知道，這一輪的判定摘要帶入（ADR 0012、0018）
   const carry = carriedFrom(s)
   // 安靜的一輪只在不做意圖解析時有效（ADR 0038 §5）；記進 turn_started，重新判定時照樣帶

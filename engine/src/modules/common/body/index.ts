@@ -3,6 +3,9 @@
 // - 精力、壓力都是 0–100 的整數，精力不超過上限（上限 = 100 + 標籤的 staminaMax，夾在 0–100；衍生，不存）。
 // - 一次變多少、睡多久、標籤幾小時是故事上的判斷，寫在指令的參數說明（提示詞）；程式只擋看不懂的數字、把值夾在值域（ADR 0019、0021）。
 // - 事件的 payload 存「實際的變化量」（resolve 先夾好值），撤銷時反向才精確。
+// - 等待跨過整夜（ADR 0043、07 §2.2）：wait 推進的時間（time_advanced 標了 wait）把整個夜晚（起床時刻之前 sleep.nightHours 小時到起床時刻）
+//   包含在內時，算她每晚照常睡了 nightHours 小時（訂閱 body.night_sleep；每晚的恢復量照睡覺的公式，貢獻點照當下收集）。
+//   只包含一部分的夜晚不算（熬夜等到天亮、半夜才開始等），正文寫了睡覺由萃取 record_sleep 記。引擎判定，不能撤銷。
 // - 精力到 0 → exhausted（加精疲力盡標籤、事實與鉤子；不自動推進時間，決定 D5）；壓力到 100 → slump_started（壓力回到資料的值、
 //   加擺爛標籤到隔天起床時間；不取消行事曆，決定 D4）。兩者都是訂閱自己的事件，引擎判定，不能撤銷。
 // - 世界資料在 world.modules.body（檔位字、睡眠參數、狀態標籤範本），開局在 world.start.modules.body；缺的用 data.ts 的預設。
@@ -128,8 +131,11 @@ function recoveryContributions(ctx: ModuleContext, hours: number): { factor: num
   return { factor, delta }
 }
 
-/** 睡了這麼多分鐘，精力實際變多少（07 §2.2：時數 × 每小時 × 倍率 × 壓力懲罰 ＋ 加減，夾到 0–上限） */
-function sleepDelta(ctx: ModuleContext, minutes: number): number {
+/**
+ * 睡了這麼多分鐘，精力實際變多少（07 §2.2：時數 × 每小時 × 倍率 × 壓力懲罰 ＋ 加減，夾到 0–上限）。
+ * nights：同樣睡了幾晚（等待跨過的整夜，ADR 0043）：每晚的恢復量照一晚算（加減每晚都算）再乘晚數；中間沒有消耗，所以和逐晚夾值相同
+ */
+function sleepDelta(ctx: ModuleContext, minutes: number, nights = 1): number {
   const b = bodyOf(ctx)
   const data = dataOf(ctx.world)
   const hours = minutes / 60
@@ -138,11 +144,26 @@ function sleepDelta(ctx: ModuleContext, minutes: number): number {
   const adjust = b.statuses.reduce((a, t) => a + (t.recovery ?? 0), 0) + delta
   // 恢復量本身夾在 0 以上（07 §2.2）：負的加減只會讓睡覺恢復得少，不會越睡越累
   const gain = Math.max(0, Math.round(hours * data.sleep.perHour * factor * penalty + adjust))
-  const next = clampInt(b.stamina + gain, 0, staminaMaxOf(b.statuses))
+  const max = staminaMaxOf(b.statuses)
+  // 晚數很多時先夾到上限（不讓乘積溢位）
+  const next = clampInt(b.stamina + Math.min(gain * nights, max), 0, max)
   return next - b.stamina
 }
 
 const sleptText = (minutes: number, delta: number) => `睡了 ${formatDuration(minutes)}，精力 ${signed(delta)}`
+/** 等待跨過整夜的睡眠（ADR 0043）：一晚寫「夜裡照常睡了一覺」，多晚寫晚數；都含「睡了」（萃取說明靠它認出這一覺已經記過） */
+const nightsText = (nights: number, perNight: number, delta: number) =>
+  nights === 1 ? `夜裡照常睡了一覺（${formatDuration(perNight)}），精力 ${signed(delta)}` : `每晚照常睡覺：睡了 ${nights} 晚（每晚 ${formatDuration(perNight)}），精力 ${signed(delta)}`
+
+/**
+ * 等待 [from, to] 完整包含幾個夜晚（ADR 0043）：夜晚是起床時刻之前 nightHours 小時到起床時刻（含兩端）。
+ * 第一個整夜都在等待裡的起床時刻是 from + 一晚之後（含）第一次到起床時刻；之後每天一個
+ */
+function nightsWithin(data: BodyData, from: GameTime, to: GameTime): number {
+  const night = Math.round(data.sleep.nightHours * 60)
+  const first = nextClock(from + night - 1, data.sleep.wakeMinute)
+  return first > to ? 0 : Math.floor((to - first) / MINUTES_PER_DAY) + 1
+}
 
 /** 睡醒：拿掉精疲力盡標籤 */
 function wakeUp(ctx: ModuleContext) {
@@ -177,13 +198,17 @@ const events: Record<string, EventDef> = {
     icon: 'heart',
     undo: (ctx, e) => void ctx.emit('stress_changed', { delta: -deltaOf(e) }),
   },
-  // { minutes, delta, recorded? }：睡覺（引擎判定的不能撤銷；萃取記錄的可以）
+  // { minutes, delta, recorded?, nights?, perNight? }：睡覺（引擎判定的不能撤銷；萃取記錄的可以）。
+  // nights：等待跨過整夜的睡眠（ADR 0043；minutes = nights × perNight）：引擎判定，不能撤銷（判錯時重新判定或回到這一輪之前）
   slept: {
     reduce(state, e) {
       const b = slice(state)
       b.stamina = clampInt(b.stamina + deltaOf(e), 0, staminaMaxOf(b.statuses))
     },
-    summary: (e) => sleptText(num(e.payload.minutes) ?? 0, deltaOf(e)),
+    summary: (e) => {
+      const nights = num(e.payload.nights)
+      return nights ? nightsText(nights, num(e.payload.perNight) ?? 0, deltaOf(e)) : sleptText(num(e.payload.minutes) ?? 0, deltaOf(e))
+    },
     icon: 'bed',
     canUndo: (_ctx, e) => e.payload.recorded === true,
     undo: (ctx, e) => void ctx.emit('stamina_changed', { delta: -deltaOf(e) }),
@@ -500,10 +525,13 @@ function stateText(ctx: ModuleContext, withIds: boolean): string {
   return lines.join('\n')
 }
 
+// 睡覺的重記（M5 白箱 T8z）：意圖解析已經 sleep、判定摘要寫了「睡了 N 小時」，萃取又送 record_sleep，本輪變化多一列「精力 +0」。
+// 限制寫在提示詞（ADR 0019）：判定過的睡眠不再記
 const EXTRACTION_TEXT =
   '主角明顯變累或恢復精神時用 modify_stamina；緊張、被騷擾、帳單逾期、放鬆時用 modify_stress（幅度照參數說明）。' +
   '正文寫到身體的新狀況（宿醉、扭到腳、感冒）用 add_status_tag，名稱短、寫期限與一句描述；好了用 remove_status_tag。' +
-  '主角第一次做某類事時用 record_experience（同一類事用同一個 key）。正文寫她睡了一覺時用 record_sleep（寫 hours）。'
+  '主角第一次做某類事時用 record_experience（同一類事用同一個 key）。正文寫她睡了一覺時用 record_sleep（寫 hours）；' +
+  '判定摘要已經有「睡了 N 小時」「睡了一覺」「睡了 N 晚」時，這一覺遊戲已經記過了，不要再送 record_sleep，也不要為這一覺另外用 modify_stamina 補記恢復的精力。'
 
 // ---- 介面 ----
 
@@ -540,6 +568,25 @@ export const bodyModule: GameModule<BodyState> = {
     },
   ],
   subscribe: [
+    {
+      // 等待跨過整夜：每晚照常睡覺（ADR 0043、07 §2.2）。只看 wait 推進的時間（core.time 標 wait）；
+      // 睡覺、移動、上班、萃取照正文記的時間不標，不會重複算
+      id: 'body.night_sleep',
+      events: ['time_advanced'],
+      run(ctx, e, out) {
+        if (e.payload.wait !== true) return
+        const minutes = num(e.payload.minutes)
+        if (minutes === undefined || minutes <= 0) return
+        const data = dataOf(ctx.world)
+        const nights = nightsWithin(data, e.at, e.at + minutes)
+        if (!nights) return
+        const perNight = Math.round(data.sleep.nightHours * 60)
+        const delta = sleepDelta(ctx, perNight, nights)
+        ctx.emit('slept', { minutes: perNight * nights, delta, nights, perNight })
+        wakeUp(ctx)
+        out.facts.push(nightsText(nights, perNight, delta))
+      },
+    },
     {
       id: 'body.exhausted',
       events: ['stamina_changed', 'slept'],

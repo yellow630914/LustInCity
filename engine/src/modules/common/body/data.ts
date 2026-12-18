@@ -77,8 +77,12 @@ export interface StatusTemplate {
 
 export interface BodyData {
   bands: { stamina: Band[]; stress: Band[] }
-  /** wakeMinute：wake 換算成一天裡的分鐘（讀進來時算好） */
-  sleep: { perHour: number; wake: string; wakeMinute: number; stressPenaltyAt: number; stressPenalty: number }
+  /**
+   * wakeMinute：wake 換算成一天裡的分鐘（讀進來時算好）。
+   * nightHours：一晚照常睡幾小時（0 < x ≤ 24，預設 8）：夜晚是起床時刻之前 nightHours 小時到起床時刻；
+   * 等待（wait）把整個夜晚包含在內時算她照常睡了這幾小時（07 §2.2、ADR 0043）
+   */
+  sleep: { perHour: number; wake: string; wakeMinute: number; nightHours: number; stressPenaltyAt: number; stressPenalty: number }
   slump: { resetTo: number; tag: string; blocks: string[] }
   exhausted: { tag: string }
   /** 標籤沒給期限、範本也沒有時，幾小時後自己好 */
@@ -119,6 +123,9 @@ const DEFAULT_BANDS = {
   ],
 }
 const DEFAULT_WAKE = '07:00'
+/** 一晚照常睡幾小時（07 §2.2「8 小時 ≈ 80」） */
+const DEFAULT_NIGHT_HOURS = 8
+const nightHoursOk = (n: number | undefined): n is number => n !== undefined && n > 0 && n <= 24
 export const DEFAULT_START = { stamina: 80, stress: 20 }
 
 // ---- 小工具 ----
@@ -227,6 +234,7 @@ export function parseBodyData(raw: unknown): BodyData {
   const wakeText = text(sleep.wake, 20)
   const wakeParsed = wakeText ? parseClock(wakeText) : undefined
   const perHour = num(sleep.perHour)
+  const nightHours = num(sleep.nightHours)
   const penaltyAt = num(sleep.stressPenaltyAt)
   const penalty = num(sleep.stressPenalty)
   const resetTo = num(slump.resetTo)
@@ -243,6 +251,7 @@ export function parseBodyData(raw: unknown): BodyData {
       perHour: perHour !== undefined && perHour >= 0 ? perHour : 10,
       wake: wakeParsed !== undefined ? wakeText! : DEFAULT_WAKE,
       wakeMinute: wakeParsed ?? parseClock(DEFAULT_WAKE)!,
+      nightHours: nightHoursOk(nightHours) ? nightHours : DEFAULT_NIGHT_HOURS,
       stressPenaltyAt: penaltyAt !== undefined ? clampInt(penaltyAt, 0, 100) : 70,
       stressPenalty: penalty !== undefined && penalty >= 0 ? penalty : 0.7,
     },
@@ -398,6 +407,7 @@ export function bodyDataProblems(world: World): string[] {
     const sleep = obj(o.sleep)
     if (o.sleep !== undefined && !sleep) out.push('睡眠的設定（sleep）不是物件')
     if (sleep?.wake !== undefined && parseClock(sleep.wake) === undefined) out.push('睡眠的起床時間（wake）看不懂')
+    if (sleep?.nightHours !== undefined && !nightHoursOk(num(sleep.nightHours))) out.push('一晚睡幾小時（nightHours）要是 0 到 24 之間的數字')
     if (o.statusTemplates !== undefined && !Array.isArray(o.statusTemplates)) out.push('狀態標籤的範本（statusTemplates）不是清單')
     if (Array.isArray(o.statusTemplates))
       o.statusTemplates.forEach((x, i) => {

@@ -7,6 +7,9 @@
 //   程式只擋結構上的問題：分鐘數看不懂或不是正的、推進後超出遊戲能記錄的時間（GAME_TIME_MAX）。
 // - 玩家說「等到某天某時」：wait 寫 until（日子＋時刻），由引擎換算要等多久，AI 不自己算天數（ADR 0037 補充 2）。
 //   結構檢查：看得懂、不早於現在（時間不倒退）、不超出 GAME_TIME_MAX。合不合理不檢查。
+// - wait 推進的時間在 time_advanced 的 payload 標 wait: true（ADR 0043）：這段時間主角照常過日子，沒有在做有自己結算的事
+//   （睡覺、移動、上班各自推進時間，不標）。別的模組要依這段時間結算作息時聽 time_advanced、只看標了 wait 的
+//   （例：body 算跨過整夜的睡眠）。萃取的 advance_time 是照正文記錄，不標。
 
 import type { GameModule, ModuleContext } from '../../kernel'
 import { calendarDate, dayNumberOf, dayStart, echo, formatDuration, formatWorldTime, isGameTime, MINUTES_PER_DAY, parseClock, parseDateTime, parseDayRef, splitDateTime } from '../../kernel'
@@ -106,6 +109,7 @@ export const timeModule: GameModule = {
   tier: 'core',
   chapter: '01 章 §4.2',
   events: {
+    // { minutes, wait? }：wait 是 wait 指令推進的（ADR 0043）
     time_advanced: {
       reduce(state, e) {
         const m = Number(e.payload.minutes ?? 0)
@@ -143,7 +147,7 @@ export const timeModule: GameModule = {
       },
       resolve(ctx, cmd, out) {
         const m = Math.round(Number(cmd.params.minutes))
-        ctx.emit('time_advanced', { minutes: m })
+        ctx.emit('time_advanced', { minutes: m, wait: true })
         const act = String(cmd.params.activity ?? '').trim()
         // 和萃取推進時間的寫法一致（「1 天 1 小時」，P-10 i）
         out.facts.push(`過了 ${formatDuration(m)}${act ? `（${act}）` : ''}`)

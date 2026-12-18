@@ -236,7 +236,7 @@ record_written { record }
 
 | 給介面的入口 | 檔案 | 說明 | ADR |
 |---|---|---|---|
-| `runTurn(s, input, { commands })` | `pipeline/turn.ts` | `commands`：介面直接送的指令（回答確認請求；之後的地點按鈕），先於意圖解析的指令判定。判定完之後，之前輪次沒有回答的確認請求作廢 | 0002、0008 |
+| `runTurn(s, input, { commands })` | `pipeline/turn.ts` | `commands`：介面直接送的指令（回答確認請求；之後的地點按鈕），先於意圖解析的指令判定。`input` 是空白時不做意圖解析（ADR 0043）。判定完之後，之前輪次沒有回答的確認請求作廢 | 0002、0008、0043 |
 | `answerCommand(id, 'confirm' \| 'decline')` | `pipeline/changes.ts` | 回答 `state.pending` 裡的確認請求（只有這一輪的；玩家也可以直接打字回答） | 0002、0008 |
 | `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undone }`；`text` 是完整的句子，介面照樣顯示 | 0003、0007、0008 |
 | `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷（最新一輪、AI 提出的變化） | 0003 |
@@ -886,3 +886,17 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 - 不變式：INV-59（安靜的一輪；地點動作也適用）、INV-67（穩定雜湊；M5-core 做了 `stableUnit` 本身，組織文化與工資的落點由 `organization`、`occupation` 實作）。
 - 測試：`tests/M5-core.test.ts`（驗收：`stableUnit` 的範圍、固定、分布、匯出；安靜的地點動作的四種情況與重播；測試模組的名稱）。
+
+## 28. M5 白箱的核心修正：確認卡不做意圖解析、等待跨夜的睡眠（ADR 0043）
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| 沒打字、只有介面指令的一輪不做意圖解析 | `pipeline/turn.ts`（`playTurn`） | `skip = opts.intent === false \|\| (!input && uiCommands.length > 0)`：輸入去頭尾空白後是空的、又有介面指令（確認卡的 `answer`、任何 `runTurn(s, '', { commands })`）時，和地點按鈕一樣跳過，`turn_started` 記 `intent: false`、`intent_parsed` 記 `skipped: true`，重新判定照樣不做。有打字照常解析；沒有介面指令的空輸入（開局、直接按送出）照常解析，由 I3 管（INV-71） |
+| 意圖解析 I3 的最後一句 | `prompts/defaults.ts`、`prompts/promptset.ts` | 「玩家這一輪沒有輸入時，不推測玩家想做什麼，commands 給空陣列」；舊的 I3 進 `OLD_RULE_TEXTS` |
+| `time_advanced` 的 `wait` | `modules/core/time.ts` | `wait` 推進的時間標 `{ minutes, wait: true }`：這段時間主角照常過日子。睡覺、移動、上班、穿衣、萃取的 `advance_time`、環境補的 5 分鐘都不標。要依「照常過日子的時間」結算作息的模組訂閱 `time_advanced`、只看標了 `wait` 的（INV-72） |
+| 等待跨夜的睡眠 | `modules/common/body`（訂閱 `body.night_sleep`、`nightsWithin`、`sleepDelta(…, nights)`；資料 `sleep.nightHours`，預設 8） | 等待完整包含的夜晚（起床時刻之前 `nightHours` 小時到起床時刻）每晚照常睡一覺：一個 `slept { minutes, delta, nights, perNight }`、事實「夜裡照常睡了一覺（8 小時），精力 +X」或「每晚照常睡覺：睡了 N 晚（每晚 8 小時），精力 +X」；恢復量照睡覺的公式（貢獻點照當下收集），加減每晚都算；拿掉精疲力盡；引擎判定，不能撤銷（07 §2.2） |
+| 意圖解析 I4 的後半 | `prompts/defaults.ts`、`prompts/promptset.ts` | 跨夜的睡眠由遊戲算（不另送睡覺）；等待不包含上班，玩家說照常上班時只等到下一次上班開始；上一版 I4 進 `OLD_RULE_TEXTS` |
+| body 的萃取說明 | `modules/common/body/index.ts`（`EXTRACTION_TEXT`） | 判定摘要已經有「睡了 N 小時」「睡了一覺」「睡了 N 晚」時不再送 `record_sleep`、不補記恢復的精力 |
+| 世界觀名詞的分層檢查 | `tests/layers.test.ts` | 固定清單加「星橋」「棉花糖」「方若瑜」「邵芷安」；另外從 `WORLDS` 的內建世界包收人物與主角的名字（兩字以上，不收別名） |
+
+- 測試：`tests/M5-wb-core.test.ts`（M5-WB-02 的六種情況、I3／I4 的升級、跨夜睡眠的邊界：剛好包含、只包含一部分、`nightHours`、加減每晚都算、睡覺與萃取的時間不算、魔都迷途的 46 天）；介面 `ui/tests/e2e/wb-m5-bugs.spec.ts` 的 M5-WB-02 已是回歸測試。

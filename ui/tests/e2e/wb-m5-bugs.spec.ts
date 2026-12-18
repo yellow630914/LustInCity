@@ -1,7 +1,7 @@
 // M5 白箱找到的 bug 的重現（假 AI，不花錢）。修好之前標 test.fail（預期失敗）；修好後這個測試會「意外通過」而變紅，
 // 那時拿掉 test.fail 轉成一般的回歸測試。
-// M5-WB-01：dev/bugs/2026-12-18-M5-WB-01.md
-// M5-WB-02：dev/bugs/2026-12-18-M5-WB-02.md
+// M5-WB-01：dev/bugs/2026-12-18-M5-WB-01.md（已修，回歸測試）
+// M5-WB-02：dev/bugs/2026-12-18-M5-WB-02.md（已修，ADR 0043；回歸測試）
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -37,8 +37,8 @@ const done = async (page: Page) => {
   await expect(page.getByText(/這一輪失敗|已停止，這一輪沒有寫入/)).toHaveCount(0)
 }
 
-test('M5-WB-01 租下 2307 之後，經濟分頁的固定支出名稱露出地點 id（fsic_2307）', async ({ page }) => {
-  test.fail(true, 'M5-WB-01 未修：contract 的 rentName 用 subject（地點 id）組名稱')
+// 已修（4aa8dfe M5 修正批：月租名稱用地點名稱）。回歸測試
+test('M5-WB-01 租下 2307 之後，經濟分頁的固定支出名稱不露出地點 id（fsic_2307）', async ({ page }) => {
   const proj = test.info().project.name
   await page.addInitScript((saved) => {
     if (sessionStorage.getItem('__wb5_world')) return
@@ -75,8 +75,8 @@ test('M5-WB-01 租下 2307 之後，經濟分頁的固定支出名稱露出地�
 
 // 確認卡用按鈕回答（沒有打字）：和面板按鈕一樣是玩家的明確操作，不該再做意圖解析。
 // 真 AI 白箱裡，空輸入的意圖解析兩次自己加了 work_shift（「玩家選擇開始上班」），替主角多上了一小時的班。
+// 已修（ADR 0043）：runTurn 對「沒打字、只有介面指令」不做意圖解析。回歸測試
 test('M5-WB-02 用確認卡的按鈕回答（沒打字）時不做意圖解析', async ({ page }) => {
-  test.fail(true, 'M5-WB-02 未修：answer 的那一輪照常呼叫意圖解析（空輸入）')
   const WAIT = '{"commands":[{"type":"wait","params":{"minutes":700}}]}'
   const ASK = '{"commands":[{"type":"sign_contract","params":{"offer":"助理勞務協議"},"ask":true}]}'
   // 第三個回應：空輸入的意圖解析若被呼叫，模擬真 AI 的行為自己加一個上班

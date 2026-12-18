@@ -55,7 +55,8 @@ test('M5 工作：應徵、邀約、簽字、上班（安靜）、設定「上�
   const d = dlg(page)
   await expect(d).toContainText('助理勞務協議')
   await expect(d).toContainText('第 1.1 條')
-  await expect(d.getByRole('button', { name: '細讀' }).first()).toBeVisible()
+  // 助理約沒有隱藏條款：沒有摺疊的附件就沒有「細讀」（INV-63，M5 修正批）
+  await expect(d.getByRole('button', { name: '細讀' })).toHaveCount(0)
   await expect(d.getByRole('button', { name: '拒絕' }).first()).toBeVisible()
   await expect(d).toContainText('老小區合租房租約')
   await expect(d).toContainText('生效中')
@@ -122,7 +123,8 @@ test('M5 工作：應徵、邀約、簽字、上班（安靜）、設定「上�
 
 test('M5 確認卡：猶豫時簽約出確認卡；拒絕、沒回答（下一輪作廢）、都不簽', async ({ page }) => {
   const proj = test.info().project.name
-  await useScript(page, { intent: [WAIT, ASK, NONE, ASK, NONE], narration: ['（正文）'], extraction: ['{}'] }, undefined, { fixtures: false })
+  // 按確認卡的「拒絕」（沒打字）那一輪不做意圖解析（ADR 0043），不佔劇本的回應
+  await useScript(page, { intent: [WAIT, ASK, ASK, NONE], narration: ['（正文）'], extraction: ['{}'] }, undefined, { fixtures: false })
   await startGame(page)
   await sendTurn(page, '等到晚上')
   await goStudio(page)
