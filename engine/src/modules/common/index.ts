@@ -4,10 +4,14 @@
 import type { GameModule } from '../../kernel'
 import { accessModule } from './access'
 import { bodyModule } from './body'
+import { contractModule } from './contract'
 import { economyModule } from './economy'
 import { encountersModule } from './encounters'
 import { hoursModule } from './hours'
+import { housingModule } from './housing'
 import { inventoryModule } from './inventory'
+import { occupationModule } from './occupation'
+import { organizationModule } from './organization'
 import { relationsModule } from './relations'
 import { wardrobeModule } from './wardrobe'
 
@@ -20,4 +24,8 @@ export const COMMON_MODULES: Record<string, GameModule> = {
   access: accessModule,
   hours: hoursModule,
   encounters: encountersModule,
+  occupation: occupationModule,
+  contract: contractModule,
+  organization: organizationModule,
+  housing: housingModule,
 }

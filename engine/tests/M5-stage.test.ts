@@ -1,17 +1,17 @@
 // M5 舞台的整合測試（dev/work/M5-wiring.md；附錄 C 階段 6；M5-overview §11）：魔都迷途的世界包與 lustincity.modules（登錄後的十二個題材模組）、假 AI。
-// 工單完成前會失敗（模組還沒登錄、資料還沒寫）；型別上用 any 存取，讓 typecheck 照樣通過。
+// （已由 M5-wiring 登錄，從 pending 移入主套件。）
 
 import { describe, expect, it } from 'vitest'
-import { MINUTES_PER_DAY } from '../../src/kernel'
-import { mapView, runTravel } from '../../src/pipeline/map'
-import { availableActions, runAction } from '../../src/pipeline/actions'
-import { answerCommand } from '../../src/pipeline/changes'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import { lustincity } from '../../src/worlds/lustincity'
-import type { World } from '../../src/world/types'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import { MINUTES_PER_DAY } from '../src/kernel'
+import { mapView, runTravel } from '../src/pipeline/map'
+import { availableActions, runAction } from '../src/pipeline/actions'
+import { answerCommand } from '../src/pipeline/changes'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import { lustincity } from '../src/worlds/lustincity'
+import type { World } from '../src/world/types'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const at = (h: number, m = 0) => h * 60 + m
