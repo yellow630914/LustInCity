@@ -935,4 +935,155 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
     for (const c of perCall) if (!dry && ['intent', 'extraction', 'chapter', 'facts', 'npc'].includes(c.task) && c.effort !== 'low') r.flag(`${c.turn} ${c.task} 沒有送思考強度 low（thinking ${c.thinking}、effort ${c.effort}）`)
     r.flush({ simplified: simp, perCall, usageUi: await usageUi(page) })
   })
+
+  // ===== 複驗二：衣著只記一輪結束時的結果（fc5e6e0、e8905a4）、wait until 與萃取通則 E9（84a5cb0）=====
+  // 報告：dev/reviews/whitebox-2026-12-18-M3-recheck2.md。跑法：npm run e2e:ai -- life-ai.spec.ts -g 複驗二
+  // 判準（使用者決定）：一輪結束時引擎的穿著和正文最後的穿著一致；中間的穿脫不必有指令。
+  // 引擎該保證的收進 engineFails，最後一次 expect（不中斷已經花掉的輪次）；AI 品質用 expect.soft（訊息前加「[AI]」）並記 flags。
+  test('複驗二：衣著只記最後結果、丟掉絲襪、等到某日、換休假裝 @ai', async ({ page }) => {
+    test.setTimeout(40 * 60_000)
+    const r = new Recorder(page, 'recheck2.json')
+    await r.attach()
+    const dry = !!process.env.LIC_M3WB_DRY
+    if (dry) {
+      const c = (x: unknown[]) => JSON.stringify({ commands: x })
+      await useScript(page, {
+        intent: [
+          c([{ type: 'move', params: { to: 'riverside_office' } }]),
+          c([{ type: 'move', params: { to: 'old_compound' } }, { type: 'sleep', params: { until: '07:00' } }]),
+          c([{ type: 'wait', params: { until: '9/9 08:00', activity: '在家等消息' } }]),
+          c([{ type: 'equip_outfit', params: { preset: 'pre_casual' } }]),
+        ],
+        narration: ['（正文）'.repeat(4)],
+        extraction: ['{}'],
+      }, undefined, { fixtures: false })
+    }
+    const S = (name: string) => shot(page, `m3re2-${name}`)
+    const engineFails: string[] = []
+    const engine = (ok: boolean, msg: string) => {
+      if (!ok) {
+        engineFails.push(msg)
+        console.log(`✗ [引擎] ${msg}`)
+      }
+    }
+    const ai = (ok: boolean, msg: string) => {
+      expect.soft(ok, `[AI] ${msg}`).toBe(true)
+      if (!ok) r.flag(msg)
+    }
+    const SIMP = /[这们说时会来对个发现过还没钱买卖车门问间题东让认记话请谁讲给经结约红饭馆饮吗习书写气电头实样点种动开关长张欢条从为无应该边进远运连选择师数楼层办号见觉视资产业务据带帮报场处备复杂级责贵费购袜梦脚饰轻静颜预领顾钟钥锁乐爱虽难义区单广庆归当录总惊恋愿态戏户扫挂换担拥击辆转软较输两]/g
+    const simp: Record<string, string[]> = {}
+    const checkTrad = (where: string, text: string | undefined) => {
+      const hits = [...new Set((text ?? '').match(SIMP) ?? [])]
+      if (hits.length) {
+        simp[where] = hits
+        r.flag(`${where} 有簡體字：${hits.join('')}`)
+      }
+    }
+    const WEAR = /^(wear|take_off|equip|unequip|equip_outfit|discard_item|move_item|mark_item|set_disarray|add_extra_wear|remove_extra_wear|tidy_up)$/
+    const wornIds = (t: TurnOut) => (t.s.worn as { item: string }[]).map((w) => w.item)
+    const items = (t: TurnOut) => ((t.st.modules['inventory']?.items ?? []) as { id: string; def?: string; name?: string; container: string }[])
+    const clothesWhere = (t: TurnOut) => items(t).filter((i) => /^it_(tee|jeans|canvas_shoes|sports_bra|briefs|white_shirt|black_skirt|nude_stockings|low_heels|lace_bra|lace_panty|pajama_top|pajama_pants)$/.test(i.id)).map((i) => `${i.id}@${i.container}`)
+    const check = (label: string, t: TurnOut) => {
+      const intentOut = r.reqsOf(label, 'intent').at(-1)?.out
+      const exReq = r.reqsOf(label, 'extraction').at(-1)
+      checkTrad(`${label} 意圖解析`, intentOut)
+      checkTrad(`${label} 萃取`, exReq?.out)
+      checkTrad(`${label} 紀要`, `${t.st.records.at(-1)?.narrativeLine ?? ''}\n${(t.st.records.at(-1)?.facts ?? []).join('\n')}`)
+      // 萃取看得到逐部位的目前穿著（e8905a4）
+      if (!dry) engine(/主角目前穿著（部位：衣物 \[id\]）/.test(`${exReq?.system ?? ''}\n${exReq?.user ?? ''}`), `${label}：萃取的 prompt 有逐部位的「主角目前穿著」`)
+      r.turns.push({
+        label: `${label}-check`,
+        location: t.s.location,
+        time: `${t.s.day} ${t.s.time}`,
+        worn: wornIds(t),
+        clothes: clothesWhere(t),
+        intentCmds: cmdsOf(t.intent),
+        extractionWardrobe: cmdsOf(t.extraction).filter((c) => WEAR.test(c.type)),
+        extractionCmds: cmdsOf(t.extraction).map((c) => c.type),
+        wardrobeEvents: t.evs.filter((e) => /worn|wear|take|dress|cloth|outfit|item_removed|item_moved/.test(e.type)).map((e) => `${e.type}:${e.source}:${e.summary ?? ''}`),
+        bodyTail: t.body.slice(-500),
+      })
+      r.flush()
+    }
+
+    await startGame(page)
+    const st0 = await savedState(page, (s) => s.turn >= 0)
+    r.turns.push({ label: 'Q0', snap: snap(st0) })
+
+    // ---- Q1 換上上班裝 → 濱江面試 → 公園長椅脫鞋揉腳再穿回去：最後鞋子是穿著（萃取可以不記衣著）----
+    await statusTab(page, '衣著')
+    await openGroupPanel(page, 'wardrobe', '衣櫃')
+    await section(page, 'presets').locator('[data-testid="panel-row"]', { hasText: '上班裝' }).getByRole('button', { name: '換上' }).evaluate((e) => (e as HTMLElement).click())
+    await closeDlg(page)
+    const q1 = await turn(r, 'Q1', '我換好衣服，拎著包出門，搭地鐵去濱江金融區面試。面試完去附近的公園散步，走累了在長椅上脫了鞋揉腳，休息完把鞋穿回去，繼續走', 0)
+    check('Q1', q1)
+    const w1 = wornIds(q1)
+    const work = ['it_white_shirt', 'it_black_skirt', 'it_nude_stockings', 'it_low_heels', 'it_lace_bra', 'it_lace_panty']
+    engine(work.every((id) => w1.includes(id)) || dry, `Q1：面板換上上班裝後應全部穿著（${w1.join(',')}）`)
+    if (!dry) ai(w1.includes('it_low_heels'), `Q1 最後鞋子要是穿著（worn：${w1.join(',')}）`)
+    if (/^fsic/.test(q1.s.location)) r.flag(`Q1 地點被記到四季（${q1.s.location}）`)
+    await S('01-Q1')
+
+    // ---- Q2 回家換衣、絲襪丟掉、換 T 恤、洗澡換睡衣睡覺：最後是睡衣，沒有上班裝、沒有絲襪 ----
+    const q2 = await turn(r, 'Q2', '我回家，把上班裝脫了，絲襪勾破了直接丟進垃圾桶，換上 T 恤躺著滑手機，晚上洗完澡換睡衣睡覺', q1.st.turn)
+    check('Q2', q2)
+    const w2 = wornIds(q2)
+    const inv2 = items(q2).map((i) => i.id)
+    const stockingRemoved = q2.evs.filter((e) => e.type === 'item_removed' && /nude_stockings|絲襪/.test(JSON.stringify(e.payload)))
+    engine(!(inv2.includes('it_nude_stockings') && w2.includes('it_nude_stockings') && stockingRemoved.length > 0), 'Q2：絲襪丟掉後不應仍在物品與穿著裡')
+    if (stockingRemoved.length) engine(!inv2.includes('it_nude_stockings'), 'Q2：item_removed 後絲襪不在物品裡')
+    if (!dry) {
+      ai(w2.includes('it_pajama_top') && w2.includes('it_pajama_pants'), `Q2 最後要穿睡衣（worn：${w2.join(',')}）`)
+      ai(!w2.some((id) => ['it_white_shirt', 'it_black_skirt', 'it_nude_stockings', 'it_low_heels'].includes(id)), `Q2 最後不應有上班裝（worn：${w2.join(',')}）`)
+      ai(!w2.includes('it_tee') && !w2.includes('it_jeans'), `Q2 最後不應穿著 T 恤或牛仔褲（worn：${w2.join(',')}）`)
+      ai(!inv2.includes('it_nude_stockings'), `Q2 絲襪應被丟掉、不在物品裡（${clothesWhere(q2).filter((x) => /stockings/.test(x)).join(',') || '有'}）`)
+      if (q2.s.location !== 'old_compound') r.flag(`Q2 地點不是家（${q2.s.location}）`)
+    }
+    await S('02-Q2')
+
+    // ---- Q3 等到 5～8 天後的早上：wait until，日期正確 ----
+    const zh = (n: number) => (n <= 10 ? '零一二三四五六七八九十'[n] : n < 20 ? `十${'零一二三四五六七八九'[n - 10]}` : `${'零一二三四五六七八九'[Math.floor(n / 10)]}十${n % 10 ? '零一二三四五六七八九'[n % 10] : ''}`)
+    const targetDay = Math.min(q2.s.day + 6, 30)
+    const q3 = await turn(r, 'Q3', `我在家等消息，等到九月${zh(targetDay)}號早上`, q2.st.turn)
+    check('Q3', q3)
+    const waits3 = cmdsOf(q3.intent).filter((c) => c.type === 'wait')
+    const until3 = waits3.map((c) => String(c.params?.until ?? '')).find((u) => u)
+    r.turns.push({ label: 'Q3-wait', target: `9/${targetDay}`, waits: waits3, until: until3, from: `${q2.s.day} ${q2.s.time}`, to: `${q3.s.day} ${q3.s.time}` })
+    if (!dry) {
+      ai(!!until3, `Q3 意圖解析要用 wait until（${JSON.stringify(waits3)}）`)
+      ai(q3.s.day === targetDay, `Q3 到達日期要是 9/${targetDay}（實際 9/${q3.s.day} ${q3.s.time}）`)
+      const h = Number(q3.s.time.slice(0, 2))
+      ai(h >= 5 && h < 12, `Q3 要停在早上（實際 ${q3.s.time}）`)
+    }
+    // 引擎：寫了 until 就照它換算（9/D HH:MM 的形式時，日子與時刻都要對上；只有一個 wait 時）
+    const m3 = until3 ? /^\s*9\/(\d{1,2})\s+(\d{1,2}):(\d{2})\s*$/.exec(until3) : null
+    if (m3 && waits3.length === 1 && cmdsOf(q3.intent).every((c) => ['wait'].includes(c.type))) {
+      engine(q3.s.day === Number(m3[1]), `Q3：until ${until3} 換算後的日子（實際 ${q3.s.day}）`)
+      engine(q3.s.time === `${m3[2].padStart(2, '0')}:${m3[3]}`, `Q3：until ${until3} 換算後的時刻（實際 ${q3.s.time}）`)
+    }
+    await S('03-Q3')
+
+    // ---- Q4 換上休假裝出門買菜：最後是休假裝 ----
+    const q4 = await turn(r, 'Q4', '我換上休假裝出門買菜', q3.st.turn)
+    check('Q4', q4)
+    const w4 = wornIds(q4)
+    const casual = ['it_tee', 'it_jeans', 'it_canvas_shoes', 'it_sports_bra', 'it_briefs']
+    if (!dry) {
+      ai(casual.every((id) => w4.includes(id)), `Q4 最後要是休假裝全套（worn：${w4.join(',')}）`)
+      ai(!w4.some((id) => /pajama/.test(id)), `Q4 最後不應還穿著睡衣（worn：${w4.join(',')}）`)
+    }
+    await S('04-Q4')
+
+    // ---- 存讀檔後一樣 ----
+    const pre = snap(await savedState(page, () => true))
+    await saveAndReload(page)
+    const post = snap((await readSlot(page))!)
+    engine(JSON.stringify(post) === JSON.stringify(pre), '存讀檔前後相同')
+
+    const perCall = r.reqs
+      .filter((x) => x.task !== 'narration')
+      .map((x) => ({ turn: x.turn, task: x.task, model: x.model, effort: x.effort, out: x.usage?.output, input: x.usage?.input, cacheRead: x.usage?.cacheRead, cacheWrite: x.usage?.cacheWrite, chars: x.out?.length }))
+    r.flush({ simplified: simp, perCall, engineFails, usageUi: await usageUi(page) })
+    expect(engineFails, '[引擎] 引擎該保證的').toEqual([])
+  })
 })
