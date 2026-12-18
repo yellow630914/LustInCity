@@ -5,14 +5,14 @@
 // - 一個地點開不開 = 它自己與每一層上層（core.space.ancestors）有 open 的都包含這個時間的時段。
 // - 規則 hours.move（合理性，只擋介面與意圖解析的移動）：用到達時間（現在 + core.space.route 的分鐘）判斷；
 //   萃取記錄的到達不擋（正文寫了就照記，INV-54）。沒有狀態、不發事件。
-// - 給 AI：現在時段的氛圍（這裡與上層）、這一層開著與關著的單位。
+// - 給 AI：現在時段的氛圍（這裡與上層）、這一層各單位的實際營業鐘點與現在開不開（「18:00–02:00（現在沒開）」；相連時段合併、跨午夜照寫）。
 // - 貢獻點 placeNote（core.space 收集）：地圖上的「到達時營業中」「到達時沒開（晚上開）」——和 hours.move 同一個時間（到達時間）。
 // - 查詢：hours.isOpen、hours.openParts、hours.openChildren、hours.ambiance。
 // 不讀地點標籤（INV-56）；不寫世界觀名詞（地點與時段的文字都在世界包）。
 
 import type { GameModule, ModuleContext } from '../../../kernel'
 import { dayPartOf } from '../../../kernel'
-import { dayPartsOf, HOURS_ID, hoursDataProblems, partNames, placesOf } from './data'
+import { dayPartsOf, HOURS_ID, hoursDataProblems, openSpans, partNames, placesOf } from './data'
 
 export { HOURS_ID } from './data'
 export type { HoursData, PlaceHours } from './data'
@@ -66,7 +66,17 @@ function ambianceText(ctx: ModuleContext): string | null {
   return `此刻（${dayPartOf(ctx.world.dayParts, ctx.state.time).name}）：${lines.map(sentence).join('')}`
 }
 
-/** 這一層有 open 的單位：目前地點底下的；沒有的話（目前地點自己是單位）看它的上層底下的（不含自己） */
+/** 一個地點的營業鐘點與現在開不開，例「KTV：18:00–02:00（現在沒開）」；鐘點對不上時段（資料壞了）就只寫時段名 */
+function hoursLine(ctx: ModuleContext, id: string, label: string, t: number): string {
+  const open = ownOpen(ctx, id) ?? []
+  const span = openSpans(ctx.world, open) || partNames(ctx.world, open)
+  return `${label}：${span}（${isOpen(ctx, id, t) ? '現在開著' : '現在沒開'}）`
+}
+
+/**
+ * 這一層有 open 的單位，各寫實際營業鐘點（開著的排前面）：目前地點底下的；沒有的話（目前地點自己是單位）看它的上層底下的（不含自己）。
+ * 目前地點自己有 open 時另寫「這裡」一行
+ */
 function unitsText(ctx: ModuleContext): string | null {
   const here = ctx.state.locationId
   const withOpen = (parent: string) => childrenOf(ctx, parent).filter((c) => c !== here && ownOpen(ctx, c))
@@ -75,12 +85,10 @@ function unitsText(ctx: ModuleContext): string | null {
     const up = ancestorsOf(ctx, here)[0]
     if (up) units = withOpen(up)
   }
-  if (!units.length) return null
   const t = ctx.state.time
-  const open = units.filter((u) => isOpen(ctx, u, t)).map((u) => nameOf(ctx, u))
-  const closed = units.filter((u) => !isOpen(ctx, u, t)).map((u) => `${nameOf(ctx, u)}（${partNames(ctx.world, ownOpen(ctx, u) ?? [])}開）`)
-  const lines = [open.length ? `開著：${open.join('、')}` : '', closed.length ? `關著：${closed.join('、')}` : ''].filter(Boolean)
-  return lines.join('\n')
+  const lines = [...units.filter((u) => isOpen(ctx, u, t)), ...units.filter((u) => !isOpen(ctx, u, t))].map((u) => hoursLine(ctx, u, nameOf(ctx, u), t))
+  if (ownOpen(ctx, here)) lines.unshift(hoursLine(ctx, here, '這裡', t))
+  return lines.length ? lines.join('\n') : null
 }
 
 // ---- 模組 ----

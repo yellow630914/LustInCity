@@ -157,8 +157,9 @@ describe('hours：給 AI 與介面', () => {
     const text = narration()
     expect(text).toContain('上班族進出，走廊安靜')
     expect(text).not.toContain('霓虹燈亮起')
-    expect(text).toContain('開著：時段測試辦公室')
-    expect(text).toContain('關著：時段測試酒吧（晚上、深夜開）')
+    expect(text).toContain('時段測試辦公室：06:00–18:00（現在開著）')
+    expect(text).toContain('時段測試酒吧：18:00–02:00（現在沒開）')
+    expect(text.indexOf('時段測試辦公室：')).toBeLessThan(text.indexOf('時段測試酒吧：'))
     expect(text).toContain('白天')
   })
 
@@ -221,7 +222,8 @@ describe('hours：補充（時段順序、近的氛圍在前、單位裡看同�
     await play()
     const text = narration()
     expect(text.indexOf('日光燈嗡嗡響')).toBeLessThan(text.indexOf('上班族進出，走廊安靜'))
-    expect(text).toContain('關著：時段測試酒吧（晚上、深夜開）')
+    expect(text).toContain('時段測試酒吧：18:00–02:00（現在沒開）')
+    expect(text).toContain('這裡：06:00–18:00（現在開著）')
   })
 
   it('系統來源的移動不擋；沒有 open 的單位不列出', async () => {
@@ -230,6 +232,42 @@ describe('hours：補充（時段順序、近的氛圍在前、單位裡看同�
     expect(any(s.kernel).preview(moduleCtx(s), { type: 'move', params: { to: 'h_bar' } }, 'system')).toBeNull()
     const none = stage({ hours: { places: { h_floor: { ambiance: { day: '安靜' } } } } })
     await none.play()
-    expect(none.narration()).not.toContain('開著：')
+    expect(none.narration()).not.toContain('現在開著')
+  })
+})
+
+describe('hours：給正文的實際鐘點', () => {
+  const unitsOf = async (o: Parameters<typeof stage>[0]) => {
+    const { play, narration } = stage(o)
+    await play()
+    return narration()
+  }
+
+  it('相連的開放時段合併成一段，跨午夜照寫；不相連的分成幾段', async () => {
+    const hours = { places: { h_office: { open: ['morning', 'day'] }, h_bar: { open: ['evening', 'night'] }, h_mall: { open: ['late_night', 'day'] } } }
+    const floor = await unitsOf({ hours })
+    expect(floor).toContain('時段測試辦公室：06:00–18:00')
+    expect(floor).toContain('時段測試酒吧：18:00–02:00')
+    const mall = await unitsOf({ hours: { places: { h_office: { open: ['late_night', 'day'] }, h_bar: { open: ['night', 'late_night'] } } } })
+    expect(mall).toContain('時段測試辦公室：02:00–06:00、09:00–18:00')
+    expect(mall).toContain('時段測試酒吧：22:00–06:00')
+  })
+
+  it('全部時段都開：全天；現在開著或沒開跟著時間', async () => {
+    const all = await unitsOf({ hours: { places: { h_bar: { open: ['late_night', 'morning', 'day', 'evening', 'night'] } } }, time: at(10) })
+    expect(all).toContain('時段測試酒吧：全天（現在開著）')
+    const night = await unitsOf({ time: at(23) })
+    expect(night).toContain('時段測試酒吧：18:00–02:00（現在開著）')
+    expect(night).toContain('時段測試辦公室：06:00–18:00（現在沒開）')
+  })
+
+  it('自訂時段：鐘點照世界包的起訖算', async () => {
+    const dayParts = [
+      { id: 'late', name: '夜裡', start: '20:00' },
+      { id: 'early', name: '清晨', start: '05:00' },
+    ]
+    const text = await unitsOf({ dayParts, hours: { places: { h_bar: { open: ['late'] }, h_office: { open: ['early'] } } }, time: at(12) })
+    expect(text).toContain('時段測試酒吧：20:00–05:00（現在沒開）')
+    expect(text).toContain('時段測試辦公室：05:00–20:00（現在開著）')
   })
 })

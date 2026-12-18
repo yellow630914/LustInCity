@@ -62,6 +62,42 @@ export function partNames(world: World, ids: readonly string[]): string {
     .join('、')
 }
 
+/** 一天的每一分鐘（0–1439）落在哪個時段 id（有快取） */
+const minuteCache = new WeakMap<World, string[]>()
+function partByMinute(world: World): string[] {
+  let a = minuteCache.get(world)
+  if (!a) {
+    a = Array.from({ length: MINUTES_PER_DAY }, (_, m) => dayPartOf(world.dayParts, MINUTES_PER_DAY + m).id)
+    minuteCache.set(world, a)
+  }
+  return a
+}
+
+const clock = (m: number): string => {
+  const x = ((m % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY
+  return `${String(Math.floor(x / 60)).padStart(2, '0')}:${String(x % 60).padStart(2, '0')}`
+}
+
+/**
+ * 一串開放時段 id 的實際鐘點，例「18:00–02:00」。相連的時段合併成一段，跨午夜照寫；
+ * 不相連的幾段用「、」連接；涵蓋整天寫「全天」；一個都對不上（不認得的 id）回傳空字串。
+ */
+export function openSpans(world: World, ids: readonly string[]): string {
+  const by = partByMinute(world)
+  const open = by.map((id) => ids.includes(id))
+  const n = open.length
+  if (!open.some(Boolean)) return ''
+  if (open.every(Boolean)) return '全天'
+  const runs: string[] = []
+  for (let m = 0; m < n; m++) {
+    if (!open[m] || open[(m + n - 1) % n]) continue
+    let e = m
+    while (open[(e + 1) % n]) e++
+    runs.push(`${clock(m)}–${clock(e + 1)}`)
+  }
+  return runs.join('、')
+}
+
 // ---- 資料 ----
 
 const cache = new WeakMap<World, Record<string, PlaceHours>>()
