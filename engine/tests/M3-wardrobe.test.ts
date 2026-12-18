@@ -934,3 +934,91 @@ describe('重新穿上（白箱 M3 該記沒記 #2）', () => {
     expect(worn(s)).toContain('t_sneakers')
   })
 })
+
+describe('萃取看得到目前穿著、衣著規則（白箱複驗 M3 問題 1：R3、R4 漏記）', () => {
+  it('萃取的 prompt 逐部位列出目前穿著（部位、名稱、id），脫下後跟著變', async () => {
+    const { play } = wardrobeSession()
+    const r = await play()
+    const ex = JSON.stringify(r.prompts.extraction)
+    expect(ex).toContain('主角目前穿著（部位：衣物 [id]）')
+    expect(ex).toContain('- 上衣：寬鬆T恤 [t_tee]')
+    expect(ex).toContain('- 下身：牛仔褲 [t_jeans]')
+    expect(ex).toContain('- 鞋：帆布鞋 [t_sneakers]')
+    expect(ex).toContain('- 內衣：白色蕾絲內衣 [t_bra]')
+    // 脫光後也看得到（明講沒穿）
+    const b = wardrobeSession({ wardrobeStart: { ...WARDROBE_START, worn: [] } })
+    expect(JSON.stringify((await b.play()).prompts.extraction)).toContain('主角目前穿著：沒有穿衣服')
+  })
+
+  it('提示文字有規則的關鍵句，指令說明沒有「；」', async () => {
+    const { play } = wardrobeSession()
+    const ex = JSON.stringify((await play()).prompts.extraction)
+    for (const k of [
+      '從頭讀到尾',
+      '每一次穿上、脫下、換掉、丟掉衣物都要記',
+      '先脫後穿的，照順序兩個都記',
+      '和「主角目前穿著」不同時',
+      'discard_item',
+      '引擎會自動脫下',
+      'to 填「這裡」',
+    ])
+      expect(ex).toContain(k)
+    for (const t of ['wear', 'take_off', 'unequip']) {
+      const c = any(wardrobeModule).commands.find((x: any) => x.type === t)
+      for (const v of Object.values(c.params ?? {})) expect(String(v)).not.toContain('；')
+    }
+  })
+
+  it('R4 那種多步穿脫：脫上班裝、絲襪丟掉、穿 T 恤、晚上換睡衣，最後狀態對、丟掉的不在身上', async () => {
+    const inv = {
+      items: [
+        ...INVENTORY.items,
+        { id: 'pantyhose', name: '黑色絲襪', components: wear('legwear') },
+        { id: 'pajamas', name: '棉質睡衣', components: wear('top', { style: ['居家'] }) },
+        { id: 'shorts', name: '棉質短褲', components: wear('bottom') },
+      ],
+    }
+    const start = {
+      ...INVENTORY_START,
+      items: [
+        { id: 't_bra', def: 'lace_bra' },
+        { id: 't_panties', def: 'lace_panties' },
+        { id: 't_shirt', def: 'white_shirt' },
+        { id: 't_skirt', def: 'pencil_skirt' },
+        { id: 't_heels', def: 'low_heels' },
+        { id: 't_hose', def: 'pantyhose' },
+        { id: 't_tee', def: 'loose_tee', container: 'home_closet' },
+        { id: 't_shorts', def: 'shorts', container: 'home_closet' },
+        { id: 't_pj', def: 'pajamas', container: 'home_closet' },
+      ],
+    }
+    const { s, play } = wardrobeSession({ inventory: inv, inventoryStart: start, wardrobeStart: { ...WARDROBE_START, worn: ['t_shirt', 't_skirt', 't_heels', 't_hose', 't_bra', 't_panties'] } })
+    expect(worn(s)).toEqual(['t_bra', 't_heels', 't_hose', 't_panties', 't_shirt', 't_skirt'])
+    const r = await play(
+      [],
+      [
+        cmd('take_off', { item: '低跟鞋', to: '這裡', where: '門口' }),
+        cmd('take_off', { item: '黑色窄裙', to: '這裡', where: '椅背上' }),
+        cmd('take_off', { item: '白色襯衫', to: '這裡', where: '椅背上' }),
+        cmd('discard_item', { item: '黑色絲襪' }),
+        cmd('wear', { item: '寬鬆T恤' }),
+        cmd('wear', { item: '棉質短褲' }),
+        // 晚上換睡衣：T 恤脫下、穿上睡衣
+        cmd('take_off', { item: '寬鬆T恤' }),
+        cmd('wear', { item: '棉質睡衣' }),
+      ],
+      '回家換衣服，晚上洗完澡換睡衣',
+    )
+    expect(r.rejected).toEqual([])
+    expect(worn(s)).toEqual(['t_bra', 't_panties', 't_pj', 't_shorts'])
+    // 丟掉的絲襪不在身上、也不在物品裡
+    expect(q(s, 'wardrobe.isWorn', 't_hose')).toBe(false)
+    expect(any(s.state.modules.inventory).items.find((x: any) => x.id === 't_hose')).toBeUndefined()
+    // 放在椅背、門口的還在「這裡」；T 恤脫下後在衣櫃（沒有包）
+    expect(containerOf(s, 't_skirt')).toBe(`here:${s.state.locationId}`)
+    expect(ward(s).placed.t_heels.note).toBe('門口')
+    expect(containerOf(s, 't_tee')).toBe('home_closet')
+    expect(look(s).outfit).toContain('棉質睡衣')
+    expect(look(s).outfit).not.toContain('絲襪')
+  })
+})

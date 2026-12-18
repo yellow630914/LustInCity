@@ -40,8 +40,9 @@ export const wardrobePrompt: PromptFragment[] = [
       const data = dataOf(ctx.world)
       const st = stateOf(ctx)
       const lines: string[] = []
-      const worn = wornViews(ctx).map((v) => `[${v.entry.item}] ${v.label}（${slotName(data, v.entry.slots[0])}）`)
-      if (worn.length) lines.push(`穿著：${worn.join('、')}`)
+      // 逐部位列出（部位：名稱 [id]），萃取對照正文判斷哪些要記 wear、take_off、discard_item
+      const worn = wornViews(ctx).map((v) => `- ${v.entry.slots.map((s) => slotName(data, s)).join('、')}：${v.label} [${v.entry.item}]`)
+      lines.push(worn.length ? `主角目前穿著（部位：衣物 [id]）：\n${worn.join('\n')}` : '主角目前穿著：沒有穿衣服')
       if (st.extras.length) lines.push(`額外：${st.extras.map((x) => `[${x.id}] ${extraText(x)}`).join('、')}`)
       if (st.presets.length) lines.push(`套裝：${st.presets.map((p) => `[${p.id}] ${p.name}`).join('、')}`)
       // 主要的部位在前，內層（layer 0）在後
@@ -57,8 +58,12 @@ export const wardrobeExtraction: ExtractionHint[] = [
     id: 'wardrobe',
     segment: 'events',
     text:
-      '主角換衣服、脫衣服時用 wear、take_off 照正文記（換上整套用 preset）。正文寫主角穿上衣物時一律用 wear，包含重新穿上剛脫下的（例：脫下的絲襪、鞋子又穿回去）；寫到穿上、套上、換上、穿回去就要記，沒記的話狀態裡主角就還是沒穿；脫下的衣服正文寫丟在床上、扔在地上、留在某處時，take_off 加 to 填「這裡」、where 寫位置（例：床上），沒寫就不要填；衣服弄濕、弄髒、扯破用 mark_item；衣著凌亂用 set_disarray；' +
-      '綁上、貼上、戴上難以歸類的東西用 add_extra_wear（一般同時不超過 8 件）。正文裡穿不在身邊的衣服是寫錯了，不要記。',
+      '主角的衣著：把正文從頭讀到尾，主角每一次穿上、脫下、換掉、丟掉衣物都要記，一輪裡時間很長、場景很多也一樣，不要只記結尾。' +
+      '穿上、套上、換上、穿回去用 wear（包含重新穿上剛脫下的），脫下用 take_off，換上整套用 preset。一輪裡先脫後穿的，照順序兩個都記，沒記的話狀態裡主角就還是原樣。' +
+      '正文寫的穿著和「主角目前穿著」不同時，用 wear、take_off 補齊（例：正文寫回家換了 T 恤和睡衣，就脫下上班裝、穿上 T 恤，再脫下 T 恤、穿上睡衣）。' +
+      '衣物丟掉、扔進垃圾桶用 discard_item（引擎會自動脫下，不必再記 take_off）。' +
+      '脫下的衣服正文寫丟在床上、扔在地上、掛在椅背：take_off 加 to 填「這裡」，where 寫位置（例：床上），沒寫就不要填。' +
+      '衣服弄濕、弄髒、扯破用 mark_item，衣著凌亂用 set_disarray，綁上、貼上、戴上難以歸類的東西用 add_extra_wear（一般同時不超過 8 件）。正文裡穿不在身邊的衣服是寫錯了，不要記。',
   },
 ]
 
