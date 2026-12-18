@@ -35,6 +35,8 @@ const OLD_SUMMARIZATION_PREAMBLE = '你是文字遊戲的記錄員，負責把�
  */
 const OLD_RULE_TEXTS: Partial<Record<TaskId, Record<string, string[]>>> = {
   intent: {
+    // wait 加上 until 以前（只說估計分鐘數；白箱複驗問題 3、ADR 0037 補充 2）
+    I4: ['玩家說要等待、休息、做一段時間的事時，用 wait 指令並估計分鐘數。'],
     I6: [
       // M2 白箱以前的回想線索（例子有人名「房東」，沒說不要只寫人名；M2-WB-02）
       '玩家這一輪提到、或要接續的過去的人、事、約定、物品，列在 recall，遊戲會依它們想起相關的舊事：最多 5 個，每個是 20 字以內的短詞（例：「房東」「欠的錢」「上週的飯局」）；沒有就省略 recall。',

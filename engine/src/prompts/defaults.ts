@@ -11,6 +11,12 @@ import { PROMPTSET_FORMAT, PROMPTSET_VERSION, type PromptSet } from './types'
 export const LANGUAGE_RULE = (what: string, names: string) =>
   `${what}一律用{{language}}寫，字形也照{{language}}；人名、店名、品牌這類專有名詞照${names}的寫法，其餘不夾雜其他語言或其他字形的字。`
 
+/**
+ * 萃取的規則 E9「看完整段，記結果」（ADR 0037 補充 3）：長正文只看了結尾，中段造成的結果漏記。
+ * 使用者：「不要搞得太複雜，記最後結果就好」——記這一輪結束時的結果，中間來回抵銷的不記，會累積的照實記。通則，不寫特定世界的名詞
+ */
+export const EXTRACT_END_RESULT = '正文很長、時間跨很久時，看完整段再記，記這一輪結束時的結果：中間來回抵銷的（穿了又脫、拿了又放）不用記，花錢、受傷這類每次都會累積的變化照實記。'
+
 export function defaultPromptSet(): PromptSet {
   return {
     format: PROMPTSET_FORMAT,
@@ -35,7 +41,8 @@ export function defaultPromptSet(): PromptSet {
             locked: true,
           },
           { id: 'I3', name: '對話與動作', text: '純粹的對話、表情、小動作不需要指令，交給正文處理；只有會改變地點、時間或其他狀態的行動才產生指令。', on: true },
-          { id: 'I4', name: '時間推進', text: '玩家說要等待、休息、做一段時間的事時，用 wait 指令並估計分鐘數。', on: true },
+          // I4：玩家說「等到某天某時」時用 wait 的 until，由引擎算要等多久（白箱複驗問題 3：意圖解析自己算天數少算一天；ADR 0037 補充 2）
+          { id: 'I4', name: '時間推進', text: '玩家說要等待、休息、做一段時間的事時，用 wait 指令：玩家說了要等到哪一天幾點，就照玩家的話寫 until（不自己換算），否則估計分鐘數。', on: true },
           {
             id: 'I5',
             name: '沒有的地點',
@@ -110,6 +117,9 @@ export function defaultPromptSet(): PromptSet {
           { id: 'E7', name: '用語', text: LANGUAGE_RULE('記下的每一段文字（narrativeLine、facts、筆記、新人物與新地點的名稱與描述、指令參數裡的文字）', '正文'), on: true, locked: true },
           // M2-WB-15：正文寫對方把前一輪說好借的錢轉過來，萃取的紀要寫成「收到200元還款」，重生成的章節照抄。限制寫在提示詞（ADR 0019、0033 補註）
           { id: 'E8', name: '錢與東西的往來', text: '記下錢或東西的往來時，寫清楚誰給誰、是哪一種：借出、借入、還款、贈與或付款。是哪一種照正文寫的事實與前因判斷（收到的錢可能是借來的、還來的或送的），不自己換詞。', on: true, segments: ['people', 'events'] },
+          // M3 白箱複驗：長正文（2,103 字、跨 19 小時、回家換衣、丟掉絲襪、換睡衣）萃取只摘了結尾，結束時的穿著和正文對不上。
+          // 使用者決定用提示詞補、只記最後結果（ADR 0037 補充 3）：通則、不限哪一段（三段都帶）、不鎖定
+          { id: 'E9', name: '看完整段，記結果', text: EXTRACT_END_RESULT, on: true },
         ],
         outputSpec: '只輸出一個 JSON 物件，不要其他文字。欄位照「要記錄」各段的說明；沒有內容的欄位省略。',
       },

@@ -378,7 +378,7 @@ record_written { record }
 | 東西 | 檔案 | 說明 | ADR |
 |---|---|---|---|
 | `isGameTime(t)` | `core/types.ts`（kernel 公開入口也有） | 遊戲能記錄的時間：安全整數、絕對值不超過 `GAME_TIME_MAX`。推進時間、移動、行程的開始與結束都用它擋溢位 | 0018、0021 |
-| `WAIT_MINUTES_HINT` | `modules/core/time.ts` | `wait` 的參數說明（玩家說了多久就照記，沒說時估計，一般 12 小時以內）。`WAIT_MAX` 與 `wait` 的 `plausibility` 拿掉；`validate` 只擋看不懂、不是正的、推進後溢位 | 0021 |
+| `WAIT_MINUTES_HINT` | `modules/core/time.ts` | `wait` 的參數說明（玩家說了多久就照記，沒說時估計，一般 12 小時以內；和 `until` 擇一，§25）。`WAIT_MAX` 與 `wait` 的 `plausibility` 拿掉；`validate` 只擋看不懂、不是正的、推進後溢位 | 0021 |
 | `PLACE_MINUTES_HINT` | `modules/core/space.ts` | `create_location` 的路程說明（一般 1–240）。欄位只夾值域（至少 1、不超過 `GAME_TIME_MAX`）；`move` 推進後溢位就拒絕。`PLACE_MINUTES_MAX` 拿掉 | 0021 |
 | `ENTRY_MINUTES_HINT`、`REMIND_MINUTES_HINT` | `modules/core/calendar.ts` | 行程長度（一般 5 分鐘到 7 天）與提前提醒（一般不超過一天）的說明。程式：長度至少 1 分鐘、提醒不是負的、結束溢位就拒絕。`MIN_ENTRY_MINUTES`、`MAX_ENTRY_MINUTES`、`MAX_REMIND_MINUTES` 拿掉 | 0006、0021 |
 | `modify_energy`（`energyFixture`） | `testing/fixtures.ts` | 新模組的範本：只夾值域 0–100，一次變多少寫在參數說明 | 0021 |
@@ -725,5 +725,9 @@ M3 的分類：
 | `createUiRouter` 的路由 effort、`taskReasoning(provider, config, effort)` | `ui/src/services/ai/engineBridge.ts`、`providerInfo.ts` | 意圖解析與萃取的路由帶 `LIGHT_TASK_EFFORT`；只在 Anthropic 直連、Claude 5 系列、來源的思考強度是「預設」時換成 `output_config.effort`；其他照來源設定 |
 | `anthropicThinking` 的「關」 | `ui/src/services/ai/providerInfo.ts` | Opus 5.5／Fable／Mythos 不能關 → adaptive＋effort low；Sonnet 5.5 → `between_tools`（`disabled` 會 400）；其他自適應模型 → `disabled` |
 
+| `wait` 的 `until`、`WAIT_UNTIL_HINT`、`waitSpan` | `modules/core/time.ts` | 玩家說「等到某天某時」：意圖解析照玩家的話寫「日期 HH:MM」，引擎換算分鐘（補充 2）。和 `minutes` 二選一、都寫時照 `until`（until 看不懂就拒絕，不改用 minutes）。`validate` 把 `until` 換算成 `minutes`（clamp），之後的步驟與事件只看分鐘數。結構檢查：看得懂（理由說是時刻還是日子）、晚於現在（早於 → 「時間不能倒退」，等於 → 「不用等」）、不超出 `GAME_TIME_MAX`；不設上限。萃取送來時 `recordAs` 記成 `advance_time` 的 `time`＋`day` |
+| `parseDateTime(def, v, now)`、`splitDateTime(v)`、`DateTimeRef` | `world/calendar.ts`（kernel 公開入口轉出） | 「日期＋時刻」→ 遊戲時間。時刻照 `parseClock`（一定要有）；拿掉時刻與時段的字之後剩下的是日子，照 `parseDayRef`（和行事曆的 day 同一套：沒寫年份的日期取今天或之後最近的那一天、星期取下一個）；只寫時刻 → 下一次到這個時刻（和 sleep 的 until 一樣）。只換算，不檢查倒退與溢位。`parseClock` 改成共用內部的 `matchClock`（行為不變） |
+| 規則 I4（改寫）、E9「看完整段，記結果」（新） | `prompts/defaults.ts`、`prompts/promptset.ts` | I4：玩家說了等到哪一天幾點就照玩家的話寫 `until`（舊的 I4 文字沒改過的，載入時換成新的：`OLD_RULE_TEXTS`）。E9（`EXTRACT_END_RESULT`，補充 3）：正文很長、時間跨很久時看完整段，記這一輪結束時的結果，來回抵銷的不記、會累積的照實記；三段都帶、不鎖定 |
+
 - 第二個快取斷點：評估後不加（ADR 0037 決定 4；ADR 0034 補充）。意圖解析、萃取仍是 system 一個、user 的固定說明一個。
-- 不變式：INV-33（I8、E7、S4 鎖定；萃取的地點限制）。測試：`tests/M3-whitebox-core.test.ts`；介面 `ui/tests/e2e/anthropic-cache.spec.ts`。
+- 不變式：INV-33（I8、E7、S4 鎖定；萃取的地點限制）、INV-4、INV-51（`until` 的等待）。測試：`tests/M3-whitebox-core.test.ts`、`tests/M3-wait-until.test.ts`；介面 `ui/tests/e2e/anthropic-cache.spec.ts`。

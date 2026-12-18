@@ -26,7 +26,7 @@ export { GAME_TIME_MAX, MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE, formatGame
 export { adultAge, checkAge } from '../core/validate'
 export type { Rng } from '../core/rng'
 export type { World, LocationDef, CharacterDef, CalendarDef, DayPartDef, TabDef, TabLayout } from '../world/types'
-export type { CalendarDate, CalendarPeriod } from '../world/calendar'
+export type { CalendarDate, CalendarPeriod, DateTimeRef } from '../world/calendar'
 export {
   calendarDate,
   dayNumberOf,
@@ -40,8 +40,10 @@ export {
   formatWorldTime,
   hasDates,
   parseClock,
+  parseDateTime,
   parseDayRef,
   periodIndex,
+  splitDateTime,
   weekdayNames,
 } from '../world/calendar'
 export type { TaskId } from '../prompts/types'

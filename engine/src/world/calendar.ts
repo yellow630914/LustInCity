@@ -391,27 +391,61 @@ const AFTERNOON = /下午|傍晚|晚上|夜裡|夜里|深夜|pm|p\.m\./i
  */
 export function parseClock(v: unknown): number | undefined {
   if (typeof v === 'number' && Number.isFinite(v)) return v >= 0 && v <= 24 ? Math.round(v * 60) : undefined
-  const t = textOf(v)
+  return matchClock(textOf(v))?.minute
+}
+
+/** parseClock 在字串裡找到的時刻：minute 是數值不對時的 undefined；from–to 是時刻在字串裡的位置（拿掉之後剩下的是日子） */
+interface ClockMatch {
+  minute: number | undefined
+  from: number
+  to: number
+}
+
+function matchClock(t: string): ClockMatch | undefined {
   if (!t) return undefined
   let h: number
   let mm: number
+  let from: number
+  let to: number
   const colon = /(?<![\d:：])(\d{1,2})\s*[:：]\s*(\d{1,2})(?!\d)/.exec(t)
   const word = colon ? null : /(?<![\d小])(\d{1,2})\s*[點点時时](?:\s*(\d{1,2})\s*分?)?/.exec(t)
   if (colon) {
     h = Number(colon[1])
     mm = Number(colon[2])
+    from = colon.index
+    to = from + colon[0].length
   } else if (word) {
     h = Number(word[1])
     mm = word[2] ? Number(word[2]) : /半/.test(t.slice(word.index)) ? 30 : 0
+    from = word.index
+    to = from + word[0].length
+    // 「8點半」「8點整」的半、整也算時刻的一部分
+    to += /^\s*[半整]?/.exec(t.slice(to))![0].length
   } else {
     const bare = /^(\d{1,2})$/.exec(t.replace(DAY_PARTS, '').replace(/\s+/g, ''))
     if (!bare) return undefined
     h = Number(bare[1])
     mm = 0
+    from = 0
+    to = t.length
   }
   if (AFTERNOON.test(t) && h < 12) h += 12
-  if (h > 24 || mm > 59 || (h === 24 && mm > 0)) return undefined
-  return h * 60 + mm
+  const ok = !(h > 24 || mm > 59 || (h === 24 && mm > 0))
+  return { minute: ok ? h * 60 + mm : undefined, from, to }
+}
+
+/**
+ * 「日子＋時刻」拆開（wait 的 until；萃取送來時記成 advance_time 的 time＋day）：
+ * minute 是 parseClock 讀到的時刻（看不懂是 undefined）；day 是拿掉時刻與時段的字（早上、晚上……）之後剩下的日子，沒有寫日子時是空字串。
+ * 例：「9/10 08:00」→ 480、「9/10」；「明天早上7點半」→ 450、「明天」；「20:00」→ 1200、「」
+ */
+export function splitDateTime(v: unknown): { minute: number | undefined; day: string } {
+  if (typeof v === 'number') return { minute: parseClock(v), day: '' }
+  const t = textOf(v)
+  const m = matchClock(t)
+  if (!m) return { minute: undefined, day: t }
+  const day = `${t.slice(0, m.from)} ${t.slice(m.to)}`.replace(DAY_PARTS, ' ').replace(/[\s,，、]+/g, ' ').trim()
+  return { minute: m.minute, day }
 }
 
 const RELATIVE_DAYS: [string, number][] = (
@@ -446,6 +480,28 @@ export function parseDayRef(def: CalendarDef | undefined, v: unknown, now: GameT
     return n
   }
   return findDay(def, t, today)
+}
+
+/** parseDateTime 的結果：看不懂時說是哪一部分（時刻或日子） */
+export type DateTimeRef = { ok: true; at: GameTime } | { ok: false; part: 'clock' | 'day' }
+
+/**
+ * AI 寫的「日子＋時刻」→ 遊戲時間（wait 的 until：「等到某天某時」由引擎算要等多久）。
+ * 寫法：「9/10 08:00」「第 10 天 08:00」「2025-09-10 08:00」「明天 07:00」「週五 20:00」「明天早上7點半」。
+ * - 時刻照 parseClock，一定要有；日子是拿掉時刻之後剩下的部分，照 parseDayRef（沒寫年份的日期取今天或之後最近的那一天，
+ *   星期名稱取下一個那一天：和行事曆的 day 同一套寫法）。
+ * - 只寫時刻：下一次到這個時刻（今天還沒到就是今天，已經到了或過了就是明天），和 sleep 的 until 一樣。
+ * 只換算，不檢查早於現在、超出 GAME_TIME_MAX（由呼叫的指令檢查並寫理由）。
+ */
+export function parseDateTime(def: CalendarDef | undefined, v: unknown, now: GameTime): DateTimeRef {
+  const { minute, day } = splitDateTime(v)
+  if (minute === undefined) return { ok: false, part: 'clock' }
+  if (!day) {
+    const today = dayStart(dayNumberOf(now)) + minute
+    return { ok: true, at: today > now ? today : today + MINUTES_PER_DAY }
+  }
+  const n = parseDayRef(def, day, now, minute)
+  return n === undefined ? { ok: false, part: 'day' } : { ok: true, at: dayStart(n) + minute }
 }
 
 /** 一段時間的寫法：「25 分鐘」「3 小時 20 分鐘」「1 天 10 小時 50 分鐘」 */
