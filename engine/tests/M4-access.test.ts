@@ -1,22 +1,18 @@
 // M4-access 的驗收測試（dev/work/M4-access.md；04 章 §4；ADR 0039 §2–4）。
 // 測試自己帶資料（a_ 開頭的地點、world.modules.access、測試的門禁卡），不依賴四季國際中心的資料。
-// 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
-
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { inventoryModule } from '../../src/modules/common/inventory'
-import { relationsModule } from '../../src/modules/common/relations'
-import { undoChange } from '../../src/pipeline/changes'
-import { availablePanels } from '../../src/pipeline/panels'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { allEvents } from '../../src/pipeline/timeline'
-import { runTurn, type CommandInput } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在
-import { accessModule } from '../../src/modules/common/access'
-// @ts-ignore 工單完成前還不存在
-import { mapView, runTravel } from '../../src/pipeline/map'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { inventoryModule } from '../src/modules/common/inventory'
+import { relationsModule } from '../src/modules/common/relations'
+import { undoChange } from '../src/pipeline/changes'
+import { availablePanels } from '../src/pipeline/panels'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { allEvents } from '../src/pipeline/timeline'
+import { runTurn, type CommandInput } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { accessModule } from '../src/modules/common/access'
+import { mapView, runTravel } from '../src/pipeline/map'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 
@@ -55,6 +51,8 @@ interface Opts {
   start?: string
   /** 開局的卡：[目錄 id, 容器] */
   cards?: [string, string][]
+  /** 開局的容器（地點專屬的容器） */
+  containers?: { id: string; name: string; location?: string }[]
   access?: Record<string, unknown>
   modules?: GameModule[]
 }
@@ -74,7 +72,7 @@ function stage(o: Opts = {}) {
         locationId: o.start ?? 'a_lobby',
         modules: {
           ...x.start.modules,
-          inventory: { ...startInv, items: [...(startInv.items ?? []), ...(o.cards ?? []).map(([def, container], i) => ({ id: `it_card${i}`, def, container }))] },
+          inventory: { ...startInv, containers: [...(startInv.containers ?? []), ...(o.containers ?? [])], items: [...(startInv.items ?? []), ...(o.cards ?? []).map(([def, container], i) => ({ id: `it_card${i}`, def, container }))] },
         },
       },
     })
@@ -152,6 +150,15 @@ describe('access：門禁卡是物品', () => {
     expect(q(s, 'access.credentials')).toEqual([])
     const r = await play(go('a_f5'))
     expect(r.rejected).toContain(line(s, DENIED_RES))
+  })
+
+  it('卡放在原地點的容器：走之前拿得到、通過；護送不重複記', async () => {
+    const { s, play } = stage({ containers: [{ id: 'lobby_box', name: '大堂的置物櫃', location: 'a_lobby' }], cards: [['test_card_res', 'lobby_box']] })
+    expect(q(s, 'access.credentials')).toHaveLength(1)
+    const r = await play(go('a_f5', { with: ['周以寧'] }))
+    expect(r.rejected).toEqual([])
+    expect(s.state.locationId).toBe('a_f5')
+    expect(allEvents(s).filter((e) => e.type === 'escorted')).toEqual([])
   })
 
   it('沿層級繼承：敘事新建、掛在五樓底下的地點也要卡', async () => {
