@@ -4,7 +4,7 @@
 import type { ModuleContext, PanelButtonDef, PanelRow, PanelSection, StatusItem } from '../../../kernel'
 import { formatDay } from '../../../kernel'
 import { templateOf } from './data'
-import { DEFAULT_TERMS, buildClauses, findContract, findOffer, isSeen, monthlyOf, nameOfParty, signClauses, stateOf, termsOf, upfrontOf, visibleOf } from './rules'
+import { DEFAULT_TERMS, buildClauses, findContract, findOffer, isSeen, monthlyOf, nameOfParty, replacedBy, signClauses, stateOf, termsOf, upfrontOf, visibleOf } from './rules'
 import type { Clause, ClauseView, OfferClause, Contract, ContractPreview, ContractView, Offer } from './types'
 
 // ---- 查詢 ----
@@ -77,10 +77,12 @@ export function stateLines(ctx: ModuleContext, ids: boolean): string[] {
 }
 
 export const INTENT_TEXT =
-  '合約：簽約 sign_contract { offer }、細讀 read_contract { target }、拒絕 decline_offer { offer }、解約 terminate_contract { contract }。簽約與解約是主角自己的決定，只有玩家的話明確說了才寫；玩家話裡有猶豫（「好像也行」「要不要……」）時標 ask。'
+  '合約：簽約 sign_contract { offer }、細讀 read_contract { target }、拒絕 decline_offer { offer }、解約 terminate_contract { contract }。簽約與解約是主角自己的決定，只有玩家的話明確說了才寫；玩家話裡有猶豫（「好像也行」「要不要……」）時標 ask。' +
+  '換約（新邀約會取代現有的合約）與解約都只能由玩家在話裡說，面板沒有按鈕。有多份同名的邀約時，看玩家最後細讀、提到的是哪一份，offer 寫那份的 id；分不出來就標 ask。'
 
 export const EXTRACTION_TEXT =
-  '簽約、解約是主角的重大決定：萃取不要記。對方終止合約（開除、趕走、收回房子）用 end_contract；主角做了違反條文的事（缺席、拒絕條文要求的事）用 note_breach，clause 寫條款編號。'
+  '簽約、解約是主角的重大決定：萃取不要記。對方終止合約（開除、趕走、收回房子）用 end_contract，而且只在對方明確說出終止、而且已經生效時才用；威脅、警告、「再這樣就……」、討論要不要終止都不算。' +
+  '主角做了違反條文的事（缺席、拒絕條文要求的事）用 note_breach，clause 寫條款編號。不要把正文提到的條款內容記成事實（條款以合約為準，正文沒寫對也不用記）。'
 
 // ---- 狀態欄與面板 ----
 
@@ -106,25 +108,36 @@ function clauseRows(ctx: ModuleContext, doc: Doc, prefix: string): PanelRow[] {
   return rows
 }
 
+/** 換約的邀約：簽下去會取代現有的合約 */
+const REPLACE_HINT = '要換約請在正文裡說'
+
 export function panelSections(ctx: ModuleContext): PanelSection[] | null {
   const s = stateOf(ctx)
   const sections: PanelSection[] = []
+  const readButton = (id: string, folded: number): PanelButtonDef[] => (folded ? [btn('細讀', 'read_contract', { target: id }, '花一點時間，附件裡摺疊的條款會攤開')] : [])
   for (const o of s.offers) {
-    const read: PanelButtonDef[] = o.clauses.every((c) => c.read) ? [] : [btn('細讀', 'read_contract', { target: o.id }, '花一點時間，附件裡摺疊的條款會攤開')]
+    const replace = replacedBy(ctx, o).length > 0
+    const buttons: PanelButtonDef[] = [
+      ...readButton(o.id, visibleOf(ctx, o.clauses, o.party).folded.length),
+      // 換約是玩家在正文裡的決定（使用者決定 5）：不給「簽字」；一般邀約的簽字、拒絕留著
+      ...(replace ? [] : [btn('簽字', 'sign_contract', { offer: o.id }, '簽約是重大決定，簽下後條款生效')]),
+      btn('拒絕', 'decline_offer', { offer: o.id }),
+    ]
     sections.push({
       id: `offer:${o.id}`,
       title: `邀約：${o.title}`,
       note: `${nameOfParty(o)}｜到${formatDay(ctx.world.calendar, o.expires)}`,
       rows: [
-        { id: 'act', text: o.positionTitle ? `職位：${o.positionTitle}` : '等你回覆', buttons: [...read, btn('簽字', 'sign_contract', { offer: o.id }, '簽約是重大決定，簽下後條款生效'), btn('拒絕', 'decline_offer', { offer: o.id })] },
+        { id: 'act', text: o.positionTitle ? `職位：${o.positionTitle}` : '等你回覆', buttons },
+        ...(replace ? [{ id: 'replace', text: REPLACE_HINT, muted: true }] : []),
         ...clauseRows(ctx, o, 'c'),
       ],
     })
   }
   for (const c of s.contracts.filter((x) => x.status === 'active')) {
-    const folded = visibleOf(ctx, c.clauses, c.party).folded.length
-    const buttons: PanelButtonDef[] = [...(folded ? [btn('細讀', 'read_contract', { target: c.id }, '花一點時間，附件裡摺疊的條款會攤開')] : []), btn('解約', 'terminate_contract', { contract: c.id }, '解約是重大決定，違約金與沒扣完的墊付會一次結清')]
-    sections.push({ id: `contract:${c.id}`, title: c.title, note: nameOfParty(c), rows: [{ id: 'act', text: c.positionTitle ? `職位：${c.positionTitle}` : '生效中', buttons }, ...clauseRows(ctx, c, 'c')] })
+    // 解約也是玩家在正文裡的決定（使用者決定 5）：面板只讀，沒有「解約」
+    const buttons = readButton(c.id, visibleOf(ctx, c.clauses, c.party).folded.length)
+    sections.push({ id: `contract:${c.id}`, title: c.title, note: nameOfParty(c), rows: [{ id: 'act', text: c.positionTitle ? `職位：${c.positionTitle}` : '生效中', ...(buttons.length ? { buttons } : {}) }, ...clauseRows(ctx, c, 'c')] })
   }
   return sections.length ? sections : null
 }

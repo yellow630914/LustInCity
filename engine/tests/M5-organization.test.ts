@@ -377,6 +377,8 @@ describe('拒絕的後果（08 §4.5；INV-65）', () => {
     const { s } = stage()
     join(s, 'org_a', 'assistant', 'ct_a1')
     const req = run(s, cmd('ui', 'stub_poke', { org: 'org_a', entry: 'sub' })).pending[0]!
+    // 使用者決定 3：機會的確認卡也寫「拒絕的話」，讓玩家兩邊都看得到
+    expect(req.consequences).toContain('拒絕的話：這次就算了')
     const r = run(s, cmd('ui', 'answer', { requestId: req.id, answer: 'decline' }))
     expect((evs(s, 'org_declined')[0]!.payload as any).level).toBe('none')
     expect(r.facts.join('\n')).toContain('推掉了：頂班上播')
@@ -435,6 +437,16 @@ describe('change_position、leave_job（重大決定）', () => {
     run(s, cmd('ui', 'apply_job', {}))
     expect(run(s, cmd('ui', 'leave_job', { org: 'org_d' })).rejected).toEqual([])
     expect(q(s, 'organization.memberOf', 'org_d')).toBeNull()
+  })
+})
+
+describe('萃取提示（M5 修正批）', () => {
+  it('note_impression、note_insight 有例句，寫明第一次走進組織、被拒絕後的對待、同事私下說的事都該記', () => {
+    const text = organizationModule.extraction!.map((x) => x.text).join('\n')
+    expect(text).toContain('例：')
+    expect(text).toContain('第一次走進一個組織')
+    expect(text).toContain('被拒絕後受到的對待')
+    expect(text).toContain('同事私下說的事')
   })
 })
 

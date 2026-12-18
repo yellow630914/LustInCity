@@ -87,7 +87,7 @@ describe('固定支出的系統參數與 end_expense（INV-70）', () => {
     expect(charged()).toBeGreaterThan(0)
   })
 
-  it('end_expense 拿掉鎖住的支出；意圖解析送的被拒絕；沒有這個 ref 被拒絕', () => {
+  it('end_expense 拿掉鎖住的支出；意圖解析送的被拒絕；沒有這個 ref 成功且不做事（沒有 ref 才被拒絕）', () => {
     const s = stage([economyModule])
     run(s, sys('add_expense', { name: '測試月租', amount: 100, every: 'month', locked: true, ref: 'ct_x' }))
     expect(run(s, cmd('intent', 'remove_expense', { expense: '測試月租' })).rejected.length).toBe(1)
@@ -96,7 +96,11 @@ describe('固定支出的系統參數與 end_expense（INV-70）', () => {
     expect(r.rejected).toEqual([])
     expect(types(r)).toContain('expense_removed')
     expect(eco(s).expenses.some((e: any) => e.ref === 'ct_x')).toBe(false)
-    expect(run(s, sys('end_expense', { ref: 'ct_x' })).rejected.length).toBe(1)
+    // 合約結束時一律送來，開局的合約不一定開過支出：找不到 ref 不拒絕、不做事
+    const again = run(s, sys('end_expense', { ref: 'ct_x' }))
+    expect(again.rejected).toEqual([])
+    expect(types(again)).not.toContain('expense_removed')
+    expect(run(s, sys('end_expense', {})).rejected.length).toBe(1)
   })
 
   it('開局資料的固定支出可以寫 ref', () => {

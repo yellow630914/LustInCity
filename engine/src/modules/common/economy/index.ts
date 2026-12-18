@@ -981,10 +981,11 @@ export const economyModule: GameModule<EconomyState> = {
       type: 'end_expense',
       tier: 2,
       label: '停掉固定支出',
-      description: '系統停掉某件事（合約、租約）開的固定支出，包括鎖住的；只有系統用',
+      description: '系統停掉某件事（合約、租約）開的固定支出，包括鎖住的；沒有這個 ref 時什麼都不做；只有系統用',
       sources: ['system'],
       params: { ref: '開這些固定支出的東西（合約 id 等）' },
-      validate: (ctx, cmd) => (str(cmd.params.ref) && stateOf(ctx).expenses.some((e) => e.ref === str(cmd.params.ref)) ? { ok: true } : reject('沒有這筆固定支出')),
+      // 找不到 ref 不是錯：合約結束時一律送來（開局的合約不知道有沒有開過支出），沒有就不做事。只擋沒寫 ref
+      validate: (ctx, cmd) => (str(cmd.params.ref) ? { ok: true } : reject('沒有指定要停的固定支出')),
       resolve(ctx, cmd, out) {
         const ref = str(cmd.params.ref)
         for (const expense of stateOf(ctx).expenses.filter((e) => e.ref === ref)) {

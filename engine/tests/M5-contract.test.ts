@@ -83,9 +83,9 @@ const shiftStub: GameModule = any({
       tier: 2,
       description: '上了一班',
       sources: ['system'],
-      params: { contract: '', minutes: '', pay: '' },
+      params: { contract: '', minutes: '', pay: '', period: '' },
       resolve: (ctx: any, c: any) =>
-        void ctx.emit('shift_worked', { job: 'j1', contract: c.params.contract, occupation: 'o1', title: '主播', workplace: 'w1', minutes: Number(c.params.minutes), pay: Number(c.params.pay), revenue: 0, share: 0, factor: 1, stamina: 0, day: 0 }),
+        void ctx.emit('shift_worked', { job: 'j1', contract: c.params.contract, occupation: 'o1', title: '主播', workplace: 'w1', minutes: Number(c.params.minutes), pay: Number(c.params.pay), revenue: 0, share: 0, factor: 1, stamina: 0, day: 0, ...(c.params.period === undefined ? {} : { period: Number(c.params.period) }) }),
     },
   ],
 })
@@ -219,8 +219,13 @@ describe('看得到的條款（INV-63）', () => {
     expect(s.state.time).toBe(t0 + 30)
     expect(types(r)).toContain('contract_read')
     expect(any(s.state.modules.body).stamina).toEqual([-5])
-    expect(r.facts.join('\n')).toContain('附件裡還有')
-    expect(r.facts.join('\n')).toContain('6.3')
+    // 細讀那一輪給正文條文全文（原本摺疊的標「附件」），並要求不要自己編條號與內容
+    const facts = r.facts.join('\n')
+    expect(facts).toContain('條文全文')
+    expect(facts).toContain('第 6.3 條（附件）甲方有權安排乙方參與商務活動')
+    expect(facts).toContain('第 9.2 條（附件）乙方單方解約須賠償 20,000 元')
+    expect(facts).toContain('第 3.1 條乙方分得直播流水的 30%')
+    expect(facts).toContain('只寫這些條款，不要自己編條號與內容')
     const v = q(s, 'contract.view', of.id)
     expect(v.folded).toBe(0)
     expect(v.clauses.length).toBe(6)
@@ -377,13 +382,15 @@ describe('租約：先付、鎖住的月租、押金', () => {
 })
 
 describe('解約：違約金與墊付', () => {
-  it('確認卡把隱藏的違約金攤開；付不起的變成逾期帳單', async () => {
+  it('確認卡不列沒看到的違約金、提醒可能還有；解約後照條文結算，付不起的變成逾期帳單', async () => {
     const { s } = stage({ money: 1000, intent: '{"commands":[{"type":"terminate_contract","params":{"contract":"測試主播合約"},"ask":true}]}' })
     const c = sign(s, offer(s))
     const r = await runTurn(s, '要不……不幹了？')
+    // 決定 1：確認卡只列看得到的違約金（9.2 透明度 50 < 60 → 隱藏，沒細讀看不到）；提醒可能還有沒細讀的條款
     const lines = r.pending[0]!.consequences.join('\n')
-    expect(lines).toContain('20,000')
+    expect(lines).not.toContain('20,000')
     expect(lines).toContain('3,000')
+    expect(lines).toContain('可能還有你沒細讀的條款')
     await runTurn(s, '', { commands: [answerCommand(r.pending[0]!.id, 'confirm')] })
     expect(q(s, 'contract.get', c.id)).toMatchObject({ status: 'ended', endReason: 'player' })
     const bills = eco(s).bills.map((b: any) => b.amount)
@@ -453,6 +460,140 @@ describe('每月：時數、保底、墊付', () => {
     expect(run(s, cmd('extraction', 'note_breach', { contract: c.id, clause: '6.3', note: '推掉了公司安排的飯局' })).rejected).toEqual([])
     wait(s, 31 * DAY)
     expect(eco(s).ledger.some((t: any) => t.amount > 0 && String(t.what).includes('4.3'))).toBe(false)
+  })
+})
+
+describe('M5 修正批：合約面板（使用者決定 5）', () => {
+  const sections = (s: Session) => any(s.kernel.panels(moduleCtx(s)).filter((p) => p.module === 'contract').flatMap((p) => p.sections ?? []))
+  const buttons = (s: Session) => sections(s).flatMap((x: any) => x.rows.flatMap((r: any) => (r.buttons ?? []).map((b: any) => `${x.id}:${b.label}`)))
+
+  it('生效中的合約沒有「解約」按鈕；沒有摺疊條款時連「細讀」也不顯示', () => {
+    const { s } = stage()
+    sign(s, offer(s)) // 6.3、9.2 摺疊
+    expect(buttons(s).join()).toContain('細讀')
+    expect(buttons(s).join()).not.toContain('解約')
+    run(s, cmd('ui', 'terminate_contract', { contract: 'lease_home' })) // 指令本身還在，給正文（意圖解析）用；只是面板不再有按鈕
+    expect(buttons(s).filter((b: string) => b.includes('lease_home'))).toEqual([])
+    const { s: s2 } = stage()
+    const c = sign(s2, offer(s2))
+    run(s2, cmd('ui', 'read_contract', { target: c.id }))
+    expect(buttons(s2).filter((b: string) => b.startsWith(`contract:${c.id}`))).toEqual([])
+  })
+
+  it('一般邀約：細讀（有摺疊時）、簽字、拒絕；沒有摺疊條款的邀約沒有「細讀」', () => {
+    const { s } = stage()
+    const of = offer(s)
+    expect(buttons(s)).toEqual([`offer:${of.id}:細讀`, `offer:${of.id}:簽字`, `offer:${of.id}:拒絕`])
+    run(s, cmd('ui', 'read_contract', { target: of.id }))
+    expect(buttons(s)).toEqual([`offer:${of.id}:簽字`, `offer:${of.id}:拒絕`])
+    const { s: s2 } = stage()
+    const plain = offer(s2, { template: 't_job2', party: 'org_p' })
+    expect(buttons(s2)).toEqual([`offer:${plain.id}:簽字`, `offer:${plain.id}:拒絕`])
+  })
+
+  it('換約的邀約（會取代現有的合約）沒有「簽字」，面板寫「要換約請在正文裡說」；用文字簽照舊能換', () => {
+    const { s } = stage()
+    sign(s, offer(s))
+    const next = offer(s, { template: 't_job2', party: 'org_x', position: 'streamer' })
+    expect(buttons(s)).toContain(`offer:${next.id}:拒絕`)
+    expect(buttons(s).filter((b: string) => b.startsWith('offer:'))).not.toContain(`offer:${next.id}:簽字`)
+    expect(JSON.stringify(sections(s))).toContain('要換約請在正文裡說')
+    // 一般邀約的面板不寫這句
+    const { s: s2 } = stage()
+    offer(s2)
+    expect(JSON.stringify(sections(s2))).not.toContain('要換約請在正文裡說')
+    // 正文（意圖解析）說的話照樣能簽
+    expect(run(s, cmd('intent', 'sign_contract', { offer: next.id })).rejected).toEqual([])
+    expect(any(evs(s, 'contract_signed').at(-1)!.payload).replaces.length).toBe(1)
+  })
+})
+
+describe('M5 修正批：提示詞與確認卡', () => {
+  it('簽約確認卡的標題帶對象；換約時寫出併進來的墊付', async () => {
+    const { s } = stage({ intent: '{"commands":[{"type":"sign_contract","params":{"offer":"測試主播合約（續）"},"ask":true}]}' })
+    sign(s, offer(s))
+    offer(s, { template: 't_job2', party: 'org_x', partyName: '測試公司', position: 'streamer' })
+    const r = await runTurn(s, '好像……可以換？')
+    const card = r.pending[0]!
+    expect(card.title).toBe('簽下測試公司的測試主播合約（續）')
+    const lines = card.consequences.join('\n')
+    expect(lines).toContain('取代測試主播合約')
+    expect(lines).toContain('測試主播合約沒扣完的墊付 ¥3,000 併進這份合約')
+  })
+
+  it('意圖解析說明：換約與解約只由正文；多份同名邀約看最後細讀、提到的那份，分不出來就 ask', () => {
+    const { s } = stage()
+    offer(s)
+    const text = s.kernel.promptFragments(moduleCtx(s), 'intent', 'setting').map((f) => f.text).join('\n')
+    expect(text).toContain('同名')
+    expect(text).toContain('最後細讀')
+    expect(text).toContain('分不出來就標 ask')
+  })
+
+  it('萃取說明：end_contract 只在對方明確說出終止、而且已經生效時才用；不要把條款內容記成事實', () => {
+    const text = contractModule.extraction!.map((x) => x.text).join('\n')
+    expect(text).toContain('明確說出終止')
+    expect(text).toContain('已經生效')
+    expect(text).toContain('不要把正文提到的條款內容記成事實')
+    expect(text).toContain('條款以合約為準')
+  })
+})
+
+describe('M5 修正批：合約的小修', () => {
+  it('開局的合約（沒有 expense 旗標）解約：end_expense 送出；經濟裡沒有這個 ref 也不被拒絕', () => {
+    const { s } = stage()
+    const r = run(s, cmd('ui', 'terminate_contract', { contract: 'lease_home' }))
+    expect(r.rejected).toEqual([])
+    expect(q(s, 'contract.get', 'lease_home')).toMatchObject({ status: 'ended', endReason: 'player' })
+  })
+
+  it('開局資料的房租帶 ref 指向開局的合約：解約後房租停（經濟的 ref 與合約 id 對得上）', () => {
+    const world = (w: World): World =>
+      any({
+        ...w,
+        modules: { ...(w.modules ?? {}), contract: { templates: [T_LEASE] } },
+        start: {
+          ...w.start,
+          modules: {
+            ...(w.start?.modules ?? {}),
+            contract: START,
+            economy: { accounts: [{ id: 'bank', name: '銀行卡', kind: 'bank', balance: 10000 }], expenses: [{ id: 'rent', name: '房租', amount: 2000, every: 'month', dueDay: 5, account: 'bank', ref: 'lease_home', locked: true }], lifestyle: {} },
+          },
+        },
+      })
+    const { session: s } = testSession({ intent: NONE, narration: '她把合約翻到最後一頁。'.repeat(3), extraction: '{}' }, [economyModule, bodyStub, contractModule as GameModule], { world })
+    expect(eco(s).expenses.some((e: any) => e.ref === 'lease_home')).toBe(true)
+    expect(run(s, cmd('ui', 'terminate_contract', { contract: 'lease_home' })).rejected).toEqual([])
+    expect(eco(s).expenses.some((e: any) => e.ref === 'lease_home')).toBe(false)
+  })
+
+  it('累計上班時數用 shift_worked.period（開始上班那個月），不是事件時間的月份', () => {
+    const { s } = stage()
+    const c = sign(s, offer(s))
+    run(s, cmd('system', 'stub_shift', { contract: c.id, minutes: 60, pay: 10, period: 7 }))
+    run(s, cmd('system', 'stub_shift', { contract: c.id, minutes: 30, pay: 5 })) // 沒有 period：退回事件時間的月份
+    const counted = evs(s, 'work_counted').map((e) => (e.payload as any).period)
+    expect(counted[0]).toBe(7)
+    expect(counted[1]).not.toBe(7)
+  })
+
+  it('offer_contract 的 days 超出 1–30 夾值、不拒絕；非整數照舊拒絕', () => {
+    const { s } = stage()
+    const long = offer(s, { ...JOB_OFFER, days: 45 })
+    expect(long.expires - long.at).toBe(30 * DAY)
+    const zero = offer(s, { ...JOB_OFFER, party: 'org_z', days: 0 })
+    expect(zero.expires - zero.at).toBe(1 * DAY)
+    const neg = offer(s, { ...JOB_OFFER, party: 'org_n', days: -3 })
+    expect(neg.expires - neg.at).toBe(1 * DAY)
+    expect(run(s, cmd('system', 'offer_contract', { ...JOB_OFFER, party: 'org_f', days: 2.5 })).rejected.length).toBe(1)
+  })
+
+  it('月租的名稱不露地點 id：查得到地點名稱就帶名稱，查不到不帶', () => {
+    const { s } = stage()
+    const c = sign(s, offer(s, { template: 't_lease', party: 'landlord_y', partyName: '測試房東乙', subject: 'room_y' }))
+    const name = eco(s).expenses.find((e: any) => e.ref === c.id).name
+    expect(name).toBe('測試租約月租（測試房東乙）')
+    expect(name).not.toContain('room_y')
   })
 })
 

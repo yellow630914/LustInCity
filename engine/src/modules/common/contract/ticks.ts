@@ -101,7 +101,9 @@ export const contractSubscriptions: EventSubscription[] = [
       const minutes = Number(e.payload.minutes)
       const pay = Number(e.payload.pay)
       if (!Number.isFinite(minutes) || minutes < 0) return
-      ctx.emit('work_counted', { contract: id, period: monthOf(ctx, e.at), minutes, pay: Number.isFinite(pay) && pay > 0 ? pay : 0 })
+      // 月份用 occupation 記的「開始上班那個月」（月底跨夜的一班兩邊才對得起來）；沒有才退回事件時間
+      const period = Number.isInteger(e.payload.period) ? Number(e.payload.period) : monthOf(ctx, e.at)
+      ctx.emit('work_counted', { contract: id, period, minutes, pay: Number.isFinite(pay) && pay > 0 ? pay : 0 })
     },
   },
 ]

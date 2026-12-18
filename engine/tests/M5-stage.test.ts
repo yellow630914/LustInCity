@@ -220,6 +220,26 @@ describe('M5 舞台（魔都迷途）', () => {
     expect(s.state.locationId).toBe('fsic_23f')
   })
 
+  it('退掉老小區（開局的租約 lease_home）：房租停、住處只剩 2307；2307 的月租照扣、名稱不露地點 id（M5 必修-1、WB-01）', async () => {
+    const x = stage(startAt('fsic_2307', at(10)), bank(100000), onlyEvent(null), noEncounters)
+    const { s } = x
+    const eco = () => any(s.state.modules.economy).expenses as any[]
+    expect(eco().some((e) => e.ref === 'lease_home' && e.locked)).toBe(true)
+    await runAction(s, 'housing.rent')
+    const offer = q(s, 'contract.offers').find((o: any) => o.subject === 'fsic_2307')
+    await x.ui({ type: 'sign_contract', params: { offer: offer.id } })
+    const lease = q(s, 'contract.contracts').find((c: any) => c.subject === 'fsic_2307')
+    const r = await x.ui({ type: 'terminate_contract', params: { contract: 'lease_home' } })
+    expect(r.rejected).toEqual([])
+    expect(q(s, 'contract.get', 'lease_home')).toMatchObject({ status: 'ended', endReason: 'player' })
+    expect(eco().some((e) => e.ref === 'lease_home')).toBe(false)
+    expect(q(s, 'housing.homes')).toEqual(['fsic_2307'])
+    // 新租約的月租還在，名稱不帶地點 id
+    const rent = eco().find((e) => e.ref === lease.id)
+    expect(rent).toBeDefined()
+    expect(rent.name).not.toMatch(/fsic_/)
+  })
+
   it('顧明遠能帶主角上居住層（決定 D12）', async () => {
     const x = stage(startAt('fsic_1f', at(10)), onlyEvent(null), noEncounters)
     const r = await x.play([{ type: 'move', params: { to: 'fsic_23f', with: ['manager_gu'] } }], '和顧明遠一起上樓')

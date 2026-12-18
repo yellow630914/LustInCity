@@ -395,7 +395,8 @@ const commands: GameModule<OrganizationState>['commands'] = [
       if ('reason' in t) return null
       const { org, ev } = t
       const consequences: string[] = []
-      if (ev.kind === 'escalation') consequences.push(`拒絕的話：${dataOf(ctx.world).decline[askLevel(ctx, org)].text}`)
+      // 升級的拒絕有後果（依文化）；機會的拒絕沒有（使用者決定 3），也寫出來，讓玩家兩邊都看得到再選
+      consequences.push(`拒絕的話：${ev.kind === 'escalation' ? dataOf(ctx.world).decline[askLevel(ctx, org)].text : '這次就算了'}`)
       const offer = ev.offer && positionOf(org, ev.offer.position)
       if (offer) consequences.push(needsContract(ctx, offer) ? `答應的話：會拿到${offer.title}的合約` : `答應的話：職位會改為${offer.title}`)
       return { title: ev.ask!, summary: ev.text, consequences }
@@ -667,7 +668,8 @@ const INTENT_TEXT =
   '這幾個都是主角的重大決定，只有玩家自己說了才用；組織提出的要求（頂班、加班、邀約）由引擎在上班時提出，不要替玩家答應或拒絕。'
 
 const EXTRACTION_TEXT =
-  '正文寫到主角對一個組織有了看法時用 note_impression（一句話）；寫到主角看清了組織的一點底細（細讀附件、看到別人的下場、同事交心）時用 note_insight。' +
+  '正文寫到主角對一個組織有了看法時用 note_impression（一句話，例：「氣氛很好，但每個人都在看時間」）；寫到主角看清了組織的一點底細（細讀附件、看到別人的下場、同事私下說的事）時用 note_insight（note 寫看清了什麼，例：「前任助理是被逼走的」）。' +
+  '第一次走進一個組織、被拒絕後受到的對待、同事私下說的事，都該記（不用等到有很深的感受）。' +
   '換職位與離職是主角的重大決定，只有玩家自己下令才算，正文裡寫到不要記。'
 
 // ---- 模組 ----
