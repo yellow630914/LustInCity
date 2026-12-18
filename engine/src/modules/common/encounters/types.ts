@@ -29,7 +29,7 @@ export interface EncounterEntry {
   weight?: number
   /** 只在這些時段（世界包 dayParts 的 id）；省略：都可以 */
   parts?: string[]
-  /** 遇到的人（world.characters 的 id）；文字的 {npc} 換成名稱；短場景時是場景的參與者 */
+  /** 遇到的人（world.characters 的 id）；文字與鉤子的 {npc} 換成名稱；短場景時是場景的參與者 */
   npc?: string
   /** 一兩句（陣列時隨機挑一句） */
   text: string | string[]

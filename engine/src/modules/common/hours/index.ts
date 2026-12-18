@@ -6,7 +6,7 @@
 // - 規則 hours.move（合理性，只擋介面與意圖解析的移動）：用到達時間（現在 + core.space.route 的分鐘）判斷；
 //   萃取記錄的到達不擋（正文寫了就照記，INV-54）。沒有狀態、不發事件。
 // - 給 AI：現在時段的氛圍（這裡與上層）、這一層開著與關著的單位。
-// - 貢獻點 placeNote（core.space 收集）：地圖上的「營業中」「現在沒開（晚上開）」。
+// - 貢獻點 placeNote（core.space 收集）：地圖上的「到達時營業中」「到達時沒開（晚上開）」——和 hours.move 同一個時間（到達時間）。
 // - 查詢：hours.isOpen、hours.openParts、hours.openChildren、hours.ambiance。
 // 不讀地點標籤（INV-56）；不寫世界觀名詞（地點與時段的文字都在世界包）。
 
@@ -40,8 +40,13 @@ function blocker(ctx: ModuleContext, id: string, t: number): { id: string; open:
   return null
 }
 
+const routeOf = (ctx: ModuleContext, to: string) => ctx.query<{ minutes: number } | null>('core.space.route', ctx.state.locationId, to)
+/** 從現在的地點走到 to 的到達時間（走不到：現在） */
+const arrivalAt = (ctx: ModuleContext, to: string): number => ctx.state.time + (routeOf(ctx, to)?.minutes ?? 0)
+
 const isOpen = (ctx: ModuleContext, id: string, t: number): boolean => !blocker(ctx, id, t)
-const closedText = (ctx: ModuleContext, open: string[]) => `現在沒開（${partNames(ctx.world, open)}開）`
+/** 灰掉的理由與地圖註記共用：都是用到達時間判斷的 */
+const closedText = (ctx: ModuleContext, open: string[]) => `到達時沒開（${partNames(ctx.world, open)}開）`
 
 /** 這個地點與上層在 t 所在時段的氛圍句子，近的在前 */
 function ambianceOf(ctx: ModuleContext, id: string, t: number): string[] {
@@ -97,9 +102,8 @@ export const hoursModule: GameModule = {
       check(ctx, cmd) {
         if ((cmd.source !== 'ui' && cmd.source !== 'intent') || cmd.parentCommandId !== undefined) return { ok: true }
         const to = String(cmd.params.to ?? '')
-        const route = ctx.query<{ minutes: number } | null>('core.space.route', ctx.state.locationId, to)
-        if (!route) return { ok: true }
-        const b = blocker(ctx, to, ctx.state.time + route.minutes)
+        if (!routeOf(ctx, to)) return { ok: true }
+        const b = blocker(ctx, to, arrivalAt(ctx, to))
         return b ? { ok: false, severity: 'reject', reason: `${nameOf(ctx, b.id)}${closedText(ctx, b.open)}` } : { ok: true }
       },
     },
@@ -124,11 +128,12 @@ export const hoursModule: GameModule = {
     dayParts: (ctx) => dayPartsOf(ctx.world).map((p) => ({ ...p })),
   },
   contributes: {
-    // 地圖註記：自己的 open 開著「營業中」；最先擋住的那一層（自己或上層）沒開時寫它的那一句；沒有 open 且上層也沒擋：null
+    // 地圖註記（用到達時間：現在 + 路程，和 hours.move 灰掉的判斷同一個時間）：自己的 open 開著「到達時營業中」；
+    // 最先擋住的那一層（自己或上層）沒開時寫它的那一句；沒有 open 且上層也沒擋：null
     placeNote(ctx, id: string) {
-      const b = blocker(ctx, id, ctx.state.time)
+      const b = blocker(ctx, id, arrivalAt(ctx, id))
       if (b) return { text: closedText(ctx, b.open), icon: 'clock' }
-      return ownOpen(ctx, id) ? { text: '營業中', icon: 'clock' } : null
+      return ownOpen(ctx, id) ? { text: '到達時營業中', icon: 'clock' } : null
     },
   },
 }

@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GameModule } from '../src/kernel/types'
 import { moduleCtx, type Session } from '../src/pipeline/session'
+import { resolveCommands } from '../src/pipeline/resolve'
 import { runTurn } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
 import { hoursModule } from '../src/modules/common/hours'
@@ -37,7 +38,7 @@ const HOURS = {
   },
 }
 
-const BAR_CLOSED = '時段測試酒吧現在沒開（晚上、深夜開）'
+const BAR_CLOSED = '時段測試酒吧到達時沒開（晚上、深夜開）'
 
 function stage(o: { start?: string; time?: number; hours?: unknown; dayParts?: unknown } = {}) {
   const next: { intent: unknown[]; extraction: Record<string, unknown> } = { intent: [], extraction: {} }
@@ -92,7 +93,7 @@ describe('hours：同一層白天與夜晚開放的單位不同（附錄 C 驗�
     const { s, play } = stage({ time: at(21) })
     expect(q(s, 'hours.openChildren', 'h_floor')).toEqual(['h_bar'])
     const r = await play(go('h_office'))
-    expect(r.rejected).toContain(line(s, '時段測試辦公室現在沒開（早上、白天開）'))
+    expect(r.rejected).toContain(line(s, '時段測試辦公室到達時沒開（早上、白天開）'))
     const r2 = await play(go('h_bar'))
     expect(r2.rejected).toEqual([])
     expect(s.state.locationId).toBe('h_bar')
@@ -125,13 +126,27 @@ describe('hours：到達時間、上層、萃取', () => {
     const { s, play } = stage({ start: 'h_mall', time: at(21) })
     expect(q(s, 'hours.isOpen', 'h_mall_shop')).toBe(false)
     const r = await play(go('h_mall_shop'))
-    expect(r.rejected).toContain(line(s, '時段測試商場現在沒開（白天開）'))
+    expect(r.rejected).toContain(line(s, '時段測試商場到達時沒開（白天開）'))
   })
 
   it('萃取記錄的到達不擋', async () => {
     const { s, play } = stage()
     await play([], { scene: { location: 'h_bar' } }, '推門進了酒吧')
     expect(s.state.locationId).toBe('h_bar')
+  })
+
+  it('系統來源的移動與玩家指令引起的後續移動不擋；介面與意圖解析的才擋', () => {
+    const { s } = stage()
+    const move = { type: 'move', params: { to: 'h_bar' }, tier: 2 as const }
+    const sys = resolveCommands(s, [{ ...move, id: 'system.move.1', source: 'system' }] as any)
+    expect(sys.rejected).toEqual([])
+    expect(s.state.locationId).toBe('h_bar')
+    const back = stage()
+    const ui = resolveCommands(back.s, [{ ...move, id: 'ui.move.1', source: 'ui' }] as any)
+    expect(ui.rejected).toContain(line(back.s, BAR_CLOSED))
+    const follow = stage()
+    const sub = resolveCommands(follow.s, [{ ...move, id: 'ui.move.2', source: 'ui', parentCommandId: 'ui.parent' }] as any)
+    expect(sub.rejected).toEqual([])
   })
 })
 
@@ -152,10 +167,23 @@ describe('hours：給 AI 與介面', () => {
     const nodes = mapView(s) as any[]
     const bar = nodes.find((n) => n.id === 'h_bar')
     expect(bar.disabled).toBe(BAR_CLOSED)
-    expect(bar.notes).toContainEqual({ text: '現在沒開（晚上、深夜開）', icon: 'clock' })
-    expect(nodes.find((n) => n.id === 'h_office').notes).toContainEqual({ text: '營業中', icon: 'clock' })
+    expect(bar.notes).toContainEqual({ text: '到達時沒開（晚上、深夜開）', icon: 'clock' })
+    expect(nodes.find((n) => n.id === 'h_office').notes).toContainEqual({ text: '到達時營業中', icon: 'clock' })
     expect(nodes.find((n) => n.id === 'h_floor').notes ?? []).toEqual([])
     await expect(runTravel(s, 'h_bar')).rejects.toThrow(line(s, BAR_CLOSED))
+  })
+
+  it('地圖註記和灰掉用同一個時間（到達時間）：17:50 在遠處，酒吧還沒開但到的時候開著', async () => {
+    const { s } = stage({ start: 'h_far', time: at(17, 50) })
+    expect(q(s, 'hours.isOpen', 'h_bar')).toBe(false)
+    const bar = (mapView(s) as any[]).find((n) => n.id === 'h_bar')
+    expect(bar.disabled).toBeNull()
+    expect(bar.notes).toContainEqual({ text: '到達時營業中', icon: 'clock' })
+    // 反過來：17:40 出發 17:50 到，到達時沒開、到的時候也沒開
+    const early = stage({ start: 'h_far', time: at(17, 40) })
+    const bar2 = (mapView(early.s) as any[]).find((n) => n.id === 'h_bar')
+    expect(bar2.disabled).toBe(BAR_CLOSED)
+    expect(bar2.notes).toContainEqual({ text: '到達時沒開（晚上、深夜開）', icon: 'clock' })
   })
 
   it('checkData 抓得到壞資料；沒有資料時一律開', async () => {

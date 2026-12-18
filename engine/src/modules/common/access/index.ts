@@ -1,18 +1,18 @@
 // access：門禁（04 章 §4.1–4.3、§6.4；05 章 §2；ADR 0039 §2–4）。題材模組：等級、區域、卡名都在世界包資料，模組的預設資料是空的（沒有資料時什麼都不擋）。
 //
 // - 等級是區域的種類（world.modules.access.levels）；地點的等級由資料的 places 指定，沒有時沿 core.space 的層級找最近的上層（INV-55：
-//   敘事新建的地點掛在哪一層就要那一層的門禁；敘事不能建立樓層，所以不能繞過高區）。不讀地點標籤（INV-56）。
+//   敘事新建的地點掛在哪一層就要那一層的門禁；敘事不能建立樓層，所以不能繞過有門禁的區域）。不讀地點標籤（INV-56）。
 // - 門禁卡是物品（inventory 的目錄組件 components.access = { grants }）：主角拿得到（隨身或所在地點的容器）就算有。
 //   這個模組不建立、不發放卡（INV-50：access 不是安全組件，create_item 建不出來；卡只來自資料或之後的引擎模組）。
 // - 規則 access.move（合理性）：沿路程（core.space.route）一段一段走，「從等級不同的地方進到有等級的地方」要過門禁：
-//   主角有授權的卡，或同行的人裡有持有者（有 relations 時好感夠才肯帶）。萃取記錄的到達與它引起的後續指令不擋（INV-54）。
+//   主角有授權的卡，或同行的人裡有持有者（有 relations 時好感夠才肯帶）。只擋玩家的行動（介面、意圖解析）：萃取記錄的到達、系統、導演與後續指令不擋（INV-54，同 hours.move）。
 // - 護送：訂閱有 legs 的 moved（INV-53），主角沒有卡、由同行的持有者帶進去的每一段發 escorted（引擎判定，之後的訪客紀錄訂閱它）。
 // - 持有者：資料的 holders ∪ 遊戲中記下的（note_access，L2，可撤銷）。
 // - 貢獻 placeNote（core.space 收集）：區域的入口標「門禁：〈等級〉」，主角沒有能進的卡時加「（沒有卡）」。
 // - 這個模組不 import 別的模組：用 core.space 的 route / ancestors、core.people 的 label、inventory 與 relations 的查詢（有才用）。
 
 import type { Command, GameModule, ModuleContext, PanelRow, ValidationResult } from '../../../kernel'
-import { echo, sameName } from '../../../kernel'
+import { echo, looksLikeId, sameName } from '../../../kernel'
 import { accessDataProblems, dataOf, grantsOf } from './data'
 import { ACCESS_ID, PLACE_NOTE_POINT, type AccessLevel, type AccessState, type Credential } from './types'
 
@@ -158,7 +158,11 @@ function validateNote(ctx: ModuleContext, cmd: Command): ValidationResult {
   const npc = findNpc(ctx, cmd.params.npc)
   if (!npc.ok) return { ok: false, severity: 'reject', reason: npc.reason }
   const level = findLevel(ctx, cmd.params.level)
-  if (!level) return { ok: false, severity: 'reject', reason: `沒有「${echo(cmd.params.level)}」這個區域` }
+  if (!level) {
+    // 寫法像程式 id 的不回顯（INV-21，同 core.space 的 arrive）
+    const given = typeof cmd.params.level === 'string' ? cmd.params.level.trim() : ''
+    return { ok: false, severity: 'reject', reason: !given || looksLikeId(given) ? '名單上沒有這個區域' : `沒有「${echo(given)}」這個區域` }
+  }
   if (holdersOf(ctx, level.id).includes(npc.id)) return { ok: false, severity: 'reject', reason: `已經知道${nameOfPerson(ctx, npc.id)}有${level.name}的門禁` }
   const params = { npc: npc.id, level: level.id }
   return cmd.params.npc === params.npc && cmd.params.level === params.level ? { ok: true } : { ok: false, severity: 'clamp', reason: '整理人物與區域', fixed: { ...cmd, params } }
@@ -225,11 +229,12 @@ export const accessModule: GameModule<AccessState> = {
   ],
   validators: [
     {
-      // 合理性（萃取與它引起的後續指令不擋，INV-54）：沿路程一段一段檢查
+      // 合理性：沿路程一段一段檢查。只擋玩家的行動（介面、意圖解析）；萃取、系統、導演與後續指令不擋（INV-54，同 hours.move、body.blocks）
       id: 'access.move',
       appliesTo: ['move'],
       plausibility: true,
       check(ctx, cmd): ValidationResult {
+        if ((cmd.source !== 'ui' && cmd.source !== 'intent') || cmd.parentCommandId !== undefined) return { ok: true }
         const to = typeof cmd.params.to === 'string' ? cmd.params.to : ''
         const withIds = Array.isArray(cmd.params.with) ? cmd.params.with.map(String) : []
         const reason = to ? denial(ctx, to, withIds) : null

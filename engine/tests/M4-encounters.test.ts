@@ -191,6 +191,26 @@ describe('encounters：短場景（交棒給正文）', () => {
     expect(s.state.scene).toBeUndefined()
   })
 
+  it('鉤子的 {npc} 也換成名稱（同 text）', async () => {
+    const data = elevator([{ id: 'ken', npc: 'bartender_ken', form: 'scene', text: '{npc}擠進電梯', hook: '{npc}好像有話想說' }])
+    const { s, play } = stage({ data })
+    const r = await play(go('e_f9'))
+    const name = any(met(s)[0]!.payload).text.replace('擠進電梯', '')
+    expect(name).not.toContain('{npc}')
+    expect(name.length).toBeGreaterThan(0)
+    expect(r.brief.hooks ?? []).toContain(`${name}好像有話想說`)
+    expect((r.brief.hooks ?? []).join('')).not.toContain('{npc}')
+  })
+
+  it('短場景被擋下（已經在偶遇場景裡）：事件的 form 記實際發生的 vignette，不推鉤子', async () => {
+    const { s, play } = stage({ data: SCENE })
+    any(s.state).scene = { mode: ENCOUNTER_SCENE, turn: 0, since: s.state.time, participants: [] }
+    const r = await play(go('e_f9'))
+    expect(met(s)).toHaveLength(1)
+    expect(any(met(s)[0]!.payload)).toMatchObject({ entry: 'ken', form: 'vignette' })
+    expect(r.brief.hooks ?? []).not.toContain('他好像有話想說')
+  })
+
   it('安靜的一輪：小插曲寫進系統紀錄、不呼叫正文；短場景改寫正文', async () => {
     const a = stage()
     const r = any(await runTravel(a.s, 'e_f9'))

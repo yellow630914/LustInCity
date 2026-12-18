@@ -8,6 +8,7 @@ import { undoChange } from '../src/pipeline/changes'
 import { availablePanels } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { allEvents } from '../src/pipeline/timeline'
+import { resolveCommands } from '../src/pipeline/resolve'
 import { runTurn, type CommandInput } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
 import { accessModule } from '../src/modules/common/access'
@@ -123,6 +124,17 @@ describe('access：沒有卡', () => {
     expect(s.state.locationId).toBe('a_f5')
   })
 
+  it('系統來源的移動與玩家指令引起的後續移動不擋（同 hours.move）', () => {
+    const move = { type: 'move', params: { to: 'a_f5' }, tier: 2 as const }
+    const a = stage()
+    expect(resolveCommands(a.s, [{ ...move, id: 'system.move.1', source: 'system' }] as any).rejected).toEqual([])
+    expect(a.s.state.locationId).toBe('a_f5')
+    const b = stage()
+    expect(resolveCommands(b.s, [{ ...move, id: 'ui.move.1', source: 'ui', parentCommandId: 'ui.parent' }] as any).rejected).toEqual([])
+    const c = stage()
+    expect(resolveCommands(c.s, [{ ...move, id: 'ui.move.2', source: 'ui' }] as any).rejected).toContain(line(c.s, DENIED_RES))
+  })
+
   it('從區裡面走：同一區不檢查、離開不檢查', async () => {
     const { s, play } = stage({ start: 'a_f5' })
     const r = await play(go('a_501'))
@@ -195,6 +207,16 @@ describe('access：被帶進去（護送）', () => {
     const r2 = await play(go('a_f5', { with: ['阿Ken'] }))
     expect(r2.rejected).toEqual([])
     expect(s.state.locationId).toBe('a_f5')
+  })
+
+  it('note_access 區域寫錯被拒：寫法像程式 id 的不回顯，名稱照回顯', async () => {
+    const { s, play } = stage()
+    const r = await play([], { commands: [{ type: 'note_access', params: { npc: 'bartender_ken', level: 'fsic_1f' } }] })
+    expect(r.rejected.join('\n')).toContain('名單上沒有這個區域')
+    expect(r.rejected.join('\n')).not.toContain('fsic_1f')
+    expect(q(s, 'access.holders', 'resident')).not.toContain('bartender_ken')
+    const r2 = await play([], { commands: [{ type: 'note_access', params: { npc: 'bartender_ken', level: '地下室' } }] })
+    expect(r2.rejected.join('\n')).toContain('沒有「地下室」這個區域')
   })
 
   it('有關係模組時好感不到門檻：不肯帶', async () => {

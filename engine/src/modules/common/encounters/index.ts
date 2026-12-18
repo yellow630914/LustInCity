@@ -9,7 +9,7 @@
 //   被擋時（例：玩家自己進的場景）當成小插曲。
 // - 不做：效果（曝光、傳聞、關係；之後的模組訂閱 encounter_happened）、路途中停在中途。
 //
-// 事件：encounter_happened { table, entry, text, npc?, form, at, leg }（引擎判定，不能撤銷）。
+// 事件：encounter_happened { table, entry, text, npc?, form, at, leg }（引擎判定，不能撤銷）；form 是實際發生的形式（短場景被擋下時是 vignette）。
 // 查詢：encounters.seen(表 id, 條目 id) → { count, last } | null；encounters.tables() → 解析後的表（複本）。
 
 import { dayPartOf, type GameModule, type ModuleContext } from '../../../kernel'
@@ -102,6 +102,7 @@ export const encountersModule: GameModule<EncounterState> = {
             const name = entry.npc ? ctx.query<string>('core.people.label', entry.npc) ?? entry.npc : ''
             const text = raw.split('{npc}').join(name)
             const scene = entry.form === 'scene' && ctx.scene.blocked(ENCOUNTER_SCENE) === null
+            // 實際發生的形式：短場景被擋下（例：玩家已在別的場景）時是小插曲（事件給之後的訂閱者看，不能謊報）
             // 先進場景再發事件（SceneControl.enter 的慣例）
             if (scene) ctx.scene.enter(ENCOUNTER_SCENE, { participants: entry.npc ? [entry.npc] : [] })
             const payload: EncounterHappened = {
@@ -109,13 +110,13 @@ export const encountersModule: GameModule<EncounterState> = {
               entry: entry.id,
               text,
               ...(entry.npc ? { npc: entry.npc } : {}),
-              form: entry.form === 'scene' ? 'scene' : 'vignette',
+              form: scene ? 'scene' : 'vignette',
               at: leg.to,
               leg: i,
             }
             ctx.emit('encounter_happened', { ...payload })
             out.facts.push(text)
-            if (scene && entry.hook) out.hooks.push(entry.hook)
+            if (scene && entry.hook) out.hooks.push(entry.hook.split('{npc}').join(name))
             return
           }
         }

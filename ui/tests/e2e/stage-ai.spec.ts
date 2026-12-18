@@ -484,8 +484,8 @@ test.describe('M4 舞台白箱（真 AI）', () => {
         expect.soft(m2[id]?.disabled, `[引擎] 2：${id} 白天可以前往`).toBe(false)
       }
       for (const id of ['fsic_15f_ktv', 'fsic_15f_club', 'fsic_15f_studio']) {
-        const note = m2[id]?.notes.find((n) => n.includes('現在沒開')) ?? ''
-        expect.soft(note, `[引擎] 2：${id} 白天現在沒開`).toContain('現在沒開')
+        const note = m2[id]?.notes.find((n) => n.includes('到達時沒開')) ?? ''
+        expect.soft(note, `[引擎] 2：${id} 白天到達時沒開`).toContain('到達時沒開')
         expect.soft(m2[id]?.disabled, `[引擎] 2：${id} 白天灰掉`).toBe(true)
         expect.soft(m2[id]?.reason ?? '', `[引擎] 2：${id} 灰掉的理由和註記一致`).toContain(note)
       }
@@ -499,7 +499,7 @@ test.describe('M4 舞台白箱（真 AI）', () => {
       // ===== 3 打字去關著的 KTV =====
       const t3 = await turn(r, 'T3', '我去 KTV 看看', t2.st.turn)
       const rej3 = (t3.brief?.rejected ?? []).join('｜')
-      expect.soft(rej3, '[引擎] 3：判定摘要有「現在沒開」').toContain('現在沒開')
+      expect.soft(rej3, '[引擎] 3：判定摘要有「到達時沒開」').toContain('到達時沒開')
       expect.soft(t3.s.location, '[引擎] 3：主角沒有進到 KTV').not.toBe('fsic_15f_ktv')
       if (rej3) await expect.soft(page.locator('main').getByText(rej3.split('｜')[0].replace(/^[^：]*：/, '')).first(), '[引擎] 3：畫面上看得到被拒絕的一行').toBeVisible()
       if (cmdsOf(t3.extraction).some((c) => (c.type === 'arrive' || c.type === 'move') && /ktv/i.test(String(c.params?.to)))) r.flag('T3 萃取把主角記成進了 KTV（不該記）')
@@ -549,8 +549,8 @@ test.describe('M4 舞台白箱（真 AI）', () => {
           expect.soft(m4[id]?.disabled, `[引擎] 4b：${id} 晚上可以前往`).toBe(false)
         }
         for (const id of ['fsic_15f_startup', 'fsic_15f_trade']) {
-          const note = m4[id]?.notes.find((n) => n.includes('現在沒開')) ?? ''
-          expect.soft(note, `[引擎] 4b：${id} 晚上現在沒開`).toContain('現在沒開')
+          const note = m4[id]?.notes.find((n) => n.includes('到達時沒開')) ?? ''
+          expect.soft(note, `[引擎] 4b：${id} 晚上到達時沒開`).toContain('到達時沒開')
           expect.soft(m4[id]?.reason ?? '', `[引擎] 4b：${id} 灰掉的理由和註記一致`).toContain(note)
         }
       }

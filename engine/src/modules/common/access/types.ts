@@ -19,7 +19,7 @@ export interface AccessData {
 
 export interface AccessLevel {
   id: string
-  /** 給人看的區域名稱，例：居住層 */
+  /** 給人看的區域名稱，例：員工區 */
   name: string
   order?: number
   /** 被擋時的一句（給人看）；省略時「進不去〈name〉：沒有門禁卡」 */
