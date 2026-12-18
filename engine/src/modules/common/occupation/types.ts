@@ -1,0 +1,95 @@
+// occupation 的型別（工單 M5-occupation；08 章 §2；ADR 0042 §3、§4）。
+
+/** 一個數，或一個範圍（每份工作在範圍裡的落點依存檔種子固定，stableUnit） */
+export type Amount = number | [number, number]
+
+export interface OccupationPay {
+  /** 時薪（元） */
+  hourly?: Amount
+  /** 每小時的流水／業績（元）：主角拿多少看分成（合約的 shiftTerms.share 優先，其次 commission） */
+  revenue?: Amount
+  /** 主角拿流水的比例（0–1） */
+  commission?: Amount
+  /** 每小時的小費（元） */
+  tips?: Amount
+}
+
+export const PAY_FIELDS = ['hourly', 'revenue', 'commission', 'tips'] as const
+export type PayField = (typeof PAY_FIELDS)[number]
+
+export interface ShiftSpec {
+  hours: number
+  stamina: number
+}
+
+export interface OccupationDef {
+  id: string
+  name: string
+  aliases?: string[]
+  /** formal / service / gig / gray / underground（開放；給 AI 與之後的場所風聲） */
+  category: string
+  pay: OccupationPay
+  /** 一班幾小時、扣多少精力；省略時用類別的預設 */
+  shift?: ShiftSpec
+  /** 給 AI：工作內容、常見情況、行話（≤ 300 字） */
+  description: string
+}
+
+/** world.modules.occupation */
+export interface OccupationData {
+  occupations: OccupationDef[]
+  /** 類別 → 一班的預設；沒有的類別用 DEFAULT_SHIFT */
+  categories: Record<string, ShiftSpec>
+}
+
+/** 貢獻點 jobs（這個模組收集；沒有參數）的值：JobView[] */
+export interface JobView {
+  /** 這份工作的鍵（全遊戲唯一；organization 用組織 id） */
+  key: string
+  /** 職位名稱（給人看） */
+  title: string
+  /** 職業 id */
+  occupation: string
+  /** 工作的地點 id：主角在它或它的下層（core.space.within）才能上班 */
+  workplace: string
+  org?: string
+  /** 組織的名稱（意圖解析寫「去星橋上班」時比對用） */
+  orgName?: string
+  position?: string
+  contract?: string
+  /** 覆寫職業的薪資（職位的資料） */
+  pay?: OccupationPay
+}
+
+/** 落點之後的工資（沒有的欄位是 0） */
+export interface JobRates {
+  hourly: number
+  revenue: number
+  commission: number
+  tips: number
+}
+
+/** 貢獻點 shiftRisks（參數 job: JobView）的一項：一班裡每小時可能發生的中斷 */
+export interface ShiftRisk {
+  id: string
+  /** 每小時的機率（夾到 0–1） */
+  chance: number
+  text: string
+  hook?: string
+}
+
+/** 貢獻點 shiftTerms（參數 job: JobView）的值 */
+export interface ShiftTerms {
+  /** 主角拿流水的比例（0–1） */
+  share?: number
+  /** 收入倍率（≥ 0） */
+  factor?: number
+  why?: string
+}
+
+export interface OccupationState {
+  /** 今天各工作上了幾分鐘（day：開始上班那一天的 dayNumberOf） */
+  today: Record<string, { day: number; minutes: number }>
+  /** 本月各工作的分鐘與收入（period：月的 periodIndex） */
+  month: Record<string, { period: number; minutes: number; pay: number }>
+}

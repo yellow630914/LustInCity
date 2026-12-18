@@ -1,19 +1,17 @@
 // M5-occupation 的驗收測試（dev/work/M5-occupation.md；08 章 §2；01 章 §3 批次動作；ADR 0042 §3、§4；INV-64、INV-67）。
 // 測試自己帶資料（w_ 開頭的地點、world.modules.occupation）；主角的工作、中斷、分成由替身模組用貢獻點給（jobs、shiftRisks、shiftTerms）。
 // body 用替身（id 'body'：modify_stamina、body.stamina），economy 用真的（earn）。
-// 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { economyModule } from '../../src/modules/common/economy'
-import { availableActions, runAction } from '../../src/pipeline/actions'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-// @ts-ignore 工單完成前還不存在
-import { occupationModule } from '../../src/modules/common/occupation'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { economyModule } from '../src/modules/common/economy'
+import { availableActions, runAction } from '../src/pipeline/actions'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { occupationModule } from '../src/modules/common/occupation'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const at = (h: number, m = 0) => h * 60 + m

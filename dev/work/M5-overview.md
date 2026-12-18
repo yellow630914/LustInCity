@@ -174,7 +174,7 @@
 | `housing` | `body`（不認得它） | 貢獻 `staminaRecovery` |
 
 - 每個模組的測試只載自己和需要的既有模組；要另一個新模組的事件時，測試自己寫一個**同名的替身模組**（例：`organization` 的測試用替身 `contract` 收 `offer_contract`、發 `contract_signed`）。
-- 事件的 payload 是模組之間的約定，寫在發事件那一張工單的「事件」表；訂閱的那一張照抄（重點：`contract_signed.contract` 的 `party`、`kind`、`subject`、`position`；`shift_worked` 與 `shift_interrupted` 的 `job`、`org`、`position`、`contract`）。
+- 事件的 payload 是模組之間的約定，寫在發事件那一張工單的「事件」表；訂閱的那一張照抄（重點：`contract_signed.contract` 的 `party`、`kind`、`subject`、`position`；`shift_worked` 與 `shift_interrupted` 的 `job`、`org`、`position`、`contract`）。 `shift_worked` 另帶 `period`（開始上班那個月的 `periodIndex`，由 resolve 算好；M5-occupation 實作）。
 
 ---
 
