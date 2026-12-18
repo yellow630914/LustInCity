@@ -1,5 +1,6 @@
 // M4-core 的補充測試（ADR 0038）：驗收測試（tests/M4-core.test.ts）沒有涵蓋的邊界——世界包的清理（via、level、分鐘、上層的環）、
 // Kernel.preview 與 Kernel.mapNodes 的退路、placeNote 形狀不對時略過、標籤的安全網與合併、同行的人、安靜的一輪的細節、舊存檔。
+// M4 收尾修正：安靜的一輪遇到劇情鉤子（審查必修-2）、萃取新建的地點保留上層（M4-WB-01）。
 
 import { describe, expect, it } from 'vitest'
 import { Kernel } from '../src/kernel/kernel'
@@ -10,7 +11,8 @@ import { QUIET_MARK } from '../src/pipeline/context'
 import { mapView, runTravel } from '../src/pipeline/map'
 import { moduleCtx, newGameFromWorld, type Session } from '../src/pipeline/session'
 import { allEvents } from '../src/pipeline/timeline'
-import { quietBody, runTurn, type TurnStage } from '../src/pipeline/turn'
+import { quietBody, rejudgeTurn, runTurn, type TurnStage } from '../src/pipeline/turn'
+import { lustincity } from '../src/worlds/lustincity'
 import { sanitizeWorldPack } from '../src/world/pack'
 import type { LocationDef, World } from '../src/world/types'
 import { dataPath, readJson, saveAndLoad, testSession } from './helpers'
@@ -277,6 +279,128 @@ describe('安靜的一輪的細節（INV-59）', () => {
     const narration = JSON.stringify(fake.calls.filter((c) => c.task === 'narration').at(-1))
     expect(narration).toContain(QUIET_MARK)
     expect(narration).toContain('標著（系統紀錄）的段落')
+  })
+})
+
+describe('安靜的一輪遇到劇情鉤子：寫正文（INV-59；M4 審查必修-2）', () => {
+  const HOOK = '行事曆提醒：明早九點要面試'
+  /** 移動時推一個鉤子（像行事曆提醒、累垮、帳單逾期那樣：只給正文的可發揮方向） */
+  const nudge = mod({ id: 'test.nudge', subscribe: [{ id: 'test.nudge.moved', events: ['moved'], run: (_ctx, _e, out) => void out.hooks.push(HOOK) }] })
+
+  it('判定時推了鉤子：照一般流程寫正文並萃取，正文的 prompt 看得到鉤子', async () => {
+    const { s, fake, count } = stage([nudge])
+    const r = await runTravel(s, 't_b')
+    expect(r.quiet).toBeUndefined()
+    expect(r.brief.quiet).toBeUndefined()
+    expect(r.brief.hooks).toEqual([HOOK])
+    expect(r.body).toBe('她到了。')
+    expect(count('narration')).toBe(1)
+    expect(count('extraction')).toBe(1)
+    expect(JSON.stringify(fake.calls.find((c) => c.task === 'narration'))).toContain(HOOK)
+    expect(s.state.narrative.at(-1)!.quiet).toBeUndefined()
+    expect(s.state.locationId).toBe('t_b')
+  })
+
+  it('上一輪帶過來的鉤子（record_written.carry.hooks）：這一輪的地圖移動寫正文，鉤子不會被系統紀錄吞掉', async () => {
+    // 萃取推進時間（正文之後）時 tick 推一個鉤子：帶到下一輪的判定摘要（ADR 0018）。環境時間（5 分鐘）不觸發
+    const LATE = '提醒：該去拿包裹了'
+    const remind = mod({
+      id: 'test.remind',
+      ticks: [{ id: 'test.remind.long', interval: 'on_time_advance', run: (_ctx, span, out) => void (span.to - span.from >= 100 && out.hooks.push(LATE)) }],
+    })
+    const { s, play, fake } = stage([remind], () => JSON.stringify({ narrativeLine: '她發了很久的呆', scene: { minutes: 120 } }))
+    const first = await play([], '發呆')
+    expect(first.brief.hooks).toBeUndefined()
+    const written = [...s.state.events].reverse().find((e) => e.type === 'record_written')!
+    expect((written.payload.carry as { hooks?: string[] }).hooks).toEqual([LATE])
+    const r = await runTravel(s, 't_b')
+    expect(r.quiet).toBeUndefined()
+    expect(r.brief.hooks).toEqual([LATE])
+    expect(JSON.stringify(fake.calls.filter((c) => c.task === 'narration').at(-1))).toContain(LATE)
+  })
+
+  it('沒有鉤子時照舊安靜；重新判定照新的判定再決定一次（有鉤子就寫正文）', async () => {
+    let on = false
+    const sometimes = mod({ id: 'test.sometimes', subscribe: [{ id: 'test.sometimes.moved', events: ['moved'], run: (_ctx, _e, out) => void (on && out.hooks.push(HOOK)) }] })
+    const { s, count } = stage([sometimes])
+    const r = await runTravel(s, 't_b')
+    expect(r.quiet).toBe(true)
+    expect(count('narration')).toBe(0)
+    on = true
+    const again = await rejudgeTurn(s)
+    expect(again.quiet).toBeUndefined()
+    expect(again.brief.hooks).toEqual([HOOK])
+    expect(count('narration')).toBe(1)
+  })
+})
+
+describe('萃取照正文新建的地點保留上層（M4-WB-01；04 §3.2、§6.4；INV-55）', () => {
+  /** 萃取依序回這些時空段 */
+  function scenes(...list: Record<string, unknown>[]) {
+    const q = list.map((scene) => JSON.stringify({ narrativeLine: '她走進去', scene }))
+    return stage([], () => q.shift() ?? '{}')
+  }
+  const made = (s: Session) => {
+    const places = q<LocationDef[]>(s, 'core.space.places')!
+    return places.at(-1)!
+  }
+
+  it('時空段寫 parentId（id 或名稱）：新地點掛在那裡，地圖畫在它底下、承接它的上層；和當時所在的地點相連（預設路程）', async () => {
+    const { s, play } = scenes({ location: '乙地後面的小倉庫', parentId: 't_b', tags: ['倉庫'] }, { location: '乙地樓上的閣樓', parentId: '測試乙地' })
+    await play([])
+    const a = made(s)
+    expect(a).toMatchObject({ name: '乙地後面的小倉庫', parentId: 't_b', links: [{ to: 't_a', minutes: 15 }] })
+    expect(s.state.locationId).toBe(a.id)
+    expect(q(s, 'core.space.ancestors', a.id)).toEqual(['t_b'])
+    expect(q<string[]>(s, 'core.space.children', 't_b')).toContain(a.id)
+    expect(mapView(s).find((n) => n.id === a.id)).toMatchObject({ parentId: 't_b', tags: ['倉庫'] })
+    // 上層寫名稱也認得（換成 id）
+    await play([])
+    expect(made(s)).toMatchObject({ name: '乙地樓上的閣樓', parentId: 't_b' })
+    // 讀檔、重播一樣
+    const loaded = saveAndLoad(s)
+    expect(q<LocationDef[]>(loaded, 'core.space.places')!.map((l) => l.parentId)).toEqual(['t_b', 't_b'])
+  })
+
+  it('沒有寫 parentId：獨立的地點（不預設掛在目前地點）；不認得的上層去掉、地點照建；名單上已經有的地點不看 parentId', async () => {
+    const { s, play } = scenes({ location: '河邊的小亭子' }, { location: '不知道在哪的密室', parentId: '不存在的地方' }, { location: 't_b', parentId: 't_a' })
+    await play([])
+    expect(made(s).name).toBe('河邊的小亭子')
+    expect(made(s).parentId).toBeUndefined()
+    const r = await play([])
+    expect(made(s)).toMatchObject({ name: '不知道在哪的密室' })
+    expect(made(s).parentId).toBeUndefined()
+    expect(r.rejected).toEqual([])
+    await play([])
+    expect(s.state.locationId).toBe('t_b')
+    expect(q<LocationDef>(s, 'core.space.find', 't_b')!.parentId).toBeUndefined()
+  })
+
+  it('萃取的時空段說明寫了 parentId（提示詞引導；程式只檢查上層存在）', async () => {
+    const { play, fake } = stage()
+    await play([])
+    expect(JSON.stringify(fake.calls.find((c) => c.task === 'extraction'))).toContain('parentId')
+  })
+
+  it('魔都迷途：在 23F 照正文新建的房間掛在 23F，地圖回得了 23F 與大堂（沒有被居住層的門禁困住）', async () => {
+    const q2 = [
+      { narrativeLine: '被帶上 23F', scene: { location: 'fsic_23f' } },
+      { narrativeLine: '進了 23F 的儲藏室', scene: { location: '23F 走廊盡頭的儲藏室', parentId: 'fsic_23f', tags: ['儲藏室'] } },
+    ].map((x) => JSON.stringify(x))
+    const { session: s } = testSession({ intent: '{"commands":[]}', narration: '（正文）', extraction: () => q2.shift() ?? '{}' }, lustincity.modules)
+    await runTurn(s, '跟著室友上樓')
+    expect(s.state.locationId).toBe('fsic_23f')
+    await runTurn(s, '推門進去看看')
+    const room = made(s)
+    expect(s.state.locationId).toBe(room.id)
+    expect(room.parentId).toBe('fsic_23f')
+    const nodes = mapView(s)
+    expect(nodes.find((n) => n.id === 'fsic_23f')!.disabled).toBeNull()
+    expect(nodes.find((n) => n.id === 'fsic_1f')!.disabled).toBeNull()
+    expect(nodes.find((n) => n.id === 'old_compound')!.disabled).toBeNull()
+    const back = await runTravel(s, 'fsic_23f')
+    expect(back.rejected).toEqual([])
+    expect(s.state.locationId).toBe('fsic_23f')
   })
 })
 

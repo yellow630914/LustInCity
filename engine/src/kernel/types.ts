@@ -794,7 +794,7 @@ export interface EntityRegistry {
 
 // ---- 地圖（04 章 §6、ADR 0038 §7） ----
 
-/** 地圖上的一則註記（貢獻點 placeNote，例：「門禁：居住層」「現在沒開（晚上開）」） */
+/** 地圖上的一則註記（貢獻點 placeNote，例：「門禁：居住層」「到達時沒開（晚上開）」） */
 export interface MapNote {
   text: string
   /** 介面 GameIcon 的名稱 */

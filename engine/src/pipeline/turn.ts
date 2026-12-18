@@ -16,7 +16,8 @@
 //   「玩家這一輪已經用介面做的事」（不再為這些事產生指令）；turn_started 記下 labels，重新判定時照樣帶。
 // 場景模式（ADR 0014）：判定摘要帶目前的模式（brief.sceneMode）；模式中的每一輪由 resolveCommands 跑模式的 turn。
 // 安靜的一輪（ADR 0038 §5、INV-59；pipeline/map.ts 的 runTravel）：intent: false 時才有效。判定照舊；判定完之後沒有進行中的
-//   場景模式、沒有被拒絕的行動、沒有等玩家確認的事時，不呼叫正文與萃取，正文由引擎照判定摘要寫成系統紀錄（NarrativeEntry.quiet）。
+//   場景模式、沒有被拒絕的行動、沒有等玩家確認的事、沒有劇情鉤子（含上一輪帶過來的）時，不呼叫正文與萃取，
+//   正文由引擎照判定摘要寫成系統紀錄（NarrativeEntry.quiet）。
 //   turn_started 記下 quiet：重新判定沿用（照新的判定再決定一次）；重生成正文一律寫真正的正文並萃取。
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
@@ -68,7 +69,7 @@ export interface TurnOptions extends TurnCallbacks {
   intent?: boolean
   /**
    * 安靜的一輪（ADR 0038 §5）：只在 intent: false 時有效。判定照舊；判定完之後沒有進行中的場景模式、沒有被拒絕的行動、
-   * 沒有等玩家確認的事（而且判定摘要有事實）時，不呼叫正文與萃取，正文由引擎照判定摘要寫成系統紀錄
+   * 沒有等玩家確認的事、沒有劇情鉤子（含上一輪帶過來的；而且判定摘要有事實）時，不呼叫正文與萃取，正文由引擎照判定摘要寫成系統紀錄
    */
   quiet?: boolean
 }
@@ -159,6 +160,14 @@ interface TurnMarks {
   beforeSeq: number
 }
 
+/**
+ * 這一輪開始前的狀態重建得出來嗎：turn_started 在時間線的根之後才行。
+ * 沒有時間線的舊存檔讀進來時，根是讀檔那一刻（最後一個事件）——根之前的輪次已經被根吃進去，從根分出只會得到讀檔時的狀態
+ * （M4 審查建議-2：只有一輪的舊存檔倒回「成功」但狀態沒變）。turn_started 是日誌第一筆時 beforeSeq 退回根的序號，
+ * 所以不能用 beforeSeq 判斷
+ */
+const rebuildable = (s: Session, m: TurnMarks) => m.started.seq > s.timeline.root.seq
+
 function marksOf(s: Session, events: GameEvent[], turn: number): TurnMarks | null {
   let i = -1
   for (let k = events.length - 1; k >= 0; k--) {
@@ -219,8 +228,10 @@ async function playTurn(s: Session, input: string, opts: TurnOptions): Promise<T
   s.kernel.expirePending(moduleCtx(s))
   const hooks = [...carry.hooks, ...res.hooks]
   // 安靜的一輪（ADR 0038 §5）：判定完才知道要不要改寫正文——在場景模式裡（例：偶遇的短場景）、有被拒絕的行動、有等玩家確認的事時寫正文。
+  // 有劇情鉤子（這一輪的與上一輪帶過來的：行事曆提醒、累垮、帳單逾期……）時也寫正文：鉤子只給正文，系統紀錄寫不進去，
+  // 不寫正文就永遠丟了（行事曆提醒只發一次；04 §6.1「跳過的過程不能真的消失」；M4 審查必修-2）。
   // 判定摘要沒有任何事實時也寫正文（沒有東西可以記成系統紀錄）
-  const quiet = quietAsked && !s.state.scene && !res.rejected.length && !s.state.pending.length && carry.facts.length + res.facts.length > 0
+  const quiet = quietAsked && !s.state.scene && !res.rejected.length && !s.state.pending.length && !hooks.length && carry.facts.length + res.facts.length > 0
   const brief: NarrativeBrief = {
     // 判定完之後的場景模式（這一輪進入的就是新的模式；結束的就是一般正文）
     sceneMode: s.state.scene?.mode ?? NARRATIVE_MODE,
@@ -360,7 +371,8 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
 /** 最新一輪能不能重生成正文、重新判定；不能時附原因（給介面灰掉按鈕） */
 export function swipeState(s: Session): { canRegenerate: boolean; canRejudge: boolean; reason?: string } {
   const m = s.state.turn > 0 ? marksOf(s, s.state.events, s.state.turn) : null
-  if (!m) return { canRegenerate: false, canRejudge: false, reason: s.state.turn > 0 ? '這一輪是在舊版本存的，不能重來' : '還沒有可以重來的一輪' }
+  // 舊存檔：沒有回合事件，或這一輪在時間線的根之前（重建不出這一輪開始前、判定之後的狀態）
+  if (!m || !rebuildable(s, m)) return { canRegenerate: false, canRejudge: false, reason: s.state.turn > 0 ? '這一輪是在舊版本存的，不能重來' : '還沒有可以重來的一輪' }
   return { canRegenerate: !!m.resolved, canRejudge: true, ...(m.resolved ? {} : { reason: '這一輪沒有判定紀錄' }) }
 }
 
@@ -371,7 +383,7 @@ export function swipeState(s: Session): { canRegenerate: boolean; canRejudge: bo
 export async function regenerateTurn(s: Session, cb: TurnCallbacks = {}): Promise<TurnResult> {
   syncTimeline(s)
   const m = marksOf(s, s.state.events, s.state.turn)
-  if (!m?.resolved) throw new Error(swipeState(s).reason ?? '這一輪不能重生成')
+  if (!m?.resolved || !rebuildable(s, m)) throw new Error(swipeState(s).reason ?? '這一輪不能重生成')
   const saved = checkpoint(s)
   try {
     forkAt(s, m.resolved.seq, 'regenerate', m.turn)
@@ -390,7 +402,7 @@ export async function regenerateTurn(s: Session, cb: TurnCallbacks = {}): Promis
 export async function rejudgeTurn(s: Session, cb: TurnCallbacks = {}): Promise<TurnResult> {
   syncTimeline(s)
   const m = marksOf(s, s.state.events, s.state.turn)
-  if (!m) throw new Error(swipeState(s).reason ?? '這一輪不能重新判定')
+  if (!m || !rebuildable(s, m)) throw new Error(swipeState(s).reason ?? '這一輪不能重新判定')
   const saved = checkpoint(s)
   try {
     forkAt(s, m.beforeSeq, 'rejudge', m.turn)
@@ -420,8 +432,8 @@ export async function rejudgeTurn(s: Session, cb: TurnCallbacks = {}): Promise<T
 export function canRewind(s: Session): string | null {
   if (s.state.turn <= 0) return '還沒有可以倒回的一輪'
   const m = marksOf(s, s.state.events, s.state.turn)
-  // 舊存檔：沒有回合事件，或這一輪在存檔的起點（時間線的根）之前，重建不出這一輪開始前的狀態
-  if (!m || m.beforeSeq < s.timeline.root.seq) return '這一輪是在舊版本存的，不能倒回'
+  // 舊存檔：沒有回合事件，或這一輪的 turn_started 已經在時間線的根裡（沒有時間線的舊存檔），重建不出這一輪開始前的狀態
+  if (!m || !rebuildable(s, m)) return '這一輪是在舊版本存的，不能倒回'
   return null
 }
 

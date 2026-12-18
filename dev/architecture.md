@@ -648,7 +648,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `staminaRecovery` | `body` | `hours` | `{ factor?: number; delta?: number; why: string }` | `economy`（飲食檔次） | 住處品質 |
 | `leverage` | `relations` | `npcId` | `{ value: number; why: string }` | `economy`（欠這個人的錢） | `social`（秘密、證據） |
 | `itemStatus` | `inventory` | `itemId` | `{ text: string; hideInCarried?: boolean }` | `wardrobe`（穿著中） | 設備欄、`social`（證據） |
-| `placeNote` | `core.space`（`NOTE_POINT`、`notesOf`） | `locId` | `{ text: string; icon?: string }` 或它的陣列：地圖上這個地點的一行附註（M4-core） | 無（M4-core） | `access`（門禁）、`hours`（營業中、打烊） |
+| `placeNote` | `core.space`（`NOTE_POINT`、`notesOf`） | `locId` | `{ text: string; icon?: string }` 或它的陣列：地圖上這個地點的一行附註（M4-core） | 無（M4-core） | `access`（門禁）、`hours`（到達時營業中、到達時沒開） |
 | `placeFeatures` | `core.space`（`FEATURE_POINT`、`featureTags`） | `locId` | `string[]`：這個地點開了的功能 id，由世界包的 `modules['core.space'].featureTags` 對照成標籤（M4-core） | 無（M4-core） | 商品清單（M6）、住處（M5） |
 
 `personProfile` 已經在 `core.people` 收集（M3-core）；其他四個點由收集者的工單實作。`placeNote`、`placeFeatures` 在 `core.space` 收集（M4-core，§26）。收集者對形狀不對的值略過、不丟錯。
@@ -756,7 +756,7 @@ M4 的題材模組（`access`、`hours`、`encounters`）與地圖介面要用�
 
 | 東西 | 說明 |
 |---|---|
-| `LocationDef.parentId`、`LocationDef.level?` | `parentId`：在哪裡面（大樓 → 區 → 樓層 → 單位）。`level`：樓層數（整數），**只來自世界包**；`create_location` 收 `parentId`、不收 `level`（敘事不能建立樓層，INV-55）。`sanitizeWorldPack`：`level` 不是整數丟掉；`parentId` 指到這個包沒有的地點回報（不丟，可能在別的包）；形成環時回報並丟掉環上第一個被檢查到的地點的 `parentId` |
+| `LocationDef.parentId`、`LocationDef.level?` | `parentId`：在哪裡面（大樓 → 區 → 樓層 → 單位）。`level`：樓層數（整數），**只來自世界包**；`create_location` 與萃取的 `arrive`（時空段的 `parentId`，M4-WB-01）收 `parentId`、不收 `level`（敘事不能建立樓層，INV-55）；不認得的上層去掉、地點照建；沒有寫就是獨立的地點（不預設掛在目前地點）。`sanitizeWorldPack`：`level` 不是整數丟掉；`parentId` 指到這個包沒有的地點回報（不丟，可能在別的包）；形成環時回報並丟掉環上第一個被檢查到的地點的 `parentId` |
 | 查詢 `core.space.ancestors(id)` | 由近到遠的上層 id；不認得 → `[]`；有環也會停 |
 | 查詢 `core.space.within(id, area)` | `id` 是 `area` 或在 `area` 裡面；不認得的 id → `false`。題材模組沿層級繼承（門禁的區域）用它 |
 | 查詢 `core.space.children(id)` | 直接在裡面的地點 id（世界包的順序，再接敘事建立的） |
@@ -771,7 +771,7 @@ M4 的題材模組（`access`、`hours`、`encounters`）與地圖介面要用�
 |---|---|
 | `SpaceState.tags?: Record<id, string[]>` | 遊戲中加的（舊存檔沒有也能讀）。撤銷 `location_created`、`location_removed` 時一起拿掉 |
 | `tag_location`（L2，介面不能送） | `{ location?, tags }`（字串可以用頓號、逗號分開）。一個標籤最多 `TAG_MAX_CHARS`（12）字、一個地點合計最多 `TAGS_MAX`（20）個（安全網，ADR 0021）；全都已經有 → 拒絕「已經有這些標籤」，滿了 → 「這個地點的標籤已經夠多了」。事件 `location_tagged { id, tags }`（只記新加的；可以撤銷） |
-| `create_location`、`arrive` 的 `tags`；萃取的時空段的 `tags` | 新地點或到達時順手寫；萃取的說明只寫在提示詞（`pipeline/extract.ts`） |
+| `create_location`、`arrive` 的 `tags`；萃取的時空段的 `tags` | 新地點或到達時順手寫；萃取的說明只寫在提示詞（`pipeline/extract.ts`）。時空段的 `parentId`（新地點在哪個地點裡面）也一樣，記帳時轉成 `arrive` 的 `parentId` |
 | `placeFeatures`（貢獻點）＋世界包的 `modules['core.space'].featureTags` | 模組貢獻地點開了的功能 id（`string[]`），對照表把功能 id 換成標籤；對照表沒有的不顯示；對照表格式不對由 `checkData` 回報（INV-57）。功能怎麼開見 §4 第 21 點 |
 | 查詢 `core.space.tags(id)`、`services.locationDef` 的 `tags` | 合併後的標籤；不認得的地點 → `[]` |
 
@@ -784,7 +784,8 @@ M4 的題材模組（`access`、`hours`、`encounters`）與地圖介面要用�
 ```
 runTurn(s, input, { commands, intent: false, quiet: true })
   turn_started 記 quiet（只在 intent: false 時；重新判定沿用）
-  判定 → 安靜 = 沒有場景模式 && 沒有被拒絕的 && 沒有等玩家確認的 && 判定摘要（含上一輪帶過來的）至少一句事實
+  判定 → 安靜 = 沒有場景模式 && 沒有被拒絕的 && 沒有等玩家確認的 && 沒有劇情鉤子（含上一輪帶過來的 carry.hooks）
+                && 判定摘要（含上一輪帶過來的）至少一句事實
     是 → 正文 = quietBody(brief)（每句補句號、一句一行；不呼叫 AI；onText 一次送完）
          narration_written { entry.quiet: true, model: '', stopReason: 'quiet' }；prompts.narration 是空的 ComposedPrompt
          沒有萃取；回合紀要的人物標籤是 brief.participants（在場）
@@ -794,6 +795,7 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 | 東西 | 說明 |
 |---|---|
 | `TurnOptions.quiet`、`NarrativeBrief.quiet`、`NarrativeEntry.quiet`、`TurnResult.quiet` | 都是可選的；介面看 `NarrativeEntry.quiet` 畫系統紀錄的樣式 |
+| 鉤子（`brief.hooks`） | 鉤子只給正文（可發揮的方向，不是已經發生的事），系統紀錄寫不進去：有鉤子就寫正文，否則行事曆提醒（只發一次）、累垮、帳單逾期的施壓會被吞掉（04 §6.1；M4 審查必修-2） |
 | `QUIET_MARK`（`（系統紀錄）`，`pipeline/context.ts`） | 「最近的正文」（正文、萃取、意圖解析）把安靜的一輪寫成「（系統紀錄）〈正文〉」（不寫玩家的輸入）；正文的規則 N11 說明照它接續（提示詞，INV-59） |
 | `regenerateTurn` | 一律寫真正的正文並跑萃取（新版本不是安靜的） |
 
@@ -803,10 +805,10 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 |---|---|---|
 | `MapNote { text, icon? }`、`MapNode { id, name, parentId?, level?, tags, notes, route, go }`、`KernelServices.mapNodes` | `kernel/types.ts` | `route`：從目前地點過去 `{ minutes, via }`（和 `move` 花的時間相同：連不到時是預設路程；目前地點、目前地點不認得時 `null`）；`go`：前往要送的指令（`{ type: 'move', params: { to } }`；目前地點 `null`） |
 | `Kernel.mapNodes(ctx)` | `kernel/kernel.ts` | 有提供者就用它；沒有時退回世界包的地點與標籤（沒有註記、路程、指令） |
-| `placeNote`（貢獻點） | `modules/core/space/map.ts` | `(ctx, locId) => { text, icon? } \| { text, icon? }[]`：地圖上這個地點的附註（門禁、營業中）；形狀不對的略過 |
+| `placeNote`（貢獻點） | `modules/core/space/map.ts` | `(ctx, locId) => { text, icon? } \| { text, icon? }[]`：地圖上這個地點的附註（門禁、到達時營業中）；形狀不對的略過 |
 | `Kernel.preview(ctx, cmd, source = 'ui')` | `kernel/kernel.ts` | 公開的試算（原本私有的 `dryRun`）：在唯讀範圍跑一次指令（萃取來源時照 `recordAs` 轉換），回傳拒絕的理由或 `null`，不改狀態。地點動作、面板按鈕、地圖都用它（INV-26、INV-44、INV-54） |
 | `mapView(s)`、`MapNodeView { here, disabled }` | `pipeline/map.ts` | 介面的地圖：`disabled` 是 `preview(go, 'ui')` 的理由（和送出時被拒絕的理由相同，INV-54） |
 | `runTravel(s, to, { describe?, ...callbacks })`、`travelLabel(name)` | `pipeline/map.ts` | 點地圖前往：送 `go`（介面來源、不經意圖解析），預設安靜的一輪；`describe: true` 寫一般的正文（設定「移動時寫抵達描寫」）。不認得、已經在這裡、不能前往、灰掉的丟錯（不開始這一輪） |
 
-- 不變式：INV-53（`legs` 只在判定的 move）、INV-54（地圖灰掉的理由＝送出時的理由）、INV-55（等級只來自世界包；上層不成環）、INV-56（標籤只是描述）、INV-57（功能標籤的對照在世界包）、INV-59（安靜的一輪不呼叫 AI、紀錄可見）。INV-58（偶遇一次移動最多一則）由 `encounters` 的工單測。
-- 測試：`tests/M4-core.test.ts`（驗收）、`tests/M4-core-hooks.test.ts`（邊界：世界包的清理、`preview`、`mapNodes` 的退路、標籤的安全網、同行的人、安靜的一輪的細節、舊存檔）。
+- 不變式：INV-53（`legs` 只在判定的 move）、INV-54（地圖灰掉的理由＝送出時的理由；門禁與營業時段只擋玩家的行動）、INV-55（等級只來自世界包；上層不成環；新地點承接上層的門禁）、INV-56（標籤只是描述）、INV-57（功能標籤的對照在世界包）、INV-58（偶遇一次移動最多一則）、INV-59（安靜的一輪不呼叫 AI、紀錄可見、有鉤子就寫正文）。
+- 測試：`tests/M4-core.test.ts`（驗收）、`tests/M4-core-hooks.test.ts`（邊界：世界包的清理、`preview`、`mapNodes` 的退路、標籤的安全網、同行的人、安靜的一輪的細節與鉤子、萃取新建地點的上層、舊存檔）。

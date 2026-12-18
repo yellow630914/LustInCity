@@ -16,8 +16,9 @@ async function openMap(page: Page) {
   for (let i = 0; i < 40 && (await folds.count()); i++) await folds.first().click()
 }
 
+// 修正：萃取的時空段可以寫 parentId（新地點在哪個地點裡面），arrive 保留它（以前丟掉）。萃取沒寫 parentId 時新地點仍是獨立的地點
+// （「預設掛在目前地點」要使用者決定，見 bug 報告的方向 A），所以劇本照提示詞的要求寫上 parentId。
 test('M4-WB-01 在 23F 照正文新建的地點（萃取）進去之後，地圖回得了 23F 與大堂', async ({ page }) => {
-  test.fail(true, 'M4-WB-01：萃取的 arrive 新建地點時丟掉 parentId，新地點沒有上層；回 23F 要「進入」居住層而被門禁擋下')
   const proj = test.info().project.name
   await useScript(page, {
     intent: ['{"commands":[]}'],
@@ -25,8 +26,8 @@ test('M4-WB-01 在 23F 照正文新建的地點（萃取）進去之後，地圖
     extraction: [
       // 第 1 輪：被帶上 23F（萃取照記）
       '{"narrativeLine":"被帶上 23F","scene":{"location":"fsic_23f"}}',
-      // 第 2 輪：正文寫她推門進了走廊盡頭沒有門牌的儲藏室（萃取照正文新建地點並到達）
-      '{"narrativeLine":"進了 23F 的儲藏室","scene":{"location":"23F 走廊盡頭的儲藏室","tags":["儲藏室"]}}',
+      // 第 2 輪：正文寫她推門進了走廊盡頭沒有門牌的儲藏室（萃取照正文新建地點並到達，上層寫 23F）
+      '{"narrativeLine":"進了 23F 的儲藏室","scene":{"location":"23F 走廊盡頭的儲藏室","parentId":"fsic_23f","tags":["儲藏室"]}}',
     ],
   }, 7, { fixtures: false })
   await startGame(page)
@@ -44,7 +45,6 @@ test('M4-WB-01 在 23F 照正文新建的地點（萃取）進去之後，地圖
 
 // M4-WB-02：dev/bugs/2026-12-18-M4-WB-02.md
 test('M4-WB-02 萃取的 note_access 區域寫成地點 id 被拒絕時，本輪變化不出現程式用的 id', async ({ page }) => {
-  test.fail(true, 'M4-WB-02：validateNote 用 echo 回顯原文，「沒有「fsic_1f」這個區域」把地點 id 顯示給玩家（INV-21）')
   await useScript(page, {
     intent: ['{"commands":[]}'],
     narration: ['阿Ken說他的員工卡只刷得開後場。'],

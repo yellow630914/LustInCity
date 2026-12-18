@@ -10,7 +10,7 @@ import { runTravel } from '../src/pipeline/map'
 import { runStaged } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { allEvents, switchBranch } from '../src/pipeline/timeline'
-import { canRewind, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions } from '../src/pipeline/turn'
+import { canRewind, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions } from '../src/pipeline/turn'
 import { economyModule } from '../src/modules/common/economy'
 import { energyFixture } from '../src/testing/fixtures'
 import { lustincity } from '../src/worlds/lustincity'
@@ -180,6 +180,31 @@ describe('回到這一輪之前：一般輸入', () => {
     rewindTurn(migrated)
     expect(coreOf(migrated.state)).toEqual(coreOf(loaded))
     eachBranchReplays(migrated)
+  })
+
+  it('舊存檔（有回合事件、沒有時間線）只有一輪：不能倒回、也不能重來，狀態與分支不變；之後的新一輪可以（M4 審查建議-2）', async () => {
+    const { session: s } = inputSession()
+    await runTurn(s, '等一下')
+    // 讀進來時以讀檔那一刻為根：這一輪的 turn_started 已經在根裡（它是日誌第一筆，以前 beforeSeq 退回根的序號而被當成可以倒回）
+    const loaded = saveAndLoad({ ...s, timeline: undefined as never })
+    expect(loaded.state.events[0]!.type).toBe('turn_started')
+    expect(loaded.timeline.root.seq).toBe(loaded.state.events.at(-1)!.seq)
+    const at = snap(loaded)
+    const why = canRewind(loaded)
+    expect(why).toBe('這一輪是在舊版本存的，不能倒回')
+    expect(() => rewindTurn(loaded)).toThrow(why!)
+    expect(swipeState(loaded)).toEqual({ canRegenerate: false, canRejudge: false, reason: '這一輪是在舊版本存的，不能重來' })
+    await expect(rejudgeTurn(loaded)).rejects.toThrow('這一輪是在舊版本存的，不能重來')
+    await expect(regenerateTurn(loaded)).rejects.toThrow('這一輪是在舊版本存的，不能重來')
+    expect(loaded.state).toEqual(at)
+    expect(loaded.timeline.branches).toHaveLength(1)
+    // 之後的新一輪可以倒回（回到讀檔時的狀態）、可以重來
+    await runTurn(loaded, '再等一下')
+    expect(canRewind(loaded)).toBeNull()
+    expect(swipeState(loaded)).toMatchObject({ canRegenerate: true, canRejudge: true })
+    rewindTurn(loaded)
+    expect(coreOf(loaded.state)).toEqual(coreOf(at))
+    eachBranchReplays(loaded)
   })
 })
 

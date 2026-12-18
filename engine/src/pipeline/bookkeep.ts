@@ -172,6 +172,8 @@ export function sceneCommands(turn: number, scene: SceneExtraction | null, start
           ...(scene.description ? { description: scene.description } : {}),
           ...(scene.aliases?.length ? { aliases: scene.aliases } : {}),
           ...(scene.tags?.length ? { tags: scene.tags } : {}),
+          // 新地點的上層（M4-WB-01）；地點已經存在時 arrive 不看它
+          ...(scene.parentId ? { parentId: scene.parentId } : {}),
         }),
       ]
     : []
@@ -240,7 +242,7 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
   let sceneEx = ex?.scene ?? null
   if (sceneEx?.location && looksLikeId(sceneEx.location) && !s.kernel.locationOf(ctx, sceneEx.location)) {
     warnings.push(`萃取寫的地點「${echo(sceneEx.location)}」不在名單上，沒有記錄`)
-    const { location: _l, aliases: _a, description: _d, tags: _t, ...rest } = sceneEx
+    const { location: _l, aliases: _a, description: _d, tags: _t, parentId: _p, ...rest } = sceneEx
     sceneEx = Object.keys(rest).length ? rest : null
   }
   // 萃取的指令：和意圖解析走同一條匯流排（來源 extraction，只做結構檢查，不再加環境時間）

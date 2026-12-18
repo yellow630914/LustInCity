@@ -8,7 +8,8 @@
 //   玩家要去世界裡沒有的地方：合不合理由意圖解析在寫正文之前判斷（ADR 0011），合理的用 create_location
 //   照玩家的描述建立，再 move 過去。
 // - 寫正文之後（萃取）：正文寫出來就是結果（ADR 0007）。「時空」一段照正文記錄成 arrive：不檢查到不到得了，
-//   地點不存在就照正文新建（和當時所在的地點相連，路程用預設值；04 章 §6.4）；時間另外由 advance_time 記錄（不加移動時間）。
+//   地點不存在就照正文新建（和當時所在的地點相連，路程用預設值；上層照時空段寫的 parentId，沒有寫是獨立的地點；04 章 §6.4）；
+//   時間另外由 advance_time 記錄（不加移動時間）。
 //   萃取送來 move 時也改用 arrive 記錄。名單上沒有、寫法像 id 的（loc_n99）是寫錯的 id，不新建（BND-5）。
 // - 層級（places.ts；ADR 0038 §2）：parentId 表示在哪裡面（大樓 → 區 → 樓層 → 單位），查詢 ancestors、within、children。
 //   level（樓層）只來自世界包，create_location 不收（敘事不能建立樓層，INV-55）。
@@ -370,12 +371,14 @@ export const spaceModule: GameModule<SpaceState> = {
     },
     {
       // 萃取的時空同步（ADR 0007）：正文結束時主角在哪裡。不檢查到不到得了；地點不存在就照正文新建。
-      // 已經有的地點，正文的新叫法記成別名（ADR 0009）；tags 是這個地點的標籤（ADR 0038 §3）
+      // 已經有的地點，正文的新叫法記成別名（ADR 0009）；tags 是這個地點的標籤（ADR 0038 §3）。
+      // parentId：新地點在哪個地點裡面（萃取的時空段寫的；04 §3.2、§6.4：掛在哪一層就承接那一層的門禁、時段）。
+      // 不認得的上層去掉（和 create_location 一樣）；沒有寫就是獨立的地點（M4-WB-01）
       type: 'arrive',
       tier: 3,
       label: '地點',
       description: '正文結束時主角所在的地點（照正文記錄）',
-      params: { to: '地點 id 或名稱', description: '新地點的一句描述', aliases: '其他叫法（清單）', tags: TAGS_HINT },
+      params: { to: '地點 id 或名稱', description: '新地點的一句描述', aliases: '其他叫法（清單）', tags: TAGS_HINT, parentId: '新地點在哪個地點裡面（地點 id；省略：獨立的地點）' },
       sources: ['extraction'],
       unlisted: true,
       // 照正文同步：場景模式的指令清單不限制它（P-1、ADR 0014）
@@ -391,10 +394,11 @@ export const spaceModule: GameModule<SpaceState> = {
         // 名單上沒有、寫法像 id（loc_n99）：是寫錯的 id，不是新地點的名稱（BND-5）。時空一段的地點由記帳先擋下、只警告；
         // 這裡擋從指令送來的（萃取的 move / arrive）。不回顯原文（INV-21：不出現程式用的英文）
         if (looksLikeId(to)) return { ok: false, severity: 'reject', reason: '名單上沒有這個地點' }
-        // 照正文新建：結構檢查（名稱、描述、別名、標籤）；別名和既有的地點相同就是那個地點
-        const r = checkNewPlace(ctx, { name: to, description: cmd.params.description, aliases: cmd.params.aliases, tags: cmd.params.tags })
+        // 照正文新建：結構檢查（名稱、描述、別名、標籤、上層）；別名和既有的地點相同就是那個地點。
+        // 路程不收（resolve 用預設值）；上層保留（M4-WB-01：丟掉時新地點變成「區域外、只和那一層相連」，從它出發都要再進入那一層的門禁）
+        const r = checkNewPlace(ctx, { name: to, description: cmd.params.description, aliases: cmd.params.aliases, tags: cmd.params.tags, parentId: cmd.params.parentId })
         if (!r.ok) return { ok: false, severity: 'reject', reason: r.reason }
-        const { minutes: _m, parentId: _p, ...params } = r.params
+        const { minutes: _m, ...params } = r.params
         return clamped(cmd, params, '整理地點')
       },
       resolve(ctx, cmd) {
@@ -405,7 +409,7 @@ export const spaceModule: GameModule<SpaceState> = {
           addAliases(ctx, to, p.aliases)
           addTags(ctx, to, p.tags)
         }
-        // 照正文新建的地點和萃取當時所在的地點相連（04 章 §6.4 的連接邊；P-8），路程用預設值
+        // 照正文新建的地點和萃取當時所在的地點相連（04 章 §6.4 的連接邊；P-8），路程用預設值；上層照萃取寫的（validate 整理過）
         else to = createPlace(ctx, { ...p, minutes: DEFAULT_TRAVEL_MINUTES })
         const from = ctx.state.locationId
         if (to !== from) ctx.emit('moved', { from, to })
