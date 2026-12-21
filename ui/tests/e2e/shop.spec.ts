@@ -1,0 +1,106 @@
+// M6-ui 的驗收：實體店買東西、手機的網購、商圈的「在這裡購物」。劇本模式、真模組（fixtures: false）、魔都迷途的世界。
+import { test, expect, startGame, sendTurn, useScript, statusPanel, statusTab, actionBar, shot } from './fixtures'
+import type { Page } from '@playwright/test'
+
+const NONE = '{"commands":[]}'
+const WAIT = '{"commands":[{"type":"wait","params":{"minutes":1500}}]}'
+const dlg = (page: Page) => page.locator('dialog')
+const click = (loc: ReturnType<Page['locator']>) => loc.evaluate((el) => (el as HTMLElement).click())
+const done = async (page: Page) => {
+  await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText(/這一輪失敗|已停止，這一輪沒有寫入/)).toHaveCount(0)
+}
+async function goTo(page: Page, id: string) {
+  await page.getByTestId('map-open').click()
+  const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
+  for (let i = 0; i < 30 && (await folds.count()); i++) await folds.first().click()
+  await dlg(page).locator(`[data-testid="map-node"][data-id="${id}"]`).getByTestId('map-go').first().click()
+  await expect(dlg(page)).toHaveCount(0)
+  await done(page)
+}
+const closeSide = async (page: Page) => {
+  const b = page.getByRole('button', { name: '收起側欄' })
+  if (await b.isVisible()) await b.click()
+}
+const openSide = async (page: Page) => {
+  const b = page.getByRole('button', { name: '狀態欄', exact: true })
+  if (await b.isVisible()) await b.click()
+}
+/** 狀態欄「經濟」頁目前顯示的所有數字文字 */
+const economyText = async (page: Page) => {
+  await statusTab(page, '經濟')
+  return statusPanel(page).innerText()
+}
+/** 切到某一頁，打開那一頁第 n 個面板入口（群組標題或面板按鈕）的對話框 */
+async function openEntry(page: Page, tab: string, title: string) {
+  await statusTab(page, tab)
+  const open = statusPanel(page).locator('[data-testid="status-group-open"], [data-testid="status-panel-open"]').filter({ hasText: title })
+  await click(open.first())
+  await expect(dlg(page).getByTestId('panel-section').first()).toBeVisible()
+}
+const closeDlg = async (page: Page) => {
+  await dlg(page).getByRole('button', { name: '關閉' }).click()
+  await expect(dlg(page)).toHaveCount(0)
+}
+
+test('實體店：B1 便利店買飯糰，錢減少、物品有飯糰', async ({ page }) => {
+  const proj = test.info().project.name
+  await useScript(page, { intent: [NONE], narration: ['（正文）'], extraction: ['{}'] }, 1, { fixtures: false })
+  await startGame(page)
+  await goTo(page, 'fsic_b1_cvs')
+
+  const before = await economyText(page)
+  await openEntry(page, '購物', '這裡的店')
+  const row = dlg(page).getByTestId('panel-row').filter({ hasText: '便利店飯糰' })
+  await expect(row).toHaveCount(1)
+  await shot(page, `shop-here-${proj}`)
+  await row.getByTestId('panel-button').filter({ hasText: '買' }).click()
+  await closeDlg(page)
+  await page.getByRole('button', { name: '送出' }).click()
+  await done(page)
+
+  const after = await economyText(page)
+  expect(after).not.toBe(before)
+  await openEntry(page, '物品', '物品')
+  await expect(dlg(page)).toContainText('飯糰')
+})
+
+test('手機「網購」下單 → 配送中；等一天後在老小區的待收包裹', async ({ page }) => {
+  const proj = test.info().project.name
+  await useScript(page, { intent: [WAIT, NONE], narration: ['（正文）'], extraction: ['{}'] }, 1, { fixtures: false })
+  await startGame(page)
+
+  await statusTab(page, '手機')
+  const app = statusPanel(page).getByTestId('app-icon').filter({ hasText: '網購' })
+  await click(app)
+  const btn = statusPanel(page).getByTestId('panel-button').filter({ hasText: '下單' }).first()
+  await openSide(page)
+  await shot(page, `shop-online-${proj}`)
+  await click(btn)
+  await closeSide(page)
+  await page.getByRole('button', { name: '送出' }).click()
+  await done(page)
+  await expect(statusPanel(page)).toContainText('配送中')
+
+  await sendTurn(page, '睡一覺等包裹')
+  await openEntry(page, '物品', '物品')
+  await expect(dlg(page)).toContainText('待收包裹')
+})
+
+test('商圈：「在這裡購物」→ 記下兩樣商品、按鈕消失', async ({ page }) => {
+  const proj = test.info().project.name
+  const STOCK = '{"commands":[{"type":"stock_goods","params":{"name":"珍珠髮夾","price":25,"kind":"其他"}},{"type":"stock_goods","params":{"name":"芋泥奶茶","price":22,"kind":"消耗品"}}]}'
+  await useScript(page, { intent: [NONE], narration: ['商圈的騎樓下，飾品攤掛滿了髮夾，奶茶店的招牌寫著第二杯半價。'], extraction: [STOCK, '{}'] }, 1, { fixtures: false })
+  await startGame(page)
+  await goTo(page, 'shopping_district')
+
+  const here = actionBar(page).getByRole('button', { name: '在這裡購物', exact: true })
+  await expect(here).toBeVisible()
+  await here.click()
+  await done(page)
+  await expect(here).toHaveCount(0)
+  await openEntry(page, '購物', '這裡的店')
+  await expect(dlg(page)).toContainText('珍珠髮夾')
+  await expect(dlg(page)).toContainText('芋泥奶茶')
+  await shot(page, `shop-district-${proj}`)
+})

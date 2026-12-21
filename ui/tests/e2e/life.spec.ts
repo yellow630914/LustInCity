@@ -107,7 +107,9 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await shot(page, `life-person-pc-${proj}`)
     // 周以寧：只有「人際」一頁，沒有頁籤列；有「關係」面板
     await dlg(page).locator('.people li', { hasText: '周以寧' }).click()
-    await expect(dlg(page).getByTestId('person-tabs-tab')).toHaveCount(0)
+    // 人際頁（關係）與手機頁（訊息，phone.thread）兩個分頁；用 data-id 找面板，不靠順序
+    await expect(dlg(page).getByTestId('person-tabs-tab')).toHaveCount(2)
+    await dlg(page).getByTestId('person-tabs-tab').filter({ hasText: '人際' }).click()
     await expect(dlg(page).getByTestId('person-panel')).toHaveCount(1)
     await expect(dlg(page).getByTestId('person-panel').first().locator('h4').first()).toHaveText('關係')
     await shot(page, `life-person-zhou-${proj}`)
@@ -181,8 +183,10 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await closeDlg(page)
     await openPeople(page)
     await dlg(page).locator('.people li', { hasText: '周以寧' }).click()
-    await expect(dlg(page).getByTestId('person-panel').first()).toContainText('籌碼')
-    await expect(dlg(page).getByTestId('person-panel').first()).toContainText('欠周以寧 ¥1,500')
+    await dlg(page).getByTestId('person-tabs-tab').filter({ hasText: '人際' }).click()
+    const rel = dlg(page).locator('[data-testid="person-panel"][data-id="relations.person"]')
+    await expect(rel).toContainText('籌碼')
+    await expect(rel).toContainText('欠周以寧 ¥1,500')
     await closeDlg(page)
 
     // 6 付清房租（借來的錢夠了）：小標籤 → 空輸入送出 → 逾期消失；最近收支有「繳清房租」

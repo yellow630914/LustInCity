@@ -8,6 +8,7 @@ import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import TabBar from '@/components/ui/TabBar.vue'
 import PanelSections from './PanelSections.vue'
+import AppGrid from './AppGrid.vue'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
 import Avatar from './Avatar.vue'
@@ -36,7 +37,7 @@ const current = computed(() => tabs.value.find((t) => t.tab.id === ui.statusTab)
 // 這一頁的遊戲面板：被群組標題指到的不重複放按鈕
 const entryPanels = computed(() => {
   const c = current.value
-  if (!c) return []
+  if (!c || c.tab.layout === 'apps') return []
   const linked = new Set(c.groups.map((g) => g.panel).filter(Boolean))
   return c.panels.filter((p) => !linked.has(p.id))
 })
@@ -100,7 +101,7 @@ function jump(turn: number) {
       <p v-if="loc?.description" class="small muted desc">{{ loc.description }}</p>
     </section>
 
-    <TabBar v-if="tabs.length > 1" :tabs="tabs.map((t) => t.tab)" :model-value="current?.tab.id ?? ''" testid="status-tabs" @update:model-value="ui.setStatusTab" />
+    <TabBar v-if="tabs.length > 1" :tabs="tabs.map((t) => ({ ...t.tab, badge: t.badge }))" :model-value="current?.tab.id ?? ''" testid="status-tabs" @update:model-value="ui.setStatusTab" />
     <template v-if="current">
     <section v-for="g in current.groups" :key="g.id" class="card group" data-testid="status-group" :data-id="g.id">
       <h4>
@@ -123,8 +124,9 @@ function jump(turn: number) {
       <h4><GameIcon :name="panelIcon(p.icon)" :size="14" />{{ p.title }}</h4>
       <PanelSections :sections="p.sections" />
     </section>
+    <AppGrid v-if="current.tab.layout === 'apps' && current.panels.length" :key="current.tab.id" :title="current.tab.title" :panels="current.panels" />
     <section v-if="entryPanels.length" class="card entries">
-      <button v-for="p in entryPanels" :key="p.id" class="ghost entry" data-testid="status-panel-open" :data-id="p.id" @click="ui.open('panel', { id: p.id })"><GameIcon :name="panelIcon(p.icon)" :size="15" />{{ p.title }}</button>
+      <button v-for="p in entryPanels" :key="p.id" class="ghost entry" data-testid="status-panel-open" :data-id="p.id" @click="ui.open('panel', { id: p.id })"><GameIcon :name="panelIcon(p.icon)" :size="15" />{{ p.title }}<span v-if="p.badge" class="pbadge" data-testid="panel-badge">{{ p.badge > 99 ? '99+' : p.badge }}</span></button>
     </section>
     </template>
 
@@ -180,6 +182,7 @@ function jump(turn: number) {
 </template>
 
 <style scoped>
+.pbadge { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--bg, #000); font-size: 11px; line-height: 16px; text-align: center; font-weight: 700; }
 .entries { display: flex; flex-wrap: wrap; gap: 6px; }
 .entry { display: inline-flex; align-items: center; gap: 5px; }
 .status { display: grid; min-width: 0; gap: 10px; align-content: start; }

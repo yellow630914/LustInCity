@@ -11,7 +11,7 @@ const names = computed(() => game.scene?.participants.map((p) => p.name).join('�
 <template>
   <div v-if="game.scene" class="scene-banner" data-testid="scene-banner" :title="`從第 ${game.scene.turn} 輪開始`">
     <GameIcon name="play" :size="14" />
-    <span>{{ game.scene.label }}中<template v-if="names">・和{{ names }}</template></span>
+    <span>{{ game.scene.label }}中<template v-if="names">・<template v-if="!game.scene.remote">和</template>{{ names }}</template></span>
   </div>
 </template>
 

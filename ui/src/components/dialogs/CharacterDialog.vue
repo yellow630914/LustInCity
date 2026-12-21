@@ -137,7 +137,7 @@ function upload() {
             <h4>最近的交集</h4>
             <ul class="notes small"><li v-for="r in records" :key="r.id">第 {{ r.turn }} 輪：{{ r.narrativeLine || r.text }}</li></ul>
           </template>
-          <TabBar v-if="ptabs.length > 1" :tabs="ptabs.map((t) => t.tab)" :model-value="pcur?.tab.id ?? ''" testid="person-tabs" @update:model-value="ptab = $event" />
+          <TabBar v-if="ptabs.length > 1" :tabs="ptabs.map((t) => ({ ...t.tab, badge: t.badge }))" :model-value="pcur?.tab.id ?? ''" testid="person-tabs" @update:model-value="ptab = $event" />
           <section v-for="p in pcur?.panels ?? []" :key="p.id" class="ppanel" data-testid="person-panel" :data-id="p.id">
             <h4>{{ p.title }}</h4>
             <PanelSections :sections="p.sections" />

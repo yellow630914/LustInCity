@@ -144,6 +144,8 @@ export const ICON_PATHS = {
   handbag: 'M7 4h2v7H7zm2-2h6v2H9zm6 2h2v7h-2z M5 7h14v2H5zm14 2h2v5h-2zM5 9H3v5h2zm16 5h2v6h-2zM3 14H1v6h2zm0 6h18v2H3z',
   briefcase: 'M2 8h2v12H2zm18 0h2v12h-2zM4 6h16v2H4zm0 14h16v2H4zM8 4h2v2H8zm2-2h4v2h-4zm4 2h2v2h-2z',
   d20: 'M11 1h2v2h-2zM9 3h2v2H9zm4 0h2v2h-2zM7 5h2v2H7zm8 0h2v2h-2zM5 7h2v2H5zm12 0h2v2h-2zM3 9h2v6H3zm16 0h2v6h-2zM5 15h2v2H5zm12 0h2v2h-2zM7 17h2v2H7zm8 0h2v2h-2zM9 19h2v2H9zm4 0h2v2h-2zm-2 2h2v2h-2zM9 9h6v2H9zm0 2h2v2H9zm4 0h2v2h-2zm-2 2h2v2h-2z',
+  phone: 'M7 2h10v2H7zM5 4h2v16H5zm12 0h2v16h-2zM7 20h10v2H7zm3-3h4v2h-4zM7 4h10v2H7zm0 10h10v2H7z',
+  grid: 'M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z',
 } as const
 
 export type IconName = keyof typeof ICON_PATHS

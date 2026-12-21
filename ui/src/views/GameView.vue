@@ -17,6 +17,13 @@ const ui = useUi()
 const input = ref('')
 const story = ref<HTMLElement | null>(null)
 const sideOpen = ref(false)
+// 場景模式有 input（例：傳訊息）時，輸入框的提示照引擎給的名稱寫
+const placeholder = computed(() => {
+  if (game.staged.length) return '再補充一句，或直接送出（Enter 送出）'
+  const sc = game.scene
+  if (sc?.input) return `${sc.input}給${sc.participants.map((p) => p.name).join('、')}（Enter 送出）`
+  return '你想做什麼？（Enter 送出，Shift+Enter 換行）'
+})
 const panelIcon = (n?: string): IconName => (n && n in ICON_PATHS ? (n as IconName) : 'clipboard')
 
 // 狀態物件本身不換（引擎直接改它），淺複製一份，tick 變了下游的 computed 才會重算
@@ -144,7 +151,7 @@ if (!game.session) ui.screen = 'home'
         <textarea
           v-model="input"
           rows="2"
-          :placeholder="game.staged.length ? '再補充一句，或直接送出（Enter 送出）' : '你想做什麼？（Enter 送出，Shift+Enter 換行）'"
+          :placeholder="placeholder"
           :disabled="game.busy"
           @keydown="onKey"
         />
