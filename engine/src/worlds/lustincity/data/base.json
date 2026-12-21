@@ -34,6 +34,7 @@
       "tags": ["大樓", "公共"],
       "links": [
         { "to": "fsic_b1", "minutes": 3, "via": "手扶梯" },
+        { "to": "fsic_1f_boutique", "minutes": 1 },
         { "to": "fsic_mixed", "minutes": 4, "via": "電梯" },
         { "to": "fsic_res", "minutes": 4, "via": "電梯" },
         { "to": "old_compound", "minutes": 45, "via": "地鐵" },
@@ -57,9 +58,14 @@
       "id": "fsic_b1",
       "name": "四季國際中心 B1-B2 生活層",
       "aliases": ["生活層", "地下商場", "B1 生活層"],
-      "description": "生鮮超市、便利店、藥妝店、連鎖餐飲、麵包咖啡、診所藥房、快遞驛站、洗衣店。白天人潮洶湧；深夜是加班者、夜班技師與外賣騎手的食堂。",
-      "tags": ["大樓", "公共"],
-      "links": [{ "to": "fsic_1f", "minutes": 3, "via": "手扶梯" }],
+      "description": "生鮮超市、便利店、藥妝店、連鎖餐飲、麵包咖啡、診所藥房、快遞驛站、洗衣店。白天人潮洶湧；深夜是加班者、夜班技師與外賣騎手的食堂。往裡走是超市、便利店與藥妝店。",
+      "tags": ["大樓", "公共", "商店"],
+      "links": [
+        { "to": "fsic_1f", "minutes": 3, "via": "手扶梯" },
+        { "to": "fsic_b1_market", "minutes": 2 },
+        { "to": "fsic_b1_cvs", "minutes": 1 },
+        { "to": "fsic_b1_drugstore", "minutes": 2 }
+      ],
       "parentId": "fsic",
       "level": -1
     },
@@ -123,7 +129,7 @@
       "id": "shopping_district",
       "name": "商圈",
       "description": "實體店購物的商圈，商場、快時尚與街邊小店。",
-      "tags": ["城市"],
+      "tags": ["城市", "商圈"],
       "links": [
         { "to": "fsic_1f", "minutes": 20, "via": "地鐵" },
         { "to": "old_compound", "minutes": 30, "via": "地鐵" }
@@ -283,6 +289,46 @@
       "description": "城市另一端的大型展覽場館，漫展、同人活動與限時快閃常在這裡舉辦；cos 委託與角色扮演的人潮聚集處。",
       "tags": ["城市", "展覽"],
       "links": [{ "to": "fsic_1f", "minutes": 60, "via": "地鐵" }]
+    },
+    {
+      "id": "fsic_b1_market",
+      "name": "四季鮮集生鮮超市",
+      "aliases": ["生鮮超市", "超市", "鮮集"],
+      "description": "B1 最大的一間生鮮超市，蔬果、蛋奶、米麵、調味與冷凍食品一排排擺齊。下班後的住戶推著小車來補貨，早上最新鮮，傍晚有限時折扣的標籤。",
+      "tags": ["大樓", "公共", "商店"],
+      "links": [{ "to": "fsic_b1", "minutes": 2 }],
+      "parentId": "fsic_b1",
+      "level": -1
+    },
+    {
+      "id": "fsic_b1_cvs",
+      "name": "整點便利店",
+      "aliases": ["便利店", "整點"],
+      "description": "二十四小時不打烊的連鎖便利店，亮得有些刺眼。熱食櫃、咖啡機與微波爐是深夜加班者的救星。",
+      "tags": ["大樓", "公共", "商店"],
+      "links": [{ "to": "fsic_b1", "minutes": 1 }],
+      "parentId": "fsic_b1",
+      "level": -1
+    },
+    {
+      "id": "fsic_b1_drugstore",
+      "name": "安和藥妝店",
+      "aliases": ["藥妝店", "藥妝", "安和"],
+      "description": "明亮整齊的藥妝店，成藥、保養品、化妝品與日用品分區陳列，店員會主動問你要找什麼。",
+      "tags": ["大樓", "公共", "商店"],
+      "links": [{ "to": "fsic_b1", "minutes": 2 }],
+      "parentId": "fsic_b1",
+      "level": -1
+    },
+    {
+      "id": "fsic_1f_boutique",
+      "name": "雅序精品店",
+      "aliases": ["精品店", "精品", "雅序"],
+      "description": "位在大堂一角的精品店，落地櫥窗裡擺著包款、洋裝與腕錶，燈光打得柔和，店員站得很遠，客人不開口就不會上前。",
+      "tags": ["大樓", "公共", "商店"],
+      "links": [{ "to": "fsic_1f", "minutes": 1 }],
+      "parentId": "fsic_1f",
+      "level": 1
     }
   ],
   "characters": [
@@ -530,6 +576,7 @@
           }
         ]
       },
+      "phone": { "contacts": ["roommate_zhou"] },
       "relations": {
         "roommate_zhou": {
           "affinity": 20,
@@ -1450,6 +1497,21 @@
     },
     "hours": {
       "places": {
+        "fsic_b1_market": {
+          "open": ["morning", "day", "evening"]
+        },
+        "fsic_b1_cvs": {
+          "ambiance": {
+            "late_night": "日光燈亮得有點冷，店員在櫃台後打盹，只有熱食櫃的嗡嗡聲與零星的夜班客人。",
+            "night": "加班的人與下夜班的人排著隊結帳，微波爐叮叮響個不停。"
+          }
+        },
+        "fsic_b1_drugstore": {
+          "open": ["day", "evening"]
+        },
+        "fsic_1f_boutique": {
+          "open": ["day", "evening"]
+        },
         "fsic_15f_startup": {
           "open": ["day"]
         },
@@ -2229,6 +2291,191 @@
         "old_compound": {
           "lease": "lease_old_compound",
           "quality": 0.9
+        }
+      }
+    },
+    "shop": {
+      "shops": {
+        "shop_market": {
+          "name": "四季鮮集生鮮超市",
+          "location": "fsic_b1_market",
+          "goods": [
+            { "name": "時令蔬菜", "price": 12, "kind": "消耗品", "description": "當季的葉菜，一把。" },
+            { "name": "水果拼盤", "price": 35, "kind": "消耗品", "description": "切好的當季水果。" },
+            { "name": "雞蛋", "price": 18, "kind": "消耗品", "description": "一盒十顆。" },
+            { "name": "鮮牛奶", "price": 15, "kind": "消耗品", "description": "一盒冷藏鮮奶。" },
+            { "name": "白米", "price": 60, "kind": "消耗品", "description": "五公斤袋裝。" },
+            { "name": "掛麵", "price": 12, "kind": "消耗品", "description": "一把乾麵。" },
+            { "name": "醬油", "price": 14, "kind": "消耗品", "description": "一瓶調味用的醬油。" },
+            { "name": "冷凍水餃", "price": 28, "kind": "消耗品", "description": "一袋冷凍水餃。" },
+            { "name": "新鮮豬肉", "price": 32, "kind": "消耗品", "description": "一份分切好的肉。" },
+            { "name": "吐司", "price": 10, "kind": "消耗品", "description": "一袋切片吐司。" }
+          ]
+        },
+        "shop_cvs": {
+          "name": "整點便利店",
+          "location": "fsic_b1_cvs",
+          "goods": [
+            { "name": "便利店飯糰", "price": 8, "kind": "消耗品", "description": "微波過的飯糰，包裝紙上標著口味。" },
+            { "name": "咖啡", "price": 18, "kind": "消耗品", "description": "現磨的熱咖啡，紙杯裝。" },
+            { "name": "能量飲料", "price": 12, "kind": "消耗品", "description": "罐裝，提神用。" },
+            { "name": "雨傘", "price": 39, "kind": "其他", "description": "折疊的便利店雨傘。" },
+            { "name": "泡麵", "price": 7, "kind": "消耗品", "description": "一桶熱水沖泡的麵。" },
+            { "name": "礦泉水", "price": 3, "kind": "消耗品", "description": "一瓶瓶裝水。" },
+            { "name": "洋芋片", "price": 9, "kind": "消耗品", "description": "一包零食。" },
+            { "name": "濕紙巾", "price": 6, "kind": "消耗品", "description": "一小包。" },
+            { "name": "口香糖", "price": 5, "kind": "消耗品", "description": "一盒薄荷口味。" }
+          ]
+        },
+        "shop_drugstore": {
+          "name": "安和藥妝店",
+          "location": "fsic_b1_drugstore",
+          "goods": [
+            { "name": "止痛藥", "price": 25, "kind": "消耗品", "description": "一盒成藥，用於一般頭痛與痠痛。" },
+            { "name": "解酒藥", "price": 35, "kind": "消耗品", "description": "一盒，喝酒前後服用。" },
+            { "name": "保濕面霜", "price": 128, "kind": "消耗品", "description": "一罐日常保養用的面霜。" },
+            { "name": "潔面乳", "price": 69, "kind": "消耗品", "description": "一條溫和的洗臉用品。" },
+            { "name": "口紅", "price": 189, "kind": "消耗品", "description": "一支日常色號的口紅。" },
+            { "name": "粉底液", "price": 259, "kind": "消耗品", "description": "一瓶日常底妝。" },
+            { "name": "衛生棉", "price": 22, "kind": "消耗品", "description": "一包日用。" },
+            { "name": "面膜", "price": 79, "kind": "消耗品", "description": "一盒五片。" },
+            { "name": "洗髮精", "price": 58, "kind": "消耗品", "description": "一瓶日用洗髮精。" },
+            { "name": "護手霜", "price": 39, "kind": "消耗品", "description": "一條小管護手霜。" }
+          ]
+        },
+        "shop_boutique": {
+          "name": "雅序精品店",
+          "location": "fsic_1f_boutique",
+          "goods": [
+            {
+              "name": "名牌手提包",
+              "price": 8800,
+              "kind": "衣物",
+              "description": "皮革手提包，五金件擦得發亮，附防塵袋。",
+              "wear": "bag",
+              "style": ["正式", "精緻"]
+            },
+            {
+              "name": "真絲洋裝",
+              "price": 3600,
+              "kind": "衣物",
+              "description": "垂墜感很好的真絲洋裝。",
+              "wear": "dress",
+              "style": ["正式", "優雅"]
+            },
+            {
+              "name": "機械腕錶",
+              "price": 12800,
+              "kind": "衣物",
+              "description": "錶面簡潔的機械腕錶。",
+              "wear": "accessory_hand",
+              "style": ["正式"]
+            },
+            {
+              "name": "羊絨披肩",
+              "price": 980,
+              "kind": "衣物",
+              "description": "柔軟的羊絨披肩。",
+              "wear": "outerwear",
+              "style": ["優雅"]
+            },
+            {
+              "name": "真皮皮帶",
+              "price": 680,
+              "kind": "衣物",
+              "description": "素面的真皮皮帶，銀色釦頭。",
+              "wear": "accessory_waist",
+              "style": ["正式"]
+            },
+            { "name": "香水", "price": 560, "kind": "消耗品", "description": "小瓶的花果調香水。" },
+            {
+              "name": "絲質絲巾",
+              "price": 420,
+              "kind": "衣物",
+              "description": "印花的絲質絲巾。",
+              "wear": "accessory_neck",
+              "style": ["優雅"]
+            }
+          ]
+        },
+        "shop_online": {
+          "name": "滬購網",
+          "deliveryHours": 24,
+          "goods": [
+            {
+              "name": "連身洋裝",
+              "price": 399,
+              "kind": "衣物",
+              "description": "碎花連身洋裝，過膝長度，適合休假。",
+              "wear": "dress",
+              "style": ["可愛", "休閒"]
+            },
+            {
+              "name": "薄外套",
+              "price": 359,
+              "kind": "衣物",
+              "description": "淺卡其色薄外套，有口袋。",
+              "wear": "outerwear",
+              "style": ["休閒"]
+            },
+            {
+              "name": "高跟鞋",
+              "price": 459,
+              "kind": "衣物",
+              "description": "七公分細跟高跟鞋。",
+              "wear": "shoes",
+              "style": ["正式", "性感"]
+            },
+            {
+              "name": "運動鞋",
+              "price": 399,
+              "kind": "衣物",
+              "description": "輕量的慢跑鞋。",
+              "wear": "shoes",
+              "style": ["運動"]
+            },
+            {
+              "name": "帆布包",
+              "price": 89,
+              "kind": "衣物",
+              "description": "素色帆布托特包，容量夠大。",
+              "wear": "bag",
+              "style": ["休閒"]
+            },
+            {
+              "name": "針織上衣",
+              "price": 229,
+              "kind": "衣物",
+              "description": "柔軟的針織上衣，顏色溫和。",
+              "wear": "top",
+              "style": ["休閒", "可愛"]
+            },
+            { "name": "補光燈", "price": 129, "kind": "其他", "description": "直播用的環形補光燈，附腳架。" },
+            { "name": "手機支架", "price": 49, "kind": "其他", "description": "可調角度的桌面手機支架。" },
+            { "name": "藍牙麥克風", "price": 299, "kind": "其他", "description": "直播用的領夾式麥克風。" },
+            { "name": "化妝鏡", "price": 69, "kind": "其他", "description": "附燈的桌上化妝鏡。" },
+            { "name": "耳機", "price": 199, "kind": "其他", "description": "入耳式耳機。" },
+            { "name": "收納盒", "price": 45, "kind": "其他", "description": "桌面收納盒。" },
+            { "name": "保溫杯", "price": 79, "kind": "其他", "description": "不鏽鋼保溫杯。" },
+            { "name": "筆記本", "price": 25, "kind": "其他", "description": "硬皮筆記本。" }
+          ]
+        }
+      },
+      "openTags": ["商店", "百貨", "市場", "攤位", "商圈", "夜市"],
+      "delivery": {
+        "hours": 24
+      }
+    },
+    "phone": {
+      "proactive": {
+        "perDay": 0.5,
+        "minAffinity": 10,
+        "hours": [9, 23],
+        "reasons": ["問你吃過飯沒", "分享一張路上拍的照片", "抱怨今天的工作", "問你今晚想不想一起看個劇", "提醒你天氣變冷記得加衣服"]
+      },
+      "people": {
+        "roommate_zhou": {
+          "reasons": ["問你晚上回不回來吃飯", "說冰箱裡的牛奶要過期了", "提醒你熱水器今晚輪到誰先用", "說她剛敷完面膜想找人聊天", "問你能不能幫忙代收快遞"]
         }
       }
     }

@@ -41,3 +41,8 @@
 - 正文議價：精品店（機率 1）→ 85 折 → 大額的確認 → 照折扣扣錢。
 - 「在這裡購物」：商圈的按鈕 → 那一輪的萃取記下商品 → 按鈕消失 → 可以買。
 - 存讀檔、每個分支都能重播。
+
+## 總指揮補記（2026-12-21，M6-stage-data 交回時）
+
+- `base.json` 最外層（`modules` 之後）要補 `"tabs": { "assign": { "shop.online": "phone" } }`；stage-data 先沒放，因為 phone 分頁與 `shop.online` 面板還不存在會讓既有測試的 `dataProblems` 變紅。
+- `engine/tests/pending/M6-stage-data.test.ts` 還在 pending（import phone、shop），補完 tabs 後一起搬到 `engine/tests/` 並通過。
