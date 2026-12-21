@@ -39,6 +39,7 @@
 // - 面板：GameModule.panels，Kernel.panels 算好每個按鈕灰掉的理由（和地點動作同一個試算，INV-26）；狀態欄的群組可以指向面板。
 // - 分頁（ADR 0035）：GameModule.tabs 宣告、StatusGroup.tab / PanelDef.tab 指定；世界包的 tabs 改名、改順序、加分頁、改放。
 //   Kernel.tabs 給分頁清單，Kernel.status / Kernel.panels 的每一項帶 tab；沒有指定的放 DEFAULT_TAB_ID（內建模組宣告）。
+//   世界包共用、模組選載：tabs.assign 牽涉到沒載入的模組的條目略過，不算資料問題（Kernel.dataProblems 的模組目錄）。
 // - 萃取記錄引起的後續指令也是記錄：連鎖的起點是萃取時，後續指令略過合理性（只做結構檢查）。
 //
 // M4 的掛點（ADR 0038）：
@@ -1071,10 +1072,18 @@ export class Kernel {
 
   // ---- 世界資料（ADR 0030） ----
 
-  /** 所有模組回報的世界資料問題（依模組順序）：GameModule.checkData。只讀 world */
-  dataProblems(world: World): { module: string; problem: string }[] {
+  /**
+   * 所有模組回報的世界資料問題（依模組順序）：GameModule.checkData，加上內建模組檢查世界包的分頁設定（tabs.assign）。只讀 world。
+   * catalog：所有可能載入的模組（選載的全集，例：題材模組全部＋各世界觀的模組；已載入的不用重給）。
+   * 世界包共用、模組選載：tabs.assign 牽涉到沒載入的模組的條目略過，不算問題；給了目錄才分得出「沒載入的模組宣告的分頁」和打錯字
+   * （ADR 0035「選載的模組」）。冒煙測試給全部模組
+   */
+  dataProblems(world: World, catalog?: readonly GameModule[]): { module: string; problem: string }[] {
     const out: { module: string; problem: string }[] = []
-    for (const m of this.modules) for (const problem of m.checkData?.(world) ?? []) if (typeof problem === 'string' && problem.trim()) out.push({ module: m.id, problem })
+    for (const m of this.modules) {
+      const problems = m.id === KERNEL_MODULE_ID ? this.tabProblems(world, catalog) : (m.checkData?.(world) ?? [])
+      for (const problem of problems) if (typeof problem === 'string' && problem.trim()) out.push({ module: m.id, problem })
+    }
     return out
   }
 
@@ -1348,14 +1357,30 @@ export class Kernel {
     return this.tabLayout(world).tabs.map((t) => ({ ...t }))
   }
 
-  /** 世界包 tabs 的問題（內建模組的 checkData）：改放指到不存在的分頁、改放的群組或面板沒有載入 */
-  private tabProblems(world: World): string[] {
+  /**
+   * 世界包 tabs.assign 的問題（內建模組的資料檢查，Kernel.dataProblems 呼叫；ADR 0035「選載的模組」）。
+   * 世界包是共用的、模組可以選載：牽涉到沒載入的模組的條目略過，不算問題（和 modules.<id> 一樣）；版面本來就不套用它們（tabLayout、tabIn）。
+   * - 群組或面板（鍵）：已載入的 → 看分頁。沒載入的：是目錄裡沒載入的模組的 → 略過；命名空間（id 是「模組 id」或「模組 id.名稱」）
+   *   是已載入的模組 → 打錯字；其他：給了目錄時是打錯字（目錄就是全部可能的模組），沒給時當成沒載入的模組的、略過。
+   * - 分頁（值）：認得的（已載入的模組宣告、世界包的 defs）→ 沒問題；目錄裡沒載入的模組宣告的 → 略過；其他：給了目錄時不存在，
+   *   沒給時略過（分頁 id 是類別、不屬於某個模組，只看已載入的模組分不出打錯字）。值不是字串（World 字面值沒經過清理）一律是問題
+   */
+  private tabProblems(world: World, catalog?: readonly GameModule[]): string[] {
     const layout = this.tabLayout(world)
-    const ids = new Set([...this.groups.map((g) => g.id), ...this.panelDefs.map((p) => p.def.id)])
+    const loaded = new Set([...this.groups.map((g) => g.id), ...this.panelDefs.map((p) => p.def.id)])
+    const unloaded = (catalog ?? []).filter((m) => !this.has(m.id))
+    const elsewhere = new Set(unloaded.flatMap((m) => [...(m.status ?? []).map((g) => g.id), ...(m.panels ?? []).map((p) => p.id)]))
+    const elsewhereTabs = new Set(unloaded.flatMap((m) => (m.tabs ?? []).map((t) => t.id)))
+    const ownedByLoaded = (id: string) => this.modules.some((m) => id === m.id || id.startsWith(`${m.id}.`))
     const out: string[] = []
     for (const [key, tab] of Object.entries(world.tabs?.assign ?? {})) {
-      if (!ids.has(key)) out.push(`分頁的指定：沒有「${key}」這個狀態欄群組或面板`)
-      if (typeof tab !== 'string' || !layout.known.has(tab)) out.push(`分頁的指定：「${key}」要放的分頁「${String(tab)}」不存在`)
+      if (!loaded.has(key)) {
+        // 沒載入的模組的群組或面板：略過（連分頁也不看）
+        if (elsewhere.has(key) || (catalog === undefined && !ownedByLoaded(key))) continue
+        out.push(`分頁的指定：沒有「${key}」這個狀態欄群組或面板`)
+      }
+      if (typeof tab === 'string' && (layout.known.has(tab) || elsewhereTabs.has(tab) || catalog === undefined)) continue
+      out.push(`分頁的指定：「${key}」要放的分頁「${String(tab)}」不存在`)
     }
     return out
   }
@@ -1409,9 +1434,8 @@ export class Kernel {
       name: '核心機制',
       tier: 'core',
       chapter: '01 章 §3.4、§3.6、§4.4、§7',
-      // 預設分頁與世界包分頁設定的檢查（ADR 0035）
+      // 預設分頁（ADR 0035）。世界包分頁設定的檢查由 Kernel.dataProblems 直接呼叫 tabProblems（要帶模組目錄）
       tabs: [DEFAULT_TAB],
-      checkData: (world) => k.tabProblems(world),
       events: {
         confirmation_requested: {
           reduce: (state, e) => void state.pending.push(structuredClone(requestOf(e))),

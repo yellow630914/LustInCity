@@ -185,7 +185,8 @@ export interface TabLayout {
   defs?: TabDef[]
   /**
    * 狀態欄群組或面板的 id → 分頁 id：改放到別頁（例：{ "inventory.items": "clothing" }）。群組與面板同 id 時兩個一起改。
-   * 指到不存在的分頁時不改（照模組的），Kernel.dataProblems 回報
+   * 指到不存在的分頁時不改（照模組的）。世界包共用、模組選載：指到沒載入的模組的群組、面板或分頁時略過，不算問題；
+   * 指到已載入的模組卻沒有的群組或面板（打錯字）、模組目錄裡都沒有的分頁，Kernel.dataProblems 回報（ADR 0035「選載的模組」）
    */
   assign?: Record<string, string>
 }

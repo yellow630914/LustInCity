@@ -9,6 +9,7 @@ import { CORE_MODULES } from '../src/modules/core'
 import { availablePanels, personTabs, statusTabs } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { exportWorldPack, mergePacks, mergeTabLayouts, sanitizeWorldPack } from '../src/world/pack'
+import { WORLDS } from '../src/worlds'
 import type { TabLayout, World } from '../src/world/types'
 import { dataPath, readJson, saveAndLoad, testSession } from './helpers'
 
@@ -106,13 +107,15 @@ describe('世界包覆蓋', () => {
     expect(s.kernel.dataProblems(s.world)).toEqual([])
   })
 
-  it('INV-52：assign 指到不存在的分頁：不改（照模組的）；指到沒有載入的群組或面板：沒有作用；兩者都由 dataProblems 回報', () => {
-    const s = session([modA, modB], { assign: { 'g.alpha': 'nope', 'g.ghost': 'beta' } })
+  it('INV-52：assign 指到不存在的分頁：不改（照模組的）；指到已載入模組卻沒有的群組或面板：沒有作用、dataProblems 回報；分頁要給模組目錄才分得出打錯字', () => {
+    const s = session([modA, modB], { assign: { 'g.alpha': 'nope', 'x.a.ghost': 'beta' } })
     expect(tabOfGroup(s, 'g.alpha')).toBe('alpha')
-    const problems = s.kernel.dataProblems(s.world)
-    expect(problems).toEqual([
+    // 群組或面板的命名空間（x.a）是已載入的模組 → 打錯字；認不得的分頁沒給目錄時當成沒載入的模組宣告的
+    expect(s.kernel.dataProblems(s.world)).toEqual([{ module: 'kernel', problem: '分頁的指定：沒有「x.a.ghost」這個狀態欄群組或面板' }])
+    // 目錄是空的＝沒有別的模組：認不得的分頁就是不存在
+    expect(s.kernel.dataProblems(s.world, [])).toEqual([
       { module: 'kernel', problem: '分頁的指定：「g.alpha」要放的分頁「nope」不存在' },
-      { module: 'kernel', problem: '分頁的指定：沒有「g.ghost」這個狀態欄群組或面板' },
+      { module: 'kernel', problem: '分頁的指定：沒有「x.a.ghost」這個狀態欄群組或面板' },
     ])
   })
 
@@ -120,9 +123,75 @@ describe('世界包覆蓋', () => {
     const s = session([modA, modB], { defs: [any({ id: 'alpha' }), any(null), any({ title: '沒有 id' })], assign: any({ 'g.alpha': 3 }) })
     expect(s.kernel.tabs(s.world).find((t) => t.id === 'alpha')?.title).toBe('甲')
     expect(tabOfGroup(s, 'g.alpha')).toBe('alpha')
+    // 值不是字串：不管有沒有目錄都是問題
+    expect(s.kernel.dataProblems(s.world)).toEqual([{ module: 'kernel', problem: '分頁的指定：「g.alpha」要放的分頁「3」不存在' }])
     const plain = session([modA])
     delete any(plain.world).tabs
     expect(plain.kernel.tabs(plain.world).map((t) => t.id)).toEqual(['beta', 'alpha', DEFAULT_TAB_ID])
+  })
+})
+
+describe('世界包共用、模組選載：tabs.assign 指到沒載入的模組（ADR 0035「選載的模組」）', () => {
+  // 和魔都迷途的「網購放進手機」同形：x.shop 的面板改放到 x.phone 宣告的分頁；x.phone 的群組改放到 x.shop 宣告的分頁
+  const shop = mod({ id: 'x.shop', tabs: [{ id: 'shopping', title: '購物' }], panels: [panel('x.shop.online', 'shopping')] })
+  const phone = mod({ id: 'x.phone', tabs: [{ id: 'phone', title: '手機', layout: 'apps' }], status: [group('x.phone.unread', 'phone')], panels: [panel('x.phone.messages', 'phone')] })
+  const CATALOG = [shop, phone]
+  const assign = { 'x.shop.online': 'phone', 'x.phone.unread': 'shopping' }
+  const problems = (s: Session) => [s.kernel.dataProblems(s.world), s.kernel.dataProblems(s.world, CATALOG)]
+
+  it('兩個都載入：照世界包改放；沒有問題（有沒有目錄都一樣）', () => {
+    const s = session([shop, phone], { assign })
+    expect(tabOfPanel(s, 'x.shop.online')).toBe('phone')
+    expect(tabOfGroup(s, 'x.phone.unread')).toBe('shopping')
+    expect(problems(s)).toEqual([[], []])
+  })
+
+  it('只載入一個：指到沒載入的模組的群組、面板或分頁的條目略過（照模組的），不算問題', () => {
+    const onlyShop = session([shop], { assign })
+    expect(tabOfPanel(onlyShop, 'x.shop.online')).toBe('shopping')
+    expect(onlyShop.kernel.tabs(onlyShop.world).map((t) => t.id)).not.toContain('phone')
+    expect(problems(onlyShop)).toEqual([[], []])
+    const onlyPhone = session([phone], { assign })
+    expect(tabOfGroup(onlyPhone, 'x.phone.unread')).toBe('phone')
+    expect(problems(onlyPhone)).toEqual([[], []])
+    const neither = session([modA], { assign })
+    expect(problems(neither)).toEqual([[], []])
+  })
+
+  it('已載入的模組卻沒有的群組或面板（打錯字）仍回報；給了目錄時打錯的分頁、沒載入的模組裡打錯的群組也回報', () => {
+    const s = session([shop], { assign: { 'x.shop.onlien': 'phone', 'x.shop.online': 'phnoe', 'x.phone.unraed': 'shopping', 'x.nobody.panel': 'shopping' } })
+    expect(tabOfPanel(s, 'x.shop.online')).toBe('shopping')
+    const [plain, withCatalog] = problems(s)
+    // 沒給目錄：只認得已載入模組的命名空間（x.shop）
+    expect(plain).toEqual([{ module: 'kernel', problem: '分頁的指定：沒有「x.shop.onlien」這個狀態欄群組或面板' }])
+    // 給了目錄：目錄就是全部可能的模組，目錄裡也沒有的都是打錯字
+    expect(withCatalog).toEqual([
+      { module: 'kernel', problem: '分頁的指定：沒有「x.shop.onlien」這個狀態欄群組或面板' },
+      { module: 'kernel', problem: '分頁的指定：「x.shop.online」要放的分頁「phnoe」不存在' },
+      { module: 'kernel', problem: '分頁的指定：沒有「x.phone.unraed」這個狀態欄群組或面板' },
+      { module: 'kernel', problem: '分頁的指定：沒有「x.nobody.panel」這個狀態欄群組或面板' },
+    ])
+  })
+
+  it('魔都迷途的世界包（shop.online → phone）：只載入 shop 時網購照模組的放「購物」，沒有問題；載入 phone 時放進手機', () => {
+    const catalog = Object.values(COMMON_MODULES)
+    const s = session([COMMON_MODULES.economy!, COMMON_MODULES.inventory!, COMMON_MODULES.shop!])
+    expect(s.world.tabs?.assign).toMatchObject({ 'shop.online': 'phone' })
+    expect(tabOfPanel(s, 'shop.online')).toBe('shopping')
+    expect(s.kernel.dataProblems(s.world)).toEqual([])
+    expect(s.kernel.dataProblems(s.world, catalog)).toEqual([])
+    const withPhone = session([COMMON_MODULES.economy!, COMMON_MODULES.inventory!, COMMON_MODULES.shop!, COMMON_MODULES.phone!])
+    expect(tabOfPanel(withPhone, 'shop.online')).toBe('phone')
+    expect(withPhone.kernel.dataProblems(withPhone.world, catalog)).toEqual([])
+    // 只載入 M3 的模組：網購的條目整條略過
+    const life = session(['body', 'economy', 'inventory', 'wardrobe', 'relations'].map((id) => COMMON_MODULES[id]!))
+    expect(life.kernel.dataProblems(life.world, catalog)).toEqual([])
+  })
+
+  it('命名慣例：題材與世界觀模組的狀態欄群組、面板 id 是「模組 id」或「模組 id.名稱」（tabs.assign 靠它認出沒載入的模組）', () => {
+    const modules = [...Object.values(COMMON_MODULES), ...Object.values(WORLDS).flatMap((w) => w.modules)]
+    const bad = modules.flatMap((m) => [...(m.status ?? []), ...(m.panels ?? [])].filter((x) => x.id !== m.id && !x.id.startsWith(`${m.id}.`)).map((x) => `${m.id}：${x.id}`))
+    expect(bad).toEqual([])
   })
 })
 

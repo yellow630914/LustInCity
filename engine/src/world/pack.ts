@@ -222,7 +222,7 @@ function sanitizeModuleData(v: unknown, where: string, problems: PackProblem[]):
 /**
  * 分頁設定（ADR 0035）：defs 每筆要有非空白的字串 id 與 title（icon 是字串、order 是有限數字、layout 是 'apps' 才留），assign 的值要是非空白字串；
  * 不合格的丟掉並記問題（where：tabs、tabs.defs、tabs.defs[i]、tabs.assign、tabs.assign.<鍵>）。同一個包裡同 id 的定義逐欄合併（後面有寫的欄位取代前面的，位置照第一次出現；和合併一樣）。
- * 指到的分頁、群組、面板存不存在要等模組載入才知道（Kernel.dataProblems）
+ * 指到的分頁、群組、面板存不存在要等模組載入才知道（Kernel.dataProblems；指到沒載入的模組的略過）
  */
 function sanitizeTabs(v: unknown, problems: PackProblem[]): TabLayout | undefined {
   if (v === undefined) return undefined

@@ -23,6 +23,7 @@ import { moduleCtx, personAliases, sceneOf } from '../../src/pipeline/session'
 import type { LocationDef } from '../../src/world/types'
 import { loadWorld } from '../../src/world/load'
 import { WORLDS } from '../../src/worlds'
+import { COMMON_MODULES } from '../../src/modules/common'
 import { ALL_FIXTURE_MODULES, ENERGY_FIXTURE_ID, FIXTURE_MODULES, SCHEDULE_FIXTURE_ID, type EnergyFixtureState } from '../../src/testing/fixtures'
 import { availableActions, runAction } from '../../src/pipeline/actions'
 import { availablePanels, runStaged } from '../../src/pipeline/panels'
@@ -31,6 +32,8 @@ import type { GameState } from '../../src/core/state'
 const core = (st: GameState) => ({ turn: st.turn, time: st.time, locationId: st.locationId, facts: st.facts, npcs: st.npcs, records: st.records, narrative: st.narrative, pending: st.pending, scene: st.scene, seed: st.seed, modules: st.modules })
 const pad = (n: number) => String(n).padStart(2, '0')
 const roundTrip = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T
+/** 所有可能載入的模組（題材模組全部＋各世界觀的模組）：Kernel.dataProblems 的目錄 */
+const MODULE_CATALOG = [...Object.values(COMMON_MODULES), ...Object.values(WORLDS).flatMap((w) => w.modules)]
 
 describe('冒煙：每一套世界觀的主幹流程', () => {
   for (const def of Object.values(WORLDS)) {
@@ -47,9 +50,9 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
         }, 'anthropic')
         return new AiRouter(defaultAiConfig(), [fake])
       }
-      // 2. 開局；模組的世界資料沒有問題（ADR 0030）
+      // 2. 開局；模組的世界資料沒有問題（ADR 0030）。給全部模組當目錄：世界包的 tabs.assign 打錯的分頁也抓得到（ADR 0035「選載的模組」）
       const s = createSession({ world, prompts: defaultPromptSet(), ai: ai(), modules: def.modules, state: newGameFromWorld(world) })
-      expect(s.kernel.dataProblems(world)).toEqual([])
+      expect(s.kernel.dataProblems(world, MODULE_CATALOG)).toEqual([])
       const base = structuredClone(s.state) // 開局狀態（含模組狀態），重播的起點
       const t0 = s.state.time
       // 3. 三輪（第二輪移動）

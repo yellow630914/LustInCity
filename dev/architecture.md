@@ -203,7 +203,7 @@ export const bodyModule: GameModule<BodyState> = {
 14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
 15. **kernel 要用的能力**（ADR 0017）：kernel 與管線自己要用的東西（目前有地點的定義 `locationDef`、人物的名稱 `personLabel`、地圖的節點 `mapNodes`）由模組在 `services` 提供，kernel 不寫死模組名稱。一項能力最多一個提供者；目前由核心模組 `core.space`、`core.people` 提供。題材與世界觀模組通常用不到；模組之間仍用查詢、訂閱、後續指令。
 16. **記憶掛點與重要度**（ADR 0010、0022）：`memory: [{ id, tasks?, query?, collect?, filter? }]`。`collect` 回傳 `MemoryItem`（id 穩定、文字寫入後不變、大小在寫入時控制好；`importance` 1–5、`time`、`entities`、`location`、`covers` / `coveredBy`、模組自己的 `reasons`）；`query` 補充回想線索（例：行事曆把快到的行程標題加進 `focus`）；`filter` 在載入前過濾或改寫任何模組的候選（知情過濾、知識解鎖），不分任務。三個都只讀（不能擲骰、送後續指令）。打分、排序、裝填由核心做，模組不自己排。涉及合約、改造、首次經歷、身分曝光的事件在 `EventDef` 寫 `importance: 4`（紀要重要度的下限，02 §2.2.1）。範例：`energyFixture` 的 `memory` 與 `test_contract_signed`。
-17. **世界包的模組資料**（ADR 0030）：題材模組的資料表（物品目錄、衣櫃部位、生活檔次、狀態標籤範本……）放在世界包的 `modules.<模組 id>`，開局的值（開局的錢、衣服、關係）放在 `start.modules.<模組 id>`；模組從 `ctx.world.modules?.[id]`、`initState(world)` 的 `world.start?.modules?.[id]` 讀，格式自己定、自己解析（框架只確認值是 JSON 物件）。資料缺的欄位用模組的預設，**預設不寫世界觀名詞**（第 8 點）；讀進來的值做結構檢查與夾值（不信任資料）。`checkData(world)` 回傳資料的問題（給人看的句子），`Kernel.dataProblems(world)` 收集（冒煙測試要求每一套世界觀都是空的）。`World` 載入後不變，可以用 `WeakMap<World, 解析好的資料>` 快取。模組的測試自己帶資料（`testSession(..., { world: (w) => ({ ...w, modules: {...}, start: { ...w.start, modules: {...} } }) })`），不依賴魔都迷途的資料。合併規則見 §24。
+17. **世界包的模組資料**（ADR 0030）：題材模組的資料表（物品目錄、衣櫃部位、生活檔次、狀態標籤範本……）放在世界包的 `modules.<模組 id>`，開局的值（開局的錢、衣服、關係）放在 `start.modules.<模組 id>`；模組從 `ctx.world.modules?.[id]`、`initState(world)` 的 `world.start?.modules?.[id]` 讀，格式自己定、自己解析（框架只確認值是 JSON 物件）。資料缺的欄位用模組的預設，**預設不寫世界觀名詞**（第 8 點）；讀進來的值做結構檢查與夾值（不信任資料）。`checkData(world)` 回傳資料的問題（給人看的句子），`Kernel.dataProblems(world, catalog?)` 收集（冒煙測試要求每一套世界觀都是空的；`catalog` 見「分頁（ADR 0035）」一節）。世界包是共用的、模組可以選載：沒載入的模組的 `modules.<id>` 沒人讀、不檢查，`tabs.assign` 同樣略過沒載入的模組的條目。`World` 載入後不變，可以用 `WeakMap<World, 解析好的資料>` 快取。模組的測試自己帶資料（`testSession(..., { world: (w) => ({ ...w, modules: {...}, start: { ...w.start, modules: {...} } }) })`），不依賴魔都迷途的資料。合併規則見 §24。
 18. **貢獻點**（ADR 0030）：一件事由好幾個不認識彼此的模組一起決定時（外觀、精力恢復、籌碼、人物檔案的一行、物品的附註），**收集者**定義點的名稱、參數與值的形狀（寫在自己的檔頭與 §24 的表），用 `ctx.gather(點, ...參數)` 收集（依模組順序、丟掉 null / undefined）；**貢獻者**寫 `contributes: { 點: (ctx, ...參數) => 值 }`，照形狀回傳，不 import 收集者的型別。貢獻是唯讀的（不能擲骰、送後續指令、進出場景）。收集者對形狀不對的值要容忍（略過，不丟錯）。依賴因此反過來：之後的模組（住處、秘密、妝容、塞壬）只要寫 `contributes`，不用回頭改收集者。模組之間要「現在算一個值」用貢獻點；要「別的模組的狀態」用 `ctx.query`；要「發生了什麼之後做什麼」用訂閱。
 19. **面板**（ADR 0030）：模組自己的畫面（帳務、衣櫃、關係頁、經歷時間軸；之後的手機 App）寫 `panels: [{ id, title, icon?, order?, scope?, toolbar?, when?, render }]`，`render` 回傳分節、列（文字、數值條、標籤、淡色、強調）與按鈕；介面用一個通用元件畫，不為模組寫元件。`scope: 'person'` 是人物對話框裡的一頁（`subject` 是 `'pc'` 或人物 id）。按鈕只能送開放給介面的指令（否則 `Kernel.panels` 丟 `KernelError`）；規則寫在指令（`validate`、`plausibility`），灰掉的理由由引擎試算（和地點動作同一個，INV-26、INV-44）；要先問玩家一個值的按鈕寫 `ask`（不試算）。**按鈕不立刻跑一輪，排進下一輪**（`runStaged`；介面的小標籤，可以取消）。狀態欄的群組可以寫 `panel`（點標題打開，要是 game 的面板）、`collapsed`（預設摺疊），數值條可以寫 `note`（檔位字）。範例：`engine/src/testing/fixtures.ts` 的 `panelFixture`。
 20. **分頁**（ADR 0035）：狀態欄群組與面板（game、person）寫 `tab: '分頁 id'`，放在哪一頁由「類別」決定（錢、身體、衣著、經歷……），不是由模組決定；用到的分頁在 `tabs: [{ id, title, icon?, order? }]` 自己宣告一份（別的模組也宣告同一個 id 時以先載入的為準；沒有模組宣告的分頁，建立 kernel 時 `KernelError`）。分頁 id 用類別的英文小寫，不用模組 id。沒寫 `tab` 的放預設分頁（`DEFAULT_TAB_ID`，「其他」）。一個面板只在一頁，內容要分在兩頁就拆成兩個面板（例：`body.person` 與 `body.experiences`）。世界包的 `tabs` 可以改名、改順序、加分頁、改放（§24）。介面用 `statusTabs`、`personTabs`（`pipeline/panels.ts`）畫，不寫死分頁或模組 id。
@@ -638,7 +638,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `sanitizeWorldPack` | `world/pack.ts` | 每個值要是 JSON 物件才保留（JSON 深拷貝）；不是的丟掉並記問題（`where`：`modules.<id>`、`start.modules.<id>`；整個 `modules` 不是物件時 `modules`）。內容不檢查（格式是模組的事） |
 | `mergeModuleData(a, b)` | `world/pack.ts` | 回傳新物件、不改輸入。b 的每個模組：a 沒有 → b 的；都有 → 逐鍵：兩邊都是「元素都有字串 `id` 的陣列」（空陣列也算）→ 依 `id` 合併（a 的順序，同 id 由 b 的整筆取代，新的接在後面）；兩邊都是物件 → 淺合併；其他 → b 的 |
 | `mergePacks` | `world/pack.ts` | `modules`＝**所有包**依序合併（從 `{}` 開始）；`start`（含 `start.modules`）照舊取最後一個 base 包的 |
-| `GameModule.checkData`、`Kernel.dataProblems(world)` | `kernel/types.ts`、`kernel/kernel.ts` | `{ module, problem }[]`，依模組順序；空白的略過。冒煙測試要求每一套世界觀都是空的 |
+| `GameModule.checkData`、`Kernel.dataProblems(world, catalog?)` | `kernel/types.ts`、`kernel/kernel.ts` | `{ module, problem }[]`，依模組順序；空白的略過。內建模組（`kernel`）的那一份是世界包的 `tabs.assign`（見 §分頁）。`catalog`：所有可能載入的模組（選載的全集），給了才抓得到 `tabs.assign` 打錯的分頁。冒煙測試給全部模組（題材模組＋各世界觀的），要求每一套世界觀都是空的 |
 
 ### 貢獻點
 
@@ -693,7 +693,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 模組的 tabs（宣告：id、title、icon?、order?；同 id 以先載入的為準；kernel 內建模組宣告預設分頁 other「其他」order 1000）
    ＋ 世界包的 tabs.defs（同 id 逐欄覆蓋、新的接在後面）              ──Kernel.tabs(world)──→ TabView[]（依 order，同 order 照宣告順序）
 StatusGroup.tab / PanelDef.tab（要有模組宣告，建立 kernel 時檢查；省略 → other）
-   ＋ 世界包的 tabs.assign[群組或面板 id]（指到認得的分頁才算）        ──Kernel.status / Kernel.panels──→ 每一項的 tab（一定有）
+   ＋ 世界包的 tabs.assign[群組或面板 id]（指到認得的分頁才算；指到沒載入的模組的略過）──Kernel.status / Kernel.panels──→ 每一項的 tab（一定有）
 pipeline：statusTabs(s) → [{ tab, groups, panels（game）, person（主角的人物頁面板）}]；personTabs(s, subject) → [{ tab, panels }]；沒有內容的分頁不列
 ```
 
@@ -703,7 +703,8 @@ pipeline：statusTabs(s) → [{ tab, groups, panels（game）, person（主角�
 | `sanitizeWorldPack` 的 `tabs`、`mergeTabLayouts` | `world/pack.ts` | 清理：定義要有非空白的 id 與 title（icon 是字串、order 是有限數字才留；同一包裡同 id 逐欄合併）、指定的值要是非空白字串，不合格的丟掉並記問題（`where`：`tabs`、`tabs.defs`、`tabs.defs[i]`、`tabs.assign`、`tabs.assign.<鍵>`）。合併：所有包依序，defs 依 id 逐欄覆蓋（位置照第一次出現）、assign 逐鍵取代；不改輸入 |
 | `GameModule.tabs`、`StatusGroup.tab`、`PanelDef.tab`；`StatusGroupView.tab`、`PanelView.tab`、`TabView` | `kernel/types.ts` | 群組與面板指到沒有模組宣告的分頁、分頁沒有 id 或名稱 → `KernelError`（寫錯程式）。view 的 `tab` 已經套用世界包的改放 |
 | `DEFAULT_TAB_ID`（`'other'`）、`Kernel.tabs(world)` | `kernel/kernel.ts`（`kernel/index.ts`、`index.ts` 匯出） | 預設分頁由內建模組宣告（「其他」、`icon: 'more'`、order 1000），世界包可以改名、改順序。`Kernel.tabs` 回傳複本，不論有沒有內容都列 |
-| 內建模組的 `checkData` | `kernel/kernel.ts` | 世界包的 `tabs.assign` 指到不存在的分頁（不改，照模組的）、改放的群組或面板沒有載入 → `Kernel.dataProblems` 的問題（module `kernel`） |
+| 內建模組的資料檢查（`tabProblems`，`Kernel.dataProblems` 直接呼叫） | `kernel/kernel.ts` | 世界包的 `tabs.assign`（module `kernel`）。**選載的模組**（ADR 0035「選載的模組」）：牽涉到沒載入的模組的條目略過、不算問題，版面照模組的。群組或面板（鍵）：已載入的才看分頁；沒載入的——目錄裡沒載入的模組的 → 略過；命名空間（`模組 id` 或 `模組 id.名稱`）是已載入的模組 → 問題（打錯字）；其他：給了目錄是問題，沒給略過。分頁（值）：認得的沒問題；目錄裡沒載入的模組宣告的 → 略過；其他：給了目錄是「不存在」，沒給略過（分頁 id 是類別，只看已載入的模組分不出打錯字）。值不是字串一律是問題 |
+| 命名慣例：群組與面板的 id | 題材與世界觀模組 | 狀態欄群組、面板的 id 是 `模組 id` 或 `模組 id.名稱`（例：`shop.online`、`phone.unread`）；`tabs.assign` 靠它認出沒載入的模組。`tests/M3-tabs.test.ts` 檢查題材模組與各世界觀的模組 |
 | `statusTabs`、`personTabs`、`StatusTab`、`PersonTab` | `pipeline/panels.ts`（`index.ts` 匯出） | 給介面的入口；只讀。主角的人物頁面板（`availablePanels(s, 'person', 'pc')`）也列在狀態欄的分頁（`person`），經歷時間軸因此在「經歷」頁 |
 | `panelFixture` 的分頁 | `testing/fixtures.ts` | 「測試」（`test`，order 900）：遊戲面板與狀態欄群組；人物頁面板沒有指定（預設分頁） |
 
