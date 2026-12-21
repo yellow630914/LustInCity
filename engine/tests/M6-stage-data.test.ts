@@ -4,17 +4,15 @@
 // 工單完成前會失敗（資料與模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { nameKey } from '../../src/kernel'
-// @ts-ignore 工單完成前還不存在
-import { phoneModule } from '../../src/modules/common/phone'
-// @ts-ignore 工單完成前還不存在
-import { shopModule } from '../../src/modules/common/shop'
-import { availableActions } from '../../src/pipeline/actions'
-import { availablePanels } from '../../src/pipeline/panels'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { lustincity } from '../../src/worlds/lustincity'
-import { dataPath, readJson, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { nameKey } from '../src/kernel'
+import { phoneModule } from '../src/modules/common/phone'
+import { shopModule } from '../src/modules/common/shop'
+import { availableActions } from '../src/pipeline/actions'
+import { availablePanels } from '../src/pipeline/panels'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { lustincity } from '../src/worlds/lustincity'
+import { dataPath, readJson, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const raw = () => readJson(dataPath('base.json'))

@@ -6,6 +6,7 @@ import { defaultPromptSet } from '../src/prompts/defaults'
 import { createSession, newGameFromWorld, type Session } from '../src/pipeline/session'
 import { allEvents, lineageOf, saveGame, stateAt } from '../src/pipeline/timeline'
 import { expect } from 'vitest'
+import { COMMON_MODULES } from '../src/modules/common'
 import { loadWorld } from '../src/world/load'
 import type { TaskId } from '../src/prompts/types'
 import type { GameModule } from '../src/kernel/types'
@@ -25,6 +26,16 @@ export const TEST_SEED = 20251216
  */
 export function testSession(replies: Partial<Record<TaskId, FakeReply>>, modules: GameModule[] = [], opts: { seed?: number; world?: (w: World) => World } = {}) {
   const loaded = loadWorld([readJson(dataPath('base.json')), readJson(dataPath('worldbook.json'))]).world
+  // 世界包的 tabs.assign 指到沒載入的模組（例：shop.online → phone 分頁）時，kernel 會當資料問題；測試只載部分模組，先略過那幾條
+  const loadedIds = new Set(modules.map((m) => m.id))
+  const assign = loaded.tabs?.assign
+  if (assign) {
+    for (const key of Object.keys(assign)) {
+      const tabOwner = Object.values(COMMON_MODULES).find((m) => m.tabs?.some((t) => t.id === assign[key]))
+      if (!loadedIds.has(key.split('.')[0]!) || (tabOwner && !loadedIds.has(tabOwner.id))) delete assign[key]
+    }
+    if (Object.keys(assign).length === 0) delete loaded.tabs
+  }
   const world = opts.world ? opts.world(loaded) : loaded
   const fake = createFakeProvider(replies, 'anthropic')
   const ai = new AiRouter(defaultAiConfig(), [fake])

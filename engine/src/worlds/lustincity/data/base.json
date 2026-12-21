@@ -2479,5 +2479,6 @@
         }
       }
     }
-  }
+  },
+  "tabs": { "assign": { "shop.online": "phone" } }
 }

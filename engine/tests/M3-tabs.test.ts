@@ -205,7 +205,12 @@ describe('M3 的五個題材模組（魔都迷途的世界包）', () => {
 })
 
 describe('世界包的分頁設定：清理、合併、匯出', () => {
-  const base = () => readJson(dataPath('base.json'))
+  // 魔都迷途的 base.json 自己有 tabs（M6：shop.online → phone）；這裡測「沒有 tabs 的包」，先拿掉
+  const base = () => {
+    const b = readJson(dataPath('base.json'))
+    delete b.tabs
+    return b
+  }
 
   it('清理：不合格的定義與指定丟掉並記問題；合格的留下（id、名稱去掉前後空白；icon、order 合格才留；同 id 逐欄合併）', () => {
     const { pack, problems } = sanitizeWorldPack({

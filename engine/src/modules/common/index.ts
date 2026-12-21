@@ -12,7 +12,9 @@ import { housingModule } from './housing'
 import { inventoryModule } from './inventory'
 import { occupationModule } from './occupation'
 import { organizationModule } from './organization'
+import { phoneModule } from './phone'
 import { relationsModule } from './relations'
+import { shopModule } from './shop'
 import { wardrobeModule } from './wardrobe'
 
 export const COMMON_MODULES: Record<string, GameModule> = {
@@ -28,4 +30,6 @@ export const COMMON_MODULES: Record<string, GameModule> = {
   contract: contractModule,
   organization: organizationModule,
   housing: housingModule,
+  phone: phoneModule,
+  shop: shopModule,
 }

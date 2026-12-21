@@ -1,17 +1,17 @@
 // M6 舞台的整合測試（dev/work/M6-wiring.md；附錄 C 階段 7；M6-overview §11）：魔都迷途的世界包與 lustincity.modules
 // （登錄後的十四個題材模組）、假 AI。電梯偶遇的機率改成 0（結果固定）；需要時把主動傳訊息改成 0 或一定會傳。
-// 工單完成前會失敗（phone、shop 還沒登錄）；型別上用 any 存取，讓 typecheck 照樣通過。
+
 
 import { describe, expect, it } from 'vitest'
-import { MINUTES_PER_DAY } from '../../src/kernel'
-import { availableActions, runAction } from '../../src/pipeline/actions'
-import { answerCommand } from '../../src/pipeline/changes'
-import { availablePanels, runStaged } from '../../src/pipeline/panels'
-import { moduleCtx, sceneOf, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import { lustincity } from '../../src/worlds/lustincity'
-import type { World } from '../../src/world/types'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import { MINUTES_PER_DAY } from '../src/kernel'
+import { availableActions, runAction } from '../src/pipeline/actions'
+import { answerCommand } from '../src/pipeline/changes'
+import { availablePanels, runStaged } from '../src/pipeline/panels'
+import { moduleCtx, sceneOf, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import { lustincity } from '../src/worlds/lustincity'
+import type { World } from '../src/world/types'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const at = (h: number, m = 0) => h * 60 + m
@@ -121,6 +121,8 @@ describe('M6 舞台（魔都迷途）', () => {
     await x.ui({ type: 'wait', params: { minutes: untilTomorrow(x.s, at(10)) } })
     expect(x.s.state.scene).toBeUndefined()
     x.next.narration = '周以寧從房間探出頭來。'
+    // 人物標籤（在場）由萃取標；假的萃取預設回 {}，這裡讓它標周以寧在場（引擎只負責帶進 prompt 與記憶）
+    x.next.extraction = { characters: [{ id: ZHOU, role: 'present' }] }
     const r = await x.play([{ type: 'move', params: { to: 'old_compound' } }], '回家')
     expect(x.s.state.locationId).toBe('old_compound')
     expect(r.record.characters).toContainEqual(expect.objectContaining({ id: ZHOU, role: 'present' }))
