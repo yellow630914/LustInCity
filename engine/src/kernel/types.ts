@@ -167,6 +167,11 @@ export interface CommandHandler {
    * 不在那些模式時拒絕，也不列給 AI、不顯示成按鈕。例：親密場景的行動、kernel 的 end_scene
    */
   scenes?: true | string[]
+  /**
+   * 這個參數是玩家說的話（ADR 0044 §2；例：傳給某人的一句話）。指令的來源要含 ui，params 要有這個鍵（建立 kernel 時檢查）。
+   * 介面送的這個指令帶了話（參數去頭尾空白後是非空字串）、玩家又沒有打字時，那句話就是這一輪的輸入，照常做意圖解析（INV-73）
+   */
+  input?: string
   /** 執行：發事件、寫事實到 out.facts */
   resolve(ctx: ModuleContext, cmd: Command, out: Resolution): void
 }
@@ -304,6 +309,18 @@ export interface SceneModeDef {
    * 例：親密場景一回合 10 分鐘、結算數值、中斷檢定；電梯短場景一輪後結束）。之後才補環境時間與跑 tick
    */
   turn?(ctx: ModuleContext, out: Resolution): void
+  /**
+   * 參與者不在主角身邊、遠端互動（ADR 0044 §1；例：隔空的通訊、書信）。參與者不算在場（pipeline 的 presentNpcIds 不含，
+   * remoteNpcIds 回傳）；狀態區另列「遠端的人物」；判定摘要帶 remote；紀要補 role remote 的人物標籤；記憶檢索照在場打分。
+   * 這個模式那一輪的 remote 標籤不決定那個人在哪裡（presentNpcIds 第 3 條略過；INV-74）
+   */
+  remote?: boolean
+  /**
+   * 這個模式裡玩家打的字變成這個介面指令（ADR 0044 §3）。那個指令要有 CommandHandler.input、來源要含 ui、
+   * 這個模式與指令的 scenes 都允許它（建立 kernel 時檢查）。只在這一輪開始時已經在這個模式裡、會做意圖解析、玩家有打字、
+   * 介面指令裡沒有同一個指令也沒有 end_scene 時包裝（排在介面指令的最前面）；重新判定照 turn_started 重跑，不再包一次
+   */
+  input?: string
 }
 
 /** ModuleContext.scene */
@@ -432,7 +449,7 @@ export interface RecallQuery {
   time: GameTime
   /** 目前地點 id */
   location: string
-  /** 在場人物 id（presentNpcIds） */
+  /** 在場人物 id（presentNpcIds）＋遠端場景的參與者（remoteNpcIds；打分照在場，人物檔案已經在狀態區；ADR 0044 §1） */
   present: string[]
   /** 名字或別名出現在 text 或 focus 裡、但不在場的人物 id */
   mentioned: string[]
@@ -612,6 +629,11 @@ export interface PanelDef {
   when?(ctx: ModuleContext, subject?: string): boolean
   /** 內容（唯讀：不能擲骰、送後續指令、進出場景）；回傳 null 或空陣列時不顯示 */
   render(ctx: ModuleContext, subject?: string): PanelSection[] | null
+  /**
+   * 角標（ADR 0044 §4；例：未讀的數量）。唯讀，和 render 同時呼叫（面板有顯示才呼叫）；
+   * 回傳正整數才顯示，其他（0、負數、小數、null）不顯示
+   */
+  badge?(ctx: ModuleContext, subject?: string): number | null
 }
 
 /** 介面拿到的按鈕（Kernel.panels 整理好） */
@@ -649,6 +671,8 @@ export interface PanelView {
   /** 放在哪一個分頁（已經套用世界包的 tabs.assign；沒有指定時 DEFAULT_TAB_ID） */
   tab: string
   sections: PanelSectionView[]
+  /** 角標（PanelDef.badge）：正整數才有 */
+  badge?: number
 }
 
 // ---- 分頁（ADR 0035） ----
@@ -659,6 +683,8 @@ export interface TabView {
   title: string
   icon?: string
   order: number
+  /** 版面（TabDef.layout；ADR 0044 §4）：apps＝這一頁的遊戲面板畫成圖示格。只有 'apps' 才寫 */
+  layout?: 'apps'
 }
 
 // ---- 事件 ----

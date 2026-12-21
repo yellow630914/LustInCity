@@ -4,13 +4,15 @@
 //   介面用一個通用元件畫，不為特定模組寫元件。scope 'person' 是人物對話框裡的一頁（subject 是 'pc' 或人物 id）。
 // - runStaged：面板的按鈕不立刻跑一輪，排進下一輪（介面輸入框上方的小標籤，可以取消；決定 D10）。送出時介面指令先判定，
 //   意圖解析看得到「玩家這一輪已經用介面做的事」；沒有打字時不做意圖解析，按鈕的標籤當這一輪的行動（和地點動作一樣）。
+//   例外：排程的指令帶了玩家的話（CommandHandler.input；ADR 0044 §2、INV-73）時，那句話就是這一輪的輸入，照常做意圖解析。
+// - 面板的角標（PanelDef.badge；ADR 0044 §4）：PanelView.badge；分頁的 badge 是這一頁面板的角標加總。
 // - statusTabs、personTabs（ADR 0035）：狀態欄與人物對話框依「類別」分頁。分頁的名稱、順序、誰放哪一頁都由引擎給
 //   （模組宣告、世界包覆蓋）；介面只照著畫，不寫死模組或分頁 id。
 
 import type { PanelView, StatusGroupView, TabView } from '../kernel/types'
 import type { Session } from './session'
 import { moduleCtx } from './session'
-import { runTurn, type CommandInput, type TurnCallbacks, type TurnResult } from './turn'
+import { commandWords, runTurn, type CommandInput, type TurnCallbacks, type TurnResult } from './turn'
 
 /** 目前要顯示的面板（依 order）；按鈕的 disabled 有值的要灰掉並顯示理由。只讀 */
 export function availablePanels(s: Session, scope: 'game' | 'person' = 'game', subject?: string): PanelView[] {
@@ -26,12 +28,22 @@ export interface StatusTab {
   panels: PanelView[]
   /** 這一頁的主角人物頁面板（scope person、subject 'pc'；例：狀態標籤、經歷時間軸） */
   person: PanelView[]
+  /** 角標（ADR 0044 §4）：這一頁遊戲面板（panels）的角標加總；0 時不寫 */
+  badge?: number
 }
 
 /** 人物對話框的一個分頁（ADR 0035） */
 export interface PersonTab {
   tab: TabView
   panels: PanelView[]
+  /** 角標（ADR 0044 §4）：這一頁那個人物的面板的角標加總；0 時不寫 */
+  badge?: number
+}
+
+/** 面板角標的加總：0 時不寫 */
+function badgeSum(panels: readonly PanelView[]): { badge?: number } {
+  const n = panels.reduce((sum, p) => sum + (p.badge ?? 0), 0)
+  return n > 0 ? { badge: n } : {}
 }
 
 /**
@@ -45,7 +57,10 @@ export function statusTabs(s: Session): StatusTab[] {
   const person = s.kernel.panels(ctx, 'person', 'pc')
   return s.kernel
     .tabs(s.world)
-    .map((tab) => ({ tab, groups: groups.filter((g) => g.tab === tab.id), panels: panels.filter((p) => p.tab === tab.id), person: person.filter((p) => p.tab === tab.id) }))
+    .map((tab): StatusTab => {
+      const mine = panels.filter((p) => p.tab === tab.id)
+      return { tab, groups: groups.filter((g) => g.tab === tab.id), panels: mine, person: person.filter((p) => p.tab === tab.id), ...badgeSum(mine) }
+    })
     .filter((t) => t.groups.length || t.panels.length || t.person.length)
 }
 
@@ -54,7 +69,10 @@ export function personTabs(s: Session, subject: string): PersonTab[] {
   const panels = s.kernel.panels(moduleCtx(s), 'person', subject)
   return s.kernel
     .tabs(s.world)
-    .map((tab) => ({ tab, panels: panels.filter((p) => p.tab === tab.id) }))
+    .map((tab): PersonTab => {
+      const mine = panels.filter((p) => p.tab === tab.id)
+      return { tab, panels: mine, ...badgeSum(mine) }
+    })
     .filter((t) => t.panels.length)
 }
 
@@ -70,7 +88,9 @@ export const STAGED_JOINER = '；'
 /**
  * 送出這一輪：面板按鈕排好的介面指令＋玩家打的字（ADR 0030 決定 4）。
  * - 沒有排程 → runTurn(s, input, cb)
- * - 有排程、沒有輸入 → runTurn(s, 標籤用「；」接起來, { ...cb, commands, intent: false })（不做意圖解析）
+ * - 有排程、沒有輸入、排程的指令帶了玩家的話（CommandHandler.input；ADR 0044 §2、INV-73）→ runTurn(s, '', { ...cb, commands })：
+ *   那句話就是這一輪的輸入（playTurn 換上），照常做意圖解析
+ * - 有排程、沒有輸入、沒有帶話 → runTurn(s, 標籤用「；」接起來, { ...cb, commands, intent: false })（不做意圖解析）
  * - 都有 → runTurn(s, input, { ...cb, commands })
  * commands 的每一個帶 label（給意圖解析看），依排程的順序判定、先於意圖解析的指令。兩個都空 → 丟 Error('沒有要送出的內容')。
  * 排程的指令被拒絕時（例：送出前狀態變了）照一般的介面指令處理：沒有執行，警告寫「沒有執行：……」
@@ -82,6 +102,7 @@ export async function runStaged(s: Session, input: string, staged: readonly Stag
     return runTurn(s, input, cb)
   }
   const commands: CommandInput[] = staged.map((x) => ({ type: x.command.type, params: structuredClone(x.command.params ?? {}), label: x.label }))
+  if (!text && commandWords(s, commands)) return runTurn(s, '', { ...cb, commands })
   if (!text) return runTurn(s, staged.map((x) => x.label.trim()).filter(Boolean).join(STAGED_JOINER), { ...cb, commands, intent: false })
   return runTurn(s, input, { ...cb, commands })
 }

@@ -122,6 +122,9 @@ interface TabLayoutResolved {
   assign: Record<string, string>
 }
 
+/** 面板的角標（PanelDef.badge）：正整數才寫 */
+const badgeOf = (n: unknown): { badge?: number } => (typeof n === 'number' && Number.isInteger(n) && n > 0 ? { badge: n } : {})
+
 const isTabDef = (d: unknown): d is TabDef => {
   const x = d as TabDef | null
   return !!x && typeof x === 'object' && typeof x.id === 'string' && x.id.trim() !== '' && typeof x.title === 'string' && x.title.trim() !== ''
@@ -293,6 +296,11 @@ export class Kernel {
       for (const def of m.commands ?? []) {
         const prev = this.handlers.get(def.type)
         if (prev) throw new KernelError(`指令「${def.type}」同時屬於「${prev.module}」與「${m.id}」`)
+        // 玩家的話放在參數裡（ADR 0044 §2）：要是參數的鍵，指令要開放給介面
+        if (def.input !== undefined) {
+          if (typeof def.input !== 'string' || !Object.hasOwn(def.params ?? {}, def.input)) throw new KernelError(`指令「${def.type}」的 input「${String(def.input)}」不是它的參數`)
+          if (!this.sourcesOf(def).includes('ui')) throw new KernelError(`指令「${def.type}」的 input「${def.input}」：指令不開放給介面`)
+        }
         this.handlers.set(def.type, { module: m.id, def })
       }
       for (const [name, fn] of Object.entries(m.queries ?? {})) this.queries.set(`${m.id}.${name}`, fn)
@@ -361,6 +369,17 @@ export class Kernel {
       const h = this.command(def.command)
       if (!h) throw new KernelError(`動作「${def.id}」（${module}）送的指令「${def.command}」沒有載入`)
       if (!this.sourcesOf(h).includes('ui')) throw new KernelError(`動作「${def.id}」（${module}）送的指令「${def.command}」不開放給介面`)
+    }
+    // 場景模式的輸入（ADR 0044 §3）：指的指令要存在、帶玩家的話（CommandHandler.input）、開放給介面、在這個模式裡能用
+    for (const { module, def } of this.modes.values()) {
+      if (def.input === undefined) continue
+      const h = typeof def.input === 'string' ? this.command(def.input) : undefined
+      const where = `場景模式「${def.id}」（${module}）的 input「${String(def.input)}」`
+      if (!h) throw new KernelError(`${where}沒有載入`)
+      if (h.input === undefined) throw new KernelError(`${where}沒有 input（玩家的話放在哪個參數）`)
+      if (!this.sourcesOf(h).includes('ui')) throw new KernelError(`${where}不開放給介面`)
+      if (Array.isArray(h.scenes) && !h.scenes.includes(def.id)) throw new KernelError(`${where}不能在這個模式裡用（scenes）`)
+      if (def.commands && !def.commands.includes(h.type)) throw new KernelError(`${where}不在這個模式的指令清單（commands）`)
     }
     // 狀態欄的群組打開的面板要存在、而且是遊戲的面板（ADR 0030）
     for (const g of this.groups) {
@@ -856,6 +875,11 @@ export class Kernel {
     return this.modes.get(mode)?.def.label ?? mode
   }
 
+  /** 這個場景模式的參與者是不是遠端的（SceneModeDef.remote；ADR 0044 §1）。一般正文、沒有登錄的模式是 false */
+  sceneRemote(mode: string | undefined): boolean {
+    return !!mode && this.modes.get(mode)?.def.remote === true
+  }
+
   /**
    * 這個指令在目前的場景模式下能不能用；不能時回傳理由（不含行動名稱）。
    * 只在模式中可用的指令（scenes）所有來源都看；模式的指令清單（SceneModeDef.commands）不限制系統的後續指令、kernel 內建的指令
@@ -988,7 +1012,8 @@ export class Kernel {
   /**
    * 目前要顯示的面板：篩 scope（預設 game）與 when，render 回傳空的不列；依 order、再依登記順序排。只讀。
    * 每個按鈕：指令不存在或不開放給介面 → KernelError（寫錯程式）；場景模式不開放這個指令 → 灰掉，理由和送出時相同；
-   * 沒有 ask 的用和地點動作同一個試算（dryRun）填 disabled（INV-26）；有 ask 的不試算（參數還沒有）
+   * 沒有 ask 的用和地點動作同一個試算（dryRun）填 disabled（INV-26）；有 ask 的不試算（參數還沒有）。
+   * 角標（PanelDef.badge，ADR 0044 §4）在同一個唯讀範圍呼叫，正整數才寫
    */
   panels(ctx: ModuleContext, scope: 'game' | 'person' = 'game', subject?: string): PanelView[] {
     const layout = this.tabLayout(ctx.world)
@@ -1013,6 +1038,7 @@ export class Kernel {
             const { rows, ...rest } = sec
             return { ...structuredClone(rest), rows: rows.map((row) => this.panelRow(ctx, def.id, module, row)) }
           }),
+          ...badgeOf(def.badge?.(ctx, subject)),
         })
       }
       // sort 是穩定的：同一個 order 照登記順序
@@ -1337,15 +1363,26 @@ export class Kernel {
   private tabLayout(world: World): TabLayoutResolved {
     const defs = this.tabDefs.map((d) => ({ ...d }))
     // 世界包的（World 字面值可能沒經過清理：不合格的略過）
-    for (const d of world.tabs?.defs ?? []) {
-      if (!isTabDef(d)) continue
+    for (const raw of world.tabs?.defs ?? []) {
+      if (!isTabDef(raw)) continue
+      // 版面只認 apps（和世界包的清理一樣）：其他值當成沒寫，不蓋掉模組宣告的
+      const { layout, ...d } = raw
+      const own = layout === 'apps' ? { layout } : {}
       const at = defs.findIndex((x) => x.id === d.id)
-      if (at >= 0) defs[at] = { ...defs[at]!, ...d }
-      else defs.push({ ...d })
+      if (at >= 0) defs[at] = { ...defs[at]!, ...d, ...own }
+      else defs.push({ ...d, ...own })
     }
     // sort 是穩定的：同 order 照宣告順序
     const tabs = defs
-      .map((d): TabView => ({ id: d.id, title: d.title, ...(d.icon ? { icon: d.icon } : {}), order: typeof d.order === 'number' && Number.isFinite(d.order) ? d.order : TAB_ORDER }))
+      .map(
+        (d): TabView => ({
+          id: d.id,
+          title: d.title,
+          ...(d.icon ? { icon: d.icon } : {}),
+          order: typeof d.order === 'number' && Number.isFinite(d.order) ? d.order : TAB_ORDER,
+          ...(d.layout === 'apps' ? { layout: 'apps' as const } : {}),
+        }),
+      )
       .sort((a, b) => a.order - b.order)
     const known = new Set(tabs.map((t) => t.id))
     const assign: Record<string, string> = {}
@@ -1501,7 +1538,8 @@ export class Kernel {
             const who = sc.participants.map((id) => k.personLabel(ctx, id))
             return [
               { label: '模式', text: k.sceneLabel(sc.mode), hint: `從第 ${sc.turn} 輪開始，已經 ${formatDuration(Math.max(0, ctx.state.time - sc.since))}` },
-              ...(who.length ? [{ label: '參與', text: who.join('、') }] : []),
+              // 遠端的場景（ADR 0044 §1）：參與者不在身邊
+              ...(who.length ? [{ label: k.sceneRemote(sc.mode) ? '遠端' : '參與', text: who.join('、') }] : []),
             ]
           },
         },

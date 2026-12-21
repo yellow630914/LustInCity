@@ -1,6 +1,7 @@
 // 檢索與 context 組裝（01 章 §4 第三步、02 章 §3）：把狀態、記憶、世界書整理成 composePrompt 的輸入。
 
 import type { CharacterTag, NarrativeBrief, TurnRecord } from '../core/types'
+import { NARRATIVE_MODE } from '../core/types'
 import { chaptersOf, personProfile, STATE_FACTS } from '../modules/core'
 import { composePrompt, type ComposedPrompt, type PromptSection } from '../prompts/compose'
 import type { PackUnit } from '../prompts/packer'
@@ -9,7 +10,7 @@ import { calendarDate, dayPartIndex, formatWorldTime } from '../world/calendar'
 import { NARRATOR_ONLY_NOTE, selectLore } from '../world/lore'
 import { aboveFloor, memoryUnit, recallMemory, recallTrace } from './memory'
 import type { Session } from './session'
-import { locationName, locationOf, moduleCtx, promptVars, scanDepthOf, sceneLabel } from './session'
+import { locationName, locationOf, moduleCtx, personName, promptVars, scanDepthOf, sceneLabel } from './session'
 
 /**
  * 系統區的穩定內容：世界概述、常駐的世界書條目、模組的 setting 片段。
@@ -24,38 +25,60 @@ export function settingSections(s: Session, task: TaskId, scanText: string): Pro
   return out
 }
 
-/** 最近一筆把這個人放進人物標籤的紀要（任何 role），由新到舊找 */
-function lastTagged(records: readonly TurnRecord[], id: string): { record: TurnRecord; tag: CharacterTag } | undefined {
+/**
+ * 最近一筆說明這個人在哪裡的人物標籤（任何 role），由新到舊找。
+ * 遠端場景那一輪（紀要的 sceneMode 是 SceneModeDef.remote 的模式）的 remote 標籤略過：隔空的互動不說明她人在哪裡（決定 D15、INV-74）
+ */
+function lastTagged(s: Session, id: string): { record: TurnRecord; tag: CharacterTag } | undefined {
+  const records = s.state.records
   for (let i = records.length - 1; i >= 0; i--) {
-    const tag = records[i]!.characters.find((c) => c.id === id)
-    if (tag) return { record: records[i]!, tag }
+    const record = records[i]!
+    const tag = record.characters.find((c) => c.id === id)
+    if (tag && !(tag.role === 'remote' && s.kernel.sceneRemote(record.sceneMode))) return { record, tag }
   }
   return undefined
 }
 
+/** 人物 id 是不是認得的（敘事建檔的人物或世界包的角色） */
+const knownNpc = (s: Session, id: string) => !!(s.state.npcs[id] || s.world.characters[id])
+
+/**
+ * 遠端場景的參與者（SceneModeDef.remote；ADR 0044 §1）：進行中的模式是遠端的時候它的參與者（不認得的 id 濾掉），否則空的。
+ * 他們不在主角身邊：presentNpcIds 不含；狀態區另列「遠端的人物」，判定摘要的 remote，記憶檢索照在場打分
+ */
+export function remoteNpcIds(s: Session): string[] {
+  const sc = s.state.scene
+  if (!sc || !s.kernel.sceneRemote(sc.mode)) return []
+  return sc.participants.filter((id) => knownNpc(s, id))
+}
+
 /**
  * 在場的 NPC（判定摘要的 participants、正文與意圖解析的「在場人物」、介面的狀態欄共用；WB-3、ADR 0020）：
- * 1. 進行中的場景模式的參與者；
+ * 1. 進行中的場景模式的參與者（遠端的模式除外：參與者不在身邊，見 remoteNpcIds；ADR 0044 §1）；
  * 2. 上一筆紀要在這個地點標為在場（present）的人；
  * 3. 世界包角色在自己的常駐地點（CharacterDef.locationId）：以萃取最後一次記錄她的那一筆紀要為準——
  *    那一筆和現在在同一個時段（World.dayParts，預設 04 章 §5 的五個時段）時，那一筆在這裡標為在場才算；
  *    標成被提到、遠端聯絡，或在別的地方在場，就是不在這裡。這個時段沒有記錄過她，就在常駐地點（到下一個時段回到常駐地點）。
+ *    遠端場景那一輪的 remote 標籤不算記錄（隔空的互動不說明她在哪裡；決定 D15）；一般正文的 remote（她打電話說在別處）照算。
+ * 遠端場景進行中時，它的參與者不算在場（2、3 也不算）：同一個人不會同時在「在場人物」與「遠端的人物」
  */
 export function presentNpcIds(s: Session): string[] {
   const here = s.state.locationId
-  const ids = new Set<string>(s.state.scene?.participants ?? [])
+  const sc = s.state.scene
+  const remote = new Set(remoteNpcIds(s))
+  const ids = new Set<string>(sc && !s.kernel.sceneRemote(sc.mode) ? sc.participants : [])
   const records = s.state.records
   const last = records.at(-1)
   if (last?.location === here) for (const c of last.characters) if (c.role === 'present') ids.add(c.id)
   const now = dayPartIndex(s.world.dayParts, s.state.time)
   for (const c of Object.values(s.world.characters)) {
     if (c.locationId !== here || ids.has(c.id)) continue
-    const seen = lastTagged(records, c.id)
+    const seen = lastTagged(s, c.id)
     if (seen && dayPartIndex(s.world.dayParts, seen.record.time) === now) {
       if (seen.tag.role === 'present' && seen.record.location === here) ids.add(c.id)
     } else ids.add(c.id)
   }
-  return [...ids].filter((id) => s.state.npcs[id] || s.world.characters[id])
+  return [...ids].filter((id) => knownNpc(s, id) && !remote.has(id))
 }
 
 /**
@@ -68,6 +91,10 @@ export function locationLine(s: Session): string {
   const tags = loc?.tags ?? []
   return `地點：${locationName(s)}${parent ? `（${parent}）` : ''}${tags.length ? `〔${tags.join('、')}〕` : ''}${loc?.description ? `——${loc.description}` : ''}`
 }
+
+/** 狀態區「遠端的人物」一段的標題與第一行的說明（ADR 0044 §1） */
+export const REMOTE_TITLE = '遠端的人物'
+export const REMOTE_NOTE = '不在主角身邊'
 
 export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief): PromptSection[] {
   const st = s.state
@@ -92,6 +119,10 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief):
   // 萃取看得到每條事實的 id（筆記可以寫 replaces 取代舊的一條，ADR 0024）；其他任務不帶 id
   const ids = task === 'extraction'
   if (present.length) out.push({ id: 'npcs', title: '在場人物', text: present.map((id) => personProfile(moduleCtx(s), id, { ids })).join('\n\n') })
+  // 遠端場景的參與者（ADR 0044 §1）：同一個寫法的人物檔案，另列一段，第一行說明他們不在主角身邊
+  const remote = remoteNpcIds(s)
+  if (remote.length)
+    out.push({ id: 'remote', title: REMOTE_TITLE, text: [`（${sceneLabel(s, st.scene!.mode)}：${REMOTE_NOTE}）`, remote.map((id) => personProfile(moduleCtx(s), id, { ids })).join('\n\n')].join('\n') })
   // 各模組的狀態片段（身體、金錢、衣著……）
   out.push(...s.kernel.promptFragments(moduleCtx(s), task, 'state'))
   if (brief) out.push({ id: 'brief', title: '判定摘要（引擎已決定，正文必須一致）', text: renderBrief(s, brief) })
@@ -115,8 +146,9 @@ export function briefTime(s: Session, b: Pick<NarrativeBrief, 'time' | 'start'>)
 
 /** decisionNote：最後加上給正文的「重大決定停在選擇點」那一句（萃取不需要：它有自己的規則，P-10） */
 export function renderBrief(s: Session, b: NarrativeBrief, opts: { decisionNote?: boolean } = {}): string {
-  // 場景模式寫給人看的名稱（ADR 0014；不寫模式 id）
-  const lines = [`場景：${sceneLabel(s, b.sceneMode)}`, `地點：${b.location}`, `時間：${briefTime(s, b)}`]
+  // 場景模式寫給人看的名稱（ADR 0014；不寫模式 id）；遠端場景寫出遠端的人（ADR 0044 §1）
+  const remote = b.remote?.length ? `（遠端：${b.remote.map((id) => personName(s, id)).join('、')}）` : ''
+  const lines = [`場景：${sceneLabel(s, b.sceneMode)}${remote}`, `地點：${b.location}`, `時間：${briefTime(s, b)}`]
   // 上一段正文之後（萃取照正文推進時間時）引擎判定的結果：正文還不知道（ADR 0012、0018）
   if (b.carried?.length) lines.push('上一段正文之後，遊戲判定：', ...b.carried.map((f) => `- ${f}`))
   if (b.facts.length) lines.push('結果：', ...b.facts.map((f) => `- ${f}`))
@@ -152,14 +184,29 @@ export function recentFloor(s: Pick<Session, 'state'>): number {
 export const QUIET_MARK = '（系統紀錄）'
 
 /**
+ * 最近正文裡場景模式那一輪的標記（ADR 0044 §5）：「〔名稱〕」；有遠端的人時「〔名稱：名字、名字〕」。
+ * AI 分得出這一段是在哪一種場景裡（例：隔空的對話和當面的對話）
+ */
+export const SCENE_MARK = (label: string, names: readonly string[] = []) => `〔${label}${names.length ? `：${names.join('、')}` : ''}〕`
+
+/**
  * 最近正文，由新到舊（after：只要這一輪以後的）。載入後蓋掉那一輪的紀要（turn:n；ADR 0010）。
- * 安靜的一輪寫成「（系統紀錄）〈正文〉」，不帶玩家的輸入（它是介面組的「前往……」，事實裡已經有）
+ * 安靜的一輪寫成「（系統紀錄）〈正文〉」，不帶玩家的輸入（它是介面組的「前往……」，事實裡已經有）。
+ * 那一輪的紀要（同一輪的最後一筆）在場景模式裡時，第一行是 SCENE_MARK（名字是紀要裡 remote 的人物標籤；ADR 0044 §5）
  */
 export function recentUnits(s: Session, after = 0): PackUnit[] {
+  // 每一輪的最後一筆紀要
+  const byTurn = new Map<number, TurnRecord>()
+  for (const r of s.state.records) byTurn.set(r.turn, r)
+  const markOf = (turn: number): string => {
+    const r = byTurn.get(turn)
+    if (!r || !r.sceneMode || r.sceneMode === NARRATIVE_MODE) return ''
+    return `${SCENE_MARK(sceneLabel(s, r.sceneMode), r.characters.filter((c) => c.role === 'remote').map((c) => c.name))}\n`
+  }
   return [...s.state.narrative].filter((n) => n.turn > after).reverse().map((n) => ({
     id: `nar:${n.versionId}`,
     category: 'recent' as const,
-    text: n.quiet ? `${QUIET_MARK}${n.body}` : n.playerInput ? `> ${n.playerInput}\n\n${n.body}` : n.body,
+    text: n.quiet ? `${QUIET_MARK}${n.body}` : `${markOf(n.turn)}${n.playerInput ? `> ${n.playerInput}\n\n${n.body}` : n.body}`,
     covers: [`turn:${n.turn}`],
   }))
 }

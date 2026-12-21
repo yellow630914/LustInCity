@@ -232,12 +232,11 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
     )
   }
   warnings.push(...people.warnings)
+  const nameOf = (id: string) => s.state.npcs[id]?.name ?? s.world.characters[id]?.name ?? id
   // 安靜的一輪沒有萃取（ADR 0038 §5）：人物標籤是判定摘要的在場人物
-  const chars: CharacterTag[] = ex
-    ? people.tags
-    : brief.quiet
-      ? brief.participants.map((id) => ({ id, name: s.state.npcs[id]?.name ?? s.world.characters[id]?.name ?? id, role: 'present' as const }))
-      : []
+  const chars: CharacterTag[] = ex ? [...people.tags] : brief.quiet ? brief.participants.map((id) => ({ id, name: nameOf(id), role: 'present' as const })) : []
+  // 遠端場景的參與者（ADR 0044 §1、INV-74）：萃取沒有標的（含萃取失敗）補 remote 的人物標籤，記憶檢索撈得到這一輪；萃取標了的照萃取
+  for (const id of brief.remote ?? []) if (!chars.some((c) => c.id === id)) chars.push({ id, name: nameOf(id), role: 'remote' })
   // 時空的地點：名單上沒有、寫法像 id（loc_n99）的是寫錯的 id，不當成新地點的名稱；和人物一樣只警告（BND-5）
   let sceneEx = ex?.scene ?? null
   if (sceneEx?.location && looksLikeId(sceneEx.location) && !s.kernel.locationOf(ctx, sceneEx.location)) {

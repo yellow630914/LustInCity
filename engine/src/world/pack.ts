@@ -220,7 +220,7 @@ function sanitizeModuleData(v: unknown, where: string, problems: PackProblem[]):
 }
 
 /**
- * 分頁設定（ADR 0035）：defs 每筆要有非空白的字串 id 與 title（icon 是字串、order 是有限數字才留），assign 的值要是非空白字串；
+ * 分頁設定（ADR 0035）：defs 每筆要有非空白的字串 id 與 title（icon 是字串、order 是有限數字、layout 是 'apps' 才留），assign 的值要是非空白字串；
  * 不合格的丟掉並記問題（where：tabs、tabs.defs、tabs.defs[i]、tabs.assign、tabs.assign.<鍵>）。同一個包裡同 id 的定義逐欄合併（後面有寫的欄位取代前面的，位置照第一次出現；和合併一樣）。
  * 指到的分頁、群組、面板存不存在要等模組載入才知道（Kernel.dataProblems）
  */
@@ -245,6 +245,8 @@ function sanitizeTabs(v: unknown, problems: PackProblem[]): TabLayout | undefine
         const def: TabDef = { id, title }
         if (typeof d.icon === 'string' && d.icon.trim()) def.icon = d.icon.trim()
         if (typeof d.order === 'number' && Number.isFinite(d.order)) def.order = d.order
+        // 版面（ADR 0044 §4）：只認 apps，其他值拿掉（不記問題：當成沒寫）
+        if (d.layout === 'apps') def.layout = 'apps'
         const at = defs.findIndex((x) => x.id === id)
         if (at >= 0) defs[at] = { ...defs[at]!, ...def }
         else defs.push(def)

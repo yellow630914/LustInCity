@@ -129,6 +129,11 @@ export interface NarrativeBrief {
   /** 這一輪開始時的時間（判定之前；WB-2：判定摘要寫「這一輪從幾點到幾點」）。舊的判定摘要沒有 */
   start?: GameTime
   participants: EntityId[]
+  /**
+   * 遠端場景的參與者（ADR 0044 §1；pipeline 的 remoteNpcIds）：不在主角身邊、隔空互動的人。「場景」那一行寫出他們的名字；
+   * 記帳時萃取沒有標的人補 role remote 的人物標籤。沒有時不寫
+   */
+  remote?: EntityId[]
   facts: string[]
   /**
    * 上一段正文之後（萃取照正文推進時間時）引擎判定的結果（例：行程結束時的缺席判定）：正文還不知道，這一輪寫進正文

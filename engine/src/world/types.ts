@@ -172,6 +172,8 @@ export interface TabDef {
   icon?: string
   /** 小的在前；預設 100 */
   order?: number
+  /** 版面（ADR 0044 §4）：apps＝這一頁的遊戲面板畫成圖示格（圖示、名稱、角標）。省略：一般的清單。其他值當成沒寫 */
+  layout?: 'apps'
 }
 
 /** 世界包對分頁的設定（ADR 0035）。所有包依序合併：defs 依 id（同 id 逐欄覆蓋、新的接在後面），assign 逐鍵取代 */

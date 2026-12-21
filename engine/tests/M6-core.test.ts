@@ -1,18 +1,18 @@
 // M6-core 的驗收測試（dev/work/M6-core.md；ADR 0044）：遠端場景、玩家的話在參數裡（CommandHandler.input）、
 // 場景的輸入（SceneModeDef.input）、面板角標、App 版面、最近正文標出場景。
 // 用一個測試模組 x.chat（通話＝遠端的場景、拜訪＝一般的場景）；主角放在大學（那裡沒有世界包的人物），周以寧在老小區。
-// 工單完成前會失敗（新欄位還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
+// 新欄位都有型別（M6-core 完成，2026-12-21）；測試模組與模組狀態仍用 any 存取。
 
 import { describe, expect, it } from 'vitest'
-import { Kernel, KernelError } from '../../src/kernel/kernel'
-import type { GameModule } from '../../src/kernel/types'
-import { CORE_MODULES } from '../../src/modules/core'
-import * as context from '../../src/pipeline/context'
-import { memoryQuery } from '../../src/pipeline/memory'
-import { availablePanels, personTabs, runStaged, statusTabs } from '../../src/pipeline/panels'
-import { sceneOf, type Session } from '../../src/pipeline/session'
-import { rejudgeTurn, runTurn } from '../../src/pipeline/turn'
-import { eachBranchReplays, testSession } from '../helpers'
+import { Kernel, KernelError } from '../src/kernel/kernel'
+import type { GameModule } from '../src/kernel/types'
+import { CORE_MODULES } from '../src/modules/core'
+import * as context from '../src/pipeline/context'
+import { memoryQuery } from '../src/pipeline/memory'
+import { availablePanels, personTabs, runStaged, statusTabs } from '../src/pipeline/panels'
+import { sceneOf, type Session } from '../src/pipeline/session'
+import { rejudgeTurn, runTurn } from '../src/pipeline/turn'
+import { eachBranchReplays, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const X = 'x.chat'
@@ -118,7 +118,7 @@ function stage(replies: Record<string, unknown> = {}, world?: (w: any) => any) {
 const started = (s: Session) => s.state.events.filter((e) => e.type === 'turn_started').at(-1)!.payload as any
 const intents = (fake: { calls: { task: string }[] }) => fake.calls.filter((c) => c.task === 'intent').length
 const lastNarration = (fake: { calls: { task: string; user: string }[] }) => fake.calls.filter((c) => c.task === 'narration').at(-1)!.user
-const remoteNpcIds = (s: Session): string[] => any(context).remoteNpcIds(s)
+const remoteNpcIds = (s: Session): string[] => context.remoteNpcIds(s)
 
 /** 打給周以寧（介面送 x_call_start），回傳那一輪的結果 */
 const call = (s: Session) => runTurn(s, '打給她', { commands: [{ type: 'x_call_start', params: { with: ZHOU } }] })
@@ -130,13 +130,13 @@ describe('遠端場景（SceneModeDef.remote，INV-74）', () => {
     expect(s.state.scene).toMatchObject({ mode: 'x_call', participants: [ZHOU] })
     expect(context.presentNpcIds(s)).not.toContain(ZHOU)
     expect(remoteNpcIds(s)).toEqual([ZHOU])
-    expect(any(sceneOf(s))).toMatchObject({ mode: 'x_call', remote: true, participants: [{ id: ZHOU, name: ZHOU_NAME }] })
+    expect(sceneOf(s)).toMatchObject({ mode: 'x_call', remote: true, participants: [{ id: ZHOU, name: ZHOU_NAME }] })
   })
 
   it('正文的狀態區另列「遠端的人物」（含檔案）；判定摘要帶 remote，「場景」那一行寫遠端的名字', async () => {
     const { session: s, fake } = stage()
     const r = await call(s)
-    expect(any(r.brief).remote).toEqual([ZHOU])
+    expect(r.brief.remote).toEqual([ZHOU])
     expect(r.brief.participants).not.toContain(ZHOU)
     const user = lastNarration(fake)
     expect(user).toContain('遠端的人物')
@@ -177,9 +177,9 @@ describe('遠端場景（SceneModeDef.remote，INV-74）', () => {
     await runTurn(s2, '打電話問周以寧在哪')
     s2.state.locationId = 'old_compound'
     expect(context.presentNpcIds(s2)).not.toContain(ZHOU)
-    expect(any(s.kernel).sceneRemote('x_call')).toBe(true)
-    expect(any(s.kernel).sceneRemote('x_visit')).toBe(false)
-    expect(any(s.kernel).sceneRemote('nope')).toBe(false)
+    expect(s.kernel.sceneRemote('x_call')).toBe(true)
+    expect(s.kernel.sceneRemote('x_visit')).toBe(false)
+    expect(s.kernel.sceneRemote('nope')).toBe(false)
   })
 
   it('一般的場景照舊：參與者在場、沒有 remote', async () => {
@@ -187,8 +187,8 @@ describe('遠端場景（SceneModeDef.remote，INV-74）', () => {
     const r = await runTurn(s, '去找她', { commands: [{ type: 'x_visit_start', params: { with: ZHOU } }] })
     expect(context.presentNpcIds(s)).toContain(ZHOU)
     expect(remoteNpcIds(s)).toEqual([])
-    expect(any(r.brief).remote).toBeUndefined()
-    expect(any(sceneOf(s)).remote).toBeUndefined()
+    expect(r.brief.remote).toBeUndefined()
+    expect(sceneOf(s)?.remote).toBeUndefined()
     expect(lastNarration(fake)).not.toContain('遠端的人物')
   })
 })
@@ -246,7 +246,7 @@ describe('場景的輸入（SceneModeDef.input）', () => {
     expect(p.commands[0]).toMatchObject({ type: 'x_say', params: { text: '週六見' }, source: 'ui' })
     expect(intents(fake)).toBe(before + 1)
     expect(any(s.state.modules[X]).said).toEqual(['週六見'])
-    expect(any(sceneOf(s)).input).toBe('說')
+    expect(sceneOf(s)?.input).toBe('說')
   })
 
   it('進入模式的那一輪、intent: false 的一輪、排了 end_scene 的一輪都不包裝', async () => {
@@ -297,29 +297,29 @@ describe('場景的輸入（SceneModeDef.input）', () => {
 describe('面板角標與 App 版面（PanelDef.badge、TabDef.layout）', () => {
   it('PanelView.badge 只有正整數；分頁的 badge 是加總', async () => {
     const { session: s } = stage()
-    const panel = (id: string) => any(availablePanels(s).find((p) => p.id === id))
+    const panel = (id: string) => availablePanels(s).find((p) => p.id === id)!
     expect(panel('x.inbox').badge).toBeUndefined()
     expect(panel('x.odd').badge).toBeUndefined()
     expect(panel('x.neg').badge).toBeUndefined()
     await runTurn(s, '', { commands: [{ type: 'x_set_unread', params: { n: 2 } }] })
     expect(panel('x.inbox').badge).toBe(2)
-    const tab = any(statusTabs(s).find((t) => t.tab.id === 'x_tab'))
+    const tab = statusTabs(s).find((t) => t.tab.id === 'x_tab')!
     expect(tab.badge).toBe(2)
-    expect(any(statusTabs(s).find((t) => t.tab.id === 'x_tab2')).badge).toBeUndefined()
+    expect(statusTabs(s).find((t) => t.tab.id === 'x_tab2')?.badge).toBeUndefined()
     // 人物對話框的分頁：那個人的面板角標
-    expect(any(personTabs(s, ZHOU).find((t) => t.tab.id === 'x_tab')).badge).toBe(3)
-    expect(any(availablePanels(s, 'person', ZHOU).find((p) => p.id === 'x.person')).badge).toBe(3)
+    expect(personTabs(s, ZHOU).find((t) => t.tab.id === 'x_tab')?.badge).toBe(3)
+    expect(availablePanels(s, 'person', ZHOU).find((p) => p.id === 'x.person')?.badge).toBe(3)
   })
 
   it('模組宣告的 layout 進 TabView；世界包可以改；不合格的值不寫', () => {
     const { session: s } = stage({}, (w) => ({ ...w, tabs: { defs: [{ id: 'x_tab2', title: '其他', layout: 'apps' }, { id: 'x_tab3', title: '另一頁', layout: 'grid' }] } }))
     const tabs = s.kernel.tabs(s.world)
-    const of = (id: string) => any(tabs.find((t) => t.id === id))
+    const of = (id: string) => tabs.find((t) => t.id === id)!
     expect(of('x_tab').layout).toBe('apps')
     expect(of('x_tab2').layout).toBe('apps')
     expect(of('x_tab3').layout).toBeUndefined()
     // 一般的分頁沒有 layout
-    expect(tabs.filter((t) => !t.id.startsWith('x_')).every((t) => any(t).layout === undefined)).toBe(true)
+    expect(tabs.filter((t) => !t.id.startsWith('x_')).every((t) => t.layout === undefined)).toBe(true)
   })
 })
 

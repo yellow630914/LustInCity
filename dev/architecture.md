@@ -78,7 +78,7 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 | 05 | 物品、容器 | 題材模組 | `inventory` | 任何 |
 | 05 §3.3 | 場所設備欄 | 題材模組 | M9（和直播設備一起；M5 決定 D11） | 任何 |
 | 05 | 衣櫃、分層穿著、外觀衍生 | 題材模組 | `wardrobe` | 任何 |
-| 05 | 商店（實體店、網購、議價） | 題材模組 | `shop` | 任何（網購：現代） |
+| 05 §6 | 商店（實體店、網購、議價） | 題材模組 | `shop`（M6） | 任何（網購：現代） |
 | 06 | 帳務、固定支出、帳單 | 題材模組 | `economy` | 任何 |
 | 06 | 借貸階梯 | 題材模組 | `loan` | 現代 |
 | 06 §6 | 合約（邀約、條款、隱藏條款、簽約與解約要確認、換約） | 題材模組＋世界包資料（範本、條文） | `contract`（M5） | 任何 |
@@ -92,7 +92,7 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 | 10 | 平台、貼文與演算法、引流 | 題材模組 | `platform` | 現代 |
 | 10 | 直播（快速 / 互動、聊天室、打賞） | 題材模組 | `livestream` | 現代 |
 | 10 | 夜蝶等具體平台 | 世界包資料 | `worlds/lustincity/data` | — |
-| 11 | 手機殼與 App、訊息、通訊錄 | 題材模組 | `phone` | 現代 |
+| 11 | 手機殼與 App、訊息、通訊錄 | 題材模組 | `phone`（M6；App＝面板＋角標、手機分頁 `layout: 'apps'`、訊息是遠端的場景模式，§29） | 現代 |
 | 12 | 關係三數值 + attitude | 題材模組 | `relations` | 任何 |
 | 12 | 秘密與知情、傳播通道、謠言、把柄與證據、身分與曝光 | 題材模組 | `social` | 任何 |
 | 13 | 場所風聲三檔、掃黃事件表、案底旗標 | 世界觀 | `lustincity.venue_heat` | — |
@@ -287,9 +287,9 @@ record_written { record }
 
 | 掛點 | 用途 | 設計書 |
 |---|---|---|
-| 手機 App（11 章） | App 圖示、通知角標；App 的畫面用面板（§24）描述，`PanelDef` 之後可能再加 `badge` | 11 |
+| 手機 App（11 章） | 已有：面板＋`badge`、分頁 `layout: 'apps'`（M6，§29）。App 的畫面用面板（§24）描述，App 的顯示與否用面板的 `when` | 11 |
 
-已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）；記憶掛點（§16，M2-retrieval）；世界包的模組資料、貢獻點、面板（§24，M3-core；01 §6 的 uiPanels）；最短路徑、地點的層級與標籤、同行的人、安靜的一輪、地圖（§26，M4-core）；安靜的地點動作、穩定雜湊（§27，M5-core）。店家、組織、職業由各自的模組登記實體種類。
+已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）；記憶掛點（§16，M2-retrieval）；世界包的模組資料、貢獻點、面板（§24，M3-core；01 §6 的 uiPanels）；最短路徑、地點的層級與標籤、同行的人、安靜的一輪、地圖（§26，M4-core）；安靜的地點動作、穩定雜湊（§27，M5-core）；遠端場景、玩家的話在參數裡、場景的輸入、面板角標與 App 版面、最近正文的場景標記（§29，M6-core）。店家、組織、職業由各自的模組登記實體種類。
 
 ## 10. L3 實體的建立與辨識（M1-entities）
 
@@ -652,7 +652,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `leverage` | `relations` | `npcId` | `{ value: number; why: string }` | `economy`（欠這個人的錢） | `social`（秘密、證據） |
 | `itemStatus` | `inventory` | `itemId` | `{ text: string; hideInCarried?: boolean }` | `wardrobe`（穿著中） | 設備欄、`social`（證據） |
 | `placeNote` | `core.space`（`NOTE_POINT`、`notesOf`） | `locId` | `{ text: string; icon?: string }` 或它的陣列：地圖上這個地點的一行附註（M4-core） | 無（M4-core） | `access`（門禁）、`hours`（到達時營業中、到達時沒開）；`organization`（工作地點）、`housing`（住處）（M5） |
-| `placeFeatures` | `core.space`（`FEATURE_POINT`、`featureTags`） | `locId` | `string[]`：這個地點開了的功能 id，由世界包的 `modules['core.space'].featureTags` 對照成標籤（M4-core） | 無（M4-core） | 商品清單（M6）、`housing`（`residence`，M5） |
+| `placeFeatures` | `core.space`（`FEATURE_POINT`、`featureTags`） | `locId` | `string[]`：這個地點開了的功能 id，由世界包的 `modules['core.space'].featureTags` 對照成標籤（M4-core） | 無（M4-core） | `shop`（M6：「在這裡購物」看地點的功能標籤）、`housing`（`residence`，M5） |
 
 | `jobs` | `occupation`（M5） | — | `JobView[]`：主角的工作（`key`、職位名稱、職業、工作地點、組織、職位、合約、薪資覆寫；完整形狀見 `dev/work/M5-occupation.md`） | `organization`（M5） | 個體戶（獨立主播，M9） |
 | `shiftRisks` | `occupation`（M5） | `job: JobView` | `{ id, chance, text, hook? }[]`：這一班每小時可能發生的中斷 | `organization`（M5：組織事件、職場暗流） | — |
@@ -900,3 +900,60 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 | 世界觀名詞的分層檢查 | `tests/layers.test.ts` | 固定清單加「星橋」「棉花糖」「方若瑜」「邵芷安」；另外從 `WORLDS` 的內建世界包收人物與主角的名字（兩字以上，不收別名） |
 
 - 測試：`tests/M5-wb-core.test.ts`（M5-WB-02 的六種情況、I3／I4 的升級、跨夜睡眠的邊界：剛好包含、只包含一部分、`nightHours`、加減每晚都算、睡覺與萃取的時間不算、魔都迷途的 46 天）；介面 `ui/tests/e2e/wb-m5-bugs.spec.ts` 的 M5-WB-02 已是回歸測試。
+
+## 29. M6 的掛點：遠端場景、玩家的話在參數裡、場景的輸入、角標與 App 版面、最近正文的場景標記（ADR 0044，M6-core）
+
+使用者決定（2026-12-21）：`dev/work/M6-overview.md` §8 的 D1–D15 全部照建議（D15：遠端場景那一輪的 `remote` 標籤不算不在場）。五個新欄位都是可選的；介面不改也能編譯。
+
+**場景的參與者在場或遠端，看 `presentNpcIds`／`remoteNpcIds`**：框架與介面讀 `state.scene.participants` 的地方要分清楚（介面的「在場」用 `presentNpcIds`）。模組讀參與者時用 `ctx.scene.def(mode)?.remote` 分辨。
+
+### 遠端場景（`SceneModeDef.remote`；INV-74）
+
+```
+場景模式 remote: true ──參與者──→ remoteNpcIds(s)（不認得的 id 濾掉）
+  presentNpcIds：不放這些人（模式進行中時三條規則都不算：同一個人不會同時在場又遠端）
+  狀態區（正文、意圖解析、萃取）：「在場人物」之後一段「遠端的人物」：（〈場景名稱〉：不在主角身邊）＋人物檔案（同在場人物的寫法）
+  判定摘要：remote（人物 id）；「場景：〈名稱〉（遠端：〈名字〉、〈名字〉）」
+  記帳：remote 裡萃取沒有標的人補 { role: 'remote' }（萃取失敗也補；萃取標了的照萃取）
+  記憶檢索：RecallQuery.present ＝ presentNpcIds ＋ remoteNpcIds（打分照在場；core.people 不重複放他們的檔案）
+  ADR 0020 第 3 條（常駐地點）：紀要的 sceneMode 是遠端的模式、而且 role 是 remote 的標籤略過（決定 D15）
+```
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `SceneModeDef.remote`、`Kernel.sceneRemote(mode)` | `kernel/types.ts`、`kernel/kernel.ts` | 一般正文、沒有登錄的模式是 false。內建的「場景」狀態欄群組在遠端的模式寫「遠端」（不是「參與」） |
+| `remoteNpcIds`、`presentNpcIds`、`stateSections`（`REMOTE_TITLE`、`REMOTE_NOTE`）、`renderBrief` | `pipeline/context.ts` | 見上 |
+| `NarrativeBrief.remote` | `core/types.ts`、`pipeline/turn.ts` | 判定完之後算（和 `participants` 同時）；沒有時不寫 |
+| 記帳補標籤 | `pipeline/bookkeep.ts` | 名字照 `participants` 那一行（人物的名字、世界包角色的名字、id） |
+| `memoryQuery` | `pipeline/memory.ts` | 去重 |
+| `SceneView.remote` | `pipeline/session.ts`（`sceneOf`） | 只有遠端時寫 `true` |
+
+### 玩家的話在參數裡（`CommandHandler.input`；INV-73 的機制、INV-71 的例外）
+
+- 建立 kernel 時：`input` 要是 `params` 的鍵、指令的來源要含 `ui`，否則 `KernelError`。
+- `commandWords(s, commands)`（`pipeline/turn.ts`）：依順序，帶了 `input` 的指令、那個參數去頭尾空白後是非空字串的，用 `\n` 接起來。
+- `playTurn`：玩家沒有打字時 `input = commandWords(…)`（在算 `skip`、發 `turn_started` 之前）；有話就不跳過意圖解析（`intent: false` 照舊跳過）。`turn_started.input` 就是那句話，重新判定照它跑。
+- `runStaged`（`pipeline/panels.ts`）：沒有打字、排程裡有帶話的指令 → `runTurn(s, '', { commands })`（不傳 `intent: false`）；沒有帶話的照舊（標籤用「；」接起來、`intent: false`）。
+
+### 場景的輸入（`SceneModeDef.input`）
+
+- 建立 kernel 時（所有模組登記完之後）：指的指令要存在、有 `CommandHandler.input`、來源含 `ui`、指令的 `scenes`（陣列時）含這個模式、模式的 `commands`（有寫時）含這個指令，否則 `KernelError`。
+- `playTurn`（`withSceneInput`）：這一輪開始時 `state.scene` 的模式有 `input`、`opts.intent !== false`、玩家有打字、介面指令裡沒有同一個指令也沒有 `end_scene` → 介面指令最前面插 `{ type, params: { [指令的 input]: 打的字 }, label: 指令的名稱 }`。記進 `turn_started.commands`（`labels` 照算）；意圖解析照做（同一句話，看得到那個小標籤）。
+- 重新判定（`rejudgeTurn`）照 `turn_started` 的介面指令原樣重跑，`playTurn` 的 `replay` 參數讓它不再包一次。
+- `SceneView.input`：模式有 `input` 時是那個指令的名稱（`commandLabel`），介面寫在輸入框的提示。
+
+### 面板角標與 App 版面（`PanelDef.badge`、`TabDef.layout`）
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `PanelDef.badge` → `PanelView.badge` | `kernel/types.ts`、`kernel/kernel.ts`（`Kernel.panels`） | 和 `render` 同一個唯讀範圍、面板有顯示才呼叫；正整數才寫 |
+| `StatusTab.badge`、`PersonTab.badge` | `pipeline/panels.ts` | 這一頁遊戲面板（`StatusTab`）／那個人物的面板（`PersonTab`）的角標加總；0 時不寫 |
+| `TabDef.layout`、`TabView.layout` | `world/types.ts`、`kernel/types.ts`、`kernel/kernel.ts`（`tabLayout`）、`world/pack.ts`（清理） | 只認 `'apps'`：模組宣告的照抄，世界包的 `tabs.defs` 可以加上；其他值清理時拿掉、合併時當成沒寫（不蓋掉模組宣告的） |
+
+### 最近正文的場景標記
+
+`recentUnits`（`pipeline/context.ts`）：這一輪的紀要（同一輪的最後一筆）的 `sceneMode` 不是一般正文時，第一行是 `SCENE_MARK(名稱, 名字)`：「〔名稱〕」；紀要有 `role: 'remote'` 的人物標籤時「〔名稱：名字、名字〕」（名字用紀要裡的）。安靜的一輪照舊（「（系統紀錄）」）；其餘（「> 玩家的輸入」、正文）不變。意圖解析、正文、萃取的最近正文都是這個函式。
+
+- 不加的（ADR 0044 §6）：回覆排程器、通知中心、場景模式的結構化輸出、紀要的 open → final。
+- 不變式：INV-74（完成）；INV-73 的機制部分（整條等 M6-phone）；INV-71 加了例外。
+- 測試：`tests/M6-core.test.ts`（遠端場景、`CommandHandler.input`、`SceneModeDef.input`、角標、版面、最近正文）。
