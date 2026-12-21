@@ -1,21 +1,20 @@
 // M6-phone 的驗收測試（dev/work/M6-phone.md；11 章；02 章 §2.1、§2.2；ADR 0044、0045 §1–§4；INV-73、INV-75）。
 // 用魔都迷途的世界包（周以寧 roommate_zhou 住老小區、好感 20；阿Ken bartender_ken 在 1F、沒有關係資料＝好感 0；
 // 許曼青 resident_xu 不是聯絡人）。測試自己帶 phone 的資料與開局聯絡人；主角在大學（那裡沒有世界包的人物）。
-// 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
+// 型別上用 any 存取模組狀態與測試模組。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { relationsModule } from '../../src/modules/common/relations'
-// @ts-ignore 工單完成前還不存在
-import { phoneModule } from '../../src/modules/common/phone'
-import { undoChange } from '../../src/pipeline/changes'
-import { collectMemory, memoryQuery } from '../../src/pipeline/memory'
-import { availablePanels, runStaged } from '../../src/pipeline/panels'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, sceneOf, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { relationsModule } from '../src/modules/common/relations'
+import { phoneModule } from '../src/modules/common/phone'
+import { undoChange } from '../src/pipeline/changes'
+import { collectMemory, memoryQuery } from '../src/pipeline/memory'
+import { availablePanels, runStaged } from '../src/pipeline/panels'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, sceneOf, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const ZHOU = 'roommate_zhou'
