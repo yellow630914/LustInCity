@@ -1139,5 +1139,17 @@ export const economyModule: GameModule<EconomyState> = {
     dailyLiving: (ctx) => livingPerDay(stateOf(ctx), dataOf(ctx.world)),
     /** 給人看的金額（別的模組寫金額時用） */
     format: (ctx, n) => money(ctx, Number(n)),
+    /**
+     * 付不付得起（商店下單前先問；唯讀）：null＝付得起；否則是給人看的理由，和 `spend` 送同樣參數時被拒絕的理由相同。
+     * 參數：金額（元）、帳戶 id（省略：照 spend 的付款順序）。檢查直接用 parseAmount 與 payCheck，不另寫一套
+     */
+    canPay(ctx, amount, account) {
+      const n = parseAmount(amount)
+      if (n === undefined) return '金額要是正整數（元）'
+      const r = payCheck(ctx, n, account)
+      return r.ok ? null : r.reason
+    },
+    /** 大額門檻（元）：世界包的 majorAmount；沒有設定時 null（大額交易的確認見 01 章 §3.6） */
+    majorAmount: (ctx) => dataOf(ctx.world).majorAmount,
   },
 }

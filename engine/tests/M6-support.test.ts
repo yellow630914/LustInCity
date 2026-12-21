@@ -1,12 +1,11 @@
 // M6-support 的驗收測試（dev/work/M6-support.md；ADR 0045 §6）：economy 的查詢 canPay、majorAmount。
 // 魔都迷途的開局：現金 300、微信錢包 150、銀行卡 2650（共 3100），majorAmount 3000。
-// 工單完成前會失敗（查詢還不存在）。
 
 import { describe, expect, it } from 'vitest'
-import { economyModule } from '../../src/modules/common/economy'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { testSession } from '../helpers'
+import { economyModule } from '../src/modules/common/economy'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 
