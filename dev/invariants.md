@@ -84,3 +84,14 @@
 （M4 預留的 INV-53～59 已全部實作，移到上表：INV-53、56、57、59 在 M4-core（2026-12-18）；INV-54、55、58 在 M4-access、M4-hours、M4-encounters 與 M4 收尾修正（2026-12-18）。INV-60 是 M4 新增的「回到這一輪之前」。）
 
 M5 預留的 INV-61～70 已全部實作，移到上表（INV-67 在 M5-wiring，2026-12-18）。
+
+M6 預留（`dev/work/M6-overview.md` §10；完成的工單把那一條移到上表，寫上設計書出處與測試）：
+
+| 編號 | 不變式 | 設計書 | 由誰實作 | 驗收測試 |
+|---|---|---|---|---|
+| INV-73 | 玩家的話一律經過意圖解析：指令的 `CommandHandler.input` 參數帶了話、玩家沒有打字時，那句話是這一輪的輸入（`turn_started.input`），照常做意圖解析（INV-71 的例外：按鈕問到的話就是玩家打的字）；在有 `SceneModeDef.input` 的場景模式中打字，變成那個介面指令（排在最前面）而且照常做意圖解析。`send_message` 只開放給介面：只寫在正文裡的訊息不進對話紀錄 | 11 §3.2；02 §2.2.2；ADR 0044 §2、§3 | M6-core（機制）、M6-phone | tests/pending/M6-core.test.ts、tests/pending/M6-phone.test.ts |
+| INV-74 | 遠端場景（`SceneModeDef.remote`）的參與者不算在場（`presentNpcIds` 沒有、`remoteNpcIds` 有）；狀態區另列「遠端的人物」；紀要至少標 `remote`（萃取標了的照萃取）；記憶檢索照在場打分；遠端場景那一輪的 `remote` 標籤不決定她在哪裡（ADR 0020 第 3 條略過） | 11 §3.2；02 §2.2.1、§3.1；ADR 0044 §1、0020 | M6-core | tests/pending/M6-core.test.ts |
+| INV-75 | NPC 主動傳訊息的時機由引擎擲骰（`phone` 的 hour tick）、結果存進事件（`message_queued`；重播不擲）；內容只存理由，在讀的那一輪由正文寫；同一個人最多 3 則未讀；只有聯絡人會傳 | 11 §5、§6；ADR 0045 §4 | M6-phone | tests/pending/M6-phone.test.ts |
+| INV-76 | 商品清單只由介面的按鈕建立（`open_shop` 只開放給介面，驗證不讀標籤）；只在開店的那一輪由萃取記下（`stock_goods`）、之後固定、上限 `maxGoods`（預設 12）；不檢查上下層（只提示） | 05 §6.1.1；04 §6.5；ADR 0038 §4、0045 §5 | M6-shop | tests/pending/M6-shop.test.ts |
+| INV-77 | 價格由引擎算（清單價 × 有效的議價倍率，四捨五入、至少 1 元）；錢不夠在判定前拒絕（`economy.canPay`）；付款一律用後續指令 `charge`；大額（總額 ≥ `economy.majorAmount`）看 `buy` 本身的確認；網購的送達時間在下單時定下、不擲骰 | 05 §6.3；06 §2；01 §3.6；ADR 0045 §6、§7 | M6-shop、M6-support | tests/pending/M6-shop.test.ts、tests/pending/M6-support.test.ts |
+| INV-78 | 議價是判定的行動（只開放給意圖解析，萃取不能記）；機率與倍率由引擎算（倍率不低於下限）；同一家店冷卻期間只能一次；結果存進事件；失敗的好感變化由引擎送（`adjust_relation`）；網路商店不能議價 | 05 §6.4；ADR 0045 §8 | M6-shop | tests/pending/M6-shop.test.ts |

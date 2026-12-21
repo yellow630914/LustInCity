@@ -1,0 +1,374 @@
+// M6-shop 的驗收測試（dev/work/M6-shop.md；05 章 §6；04 章 §6.5；01 章 §3.6；ADR 0045 §5–§8；INV-57、INV-76～78）。
+// 用魔都迷途的世界包：B1 生活層 fsic_b1（測試把營業時段設成只開白天）、1F 大堂 fsic_1f（阿Ken bartender_ken 當精品店的店主，
+// 沒有關係資料＝好感 0）、商圈 shopping_district（測試加「攤位」標籤）、四季國際中心 fsic 與酒店 fsic_hotel（測試加「商店」標籤）。
+// 測試自己帶店的資料；economy、inventory、hours、relations 用真的（M6-support 的 canPay、majorAmount 要先完成）；沒有 housing。
+// 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
+
+import { describe, expect, it } from 'vitest'
+import type { GameModule } from '../../src/kernel/types'
+import { economyModule } from '../../src/modules/common/economy'
+import { hoursModule } from '../../src/modules/common/hours'
+import { inventoryModule } from '../../src/modules/common/inventory'
+import { relationsModule } from '../../src/modules/common/relations'
+// @ts-ignore 工單完成前還不存在
+import { shopModule } from '../../src/modules/common/shop'
+import { availableActions, runAction } from '../../src/pipeline/actions'
+import { availablePanels, runStaged } from '../../src/pipeline/panels'
+import { resolveCommands } from '../../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../../src/pipeline/session'
+import { runTurn } from '../../src/pipeline/turn'
+import type { World } from '../../src/world/types'
+import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+
+const any = (x: unknown) => x as any
+const KEN = 'bartender_ken'
+
+const SHOP = {
+  shops: {
+    t_cvs: {
+      name: '測試便利店',
+      location: 'fsic_b1',
+      goods: [
+        { name: '便利店飯糰', price: 8, kind: '消耗品' },
+        { name: '礦泉水', price: 3, kind: '消耗品', description: '一瓶 550 毫升的水' },
+      ],
+    },
+    t_boutique: {
+      name: '測試精品店',
+      location: 'fsic_1f',
+      owner: KEN,
+      goods: [
+        { name: '名牌包', price: 12800, kind: '其他', description: '小羊皮的手提包' },
+        { name: '真絲手帕', price: 200, kind: '其他' },
+      ],
+    },
+    t_net: {
+      name: '測試網購',
+      goods: [
+        { name: '印花洋裝', price: 399, kind: '衣物', wear: '全身', style: ['休閒'] },
+        { name: '補光燈', price: 259, kind: '其他' },
+      ],
+      deliveryHours: 24,
+    },
+  },
+  openTags: ['商店', '攤位'],
+  maxGoods: 3,
+  haggle: { chance: 1 },
+  delivery: { pickup: 'old_compound' },
+}
+
+interface StageOpts {
+  at?: string
+  money?: number
+  shop?: unknown
+  time?: number
+}
+
+function stage(o: StageOpts = {}) {
+  const next = { intent: [] as unknown[], narration: '店裡的燈很亮，貨架擺得整整齊齊。'.repeat(2), extraction: {} as Record<string, unknown> }
+  const world = (w: World): World => {
+    const x = structuredClone(any(w))
+    x.locations.shopping_district.tags = ['城市', '攤位']
+    x.locations.fsic.tags = [...(x.locations.fsic.tags ?? []), '商店']
+    x.locations.fsic_hotel.tags = [...(x.locations.fsic_hotel.tags ?? []), '商店']
+    x.modules = {
+      ...x.modules,
+      shop: o.shop ?? SHOP,
+      hours: { ...x.modules.hours, places: { ...x.modules.hours.places, fsic_b1: { open: ['day'] } } },
+    }
+    x.start = {
+      ...x.start,
+      locationId: o.at ?? 'fsic_b1',
+      time: o.time ?? 10 * 60,
+      modules: {
+        ...x.start.modules,
+        economy: { ...x.start.modules.economy, accounts: [{ id: 'bank', name: '銀行卡', kind: 'bank', balance: o.money ?? 100000 }], expenses: [] },
+      },
+    }
+    return x
+  }
+  const { session: s, fake } = testSession(
+    {
+      intent: () => JSON.stringify({ commands: next.intent.splice(0) }),
+      narration: () => next.narration,
+      extraction: () => JSON.stringify(next.extraction),
+    },
+    [economyModule, inventoryModule, hoursModule, relationsModule, shopModule as GameModule],
+    { world },
+  )
+  return { s, fake, next }
+}
+
+let n = 0
+const cmd = (source: string, type: string, params: Record<string, unknown>) => any({ id: `${source}.${type}.${++n}`, type, params, source, tier: source === 'ui' ? 1 : 2 })
+const run = (s: Session, ...cmds: unknown[]) => resolveCommands(s, cmds as any, { ambient: false })
+const q = (s: Session, name: string, ...args: unknown[]) => any(moduleCtx(s)).query(name, ...args)
+const evs = (s: Session, type: string) => s.state.events.filter((e) => e.type === type)
+const total = (s: Session) => any(s.state.modules.economy).accounts.reduce((a: number, x: any) => a + x.balance, 0)
+const items = (s: Session) => q(s, 'inventory.items') as { id: string; name: string; container: string; quantity: number; price?: number }[]
+const containers = (s: Session) => q(s, 'inventory.containers') as { id: string; name: string; location?: string }[]
+const panel = (s: Session, id: string) => any(availablePanels(s).find((p) => p.id === id))
+const actions = (s: Session) => availableActions(s).map((a) => a.id)
+const waitSys = (s: Session, minutes: number) => run(s, cmd('system', 'wait', { minutes }))
+const unitOf = (s: Session, shop: string, name: string) => q(s, 'shop.get', shop).goods.find((g: any) => g.name === name).unit
+const buyButton = (s: Session, shop: string, item: string) => runStaged(s, '', [{ label: `買：${item}`, command: { type: 'buy', params: { shop, item } } }])
+
+describe('資料', () => {
+  it('測試資料沒有問題；壞資料的問題寫出店 id', () => {
+    const { s } = stage()
+    expect(s.kernel.dataProblems(s.world)).toEqual([])
+    const bad = stage({ shop: { shops: { t_bad: { name: '', location: 'nowhere', goods: [{ name: '甲', price: -1 }, { name: '甲', price: 1.5, kind: '武器' }] } } } }).s
+    const problems = bad.kernel.dataProblems(bad.world).filter((p) => p.module === 'shop')
+    expect(problems.length).toBeGreaterThanOrEqual(4)
+    expect(problems.every((p) => p.problem.includes('t_bad'))).toBe(true)
+  })
+})
+
+describe('世界包的實體店', () => {
+  it('這裡的店、網路商店、面板的「買」、功能標籤「商店」', () => {
+    const { s } = stage()
+    expect(q(s, 'shop.here')).toEqual(['t_cvs'])
+    expect(q(s, 'shop.online')).toEqual(['t_net'])
+    expect(q(s, 'shop.get', 't_cvs')).toMatchObject({ id: 't_cvs', name: '測試便利店', location: 'fsic_b1', online: false })
+    const p = panel(s, 'shop.here')
+    expect(p).toMatchObject({ tab: 'shopping' })
+    const rows = p.sections[0].rows
+    expect(rows.map((r: any) => r.label)).toEqual(['便利店飯糰', '礦泉水'])
+    expect(rows[0].buttons[0]).toMatchObject({ label: '買', command: { type: 'buy', params: { shop: 't_cvs', item: '便利店飯糰' } } })
+    expect(rows[0].buttons[0].disabled).toBeUndefined()
+    expect(q(s, 'core.space.tags', 'fsic_b1')).toContain('商店')
+    expect(q(s, 'core.space.tags', 'fsic_1f')).toContain('商店')
+  })
+
+  it('介面買一個：扣錢、物品隨身、事實', async () => {
+    const { s } = stage()
+    const before = total(s)
+    const r = await buyButton(s, 't_cvs', '便利店飯糰')
+    expect(r.rejected).toEqual([])
+    expect(total(s)).toBe(before - 8)
+    expect(items(s).find((i) => i.name === '便利店飯糰')).toMatchObject({ container: 'carried', quantity: 1 })
+    expect(r.brief.facts.join('\n')).toContain('在測試便利店買了便利店飯糰×1')
+  })
+
+  it('意圖解析：數量照玩家說的；名稱包含也認得；店省略時找這裡賣它的店', async () => {
+    const { s, next } = stage()
+    next.intent = [{ type: 'buy', params: { item: '水', quantity: 3 } }]
+    const before = total(s)
+    await runTurn(s, '買三瓶水')
+    expect(total(s)).toBe(before - 9)
+    expect(items(s).find((i) => i.name === '礦泉水')!.quantity).toBe(3)
+  })
+
+  it('錢不夠、沒有這樣商品、數量不對、萃取送的、不在那裡、沒開 → 被拒絕', () => {
+    const poor = stage({ money: 5 }).s
+    expect(run(poor, cmd('ui', 'buy', { shop: 't_cvs', item: '便利店飯糰' })).rejected[0]).toContain('錢不夠')
+    const { s } = stage()
+    expect(run(s, cmd('ui', 'buy', { shop: 't_cvs', item: '泡麵' })).rejected[0]).toContain('沒有賣')
+    expect(run(s, cmd('ui', 'buy', { shop: 't_cvs', item: '礦泉水', quantity: 100 })).rejected[0]).toContain('1–99')
+    expect(run(s, cmd('extraction', 'buy', { shop: 't_cvs', item: '礦泉水' })).rejected).toHaveLength(1)
+    s.state.locationId = 'university'
+    expect(run(s, cmd('ui', 'buy', { shop: 't_cvs', item: '礦泉水' })).rejected[0]).toContain('要在')
+    expect(run(s, cmd('ui', 'buy', { item: '礦泉水' })).rejected[0]).toContain('這裡沒有賣東西的店')
+    // 深夜：B1 只開白天（測試資料）；面板的按鈕灰掉，理由相同
+    const night = stage({ time: 23 * 60 + 30 }).s
+    expect(run(night, cmd('ui', 'buy', { shop: 't_cvs', item: '礦泉水' })).rejected[0]).toContain('現在沒開')
+    expect(panel(night, 'shop.here').sections[0].rows[0].buttons[0].disabled).toContain('現在沒開')
+    expect(items(night).some((i) => i.name === '礦泉水')).toBe(false)
+  })
+})
+
+describe('大額（01 §3.6；INV-77）', () => {
+  it('總額 ≥ 3000：意圖解析標 ask → 確認卡；低於門檻照常執行；介面直接執行', async () => {
+    const { s, next } = stage({ at: 'fsic_1f' })
+    next.intent = [{ type: 'buy', params: { item: '名牌包' }, ask: true }]
+    await runTurn(s, '這個包好像不錯，買了吧？')
+    expect(s.state.pending.map((p) => p.title).join('\n')).toContain('名牌包')
+    expect(items(s).some((i) => i.name === '名牌包')).toBe(false)
+    next.intent = [{ type: 'buy', params: { item: '真絲手帕' }, ask: true }]
+    await runTurn(s, '手帕也買吧？')
+    expect(items(s).some((i) => i.name === '真絲手帕')).toBe(true)
+    const before = total(s)
+    await buyButton(s, 't_boutique', '名牌包')
+    expect(total(s)).toBe(before - 12800)
+    expect(items(s).some((i) => i.name === '名牌包')).toBe(true)
+  })
+})
+
+describe('網購（配送事件；INV-77）', () => {
+  it('哪裡都能買、扣錢、訂單；送達前沒有物品；24 小時後在送達地點的「待收包裹」', async () => {
+    const { s } = stage({ at: 'university' })
+    const before = total(s)
+    const r = await buyButton(s, 't_net', '印花洋裝')
+    expect(r.rejected).toEqual([])
+    expect(total(s)).toBe(before - 399)
+    const orders = q(s, 'shop.orders')
+    expect(orders).toHaveLength(1)
+    expect(orders[0].due - orders[0].at).toBe(24 * 60)
+    expect(items(s).some((i) => i.name === '印花洋裝')).toBe(false)
+    expect(JSON.stringify(panel(s, 'shop.online').sections)).toContain('配送中')
+    waitSys(s, 23 * 60)
+    expect(items(s).some((i) => i.name === '印花洋裝')).toBe(false)
+    waitSys(s, 60)
+    expect(items(s).find((i) => i.name === '印花洋裝')).toMatchObject({ container: 'parcels:old_compound' })
+    expect(containers(s).find((c) => c.id === 'parcels:old_compound')).toMatchObject({ name: '待收包裹', location: 'old_compound' })
+    expect(q(s, 'shop.orders')).toEqual([])
+    expect(evs(s, 'parcel_arrived')).toHaveLength(1)
+    // 第二個包裹放進同一個容器
+    await buyButton(s, '測試網購', '補光燈')
+    waitSys(s, 25 * 60)
+    expect(items(s).find((i) => i.name === '補光燈')).toMatchObject({ container: 'parcels:old_compound' })
+    expect(containers(s).filter((c) => c.id === 'parcels:old_compound')).toHaveLength(1)
+  })
+
+  it('沒有送達地點（沒有 pickup、沒有住處模組）：隨身', async () => {
+    const { s } = stage({ at: 'university', shop: { ...SHOP, delivery: {} } })
+    await buyButton(s, 't_net', '補光燈')
+    waitSys(s, 25 * 60)
+    expect(items(s).find((i) => i.name === '補光燈')).toMatchObject({ container: 'carried' })
+  })
+})
+
+describe('在這裡購物（05 §6.1.1；INV-57、INV-76）', () => {
+  const STALL = [
+    { type: 'stock_goods', params: { name: '烤腸', price: 10, kind: '消耗品' } },
+    { type: 'stock_goods', params: { name: '糖葫蘆', price: 15, kind: '消耗品' } },
+    { type: 'stock_goods', params: { name: '烤腸', price: 12 } },
+    { type: 'stock_goods', params: { name: '手機殼', price: 39, kind: '其他' } },
+    { type: 'stock_goods', params: { name: '鑰匙圈', price: 20 } },
+  ]
+
+  it('按鈕只在標籤符合、還沒有清單的地方出現', () => {
+    const { s } = stage({ at: 'shopping_district' })
+    expect(actions(s)).toContain('shop.open')
+    s.state.locationId = 'university'
+    expect(actions(s)).not.toContain('shop.open')
+    s.state.locationId = 'fsic_b1'
+    expect(actions(s)).not.toContain('shop.open')
+  })
+
+  it('按下去：鉤子叫正文寫商品；萃取記下（上限、同名）；之後按鈕消失、可以買', async () => {
+    const { s, next, fake } = stage({ at: 'shopping_district' })
+    next.narration = '攤位上擺著烤腸、糖葫蘆和手機殼。'.repeat(2)
+    next.extraction = { commands: STALL }
+    const r = await runAction(s, 'shop.open')
+    expect((r.brief.hooks ?? []).join('\n')).toContain('寫出這裡賣的東西與價格')
+    expect(JSON.stringify(fake.calls.filter((c) => c.task === 'extraction').at(-1))).toContain('正文寫到的每樣商品送一個 stock_goods')
+    const shop = q(s, 'shop.get', 'place:shopping_district')
+    expect(shop.goods.map((g: any) => g.name)).toEqual(['烤腸', '糖葫蘆', '手機殼'])
+    expect(q(s, 'shop.here')).toEqual(['place:shopping_district'])
+    expect(actions(s)).not.toContain('shop.open')
+    expect(q(s, 'core.space.tags', 'shopping_district')).toContain('商店')
+    next.extraction = {}
+    const before = total(s)
+    await buyButton(s, 'place:shopping_district', '糖葫蘆')
+    expect(total(s)).toBe(before - 15)
+  })
+
+  it('只在開店的那一輪：之後萃取送的被拒絕', async () => {
+    const { s, next } = stage({ at: 'shopping_district' })
+    next.extraction = { commands: STALL.slice(0, 1) }
+    await runAction(s, 'shop.open')
+    next.extraction = { commands: [{ type: 'stock_goods', params: { name: '棉花糖', price: 8 } }] }
+    await runTurn(s, '再看看')
+    expect(q(s, 'shop.get', 'place:shopping_district').goods.map((g: any) => g.name)).toEqual(['烤腸'])
+    expect(run(s, cmd('extraction', 'stock_goods', { name: '棉花糖', price: 8 })).rejected[0]).toContain('只在剛開始逛這家店的那一輪')
+  })
+
+  it('萃取漏了：清單是空的、按鈕還在、面板有提示，可以再開', async () => {
+    const { s, next } = stage({ at: 'shopping_district' })
+    await runAction(s, 'shop.open')
+    expect(q(s, 'shop.get', 'place:shopping_district').goods).toEqual([])
+    expect(actions(s)).toContain('shop.open')
+    expect(JSON.stringify(panel(s, 'shop.here').sections)).toContain('還沒有記下商品')
+    next.extraction = { commands: STALL.slice(0, 2) }
+    await runAction(s, 'shop.open')
+    expect(q(s, 'shop.get', 'place:shopping_district').goods.map((g: any) => g.name)).toEqual(['烤腸', '糖葫蘆'])
+  })
+
+  it('意圖解析、萃取送 open_shop 被拒絕；介面送的不看標籤；已經有清單或世界包的店時被拒絕', () => {
+    const { s } = stage({ at: 'university' })
+    expect(run(s, cmd('intent', 'open_shop', {})).rejected).toHaveLength(1)
+    expect(run(s, cmd('extraction', 'open_shop', {})).rejected).toHaveLength(1)
+    expect(run(s, cmd('ui', 'open_shop', {})).rejected).toEqual([])
+    s.state.locationId = 'fsic_b1'
+    expect(run(s, cmd('ui', 'open_shop', {})).rejected[0]).toContain('這裡已經有店了')
+  })
+
+  it('上層或下層有清單不擋，只提示（有清單＝世界包的實體店，或按鈕開的、有商品的）', async () => {
+    const { s, next } = stage({ at: 'fsic' })
+    const a = any(availableActions(s).find((x) => x.id === 'shop.open'))
+    expect(a).toBeDefined()
+    expect(a.hint).toContain('底下有 2 個地方有商品清單')
+    next.extraction = { commands: [{ type: 'stock_goods', params: { name: '城市紀念磁貼', price: 35, kind: '其他' } }] }
+    await runAction(s, 'shop.open')
+    expect(q(s, 'shop.here')).toEqual(['place:fsic'])
+    expect(q(s, 'shop.get', 'place:fsic')).toMatchObject({ name: '四季國際中心', online: false })
+    s.state.locationId = 'fsic_hotel'
+    const b = any(availableActions(s).find((x) => x.id === 'shop.open'))
+    expect(b.hint).toContain('上層「四季國際中心」已有商品清單')
+    expect(run(s, cmd('ui', 'open_shop', {})).rejected).toEqual([])
+    // 沒有上下層清單的地方：沒有提示
+    s.state.locationId = 'shopping_district'
+    expect(any(availableActions(s).find((x) => x.id === 'shop.open')).hint).toBeUndefined()
+  })
+})
+
+describe('議價（05 §6.4；INV-78）', () => {
+  it('機率 1：打折、買的時候照折扣扣錢；冷卻；過期恢復原價', async () => {
+    const { s, next } = stage({ at: 'fsic_1f' })
+    next.intent = [{ type: 'haggle', params: {} }]
+    const r = await runTurn(s, '老闆，我是熟客，便宜一點吧')
+    expect(r.rejected).toEqual([])
+    expect(r.brief.facts.join('\n')).toContain('85 折')
+    expect(unitOf(s, 't_boutique', '名牌包')).toBe(10880)
+    expect(JSON.stringify(panel(s, 'shop.here').sections)).toContain('85 折')
+    const before = total(s)
+    run(s, cmd('ui', 'buy', { shop: 't_boutique', item: '名牌包' }))
+    expect(total(s)).toBe(before - 10880)
+    expect(run(s, cmd('intent', 'haggle', {})).rejected[0]).toContain('剛議過價')
+    waitSys(s, 24 * 60)
+    expect(unitOf(s, 't_boutique', '名牌包')).toBe(12800)
+    expect(run(s, cmd('intent', 'haggle', {})).rejected).toEqual([])
+  })
+
+  it('倍率不低於下限', () => {
+    const { s } = stage({ at: 'fsic_1f', shop: { ...SHOP, haggle: { chance: 1, multiplier: 0.5, min: 0.7 } } })
+    run(s, cmd('intent', 'haggle', {}))
+    expect(unitOf(s, 't_boutique', '真絲手帕')).toBe(140)
+  })
+
+  it('機率 0：失敗、店主好感 −2、冷卻', () => {
+    const { s } = stage({ at: 'fsic_1f', shop: { ...SHOP, haggle: { chance: 0 } } })
+    const r = run(s, cmd('intent', 'haggle', {}))
+    expect(r.rejected).toEqual([])
+    expect(r.facts.join('\n')).toContain('不肯降價')
+    expect(q(s, 'relations.get', KEN).affinity).toBe(-2)
+    expect(unitOf(s, 't_boutique', '名牌包')).toBe(12800)
+    expect(run(s, cmd('intent', 'haggle', {})).rejected[0]).toContain('剛議過價')
+  })
+
+  it('萃取、介面、網路商店、不在那裡 → 被拒絕', () => {
+    const { s } = stage({ at: 'fsic_1f' })
+    expect(run(s, cmd('extraction', 'haggle', {})).rejected).toHaveLength(1)
+    expect(run(s, cmd('ui', 'haggle', {})).rejected).toHaveLength(1)
+    expect(run(s, cmd('intent', 'haggle', { shop: 't_net' })).rejected[0]).toContain('網路商店不能議價')
+    s.state.locationId = 'university'
+    expect(run(s, cmd('intent', 'haggle', { shop: 't_boutique' })).rejected[0]).toContain('要在')
+    expect(evs(s, 'price_haggled')).toHaveLength(0)
+  })
+})
+
+describe('存讀檔與重播', () => {
+  it('商店的狀態存讀檔一致；每個分支都能重播', async () => {
+    const { s, next } = stage({ at: 'shopping_district' })
+    next.extraction = { commands: [{ type: 'stock_goods', params: { name: '烤腸', price: 10 } }] }
+    await runAction(s, 'shop.open')
+    next.extraction = {}
+    await buyButton(s, 't_net', '補光燈')
+    await buyButton(s, 'place:shopping_district', '烤腸')
+    waitSys(s, 25 * 60)
+    const loaded = saveAndLoad(s)
+    expect(loaded.state.modules.shop).toEqual(s.state.modules.shop)
+    eachBranchReplays(s)
+  })
+})
