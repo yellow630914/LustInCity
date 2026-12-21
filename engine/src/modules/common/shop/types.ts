@@ -1,0 +1,97 @@
+// shop 的型別（工單 M6-shop；05 章 §6；ADR 0045 §5–§8）。
+import type { GameTime } from '../../../kernel'
+
+export const SHOP_ID = 'shop'
+
+/** 按鈕開的清單的店 id 前綴：`place:<地點 id>` */
+export const PLACE_PREFIX = 'place:'
+
+export const GOODS_KINDS = ['衣物', '消耗品', '其他'] as const
+export type GoodsKind = (typeof GOODS_KINDS)[number]
+
+/** 單價的上限（元）：結構安全網 */
+export const PRICE_MAX = 10_000_000
+/** 商品名稱的字數安全網 */
+export const NAME_MAX = 30
+export const DESC_MAX = 100
+/** 一次最多買幾個 */
+export const QUANTITY_MAX = 99
+/** 每家店在 prompt 裡最多列幾樣 */
+export const PROMPT_GOODS_MAX = 12
+
+/** world.modules.shop */
+export interface ShopData {
+  /** 世界包的店：店 id → 定義 */
+  shops?: Record<string, ShopDef>
+  /** 「在這裡購物」出現在合併後的標籤有這些字的地點（預設 ['商店']） */
+  openTags?: string[]
+  /** 按鈕開的清單最多幾樣（1–30，預設 12） */
+  maxGoods?: number
+  /** 議價（05 §6.4）：基礎機率（0–1，預設 0.4）、成功的倍率（0.5–1，預設 0.85）、下限（0.5–1，預設 0.7；成功時的倍率是 max(下限, 倍率)）、
+   *  冷卻小時（1–720，預設 24；也是成功倍率的有效時間）、失敗時店主的好感變化（−20–0，預設 −2） */
+  haggle?: { chance?: number; multiplier?: number; min?: number; cooldownHours?: number; failAffinity?: number }
+  /** 網購：預設送達小時（1–720，預設 24）、送到哪個地點（省略：最新的住處，沒有住處時隨身）、容器名稱（預設「待收包裹」） */
+  delivery?: { hours?: number; pickup?: string; container?: string }
+}
+
+export interface ShopDef {
+  name: string
+  /** 實體店的地點 id；省略＝網路商店（隨時可以買、配送） */
+  location?: string
+  /** 店主（人物 id）：議價看好感、失敗扣好感 */
+  owner?: string
+  goods: Goods[]
+  /** 網路商店的送達小時（省略：delivery.hours） */
+  deliveryHours?: number
+}
+
+export interface Goods {
+  name: string
+  /** 單價（元，正整數） */
+  price: number
+  kind?: GoodsKind
+  description?: string
+  /** 衣物：穿在哪裡、風格（照 create_item 的參數） */
+  wear?: string
+  style?: string[]
+}
+
+/** 解析後的資料（預設都補上） */
+export interface ParsedShopData {
+  shops: Record<string, ShopDef>
+  openTags: string[]
+  maxGoods: number
+  haggle: { chance: number; multiplier: number; min: number; cooldownHours: number; failAffinity: number }
+  delivery: { hours: number; pickup?: string; container: string }
+}
+
+export interface ShopState {
+  /** 按鈕開的清單：地點 id → 清單（INV-76） */
+  opened: Record<string, { name: string; goods: Goods[]; turn: number }>
+  /** 網購的訂單（送達前） */
+  orders: Order[]
+  /** 議價：店 id → 成功的倍率（失敗時沒有）、倍率有效到、上次議價的時間 */
+  deals: Record<string, { multiplier?: number; until: GameTime; at: GameTime }>
+}
+
+export interface Order {
+  id: string
+  shop: string
+  goods: Goods & { quantity: number; unit: number }
+  total: number
+  at: GameTime
+  due: GameTime
+}
+
+/** 店的統一樣子（世界包的店與按鈕開的清單） */
+export interface ShopView {
+  id: string
+  name: string
+  location?: string
+  online: boolean
+  owner?: string
+  goods: Goods[]
+  deliveryHours?: number
+  /** 按鈕開的清單（不是世界包的店） */
+  opened: boolean
+}

@@ -1,0 +1,115 @@
+// shop 的共用邏輯：狀態與資料的讀取、店的識別、價格、時間與金額的寫法（唯讀；不改狀態）。
+
+import type { Command, GameTime, ModuleContext } from '../../../kernel'
+import { formatGameTime, nameKey } from '../../../kernel'
+import { dataOf } from './data'
+import { PLACE_PREFIX, SHOP_ID, type Goods, type ShopState, type ShopView } from './types'
+
+export const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+export const copy = <T>(x: T): T => structuredClone(x)
+
+export const emptyState = (): ShopState => ({ opened: {}, orders: [], deals: {} })
+export const stateOf = (ctx: ModuleContext): ShopState => ctx.slice<ShopState>(SHOP_ID) ?? emptyState()
+export const slice = (state: { modules: Record<string, unknown> }) => state.modules[SHOP_ID] as ShopState
+
+// ---- 地點 ----
+
+export const placeName = (ctx: ModuleContext, id: string) => ctx.query<{ name: string }>('core.space.find', id)?.name ?? id
+export const within = (ctx: ModuleContext, id: string, area: string) => ctx.query<boolean>('core.space.within', id, area) === true
+
+// ---- 金額、時間 ----
+
+const commas = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+export const money = (ctx: ModuleContext, n: number): string => (ctx.has('economy') ? ctx.query<string>('economy.format', n) : undefined) ?? `${commas(n)} 元`
+
+export const timeText = (t: GameTime) => formatGameTime(t)
+
+/** 「N 折」的寫法：round(倍率 × 100)，個位是 0 時去掉（0.85 → 85 折、0.7 → 7 折） */
+export function discountText(multiplier: number): string {
+  let n = Math.round(multiplier * 100)
+  if (n % 10 === 0) n /= 10
+  return `${n} 折`
+}
+
+// ---- 店 ----
+
+/** 所有店：世界包的（依資料順序），加上按鈕開的清單（`place:<地點 id>`） */
+export function allShops(ctx: ModuleContext): ShopView[] {
+  const out: ShopView[] = Object.entries(dataOf(ctx.world).shops).map(([id, s]) => ({
+    id,
+    name: s.name,
+    ...(s.location ? { location: s.location } : {}),
+    online: !s.location,
+    ...(s.owner ? { owner: s.owner } : {}),
+    goods: s.goods,
+    ...(s.deliveryHours ? { deliveryHours: s.deliveryHours } : {}),
+    opened: false,
+  }))
+  for (const [place, o] of Object.entries(stateOf(ctx).opened)) out.push({ id: PLACE_PREFIX + place, name: o.name, location: place, online: false, goods: o.goods, opened: true })
+  return out
+}
+
+export const shopById = (ctx: ModuleContext, id: string): ShopView | undefined => allShops(ctx).find((s) => s.id === id)
+
+/** 這裡的店：世界包的實體店 location 等於目前地點的，加上按鈕開的（依資料順序，按鈕開的在後） */
+export const hereShops = (ctx: ModuleContext): ShopView[] => allShops(ctx).filter((s) => s.location === ctx.state.locationId)
+export const onlineShops = (ctx: ModuleContext): ShopView[] => allShops(ctx).filter((s) => s.online)
+
+/** 有商品清單的地方：世界包的實體店的 location，加上按鈕開的、有商品的地點 */
+export function listPlaces(ctx: ModuleContext): string[] {
+  const out: string[] = []
+  for (const s of allShops(ctx)) if (s.location && (!s.opened || s.goods.length) && !out.includes(s.location)) out.push(s.location)
+  return out
+}
+
+/** 那個地點的店名（世界包的店用店名；按鈕開的用清單的名稱） */
+export const listName = (ctx: ModuleContext, place: string): string => allShops(ctx).find((s) => s.location === place)?.name ?? placeName(ctx, place)
+
+// ---- 找店、找商品 ----
+
+export type Found<T> = { ok: true; value: T } | { ok: false; reason: string }
+
+/** 找店：店 id → 這裡的店的名稱 → 網路商店的名稱；恰好一家才算 */
+export function findShop(ctx: ModuleContext, ref: string): Found<ShopView> {
+  const all = allShops(ctx)
+  const byId = all.find((s) => s.id === ref)
+  if (byId) return { ok: true, value: byId }
+  const key = nameKey(ref)
+  for (const pool of [hereShops(ctx), onlineShops(ctx)]) {
+    const hit = pool.filter((s) => nameKey(s.name) === key)
+    if (hit.length === 1) return { ok: true, value: hit[0]! }
+    if (hit.length > 1) return { ok: false, reason: `「${ref}」有好幾家：請寫店的 id` }
+  }
+  return { ok: false, reason: `沒有「${ref}」這家店` }
+}
+
+/** 找商品：名稱相同 → nameKey 相同 → 名稱包含（恰好一樣） */
+export function findGoods(goods: Goods[], ref: string): { goods?: Goods; ambiguous?: boolean } {
+  const exact = goods.find((g) => g.name === ref)
+  if (exact) return { goods: exact }
+  const key = nameKey(ref)
+  if (!key) return {}
+  const same = goods.filter((g) => nameKey(g.name) === key)
+  if (same.length) return { goods: same[0]! }
+  const part = goods.filter((g) => nameKey(g.name).includes(key))
+  if (part.length === 1) return { goods: part[0]! }
+  return part.length > 1 ? { ambiguous: true } : {}
+}
+
+// ---- 議價與價格 ----
+
+/** 有效的議價（有成功的倍率、而且還沒過期） */
+export function activeDeal(ctx: ModuleContext, shopId: string): { multiplier: number; until: GameTime } | null {
+  const d = stateOf(ctx).deals[shopId]
+  return d && d.multiplier !== undefined && d.until > ctx.state.time ? { multiplier: d.multiplier, until: d.until } : null
+}
+
+/** 現在的單價：max(1, round(price × 倍率)) */
+export const unitPrice = (price: number, multiplier = 1) => Math.max(1, Math.round(price * multiplier))
+
+export const unitOf = (ctx: ModuleContext, shop: ShopView, g: Goods): number => unitPrice(g.price, activeDeal(ctx, shop.id)?.multiplier ?? 1)
+
+/** 營業中嗎：沒有載入 hours、或不是實體店時當營業中 */
+export const isOpenNow = (ctx: ModuleContext, shop: ShopView): boolean => !shop.location || !ctx.has('hours') || ctx.query<boolean>('hours.isOpen', shop.location) !== false
+
+export const cmdParam = (cmd: Command, key: string) => str(cmd.params[key])

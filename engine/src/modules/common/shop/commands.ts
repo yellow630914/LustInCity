@@ -1,0 +1,273 @@
+// shop 的指令（工單 §3）：open_shop、stock_goods、buy、haggle。
+// 付款與物品一律用後續指令（charge、create_item、add_container）；這裡不扣錢、不建物品。
+// 限制靠提示詞，程式只做結構檢查；大額（總額 ≥ economy.majorAmount）是 buy 本身的確認（INV-77），玩家自己的話與介面直接執行。
+
+import type { CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
+import { cleanName, echo, nameKey } from '../../../kernel'
+import { dataOf } from './data'
+import {
+  allShops,
+  discountText,
+  findGoods,
+  findShop,
+  hereShops,
+  isOpenNow,
+  money,
+  placeName,
+  stateOf,
+  str,
+  timeText,
+  unitOf,
+  type Found,
+} from './logic'
+import { DESC_MAX, GOODS_KINDS, NAME_MAX, PRICE_MAX, QUANTITY_MAX, type Goods, type GoodsKind, type Order, type ShopView } from './types'
+
+const OK: ValidationResult = { ok: true }
+const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
+
+// ---- open_shop（INV-57、INV-76） ----
+
+/** 地點：id 或名稱；省略時是目前地點 */
+function placeOf(ctx: ModuleContext, params: Record<string, unknown>): { id: string; name: string } | null {
+  const ref = str(params.place)
+  if (!ref) return { id: ctx.state.locationId, name: placeName(ctx, ctx.state.locationId) }
+  const def = ctx.query<{ id: string; name: string }>('core.space.find', ref)
+  return def ? { id: def.id, name: def.name } : null
+}
+
+const openShop: CommandHandler = {
+  type: 'open_shop',
+  tier: 1,
+  label: '在這裡購物',
+  description: '主角在一個地方逛店（玩家按「在這裡購物」；只有介面）',
+  sources: ['ui'],
+  params: { place: '地點 id 或名稱（省略：目前地點）' },
+  // 不讀地點標籤、不看上下層（INV-56、INV-57）：標籤只決定按鈕出不出現
+  validate(ctx, cmd) {
+    const place = placeOf(ctx, cmd.params)
+    if (!place) return reject(`沒有「${echo(cmd.params.place)}」這個地方`)
+    if (hereShopsAt(ctx, place.id).some((s) => !s.opened)) return reject('這裡已經有店了')
+    if ((stateOf(ctx).opened[place.id]?.goods.length ?? 0) > 0) return reject('這裡的商品清單已經有了')
+    return OK
+  },
+  resolve(ctx, cmd, out) {
+    const place = placeOf(ctx, cmd.params)!
+    ctx.emit('shop_opened', { place: place.id, name: place.name })
+    out.facts.push(`在${place.name}看看有什麼賣`)
+    out.hooks.push(`主角在${place.name}逛：這一段寫出這裡賣的東西與價格（5–10 樣，照地點的描述與檔次，價格寫清楚）`)
+  },
+}
+
+const hereShopsAt = (ctx: ModuleContext, place: string): ShopView[] => allShops(ctx).filter((s) => s.location === place)
+
+// ---- stock_goods ----
+
+const parsePrice = (v: unknown): number | undefined => {
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? Number(v.replace(/[,，\s¥￥$元]/g, '')) : NaN
+  const r = Math.round(n)
+  return Number.isFinite(n) && r >= 1 ? Math.min(r, PRICE_MAX) : undefined
+}
+
+function goodsOf(params: Record<string, unknown>): Goods | null {
+  const name = cleanName(params.name, NAME_MAX)
+  const price = parsePrice(params.price)
+  if (!name || price === undefined) return null
+  const kind = GOODS_KINDS.find((k) => k === params.kind) as GoodsKind | undefined
+  const description = cleanName(params.description, DESC_MAX)
+  const wear = cleanName(params.wear, 20)
+  const style = (Array.isArray(params.style) ? params.style : []).map((s) => cleanName(s, 20)).filter(Boolean)
+  return { name, price, ...(kind ? { kind } : {}), ...(description ? { description } : {}), ...(wear ? { wear } : {}), ...(style.length ? { style } : {}) }
+}
+
+const stockGoods: CommandHandler = {
+  type: 'stock_goods',
+  tier: 2,
+  label: '商品',
+  description: '主角剛開始逛一家店的那一輪，正文寫到的一樣商品與價格',
+  sources: ['extraction'],
+  // 用法由狀態片段 shop.stocking 說明（只在開店的那一輪出現），不列在平常的可用指令清單
+  unlisted: true,
+  params: { name: '商品名稱', price: '單價（元，正整數）', kind: '衣物／消耗品／其他', description: '一句描述', wear: '衣物才寫：穿在哪裡', style: '衣物的風格（清單）' },
+  validate(ctx, cmd) {
+    const here = ctx.state.locationId
+    const open = stateOf(ctx).opened[here]
+    if (!open || open.turn !== ctx.state.turn) return reject('只在剛開始逛這家店的那一輪記商品')
+    if (!cleanName(cmd.params.name, NAME_MAX)) return reject('商品要有名稱')
+    if (parsePrice(cmd.params.price) === undefined) return reject('價格要是正整數（元）')
+    const g = goodsOf(cmd.params)!
+    if (open.goods.some((x) => nameKey(x.name) === nameKey(g.name))) return reject(`已經有${g.name}`)
+    const max = dataOf(ctx.world).maxGoods
+    if (open.goods.length >= max) return reject(`商品已經記滿 ${max} 樣`)
+    return OK
+  },
+  resolve(ctx, cmd) {
+    const goods = goodsOf(cmd.params)
+    if (goods) ctx.emit('goods_stocked', { place: ctx.state.locationId, goods })
+  },
+}
+
+// ---- buy（INV-77） ----
+
+export interface BuyPlan {
+  shop: ShopView
+  goods: Goods
+  quantity: number
+  unit: number
+  total: number
+}
+
+/** 店（`shop` 參數，省略時找這裡賣它的店）＋商品＋數量＋總額；不檢查錢夠不夠 */
+function shopFor(ctx: ModuleContext, params: Record<string, unknown>, item: string): Found<ShopView> {
+  const ref = str(params.shop)
+  if (ref) return findShop(ctx, ref)
+  const here = hereShops(ctx)
+  if (!here.length) return { ok: false, reason: '這裡沒有賣東西的店' }
+  if (!item) return here.length === 1 ? { ok: true, value: here[0]! } : { ok: false, reason: '要寫哪一家店' }
+  const hit = here.filter((s) => findGoods(s.goods, item).goods)
+  if (hit.length === 1) return { ok: true, value: hit[0]! }
+  if (hit.length > 1) return { ok: false, reason: '要寫哪一家店' }
+  return { ok: false, reason: here.length === 1 ? `${here[0]!.name}沒有賣${echo(item)}` : `這裡沒有賣${echo(item)}的店` }
+}
+
+function planBuy(ctx: ModuleContext, params: Record<string, unknown>): Found<BuyPlan> {
+  const item = str(params.item)
+  if (!item) return { ok: false, reason: '要寫買哪一樣' }
+  const s = shopFor(ctx, params, item)
+  if (!s.ok) return s
+  const shop = s.value
+  const g = findGoods(shop.goods, item)
+  if (g.ambiguous) return { ok: false, reason: `${shop.name}有好幾樣符合「${echo(item)}」：請寫完整的名稱` }
+  if (!g.goods) return { ok: false, reason: `${shop.name}沒有賣${echo(item)}` }
+  const raw = params.quantity
+  const q = raw === undefined || raw === null || raw === '' ? 1 : Math.round(Number(raw))
+  if (!Number.isFinite(q) || q < 1 || q > QUANTITY_MAX) return { ok: false, reason: `數量要是 1–${QUANTITY_MAX}` }
+  const unit = unitOf(ctx, shop, g.goods)
+  return { ok: true, value: { shop, goods: g.goods, quantity: q, unit, total: unit * q } }
+}
+
+/** 實體店：主角要在那裡、而且營業中（網路商店不檢查） */
+function presence(ctx: ModuleContext, shop: ShopView, what: string): ValidationResult {
+  if (!shop.location) return OK
+  if (ctx.state.locationId !== shop.location) return reject(`要在${placeName(ctx, shop.location)}才能${what}`)
+  return isOpenNow(ctx, shop) ? OK : reject(`${shop.name}現在沒開`)
+}
+
+const label = (p: BuyPlan) => `${p.goods.name}×${p.quantity}`
+
+const buy: CommandHandler = {
+  type: 'buy',
+  tier: 1,
+  label: '買',
+  description: '主角在店裡買東西（實體店要在那裡；網路商店隨時，之後配送）。價格照店的標價，錢由遊戲扣',
+  sources: ['ui', 'intent'],
+  params: { shop: '店的 id 或名稱（網路商店一定要寫；實體店省略：這裡賣那樣商品的店）', item: '商品名稱（照「這裡的店」的寫法）', quantity: '數量（省略：1）' },
+  validate(ctx, cmd) {
+    const p = planBuy(ctx, cmd.params)
+    if (!p.ok) return reject(p.reason)
+    const why = ctx.has('economy') ? ctx.query<string | null>('economy.canPay', p.value.total) : null
+    return why ? reject(why) : OK
+  },
+  plausibility(ctx, cmd) {
+    const p = planBuy(ctx, cmd.params)
+    return p.ok ? presence(ctx, p.value.shop, '買') : OK
+  },
+  confirm(ctx, cmd) {
+    const p = planBuy(ctx, cmd.params)
+    const major = ctx.has('economy') ? ctx.query<number | null>('economy.majorAmount') : null
+    if (!p.ok || major === null || major === undefined || p.value.total < major) return null
+    const total = money(ctx, p.value.total)
+    return { title: `買${p.value.goods.name}`, summary: `在${p.value.shop.name}買${label(p.value)}：${total}`, consequences: [`花 ${total}`] }
+  },
+  resolve(ctx, cmd, out) {
+    const planned = planBuy(ctx, cmd.params)
+    if (!planned.ok) return
+    const { shop, goods, quantity, unit, total } = planned.value
+    ctx.dispatch('charge', { amount: total, what: label(planned.value), category: '購物', to: shop.name })
+    if (!shop.online) {
+      ctx.dispatch('create_item', itemParams(goods, quantity, unit, shop.name))
+      out.facts.push(`在${shop.name}買了${label(planned.value)}（${money(ctx, total)}）`)
+      return
+    }
+    const hours = shop.deliveryHours ?? dataOf(ctx.world).delivery.hours
+    const order: Order = {
+      id: `ord${ctx.state.nextSeq}`,
+      shop: shop.id,
+      goods: { ...structuredClone(goods), quantity, unit },
+      total,
+      at: ctx.state.time,
+      due: ctx.state.time + hours * 60,
+    }
+    ctx.emit('order_placed', { order })
+    out.facts.push(`在${shop.name}下單${label(planned.value)}（${money(ctx, total)}），預計${timeText(order.due)}送到`)
+  },
+}
+
+/** create_item 的參數（有值的才放）；to 省略＝隨身 */
+export function itemParams(goods: Goods, quantity: number, unit: number, from: string, to?: string): Record<string, unknown> {
+  return {
+    name: goods.name,
+    ...(goods.kind ? { kind: goods.kind } : {}),
+    ...(goods.description ? { description: goods.description } : {}),
+    ...(goods.wear ? { wear: goods.wear } : {}),
+    ...(goods.style?.length ? { style: [...goods.style] } : {}),
+    quantity,
+    price: unit,
+    from,
+    ...(to ? { to } : {}),
+  }
+}
+
+// ---- haggle（INV-78） ----
+
+function haggleShop(ctx: ModuleContext, params: Record<string, unknown>): Found<ShopView> {
+  const ref = str(params.shop)
+  if (ref) return findShop(ctx, ref)
+  const here = hereShops(ctx)
+  if (!here.length) return { ok: false, reason: '這裡沒有賣東西的店' }
+  return here.length === 1 ? { ok: true, value: here[0]! } : { ok: false, reason: '要寫哪一家店' }
+}
+
+const haggle: CommandHandler = {
+  type: 'haggle',
+  tier: 1,
+  label: '議價',
+  description: '玩家跟老闆殺價、說自己是熟客要便宜（成不成由遊戲判定；正文照判定寫，不要自己給折扣）',
+  sources: ['intent'],
+  judged: true,
+  params: { shop: '店的 id 或名稱（省略：這裡唯一的店）' },
+  validate(ctx, cmd) {
+    const s = haggleShop(ctx, cmd.params)
+    if (!s.ok) return reject(s.reason)
+    const shop = s.value
+    if (shop.online) return reject('網路商店不能議價')
+    const last = stateOf(ctx).deals[shop.id]
+    const wait = dataOf(ctx.world).haggle.cooldownHours * 60
+    if (last && last.at + wait > ctx.state.time) return reject(`${shop.name}剛議過價（${timeText(last.at + wait)}之後再試）`)
+    return OK
+  },
+  plausibility(ctx, cmd) {
+    const s = haggleShop(ctx, cmd.params)
+    return s.ok ? presence(ctx, s.value, '議價') : OK
+  },
+  resolve(ctx, cmd, out) {
+    const s = haggleShop(ctx, cmd.params)
+    if (!s.ok) return
+    const shop = s.value
+    const h = dataOf(ctx.world).haggle
+    const now = ctx.state.time
+    const affinity = shop.owner && ctx.has('relations') ? (ctx.query<{ affinity?: number }>('relations.get', shop.owner)?.affinity ?? 0) : 0
+    const p = Math.min(1, Math.max(0, h.chance + affinity / 200))
+    if (ctx.rng.chance(p)) {
+      const multiplier = Math.max(h.min, h.multiplier)
+      const until = now + h.cooldownHours * 60
+      ctx.emit('price_haggled', { shop: shop.id, success: true, multiplier, until, at: now })
+      out.facts.push(`${shop.name}答應打 ${discountText(multiplier)}（${timeText(until)}前有效）`)
+      return
+    }
+    ctx.emit('price_haggled', { shop: shop.id, success: false, until: now, at: now })
+    out.facts.push(`${shop.name}不肯降價`)
+    if (shop.owner && h.failAffinity !== 0 && ctx.has('relations')) ctx.dispatch('adjust_relation', { npc: shop.owner, affinity: h.failAffinity, reason: '議價' })
+  },
+}
+
+export const shopCommands: CommandHandler[] = [openShop, stockGoods, buy, haggle]

@@ -2,23 +2,22 @@
 // 用魔都迷途的世界包：B1 生活層 fsic_b1（測試把營業時段設成只開白天）、1F 大堂 fsic_1f（阿Ken bartender_ken 當精品店的店主，
 // 沒有關係資料＝好感 0）、商圈 shopping_district（測試加「攤位」標籤）、四季國際中心 fsic 與酒店 fsic_hotel（測試加「商店」標籤）。
 // 測試自己帶店的資料；economy、inventory、hours、relations 用真的（M6-support 的 canPay、majorAmount 要先完成）；沒有 housing。
-// 工單完成前會失敗（模組還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
+// 型別上用 any 存取（查詢與指令的參數是動態的）。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { economyModule } from '../../src/modules/common/economy'
-import { hoursModule } from '../../src/modules/common/hours'
-import { inventoryModule } from '../../src/modules/common/inventory'
-import { relationsModule } from '../../src/modules/common/relations'
-// @ts-ignore 工單完成前還不存在
-import { shopModule } from '../../src/modules/common/shop'
-import { availableActions, runAction } from '../../src/pipeline/actions'
-import { availablePanels, runStaged } from '../../src/pipeline/panels'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { economyModule } from '../src/modules/common/economy'
+import { hoursModule } from '../src/modules/common/hours'
+import { inventoryModule } from '../src/modules/common/inventory'
+import { relationsModule } from '../src/modules/common/relations'
+import { shopModule } from '../src/modules/common/shop'
+import { availableActions, runAction } from '../src/pipeline/actions'
+import { availablePanels, runStaged } from '../src/pipeline/panels'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const KEN = 'bartender_ken'
