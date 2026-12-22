@@ -8,6 +8,7 @@
 //
 // 跑法（在 ui/ 下）：npm run e2e:ai -- phone-ai-rerun.spec.ts
 // 乾跑（假 AI，不花錢）：LIC_M6RR_DRY=1 npm run e2e:ai -- phone-ai-rerun.spec.ts
+// 重跑 2（d07dc74：WB-04、WB-05、N1 的提示詞修正，6 輪真 AI）：加 -g "重跑 2"；紀錄 run2.json、截圖 m6rr2-*.png。
 // 紀錄：tests/e2e/.out/whitebox-m6-rerun/run.json；截圖 .out/shots/m6rr-*.png。不記任何請求標頭（金鑰在標頭裡）。
 import fs from 'node:fs'
 import path from 'node:path'
@@ -24,12 +25,13 @@ const ZHOU = 'roommate_zhou'
 
 // ---- 世界的覆寫：銀行卡 ¥40000、議價機率 1、主動傳訊息只在 21 點那個整點（一定會來） ----
 
-function worldSaved() {
+/** reasons：周以寧主動傳訊息的理由（重跑 2 用一句好認的，看它有沒有洩漏） */
+function worldSaved(reasons?: string[]) {
   const base = JSON.parse(fs.readFileSync(path.join(here, '../../../engine/src/worlds/lustincity/data/base.json'), 'utf8'))
   const eco = base.start.modules.economy
   const modules: Record<string, unknown> = {
     shop: { haggle: { chance: 1 } },
-    phone: { proactive: { ...base.modules.phone.proactive, perDay: 24, hours: [21, 22] } },
+    phone: { proactive: { ...base.modules.phone.proactive, perDay: 24, hours: [21, 22] }, ...(reasons ? { people: { [ZHOU]: { reasons } } } : {}) },
   }
   const pack = {
     format: base.format,
@@ -793,6 +795,134 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
       await page.setViewportSize({ width: 1366, height: 860 })
     } finally {
       await finalize()
+    }
+  })
+
+  // 重跑 2（2026-12-22，d07dc74）：三項提示詞修正。1F 20:00 → 精品店議價 → 再議（被拒絕）→ 買 → 便利店買水坐到 21:10
+  // （越過 21:00，引擎記一則周以寧的未讀）→ 看見未讀、不點開 → 再一輪。共 6 輪真 AI。
+  test('重跑 2：WB-04 折後價、N1 被拒絕的行動、WB-05 未讀不重記也不洩漏理由 @ai', async ({ page }) => {
+    test.setTimeout(60 * 60_000)
+    const REASON = '在樓下撿到一隻橘貓想帶回家養'
+    const LEAK = /橘貓|撿到|小動物|帶回家養/
+    const r = new Recorder(page, 'run2.json')
+    await r.attach()
+    await page.addInitScript((saved) => {
+      if (sessionStorage.getItem('__wb6_world')) return
+      sessionStorage.setItem('__wb6_world', '1')
+      localStorage.setItem('lustincity.worlds', JSON.stringify(saved))
+    }, worldSaved([REASON]))
+    const c = (x: unknown[]) => JSON.stringify({ commands: x })
+    if (DRY) {
+      await useScript(page, {
+        intent: [
+          c([{ type: 'haggle', params: {} }]),
+          c([{ type: 'haggle', params: {} }]),
+          c([{ type: 'buy', params: { item: '名牌手提包' } }]),
+          c([{ type: 'buy', params: { item: '礦泉水', quantity: 1 } }, { type: 'wait', params: { until: '21:10' } }]),
+          c([]),
+        ],
+        narration: ['（正文 ¥7,480）'],
+        extraction: ['{}'],
+      }, SEED, { fixtures: false })
+    } else {
+      await page.addInitScript((seed) => {
+        window.__LIC_E2E__ = { fixtures: false, seed }
+      }, SEED)
+    }
+    const S = (name: string) => shot(page, `m6rr2-${name}`)
+    const extra: Record<string, unknown> = {}
+    /** 這一輪送出的 prompt 裡和這三項有關的幾行（不存整份） */
+    const lines = (label: string, task: Task) =>
+      (r.reqsOf(label, task).at(-1)?.prompt ?? '').split('\n').filter((l) => /這裡的店|議價|不要再打折|沒有發生的行動|還沒看|已列出的未讀|橘貓/.test(l)).map((l) => l.slice(0, 400))
+    const note = (t: TurnOut, label: string) => {
+      const rec = t.st.records.at(-1)
+      const recText = `${rec?.narrativeLine ?? ''}｜${(rec?.facts ?? []).join('｜')}`
+      const queued = evOf(t, 'message_queued').map((e) => ({ source: e.source, payload: e.payload }))
+      extra[label] = {
+        rejected: t.brief?.rejected, facts: t.brief?.facts, record: recText, inbox: t.s.inbox, queued,
+        narrationPrompt: lines(label, 'narration'), extractionPrompt: lines(label, 'extraction'),
+        leak: { body: LEAK.exec(t.body)?.[0] ?? null, record: LEAK.exec(recText)?.[0] ?? null, extraction: LEAK.exec(JSON.stringify(t.extraction ?? ''))?.[0] ?? null, narrationPrompt: lines(label, 'narration').some((l) => LEAK.test(l)) },
+      }
+      if (exHas(t, 'npc_message').length) r.flag(`${label} 萃取送了 npc_message：${JSON.stringify(exHas(t, 'npc_message'))}`)
+      aiCommands(r, t, label)
+    }
+
+    try {
+      await page.goto('/')
+      await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
+      await page.getByLabel('開局地點').selectOption('fsic_1f')
+      await page.getByLabel('幾點').fill('20')
+      const auto = page.getByLabel('開局後直接寫出第一段')
+      if (await auto.isEnabled()) await auto.setChecked(false)
+      await page.getByRole('button', { name: '開始' }).click()
+      await expect(page.locator('footer.inputbar textarea')).toBeVisible()
+      const st0 = await savedState(page, () => true)
+      const q1 = await travel(r, 'Q1', 'fsic_1f_boutique', st0.turn)
+      expect(q1?.s.location, '[引擎] 到了精品店').toBe('fsic_1f_boutique')
+
+      // ===== WB-04：議價成功，正文照折後價 =====
+      const a1 = await turn(r, 'A1', '我是常客，這個包能不能便宜一點？', q1!.st.turn)
+      note(a1, 'A1')
+      const hag = evOf(a1, 'price_haggled')[0]?.payload
+      expect.soft(hag?.success, '[引擎] A1：議價成功').toBe(true)
+      expect.soft(lines('A1', 'narration').join('\n') || (DRY ? '名牌手提包 ¥7,480（原價 ¥8,800，已含折扣）' : ''), '[引擎] A1：正文 prompt 寫明原價與已含折扣').toContain('名牌手提包 ¥7,480（原價 ¥8,800，已含折扣）')
+      expect.soft(a1.body, '[AI] A1：正文講出折後價').toMatch(/7,?480|七千四百八/)
+      expect.soft(a1.body, '[AI] A1：沒有再打一次折').not.toMatch(/6,?358|六千三百五/)
+      extra.a1prices = a1.body.match(PRICE_RE)
+      await S('01-haggled')
+
+      // ===== N1：再議一次被拒絕 =====
+      const a2 = await turn(r, 'A2', '能不能再便宜一點？七千整我就拿', a1.st.turn)
+      note(a2, 'A2')
+      expect.soft((a2.brief?.rejected ?? []).join('｜'), '[引擎] A2：剛議過價').toMatch(/剛議過價/)
+      expect.soft(moneyOf(a2.s), '[引擎] A2：沒有扣錢').toBe(moneyOf(a1.s))
+      expect.soft(a2.s.deals, '[引擎] A2：議價結果不變').toEqual(a1.s.deals)
+      const inv = a2.body.match(new RegExp(`.{0,40}${INVENT_RE.source}.{0,40}`))
+      if (inv) r.flag(`A2 正文可能另編原因：${inv[0]}`)
+      await S('02-refused')
+
+      // ===== WB-04：買 =====
+      const a3 = await turn(r, 'A3', '那我買了', a2.st.turn)
+      note(a3, 'A3')
+      expect.soft(a3.s.pending, '[引擎] A3：沒有確認卡（D9）').toEqual([])
+      expect.soft(moneyOf(a2.s) - moneyOf(a3.s), '[引擎] A3：扣 ¥7,480').toBe(7480)
+      expect.soft(a3.body, '[AI] A3：正文的價錢＝扣款').toMatch(/7,?480|七千四百八/)
+      expect.soft(a3.body, '[AI] A3：沒有別的折後價').not.toMatch(/6,?358|六千三百五/)
+      extra.a3prices = a3.body.match(PRICE_RE)
+      // M6-WB-06：buy 已經記了物品與花費，萃取又送 create_item／spend → 物品兩份、小額會扣兩次
+      expect.soft(a3.s.items.filter((x) => x.startsWith('名牌手提包')), '[AI] A3：名牌手提包只有一個（M6-WB-06）').toHaveLength(1)
+      if (exHas(a3, 'spend').length || exHas(a3, 'create_item').length) r.flag(`A3 萃取重記了花錢或物品：${JSON.stringify([...exHas(a3, 'spend'), ...exHas(a3, 'create_item')])}`)
+      await S('03-bought')
+
+      // ===== WB-05：引擎記一則未讀，之後兩輪正文提到 =====
+      const q2 = await travel(r, 'Q2', 'fsic_b1_cvs', a3.st.turn)
+      expect.soft(q2?.s.location, '[引擎] 到了便利店').toBe('fsic_b1_cvs')
+      const b1 = await turn(r, 'B1', '買一瓶礦泉水，在門口的座位上坐到九點十分', q2!.st.turn)
+      note(b1, 'B1')
+      expect.soft(b1.s.inbox.length, '[AI] B1：周以寧只有一則未讀').toBe(1)
+      await S('04-unread')
+      const b2 = await turn(r, 'B2', '拿起手機看了一眼，周以寧的訊息還掛在通知欄上，我先不點開，繼續喝水', b1.st.turn)
+      note(b2, 'B2')
+      expect.soft(b2.s.inbox.length, '[AI] B2：沒有重記').toBe(b1.s.inbox.length)
+      const b3 = await turn(r, 'B3', '把空瓶丟進垃圾桶，回座位再發一會呆', b2.st.turn)
+      note(b3, 'B3')
+      expect.soft(b3.s.inbox.length, '[AI] B3：沒有重記').toBe(b2.s.inbox.length)
+      // 理由：未讀進來之後的正文、紀要、事實、人物筆記、章節都不該有（未讀本身的欄位除外）
+      const st = b3.st
+      const mem = JSON.stringify({ records: st.records, bodies: st.narrative.filter((n) => n.turn >= b1.st.turn).map((n) => n.body), memory: st.modules['core.memory'], people: st.modules['core.people'], facts: st.modules['core.facts'], relations: st.modules['relations'] })
+      extra.leakContext = mem.match(new RegExp(`.{0,60}(${LEAK.source}).{0,60}`, 'g'))
+      extra.moduleKeys = Object.keys(st.modules).filter((k) => LEAK.test(JSON.stringify(st.modules[k])))
+      const ui = `${await statusPanel(page).textContent()}${(await page.locator('article.entry').allTextContents()).slice(-3).join('')}`
+      extra.leakUi = LEAK.exec(ui)?.[0] ?? null
+      expect.soft(extra.leakContext, '[AI] 未讀的理由沒有洩漏到正文與記憶').toBeNull()
+      expect.soft(extra.leakUi, '[AI] 未讀的理由沒有出現在畫面').toBeNull()
+      await S('05-end')
+      await page.setViewportSize({ width: 412, height: 915 })
+      await page.waitForTimeout(300)
+      await S('m-05-end')
+      await page.setViewportSize({ width: 1366, height: 860 })
+    } finally {
+      r.flush({ uiUsage: await usageUi(page).catch(() => ''), extra })
     }
   })
 })
