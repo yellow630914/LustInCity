@@ -33,6 +33,13 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 - 角標：`TabBar` 的頁籤、面板入口、App 圖示只照引擎給的 `badge` 數字畫（99 以上寫「99+」）。
 - 場景模式：`SceneView.input` 有值時輸入框提示寫成「〈input〉給〈參與者〉」；`SceneView.remote` 時橫幅不寫「和」；紀要有 `role: 'remote'` 的人物標籤時，正文下方的場景標籤寫「場景名稱・名字」。
 
+## 直接改資料（ADR 0046）
+
+- 遊戲畫面：狀態欄「已知事實」清單上方與人物框標題旁各有一個不顯眼的「編輯」（`ui/EditToggle.vue`），打開才看得到改、刪、補、儲存、移除與面板上的改資料按鈕（`PanelSections` 的 `editing`；引擎標 `instant` 的按鈕）。主角沒有。
+- 一律走 `game.instant`（引擎的 `runInstant`）：立刻生效、不花一輪、自動存檔；能不能改、理由都由引擎給；生成中按不下去。
+- 逐行清單（事實、人物筆記）共用 `ui/EditableList.vue`。移除的人收在人物清單下的「已移除」。
+- 世界書 → 角色：內建或匯入的角色可以「停用」（寫進「玩家修改」的 `removeCharacters`），自己新增的是「刪除」。世界包頁列出 `worldProblems` 找到的資料問題，只提醒不擋。
+
 ## 資料保存
 
 - API key、設定、提示詞組、世界書修改、存檔：這個瀏覽器的 localStorage（`lustincity.*`）。請求直接從瀏覽器送到各服務。

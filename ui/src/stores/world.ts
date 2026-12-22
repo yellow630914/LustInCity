@@ -7,6 +7,7 @@ import { lustincity } from '@engine/worlds'
 import { exportWorldPack, mergePacks, sanitizeWorldPack, type PackProblem } from '@engine/world/pack'
 import { WORLD_PACK_FORMAT, WORLD_PACK_VERSION, type CharacterDef, type LoreEntry, type World, type WorldPack } from '@engine/world/types'
 import { checkAge } from '@engine/core/validate'
+import { worldProblems } from '@engine/pipeline/session'
 
 const KEY = 'lustincity.worlds'
 const OVERRIDES_ID = 'user-overrides'
@@ -143,6 +144,33 @@ export const useWorld = defineStore('world', () => {
     overrides.value.characters = overrides.value.characters.filter((x) => x.id !== id)
   }
 
+  // ---- 停用單一角色（ADR 0046 §6）：寫進「玩家修改」的 removeCharacters，不動原本的資料 ----
+
+  function disableCharacter(id: string) {
+    overrides.value.removeCharacters = [...new Set([...(overrides.value.removeCharacters ?? []), id])]
+  }
+
+  function enableCharacter(id: string) {
+    const rest = (overrides.value.removeCharacters ?? []).filter((x) => x !== id)
+    if (rest.length) overrides.value.removeCharacters = rest
+    else delete overrides.value.removeCharacters
+  }
+
+  /** 被「玩家修改」停用的人物（含改過的內容）。所屬的世界包也關掉時不列 */
+  const disabledCharacters = computed<CharacterDef[]>(() => {
+    const off = new Set(overrides.value.removeCharacters ?? [])
+    if (!off.size) return []
+    const packs = activePacks()
+    delete packs.at(-1)!.removeCharacters
+    return Object.values(mergePacks(packs).characters).filter((c) => off.has(c.id))
+  })
+
+  /** 這個角色只存在「玩家修改」裡（玩家自己新增的） */
+  const isOwnCharacter = (id: string) => isOverridden('characters', id) && !allPacks.value.some((p) => p.characters.some((c) => c.id === id))
+
+  /** 世界資料的問題（只提醒，不擋任何操作）；畫面用到時才算 */
+  const problems = computed(() => worldProblems(merged.value, WORLD_DEF.modules))
+
   function setEnabled(id: string, on: boolean) {
     enabled.value[id] = on
   }
@@ -184,6 +212,7 @@ export const useWorld = defineStore('world', () => {
 
   return {
     slots, merged, overrides, world, activePacks, isOverridden, saveLore, resetLore, newLoreId, saveCharacter, resetCharacter,
+    disableCharacter, enableCharacter, disabledCharacters, isOwnCharacter, problems,
     setEnabled, importJson, removePack, exportPack, resetOverrides, OVERRIDES_ID,
   }
 })

@@ -40,7 +40,8 @@ function undo(l: ChangeLine) {
           {{ l.text }}
         </span>
         <template v-if="l.kind === 'change'">
-          <span v-if="l.undone" class="tagline">已撤銷</span>
+          <span v-if="l.manual" class="tagline">你改的</span>
+          <span v-else-if="l.undone" class="tagline">已撤銷</span>
           <button v-else-if="l.undoable" class="ghost small" :disabled="game.busy" @click="undo(l)">撤銷</button>
         </template>
         <span v-else-if="l.kind === 'pending'" class="tagline pending-tag">等待回答</span>

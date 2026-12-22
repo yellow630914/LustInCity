@@ -1,8 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { formatDay, formatWorldTime } from '@engine/world/calendar'
 import { presentNpcIds } from '@engine/pipeline/context'
-import { factsStateOf } from '@engine/modules/core'
+import { activeFactRecords, factsStateOf } from '@engine/modules/core'
+import { personActive } from '@engine/modules/core/people'
+import EditableList from '@/components/ui/EditableList.vue'
+import EditToggle from '@/components/ui/EditToggle.vue'
 import { statusTabs } from '@engine/pipeline/panels'
 import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
 import GameIcon from '@/components/ui/GameIcon.vue'
@@ -67,11 +70,17 @@ const past = computed(() =>
     .sort((a, b) => b.f.turn - a.f.turn || b.i - a.i)
     .map((x) => x.f),
 )
-const tidied = computed(() => new Set(factItems.value.filter((f) => !f.supersededBy && f.mergedFrom?.length).map((f) => f.text)))
+// 現在成立的，新的在上
+const factList = computed(() => activeFactRecords({ items: factItems.value }).reverse())
+// 直接改事實（ADR 0046）：能不能改由引擎說了算
+const editingFacts = ref(false)
+watch(() => game.gameId, () => (editingFacts.value = false))
+const saveFact = (factId: string | undefined, text: string) => game.instant({ type: 'edit_fact', params: { ...(factId === undefined ? {} : { factId }), text } })
+const deleteFact = (factId: string) => game.instant({ type: 'delete_fact', params: { factId } })
 const mergedInto = (f: { supersededBy?: string; expired?: true }) => (f.expired ? undefined : factItems.value.find((x) => x.id === f.supersededBy)?.text)
 const pastDay = (t: (typeof past.value)[number]['time']) => (t ? formatDay(v.value.world.calendar, t) : '')
 const latest = computed(() => st.value.records.at(-1))
-const known = computed(() => Object.values(st.value.npcs).filter((n) => !present.value.some((p) => p.id === n.id)))
+const known = computed(() => Object.values(st.value.npcs).filter((n) => personActive({ state: v.value.state, world: v.value.world }, n.id) && !present.value.some((p) => p.id === n.id)))
 const usageText = computed(() => {
   const all = Object.values(game.usage)
   if (!all.length) return ''
@@ -159,12 +168,13 @@ function jump(turn: number) {
       <p v-else class="small muted">還沒有紀要。</p>
     </section>
 
-    <section v-if="st.facts.length || past.length" class="card">
-      <details>
-        <summary><GameIcon name="notebook" :size="14" /> 已知事實（{{ st.facts.length }}）</summary>
-        <ul class="facts small" data-testid="known-facts">
-          <li v-for="(f, i) in [...st.facts].reverse()" :key="i">{{ f }}<span v-if="tidied.has(f)" class="muted">（整理過）</span></li>
-        </ul>
+    <section class="card">
+      <details :key="game.gameId">
+        <summary><GameIcon name="notebook" :size="14" /> 已知事實（{{ factList.length }}）</summary>
+        <div class="edit-bar"><EditToggle v-model="editingFacts" /></div>
+        <EditableList class="facts small" data-testid="known-facts" :items="factList" :editing="editingFacts" :busy="game.busy" :save="saveFact" :remove="deleteFact" item-testid="known-fact">
+          <template #default="{ item }"><span>{{ item.text }}<span v-if="item.mergedFrom?.length" class="muted">（整理過）</span></span></template>
+        </EditableList>
         <details v-if="past.length" class="past small" data-testid="facts-past">
           <summary>已經不成立的（{{ past.length }}）</summary>
           <ul class="facts">
@@ -214,6 +224,8 @@ button.gtitle { border: none; padding: 0; background: transparent; text-decorati
 .facts { padding-left: 1.2em; margin: 6px 0 0; }
 summary { cursor: pointer; color: var(--muted); }
 li { word-break: break-word; overflow-wrap: anywhere; }
+.edit-bar { display: flex; justify-content: flex-end; }
+.facts.elist { margin-top: 0; }
 .past { margin-top: 6px; }
 .note { margin-left: 6px; font-size: var(--fs-sm); }
 .usage { text-align: center; }

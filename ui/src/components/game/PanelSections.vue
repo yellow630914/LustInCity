@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { PanelButtonView, PanelRowView, PanelSectionView } from '@engine/kernel/types'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
@@ -7,7 +7,8 @@ import { useUi } from '@/stores/ui'
 // 通用的面板內容（ADR 0030）：畫引擎給的 PanelSectionView[]，不認得任何模組。
 // 哪些列、哪些按鈕、能不能按都來自引擎；按鈕只是把指令排進下一輪（輸入框上方的小標籤）。
 // 面板對話框與人物對話框共用。
-defineProps<{ sections: PanelSectionView[] }>()
+// editing：改資料的按鈕（b.instant；ADR 0046）只在打開「編輯」時顯示，按了立刻執行
+const props = defineProps<{ sections: PanelSectionView[]; editing?: boolean }>()
 const game = useGame()
 const ui = useUi()
 
@@ -16,6 +17,16 @@ const asking = ref('')
 const askText = ref('')
 /** 灰掉的按鈕被按時顯示的那一行（列的鍵 → 文字） */
 const refused = ref<Record<string, string>>({})
+
+const shown = (b: PanelButtonView) => !b.instant || !!props.editing
+const hasButtons = (r: PanelRowView) => !!r.buttons?.some(shown)
+watch(
+  () => props.editing,
+  () => {
+    asking.value = ''
+    refused.value = {}
+  },
+)
 
 const rowKey = (s: PanelSectionView, r: PanelRowView) => `${s.id}/${r.id}`
 const btnKey = (s: PanelSectionView, r: PanelRowView, i: number) => `${rowKey(s, r)}/${i}`
@@ -46,19 +57,30 @@ function press(s: PanelSectionView, r: PanelRowView, b: PanelButtonView, i: numb
   refused.value = { ...refused.value, [rk]: '' }
   if (b.ask) {
     asking.value = asking.value === btnKey(s, r, i) ? '' : btnKey(s, r, i)
-    askText.value = ''
+    askText.value = b.ask.value === undefined ? '' : String(b.ask.value)
+    return
+  }
+  if (b.instant) {
+    const why = game.instant({ type: b.command.type, params: { ...b.command.params } })
+    refused.value = { ...refused.value, [rk]: why ?? '' }
     return
   }
   if (!game.stage(b)) ui.notify('這件事已經排進下一輪了')
 }
 
-function confirmAsk(b: PanelButtonView) {
-  if (!askText.value.trim()) return
-  if (b.ask?.kind === 'number' && !Number.isFinite(Number(askText.value))) {
+function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
+  // 改資料的文字可以清空（例：態度）；排進下一輪的要有值
+  const value = String(askText.value).trim()
+  if (!value && !(b.instant && b.ask?.kind !== 'number')) return
+  if (b.ask?.kind === 'number' && !Number.isFinite(Number(value))) {
     ui.notify('請輸入數字')
     return
   }
-  if (!game.stage(b, askText.value)) ui.notify('這件事已經排進下一輪了')
+  if (b.instant) {
+    const why = game.instant({ type: b.command.type, params: { ...b.command.params, [b.ask!.param]: b.ask!.kind === 'number' ? Number(value) : value } })
+    refused.value = { ...refused.value, [rowKey(s, r)]: why ?? '' }
+    if (why !== null) return
+  } else if (!game.stage(b, value)) ui.notify('這件事已經排進下一輪了')
   asking.value = ''
   askText.value = ''
 }
@@ -87,10 +109,10 @@ function confirmAsk(b: PanelButtonView) {
           </template>
           <span v-else-if="r.kind === 'tags'" class="ptags"><span v-for="t in r.tags ?? []" :key="t" class="chip small">{{ t }}</span></span>
           <span v-else-if="r.text" class="ptext">{{ r.text }}</span>
-          <span v-if="r.buttons?.length" class="pbtns">
+          <span v-if="hasButtons(r)" class="pbtns">
+            <template v-for="(b, i) in r.buttons" :key="i">
             <button
-              v-for="(b, i) in r.buttons"
-              :key="i"
+              v-if="shown(b)"
               class="small"
               :class="{ off: !!b.disabled }"
               :aria-disabled="b.disabled ? 'true' : undefined"
@@ -98,14 +120,15 @@ function confirmAsk(b: PanelButtonView) {
               data-testid="panel-button"
               @click="press(s, r, b, i)"
             >{{ b.label }}</button>
+            </template>
           </span>
         </div>
         <p v-if="r.sub" class="sub muted small">{{ r.sub }}</p>
         <p v-if="refused[rowKey(s, r)]" class="refused small" data-testid="panel-refused">{{ refused[rowKey(s, r)] }}</p>
         <template v-for="(b, i) in r.buttons ?? []" :key="`ask${i}`">
-          <form v-if="b.ask && asking === btnKey(s, r, i)" class="ask" data-testid="panel-ask" @submit.prevent="confirmAsk(b)">
+          <form v-if="b.ask && shown(b) && asking === btnKey(s, r, i)" class="ask" data-testid="panel-ask" @submit.prevent="confirmAsk(s, r, b)">
             <input v-model="askText" :type="b.ask.kind === 'number' ? 'number' : 'text'" :placeholder="b.ask.placeholder ?? b.ask.label" :aria-label="b.ask.label" autofocus />
-            <button class="small primary" type="submit" :disabled="!askText.trim()">確定</button>
+            <button class="small primary" type="submit" :disabled="b.instant ? game.busy : !String(askText).trim()">確定</button>
             <button class="small ghost" type="button" @click="asking = ''">取消</button>
           </form>
         </template>
@@ -141,4 +164,5 @@ button.off { opacity: 0.45; cursor: not-allowed; }
 .refused { margin: 4px 0 0; color: var(--warn); }
 .ask { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 .ask input { flex: 1; min-width: 0; }
+@media (max-width: 720px) { .ask input { flex-basis: 100%; } }
 </style>

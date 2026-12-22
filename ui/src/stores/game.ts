@@ -6,7 +6,7 @@
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef, watch } from 'vue'
 import { createSession, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
-import { answerCommand, turnChanges, undoChange } from '@engine/pipeline/changes'
+import { answerCommand, runInstant, turnChanges, undoChange } from '@engine/pipeline/changes'
 import { canRewind, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { availableActions, runAction } from '@engine/pipeline/actions'
 import { mapView, runTravel, travelLabel, type MapNodeView } from '@engine/pipeline/map'
@@ -391,6 +391,18 @@ export const useGame = defineStore('game', () => {
     return null
   }
 
+  /** 立刻改資料（不花一輪；ADR 0046）。成功回 null，不能改時回理由 */
+  function instant(command: { type: string; params: Record<string, unknown> }): string | null {
+    const s = session.value
+    if (!s) return '沒有進行中的遊戲'
+    if (pending.value) return '生成中不能改，等這一輪結束'
+    const r = runInstant(s, command)
+    if (!r.ok) return r.reason ?? '不能改'
+    touch()
+    autoSave()
+    return null
+  }
+
   function stop() {
     controller?.abort()
   }
@@ -639,6 +651,6 @@ export const useGame = defineStore('game', () => {
   return {
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, regenerate, rejudge, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
+    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, instant, regenerate, rejudge, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })

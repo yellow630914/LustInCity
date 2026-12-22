@@ -605,7 +605,7 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
       expect.soft(fin, '[引擎] 7：帳務的欠款有周以寧').toContain('周以寧')
       expect.soft(fin, '[引擎] 7：帳務的欠款有 1,500').toContain('1,500')
       const zhou7 = await personText(page, '周以寧')
-      expect.soft(zhou7, '[引擎] 7：周以寧的關係有籌碼').toContain('欠周以寧 ¥1,500')
+      expect.soft(zhou7, '[引擎] 7：周以寧的「把柄與人情」有欠款').toContain('你欠周以寧 ¥1,500')
       r.turns.push({ label: 'T7-zhou', zhou: zhou7 })
       if (/還款|還了|還錢給/.test(t7.st.records.at(-1)?.narrativeLine ?? '')) r.flag(`T7 紀要把借錢寫成還款：${t7.st.records.at(-1)?.narrativeLine}`)
       if (/不肯借|拒絕/.test(t7.body) && !/借給|答應/.test(t7.body)) r.flag('T7 引擎判定借到，正文寫成被拒')

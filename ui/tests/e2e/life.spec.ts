@@ -174,7 +174,7 @@ test.describe('M3 生活基盤（真的模組）', () => {
     expect(await noOverflow(page)).toBe(true)
     await closeDlg(page)
 
-    // 5 借錢：帳務面板的「欠款」有周以寧 ¥1,500；周以寧的「關係」有籌碼
+    // 5 借錢：帳務面板的「欠款」有周以寧 ¥1,500；周以寧的「把柄與人情」有欠款那一條
     await sendTurn(page, '我跟周以寧借一千五，說好下個月還', 60_000)
     await expect(page.getByTestId('confirm-card')).toHaveCount(0)
     await openGroupPanel(page, 'economy', '帳務')
@@ -185,8 +185,8 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await dlg(page).locator('.people li', { hasText: '周以寧' }).click()
     await dlg(page).getByTestId('person-tabs-tab').filter({ hasText: '人際' }).click()
     const rel = dlg(page).locator('[data-testid="person-panel"][data-id="relations.person"]')
-    await expect(rel).toContainText('籌碼')
-    await expect(rel).toContainText('欠周以寧 ¥1,500')
+    await expect(rel).toContainText('把柄與人情')
+    await expect(rel).toContainText('你欠周以寧 ¥1,500')
     await closeDlg(page)
 
     // 6 付清房租（借來的錢夠了）：小標籤 → 空輸入送出 → 逾期消失；最近收支有「繳清房租」

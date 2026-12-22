@@ -114,7 +114,11 @@ const ch = ref<CharacterDef | null>(null)
 const chTags = ref('')
 const chAliases = ref('')
 const chError = ref('')
+/** 正在看的停用角色（只能恢復，不能改） */
+const offId = ref<string | null>(null)
+const off = computed(() => world.disabledCharacters.find((c) => c.id === offId.value))
 function editChar(c: CharacterDef) {
+  offId.value = null
   ch.value = JSON.parse(JSON.stringify(c)) as CharacterDef
   chTags.value = (c.tags ?? []).join('、')
   chAliases.value = (c.aliases ?? []).join('、')
@@ -122,7 +126,7 @@ function editChar(c: CharacterDef) {
 }
 function newChar() {
   let n = chars.value.length + 1
-  while (merged.value.characters[`npc_user${n}`]) n++
+  while (merged.value.characters[`npc_user${n}`] || world.disabledCharacters.some((c) => c.id === `npc_user${n}`)) n++
   editChar({ id: `npc_user${n}`, name: '', age: 20, description: '', tags: [] })
 }
 function saveChar() {
@@ -139,7 +143,7 @@ function saveChar() {
   chError.value = err ?? ''
   if (!err) {
     dirty.value = true
-    ui.notify('已儲存角色（新開局時生效）')
+    ui.notify('已儲存角色（新遊戲、還沒登場時都用新的）')
   }
 }
 function resetChar(id: string) {
@@ -149,6 +153,31 @@ function resetChar(id: string) {
   if (c) editChar(c)
   else ch.value = null
 }
+
+function showDisabled(id: string) {
+  offId.value = id
+  ch.value = null
+}
+function disableChar(id: string) {
+  world.disableCharacter(id)
+  dirty.value = true
+  showDisabled(id)
+}
+function enableChar(id: string) {
+  world.enableCharacter(id)
+  dirty.value = true
+  const c = merged.value.characters[id]
+  if (c) editChar(c)
+}
+
+// 有問題的資料（引擎檢查）：句子裡被停用的人換成名字，其他 id 照原樣
+const problems = computed(() =>
+  world.problems.map(({ module, problem }) => {
+    let text = problem
+    for (const c of world.disabledCharacters) text = text.replace(new RegExp(`(?<![A-Za-z0-9_])${c.id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9_])`, 'g'), () => c.name)
+    return { module, text }
+  }),
+)
 
 const locations = computed(() => Object.values(merged.value.locations))
 const locName = (id?: string) => (id ? merged.value.locations[id]?.name ?? id : '')
@@ -183,11 +212,18 @@ onBeforeUnmount(() => {
       <div class="item row">
         <div class="grow">
           <strong>玩家修改</strong>
-          <div class="muted small">{{ world.overrides.lore.length }} 條條目 · {{ world.overrides.characters.length }} 個角色</div>
+          <div class="muted small">{{ world.overrides.lore.length }} 條條目 · {{ world.overrides.characters.length }} 個角色<template v-if="world.overrides.removeCharacters?.length"> · 停用 {{ world.overrides.removeCharacters.length }} 人</template></div>
         </div>
         <button class="ghost small" @click="doExport(world.OVERRIDES_ID, '玩家修改')"><GameIcon name="download" :size="14" />匯出</button>
         <button class="ghost small danger" @click="resetOverrides"><GameIcon name="undo" :size="14" />清除</button>
       </div>
+      <details v-if="problems.length" class="item problems small" data-testid="world-problems">
+        <summary><GameIcon name="warning" :size="14" />資料有 {{ problems.length }} 個地方要看一下</summary>
+        <p class="muted">遊戲會略過這些地方，不會壞。</p>
+        <ul>
+          <li v-for="(p, i) in problems" :key="i">{{ p.module }}：{{ p.text }}</li>
+        </ul>
+      </details>
       <div class="row">
         <button @click="doImport"><GameIcon name="upload" :size="15" />匯入世界書或世界包</button>
         <Hint text="可以匯入 SillyTavern 的世界書（JSON，有 entries 欄位；簡體會轉成繁體，地名「上海」換成「滬海」），或本遊戲匯出的世界包。" />
@@ -239,6 +275,10 @@ onBeforeUnmount(() => {
             <span v-if="world.isOverridden('characters', c.id)" class="chip small">改</span>
             <span class="muted small">{{ c.age }}</span>
           </li>
+          <li v-for="c in world.disabledCharacters" :key="c.id" class="off" :class="{ active: offId === c.id }" data-testid="char-disabled" @click="showDisabled(c.id)">
+            <span class="grow">{{ c.name }}</span>
+            <span class="chip small">已停用</span>
+          </li>
         </ul>
       </div>
       <div v-if="ch" class="editor grid">
@@ -250,13 +290,23 @@ onBeforeUnmount(() => {
         <label class="lab">標籤（身分、職業…）<input v-model="chTags" /></label>
         <label class="lab">別名（正文裡的其他稱呼，頓號或逗號分開）<input v-model="chAliases" data-testid="char-aliases" /></label>
         <label class="lab">描述（外貌、個性、背景）<textarea v-model="ch.description" rows="10" /></label>
-        <p class="muted small">角色資料在新開局時帶入；進行中的遊戲裡，角色的變化由敘事記錄。</p>
+        <p class="muted small">停用與修改只影響還沒登場的角色。已經在遊戲裡登場的，在遊戲的人物框裡改或移除。</p>
         <div class="row">
           <span v-if="chError" class="warn-text small">{{ chError }}</span>
           <span class="grow" />
-          <button v-if="world.isOverridden('characters', ch.id)" class="ghost" @click="resetChar(ch.id)"><GameIcon name="undo" :size="14" />還原</button>
+          <button v-if="world.isOwnCharacter(ch.id)" class="ghost danger" @click="resetChar(ch.id)"><GameIcon name="trash" :size="14" />刪除</button>
+          <template v-else-if="merged.characters[ch.id]">
+            <button class="ghost" title="新的遊戲不會有這個人；資料留著，隨時可以恢復" @click="disableChar(ch.id)"><GameIcon name="eyeOff" :size="14" />停用</button>
+            <button v-if="world.isOverridden('characters', ch.id)" class="ghost" @click="resetChar(ch.id)"><GameIcon name="undo" :size="14" />還原</button>
+          </template>
           <button class="primary" @click="saveChar"><GameIcon name="check" :size="14" />儲存</button>
         </div>
+      </div>
+      <div v-else-if="off" class="editor grid" data-testid="char-off">
+        <strong>{{ off.name }}</strong>
+        <p class="desc">{{ off.description || '（還沒有描述）' }}</p>
+        <p class="muted small">已停用：新的遊戲不會有這個人，資料留著。</p>
+        <div class="row"><button class="primary" @click="enableChar(off.id)"><GameIcon name="undo" :size="14" />恢復</button></div>
       </div>
       <p v-else class="muted">選一個角色，或新增角色。</p>
     </section>
@@ -286,5 +336,9 @@ onBeforeUnmount(() => {
 .list li.off { opacity: 0.5; }
 .editor textarea { width: 100%; resize: vertical; }
 .num { width: 80px; }
+.editor { align-content: start; }
+.desc { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.problems summary { cursor: pointer; color: var(--warn); display: flex; align-items: center; gap: 6px; }
+.problems ul { margin: 4px 0 0; padding-left: 1.2em; overflow-wrap: anywhere; }
 @media (max-width: 720px) { .split { grid-template-columns: 1fr; } }
 </style>
