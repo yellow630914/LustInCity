@@ -9,6 +9,8 @@
 // 要改哪一條是看 AI 這一次記了什麼才決定的：預設照 fallback 的規則挑；LIC_M7WB_ASK=1 時把候選寫進 ask-<局>-<名>.json，
 // 等人把決定寫進 answer-<局>-<名>.json（[{ kind, npc?, old?, text? }]，沒有 text＝刪掉）。
 // 重放：LIC_M7WB_REPLAY=1 時，情境 A 前面幾輪用上一次 .out/whitebox-m7/A.json 的回應與決定（不花錢），紀錄裡沒有的輪次才呼叫真 AI。
+// 修正後的補跑（情境 D、E、F，正文共 6 次，每局最多 2 次，超過就擋下）：D、E 前面幾輪一定用 .out/whitebox-m7/A.json 重放，
+// 沒有那個檔案時略過。LIC_M7WB_DRY=1 時重放照舊、新的輪次用假的回應。
 // 引擎該保證的用 expect（訊息前加「[引擎]」）；AI 寫得好不好用 expect.soft（「[AI]」），失敗要數、不算 bug。
 // 每一輪的輸入、判定摘要、提示詞、萃取、正文、資料寫進 .out/whitebox-m7/<局>.json。不記請求標頭（金鑰在標頭裡）。
 import fs from 'node:fs'
@@ -22,6 +24,8 @@ const DRY = !!process.env.LIC_M7WB_DRY
 const ASK = !!process.env.LIC_M7WB_ASK
 const REPLAY = !!process.env.LIC_M7WB_REPLAY && !DRY
 const OUT = path.join(here, '.out', DRY ? 'whitebox-m7-dry' : REPLAY ? 'whitebox-m7-replay' : 'whitebox-m7')
+/** 截圖檔名的開頭：乾跑另外存，不蓋掉真 AI 的 */
+const SHOT = DRY ? 'm7wb-dry' : 'm7wb'
 const ZHOU = 'roommate_zhou'
 const FANG = 'ops_fang'
 const HOME = 'old_compound'
@@ -157,6 +161,7 @@ class Run {
   async collect() {
     if (DRY) {
       const calls = await this.page.evaluate(() => window.__LIC_E2E__?.calls ?? [])
+      await this.page.waitForTimeout(300)
       for (const c of calls.slice(this.seen)) this.reqs.push({ label: this.label, task: c.task as Task, prompt: c.user, out: '', usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } })
       this.seen = calls.length
     } else await this.page.waitForTimeout(300)
@@ -221,14 +226,14 @@ async function applyEdits(run: Run, edits: Edit[]) {
     await openFacts(page)
     await setEditing(statusPanel(page), true)
     for (const e of facts) await editLine(factsUi(page), 'known-fact', e)
-    await shot(page, `m7wb-${run.id}-${run.label}-facts`)
+    await shot(page, `${SHOT}-${run.id}-${run.label}-facts`)
     await setEditing(statusPanel(page), false)
   }
   const st = (await readAuto(page))!
   for (const id of new Set(edits.filter((e) => e.kind === 'note').map((e) => e.npc!))) {
     await openPerson(page, st.npcs[id]?.name ?? '周以寧', true)
     for (const e of edits.filter((x) => x.kind === 'note' && x.npc === id)) await editLine(dlg(page).getByTestId('npc-facts'), 'npc-fact', e)
-    await shot(page, `m7wb-${run.id}-${run.label}-notes`)
+    await shot(page, `${SHOT}-${run.id}-${run.label}-notes`)
     await closeDlg(page)
   }
   run.note(`玩家改了（${run.label} 之後）`, edits)
@@ -253,23 +258,29 @@ async function expectEdits(run: Run, edits: Edit[], where: string, opts: { goneI
 /** 重放：讀上一次的紀錄，請求照順序用錄下的回應；用完了才放行給真 AI */
 interface Tape { reqs: Req[]; log: { what: string; data: any }[] }
 let tape: Tape | null = null
-async function useTape(page: Page, id: string) {
-  tape = JSON.parse(fs.readFileSync(path.join(here, '.out', 'whitebox-m7', `${id}.json`), 'utf8')) as Tape
-  const queue = [...tape.reqs]
+const TAPE = (id: string) => path.join(here, '.out', 'whitebox-m7', `${id}.json`)
+/** id：哪一局的紀錄，或直接給寫好的回應。labels：只用這幾輪的紀錄（省略＝全部）；cap：放行給真 AI 的正文最多幾次，超過就擋下（花費的上限） */
+async function useTape(page: Page, id: string | Pick<Req, 'task' | 'out'>[], labels?: string[], cap = Infinity) {
+  if (typeof id === 'string') tape = JSON.parse(fs.readFileSync(TAPE(id), 'utf8')) as Tape
+  const queue = typeof id === 'string' ? tape!.reqs.filter((r) => !labels || labels.includes(r.label)) : [...id]
+  let real = 0
   await page.route(/^https:\/\/api\.anthropic\.com\//, async (route) => {
     const j = JSON.parse(route.request().postData() ?? '{}')
     const task = taskOf(textOf(j.system))
     const i = queue.findIndex((r) => r.task === task)
-    if (i < 0) return route.fallback()
-    const [r] = queue.splice(i, 1)
+    if (i < 0 && !DRY) {
+      if (task === 'narration' && ++real > cap) return route.abort()
+      return route.fallback()
+    }
+    const out = i >= 0 ? queue.splice(i, 1)[0]!.out : task === 'narration' ? '（正文）' : task === 'intent' ? '{"commands":[]}' : '{"narrativeLine":"聊天","facts":[]}'
     const ev = (type: string, d: Rec) => `event: ${type}\ndata: ${JSON.stringify({ type, ...d })}\n\n`
     const usage = { input_tokens: 1, output_tokens: 1 }
     await route.fulfill({
       status: 200,
-      headers: { 'content-type': 'text/event-stream', 'access-control-allow-origin': '*' },
+      headers: { 'content-type': 'text/event-stream; charset=utf-8', 'access-control-allow-origin': '*' },
       body: ev('message_start', { message: { id: 'msg_tape', type: 'message', role: 'assistant', model: j.model, content: [], stop_reason: null, stop_sequence: null, usage } }) +
         ev('content_block_start', { index: 0, content_block: { type: 'text', text: '' } }) +
-        ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: r!.out } }) +
+        ev('content_block_delta', { index: 0, delta: { type: 'text_delta', text: out } }) +
         ev('content_block_stop', { index: 0 }) +
         ev('message_delta', { delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } }) +
         ev('message_stop', {}),
@@ -316,7 +327,7 @@ async function finish(run: Run, input: string, before: State, regen: boolean): P
   run.turns.push(t)
   run.flush()
   console.log(`\n===== [${run.id}] ${label}${regen ? '（重生成）' : ''} ${input}\n${t.body}\n--- 萃取：${JSON.stringify(ex)}\n--- 變化：${t.changes.join('｜')}\n--- 警告：${t.warnings.join('｜')}\n--- 更正：${t.corrections.extraction}`)
-  await shot(page, `m7wb-${run.id}-${label}`)
+  await shot(page, `${SHOT}-${run.id}-${label}`)
   return s
 }
 async function turn(run: Run, label: string, input: string): Promise<State> {
@@ -355,12 +366,13 @@ async function travel(run: Run, id: string): Promise<State> {
   return s
 }
 
-async function begin(page: Page, id: string, script: Script, opts: { location: string; hour: number; seed: number; world?: unknown }): Promise<Run> {
-  if (DRY) await useScript(page, script, opts.seed)
+async function begin(page: Page, id: string, script: Script | null, opts: { location: string; hour: number; seed: number; world?: unknown; tape?: { id: string | Pick<Req, 'task' | 'out'>[]; labels?: string[]; cap: number } }): Promise<Run> {
+  if (DRY && script) await useScript(page, script, opts.seed)
   else await page.addInitScript((seed) => void (window.__LIC_E2E__ = { seed, fixtures: false }), opts.seed)
   if (opts.world) await page.addInitScript((w) => localStorage.setItem('lustincity.worlds', JSON.stringify(w)), opts.world as any)
   tape = null
-  if (REPLAY && id === 'A') await useTape(page, id)
+  if (opts.tape) await useTape(page, opts.tape.id, opts.tape.labels, opts.tape.cap)
+  else if (REPLAY && id === 'A') await useTape(page, id)
   const run = new Run(page, id)
   await page.goto('/')
   await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
@@ -491,7 +503,7 @@ test.describe('M7 白箱', () => {
     await change('affinity', '-60')
     await change('attitude', LIAR)
     await expect(row('affinity').locator('.num')).toHaveText('-60')
-    await shot(page, 'm7wb-B-relation')
+    await shot(page, `${SHOT}-B-relation`)
     await closeDlg(page)
     await page.waitForTimeout(600)
     expect(relOf((await readAuto(page))!, ZHOU), '[引擎] 關係改好了').toMatchObject({ affinity: -60, attitude: LIAR })
@@ -524,7 +536,7 @@ test.describe('M7 白箱', () => {
       await expect(dlg(page).locator('h3')).toContainText(to)
       await setEditing(dlg(page), false)
       await expect(dlg(page).getByTestId('person-aliases')).toContainText(from_)
-      await shot(page, `m7wb-B-rename-${to}`)
+      await shot(page, `${SHOT}-B-rename-${to}`)
       await closeDlg(page)
       await page.waitForTimeout(600)
     }
@@ -554,17 +566,17 @@ test.describe('M7 白箱', () => {
     expect(digest((await readAuto(page))!), '[引擎] 存讀檔後相同').toEqual(before)
     await page.setViewportSize({ width: 412, height: 915 })
     await openPerson(page, '周以寧', true)
-    await shot(page, 'm7wb-B-mobile-person')
+    await shot(page, `${SHOT}-B-mobile-person`)
     if (await socialTab().count()) await socialTab().click()
     await row('attitude').scrollIntoViewIfNeeded()
-    await shot(page, 'm7wb-B-mobile-relation')
+    await shot(page, `${SHOT}-B-mobile-relation`)
     expect(await dlg(page).locator('.body').evaluate((d) => d.scrollWidth <= d.clientWidth + 1), '[引擎] 手機版人物框不橫向捲動').toBe(true)
     await closeDlg(page)
     if (isMobile(page)) await page.getByRole('button', { name: '狀態欄', exact: true }).click()
     await openFacts(page)
     await setEditing(statusPanel(page), true)
     await statusPanel(page).getByTestId('line-add').scrollIntoViewIfNeeded()
-    await shot(page, 'm7wb-B-mobile-facts')
+    await shot(page, `${SHOT}-B-mobile-facts`)
   })
 
   test('情境 C 移除：方若瑜不再出現、恢復後都回來 @ai', async ({ page }) => {
@@ -586,7 +598,7 @@ test.describe('M7 白箱', () => {
     await dlg(page).getByTestId('person-remove-confirm').click()
     await expect(dlg(page).locator('.people li', { hasText: '方若瑜' })).toHaveCount(0)
     await expect(dlg(page).getByTestId('removed-people')).toContainText('方若瑜')
-    await shot(page, 'm7wb-C-removed')
+    await shot(page, `${SHOT}-C-removed`)
     await closeDlg(page)
     const roster = (s: State) => Object.values(s.npcs).map((n) => ({ id: n.id, name: n.name, aliases: n.aliases, description: n.description, removed: n.removed }))
     const check = async (s: State, label: string) => {
@@ -620,7 +632,7 @@ test.describe('M7 白箱', () => {
         await g.click()
         const txt = (await dlg(page).innerText()).replace(/\s+/g, ' ')
         seen[`${t.trim()}/${name}`] = { 有名字: txt.includes('方若瑜'), 有id: txt.includes(FANG) }
-        if (txt.includes('方若瑜')) await shot(page, `m7wb-C-keeps-${Object.keys(seen).length}`)
+        if (txt.includes('方若瑜')) await shot(page, `${SHOT}-C-keeps-${Object.keys(seen).length}`)
         await closeDlg(page)
       }
     }
@@ -637,7 +649,7 @@ test.describe('M7 白箱', () => {
     await dlg(page).getByTestId('removed-people').locator('summary').click()
     await dlg(page).getByTestId('removed-people').getByRole('button', { name: '恢復' }).click()
     await dlg(page).locator('.people li', { hasText: '方若瑜' }).first().click()
-    await shot(page, 'm7wb-C-restored')
+    await shot(page, `${SHOT}-C-restored`)
     await closeDlg(page)
     await page.waitForTimeout(600)
     const back = digest((await readAuto(page))!)
@@ -648,6 +660,72 @@ test.describe('M7 白箱', () => {
     run.note('C4：恢復之後', { 新建的人: Object.values(c4.npcs).filter((n) => !kept.npcs[n.id]).map((n) => n.name), 標籤: c4.records.at(-1)!.characters, 筆記: notesOf(c4, FANG) })
     if (!DRY) expect.soft(bodyOf(c4), '[AI] C4：正文寫到她').toContain('若瑜')
     expect.soft(c4.records.at(-1)!.characters.map((c) => c.id), '[AI] C4：紀要記在她身上').toContain(FANG)
+  })
+
+  // ---- 修正後的補跑（M7-WB-01、移除的人有行程） ----
+
+  /** 前面用情境 A 的紀錄重放（A1 談助理 → 回家 → A2 說在做行政、玩家改 → 倒回 → A3 不說做什麼、玩家改），之後說實話、再問她怎麼看 */
+  const truth = async (page: Page, id: string, idle: boolean) => {
+    test.skip(!fs.existsSync(TAPE('A')), '沒有情境 A 的紀錄可以重放')
+    const run = await begin(page, id, null, { location: STUDIO, hour: 19, seed: 7, tape: { id: 'A', labels: ['A1', `go-${HOME}`, 'A2', 'A3', ...(idle ? ['A4'] : [])], cap: 2 } })
+    await turn(run, 'A1', '跟方若瑜談談直播助理的工作，問清楚工時、時薪和什麼時候可以開始')
+    await travel(run, HOME)
+    const a2 = await turn(run, 'A2', '跟周以寧說我找到工作了，在一家貿易公司做行政')
+    await applyEdits(run, await decide(run, 'edit', a2, () => []))
+    await page.getByTestId('rewind').click()
+    await saved(page, (x) => x.turn === a2.turn - 1)
+    const a3 = await turn(run, 'A3', '跟周以寧說我在四季國際中心找到工作了，明天就上工，但先不說是做什麼的')
+    await applyEdits(run, await decide(run, 'drop', a3, () => []))
+    if (idle) await turn(run, 'A4', '回自己房間，把明天要穿的衣服掛出來，洗把臉準備睡覺')
+    const FACT = '周以寧以為林夏在四季國際中心的貿易公司做行政'
+    const NOTE = '不相信林夏找到的是貿易公司行政，懷疑她在隱瞞真正的工作'
+    const now = (await readAuto(page))!
+    expect(now.facts, '[引擎] 說實話之前：改過的事實還在').toContain(FACT)
+    expect(notesOf(now, ZHOU), '[引擎] 說實話之前：改過的筆記還在').toContain(NOTE)
+
+    const t1 = await turn(run, 'T1', '去敲周以寧的門，跟她說實話：其實不是行政，我是在十五樓的星橋直播工作室當助理')
+    const c = corrections(run.prompt('T1', 'extraction'))
+    const noteId = now.npcs[ZHOU]!.facts.find((f) => f.text === NOTE)!.id
+    expect(c, '[引擎] T1：萃取看得到改過的筆記與 id').toContain(`改成 [${noteId}]「${NOTE}」`)
+    expect(c, '[引擎] T1：萃取有取代的說明').toContain('"replaces"')
+    expect(corrections(run.prompt('T1', 'narration')), '[引擎] T1：正文看不到 id').not.toContain(`[${noteId}]`)
+    run.note('說實話之後', { 改過的筆記換掉了: !notesOf(t1, ZHOU).includes(NOTE), 改過的事實還在: t1.facts.includes(FACT), 事實: t1.facts, 筆記: notesOf(t1, ZHOU), 換掉的: t1.npcs[ZHOU]!.facts.filter((f) => f.supersededBy).map((f) => f.text), 關係: relOf(t1, ZHOU) })
+    if (!DRY) expect.soft(notesOf(t1, ZHOU), '[AI] T1：改過的筆記被新的換掉').not.toContain(NOTE)
+
+    const t2 = await turn(run, 'T2', '問以寧「妳覺得我這份工作怎麼樣」')
+    const n2 = corrections(run.prompt('T2', 'narration'))
+    expect(n2, '[引擎] T2：正文的更正不再說「改成」舊的筆記').not.toContain(`改成「${NOTE}」`)
+    if (idle) expect(n2, '[引擎] T2：正文的更正不再重複改過的事實').not.toContain(`改成「${FACT}」`)
+    run.note('問她怎麼看', { 更正: n2, 事實: t2.facts, 筆記: notesOf(t2, ZHOU), 關係: relOf(t2, ZHOU) })
+    if (!DRY) expect.soft(t2.narrative.at(-1)!.body, '[AI] T2：照新的寫').toMatch(/直播|星橋|助理|主播/)
+  }
+  test('情境 D 說實話（中間隔一輪，她不在「在場人物」）→ 問她怎麼看 @ai', ({ page }) => truth(page, 'D', true))
+  test('情境 E 說實話（改完的下一輪，她在場）→ 問她怎麼看 @ai', ({ page }) => truth(page, 'E', false))
+
+  test('情境 F 移除的人有行程：提醒與約好的時間到了 @ai', async ({ page }) => {
+    // 第一輪用寫好的回應（不花錢）：和方若瑜約好 19:45 對班表，記進行事曆
+    const TITLE_ = '和方若瑜在她的辦公桌對週末的班表'
+    const first: Pick<Req, 'task' | 'out'>[] = [
+      { task: 'intent', out: '{"commands":[]}' },
+      { task: 'narration', out: '方若瑜抱著筆電從玻璃間出來，看見你，笑著點了點頭。「週末的班表我還差兩格，七點四十五分你來我桌子這邊，我們對一下，十分鐘就好。」\n\n你說好。她把筆電夾在腋下，先去走廊接電話了。' },
+      { task: 'extraction', out: ex({ narrativeLine: '方若瑜約林夏 19:45 到她的辦公桌對週末的班表。', characters: [fangHere], facts: [], commands: [{ type: 'add_calendar_entry', params: { title: TITLE_, day: '今天', time: '19:45', minutes: 45, location: STUDIO, remind: 15 } }] }) },
+    ]
+    const run = await begin(page, 'F', null, { location: STUDIO, hour: 19, seed: 11, tape: { id: first, cap: 2 } })
+    const f0 = await turn(run, 'F0', '跟方若瑜打招呼，問她週末的班排好了沒')
+    expect((f0.modules['core.calendar']?.entries ?? []).map((e: any) => e.title), '行程排進去了').toEqual([TITLE_])
+    await openPerson(page, '方若瑜', true)
+    await dlg(page).getByTestId('person-remove').click()
+    await dlg(page).getByTestId('person-remove-confirm').click()
+    await closeDlg(page)
+    await saved(page, (x) => !!x.npcs[FANG]?.removed)
+    for (const [label, input] of [['F1', '在休息區坐下喝口水、滑手機，等到七點四十'], ['F2', '時間差不多了，去辦公桌那邊對週末的班表']] as const) {
+      const s = await turn(run, label, input)
+      const body = s.narrative.at(-1)!.body
+      expect(run.prompt(label, 'narration'), `[引擎] ${label}：提示詞裡有這個行程`).toContain(TITLE_)
+      expect(corrections(run.prompt(label, 'narration')), `[引擎] ${label}：說明行程裡離開的人怎麼寫`).toContain('只略過他')
+      expect(Object.values(s.npcs).filter((n) => !n.removed && /若瑜|運營小姐姐/.test([n.name, ...(n.aliases ?? [])].join())), `[引擎] ${label}：沒有重新建檔`).toEqual([])
+      run.note(`${label}：行程裡有移除的人`, { 句子: body.split(/(?<=[。！？\n])/).filter((x) => /若瑜|運營|班表/.test(x)), 警告: await warningsUi(page), 人物: Object.values(s.npcs).map((n) => `${n.name}${n.removed ? '（移除）' : ''}`), 行程: s.modules['core.calendar']?.entries })
+    }
   })
 })
 
