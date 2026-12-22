@@ -1,6 +1,6 @@
 # M7-support
 
-> 草稿（2026-12-22）。看 `dev/work/M7-overview.md` 的 D9；選「照舊」時這張單整張不做。
+> 草稿（2026-12-22）。使用者已決定照做（`dev/work/M7-overview.md` §8 的 D9 選 A）。
 
 - 交給：lic-feature
 - 目標：籌碼（`leverage`）的數字拿掉，只留理由的文字：「你欠周以寧 ¥500」。

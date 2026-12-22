@@ -1,20 +1,21 @@
 # M7-social
 
-> 草稿（2026-12-22）。`dev/work/M7-overview.md` §8 決定之後才開工。兩段提示詞的字句以「試寫」（`M7-whitebox` 第一段）的結果為準。
+> 草稿（2026-12-22 依使用者的決定改寫：不做傳聞的提示、手動修改不退回）。提示詞試寫（`M7-whitebox` A 段）的結果給使用者看過、決定要建這個模組之後才開工；兩段提示詞的字句以那時的決定為準。
 
 - 交給：lic-feature
-- 目標：新的題材模組 `social`：主角的秘密（誰知道、知道多少）、圈子的風評、送給正文與萃取的提示詞、兩個檢視面板與手動修正、低機率的傳聞鉤子。
-- 設計書出處：12 章 §2–§5；02 章 §3.3；`dev/adr/0047-M7社會網絡的模組設計取捨.md`、`dev/adr/0046-…md` §1；`dev/work/M7-overview.md` §3
+- 目標：新的題材模組 `social`：主角的秘密（誰知道、知道多少）、圈子的風評、送給正文與萃取的提示詞、兩個檢視面板與手動修改。
+- 設計書出處：12 章 §2–§5；02 章 §3.3；`dev/adr/0047-M7社會網絡的模組設計取捨.md`、`dev/adr/0046-…md` §1、§2；`dev/work/M7-overview.md` §3
 - 層：題材模組（`engine/src/modules/common/social/`）
-- 前置：`M7-core`（`instant`）。
+- 前置：`M7-core`（`instant`、手動修改不退回）。
 - 可以改的路徑：
-  - `engine/src/modules/common/social/`（新資料夾）：`index.ts`、`types.ts`、`data.ts`、`commands.ts`、`events.ts`、`present.ts`、`ticks.ts`
+  - `engine/src/modules/common/social/`（新資料夾）：`index.ts`、`types.ts`、`data.ts`、`commands.ts`、`events.ts`、`present.ts`
   - `engine/tests/M7-social.test.ts`（從 pending 移過來）
-- 可以用的介面：`ctx.entities`（找人物）、查詢 `core.people.label`、`npc_removed` 事件、`CommandHandler.instant`、`PanelDef`、`ExtractionHint`、`TickHandler`。照 `engine/src/modules/common/phone/` 的檔案切法與寫法。
+- 可以用的介面：`ctx.entities`（找人物）、查詢 `core.people.label`、`npc_removed` 事件、`CommandHandler.instant`、`PanelDef`、`ExtractionHint`。照 `engine/src/modules/common/phone/` 的檔案切法與寫法。
 - 不可以做的事：
   - 不 import 別的模組；不寫世界觀名詞（四季國際、滬海、直播工作室、周以寧……，`tests/layers.test.ts`）。
   - 不登錄進 `modules/common/index.ts` 與世界的模組清單（`M7-wiring`）。
   - 不用 `MemoryHook.filter`；不刪改別的提示詞素材。
+  - 不做 tick、不擲骰、不寫劇情鉤子：消息只靠正文寫、萃取記（使用者 2026-12-22）。
   - 不做曝光數值、傳播公式、嚴重度、證據物件、身分物件、人物之間的人脈圖、NPC 自己的秘密。
   - 不改別的模組的狀態：不扣好感、不加壓力（那些由正文與萃取用既有的指令記）。
   - 不加「公開秘密」「坦白」之類替主角決定的指令。
@@ -44,8 +45,6 @@ export const PROMPT_PEOPLE = 6    // 每一條、每一檔最多列幾個人，�
 export interface SocialData {
   /** 這個世界常見的圈子（名字）：給萃取用同一個寫法，也是面板上可以改寫風評的列 */
   circles?: string[]
-  /** 傳聞鉤子：每天的機率（0–1；省略或 0 就是關掉） */
-  rumorPerDay?: number
 }
 // world.start.modules.social
 export interface SocialStart {
@@ -54,10 +53,11 @@ export interface SocialStart {
 }
 ```
 
-- 秘密的 id：`s1`、`s2`……，取現有最大號加一（撤銷與結束之後也不和現有的重複就好）。
-- `checkData`：格式錯的回報一句（圈子不是字串、機率不在 0–1、開局的人物不存在、`level` 不是三檔）；執行時對錯的資料容忍（略過）。
+- 秘密的 id：`s`＋建立它的事件的序號（例：`s418`），整個存檔不重複。不用 `s1`、`s2` 遞增：重生成之後另一個版本的 `s2` 可能是別件事，玩家的修改會改錯條。開局資料的用 `s0_1`、`s0_2`……。
+- `checkData`：格式錯的回報一句（圈子不是字串、開局的人物不存在、`level` 不是三檔）；執行時對錯的資料容忍（略過）。
 - 舊存檔：沒有這個模組的狀態時由 `initState` 補開局的資料（既有的行為，不用寫程式）。內建開局沒有秘密，所以舊存檔讀進來是空的。
 - 主角（`pc`）不能是 `known` 的鍵。
+- 顯示與提示詞只列存在的人物（查詢 `core.people.label` 有值）：玩家改過的秘密帶到另一個版本時，裡面可能有那個版本裡沒登場過的人；資料留著，切回來還在。
 
 ## 2. 指令
 
@@ -65,13 +65,13 @@ export interface SocialStart {
 
 | 指令 | 參數 | 做什麼 |
 |---|---|---|
-| `note_secret`（秘密） | `secret`: 既有的寫 id（例：s1），新的寫一句話；`text`: 改寫這一條（情況變了才寫）；`person`: 誰，人物 id 或名字；`level`: 知道、聽說、起疑、不知道；`note`: 一句話，他怎麼知道的、聽到的版本、主角跟他的說法、手上有什麼證據 | 見下 |
+| `note_secret`（秘密） | `secret`: 既有的寫 id（例：s418），新的寫一句話；`text`: 改寫這一條（情況變了才寫）；`person`: 誰，人物 id 或名字；`level`: 知道、聽說、起疑、不知道；`note`: 一句話，他怎麼知道的、聽到的版本、主角跟他的說法、手上有什麼證據 | 見下 |
 | `end_secret`（不再是秘密） | `secret`: id | 移除這一條 |
 | `set_repute`（風評） | `circle`: 圈子的名字；`note`: 那裡怎麼說主角，一句話；空白＝沒有人在談了 | 設定或移除 |
 
 `note_secret` 的判定：
 
-1. `secret` 是現有的 id（去空白、大小寫不分），或和現有某一條的文字完全相同 → 那一條；其他 → 新的一條（看起來像 id 但不存在的，`s99`，拒絕：「沒有這一條秘密」）。
+1. `secret` 是現有的 id（去空白、大小寫不分），或和現有某一條的文字完全相同 → 那一條；其他 → 新的一條（看起來像 id（`s` 加數字）但不存在的，拒絕：「沒有這一條秘密」）。
 2. 有 `text` → 改寫；和原本相同就略過。
 3. 有 `person` → 記他知道多少。`level` 認「知道」「聽說」「起疑」「懷疑」「不知道」與三個英文值；沒寫當「知道」；認不得就拒絕。人物用 `ctx.entities.find('npc', …)`；找不到拒絕（「沒有這個人」）；是主角拒絕。
    - `unaware` 而且沒有 `note` → 等於把這個人從這一條拿掉（預設就是不知道）。
@@ -85,25 +85,28 @@ export interface SocialStart {
 
 | 事件 | payload | 摘要（本輪狀態變化） | 撤銷 |
 |---|---|---|---|
-| `secret_noted` | `{ id, text, previous? }` | 「秘密：〈text〉」／改寫時「秘密改成：〈text〉」 | 新的 → 移除；改寫 → 改回 |
-| `secret_known` | `{ id, npc, level, note?, previous? }`（`previous` 是原本的 `Known`，沒有就不寫） | 「〈人名〉知道了：〈text〉」「〈人名〉聽說或起疑：〈text〉」「〈人名〉不知道：〈text〉」＋（〈note〉） | 改回 `previous` |
+| `secret_noted` | `{ id, text, whole, previous? }`（`whole` 是改完的整條，見 §4） | 「秘密：〈text〉」／改寫時「秘密改成：〈text〉」 | 新的 → 移除；改寫 → 改回 |
+| `secret_known` | `{ id, npc, level, note?, whole, previous? }`（`previous` 是原本的 `Known`，沒有就不寫） | 「〈人名〉知道了：〈text〉」「〈人名〉聽說或起疑：〈text〉」「〈人名〉不知道：〈text〉」＋（〈note〉） | 改回 `previous` |
 | `secret_ended` | `{ secret, index }`（整條，撤銷時放回原位） | 「不再是秘密：〈text〉」 | 放回 |
 | `repute_set` | `{ circle, note, previous? }` | 「〈circle〉怎麼說你：〈note〉」；移除時「〈circle〉沒有人在談你了」 | 改回 |
 | `social_person_cleared` | `{ npc }` | 不顯示、不能撤銷 | — |
-| `rumor_stirred` | `{ secret }` 或 `{ circle }` | 隱藏（只給除錯看鉤子從哪來） | — |
 
 - `secret_known` 的 `importance` 是 4（02 §2.2.1：身分曝光至少 4）。
 - `canUndo`：那一條還在，而且現在的值就是這個事件寫下的（後來玩家手動改過就不能撤銷）。
 - 訂閱 `npc_removed`（撤銷新人物）→ `social_person_cleared`，照 `relations` 的寫法。
 
-## 4. 傳聞鉤子（`ticks.ts`）
+## 4. 手動修改套到別的版本時（ADR 0046 §2）
 
-- `interval: 'day'`。`rumorPerDay` 是 0 或沒寫 → 什麼都不做。
-- 候選：有任何人 `knows` 或 `partial` 的秘密，加上有內容的風評。沒有候選 → 什麼都不做。
-- 過了 n 天擲一次：機率 `1 − (1 − p)^n`。中了從候選挑一個，發 `rumor_stirred`，寫一句到 `out.hooks`：
-  - 秘密：「可能有人在傳「〈text〉」這件事（知道的人：〈名字〉）。這一輪可以寫有人提起、試探，或主角察覺氣氛不對；接不上就不寫。」
-  - 風評：「〈circle〉可能又有人談起主角：〈note〉。這一輪可以寫主角聽到或感覺到；接不上就不寫。」
-- 不改秘密與風評。誰因此知道了，由正文寫、萃取記。
+玩家改過的在每個版本裡都要在，所以 reducer 會遇到「那一條不在這裡」的情況。先找那一條：id 相同的；沒有時，文字完全相同的也算同一條，並改用事件的 id（之後的修改才對得到）。刪除用 `secret.text` 比對。
+
+| 事件 | 那一條在 | 那一條不在 |
+|---|---|---|
+| `secret_noted` | 只改文字，`known` 不動 | 用 `whole` 補上 |
+| `secret_known` | 只改這個人，其他人不動 | 同上 |
+| `secret_ended` | 移除 | 什麼都不做 |
+| `repute_set` | 換成新的一句（空白＝移除） | 同左 |
+
+`previous` 只給撤銷用，套用時不讀。萃取發的事件格式相同（不會套到別的版本，用不到 `whole`，照寫就好）。
 
 ## 5. 提示詞（`present.ts`）
 
@@ -138,7 +141,7 @@ export interface SocialStart {
 ### 5.3 給萃取：`social.state.extraction`（`placement: 'state'`，`tasks: ['extraction']`，標題「已經記下的秘密與風評」）
 
 ```
-- [s1] 林夏在星橋直播工作室當直播助理。知道：方若瑜（面試她的人）；不知道：周以寧（林夏跟她說在公司做行政）
+- [s418] 林夏在星橋直播工作室當直播助理。知道：方若瑜（面試她的人）；不知道：周以寧（林夏跟她說在公司做行政）
 - 四季國際中心的風評：都在猜 15 樓新來的女孩做什麼工作
 已經列出的不要再記；程度或說法變了才用同一個 id 記。
 常用的圈子：四季國際中心、15 樓的直播圈
@@ -184,13 +187,15 @@ set_repute 只在正文寫到一群人在談主角時用，一個人的看法不
 
 ## 驗收測試要驗的（決定之後寫）
 
-- 建立、改寫、記誰知道、結束、風評；同一句話不會建兩條；`s99` 被拒絕；不存在的人、主角被拒絕；`unaware` 沒有說明＝拿掉。
+- 建立、改寫、記誰知道、結束、風評；同一句話不會建兩條；不存在的 id 被拒絕；不存在的人、主角被拒絕；`unaware` 沒有說明＝拿掉。
 - 撤銷每一種；玩家手動改過之後，萃取那一筆不能撤銷；撤銷新人物時他的紀錄清掉。
 - 正文的提示詞：有秘密時有清單、寫著誰知道；空的時候沒有標題；通則一直在、在前段；意圖解析看不到兩段。
 - 萃取的提示詞：帶 id 的清單、「不要再記」、圈子；兩段列的是同一批秘密（超過 12 條時）。
 - 拆成多個請求的萃取：人物一段有「不寫進 npcNotes」。
-- 傳聞鉤子：沒有別人知道 → 永遠不觸發；機率 1 → 過一天有一句鉤子、秘密與風評不變；機率 0 → 不擲骰。
 - 不影響判定：同一個狀態只改秘密與風評的內容，不擲骰的指令判定結果相同；模組沒有驗證規則、不送後續指令。
 - 面板：按鈕都是 `instant`；`runInstant` 改了程度，下一輪正文的提示詞就是新的。
+- 手動修改不退回：這一輪萃取記了一條、玩家改了一個人的程度與那句話、另外新增一條 → 重生成、重新判定、切回舊版本、回到這一輪之前，改過的與新增的都在；舊的一條被改了一個人之後，切到另一個版本時，那個版本裡 AI 記的其他人還在；刪掉的不會回來。
+- 兩個版本各記了一條文字完全相同的、玩家改過其中一條 → 切換之後只有一條。
+- 帶過去的秘密裡有不存在的人物 → 面板與提示詞不列他、不露出 id。
 - 對抗性回應：`level` 亂寫、`person` 是物件、`note` 五千字、`secret` 空白 → 不丟錯，拒絕或截斷。
 - 存檔讀檔、每個分支重播一致。
