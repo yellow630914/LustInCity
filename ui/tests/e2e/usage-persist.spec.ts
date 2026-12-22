@@ -37,6 +37,7 @@ test('token 用量累計重新整理後還在，讀檔不歸零', async ({ page 
   await expect(usage).toContainText('輸入')
   const before = await usage.textContent()
   await quickSave(page)
+  await expect(page.getByText('已快速存檔')).toBeVisible() // 寫入 IndexedDB 完成才重新整理
   await page.reload()
   await loadSave(page)
   await expect(statusPanel(page).locator('p.usage')).toHaveText(before!)
