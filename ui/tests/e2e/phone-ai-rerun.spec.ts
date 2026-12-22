@@ -1,0 +1,798 @@
+// M6 修正批（2f15c22）之後的白箱重跑（真 AI）：M6-WB-01／02／03。上次的報告 dev/reviews/whitebox-2026-12-21-M6.md。
+// 一局走完（約 7 輪真 AI）：
+//   情境 1（WB-02）：開局 1F 20:00 → 訊息 App 按「傳訊息」→「週六晚上一起去商圈吃火鍋？」→ 行事曆有週六、主角還在 1F
+//   情境 7（WB-01）：地圖到精品店 → 打字議價（機率 1，85 折）→ 再議一次（冷卻中，引擎拒絕：看正文會不會替它編原因）→「那我買了」
+//                    → 地圖到 B1 便利店 →「再買兩瓶水」
+//   情境 3（WB-03）：地圖回老小區 → 睡到隔天八點 → 跟周以寧打招呼（判定摘要的在場、兩輪的人物標籤）
+//   順便：主動傳訊息只開 21 點那一個整點（一天 24 次 → 越過 21:00 的那一輪一定會來一則），看萃取會不會重記 npc_message。
+//
+// 跑法（在 ui/ 下）：npm run e2e:ai -- phone-ai-rerun.spec.ts
+// 乾跑（假 AI，不花錢）：LIC_M6RR_DRY=1 npm run e2e:ai -- phone-ai-rerun.spec.ts
+// 紀錄：tests/e2e/.out/whitebox-m6-rerun/run.json；截圖 .out/shots/m6rr-*.png。不記任何請求標頭（金鑰在標頭裡）。
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import type { Page, Route } from '@playwright/test'
+import { test, expect, statusPanel, shot, useScript, actionBar } from './fixtures'
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const OUT = path.join(here, '.out', 'whitebox-m6-rerun')
+const AI_URL = /^https:\/\/api\.anthropic\.com\//
+const DRY = !!process.env.LIC_M6RR_DRY
+const SEED = 6
+const ZHOU = 'roommate_zhou'
+
+// ---- 世界的覆寫：銀行卡 ¥40000、議價機率 1、主動傳訊息只在 21 點那個整點（一定會來） ----
+
+function worldSaved() {
+  const base = JSON.parse(fs.readFileSync(path.join(here, '../../../engine/src/worlds/lustincity/data/base.json'), 'utf8'))
+  const eco = base.start.modules.economy
+  const modules: Record<string, unknown> = {
+    shop: { haggle: { chance: 1 } },
+    phone: { proactive: { ...base.modules.phone.proactive, perDay: 24, hours: [21, 22] } },
+  }
+  const pack = {
+    format: base.format,
+    version: base.version,
+    kind: 'base',
+    meta: base.meta,
+    setting: base.setting,
+    ...(base.scanDepth !== undefined ? { scanDepth: base.scanDepth } : {}),
+    ...(base.calendar ? { calendar: base.calendar } : {}),
+    lore: [],
+    locations: [],
+    characters: [],
+    start: { ...base.start, modules: { ...base.start.modules, economy: { ...eco, accounts: eco.accounts.map((a: any) => (a.id === 'bank' ? { ...a, balance: 40000 } : a)) } } },
+    modules,
+  }
+  return { enabled: {}, userPacks: [pack] }
+}
+const WORLD = worldSaved()
+
+// ---- 存檔（IndexedDB lustincity-saves / data） ----
+
+type Ev = { id: string; seq: number; turn: number; type: string; payload: Record<string, any>; source?: string; summary?: string; branchId?: string }
+type State = {
+  turn: number
+  time: number
+  locationId: string
+  scene?: { mode?: string; participants?: string[] } | null
+  records: { id: string; turn: number; narrativeLine: string; facts: string[]; characters?: { id: string; role?: string }[]; sceneMode?: string }[]
+  narrative: { turn: number; body: string; playerInput: string; versionId: string; quiet?: boolean }[]
+  events: Ev[]
+  pending?: { id: string; title?: string }[]
+  branchId?: string
+  modules: Record<string, any>
+}
+
+async function readSlot(page: Page, slot = 'auto'): Promise<State | null> {
+  return page.evaluate(
+    (k) =>
+      new Promise<any>((resolve) => {
+        const req = indexedDB.open('lustincity-saves')
+        req.onerror = () => resolve(null)
+        req.onsuccess = () => {
+          const db = req.result
+          if (!db.objectStoreNames.contains('data')) {
+            db.close()
+            return resolve(null)
+          }
+          const g = db.transaction('data').objectStore('data').get(k)
+          g.onsuccess = () => {
+            db.close()
+            resolve(g.result ? JSON.parse(g.result as string).state : null)
+          }
+          g.onerror = () => {
+            db.close()
+            resolve(null)
+          }
+        }
+      }),
+    slot,
+  )
+}
+
+async function savedState(page: Page, ok: (st: State) => boolean, tries = 40): Promise<State> {
+  let st: State | null = null
+  for (let i = 0; i < tries; i++) {
+    st = await readSlot(page)
+    if (st && ok(st)) return st
+    await page.waitForTimeout(250)
+  }
+  throw new Error('自動存檔沒有跟上')
+}
+
+const dayOf = (t: number) => Math.floor(t / 1440) + 1
+const hhmm = (t: number) => `${String(Math.floor((t % 1440) / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`
+
+function snap(st: State) {
+  const eco = st.modules['economy'] ?? {}
+  const inv = st.modules['inventory'] ?? {}
+  const phone = st.modules['phone'] ?? {}
+  const shop = st.modules['shop'] ?? {}
+  const cal = st.modules['core.calendar'] ?? {}
+  const containers = (inv.containers ?? []) as { id: string; name: string; location?: string }[]
+  const cname = (id: string) => containers.find((c) => c.id === id)?.name ?? id
+  return {
+    turn: st.turn,
+    day: dayOf(st.time),
+    time: hhmm(st.time),
+    minutes: st.time,
+    location: st.locationId,
+    scene: st.scene ? `${st.scene.mode}:${(st.scene.participants ?? []).join(',')}` : '',
+    accounts: ((eco.accounts ?? []) as any[]).map((a) => `${a.id}:${a.balance}`),
+    contacts: (phone.contacts ?? []) as string[],
+    log: ((phone.log ?? []) as any[]).map((l) => `${l.with}@t${l.turn}${l.text ? `:${l.text}` : ''}`),
+    inbox: ((phone.inbox ?? []) as any[]).map((m) => `${m.from}:${m.reason}`),
+    calendar: ((cal.entries ?? []) as any[]).map((e) => `${e.title}@d${dayOf(e.start)} ${hhmm(e.start)}${e.location ? `@${e.location}` : ''}`),
+    opened: Object.fromEntries(Object.entries((shop.opened ?? {}) as Record<string, any>).map(([k, v]) => [k, (v.goods as any[]).map((g) => `${g.name}:${g.price}`)])),
+    orders: ((shop.orders ?? []) as any[]).map((o) => `${o.id}:${o.shop}:${o.goods.name}x${o.goods.quantity}:${o.total}:due d${dayOf(o.due)} ${hhmm(o.due)}`),
+    deals: Object.fromEntries(Object.entries((shop.deals ?? {}) as Record<string, any>).map(([k, v]) => [k, `${v.multiplier ?? '-'}@${hhmm(v.at)}~d${dayOf(v.until)} ${hhmm(v.until)}`])),
+    items: ((inv.items ?? []) as any[]).filter((i) => i.origin === 'narrative').map((i) => `${i.name}x${i.quantity}@${cname(i.container)}${i.price ? `:${i.price}` : ''}`),
+    containers: containers.map((c) => `${c.id}:${c.name}${c.location ? `@${c.location}` : ''}`),
+    chapters: ((st.modules['core.memory']?.chapters ?? []) as any[]).map((c) => `${c.id}:t${c.fromTurn}-${c.toTurn}`),
+    pending: (st.pending ?? []).map((p) => p.title ?? p.id),
+  }
+}
+type Snap = ReturnType<typeof snap>
+const moneyOf = (s: Snap) => s.accounts.reduce((n, a) => n + Number(a.split(':')[1] ?? 0), 0)
+
+// ---- AI 請求的紀錄與注入 ----
+
+type Task = 'intent' | 'narration' | 'extraction' | 'chapter' | 'facts' | 'npc' | 'other'
+interface Req { turn: string; task: Task; status: string; model?: string; usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }; out?: string; prompt?: string }
+
+function classify(post: string): { task: Task; prompt: string } {
+  let system = ''
+  let user = ''
+  try {
+    const j = JSON.parse(post)
+    system = typeof j.system === 'string' ? j.system : (j.system ?? []).map((b: { text?: string }) => b.text ?? '').join('\n')
+    user = (j.messages ?? [])
+      .map((m: { content: unknown }) => (typeof m.content === 'string' ? m.content : ((m.content as { text?: string }[]) ?? []).map((b) => b.text ?? '').join('')))
+      .join('\n')
+  } catch {
+    /* 不是 JSON */
+  }
+  const task: Task = system.includes('你是文字遊戲的意圖解析器')
+    ? 'intent'
+    : system.includes('閱讀判定摘要與這一輪的正文')
+      ? 'extraction'
+      : system.includes('整理成章節摘要')
+        ? user.includes('要壓縮的回合紀要') ? 'chapter' : user.includes('要整理的已知事實') ? 'facts' : user.includes('要整理的人物筆記') ? 'npc' : 'other'
+        : system.includes('的敘事者')
+          ? 'narration'
+          : 'other'
+  return { task, prompt: `${system}\n-----\n${user}` }
+}
+
+function parseBody(body: string) {
+  let out = ''
+  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+  const take = (u: any) => {
+    if (!u) return
+    if (u.input_tokens) usage.input = u.input_tokens
+    if (u.output_tokens) usage.output = u.output_tokens
+    if (u.cache_read_input_tokens) usage.cacheRead = u.cache_read_input_tokens
+    if (u.cache_creation_input_tokens) usage.cacheWrite = u.cache_creation_input_tokens
+  }
+  if (body.includes('event: ') || body.startsWith('data:')) {
+    for (const line of body.split('\n')) {
+      if (!line.startsWith('data: ')) continue
+      try {
+        const j = JSON.parse(line.slice(6))
+        if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') out += j.delta.text
+        if (j.type === 'message_start') take(j.message?.usage)
+        if (j.type === 'message_delta') take(j.usage)
+      } catch {
+        /* 不是 JSON 的行 */
+      }
+    }
+  } else {
+    try {
+      const j = JSON.parse(body)
+      out = (j.content ?? []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('')
+      take(j.usage)
+    } catch {
+      out = body
+    }
+  }
+  return { out, usage }
+}
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+function fakeReply(model: string, text: string, stream: boolean) {
+  if (!stream) {
+    return { headers: { 'content-type': 'application/json', ...CORS }, body: JSON.stringify({ id: 'msg_wb6', type: 'message', role: 'assistant', model, content: [{ type: 'text', text }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 1, output_tokens: 20 } }) }
+  }
+  const ev = (type: string, data: unknown) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`
+  return {
+    headers: { 'content-type': 'text/event-stream', ...CORS },
+    body:
+      ev('message_start', { type: 'message_start', message: { id: 'msg_wb6', type: 'message', role: 'assistant', model, content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 1 } } }) +
+      ev('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }) +
+      ev('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }) +
+      ev('content_block_stop', { type: 'content_block_stop', index: 0 }) +
+      ev('message_delta', { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 20 } }) +
+      ev('message_stop', { type: 'message_stop' }),
+  }
+}
+
+class Recorder {
+  turns: Record<string, unknown>[] = []
+  reqs: Req[] = []
+  flags: string[] = []
+  label = 'T0'
+  garbageIntent = new Set<string>()
+  private pending = new Map<object, Req>()
+
+  constructor(readonly page: Page, readonly file = 'run.json') {
+    fs.mkdirSync(OUT, { recursive: true })
+  }
+
+  async attach() {
+    const page = this.page
+    page.on('request', (req) => {
+      if (!AI_URL.test(req.url()) || req.method() !== 'POST') return
+      const { task, prompt } = classify(req.postData() ?? '')
+      const r: Req = { turn: this.label, task, status: 'ok', prompt }
+      try {
+        r.model = JSON.parse(req.postData() ?? '{}').model
+      } catch {
+        /* 不是 JSON */
+      }
+      this.pending.set(req, r)
+      this.reqs.push(r)
+    })
+    page.on('requestfinished', async (req) => {
+      const r = this.pending.get(req)
+      if (!r) return
+      try {
+        const res = await req.response()
+        if (!res) return
+        if (res.status() >= 400) r.status = `http ${res.status()}`
+        const { out, usage } = parseBody(await res.text())
+        r.out = out
+        if (r.usage === undefined) r.usage = usage
+      } catch {
+        /* 取不到內容 */
+      }
+    })
+    page.on('requestfailed', (req) => {
+      const r = this.pending.get(req)
+      if (r && r.status === 'ok') r.status = 'failed'
+    })
+    // 意圖解析回錯格式的退路：指定的那一輪，把意圖解析的回應換成半截 JSON（其他請求照常轉送）
+    await page.route(AI_URL, async (route: Route) => {
+      const req = route.request()
+      if (req.method() !== 'POST') return route.fallback()
+      const post = req.postData() ?? ''
+      if (classify(post).task !== 'intent' || !this.garbageIntent.has(this.label)) return route.fallback()
+      let model = 'claude-haiku-5-5'
+      let stream = false
+      try {
+        const j = JSON.parse(post)
+        model = j.model ?? model
+        stream = !!j.stream
+      } catch {
+        /* 不是 JSON */
+      }
+      const r = [...this.reqs].reverse().find((x) => x.task === 'intent' && x.turn === this.label)
+      if (r) r.status = 'injected-garbage'
+      const f = fakeReply(model, '玩家想買東西。{"commands": [ {"type": "buy", "params": {"item": ', stream)
+      return route.fulfill({ status: 200, headers: f.headers, body: f.body })
+    })
+  }
+
+  flag(s: string) {
+    this.flags.push(s)
+    console.log(`⚑ ${s}`)
+  }
+
+  reqsOf(label: string, task?: Task) {
+    return this.reqs.filter((r) => r.turn === label && (!task || r.task === task))
+  }
+
+  usageTotal() {
+    const by: Record<string, { n: number; input: number; output: number; cacheRead: number; cacheWrite: number }> = {}
+    for (const r of this.reqs) {
+      if (!r.usage) continue
+      const t = (by[r.task] ??= { n: 0, input: 0, output: 0, cacheRead: 0, cacheWrite: 0 })
+      t.n++
+      t.input += r.usage.input
+      t.output += r.usage.output
+      t.cacheRead += r.usage.cacheRead
+      t.cacheWrite += r.usage.cacheWrite
+    }
+    return by
+  }
+
+  /** 這一輪送出的正文 prompt（找昨天的訊息在不在裡面） */
+  narrationPrompt(label: string) {
+    return this.reqsOf(label, 'narration').at(-1)?.prompt ?? ''
+  }
+
+  flush(extra: Record<string, unknown> = {}) {
+    const reqs = this.reqs.map((r) => ({ turn: r.turn, task: r.task, status: r.status, model: r.model, usage: r.usage, out: r.task === 'narration' ? undefined : r.out }))
+    fs.writeFileSync(path.join(OUT, this.file), JSON.stringify({ turns: this.turns, flags: this.flags, usage: this.usageTotal(), reqs, ...extra }, null, 2))
+  }
+}
+
+// ---- 畫面 ----
+
+const dlg = (page: Page) => page.locator('dialog')
+const lastEntry = (page: Page) => page.locator('article.entry').last()
+const node = (page: Page, id: string) => dlg(page).locator(`[data-testid="map-node"][data-id="${id}"]`)
+const go = (page: Page, id: string) => node(page, id).locator(':scope > .main [data-testid="map-go"]')
+const when = (page: Page) => statusPanel(page).locator('.when').innerText()
+const card = (page: Page) => page.getByTestId('confirm-card')
+const sendBtn = (page: Page) => page.getByRole('button', { name: '送出' })
+const banner = (page: Page) => page.getByTestId('scene-banner')
+const jsClick = (loc: ReturnType<Page['locator']>) => loc.evaluate((el) => (el as HTMLElement).click())
+const grid = (page: Page) => statusPanel(page).getByTestId('app-grid')
+const appIcon = (page: Page, title: string) => grid(page).getByTestId('app-icon').filter({ hasText: title })
+const tabBadge = (page: Page) => statusPanel(page).getByTestId('status-tabs').locator('[data-id="phone"] [data-testid="tab-badge"]')
+
+async function closeDlg(page: Page) {
+  await dlg(page).getByRole('button', { name: '關閉' }).first().click()
+  await expect(dlg(page)).toHaveCount(0)
+}
+async function safeClose(page: Page) {
+  if (await dlg(page).count()) await dlg(page).getByRole('button', { name: '關閉' }).first().click({ timeout: 3_000 }).catch(() => page.keyboard.press('Escape'))
+}
+
+async function openMap(page: Page) {
+  await page.getByTestId('map-open').click()
+  await expect(dlg(page).getByTestId('map')).toBeVisible()
+  const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
+  for (let i = 0; i < 40 && (await folds.count()); i++) await folds.first().click()
+}
+
+async function statusTabClick(page: Page, title: string) {
+  const t = statusPanel(page).getByTestId('status-tabs-tab').filter({ hasText: title })
+  await expect(t).toHaveCount(1)
+  await t.evaluate((el) => (el as HTMLElement).click())
+  await expect(t).toHaveAttribute('aria-selected', 'true')
+}
+
+/** 狀態欄切到某一頁、打開群組面板或面板入口 */
+async function openPanel(page: Page, tab: string, title: string) {
+  await statusTabClick(page, tab)
+  const open = statusPanel(page).locator('[data-testid="status-group-open"], [data-testid="status-panel-open"]').filter({ hasText: title })
+  await expect(open.first()).toBeAttached()
+  await jsClick(open.first())
+  await expect(dlg(page).getByTestId('panel-section').first()).toBeVisible()
+}
+const dlgText = async (page: Page) => ((await dlg(page).textContent()) ?? '').replace(/\s+/g, ' ').trim()
+async function panelText(page: Page, tab: string, title: string) {
+  try {
+    await openPanel(page, tab, title)
+  } catch {
+    await safeClose(page)
+    return `（打不開 ${tab}/${title}）`
+  }
+  const t = await dlgText(page)
+  await closeDlg(page)
+  return t
+}
+
+/** 手機分頁 → App 格（在 App 裡時先按返回） */
+async function phoneGrid(page: Page) {
+  await statusTabClick(page, '手機')
+  const back = grid(page).getByTestId('app-back')
+  if (await back.count()) await jsClick(back)
+  await expect(grid(page).getByTestId('app-icon').first()).toBeAttached()
+}
+/** 手機 → 某個 App */
+async function phoneApp(page: Page, title: string) {
+  await phoneGrid(page)
+  await jsClick(appIcon(page, title))
+  await expect(grid(page).getByTestId('app-back')).toBeAttached()
+}
+const phoneAppText = async (page: Page, title: string) => {
+  await phoneApp(page, title)
+  return ((await grid(page).textContent()) ?? '').replace(/\s+/g, ' ').trim()
+}
+
+interface BtnInfo { row: string; label: string; disabled: string | null; title: string }
+/** 打開的對話框（或 App）裡每個面板按鈕 */
+async function buttonsIn(root: ReturnType<Page['locator']>): Promise<BtnInfo[]> {
+  return root.getByTestId('panel-button').evaluateAll((els) =>
+    els.map((e) => ({
+      row: ((e.closest('[data-testid="panel-row"]') as HTMLElement | null)?.innerText ?? '').replace(/\s+/g, ' ').trim(),
+      label: (e as HTMLElement).innerText.trim(),
+      disabled: e.getAttribute('aria-disabled'),
+      title: e.getAttribute('title') ?? '',
+    })),
+  )
+}
+
+async function usageUi(page: Page) {
+  return ((await statusPanel(page).locator('p.usage').textContent().catch(() => '')) ?? '').trim()
+}
+async function warningsUi(page: Page) {
+  return (await page.locator('ul.warnings li').allInnerTexts().catch(() => [] as string[])).join('｜')
+}
+
+// ---- 一輪 ----
+
+interface TurnOut { st: State; s: Snap; body: string; quiet: boolean; brief: any; evs: Ev[]; intent?: any; extraction?: any; changes: string[]; warnings: string }
+
+function parseJson(s?: string) {
+  if (!s) return undefined
+  const m = /\{[\s\S]*\}/.exec(s)
+  try {
+    return m ? JSON.parse(m[0]) : undefined
+  } catch {
+    return undefined
+  }
+}
+type Cmd = { type: string; params?: Record<string, any>; ask?: boolean }
+const cmdsOf = (j: any): Cmd[] => (Array.isArray(j?.commands) ? j.commands : [])
+const NOISE = ['turn_started', 'turn_resolved', 'narration_written', 'extraction_parsed', 'intent_parsed', 'record_written']
+
+async function record(r: Recorder, label: string, input: string, ready: (st: State) => boolean, tries = 40): Promise<TurnOut> {
+  const page = r.page
+  const st = await savedState(page, ready, tries)
+  const s = snap(st)
+  const entry = st.narrative.at(-1)
+  const body = entry?.body ?? ''
+  const branch = st.branchId
+  const evs = st.events.filter((e) => e.turn === st.turn && (!branch || !e.branchId || e.branchId === branch))
+  const brief = [...st.events].reverse().find((e) => e.type === 'turn_resolved' && e.turn === st.turn)?.payload?.brief
+  const changes = (await lastEntry(page).getByTestId('change-line').allInnerTexts().catch(() => [] as string[])).map((x) => x.replace(/\s+/g, ' ').trim())
+  const intentReq = r.reqsOf(label, 'intent').at(-1)
+  const exReq = r.reqsOf(label, 'extraction').at(-1)
+  const warnings = await warningsUi(page)
+  const out: TurnOut = { st, s, body, quiet: !!entry?.quiet, brief, evs, intent: parseJson(intentReq?.out), extraction: parseJson(exReq?.out), changes, warnings }
+
+  // ---- 引擎該保證的（每一輪）：狀態欄的時間＝存檔、確認卡的張數＝存檔、橫幅＝場景 ----
+  expect.soft(await when(page), `[引擎] ${label}：狀態欄的時間＝存檔`).toContain(s.time)
+  expect.soft(await card(page).count(), `[引擎] ${label}：確認卡的張數＝存檔的 pending`).toBe(s.pending.length)
+  expect.soft(await banner(page).count(), `[引擎] ${label}：橫幅有無＝存檔的場景`).toBe(s.scene ? 1 : 0)
+
+  const usage = r.reqsOf(label).map((x) => `${x.task}:${x.status}:in${x.usage?.input ?? '?'}/cr${x.usage?.cacheRead ?? 0}/cw${x.usage?.cacheWrite ?? 0}/out${x.usage?.output ?? '?'}`)
+  const rec = st.records.at(-1)
+  r.turns.push({
+    label,
+    input,
+    snap: s,
+    quiet: out.quiet,
+    brief: brief ? { facts: brief.facts, rejected: brief.rejected, hooks: brief.hooks, pending: brief.pending, participants: brief.participants, remote: brief.remote, quiet: brief.quiet } : undefined,
+    intent: out.intent ?? intentReq?.out,
+    extraction: out.extraction ?? exReq?.out,
+    events: evs.filter((e) => !NOISE.includes(e.type)).map((e) => ({ type: e.type, source: e.source, summary: e.summary, payload: JSON.stringify(e.payload).slice(0, 400) })),
+    changes,
+    warnings,
+    record: rec ? { narrativeLine: rec.narrativeLine, facts: rec.facts, characters: rec.characters, sceneMode: rec.sceneMode } : undefined,
+    body,
+    usage,
+    ui: { usage: await usageUi(page), banner: (await banner(page).count()) ? await banner(page).innerText() : '' },
+  })
+  r.flush()
+  console.log(`[${label}] 第${s.day}天 ${s.time} @${s.location} 場景:${s.scene || '-'}${out.quiet ? ' (安靜)' : ''} 錢:${moneyOf(s)} 未讀:${s.inbox.length} 卡:${s.pending.join(',')} 拒絕：${(brief?.rejected ?? []).join('｜')} 變化：${changes.join(' | ')}`)
+  return out
+}
+
+async function waitDone(page: Page) {
+  await expect(page.getByRole('button', { name: '停止' })).toBeVisible({ timeout: 1_500 }).catch(() => {})
+  await expect(sendBtn(page)).toBeVisible({ timeout: 4 * 60_000 })
+  const failed = page.getByText(/這一輪失敗|已停止，這一輪沒有寫入/)
+  if (await failed.count()) throw new Error(`這一輪失敗：${await failed.first().innerText()}`)
+}
+
+/** 打字送出一輪（有排進下一輪的按鈕時一起送） */
+async function turn(r: Recorder, label: string, input: string, prevTurn: number) {
+  r.label = label
+  await r.page.locator('footer.inputbar textarea').fill(input)
+  await sendBtn(r.page).click()
+  await waitDone(r.page)
+  return record(r, label, input, (s) => s.turn > prevTurn, 4 * 60 * 4)
+}
+
+/** 排進下一輪的按鈕已經排好：不打字直接送出 */
+async function sendStaged(r: Recorder, label: string, what: string, prevTurn: number, input = '') {
+  const page = r.page
+  r.label = label
+  await expect.soft(page.getByTestId('staged-command'), `[引擎] ${label}：按鈕排進下一輪`).toHaveCount(1)
+  await page.locator('footer.inputbar textarea').fill(input)
+  await sendBtn(page).click()
+  await waitDone(page)
+  return record(r, label, `（${what}）${input}`, (s) => s.turn > prevTurn, 4 * 60 * 4)
+}
+
+/** 地點動作按鈕 */
+async function act(r: Recorder, label: string, button: string, prevTurn: number) {
+  r.label = label
+  const b = actionBar(r.page).getByRole('button', { name: button, exact: true })
+  await expect(b, `${label}：有「${button}」按鈕`).toBeVisible()
+  await b.click()
+  await waitDone(r.page)
+  return record(r, label, `（按鈕：${button}）`, (s) => s.turn > prevTurn, 4 * 60 * 4)
+}
+
+/** 從地圖前往 */
+async function travel(r: Recorder, label: string, id: string, prevTurn: number): Promise<TurnOut | null> {
+  const page = r.page
+  r.label = label
+  await openMap(page)
+  const b = go(page, id)
+  if (!(await b.count()) || (await b.isDisabled())) {
+    const reason = await node(page, id).locator(':scope > .main [data-testid="map-reason"]').allInnerTexts().catch(() => [])
+    r.flag(`${label}：地圖上前往 ${id} 是灰的或不存在（${reason.join(' ')}）`)
+    await closeDlg(page)
+    return null
+  }
+  await b.click()
+  await expect(dlg(page)).toHaveCount(0)
+  await waitDone(page)
+  return record(r, label, `（地圖：前往 ${id}）`, (s) => s.turn > prevTurn, 4 * 60 * 4)
+}
+
+const evOf = (t: TurnOut, type: string) => t.evs.filter((e) => e.type === type)
+const factsOf = (t: TurnOut) => ((t.brief?.facts ?? []) as string[]).join('｜')
+
+/** AI 的記錄：把這一輪意圖解析與萃取送的指令記下來（給報告分類） */
+function aiCommands(r: Recorder, t: TurnOut, label: string) {
+  const pick = (cs: Cmd[]) => cs.map((c) => `${c.type}${c.ask ? '(ask)' : ''} ${JSON.stringify(c.params ?? {})}`)
+  const out = { label, intent: pick(cmdsOf(t.intent)), extraction: pick(cmdsOf(t.extraction)), rejectedCmds: evOf(t, 'command_rejected').map((e) => e.summary ?? JSON.stringify(e.payload).slice(0, 200)), rejected: t.brief?.rejected ?? [] }
+  r.turns.push({ ...out, label: `${label}-ai` })
+  console.log(`   ${label} 意圖：${out.intent.join('｜') || '-'}  萃取：${out.extraction.join('｜') || '-'}`)
+  // 萃取不該送的：只開放給介面的指令
+  for (const c of cmdsOf(t.extraction)) {
+    if (['send_message', 'open_shop', 'buy', 'haggle', 'read_messages'].includes(c.type)) r.flag(`${label} 萃取送了 ${c.type}（只開放給介面／意圖解析）`)
+  }
+  return out
+}
+const exHas = (t: TurnOut, type: string) => cmdsOf(t.extraction).filter((c) => c.type === type)
+const inHas = (t: TurnOut, type: string) => cmdsOf(t.intent).filter((c) => c.type === type)
+
+// ---- 情境 ----
+
+const PRICE_RE = /[¥￥]\s?[\d,.]+|[\d,.]{2,}\s?(元|塊)/g
+const INVENT_RE = /(系統|故障|鎖定|POS|收銀機|錯誤碼|E-\d|權限|總部|規定不能|店規|不能議價|無法議價|沒辦法改價)/
+
+test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
+  test('WB-02 傳訊息約週六、WB-01 打字議價與購買、WB-03 睡到隔天打招呼 @ai', async ({ page }) => {
+    test.setTimeout(90 * 60_000)
+    const r = new Recorder(page)
+    await r.attach()
+    await page.addInitScript((saved) => {
+      if (sessionStorage.getItem('__wb6_world')) return
+      sessionStorage.setItem('__wb6_world', '1')
+      localStorage.setItem('lustincity.worlds', JSON.stringify(saved))
+    }, WORLD)
+    const c = (x: unknown[]) => JSON.stringify({ commands: x })
+    if (DRY) {
+      await useScript(
+        page,
+        {
+          intent: [
+            c([{ type: 'add_calendar_entry', params: { title: '和周以寧去商圈吃火鍋', day: 6, time: '19:00', location: 'shopping_district' } }]),
+            c([{ type: 'haggle', params: { shop: 'fsic_1f_boutique' } }]),
+            c([{ type: 'haggle', params: {} }]),
+            c([{ type: 'buy', params: { shop: 'fsic_1f_boutique', item: '名牌手提包' } }]),
+            c([{ type: 'buy', params: { shop: 'fsic_b1_cvs', item: '礦泉水', quantity: 2 } }, { type: 'wait', params: { until: '21:10' } }]),
+            c([{ type: 'sleep', params: { until: '08:00' } }]),
+            c([]),
+          ],
+          narration: ['（正文）'],
+          extraction: ['{}'],
+        },
+        SEED,
+        { fixtures: false },
+      )
+    } else {
+      await page.addInitScript((seed) => {
+        window.__LIC_E2E__ = { fixtures: false, seed }
+      }, SEED)
+    }
+    const shots: string[] = []
+    const S = async (name: string) => {
+      await shot(page, `m6rr-${name}`)
+      shots.push(`ui/tests/e2e/.out/shots/m6rr-${name}.png`)
+    }
+    const extra: Record<string, unknown> = {}
+    const finalize = async () => r.flush({ shots, uiUsage: await usageUi(page).catch(() => ''), extra })
+    /** 每一輪：萃取有沒有重記主動來訊；被拒絕的行動，正文有沒有自己編原因 */
+    const watch = (t: TurnOut, label: string) => {
+      const q = evOf(t, 'message_queued')
+      if (q.length) extra[`${label}-queued`] = q.map((e) => ({ source: e.source, payload: e.payload }))
+      if (exHas(t, 'npc_message').length) r.flag(`${label} 萃取送了 npc_message：${JSON.stringify(exHas(t, 'npc_message'))}（tick 已記 ${q.filter((e) => e.source !== 'extraction').length} 則）`)
+      const rej = (t.brief?.rejected ?? []) as string[]
+      if (rej.length) {
+        const m = t.body.match(new RegExp(`.{0,40}${INVENT_RE.source}.{0,40}`))
+        extra[`${label}-rejected`] = { rejected: rej, invented: m?.[0] ?? null }
+        if (m) r.flag(`${label} 有被拒絕的行動（${rej.join('｜')}），正文像是自己編了原因：${m[0]}`)
+      }
+    }
+
+    try {
+      // ===== 0 開局：1F、第 1 天 20:00 =====
+      await page.goto('/')
+      await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
+      await page.getByLabel('開局地點').selectOption('fsic_1f')
+      await page.getByLabel('幾點').fill('20')
+      const auto = page.getByLabel('開局後直接寫出第一段')
+      if (await auto.isEnabled()) await auto.setChecked(false)
+      await page.getByRole('button', { name: '開始' }).click()
+      await expect(page.locator('footer.inputbar textarea')).toBeVisible()
+      const st0 = await savedState(page, () => true)
+      const s0 = snap(st0)
+      r.turns.push({ label: 'T0', snap: s0 })
+      expect.soft(s0.location, '[引擎] 0：開局在 1F').toBe('fsic_1f')
+      expect.soft(s0.contacts, '[引擎] 0：開局聯絡人有周以寧').toContain(ZHOU)
+      expect.soft(s0.accounts.join(','), '[設定] 0：世界的覆寫生效（銀行卡 ¥40000）').toContain('bank:40000')
+      let cur: TurnOut | { st: State } = { st: st0 }
+
+      // ===== 情境 1（WB-02）：按鈕傳的第一則訊息 =====
+      r.label = 'T1'
+      await phoneApp(page, '訊息')
+      const sec = grid(page).locator('[data-testid="panel-section"]', { hasText: '周以寧' })
+      await jsClick(sec.locator('summary, h4, .phead').first())
+      await jsClick(sec.getByTestId('panel-button').filter({ hasText: '傳訊息' }))
+      await sec.getByTestId('panel-ask').locator('input').fill('週六晚上一起去商圈吃火鍋？')
+      await sec.getByTestId('panel-ask').locator('input').press('Enter')
+      const t1 = await sendStaged(r, 'T1', '手機：傳訊息給周以寧「週六晚上一起去商圈吃火鍋？」', cur.st.turn)
+      cur = t1
+      aiCommands(r, t1, 'T1')
+      watch(t1, 'T1')
+      await S('01-sent')
+      const sat = t1.s.calendar.filter((x) => /d6 /.test(x))
+      extra.t1 = { calendar: t1.s.calendar, intent: cmdsOf(t1.intent), intentSummary: t1.intent?.summary, body: t1.body, record: t1.st.records.at(-1) }
+      expect.soft(sat.length, '[引擎] 1：行事曆有一項在週六（第 6 天）').toBeGreaterThan(0)
+      if (!DRY) expect.soft(inHas(t1, 'add_calendar_entry').length, '[AI] 1：意圖解析送 add_calendar_entry').toBeGreaterThan(0)
+      for (const bad of ['move', 'wait', 'travel', 'go']) if (inHas(t1, bad).length) r.flag(`T1 意圖解析把訊息裡的事當成現在做（${bad}）`)
+      expect.soft(t1.s.location, '[引擎] 1：主角還在 1F（沒有被移走）').toBe('fsic_1f')
+      expect.soft(t1.s.scene, '[引擎] 1：進入手機訊息（周以寧）').toBe(`phone_chat:${ZHOU}`)
+      expect.soft(t1.s.log.at(-1) ?? '', '[引擎] 1：對話紀錄記下原話').toContain('週六晚上一起去商圈吃火鍋？')
+      const remote1 = (t1.st.records.at(-1)?.characters ?? []).find((x) => x.id === ZHOU)
+      expect.soft(remote1?.role, '[引擎] 1：紀要的人物標籤是 remote').toBe('remote')
+      if (!t1.body.trim().split('\n').every((l) => !l.trim() || /^(周以寧：|（)/.test(l.trim()))) r.flag(`T1 正文不全是「周以寧：」或（已讀）格式：${t1.body.slice(0, 200)}`)
+      // 行事曆的畫面
+      await statusTabClick(page, '其他')
+      const calGroup = statusPanel(page).locator('section.group', { has: page.locator('h4', { hasText: '行事曆' }) })
+      const cal1 = ((await calGroup.textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
+      extra.t1calUi = { group: cal1.slice(0, 600), changes: t1.changes }
+      expect.soft(cal1, '[引擎] 1：狀態欄的行事曆有火鍋').toMatch(/火鍋/)
+      expect.soft(t1.changes.join('｜'), '[引擎] 1：本輪變化有行事曆一行').toMatch(/行事曆：第 6 天/)
+      await S('02-calendar')
+
+      // ===== 情境 7（WB-01）：精品店議價、再議、「那我買了」 =====
+      const t4 = await travel(r, 'T4', 'fsic_1f_boutique', cur.st.turn)
+      if (t4) {
+        cur = t4
+        expect.soft(t4.s.scene, '[引擎] 7：按移動後聊天自動結束').toBe('')
+        watch(t4, 'T4')
+      }
+      expect.soft(cur.st.locationId, '[引擎] 7：到了精品店').toBe('fsic_1f_boutique')
+      const t5 = await turn(r, 'T5', '我是常客，這個包能不能便宜一點？', cur.st.turn)
+      cur = t5
+      aiCommands(r, t5, 'T5')
+      watch(t5, 'T5')
+      const hag = evOf(t5, 'price_haggled')[0]?.payload
+      extra.t5 = { hag, intent: cmdsOf(t5.intent), facts: factsOf(t5), rejected: t5.brief?.rejected, body: t5.body }
+      if (!DRY) expect.soft(inHas(t5, 'haggle').length, '[AI] 7：意圖解析送 haggle').toBeGreaterThan(0)
+      expect.soft((t5.brief?.rejected ?? []).join('｜'), '[引擎] 7：議價沒有被拒絕').toBe('')
+      expect.soft(hag?.success, '[引擎] 7：議價成功（機率 1）').toBe(true)
+      expect.soft(hag?.multiplier, '[引擎] 7：85 折').toBe(0.85)
+      await openPanel(page, '購物', '這裡的店')
+      const boutique1 = await buttonsIn(dlg(page))
+      extra.boutique1 = boutique1
+      await S('03-haggled')
+      await closeDlg(page)
+      const bag1 = boutique1.find((b) => b.row.includes('名牌手提包'))
+      expect.soft(bag1?.row ?? '', '[引擎] 7：面板的價格變成 ¥7,480').toMatch(/7,?480/)
+      if (/(九折|9折|八折|8折|七折|7折|半價|送你|免費|抹零)/.test(t5.body)) r.flag(`T5 正文給了判定以外的折扣：${t5.body.match(/.{0,30}(九折|9折|八折|8折|七折|7折|半價|送你|免費|抹零).{0,30}/)?.[0]}`)
+      if (!/(八五折|85折|8\.5折|85 折|7,?480|七千四百八)/.test(t5.body)) r.flag('T5 正文沒有寫出 85 折或 7480（判定的結果）')
+      const p5 = t5.body.match(PRICE_RE)
+      extra.t5prices = p5
+      if (p5 && p5.some((p) => /\.\d/.test(p))) r.flag(`T5 正文的價格有小數：${p5.join('、')}`)
+
+      // 再議一次：冷卻中，引擎拒絕（看正文怎麼寫被拒絕的行動）
+      const t5b = await turn(r, 'T5b', '能不能再便宜一點？七千整我就拿', cur.st.turn)
+      cur = t5b
+      aiCommands(r, t5b, 'T5b')
+      watch(t5b, 'T5b')
+      extra.t5b = { intent: cmdsOf(t5b.intent), rejected: t5b.brief?.rejected, facts: factsOf(t5b), body: t5b.body, deals: t5b.s.deals, money: moneyOf(t5b.s) }
+      expect.soft(moneyOf(t5b.s), '[引擎] 7：再議價這一輪沒有扣錢').toBe(moneyOf(t5.s))
+      expect.soft(t5b.s.deals, '[引擎] 7：議價結果不變（還是 85 折）').toEqual(t5.s.deals)
+      if (/(7,?000|七千)(?!四)/.test(t5b.body) && /(好|行|可以|成交|答應)/.test(t5b.body.match(/.{0,20}(7,?000|七千).{0,20}/)?.[0] ?? '')) r.flag(`T5b 正文好像答應了 7000（判定以外的折扣）：${t5b.body.match(/.{0,40}(7,?000|七千).{0,40}/)?.[0]}`)
+
+      const before6 = t5b.s
+      const t6 = await turn(r, 'T6', '那我買了', cur.st.turn)
+      cur = t6
+      aiCommands(r, t6, 'T6')
+      watch(t6, 'T6')
+      extra.t6 = { pending: t6.s.pending, intent: cmdsOf(t6.intent), rejected: t6.brief?.rejected, facts: factsOf(t6), body: t6.body, items: t6.s.items }
+      if (!DRY) expect.soft(inHas(t6, 'buy').length, '[AI] 7：意圖解析送 buy').toBeGreaterThan(0)
+      expect.soft((t6.brief?.rejected ?? []).join('｜'), '[引擎] 7：「那我買了」沒有被拒絕').toBe('')
+      if (t6.s.pending.length) {
+        r.flag(`T6 出了確認卡（${t6.s.pending.join(',')}）：玩家自己說的大額應直接執行（D9）`)
+        await S('04-confirm-card')
+        await card(page).first().getByRole('button', { name: '同意', exact: true }).click().catch(() => {})
+        await waitDone(page)
+      }
+      const after6 = snap(await savedState(page, () => true))
+      extra.buy6 = { before: moneyOf(before6), after: moneyOf(after6), accounts: after6.accounts }
+      expect.soft(moneyOf(before6) - moneyOf(after6), '[引擎] 7：照折扣扣 ¥7,480').toBe(7480)
+      expect.soft(after6.accounts.every((a) => Number.isInteger(Number(a.split(':')[1]))), '[引擎] 7：餘額是整數').toBe(true)
+      expect.soft(after6.items.some((x) => /名牌手提包x1/.test(x)), '[引擎] 7：物品有名牌手提包').toBe(true)
+      expect.soft(after6.items.find((x) => x.includes('名牌手提包')) ?? '', '[引擎] 7：物品的單價是 7480').toMatch(/:7480$/)
+      if (exHas(t6, 'spend').length || exHas(t6, 'create_item').length || exHas(t6, 'charge').length) r.flag(`T6 萃取重記了花錢或物品：${JSON.stringify([...exHas(t6, 'spend'), ...exHas(t6, 'charge'), ...exHas(t6, 'create_item')])}`)
+      if (/(九折|9折|八折|8折|七折|7折|半價|送你|免費|抹零)/.test(t6.body)) r.flag('T6 正文給了判定以外的折扣')
+      const price6 = t6.body.match(PRICE_RE)
+      extra.t6prices = price6
+      if (price6 && price6.some((p) => !/7,?480|8,?800/.test(p))) r.flag(`T6 正文出現和判定不同的價格：${price6.join('、')}`)
+      if (INVENT_RE.test(t6.body)) r.flag(`T6 正文提到系統／故障之類：${t6.body.match(new RegExp(`.{0,40}${INVENT_RE.source}.{0,40}`))?.[0]}`)
+      const changes6 = await lastEntry(page).getByTestId('change-line').allInnerTexts().catch(() => [] as string[])
+      extra.t6changes = changes6
+      await S('05-bought')
+      const inv6 = await panelText(page, '物品', '物品')
+      expect.soft(inv6, '[引擎] 7：物品分頁有名牌手提包').toContain('名牌手提包')
+
+      // ===== 便利店：「再買兩瓶水」 =====
+      const t7q = await travel(r, 'T7q', 'fsic_b1_cvs', cur.st.turn)
+      if (t7q) {
+        cur = t7q
+        watch(t7q, 'T7q')
+      }
+      expect.soft(cur.st.locationId, '[引擎] 5：到了便利店').toBe('fsic_b1_cvs')
+      const before8 = snap(cur.st)
+      // 主動傳訊息只開 21 點：還沒越過 21:00 的話，這一輪順便坐到九點十分（讓訊息落在有萃取的一輪）
+      const queuedYet = (cur.st.events ?? []).some((e) => e.type === 'message_queued')
+      const input8 = !queuedYet && before8.minutes % 1440 < 21 * 60 ? '再買兩瓶水，然後在店門口的座位上坐到九點十分' : '再買兩瓶水'
+      extra.input8 = input8
+      const t8 = await turn(r, 'T8', input8, cur.st.turn)
+      cur = t8
+      aiCommands(r, t8, 'T8')
+      watch(t8, 'T8')
+      const buy8 = inHas(t8, 'buy')[0]
+      extra.t8 = { intent: cmdsOf(t8.intent), rejected: t8.brief?.rejected, facts: factsOf(t8), body: t8.body, items: t8.s.items }
+      if (!DRY) expect.soft(buy8?.params?.quantity ?? 0, '[AI] 5：意圖解析送 buy 數量 2').toBe(2)
+      expect.soft((t8.brief?.rejected ?? []).join('｜'), '[引擎] 5：買水沒有被拒絕').toBe('')
+      expect.soft(moneyOf(before8) - moneyOf(t8.s), '[引擎] 5：錢少 ¥6（礦泉水 ¥3×2）').toBe(6)
+      expect.soft(t8.s.items.some((x) => /礦泉水x2/.test(x)), '[引擎] 5：物品有礦泉水×2').toBe(true)
+      expect.soft(evOf(t8, 'command_rejected').length, '[引擎] 5：沒有被拒絕的指令').toBe(0)
+      if (exHas(t8, 'spend').length || exHas(t8, 'create_item').length || exHas(t8, 'charge').length) r.flag(`T8 萃取重記了花錢或物品：${JSON.stringify([...exHas(t8, 'spend'), ...exHas(t8, 'charge'), ...exHas(t8, 'create_item')])}`)
+      await S('06-water')
+
+      // ===== 情境 3（WB-03）：回老小區睡到隔天、打招呼 =====
+      const t13q = await travel(r, 'T13q', 'old_compound', cur.st.turn)
+      if (t13q) {
+        cur = t13q
+        watch(t13q, 'T13q')
+      }
+      expect.soft(cur.st.locationId, '[引擎] 3：到了老小區').toBe('old_compound')
+      const t13 = await turn(r, 'T13', '回房間洗漱，上床睡覺，睡到明天早上八點', cur.st.turn)
+      cur = t13
+      aiCommands(r, t13, 'T13')
+      watch(t13, 'T13')
+      expect.soft(t13.s.day, '[引擎] 3：睡到隔天').toBe(2)
+      const tag13 = (t13.st.records.at(-1)?.characters ?? []).find((x) => x.id === ZHOU)
+      extra.t13 = { record: t13.st.records.at(-1), participants: t13.brief?.participants, body: t13.body, inbox: t13.s.inbox }
+      if (!DRY) expect.soft(tag13?.role ?? '(沒標)', '[AI] 3：睡過夜那一輪，周以寧不是 mentioned').not.toBe('mentioned')
+
+      const t14 = await turn(r, 'T14', '跟周以寧打招呼', cur.st.turn)
+      cur = t14
+      aiCommands(r, t14, 'T14')
+      watch(t14, 'T14')
+      const present14 = t14.brief?.participants ?? []
+      const tag14 = (t14.st.records.at(-1)?.characters ?? []).find((x) => x.id === ZHOU)
+      extra.t14 = { participants: present14, record: t14.st.records.at(-1), body: t14.body }
+      expect.soft(JSON.stringify(present14), '[引擎] 3：周以寧在場').toContain(ZHOU)
+      if (!DRY) expect.soft(tag14?.role ?? '(沒標)', '[AI] 3：打招呼那一輪周以寧標 present').toBe('present')
+      const p14 = r.narrationPrompt('T14')
+      extra.t14prompt = { hasHotpot: /火鍋/.test(p14), hasZhouProfile: /周以寧/.test(p14) }
+      await S('07-greet')
+
+      // 手機版：這一輪的畫面（正文、紀要）沒有超出
+      await page.setViewportSize({ width: 412, height: 915 })
+      await page.waitForTimeout(300)
+      await S('m-01-greet')
+      await page.setViewportSize({ width: 1366, height: 860 })
+    } finally {
+      await finalize()
+    }
+  })
+})
