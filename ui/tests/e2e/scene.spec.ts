@@ -11,7 +11,7 @@ test('G 萃取照正文到了新地點、時間過了一下午', async ({ page }
     intent: ['{"commands":[]}'],
     narration: ['你搭公車穿過半個城，在巷口的舊書店前下了車，一待就是一下午。'],
     extraction: ['{"narrativeLine":"逛舊書店","scene":{"location":"巷口的舊書店","description":"堆滿二手書的小店","time":"16:30"}}', '{}'],
-  })
+  }, 1) // 固定種子：過一下午有機會收到主動傳來的訊息，會多一行
   await startGame(page)
   await statusTab(page, '其他')
   await sendTurn(page, '出門走走')
