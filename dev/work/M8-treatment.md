@@ -1,51 +1,63 @@
 # M8-treatment
 
-> 草稿，等決定與試寫結果後補細節。
+> 草稿，等 `M8-prompt` 的 T1、T2 後補細節。
 
 - 交給：lic-feature
-- 目標：題材模組 `treatment`：正文提出的療程記成卡片，玩家同意才發生；做過的改變進提示詞；回診與停止。
-- 設計書出處：07 章 §4.3（已被 ADR 0048 簡化，以 ADR 為準）；16 章 §2.2、§2.4；`dev/work/M8-overview.md` §2
+- 目標：題材模組 `treatment`：一個療程一張卡；玩家說要做、正文寫了就是已接受；慢慢變化的進度交給部位維護任務；保養與回診只提醒。
+- 設計書出處：07 章 §4.3（已被 ADR 0048 簡化，以 ADR 為準）；16 章 §2.2、§2.4；`dev/work/M8-overview.md` §4
 - 層：題材（`engine/src/modules/common/treatment/`，新）
-- 前置：`M8-support`、`M8-core`；`M8-prompt` 的結論
+- 前置：`M8-core`（`bodyChanges`、`core.turn.input`）、`M8-support`（`owe`）
 - 可以改的路徑：`engine/src/modules/common/treatment/**`、`engine/tests/`
 - 可以用的介面：
-  - 查詢 `core.space.within`、`core.space.find`、`economy.canPay`、`economy.format`
-  - 後續指令 `charge`、`add_status_tag`、`add_calendar_entry`（`start`、`ref`）、`cancel_calendar_entry`
-  - 訂閱 `calendar_entry_ended { id, owner, ref }`
-  - 沒載入 `economy`、`body` 時照跑：不扣錢、不加標籤（`ctx.has`）
+  - 查詢 `core.space.within`、`core.space.find`、`core.turn.input`、`economy.format`
+  - 後續指令 `charge { amount, what, to }`、`add_calendar_entry`（`start`、`ref`）、`cancel_calendar_entry`
+  - 貢獻點 `bodyChanges`；讀 `ctx.state.protagonist.partWork.steps` 知道部位寫到第幾格
+  - 沒載入 `economy` 時照跑，只是不扣錢（`ctx.has`）
 - 不可以做的事：
   - 不出現世界觀的名詞；不 import 其他模組；不改 `modules/common/index.ts`。
-  - 不讓萃取、系統、導演送 `accept_treatment`、`attend_upkeep`、`stop_upkeep`。
-  - 效果只有文字，不加任何數值欄位；不擲骰。
+  - 不因為錢不夠、不在某個地點、沒有卡而拒絕。
+  - 不加懲罰、扣款、標籤、數值、擲骰；沒有 `ticks`。
+  - 不讓系統、導演送任何指令；不直接改部位的文字。
   - 醫療與藥物細節不寫進程式的文字與測試。
   - 不 commit。
 - 驗收測試：`engine/tests/pending/M8-treatment.test.ts`
 
-資料與狀態的型別在總覽 §2.1。
+資料與狀態的型別在總覽 §4.1。
 
-## 指令的規則
+## 指令
 
 | 指令 | 來源 | 拒絕的理由 | 執行 |
 |---|---|---|---|
-| `propose_treatment { name, effect, visible?, price, recoveryDays?, upkeepDays?, upkeepPrice?, missed? }` | `extraction` | 不在可以談療程的地點；沒有名稱或效果；價錢不是正整數 | `treatment_proposed`。同名的卡取代舊的；超過四張丟最舊的。可撤銷。回診只有天數、價錢、後果都寫了才算有 |
-| `accept_treatment { proposal }` | `ui`、`intent` | 沒有這張卡；人不在那裡；「錢不夠：要 ¥18,000」 | `confirm` 必有。`treatment_done`；`charge`；有恢復天數時 `add_status_tag`「術後恢復」帶 `hours`；有回診時排行事曆。鉤子：寫主角進去到離開，過程一筆帶過 |
-| `decline_treatment { proposal }` | `ui`、`intent` | 沒有這張卡 | 拿掉，沒有後果 |
-| `attend_upkeep { treatment }` | `ui`、`intent` | 不需要回診；還早（到期前七天內才可以）；人不在；錢不夠 | 扣錢、從今天起重算下一次、清掉逾期、舊行程取消、排新的。照常寫正文（不是安靜的一輪） |
-| `stop_upkeep { treatment }` | `ui`、`intent` | 不需要回診；已經停了 | 標 `stopped`、取消行程、一條事實。沒有費用 |
-| `edit_treatment { id, name?, effect? }`、`delete_treatment { id }` | `ui`、`instant` | 沒有要改的 | 照 `CommandHandler.instant` 的規則寫絕對值；刪掉時行程留給玩家自己取消（立刻生效的指令不能送後續指令） |
+| `accept_treatment { treatment }` | `ui`、`intent` | 沒寫名稱；已經接受了 | 有卡：改成 `accepted`，記時間與輪次。沒有卡：建一張只有名稱的。判定結果：主角決定做「名稱」（有總價就寫）。有 `confirm`（只為了話有歧義時的確認卡） |
+| `decline_treatment { treatment }` | `ui`、`intent` | 沒有這張等決定的卡 | 拿掉。判定結果：主角不做「名稱」 |
+| `record_treatment { id?, name, status, said?, effect?, parts?, price?, paid?, days?, upkeep?, next? }` | `extraction` | 沒有名稱也沒有對得上的 `id` | 見下 |
+| `edit_treatment { id, name?, effect?, days?, upkeep? }`、`delete_treatment { id }` | `ui`、`instant` | 沒有要改的 | 照 `CommandHandler.instant` 的規則寫絕對值 |
 
-- `confirm` 的內容：做什麼、變成什麼樣子、多少錢、恢復幾天、多久回診一次與費用、不去會怎樣、「隨時可以停止維護」。
-- 訂閱 `calendar_entry_ended`：是自己排的、那一項還沒回診、沒停止 → `upkeep_missed`，標 `late`，一條事實、一個鉤子（用 `missed` 那句話）。每次到期只發生一次，之後不再提醒。
-- 作廢：每天檢查一次，超過 14 天的卡拿掉，不寫事實。
+`record_treatment` 的規則：
 
-## 介面
+1. **找卡**：`id` → 名稱相同（去空白標點）→ 這一輪剛接受、還沒有 `effect` 的那一張 → 都沒有就建新的。省略的欄位不動。
+2. **接受**：卡已經是 `accepted` 的照舊。還不是而寫了 `accepted` 時，`said` 去掉空白與標點後要出現在 `core.turn.input` 裡；對得上 → 已接受，對不上或沒寫 → `proposed`。不拒絕、不丟掉。已接受的不會被萃取改回 `proposed`。（T1 顯示原話常對不上時，這個檢查拿掉。）
+3. **錢**：`paid` 是正整數 → 後續指令 `charge`。欠款不在這裡做。
+4. **回診**：`next` 是幾天後 → 行事曆一筆「回診：名稱」，那天 14:00，`ref` 是卡的 id；原本有一筆就先取消。
+5. `parts` 只留認得的部位 id；`price`、`days`、`next` 不是正整數時略過那一欄。
+6. 可撤銷（事件帶改之前的整張卡）。`charge` 與行程各自有自己的撤銷，不連動。
 
-分頁 `condition`（角色狀態）：
+## 進度
 
-- 面板「等你決定的方案」：每張卡一節，按鈕「同意」「不做」。人不在那裡、錢不夠時按鈕灰掉並寫理由。沒有卡時不顯示。
-- 面板「做過的改變」：每項一列：效果、下次回診、逾期或已停止。按鈕「停止維護」與兩個立刻生效的「改」「刪」。
-- 地點動作「回診（¥…）」：人在那裡、七天內到期或逾期時出現。
+- `step = 沒有 days ? 4 : min(4, floor(4 × 過了幾天 ÷ days))`。`stopped` 停在當時那一格：停的時候把 `days` 換算進去存下來。
+- 貢獻 `bodyChanges`：每張已接受、有 `parts`、有 `effect` 的卡一筆，`key` 是卡的 id，`line` 例「大約四分之一（第 15 天／約 60 天）」「完成」。
 
-查詢：`treatment.visible` → 看得出來的改變（`string[]`，給形象圖）；`treatment.done`、`treatment.proposals` → 複本。
+## 提示詞與畫面
 
-提示詞照總覽 §2.3。給 AI 的指令全部標 `unlisted`，用法寫在有條件的片段裡（`placement: 'state'`，`tasks` 寫 `intent` 或 `extraction`）：在可以談的地點才有 `propose_treatment`，有卡才有同意與不做，有要回診的才有回診與停止。沒有卡、沒做過、不在可以談的地點時一律回傳 `null`，三種提示詞都和沒載入時一字不差。
+全部放狀態區，指令標 `unlisted`。
+
+| 片段 | 什麼時候有 | 給誰 |
+|---|---|---|
+| 清單 | 等決定的（14 天內，或人在可以談的地點）；已接受但部位還沒寫到最後一格的；沒有部位的感受類；過了回診 14 天以內的 | 正文、意圖解析、萃取 |
+| 怎麼寫 | 人在可以談的地點，或有等決定的 | 正文 |
+| 指令的用法 | 同上，或有任何一張在清單上 | 意圖解析、萃取 |
+
+文字照 `M8-prompt` 的 P0–P3（依試寫結果改過的版本）。都不成立時回傳 `null`，三種提示詞和沒載入時一字不差。
+
+- 分頁 `condition`（角色狀態）一個面板「療程」：等決定的一張一節，按鈕「同意」「不做」；已接受的寫效果、進度、保養、下次回診，編輯時有「改」「刪」。沒有療程時不顯示。
+- 查詢 `treatment.items` → 複本。

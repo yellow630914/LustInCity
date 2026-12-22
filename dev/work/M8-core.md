@@ -1,21 +1,55 @@
 # M8-core
 
-> 草稿，等決定後補細節。
+> 草稿，等 `M8-prompt` 的結論後補細節。
 
 - 交給：lic-architect
-- 目標：玩家可以直接改主角的外貌與背景描述；寫好 `treatment`、`courses`、`support` 的驗收測試（放 `engine/tests/pending/`）。
-- 設計書出處：01 章 §4.5；07 章 §2.7；15 章 §4.2；`dev/adr/0046-玩家直接改資料（立刻生效、不退回、移除人物）.md`；`dev/adr/0048-療程由AI提案玩家同意（不做部位檔案與塞壬模組）.md` §1
+- 目標：主角的十四個身體部位、玩家直接改、維護任務；寫好其他工單的驗收測試（放 `engine/tests/pending/`）。
+- 設計書出處：07 章 §2.7；15 章 §4.2；01 章 §4.5；02 章 §2.3；`dev/work/M8-overview.md` §3；`dev/adr/0048-療程由正文驅動、部位由維護任務改寫.md` §1、§2；ADR 0010、0026、0046
 - 層：核心
-- 前置：D2
-- 可以改的路徑：`engine/src/modules/core/people/`、`engine/src/pipeline/corrections.ts`、`engine/tests/`、`dev/architecture.md`、`dev/invariants.md`
-- 不可以做的事：不讓意圖解析與萃取改主角的描述；不開放直接改錢、物品、合約、地點、時間（M7 已定）。
+- 前置：`M8-prompt` 的 T3
+- 可以改的路徑：`engine/src/core/state.ts`、`engine/src/modules/core/people/`（新檔 `parts.ts`）、`engine/src/modules/core/turn.ts`、`engine/src/pipeline/maintain.ts`、`context.ts`、`corrections.ts`、`extract.ts`、`engine/src/world/`（開局的 `parts`）、`engine/tests/`、`dev/architecture.md`、`dev/invariants.md`
+- 不可以做的事：不動 kernel；不新增 AI 任務種類；不讓意圖解析、系統、導演改部位；核心不出現「療程」；不開放直接改錢、物品、合約、地點、時間（M7 已定）。
 - 驗收測試：`engine/tests/M8-core.test.ts`
 
-## 要做的事
+## A. 部位的資料與玩家直接改
 
-1. `edit_protagonist { description?, aliases? }`：來源只有 `ui`、`instant`。事件 `protagonist_edited` 寫改完的整段文字，標 `manual`，每個分支都有。`edit_person` 對主角照舊拒絕。
-   - 名字、年齡、代稱先不開放：名字牽動紀要與合約的當事人，年齡要經過 `core/validate.ts`。有需要再加。
-   - 空的描述可以；長度只有安全網。
-2. 「玩家更正過的資料」（ADR 0046 §5）：主角描述改過之後的一輪，寫一行「主角的外貌與背景改過了，以現在的描述為準」。不逐句比對。
-3. 三張工單的驗收測試，寫完確認目前是失敗的。
-4. `dev/architecture.md`：模組表加 `treatment`、`courses`；資料表加 `contract.desks`、`contract.templates[].grants`、`phone.noSignal`。
+1. `BODY_PARTS`（十四筆 `BodyPartDef`）與 `Protagonist.parts`、`partWork`，型別在總覽 §3.1。
+2. `partsOf(pc)`、`descriptionOf(pc)`：`parts` 省略時，從描述裡「身高／體型／膚色／特徵：」與十四個部位名稱開頭的行現算出來，描述是剩下的行。純函式，讀檔不轉檔；第一次寫入時才把兩邊存成真的。
+3. `edit_protagonist { description?, parts? }`：來源只有 `ui`，`instant`。事件 `protagonist_edited` 只寫有改的欄位，值是改完的整段文字；空字串＝清空。改到的部位，還沒處理的依據（`notes`）一起丟掉；描述有改時 `seeded` 清掉。名字、年齡、代稱這次不開放。
+4. 開局：`start.protagonist.parts`（世界包與開局畫面）。結構檢查：不認得的 id 略過，長度只有安全網。
+5. 「玩家更正過的資料」多一行「主角的外貌改過了，以現在寫的為準」。
+
+## B. 提示詞
+
+- 狀態區主角那一行之後：每輪送的五欄加「被提到的」加「正在變化的」，有內容才送。被提到＝`scanText` 裡有那個部位的 `keys`；正在變化＝`bodyChanges` 裡進度沒有滿的。
+- 描述有字時，前面加「（和上面的描述不一樣時，以這裡為準）」。只給正文。
+- 萃取的事件段：一行「主角的部位：寫過的……；空著的……」與 `note_body_change` 的用法：
+  - 會一直留著的改變、或第一次寫到空著的部位固定的特徵才記，一句話，照正文。
+  - 會自己消失的用狀態標籤，不要兩邊都記；姿勢、神情、穿著、感受不記；清單上正在變化的進度是遊戲在算，不記。
+  - 玩家沒說要做的刺青、穿孔、手術，寫進 `majorDecisions`。
+
+## C. 依據與維護任務
+
+1. `note_body_change { part, text }`：來源只有 `extraction`。事件 `body_change_noted`，可撤銷。只結構檢查。
+2. 貢獻點 `bodyChanges`（`core.people` 收集）：每筆 `{ key, parts, text, step, line, turn }`。`step` 0–4（四分之幾）；`line` 是給 AI 看的進度文字；`turn` 是成立的輪次。形狀不對的略過。
+3. `partsDue(state, changes)`：總覽 §3.3 的三個理由，只看 `turn` 小於這一輪的。常數 `PARTS_NOTE_GAP = 5`、`PARTS_NOTE_MAX = 4`。
+4. 工作 `job: 'parts'`，排在章節、已知事實之後、人物筆記之前，算進 `UPKEEP_PER_TURN`。提示詞照 `M8-prompt` 的 P5（依試寫結果改過的版本）；重用 `summarization`、`fail`、退避、`kernel.atomic`。
+5. 解析 `parseParts(raw, allowed, basis)`：部位要在這次送出的清單上，`from` 至少一個對得上，文字不是空的；其他略過並計數。沒有要改的也算成功。
+6. 事件 `protagonist_parts_updated { parts, steps, notes, seeded? }`（system 帳，不能撤銷，有摘要「外貌更新：頭髮」）。reducer：寫部位、更新 `steps`、移除用掉的 `notes`、記 `last`。
+7. 第一次分欄：描述去掉有標籤的行之後還有字、而且沒有 `seeded` → 送描述與十四個部位。只抄進部位，**不改描述**。
+
+## D. 其他
+
+- 查詢 `core.turn.input`：這一輪 `turn_started` 的輸入（含按鈕帶的話）；沒有時是空字串。
+- `dev/architecture.md`：模組表加 `treatment`；貢獻點表加 `bodyChanges`；整理記憶多一種工作。
+- 驗收測試：`M8-support`、`M8-treatment`、`M8-stage-data`、`M8-stage` 四張，寫完確認目前是失敗的。
+
+## 要測的
+
+- 三個理由各跑一次；都沒有時 AI 呼叫次數是 0；5 輪內的第二筆依據會等。
+- 這一輪剛記的不處理；撤銷之後不再是依據。
+- AI 多寫一個部位、`from` 亂寫、不是 JSON、丟例外：部位不變，後兩種進退避。
+- 玩家改過的部位：每個分支都在；之前的依據不會把它改回去；之後療程的下一格以玩家寫的為底稿送出。
+- 重播、切換版本、存讀檔後部位相同，而且沒有呼叫 AI。
+- 舊存檔：有標籤的四行分好欄；描述原文還在。
+- 沒有部位、沒有依據時，提示詞和現在一字不差（除了萃取那一行）。

@@ -1,18 +1,29 @@
 # M8-support
 
-> 草稿，等決定後補細節。
+> 草稿，等 `M8-prompt` 的 T1 後補細節。
 
 - 交給：lic-feature
-- 目標：三個既有模組的小擴充：合約（在櫃台要一份、簽約時發卡）、手機（沒有訊號的地點）、身體（打理過的樣子）。
-- 設計書出處：06 章 §6；04 章 §4、§12；11 章 §7；07 章 §2.4、§3；`dev/work/M8-overview.md` §4；ADR 0042 §2、§4；ADR 0048 §4
+- 目標：三個既有模組的小擴充：經濟（萃取記欠款）、合約（在櫃台要一份、簽約時發卡）、身體（狀態標籤的說明）。
+- 設計書出處：06 章 §5.5、§6；04 章 §4、§12；07 章 §2.4；`dev/work/M8-overview.md` §3.6、§4.5、§5、§6；ADR 0042 §2、§4；ADR 0048 §4、§6
 - 層：題材模組
-- 前置：D6、D7、D8
-- 可以改的路徑：`engine/src/modules/common/contract/`、`phone/`、`body/index.ts`（只動指令說明與萃取說明）、`engine/tests/`
+- 前置：`M8-prompt` 的 T1（欠款記得對不對）
+- 可以改的路徑：`engine/src/modules/common/economy/`、`contract/`、`body/index.ts`（只動說明文字）、`engine/tests/`
 - 可以用的介面：後續指令 `grant_item { def, ref, from }`、`revoke_item { ref }`；查詢 `core.space.within`、`core.space.find`；`ActionDef.when`
-- 不可以做的事：不改 `housing`（它自己發住戶卡的做法照舊）；不改世界資料；`desks` 不讀地點標籤（INV-56）；不 import 其他模組；不 commit。
+- 不可以做的事：不改 `spend` 的門檻與規則；不改 `borrow`；不改 `housing`（它自己發住戶卡的做法照舊）；不改世界資料；`desks` 不讀地點標籤（INV-56）；不 import 其他模組；不 commit。
 - 驗收測試：`engine/tests/pending/M8-support.test.ts`（`M8-core` 寫）
 
-## 1. 合約
+## 1. 經濟：`owe`
+
+`owe { to, amount, what, due? }`，來源只有 `extraction`，沒有 `confirm`。
+
+- 只多一筆欠款，**不給錢、不扣錢**。事件 `debt_noted { debt }`，可撤銷。
+- `to` 找得到人物就存 id，找不到就存名稱（店家、機構）。`Debt.creditor` 的註解與說明跟著改；顯示用既有的 `personName`，找不到人物時就是原來的字。
+- 同一個對方、同一個 `what` 已經有一筆：當成更正金額，不多一筆。
+- 之後還錢用既有的 `repay`（介面、玩家的話）。到期提醒照既有的。
+- 查 `relations` 收集的 `leverage`：對方是名稱時不能出錯。
+- 萃取說明：把「錢不夠付的事不要記。」換成 `M8-prompt` P3 最後一段的意思。「借入是重大決定、不要記」那一句保留，補半句：借到現金才算借入。
+
+## 2. 合約：`grants`、`desks`
 
 ```typescript
 interface ContractTemplate { /* 既有 */ grants?: string[] }   // 物品目錄的 id
@@ -29,13 +40,6 @@ interface ContractData {
 - 指令 `ask_contract { template }`：`ui`、`intent`。主角在 `place` 或它底下才可以。只送 `offer_contract`，不簽字。已經有邀約或已經簽了時按鈕不出現。
 - 地點動作的按鈕字用 `label`。同一個地點有兩張以上時，每張一個按鈕。
 
-## 2. 手機
+## 3. 身體：說明文字
 
-- `world.modules.phone.noSignal?: string[]`。主角在裡面（含底下的地點）時，`send_message`、`read_messages` 拒絕：「這裡沒有訊號」。
-- 主動訊息照常累積（`message_queued`）。未讀的上限照舊。
-- 聊天場景進行中走進去：結束聊天。
-- 正文與意圖解析多一行「這裡沒有訊號，手機收發不了訊息」，只在那裡才有。
-
-## 3. 身體
-
-`add_status_tag` 的說明與萃取說明加一句：打理過的樣子（新剪的頭髮、染髮、美甲、妝）也用它記，`look` 寫看起來的樣子，`hours` 寫多久後退掉（妝當天、美甲約兩週、髮型約兩個月），`visible` 寫 true。同一種打理再做一次，用同一個名稱取代舊的。沒有新欄位。
+`add_status_tag` 的萃取說明加一句：過一陣子會自己消失的打理（妝、美甲、一次性的髮色）也用它，`look` 寫看起來的樣子，`hours` 寫多久退掉（妝當天、美甲約兩週），`visible` 寫 true。剪短、染髮、疤、刺青這種會一直留著的不用它。沒有新欄位。
