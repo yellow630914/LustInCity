@@ -957,6 +957,7 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 `recentUnits`（`pipeline/context.ts`）：這一輪的紀要（同一輪的最後一筆）的 `sceneMode` 不是一般正文時，第一行是 `SCENE_MARK(名稱, 名字)`：「〔名稱〕」；紀要有 `role: 'remote'` 的人物標籤時「〔名稱：名字、名字〕」（名字用紀要裡的）。安靜的一輪照舊（「（系統紀錄）」）；其餘（「> 玩家的輸入」、正文）不變。意圖解析、正文、萃取的最近正文都是這個函式。
 
+- 正文規則 N1（`prompts/defaults.ts`；M6 白箱重跑，2026-12-22）：判定摘要的「沒有發生的行動」（`renderBrief` 的標題，改標題要一起改 N1）寫成沒做成，原因照那一行給的理由，不另外編。N1 鎖定，`mergeRules` 一律還原成現在的預設，舊提示詞組自動升級，所以不列進 `OLD_RULE_TEXTS`。只用提示詞，沒有程式檢查。測試：`tests/prompts.test.ts`。
 - 不加的（ADR 0044 §6）：回覆排程器、通知中心、場景模式的結構化輸出、紀要的 open → final。
 - 不變式：INV-74（完成）；INV-73 的機制部分（整條等 M6-phone）；INV-71 加了例外。
 - 測試：`tests/M6-core.test.ts`（遠端場景、`CommandHandler.input`、`SceneModeDef.input`、角標、版面、最近正文）、`tests/M6-core-edges.test.ts`（邊界與 M6 修正批：遠端場景那一輪的人物標籤、帶的話與打的字、萃取的人物標籤說明）。

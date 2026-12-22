@@ -3,19 +3,20 @@
 
 import type { ExtractionHint, MemoryItem, ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment, StatusGroup } from '../../../kernel'
 import { clipText, formatWorldTime } from '../../../kernel'
-import { bodyOf, chattingWith, nameOf, oneLine, roundsOf, stateOf, unreadOf } from './logic'
+import { bodyOf, chattingWith, inboxOf, nameOf, oneLine, roundsOf, stateOf, unreadOf } from './logic'
 import { PHONE_ID } from './types'
 
 const CONTACTS_MAX = 20
 
 // ---- prompt ----
 
+/** 有未讀的人（依最早的未讀） */
+const unreadFrom = (ctx: ModuleContext): string[] => [...new Set(stateOf(ctx).inbox.map((m) => m.from))]
+
+const unreadLine = (ctx: ModuleContext, id: string): string => `${nameOf(ctx, id)}傳來 ${unreadOf(ctx, id)} 則訊息還沒看`
+
 /** 還沒看的訊息：「周以寧傳來 2 則訊息還沒看」 */
-function unreadLines(ctx: ModuleContext): string[] {
-  const seen: string[] = []
-  for (const m of stateOf(ctx).inbox) if (!seen.includes(m.from)) seen.push(m.from)
-  return seen.map((id) => `${nameOf(ctx, id)}傳來 ${unreadOf(ctx, id)} 則訊息還沒看`)
-}
+const unreadLines = (ctx: ModuleContext): string[] => unreadFrom(ctx).map((id) => unreadLine(ctx, id))
 
 export const statePrompts: PromptFragment[] = [
   {
@@ -27,6 +28,25 @@ export const statePrompts: PromptFragment[] = [
     render(ctx) {
       const lines = unreadLines(ctx)
       return lines.length ? lines.map((l) => `手機：${l}`).join('\n') : null
+    },
+  },
+  // 萃取看得到已經記下的未讀（誰、理由），正文再提到時不重記（M6-WB-05：只靠提示詞，程式不擋）。
+  // 理由只給 AI 對照：主角還沒看，介面不顯示
+  {
+    id: 'phone.state.extraction',
+    title: '手機的未讀訊息',
+    placement: 'state',
+    tasks: ['extraction'],
+    order: 44,
+    render(ctx) {
+      const ids = unreadFrom(ctx)
+      if (!ids.length) return null
+      const lines = ids.map((id) => `${unreadLine(ctx, id)}（${inboxOf(ctx, id).map((m) => m.reason).join('；')}）`)
+      return [
+        '遊戲已經記下、主角還沒看的訊息（括號裡是理由，主角還不知道：不要寫進紀要、事實或人物筆記）：',
+        ...lines,
+        '已列出的未讀，正文再提到是同一則，不要再送 npc_message。',
+      ].join('\n')
     },
   },
   {
@@ -65,7 +85,7 @@ export const chatPrompts: PromptFragment[] = [
 
 export const extractionHints: ExtractionHint[] = [
   { id: 'phone.contact', segment: 'events', text: '正文寫主角和某人交換了聯絡方式 → add_contact（person）。' },
-  { id: 'phone.incoming', segment: 'events', text: '正文寫某人傳訊息或打電話來、主角還沒看 → npc_message（from、reason 用一句話寫他想說什麼）。判定摘要已經寫了某人傳來訊息（還沒看）的，是遊戲記的，不要再送 npc_message。' },
+  { id: 'phone.incoming', segment: 'events', text: '正文寫某人傳訊息或打電話來、主角還沒看 → npc_message（from、reason 用一句話寫他想說什麼）。正文只提到手機震動、沒寫明是誰傳來的，不要送 npc_message。判定摘要已經寫了某人傳來訊息（還沒看）的，是遊戲記的，不要再送 npc_message。' },
 ]
 
 // ---- 狀態欄 ----
@@ -79,11 +99,8 @@ export const statusGroups: StatusGroup[] = [
     tab: 'phone',
     panel: 'phone.messages',
     render(ctx) {
-      const lines = unreadLines(ctx)
-      if (!lines.length) return null
-      const seen: string[] = []
-      for (const m of stateOf(ctx).inbox) if (!seen.includes(m.from)) seen.push(m.from)
-      return seen.map((id) => ({ text: `${nameOf(ctx, id)}：${unreadOf(ctx, id)} 則未讀` }))
+      if (!stateOf(ctx).inbox.length) return null
+      return unreadFrom(ctx).map((id) => ({ text: `${nameOf(ctx, id)}：${unreadOf(ctx, id)} 則未讀` }))
     },
   },
 ]

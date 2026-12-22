@@ -377,6 +377,35 @@ describe('議價（05 §6.4；INV-78）', () => {
     expect(run(s, cmd('intent', 'haggle', {})).rejected).toEqual([])
   })
 
+  it('議價有效時：prompt 的價格寫折後價與原價，不另寫幾折；正文提示不要再打折（M6-WB-04）', async () => {
+    const { s, fake, next } = stage({ at: 'fsic_1f' })
+    const last = (task: string) => fake.calls.filter((c) => c.task === task).at(-1)!.user
+    const PLAIN_NOTE = '價格照「這裡的店」；折扣只照判定摘要寫，不要自己給折扣。'
+    // 沒有議價：文字不變
+    await runTurn(s, '這個包多少錢？')
+    expect(last('narration')).toMatch(/——名牌包 [^（\n]*12,800[^（\n]*、真絲手帕/)
+    expect(last('narration')).toContain(PLAIN_NOTE)
+    expect(last('narration')).not.toContain('原價')
+    expect(last('narration')).not.toContain('不要再打折')
+    next.intent = [{ type: 'haggle', params: {} }]
+    await runTurn(s, '便宜一點吧')
+    const narration = last('narration')
+    expect(narration).toMatch(/名牌包 [^（\n]*10,880[^（\n]*（原價 [^）\n]*12,800[^）\n]*，已含折扣）/)
+    expect(narration).toMatch(/真絲手帕 [^（\n]*170[^（\n]*（原價 [^）\n]*200[^）\n]*，已含折扣）/)
+    expect(narration).toContain('測試精品店的議價有效到')
+    expect(narration).not.toContain('測試精品店打 ')
+    expect(narration).toContain(`${PLAIN_NOTE}價格已含議價折扣，不要再打折。`)
+    // 意圖解析是下一輪才看得到折後價
+    await runTurn(s, '那我再看看')
+    expect(last('intent')).toContain('已含折扣')
+    expect(last('intent')).not.toContain('測試精品店打 ')
+    // 過期後回到原本的寫法
+    waitSys(s, 24 * 60)
+    await runTurn(s, '現在多少？')
+    expect(last('narration')).not.toContain('原價')
+    expect(last('narration')).not.toContain('不要再打折')
+  })
+
   it('倍率不低於下限', () => {
     const { s } = stage({ at: 'fsic_1f', shop: { ...SHOP, haggle: { chance: 1, multiplier: 0.5, min: 0.7 } } })
     run(s, cmd('intent', 'haggle', {}))

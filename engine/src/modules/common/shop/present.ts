@@ -4,7 +4,7 @@ import type { ActionDef, ModuleContext, PanelDef, PanelRow, PanelSection, Prompt
 import { nameKey } from '../../../kernel'
 import { dataOf } from './data'
 import { activeDeal, discountText, hereShops, isOpenNow, listName, listPlaces, money, onlineShops, stateOf, timeText, unitOf, within } from './logic'
-import { PROMPT_GOODS_MAX, type ShopView } from './types'
+import { PROMPT_GOODS_MAX, type Goods, type ShopView } from './types'
 
 // ---- 動作：在這裡購物 ----
 
@@ -93,16 +93,26 @@ export const shopPanels: PanelDef[] = [
 
 // ---- prompt ----
 
+/**
+ * 清單上的一樣商品。議價有效時價格已經是折後價：把原價寫在旁邊、不另寫「打幾折」，
+ * 不然正文會拿折後價再打一次（M6-WB-04）
+ */
+function goodsText(ctx: ModuleContext, shop: ShopView, g: Goods): string {
+  const unit = unitOf(ctx, shop, g)
+  const note = unit < g.price ? `（原價 ${money(ctx, g.price)}，已含折扣）` : ''
+  return `${g.name} ${money(ctx, unit)}${note}`
+}
+
 /** withId：意圖解析要看到店的 id（正文不用） */
 function hereLines(ctx: ModuleContext, withId = false): string[] {
   const out: string[] = []
   for (const shop of hereShops(ctx)) {
     if (!shop.goods.length) continue
     const open = ctx.has('hours') ? `（${isOpenNow(ctx, shop) ? '營業中' : '沒開'}）` : ''
-    const goods = shop.goods.slice(0, PROMPT_GOODS_MAX).map((g) => `${g.name} ${money(ctx, unitOf(ctx, shop, g))}`)
+    const goods = shop.goods.slice(0, PROMPT_GOODS_MAX).map((g) => goodsText(ctx, shop, g))
     out.push(`這裡的店：${shop.name}${withId ? `〔${shop.id}〕` : ''}${open}——${goods.join('、')}`)
     const d = activeDeal(ctx, shop.id)
-    if (d) out.push(`${shop.name}打 ${discountText(d.multiplier)}（到${timeText(d.until)}）`)
+    if (d) out.push(`${shop.name}的議價有效到${timeText(d.until)}`)
   }
   return out
 }
@@ -112,6 +122,8 @@ const orderLines = (ctx: ModuleContext) => stateOf(ctx).orders.map((o) => `網�
 const join = (lines: string[]) => (lines.length ? lines.join('\n') : null)
 
 const NARRATION_NOTE = '價格照「這裡的店」；折扣只照判定摘要寫，不要自己給折扣。'
+/** 只在清單上有折後價時接在 NARRATION_NOTE 後面 */
+const DISCOUNTED_NOTE = '價格已含議價折扣，不要再打折。'
 
 const intentNote = (ctx: ModuleContext) => {
   const online = onlineShops(ctx)
@@ -129,7 +141,8 @@ export const shopPrompt: PromptFragment[] = [
     order: 44,
     render(ctx) {
       const here = hereLines(ctx)
-      return join([...here, ...orderLines(ctx), ...(here.length ? [NARRATION_NOTE] : [])])
+      const discounted = hereShops(ctx).some((s) => s.goods.length && activeDeal(ctx, s.id))
+      return join([...here, ...orderLines(ctx), ...(here.length ? [NARRATION_NOTE + (discounted ? DISCOUNTED_NOTE : '')] : [])])
     },
   },
   {

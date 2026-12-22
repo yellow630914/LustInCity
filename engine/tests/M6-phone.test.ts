@@ -349,6 +349,36 @@ describe('提示詞（必修-2、白箱建議 4）', () => {
     const extraction = JSON.stringify(fake.calls.filter((c) => c.task === 'extraction').at(-1))
     expect(extraction).toContain('npc_message')
     expect(extraction).toContain('是遊戲記的，不要再送 npc_message')
+    expect(extraction).toContain('正文只提到手機震動、沒寫明是誰傳來的，不要送 npc_message')
+  })
+
+  it('萃取看得到未讀清單（誰、理由）與不要重記；沒有未讀時沒有清單（M6-WB-05）', async () => {
+    const { s, fake } = stage()
+    const last = (task: string) => fake.calls.filter((c) => c.task === task).at(-1)!.user
+    const RULE = '已列出的未讀，正文再提到是同一則，不要再送 npc_message'
+    await runTurn(s, '你好')
+    expect(last('extraction')).not.toContain('遊戲已經記下、主角還沒看的訊息')
+    expect(last('extraction')).not.toContain(RULE)
+    run(s, cmd('system', 'npc_message', { from: ZHOU, reason: '補充鍋底的事' }))
+    run(s, cmd('system', 'npc_message', { from: KEN, reason: '問你今晚來不來' }))
+    run(s, cmd('system', 'npc_message', { from: ZHOU, reason: '週六的安排' }))
+    await runTurn(s, '再逛一圈')
+    const extraction = last('extraction')
+    expect(extraction).toContain('周以寧傳來 2 則訊息還沒看（補充鍋底的事；週六的安排）')
+    expect(extraction).toContain('傳來 1 則訊息還沒看（問你今晚來不來）')
+    expect(extraction).toContain(RULE)
+    // 理由只給萃取對照：正文、意圖解析與介面看不到
+    for (const text of [last('narration'), last('intent'), JSON.stringify(panel(s, 'phone.messages')), JSON.stringify(s.kernel.status(moduleCtx(s)))]) {
+      expect(text).not.toContain('補充鍋底的事')
+      expect(text).not.toContain('問你今晚來不來')
+    }
+  })
+
+  it('同一個人已經有未讀時，萃取的 npc_message 照收（限制只寫在提示詞）', () => {
+    const { s } = stage()
+    run(s, cmd('system', 'npc_message', { from: ZHOU, reason: '第一件事' }))
+    expect(run(s, cmd('extraction', 'npc_message', { from: ZHOU, reason: '第二件事' })).rejected).toEqual([])
+    expect(q(s, 'phone.unread', ZHOU)).toBe(2)
   })
 })
 

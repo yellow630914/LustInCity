@@ -1,7 +1,6 @@
-// M6 修正批之後的白箱重跑（2026-12-22）找到的 bug 的重現（假 AI，不花錢）。修好之前標 test.fail（預期失敗）；
-// 修好後這個測試會「意外通過」而變紅，那時拿掉 test.fail 轉成回歸測試（斷言的字眼照實際修法調整）。
-// M6-WB-04：dev/bugs/2026-12-22-M6-WB-04.md（議價成功後，正文 prompt 的「這裡的店」已是折後價，又寫「打 85 折」→ 正文再打一次折）
-// M6-WB-05：dev/bugs/2026-12-22-M6-WB-05.md（萃取看不到已經有的未讀，正文每提一次「她的訊息還沒看」就多記一則 npc_message）
+// M6 修正批之後的白箱重跑（2026-12-22）找到的 bug 的回歸測試（假 AI，不花錢）。兩個都只改提示詞，所以這裡看送出去的 prompt。
+// M6-WB-04：dev/bugs/2026-12-22-M6-WB-04.md（議價有效時，清單寫折後價與原價，不另寫「打 85 折」）
+// M6-WB-05：dev/bugs/2026-12-22-M6-WB-05.md（萃取看得到未讀清單與「正文再提到是同一則」；程式不擋重記）
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -51,22 +50,20 @@ const usersOf = (page: Page, task: string) =>
   page.evaluate((t) => window.__LIC_E2E__!.calls!.filter((c) => c.task === t).map((c) => c.user), task)
 
 test.describe('M6-WB-04 議價成功後正文 prompt 的價格', () => {
-  test.fail(!process.env.LIC_WB_SHOW_FAIL, '修好之前預期失敗；LIC_WB_SHOW_FAIL=1 看失敗的位置')
   test('議價成功那一輪：正文 prompt 寫得出「清單上已是折後價」（或原價），不會讓正文再打一次折', async ({ page }) => {
     await startAt(page, 'fsic_1f_boutique', '14', { intent: ['{"commands":[{"type":"haggle","params":{}}]}'] })
     await send(page, '我是常客，這個包能不能便宜一點？')
     await shot(page, `wb-m6rr-04-haggle-${test.info().project.name}`)
     const user = (await usersOf(page, 'narration')).at(-1) ?? ''
-    // 現況：「這裡的店：雅序精品店（營業中）——名牌手提包 ¥7,480、……」＋「雅序精品店打 85 折（到……）」
-    expect(user).toMatch(/名牌手提包 ¥7,480/)
-    expect(user).toMatch(/打 85 折/)
-    // 修好之後：要看得出 ¥7,480 已經是折後價（寫原價 ¥8,800，或寫明「已打折／折後」）
-    expect(user).toMatch(/原價|折後|已經?打/)
+    expect(user).toContain('名牌手提包 ¥7,480（原價 ¥8,800，已含折扣）')
+    expect(user).toContain('價格已含議價折扣，不要再打折。')
+    // 清單下面只寫到什麼時候有效，不再寫一次倍率（判定摘要的「答應打 85 折」是判定結果，照舊）
+    expect(user).toContain('雅序精品店的議價有效到')
+    expect(user).not.toContain('雅序精品店打 85 折')
   })
 })
 
 test.describe('M6-WB-05 萃取重記已經有的未讀訊息', () => {
-  test.fail(!process.env.LIC_WB_SHOW_FAIL, '修好之前預期失敗；LIC_WB_SHOW_FAIL=1 看失敗的位置')
   test('已經有周以寧一則未讀時，萃取的提示看得到這則未讀（才不會照正文「還沒看」再記一則）', async ({ page }) => {
     const npc = '{"commands":[{"type":"npc_message","params":{"from":"roommate_zhou","reason":"補充說明一件事"}}]}'
     await startAt(page, 'fsic_b1_cvs', '14', { intent: ['{"commands":[]}'], extraction: [npc, npc] })
@@ -76,9 +73,13 @@ test.describe('M6-WB-05 萃取重記已經有的未讀訊息', () => {
     const second = (await page.locator('article.entry').last().getByTestId('change-line').allInnerTexts()).join('｜')
     const users = await usersOf(page, 'extraction')
     await shot(page, `wb-m6rr-05-unread-${test.info().project.name}`)
-    // 現況：兩輪萃取各記一則（未讀 2 則）；第二輪萃取的提示沒有「周以寧傳來 1 則訊息還沒看」
+    // 假 AI 第二輪照樣送 npc_message，程式不擋（限制只寫在提示詞），所以兩輪都有「周以寧傳來訊息」
     expect(first, `第一輪的變化：${first}`).toContain('周以寧傳來訊息')
     expect(second, `第二輪的變化：${second}`).toContain('周以寧傳來訊息')
-    expect(users.at(-1) ?? '').toMatch(/周以寧傳來 1 則訊息還沒看/)
+    const RULE = '已列出的未讀，正文再提到是同一則，不要再送 npc_message'
+    expect(users[0]).not.toContain(RULE)
+    expect(users[0]).toContain('正文只提到手機震動、沒寫明是誰傳來的，不要送 npc_message')
+    expect(users.at(-1) ?? '').toContain('周以寧傳來 1 則訊息還沒看（補充說明一件事）')
+    expect(users.at(-1) ?? '').toContain(RULE)
   })
 })
