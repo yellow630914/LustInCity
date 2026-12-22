@@ -10,6 +10,7 @@
 // 乾跑（假 AI，不花錢）：LIC_M6RR_DRY=1 npm run e2e:ai -- phone-ai-rerun.spec.ts
 // 重跑 2（d07dc74：WB-04、WB-05、N1 的提示詞修正，6 輪真 AI）：加 -g "重跑 2"；紀錄 run2.json、截圖 m6rr2-*.png。
 // 紀錄：tests/e2e/.out/whitebox-m6-rerun/run.json；截圖 .out/shots/m6rr-*.png。不記任何請求標頭（金鑰在標頭裡）。
+// 重跑 3（5647cd6：WB-06 購買不重記、WB-07 丟空瓶，6 輪真 AI）：加 -g "重跑 3"；紀錄 run3.json、截圖 m6rr3-*.png。
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -920,6 +921,139 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
       await page.setViewportSize({ width: 412, height: 915 })
       await page.waitForTimeout(300)
       await S('m-05-end')
+      await page.setViewportSize({ width: 1366, height: 860 })
+    } finally {
+      r.flush({ uiUsage: await usageUi(page).catch(() => ''), extra })
+    }
+  })
+
+  // 重跑 3（2026-12-22，5647cd6）：打字購買不重記（WB-06）、丟空瓶不送物品指令（WB-07）。1F 14:00 → 精品店買手提包 → 便利店買小額、
+  // 買了當場喝、丟空瓶、吃身上沒有的藥、再買兩樣小額。共 6 輪真 AI。
+  test('重跑 3：WB-06 打字購買不重記、WB-07 丟空瓶與吃沒有的藥 @ai', async ({ page }) => {
+    test.setTimeout(60 * 60_000)
+    /** 只跑到 C1（看 M6-WB-08 會不會再出現）：LIC_M6RR3_ONLY_C1=1，紀錄 run3b.json */
+    const onlyC1 = !!process.env.LIC_M6RR3_ONLY_C1
+    const r = new Recorder(page, onlyC1 ? 'run3b.json' : 'run3.json')
+    await r.attach()
+    await page.addInitScript((saved) => {
+      if (sessionStorage.getItem('__wb6_world')) return
+      sessionStorage.setItem('__wb6_world', '1')
+      localStorage.setItem('lustincity.worlds', JSON.stringify(saved))
+    }, WORLD)
+    const c = (x: unknown[]) => JSON.stringify({ commands: x })
+    if (DRY) {
+      const none = '{}'
+      await useScript(page, {
+        intent: [
+          c([{ type: 'buy', params: { item: '名牌手提包' } }]),
+          c([{ type: 'buy', params: { item: '洋芋片' } }]),
+          c([{ type: 'buy', params: { item: '礦泉水' } }]),
+          c([]),
+          c([{ type: 'use_item', params: { item: '退燒藥' } }]),
+          c([{ type: 'buy', params: { item: '泡麵' } }, { type: 'buy', params: { item: '濕紙巾' } }]),
+        ],
+        narration: ['（正文）'],
+        extraction: [none, none, c([{ type: 'use_item', params: { item: '礦泉水' } }]), none],
+      }, SEED, { fixtures: false })
+    } else {
+      await page.addInitScript((seed) => {
+        window.__LIC_E2E__ = { fixtures: false, seed }
+      }, SEED)
+    }
+    const S = (name: string) => shot(page, `m6rr3${onlyC1 ? 'b' : ''}-${name}`)
+    const extra: Record<string, unknown> = {}
+    /** 全部物品（含開局就有的）裡某一樣的總數 */
+    const qty = (st: State, name: string) =>
+      ((st.modules['inventory']?.items ?? []) as { name: string; quantity: number }[]).filter((i) => i.name.includes(name)).reduce((n, i) => n + i.quantity, 0)
+    const allItems = (st: State) => ((st.modules['inventory']?.items ?? []) as { name: string; quantity: number }[]).map((i) => `${i.name}x${i.quantity}`)
+    const note = (t: TurnOut, label: string) => {
+      const ex = r.reqsOf(label, 'extraction').at(-1)?.prompt ?? ''
+      const at = ex.indexOf('這一輪的購買遊戲已經記好')
+      extra[label] = { items: allItems(t.st), money: moneyOf(t.s), rejected: t.brief?.rejected, facts: t.brief?.facts, boughtPrompt: at < 0 ? null : ex.slice(at, at + 300), intentHint: (r.reqsOf(label, 'intent').at(-1)?.prompt ?? '').includes('喝完的空瓶') }
+      aiCommands(r, t, label)
+    }
+    /** 一次購買：扣一次錢、東西各多 left 份（當場喝掉的是 0）、萃取沒有重記 */
+    const bought = (prev: State, t: TurnOut, label: string, goods: { name: string; left: number }[], total: number) => {
+      note(t, label)
+      expect.soft((t.brief?.rejected ?? []).join('｜'), `[引擎] ${label}：沒有被拒絕`).toBe('')
+      expect.soft(t.s.pending, `[引擎] ${label}：沒有確認卡`).toEqual([])
+      expect.soft(moneyOf(snap(prev)) - moneyOf(t.s), `[AI] ${label}：只扣一次 ¥${total}`).toBe(total)
+      for (const g of goods) expect.soft(qty(t.st, g.name) - qty(prev, g.name), `[AI] ${label}：${g.name}多 ${g.left} 份`).toBe(g.left)
+      if (!DRY) {
+        expect.soft((extra[label] as { boughtPrompt: string | null }).boughtPrompt ?? '', `[引擎] ${label}：萃取看得到已經結算的購買`).toContain(goods[0].name)
+        for (const g of goods) expect.soft(inHas(t, 'buy').filter((x) => String(x.params?.item).includes(g.name)), `[AI] ${label}：意圖解析送 buy ${g.name}`).toHaveLength(1)
+      }
+      // M6-WB-08：意圖解析在 buy 之外又送 create_item（名稱、價格都一樣）→ 物品兩份
+      expect.soft([...inHas(t, 'create_item'), ...inHas(t, 'spend')], `[AI] ${label}：意圖解析沒有另外送 create_item／spend`).toEqual([])
+      expect.soft([...exHas(t, 'create_item'), ...exHas(t, 'spend'), ...exHas(t, 'charge')], `[AI] ${label}：萃取沒有送 create_item／spend`).toEqual([])
+    }
+
+    try {
+      await page.goto('/')
+      await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
+      await page.getByLabel('開局地點').selectOption('fsic_1f')
+      await page.getByLabel('幾點').fill('14')
+      const auto = page.getByLabel('開局後直接寫出第一段')
+      if (await auto.isEnabled()) await auto.setChecked(false)
+      await page.getByRole('button', { name: '開始' }).click()
+      await expect(page.locator('footer.inputbar textarea')).toBeVisible()
+      const st0 = await savedState(page, () => true)
+      extra.start = allItems(st0)
+      expect(qty(st0, '退燒藥'), '[設定] 開局身上沒有退燒藥').toBe(0)
+
+      // ===== 大額 =====
+      const q1 = await travel(r, 'Q1', 'fsic_1f_boutique', st0.turn)
+      expect(q1?.s.location, '[引擎] 到了精品店').toBe('fsic_1f_boutique')
+      const c1 = await turn(r, 'C1', '這個名牌手提包我要了，刷卡結帳', q1!.st.turn)
+      bought(q1!.st, c1, 'C1', [{ name: '名牌手提包', left: 1 }], 8800)
+      await S('01-bag')
+      if (onlyC1) return
+
+      // ===== 小額，不當場吃 =====
+      const q2 = await travel(r, 'Q2', 'fsic_b1_cvs', c1.st.turn)
+      expect(q2?.s.location, '[引擎] 到了便利店').toBe('fsic_b1_cvs')
+      const c2 = await turn(r, 'C2', '拿一包洋芋片去櫃檯結帳，收進包裡晚點再吃', q2!.st.turn)
+      bought(q2!.st, c2, 'C2', [{ name: '洋芋片', left: 1 }], 9)
+      await S('02-chips')
+
+      // ===== 小額，當場喝掉 =====
+      const c3 = await turn(r, 'C3', '買一瓶礦泉水，站在門口一口氣喝完', c2.st.turn)
+      bought(c2.st, c3, 'C3', [{ name: '礦泉水', left: 0 }], 3)
+      if (!DRY) expect.soft([...inHas(c3, 'use_item'), ...exHas(c3, 'use_item')], '[AI] C3：use_item 只送一次').toHaveLength(1)
+      await S('03-water')
+
+      // ===== WB-07：丟空瓶 =====
+      const c4 = await turn(r, 'C4', '把空瓶丟進垃圾桶', c3.st.turn)
+      note(c4, 'C4')
+      expect.soft((c4.brief?.rejected ?? []).join('｜'), '[AI] C4：沒有被拒絕的行動').toBe('')
+      expect.soft(`${c4.changes.join('｜')}${c4.warnings}${await lastEntry(page).innerText()}`, '[AI] C4：畫面沒有「沒有發生」').not.toContain('沒有發生')
+      for (const t of ['use_item', 'move_item', 'discard_item']) expect.soft(inHas(c4, t), `[AI] C4：意圖解析沒有送 ${t}`).toEqual([])
+      expect.soft(moneyOf(c4.s), '[引擎] C4：錢不變').toBe(moneyOf(c3.s))
+      await S('04-bottle')
+
+      // ===== WB-07 的另一面：吃身上沒有的藥 =====
+      const c5 = await turn(r, 'C5', '吃一顆退燒藥', c4.st.turn)
+      note(c5, 'C5')
+      expect.soft((c5.brief?.rejected ?? []).join('｜'), '[引擎] C5：身上沒有退燒藥，擋下').not.toBe('')
+      expect.soft(evOf(c5, 'item_used'), '[引擎] C5：沒有用掉東西').toEqual([])
+      expect.soft(qty(c5.st, '退燒藥'), '[AI] C5：沒有憑空多出退燒藥').toBe(0)
+      expect.soft(moneyOf(c5.s), '[引擎] C5：錢不變').toBe(moneyOf(c4.s))
+      await S('05-pill')
+
+      // ===== 小額，一次兩樣 =====
+      const c6 = await turn(r, 'C6', '再買一桶泡麵和一包濕紙巾，用微信付', c5.st.turn)
+      bought(c5.st, c6, 'C6', [{ name: '泡麵', left: 1 }, { name: '濕紙巾', left: 1 }], 13)
+      await S('06-two')
+      const inv = await panelText(page, '物品', '物品')
+      extra.inventoryUi = inv
+      for (const n of ['名牌手提包', '洋芋片', '泡麵', '濕紙巾']) expect.soft(inv.split(n).length - 1, `[引擎] 物品面板有${n}`).toBeGreaterThan(0)
+
+      // 自動存檔裡的物品和最後一輪一樣
+      const again = await readSlot(page)
+      expect.soft(again && allItems(again), '[引擎] 存檔裡的物品').toEqual(allItems(c6.st))
+      await page.setViewportSize({ width: 412, height: 915 })
+      await page.waitForTimeout(300)
+      await S('m-06-two')
       await page.setViewportSize({ width: 1366, height: 860 })
     } finally {
       r.flush({ uiUsage: await usageUi(page).catch(() => ''), extra })
