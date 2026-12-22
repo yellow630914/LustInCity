@@ -43,7 +43,6 @@ status_schema:
       fields:
         - { id: name, type: text, label: 姓名 }
         - { id: public_job, type: text, label: 正職 }
-        - { id: secret_job, type: text, label: 秘密, hidden_from: [npc_prompt_default] }
     - id: vitals
       label: 身體狀態
       fields:
@@ -67,7 +66,7 @@ status_schema:
     - id: relations
       label: 人際
       fields:
-        - { id: relationships, type: entity_map, entity_type: npc, value_type: multi_dimension }
+        - { id: relations, type: entity_map, entity_type: npc, value_type: object }   # 好感、信任、態度（12 章 §1）
     - id: world
       label: 世界
       fields:
@@ -111,7 +110,7 @@ dress_codes:                       # 以文字為主，旁人反應由 AI 呈現
 platforms:
   - id: xiaohongshu
     name: 小紅書
-    real_name_binding: high      # 實名綁定程度 → 影響身分連結
+    real_name_binding: high      # 平台知不知道帳號背後是誰：給 AI 與風險事件，不算機率（10 章 §2.1）
     moderation: strict
     content_ceiling: 20
     features: [post, short_video, livestream, dm]           # 含 livestream 才可開播

@@ -99,7 +99,6 @@ groups:
     fields:
       - { id: name, type: text, label: 姓名, locked: true, promptExposure: always }
       - { id: public_job, type: derived, label: 正職, formula: "employment.primary.title ?? '無業'", render: text, promptExposure: always }
-      - { id: secret_job, type: derived, label: 秘密, formula: "occupation.hidden.join('、') ?? '無'", render: text, promptExposure: conditional }
 
   - id: vitals
     label: 身體狀態
@@ -185,7 +184,7 @@ groups:
 |---|---|---|---|---|
 | 基礎信息 | 姓名 | `basics.name` | text（locked） | 15 |
 | 基礎信息 | 正職 | 由主要雇傭關係衍生 | derived | 08 |
-| 基礎信息 | 秘密 | 由隱藏職業 / 身分衍生；僅玩家可見，prompt 依知情過濾 | derived | 08、12 |
+| 基礎信息 | 秘密 | 不做成欄位：主角瞞著誰什麼、實際是什麼，寫在已知事實（§5.3），玩家可以補與改 | （移除，由事實承擔） | 02、12 |
 | 經濟狀況 | 資產 / 收入 / 支出 | 由帳務計算的描述性文字，同時提供精確數字 | derived + number | 06 |
 | 當前狀態 | 服裝 | 由衣櫃穿著衍生 | derived | 05 |
 | 當前狀態 | 氣質 | 由外觀 styleTags 衍生 | derived | 05 |
@@ -307,8 +306,8 @@ interface FormulaContext {
 | 類別 | 說明 | 範例 |
 |---|---|---|
 | **常駐（always）** | 精簡摘要，每輪都帶 | 時間、地點、精力、壓力、狀態標籤、服裝、現金 |
-| **條件（conditional）** | 依場景、在場 NPC 決定 | 在場 NPC 的關係值、相關物品、合約要點、秘密身分（僅在知情者在場或與場景相關時） |
-| **隱藏（never）** | AI 不需要知道的內部數值 | 隨機種子、NPC 隱藏的危險度、服務計數器 |
+| **條件（conditional）** | 依場景、在場 NPC 決定 | 在場 NPC 的檔案（關係、筆記）、相關物品、合約要點 |
+| **隱藏（never）** | AI 不需要知道的內部數值 | 隨機種子、服務計數器 |
 
 ### 5.1 狀態摘要的渲染格式
 
@@ -345,6 +344,8 @@ interface FormulaContext {
 `GameState.facts` 是萃取記下的**現在成立的通用事實**的文字清單（不屬於哪個人物，例：「主角欠阿Ken兩百元」），依產生的順序；狀態區帶最後 20 條，更早的是記憶的候選。它是狀態區渲染的資料，不是 schema 欄位。
 
 完整紀錄放在模組狀態 `core.facts`（`FactsState`，內含 `FactRecord`：id、輪次、時間、被取代／過期／合併來源），`GameState.facts` ＝其中沒有 `supersededBy` 的文字，兩份由同一個 reducer 一起改。已經不成立的事實標記而不刪，不在狀態區、不進檢索，介面要列出時讀 `core.facts`。型別、id 規則與事實整理的流程見 02 章 §2.6。
+
+玩家可以在狀態欄的清單上直接補、改、刪（按「編輯」才出現按鈕），立刻生效、不退回，詳見 01 章 §4.5。
 
 ---
 
