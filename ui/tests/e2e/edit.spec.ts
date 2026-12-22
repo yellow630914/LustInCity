@@ -299,7 +299,15 @@ test('關係：好感直接改、態度可以清空', async ({ page }) => {
 
   await row('affinity').getByRole('button', { name: '改' }).click()
   await expect(row('affinity').getByTestId('panel-ask').locator('input')).toHaveValue('20')
+  // 清空按確定：理由寫在那一列，欄位留著；取消後理由收掉
+  await row('affinity').getByTestId('panel-ask').locator('input').fill('')
+  await row('affinity').getByRole('button', { name: '確定' }).click()
+  await expect(row('affinity').getByTestId('panel-refused')).toHaveText('要寫數字')
+  await expect(row('affinity').getByTestId('panel-ask')).toHaveCount(1)
+  await expect(row('affinity').locator('.num')).toHaveText('20')
+  await shot(page, `edit-relation-empty-${test.info().project.name}`)
   await row('affinity').getByRole('button', { name: '取消' }).click()
+  await expect(row('affinity').getByTestId('panel-refused')).toHaveCount(0)
   await change('affinity', '50')
   await expect(row('affinity').locator('.num')).toHaveText('50')
   await change('attitude', '覺得你是個可以信任、但花錢沒什麼分寸的室友')

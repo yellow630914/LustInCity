@@ -212,7 +212,7 @@ onBeforeUnmount(() => {
       <div class="item row">
         <div class="grow">
           <strong>玩家修改</strong>
-          <div class="muted small">{{ world.overrides.lore.length }} 條條目 · {{ world.overrides.characters.length }} 個角色<template v-if="world.overrides.removeCharacters?.length"> · 停用 {{ world.overrides.removeCharacters.length }} 人</template></div>
+          <div class="muted small">{{ world.overrides.lore.length }} 條條目 · {{ world.overrides.characters.length }} 個角色<template v-if="world.disabledCharacters.length"> · 停用 {{ world.disabledCharacters.length }} 人</template></div>
         </div>
         <button class="ghost small" @click="doExport(world.OVERRIDES_ID, '玩家修改')"><GameIcon name="download" :size="14" />匯出</button>
         <button class="ghost small danger" @click="resetOverrides"><GameIcon name="undo" :size="14" />清除</button>

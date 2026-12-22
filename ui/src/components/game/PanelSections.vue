@@ -48,6 +48,11 @@ const fillStyle = (r: PanelRowView) => {
 }
 const numText = (r: PanelRowView) => `${r.value ?? 0}${r.max !== undefined && !signed(r) ? `/${r.max}` : ''}`
 
+function cancelAsk(rk: string) {
+  asking.value = ''
+  refused.value = { ...refused.value, [rk]: '' }
+}
+
 function press(s: PanelSectionView, r: PanelRowView, b: PanelButtonView, i: number) {
   const rk = rowKey(s, r)
   if (b.disabled) {
@@ -69,15 +74,18 @@ function press(s: PanelSectionView, r: PanelRowView, b: PanelButtonView, i: numb
 }
 
 function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
-  // 改資料的文字可以清空（例：態度）；排進下一輪的要有值
+  // 改資料的照原樣交給引擎（文字可以清空；數字欄留空或看不懂，理由由引擎給）；排進下一輪的要有值
   const value = String(askText.value).trim()
-  if (!value && !(b.instant && b.ask?.kind !== 'number')) return
-  if (b.ask?.kind === 'number' && !Number.isFinite(Number(value))) {
-    ui.notify('請輸入數字')
-    return
+  if (!b.instant) {
+    if (!value) return
+    if (b.ask?.kind === 'number' && !Number.isFinite(Number(value))) {
+      ui.notify('請輸入數字')
+      return
+    }
   }
   if (b.instant) {
-    const why = game.instant({ type: b.command.type, params: { ...b.command.params, [b.ask!.param]: b.ask!.kind === 'number' ? Number(value) : value } })
+    const sent = b.ask!.kind === 'number' && value ? Number(value) : value
+    const why = game.instant({ type: b.command.type, params: { ...b.command.params, [b.ask!.param]: sent } })
     refused.value = { ...refused.value, [rowKey(s, r)]: why ?? '' }
     if (why !== null) return
   } else if (!game.stage(b, value)) ui.notify('這件事已經排進下一輪了')
@@ -129,7 +137,7 @@ function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
           <form v-if="b.ask && shown(b) && asking === btnKey(s, r, i)" class="ask" data-testid="panel-ask" @submit.prevent="confirmAsk(s, r, b)">
             <input v-model="askText" :type="b.ask.kind === 'number' ? 'number' : 'text'" :placeholder="b.ask.placeholder ?? b.ask.label" :aria-label="b.ask.label" autofocus />
             <button class="small primary" type="submit" :disabled="b.instant ? game.busy : !String(askText).trim()">確定</button>
-            <button class="small ghost" type="button" @click="asking = ''">取消</button>
+            <button class="small ghost" type="button" @click="cancelAsk(rowKey(s, r))">取消</button>
           </form>
         </template>
       </div>
