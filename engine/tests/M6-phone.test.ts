@@ -4,6 +4,7 @@
 // 型別上用 any 存取模組狀態與測試模組。
 
 import { describe, expect, it } from 'vitest'
+import { formatWorldTime } from '../src/kernel'
 import type { GameModule } from '../src/kernel/types'
 import { relationsModule } from '../src/modules/common/relations'
 import { phoneModule } from '../src/modules/common/phone'
@@ -324,6 +325,33 @@ describe('聯絡人（add_contact）', () => {
   })
 })
 
+describe('提示詞（必修-2、白箱建議 4）', () => {
+  it('不在聊天中按鈕送出第一則：意圖解析的 prompt 就有手機訊息的通則（約定記行事曆、說要去做的事不是現在做）', async () => {
+    const { s, fake } = stage()
+    expect(q(s, 'phone.chatting')).toBeFalsy()
+    await sendButton(s, '那我現在過去找妳')
+    const intent = JSON.stringify(fake.calls.filter((c) => c.task === 'intent')[0])
+    expect(intent).toContain('那我現在過去找妳')
+    expect(intent).toContain('add_calendar_entry')
+    expect(intent).toContain('不是現在做')
+    expect(intent).toContain('主角不在對方身邊')
+  })
+
+  it('沒有聯絡人時沒有這一段', async () => {
+    const { s, fake } = stage({ contacts: [] })
+    await runTurn(s, '你好')
+    expect(JSON.stringify(fake.calls.filter((c) => c.task === 'intent').at(-1))).not.toContain('不是現在做')
+  })
+
+  it('萃取：判定摘要已經寫了「傳來訊息」的，不要再送 npc_message', async () => {
+    const { s, fake } = stage()
+    await runTurn(s, '你好')
+    const extraction = JSON.stringify(fake.calls.filter((c) => c.task === 'extraction').at(-1))
+    expect(extraction).toContain('npc_message')
+    expect(extraction).toContain('是遊戲記的，不要再送 npc_message')
+  })
+})
+
 describe('記憶掛點（附錄 C 驗證二）', () => {
   it('提到周以寧時有「和周以寧的手機訊息」：主角的話與她的回覆；最後一輪被最近正文蓋掉', async () => {
     const { s, next } = stage()
@@ -337,6 +365,25 @@ describe('記憶掛點（附錄 C 驗證二）', () => {
     expect(m.text).toContain('火鍋')
     expect(m.entities).toEqual([ZHOU])
     expect(m.coveredBy).toEqual([`turn:${r.turn}`])
+  })
+
+  it('標題的時間是內容裡第一輪的時間（往來超過 3 輪時不是整段往來的第一筆）', async () => {
+    const { s } = stage()
+    for (let i = 1; i <= 5; i++) {
+      await sendButton(s, `第 ${i} 則`)
+      await runTurn(s, '', { commands: [{ type: 'end_scene', params: {} }] })
+      waitSys(s, 24 * 60)
+    }
+    const l = log(s)
+    expect(l.length).toBeGreaterThanOrEqual(5)
+    const time = (at: number) => formatWorldTime(s.world.calendar, at)
+    const m = collectMemory(s, memoryQuery(s, 'narration', { text: '周以寧' })).items.find((x) => x.id.startsWith(`phone:${ZHOU}:`))!
+    const head = m.text.split('\n')[0]!
+    expect(head).toContain(`（${time(l.at(-3)!.at)}起）`)
+    expect(time(l[0]!.at)).not.toBe(time(l.at(-3)!.at))
+    expect(head).not.toContain(time(l[0]!.at))
+    expect(m.text).not.toContain('第 1 則')
+    expect(m.text).toContain('第 3 則')
   })
 
   it('沒有往來的人沒有這一段', () => {

@@ -93,13 +93,14 @@ export const shopPanels: PanelDef[] = [
 
 // ---- prompt ----
 
-function hereLines(ctx: ModuleContext): string[] {
+/** withId：意圖解析要看到店的 id（正文不用） */
+function hereLines(ctx: ModuleContext, withId = false): string[] {
   const out: string[] = []
   for (const shop of hereShops(ctx)) {
     if (!shop.goods.length) continue
     const open = ctx.has('hours') ? `（${isOpenNow(ctx, shop) ? '營業中' : '沒開'}）` : ''
     const goods = shop.goods.slice(0, PROMPT_GOODS_MAX).map((g) => `${g.name} ${money(ctx, unitOf(ctx, shop, g))}`)
-    out.push(`這裡的店：${shop.name}${open}——${goods.join('、')}`)
+    out.push(`這裡的店：${shop.name}${withId ? `〔${shop.id}〕` : ''}${open}——${goods.join('、')}`)
     const d = activeDeal(ctx, shop.id)
     if (d) out.push(`${shop.name}打 ${discountText(d.multiplier)}（到${timeText(d.until)}）`)
   }
@@ -114,8 +115,9 @@ const NARRATION_NOTE = '價格照「這裡的店」；折扣只照判定摘要�
 
 const intentNote = (ctx: ModuleContext) => {
   const online = onlineShops(ctx)
-  const net = online.length ? `；網購要寫 shop（網路商店：${online.map((s) => s.name).join('、')}）` : ''
-  return `玩家說要買這裡賣的東西 → buy（item 照「這裡的店」的名稱、quantity 照玩家說的）${net}。玩家跟老闆殺價、說自己是熟客要便宜 → haggle（結果由遊戲判定）。`
+  const net = online.length ? `網購才寫 shop（網路商店：${online.map((s) => `${s.name}〔${s.id}〕`).join('、')}）` : ''
+  const note = hereShops(ctx).length ? `實體店不寫 shop（就是所在的店，shop 不是地點 id）${net ? `；${net}` : ''}` : net
+  return `玩家說要買這裡賣的東西 → buy（item 照「這裡的店」的名稱、quantity 照玩家說的）${note ? `；${note}` : ''}。玩家跟老闆殺價、說自己是熟客要便宜 → haggle（結果由遊戲判定）。`
 }
 
 export const shopPrompt: PromptFragment[] = [
@@ -137,7 +139,7 @@ export const shopPrompt: PromptFragment[] = [
     tasks: ['intent'],
     order: 44,
     render(ctx) {
-      const here = hereLines(ctx)
+      const here = hereLines(ctx, true)
       const hasShop = hereShops(ctx).length > 0 || onlineShops(ctx).length > 0
       return join([...here, ...orderLines(ctx), ...(hasShop ? [intentNote(ctx)] : [])])
     },
@@ -152,7 +154,7 @@ export const shopPrompt: PromptFragment[] = [
       const here = ctx.state.locationId
       const open = stateOf(ctx).opened[here]
       if (!open || open.turn !== ctx.state.turn) return null
-      return `主角這一輪在${open.name}逛：正文寫到的每樣商品送一個 stock_goods（name、price 元、kind、一句 description），最多 ${dataOf(ctx.world).maxGoods} 樣，價格照正文`
+      return `主角這一輪在${open.name}逛：正文寫到的每樣商品送一個 stock_goods（name、price 元、kind、一句 description），最多 ${dataOf(ctx.world).maxGoods} 樣；price 寫整數元（正文有角、分的先四捨五入），每樣只寫一個價格`
     },
   },
 ]

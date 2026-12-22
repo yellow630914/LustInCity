@@ -42,9 +42,11 @@ interface PeopleResult {
 
 /**
  * 角色一段的記帳（ADR 0009、0024）：辨識每一筆提到的人、建檔、記下新的稱呼、出場；然後是筆記（人物事實）。
- * body：正文（新角色的名字照正文的寫法）
+ * body：正文（新角色的名字照正文的寫法）。
+ * remote：遠端場景那一輪的遠端參與者（判定摘要的 remote；ADR 0044 §1、INV-74）：萃取標了他們時照萃取的名字與稱呼，
+ * role 一律是 remote（引擎知道他們不在身邊；萃取誤標 present 也不算出場，不記 npc_seen）
  */
-function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
+function recordPeople(s: Session, ex: Extraction, body: string, remote: ReadonlySet<string> = new Set()): PeopleResult {
   const ctx = moduleCtx(s)
   const turn = s.state.turn
   const out: PeopleResult = { tags: [], rejected: [], warnings: [] }
@@ -117,7 +119,8 @@ function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
       for (const alias of ctx.entities.newAliases('npc', id, names)) emit(s, 'npc_alias_added', { npcId: id, alias })
     }
     if (key) seen.set(key, id)
-    if (m.role && (!tags.has(id) || ROLE_RANK[m.role] > ROLE_RANK[tags.get(id)!.role])) tags.set(id, { id, name: s.state.npcs[id]!.name, role: m.role })
+    const role = m.role && remote.has(id) ? 'remote' : m.role
+    if (role && (!tags.has(id) || ROLE_RANK[role] > ROLE_RANK[tags.get(id)!.role])) tags.set(id, { id, name: s.state.npcs[id]!.name, role })
   }
   for (const t of tags.values()) if (t.role === 'present') emit(s, 'npc_seen', { npcId: t.id })
   // 人物筆記 → 人物事實（ADR 0024）：同一個人已經有同樣文字的有效事實就不記（不多一行沒有作用的變化）；
@@ -218,6 +221,10 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
   const ctx = moduleCtx(s)
   const turn = s.state.turn
   const startTime = s.state.time
+  // 萃取的指令執行之前的地點（遠端場景那一輪補在場人物的標籤時用：萃取照正文把主角移到別處就不補）
+  const startLocation = s.state.locationId
+  // 遠端場景那一輪的遠端參與者（ADR 0044 §1、INV-74）；不是遠端場景的一輪是空的
+  const remote = new Set(brief.remote ?? [])
   const warnings: string[] = []
   let people: PeopleResult = { tags: [], rejected: [], warnings: [] }
   // 人物與事實的事件引起的訂閱與後續指令（ADR 0012）：寫的事實、被拒絕的也進紀要與本輪變化
@@ -225,7 +232,7 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
   if (ex) {
     s.kernel.judge(ctx, side, () =>
       s.kernel.withCause({ source: 'extraction' }, () => {
-        people = recordPeople(s, ex, body)
+        people = recordPeople(s, ex, body, remote)
         // 已經知道的事實不再記一次（撤銷時才不會把原本就知道的事實刪掉）
         for (const f of ex.facts) if (!s.state.facts.includes(f)) emit(s, 'fact_added', { text: f })
       }),
@@ -235,8 +242,9 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
   const nameOf = (id: string) => s.state.npcs[id]?.name ?? s.world.characters[id]?.name ?? id
   // 安靜的一輪沒有萃取（ADR 0038 §5）：人物標籤是判定摘要的在場人物
   const chars: CharacterTag[] = ex ? [...people.tags] : brief.quiet ? brief.participants.map((id) => ({ id, name: nameOf(id), role: 'present' as const })) : []
-  // 遠端場景的參與者（ADR 0044 §1、INV-74）：萃取沒有標的（含萃取失敗）補 remote 的人物標籤，記憶檢索撈得到這一輪；萃取標了的照萃取
-  for (const id of brief.remote ?? []) if (!chars.some((c) => c.id === id)) chars.push({ id, name: nameOf(id), role: 'remote' })
+  // 遠端場景的參與者（ADR 0044 §1、INV-74）：萃取沒有標的（含萃取失敗）補 remote 的人物標籤，記憶檢索撈得到這一輪；
+  // 萃取標了的照萃取的名字與稱呼，role 一律是 remote（recordPeople；M6 審查建議-2）
+  for (const id of remote) if (!chars.some((c) => c.id === id)) chars.push({ id, name: nameOf(id), role: 'remote' })
   // 時空的地點：名單上沒有、寫法像 id（loc_n99）的是寫錯的 id，不當成新地點的名稱；和人物一樣只警告（BND-5）
   let sceneEx = ex?.scene ?? null
   if (sceneEx?.location && looksLikeId(sceneEx.location) && !s.kernel.locationOf(ctx, sceneEx.location)) {
@@ -259,6 +267,11 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
     if (jumped >= EXTRACTION_JUMP_WARN)
       warnings.push(`正文讓時間又過了 ${formatDuration(jumped)}（現在 ${formatWorldTime(s.world.calendar, s.state.time)}）；不是你要的，可以重生成這段正文`)
   }
+  // 遠端場景那一輪判定摘要的在場人物（INV-74；M6 審查必修-1）：萃取沒有標的（含萃取失敗）補 present，比照安靜的一輪。
+  // 這一輪的正文只寫隔空的往來，萃取看不到身邊的人（每一次都會漏標）；隔空的互動不移動任何人，引擎知道他們還在身邊。
+  // 萃取標了的照萃取（例：正文寫他離開了）；萃取照正文把主角移到別處時不補（身邊的人留在原地）
+  if (remote.size && s.state.locationId === startLocation)
+    for (const id of brief.participants) if (!remote.has(id) && !chars.some((c) => c.id === id)) chars.push({ id, name: nameOf(id), role: 'present' })
   // 正文替主角做的重大決定（萃取器回報的）：不記錄，標在本輪變化，玩家可以重生成（ADR 0008）。
   // 萃取的指令已經標過同一個決定（有共同的詞）時不再標一次（P-7）
   const held = s.state.events.filter((e) => e.turn === turn && e.type === 'decision_unrecorded').map((e) => String(e.payload.text))

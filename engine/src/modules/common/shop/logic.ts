@@ -69,11 +69,26 @@ export const listName = (ctx: ModuleContext, place: string): string => allShops(
 
 export type Found<T> = { ok: true; value: T } | { ok: false; reason: string }
 
-/** 找店：店 id → 這裡的店的名稱 → 網路商店的名稱；恰好一家才算 */
+/** 地點（id、名稱或別名）上的店：那個地點本身的實體店優先，沒有就取它底下的；回傳 null 表示沒有這個地點或那裡沒有店 */
+function shopsAtPlace(ctx: ModuleContext, ref: string): ShopView[] | null {
+  const place = ctx.query<{ id: string }>('core.space.find', ref)
+  if (!place) return null
+  const inside = allShops(ctx).filter((s) => s.location && within(ctx, s.location, place.id))
+  const exact = inside.filter((s) => s.location === place.id)
+  const hit = exact.length ? exact : inside
+  return hit.length ? hit : null
+}
+
+/**
+ * 找店：店 id → 地點（id、名稱、別名；含它底下的地點）＝那裡的店 → 這裡的店的名稱 → 網路商店的名稱；恰好一家才算。
+ * 意圖解析常把地點 id 填進 shop（M6-WB-01）：那就是「那裡唯一的店」。
+ */
 export function findShop(ctx: ModuleContext, ref: string): Found<ShopView> {
   const all = allShops(ctx)
   const byId = all.find((s) => s.id === ref)
   if (byId) return { ok: true, value: byId }
+  const atPlace = shopsAtPlace(ctx, ref)
+  if (atPlace) return atPlace.length === 1 ? { ok: true, value: atPlace[0]! } : { ok: false, reason: `「${ref}」那裡有好幾家店：請寫店的 id` }
   const key = nameKey(ref)
   for (const pool of [hereShops(ctx), onlineShops(ctx)]) {
     const hit = pool.filter((s) => nameKey(s.name) === key)

@@ -147,7 +147,7 @@ describe('遠端場景（SceneModeDef.remote，INV-74）', () => {
     expect(present).not.toContain(ZHOU_NAME)
   })
 
-  it('紀要：萃取沒有標她時，引擎補 remote 的人物標籤；萃取標了的照萃取', async () => {
+  it('紀要：萃取沒有標她時，引擎補 remote 的人物標籤；萃取標了的照萃取的名字，role 一律是 remote（M6 審查建議-2）', async () => {
     const { session: s } = stage()
     const r = await call(s)
     expect(r.record.characters).toContainEqual({ id: ZHOU, name: ZHOU_NAME, role: 'remote' })
@@ -155,7 +155,7 @@ describe('遠端場景（SceneModeDef.remote，INV-74）', () => {
     const r2 = await call(s2)
     const tag = r2.record.characters.filter((c) => c.id === ZHOU)
     expect(tag).toHaveLength(1)
-    expect(tag[0]!.role).toBe('mentioned')
+    expect(tag[0]!.role).toBe('remote')
   })
 
   it('記憶檢索：遠端的參與者照在場打分（RecallQuery.present 有她）', async () => {

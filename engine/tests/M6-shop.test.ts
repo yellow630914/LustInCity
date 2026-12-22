@@ -251,7 +251,9 @@ describe('在這裡購物（05 §6.1.1；INV-57、INV-76）', () => {
     next.extraction = { commands: STALL }
     const r = await runAction(s, 'shop.open')
     expect((r.brief.hooks ?? []).join('\n')).toContain('寫出這裡賣的東西與價格')
+    expect((r.brief.hooks ?? []).join('\n')).toContain('每樣只寫一個價格')
     expect(JSON.stringify(fake.calls.filter((c) => c.task === 'extraction').at(-1))).toContain('正文寫到的每樣商品送一個 stock_goods')
+    expect(JSON.stringify(fake.calls.filter((c) => c.task === 'extraction').at(-1))).toContain('price 寫整數元')
     const shop = q(s, 'shop.get', 'place:shopping_district')
     expect(shop.goods.map((g: any) => g.name)).toEqual(['烤腸', '糖葫蘆', '手機殼'])
     expect(q(s, 'shop.here')).toEqual(['place:shopping_district'])
@@ -309,6 +311,51 @@ describe('在這裡購物（05 §6.1.1；INV-57、INV-76）', () => {
     // 沒有上下層清單的地方：沒有提示
     s.state.locationId = 'shopping_district'
     expect(any(availableActions(s).find((x) => x.id === 'shop.open')).hint).toBeUndefined()
+  })
+})
+
+describe('shop 參數的店識別（M6-WB-01；INV-77、INV-78）', () => {
+  it('shop 填地點 id（或名稱）＝那裡唯一的店：buy、haggle 都照常', () => {
+    const { s } = stage({ at: 'fsic_1f' })
+    const before = total(s)
+    expect(run(s, cmd('intent', 'haggle', { shop: 'fsic_1f' })).rejected).toEqual([])
+    expect(unitOf(s, 't_boutique', '名牌包')).toBe(10880)
+    expect(run(s, cmd('intent', 'buy', { shop: 'fsic_1f', item: '真絲手帕' })).rejected).toEqual([])
+    expect(total(s)).toBe(before - 170)
+    const name = q(s, 'core.space.find', 'fsic_1f').name
+    expect(run(s, cmd('intent', 'buy', { shop: name, item: '真絲手帕' })).rejected).toEqual([])
+  })
+
+  it('地點底下的店也算；那裡有好幾家店時要寫哪一家；沒有店的地點與不認得的名稱照舊被拒絕', () => {
+    const { s } = stage({ at: 'fsic_1f' })
+    // fsic（四季國際中心）底下有 B1 便利店與 1F 精品店：不能猜
+    expect(run(s, cmd('intent', 'haggle', { shop: 'fsic' })).rejected[0]).toContain('好幾家')
+    expect(run(s, cmd('intent', 'haggle', { shop: 'university' })).rejected[0]).toContain('沒有「university」這家店')
+    expect(run(s, cmd('intent', 'haggle', { shop: '不存在的店' })).rejected[0]).toContain('沒有「不存在的店」這家店')
+    // 不在那裡：地點對、人不在，照舊由在場檢查擋
+    const b1 = stage({ at: 'fsic_b1' }).s
+    expect(run(b1, cmd('intent', 'buy', { shop: 'fsic_1f', item: '真絲手帕' })).rejected[0]).toContain('要在')
+  })
+
+  it('按鈕開的清單：shop 填那個地點的 id 就是那份清單', () => {
+    const { s } = stage({ at: 'shopping_district' })
+    run(s, cmd('ui', 'open_shop', {}))
+    expect(run(s, cmd('extraction', 'stock_goods', { name: '髮夾', price: 20, kind: '其他' })).rejected).toEqual([])
+    expect(run(s, cmd('intent', 'haggle', { shop: 'shopping_district' })).rejected).toEqual([])
+    expect(run(s, cmd('intent', 'buy', { shop: 'shopping_district', item: '髮夾' })).rejected).toEqual([])
+  })
+
+  it('意圖解析的商店說明：帶店的 id，寫明實體店不寫 shop、網購才寫；正文的片段不帶 id', async () => {
+    const { s, fake } = stage({ at: 'fsic_1f' })
+    await runTurn(s, '這個包多少錢？')
+    const intent = JSON.stringify(fake.calls.filter((c) => c.task === 'intent').at(-1))
+    expect(intent).toContain('測試精品店〔t_boutique〕')
+    expect(intent).toContain('實體店不寫 shop')
+    expect(intent).toContain('網購才寫 shop')
+    expect(intent).toContain('測試網購〔t_net〕')
+    const narration = fake.calls.filter((c) => c.task === 'narration').at(-1)!.user
+    expect(narration).toContain('這裡的店：測試精品店')
+    expect(narration).not.toContain('〔t_boutique〕')
   })
 })
 

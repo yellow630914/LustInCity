@@ -681,7 +681,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `Kernel.panels`、`Kernel.commandLabel` | `kernel/kernel.ts` | 灰掉的理由和送出時被拒絕的理由相同：`rejectionText(type, disabled)` 就是送出時被拒絕的那一行（INV-44） |
 | `availablePanels`、`runStaged`、`StagedCommand`、`STAGED_JOINER` | `pipeline/panels.ts`（`index.ts` 匯出） | 給介面的入口 |
 | `CommandInput.label`、`turn_started.labels` | `pipeline/turn.ts` | 有任何介面指令帶 label 時記 `labels`（和 `commands` 同順序；沒有 label 的用指令的名稱）；重新判定照樣帶回 |
-| `stagedSection`、`STAGED_TITLE`、`intentPrompt(…, staged)`、`parseIntent(…, staged)` | `pipeline/intent.ts` | 意圖解析的狀態區多一段「玩家這一輪已經用介面做的事」：每件一行「- 〈標籤〉」＋「這些已經排好、會先執行；不要再為這些事產生指令。」回答確認卡的（`answer`）不列。放在狀態區（快取斷點之後，ADR 0034 的前段不變） |
+| `stagedSection`、`STAGED_TITLE`、`STAGED_NOTE`、`STAGED_WORDS_NOTE`、`intentPrompt(…, staged, spoken)`、`parseIntent(…, staged, spoken)` | `pipeline/intent.ts` | 意圖解析的狀態區多一段「玩家這一輪已經用介面做的事」：每件一行「- 〈標籤〉」＋「這些已經排好、會先執行；不要再為這些事產生指令。」回答確認卡的（`answer`）不列。`spoken`（排程的指令帶了玩家的話，ADR 0044 §2）時接一句 `STAGED_WORDS_NOTE`（M6-WB-02）。放在狀態區（快取斷點之後，ADR 0034 的前段不變） |
 | `StatusItem.note`、`StatusGroup.panel`、`StatusGroup.collapsed`、`StatusGroupView` | `kernel/types.ts` | `Kernel.status` 有值才寫；`panel` 要是已載入的 game 面板（建立 kernel 時檢查） |
 | `panelFixture`（`ALL_FIXTURE_MODULES`） | `testing/fixtures.ts` | 測試用：硬幣、筆記；遊戲面板（工具列、數值條、灰掉的按鈕、`ask`、收起的節）、人物頁、狀態欄（`panel`、`collapsed`、`note`） |
 
@@ -915,7 +915,8 @@ runTurn(s, input, { commands, intent: false, quiet: true })
   presentNpcIds：不放這些人（模式進行中時三條規則都不算：同一個人不會同時在場又遠端）
   狀態區（正文、意圖解析、萃取）：「在場人物」之後一段「遠端的人物」：（〈場景名稱〉：不在主角身邊）＋人物檔案（同在場人物的寫法）
   判定摘要：remote（人物 id）；「場景：〈名稱〉（遠端：〈名字〉、〈名字〉）」
-  記帳：remote 裡萃取沒有標的人補 { role: 'remote' }（萃取失敗也補；萃取標了的照萃取）
+  記帳：remote 裡萃取沒有標的人補 { role: 'remote' }（萃取失敗也補）；萃取標了的照萃取的名字與稱呼，role 一律是 remote（不記 npc_seen）
+        這一輪判定摘要的 participants 裡萃取沒有標的人補 { role: 'present' }（比照安靜的一輪；萃取照正文把主角移到別處時不補）
   記憶檢索：RecallQuery.present ＝ presentNpcIds ＋ remoteNpcIds（打分照在場；core.people 不重複放他們的檔案）
   ADR 0020 第 3 條（常駐地點）：紀要的 sceneMode 是遠端的模式、而且 role 是 remote 的標籤略過（決定 D15）
 ```
@@ -925,7 +926,7 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 | `SceneModeDef.remote`、`Kernel.sceneRemote(mode)` | `kernel/types.ts`、`kernel/kernel.ts` | 一般正文、沒有登錄的模式是 false。內建的「場景」狀態欄群組在遠端的模式寫「遠端」（不是「參與」） |
 | `remoteNpcIds`、`presentNpcIds`、`stateSections`（`REMOTE_TITLE`、`REMOTE_NOTE`）、`renderBrief` | `pipeline/context.ts` | 見上 |
 | `NarrativeBrief.remote` | `core/types.ts`、`pipeline/turn.ts` | 判定完之後算（和 `participants` 同時）；沒有時不寫 |
-| 記帳補標籤 | `pipeline/bookkeep.ts` | 名字照 `participants` 那一行（人物的名字、世界包角色的名字、id） |
+| 記帳補標籤 | `pipeline/bookkeep.ts` | 名字照 `participants` 那一行（人物的名字、世界包角色的名字、id）。遠端的 role 在 `recordPeople` 改（傳入判定摘要的 `remote`）；在場的補在萃取的指令執行之後（比較執行前後的地點）。M6 審查必修-1、建議-2 |
 | `memoryQuery` | `pipeline/memory.ts` | 去重 |
 | `SceneView.remote` | `pipeline/session.ts`（`sceneOf`） | 只有遠端時寫 `true` |
 
@@ -933,7 +934,8 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 - 建立 kernel 時：`input` 要是 `params` 的鍵、指令的來源要含 `ui`，否則 `KernelError`。
 - `commandWords(s, commands)`（`pipeline/turn.ts`）：依順序，帶了 `input` 的指令、那個參數去頭尾空白後是非空字串的，用 `\n` 接起來。
-- `playTurn`：玩家沒有打字時 `input = commandWords(…)`（在算 `skip`、發 `turn_started` 之前）；有話就不跳過意圖解析（`intent: false` 照舊跳過）。`turn_started.input` 就是那句話，重新判定照它跑。
+- `playTurn`：`input = [commandWords(排程本來的指令), 打的字]` 去掉空的、用 `\n` 接起來（在算 `skip`、發 `turn_started` 之前；M6 審查建議-1）。場景模式包好的那一個不算（它帶的就是打的字）。有話就不跳過意圖解析；`intent: false` 照舊跳過，輸入照舊是「打的字，沒有就帶的話」。`turn_started.input` 就是接好的那一句，重新判定原樣用（不再接）。
+- 意圖解析的「已經排好」說明：排程的指令（含場景模式包好的那一個）帶了話時多一句 `STAGED_WORDS_NOTE`（`pipeline/intent.ts`：話裡提到的約定、轉帳等照常產生指令；M6-WB-02）。重新判定照 `turn_started.commands` 算，結果相同。
 - `runStaged`（`pipeline/panels.ts`）：沒有打字、排程裡有帶話的指令 → `runTurn(s, '', { commands })`（不傳 `intent: false`）；沒有帶話的照舊（標籤用「；」接起來、`intent: false`）。
 
 ### 場景的輸入（`SceneModeDef.input`）
@@ -957,4 +959,4 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 - 不加的（ADR 0044 §6）：回覆排程器、通知中心、場景模式的結構化輸出、紀要的 open → final。
 - 不變式：INV-74（完成）；INV-73 的機制部分（整條等 M6-phone）；INV-71 加了例外。
-- 測試：`tests/M6-core.test.ts`（遠端場景、`CommandHandler.input`、`SceneModeDef.input`、角標、版面、最近正文）。
+- 測試：`tests/M6-core.test.ts`（遠端場景、`CommandHandler.input`、`SceneModeDef.input`、角標、版面、最近正文）、`tests/M6-core-edges.test.ts`（邊界與 M6 修正批：遠端場景那一輪的人物標籤、帶的話與打的字、萃取的人物標籤說明）。

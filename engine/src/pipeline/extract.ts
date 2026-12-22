@@ -365,6 +365,9 @@ export const peopleSegment: ExtractionSegment = {
       '"characters": [{"id": "名單上的 id", "role": "present|mentioned|remote", "aliases": ["正文對這個人用的、名單上沒有的稱呼"]}]：本輪出場（present）、被提到（mentioned）、遠端聯絡（remote）的角色。名單上的人一律寫 id，正文用了暱稱、小名、敬稱也一樣；稱呼是名單上沒有的就寫進 aliases。',
       // WB-2：在場以正文結束時為準
       'present 以正文結束時在主角身邊的人為準；正文中途離開的人寫 mentioned。',
+      // M6-WB-03：睡過夜的一輪（前半深夜室友當面說話、後半早上醒來只看到她留的字條），萃取把室友標成 mentioned；
+      // 紀要的時間是結束的早上，在場規則（ADR 0020）因此整個早上都算她不在家。規則不動，用提示詞說清楚（通則，不寫特定世界的名詞）
+      '一輪跨過不同時段（例：睡到隔天、一等好幾個小時）時，人物標籤照這一輪最後的情況寫：常駐在這裡的人（住在這裡、在這裡工作）到最後仍在這裡、正文沒有寫他離開，就標 present，不要標 mentioned。',
       // 年齡怎麼寫在規則裡（E2），這裡只給格式（P-10）
       '名單上沒有、有名字、之後可能再見到的人，在 characters 裡寫一筆：{"new": true, "name": "正文裡的名字", "age": 25, "description": "外貌與身分（一兩句）", "role": "present|mentioned|remote", "aliases": []}。和名單上的人同名、但正文明白寫出不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
       `主角（${PROTAGONIST_ID}）不是角色，不必列出；只有正文對主角用了名單上沒有的稱呼時，寫一筆 {"id": "${PROTAGONIST_ID}", "aliases": ["稱呼"]}。`,

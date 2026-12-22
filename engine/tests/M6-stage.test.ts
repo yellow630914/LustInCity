@@ -125,7 +125,9 @@ describe('M6 舞台（魔都迷途）', () => {
     x.next.extraction = { characters: [{ id: ZHOU, role: 'present' }] }
     const r = await x.play([{ type: 'move', params: { to: 'old_compound' } }], '回家')
     expect(x.s.state.locationId).toBe('old_compound')
+    // 紀要的 present 標籤是假萃取的回覆，只確認它記下了；引擎依 D15 算出的在場（前一晚的遠端標籤不算、她回到常駐地點）看 brief.participants
     expect(r.record.characters).toContainEqual(expect.objectContaining({ id: ZHOU, role: 'present' }))
+    expect(r.brief.participants).toContain(ZHOU)
     const prompt = x.narrationPrompt()
     expect(prompt).toContain('週六晚上一起吃火鍋？')
     expect(prompt).toContain('那週六見')

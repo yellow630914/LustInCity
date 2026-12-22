@@ -37,7 +37,9 @@ export const statePrompts: PromptFragment[] = [
     order: 45,
     render(ctx) {
       const names = stateOf(ctx).contacts.slice(0, CONTACTS_MAX).map((id) => nameOf(ctx, id))
-      return names.length ? `手機的聯絡人：${names.join('、')}` : null
+      if (!names.length) return null
+      // 通則：不論是不是已經在聊天中（按鈕送出的第一則訊息，意圖解析還看不到 phone.chat.intent）都適用
+      return `手機的聯絡人：${names.join('、')}\n「玩家這一輪已經用介面做的事」裡的「傳訊息：……」是主角用手機傳給對方的話：傳訊息本身已經記下；訊息裡約好的事（時間、地點）照常記進行事曆（add_calendar_entry）；訊息裡說要去做的事（例：我現在過去）不是現在做，不送移動或其他行動；主角不在對方身邊。`
     },
   },
 ]
@@ -63,7 +65,7 @@ export const chatPrompts: PromptFragment[] = [
 
 export const extractionHints: ExtractionHint[] = [
   { id: 'phone.contact', segment: 'events', text: '正文寫主角和某人交換了聯絡方式 → add_contact（person）。' },
-  { id: 'phone.incoming', segment: 'events', text: '正文寫某人傳訊息或打電話來、主角還沒看 → npc_message（from、reason 用一句話寫他想說什麼）。' },
+  { id: 'phone.incoming', segment: 'events', text: '正文寫某人傳訊息或打電話來、主角還沒看 → npc_message（from、reason 用一句話寫他想說什麼）。判定摘要已經寫了某人傳來訊息（還沒看）的，是遊戲記的，不要再送 npc_message。' },
 ]
 
 // ---- 狀態欄 ----
@@ -184,14 +186,15 @@ export function recentMessages(ctx: ModuleContext, present: string[], mentioned:
     const mine = stateOf(ctx).log.filter((l) => l.with === id)
     if (!mine.length) continue
     const last = mine[mine.length - 1]!
-    const lines = roundsOf(ctx, id, MEMORY_ROUNDS).flatMap((l) => {
+    const rounds = roundsOf(ctx, id, MEMORY_ROUNDS)
+    const lines = rounds.flatMap((l) => {
       const body = oneLine(bodyOf(ctx, l.turn))
       return [...(l.text ? [`主角：${oneLine(l.text)}`] : []), ...(body ? [clipText(body, MEMORY_BODY)] : [])]
     })
     out.push({
       id: `${PHONE_ID}:${id}:${last.turn}`,
       kind: 'message',
-      text: clipText(`和${nameOf(ctx, id)}的手機訊息（${formatWorldTime(ctx.world.calendar, mine[0]!.at)}起）：\n${lines.join('\n')}`, MEMORY_MAX),
+      text: clipText(`和${nameOf(ctx, id)}的手機訊息（${formatWorldTime(ctx.world.calendar, (rounds[0] ?? last).at)}起）：\n${lines.join('\n')}`, MEMORY_MAX),
       importance: 3,
       time: last.at,
       entities: [id],

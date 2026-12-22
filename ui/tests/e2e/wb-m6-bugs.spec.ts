@@ -1,7 +1,7 @@
 // M6 白箱找到的 bug 的重現（假 AI，不花錢）。修好之前標 test.fail（預期失敗）；修好後這個測試會「意外通過」而變紅，
 // 那時拿掉 test.fail 轉成一般的回歸測試。
-// M6-WB-01：dev/bugs/2026-12-21-M6-WB-01.md（意圖解析把地點 id 填進 buy／haggle 的 shop，引擎不認得）
-// M6-WB-02：dev/bugs/2026-12-21-M6-WB-02.md（按鈕傳的第一則訊息，意圖解析的提示沒有「手機訊息」的說明，約定沒記進行事曆）
+// M6-WB-01（已修，回歸測試）：dev/bugs/2026-12-21-M6-WB-01.md（意圖解析把地點 id 填進 buy／haggle 的 shop，引擎不認得）
+// M6-WB-02（已修，回歸測試）：dev/bugs/2026-12-21-M6-WB-02.md（按鈕傳的第一則訊息，意圖解析的提示沒有「手機訊息」的說明，約定沒記進行事曆）
 // 另附一個一般測試：意圖解析標 ask 的大額購買（≥ majorAmount ¥3,000）出確認卡（D9；白箱的真 AI 沒走到這條路，用假 AI 補驗）。
 import fs from 'node:fs'
 import path from 'node:path'
@@ -61,8 +61,7 @@ async function hereShopText(page: Page) {
 }
 const changes = async (page: Page) => (await page.locator('article.entry').last().getByTestId('change-line').allInnerTexts()).join('｜')
 
-test.describe('M6-WB-01 意圖解析在 shop 參數填地點 id', () => {
-  test.fail()
+test.describe('M6-WB-01 意圖解析在 shop 參數填地點 id（已修：地點 id＝那裡唯一的店）', () => {
   test('精品店：haggle { shop: 地點 id } 照樣議價（85 折）', async ({ page }) => {
     await startAt(page, 'fsic_1f_boutique', '14', ['{"commands":[{"type":"haggle","params":{"shop":"fsic_1f_boutique"}}]}'])
     await send(page, '我是常客，這個包能不能便宜一點？')
@@ -109,15 +108,17 @@ async function sendByButton(page: Page, text: string) {
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
 }
 
-test.describe('M6-WB-02 按鈕傳的第一則訊息沒有手機訊息的意圖說明', () => {
-  test.fail()
-  test('從訊息 App 傳的第一則：意圖解析的提示有「訊息裡約好的事記進行事曆」', async ({ page }) => {
+// 修法（框架，pipeline/intent.ts 的 STAGED_WORDS_NOTE）：介面指令帶了玩家的話時，「已經排好、不要再產生指令」的說明多一句
+// 「話裡提到的約定、轉帳等照常產生指令」。手機模組自己的說明另由 engine 的 M6-phone 測試管
+const WORDS_NOTE = '話裡提到的約定、轉帳等照常產生指令'
+test.describe('M6-WB-02 按鈕傳的第一則訊息的意圖說明（已修，回歸測試）', () => {
+  test('從訊息 App 傳的第一則：意圖解析的提示有那則訊息，「已經排好」的說明多「話裡提到的約定、轉帳等照常產生指令」', async ({ page }) => {
     await useScript(page, { intent: ['{"commands":[]}'], narration: ['周以寧：好啊'], extraction: ['{}'] }, 1, { fixtures: false })
     await startGame(page)
     await sendByButton(page, '週六晚上一起去商圈吃火鍋？')
     const users = await intentUsers(page)
     expect(users.at(-1)).toContain('週六晚上一起去商圈吃火鍋？')
-    expect(users.at(-1)).toContain(CHAT_NOTE)
+    expect(users.at(-1)).toContain(WORDS_NOTE)
   })
 })
 

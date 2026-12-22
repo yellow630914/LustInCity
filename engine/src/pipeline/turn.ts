@@ -17,6 +17,8 @@
 //   「玩家這一輪已經用介面做的事」（不再為這些事產生指令）；turn_started 記下 labels，重新判定時照樣帶。
 // 玩家的話放在參數裡（ADR 0044 §2、INV-73）：玩家沒有打字、介面指令帶了話（CommandHandler.input）時，那句話就是這一輪的輸入，
 //   照常做意圖解析（turn_started 的 input 就是那句話；重新判定照樣）。只按了按鈕、沒有話的一輪照舊不做（ADR 0043）。
+//   帶的話與打的字都有時，用換行接起來（帶的話在前）當這一輪的輸入（M6 審查建議-1）；意圖解析的「已經排好」說明多一句：
+//   話裡提到的其他行動照常產生指令（M6-WB-02）。
 // 場景模式（ADR 0014）：判定摘要帶目前的模式（brief.sceneMode）；模式中的每一輪由 resolveCommands 跑模式的 turn。
 //   遠端的模式（SceneModeDef.remote，ADR 0044 §1）：判定摘要另外帶 remote（不在身邊的參與者）。
 //   模式的輸入（SceneModeDef.input，ADR 0044 §3）：這一輪開始時已經在模式裡、會做意圖解析、玩家有打字時，打的字包成那個介面指令
@@ -74,7 +76,8 @@ export interface TurnOptions extends TurnCallbacks {
    * false：不做意圖解析，只判定介面的指令（地點動作的按鈕，ADR 0013；用 runAction）。
    * input 仍然是「玩家這一輪的行動」（給正文與萃取看，例：按鈕上的字）。
    * 省略時：input 是空白、又有 commands（玩家沒打字，只按了確認卡之類的按鈕）也不做意圖解析（ADR 0043）；
-   * 例外：commands 帶了玩家的話（CommandHandler.input）時，那句話就是這一輪的輸入，照常解析（ADR 0044 §2、INV-73）
+   * 例外：commands 帶了玩家的話（CommandHandler.input）時，那句話就是這一輪的輸入，照常解析（ADR 0044 §2、INV-73）；
+   * 又有打字時，帶的話在前、打的字在後，用換行接起來（M6 審查建議-1）
    */
   intent?: boolean
   /**
@@ -233,8 +236,14 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   const turn = s.state.turn + 1
   // 場景模式的輸入（ADR 0044 §3）：模式中打的字變成那個介面指令（意圖解析照做）
   const commands = replay ? (opts.commands ?? []) : withSceneInput(s, typed, opts)
-  // 玩家沒有打字、介面指令帶了玩家的話（ADR 0044 §2、INV-73）：那句話就是這一輪的輸入，照常做意圖解析
-  const input = typed || commandWords(s, commands)
+  // 這一輪的輸入（ADR 0044 §2、INV-73）：介面指令帶的玩家的話在前、玩家打的字在後，用換行接起來（只有一樣時就是那一樣），
+  // 照常做意圖解析：排了帶話的指令又打了字時，意圖解析也看得到帶的話（M6 審查建議-1）。帶的話只算排程本來的指令——
+  // 場景模式包好的那一個帶的就是打的字，不重複。不做意圖解析的一輪（intent: false）照舊：有打字（按鈕上的字）就是打的字。
+  // 重新判定：typed 是 turn_started 的輸入（已經接好），原樣用，不再接一次
+  const input = replay ? typed : opts.intent === false ? typed || commandWords(s, commands) : [commandWords(s, opts.commands ?? []), typed].filter(Boolean).join('\n')
+  // 介面指令帶了玩家的話（含場景模式包好的那一個；重新判定照 turn_started 的指令算，結果相同）：意圖解析的「已經排好」說明
+  // 多一句「話裡提到的其他行動照常產生指令」（M6-WB-02）
+  const spoken = commandWords(s, commands) !== ''
   const uiCommands: Command[] = commands.map((c, i) => ({
     id: `t${turn}.u${i + 1}`,
     type: c.type,
@@ -261,7 +270,7 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   const answered = uiCommands.filter((c) => c.type === 'answer').map((c) => String(c.params.requestId))
   // 玩家這一輪已經用介面做的事（回答確認卡的不列，它在「玩家已經回答的事」）：意圖解析不再為這些事產生指令（ADR 0030）
   const staged = commands.flatMap((c) => (c.type === 'answer' ? [] : [commandLabelOf(s, c)]))
-  const intent = skip ? null : await parseIntent(s, input, scanText, opts.signal, answered, staged)
+  const intent = skip ? null : await parseIntent(s, input, scanText, opts.signal, answered, staged, spoken)
   warnings.push(...(intent?.warnings ?? []))
   const recall = intent?.recall ?? []
   emit(s, 'intent_parsed', { commands: intent?.commands ?? [], summary: intent?.summary ?? '', ...(recall.length ? { recall } : {}), ...(skip ? { skipped: true } : {}) })

@@ -54,7 +54,7 @@ const openShop: CommandHandler = {
     const place = placeOf(ctx, cmd.params)!
     ctx.emit('shop_opened', { place: place.id, name: place.name })
     out.facts.push(`在${place.name}看看有什麼賣`)
-    out.hooks.push(`主角在${place.name}逛：這一段寫出這裡賣的東西與價格（5–10 樣，照地點的描述與檔次，價格寫清楚）`)
+    out.hooks.push(`主角在${place.name}逛：這一段寫出這裡賣的東西與價格（5–10 樣，照地點的描述與檔次；價格寫整數元，每樣只寫一個價格，不要列整條街）`)
   },
 }
 
@@ -160,7 +160,7 @@ const buy: CommandHandler = {
   label: '買',
   description: '主角在店裡買東西（實體店要在那裡；網路商店隨時，之後配送）。價格照店的標價，錢由遊戲扣',
   sources: ['ui', 'intent'],
-  params: { shop: '店的 id 或名稱（網路商店一定要寫；實體店省略：這裡賣那樣商品的店）', item: '商品名稱（照「這裡的店」的寫法）', quantity: '數量（省略：1）' },
+  params: { shop: '店的 id 或名稱（網路商店一定要寫；實體店省略：這裡賣那樣商品的店；不要填地點 id）', item: '商品名稱（照「這裡的店」的寫法）', quantity: '數量（省略：1）' },
   validate(ctx, cmd) {
     const p = planBuy(ctx, cmd.params)
     if (!p.ok) return reject(p.reason)
@@ -234,7 +234,7 @@ const haggle: CommandHandler = {
   description: '玩家跟老闆殺價、說自己是熟客要便宜（成不成由遊戲判定；正文照判定寫，不要自己給折扣）',
   sources: ['intent'],
   judged: true,
-  params: { shop: '店的 id 或名稱（省略：這裡唯一的店）' },
+  params: { shop: '店的 id 或名稱（實體店省略：這裡唯一的店；不要填地點 id）' },
   validate(ctx, cmd) {
     const s = haggleShop(ctx, cmd.params)
     if (!s.ok) return reject(s.reason)
