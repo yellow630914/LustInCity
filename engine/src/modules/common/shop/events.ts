@@ -3,7 +3,7 @@
 import type { GameModule } from '../../../kernel'
 import { nameKey } from '../../../kernel'
 import { discountText, money, placeName, shopById, slice, stateOf } from './logic'
-import type { Goods, Order, ShopState } from './types'
+import type { BoughtLine, Goods, Order, ShopState } from './types'
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
@@ -32,6 +32,15 @@ export const shopEvents: NonNullable<GameModule<ShopState>['events']> = {
     reduce(state, e) {
       const open = slice(state).opened[String(e.payload.place)]
       if (open) open.goods = open.goods.filter((g) => nameKey(g.name) !== nameKey(String(e.payload.name)))
+    },
+    hidden: true,
+  },
+  // 這一輪結算了哪些購買（M6-WB-06：萃取提示用）。變化面板已經有花費與新物品（網購是 order_placed），這個事件不列
+  goods_bought: {
+    reduce(state, e) {
+      const s = slice(state)
+      if (s.bought?.turn !== e.turn) s.bought = { turn: e.turn, lines: [] }
+      s.bought.lines.push(structuredClone(e.payload) as unknown as BoughtLine)
     },
     hidden: true,
   },

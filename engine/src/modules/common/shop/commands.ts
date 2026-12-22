@@ -183,6 +183,7 @@ const buy: CommandHandler = {
     if (!planned.ok) return
     const { shop, goods, quantity, unit, total } = planned.value
     ctx.dispatch('charge', { amount: total, what: label(planned.value), category: '購物', to: shop.name })
+    ctx.emit('goods_bought', { shop: shop.name, name: goods.name, quantity, total, delivery: shop.online })
     if (!shop.online) {
       ctx.dispatch('create_item', itemParams(goods, quantity, unit, shop.name))
       out.facts.push(`在${shop.name}買了${label(planned.value)}（${money(ctx, total)}）`)

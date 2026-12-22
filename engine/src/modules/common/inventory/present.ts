@@ -46,6 +46,10 @@ export const itemKind: EntityKind = {
 
 // ---- prompt 片段 ----
 
+const INTENT_TEXT =
+  '「隨身與這裡的物品」上沒有的雜物（喝完的空瓶、垃圾、店裡的擺設）不要送物品指令（use_item、move_item、discard_item），照玩家輸入讓正文寫就好。' +
+  '這兩種照舊送指令：同一句話裡剛買、剛拿到的東西；玩家說要吃、要用或要送人的東西（use_item、give_item，沒有就由遊戲擋下）。'
+
 const label = (ctx: ModuleContext, i: ItemInstance, status = statusOf(ctx, i)) => `${i.name}${qtyText(i)}${parens(tagsOf(ctx, i, status))}`
 
 export const inventoryPrompt: PromptFragment[] = [
@@ -89,6 +93,15 @@ export const inventoryPrompt: PromptFragment[] = [
       ].join('\n')
     },
   },
+  {
+    // 意圖解析：清單上沒有的東西（喝完的空瓶……）送指令只會被拒絕，正文得寫成沒做成（M6-WB-07）
+    id: 'inventory.intent',
+    title: '物品指令',
+    tasks: ['intent'],
+    placement: 'state',
+    order: 36,
+    render: () => INTENT_TEXT,
+  },
 ]
 
 export const inventoryExtraction: ExtractionHint[] = [
@@ -96,7 +109,8 @@ export const inventoryExtraction: ExtractionHint[] = [
     id: 'inventory',
     segment: 'events',
     text: '正文裡主角拿到新東西用 create_item（目錄裡有的寫一樣的名稱，價格照正文與處境估）；用掉、丟掉、送人、放到別處用 use_item、discard_item、give_item、move_item（use_item 的精力、壓力效果由遊戲算，不要另外再記一次精力或壓力的變化）；東西被弄濕、弄髒、弄破用 mark_item。門禁卡、證件、合約這類東西不要用 create_item。' +
-      '主角買來當場吃掉、喝掉的東西（飯糰、咖啡……）：先 create_item，再 use_item（兩個都要記）；名稱有對應的「目錄裡的消耗品」時照目錄名稱寫（例：「便利店飯糰」，不要寫成「肉鬆飯糰」），遊戲才會算效果；目錄裡沒有的才自己取名。',
+      '主角買來當場吃掉、喝掉的東西（飯糰、咖啡……）：先 create_item，再 use_item（兩個都要記）；名稱有對應的「目錄裡的消耗品」時照目錄名稱寫（例：「便利店飯糰」，不要寫成「肉鬆飯糰」），遊戲才會算效果；目錄裡沒有的才自己取名。' +
+      '判定摘要裡已經寫了的物品（新物品、買到的、送到的）不要再送 create_item（當場吃掉、喝掉的只送 use_item）；正文另外拿到的東西照常記。',
   },
 ]
 

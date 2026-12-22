@@ -12,6 +12,7 @@ import { inventoryModule } from '../src/modules/common/inventory'
 import { relationsModule } from '../src/modules/common/relations'
 import { shopModule } from '../src/modules/common/shop'
 import { availableActions, runAction } from '../src/pipeline/actions'
+import { answerCommand } from '../src/pipeline/changes'
 import { availablePanels, runStaged } from '../src/pipeline/panels'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { moduleCtx, type Session } from '../src/pipeline/session'
@@ -356,6 +357,96 @@ describe('shop 參數的店識別（M6-WB-01；INV-77、INV-78）', () => {
     const narration = fake.calls.filter((c) => c.task === 'narration').at(-1)!.user
     expect(narration).toContain('這裡的店：測試精品店')
     expect(narration).not.toContain('〔t_boutique〕')
+  })
+})
+
+describe('已經結算的購買不讓萃取重記（M6-WB-06）', () => {
+  const HEAD = '這一輪的購買遊戲已經記好，下面這幾筆不要再送 create_item、spend：'
+  const TAIL = '正文裡另外又花的別的錢、拿到的別的東西照常記。'
+  const INVENTORY_RULE = '判定摘要裡已經寫了的物品（新物品、買到的、送到的）不要再送 create_item（當場吃掉、喝掉的只送 use_item）'
+  const ECONOMY_RULE = '判定摘要裡已經寫了的花費與收入（「花了……」「收入……」）不要再用 spend、earn 記一次'
+  const prompts = (fake: ReturnType<typeof stage>['fake'], task: string) => {
+    const c = fake.calls.filter((x) => x.task === task).at(-1)!
+    return JSON.stringify(c)
+  }
+
+  it('打字買：那一輪萃取點名買了什麼、花了多少；正文與意圖解析沒有；下一輪沒有購買就沒有這段', async () => {
+    const { s, fake, next } = stage()
+    next.intent = [{ type: 'buy', params: { item: '礦泉水', quantity: 2 } }]
+    await runTurn(s, '買兩瓶水')
+    const ex = fake.calls.filter((c) => c.task === 'extraction').at(-1)!.user
+    const all = prompts(fake, 'extraction')
+    expect(all).toContain(HEAD)
+    expect(all).toMatch(/- 在測試便利店買了礦泉水×2（[^）]*6[^）]*）：錢已扣，東西已經給主角/)
+    expect(all).toContain(`正文寫到剛買的東西當場吃掉、喝掉時只送 use_item。${TAIL}`)
+    expect(all).toContain(INVENTORY_RULE)
+    expect(all).toContain(ECONOMY_RULE)
+    expect(ex).toContain('新物品：礦泉水')
+    expect(prompts(fake, 'narration')).not.toContain(HEAD)
+    expect(prompts(fake, 'intent')).not.toContain(HEAD)
+    await runTurn(s, '在店裡逛一圈')
+    expect(prompts(fake, 'extraction')).not.toContain(HEAD)
+    // 通則一直都在
+    expect(prompts(fake, 'extraction')).toContain(INVENTORY_RULE)
+    expect(prompts(fake, 'extraction')).toContain(ECONOMY_RULE)
+    expect(prompts(fake, 'narration')).not.toContain(HEAD)
+  })
+
+  it('一輪買好幾樣逐筆列出；下一次購買只列那一輪的', async () => {
+    const { s, fake, next } = stage()
+    next.intent = [
+      { type: 'buy', params: { item: '礦泉水' } },
+      { type: 'buy', params: { item: '便利店飯糰' } },
+    ]
+    await runTurn(s, '買水跟飯糰')
+    expect(prompts(fake, 'extraction')).toContain('買了礦泉水×1')
+    expect(prompts(fake, 'extraction')).toContain('買了便利店飯糰×1')
+    next.intent = [{ type: 'buy', params: { item: '便利店飯糰' } }]
+    await runTurn(s, '再買一個飯糰')
+    expect(prompts(fake, 'extraction')).toContain('買了便利店飯糰×1')
+    expect(prompts(fake, 'extraction')).not.toContain('買了礦泉水')
+  })
+
+  it('網購下單（介面按鈕）：寫錢已扣、東西還沒到', async () => {
+    const { s, fake } = stage({ at: 'university' })
+    await buyButton(s, 't_net', '印花洋裝')
+    const all = prompts(fake, 'extraction')
+    expect(all).toContain(HEAD)
+    expect(all).toMatch(/- 在測試網購下單了印花洋裝×1（[^）]*399[^）]*）：錢已扣，東西還沒到（之後由遊戲送到）/)
+    expect(all).not.toContain('東西已經給主角')
+    expect(all).not.toContain('當場吃掉、喝掉時只送 use_item')
+    expect(all).toContain(TAIL)
+  })
+
+  it('大額：出確認卡的那一輪沒有這段，回答確認、真的買了的那一輪才有', async () => {
+    const { s, fake, next } = stage({ at: 'fsic_1f' })
+    next.intent = [{ type: 'buy', params: { item: '名牌包' }, ask: true }]
+    await runTurn(s, '這個包好像不錯，買了吧？')
+    expect(s.state.pending).toHaveLength(1)
+    expect(prompts(fake, 'extraction')).not.toContain(HEAD)
+    await runTurn(s, '', { commands: [answerCommand(s.state.pending[0]!.id, 'confirm')] })
+    expect(prompts(fake, 'extraction')).toContain(HEAD)
+    expect(prompts(fake, 'extraction')).toContain('買了名牌包×1')
+  })
+
+  it('被拒絕的購買沒有這段', async () => {
+    const { s, fake, next } = stage({ money: 5 })
+    next.intent = [{ type: 'buy', params: { item: '便利店飯糰' } }]
+    const r = await runTurn(s, '買個飯糰')
+    expect(r.rejected).toHaveLength(1)
+    expect(prompts(fake, 'extraction')).not.toContain(HEAD)
+  })
+
+  it('意圖解析看得到「清單上沒有的東西不送物品指令」；正文與萃取沒有（M6-WB-07）', async () => {
+    const { s, fake } = stage()
+    await runTurn(s, '把空瓶丟進垃圾桶')
+    const RULE = '「隨身與這裡的物品」上沒有的雜物（喝完的空瓶、垃圾、店裡的擺設）不要送物品指令（use_item、move_item、discard_item）'
+    expect(prompts(fake, 'intent')).toContain(RULE)
+    expect(prompts(fake, 'intent')).toContain('同一句話裡剛買、剛拿到的東西')
+    // 吃、用、送禮照舊送指令，主角沒有那樣東西時由遊戲擋下（05 §3.2：正文不得寫成吃了、送成了）
+    expect(prompts(fake, 'intent')).toContain('玩家說要吃、要用或要送人的東西（use_item、give_item，沒有就由遊戲擋下）')
+    expect(prompts(fake, 'extraction')).not.toContain(RULE)
+    expect(prompts(fake, 'narration')).not.toContain(RULE)
   })
 })
 

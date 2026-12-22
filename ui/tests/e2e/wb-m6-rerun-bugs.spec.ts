@@ -1,7 +1,7 @@
-// M6 修正批之後的白箱重跑（2026-12-22）找到的 bug 的回歸測試（假 AI，不花錢）。兩個都只改提示詞，所以這裡看送出去的 prompt。
+// M6 修正批之後的白箱重跑（2026-12-22）找到的 bug 的回歸測試（假 AI，不花錢）。都只改提示詞，所以這裡看送出去的 prompt。
 // M6-WB-04：dev/bugs/2026-12-22-M6-WB-04.md（議價有效時，清單寫折後價與原價，不另寫「打 85 折」）
 // M6-WB-05：dev/bugs/2026-12-22-M6-WB-05.md（萃取看得到未讀清單與「正文再提到是同一則」；程式不擋重記）
-// M6-WB-06：dev/bugs/2026-12-22-M6-WB-06.md（buy 已經結算，萃取又送 create_item＋spend → 物品兩份、小額扣兩次；修好之前 test.fail）
+// M6-WB-06：dev/bugs/2026-12-22-M6-WB-06.md（buy 已經結算的那一輪，萃取的提示點名不要再送 create_item、spend；程式不擋重記）
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -86,24 +86,26 @@ test.describe('M6-WB-05 萃取重記已經有的未讀訊息', () => {
 })
 
 test.describe('M6-WB-06 買東西之後萃取重記物品與花費', () => {
-  test.fail(!process.env.LIC_WB_SHOW_FAIL, '修好之前預期失敗；LIC_WB_SHOW_FAIL=1 看失敗的位置')
-  test('便利店買一瓶水（buy），萃取又送 create_item 與 spend：水只有一瓶、只扣 ¥3', async ({ page }) => {
-    const dup = JSON.stringify({ commands: [
-      { type: 'create_item', params: { name: '礦泉水', kind: '消耗品', price: 3, from: '整點便利店', to: '隨身' } },
-      { type: 'spend', params: { amount: 3, what: '購買礦泉水', account: 'bank', category: '購物', to: '整點便利店' } },
-    ] })
+  test('便利店買一瓶水（buy）：萃取的提示點名這一筆不要再送；下一輪沒有購買就沒有這段', async ({ page }) => {
     await startAt(page, 'fsic_b1_cvs', '14', {
-      intent: ['{"commands":[{"type":"buy","params":{"shop":"整點便利店","item":"礦泉水","quantity":1}}]}'],
-      extraction: [dup],
+      intent: ['{"commands":[{"type":"buy","params":{"shop":"整點便利店","item":"礦泉水","quantity":1}}]}', '{"commands":[]}'],
+      extraction: ['{}', '{}'],
     })
     await send(page, '買一瓶水')
     const lines = await page.locator('article.entry').last().getByTestId('change-line').allInnerTexts()
-    const prompt = (await usersOf(page, 'extraction')).at(-1) ?? ''
-    await shot(page, `wb-m6rr-06-dup-${test.info().project.name}`)
-    // 判定摘要已經寫了結算過的物品與花費，萃取看得到
-    expect(prompt).toContain('新物品：礦泉水')
-    if (process.env.LIC_WB_SHOW_FAIL) console.log(`變化：${lines.map((l) => l.replace(/\s+/g, ' ')).join('｜')}`)
-    expect(lines.filter((l) => l.includes('新物品：礦泉水')), '新物品只記一次').toHaveLength(1)
-    expect(lines.filter((l) => l.includes('花了 ¥3')), '只扣一次').toHaveLength(1)
+    const first = (await usersOf(page, 'extraction')).at(-1) ?? ''
+    await shot(page, `wb-m6rr-06-buy-${test.info().project.name}`)
+    expect(lines.filter((l) => l.includes('新物品：礦泉水'))).toHaveLength(1)
+    expect(lines.filter((l) => l.includes('花了 ¥3'))).toHaveLength(1)
+    // 只改提示詞（使用者決定 2026-12-22）：假 AI 照送 create_item、spend 引擎還是照收，所以斷言看 prompt，不看變化清單擋不擋
+    const HEAD = '這一輪的購買遊戲已經記好，下面這幾筆不要再送 create_item、spend：'
+    expect(first).toContain(HEAD)
+    expect(first).toContain('在整點便利店買了礦泉水×1（¥3）：錢已扣，東西已經給主角')
+    expect(first).toContain('判定摘要裡已經寫了的物品（新物品、買到的、送到的）不要再送 create_item')
+    expect(first).toContain('判定摘要裡已經寫了的花費與收入')
+    await send(page, '在店裡逛一圈')
+    const users = await usersOf(page, 'extraction')
+    expect(users).toHaveLength(2)
+    expect(users[1]).not.toContain(HEAD)
   })
 })

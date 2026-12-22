@@ -72,6 +72,18 @@ export interface ShopState {
   orders: Order[]
   /** 議價：店 id → 成功的倍率（失敗時沒有）、倍率有效到、上次議價的時間 */
   deals: Record<string, { multiplier?: number; until: GameTime; at: GameTime }>
+  /** 最近一次有購買的那一輪結算了什麼（只給那一輪的萃取提示；M6-WB-06）。舊存檔與還沒買過東西時沒有 */
+  bought?: { turn: number; lines: BoughtLine[] }
+}
+
+export interface BoughtLine {
+  /** 店名 */
+  shop: string
+  name: string
+  quantity: number
+  total: number
+  /** 網購下單：東西還沒到 */
+  delivery: boolean
 }
 
 export interface Order {

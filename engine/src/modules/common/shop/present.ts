@@ -132,6 +132,25 @@ const intentNote = (ctx: ModuleContext) => {
   return `玩家說要買這裡賣的東西 → buy（item 照「這裡的店」的名稱、quantity 照玩家說的）${note ? `；${note}` : ''}。玩家跟老闆殺價、說自己是熟客要便宜 → haggle（結果由遊戲判定）。`
 }
 
+/**
+ * 這一輪 buy 已經結算的購買（M6-WB-06）：萃取照正文把同一筆再記成 create_item、spend，物品變兩份、錢可能扣兩次。
+ * 只寫在提示詞，程式不擋同名物品或同金額花費（使用者決定 2026-12-22）。網購的東西還沒到，寫法分開
+ */
+function boughtText(ctx: ModuleContext): string | null {
+  const bought = stateOf(ctx).bought
+  if (!bought || bought.turn !== ctx.state.turn) return null
+  const lines = bought.lines.map((l) => {
+    const what = `${l.name}×${l.quantity}（${money(ctx, l.total)}）`
+    return l.delivery ? `- 在${l.shop}下單了${what}：錢已扣，東西還沒到（之後由遊戲送到）` : `- 在${l.shop}買了${what}：錢已扣，東西已經給主角`
+  })
+  const used = bought.lines.some((l) => !l.delivery) ? '正文寫到剛買的東西當場吃掉、喝掉時只送 use_item。' : ''
+  return [
+    '這一輪的購買遊戲已經記好，下面這幾筆不要再送 create_item、spend：',
+    ...lines,
+    `${used}正文裡另外又花的別的錢、拿到的別的東西照常記。`,
+  ].join('\n')
+}
+
 export const shopPrompt: PromptFragment[] = [
   {
     id: 'shop.state',
@@ -156,6 +175,14 @@ export const shopPrompt: PromptFragment[] = [
       const hasShop = hereShops(ctx).length > 0 || onlineShops(ctx).length > 0
       return join([...here, ...orderLines(ctx), ...(hasShop ? [intentNote(ctx)] : [])])
     },
+  },
+  {
+    id: 'shop.bought',
+    title: '已經結算的購買',
+    placement: 'state',
+    tasks: ['extraction'],
+    order: 44,
+    render: boughtText,
   },
   {
     id: 'shop.stocking',
