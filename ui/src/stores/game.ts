@@ -72,6 +72,16 @@ export interface Pending {
 
 const newGameId = () => `g${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`
 
+const USAGE_KEY = 'lustincity.usage'
+function loadUsage(): Record<string, UsageTotal> {
+  try {
+    const v = JSON.parse(localStorage.getItem(USAGE_KEY) ?? '{}') as Record<string, Partial<UsageTotal>>
+    const out: Record<string, UsageTotal> = {}
+    for (const [k, u] of Object.entries(v ?? {})) out[k] = { input: Number(u?.input) || 0, output: Number(u?.output) || 0, cached: Number(u?.cached) || 0 }
+    return out
+  } catch { return {} }
+}
+
 export const useGame = defineStore('game', () => {
   const session = shallowRef<Session | null>(null)
   const gameId = ref('')
@@ -82,7 +92,9 @@ export const useGame = defineStore('game', () => {
   const staged = shallowRef<StagedCommand[]>([])
   const error = ref('')
   const warnings = ref<string[]>([])
-  const usage = ref<Record<string, UsageTotal>>({})
+  // token 用量累計：範圍是「這個瀏覽器、自上次開新遊戲起」，存在 localStorage，重新整理、離開再讀檔都不歸零；開新遊戲才歸零
+  const usage = ref<Record<string, UsageTotal>>(loadUsage())
+  watch(usage, (u) => { try { localStorage.setItem(USAGE_KEY, JSON.stringify(u)) } catch { /* 沒有儲存空間就只在這次有效 */ } }, { deep: true })
   const saves = ref<SaveMeta[]>([])
   const savesReady = ref(false)
   let controller: AbortController | null = null

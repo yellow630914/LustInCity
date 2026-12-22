@@ -177,7 +177,7 @@ function jump(turn: number) {
       </details>
     </section>
 
-    <p v-if="usageText" class="small muted usage" title="這次開啟遊戲之後的 token 用量">{{ usageText }}</p>
+    <p v-if="usageText" class="small muted usage" title="自上次開新遊戲起、這個瀏覽器的 token 用量（重新整理與讀檔不歸零）">{{ usageText }}</p>
   </aside>
 </template>
 
