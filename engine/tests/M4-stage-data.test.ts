@@ -168,13 +168,14 @@ describe('M4 舞台資料：偶遇', () => {
 })
 
 describe('M4 舞台資料：人物', () => {
-  it('新增 2–4 個大樓的人物，都成年、年齡明確；開局認識的人不變', () => {
+  // 只查資料對不對；人數與住在哪裡不限制（人物可以自由增刪改，使用者決定 2026-12-22）
+  it('內建人物都成年、年齡明確，所在地存在；開局認識的人不變', () => {
     const r = raw()
-    for (const c of r.characters) expect(checkAge(c.age), c.id).toEqual({ ok: true })
-    const added = r.characters.filter((c: any) => !['roommate_zhou', 'bartender_ken', 'ops_fang', 'boss_shao'].includes(c.id))
-    expect(added.length).toBeGreaterThanOrEqual(2)
-    expect(added.length).toBeLessThanOrEqual(4)
-    for (const c of added) expect(String(c.locationId), c.id).toMatch(/^fsic/)
+    const places = new Set(r.locations.map((l: any) => l.id))
+    for (const c of r.characters) {
+      expect(checkAge(c.age), c.id).toEqual({ ok: true })
+      if (c.locationId) expect(places.has(c.locationId), `${c.id} 的 ${c.locationId}`).toBe(true)
+    }
     expect(r.start.npcIds).toEqual(['roommate_zhou'])
   })
 })

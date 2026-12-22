@@ -242,11 +242,12 @@ describe('安靜的一輪的細節（INV-59）', () => {
     expect(r.prompts.narration.user).toBe('')
     expect(r.prompts.extraction).toBeUndefined()
     expect(fake.calls.filter((c) => c.task === 'narration' || c.task === 'extraction')).toEqual([])
-    // 1F 大堂的常駐人物：阿Ken 與物業經理（M4-stage-data 加的）
-    expect(r.record.characters).toEqual([
+    // 1F 大堂的常駐人物：阿Ken 與物業經理（M4-stage-data 加的）；世界包之後可以再增減人物
+    expect(r.record.characters).toEqual(expect.arrayContaining([
       { id: 'bartender_ken', name: '阿Ken', role: 'present' },
       { id: 'manager_gu', name: '顧明遠', role: 'present' },
-    ])
+    ]))
+    expect(r.record.characters!.every((c) => c.role === 'present')).toBe(true)
     expect(r.brief.quiet).toBe(true)
   })
 

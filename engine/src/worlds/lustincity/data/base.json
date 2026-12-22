@@ -394,6 +394,24 @@
       "description": "棉花糖直播間的老闆兼運營，一個人當三個人用；記得每個人的生日，也記得每個人還欠工作室多少。",
       "locationId": "fsic_15f_studio_b",
       "tags": ["直播"]
+    },
+    {
+      "id": "laundry_he",
+      "name": "何桂芬",
+      "aliases": ["桂芬姨", "何姨", "洗衣房阿姨"],
+      "age": 54,
+      "description": "生活層洗衣店的阿姨，手腳快、記性好，誰的床單被套換得勤她都知道；話又多，全樓的消息都在她這裡轉一圈。",
+      "locationId": "fsic_b1",
+      "tags": ["building"]
+    },
+    {
+      "id": "guard_liang",
+      "name": "梁國棟",
+      "aliases": ["老梁", "梁哥", "夜班保全"],
+      "age": 38,
+      "description": "1F 的夜班保全，話少、不惹事；夜裡誰跟誰一起上樓他都看在眼裡，從不主動說，問了也只說一半。",
+      "locationId": "fsic_1f",
+      "tags": ["物業"]
     }
   ],
   "calendar": { "system": "gregorian", "start": "2025-09-01" },
