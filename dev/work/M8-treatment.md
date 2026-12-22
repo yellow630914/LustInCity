@@ -6,10 +6,10 @@
 - 目標：題材模組 `treatment`：一個療程一張卡；玩家說要做、正文寫了就是已接受；慢慢變化的進度交給部位維護任務；保養與回診只提醒。
 - 設計書出處：07 章 §4.3（已被 ADR 0048 簡化，以 ADR 為準）；16 章 §2.2、§2.4；`dev/work/M8-overview.md` §4
 - 層：題材（`engine/src/modules/common/treatment/`，新）
-- 前置：`M8-core`（`bodyChanges`、`core.turn.input`）、`M8-support`（`owe`、`charge` 的 `once`、`debt`）
+- 前置：`M8-core`（`bodyChanges`、`core.turn.said`）、`M8-support`（`owe`、`charge` 的 `once`、`debt`）
 - 可以改的路徑：`engine/src/modules/common/treatment/**`、`engine/tests/`
 - 可以用的介面：
-  - 查詢 `core.space.within`、`core.space.find`、`core.turn.input`、`economy.format`、`economy.debts`
+  - 查詢 `core.space.within`、`core.space.find`、`core.turn.said`、`economy.format`、`economy.debts`
   - 後續指令 `charge { amount, what, to, once, debt? }`、`owe { debt, amount }`、`add_calendar_entry`（`start`、`ref`）、`cancel_calendar_entry`
   - 訂閱 `debt_noted`；貢獻點 `bodyChanges`；讀 `ctx.state.pending`、`ctx.state.protagonist.partWork.steps`
   - 沒載入 `economy` 時照跑，只是不扣錢、不核欠款（`ctx.has`）
@@ -38,7 +38,7 @@
 1. **找卡**：`id` → 名稱相同（去掉空白、標點與括號裡的字）→ 這一輪剛接受、還沒有 `effect` 的那一張 → 都沒有就建新的。省略的欄位不動。
 2. **接受**：已經是 `accepted` 的照舊，也不會被改回 `proposed`。還不是而寫了 `accepted` 時，兩個條件都要成立，否則記成 `proposed`（不拒絕、不丟掉）：
    - 這一輪沒有還在等玩家回答的 `accept_treatment`（`ctx.state.pending`）。猶豫的話就是在這裡擋住的。
-   - `said` 去掉空白與標點後，出現在 `core.turn.input` 裡。它只擋「AI 編出玩家沒說的話」，擋不住猶豫。
+   - `core.turn.said(said)` 成立：這句話真的出現在玩家這一輪的輸入裡。它只擋「AI 編出玩家沒說的話」，擋不住猶豫。
 3. **付掉的錢**：`paid` 是正整數 → 累加到卡的 `paid`，送 `charge { once: true }`。以前就欠著的（`economy.debts` 裡 `note` 含有療程名稱的那一筆）多帶 `debt`，那筆欠款會一起減少。
 4. **核欠款**：這一輪記下的欠款（這一輪的 `debt_noted` 事件），`note` 含有療程名稱、而且卡上有總價與 `paid` 時，金額應該是「總價－累計付掉」。不一樣就送 `owe { debt, amount }` 改成算出來的數字；算出來是 0 以下時不動。兩個時機都要查，因為萃取的順序不一定：`record_treatment` 執行完，以及聽到 `debt_noted`。沒有寫 `paid` 時不核；已經相等就不再送，不會自己觸發自己。總價本身記錯的，這裡核不出來。
 5. **回診**：`next` 是幾天後 → 行事曆一筆「回診：名稱」，那天 14:00，`ref` 是卡的 id；原本有一筆就先取消。

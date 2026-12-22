@@ -52,9 +52,9 @@
 
 ## D. 其他
 
-- 查詢 `core.turn.input`：這一輪 `turn_started` 的 `input`，原樣回傳（玩家打的字，或按鈕帶的話）；沒有時是空字串。
+- 查詢 `core.turn.said(話)` → 是或否：這句話去掉空白與標點後，有沒有出現在這一輪的輸入裡（`turn_started` 的 `input`，同樣處理過）。空的話、沒有輸入都是否。`treatment` 與 `courses` 共用。
 - `dev/architecture.md`：模組表加 `treatment`；貢獻點表加 `bodyChanges`；整理記憶多一種工作。
-- 驗收測試：`M8-support`、`M8-treatment`、`M8-stage-data`、`M8-stage` 四份，照各工單的「驗收條件」（`M8-wiring` 是「整合測試」）一條一個，寫完確認目前是失敗的。**`M8-support` 那一份先寫**，它才能並行開工。
+- 驗收測試：`M8-support`、`M8-treatment`、`M8-stage-data`、`M8-stage` 四份，照各工單的「驗收條件」（`M8-wiring` 是「整合測試」）一條一個，寫完確認目前是失敗的。`M8-courses`、`M8-campus-data` 的由 `M8-start` 寫。**`M8-support` 那一份先寫**，它才能並行開工。
 
 ## 要測的
 

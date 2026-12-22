@@ -3,10 +3,10 @@
 > 試寫的結論已寫進來。
 
 - 交給：lic-feature
-- 目標：登錄 `treatment`；跑通整合測試（假 AI、魔都迷途的資料）。
+- 目標：登錄 `treatment`、`courses`；跑通整合測試（假 AI、魔都迷途的資料）。
 - 設計書出處：附錄 C 階段 9；`dev/work/M8-overview.md` §6、§11
 - 層：登錄與測試
-- 前置：`M8-core`、`M8-support`、`M8-treatment`、`M8-stage-data`
+- 前置：`M8-core`、`M8-support`、`M8-start`、`M8-treatment`、`M8-courses`、`M8-stage-data`、`M8-campus-data`
 - 可以改的路徑：`engine/src/modules/common/index.ts`、`engine/src/worlds/lustincity/modules/index.ts`、`engine/tests/`、`dev/invariants.md`
 - 不可以做的事：不改模組與資料，問題寫 bug 報告；既有測試的期望只改「多了模組」造成的差異，逐條寫原因；不 commit。
 - 驗收測試：`engine/tests/pending/M8-stage.test.ts`；`npm test`、`npm run typecheck`、`cd ui && npm run build`
@@ -22,4 +22,7 @@
 6. 剪頭髮 → 依據 → 下一輪以後改寫；玩家改掉 → 重生成、切換版本後還是玩家寫的。
 7. 許曼青帶主角進會員區 → 要會籍合約 → 簽 → 有卡 → 自己進得去 → 解約 → 卡收回。
 8. 沒有療程、不在可以談的地點時，三種提示詞和登錄之前一字不差。
-9. 舊存檔（M7 的存檔）讀得進來；存讀檔後重播一致、不呼叫 AI。
+9. 用「學生加宿舍」開局：兩門選修進行事曆 → 上一堂、缺一堂 → 上班蓋過一堂 → 八週後上完、到課對得上 → 休息那週有新的清單（假 AI）→ 選兩門 → 開學後照排。
+10. 不是學生的主角在大學報名夜間進修班（當場付學費）；在 B3 會員區答應培訓 → 沒有固定時段的卡，不進行事曆。
+11. 不勾任何項目開局，十輪普通的事：課程沒有任何事件、提示詞、面板。
+12. 舊存檔（M7 的存檔）讀得進來；存讀檔後重播一致、不呼叫 AI。
