@@ -94,7 +94,7 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 | 10 | 夜蝶等具體平台 | 世界包資料 | `worlds/lustincity/data` | — |
 | 11 | 手機殼與 App、訊息、通訊錄 | 題材模組 | `phone`（M6；App＝面板＋角標、手機分頁 `layout: 'apps'`、訊息是遠端的場景模式，§29） | 現代 |
 | 12 | 關係三數值 + attitude | 題材模組 | `relations` | 任何 |
-| 12 | 秘密與知情、傳播通道、謠言、把柄與證據、身分與曝光 | 題材模組 | `social` | 任何 |
+| 12 | 秘密與知情、傳播、謠言、證據、身分與曝光 | 不做成系統（ADR 0047）：誰知道什麼寫在已知事實與人物筆記，玩家可以直接改（§30） | — | — |
 | 13 | 場所風聲三檔、掃黃事件表、案底旗標 | 世界觀 | `lustincity.venue_heat` | — |
 | 13 | 技能（開放清單） | 題材模組 | `skills` | 任何 |
 | 13 | 知識解鎖（黑話是資料） | 題材模組 + 世界包資料 | `knowledge` | 任何 |
@@ -202,7 +202,7 @@ export const bodyModule: GameModule<BodyState> = {
 13. **地點動作的按鈕**（ADR 0013）：`actions: [{ id, label, command, params?, hint?, icon?, order?, at?, when?, blocked?, quiet? }]`，只能送開放給介面的 L1 指令。規則寫在指令裡（`validate`、`plausibility`），按鈕灰掉的理由由引擎試算；地點專屬的按鈕用 `at: 'listed'`，由世界包在 `LocationDef.actions` 列出。重複的機械動作（上班）寫 `quiet: true`：按下去是安靜的一輪，要交棒給正文時（中斷）在 `out.hooks` 寫鉤子（ADR 0041 §1、§27）。範例：`energyFixture` 的 `test.work`。
 14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
 15. **kernel 要用的能力**（ADR 0017）：kernel 與管線自己要用的東西（目前有地點的定義 `locationDef`、人物的名稱 `personLabel`、地圖的節點 `mapNodes`）由模組在 `services` 提供，kernel 不寫死模組名稱。一項能力最多一個提供者；目前由核心模組 `core.space`、`core.people` 提供。題材與世界觀模組通常用不到；模組之間仍用查詢、訂閱、後續指令。
-16. **記憶掛點與重要度**（ADR 0010、0022）：`memory: [{ id, tasks?, query?, collect?, filter? }]`。`collect` 回傳 `MemoryItem`（id 穩定、文字寫入後不變、大小在寫入時控制好；`importance` 1–5、`time`、`entities`、`location`、`covers` / `coveredBy`、模組自己的 `reasons`）；`query` 補充回想線索（例：行事曆把快到的行程標題加進 `focus`）；`filter` 在載入前過濾或改寫任何模組的候選（知情過濾、知識解鎖），不分任務。三個都只讀（不能擲骰、送後續指令）。打分、排序、裝填由核心做，模組不自己排。涉及合約、改造、首次經歷、身分曝光的事件在 `EventDef` 寫 `importance: 4`（紀要重要度的下限，02 §2.2.1）。範例：`energyFixture` 的 `memory` 與 `test_contract_signed`。
+16. **記憶掛點與重要度**（ADR 0010、0022）：`memory: [{ id, tasks?, query?, collect?, filter? }]`。`collect` 回傳 `MemoryItem`（id 穩定、文字寫入後不變、大小在寫入時控制好；`importance` 1–5、`time`、`entities`、`location`、`covers` / `coveredBy`、模組自己的 `reasons`）；`query` 補充回想線索（例：行事曆把快到的行程標題加進 `focus`）；`filter` 在載入前過濾或改寫任何模組的候選，不分任務（現在沒有模組用；知情不靠過濾，ADR 0047）。三個都只讀（不能擲骰、送後續指令）。打分、排序、裝填由核心做，模組不自己排。涉及合約、改造、首次經歷、身分曝光的事件在 `EventDef` 寫 `importance: 4`（紀要重要度的下限，02 §2.2.1）。範例：`energyFixture` 的 `memory` 與 `test_contract_signed`。
 17. **世界包的模組資料**（ADR 0030）：題材模組的資料表（物品目錄、衣櫃部位、生活檔次、狀態標籤範本……）放在世界包的 `modules.<模組 id>`，開局的值（開局的錢、衣服、關係）放在 `start.modules.<模組 id>`；模組從 `ctx.world.modules?.[id]`、`initState(world)` 的 `world.start?.modules?.[id]` 讀，格式自己定、自己解析（框架只確認值是 JSON 物件）。資料缺的欄位用模組的預設，**預設不寫世界觀名詞**（第 8 點）；讀進來的值做結構檢查與夾值（不信任資料）。`checkData(world)` 回傳資料的問題（給人看的句子），`Kernel.dataProblems(world, catalog?)` 收集（冒煙測試要求每一套世界觀都是空的；`catalog` 見「分頁（ADR 0035）」一節）。世界包是共用的、模組可以選載：沒載入的模組的 `modules.<id>` 沒人讀、不檢查，`tabs.assign` 同樣略過沒載入的模組的條目。`World` 載入後不變，可以用 `WeakMap<World, 解析好的資料>` 快取。模組的測試自己帶資料（`testSession(..., { world: (w) => ({ ...w, modules: {...}, start: { ...w.start, modules: {...} } }) })`），不依賴魔都迷途的資料。合併規則見 §24。
 18. **貢獻點**（ADR 0030）：一件事由好幾個不認識彼此的模組一起決定時（外觀、精力恢復、籌碼、人物檔案的一行、物品的附註），**收集者**定義點的名稱、參數與值的形狀（寫在自己的檔頭與 §24 的表），用 `ctx.gather(點, ...參數)` 收集（依模組順序、丟掉 null / undefined）；**貢獻者**寫 `contributes: { 點: (ctx, ...參數) => 值 }`，照形狀回傳，不 import 收集者的型別。貢獻是唯讀的（不能擲骰、送後續指令、進出場景）。收集者對形狀不對的值要容忍（略過，不丟錯）。依賴因此反過來：之後的模組（住處、秘密、妝容、塞壬）只要寫 `contributes`，不用回頭改收集者。模組之間要「現在算一個值」用貢獻點；要「別的模組的狀態」用 `ctx.query`；要「發生了什麼之後做什麼」用訂閱。
 19. **面板**（ADR 0030）：模組自己的畫面（帳務、衣櫃、關係頁、經歷時間軸；之後的手機 App）寫 `panels: [{ id, title, icon?, order?, scope?, toolbar?, when?, render }]`，`render` 回傳分節、列（文字、數值條、標籤、淡色、強調）與按鈕；介面用一個通用元件畫，不為模組寫元件。`scope: 'person'` 是人物對話框裡的一頁（`subject` 是 `'pc'` 或人物 id）。按鈕只能送開放給介面的指令（否則 `Kernel.panels` 丟 `KernelError`）；規則寫在指令（`validate`、`plausibility`），灰掉的理由由引擎試算（和地點動作同一個，INV-26、INV-44）；要先問玩家一個值的按鈕寫 `ask`（不試算）。**按鈕不立刻跑一輪，排進下一輪**（`runStaged`；介面的小標籤，可以取消）。狀態欄的群組可以寫 `panel`（點標題打開，要是 game 的面板）、`collapsed`（預設摺疊），數值條可以寫 `note`（檔位字）。範例：`engine/src/testing/fixtures.ts` 的 `panelFixture`。
@@ -240,6 +240,7 @@ record_written { record }
 | `answerCommand(id, 'confirm' \| 'decline')` | `pipeline/changes.ts` | 回答 `state.pending` 裡的確認請求（只有這一輪的；玩家也可以直接打字回答） | 0002、0008 |
 | `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undone }`；`text` 是完整的句子，介面照樣顯示 | 0003、0007、0008 |
 | `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷（最新一輪、AI 提出的變化） | 0003 |
+| `runInstant(s, { type, params })` → `{ ok, reason? }` | `pipeline/changes.ts` | 玩家直接改資料：立刻生效、不花一輪、不退回（§30） | 0046 |
 | `regenerateTurn(s)`、`rejudgeTurn(s)`、`swipeState(s)` | `pipeline/turn.ts` | 重生成正文（判定不變）、重新判定（重跑整輪） | 0004 |
 | `turnVersions(s, turn)`、`switchVersion(s, versionId)` | `pipeline/turn.ts` | Swipe 的版本與切換 | 0004 |
 | `rewindTurn(s)` → `Branch`、`canRewind(s)` → `string \| null` | `pipeline/turn.ts` | 回到這一輪之前：在最新一輪開始前分出 `reason: 'rewind'` 的新分支、不重跑（不呼叫 AI）；原本那一輪在 `branch.parentId`，`switchBranch` 切回去；倒回後重玩的同一輪在 `turnVersions` 裡是 `rewind` 版本。`canRewind` 是灰掉的理由（INV-60） | 0040 |
@@ -289,7 +290,7 @@ record_written { record }
 |---|---|---|
 | 手機 App（11 章） | 已有：面板＋`badge`、分頁 `layout: 'apps'`（M6，§29）。App 的畫面用面板（§24）描述，App 的顯示與否用面板的 `when` | 11 |
 
-已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）；記憶掛點（§16，M2-retrieval）；世界包的模組資料、貢獻點、面板（§24，M3-core；01 §6 的 uiPanels）；最短路徑、地點的層級與標籤、同行的人、安靜的一輪、地圖（§26，M4-core）；安靜的地點動作、穩定雜湊（§27，M5-core）；遠端場景、玩家的話在參數裡、場景的輸入、面板角標與 App 版面、最近正文的場景標記（§29，M6-core）。店家、組織、職業由各自的模組登記實體種類。
+已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）；記憶掛點（§16，M2-retrieval）；世界包的模組資料、貢獻點、面板（§24，M3-core；01 §6 的 uiPanels）；最短路徑、地點的層級與標籤、同行的人、安靜的一輪、地圖（§26，M4-core）；安靜的地點動作、穩定雜湊（§27，M5-core）；遠端場景、玩家的話在參數裡、場景的輸入、面板角標與 App 版面、最近正文的場景標記（§29，M6-core）；玩家直接改資料、移除人物、停用內建人物（§30，M7-core）。店家、組織、職業由各自的模組登記實體種類。
 
 ## 10. L3 實體的建立與辨識（M1-entities）
 
@@ -300,7 +301,7 @@ record_written { record }
 | `EntityKind`、`EntityField`、`EntityRef`、`EntityDraft`、`GameModule.entities` | `kernel/types.ts` | 一種實體的結構：名字長度、欄位 schema（`text` / `number` / `enum` / `ref` / `list` / `age`）、`sameName`（`merge`：同名就是同一個；`allow`：以 id 區分）、萃取名單放哪一段（`segment`）、`list(ctx)`。一種實體只能有一個擁有者 | 0009 |
 | `ModuleContext.entities`（`EntityRegistry`） | `kernel/entities.ts` | `find(kind, ref)`：id 優先，再比名字與別名（正規化後；同名的全部回傳，`rank` 大的在前）；`check(kind, raw)`：新建前的結構檢查（名字、別名、欄位；年齡交給 `checkAge`，缺少或未滿 18 一律拒絕）；`newAliases(kind, id, aliases)`；`mentionedIn(kind, text)`：名字或別名出現在文字裡的實體 | 0009 |
 | `nameKey`、`sameName`、`foldText`、`cleanName`、`spellingIn`、`mentions` | `world/names.ts`（kernel 公開入口也有） | 名字的正規化：全形、大小寫、空白與間隔號、簡繁往簡體摺（opencc-js 的 `t2cn`，engine 自己的相依套件）。比對鍵只用來比對；顯示的名字照正文的寫法（`spellingIn`） | 0009 |
-| 人物（`npcKind`，`core.people`） | `modules/core/people.ts` | `create_npc`（L3，萃取記帳時送出，`unlisted`）；`npc_alias_added`、`pc_alias_added`（可撤銷）；`NpcState.aliases`、`Protagonist.aliases`；查詢 `core.people.find` / `label` / `isProtagonist`。敘事生成的人物 id 是 `npc_<序號 36 進位>` | 0009 |
+| 人物（`npcKind`，`core.people`） | `modules/core/people/index.ts` | `create_npc`（L3，萃取記帳時送出，`unlisted`）；`npc_alias_added`、`pc_alias_added`（可撤銷）；`NpcState.aliases`、`Protagonist.aliases`；查詢 `core.people.find` / `label` / `isProtagonist`。敘事生成的人物 id 是 `npc_<序號 36 進位>` | 0009 |
 | 地點（`locationKind`，`core.space`） | `modules/core/space/index.ts` | `create_location`（L3，只列給意圖解析；萃取照正文記錄地點用 `arrive`）；`location_alias_added`（可撤銷；別名存在 `SpaceState.aliases`）；新地點的 `aliases`、`parentId`、`links`（`minutes` 與建立時所在的地點相連，兩個方向都算） | 0009、0011 |
 | 萃取的已知名單 | `pipeline/extract.ts` 的 `knownList`、`KNOWN_MAX` | 每一段列出登記在那一段的實體（`- id：名字（分辨用的描述），又叫……`），正文提到的優先、最多 40 個；人物名單第一行是主角（`pc`）。角色一段的新寫法：`{"id"}`、`{"new": true, "name", "age", "description"}`、`aliases`；舊的 `newNpcs` 照樣讀 | 0009 |
 | 人物的記帳 | `pipeline/bookkeep.ts` 的 `recordPeople` | 名單上的 id → 主角（名字或稱呼）→ 新的人 → 名字或別名（同名的有好幾位時取最近出現的並警告）→ 都對不上的照正文建檔（`create_npc`，不合格的在變化面板標「沒有記錄」）。正文用了名單上沒有的稱呼就記成別名。`Bookkeeping.warnings` | 0009 |
@@ -392,7 +393,7 @@ record_written { record }
 | `ALIAS_MIN`（保留）、`ALIAS_MAX`（拿掉） | `kernel/entities.ts` | 單字的別名不記是辨識的正確性（結構）；別名的個數不設上限 | 0009、0021 |
 | `EntityField.list.max` | `kernel/types.ts` | 改成選填（項數是故事上的判斷，通常不寫） | 0021 |
 | `EXTRACT_TEXT_MAX`（200） | `pipeline/extract.ts` | 事實、人物筆記、一句話摘要、重大決定的安全網（原本 40／40／60／60）；E3 與各段的格式說明要求簡短 | 0021 |
-| `NPC_NAME_MAX` 40、`NPC_DESC_MAX` 600、`PLACE_NAME_MAX` 60、`PLACE_DESC_MAX` 400、`TITLE_MAX` 100 | `modules/core/people.ts`、`space.ts`、`calendar.ts` | 名字與描述、行程標題的安全網（原本 20、120、30、80、40）；截斷以字元計 | 0021 |
+| `NPC_NAME_MAX` 40、`NPC_DESC_MAX` 600、`PLACE_NAME_MAX` 60、`PLACE_DESC_MAX` 400、`TITLE_MAX` 100 | `modules/core/people/data.ts`、`space.ts`、`calendar.ts` | 名字與描述、行程標題的安全網（原本 20、120、30、80、40）；截斷以字元計 | 0021 |
 | `AMBIENT_MINUTES`（保留） | `pipeline/resolve.ts` | 這一輪的行動沒有推進時間時補 5 分鐘（規則引擎的時間規則） | 0021 |
 | 意圖解析的規則 I7「對照已知的事」 | `prompts/defaults.ts` | 01 §3.4 的「金錢變動超出合理範圍」「意圖與已確定的事實矛盾」改由提示詞判斷，程式不擋（不鎖定）。I6 是回想線索（§16） | 0021 |
 
@@ -419,7 +420,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `Kernel.memoryHooks(task?)`、`eventImportance(type)`、`readOnly(fn)` | `kernel/kernel.ts` | 掛點依載入順序；`query` / `collect` 照 `tasks`（省略時只有 narration），`filter` 不分任務；掛點在只讀的範圍裡呼叫 |
 | `RECALL_WEIGHTS`（0.35 / 0.25 / 0.2 / 0.2）、`RECENCY_HALF_LIFE`（7 個遊戲日）、`ENTITY_SCORES`（在場 1、被提到 0.6、同一個地點 0.4）、`DEFAULT_IMPORTANCE`（2）、`RECALL_MIN_SCORE`（0.35）、`CUE_HIT`（0.5）、`KNOWLEDGE_KEY_HIT`（0.5） | `pipeline/memory.ts` | 暫定值，集中在這裡，白箱後調整（§20） |
 | `tokenize`、`rankMemory`、`memoryQuery`、`collectMemory`、`recallMemory`、`memoryUnit`、`recallTrace` | `pipeline/memory.ts` | 相關度：關鍵詞以 IDF 加權（候選集合內算），取「這一段有多少在講現在的場景」與「回想線索有多少在這一段找得到」（逐個線索算、取最大，§21）的大者；`minRelevance` 是下限；`RankOptions.relevance` 可以換掉（之後的向量）。釘選的排最前面（理由「一律帶入」，為什麼釘選由掛點寫在 reasons）。只讀狀態、不擲骰、不讀系統時間，一輪之外也能單獨呼叫（之後的工具呼叫） |
-| 核心模組的記憶掛點 | `modules/core/turn.ts`（`records`，`recordMemory`：在場與遠端進 `entities`、只被提到的進 `mentions`；被章節涵蓋的標 `onlyWhenCued`）、`facts.ts`（`facts`，`STATE_FACTS`）、`people.ts`（`people`，`personProfile`；人物事實見 §18）、`calendar.ts`（`schedule`，只有 query） | 紀要（`coveredBy: turn:n`、蓋掉它文字裡寫到的事實）；狀態區以外的舊事實（`coveredBy: fact:文字`）；被提到、不在場的人物檔案（含還沒登場的世界角色；和狀態區「在場人物」同一個寫法）；24 小時內或進行中的行程標題加進回想線索 |
+| 核心模組的記憶掛點 | `modules/core/turn.ts`（`records`，`recordMemory`：在場與遠端進 `entities`、只被提到的進 `mentions`；被章節涵蓋的標 `onlyWhenCued`）、`facts.ts`（`facts`，`STATE_FACTS`）、`people/index.ts`（`people`，`personProfile`；人物事實見 §18）、`calendar.ts`（`schedule`，只有 query） | 紀要（`coveredBy: turn:n`、蓋掉它文字裡寫到的事實）；狀態區以外的舊事實（`coveredBy: fact:文字`）；被提到、不在場的人物檔案（含還沒登場的世界角色；和狀態區「在場人物」同一個寫法）；24 小時內或進行中的行程標題加進回想線索 |
 | `PackUnit.covers` / `coveredBy` / `kind` / `score`、`PackResult.covered` | `prompts/packer.ts` | 一段載入後把 `covers` 加進「已蓋掉的鍵」；`coveredBy` 任一個已蓋掉 → 跳過、不佔預算、記進 `covered`（id 或文字重複而跳過的也記）。最近正文蓋掉 `turn:n`（`recentUnits`） |
 | `ScoreParts`、`RecallTrace`、`ComposedPrompt.recall` | `prompts/compose.ts` | 檢索紀錄：依排序列出全部候選（被過濾的排最後），狀態 included / covered / low（分數不到下限）/ budget / filtered；不進事件與存檔。介面讀 `TurnResult.prompts.narration.recall`（`dev/work/M2-recall-ui.md`） |
 | `TurnRecord.importance`、萃取的 `importance` | `core/types.ts`、`pipeline/extract.ts`、`pipeline/bookkeep.ts` | 萃取初判（整數、夾在 1–5，不是數字時省略並警告），沒有給時 2；再取這一輪事件的 `EventDef.importance` 的最大值 |
@@ -429,7 +430,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 - 去重（INV-35）：最近正文已經載入的輪次，紀要不載入；紀要載入後，它文字裡寫到的舊事實不再載入；同一個 id 或同一段文字只載入一次；被章節涵蓋的紀要只在回想線索明確指到時才是候選（§20）。已知的小例外：recent 回流（最後一次裝填）載入的較早正文，它的紀要可能已經在記憶裡。接受。
 - 判定的事實不重複（P-10 d）：進入場景模式時，同一個指令（含它引起的訂閱與後續指令）寫的事實已經有提到這個模式的一句（例：模組寫的「和某人開始約會」），`scene_started` 的摘要就不再寫進事實（本輪變化照樣有）；別的指令剛好寫到模式名稱不算（S-6）；結束的那一句帶理由，照樣寫（`pipeline/resolve.ts`）。
 - 確定性（INV-34）：同一個狀態、同樣的查詢，載入同樣的記憶段與順序；不呼叫任何外部服務。
-- 之後的擴充不擋：向量（`RankOptions.relevance`）、工具呼叫（`recallMemory(s, 'narration', { text: '', focus: [query] })`）、知情過濾（M7 的 `filter`）、章節摘要與實體記憶（`M2-chapter`、`M2-entity` 用同一組掛點）。
+- 之後的擴充不擋：向量（`RankOptions.relevance`）、工具呼叫（`recallMemory(s, 'narration', { text: '', focus: [query] })`）、過濾（`filter`，現在沒有模組用，ADR 0047）、章節摘要與實體記憶（`M2-chapter`、`M2-entity` 用同一組掛點）。
 
 ## 17. 章節摘要與世界知識的片段（M2-chapter、M2-knowledge，ADR 0010、0023）
 
@@ -496,11 +497,11 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 |---|---|---|
 | `NpcFact`（`id`、`text`、`turn`、`time?`、`importance`、`supersededBy?`、`mergedFrom?`）、`NpcState.facts`、`lastSeenTime` | `core/state.ts`（`kernel/index.ts` 匯出型別） | `notes` 拿掉。有效的事實＝沒有 `supersededBy` 的 |
 | `migrateNpc`、`migrateNpcNotes`、`OLD_NOTE_IMPORTANCE`（3） | `core/state.ts` | 舊格式（`notes`）就地轉成 `fo1`、`fo2`…；`createSession` 與 `npc_created` 的 reducer 用 |
-| `npc_noted`、`npc_note_removed`、`npc_seen`、`npc_facts_merged` | `modules/core/people.ts` | 筆記（摘要「名字：筆記（取代：舊的）」，可以撤銷；已經被取代或整理掉的不能撤銷）、移除（被它取代的恢復）、最後一次在場的輪次與時間、整理（沒有摘要、不能撤銷）。M2 之前的事件照樣重播 |
-| `personProfile(ctx, id, { ids })`、`personHeadline`、`profileFacts`、`overflowFacts`、`activeFacts`、`factImportance` | `modules/core/people.ts` | 檔案：「名字（年齡 歲）：描述」＋重要度最高的 `PROFILE_FACTS` 條（依記下的輪次排，同一輪依產生的順序）「- 文字（第 N 天）」；`ids` 時行首 `[f12] `。查詢 `core.people.profile`、`core.people.facts`。沒排進檔案的有效事實（`overflowFacts`）是記憶的候選（§19） |
-| `PROFILE_FACTS`（8）、`NPC_FACT_TEXT_MAX`（200）、`DEFAULT_FACT_IMPORTANCE`（3） | `modules/core/people.ts` | 打包預算；每條事實的安全網（「40 字內」寫在 E3 與 `NPC_MERGE_SPEC`）；沒寫重要度時 |
+| `npc_noted`、`npc_note_removed`、`npc_seen`、`npc_facts_merged` | `modules/core/people/index.ts` | 筆記（摘要「名字：筆記（取代：舊的）」，可以撤銷；已經被取代或整理掉的不能撤銷）、移除（被它取代的恢復）、最後一次在場的輪次與時間、整理（沒有摘要、不能撤銷）。M2 之前的事件照樣重播 |
+| `personProfile(ctx, id, { ids })`、`personHeadline`、`profileFacts`、`overflowFacts`、`activeFacts`、`factImportance` | `modules/core/people/index.ts` | 檔案：「名字（年齡 歲）：描述」＋重要度最高的 `PROFILE_FACTS` 條（依記下的輪次排，同一輪依產生的順序）「- 文字（第 N 天）」；`ids` 時行首 `[f12] `。查詢 `core.people.profile`、`core.people.facts`。沒排進檔案的有效事實（`overflowFacts`）是記憶的候選（§19） |
+| `PROFILE_FACTS`（8）、`NPC_FACT_TEXT_MAX`（200）、`DEFAULT_FACT_IMPORTANCE`（3） | `modules/core/people/index.ts` | 打包預算；每條事實的安全網（「40 字內」寫在 E3 與 `NPC_MERGE_SPEC`）；沒寫重要度時 |
 | 在場人物 | `pipeline/context.ts` 的 `stateSections` | 用 `personProfile`；萃取（`task === 'extraction'`）帶 id，其他任務不帶 |
-| 人物的記憶掛點 `people` | `modules/core/people.ts` | 檔案同上；重要度＝有效事實的最高值（沒有時 3）；時間＝`lastSeenTime`（沒有在場過時用最後一次被標進人物標籤的紀要） |
+| 人物的記憶掛點 `people` | `modules/core/people/index.ts` | 檔案同上；重要度＝有效事實的最高值（沒有時 3）；時間＝`lastSeenTime`（沒有在場過時用最後一次被標進人物標籤的紀要） |
 | `NpcNote.importance` / `replaces`、`NPC_NOTES_SPEC` | `pipeline/extract.ts` | 角色一段的寫法與說明（重要度 1–5 的意思、取代哪一條）；解析：重要度夾在 1–5、看不懂時省略並警告；`replaces` 要是文字 |
 | `MERGE_AT`（12）、`MERGE_PER_TURN`（2）、`mergeDue`、`mergePrompt`、`parseMerge`、`NPC_MERGE_SPEC` | `pipeline/maintain.ts` | 送整理請求的時機（程式）；整理成幾條（最多 6）、每條多長（40 字內）寫在 `NPC_MERGE_SPEC`（提示詞），程式不截條數，0 條算失敗；重要度看不懂時取被整理的最高值 |
 | `maintainMemory` | `pipeline/maintain.ts` | 章節、已知事實與人物各一個請求（一輪最多 `UPKEEP_PER_TURN` 個，§19），`Promise.allSettled` 並行；事件依固定順序寫入（章節、已知事實，再依人物 id）；`MaintainResult.prompts` 依送出順序（也是 `TurnResult.memoryPrompts`） |
@@ -529,11 +530,11 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `fact_added`（id `g<序號>`）、`fact_removed { text, factId? }`、`facts_tidied { expired, merged: [{ from, text }] }` | `modules/core/facts.ts` | 過期的標 `supersededBy`＝整理事件的 id ＋ `expired`；被合併的標 `supersededBy`＝新事實 id（`g<序號>_n`，排在被合併的最後一條後面，輪次與時間取它們最晚的，P-5）；和另一條有效事實同文字時併進那一條。`facts_tidied` 摘要「整理已知事實：N 條已經不成立、K 條合併成 M 條」（沒改到時沒有），不能撤銷 |
 | `factsStateOf`、`deriveFactsState`、`activeFactRecords`、查詢 `core.facts.records` | `modules/core/facts.ts` | 舊存檔沒有模組狀態時，`initState` 從事件日誌用同樣的 reducer 推回（同樣的 id），對不上的以 `GameState.facts` 為準，推不出來的 `go<n>` |
 | 記憶掛點 `facts` | `modules/core/facts.ts` | 有效、而且不在狀態區（最後 `STATE_FACTS` 條以外）的事實；id `fact:<事實 id>`（S-7，不再是清單位置） |
-| 記憶掛點 `people` 的 `nf:<人物>:<事實>` | `modules/core/people.ts` | 在場與被提到的人，沒排進檔案的有效事實（`overflowFacts`）各一段，kind `fact`；不帶 `entities`（人物分數不算），`matchText`＝事實本身，`cueOmit`＝名字與別名（線索裡那個人的名字不算，§22），理由「人物檔案以外：名字」（P-8；ADR 0032 取代原本的 `entities: [人物]`，§21；ADR 0033） |
+| 記憶掛點 `people` 的 `nf:<人物>:<事實>` | `modules/core/people/index.ts` | 在場與被提到的人，沒排進檔案的有效事實（`overflowFacts`）各一段，kind `fact`；不帶 `entities`（人物分數不算），`matchText`＝事實本身，`cueOmit`＝名字與別名（線索裡那個人的名字不算，§22），理由「人物檔案以外：名字」（P-8；ADR 0032 取代原本的 `entities: [人物]`，§21；ADR 0033） |
 | `FACT_TIDY_AT`（20）、`FACT_TIDY_TURNS`（10）、`FACT_TIDY_GAP`（3）、`FACT_TIDY_RECORDS`（20）、`factsTidyDue`、`tidyPrompt`、`parseTidy`、`FACT_TIDY_SPEC`、`FACT_TEXT_MAX`（200） | `pipeline/maintain.ts`、`modules/core/facts.ts` | 時機（暫定）：上一輪以前的有效事實多於 20 條（有新的、距上次整理至少 3 輪），或距上次整理滿 10 輪。prompt：現在、要整理的已知事實（`[id] 文字（第 N 天）`）、最近的回合紀要（上次整理以來，最多 20 筆）、要寫的。條數與長度寫在 `FACT_TIDY_SPEC`（盡量整理到 15 條以下＝`FACT_TIDY_TARGET`，正確優先：只合併同一件事、要看到結果才算過期；user 段另有 `factTidyCount`「現在有 N 條，要達到目標得少幾條」；§21、§22），程式只對 id、截安全網 |
 | `UPKEEP_PER_TURN`（3）、`UPKEEP_BACKOFF`（2、4、8）、`upkeepWait`、`lastUpkeepFailure`、`upkeepBlocked` | `pipeline/maintain.ts` | 退避只從事件日誌推算（往回看最長的間隔 8 輪）；成功的事件（`chapter_summarized`、`facts_tidied`、該人物的 `npc_facts_merged`）之後歸零；玩家按停止不記失敗 |
 | `upkeep_failed`、`Kernel.atomic(scope, fn)` | `kernel/kernel.ts` | builtin 事件（hidden、不改狀態）：pipeline 不能擁有事件。`atomic`：fn 丟出例外時退回它寫的一切（ADR 0016 的還原點），再往外丟 |
-| `parseMerge` 的 `from`、`npc_facts_merged` 的 `facts[].from` | `pipeline/maintain.ts`、`modules/core/people.ts` | 整理產生的人物事實記下整理自哪幾條；輪次與時間取它們最晚的（P-5）。舊事件沒有 `from`：照舊用整理的那一輪 |
+| `parseMerge` 的 `from`、`npc_facts_merged` 的 `facts[].from` | `pipeline/maintain.ts`、`modules/core/people/index.ts` | 整理產生的人物事實記下整理自哪幾條；輪次與時間取它們最晚的（P-5）。舊事件沒有 `from`：照舊用整理的那一輪 |
 | 萃取替世界包還沒登場的角色寫筆記 | `pipeline/bookkeep.ts` | 先 `npc_created`（origin world）再 `npc_noted`（裁決 6、BND-11）；名單外的 id 警告「萃取寫的人物「…」不在名單上，沒有記錄」 |
 
 - 只整理上一輪以前的內容（章節由批 A 的 ADR 0025 改，事實與人物由這一批改）：這一輪的變化還能撤銷，撤銷不會碰到整理的結果；ADR 0024 §5「被整理掉的筆記不能撤銷」的情況不再發生。
@@ -589,7 +590,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `FACT_TIDY_SPEC`、`factTidyCount`、`CHAPTER_SPEC`、規則 S5「故事裡的說法」 | `pipeline/maintain.ts`、`prompts/defaults.ts` | 15 條是盡量的目標、正確優先：只合併同一件事（同一個人的不同事分開），要看到結果才算過期；條數那一行改成「要達到目標得少 N 條」。章節的重要事實一條一件事。摘要任務不寫「紀要」「第幾輪」「回合」「已知事實」「玩家」（WB-10） |
 | 規則 I6、意圖解析輸出格式的 recall | `prompts/defaults.ts`、`prompts/promptset.ts` | 一件事一條、只寫關鍵詞（通常 2–8 字）、不必加人名（WB-12）。ADR 0032 版本列進 `OLD_RULE_TEXTS`、`OLD_OUTPUT_SPECS` |
 | `MemoryItem.cueOmit`、`cueWithout`、`keywordScores(texts, q, omit?)` | `kernel/types.ts`、`pipeline/memory.ts` | 算這一段的回想線索相關度（與入選理由、`onlyWhenCued` 的 `cueHits`）時，線索先拿掉這些詞：正規化後比對、拿掉的地方換空白、長的先拿、一個字的不拿。只影響那一段 |
-| `nf:` 的 `cueOmit` | `modules/core/people.ts` | 名字與別名。比對文字仍不含名字（名字放回去，只寫名字的線索會讓那個人的每一條都是 1） |
+| `nf:` 的 `cueOmit` | `modules/core/people/index.ts` | 名字與別名。比對文字仍不含名字（名字放回去，只寫名字的線索會讓那個人的每一條都是 1） |
 | `NPC_NOTES_SPEC`、角色一段的新人物格式、`notesOf` | `pipeline/extract.ts` | 每一筆都要寫 note；新的人只把 id 換成 name，外貌身分年齡寫在 characters（WB-13）。沒有寫 note 的一筆（省略、null、空白）略過不警告；寫了 note 卻丟掉的照舊警告 |
 | 時空一段的別名說明 | `pipeline/extract.ts` | 地點的 aliases 只放同一個地點的其他叫法；地點裡的建築、設施、房間、店面不是別名 |
 | 補註：規則 I6 的例子、`OLD_RULE_TEXTS.intent.I6` | `prompts/defaults.ts`、`prompts/promptset.ts` | 例子換成和劇本無關的「備用鑰匙」「答應的生日禮物」「搬家那天」，寫明例子只示範寫法、不要照抄，線索的詞用玩家的說法或那件事原本的關鍵詞（WB-14）。ADR 0033 版本列進 `OLD_RULE_TEXTS` |
@@ -646,11 +647,11 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 
 | 點 | 收集者 | 參數 | 值的形狀 | 貢獻者（M3） | 之後 |
 |---|---|---|---|---|---|
-| `personProfile` | `core.people`（`PERSON_PROFILE_POINT`、`profileLines`） | `npcId` | `string`：人物檔案的一行，接在第一行（名字、年齡、描述）之後、人物事實之前 | `relations` | `social`（她知道你的什麼） |
+| `personProfile` | `core.people`（`PERSON_PROFILE_POINT`、`profileLines`） | `npcId` | `string`：人物檔案的一行，接在第一行（名字、年齡、描述）之後、人物事實之前 | `relations` | — |
 | `appearance` | `wardrobe` | — | `{ text: string; hidden?: boolean }` | `body`（可見標籤的樣子） | `appearance`（妝容）、塞壬的記號 |
 | `staminaRecovery` | `body` | `hours` | `{ factor?: number; delta?: number; why: string }` | `economy`（飲食檔次） | `housing`（住處品質，M5） |
-| `leverage` | `relations` | `npcId` | `{ value: number; why: string }` | `economy`（欠這個人的錢） | `social`（秘密、證據） |
-| `itemStatus` | `inventory` | `itemId` | `{ text: string; hideInCarried?: boolean }` | `wardrobe`（穿著中） | 設備欄、`social`（證據） |
+| `leverage` | `relations` | `npcId` | `{ value: number; why: string }` | `economy`（欠這個人的錢） | `M7-relations` 改成 `string`：一句話的理由（「你欠周以寧 ¥500」），數字拿掉（ADR 0047 §3） |
+| `itemStatus` | `inventory` | `itemId` | `{ text: string; hideInCarried?: boolean }` | `wardrobe`（穿著中） | 設備欄 |
 | `placeNote` | `core.space`（`NOTE_POINT`、`notesOf`） | `locId` | `{ text: string; icon?: string }` 或它的陣列：地圖上這個地點的一行附註（M4-core） | 無（M4-core） | `access`（門禁）、`hours`（到達時營業中、到達時沒開）；`organization`（工作地點）、`housing`（住處）（M5） |
 | `placeFeatures` | `core.space`（`FEATURE_POINT`、`featureTags`） | `locId` | `string[]`：這個地點開了的功能 id，由世界包的 `modules['core.space'].featureTags` 對照成標籤（M4-core） | 無（M4-core） | `shop`（M6：「在這裡購物」看地點的功能標籤）、`housing`（`residence`，M5） |
 
@@ -668,6 +669,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 模組的 panels ──Kernel.panels(ctx, scope, subject)──→ PanelView[]（每個按鈕：指令存在且開放給介面，否則 KernelError；
                                                        場景模式不開放 → 灰掉；沒有 ask → Kernel.preview 試算；有 ask → 不試算）
 介面 availablePanels(s, scope?, subject?) → 畫面；按按鈕 → 小標籤（StagedCommand { label, command }，可以取消）
+指令標了 instant 的按鈕（改資料）→ 不排程，按下去 runInstant 立刻執行；介面打開「編輯」才顯示（§30）
 送出 runStaged(s, input, staged)：
   沒有排程              → runTurn(s, input)
   有排程、沒有輸入      → runTurn(s, 標籤用「；」接起來, { commands（帶 label）, intent: false })   ← 不做意圖解析
@@ -961,3 +963,72 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 - 不加的（ADR 0044 §6）：回覆排程器、通知中心、場景模式的結構化輸出、紀要的 open → final。
 - 不變式：INV-74（完成）；INV-73 的機制部分（整條等 M6-phone）；INV-71 加了例外。
 - 測試：`tests/M6-core.test.ts`（遠端場景、`CommandHandler.input`、`SceneModeDef.input`、角標、版面、最近正文）、`tests/M6-core-edges.test.ts`（邊界與 M6 修正批：遠端場景那一輪的人物標籤、帶的話與打的字、萃取的人物標籤說明）。
+
+## 30. M7 的掛點：玩家直接改資料、移除人物、更正提示、停用人物與資料警告（ADR 0046，M7-core）
+
+使用者決定（2026-12-22）：玩家可以直接改資料，立刻生效、不花一輪、重生成也不退回；不做 `social`（ADR 0047）。`dev/work/M7-overview.md`。
+
+### 立刻生效的指令（`CommandHandler.instant`、`runInstant`；INV-79）
+
+```
+介面 ──runInstant(s, { type, params })──→ Kernel.preview（來源 ui）──不行──→ { ok: false, reason }（狀態與日誌不變）
+                                              └─可以──→ Kernel.atomic { resolve } ──→ 事件標 manual，記在目前這一輪
+  做了改資料以外的事（輪次、時間、地點、場景、紀要、正文、確認請求變了；寫了事實、鉤子；送了後續指令）→ 全部退回並丟錯
+```
+
+- 建立 kernel 時：`instant` 的指令來源要含 `ui`；不能同時有 `judged`、`confirm`、`input`、`scenes`，否則 `KernelError`。
+- 場景模式的指令清單（`SceneModeDef.commands`）不限制介面送的 `instant` 指令。
+- 面板：指令是 `instant` 時 `PanelButtonView.instant` 是 `true`；`PanelButtonDef.ask.value` 是輸入框先填好的字。
+- 變化面板：事件照樣寫 `summary`；`ChangeLine.manual` 標「你改的」，不能撤銷。玩家改寫過的那一條，AI 原本記下它的事件不能再撤銷（`fact_added`、`npc_noted`、`npc_created` 的 `canUndo`）。
+- 紀要的事實與重要度不算 `manual` 的事件（`pipeline/bookkeep.ts`）。
+
+### 手動修改屬於每個分支（`GameEvent.manual`；INV-79）
+
+`lineageOf`（某個分支有哪些事件）＝這個分支自己的＋上層分支到分出點為止的＋**全部 `manual` 的事件**，依 `seq` 排。所以重生成、重新判定、切換版本、倒回之後都在，之後的事件照序號接著改。訂閱手動修改而產生的事件也標 `manual`。
+
+- reducer 會在別的分支上執行，那裡的狀態可能不一樣。寫法的要求在 `CommandHandler.instant` 的說明：寫改完的值、對象不在時用 payload 的整條補上、刪除時不在就不做、id 用事件序號、輪次與時間取 `earlier(事件的, 狀態現在的)`、不丟錯。
+- `rememberSnapshot`：最後一個事件是 `manual` 時不存快照（那個序號不只屬於一個分支）。
+- `marksOf`（`pipeline/turn.ts`）的 `beforeSeq` 跳過 `manual` 的事件，不然改過資料之後，同一輪的舊版本會從 `turnVersions` 消失。
+
+### 事實與人物的編輯
+
+| 指令 | 事件 | 檔案 |
+|---|---|---|
+| `edit_fact`、`delete_fact` | `fact_edited { fact, before? }`、`fact_deleted { factId, text }` | `modules/core/facts.ts` |
+| `edit_person`、`edit_note`、`delete_note` | `npc_edited`、`npc_note_edited`、`npc_note_deleted`（payload 都帶改完的整個人） | `modules/core/people/edit.ts` |
+| `remove_person`、`restore_person` | `npc_dismissed`、`npc_restored` | `modules/core/people/edit.ts` |
+
+- `modules/core/people/`：`index.ts`（模組、實體種類、檔案、記憶掛點）、`edit.ts`（玩家改的）、`data.ts`（兩邊共用的上限、`personActive`、`activeFacts`）。外面照舊從 `modules/core/people` import。
+- 年齡：`parseAge` → `checkAge`，不合格就整筆拒絕（不是 `adultAge` 的補成 18，那是萃取建檔用的）。
+- 改名時舊的名字留在 `aliases`；玩家補的筆記重要度 `PLAYER_NOTE_IMPORTANCE`（4）。
+
+### 移除人物（`NpcState.removed`；INV-80）
+
+只標記，不刪資料。`personActive({ state, world }, id)`（查詢 `core.people.active`）是唯一的判斷：存在、而且沒有被移除。
+
+| 地方 | 做法 |
+|---|---|
+| `npcKind.list`（給 AI 的名單、`core.people.find`、所有用名字找人的指令） | 不列 |
+| `knownNpc`（在場、遠端、檔案）、記憶掛點 `people`、偶遇 | 用 `personActive` 過濾 |
+| 查詢 `core.people.label` | 照樣回名字：契約、欠款、紀要都還顯示得出來 |
+| 記帳（`pipeline/bookkeep.ts`） | 萃取寫了他（id，或名單上沒有同名的人時的名字）→ 那一筆與筆記都略過、警告一次；不重新建檔 |
+| 人物筆記的整理（`mergeDue`） | 跳過 |
+
+題材模組要讓一個人出現或列出來之前先問 `core.people.active`；只是要寫名字時用 `label`。
+
+### 玩家更正過的資料（`pipeline/corrections.ts`；INV-81）
+
+`correctionLines(s, since)` 從 `manual` 的事件整理出「哪一句改成哪一句、哪一句拿掉了、誰改了名字、誰離開了」，不多存狀態；`correctionSections` 包成一段「玩家更正過的資料」。
+
+- 正文、萃取帶（`stateSections`，起點是 `recentFloor(s)`：舊的說法還在最近正文裡的那幾輪）；章節摘要與事實整理也帶（起點是這次要整理的第一輪）；意圖解析不帶。沒有改過時整段不出現。
+- 同一條改了幾次只列最初與最後；自己補的又自己刪、改回原樣、舊的說法現在又成立的不列；改成的那一句已經被新的發展取代時，只列「拿掉了」。最多 `CORRECTIONS_MAX`（12）條；移除的人不看起點、一直列（最多 12 位）。
+- 是提示詞，程式不比對、不擋萃取記回來（ADR 0019）。
+
+### 停用內建人物、資料的警告（INV-82）
+
+- `WorldPack.removeCharacters?: string[]`：`mergePacks` 依序疊加，每一包先加自己的人物、再拿掉自己列的；後面的包可以再加回來。`sanitizeWorldPack` 清理、`exportWorldPack` 照抄。
+- `core.people.label` 在沒有這個人時回傳 `undefined`（以前回 id）；偶遇略過那一條，租約寫「房東」。
+- `worldProblems(world, modules)`（`pipeline/session.ts`）：各模組 `checkData` 的結果，加上模組的名稱，給世界書畫面。`core.people` 的 `checkData` 檢查開局名單與人物的所在地。
+
+- 還沒接上的：`relations` 的 `set_relation` 與籌碼改文字（`M7-relations`）、手機過濾移除的人（`M7-phone`）、介面（`M7-ui`、`M7-world-ui`）。
+- 測試：`tests/M7-core.test.ts`、`tests/M7-core-prompt.test.ts`、`tests/M7-core-world.test.ts`。

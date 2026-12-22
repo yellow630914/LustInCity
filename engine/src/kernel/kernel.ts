@@ -162,6 +162,8 @@ export interface Scope {
 export interface Cause {
   commandId?: string
   source?: CommandSource
+  /** 玩家手動改資料（介面送的 instant 指令；ADR 0046 §2）：期間產生的事件標 manual */
+  manual?: boolean
 }
 
 /** 預設的來源（ADR 0007：萃取可以用所有指令記錄正文的結果；judged 的行動除外，見 sourcesOf） */
@@ -302,6 +304,12 @@ export class Kernel {
           if (typeof def.input !== 'string' || !Object.hasOwn(def.params ?? {}, def.input)) throw new KernelError(`指令「${def.type}」的 input「${String(def.input)}」不是它的參數`)
           if (!this.sourcesOf(def).includes('ui')) throw new KernelError(`指令「${def.type}」的 input「${def.input}」：指令不開放給介面`)
         }
+        // 立刻生效的指令（ADR 0046）：玩家直接改資料，不是主角的行動——沒有擲骰、確認、玩家說的話、限定的場景
+        if (def.instant) {
+          if (!this.sourcesOf(def).includes('ui')) throw new KernelError(`指令「${def.type}」立刻生效（instant），要開放給介面`)
+          const clash = (['judged', 'confirm', 'input', 'scenes'] as const).filter((k) => def[k])
+          if (clash.length) throw new KernelError(`指令「${def.type}」立刻生效（instant），不能同時有 ${clash.join('、')}`)
+        }
         this.handlers.set(def.type, { module: m.id, def })
       }
       for (const [name, fn] of Object.entries(m.queries ?? {})) this.queries.set(`${m.id}.${name}`, fn)
@@ -437,6 +445,7 @@ export class Kernel {
     const e: GameEvent = { id: `ev${st.nextSeq}`, seq: st.nextSeq, turn: meta.turn ?? st.turn, type, payload, at: st.time, branchId: st.branchId ?? MAIN_BRANCH }
     if (this.cause?.commandId) e.causedBy = this.cause.commandId
     if (this.cause?.source) e.source = this.cause.source
+    if (this.cause?.manual) e.manual = true
     st.nextSeq += 1
     this.apply(st, e)
     const def = this.defs.get(type)?.def
@@ -502,9 +511,10 @@ export class Kernel {
             this.halt(ctx, { subscription: sub.id, module, event: item.e.id, type: item.e.type, gen })
             continue
           }
-          // 訂閱產生的事件：引擎判定（system），causedBy 沿用觸發的事件（撤銷產生的反應也跟著不顯示）
+          // 訂閱產生的事件：引擎判定（system），causedBy 沿用觸發的事件（撤銷產生的反應也跟著不顯示）；
+          // 玩家手動修改引起的也屬於每個分支（manual；ADR 0046 §2）
           this.inChain(gen, item.root, module, () =>
-            this.withCause({ commandId: item.e.causedBy ?? item.e.id, source: 'system' }, () => this.scoped('judge', () => sub.run(ctx, item.e, out))),
+            this.withCause({ commandId: item.e.causedBy ?? item.e.id, source: 'system', ...(item.e.manual ? { manual: true } : {}) }, () => this.scoped('judge', () => sub.run(ctx, item.e, out))),
           )
         }
       }
@@ -759,7 +769,9 @@ export class Kernel {
     const restore = this.savepoint(ctx, out)
     try {
       this.withActor(this.handlers.get(d.type)?.module, () =>
-        this.withCause({ commandId: cmd.id, source }, () => this.scoped(recording ? 'record' : 'judge', () => d.resolve(ctx, cmd, out))),
+        this.withCause({ commandId: cmd.id, source, ...(d.instant && source === 'ui' ? { manual: true } : {}) }, () =>
+          this.scoped(recording ? 'record' : 'judge', () => d.resolve(ctx, cmd, out)),
+        ),
       )
     } catch (err) {
       const why =
@@ -883,14 +895,15 @@ export class Kernel {
 
   /**
    * 這個指令在目前的場景模式下能不能用；不能時回傳理由（不含行動名稱）。
-   * 只在模式中可用的指令（scenes）所有來源都看；模式的指令清單（SceneModeDef.commands）不限制系統的後續指令、kernel 內建的指令
-   * 與萃取照正文同步時空的指令（sync）
+   * 只在模式中可用的指令（scenes）所有來源都看；模式的指令清單（SceneModeDef.commands）不限制系統的後續指令、kernel 內建的指令、
+   * 萃取照正文同步時空的指令（sync）與玩家直接改資料的指令（介面送的 instant；ADR 0046）
    */
   private sceneBlock(d: CommandHandler, source: CommandSource, scene: ActiveScene | undefined): string | null {
     if (d.scenes) {
       if (!scene) return '現在沒有進行中的場景'
       if (Array.isArray(d.scenes) && !d.scenes.includes(scene.mode)) return `現在不在${d.scenes.map((m) => this.sceneLabel(m)).join('或')}裡`
     }
+    if (d.instant && source === 'ui') return null
     const allowed = scene ? this.modes.get(scene.mode)?.def.commands : undefined
     // 萃取照正文同步時空的指令（sync）不是 AI 選的行動，模式的指令清單不限制它（P-1）
     if (allowed && source !== 'system' && !ALWAYS_COMMANDS.has(d.type) && !d.sync && !allowed.includes(d.type)) return `${this.sceneLabel(scene!.mode)}中不能這樣做`
@@ -1064,6 +1077,7 @@ export class Kernel {
           command: { type: b.command, params: structuredClone(params) },
           ...(b.ask ? { ask: { ...b.ask } } : {}),
           ...(b.hint ? { hint: b.hint } : {}),
+          ...(h.instant ? { instant: true as const } : {}),
           ...(disabled ? { disabled } : {}),
         }
       })
@@ -1244,6 +1258,7 @@ export class Kernel {
         ...(e.source ? { source: e.source } : {}),
         undoable: false,
         undone: undone.has(e.id),
+        ...(e.manual ? { manual: true as const } : {}),
       }
       if (e.type === 'command_rejected') {
         line.kind = 'rejected'

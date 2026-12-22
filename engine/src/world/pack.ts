@@ -295,6 +295,8 @@ export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: Pa
       .filter((x): x is CharacterDef => !!x),
   }
   checkParents(pack.locations, problems)
+  const dropped = strArr(r.removeCharacters).map((id) => id.trim()).filter(Boolean)
+  if (dropped.length) pack.removeCharacters = [...new Set(dropped)]
   if (typeof meta.author === 'string') pack.meta.author = meta.author
   if (typeof r.scanDepth === 'number') {
     pack.scanDepth = clampScanDepth(r.scanDepth)
@@ -397,8 +399,18 @@ function byId<T extends { id: string }>(lists: T[][]): Record<string, T> {
   return out
 }
 
+/** 人物依序疊加：同 id 由後面的包取代；每個包加完自己的之後，拿掉它寫的 removeCharacters（ADR 0046 §6） */
+function mergeCharacters(packs: WorldPack[]): Record<string, CharacterDef> {
+  const out: Record<string, CharacterDef> = {}
+  for (const p of packs) {
+    for (const c of p.characters) out[c.id] = c
+    for (const id of p.removeCharacters ?? []) delete out[id]
+  }
+  return out
+}
+
 /**
- * 依序疊加世界包：後面的包以 id 覆蓋前面的同名條目、地點與角色。
+ * 依序疊加世界包：後面的包以 id 覆蓋前面的同名條目、地點與角色；removeCharacters 拿掉人物。
  * meta、setting、start（含開局的模組初始值 start.modules）、calendar、dayParts、scanDepth 取最後一個 base 包的值（沒有 base 包時取第一個包）。
  * 模組資料（modules）是所有包依序合併（mergeModuleData，從 {} 開始；ADR 0030）；分頁設定（tabs）也是（mergeTabLayouts；ADR 0035）。
  */
@@ -412,7 +424,7 @@ export function mergePacks(packs: WorldPack[]): World {
     setting: base.setting,
     lore,
     locations: byId(packs.map((p) => p.locations)),
-    characters: byId(packs.map((p) => p.characters)),
+    characters: mergeCharacters(packs),
     start: base.start,
     ...(base.calendar ? { calendar: base.calendar } : {}),
     ...(base.dayParts ? { dayParts: base.dayParts } : {}),

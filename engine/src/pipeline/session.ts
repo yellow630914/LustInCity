@@ -107,6 +107,23 @@ export function newGameFromWorld(world: World, opts: { seed?: number } = {}): Ga
   })
 }
 
+/** 世界資料的一個問題（worldProblems） */
+export interface WorldProblem {
+  /** 哪個模組的資料（給人看的名稱） */
+  module: string
+  problem: string
+}
+
+/**
+ * 世界資料的問題（給世界書畫面；ADR 0046 §6）：各模組的 checkData，例：引用了不存在的人物、格式不對。遊戲會略過這些資料，不會壞；
+ * 只是提醒玩家。不用先開新遊戲：給合併好的世界與要載入的模組（WorldDefinition.modules）就好。只讀
+ */
+export function worldProblems(world: World, modules: GameModule[] = []): WorldProblem[] {
+  const kernel = new Kernel([...CORE_MODULES, ...modules])
+  const names = new Map(kernel.modules.map((m) => [m.id, m.name]))
+  return kernel.dataProblems(world).map(({ module, problem }) => ({ module: names.get(module) ?? module, problem }))
+}
+
 /** 地點名稱（世界包的地點與敘事生成的地點） */
 export function locationName(s: Session, id = s.state.locationId): string {
   return locationOf(s, id)?.name ?? id

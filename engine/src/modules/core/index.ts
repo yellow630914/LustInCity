@@ -33,6 +33,8 @@ export {
   profileLines,
   PERSON_PROFILE_POINT,
   activeFacts,
+  personActive,
+  PLAYER_NOTE_IMPORTANCE,
   profileFacts,
   overflowFacts,
   factImportance,

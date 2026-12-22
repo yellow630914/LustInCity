@@ -20,7 +20,7 @@ export interface Protagonist {
 
 /**
  * 人物的一條事實（02 章 §2.4 Fact、ADR 0024）：質性的「發生過什麼、知道什麼」；關係的數值不放這裡（12 章）。
- * 只經由 core.people 的事件改變（npc_noted、npc_note_removed、npc_facts_merged）。
+ * 只經由 core.people 的事件改變（npc_noted、npc_note_removed、npc_facts_merged；玩家手動改的 npc_note_edited、npc_note_deleted）。
  */
 export interface NpcFact {
   /** f + 產生它的事件序號（整理產生的是 f + 序號 + _第幾條）：重播一致、所有分支唯一。舊存檔轉過來的是 fo1、fo2… */
@@ -52,6 +52,11 @@ export interface NpcState {
   lastSeenTurn?: number
   lastSeenTime?: GameTime
   origin: 'world' | 'narrative'
+  /**
+   * 玩家移除了這個人（ADR 0046 §4）：之後不再出現——不在名單、在場、檢索、偶遇裡，指令也找不到他。資料留著，只是標記：
+   * 已經存在的紀要、欠款、契約照樣顯示得出名字，玩家可以恢復。用 core.people 的 personActive 判斷
+   */
+  removed?: true
 }
 
 /** 舊存檔的筆記轉成事實時的重要度（02 章 §2.4：「值得記住」） */

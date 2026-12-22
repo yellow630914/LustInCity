@@ -4,6 +4,8 @@
 // - undoChange：撤銷一項變化。發出 undo 指令（來源 ui），由事件擁有者的模組發出反向事件，同樣寫入事件日誌；
 //   回合紀要裡和那個事件摘要相同的事實一併移除，重新組裝紀要文字（02 章 §2.2.1 撤銷連動）；
 //   撤銷移動（回到原地）時，紀要的地點也跟著改；撤銷新人物時，紀要的人物標籤拿掉那個人。
+// - runInstant：玩家直接改資料（ADR 0046）。立刻生效、不花一輪、不呼叫 AI；事件標 manual，每個分支都有，
+//   所以重生成、重新判定、切換版本、回到這輪之前都不會退回。
 // - answerCommand：回答確認請求的介面指令，放進 runTurn 的 commands（確認或拒絕會在那一輪判定、寫進正文）。
 
 import type { Command } from '../core/types'
@@ -12,6 +14,7 @@ import type { ChangeLine } from '../kernel/types'
 import { assembleRecordText } from './bookkeep'
 import type { Session } from './session'
 import { emit, locationName, moduleCtx } from './session'
+import { syncTimeline } from './timeline'
 
 /** 某一輪（預設最新一輪）的變化清單 */
 export function turnChanges(s: Session, turn = s.state.turn): ChangeLine[] {
@@ -53,6 +56,41 @@ export function undoChange(s: Session, eventId: string): UndoResult {
     }
   }
   return { ok: true, changes: turnChanges(s) }
+}
+
+export interface InstantResult {
+  ok: boolean
+  /** 沒有執行的理由（給人看的一句話，不含行動名稱；和按鈕灰掉的理由相同） */
+  reason?: string
+}
+
+/**
+ * 立刻執行一個改資料的指令（CommandHandler.instant；來源 ui；ADR 0046）：改事實、人物、筆記、關係……。
+ * 輪次、時間、地點、場景、正文、紀要都不變；事件記在目前這一輪，標 manual。第 0 輪（還沒玩）也可以用。
+ * 不能執行時狀態與日誌完全不變，回傳理由。不是 instant 的指令、或指令做了改資料以外的事（推進時間、寫事實與鉤子、
+ * 送後續指令……）是寫錯程式：退回並丟 Error。一輪進行中不要呼叫（介面擋）
+ */
+export function runInstant(s: Session, command: { type: string; params?: Record<string, unknown> }): InstantResult {
+  if (!s.kernel.command(command.type)?.instant) throw new Error(`指令「${command.type}」不是立刻生效的`)
+  syncTimeline(s)
+  const ctx = moduleCtx(s)
+  // 參數一律是 JSON：複製一份（介面的響應式物件也收）
+  const params = JSON.parse(JSON.stringify(command.params ?? {})) as Record<string, unknown>
+  const why = s.kernel.preview(ctx, { type: command.type, params }, 'ui')
+  if (why !== null) return { ok: false, reason: why }
+  const st = s.state
+  const before = { turn: st.turn, time: st.time, locationId: st.locationId, scene: st.scene, records: st.records.length, narrative: st.narrative.length, pending: st.pending.length }
+  s.kernel.atomic(s, () => {
+    const res = s.kernel.resolve(ctx, [{ id: `i${st.nextSeq}`, type: command.type, params, source: 'ui', tier: s.kernel.command(command.type)!.tier }])
+    const extra = [
+      ...(['turn', 'time', 'locationId', 'scene'] as const).filter((k) => st[k] !== before[k]),
+      ...(['records', 'narrative', 'pending'] as const).filter((k) => st[k].length !== before[k]),
+      ...(['facts', 'hooks', 'rejected'] as const).filter((k) => res[k].length),
+      ...res.events.filter((e) => !e.manual).map((e) => e.type),
+    ]
+    if (extra.length) throw new Error(`立刻生效的指令「${command.type}」做了改資料以外的事：${extra.join('、')}`)
+  })
+  return { ok: true }
 }
 
 /** 回答確認請求的介面指令：放進 runTurn(s, input, { commands: [answerCommand(id, 'confirm')] }) */

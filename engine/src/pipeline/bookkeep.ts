@@ -11,12 +11,14 @@
 // 寫進這一輪的紀要，也留給下一輪的判定摘要（Bookkeeping.carry → record_written 的 carry；ADR 0012、0018）。
 //
 // 人物的辨識（ADR 0009）：名單上的 id → 主角（名字或稱呼）→ 新的人（萃取標 new）→ 名字或別名（正規化後比對）。
+// 玩家移除過的人（ADR 0046 §4）不記：寫他的 id，或寫他的名字而名單上沒有同名的人時，那一筆與他的筆記都略過、警告一次
+// （提示詞已經說過他離開故事了；不略過的話，正文又提到他的那一輪就會照名字重新建檔）。
 // 都對不上的照正文建檔（create_npc：結構檢查，不合格的在本輪變化標「沒有記錄」；年齡缺少、看不懂或未滿 18 時照 18 歲建立，ADR 0015）。
 
 import { echo } from '../core/text'
 import type { CharacterTag, Command, ConfirmationRequest, GameTime, NarrativeBrief, TurnRecord } from '../core/types'
 import { formatGameTime, MINUTES_PER_DAY } from '../core/types'
-import { activeFacts, isProtagonist, NPC_NAME_MAX, PROTAGONIST_ID } from '../modules/core'
+import { activeFacts, isProtagonist, NPC_NAME_MAX, personActive, PROTAGONIST_ID } from '../modules/core'
 import { tidyAliases } from '../kernel/entities'
 import { emptyResolution } from '../kernel/kernel'
 import { formatDuration, formatWorldTime } from '../world/calendar'
@@ -55,9 +57,24 @@ function recordPeople(s: Session, ex: Extraction, body: string, remote: Readonly
   const seen = new Map<string, string>()
   /** 這一輪新建的人：名字 → id（同一個新的人寫了兩次時不重複建檔） */
   const created = new Map<string, string>()
-  const known = (id: string | undefined): id is string => !!id && (!!s.state.npcs[id] || !!s.world.characters[id])
+  const known = (id: string | undefined): id is string => !!id && personActive(s, id)
+  /** 玩家移除過的人：寫的是他的 id，或他的名字（名單上另有同名的人時不算） */
+  const goneName = (x: { id?: string; name?: string }): string | null => {
+    if (known(x.id)) return null
+    const byId = x.id ? s.state.npcs[x.id] : undefined
+    if (byId) return byId.name
+    const name = x.name
+    if (!name || ctx.entities.find('npc', name).length) return null
+    return Object.values(s.state.npcs).find((p) => p.removed && sameName(p.name, name))?.name ?? null
+  }
+  const gone = new Set<string>()
   let n = 0
   for (const m of ex.characters) {
+    const left = goneName(m)
+    if (left) {
+      gone.add(left)
+      continue
+    }
     // 主角：只記下正文對主角用的新稱呼（aliases）。和主角同名的另一個人要標 new。
     // 名單上的人（世界包還沒登場的也算）的名字或稱呼屬於那個人，不記成主角的稱呼，警告（BND-9、ADR 0019）：
     // 記了之後正文每次寫那個稱呼都會被認成主角
@@ -128,6 +145,11 @@ function recordPeople(s: Session, ex: Extraction, body: string, remote: Readonly
   // 筆記寫給世界包裡還沒登場的角色（角色一段沒有列出他）：先建立他的狀態再記（使用者 2026-12-17，M2-BND-11）；
   // 名單上沒有的 id 或名字和角色一段一樣警告，不靜靜丟掉。主角（pc）不是人物，不記
   for (const note of ex.npcNotes) {
+    const left = goneName(note)
+    if (left) {
+      gone.add(left)
+      continue
+    }
     if (note.id === PROTAGONIST_ID || (!known(note.id) && isProtagonist(ctx, note.name))) continue
     const id = known(note.id) ? note.id : note.name ? (seen.get(nameKey(note.name)) ?? ctx.entities.find('npc', note.name)[0]?.id) : undefined
     if (!id) {
@@ -147,6 +169,7 @@ function recordPeople(s: Session, ex: Extraction, body: string, remote: Readonly
     }
     emit(s, 'npc_noted', { npcId: npc.id, note: note.note, ...(note.importance !== undefined ? { importance: note.importance } : {}), ...(replaces !== undefined ? { replaces } : {}) })
   }
+  if (gone.size) out.warnings.push(`正文又提到你移除過的${[...gone].join('、')}，沒有記錄；要讓這個人回來，可以在人物畫面恢復`)
   out.tags = [...tags.values()]
   return out
 }
@@ -244,7 +267,7 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
   const chars: CharacterTag[] = ex ? [...people.tags] : brief.quiet ? brief.participants.map((id) => ({ id, name: nameOf(id), role: 'present' as const })) : []
   // 遠端場景的參與者（ADR 0044 §1、INV-74）：萃取沒有標的（含萃取失敗）補 remote 的人物標籤，記憶檢索撈得到這一輪；
   // 萃取標了的照萃取的名字與稱呼，role 一律是 remote（recordPeople；M6 審查建議-2）
-  for (const id of remote) if (!chars.some((c) => c.id === id)) chars.push({ id, name: nameOf(id), role: 'remote' })
+  for (const id of remote) if (personActive(s, id) && !chars.some((c) => c.id === id)) chars.push({ id, name: nameOf(id), role: 'remote' })
   // 時空的地點：名單上沒有、寫法像 id（loc_n99）的是寫錯的 id，不當成新地點的名稱；和人物一樣只警告（BND-5）
   let sceneEx = ex?.scene ?? null
   if (sceneEx?.location && looksLikeId(sceneEx.location) && !s.kernel.locationOf(ctx, sceneEx.location)) {
@@ -271,7 +294,7 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
   // 這一輪的正文只寫隔空的往來，萃取看不到身邊的人（每一次都會漏標）；隔空的互動不移動任何人，引擎知道他們還在身邊。
   // 萃取標了的照萃取（例：正文寫他離開了）；萃取照正文把主角移到別處時不補（身邊的人留在原地）
   if (remote.size && s.state.locationId === startLocation)
-    for (const id of brief.participants) if (!remote.has(id) && !chars.some((c) => c.id === id)) chars.push({ id, name: nameOf(id), role: 'present' })
+    for (const id of brief.participants) if (personActive(s, id) && !remote.has(id) && !chars.some((c) => c.id === id)) chars.push({ id, name: nameOf(id), role: 'present' })
   // 正文替主角做的重大決定（萃取器回報的）：不記錄，標在本輪變化，玩家可以重生成（ADR 0008）。
   // 萃取的指令已經標過同一個決定（有共同的詞）時不再標一次（P-7）
   const held = s.state.events.filter((e) => e.turn === turn && e.type === 'decision_unrecorded').map((e) => String(e.payload.text))
@@ -282,8 +305,8 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
   }
   const facts = [...brief.facts, ...(ex?.facts ?? []), ...side.facts, ...exRes.facts, ...after.facts]
   const line = ex?.narrativeLine ?? ''
-  // 這一輪的所有事件（判定、正文、萃取）；記錄紀要本身的事件除外
-  const owned = s.state.events.filter((e) => e.turn === turn)
+  // 這一輪的所有事件（判定、正文、萃取）；記錄紀要本身的事件與玩家手動改資料的事件（ADR 0046）除外
+  const owned = s.state.events.filter((e) => e.turn === turn && !e.manual)
   // 重要度（02 章 §2.2.1）：萃取的初判，至少是這一輪的事件寫的下限（簽約、改造……由擁有事件的模組寫）
   const importance = Math.max(ex?.importance ?? DEFAULT_IMPORTANCE, ...owned.map((e) => s.kernel.eventImportance(e.type) ?? 1))
   // 紀要的時間與地點是這一輪結束時的（萃取可能照正文移動、推進時間）

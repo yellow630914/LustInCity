@@ -56,7 +56,8 @@ function candidates(ctx: ModuleContext, table: EncounterTable): EncounterEntry[]
     const s = seen[keyOf(table.id, e.id)]
     if (s && e.once) return false
     if (s && e.cooldown !== undefined && now - s.last < e.cooldown) return false
-    if (e.npc && ctx.query<string>('core.people.label', e.npc) === undefined) return false
+    // 世界包沒有這個人、或玩家移除了他：不抽這一條（ADR 0046 §4、§6）
+    if (e.npc && !ctx.query<boolean>('core.people.active', e.npc)) return false
     return true
   })
 }

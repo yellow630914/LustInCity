@@ -172,6 +172,18 @@ export interface CommandHandler {
    * 介面送的這個指令帶了話（參數去頭尾空白後是非空字串）、玩家又沒有打字時，那句話就是這一輪的輸入，照常做意圖解析（INV-73）
    */
   input?: string
+  /**
+   * 玩家直接改資料的指令（ADR 0046）：不是主角的行動。介面用 pipeline 的 runInstant 立刻執行，不排進下一輪、不花一輪、不進判定摘要。
+   * resolve 只發自己模組的事件：不推進時間、不擲骰、不寫事實與鉤子、不送後續指令、不進出場景。
+   * 來源要含 ui；不能同時有 judged、confirm、input、scenes（建立 kernel 時檢查）。場景模式的指令清單不限制介面送的這種指令。
+   *
+   * 介面送的產生的事件標 manual，會套到每個分支（重生成、切換版本都不退回），而那裡的狀態可能不一樣，所以事件與 reducer 要做到：
+   * - 寫改完的值，不寫增量；
+   * - 新增、修改的 payload 帶改完的整條：對象在就只改那個欄位，不在就用整條補上。先用 id 找，再用改之前的文字找；
+   * - 刪除時對象不在就什麼都不做；
+   * - 新對象的 id 用事件序號產生；補上時輪次與時間取事件的與狀態現在的較早者；不丟錯。
+   */
+  instant?: boolean
   /** 執行：發事件、寫事實到 out.facts */
   resolve(ctx: ModuleContext, cmd: Command, out: Resolution): void
 }
@@ -472,7 +484,8 @@ export interface MemoryHook {
   collect?(ctx: ModuleContext, q: RecallQuery): MemoryItem[]
   /**
    * 載入前過濾或改寫（例：12 章的知情過濾、13 章的知識解鎖）：回傳 null 不載入，回傳新物件改寫。
-   * 所有模組的過濾依載入順序套在每一個候選上（包括別的模組與世界知識的），不分任務。M2 只留掛點，知情過濾等 M7。
+   * 所有模組的過濾依載入順序套在每一個候選上（包括別的模組與世界知識的），不分任務。
+   * 現在沒有模組用它：「誰知道什麼」寫在事實與人物筆記裡，由正文照著寫，不刪素材（ADR 0047）。
    */
   filter?(ctx: ModuleContext, item: MemoryItem, q: RecallQuery): MemoryItem | null
 }
@@ -554,7 +567,8 @@ export interface Contribution<T = unknown> {
 
 /**
  * 面板上的一個按鈕：送一個開放給介面的指令（L1、sources 含 ui）。按下去不立刻跑一輪，排進下一輪（介面的小標籤，可以取消；
- * pipeline/panels.ts 的 runStaged）。規則寫在指令（validate、plausibility），灰掉的理由由引擎試算（和地點動作同一套，INV-26）
+ * pipeline/panels.ts 的 runStaged）。規則寫在指令（validate、plausibility），灰掉的理由由引擎試算（和地點動作同一套，INV-26）。
+ * 例外：指令標了 instant 的是「改資料」的按鈕，按下去立刻生效（ADR 0046）；介面平常收起來，打開「編輯」才顯示
  */
 export interface PanelButtonDef {
   /** 按鈕上的字；排進下一輪時也是小標籤的字（有 ask 時介面寫成「〈按鈕〉：〈值〉」） */
@@ -562,8 +576,11 @@ export interface PanelButtonDef {
   /** 開放給介面（sources 含 ui）的指令 type；不是時 Kernel.panels 丟 KernelError（寫錯程式） */
   command: string
   params?: Record<string, unknown>
-  /** 按下去要先問玩家一個值（例：還多少錢、套裝叫什麼）；介面填進 params[param]（kind number 時轉成數字）。有 ask 的按鈕不試算（參數還沒有） */
-  ask?: { param: string; label: string; kind?: 'text' | 'number'; placeholder?: string }
+  /**
+   * 按下去要先問玩家一個值（例：還多少錢、套裝叫什麼）；介面填進 params[param]（kind number 時轉成數字）。有 ask 的按鈕不試算（參數還沒有）。
+   * value：輸入框先填好的字（例：改寫一句話時的原文）
+   */
+  ask?: { param: string; label: string; kind?: 'text' | 'number'; placeholder?: string; value?: string }
   /** 說明（滑鼠移上去、長按） */
   hint?: string
 }
@@ -643,6 +660,8 @@ export interface PanelButtonView {
   command: { type: string; params: Record<string, unknown> }
   ask?: PanelButtonDef['ask']
   hint?: string
+  /** 改資料的按鈕（指令標了 instant；ADR 0046）：按下去用 runInstant 立刻執行，不排進下一輪；介面打開「編輯」才顯示 */
+  instant?: true
   /**
    * 有值時灰掉，這是理由（不含行動名稱）。和真的送出這個指令時被拒絕的理由相同；
    * 被拒絕的那一行是 Kernel.rejectionText(command.type, disabled)（「指令的名稱：理由」，INV-26）。有 ask 的按鈕不試算
@@ -734,6 +753,8 @@ export interface ChangeLine {
   undone: boolean
   /** kind 為 pending 時，回答用的請求 id */
   requestId?: string
+  /** 玩家手動改的（GameEvent.manual；ADR 0046）：介面標「你改的」，不能撤銷（再改一次就好） */
+  manual?: true
 }
 
 // ---- L3 實體（01 章 §3.3、03 章 §4.1；ADR 0009） ----

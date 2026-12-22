@@ -207,6 +207,11 @@ export interface WorldPack {
   lore: LoreEntry[]
   locations: LocationDef[]
   characters: CharacterDef[]
+  /**
+   * 拿掉這些人物（id；ADR 0046 §6）：疊加時把前面的包與這個包自己的同 id 人物拿掉，後面的包可以再加回來。
+   * 玩家停用單一內建人物用它（寫在「玩家修改」包）。別的資料還指著他時略過，問題由 pipeline 的 worldProblems 回報
+   */
+  removeCharacters?: string[]
   start?: StartDef
   /** 曆法（只有 base 包的有效）；省略時只用「第 N 天」 */
   calendar?: CalendarDef

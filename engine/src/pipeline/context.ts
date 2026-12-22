@@ -2,12 +2,13 @@
 
 import type { CharacterTag, NarrativeBrief, TurnRecord } from '../core/types'
 import { NARRATIVE_MODE } from '../core/types'
-import { chaptersOf, personProfile, STATE_FACTS } from '../modules/core'
+import { chaptersOf, personActive, personProfile, STATE_FACTS } from '../modules/core'
 import { composePrompt, type ComposedPrompt, type PromptSection } from '../prompts/compose'
 import type { PackUnit } from '../prompts/packer'
 import type { TaskId } from '../prompts/types'
 import { calendarDate, dayPartIndex, formatWorldTime } from '../world/calendar'
 import { NARRATOR_ONLY_NOTE, selectLore } from '../world/lore'
+import { correctionSections } from './corrections'
 import { aboveFloor, memoryUnit, recallMemory, recallTrace } from './memory'
 import type { Session } from './session'
 import { locationName, locationOf, moduleCtx, personName, promptVars, scanDepthOf, sceneLabel } from './session'
@@ -39,8 +40,8 @@ function lastTagged(s: Session, id: string): { record: TurnRecord; tag: Characte
   return undefined
 }
 
-/** 人物 id 是不是認得的（敘事建檔的人物或世界包的角色） */
-const knownNpc = (s: Session, id: string) => !!(s.state.npcs[id] || s.world.characters[id])
+/** 人物 id 是不是認得的（敘事建檔的人物或世界包的角色），而且沒有被玩家移除（ADR 0046 §4） */
+const knownNpc = (s: Session, id: string) => personActive(s, id)
 
 /**
  * 遠端場景的參與者（SceneModeDef.remote；ADR 0044 §1）：進行中的模式是遠端的時候它的參與者（不認得的 id 濾掉），否則空的。
@@ -123,6 +124,8 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief):
   const remote = remoteNpcIds(s)
   if (remote.length)
     out.push({ id: 'remote', title: REMOTE_TITLE, text: [`（${sceneLabel(s, st.scene!.mode)}：${REMOTE_NOTE}）`, remote.map((id) => personProfile(moduleCtx(s), id, { ids })).join('\n\n')].join('\n') })
+  // 玩家更正過的（ADR 0046 §5）：舊的說法還在最近的正文裡時列出來。意圖解析不用
+  if (task !== 'intent') out.push(...correctionSections(s, recentFloor(s)))
   // 各模組的狀態片段（身體、金錢、衣著……）
   out.push(...s.kernel.promptFragments(moduleCtx(s), task, 'state'))
   if (brief) out.push({ id: 'brief', title: '判定摘要（引擎已決定，正文必須一致）', text: renderBrief(s, brief) })

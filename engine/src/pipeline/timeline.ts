@@ -7,6 +7,8 @@
 //   回到某個時間點時，從最近的有效快照（沒有就從根）重播之後的事件。
 // - 分出新分支：Swipe（重生成正文、重新判定）與倒回（回到這一輪之前，ADR 0040）在一輪的某個點分出；
 //   原分支保留，可以切回去（不刪除）。
+// - 玩家手動改資料的事件（GameEvent.manual；ADR 0046 §2）不屬於某一個分支：每個分支的歷史都包含它，依 seq 排在玩家實際改的那個時間點。
+//   所以任何一個非 manual 的事件產生時，序號比它小的手動修改都已經套用在那個分支上，重播一致。
 //
 // 這裡的函式不呼叫 LLM；重生成、重新判定與倒回的流程在 turn.ts。
 
@@ -83,7 +85,7 @@ export function nextSeqOf(s: Session): number {
   return Math.max(max + 1, s.state.nextSeq)
 }
 
-/** 某個分支從開局到 upto（含）的事件，依 seq 排序 */
+/** 某個分支從開局到 upto（含）的事件，依 seq 排序；玩家手動改資料的事件（manual）每個分支都有（ADR 0046 §2） */
 export function lineageOf(tl: Timeline, all: GameEvent[], branchId: string, upto = Infinity): GameEvent[] {
   const byId = new Map(tl.branches.map((b) => [b.id, b]))
   // 由下往上：每一段是（分支, 這一段的上限）
@@ -99,6 +101,7 @@ export function lineageOf(tl: Timeline, all: GameEvent[], branchId: string, upto
     id = b.parentId
   }
   return all.filter((e) => {
+    if (e.manual) return e.seq <= upto
     const lim = segments.get(e.branchId ?? MAIN_BRANCH)
     return lim !== undefined && e.seq <= lim
   })
@@ -109,10 +112,13 @@ export function headSeq(s: Session): number {
   return s.state.events.at(-1)?.seq ?? s.timeline.root.seq
 }
 
-/** 每一輪開始前保存快照（只放記憶體；key 是快照包含的最後一個事件序號，所有分支唯一） */
+/**
+ * 每一輪開始前保存快照（只放記憶體；key 是快照包含的最後一個事件序號，所有分支唯一）。
+ * 最後一個事件是玩家手動修改時不存：那個序號每個分支都有，當成鍵會拿到別的分支的狀態（之後從更早的快照或根重播）
+ */
 export function rememberSnapshot(s: Session): void {
   const seq = headSeq(s)
-  if (s.snapshots.has(seq)) return
+  if (s.snapshots.has(seq) || s.state.events.at(-1)?.manual) return
   s.snapshots.set(seq, withoutEvents(s.state))
   while (s.snapshots.size > SNAPSHOT_KEEP) s.snapshots.delete(s.snapshots.keys().next().value!)
 }
@@ -148,8 +154,8 @@ function moveTo(s: Session, branchId: string, seq: number, all = allEvents(s)): 
 }
 
 /**
- * 在目前分支的 seq（含）之後分出新分支，session 換到新分支的那一刻。原分支的事件全部保留。
- * seq 必須是目前分支上的事件序號，或根的序號。
+ * 在目前分支的 seq（含）之後分出新分支，session 換到新分支的最新狀態：那一刻的狀態，加上那之後玩家手動改過的資料
+ * （ADR 0046 §2）。原分支的事件全部保留。seq 必須是目前分支上的事件序號，或根的序號。
  */
 export function forkAt(s: Session, seq: number, reason: Branch['reason'], turn: number): Branch {
   const tl = s.timeline
@@ -160,7 +166,7 @@ export function forkAt(s: Session, seq: number, reason: Branch['reason'], turn: 
   while (tl.branches.some((b) => b.id === `b${n}`)) n++
   const branch: Branch = { id: `b${n}`, parentId: from, forkedAtSeq: seq, turn, ...(reason ? { reason } : {}) }
   tl.branches.push(branch)
-  moveTo(s, branch.id, seq, all)
+  moveTo(s, branch.id, lineageOf(tl, all, branch.id).at(-1)?.seq ?? seq, all)
   return branch
 }
 

@@ -42,7 +42,7 @@ npm run play
 | `src/world/` | 世界包（`lic-world`）：世界概述、世界書條目、地點、角色、開局、曆法；消毒、疊加、匯出；曆法計算（`calendar.ts`）；世界書觸發；SillyTavern 匯入 | 04、06 §7、附錄 B、D14 |
 | `src/prompts/` | 提示詞組（`lic-promptset`）：任務規則（可開關，locked 不可關）、文風、自訂區塊、正規表示式與標籤清理、巨集；prompt 組裝；Context 預算分配器 | 01 §10、14、16 |
 | `src/ai/` | Provider 介面；Anthropic（官方 SDK，prompt 快取、服務端 fallback）、OpenAI 相容（fetch + SSE）、假服務；模型來源與任務路由 | 01 §11 |
-| `src/pipeline/` | 一輪的流程：意圖解析 → 判定 → 檢索 → 敘事 → 萃取 → 記帳；`Session`；分支與快照（`timeline.ts`）；Swipe（重生成正文、重新判定、版本切換）；本輪狀態變化、撤銷、回答確認（`changes.ts`）；地點動作的按鈕（`actions.ts`）；地圖與點地圖前往（`map.ts`） | 01 §4、§5 |
+| `src/pipeline/` | 一輪的流程：意圖解析 → 判定 → 檢索 → 敘事 → 萃取 → 記帳；`Session`；分支與快照（`timeline.ts`）；Swipe（重生成正文、重新判定、版本切換）；本輪狀態變化、撤銷、回答確認、玩家直接改資料（`changes.ts`）；地點動作的按鈕（`actions.ts`）；地圖與點地圖前往（`map.ts`） | 01 §4、§5 |
 | `src/modules/core/` | 核心模組（任何世界觀都載入）：回合紀錄、時間、行事曆、空間、人物、事實 | 01、02、04、06 §7 |
 | `src/testing/` | 測試用模組（`FIXTURE_MODULES`；`ALL_FIXTURE_MODULES` 另有事件訂閱與場景模式的範例）：用到每一個掛點的範例；engine 的測試與介面的 e2e 測試模式共用，正式遊戲不載入 | — |
 | `src/modules/common/` | 題材模組（現代都市生活，同題材的世界可沿用）：身體、經濟、衣櫃、關係…（陸續實作） | 05–13 |
@@ -73,6 +73,7 @@ npm run play
 - **地圖與安靜的一輪**（ADR 0038）：`mapView(s)` 是地圖的節點（層級、標籤、各模組的註記、路程，灰掉的附理由）；`runTravel(s, 地點 id)` 送移動跑一整輪，預設是安靜的一輪（`TurnOptions.quiet`：不呼叫正文與萃取，正文是判定摘要的系統紀錄，`NarrativeEntry.quiet`），`describe: true` 寫一般的正文。
 - **場景模式**（ADR 0014）：`sceneOf(s)` 是進行中的模式（一般正文時 `null`）；判定摘要帶 `sceneMode`；模式中常駐「結束〈模式〉」按鈕。
 - **本輪狀態變化**（01 §4.4）：`TurnResult.changes` / `turnChanges(s)`；`undoChange(s, eventId)` 撤銷最新一輪由 AI 提出的變化。
+- **玩家直接改資料**（ADR 0046）：`runInstant(s, { type, params })` 改已知事實、人物、筆記，移除與恢復人物；立刻生效、不花一輪，重生成與倒回都不退回。改過什麼由 `pipeline/corrections.ts` 寫進提示詞。
 - **Swipe**（01 §5）：`regenerateTurn(s)` 判定不變、只重寫正文；`rejudgeTurn(s)` 重跑整輪；`turnVersions(s)`、`switchVersion(s, versionId)` 切換版本。`rewindTurn(s)` 回到最新一輪開始前（分出新分支、不重跑；原本那一輪留在 `branch.parentId`，`switchBranch` 切回去），`canRewind(s)` 是不能倒回的理由（ADR 0040）。分支樹在 `session.timeline`，存檔用 `saveGame(s)`（state + timeline），讀檔交給 `createSession`。
 - **亂數**（01 §3.5）：模組在判定裡用 `ctx.rng`，值由「存檔種子（`state.seed`）+ 事件序號」決定，結果寫進事件 payload；重播不擲骰，重生成正文不重擲，重新判定重擲。
 - **在場人物**（ADR 0020）：`presentNpcIds(s)`——場景參與者、上一筆紀要在這裡標在場的人，加上世界包角色在常駐地點（同一個時段以萃取最後一次記錄她的紀要為準，下一個時段回到常駐地點）。判定摘要、正文的「在場人物」與介面的狀態欄共用。

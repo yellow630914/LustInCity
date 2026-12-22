@@ -8,6 +8,8 @@
 // - 重生成正文：在 turn_resolved 之後分出新分支，判定事件原樣沿用（不重擲骰），只重跑敘事、萃取、記帳。
 // - 重新判定：在這一輪開始前分出新分支，用同樣的輸入重跑整輪。
 // 原本的版本留在原分支，可以切回去（switchVersion）。
+// 玩家手動改過的資料（GameEvent.manual；pipeline/changes.ts 的 runInstant，ADR 0046 §2）不屬於某一版：
+//   上面每一種重來都會保留，新的正文與萃取看到的是改過的資料。
 // 回到這一輪之前（ADR 0040，rewindTurn）：在最新一輪開始前（重新判定分出的同一個位置）分出新分支，不重跑、不呼叫 AI；
 //   狀態回到這一輪開始前。任何一輪都適用（玩家輸入、介面動作、地圖移動、安靜的一輪）；原本那一輪留在原分支。
 // 地點動作的按鈕（ADR 0013，pipeline/actions.ts 的 runAction）：intent: false，不做意圖解析，只判定按鈕的 L1 指令；
@@ -169,7 +171,10 @@ interface TurnMarks {
   turn: number
   started: GameEvent
   resolved?: GameEvent
-  /** 這一輪開始前最後一個事件的序號（重新判定從這裡分出） */
+  /**
+   * 這一輪開始前最後一個事件的序號（重新判定從這裡分出；turnVersions 用它認同一輪的不同版本）。
+   * 跳過玩家手動改資料的事件：它們每個分支都有，算進去的話改過資料之後，舊的版本會從清單裡消失（ADR 0046 §2）
+   */
   beforeSeq: number
 }
 
@@ -196,7 +201,7 @@ function marksOf(s: Session, events: GameEvent[], turn: number): TurnMarks | nul
     turn,
     started: events[i]!,
     resolved: after.find((e) => e.type === 'turn_resolved'),
-    beforeSeq: events[i - 1]?.seq ?? s.timeline.root.seq,
+    beforeSeq: events.slice(0, i).filter((e) => !e.manual).at(-1)?.seq ?? s.timeline.root.seq,
   }
 }
 

@@ -8,8 +8,11 @@
 //   結果是 facts_tidied 事件（AI 的輸出在 payload，重播不呼叫 AI）：過期的、被合併的標 supersededBy（不刪），
 //   不進狀態區、不進檢索。合併後的事實的輪次與時間取被合併的事實裡最晚的那一條（P-5）。
 // - 狀態區只放最後 STATE_FACTS 條；更早的事實由記憶檢索提供（記憶掛點 facts，ADR 0010）。
+// - 玩家可以直接改（ADR 0046）：edit_fact（補一條、改寫一條）、delete_fact，都是立刻生效的指令，事件標 manual、每個分支都有。
+//   改過的事實和 AI 記的一樣進狀態區、檢索與整理；改了什麼另外告訴 AI（pipeline/corrections.ts）。
 
-import type { GameEvent, GameModule, GameState, GameTime, MemoryItem } from '../../kernel'
+import type { Command, GameEvent, GameModule, GameState, GameTime, MemoryItem, ModuleContext, ValidationResult } from '../../kernel'
+import { earlier } from '../../kernel'
 
 export const FACTS_ID = 'core.facts'
 
@@ -21,7 +24,7 @@ export const STATE_FACTS = 20
  */
 export const FACT_TEXT_MAX = 200
 
-/** 一條通用事實（02 章、ADR 0027）。只經由 core.facts 的事件改變（fact_added、fact_removed、facts_tidied） */
+/** 一條通用事實（02 章、ADR 0027）。只經由 core.facts 的事件改變（fact_added、fact_removed、facts_tidied；玩家手動改的 fact_edited、fact_deleted） */
 export interface FactRecord {
   /** g + 寫入它的事件序號（合併產生的是 g + 序號 + _第幾條）；舊存檔推不出來的是 go1、go2… */
   id: string
@@ -135,7 +138,68 @@ function tidyFacts(state: GameState, e: GameEvent): void {
   sync(state, st)
 }
 
-const REDUCERS: Record<string, (state: GameState, e: GameEvent) => void> = { fact_added: addFact, fact_removed: removeFact, facts_tidied: tidyFacts }
+// ---- 玩家直接改（ADR 0046） ----
+
+/** 手動修改的對象：先用 id，再用文字（別的版本裡同一句話是另一條、另一個 id）；只看現在成立的 */
+const findLive = (st: FactsState, id: unknown, text: unknown) => {
+  const live = activeFactRecords(st)
+  return live.find((f) => f.id === id) ?? (typeof text === 'string' && text ? live.find((f) => f.text === text) : undefined)
+}
+
+/**
+ * fact_edited：{ fact: FactRecord, before? }。fact 是改完的整條，before 是改之前的文字（自己補的一條沒有）。
+ * 對象在 → 只換文字；不在（那個版本沒有這一條，或已經被整理掉）→ 用 fact 補上。改完和另一條一樣時併成一條
+ */
+function editFact(state: GameState, e: GameEvent): void {
+  const st = slice(state, e)
+  const made = e.payload.fact as FactRecord
+  const text = textOf(made as unknown as Record<string, unknown>)
+  if (!text) return
+  const target = findLive(st, made.id, e.payload.before)
+  const twin = activeFactRecords(st).find((f) => f !== target && f.text === text)
+  if (twin) st.items = st.items.filter((f) => f !== target)
+  else if (target) target.text = text
+  else
+    st.items.push({
+      id: st.items.some((f) => f.id === made.id) ? `g${e.seq}` : made.id,
+      text,
+      turn: earlier(made.turn, state.turn),
+      ...(made.time !== undefined ? { time: earlier(made.time, state.time) } : {}),
+    })
+  sync(state, st)
+}
+
+/** fact_deleted：{ factId, text }。對象不在就什麼都不做；被它取代過的舊事實不恢復（玩家刪掉的就是這一條） */
+function deleteFact(state: GameState, e: GameEvent): void {
+  const st = slice(state, e)
+  const target = findLive(st, e.payload.factId, e.payload.text)
+  if (!target) return
+  st.items = st.items.filter((f) => f !== target)
+  sync(state, st)
+}
+
+const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
+const paramText = (v: unknown) => cut(typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '', FACT_TEXT_MAX)
+
+function checkEdit(ctx: ModuleContext, cmd: Command): ValidationResult {
+  const st = factsStateOf(ctx.state)
+  const text = paramText(cmd.params.text)
+  if (!text) return reject('要寫內容')
+  const id = cmd.params.factId
+  const cur = id === undefined ? undefined : activeFactRecords(st).find((f) => f.id === id)
+  if (id !== undefined && !cur) return reject('這一條已經不在了')
+  if (cur?.text === text) return reject('沒有要改的')
+  if (activeFactRecords(st).some((f) => f.text === text)) return reject('已經有一樣的一條')
+  return { ok: true }
+}
+
+const REDUCERS: Record<string, (state: GameState, e: GameEvent) => void> = {
+  fact_added: addFact,
+  fact_removed: removeFact,
+  facts_tidied: tidyFacts,
+  fact_edited: editFact,
+  fact_deleted: deleteFact,
+}
 
 /**
  * 從事件日誌推回事實的紀錄（舊存檔讀進來時：M2 收尾之前的存檔沒有 core.facts 的模組狀態）：用同樣的 reducer 在空白的狀態上
@@ -176,13 +240,57 @@ export const factsModule: GameModule<FactsState> = {
       summary: (e) => textOf(e.payload),
       icon: 'bookmark',
       undo: (ctx, e) => void ctx.emit('fact_removed', { text: textOf(e.payload), factId: `g${e.seq}` }),
-      // 這個事件真的記下了一條、而且現在還成立（已經被整理掉的不能撤銷：整理後的事實裡已經有它）
-      canUndo: (ctx, e) => activeFactRecords(factsStateOf(ctx.state)).some((f) => f.id === `g${e.seq}`),
+      // 這個事件真的記下了一條、而且現在還成立（已經被整理掉的不能撤銷：整理後的事實裡已經有它）；
+      // 玩家改寫過的也不能撤銷（文字不一樣了；要拿掉就直接刪那一條，ADR 0046）
+      canUndo: (ctx, e) => activeFactRecords(factsStateOf(ctx.state)).some((f) => f.id === `g${e.seq}` && f.text === textOf(e.payload)),
     },
     fact_removed: removeFact,
     /** 事實整理（一輪的最後，pipeline/maintain.ts；ADR 0027）：引擎的流程（system 帳），不能撤銷；有改到事實時本輪變化有一行 */
     facts_tidied: { reduce: tidyFacts, summary: tidySummary, icon: 'notebook' },
+    /** 玩家補上或改寫一條：{ fact: FactRecord, before? }（立刻生效，每個分支都有；ADR 0046） */
+    fact_edited: {
+      reduce: editFact,
+      summary: (e) => {
+        const text = textOf(e.payload.fact as Record<string, unknown>)
+        return typeof e.payload.before === 'string' ? `已知事實「${e.payload.before}」改成「${text}」` : `補上已知事實：${text}`
+      },
+      icon: 'bookmark',
+    },
+    /** 玩家刪掉一條：{ factId, text } */
+    fact_deleted: { reduce: deleteFact, summary: (e) => `刪掉已知事實：${textOf(e.payload)}`, icon: 'bookmark' },
   },
+  commands: [
+    {
+      type: 'edit_fact',
+      tier: 1,
+      label: '改已知事實',
+      description: '補上或改寫一條已知事實',
+      params: { factId: '事實的 id（省略：補一條新的）', text: '改完的內容' },
+      sources: ['ui'],
+      instant: true,
+      validate: checkEdit,
+      resolve(ctx, cmd) {
+        const text = paramText(cmd.params.text)
+        const cur = cmd.params.factId === undefined ? undefined : activeFactRecords(factsStateOf(ctx.state)).find((f) => f.id === cmd.params.factId)
+        const fact: FactRecord = cur ? { ...structuredClone(cur), text } : { id: `g${ctx.state.nextSeq}`, text, turn: ctx.state.turn, time: ctx.state.time }
+        ctx.emit('fact_edited', { fact, ...(cur ? { before: cur.text } : {}) })
+      },
+    },
+    {
+      type: 'delete_fact',
+      tier: 1,
+      label: '刪已知事實',
+      description: '刪掉一條已知事實',
+      params: { factId: '事實的 id' },
+      sources: ['ui'],
+      instant: true,
+      validate: (ctx, cmd) => (activeFactRecords(factsStateOf(ctx.state)).some((f) => f.id === cmd.params.factId) ? { ok: true } : reject('這一條已經不在了')),
+      resolve(ctx, cmd) {
+        const cur = activeFactRecords(factsStateOf(ctx.state)).find((f) => f.id === cmd.params.factId)!
+        ctx.emit('fact_deleted', { factId: cur.id, text: cur.text })
+      },
+    },
+  ],
   queries: {
     /** 全部的事實紀錄（複本，含已經不成立的） */
     records: (ctx) => structuredClone(factsStateOf(ctx.state).items),

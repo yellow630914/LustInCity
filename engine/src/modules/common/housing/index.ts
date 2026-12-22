@@ -11,6 +11,7 @@
 // （contract_signed、contract_ended）、後續指令（offer_contract、add_container、remove_container、grant_item、revoke_item）。
 
 import type { ActionDef, GameModule, ModuleContext, PanelRow, PanelSection, ValidationResult } from '../../../kernel'
+import { looksLikeId } from '../../../kernel'
 import { dataOf, housingDataProblems, startHomes } from './data'
 import { DEFAULT_LANDLORD, HOUSING_ID, type HousingPlace, type HousingState } from './types'
 
@@ -117,7 +118,8 @@ const commands: GameModule<HousingState>['commands'] = [
       const t = targetOf(ctx, cmd.params)!
       const data = listing(ctx, t.id)!
       const landlord = data.landlord ?? DEFAULT_LANDLORD
-      const partyName = ctx.query<string>('core.people.label', landlord) ?? landlord
+      // landlord 是人物 id 或名稱；世界包沒有這個人物（例：玩家停用了他）時寫「房東」，不露出 id
+      const partyName = ctx.query<string>('core.people.label', landlord) ?? (looksLikeId(landlord) ? DEFAULT_LANDLORD : landlord)
       ctx.dispatch('offer_contract', { template: data.lease, party: landlord, partyName, subject: t.id })
       out.facts.push(`看了${t.name}`)
     },

@@ -37,6 +37,7 @@ import {
 import type { ComposedPrompt, PromptSection } from '../prompts/compose'
 import { formatDay, formatWorldTime } from '../world/calendar'
 import { buildPrompt } from './context'
+import { correctionSections } from './corrections'
 import type { Session } from './session'
 import { emit, locationName, moduleCtx, personName } from './session'
 
@@ -196,6 +197,7 @@ export interface MergeDue {
 export function mergeDue(state: Pick<GameState, 'npcs'> & Partial<Pick<GameState, 'turn' | 'events'>>): MergeDue[] {
   const now = state.turn ?? Infinity
   return Object.values(state.npcs)
+    .filter((n) => !n.removed)
     .map((n) => ({ npcId: n.id, facts: activeFacts(n).filter((f) => f.turn < now) }))
     .filter((x) => x.facts.length > MERGE_AT && x.facts.some((f) => !f.mergedFrom))
     .filter((x) => state.turn === undefined || !upkeepBlocked({ events: state.events ?? [], turn: state.turn }, `npc:${x.npcId}`))
@@ -252,6 +254,8 @@ export function chapterPrompt(s: Session, due: ChapterDue): ComposedPrompt {
   const input: PromptSection[] = [
     ...(due.previous ? [{ id: 'prev', title: '上一章的摘要', text: chapterText(s.world, due.previous) }] : []),
     { id: 'records', title: '要壓縮的回合紀要', text: due.records.map((r) => recordLine(s, r)).join('\n') },
+    // 紀要是當時寫的，不會跟著玩家改資料而改；摘要要照更正過的寫，不然錯的說法會留在前情摘要裡（ADR 0046 §5）
+    ...correctionSections(s, due.records[0]?.turn ?? 0),
     { id: 'spec', title: '要寫的', text: due.previous ? `${CHAPTER_SPEC}\n${CHAPTER_PREV_NOTE}` : CHAPTER_SPEC },
   ]
   return buildPrompt(s, { task: 'summarization', scanText: '', withMemory: false, withRecent: false, withState: false, input })
@@ -353,7 +357,7 @@ export function tidyPrompt(s: Session, due: FactsTidyDue): ComposedPrompt {
   const input: PromptSection[] = [
     { id: 'now', title: '現在', text: formatWorldTime(s.world.calendar, s.state.time) },
     { id: 'facts', title: '要整理的已知事實', text: due.facts.map((f) => tidyLine(s, f)).join('\n') },
-    ...(due.records.length ? [{ id: 'records', title: '最近的回合紀要（判斷用，不必整理）', text: due.records.map((r) => recordLine(s, r)).join('\n') }] : []),
+    ...(due.records.length ? [{ id: 'records', title: '最近的回合紀要（判斷用，不必整理）', text: due.records.map((r) => recordLine(s, r)).join('\n') }, ...correctionSections(s, due.records[0]!.turn)] : []),
     { id: 'spec', title: '要寫的', text: `${FACT_TIDY_SPEC}\n${factTidyCount(due.facts.length)}` },
   ]
   return buildPrompt(s, { task: 'summarization', scanText: '', withMemory: false, withRecent: false, withState: false, input })

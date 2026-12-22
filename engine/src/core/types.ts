@@ -19,6 +19,12 @@ export function isGameTime(t: number): boolean {
   return Number.isSafeInteger(t) && Math.abs(t) <= GAME_TIME_MAX
 }
 
+/**
+ * 玩家手動改資料的事件會套到別的分支（例：倒回之後；ADR 0046 §2），那裡的輪次與時間可能比改的時候早：補上資料時取較早的那個。
+ * now 沒有值時（從事件日誌推回舊存檔的事實）用事件的
+ */
+export const earlier = (at: number, now: number | undefined): number => (typeof now === 'number' ? Math.min(at, now) : at)
+
 export function formatGameTime(t: GameTime): string {
   const day = Math.floor(t / MINUTES_PER_DAY) + 1
   const m = ((t % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY
@@ -99,6 +105,11 @@ export interface GameEvent {
   summary?: string
   /** hidden：不在介面顯示（01 章 §3.1，例：隱藏屬性的變化）。省略即 player */
   visibility?: 'player' | 'hidden'
+  /**
+   * 玩家手動改資料的事件（pipeline 的 runInstant；ADR 0046 §2）：不屬於某一個分支，每個分支的歷史都包含它（lineageOf），
+   * 所以重生成、重新判定、切換版本、倒回都不會退回。branchId 只記在哪個分支上改的。舊存檔沒有這個欄位
+   */
+  manual?: true
 }
 
 /**
