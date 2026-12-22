@@ -650,7 +650,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `personProfile` | `core.people`（`PERSON_PROFILE_POINT`、`profileLines`） | `npcId` | `string`：人物檔案的一行，接在第一行（名字、年齡、描述）之後、人物事實之前 | `relations` | — |
 | `appearance` | `wardrobe` | — | `{ text: string; hidden?: boolean }` | `body`（可見標籤的樣子） | `appearance`（妝容）、塞壬的記號 |
 | `staminaRecovery` | `body` | `hours` | `{ factor?: number; delta?: number; why: string }` | `economy`（飲食檔次） | `housing`（住處品質，M5） |
-| `leverage` | `relations` | `npcId` | `{ value: number; why: string }` | `economy`（欠這個人的錢） | `M7-relations` 改成 `string`：一句話的理由（「你欠周以寧 ¥500」），數字拿掉（ADR 0047 §3） |
+| `leverage` | `relations` | `npcId` | `string`：一句話的理由（「你欠周以寧 ¥500」） | `economy`（欠這個人的錢） | 原本是數字加理由，M7 拿掉數字（ADR 0047 §3） |
 | `itemStatus` | `inventory` | `itemId` | `{ text: string; hideInCarried?: boolean }` | `wardrobe`（穿著中） | 設備欄 |
 | `placeNote` | `core.space`（`NOTE_POINT`、`notesOf`） | `locId` | `{ text: string; icon?: string }` 或它的陣列：地圖上這個地點的一行附註（M4-core） | 無（M4-core） | `access`（門禁）、`hours`（到達時營業中、到達時沒開）；`organization`（工作地點）、`housing`（住處）（M5） |
 | `placeFeatures` | `core.space`（`FEATURE_POINT`、`featureTags`） | `locId` | `string[]`：這個地點開了的功能 id，由世界包的 `modules['core.space'].featureTags` 對照成標籤（M4-core） | 無（M4-core） | `shop`（M6：「在這裡購物」看地點的功能標籤）、`housing`（`residence`，M5） |
