@@ -651,10 +651,9 @@ test.describe('M7 白箱', () => {
   })
 })
 
-// ---- 白箱找到的問題（假 AI，桌機與手機都跑）；修好之後拿掉 test.fail ----
+// ---- 白箱找到的問題（假 AI，桌機與手機都跑） ----
 
 test('M7-WB-02：萃取用別的稱呼寫移除過的人，不應該重新建檔', async ({ page }) => {
-  test.fail()
   const ent = (c: Rec) => ex({ narrativeLine: '聊天', characters: [c], facts: [] })
   await useScript(page, { intent: ['{"commands":[]}'], narration: ['（正文）'], extraction: [ent(zhouHere), ent({ name: '以寧', age: 24, description: '合租的室友', role: 'present' })] })
   await startGame(page)

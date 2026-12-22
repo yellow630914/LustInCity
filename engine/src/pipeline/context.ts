@@ -124,8 +124,8 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief):
   const remote = remoteNpcIds(s)
   if (remote.length)
     out.push({ id: 'remote', title: REMOTE_TITLE, text: [`（${sceneLabel(s, st.scene!.mode)}：${REMOTE_NOTE}）`, remote.map((id) => personProfile(moduleCtx(s), id, { ids })).join('\n\n')].join('\n') })
-  // 玩家更正過的（ADR 0046 §5）：舊的說法還在最近的正文裡時列出來。意圖解析不用
-  if (task !== 'intent') out.push(...correctionSections(s, recentFloor(s)))
+  // 玩家更正過的（ADR 0046 §5）：舊的說法還在最近的正文裡時列出來；萃取看得到筆記的 id。意圖解析不用
+  if (task !== 'intent') out.push(...correctionSections(s, recentFloor(s), ids))
   // 各模組的狀態片段（身體、金錢、衣著……）
   out.push(...s.kernel.promptFragments(moduleCtx(s), task, 'state'))
   if (brief) out.push({ id: 'brief', title: '判定摘要（引擎已決定，正文必須一致）', text: renderBrief(s, brief) })

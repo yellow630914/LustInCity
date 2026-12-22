@@ -301,7 +301,7 @@ record_written { record }
 | `EntityKind`、`EntityField`、`EntityRef`、`EntityDraft`、`GameModule.entities` | `kernel/types.ts` | 一種實體的結構：名字長度、欄位 schema（`text` / `number` / `enum` / `ref` / `list` / `age`）、`sameName`（`merge`：同名就是同一個；`allow`：以 id 區分）、萃取名單放哪一段（`segment`）、`list(ctx)`。一種實體只能有一個擁有者 | 0009 |
 | `ModuleContext.entities`（`EntityRegistry`） | `kernel/entities.ts` | `find(kind, ref)`：id 優先，再比名字與別名（正規化後；同名的全部回傳，`rank` 大的在前）；`check(kind, raw)`：新建前的結構檢查（名字、別名、欄位；年齡交給 `checkAge`，缺少或未滿 18 一律拒絕）；`newAliases(kind, id, aliases)`；`mentionedIn(kind, text)`：名字或別名出現在文字裡的實體 | 0009 |
 | `nameKey`、`sameName`、`foldText`、`cleanName`、`spellingIn`、`mentions` | `world/names.ts`（kernel 公開入口也有） | 名字的正規化：全形、大小寫、空白與間隔號、簡繁往簡體摺（opencc-js 的 `t2cn`，engine 自己的相依套件）。比對鍵只用來比對；顯示的名字照正文的寫法（`spellingIn`） | 0009 |
-| 人物（`npcKind`，`core.people`） | `modules/core/people/index.ts` | `create_npc`（L3，萃取記帳時送出，`unlisted`）；`npc_alias_added`、`pc_alias_added`（可撤銷）；`NpcState.aliases`、`Protagonist.aliases`；查詢 `core.people.find` / `label` / `isProtagonist`。敘事生成的人物 id 是 `npc_<序號 36 進位>` | 0009 |
+| 人物（`npcKind`，`core.people`） | `modules/core/people/index.ts` | `create_npc`（L3，萃取記帳時送出，`unlisted`）；`npc_alias_added`、`pc_alias_added`（可撤銷）；`NpcState.aliases`、`Protagonist.aliases`；查詢 `core.people.find` / `label` / `isProtagonist`。敘事生成的人物 id 由名字決定（`npc_<名字的雜湊>`，同名加 `_2`；§30） | 0009、0046 |
 | 地點（`locationKind`，`core.space`） | `modules/core/space/index.ts` | `create_location`（L3，只列給意圖解析；萃取照正文記錄地點用 `arrive`）；`location_alias_added`（可撤銷；別名存在 `SpaceState.aliases`）；新地點的 `aliases`、`parentId`、`links`（`minutes` 與建立時所在的地點相連，兩個方向都算） | 0009、0011 |
 | 萃取的已知名單 | `pipeline/extract.ts` 的 `knownList`、`KNOWN_MAX` | 每一段列出登記在那一段的實體（`- id：名字（分辨用的描述），又叫……`），正文提到的優先、最多 40 個；人物名單第一行是主角（`pc`）。角色一段的新寫法：`{"id"}`、`{"new": true, "name", "age", "description"}`、`aliases`；舊的 `newNpcs` 照樣讀 | 0009 |
 | 人物的記帳 | `pipeline/bookkeep.ts` 的 `recordPeople` | 名單上的 id → 主角（名字或稱呼）→ 新的人 → 名字或別名（同名的有好幾位時取最近出現的並警告）→ 都對不上的照正文建檔（`create_npc`，不合格的在變化面板標「沒有記錄」）。正文用了名單上沒有的稱呼就記成別名。`Bookkeeping.warnings` | 0009 |
@@ -986,7 +986,10 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 `lineageOf`（某個分支有哪些事件）＝這個分支自己的＋上層分支到分出點為止的＋**全部 `manual` 的事件**，依 `seq` 排。所以重生成、重新判定、切換版本、倒回之後都在，之後的事件照序號接著改。訂閱手動修改而產生的事件也標 `manual`。
 
-- reducer 會在別的分支上執行，那裡的狀態可能不一樣。寫法的要求在 `CommandHandler.instant` 的說明：寫改完的值、對象不在時用 payload 的整條補上、刪除時不在就不做、id 用事件序號、輪次與時間取 `earlier(事件的, 狀態現在的)`、不丟錯。
+- reducer 會在別的分支上執行，那裡的狀態可能不一樣。寫法的要求在 `CommandHandler.instant` 的說明：寫改完的值、對象不在時用 payload 的整條補上、刪除時不在就不做、id 用事件序號（各版本會各自建檔的由內容決定）、輪次與時間取 `earlier(事件的, 狀態現在的)`、不丟錯。
+- 正文建檔的人物 id 由名字決定（`narrativeId`：`stableUnit(state.seed, 'npc:' + nameKey(名字))`；已經有人用時加 `_2`、`_3`）。兩個版本各自把同一個人建檔時 id 相同，人物、關係與之後任何模組的手動修改都對得上，reducer 不用另外找人。舊存檔的 id 照舊。
+- 判定摘要在重生成時沿用存下來的，只有場景與在場的人照現在的狀態重算（`turn.ts` 的 `stageOf`）：玩家可能移除了其中的人。
+- `runTurn` 的 `commands` 不收 `instant` 的指令（丟錯）。
 - `rememberSnapshot`：最後一個事件是 `manual` 時不存快照（那個序號不只屬於一個分支）。
 - `marksOf`（`pipeline/turn.ts`）的 `beforeSeq` 跳過 `manual` 的事件，不然改過資料之後，同一輪的舊版本會從 `turnVersions` 消失。
 
@@ -999,7 +1002,7 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 | `remove_person`、`restore_person` | `npc_dismissed`、`npc_restored` | `modules/core/people/edit.ts` |
 
 - `modules/core/people/`：`index.ts`（模組、實體種類、檔案、記憶掛點）、`edit.ts`（玩家改的）、`data.ts`（兩邊共用的上限、`personActive`、`activeFacts`）。外面照舊從 `modules/core/people` import。
-- 年齡：`parseAge` → `checkAge`，不合格就整筆拒絕（不是 `adultAge` 的補成 18，那是萃取建檔用的）。
+- 年齡：`typedAge`（整格是一個數字，可以帶「歲」）→ `checkAge`，看不懂或不合格就整筆拒絕（不是 `parseAge`／`adultAge` 的盡量讀、補成 18，那是萃取建檔用的）。
 - 改名時舊的名字留在 `aliases`；玩家補的筆記重要度 `PLAYER_NOTE_IMPORTANCE`（4）。
 
 ### 移除人物（`NpcState.removed`；INV-80）
@@ -1011,17 +1014,21 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 | `npcKind.list`（給 AI 的名單、`core.people.find`、所有用名字找人的指令） | 不列 |
 | `knownNpc`（在場、遠端、檔案）、記憶掛點 `people`、偶遇 | 用 `personActive` 過濾 |
 | 查詢 `core.people.label` | 照樣回名字：契約、欠款、紀要都還顯示得出來 |
-| 記帳（`pipeline/bookkeep.ts`） | 萃取寫了他（id，或名單上沒有同名的人時的名字）→ 那一筆與筆記都略過、警告一次；不重新建檔 |
+| 記帳（`pipeline/bookkeep.ts`） | 萃取寫了他（id，或沒有別人在用的名字、稱呼：`!nameInUse && removedNamed`）→ 那一筆與筆記都略過、警告一次；不重新建檔。還有別人叫這個名字時，標 `new` 也當成還在的那個人 |
+| `create_npc` 的檢查 | 同一個判斷，擋下萃取直接送的指令 |
+| 進行中的場景 | `remove_person` 擋參與者；`npc_dismissed` 的 reducer 遇到 `state.scene` 有他就結束場景（倒回、切換版本會走到；`scene` 唯一不經過 kernel 事件改變的地方） |
+| 行事曆的提醒 | 資料與提醒不動，更正段最後一行說明（`GONE_NOTE`） |
 | 人物筆記的整理（`mergeDue`） | 跳過 |
 
 題材模組要讓一個人出現或列出來之前先問 `core.people.active`；只是要寫名字時用 `label`。
 
 ### 玩家更正過的資料（`pipeline/corrections.ts`；INV-81）
 
-`correctionLines(s, since)` 從 `manual` 的事件整理出「哪一句改成哪一句、哪一句拿掉了、誰改了名字、誰離開了」，不多存狀態；`correctionSections` 包成一段「玩家更正過的資料」。
+`correctionLines(s, since, ids)` 從 `manual` 的事件整理出「哪一句改成哪一句、哪一句拿掉了、誰改了名字、誰離開了」，不多存狀態；`correctionSections` 包成一段「玩家更正過的資料」。
 
 - 正文、萃取帶（`stateSections`，起點是 `recentFloor(s)`：舊的說法還在最近正文裡的那幾輪）；章節摘要與事實整理也帶（起點是這次要整理的第一輪）；意圖解析不帶。沒有改過時整段不出現。
-- 同一條改了幾次只列最初與最後；自己補的又自己刪、改回原樣、舊的說法現在又成立的不列；改成的那一句已經被新的發展取代時，只列「拿掉了」。最多 `CORRECTIONS_MAX`（12）條；移除的人不看起點、一直列（最多 12 位）。
+- 同一條改了幾次只列最初與最後；自己補的又自己刪、改回原樣、舊的說法現在又成立的不列；改成的那一句已經被新的發展取代時，只列「拿掉了」。最多 `CORRECTIONS_MAX`（12）條、每一句 `CORRECTION_TEXT_MAX`（60）字；移除的人不看起點、一直列（最近移除的 12 位，帶其他稱呼）；主角或名單上還有人叫這個名字時不列。
+- 「改成『新』」只寫到改完之後的下一輪（`e.turn >= state.turn - 1`，重來時相同），再之後只寫「拿掉了」：故事推翻新的那一句時，不說它還算數（M7-WB-01）。給萃取（`ids`）的筆記例外：一直寫 `改成 [f39]「新」`，第一行換成 `CORRECTIONS_IDS_NOTE`（說明怎麼寫 `replaces`）。
 - 是提示詞，程式不比對、不擋萃取記回來（ADR 0019）。
 
 ### 停用內建人物、資料的警告（INV-82）
@@ -1030,5 +1037,5 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 - `core.people.label` 在沒有這個人時回傳 `undefined`（以前回 id）；偶遇略過那一條，租約寫「房東」。
 - `worldProblems(world, modules)`（`pipeline/session.ts`）：各模組 `checkData` 的結果，加上模組的名稱，給世界書畫面。`core.people` 的 `checkData` 檢查開局名單與人物的所在地。
 
-- 還沒接上的：`relations` 的 `set_relation` 與籌碼改文字（`M7-relations`）、手機過濾移除的人（`M7-phone`）、介面（`M7-ui`、`M7-world-ui`）。
-- 測試：`tests/M7-core.test.ts`、`tests/M7-core-prompt.test.ts`、`tests/M7-core-world.test.ts`。
+- 題材模組的部分：`relations` 的 `set_relation`（`M7-relations`）、手機過濾移除的人（`M7-phone`）。
+- 測試：`tests/M7-core.test.ts`、`tests/M7-core-prompt.test.ts`、`tests/M7-core-world.test.ts`、`tests/M7-relations.test.ts`、`tests/M7-phone.test.ts`、`tests/M7-fixes.test.ts`（審查與白箱之後的修正）。

@@ -18,10 +18,12 @@
 // - 玩家可以直接改（ADR 0046）：名字、年齡、描述、稱呼（edit_person）、筆記（edit_note、delete_note）、移除與恢復
 //   （remove_person、restore_person），都是立刻生效的指令，事件標 manual、每個分支都有；寫在 edit.ts。
 // - 移除只是標記（NpcState.removed）：不在名單、在場、檢索裡，指令找不到他；名字照樣查得到（紀要、欠款、契約不會露出 id）。
-//   要問「這個人還在嗎」用 personActive（別的模組用查詢 core.people.active）。
+//   要問「這個人還在嗎」用 personActive（別的模組用查詢 core.people.active）。用他的名字或稱呼也不能重新建檔（removedNamed），
+//   除非主角或名單上另有人叫這個名字（nameInUse）。
+// - 正文建檔的人物 id 由名字決定（narrativeId）：同一個人在不同版本裡是同一個 id，手動修改才套得到他身上。
 
 import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState, World } from '../../../kernel'
-import { formatDay, migrateNpc, sameName, spaceAfter } from '../../../kernel'
+import { formatDay, migrateNpc, nameKey, sameName, spaceAfter, stableUnit } from '../../../kernel'
 import { activeFacts, DEFAULT_FACT_IMPORTANCE, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
 import { personCommands, personEvents } from './edit'
 
@@ -88,6 +90,28 @@ export const npcKind: EntityKind = {
 export function isProtagonist(ctx: ModuleContext, name: unknown): boolean {
   const pc = ctx.state.protagonist
   return typeof name === 'string' && [pc.name, ...(pc.aliases ?? [])].some((n) => sameName(n, name))
+}
+
+/** 這個名字現在有人在用：主角，或名單上的人（名字或稱呼都算；玩家移除過的人不在名單上） */
+export function nameInUse(ctx: ModuleContext, name: string): boolean {
+  return isProtagonist(ctx, name) || ctx.entities.find('npc', name).length > 0
+}
+
+/** 玩家移除過的人裡，名字或稱呼是這個的（先比名字）。還有別人用這個名字時（nameInUse）指的是那個人，由呼叫端先問（ADR 0046 §4） */
+export function removedNamed(ctx: ModuleContext, name: string): NpcState | undefined {
+  const gone = Object.values(ctx.state.npcs).filter((n) => n.removed)
+  return gone.find((n) => sameName(n.name, name)) ?? gone.find((n) => n.aliases?.some((a) => sameName(a, name)))
+}
+
+/**
+ * 正文建檔的人物 id：由名字決定（同一個存檔、同一個名字得到同一個 id；這個版本裡已經有同名的人時加 _2、_3……）。
+ * 兩個版本各自把同一個人建檔時 id 相同，玩家手動改的（人物、筆記、關係、移除）切換版本之後就套到對的人身上（ADR 0046 §2、INV-79）
+ */
+function narrativeId(ctx: ModuleContext, name: string): string {
+  const base = `npc_${Math.floor(stableUnit(ctx.state.seed, `npc:${nameKey(name)}`) * 36 ** 5).toString(36).padStart(5, '0')}`
+  let id = base
+  for (let n = 2; ctx.state.npcs[id] || ctx.world.characters[id]; n++) id = `${base}_${n}`
+  return id
 }
 
 /**
@@ -340,17 +364,16 @@ export const peopleModule: GameModule = {
         const r = ctx.entities.check('npc', cmd.params)
         if (!r.ok) return { ok: false, severity: 'reject', reason: r.reason }
         const { name, aliases, fields } = r.draft
+        // 玩家移除過的人不重新建檔（ADR 0046 §4、INV-80）：他的名字或稱呼，而且沒有別人叫這個
+        const gone = nameInUse(ctx, name) ? undefined : removedNamed(ctx, name)
+        if (gone) return { ok: false, severity: 'reject', reason: `${sameName(gone.name, name) ? gone.name : `「${name}」（${gone.name}）`}是你移除過的人，可以在人物畫面恢復` }
         const fixed = { name, age: fields.age, description: fields.description ?? '', aliases }
         return JSON.stringify(fixed) === JSON.stringify(cmd.params) ? { ok: true } : { ok: false, severity: 'clamp', reason: '整理人物資料', fixed: { ...cmd, params: fixed } }
       },
       resolve(ctx, cmd) {
-        // id 用事件序號（整個存檔唯一，不會和其他分支撞號）
-        let n = ctx.state.nextSeq
-        let id: string
-        do id = `npc_${(n++).toString(36)}`
-        while (ctx.state.npcs[id] || ctx.world.characters[id])
         const p = cmd.params
         const name = String(p.name)
+        const id = narrativeId(ctx, name)
         // 同名提示（建立之前查，才不會找到自己）
         const shared = isProtagonist(ctx, name) ? 'pc' : ctx.entities.find('npc', name).length ? 'npc' : null
         ctx.emit('npc_created', {

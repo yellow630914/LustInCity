@@ -19,6 +19,16 @@ export function parseAge(v: unknown): number | undefined {
 }
 
 /**
+ * 玩家在畫面上填的年齡（ADR 0046 §3）：整段就是一個數字，可以帶「歲」。負號、好幾個數字、夾著別的字都是看不懂（undefined），
+ * 由呼叫端整筆拒絕，不替玩家挑一個。AI 寫的用 parseAge（盡量讀，讀不出來就照 18；ADR 0015）
+ */
+export function typedAge(v: unknown): number | undefined {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : undefined
+  const m = typeof v === 'string' ? /^\s*(\d+(?:\.\d+)?)\s*歲?\s*$/.exec(v) : null
+  return m ? Number(m[1]) : undefined
+}
+
+/**
  * 敘事生成的新人物的年齡（使用者決定 2026-12-16，ADR 0015）：照寫的年齡取整數；缺少、看不懂或未滿 18 時是 18。
  * 回傳值一定通過 checkAge
  */

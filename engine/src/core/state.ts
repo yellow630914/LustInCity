@@ -116,7 +116,8 @@ export interface GameState {
    */
   seed: number
   /**
-   * 進行中的場景模式（01 章 §7、ADR 0014）；沒有這個欄位＝一般正文。只經由 kernel 的 scene_started / scene_ended 改變。
+   * 進行中的場景模式（01 章 §7、ADR 0014）；沒有這個欄位＝一般正文。只經由 kernel 的 scene_started / scene_ended 改變
+   * （例外：玩家移除了參與者，npc_dismissed 的 reducer 結束它；ADR 0046 §4）。
    * 舊存檔沒有，照一般正文處理。
    */
   scene?: ActiveScene

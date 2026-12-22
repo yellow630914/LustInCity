@@ -22,7 +22,7 @@ export const WAIT_MINUTES_HINT = '分鐘數（和 until 擇一。玩家說了多
  * kernel 用「；」分開參數，這裡不用「；」（tests/prompt-limits.test.ts）
  */
 export const WAIT_UNTIL_HINT =
-  '等到什麼時候（玩家說「等到某天某時」時用它，不寫 minutes）。照玩家的話填日期，不要自己換算成分鐘或天數，引擎會算要等多久。寫成「日期 HH:MM」，日期照「日期與行程」的寫法（9/10、第 10 天、明天、週五），例：玩家說「等到九月十號早上」寫 9/10 08:00。只寫 HH:MM 是下一次到這個時刻'
+  '等到什麼時候（玩家說「等到某天某時」時用它，不寫 minutes）。照玩家的話填日期，不要自己換算成分鐘或天數，引擎會算要等多久。寫成「日期 HH:MM」，日期照「日期與行程」的寫法（9/10、第 10 天、明天、週五），例：玩家說「等到九月十號早上」寫 9/10 08:00。只寫 HH:MM 是下一次到這個時刻。until 只寫日期與時刻：玩家說等到某件事發生（例：等她洗完澡、等雨停）時不寫 until，估計要多久，寫 minutes'
 
 const has = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== ''
 

@@ -241,6 +241,9 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   const turn = s.state.turn + 1
   // 場景模式的輸入（ADR 0044 §3）：模式中打的字變成那個介面指令（意圖解析照做）
   const commands = replay ? (opts.commands ?? []) : withSceneInput(s, typed, opts)
+  // 玩家直接改資料的指令不是這一輪的行動（ADR 0046 §1）：介面用 runInstant 立刻執行
+  const edit = commands.find((c) => s.kernel.command(c.type)?.instant)
+  if (edit) throw new Error(`指令「${edit.type}」立刻生效（instant），不能排進一輪；用 runInstant`)
   // 這一輪的輸入（ADR 0044 §2、INV-73）：介面指令帶的玩家的話在前、玩家打的字在後，用換行接起來（只有一樣時就是那一樣），
   // 照常做意圖解析：排了帶話的指令又打了字時，意圖解析也看得到帶的話（M6 審查建議-1）。帶的話只算排程本來的指令——
   // 場景模式包好的那一個帶的就是打的字，不重複。不做意圖解析的一輪（intent: false）照舊：有打字（按鈕上的字）就是打的字。
@@ -291,17 +294,12 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   // 不寫正文就永遠丟了（行事曆提醒只發一次；04 §6.1「跳過的過程不能真的消失」；M4 審查必修-2）。
   // 判定摘要沒有任何事實時也寫正文（沒有東西可以記成系統紀錄）
   const quiet = quietAsked && !s.state.scene && !res.rejected.length && !s.state.pending.length && !hooks.length && carry.facts.length + res.facts.length > 0
-  const remote = remoteNpcIds(s)
   const brief: NarrativeBrief = {
-    // 判定完之後的場景模式（這一輪進入的就是新的模式；結束的就是一般正文）
-    sceneMode: s.state.scene?.mode ?? NARRATIVE_MODE,
+    ...stageOf(s),
     location: locationName(s),
     time: s.state.time,
     // 這一輪從幾點開始（WB-2：判定摘要寫「這一輪從幾點到幾點」）
     start,
-    participants: presentNpcIds(s),
-    // 遠端場景的參與者（ADR 0044 §1）：不在身邊，不在 participants
-    ...(remote.length ? { remote } : {}),
     ...(carry.facts.length ? { carried: carry.facts } : {}),
     facts: res.facts,
     // 給正文的可發揮方向（行事曆提醒等）：不是已經發生的結果
@@ -319,6 +317,12 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   for (const t of res.rejected) if (!logged.has(t)) warnings.push(`沒有執行：${t}`)
 
   return finishTurn(s, { turn, input, brief, rejected: res.rejected, pending: res.pending, warnings, ...(intent ? { intentPrompt: intent.prompt } : {}) }, opts)
+}
+
+/** 判定摘要的場景與在場的人：判定完之後的場景模式（這一輪進入的就是新的模式；結束的就是一般正文）、在場的人、遠端場景的參與者（不在身邊；ADR 0044 §1） */
+function stageOf(s: Session): Pick<NarrativeBrief, 'sceneMode' | 'participants' | 'remote'> {
+  const remote = remoteNpcIds(s)
+  return { sceneMode: s.state.scene?.mode ?? NARRATIVE_MODE, participants: presentNpcIds(s), ...(remote.length ? { remote } : {}) }
 }
 
 /** 介面指令給人看的標籤：帶了 label 就用它（去頭尾空白），否則用指令的名稱（不出現指令 id） */
@@ -450,7 +454,9 @@ export async function regenerateTurn(s: Session, cb: TurnCallbacks = {}): Promis
   try {
     forkAt(s, m.resolved.seq, 'regenerate', m.turn)
     // 安靜的一輪重生成：玩家想看描寫，一律寫真正的正文並萃取（新版本不是安靜的，ADR 0038 §5）
-    const { quiet: _quiet, ...brief } = structuredClone(m.resolved.payload.brief as NarrativeBrief)
+    const { quiet: _quiet, remote: _remote, ...judged } = structuredClone(m.resolved.payload.brief as NarrativeBrief)
+    // 判定不變；場景與在場的人照現在的狀態：和原本一樣，除非玩家之後移除了其中的人（ADR 0046 §4：和他的場景跟著結束）
+    const brief: NarrativeBrief = { ...judged, ...stageOf(s) }
     const rejected = [...(brief.rejected ?? [])]
     const pending = s.state.pending.filter((p) => p.turn === m.turn)
     return await finishTurn(s, { turn: m.turn, input: String(m.started.payload.input ?? ''), brief, rejected, pending, warnings: [] }, cb)

@@ -11,14 +11,14 @@
 // 寫進這一輪的紀要，也留給下一輪的判定摘要（Bookkeeping.carry → record_written 的 carry；ADR 0012、0018）。
 //
 // 人物的辨識（ADR 0009）：名單上的 id → 主角（名字或稱呼）→ 新的人（萃取標 new）→ 名字或別名（正規化後比對）。
-// 玩家移除過的人（ADR 0046 §4）不記：寫他的 id，或寫他的名字而名單上沒有同名的人時，那一筆與他的筆記都略過、警告一次
-// （提示詞已經說過他離開故事了；不略過的話，正文又提到他的那一輪就會照名字重新建檔）。
+// 玩家移除過的人（ADR 0046 §4）不記：寫他的 id，或寫他的名字、稱呼而沒有別人叫這個（主角、名單上的人）時，那一筆與他的筆記都略過、
+// 警告一次（提示詞已經說過他離開故事了；不略過的話，正文又提到他的那一輪就會照名字重新建檔）。萃取直接送 create_npc 時由它的檢查擋。
 // 都對不上的照正文建檔（create_npc：結構檢查，不合格的在本輪變化標「沒有記錄」；年齡缺少、看不懂或未滿 18 時照 18 歲建立，ADR 0015）。
 
 import { echo } from '../core/text'
 import type { CharacterTag, Command, ConfirmationRequest, GameTime, NarrativeBrief, TurnRecord } from '../core/types'
 import { formatGameTime, MINUTES_PER_DAY } from '../core/types'
-import { activeFacts, isProtagonist, NPC_NAME_MAX, personActive, PROTAGONIST_ID } from '../modules/core'
+import { activeFacts, isProtagonist, nameInUse, NPC_NAME_MAX, personActive, PROTAGONIST_ID, removedNamed } from '../modules/core'
 import { tidyAliases } from '../kernel/entities'
 import { emptyResolution } from '../kernel/kernel'
 import { formatDuration, formatWorldTime } from '../world/calendar'
@@ -58,27 +58,26 @@ function recordPeople(s: Session, ex: Extraction, body: string, remote: Readonly
   /** 這一輪新建的人：名字 → id（同一個新的人寫了兩次時不重複建檔） */
   const created = new Map<string, string>()
   const known = (id: string | undefined): id is string => !!id && personActive(s, id)
-  /** 玩家移除過的人：寫的是他的 id，或他的名字（名單上另有同名的人時不算） */
-  const goneName = (x: { id?: string; name?: string }): string | null => {
-    if (known(x.id)) return null
-    const byId = x.id ? s.state.npcs[x.id] : undefined
-    if (byId) return byId.name
-    const name = x.name
-    if (!name || ctx.entities.find('npc', name).length) return null
-    return Object.values(s.state.npcs).find((p) => p.removed && sameName(p.name, name))?.name ?? null
+  /** 寫的是玩家移除過的人（id → 警告裡的叫法）：他的 id，或他的名字、稱呼（主角、名單上的人也叫這個時是那個人） */
+  const gone = new Map<string, string>()
+  const isGone = (x: { id?: string; name?: string }): boolean => {
+    if (known(x.id) || x.id === PROTAGONIST_ID) return false
+    const p = (x.id ? s.state.npcs[x.id] : undefined) ?? (x.name && !nameInUse(ctx, x.name) ? removedNamed(ctx, x.name) : undefined)
+    if (!p) return false
+    // 用稱呼對上的寫出正文的叫法：稱呼可能很通用（例：某種職稱），玩家看得出是不是同一個人
+    if (!gone.has(p.id)) gone.set(p.id, x.name && !sameName(x.name, p.name) ? `${p.name}（正文叫「${echo(x.name)}」）` : p.name)
+    return true
   }
-  const gone = new Set<string>()
   let n = 0
   for (const m of ex.characters) {
-    const left = goneName(m)
-    if (left) {
-      gone.add(left)
-      continue
-    }
+    if (isGone(m)) continue
+    // 標成新的人，但是玩家移除過一位叫這個名字的、而名單上（或主角）還有人叫這個（例：在場的人被重複建檔、玩家移除了多的那一位）：
+    // 就是還在的那個人，不再建檔一次
+    const isNew = !!m.isNew && !(m.name && removedNamed(ctx, m.name))
     // 主角：只記下正文對主角用的新稱呼（aliases）。和主角同名的另一個人要標 new。
     // 名單上的人（世界包還沒登場的也算）的名字或稱呼屬於那個人，不記成主角的稱呼，警告（BND-9、ADR 0019）：
     // 記了之後正文每次寫那個稱呼都會被認成主角
-    if (m.id === PROTAGONIST_ID || (!known(m.id) && !m.isNew && isProtagonist(ctx, m.name))) {
+    if (m.id === PROTAGONIST_ID || (!known(m.id) && !isNew && isProtagonist(ctx, m.name))) {
       const pc = s.state.protagonist
       const names: string[] = []
       for (const a of m.aliases) {
@@ -96,9 +95,9 @@ function recordPeople(s: Session, ex: Extraction, body: string, remote: Readonly
       continue
     }
     const key = m.name ? nameKey(m.name) : ''
-    if (!id && key) id = m.isNew ? created.get(key) : seen.get(key)
+    if (!id && key) id = isNew ? created.get(key) : seen.get(key)
     // 沒有寫 id、也沒有說是新的人：用名字或別名找（同名的有好幾位時取最近出現的那一位）
-    if (!id && !m.isNew) {
+    if (!id && !isNew) {
       const hits = ctx.entities.find('npc', m.name)
       if (hits[0]) id = hits[0].id
       if (hits.length > 1) out.warnings.push(`「${echo(m.name)}」有 ${hits.length} 位，萃取沒有寫是哪一位：記在最近出現的那一位`)
@@ -145,11 +144,7 @@ function recordPeople(s: Session, ex: Extraction, body: string, remote: Readonly
   // 筆記寫給世界包裡還沒登場的角色（角色一段沒有列出他）：先建立他的狀態再記（使用者 2026-12-17，M2-BND-11）；
   // 名單上沒有的 id 或名字和角色一段一樣警告，不靜靜丟掉。主角（pc）不是人物，不記
   for (const note of ex.npcNotes) {
-    const left = goneName(note)
-    if (left) {
-      gone.add(left)
-      continue
-    }
+    if (isGone(note)) continue
     if (note.id === PROTAGONIST_ID || (!known(note.id) && isProtagonist(ctx, note.name))) continue
     const id = known(note.id) ? note.id : note.name ? (seen.get(nameKey(note.name)) ?? ctx.entities.find('npc', note.name)[0]?.id) : undefined
     if (!id) {
@@ -169,7 +164,7 @@ function recordPeople(s: Session, ex: Extraction, body: string, remote: Readonly
     }
     emit(s, 'npc_noted', { npcId: npc.id, note: note.note, ...(note.importance !== undefined ? { importance: note.importance } : {}), ...(replaces !== undefined ? { replaces } : {}) })
   }
-  if (gone.size) out.warnings.push(`正文又提到你移除過的${[...gone].join('、')}，沒有記錄；要讓這個人回來，可以在人物畫面恢復`)
+  if (gone.size) out.warnings.push(`正文又提到你移除過的${[...gone.values()].join('、')}，沒有記錄；要讓這個人回來，可以在人物畫面恢復`)
   out.tags = [...tags.values()]
   return out
 }

@@ -4,7 +4,7 @@
 // 所以 payload 一律帶改完的整個人（npc），不在時整個補上；在時只改玩家改的那一項，不蓋掉那個版本裡 AI 記的其他部分。
 
 import type { Command, CommandHandler, EventDef, GameEvent, GameState, ModuleContext, NpcFact, NpcState, ValidationResult } from '../../../kernel'
-import { checkAge, cleanName, earlier, nameKey, parseAge, tidyAliases } from '../../../kernel'
+import { checkAge, cleanName, earlier, nameKey, tidyAliases, typedAge } from '../../../kernel'
 import { activeFacts, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
 
 /**
@@ -101,9 +101,16 @@ export const personEvents: Record<string, EventDef> = {
     summary: (e, ctx) => `刪掉${nameOf(ctx, String(e.payload.npcId))}的筆記：${String(e.payload.text)}`,
     icon: 'notes',
   },
-  /** 玩家移除一個人（標記，資料留著）：{ npcId, npc } */
+  /**
+   * 玩家移除一個人（標記，資料留著）：{ npcId, npc }。進行中的場景不能移除參與者（remove_person 會擋），但是這個事件會套到別的版本：
+   * 倒回、切換版本可能回到正在和他進行的場景，那個場景跟著結束（少了他接不下去；INV-80）。寫在 reducer 裡，重播才一致
+   */
   npc_dismissed: {
-    reduce: (state, e) => void (ensure(state, e).removed = true),
+    reduce(state, e) {
+      const npc = ensure(state, e)
+      npc.removed = true
+      if (state.scene?.participants.includes(npc.id)) delete state.scene
+    },
     summary: (e, ctx) => `移除${nameOf(ctx, String(e.payload.npcId))}：之後不再出現`,
     icon: 'users',
   },
@@ -151,10 +158,11 @@ function personSet(ctx: ModuleContext, cmd: Command): { ok: true; set: PersonSet
     if (name !== cur.name) set.name = name
   }
   if (p.age !== undefined) {
-    const age = parseAge(p.age)
+    const age = typedAge(p.age)
+    if (age === undefined) return { ok: false, reason: '年齡要寫數字' }
     const r = checkAge(age)
     if (!r.ok) return { ok: false, reason: r.reason! }
-    if (Math.floor(age!) !== cur.age) set.age = Math.floor(age!)
+    if (Math.floor(age) !== cur.age) set.age = Math.floor(age)
   }
   if (p.description !== undefined) {
     const description = cut(String(p.description ?? '').trim(), NPC_DESC_MAX)

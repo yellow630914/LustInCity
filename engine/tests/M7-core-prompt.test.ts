@@ -7,7 +7,7 @@ import { inSequence } from '../src/ai/fake'
 import type { ChatRequest } from '../src/ai/types'
 import { activeFactRecords, factsStateOf } from '../src/modules/core'
 import { runInstant } from '../src/pipeline/changes'
-import { CORRECTIONS_MAX, CORRECTIONS_NOTE, CORRECTIONS_TITLE, correctionLines } from '../src/pipeline/corrections'
+import { CORRECTIONS_IDS_NOTE, CORRECTIONS_MAX, CORRECTIONS_NOTE, CORRECTIONS_TITLE, correctionLines } from '../src/pipeline/corrections'
 import { chapterPrompt, tidyPrompt } from '../src/pipeline/maintain'
 import type { Session } from '../src/pipeline/session'
 import { rewindTurn, runTurn } from '../src/pipeline/turn'
@@ -68,7 +68,8 @@ describe('提示詞：玩家改過的資料', () => {
     await runTurn(s, '繼續')
     for (const task of ['narration', 'extraction']) {
       const text = section(last(task), CORRECTIONS_TITLE)
-      expect(text, task).toContain(CORRECTIONS_NOTE)
+      // 萃取看得到筆記的 id：第一行說明新的發展怎麼取代那一句（M7-WB-01）
+      expect(text, task).toContain(task === 'extraction' ? CORRECTIONS_IDS_NOTE : CORRECTIONS_NOTE)
       expect(text, task).toContain('「酒吧八點開」改成「酒吧十點開」')
       expect(section(last(task), '已知事實'), task).not.toContain('八點開')
     }

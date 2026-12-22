@@ -23,7 +23,7 @@ export type {
   TurnRecord,
 } from '../core/types'
 export { GAME_TIME_MAX, MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE, earlier, formatGameTime, isGameTime } from '../core/types'
-export { adultAge, checkAge, parseAge } from '../core/validate'
+export { adultAge, checkAge, typedAge } from '../core/validate'
 export type { Rng } from '../core/rng'
 export { stableUnit } from '../core/rng'
 export type { World, LocationDef, LocationLink, CharacterDef, CalendarDef, DayPartDef, TabDef, TabLayout } from '../world/types'

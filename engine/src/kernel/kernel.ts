@@ -23,7 +23,7 @@
 // 地點動作（ADR 0013）：模組登錄的按鈕（GameModule.actions），Kernel.actions 算好顯示條件與灰掉的理由。
 //
 // 場景模式（01 章 §7、ADR 0014）：模組登錄的模式（GameModule.scenes）；進行中的模式在 GameState.scene，
-// 只經由內建的 scene_started / scene_ended 改變。進入時依來源把關（玩家自主權），玩家隨時可以用 end_scene 結束。
+// 只經由內建的 scene_started / scene_ended 改變（例外：玩家移除了參與者，core.people 的 npc_dismissed）。進入時依來源把關（玩家自主權），玩家隨時可以用 end_scene 結束。
 //
 // 常駐指令（ADR 0036）：kernel 內建的 answer、undo、end_scene（ALWAYS_COMMANDS）不受場景模式的指令清單限制，
 // 也不套用模組的驗證規則（GameModule.validators），所以任何模組都擋不住撤銷、回答確認與結束場景。

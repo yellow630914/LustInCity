@@ -27,6 +27,8 @@ export {
   DEFAULT_FACT_IMPORTANCE,
   npcKind,
   isProtagonist,
+  nameInUse,
+  removedNamed,
   personLabel,
   personHeadline,
   personProfile,
