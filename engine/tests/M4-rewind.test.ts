@@ -260,7 +260,6 @@ const ECON_DATA = {
     { min: 0, label: '身無分文' },
     { min: 1, label: '捉襟見肘' },
   ],
-  leverage: { per: 1000, points: 10, max: 60 },
   personalLoan: { minScore: -20, yuanPerPoint: 100 },
   billLookaheadDays: 7,
 }

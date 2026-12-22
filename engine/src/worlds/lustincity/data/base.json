@@ -739,7 +739,6 @@
         { "min": 20000, "label": "手頭寬裕" },
         { "min": 100000, "label": "小有積蓄" }
       ],
-      "leverage": { "per": 1000, "points": 10, "max": 60 },
       "personalLoan": { "minScore": -20, "yuanPerPoint": 100 }
     },
     "inventory": {

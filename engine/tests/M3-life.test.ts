@@ -82,15 +82,14 @@ describe('M3 生活基盤（魔都迷途）', () => {
     expect(pay.disabled).toContain('錢不夠')
   })
 
-  it('向周以寧借錢 → 債務、關係的籌碼、在場人物檔案的關係行', async () => {
+  it('向周以寧借錢 → 債務、把柄與人情、在場人物檔案的關係行', async () => {
     const { s, play } = lifeSession()
     await play([{ type: 'borrow', params: { from: 'roommate_zhou', amount: 500, note: '先周轉房租' } }], {}, '跟以寧借五百塊')
     expect(q(s, 'economy.debts')).toEqual([expect.objectContaining({ creditor: 'roommate_zhou', amount: 500 })])
-    expect(q(s, 'relations.get', 'roommate_zhou').leverage).toBe(5)
+    expect(q(s, 'relations.leverage', 'roommate_zhou')).toEqual(['你欠周以寧 ¥500'])
     const r = await play([], {}, '和以寧聊天')
     const narration = JSON.stringify(r.prompts.narration)
-    expect(narration).toContain('關係：好感 20、信任 15、籌碼 5')
-    expect(narration).toContain('¥500')
+    expect(narration).toContain('關係：好感 20、信任 15；你欠周以寧 ¥500')
   })
 
   it('一般的一輪：正文的 prompt 有精力、錢、模樣、隨身物品', async () => {

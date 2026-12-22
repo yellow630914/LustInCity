@@ -116,8 +116,6 @@ export interface EconomyData {
   overdueStress: number
   /** 資產的檔位字（現金＋帳戶的總額）；依 min 由小到大 */
   wealthBands: { min: number; label: string }[]
-  /** 欠某人的錢 → 籌碼：round(欠款 / per × points)，最多 max */
-  leverage: { per: number; points: number; max: number }
   /** 私人借款：分數（好感＋信任）≥ minScore + 金額 / yuanPerPoint 才借得到 */
   personalLoan: { minScore: number; yuanPerPoint: number }
   /** 幾天內到期的帳單排進行事曆 */

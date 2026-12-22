@@ -278,7 +278,6 @@ const DATA = {
     { min: 1, label: '捉襟見肘' },
     { min: 5000, label: '勉強過活' },
   ],
-  leverage: { per: 1000, points: 10, max: 60 },
   personalLoan: { minScore: -20, yuanPerPoint: 100 },
   billLookaheadDays: 7,
 }

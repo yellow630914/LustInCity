@@ -2,7 +2,7 @@
 
 import type { GameModule } from '../../../kernel'
 import { DEFAULT_REASON, personData, proactiveOf } from './data'
-import { canQueue, chattingWith, nameOf, stateOf, unreadOf } from './logic'
+import { canQueue, chattingWith, contactsOf, nameOf, unreadOf } from './logic'
 import { REASON_MAX, type PhoneState } from './types'
 
 const HOUR = 60
@@ -33,7 +33,7 @@ export const phoneTicks: NonNullable<GameModule<PhoneState>['ticks']> = [
       if (h <= 0) return
       const chatting = chattingWith(ctx)
       const hits: { id: string; reasons: string[] }[] = []
-      for (const id of stateOf(ctx).contacts) {
+      for (const id of contactsOf(ctx)) {
         const own = personData(ctx.world, id)
         const perDay = own.perDay ?? base.perDay
         if (perDay <= 0) continue

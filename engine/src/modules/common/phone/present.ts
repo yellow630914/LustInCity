@@ -3,7 +3,7 @@
 
 import type { ExtractionHint, MemoryItem, ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment, StatusGroup } from '../../../kernel'
 import { clipText, formatWorldTime } from '../../../kernel'
-import { bodyOf, chattingWith, inboxOf, nameOf, oneLine, roundsOf, stateOf, unreadOf } from './logic'
+import { bodyOf, chattingWith, contactsOf, inboxAll, inboxOf, nameOf, oneLine, roundsOf, stateOf, unreadOf } from './logic'
 import { PHONE_ID } from './types'
 
 const CONTACTS_MAX = 20
@@ -11,7 +11,7 @@ const CONTACTS_MAX = 20
 // ---- prompt ----
 
 /** 有未讀的人（依最早的未讀） */
-const unreadFrom = (ctx: ModuleContext): string[] => [...new Set(stateOf(ctx).inbox.map((m) => m.from))]
+const unreadFrom = (ctx: ModuleContext): string[] => [...new Set(inboxAll(ctx).map((m) => m.from))]
 
 const unreadLine = (ctx: ModuleContext, id: string): string => `${nameOf(ctx, id)}傳來 ${unreadOf(ctx, id)} 則訊息還沒看`
 
@@ -56,7 +56,7 @@ export const statePrompts: PromptFragment[] = [
     tasks: ['intent'],
     order: 45,
     render(ctx) {
-      const names = stateOf(ctx).contacts.slice(0, CONTACTS_MAX).map((id) => nameOf(ctx, id))
+      const names = contactsOf(ctx).slice(0, CONTACTS_MAX).map((id) => nameOf(ctx, id))
       if (!names.length) return null
       // 通則：不論是不是已經在聊天中（按鈕送出的第一則訊息，意圖解析還看不到 phone.chat.intent）都適用
       return `手機的聯絡人：${names.join('、')}\n「玩家這一輪已經用介面做的事」裡的「傳訊息：……」是主角用手機傳給對方的話：傳訊息本身已經記下；訊息裡約好的事（時間、地點）照常記進行事曆（add_calendar_entry）；訊息裡說要去做的事（例：我現在過去）不是現在做，不送移動或其他行動；主角不在對方身邊。`
@@ -99,7 +99,7 @@ export const statusGroups: StatusGroup[] = [
     tab: 'phone',
     panel: 'phone.messages',
     render(ctx) {
-      if (!stateOf(ctx).inbox.length) return null
+      if (!inboxAll(ctx).length) return null
       return unreadFrom(ctx).map((id) => ({ text: `${nameOf(ctx, id)}：${unreadOf(ctx, id)} 則未讀` }))
     },
   },
@@ -138,9 +138,9 @@ function buttonRow(ctx: ModuleContext, id: string): PanelRow {
 const lastAt = (ctx: ModuleContext, id: string) => roundsOf(ctx, id, 1)[0]?.at
 
 function messageSections(ctx: ModuleContext): PanelSection[] {
-  const s = stateOf(ctx)
-  const earliest = (id: string) => s.inbox.find((m) => m.from === id)?.at
-  const order = s.contacts.map((id, i) => ({ id, i, unread: unreadOf(ctx, id), first: earliest(id), last: lastAt(ctx, id) }))
+  const inbox = inboxAll(ctx)
+  const earliest = (id: string) => inbox.find((m) => m.from === id)?.at
+  const order = contactsOf(ctx).map((id, i) => ({ id, i, unread: unreadOf(ctx, id), first: earliest(id), last: lastAt(ctx, id) }))
   order.sort((a, b) => {
     if (!!a.unread !== !!b.unread) return a.unread ? -1 : 1
     if (a.unread) return a.first! - b.first! || a.i - b.i
@@ -166,7 +166,7 @@ export const phonePanels: PanelDef[] = [
     order: 10,
     scope: 'game',
     tab: 'phone',
-    when: (ctx) => stateOf(ctx).contacts.length > 0,
+    when: (ctx) => contactsOf(ctx).length > 0,
     render: (ctx) => messageSections(ctx),
     badge: (ctx) => unreadOf(ctx) || null,
   },
@@ -179,11 +179,11 @@ export const phonePanels: PanelDef[] = [
     tab: 'phone',
     when(ctx, subject) {
       if (!subject || subject === 'pc') return false
-      return stateOf(ctx).contacts.includes(subject) || stateOf(ctx).log.some((l) => l.with === subject)
+      return contactsOf(ctx).includes(subject) || stateOf(ctx).log.some((l) => l.with === subject)
     },
     render(ctx, subject) {
       if (!subject) return null
-      const contact = stateOf(ctx).contacts.includes(subject)
+      const contact = contactsOf(ctx).includes(subject)
       const rows = roundRows(ctx, subject, ROUNDS_PERSON)
       return [{ id: 'thread', ...(contact ? {} : { note: '沒有聯絡方式' }), rows: contact ? [...rows, buttonRow(ctx, subject)] : rows }]
     },

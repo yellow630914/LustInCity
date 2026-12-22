@@ -18,7 +18,6 @@ export const DEFAULT_DATA: EconomyData = {
     { min: 10000, label: '過得去' },
     { min: 50000, label: '寬裕' },
   ],
-  leverage: { per: 1000, points: 10, max: 60 },
   personalLoan: { minScore: -20, yuanPerPoint: 100 },
   billLookaheadDays: 7,
 }
@@ -62,7 +61,6 @@ export function parseEconomyData(raw: unknown): EconomyData {
   const bands = Array.isArray(r.wealthBands)
     ? r.wealthBands.filter((b): b is { min: number; label: string } => isObj(b) && finite(b.min) && typeof b.label === 'string').map((b) => ({ min: b.min, label: b.label })).sort((a, b) => a.min - b.min)
     : []
-  const lev = isObj(r.leverage) ? r.leverage : {}
   const loan = isObj(r.personalLoan) ? r.personalLoan : {}
   return {
     currency,
@@ -72,11 +70,6 @@ export function parseEconomyData(raw: unknown): EconomyData {
     majorAmount: posInt(r.majorAmount) ? r.majorAmount : finite(r.majorAmount) && r.majorAmount >= 1 ? Math.round(r.majorAmount) : null,
     overdueStress: finite(r.overdueStress) ? r.overdueStress : d.overdueStress,
     wealthBands: bands.length ? bands : d.wealthBands.map((b) => ({ ...b })),
-    leverage: {
-      per: finite(lev.per) && lev.per > 0 ? lev.per : d.leverage.per,
-      points: finite(lev.points) && lev.points >= 0 ? lev.points : d.leverage.points,
-      max: finite(lev.max) && lev.max >= 0 ? lev.max : d.leverage.max,
-    },
     personalLoan: {
       minScore: finite(loan.minScore) ? loan.minScore : d.personalLoan.minScore,
       yuanPerPoint: finite(loan.yuanPerPoint) && loan.yuanPerPoint > 0 ? loan.yuanPerPoint : d.personalLoan.yuanPerPoint,
@@ -196,10 +189,6 @@ export function dataProblems(world: World): string[] {
     if (r.majorAmount !== undefined && r.majorAmount !== null && !(finite(r.majorAmount) && r.majorAmount >= 1)) out.push('大額門檻（majorAmount）要是正數或 null')
     if (r.overdueStress !== undefined && !finite(r.overdueStress)) out.push('帳單逾期的壓力（overdueStress）要是數字')
     if (r.wealthBands !== undefined && (!Array.isArray(r.wealthBands) || r.wealthBands.some((b) => !(isObj(b) && finite(b.min) && typeof b.label === 'string')))) out.push('資產檔位（wealthBands）每項要有 min（數字）與 label（文字）')
-    if (isObj(r.leverage)) {
-      const l = r.leverage
-      if ((l.per !== undefined && !(finite(l.per) && l.per > 0)) || (l.points !== undefined && !(finite(l.points) && l.points >= 0)) || (l.max !== undefined && !(finite(l.max) && l.max >= 0))) out.push('籌碼比例（leverage）的 per 要大於 0，points 與 max 不能是負的')
-    } else if (r.leverage !== undefined) out.push('籌碼比例（leverage）要是物件')
     if (isObj(r.personalLoan)) {
       const l = r.personalLoan
       if ((l.minScore !== undefined && !finite(l.minScore)) || (l.yuanPerPoint !== undefined && !(finite(l.yuanPerPoint) && l.yuanPerPoint > 0))) out.push('私人借款（personalLoan）的 minScore 要是數字、yuanPerPoint 要大於 0')

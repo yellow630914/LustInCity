@@ -2,7 +2,7 @@
 
 import type { Command, CommandHandler, EntityRef, ModuleContext, ValidationResult } from '../../../kernel'
 import { clipText, echo, formatWorldTime } from '../../../kernel'
-import { canQueue, chattingWith, findContact, inboxOf, nameOf, stateOf, unreadOf } from './logic'
+import { canQueue, chattingWith, findContact, inboxAll, inboxOf, nameOf, stateOf, unreadOf } from './logic'
 import { PHONE_CHAT, REASON_MAX, TEXT_MAX, UNREAD_MAX } from './types'
 
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
@@ -86,7 +86,7 @@ export const phoneCommands: CommandHandler[] = [
         if (!unreadOf(ctx, c.id)) return reject(`${nameOf(ctx, c.id)}沒有新訊息`)
         id = c.id
       } else {
-        const first = stateOf(ctx).inbox[0]
+        const first = inboxAll(ctx)[0]
         if (!first) return reject('沒有未讀的訊息')
         id = first.from
       }
@@ -111,7 +111,8 @@ export const phoneCommands: CommandHandler[] = [
     validate(ctx, cmd) {
       const ref = str(cmd.params.person)
       const found = ref ? (ctx.query<EntityRef[]>('core.people.find', ref) ?? []) : []
-      if (!found.length) return reject(`不認得${echo(ref)}`)
+      // 移除過的人名單上找不到；參數是他的 id 時寫名字，不露出 id
+      if (!found.length) return reject(`不認得${ctx.query<string>('core.people.label', ref) ?? echo(ref)}`)
       if (found.length > 1) return reject(`${echo(ref)}有好幾位，要寫 id`)
       const id = found[0]!.id
       if (stateOf(ctx).contacts.includes(id)) return reject(`${nameOf(ctx, id)}已經在聯絡人裡`)

@@ -7,6 +7,8 @@
 //   別的模組與導演用 npc_message。同一個人最多 3 則未讀。
 // - 約定與轉帳不在這裡處理：意圖解析照提示詞送 add_calendar_entry、spend。
 // - 不檢查手機這件物品（決定 D13）；限制靠提示詞，程式只做結構檢查。
+// - 玩家移除過的人（core.people.active）：聯絡人、訊息面板、未讀、通訊錄提示、主動傳訊息都不列、不挑；資料留著，
+//   恢復後照樣在（ADR 0046 §4）。讀取一律走 logic.ts 的 contactsOf、inboxAll。
 // - 查詢：phone.contacts、phone.isContact、phone.unread、phone.chatting。
 // 不 import 其他模組：只用查詢（core.people.find / label、relations.get）與事件。
 
@@ -14,7 +16,7 @@ import type { GameModule } from '../../../kernel'
 import { phoneCommands } from './commands'
 import { initialState, phoneDataProblems } from './data'
 import { phoneEvents } from './events'
-import { chattingWith, stateOf, unreadOf } from './logic'
+import { chattingWith, contactsOf, stateOf, unreadOf } from './logic'
 import { chatPrompts, extractionHints, phonePanels, recentMessages, statePrompts, statusGroups } from './present'
 import { phoneTicks } from './ticks'
 import { PHONE_CHAT, PHONE_ID, type PhoneState } from './types'
@@ -53,10 +55,10 @@ export const phoneModule: GameModule<PhoneState> = {
   ],
 
   queries: {
-    /** → 聯絡人 id（複本） */
-    contacts: (ctx) => [...stateOf(ctx).contacts],
-    isContact: (ctx, id) => stateOf(ctx).contacts.includes(String(id)),
-    /** (id?) → 未讀則數（省略：全部） */
+    /** → 聯絡人 id（複本；玩家移除過的人不列，資料留著） */
+    contacts: (ctx) => contactsOf(ctx),
+    isContact: (ctx, id) => contactsOf(ctx).includes(String(id)),
+    /** (id?) → 未讀則數（省略：全部）；移除過的人的不算 */
     unread: (ctx, id) => unreadOf(ctx, id === undefined ? undefined : String(id)),
     /** → 正在傳訊息的對象 id；沒有時 null */
     chatting: (ctx) => chattingWith(ctx),

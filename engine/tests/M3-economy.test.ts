@@ -41,7 +41,6 @@ const DATA = {
     { min: 5000, label: '勉強過活' },
     { min: 20000, label: '手頭寬裕' },
   ],
-  leverage: { per: 1000, points: 10, max: 60 },
   personalLoan: { minScore: -20, yuanPerPoint: 100 },
   billLookaheadDays: 7,
 }
@@ -228,8 +227,7 @@ describe('借錢與還錢', () => {
     expect(facts(r).some((f) => f.startsWith('向周以寧借了 ¥500'))).toBe(true)
     expect(q(s, 'debtsTo', 'roommate_zhou')).toBe(500)
     const lev = any(moduleCtx(s)).gather('leverage', 'roommate_zhou')
-    expect(lev).toEqual([{ module: 'economy', value: expect.objectContaining({ value: 5 }) }])
-    expect(lev[0].value.why).toContain('¥500')
+    expect(lev).toEqual([{ module: 'economy', value: '你欠周以寧 ¥500' }])
 
     const repaid = await ui([cmd('repay', { debt: '周以寧', amount: 800 })], '把錢還給以寧')
     expect(econ(s).debts).toEqual([])
@@ -607,13 +605,13 @@ describe('借錢與還錢的細節', () => {
     expect(econ(s).debts).toEqual([])
   })
 
-  it('籌碼：欠得多就多，最多 max；太少不算', async () => {
+  it('籌碼：多筆欠款加總成一句；金額再小也寫', async () => {
     const { s, play } = econSession({ start: { ...START_DATA, accounts: [{ id: 'cash', name: '現金', kind: 'cash', balance: 0 }] } })
     const lev = () => any(moduleCtx(s)).gather('leverage', 'roommate_zhou')
     await play([cmd('borrow', { from: 'roommate_zhou', amount: 40 })], [], '借')
-    expect(lev()).toEqual([])
+    expect(lev()).toEqual([{ module: 'economy', value: '你欠周以寧 ¥40' }])
     await play([cmd('borrow', { from: 'roommate_zhou', amount: 20000 })], [], '再借')
-    expect(lev()[0].value.value).toBe(60)
+    expect(lev()).toEqual([{ module: 'economy', value: '你欠周以寧 ¥20,040' }])
   })
 })
 

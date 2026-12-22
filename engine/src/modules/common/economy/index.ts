@@ -1071,15 +1071,12 @@ export const economyModule: GameModule<EconomyState> = {
   ],
 
   contributes: {
-    /** relations 收集：欠這個人的錢 → 籌碼 */
+    /** relations 收集：欠這個人的錢 → 一句把柄與人情 */
     leverage(ctx, npcId) {
       const owed = stateOf(ctx)
         .debts.filter((d) => d.creditor === npcId)
         .reduce((n, d) => n + d.amount, 0)
-      if (owed <= 0) return null
-      const { per, points, max } = dataOf(ctx.world).leverage
-      const value = Math.min(max, Math.round((owed / per) * points))
-      return value > 0 ? { value, why: `欠${personName(ctx, String(npcId))} ${money(ctx, owed)}` } : null
+      return owed > 0 ? `你欠${personName(ctx, String(npcId))} ${money(ctx, owed)}` : null
     },
     /** body 收集：目前各檔次的恢復倍率相乘 */
     staminaRecovery(ctx) {

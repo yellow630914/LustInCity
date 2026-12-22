@@ -1,17 +1,17 @@
-// M7-relations 的驗收測試（dev/work/M7-relations.md；12 章 §1；ADR 0046 §3、ADR 0047 §3）。做完移到 engine/tests/。
+// M7-relations 的驗收測試（dev/work/M7-relations.md；12 章 §1；ADR 0046 §3、ADR 0047 §3）。
 // 兩件事：玩家直接改好感、信任、態度（set_relation，立刻生效）；籌碼的數字拿掉、只留一句話的理由。
-// 型別上用 any 存取模組的狀態。跑法（engine/）：npx vitest run tests/pending/M7-relations.test.ts
+// 型別上用 any 存取模組的狀態。跑法（engine/）：npx vitest run tests/M7-relations.test.ts
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { economyModule } from '../../src/modules/common/economy'
-import { relationsModule } from '../../src/modules/common/relations'
-import { runInstant, turnChanges } from '../../src/pipeline/changes'
-import { availablePanels, statusTabs } from '../../src/pipeline/panels'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { regenerateTurn, rewindTurn, runTurn } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { eachBranchReplays, readJson, dataPath, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { economyModule } from '../src/modules/common/economy'
+import { relationsModule } from '../src/modules/common/relations'
+import { runInstant, turnChanges } from '../src/pipeline/changes'
+import { availablePanels, statusTabs } from '../src/pipeline/panels'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { regenerateTurn, rewindTurn, runTurn } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { eachBranchReplays, readJson, dataPath, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const ZHOU = 'roommate_zhou'

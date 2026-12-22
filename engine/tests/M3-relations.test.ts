@@ -49,8 +49,8 @@ describe('開局', () => {
   it('讀 start.modules.relations；沒有紀錄的人是 0 / 0；資料沒有問題', () => {
     const { s } = relSession()
     expect(rel(s).roommate_zhou).toMatchObject({ affinity: 20, trust: 15 })
-    expect(q(s, 'get', 'roommate_zhou')).toMatchObject({ affinity: 20, trust: 15, leverage: 0, attitude: '把你當成好相處的室友，但不太過問你的事' })
-    expect(q(s, 'get', 'bartender_ken')).toMatchObject({ affinity: 0, trust: 0, leverage: 0 })
+    expect(q(s, 'get', 'roommate_zhou')).toMatchObject({ affinity: 20, trust: 15, attitude: '把你當成好相處的室友，但不太過問你的事' })
+    expect(q(s, 'get', 'bartender_ken')).toMatchObject({ affinity: 0, trust: 0 })
     expect(any(s.kernel).dataProblems(s.world)).toEqual([])
   })
 
@@ -104,32 +104,32 @@ describe('adjust_relation 與 set_attitude', () => {
 })
 
 describe('籌碼（貢獻點 leverage）', () => {
-  const secret: GameModule = any({ id: 'x.secret', name: 'secret', tier: 'common', initState: () => ({}), contributes: { leverage: (_c: any, id: string) => (id === 'roommate_zhou' ? { value: 70, why: '知道她的秘密' } : null) } })
-  const debt: GameModule = any({ id: 'x.debt', name: 'debt', tier: 'common', initState: () => ({}), contributes: { leverage: (_c: any, id: string) => (id === 'roommate_zhou' ? { value: 50, why: '欠她 ¥5,000' } : null) } })
-  const junk: GameModule = any({ id: 'x.junk', name: 'junk', tier: 'common', initState: () => ({}), contributes: { leverage: () => ({ value: '很多', why: '寫錯的' }) } })
+  const secret: GameModule = any({ id: 'x.secret', name: 'secret', tier: 'common', initState: () => ({}), contributes: { leverage: (_c: any, id: string) => (id === 'roommate_zhou' ? '知道她的秘密' : null) } })
+  const debt: GameModule = any({ id: 'x.debt', name: 'debt', tier: 'common', initState: () => ({}), contributes: { leverage: (_c: any, id: string) => (id === 'roommate_zhou' ? ' 欠她 ¥5,000 ' : null) } })
+  const junk: GameModule = any({ id: 'x.junk', name: 'junk', tier: 'common', initState: () => ({}), contributes: { leverage: () => ({ value: 5, why: '寫錯的' }) } })
 
-  it('收集別的模組的貢獻、夾在 0–100、帶理由；形狀不對的略過', () => {
+  it('收集別的模組的貢獻、一句一條；形狀不對的略過', () => {
     const { s } = relSession({ modules: [secret, debt, junk] })
-    expect(q(s, 'leverage', 'roommate_zhou')).toEqual({ value: 100, why: ['知道她的秘密', '欠她 ¥5,000'] })
-    expect(q(s, 'leverage', 'bartender_ken')).toEqual({ value: 0, why: [] })
-    expect(q(s, 'get', 'roommate_zhou').leverage).toBe(100)
+    expect(q(s, 'leverage', 'roommate_zhou')).toEqual(['知道她的秘密', '欠她 ¥5,000'])
+    expect(q(s, 'leverage', 'bartender_ken')).toEqual([])
+    expect(q(s, 'get', 'roommate_zhou')).not.toHaveProperty('leverage')
   })
 
   it('沒有指令能改籌碼', () => {
     const cmds = (relationsModule as GameModule).commands ?? []
-    expect(cmds.map((c) => c.type).sort()).toEqual(['adjust_relation', 'set_attitude'])
+    expect(cmds.map((c) => c.type).sort()).toEqual(['adjust_relation', 'set_attitude', 'set_relation'])
     for (const c of cmds) expect(Object.keys(c.params ?? {})).not.toContain('leverage')
   })
 })
 
 describe('人物檔案、撤銷新人物', () => {
   it('正文的 prompt 在場人物有關係行（貢獻點 personProfile）', async () => {
-    const { s, play } = relSession({ modules: [any({ id: 'x.debt2', name: 'debt2', tier: 'common', initState: () => ({}), contributes: { leverage: (_c: any, id: string) => (id === 'roommate_zhou' ? { value: 5, why: '欠她 ¥500' } : null) } })] })
-    expect(any(moduleCtx(s)).gather('personProfile', 'roommate_zhou')).toEqual([{ module: 'relations', value: expect.stringContaining('關係：好感 20、信任 15、籌碼 5') }])
+    const { s, play } = relSession({ modules: [any({ id: 'x.debt2', name: 'debt2', tier: 'common', initState: () => ({}), contributes: { leverage: (_c: any, id: string) => (id === 'roommate_zhou' ? '欠她 ¥500' : null) } })] })
+    expect(any(moduleCtx(s)).gather('personProfile', 'roommate_zhou')).toEqual([{ module: 'relations', value: expect.stringContaining('關係：好感 20、信任 15；欠她 ¥500') }])
     expect(any(moduleCtx(s)).gather('personProfile', 'bartender_ken')).toEqual([])
     const r = await play()
     const narration = JSON.stringify(r.prompts.narration)
-    expect(narration).toContain('關係：好感 20、信任 15、籌碼 5（欠她 ¥500）')
+    expect(narration).toContain('關係：好感 20、信任 15；欠她 ¥500')
     expect(narration).toContain('把你當成好相處的室友')
   })
 
@@ -156,7 +156,8 @@ describe('介面', () => {
     const rows = p.sections[0].rows
     expect(rows[0]).toMatchObject({ label: '好感', kind: 'meter', value: 20, min: -100, max: 100 })
     expect(rows[1]).toMatchObject({ label: '信任', kind: 'meter', value: 15, min: -100, max: 100 })
-    expect(rows[2]).toMatchObject({ label: '籌碼', kind: 'meter', value: 0, min: 0, max: 100 })
+    expect(rows).toHaveLength(2) // 籌碼沒有數值條；沒有理由時也沒有「把柄與人情」一節
+    expect(p.sections).toHaveLength(2)
     expect(p.sections[1].rows[0].text).toBe('把你當成好相處的室友，但不太過問你的事')
     expect(any(s.kernel).panels(moduleCtx(s), 'person', 'pc').some((x: any) => x.id === 'relations.person')).toBe(false)
 
@@ -188,9 +189,7 @@ describe('重播與存檔', () => {
   })
 })
 
-describe('INV-47（relations 的部分）：好感、信任在 −100–100，籌碼在 0–100 且只由貢獻點衍生', () => {
-  const big: GameModule = any({ id: 'x.big', name: 'big', tier: 'common', initState: () => ({}), contributes: { leverage: () => ({ value: 1e9, why: '很大' }) } })
-  const neg: GameModule = any({ id: 'x.neg', name: 'neg', tier: 'common', initState: () => ({}), contributes: { leverage: () => ({ value: -500, why: '負的' }) } })
+describe('INV-47（relations 的部分）：好感、信任在 −100–100', () => {
 
   it('任何來源、任何數字（含極端、文字數字）之後，好感與信任都是 −100–100 的整數；撤銷後回到原值', async () => {
     const { s, play } = relSession()
@@ -212,24 +211,9 @@ describe('INV-47（relations 的部分）：好感、信任在 −100–100，�
     expect(rel(s)).toEqual(before)
   })
 
-  it('籌碼永遠在 0–100：貢獻再大、再負都夾住；開局資料的極端值也夾住', () => {
-    const a = relSession({ modules: [big] })
-    expect(q(a.s, 'leverage', 'roommate_zhou').value).toBe(100)
-    expect(q(a.s, 'get', 'roommate_zhou').leverage).toBe(100)
-    const b = relSession({ modules: [neg] })
-    expect(q(b.s, 'leverage', 'roommate_zhou').value).toBe(0)
+  it('開局資料的極端值也夾住', () => {
     const c = relSession({ start: { roommate_zhou: { affinity: Infinity, trust: '999999' } } })
     expect(rel(c.s).roommate_zhou).toMatchObject({ affinity: 0, trust: 100 })
-  })
-
-  it('沒有任何指令、事件能直接寫籌碼；狀態裡也沒有籌碼欄位', async () => {
-    const { s, play } = relSession({ modules: [big] })
-    const cmds = (relationsModule as GameModule).commands ?? []
-    for (const c of cmds) expect(JSON.stringify(c.params)).not.toContain('leverage')
-    const r = await play([], { commands: [cmd('adjust_relation', { npc: 'roommate_zhou', leverage: 50 }), cmd('set_leverage', { npc: 'roommate_zhou', value: 0 })] })
-    expect(r.rejected.length).toBe(2)
-    expect(JSON.stringify(rel(s))).not.toContain('leverage')
-    expect(q(s, 'leverage', 'roommate_zhou').value).toBe(100)
   })
 })
 

@@ -1,17 +1,17 @@
-// M7-phone 的驗收測試（dev/work/M7-phone.md；11 章；ADR 0046 §4）：玩家移除過的人不再出現在手機裡。做完移到 engine/tests/。
+// M7-phone 的驗收測試（dev/work/M7-phone.md；11 章；ADR 0046 §4）：玩家移除過的人不再出現在手機裡。
 // 資料（聯絡人、往來、未讀）都留著，只是不列、不挑；恢復後照樣在。
-// 跑法（engine/）：npx vitest run tests/pending/M7-phone.test.ts
+// 跑法（engine/）：npx vitest run tests/M7-phone.test.ts
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { phoneModule } from '../../src/modules/common/phone'
-import { runInstant } from '../../src/pipeline/changes'
-import { availablePanels, runStaged, statusTabs } from '../../src/pipeline/panels'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { eachBranchReplays, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { phoneModule } from '../src/modules/common/phone'
+import { runInstant } from '../src/pipeline/changes'
+import { availablePanels, runStaged, statusTabs } from '../src/pipeline/panels'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { eachBranchReplays, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const ZHOU = 'roommate_zhou'

@@ -2,32 +2,30 @@
 //
 // - 每個人兩個數值（好感 affinity、信任 trust，−100–100 整數）＋一句態度（attitude，對方怎麼看主角、想要什麼、主角是否依賴對方）。
 //   沒有紀錄的人視為 0 / 0（不預先建檔）；內容回到 0 / 0 且沒有態度時紀錄一起拿掉。
-// - 籌碼（leverage）是衍生值，沒有指令能改（12 §1）：收集貢獻點 `leverage`，加總後夾在 0–100。
-//   貢獻點 `leverage`（這個模組收集；ADR 0030）：參數 npcId；值 `{ value: number; why: string }`（例：economy 的欠款、之後 social 的秘密）。
-//   value 不是有限數字的略過；why 是給人看的理由，空白的不列。
+// - 籌碼（leverage）沒有數值，只有一句一句的理由（ADR 0047 §3），是衍生值、不存進狀態、沒有指令能改：
+//   貢獻點 `leverage`（這個模組收集；ADR 0030）：參數 npcId；值是一句給人看的話（例：economy 的「你欠她 ¥500」）。
+//   依模組載入順序；去頭尾空白，空的、不是字串的略過。
+// - 玩家可以直接改好感、信任、態度（set_relation，立刻生效；ADR 0046 §3）：寫改完的值，事件 relation_set 標 manual、
+//   每個分支都有；同一個人之後有過 relation_set 時，更早的 relation_changed、attitude_set 不能撤銷（撤銷會蓋掉玩家改的）。
+// - 移除過的人不列在狀態欄（core.people.active）；紀錄留著，恢復後照樣在。
 // - 一次變多少不設上限（照正文的程度，一般範圍寫在參數說明），程式只把值夾在值域；態度「60 字內」寫在參數說明與萃取提示，
 //   程式只截到安全網 ATTITUDE_MAX（ADR 0019、0021）。
 // - 關係是主角對人物的，所以人物 id 一律是人物實體（core.people）；主角本身拒絕。世界包還沒登場的角色也能有關係。
 // - 貢獻 `personProfile`（core.people 收集）：人物檔案的一行「關係：……」，在場人物的檔案與不在場人物的記憶段共用。
 // - 訂閱 `npc_removed`（撤銷新人物）：關係一起清掉。
-// - 查詢：get（單一人物）、leverage（籌碼與理由）、all（全部紀錄的複本）。economy 的借錢門檻等其他模組用它們，不直接 import。
+// - 查詢：get（單一人物）、leverage（籌碼的理由）、all（全部紀錄的複本）。economy 的借錢門檻等其他模組用它們，不直接 import。
 
-import type { GameModule, ModuleContext, StatusItem } from '../../../kernel'
+import type { GameEvent, GameModule, ModuleContext, PanelButtonDef, StatusItem } from '../../../kernel'
 import { clipText } from '../../../kernel'
 import { ATTITUDE_MAX, RELATIONS_ID, attitudeOf, clampValue, numberOf, startProblems, startRelations, type Relation, type RelationsState } from './data'
 
 export { ATTITUDE_MAX, RELATIONS_ID }
 export type { Relation, RelationsState }
 
-/** 貢獻點：籌碼的一份（這個模組收集）。值 { value: number; why: string } */
+/** 貢獻點：籌碼的一份（這個模組收集）。值是一句給人看的話 */
 export const LEVERAGE_POINT = 'leverage'
 /** 變化原因的長度安全網（字） */
 const REASON_MAX = 100
-
-export interface LeverageInfo {
-  value: number
-  why: string[]
-}
 
 const slice = (state: { modules: Record<string, unknown> }) => state.modules[RELATIONS_ID] as RelationsState
 const stateOf = (ctx: ModuleContext): RelationsState => ctx.slice<RelationsState>(RELATIONS_ID) ?? {}
@@ -35,24 +33,20 @@ const nameOf = (ctx: ModuleContext, id: string) => ctx.query<string>('core.peopl
 const signed = (n: number) => (n > 0 ? `+${n}` : `${n}`)
 const text = (v: unknown, max: number) => (typeof v === 'string' ? clipText(v.replace(/\s+/g, ' ').trim(), max) : '')
 
-/** 籌碼（衍生）：貢獻點加總，四捨五入後夾在 0–100；理由是每一份的 why */
-export function leverageOf(ctx: ModuleContext, npcId: string): LeverageInfo {
-  let sum = 0
-  const why: string[] = []
-  for (const c of ctx.gather<{ value?: unknown; why?: unknown }>(LEVERAGE_POINT, npcId)) {
-    const v = c.value
-    if (typeof v !== 'object' || v === null || typeof v.value !== 'number' || !Number.isFinite(v.value)) continue
-    sum += v.value
-    const w = typeof v.why === 'string' ? v.why.trim() : ''
-    if (w) why.push(w)
+/** 籌碼（衍生）：每一份貢獻一句理由，依模組載入順序；空白與不是字串的略過 */
+export function leverageOf(ctx: ModuleContext, npcId: string): string[] {
+  const out: string[] = []
+  for (const c of ctx.gather<unknown>(LEVERAGE_POINT, npcId)) {
+    const why = typeof c.value === 'string' ? c.value.trim() : ''
+    if (why) out.push(why)
   }
-  return { value: Math.max(0, Math.min(100, Math.round(sum))) + 0, why }
+  return out
 }
 
-/** 一個人的關係（沒有紀錄是 0 / 0），含籌碼 */
+/** 一個人的關係（沒有紀錄是 0 / 0） */
 function view(ctx: ModuleContext, id: string) {
   const r = stateOf(ctx)[id]
-  return { affinity: r?.affinity ?? 0, trust: r?.trust ?? 0, leverage: leverageOf(ctx, id).value, ...(r?.attitude ? { attitude: r.attitude } : {}) }
+  return { affinity: r?.affinity ?? 0, trust: r?.trust ?? 0, ...(r?.attitude ? { attitude: r.attitude } : {}) }
 }
 
 type Found = { ok: true; id: string } | { ok: false; reason: string }
@@ -75,6 +69,31 @@ function deltasOf(p: Record<string, unknown>): { affinity?: number; trust?: numb
   const t = numberOf(p.trust)
   return { ...(a !== undefined ? { affinity: Math.round(a) + 0 } : {}), ...(t !== undefined ? { trust: Math.round(t) + 0 } : {}) }
 }
+
+/** set_relation 要改的欄位（改完的值）；沒寫的欄位不在裡面 */
+type RelationSet = { affinity?: number; trust?: number; attitude?: string }
+
+/** 玩家要改成什麼：和現在一樣的欄位不列。數字看不懂（含空字串）是錯的；態度空字串是清空 */
+function setOf(ctx: ModuleContext, id: string, p: Record<string, unknown>): { ok: true; set: RelationSet } | { ok: false; reason: string } {
+  const cur = stateOf(ctx)[id]
+  const set: RelationSet = {}
+  for (const k of ['affinity', 'trust'] as const) {
+    if (p[k] === undefined) continue
+    const n = numberOf(p[k])
+    if (n === undefined) return { ok: false, reason: '要寫數字' }
+    const next = clampValue(n)
+    if (next !== (cur?.[k] ?? 0)) set[k] = next
+  }
+  if (typeof p.attitude === 'string') {
+    const next = attitudeOf(p.attitude) ?? ''
+    if (next !== (cur?.attitude ?? '')) set.attitude = next
+  }
+  return { ok: true, set }
+}
+
+/** 玩家在這之後改過這個人的關係：撤銷更早的變化會把玩家改的值又改掉 */
+const setSince = (ctx: ModuleContext, e: GameEvent) =>
+  ctx.state.events.some((x) => x.type === 'relation_set' && x.seq > e.seq && x.payload.npc === e.payload.npc)
 
 /** 紀錄是不是空的（回到 0 / 0 且沒有態度）：空的拿掉，沒有紀錄的人就是 0 / 0 */
 function tidy(state: RelationsState, id: string) {
@@ -117,7 +136,7 @@ export const relationsModule: GameModule<RelationsState> = {
           affinity: -(numberOf(e.payload.affinity) ?? 0) + 0,
           trust: -(numberOf(e.payload.trust) ?? 0) + 0,
         }),
-      canUndo: (ctx, e) => !!stateOf(ctx)[String(e.payload.npc)],
+      canUndo: (ctx, e) => !!stateOf(ctx)[String(e.payload.npc)] && !setSince(ctx, e),
     },
     /** { npc, attitude, previous? }：attitude 空白時拿掉態度（撤銷第一次設定） */
     attitude_set: {
@@ -137,7 +156,39 @@ export const relationsModule: GameModule<RelationsState> = {
       },
       icon: 'message',
       undo: (ctx, e) => void ctx.emit('attitude_set', { npc: e.payload.npc, attitude: typeof e.payload.previous === 'string' ? e.payload.previous : '', previous: e.payload.attitude }),
-      canUndo: (ctx, e) => !!stateOf(ctx)[String(e.payload.npc)],
+      canUndo: (ctx, e) => !!stateOf(ctx)[String(e.payload.npc)] && !setSince(ctx, e),
+    },
+    /**
+     * 玩家直接改的：{ npc, set: { affinity?, trust?, attitude? } }，全部是改完的值（不是增量），只改列出的欄位。
+     * 手動修改的事件會套到別的分支：沒有紀錄時從 0 / 0 開始，不丟錯。不提供撤銷（再改一次就好）
+     */
+    relation_set: {
+      reduce(state, e) {
+        const s = slice(state)
+        const id = String(e.payload.npc)
+        const set = (e.payload.set ?? {}) as Record<string, unknown>
+        const r = (s[id] ??= { affinity: 0, trust: 0 })
+        const affinity = numberOf(set.affinity)
+        const trust = numberOf(set.trust)
+        if (affinity !== undefined) r.affinity = clampValue(affinity)
+        if (trust !== undefined) r.trust = clampValue(trust)
+        if (typeof set.attitude === 'string') {
+          const attitude = attitudeOf(set.attitude)
+          if (attitude) r.attitude = attitude
+          else delete r.attitude
+        }
+        tidy(s, id)
+      },
+      summary(e, ctx) {
+        const set = (e.payload.set ?? {}) as RelationSet
+        const parts = [
+          ...(set.affinity !== undefined ? [`好感改成 ${set.affinity}`] : []),
+          ...(set.trust !== undefined ? [`信任改成 ${set.trust}`] : []),
+          ...(set.attitude === undefined ? [] : [set.attitude ? `態度改成「${set.attitude}」` : '態度清空']),
+        ]
+        return `${nameOf(ctx, String(e.payload.npc))}：${parts.join('、')}`
+      },
+      icon: 'heart',
     },
     /** { npc, previous }：人物被移除（撤銷新人物）時關係一起清掉；流程性的事件，不顯示、不能撤銷 */
     relation_cleared(state, e) {
@@ -200,6 +251,29 @@ export const relationsModule: GameModule<RelationsState> = {
         ctx.emit('attitude_set', { npc: found.id, attitude, ...(previous ? { previous } : {}) })
       },
     },
+    {
+      type: 'set_relation',
+      tier: 1,
+      sources: ['ui'],
+      instant: true,
+      label: '改關係',
+      description: '玩家直接改某個人物的好感、信任、態度',
+      params: { npc: '人物 id 或名字', affinity: '改完的好感（−100 到 100）', trust: '改完的信任（−100 到 100）', attitude: '改完的態度（空字串是清空）' },
+      validate(ctx, cmd) {
+        const found = findNpc(ctx, cmd.params.npc)
+        if (!found.ok) return { ok: false, severity: 'reject', reason: found.reason }
+        const next = setOf(ctx, found.id, cmd.params)
+        if (!next.ok) return { ok: false, severity: 'reject', reason: next.reason }
+        if (!Object.keys(next.set).length) return { ok: false, severity: 'reject', reason: '沒有要改的' }
+        return { ok: true }
+      },
+      resolve(ctx, cmd) {
+        const found = findNpc(ctx, cmd.params.npc)
+        if (!found.ok) return
+        const next = setOf(ctx, found.id, cmd.params)
+        if (next.ok && Object.keys(next.set).length) ctx.emit('relation_set', { npc: found.id, set: next.set })
+      },
+    },
   ],
   subscribe: [
     {
@@ -229,7 +303,9 @@ export const relationsModule: GameModule<RelationsState> = {
       order: 40,
       tab: 'social',
       render(ctx) {
-        const rows = Object.entries(stateOf(ctx)).map(([id, r]) => ({ id, r, ...sortKey(ctx, id, r) }))
+        const rows = Object.entries(stateOf(ctx))
+          .filter(([id]) => ctx.query<boolean>('core.people.active', id) !== false)
+          .map(([id, r]) => ({ id, r, ...sortKey(ctx, id, r) }))
         if (!rows.length) return null
         // 最近在場的在前（lastSeenTurn 大的在前，沒有的在後），再依 |好感|＋|信任| 大到小；最後依 id（確定的順序）
         rows.sort((a, b) => b.seen - a.seen || b.weight - a.weight || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
@@ -248,43 +324,45 @@ export const relationsModule: GameModule<RelationsState> = {
       render(ctx, subject) {
         if (typeof subject !== 'string' || subject === 'pc') return null
         const v = view(ctx, subject)
-        const lev = leverageOf(ctx, subject)
+        const why = leverageOf(ctx, subject)
+        // 玩家直接改資料的按鈕（set_relation 是 instant，介面打開「編輯」才顯示）；輸入框先填現在的值
+        const edit = (ask: NonNullable<PanelButtonDef['ask']>): PanelButtonDef[] => [{ label: '改', command: 'set_relation', params: { npc: subject }, ask }]
+        const attitudeRow = v.attitude ? { id: 'attitude', text: v.attitude } : { id: 'attitude', text: '還不清楚', muted: true }
         return [
           {
             id: 'relation',
             title: '關係',
             rows: [
-              { id: 'affinity', label: '好感', kind: 'meter', value: v.affinity, min: -100, max: 100 },
-              { id: 'trust', label: '信任', kind: 'meter', value: v.trust, min: -100, max: 100 },
-              { id: 'leverage', label: '籌碼', kind: 'meter', value: lev.value, min: 0, max: 100, ...(lev.why.length ? { sub: lev.why.join('；') } : {}) },
+              { id: 'affinity', label: '好感', kind: 'meter', value: v.affinity, min: -100, max: 100, buttons: edit({ param: 'affinity', label: '好感（−100 到 100）', kind: 'number', value: String(v.affinity) }) },
+              { id: 'trust', label: '信任', kind: 'meter', value: v.trust, min: -100, max: 100, buttons: edit({ param: 'trust', label: '信任（−100 到 100）', kind: 'number', value: String(v.trust) }) },
             ],
           },
           {
             id: 'attitude',
             title: '對方怎麼看你',
-            rows: [v.attitude ? { id: 'attitude', text: v.attitude } : { id: 'attitude', text: '還不清楚', muted: true }],
+            rows: [{ ...attitudeRow, buttons: edit({ param: 'attitude', label: '對方怎麼看你（清空也可以）', value: v.attitude ?? '' }) }],
           },
+          ...(why.length ? [{ id: 'leverage', title: '把柄與人情', rows: why.map((text, i) => ({ id: `leverage${i}`, text })) }] : []),
         ]
       },
     },
   ],
   contributes: {
-    /** 人物檔案的一行（core.people 收集 personProfile）：有紀錄或籌碼 > 0 時才有 */
+    /** 人物檔案的一行（core.people 收集 personProfile）：有紀錄或籌碼的理由時才有 */
     personProfile(ctx, npcId) {
       const id = String(npcId)
       const r = stateOf(ctx)[id]
-      const lev = leverageOf(ctx, id)
-      if (!r && lev.value <= 0) return null
-      const parts = [`好感 ${r?.affinity ?? 0}`, `信任 ${r?.trust ?? 0}`]
-      if (lev.value > 0) parts.push(`籌碼 ${lev.value}${lev.why.length ? `（${lev.why.join('；')}）` : ''}`)
+      const why = leverageOf(ctx, id)
+      if (!r && !why.length) return null
       const attitude = r?.attitude ? text(r.attitude, ATTITUDE_MAX) : ''
-      return `關係：${parts.join('、')}${attitude ? `；對方怎麼看你：${attitude}` : ''}`
+      const parts = [`好感 ${r?.affinity ?? 0}、信任 ${r?.trust ?? 0}`, ...why, ...(attitude ? [`對方怎麼看你：${attitude}`] : [])]
+      return `關係：${parts.join('；')}`
     },
   },
   queries: {
-    /** (npc id) → { affinity, trust, leverage, attitude? }；沒有紀錄的人 0 / 0 */
+    /** (npc id) → { affinity, trust, attitude? }；沒有紀錄的人 0 / 0 */
     get: (ctx, id) => view(ctx, String(id)),
-    /** (npc id) → { value, why: string[] }：籌碼（貢獻點衍生，0–100）與理由 */
+    /** (npc id) → string[]：籌碼的理由（貢獻點衍生，一句一條） */
     leverage: (ctx, id) => leverageOf(ctx, String(id)),
     /** → Record<人物 id, Relation>（複本） */
     all: (ctx) => structuredClone(stateOf(ctx)),
