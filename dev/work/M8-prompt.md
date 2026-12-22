@@ -1,6 +1,6 @@
 # M8-prompt
 
-> 可以立刻執行，不用等 D1。使用者已同意先試寫（D11）。
+> **已完成**（2026-12-22，`dev/reviews/whitebox-2026-12-22-M8-prompt.md`，60 篇）。下面 §2 是試寫時的原文：P0、P1 照用；**P2、P3、P4、P5 已被新版取代**，新版在 `M8-treatment.md`、`M8-support.md`、`M8-core.md`。還沒驗過的句子由 `M8-whitebox.md` A 段補。
 
 - 交給：lic-tester-whitebox
 - 目標：動工前用真 AI 試四件事，結果決定 `M8-overview.md` §3、§4 的做法要不要改。

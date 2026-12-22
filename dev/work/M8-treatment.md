@@ -1,22 +1,22 @@
 # M8-treatment
 
-> 草稿，等 `M8-prompt` 的 T1、T2 後補細節。
+> 試寫（`dev/reviews/whitebox-2026-12-22-M8-prompt.md`）的結論已寫進來。標「未驗」的句子等 `M8-whitebox` A 段的結果。
 
 - 交給：lic-feature
 - 目標：題材模組 `treatment`：一個療程一張卡；玩家說要做、正文寫了就是已接受；慢慢變化的進度交給部位維護任務；保養與回診只提醒。
 - 設計書出處：07 章 §4.3（已被 ADR 0048 簡化，以 ADR 為準）；16 章 §2.2、§2.4；`dev/work/M8-overview.md` §4
 - 層：題材（`engine/src/modules/common/treatment/`，新）
-- 前置：`M8-core`（`bodyChanges`、`core.turn.input`）、`M8-support`（`owe`）
+- 前置：`M8-core`（`bodyChanges`、`core.turn.input`）、`M8-support`（`owe`、`charge` 的 `once`、`debt`）
 - 可以改的路徑：`engine/src/modules/common/treatment/**`、`engine/tests/`
 - 可以用的介面：
-  - 查詢 `core.space.within`、`core.space.find`、`core.turn.input`、`economy.format`
-  - 後續指令 `charge { amount, what, to }`、`add_calendar_entry`（`start`、`ref`）、`cancel_calendar_entry`
-  - 貢獻點 `bodyChanges`；讀 `ctx.state.protagonist.partWork.steps` 知道部位寫到第幾格
-  - 沒載入 `economy` 時照跑，只是不扣錢（`ctx.has`）
+  - 查詢 `core.space.within`、`core.space.find`、`core.turn.input`、`economy.format`、`economy.debts`
+  - 後續指令 `charge { amount, what, to, once, debt? }`、`owe { debt, amount }`、`add_calendar_entry`（`start`、`ref`）、`cancel_calendar_entry`
+  - 訂閱 `debt_noted`；貢獻點 `bodyChanges`；讀 `ctx.state.pending`、`ctx.state.protagonist.partWork.steps`
+  - 沒載入 `economy` 時照跑，只是不扣錢、不核欠款（`ctx.has`）
 - 不可以做的事：
   - 不出現世界觀的名詞；不 import 其他模組；不改 `modules/common/index.ts`。
   - 不因為錢不夠、不在某個地點、沒有卡而拒絕。
-  - 不加懲罰、扣款、標籤、數值、擲骰；沒有 `ticks`。
+  - 不加懲罰、標籤、數值、擲骰；沒有 `ticks`。
   - 不讓系統、導演送任何指令；不直接改部位的文字。
   - 醫療與藥物細節不寫進程式的文字與測試。
   - 不 commit。
@@ -28,36 +28,81 @@
 
 | 指令 | 來源 | 拒絕的理由 | 執行 |
 |---|---|---|---|
-| `accept_treatment { treatment }` | `ui`、`intent` | 沒寫名稱；已經接受了 | 有卡：改成 `accepted`，記時間與輪次。沒有卡：建一張只有名稱的。判定結果：主角決定做「名稱」（有總價就寫）。有 `confirm`（只為了話有歧義時的確認卡） |
-| `decline_treatment { treatment }` | `ui`、`intent` | 沒有這張等決定的卡 | 拿掉。判定結果：主角不做「名稱」 |
+| `accept_treatment { treatment }` | `ui`、`intent` | 沒寫名稱；已經接受了 | **`confirm` 一定回傳內容，有沒有卡都一樣**（沒有的話，核心不理會意圖解析的 `ask`）。有卡：改成 `accepted`，記時間與輪次。沒有卡：建一張只有名稱的。判定結果：主角決定做「名稱」（有總價就寫） |
+| `decline_treatment { treatment }` | `ui`、`intent` | 沒有這張等決定的卡 | 拿掉。判定結果：主角不做「名稱」。**指令帶 `ask` 時什麼都不做**：不拿掉、不寫判定結果、不提示 |
 | `record_treatment { id?, name, status, said?, effect?, parts?, price?, paid?, days?, upkeep?, next? }` | `extraction` | 沒有名稱也沒有對得上的 `id` | 見下 |
 | `edit_treatment { id, name?, effect?, days?, upkeep? }`、`delete_treatment { id }` | `ui`、`instant` | 沒有要改的 | 照 `CommandHandler.instant` 的規則寫絕對值 |
 
 `record_treatment` 的規則：
 
-1. **找卡**：`id` → 名稱相同（去空白標點）→ 這一輪剛接受、還沒有 `effect` 的那一張 → 都沒有就建新的。省略的欄位不動。
-2. **接受**：卡已經是 `accepted` 的照舊。還不是而寫了 `accepted` 時，`said` 去掉空白與標點後要出現在 `core.turn.input` 裡；對得上 → 已接受，對不上或沒寫 → `proposed`。不拒絕、不丟掉。已接受的不會被萃取改回 `proposed`。（T1 顯示原話常對不上時，這個檢查拿掉。）
-3. **錢**：`paid` 是正整數 → 後續指令 `charge`。欠款不在這裡做。
-4. **回診**：`next` 是幾天後 → 行事曆一筆「回診：名稱」，那天 14:00，`ref` 是卡的 id；原本有一筆就先取消。
-5. `parts` 只留認得的部位 id；`price`、`days`、`next` 不是正整數時略過那一欄。
-6. 可撤銷（事件帶改之前的整張卡）。`charge` 與行程各自有自己的撤銷，不連動。
+1. **找卡**：`id` → 名稱相同（去掉空白、標點與括號裡的字）→ 這一輪剛接受、還沒有 `effect` 的那一張 → 都沒有就建新的。省略的欄位不動。
+2. **接受**：已經是 `accepted` 的照舊，也不會被改回 `proposed`。還不是而寫了 `accepted` 時，兩個條件都要成立，否則記成 `proposed`（不拒絕、不丟掉）：
+   - 這一輪沒有還在等玩家回答的 `accept_treatment`（`ctx.state.pending`）。猶豫的話就是在這裡擋住的。
+   - `said` 去掉空白與標點後，出現在 `core.turn.input` 裡。它只擋「AI 編出玩家沒說的話」，擋不住猶豫。
+3. **付掉的錢**：`paid` 是正整數 → 累加到卡的 `paid`，送 `charge { once: true }`。以前就欠著的（`economy.debts` 裡 `note` 含有療程名稱的那一筆）多帶 `debt`，那筆欠款會一起減少。
+4. **核欠款**：這一輪記下的欠款（這一輪的 `debt_noted` 事件），`note` 含有療程名稱、而且卡上有總價與 `paid` 時，金額應該是「總價－累計付掉」。不一樣就送 `owe { debt, amount }` 改成算出來的數字；算出來是 0 以下時不動。兩個時機都要查，因為萃取的順序不一定：`record_treatment` 執行完，以及聽到 `debt_noted`。沒有寫 `paid` 時不核；已經相等就不再送，不會自己觸發自己。總價本身記錯的，這裡核不出來。
+5. **回診**：`next` 是幾天後 → 行事曆一筆「回診：名稱」，那天 14:00，`ref` 是卡的 id；原本有一筆就先取消。
+6. **寫壞的欄位只略過那一欄**：`parts` 裡不認得的 id；`price`、`paid`、`days`、`next` 不是正整數（「30」「30 天」收成 30，「一個月後回診」略過）。
+7. 可撤銷（事件帶改之前的整張卡）。`charge`、欠款、行程各自有自己的撤銷，不連動。
+
+`Treatment.paid`（累計付掉多少）只用來核欠款，不顯示。
 
 ## 進度
 
-- `step = 沒有 days ? 4 : min(4, floor(4 × 過了幾天 ÷ days))`。`stopped` 停在當時那一格：停的時候把 `days` 換算進去存下來。
+- `step = 沒有 days ? 4 : min(4, floor(4 × 過了幾天 ÷ days))`。`stopped` 停在當時那一格：停的時候把那一格存下來。
 - 貢獻 `bodyChanges`：每張已接受、有 `parts`、有 `effect` 的卡一筆，`key` 是卡的 id，`line` 例「大約四分之一（第 15 天／約 60 天）」「完成」。
 
-## 提示詞與畫面
+## 提示詞
 
-全部放狀態區，指令標 `unlisted`。
+全部放狀態區，指令標 `unlisted`。都不成立時回傳 `null`，三種提示詞和沒載入時一字不差。
 
 | 片段 | 什麼時候有 | 給誰 |
 |---|---|---|
-| 清單 | 等決定的（14 天內，或人在可以談的地點）；已接受但部位還沒寫到最後一格的；沒有部位的感受類；過了回診 14 天以內的 | 正文、意圖解析、萃取 |
-| 怎麼寫 | 人在可以談的地點，或有等決定的 | 正文 |
-| 指令的用法 | 同上，或有任何一張在清單上 | 意圖解析、萃取 |
+| P0 清單 | 等決定的（14 天內，或人在可以談的地點）；已接受但部位還沒寫到最後一格的；沒有部位的感受類；過了回診 14 天以內的 | 正文、意圖解析、萃取 |
+| P1 怎麼寫 | 人在可以談的地點，或有等決定的 | 正文 |
+| P2、P3 指令的用法 | 同 P1，或清單上有任何一張 | 意圖解析、萃取 |
 
-文字照 `M8-prompt` 的 P0–P3（依試寫結果改過的版本）。都不成立時回傳 `null`，三種提示詞和沒載入時一字不差。
+P0、P1 用 `dev/work/M8-prompt.md` §2 的原文；P1 的價錢照離主角最近的 `clinics`。P2、P3 用下面的新版。
+
+**P2 意圖解析**（未驗）
+
+```
+accept_treatment（療程）：玩家這一輪說主角要做某個療程時用，treatment 寫清單上的 id；清單上沒有時寫療程的短名稱（例：「鼻型微調」，不寫付款方式與說明）。話裡有猶豫（「好像可以」「應該可以吧」）時標 "ask": true。只是打聽、說聽起來不錯，不用。
+decline_treatment：玩家明確說不做清單上的某一項（「不用了」「不做了」）時用。說再想想、考慮一下、改天再說，不是不做：accept_treatment 與 decline_treatment 都不送，那一項會留著。
+```
+
+**P3 萃取**（倒數第三行「洗臉、補水」那句未驗；其餘跑過 3 次）
+
+```
+療程（醫美、整形、調理身體這類會改變身體的服務）用 record_treatment 記：對方這一輪向主角提出的方案（說了做什麼、多少錢），和主角這一輪接受、開始做的療程。
+- 只記主角自己的。同行的人在聽、在挑、在做的療程不記，主角幫忙挑也一樣；同行的人掃碼、刷卡付的錢不是主角花的，不送 spend。
+- 一種做法一筆：對方講了三種做法、三個價錢，就記三筆；不合成一筆，也不只挑一種。主角只是來打聽，對方報了做法與價錢，一樣要記（proposed）。
+- 清單上已經有的，寫它的 id，只寫這一輪有改變的欄位；名稱不改。
+- name：短名稱。effect：完成之後的樣子或感覺，一句話（寫最後的樣子，不寫「大兩號」這種和現在比的）。parts：會改變哪些部位的 id（見下面，感受類的省略）。price：談好的總價，一個數字（報的是範圍時寫較低的）。days：要過幾天才會慢慢變成那樣，只寫數字；做完當天就有樣子、之後只是消腫或拆線的省略。upkeep：之後怎麼維持效果，一句話（多久回來補一次；術後的忌口與注意事項不寫在這裡；沒有就省略）。next：約了幾天後回診，只寫數字（一個月後寫 30；沒約就省略）。
+- status：正文寫主角接受了，而且玩家這一輪自己說了要做，寫 "accepted"，並把玩家的那句話照抄在 said。對方提了方案、主角還在想，或正文自己替主角答應的，寫 "proposed"。做到一半停掉的寫 "stopped"。
+- 主角這一輪說不要的不記。洗臉、補水這類過幾天就沒了的護理不記。
+- 錢：這一輪主角為療程付掉的寫在 paid（元），遊戲會從帳戶扣；同一筆不要再送 spend，也不要標成重大決定。還沒付清的，用 owe 記成欠款。金額照正文換成數字：「兩千九百八」是 2980，「一萬二」是 12000，「一萬六千二」是 16200。
+部位 id：height 身高、build 體型、skin 膚色膚質、marks 特徵、hair 頭髮、expression 五官（眉眼、鼻子、臉型）、lips 口唇、chest 胸部、waist 腰肢、hips 臀部、genitals 性器、anus 後庭、hands 手部、feet 足部。
+```
+
+## 畫面
 
 - 分頁 `condition`（角色狀態）一個面板「療程」：等決定的一張一節，按鈕「同意」「不做」；已接受的寫效果、進度、保養、下次回診，編輯時有「改」「刪」。沒有療程時不顯示。
 - 查詢 `treatment.items` → 複本。
+
+## 驗收條件（每一條一個測試）
+
+| # | 做什麼 | 要看到 |
+|---|---|---|
+| 1 | 意圖解析送 `accept_treatment` 帶 `ask`，有卡、沒有卡各一次 | 只有一張確認卡；療程沒有變成已接受、錢沒少。按確認後才成立 |
+| 2 | 1 的那一輪，萃取又寫 `accepted`、`said` 一字不差 | 仍然是等決定 |
+| 3 | 意圖解析送 `decline_treatment` 帶 `ask` | 卡還在、判定摘要沒有任何一句；不帶 `ask` 時才拿掉 |
+| 4 | 萃取寫 `accepted`：沒有 `said`、`said` 不在輸入裡、這一輪沒有輸入 | 都是等決定 |
+| 5 | 萃取寫 `accepted`、`said` 對得上、沒有等回答的 | 已接受 |
+| 6 | 清單有「鼻型微調」，萃取不寫 `id`、寫「鼻型微調（山根）」 | 還是一張 |
+| 7 | `parts: ["nose","expression"]`、`next: "一個月後回診"`、`days: "30 天"` | 部位只有五官、沒有回診、天數 30；整筆照記 |
+| 8 | `paid: 18000` 又送 `spend 18000`，兩種順序 | 帳上只少 18,000 |
+| 9 | 總價 18,000、`paid` 2,000、`owe` 17,776，兩種順序 | 欠款 16,000 |
+| 10 | 之後一輪 `paid: 16000`；另一次是玩家自己說還錢（`repay` 已經執行），萃取又寫 `paid: 16000` | 兩次都只少 16,000，那筆欠款清掉 |
+| 11 | 錢不夠、不在可以談的地點、沒有卡 | 接受照樣成立 |
+| 12 | 沒有療程、不在可以談的地點 | 三種提示詞和沒載入時一字不差 |
