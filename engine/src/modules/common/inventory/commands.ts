@@ -65,7 +65,7 @@ const createItem: CommandHandler = {
   type: 'create_item',
   tier: 3,
   label: '新物品',
-  description: '正文裡主角拿到、買到或身邊出現的新東西（門禁卡、證件、合約這類東西不要用）。買來當場吃掉、喝掉的東西：先 create_item，再 use_item',
+  description: '正文裡主角拿到、買到或身邊出現的新東西（門禁卡、證件、合約這類東西不要用；判定摘要已經寫「新物品」的不要再送）。買來當場吃掉、喝掉的東西：先 create_item，再 use_item',
   params: {
     name: '物品名稱（例：客人留下的打火機）。名稱有對應的「目錄裡的消耗品」時照目錄名稱寫（例：便利店飯糰，不要寫成肉鬆飯糰）',
     kind: '衣物／消耗品／其他',

@@ -2,7 +2,7 @@
 // M6-WB-04：dev/bugs/2026-12-22-M6-WB-04.md（議價有效時，清單寫折後價與原價，不另寫「打 85 折」）
 // M6-WB-05：dev/bugs/2026-12-22-M6-WB-05.md（萃取看得到未讀清單與「正文再提到是同一則」；程式不擋重記）
 // M6-WB-06：dev/bugs/2026-12-22-M6-WB-06.md（buy 已經結算的那一輪，萃取的提示點名不要再送 create_item、spend；程式不擋重記）
-// M6-WB-08：dev/bugs/2026-12-22-M6-WB-08.md（意圖解析在 buy 之外又送 create_item、spend；還沒修，標 test.fail）
+// M6-WB-08：dev/bugs/2026-12-22-M6-WB-08.md（意圖解析在 buy 之外又送 create_item、spend；已改提示詞）
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -112,18 +112,15 @@ test.describe('M6-WB-06 買東西之後萃取重記物品與花費', () => {
 })
 
 test.describe('M6-WB-08 打字購買：意圖解析在 buy 之外又送 create_item、spend', () => {
-  // 還沒修：預期失敗。只改提示詞時假 AI 照樣會重複，要改成看意圖解析的 prompt（和 M6-WB-06 一樣）
-  test('精品店「這個名牌手提包我要了，刷卡結帳」：手提包只有一個、只扣一次 ¥8,800', async ({ page }) => {
-    test.fail(!process.env.LIC_WB_SHOW_FAIL, 'M6-WB-08 未修')
-    const bag = '"name":"名牌手提包","kind":"其他","quantity":1,"price":8800,"from":"雅序精品店","to":"隨身"'
+  // 只改提示詞（同 M6-WB-06）：假 AI 照送引擎還是照收，所以斷言看意圖解析的 prompt；真 AI 由 phone-ai-rerun「重跑 3」驗
+  test('精品店「這個名牌手提包我要了，刷卡結帳」：意圖解析的提示寫明 buy 已經包含付錢與拿到東西', async ({ page }) => {
     await startAt(page, 'fsic_1f_boutique', '14', {
-      intent: [`{"commands":[{"type":"create_item","params":{${bag}}},{"type":"buy","params":{"item":"名牌手提包","quantity":1}},{"type":"spend","params":{"amount":8800,"what":"名牌手提包","account":"bank","category":"購物","to":"雅序精品店"}}]}`],
+      intent: ['{"commands":[{"type":"buy","params":{"item":"名牌手提包","quantity":1}}]}'],
     })
     await send(page, '這個名牌手提包我要了，刷卡結帳')
     const lines = await page.locator('article.entry').last().getByTestId('change-line').allInnerTexts()
-    await shot(page, `wb-m6rr-08-double-${test.info().project.name}`)
-    console.log(lines.map((l) => l.replace(/\s+/g, ' ')).join('｜'))
-    expect.soft(lines.filter((l) => l.includes('新物品：名牌手提包'))).toHaveLength(1)
-    expect.soft(lines.filter((l) => l.includes('花了 ¥8,800'))).toHaveLength(1)
+    expect(lines.filter((l) => l.includes('新物品：名牌手提包'))).toHaveLength(1)
+    expect(lines.filter((l) => l.includes('花了 ¥8,800'))).toHaveLength(1)
+    expect((await usersOf(page, 'intent')).at(-1) ?? '').toContain('buy 已經包含付錢（刷卡、微信都算）與拿到東西：同一筆不要再送 create_item、spend。')
   })
 })

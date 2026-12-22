@@ -125,11 +125,14 @@ const NARRATION_NOTE = '價格照「這裡的店」；折扣只照判定摘要�
 /** 只在清單上有折後價時接在 NARRATION_NOTE 後面 */
 const DISCOUNTED_NOTE = '價格已含議價折扣，不要再打折。'
 
+/** 打字購買時意圖解析在 buy 之外又送 create_item、spend，物品變兩份、錢扣兩次（M6-WB-08） */
+const BUY_COVERS = 'buy 已經包含付錢（刷卡、微信都算）與拿到東西：同一筆不要再送 create_item、spend。'
+
 const intentNote = (ctx: ModuleContext) => {
   const online = onlineShops(ctx)
   const net = online.length ? `網購才寫 shop（網路商店：${online.map((s) => `${s.name}〔${s.id}〕`).join('、')}）` : ''
   const note = hereShops(ctx).length ? `實體店不寫 shop（就是所在的店，shop 不是地點 id）${net ? `；${net}` : ''}` : net
-  return `玩家說要買這裡賣的東西 → buy（item 照「這裡的店」的名稱、quantity 照玩家說的）${note ? `；${note}` : ''}。玩家跟老闆殺價、說自己是熟客要便宜 → haggle（結果由遊戲判定）。`
+  return `玩家說要買這裡賣的東西 → buy（item 照「這裡的店」的名稱、quantity 照玩家說的）${note ? `；${note}` : ''}。${BUY_COVERS}玩家跟老闆殺價、說自己是熟客要便宜 → haggle（結果由遊戲判定）。`
 }
 
 /**
@@ -147,7 +150,7 @@ function boughtText(ctx: ModuleContext): string | null {
   return [
     '這一輪的購買遊戲已經記好，下面這幾筆不要再送 create_item、spend：',
     ...lines,
-    `${used}正文裡另外又花的別的錢、拿到的別的東西照常記。`,
+    `正文寫的付錢、包裝、遞過來、收下、提著，都是同一筆。${used}正文裡另外又花的別的錢、拿到的別的東西照常記。`,
   ].join('\n')
 }
 

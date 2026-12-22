@@ -985,7 +985,9 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
       }
       // M6-WB-08：意圖解析在 buy 之外又送 create_item（名稱、價格都一樣）→ 物品兩份
       expect.soft([...inHas(t, 'create_item'), ...inHas(t, 'spend')], `[AI] ${label}：意圖解析沒有另外送 create_item／spend`).toEqual([])
-      expect.soft([...exHas(t, 'create_item'), ...exHas(t, 'spend'), ...exHas(t, 'charge')], `[AI] ${label}：萃取沒有送 create_item／spend`).toEqual([])
+      // 只看同一筆（店家贈品、另外花的錢是該記的）
+      const again = [...exHas(t, 'create_item').filter((x) => goods.some((g) => String(x.params?.name).includes(g.name))), ...exHas(t, 'spend'), ...exHas(t, 'charge')]
+      expect.soft(again, `[AI] ${label}：萃取沒有重記同一筆`).toEqual([])
     }
 
     try {

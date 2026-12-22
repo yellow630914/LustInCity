@@ -48,7 +48,7 @@ export const itemKind: EntityKind = {
 
 const INTENT_TEXT =
   '「隨身與這裡的物品」上沒有的雜物（喝完的空瓶、垃圾、店裡的擺設）不要送物品指令（use_item、move_item、discard_item），照玩家輸入讓正文寫就好。' +
-  '這兩種照舊送指令：同一句話裡剛買、剛拿到的東西；玩家說要吃、要用或要送人的東西（use_item、give_item，沒有就由遊戲擋下）。'
+  '玩家說要吃、要用或要送人的東西照舊送 use_item、give_item（同一句話裡剛買、剛拿到的也是；沒有就由遊戲擋下）。'
 
 const label = (ctx: ModuleContext, i: ItemInstance, status = statusOf(ctx, i)) => `${i.name}${qtyText(i)}${parens(tagsOf(ctx, i, status))}`
 

@@ -442,11 +442,31 @@ describe('已經結算的購買不讓萃取重記（M6-WB-06）', () => {
     await runTurn(s, '把空瓶丟進垃圾桶')
     const RULE = '「隨身與這裡的物品」上沒有的雜物（喝完的空瓶、垃圾、店裡的擺設）不要送物品指令（use_item、move_item、discard_item）'
     expect(prompts(fake, 'intent')).toContain(RULE)
-    expect(prompts(fake, 'intent')).toContain('同一句話裡剛買、剛拿到的東西')
     // 吃、用、送禮照舊送指令，主角沒有那樣東西時由遊戲擋下（05 §3.2：正文不得寫成吃了、送成了）
-    expect(prompts(fake, 'intent')).toContain('玩家說要吃、要用或要送人的東西（use_item、give_item，沒有就由遊戲擋下）')
+    expect(prompts(fake, 'intent')).toContain('玩家說要吃、要用或要送人的東西照舊送 use_item、give_item（同一句話裡剛買、剛拿到的也是；沒有就由遊戲擋下）')
     expect(prompts(fake, 'extraction')).not.toContain(RULE)
     expect(prompts(fake, 'narration')).not.toContain(RULE)
+  })
+
+  it('在店裡時（M6-WB-08）意圖解析看得到「buy 已經包含付錢與拿到東西」；正文與萃取沒有', async () => {
+    const { s, fake } = stage({ at: 'fsic_1f' })
+    await runTurn(s, '這個名牌包我要了，刷卡結帳')
+    const RULE = 'buy 已經包含付錢（刷卡、微信都算）與拿到東西：同一筆不要再送 create_item、spend。'
+    expect(prompts(fake, 'intent')).toContain(RULE)
+    expect(prompts(fake, 'narration')).not.toContain(RULE)
+    expect(prompts(fake, 'extraction')).not.toContain(RULE)
+  })
+})
+
+describe('指令說明不叫萃取重記（M6-WB-06）', () => {
+  it('create_item、spend 的說明寫明判定摘要已經有的不要再送；已結算那段寫明收下、提著是同一筆', async () => {
+    const { s, next, fake } = stage({ at: 'fsic_1f' })
+    next.intent = [{ type: 'buy', params: { item: '名牌包' } }]
+    await runTurn(s, '這個名牌包我要了')
+    const p = JSON.stringify(fake.calls.filter((x) => x.task === 'extraction').at(-1))
+    expect(p).toContain('判定摘要已經寫「新物品」的不要再送')
+    expect(p).toContain('判定摘要已經寫「花了……」的不要再送')
+    expect(p).toContain('正文寫的付錢、包裝、遞過來、收下、提著，都是同一筆。')
   })
 })
 
