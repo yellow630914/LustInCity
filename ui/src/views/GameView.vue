@@ -7,6 +7,7 @@ import { useSubmit } from '@/composables/useSubmit'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
 import StoryEntry from '@/components/game/StoryEntry.vue'
+import ReextractButton from '@/components/game/ReextractButton.vue'
 import ConfirmCards from '@/components/game/ConfirmCards.vue'
 import ActionBar from '@/components/game/ActionBar.vue'
 import StagedCommands from '@/components/game/StagedCommands.vue'
@@ -110,7 +111,7 @@ if (!game.session) ui.screen = 'home'
         </div>
         <StoryEntry v-for="e in shownEntries" :key="e.entry.versionId" v-bind="e" />
 
-        <article v-if="game.pending" class="entry pending">
+        <article v-if="game.pending && !game.pending.reextract" class="entry pending">
           <p v-if="game.pending.input" class="input"><GameIcon name="right" :size="14" />{{ game.pending.input }}</p>
           <details v-if="game.pending.thinking" class="thinking small"><summary>思考過程</summary><pre>{{ game.pending.thinking }}</pre></details>
           <div class="body">
@@ -119,11 +120,20 @@ if (!game.session) ui.screen = 'home'
           <p class="stage small"><span class="spinner" />{{ STAGE_TEXT[game.pending.stage] }}</p>
         </article>
 
+        <!-- 再記一次：正文留在原地，這裡只顯示做到哪裡 -->
+        <p v-if="game.pending?.reextract" class="stage small" data-testid="reextract-stage">
+          <span class="spinner" />{{ STAGE_TEXT[game.pending.stage] }}
+          <button class="small danger" @click="game.stop()">停止</button>
+        </p>
+        <p v-else-if="game.reextraction.missed" class="missed small" data-testid="reextract-missed">
+          <span>⚠ 這一輪沒有記到</span>
+          <ReextractButton @press="game.reextract()" />
+        </p>
         <p v-if="game.rewound.length && !game.pending" class="rewound small muted" data-testid="rewound">
           已回到第 {{ game.rewound.at(-1)!.turn }} 輪之前（共倒回 {{ game.rewound.length }} 次）。倒回前的狀態留在另一個分支：
           <button class="small ghost" data-testid="unrewind" :disabled="game.busy" @click="game.unrewind()">切回倒回前</button>
         </p>
-        <div v-if="game.error" class="error small">{{ game.error }}</div>
+        <div v-if="game.error" class="error small" data-testid="turn-error">{{ game.error }}</div>
         <ul v-if="game.warnings.length && !game.pending" class="warnings small">
           <li v-for="(w, i) in game.warnings" :key="i">⚠ {{ w }}</li>
         </ul>
@@ -194,7 +204,8 @@ if (!game.session) ui.screen = 'home'
 .spinner { width: 12px; height: 12px; border: 2px solid var(--accent); border-right-color: transparent; border-radius: 50%; animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .thinking pre { white-space: pre-wrap; color: var(--muted); max-height: 200px; overflow: auto; font-family: inherit; }
-.error { margin: 12px 0; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--radius); color: var(--danger); background: #ff6b6b14; }
+.error { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; margin: 12px 0; padding: 8px 12px; border: 1px solid var(--danger); border-radius: var(--radius); color: var(--danger); background: #ff6b6b14; }
+.missed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--warn); margin: 10px 0 0; }
 .rewound { margin: 10px 0; padding: 6px 10px; border: 1px dashed var(--border); border-radius: var(--radius); }
 .warnings { color: var(--warn); padding-left: 1.2em; margin: 8px 0 16px; }
 

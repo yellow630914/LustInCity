@@ -15,6 +15,8 @@ export interface E2eScript {
   fixtures?: boolean | 'all' | 'feed'
   /** 旁人的聲音每一行之間隔幾毫秒（看邊寫邊出的樣子） */
   crowdDelay?: number
+  /** 列在裡面的任務先卡著不回（測進行中、停止用）；拿掉之後照常回 */
+  hold?: string[]
   /** 劇本模式下每次呼叫 AI 的紀錄（介面寫入，測試讀） */
   calls?: { task: string; user: string }[]
 }
@@ -50,6 +52,10 @@ export function e2eRouter(contextBudget: number): AiRouter {
   const slow: Provider = {
     id: provider.id,
     async chat(req) {
+      while (window.__LIC_E2E__?.hold?.includes(req.task)) {
+        if (req.signal?.aborted) throw new DOMException('已停止', 'AbortError')
+        await new Promise((r) => setTimeout(r, 50))
+      }
       const wait = window.__LIC_E2E__?.crowdDelay
       if (req.task !== 'crowd' || !wait || !req.onText) return provider.chat(req)
       const res = await provider.chat({ ...req, onText: undefined })

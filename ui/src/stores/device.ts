@@ -28,6 +28,10 @@ export const useDevice = defineStore('device', () => {
   const popups: (() => void)[] = []
   /** 各對話打到一半的字（收起再打開還在） */
   const drafts = ref<Record<string, string>>({})
+  /** 哪一個對話送出的那一輪失敗了（錯誤的原文） */
+  const failed = ref<{ chat: string; text: string } | null>(null)
+  /** 從一個 App 跳到另一個：返回時回到原來那一頁。landed＝跳到哪裡 */
+  const trail: { appId: string; at: AppAt; layers: Layer[]; landed: { appId: string; at: string } }[] = []
   /** 從裝置送出、還在跑的那一輪 */
   const sending = ref<{ chat: string; text: string; turn: number } | null>(null)
 
@@ -97,6 +101,7 @@ export const useDevice = defineStore('device', () => {
     at.value = {}
     layers.value = []
     shade.value = false
+    trail.length = 0
   }
   /** 打開桌面上的 App；to：打開之後的位置 */
   function openApp(id: string, to?: AppAt, device?: string) {
@@ -104,10 +109,13 @@ export const useDevice = defineStore('device', () => {
     const a = current.value?.apps.find((x) => x.id === id)
     if (!a) return
     if (a.off) return ui.notify(a.off)
+    const from = isOpen.value && appId.value !== null && appId.value !== a.id ? { appId: appId.value, at: { ...at.value }, layers: [...layers.value] } : null
+    if (appId.value === null) trail.length = 0
     appId.value = a.id
     at.value = { ...('panel' in a.open && a.open.key !== undefined ? { key: a.open.key } : {}), ...to }
     layers.value = []
     shade.value = false
+    if (from) trail.push({ ...from, landed: { appId: a.id, at: JSON.stringify({ ...keyOf(), ...view.value?.at }) } })
     open()
   }
   /** 某個面板、分頁、群組在裝置裡就打開它，回傳 true；不在裝置裡回 false */
@@ -145,6 +153,15 @@ export const useDevice = defineStore('device', () => {
     if (shade.value) return void (shade.value = false)
     if (layers.value.length) return void layers.value.pop()
     if (appId.value !== null) {
+      // 剛跳過來的那一頁（或這個 App 裡已經沒有上一層）：回到跳過來之前那一頁
+      const jump = trail.at(-1)
+      if (jump && jump.landed.appId === appId.value && (!view.value?.back || JSON.stringify({ ...keyOf(), ...view.value.at }) === jump.landed.at)) {
+        trail.pop()
+        appId.value = jump.appId
+        at.value = jump.at
+        layers.value = jump.layers
+        return
+      }
       if (view.value?.back) return void (at.value = { ...keyOf(), ...view.value.back })
       return home()
     }
@@ -189,6 +206,7 @@ export const useDevice = defineStore('device', () => {
     home()
     drafts.value = {}
     sending.value = null
+    failed.value = null
   })
 
   // ---- 通知橫幅：介面記住看過的 id，一輪結束後新出現的才跳 ----
@@ -219,7 +237,7 @@ export const useDevice = defineStore('device', () => {
   }
 
   return {
-    isOpen, tabId, appId, at, layers, shade, drafts, sending, banners, devices, current, app, view, page,
+    isOpen, tabId, appId, at, layers, shade, drafts, sending, failed, banners, devices, current, app, view, page,
     contact, open, close, home, openApp, openPanel, openContact, openSection, addPopup, back, openNotice,
   }
 })

@@ -40,9 +40,13 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 - 區塊在 `components/device/blocks/`：卡片（雙欄、清單、一屏一則、房間、格子）、貼文與留言、個人頁、尺度條、數字、表單、對話。版面只看 `layout`，沒有任何一個是某個平台專用的。照片與影片是 `PicView`：插畫底圖（`sceneArt.ts`）加一句描述，有照片 id 且設定了生圖時可以「出圖」。
 - 旁人的聲音（`stores/crowd.ts`）：`runCrowd` 收到一則畫一則；下一頁滑到這一頁六成時要；沒寫出來照原樣顯示理由加「再試一次」；切頁、收起、開始一輪時中止，收到的留著。清單只在介面記憶體（每份最多 200 則），換局、讀檔清掉；存檔裡的以引擎給的為準（照 id 對）。
 - `src/e2e/feedDemo.ts`：把每種區塊擺出來的假資料 App，只有 `window.__LIC_E2E__.fixtures === 'feed'` 時載入（`tests/e2e/feed.spec.ts`）。
-- 返回一次退一層（`stores/device.ts` 的 `back`）：彈出的東西 → 人物頁或點進去的節 → App 的上一層 → 桌面 → 收起。畫面上的兩個返回、Esc、瀏覽器返回都走同一個函式；返回不送指令，打到一半的字留著。裝置裡新加的彈出框用 `composables/usePopup` 登記。
+- 返回一次退一層（`stores/device.ts` 的 `back`）：彈出的東西 → 人物頁或點進去的節 → App 的上一層 → 桌面 → 收起。畫面上的兩個返回、Esc、瀏覽器返回都走同一個函式；返回不送指令，打到一半的字留著。從一個 App 跳到另一個（例：聯絡人頁的「傳訊息」）後，在跳到的那一頁返回會回到原來那一頁。裝置裡新加的彈出框用 `composables/usePopup` 登記。
 - 對話頁送出用 `game.runNow` 立刻跑一輪；其他按鈕照舊排進下一輪，底部顯示已排幾件。
 - e2e 找面板一律用 `tests/e2e/fixtures.ts` 的 `openPanel(page, 面板 id)`／`closePanel`，不管它在側欄、工具列還是裝置裡。
+
+## 再記一次（ADR 0060）
+
+最新一輪的動作列、手機對話的那一列，以及沒記到時正文底下，都有「再記一次」（`ReextractButton`）；能不能按、有沒有沒記到照 `reextractState`。進行中正文留在原地、只顯示階段與停止；不重畫插圖。
 
 ## 直接改資料（ADR 0046）
 

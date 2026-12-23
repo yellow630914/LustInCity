@@ -20,7 +20,7 @@ defineProps<{ block: Extract<AppBlock, { kind: 'gauge' }> }>()
 </template>
 
 <style scoped>
-.labs { position: relative; height: 1.3em; }
+.labs { position: relative; height: 1.3em; margin-bottom: 8px; }
 .lab { position: absolute; transform: translateX(-50%); white-space: nowrap; }
 .lab.warn { color: var(--warn); }
 .lab.danger { color: var(--danger); }

@@ -5,6 +5,7 @@ import { moduleCtx } from '@engine/pipeline/session'
 import Avatar from '@/components/game/Avatar.vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import CrowdFail from './CrowdFail.vue'
+import ReextractButton from '@/components/game/ReextractButton.vue'
 import PicView from '../PicView.vue'
 import { useSubmit } from '@/composables/useSubmit'
 import { useCrowd } from '@/stores/crowd'
@@ -44,7 +45,7 @@ const names = computed(() => {
 /** 正在和這個人的場景裡 */
 const inScene = computed(() => !!game.scene?.remote && game.scene.participants.some((p) => p.id === props.with))
 /** 進行中的這一輪是這個對話的 */
-const live = computed(() => (game.pending && (device.sending ? device.sending.chat === props.with : inScene.value) ? game.pending : null))
+const live = computed(() => (game.pending && !game.pending.reextract && (device.sending ? device.sending.chat === props.with : inScene.value) ? game.pending : null))
 const liveLines = computed(() => (live.value ? chatLines(live.value.text, names.value, true) : []))
 const liveMine = computed(() => (live.value ? (device.sending ? device.sending.text : live.value.replace ? '' : live.value.input) : ''))
 /** 開始跑之前的輪次：跑到一半的狀態可能已經有這一輪，過去的氣泡只到這裡 */
@@ -62,10 +63,15 @@ const past = computed(() => {
 const draft = computed({ get: () => device.drafts[props.with] ?? '', set: (v: string) => (device.drafts[props.with] = v) })
 const refused = ref('')
 
+/** 這個對話送出的那一輪失敗了：錯誤只顯示在這裡（別的地方失敗的不顯示） */
+const fail = (ok: boolean) => void (device.failed = ok ? null : { chat: props.with, text: game.error })
+const failure = computed(() => (device.failed?.chat === props.with && device.failed.text === game.error && !game.busy ? game.error : ''))
+
 async function run(button: AppButton, label: string, params: Record<string, unknown>, text: string) {
   device.sending = { chat: props.with, text, turn: game.view!.state.turn }
   const ok = await game.runNow(label, { type: button.command!, params })
   device.sending = null
+  fail(ok)
   return ok
 }
 
@@ -176,13 +182,15 @@ watch(
           <span class="small muted">{{ versions[curIdx]?.index }}/{{ versions.length }}</span>
           <button class="ghost small" aria-label="下一版" data-testid="chat-next" :disabled="game.busy || curIdx >= versions.length - 1" @click="jump(1)">›</button>
         </template>
-        <button class="ghost small" data-testid="chat-regenerate" :disabled="game.busy || !game.swipe.canRegenerate" :title="game.swipe.reason" @click="game.regenerate()"><GameIcon name="refresh" :size="13" />重生成</button>
+        <button class="ghost small" data-testid="chat-regenerate" :disabled="game.busy || !game.swipe.canRegenerate" :title="game.swipe.reason" @click="game.regenerate().then(fail)"><GameIcon name="refresh" :size="13" />重生成</button>
+        <ReextractButton @press="game.reextract().then(fail)" />
       </div>
       <p v-if="open && game.busy && !live" class="small muted center">等這一輪結束</p>
       <p v-if="open && !game.busy" class="center"><button class="small" :class="{ off: open.disabled }" @click="read">{{ open.label }}</button></p>
     </div>
     <p v-if="refused" class="small warn">{{ refused }}</p>
-    <p v-if="game.error && !game.busy" class="small error" data-testid="chat-error">{{ game.error }}</p>
+    <p v-if="failure" class="small error" data-testid="chat-error">{{ failure }}</p>
+    <p v-if="game.pending?.reextract" class="small muted center">重新記錄中…</p>
     <p v-if="note" class="small muted center">{{ note }}</p>
     <form v-if="send" class="cform" @submit.prevent="submit">
       <button v-if="attach" type="button" class="ghost" :class="{ off: attach.disabled }" :aria-label="attach.label" :title="attach.label" data-testid="chat-attach" @click="emit('press', attach)"><GameIcon name="image" :size="16" /></button>
@@ -206,6 +214,7 @@ watch(
 @keyframes blink { 50% { opacity: 0.4; } }
 .shot { width: 70%; margin: 6px 0 0 auto; border-radius: 12px; overflow: hidden; }
 .name { margin: 6px 0 -3px 4px; }
+.error { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .swipes { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .cform { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); flex: none; }
 .cform input { flex: 1; min-width: 0; border-radius: 999px; }

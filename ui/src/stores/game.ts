@@ -7,7 +7,7 @@ import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef, watch } from 'vue'
 import { createSession, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
 import { answerCommand, runInstant, turnChanges, undoChange } from '@engine/pipeline/changes'
-import { canRewind, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
+import { canRewind, reextractState, reextractTurn, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { availableActions, runAction } from '@engine/pipeline/actions'
 import { mapView, runTravel, travelLabel, type MapNodeView } from '@engine/pipeline/map'
 import { availablePanels, runStaged, STAGED_JOINER, type StagedCommand, runQuiet } from '@engine/pipeline/panels'
@@ -76,6 +76,8 @@ export interface Pending {
   thinking: string
   /** true 表示這一輪會取代最新一段正文（重生成、重新判定） */
   replace: boolean
+  /** true 表示再記一次：正文留在原地，只在那一輪底下顯示階段 */
+  reextract?: boolean
 }
 
 const newGameId = () => `g${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`
@@ -176,14 +178,14 @@ export const useGame = defineStore('game', () => {
   }
 
   /** 跑一輪（一般、重生成、重新判定共用）：建 pending、可中止、存 last / warnings、自動存檔、錯誤訊息 */
-  async function play(input: string, run: (s: Session, cb: TurnCallbacks) => Promise<TurnResult>, replace = false): Promise<boolean> {
+  async function play(input: string, run: (s: Session, cb: TurnCallbacks) => Promise<TurnResult>, replace = false, reextract = false): Promise<boolean> {
     const s = session.value
     if (!s || pending.value) return false
     error.value = ''
     rewound.value = []
     // 每一輪都用最新的提示詞組（設定畫面改了立刻生效）
     s.prompts = usePrompts().snapshot()
-    pending.value = { input, stage: replace ? 'narration' : 'intent', text: '', thinking: '', replace }
+    pending.value = { input, stage: reextract ? 'extraction' : replace ? 'narration' : 'intent', text: '', thinking: '', replace, reextract }
     controller = new AbortController()
     try {
       const r = await run(s, {
@@ -191,14 +193,27 @@ export const useGame = defineStore('game', () => {
         onStage: (stage) => { if (pending.value) pending.value.stage = stage },
         onText: (d) => { if (pending.value) pending.value.text += d },
       })
+      // 再記一次沒有送意圖解析與正文：檢視對話框那兩頁沿用上一次的
+      if (reextract) {
+        for (const k of ['intent', 'narration'] as const) {
+          if (r.prompts[k]?.user) continue
+          const before = last.value?.prompts[k]
+          if (before) r.prompts[k] = before
+          else delete r.prompts[k]
+        }
+      }
       last.value = r
       warnings.value = r.warnings
       touch()
       autoSave()
-      afterTurn(r)
+      // 再記一次的正文與版本沒變：不重畫插圖
+      afterTurn(r, !reextract)
       return true
     } catch (e) {
-      error.value = controller.signal.aborted ? '已停止，這一輪沒有寫入。' : `這一輪失敗，狀態已還原：${e instanceof Error ? e.message : String(e)}`
+      const why = e instanceof Error ? e.message : String(e)
+      error.value = reextract
+        ? controller.signal.aborted ? '已停止，原本的記錄還在' : `沒有重新記錄，原本的留著：${why}`
+        : controller.signal.aborted ? '已停止，這一輪沒有寫入。' : `這一輪失敗，狀態已還原：${why}`
       touch()
       return false
     } finally {
@@ -213,7 +228,8 @@ export const useGame = defineStore('game', () => {
       const list = [...staged.value]
       const shown = input.trim() || list.map((x) => x.label.trim()).filter(Boolean).join(STAGED_JOINER)
       const ok = await play(shown, (s, cb) => runStaged(s, input, list, cb))
-      if (ok) staged.value = []
+      // 只拿掉這次送出的：跑的時候新排進來的留著
+      if (ok) staged.value = staged.value.filter((x) => !list.includes(x))
       return ok
     }
     return play(input, (s, cb) => runTurn(s, input, { ...cb, ...(opts.commands ? { commands: opts.commands } : {}) }))
@@ -224,7 +240,7 @@ export const useGame = defineStore('game', () => {
     const list = [...staged.value, { label, command }]
     const shown = list.map((x) => x.label.trim()).filter(Boolean).join(STAGED_JOINER)
     const ok = await play(shown, (s, cb) => runStaged(s, '', list, cb))
-    if (ok) staged.value = []
+    if (ok) staged.value = staged.value.filter((x) => !list.includes(x))
     return ok
   }
 
@@ -335,6 +351,19 @@ export const useGame = defineStore('game', () => {
     clearStaged()
     return play(latestInput(), (s, cb) => rejudgeTurn(s, cb), true)
   }
+
+  /** 再記一次：正文不變，只重新記錄最新一輪發生的事 */
+  function reextract() {
+    clearStaged()
+    return play(latestInput(), (s, cb) => reextractTurn(s, cb), false, true)
+  }
+  /** 最新一輪能不能再記一次、有沒有沒記到 */
+  const reextraction = computed<{ can: boolean; reason?: string; missed: boolean }>(() => {
+    void tick.value
+    const s = session.value
+    if (pending.value) return { can: false, reason: '這一輪還在進行', missed: false }
+    return s ? reextractState(s) : { can: false, missed: false }
+  })
 
   /** 最新一輪能不能重生成、重新判定（不能時附原因） */
   const swipe = computed<{ canRegenerate: boolean; canRejudge: boolean; reason?: string }>(() => {
@@ -503,11 +532,11 @@ export const useGame = defineStore('game', () => {
   }
 
   /** 自動生成：新登場的角色畫形象圖、每一輪畫正文插圖（插圖設定的自動生成） */
-  function afterTurn(r: TurnResult) {
+  function afterTurn(r: TurnResult, scene = true) {
     const image = useImageSettings()
     const s = session.value
     if (!s) return
-    if (image.sceneAuto !== 'off' && image.ready(image.sceneService(false))) {
+    if (scene && image.sceneAuto !== 'off' && image.ready(image.sceneService(false))) {
       const entry = s.state.narrative.at(-1)
       if (entry) void drawScene(entry.versionId)
     }
@@ -697,6 +726,6 @@ export const useGame = defineStore('game', () => {
   return {
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, instant, regenerate, rejudge, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
+    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })

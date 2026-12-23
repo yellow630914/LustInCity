@@ -25,7 +25,7 @@ const openIt = () => { if (props.card.open && !props.card.locked) emit('open') }
     </header>
     <div v-if="card.pic" class="media" :class="{ locked: card.locked }">
       <PicView :pic="card.pic" :bare="variant === 'thumb' || variant === 'reel'" :ratio="variant === 'full' ? '16 / 11' : variant === 'thumb' ? '1 / 1' : variant === 'reel' ? 'auto' : '4 / 5'" />
-      <span v-if="card.live !== undefined" class="live"><i />直播中 {{ card.live }}</span>
+      <span v-if="card.live !== undefined" class="live" :class="{ low: card.pic.badge }"><i />直播中 {{ card.live }}</span>
       <div v-if="card.locked" class="lock">
         <GameIcon name="lock" :size="22" />
         <button class="small" :class="{ off: card.locked.disabled }" @click.stop="emit('press', card.locked)">{{ card.locked.label }}</button>
@@ -59,7 +59,8 @@ p { margin: 0; overflow-wrap: anywhere; }
 .locked :deep(.art), .locked :deep(img) { filter: blur(14px) brightness(0.6); }
 .locked :deep(.cap) { display: none; }
 .lock { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; }
-.live { position: absolute; left: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); background: #000a; padding: 0 7px; border-radius: 4px; }
+.live { position: absolute; left: 6px; top: 6px; display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); background: #000a; padding: 0 7px; border-radius: 4px; }
+.live.low { top: 30px; }
 .live.flat { position: static; }
 .live i { width: 6px; height: 6px; border-radius: 50%; background: var(--danger); }
 .meta { padding: 5px 8px 6px; display: grid; gap: 3px; }
@@ -76,6 +77,7 @@ p { margin: 0; overflow-wrap: anywhere; }
 .thumb { border-radius: 4px; }
 .thumb .meta { display: none; }
 .reel { position: relative; height: 100%; border: 0; border-radius: 0; scroll-snap-align: start; scroll-snap-stop: always; }
+.reel .live { top: 52px; }
 .reel .who { position: absolute; top: 0; left: 0; right: 0; z-index: 1; background: linear-gradient(#000a, transparent); }
 .reel .media { position: absolute; inset: 0; }
 .reel .media :deep(.pic) { height: 100%; }

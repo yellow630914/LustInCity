@@ -90,8 +90,12 @@ test('M5 工作：應徵、邀約、簽字、上班（安靜）、設定「上�
   expect((await scriptCalls(page)).filter((t) => t === 'narration').length).toBe(before)
   expect(await page.locator('article.entry').count()).toBe(entries + 1)
   await expect(page.locator('article.entry').last()).toContainText(/上了 \d+ 小時的班/)
-  await expect(page.locator('article.entry').last()).toContainText('收入')
+  // 助理每月發薪：當場記進薪水，銀行看得到已累積多少、哪一天發
+  await expect(page.locator('article.entry').last()).toContainText('記進薪水')
   await shot(page, `work-quiet-${proj}`)
+  const bank = await openPanel(page, 'economy.finance')
+  await expect(bank).toContainText('已累積 ¥')
+  await closePanel(page)
 
   // 設定「上班時寫正文」打開再按一次：有正文請求
   await page.getByRole('button', { name: '設定', exact: true }).click()

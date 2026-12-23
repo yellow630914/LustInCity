@@ -1,7 +1,7 @@
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
 
-/** 主輸入框的送出（裝置底部的「送出」用同一個）：AI 沒設定時提示並打開設定，成功後清空，失敗時把文字放回去 */
+/** 主輸入框的送出（裝置底部的「送出」用同一個）：AI 沒設定時提示並打開設定，成功後清空，失敗時把文字放回去（這中間另外打了字的不蓋掉） */
 export function useSubmit() {
   const game = useGame()
   const ui = useUi()
@@ -17,7 +17,7 @@ export function useSubmit() {
     if (game.busy || !ready()) return
     ui.draft = ''
     await run(text)
-    if (game.error) ui.draft = text
+    if (game.error && !ui.draft) ui.draft = text
   }
   return { ready, submit, send: () => submit((t) => game.send(t)) }
 }
