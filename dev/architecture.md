@@ -102,7 +102,7 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 | 14 | AI 導演（張力、事件密度、節奏） | 核心模組 | `core.director`（M10） | — |
 | 14 | 文風 | 核心框架 | 提示詞組（`prompts`） | — |
 | 14 | 結局軸線 | 世界觀 | `lustincity.endings`（待定 Q03） | — |
-| 15 | 開局（預設開局、自訂建角、引導期） | 核心框架 + 世界包資料 | `pipeline`、世界包的 `start` | — |
+| 15 | 開局（預設開局、自訂建角、勾選項目、引導期） | 核心框架 + 世界包資料 | `pipeline`、`world/start.ts`、世界包的 `start` | — |
 | 16 | 年齡約束、內容偏好 | 核心框架 | `core/validate.ts`、ui 設定 | — |
 | 17 | 親密場景（三種進行方式、主導天秤、興奮度、收尾） | 題材模組 | `intimacy` | 任何 |
 | 18 | 形象圖與插圖 | 核心框架（ui） | `ui/src/services/image` | — |
@@ -662,6 +662,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `hoursPass` | `hours`（M5-support） | `locId` | `{ why }`：主角在這裡不受營業時段限制（INV-68） | `organization`（員工，M5） | — |
 | `contractInsight` | `contract`（M5） | `party` | `{ why }`：主角見過這一方的隱藏條款（INV-63） | `organization`（後台職位，M5） | — |
 | `bodyChanges` | `core.people`（`BODY_CHANGES_POINT`、`bodyChanges`；M8-core） | — | `BodyChange` 或它的清單：`{ key, parts, text, step, line, turn }`，主角身上正在進行的改變（形狀見 §31） | `treatment`（M8） | 訓練、藥物 |
+| `upkeepJobs` | 管線（`pipeline/maintain.ts` 的 `UPKEEP_JOBS_POINT`；M8-start） | — | `UpkeepJob` 或它的清單：`{ key, label, input, spec, command, params?, once? }`，請便宜的 AI 在一輪最後開一份清單（形狀見 §32） | `courses`（M8，選修清單） | 客人、貼文、排行榜 |
 
 `personProfile` 已經在 `core.people` 收集（M3-core）；其他四個點由收集者的工單實作。M5 的五個點（`jobs`、`shiftRisks`、`shiftTerms`、`hoursPass`、`contractInsight`）由收集者的工單定義與實作（`dev/work/M5-overview.md` §2），形狀以收集者的工單與檔頭為準。`placeNote`、`placeFeatures` 在 `core.space` 收集（M4-core，§26）。收集者對形狀不對的值略過、不丟錯。
 
@@ -1101,10 +1102,56 @@ partsDue(state, bodyChanges(ctx))：只看上一輪以前的
 
 ### 送給 AI 的
 
-- 正文：`stateSections` 的主角那一段接 `partLines`（每輪送的、被提到的、正在變化的）；有描述時前面加一句 `PARTS_FIRST_NOTE`。意圖解析沒有部位。
+- 正文：`stateSections` 的主角那一段接 `partLines`（每輪送的、被提到的、正在變化的、有依據還沒改寫的）；還沒改寫的依據接在後面：「頭髮：及腰，黑。（剛改變：剪到耳下）」，改寫後消失，部位還空著時直接寫依據；有描述時前面加一句 `PARTS_FIRST_NOTE`。意圖解析沒有部位。
 - 萃取：一行 `partsStatusLine`（寫過的、空著的，不給內容）＋`NOTE_BODY_CHANGE_HINT`，在事件的說明裡。
 - 玩家改過外貌：「玩家更正過的資料」多一行 `LOOKS_LINE`，不列舊的那一句。
 
 ### 查詢 `core.turn.said(文字)`
 
 玩家這一輪的輸入裡有沒有這句話（去掉空白、標點、符號，全形與簡繁摺疊之後比）。給「正文寫了主角答應，要附上玩家的原話」這類指令核對用；只比文字，不判斷意思，擋不住猶豫。沒有輸入的一輪、空的話都是否。
+
+## 32. M8 的掛點：開局的勾選項目、模組請 AI 開一份清單、例行的行程（ADR 0049，M8-start）
+
+三個都不知道「學生」「課程」，換一套世界觀照樣用。
+
+### 開局的勾選項目（`world/start.ts`；INV-92）
+
+世界資料 `start.options: StartOption[]`，一個項目疊一份開局資料，也可以從世界資料的一份清單挑幾個（`picks`）。
+
+```typescript
+applyStart(world, [{ id: 'student', picks: ['e1', 'e3'] }, { id: 'dorm' }]): StartDef   // 純函式；都沒套用時就是 world.start
+pickList(world, option)                                                                  // 給介面列可以挑的
+```
+
+- 開新遊戲時把世界換成 `{ ...world, start: applyStart(world, 勾的) }`，**`newGameFromWorld` 與 `createSession` 都用這一份**（模組的初始值是建立 session 時從 `world.start` 讀的）。讀檔不需要。
+- 依 `options` 的順序疊；`needs` 沒勾（或被略過）的略過；`picks` 省略時用資料的 `default`，只收清單上的。
+- 描述、地點、人物是取代；`modules` 用 `mergeModuleData` 的規則，多一條「值是 `null` 就拿掉那個鍵」。
+- 世界包的檢查（`world/pack.ts`）：沒有 `id`、`label`、`id` 重複、`needs` 不是排在前面的項目 → 略過那一項；`picks` 欄位不全 → 拿掉 `picks`。都列在世界包的問題裡。
+
+### 貢獻點 `upkeepJobs`（`pipeline/maintain.ts`；INV-91）
+
+模組說「現在要一份清單」，核心在一輪最後用整理記憶的便宜模型去問，解析成 JSON 物件後交回模組自己的指令：
+
+| 欄位 | 寫什麼 |
+|---|---|
+| `key` | 模組自己的鍵。工作的名稱是 `mod:<模組>:<key>`，失敗的次數照它記；換一份清單就換一個 `key`（例：第幾學期） |
+| `label` | 警告裡給玩家看的名稱 |
+| `input` | 給 AI 看的 `{ title, text }[]`。只送這些：沒有正文、記憶、狀態 |
+| `spec` | 「要寫的」。一定要請它寫成一個 JSON 物件（最外層的鍵由這裡說明） |
+| `command`、`params` | 用 `{ ...params, result }` 送這個指令，來源 `system`；一定要是貢獻的模組自己登錄的，內容由它的 `validate` 檢查 |
+| `once` | 失敗就不再試（模組自己有預設）；沒寫照 2、4、8 輪退避 |
+
+- **貢獻就代表要送**：收到結果之後就不要再貢獻，不然每一輪都會請一次。
+- 排在內建的工作之後，一樣算進 `UPKEEP_PER_TURN`，排不進的下一輪再送。
+- 不是 JSON 物件、指令被拒絕、丟例外都算失敗：這個工作寫的全部退回，這一輪照樣完成。按停止不算失敗。成功＝指令寫了事件（事件的 `causedBy` 認得出是哪個工作）。
+- 指令寫的判定結果與鉤子沒有人接（正文已經寫完了）；要讓玩家看到就寫在事件的 `summary`。
+
+### 例行的行程（`add_calendar_entry` 的 `routine`；INV-91）
+
+模組用後續指令送 `{ title, start, minutes, location?, ref, routine: true }`：
+
+- 不提醒、沒有鉤子，所以不會讓安靜的一輪改寫正文；排入與模組自己取消都不進本輪變化、不寫判定結果。玩家或正文取消的照樣列出來，可以撤銷。
+- 狀態欄只列今天與明天的；給 AI 的行程、時間衝突、`calendar_entry_ended` 和一般的一樣。
+- 重複的判斷只看同一個模組、同一個 `ref`、同一個開始時間：AI 先記了名稱差不多的，不影響模組排入。
+- `start` 已經過了的照樣拒絕：一次跳到某一堂的中間時，那一堂要由模組自己算。
+- AI 或玩家送的 `routine`、`ref` 沒有作用。

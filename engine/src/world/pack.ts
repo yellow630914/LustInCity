@@ -19,6 +19,8 @@ import {
   type LoreCategory,
   type LoreEntry,
   type ModuleData,
+  type StartOption,
+  type StartPicks,
   type TabDef,
   type TabLayout,
   type World,
@@ -269,6 +271,57 @@ function sanitizeTabs(v: unknown, problems: PackProblem[]): TabLayout | undefine
   return out
 }
 
+/** 世界資料裡可以挑的清單（StartPicks）：每筆是有 id、name 的物件；不是清單時 undefined，格式不對的那一筆略過 */
+export function pickable(modules: ModuleData | undefined, p: StartPicks): ({ id: string; name: string } & Record<string, unknown>)[] | undefined {
+  const list = modules?.[p.module]?.[p.from]
+  if (!Array.isArray(list)) return undefined
+  return list.filter((x): x is { id: string; name: string } => isRecord(x) && typeof x.id === 'string' && !!x.id && typeof x.name === 'string').filter((x) => !p.where || (x as Record<string, unknown>)[p.where] === true)
+}
+
+/**
+ * 開局的勾選項目（ADR 0049 §6）：id、名稱必填，id 不重複，needs 要是排在前面的項目；不合格的略過並記問題。
+ * picks 的欄位不全時拿掉 picks；清單不在這個包裡（可能在別的包）或預設的 id 不在清單上時只記問題，開局時略過
+ */
+function sanitizeStartOptions(v: unknown, modules: ModuleData | undefined, problems: PackProblem[]): StartOption[] | undefined {
+  if (v === undefined || v === null) return undefined
+  if (!Array.isArray(v)) {
+    problems.push({ where: 'start.options', message: '開局的項目要是陣列，已略過' })
+    return undefined
+  }
+  const out: StartOption[] = []
+  v.forEach((o, i) => {
+    const where = `start.options[${i}]`
+    const id = isRecord(o) ? str(o.id).trim() : ''
+    const label = isRecord(o) ? str(o.label).trim() : ''
+    if (!isRecord(o) || !id || !label) return void problems.push({ where, message: '要有 id 與名稱，已略過' })
+    if (out.some((x) => x.id === id)) return void problems.push({ where, message: `id「${echo(id)}」重複，已略過` })
+    const needs = str(o.needs).trim()
+    if (needs && !out.some((x) => x.id === needs)) return void problems.push({ where, message: `前提「${echo(needs)}」不是排在前面的項目，已略過` })
+    const def: StartOption = { id, label }
+    if (str(o.hint).trim()) def.hint = str(o.hint).trim()
+    if (needs) def.needs = needs
+    if (typeof o.description === 'string') def.description = o.description
+    if (str(o.locationId).trim()) def.locationId = str(o.locationId).trim()
+    if (Array.isArray(o.npcIds)) def.npcIds = strArr(o.npcIds)
+    const data = sanitizeModuleData(o.modules, `${where}.modules`, problems)
+    if (data) def.modules = data
+    if (o.picks !== undefined && o.picks !== null) {
+      const p = isRecord(o.picks) ? o.picks : {}
+      const [module, from, to, title] = [p.module, p.from, p.to, p.title].map((x) => str(x).trim()) as [string, string, string, string]
+      if (!module || !from || !to || !title) problems.push({ where: `${where}.picks`, message: '要有 module、from、to、title，已略過' })
+      else {
+        const picks: StartPicks = { module, from, to, title, ...(str(p.where).trim() ? { where: str(p.where).trim() } : {}), ...(Array.isArray(p.default) ? { default: strArr(p.default) } : {}) }
+        const list = pickable(modules, picks)
+        if (!list) problems.push({ where: `${where}.picks`, message: `這個世界包裡沒有清單「${echo(`${module}.${from}`)}」（仍保留）` })
+        else for (const x of picks.default ?? []) if (!list.some((y) => y.id === x)) problems.push({ where: `${where}.picks`, message: `預設的「${echo(x)}」不在清單上，開局時略過` })
+        def.picks = picks
+      }
+    }
+    out.push(def)
+  })
+  return out.length ? out : undefined
+}
+
 /** 把任意 JSON 清成世界包。回傳清過的包與問題清單（給世界編輯器顯示）。 */
 export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: PackProblem[] } {
   const problems: PackProblem[] = []
@@ -335,6 +388,8 @@ export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: Pa
       }
       const startModules = sanitizeModuleData(r.start.modules, 'start.modules', problems)
       if (startModules) pack.start.modules = startModules
+      const options = sanitizeStartOptions(r.start.options, pack.modules, problems)
+      if (options) pack.start.options = options
     }
   }
   return { pack, problems }

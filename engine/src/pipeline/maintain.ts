@@ -1,17 +1,18 @@
 // 整理記憶（02 章 §2.3、§2.4、§6；ADR 0010、0023、0024、0026、0027）：一輪的最後（記帳之後），到期就請 AI（summarization）
 // 把回合紀要壓縮成章節摘要、整理已知事實（找出已經不成立與說同一件事的）、照依據改寫主角的身體部位（ADR 0048）、
-// 把筆記太多的人物整理得更精簡。各自一個請求、並行送出。
+// 把筆記太多的人物整理得更精簡；模組也可以請它開一份清單（貢獻點 upkeepJobs，ADR 0049 §5）。各自一個請求、並行送出。
 //
 // - 到不到期由引擎決定（章節：chapterDue；已知事實：factsTidyDue；主角的部位：partsDue；人物：mergeDue）；介面不判斷。
 // - 排程（ADR 0026）：
-//   - 一輪最多送 UPKEEP_PER_TURN 個請求，依序：章節 → 已知事實 → 主角的部位 → 人物（人物另外最多 MERGE_PER_TURN 個）；沒輪到的下一輪再送。
+//   - 一輪最多送 UPKEEP_PER_TURN 個請求，依序：章節 → 已知事實 → 主角的部位 → 人物（人物另外最多 MERGE_PER_TURN 個）→ 模組的；沒輪到的下一輪再送。
 //   - 已知事實、部位的依據與人物筆記只看上一輪以前的（已經不能撤銷的）：這一輪剛記下的可以撤銷，整理不會先把它併掉。
 //   - 失敗（不是 JSON、沒有內容、AI 丟出例外、寫入時丟出例外）只回警告、不丟例外：那一輪照樣完成（runTurn 不會還原）。
 //     失敗記成 upkeep_failed（不顯示），同一個工作連續失敗時隔 UPKEEP_BACKOFF 輪再試（2、4、8），不每輪重送；
 //     玩家按停止的不算失敗，下一輪再試。各個工作互不影響。
 //   - 寫入一個工作的結果要嘛全部成立、要嘛全部退回（kernel.atomic，S-1）。
 // - 成功時寫成事件（system 帳）：chapter_summarized、facts_tidied、protagonist_parts_updated、npc_facts_merged。AI 的輸出在 payload，重播不呼叫 AI（INV-36）。
-//   事件的順序固定：章節、已知事實、主角的部位，再依人物 id（和送出、回來的順序無關）。
+//   事件的順序固定：章節、已知事實、主角的部位，再依人物 id，最後是模組的（和送出、回來的順序無關）。
+//   模組的那一種只解析 JSON，交給那個模組自己的指令檢查與寫入（INV-91）。
 // - 多長、幾條寫在提示詞（CHAPTER_SPEC、FACT_TIDY_SPEC、PARTS_SPEC、NPC_MERGE_SPEC，和預設提示詞組 summarization 任務的規則）；解析只做結構檢查，
 //   文字只截到寬鬆的安全網（CHAPTER_TEXT_MAX、KEY_FACT_TEXT_MAX、FACT_TEXT_MAX、NPC_FACT_TEXT_MAX），不限條數（ADR 0019、0021、0023、0024）。
 //   什麼時候送（MERGE_AT、MERGE_PER_TURN、FACT_TIDY_AT、FACT_TIDY_TURNS、UPKEEP_PER_TURN、UPKEEP_BACKOFF）是引擎決定的時機，留在程式。
@@ -19,7 +20,7 @@
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
 import { parseJsonLoose } from '../ai/json'
 import { BODY_PARTS, bodyPartId, PART_TEXT_MAX, type BodyNote, type BodyPartId, type GameState, type NpcFact } from '../core/state'
-import type { ChapterSummary, GameEvent, TurnRecord } from '../core/types'
+import type { ChapterSummary, Command, GameEvent, TurnRecord } from '../core/types'
 import {
   activeFactRecords,
   activeFacts,
@@ -148,8 +149,8 @@ export const PARTS_SPEC = [
 ].join('\n')
 
 /**
- * 一輪最多送幾個整理記憶的請求（章節、已知事實、主角的部位、人物合計；ADR 0026）：一輪多幾次 AI 呼叫是成本與等待時間，
- * 依序章節 → 已知事實 → 主角的部位 → 人物，沒輪到的下一輪再送
+ * 一輪最多送幾個整理記憶的請求（章節、已知事實、主角的部位、人物、模組的合計；ADR 0026）：一輪多幾次 AI 呼叫是成本與等待時間，
+ * 依序章節 → 已知事實 → 主角的部位 → 人物 → 模組的，沒輪到的下一輪再送
  */
 export const UPKEEP_PER_TURN = 3
 /**
@@ -187,7 +188,13 @@ const JOB_DONE: Record<string, Done> = {
   facts: (e) => e.type === 'facts_tidied',
   parts: (e) => e.type === 'protagonist_parts_updated',
 }
-const doneOf = (job: string): Done => JOB_DONE[job] ?? ((e) => e.type === 'npc_facts_merged' && `npc:${String(e.payload.npcId)}` === job)
+/** 模組的工作：成功＝它的指令寫了事件（事件記著造成它的指令 id，見 upkeepCommandId） */
+const doneOf = (job: string): Done =>
+  JOB_DONE[job] ??
+  (job.startsWith('mod:')
+    ? (e) => !!e.causedBy && e.causedBy.slice(0, e.causedBy.lastIndexOf('#')) === job
+    : (e) => e.type === 'npc_facts_merged' && `npc:${String(e.payload.npcId)}` === job)
+const upkeepCommandId = (job: string, seq: number) => `${job}#${seq}`
 
 /**
  * 這個工作最近一次還沒成功過的失敗（upkeep_failed）：往回只看退避的最長間隔（連續失敗的兩次一定在這個範圍裡）；
@@ -313,7 +320,46 @@ function partsReady(s: Session): PartsDue | null {
 
 /** 有東西要整理嗎（一輪的最後，管線用它決定要不要進「整理記憶」階段） */
 export function memoryDue(s: Session): boolean {
-  return chapterReady(s.state) !== null || factsReady(s.state) !== null || partsReady(s) !== null || mergeDue(s.state).length > 0
+  return chapterReady(s.state) !== null || factsReady(s.state) !== null || partsReady(s) !== null || mergeDue(s.state).length > 0 || upkeepJobs(s).length > 0
+}
+
+/** 貢獻點：模組請便宜的 AI 開一份清單（這裡收集；ADR 0049 §5）。值是 UpkeepJob 或它的清單 */
+export const UPKEEP_JOBS_POINT = 'upkeepJobs'
+
+/** 模組貢獻的一個工作。貢獻的時候就代表「現在要送」：做完、不用做了就不要再貢獻 */
+export interface UpkeepJob {
+  /** 模組自己的鍵；工作的名稱是 mod:<模組>:<key>，失敗的次數照它記 */
+  key: string
+  /** 給人看的名稱：警告寫「〈名稱〉失敗：…」 */
+  label: string
+  /** 給 AI 看的 */
+  input: { title: string; text: string }[]
+  /** 「要寫的」：一定要請 AI 寫成一個 JSON 物件 */
+  spec: string
+  /** 結果用這個指令交回去：{ ...params, result: 解析出來的物件 }，來源 system。要是貢獻的模組自己的；內容由它檢查，拒絕就算失敗 */
+  command: string
+  params?: Record<string, unknown>
+  /** 失敗就不再試（模組自己有預設）。沒寫的照 UPKEEP_BACKOFF */
+  once?: true
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const filled = (v: unknown): v is string => typeof v === 'string' && !!v.trim()
+
+/** 模組現在要送的工作（job 是完整的名稱）；形狀不對的、不是自己的指令、同名的第二個、失敗過不再試或在退避中的略過 */
+function upkeepJobs(s: Session): (UpkeepJob & { job: string })[] {
+  const out: (UpkeepJob & { job: string })[] = []
+  for (const { module, value } of moduleCtx(s).gather<unknown>(UPKEEP_JOBS_POINT))
+    for (const v of Array.isArray(value) ? (value as unknown[]) : [value]) {
+      if (!isObject(v) || ![v.key, v.label, v.spec, v.command].every(filled) || (v.params !== undefined && !isObject(v.params))) continue
+      if (!Array.isArray(v.input) || !v.input.every((x) => isObject(x) && filled(x.title) && typeof x.text === 'string')) continue
+      if (!s.kernel.modules.find((m) => m.id === module)?.commands?.some((c) => c.type === v.command)) continue
+      const job = `mod:${module}:${String(v.key)}`
+      if (out.some((x) => x.job === job) || upkeepBlocked(s.state, job)) continue
+      if (v.once === true && s.state.events.some((e) => e.type === 'upkeep_failed' && e.payload.job === job)) continue
+      out.push({ ...(v as unknown as UpkeepJob), job })
+    }
+  return out
 }
 
 // ---- prompt 與解析 ----
@@ -531,16 +577,21 @@ export function parseParts(raw: string, allowed: readonly BodyPartId[], basis: r
 
 /** 一個整理工作 */
 interface Job {
-  /** 退避用的鍵：chapter、facts、parts、npc:<人物 id> */
+  /** 退避用的鍵：chapter、facts、parts、npc:<人物 id>、mod:<模組>:<鍵> */
   job: string
-  /** 事件的順序：章節、已知事實、主角的部位，再依人物 id */
+  /** 事件的順序：章節、已知事實、主角的部位，再依人物 id，最後是模組的（照貢獻的順序） */
   key: string
   /** 給人看的名稱：警告寫「〈名稱〉失敗：…」 */
   label: string
   prompt: ComposedPrompt
-  /** 拿到回應之後解析並寫入（在 kernel.atomic 裡）；結構檢查沒過時回傳理由（什麼都不寫）。warnings：成功時的附帶警告 */
+  /** 失敗就不再試 */
+  once?: boolean
+  /** 拿到回應之後解析並寫入（在 kernel.atomic 裡）；不成立時回傳理由（已經寫的都退回）。warnings：成功時的附帶警告 */
   finish(text: string, warnings: string[]): string | null
 }
+
+/** finish 回傳了理由：讓 kernel.atomic 退回已經寫的 */
+class Refused extends Error {}
 
 /** upkeep_failed 的 detail（錯誤原文）存進事件時的長度安全網：事件跟著存檔走 */
 const DETAIL_MAX = 500
@@ -646,6 +697,27 @@ function mergeJob(s: Session, due: MergeDue): Job {
   }
 }
 
+/** 模組的一個工作：解析成 JSON 物件，用那個模組自己的指令交回去（不跑 tick、不補環境時間）。指令寫的事實與鉤子沒有人接，要給人看的寫在事件的 summary */
+function moduleJob(s: Session, due: UpkeepJob & { job: string }, order: number): Job {
+  const input: PromptSection[] = [...due.input.map((x, i) => ({ id: `mod${i}`, title: x.title, text: x.text })), { id: 'spec', title: '要寫的', text: due.spec }]
+  return {
+    job: due.job,
+    key: `3:${String(order).padStart(3, '0')}`,
+    label: due.label,
+    once: due.once === true,
+    prompt: buildPrompt(s, { task: 'summarization', scanText: '', withMemory: false, withRecent: false, withState: false, input }),
+    finish(text) {
+      const result = parseJsonLoose<unknown>(text)
+      if (!isObject(result)) return '輸出不是 JSON'
+      const cmd: Command = { id: upkeepCommandId(due.job, s.state.nextSeq), type: due.command, params: structuredClone({ ...due.params, result }), source: 'system', tier: s.kernel.command(due.command)!.tier }
+      const { events } = s.kernel.resolve(moduleCtx(s), [cmd])
+      // 這個指令自己被拒絕才算失敗（它引起的後續指令不算）
+      const no = events.find((e) => e.type === 'command_rejected' && e.payload.commandId === cmd.id)
+      return no ? String(no.payload.text) : null
+    },
+  }
+}
+
 /**
  * 一輪的最後（記帳之後）：到期、不在退避中的整理工作，最多 UPKEEP_PER_TURN 個，並行送出。失敗只回警告，不丟例外
  */
@@ -657,7 +729,7 @@ export async function maintainMemory(s: Session, signal?: AbortSignal): Promise<
    * 記下一個工作的失敗：警告，並記 upkeep_failed（退避）。玩家按停止的不算失敗。
    * reason 是給玩家看的簡短中文；error 是丟出的例外（有的話）：原文記在除錯紀錄與 upkeep_failed 的 detail（M2-WB-08）
    */
-  const fail = (job: string, label: string, reason: string, error?: unknown) => {
+  const fail = ({ job, label, once }: Pick<Job, 'job' | 'label' | 'once'>, reason: string, error?: unknown) => {
     const detail = error === undefined ? undefined : errorDetail(error)
     if (detail !== undefined) errors.push({ where: label, detail })
     if (signal?.aborted) return void warnings.push(`${label}失敗：已停止（下一輪再試）`)
@@ -665,17 +737,17 @@ export async function maintainMemory(s: Session, signal?: AbortSignal): Promise<
     s.kernel.withCause({ source: 'system' }, () =>
       emit(s, 'upkeep_failed', { job, reason, fails, ...(detail !== undefined ? { detail: clip(detail, DETAIL_MAX) } : {}) }),
     )
-    warnings.push(`${label}失敗：${reason}（${upkeepWait(fails)} 輪後再試）`)
+    warnings.push(`${label}失敗：${reason}（${once ? '不再試' : `${upkeepWait(fails)} 輪後再試`}）`)
   }
   /** 例外（AI 服務、組 prompt、寫入）造成的失敗：警告只寫簡短中文 */
-  const failWith = (job: string, label: string, e: unknown) => fail(job, label, errorBrief(e), e)
+  const failWith = (j: Pick<Job, 'job' | 'label' | 'once'>, e: unknown) => fail(j, errorBrief(e), e)
   /** 建立工作（組 prompt）時丟出例外也算這個工作失敗 */
-  const add = (job: string, label: string, make: () => Job) => {
+  const add = (job: string, label: string, make: () => Job, once = false) => {
     if (jobs.length >= UPKEEP_PER_TURN) return
     try {
       jobs.push(make())
     } catch (e) {
-      failWith(job, label, e)
+      failWith({ job, label, once }, e)
     }
   }
   const chapter = chapterReady(s.state)
@@ -685,26 +757,28 @@ export async function maintainMemory(s: Session, signal?: AbortSignal): Promise<
   const parts = partsReady(s)
   if (parts) add('parts', PARTS_LABEL, () => partsJob(s, parts))
   for (const due of mergeDue(s.state)) add(`npc:${due.npcId}`, `整理${personName(s, due.npcId)}的筆記`, () => mergeJob(s, due))
+  upkeepJobs(s).forEach((due, i) => add(due.job, due.label, () => moduleJob(s, due, i), due.once))
   if (!jobs.length) return { warnings, errors, prompts: [] }
   // AI 丟出例外（含中止）：接住變成警告，這一輪照樣完成
   const settled = await Promise.allSettled(jobs.map((j) => s.ai.chat('summarization', j.prompt, { signal })))
   const order = jobs.map((j, i) => ({ j, r: settled[i]! })).sort((a, b) => (a.j.key < b.j.key ? -1 : a.j.key > b.j.key ? 1 : 0))
   for (const { j, r } of order) {
     if (r.status === 'rejected') {
-      failWith(j.job, j.label, r.reason)
+      failWith(j, r.reason)
       continue
     }
-    // 寫入要嘛全部成立、要嘛全部退回（S-1）：reducer 或它引起的訂閱丟出例外時，這個工作寫的事件都退回，算失敗
+    // 寫入要嘛全部成立、要嘛全部退回（S-1）：不成立、或 reducer 與它引起的訂閱丟出例外時，這個工作寫的事件都退回，算失敗
     const extra: string[] = []
-    let reason: string | null
     try {
-      reason = s.kernel.atomic(s, () => j.finish(r.value.text, extra))
+      s.kernel.atomic(s, () => {
+        const reason = j.finish(r.value.text, extra)
+        if (reason !== null) throw new Refused(reason)
+      })
+      warnings.push(...extra)
     } catch (e) {
-      failWith(j.job, j.label, e)
-      continue
+      if (e instanceof Refused) fail(j, e.message)
+      else failWith(j, e)
     }
-    if (reason === null) warnings.push(...extra)
-    else fail(j.job, j.label, reason)
   }
   return { warnings, errors, prompts: jobs.map((j) => j.prompt) }
 }

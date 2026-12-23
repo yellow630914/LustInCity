@@ -103,6 +103,40 @@ export interface StartDef {
    * 模組的 initState 從 world.start?.modules?.[自己的 id] 讀，讀進來的值自己做結構檢查與夾值（不信任資料）
    */
   modules?: ModuleData
+  /** 開新遊戲時可以勾的項目（world/start.ts 的 applyStart；ADR 0049 §6）。都不勾＝上面的開局，一字不差 */
+  options?: StartOption[]
+}
+
+/** 開局的一個勾選項目：勾了就把自己的資料疊在開局上 */
+export interface StartOption {
+  id: string
+  label: string
+  hint?: string
+  /** 勾了哪一個才出現（那一個要排在前面） */
+  needs?: string
+  /** 取代預設的主角描述 */
+  description?: string
+  /** 取代 */
+  locationId?: string
+  /** 取代 */
+  npcIds?: string[]
+  /** 疊在 start.modules 上（規則同 mergeModuleData）；鍵的值是 null 就拿掉那個鍵 */
+  modules?: ModuleData
+  /** 勾了之後，再從世界資料的一份清單挑幾個 */
+  picks?: StartPicks
+}
+
+export interface StartPicks {
+  /** 清單在 world.modules[module][from]：每筆要有 id、name */
+  module: string
+  from: string
+  /** 只列這個鍵是 true 的 */
+  where?: string
+  /** 挑的 id 寫到 start.modules[module][to] */
+  to: string
+  title: string
+  /** 預先挑好的 id */
+  default?: string[]
 }
 
 /**

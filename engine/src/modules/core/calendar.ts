@@ -7,6 +7,8 @@
 //   項目結束後從清單移除（歷史在事件日誌）。
 // - 有沒有赴約由正文決定；缺席的後果（合約時數、帳單逾期）由排入項目的模組自己處理：模組用後續指令（ctx.dispatch）
 //   送 add_calendar_entry（項目記下 owner、ref），再訂閱 calendar_entry_ended 判定（ADR 0006、0012）。
+// - 例行的行程（routine；ADR 0049 §2）：只有模組能排，例：每週固定的課。不提醒、不產生鉤子（不然每一次都會讓安靜的一輪改寫正文），
+//   模組排入與取消都不進本輪變化、不寫判定結果；狀態欄只列今天與明天的。其他（給 AI 的行程、衝突、結束的事件）和一般的一樣。
 // - 敘事為核心（P9）：項目只留介面與規則用得到的欄位（標題、時間、地點、提醒）；和誰、為什麼寫在標題裡，交給 AI。
 
 import type { GameModule, GameTime, LocationDef, ModuleContext } from '../../kernel'
@@ -35,6 +37,8 @@ export interface CalendarEntry {
   owner?: string
   /** 模組自己的鍵（例：班表的 id），和 owner 一起出現在提醒與結束的事件裡 */
   ref?: string
+  /** 例行的行程：不提醒（一加入就算提醒過），安靜地加入與取消。只有模組排入的才會有 */
+  routine?: true
 }
 
 export interface CalendarState {
@@ -115,12 +119,14 @@ interface EntryParams {
   location?: string
   /** 模組用後續指令排入時的鍵（AI 送的指令不讀它） */
   ref?: string
+  /** 模組用後續指令排入的例行行程（AI 送的指令不讀它） */
+  routine?: true
 }
 
 /** day 參數 → 第幾天（第 N 天、數字、日期、今天／明天／後天、星期名稱）：共用 world/calendar 的 parseDayRef */
 const parseDay = (ctx: ModuleContext, v: unknown, minuteOfDay: number) => parseDayRef(ctx.world.calendar, v, ctx.state.time, minuteOfDay)
 
-/** by：送出指令的模組（後續指令才有）；只有模組排入的項目讀 ref */
+/** by：送出指令的模組（後續指令才有）；只有模組排入的項目讀 ref、routine */
 function normalize(ctx: ModuleContext, p: Record<string, unknown>, by?: string): { ok: true; params: EntryParams } | { ok: false; reason: string } {
   const raw = str(p.title)
   if (!raw) return { ok: false, reason: '缺少要做的事' }
@@ -155,12 +161,19 @@ function normalize(ctx: ModuleContext, p: Record<string, unknown>, by?: string):
       remind: clamp(num(p.remind, DEFAULT_REMIND_MINUTES), 0, GAME_TIME_MAX),
       ...(loc ? { location: loc } : {}),
       ...(by && str(p.ref) ? { ref: str(p.ref) } : {}),
+      ...(by && p.routine === true ? { routine: true as const } : {}),
     },
   }
 }
 
 /** 同一個開始時間、同一件事（名稱相同或互相包含）：02 章 §2.2 原則五，同一個約定不建立兩次 */
 const sameEntry = (e: CalendarEntry, p: EntryParams) => e.start === p.start && (e.title === p.title || e.title.includes(p.title) || p.title.includes(e.title))
+/**
+ * 已經排過了嗎。例行的行程只和同一個模組、同一個鍵的比：模組靠它結束的事件記事（例：應到），
+ * 不能因為 AI 先記了一筆名稱差不多的就排不進來
+ */
+const alreadyIn = (ctx: ModuleContext, p: EntryParams, by?: string) =>
+  entriesOf(ctx).some((e) => (p.routine ? e.routine === true && e.owner === by && e.ref === p.ref && e.start === p.start : sameEntry(e, p)))
 
 function findEntry(ctx: ModuleContext, p: Record<string, unknown>): CalendarEntry | undefined {
   const list = entriesOf(ctx)
@@ -195,18 +208,18 @@ export const calendarModule: GameModule<CalendarState> = {
         const st = slice(state)
         st.entries = [...st.entries.filter((x) => x.id !== entryOf(e.payload).id), structuredClone(entryOf(e.payload))].sort((a, b) => a.start - b.start || a.id.localeCompare(b.id))
       },
-      summary: (e, ctx) => addedText(ctx, entryOf(e.payload)),
+      summary: (e, ctx) => (entryOf(e.payload).routine ? null : addedText(ctx, entryOf(e.payload))),
       icon: 'calendar',
       undo: (ctx, e) => void ctx.emit('calendar_entry_removed', { id: entryOf(e.payload).id, entry: entryOf(e.payload), reason: 'undo' }),
       canUndo: (ctx, e) => entriesOf(ctx).some((x) => x.id === entryOf(e.payload).id),
     },
-    /** { id, entry, reason: 'cancelled' | 'undo' }：取消或撤銷 */
+    /** { id, entry, reason: 'cancelled' | 'undo', quiet? }：取消或撤銷。quiet：模組取消自己排的例行行程（玩家或正文取消的照樣列出來，可以撤銷） */
     calendar_entry_removed: {
       reduce(state, e) {
         const st = slice(state)
         st.entries = st.entries.filter((x) => x.id !== e.payload.id)
       },
-      summary: (e) => (e.payload.reason === 'cancelled' ? `取消行程：${entryOf(e.payload).title}` : null),
+      summary: (e) => (e.payload.reason === 'cancelled' && !e.payload.quiet ? `取消行程：${entryOf(e.payload).title}` : null),
       icon: 'calendar',
       undo: (ctx, e) => void ctx.emit('calendar_entry_added', { entry: entryOf(e.payload) }),
       canUndo: (ctx, e) => e.payload.reason === 'cancelled' && !entriesOf(ctx).some((x) => x.id === e.payload.id),
@@ -243,7 +256,7 @@ export const calendarModule: GameModule<CalendarState> = {
       validate(ctx, cmd) {
         const r = normalize(ctx, cmd.params, cmd.by)
         if (!r.ok) return { ok: false, severity: 'reject', reason: r.reason }
-        if (entriesOf(ctx).some((e) => sameEntry(e, r.params))) return { ok: false, severity: 'reject', reason: '行事曆上已經有這個行程' }
+        if (alreadyIn(ctx, r.params, cmd.by)) return { ok: false, severity: 'reject', reason: '行事曆上已經有這個行程' }
         // 換成正規的參數（開始時間換算成遊戲時間）再執行
         return JSON.stringify(cmd.params) === JSON.stringify(r.params) ? { ok: true } : { ok: false, severity: 'clamp', reason: '換算日期與時間', fixed: { ...cmd, params: { ...r.params } } }
       },
@@ -256,15 +269,16 @@ export const calendarModule: GameModule<CalendarState> = {
           start: p.start,
           end: p.start + p.minutes,
           remindAt,
-          // 提醒的時間已經到了（例：約在半小時內）就不再提醒
-          reminded: remindAt <= ctx.state.time,
+          // 提醒的時間已經到了（例：約在半小時內）就不再提醒；例行的行程不提醒
+          reminded: p.routine === true || remindAt <= ctx.state.time,
           ...(p.location ? { location: p.location } : {}),
           // 模組用後續指令排入的（ADR 0012）：記下是誰排的，提醒與結束時它認得出來
           ...(cmd.by ? { owner: cmd.by } : {}),
           ...(cmd.by && p.ref ? { ref: p.ref } : {}),
+          ...(cmd.by && p.routine ? { routine: true as const } : {}),
         }
         ctx.emit('calendar_entry_added', { entry })
-        out.facts.push(addedText(ctx, entry))
+        if (!entry.routine) out.facts.push(addedText(ctx, entry))
       },
     },
     {
@@ -276,8 +290,9 @@ export const calendarModule: GameModule<CalendarState> = {
       validate: (ctx, cmd) => (findEntry(ctx, cmd.params) ? { ok: true } : { ok: false, severity: 'reject', reason: '行事曆上沒有這個行程' }),
       resolve(ctx, cmd, out) {
         const e = findEntry(ctx, cmd.params)!
-        ctx.emit('calendar_entry_removed', { id: e.id, entry: e, reason: 'cancelled' })
-        out.facts.push(`取消行程：${e.title}`)
+        const quiet = !!e.routine && !!cmd.by && cmd.by === e.owner
+        ctx.emit('calendar_entry_removed', { id: e.id, entry: e, reason: 'cancelled', ...(quiet ? { quiet } : {}) })
+        if (!quiet) out.facts.push(`取消行程：${e.title}`)
       },
     },
   ],
@@ -377,7 +392,9 @@ export const calendarModule: GameModule<CalendarState> = {
         if (d.label) items.push({ label: '今天', text: d.weekdayName && !d.label.includes(d.weekdayName) ? `${d.label} ${d.weekdayName}` : d.label })
         const list = entriesOf(ctx)
         const clash = overlapping(list)
-        for (const e of list.filter((x) => x.end > now && x.start < now + STATUS_WINDOW).slice(0, STATUS_MAX)) {
+        // 例行的只列今天與明天的，不把真正的約定擠掉
+        const soon = (x: CalendarEntry) => (x.routine ? dayNumberOf(x.start) <= dayNumberOf(now) + 1 : x.start < now + STATUS_WINDOW)
+        for (const e of list.filter((x) => x.end > now && soon(x)).slice(0, STATUS_MAX)) {
           items.push({
             label: e.start <= now ? '進行中' : `${dayWord(ctx, e.start)} ${clock(e.start)}`,
             text: `${e.title}${clash.has(e.id) ? '（時間衝突）' : ''}`,

@@ -99,14 +99,21 @@ export function temporaryLooks(ctx: ModuleContext): string[] {
 export const PARTS_FIRST_NOTE = '（主角現在的樣子；和上面的描述不一樣時，以這裡為準）'
 
 /**
- * 給正文的部位，一行一個，照清單的順序：每輪送的（always）、被提到的（scanText 有它的關鍵詞，和世界書同一種比對）、正在變化的。
- * 沒有內容的不送；都沒有時是空的
+ * 給正文的部位，一行一個，照清單的順序：每輪送的（always）、被提到的（scanText 有它的關鍵詞，和世界書同一種比對）、正在變化的、
+ * 有依據還沒改寫的。最後一種把依據接在後面（「頭髮：及腰，黑。（剛改變：剪到耳下）」）：改寫要等幾輪，中間不能照舊的樣子寫；
+ * 改寫之後依據就沒了，自然消失。部位還空著時依據就是現在的樣子，直接寫。沒有內容的不送；都沒有時是空的
  */
 export function partLines(ctx: ModuleContext, scanText: string): string[] {
   const texts = partsOf(ctx.state.protagonist)
   const hay = scanText.toLowerCase()
   const changing = new Set(bodyChanges(ctx).filter((c) => c.step < CHANGE_DONE).flatMap((c) => c.parts))
-  return BODY_PARTS.filter((p) => texts[p.id] && (p.always || changing.has(p.id) || p.keys?.some((k) => hay.includes(k)))).map((p) => partLine(p.id, texts[p.id]!))
+  const waiting = ctx.state.protagonist.partWork?.notes ?? []
+  return BODY_PARTS.flatMap((p) => {
+    const text = texts[p.id]
+    const news = waiting.filter((n) => n.part === p.id).map((n) => n.text.replace(/[。．.；;]+$/, '')).join('；')
+    if (news) return [partLine(p.id, text ? `${text}（剛改變：${news}）` : news)]
+    return text && (p.always || changing.has(p.id) || p.keys?.some((k) => hay.includes(k))) ? [partLine(p.id, text)] : []
+  })
 }
 
 /** 給萃取的一行：哪些部位寫過、哪些空著（不給內容，免得照著改寫） */

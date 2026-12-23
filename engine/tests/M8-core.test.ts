@@ -49,6 +49,7 @@ const jobs = (fake: { calls: ChatRequest[] }) => fake.calls.filter((c) => c.task
 const turns = async (s: Session, n: number) => {
   for (let i = 0; i < n; i++) await runTurn(s, '繼續走')
 }
+const note = (s: Session, part: string, text: string) => void emit(s, 'body_change_noted', { part, text })
 const edit = (s: Session, params: Record<string, unknown>) => runInstant(s, { type: 'edit_protagonist', params })
 const status = (s: Session, scanText = '', task: 'narration' | 'intent' | 'extraction' = 'narration') => stateSections(s, task, undefined, scanText).find((x) => x.id === 'status')!.text
 const failures = (s: Session) => s.state.events.filter((e) => e.type === 'upkeep_failed' && e.payload.job === 'parts')
@@ -189,6 +190,25 @@ describe('提示詞', () => {
     // 沒有描述：不加那一句
     pcOf(s).description = ''
     expect(status(s)).toContain(`${pcOf(s).pronouns}）\n體型：偏瘦`)
+  })
+
+  it('剪了頭髮、還沒改寫之前：下一輪起接在後面；空著的部位直接寫依據；不用提到也送；改寫後消失', async () => {
+    const { s, fake } = game({ extraction: [ex(), ex([cut, body('waist', '腰側有一道淺疤。')])], pc: { partWork: { notes: [], steps: {}, last: 1, seeded: true } }, parts: out({ part: 'hair', text: '黑色齊耳短髮', from: ['N1'] }) })
+    const hair = () => fake.calls.filter((c) => c.task === 'narration').at(-1)!.user.split('\n').filter((l) => /^(頭髮|腰肢)：/.test(l))
+    await turns(s, 2)
+    expect(hair()).toEqual(['頭髮：黑色長直髮'])
+    for (let i = 0; i < PARTS_NOTE_GAP - 1; i++) {
+      await turns(s, 1)
+      expect(hair(), `第 ${s.state.turn} 輪`).toEqual(['頭髮：黑色長直髮（剛改變：剪成齊耳短髮）', '腰肢：腰側有一道淺疤'])
+    }
+    expect(jobs(fake)).toHaveLength(1)
+    await turns(s, 1)
+    expect(hair()).toEqual(['頭髮：黑色齊耳短髮'])
+    // 好幾筆接在一起；只給正文
+    note(s, 'hair', '染成深棕')
+    note(s, 'hair', '髮尾燙捲')
+    expect(status(s)).toContain('頭髮：黑色齊耳短髮（剛改變：染成深棕；髮尾燙捲）')
+    for (const task of ['intent', 'extraction'] as const) expect(status(s, '', task)).not.toContain('剛改變')
   })
 
   it('掃描的是這一輪的話與最近的正文', async () => {

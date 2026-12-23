@@ -1,7 +1,7 @@
 // M8 舞台的整合測試（dev/work/M8-wiring.md；附錄 C 階段 9；M8-overview §6、§7）：魔都迷途的世界包與 lustincity.modules
 // （登錄 treatment、courses 之後）、假 AI。編號對著工單的十二條。偶遇的機率、主動傳訊息、上班與上課途中的事都改成 0（結果固定）。
 //
-// 已用拋棄式的原型（模組、開局、資料都是簡化的）跑通過；只有「選修清單由 AI 開」是直接把清單塞進去，沒有真的走 upkeepJobs。
+// 已用拋棄式的原型（課程模組與校園資料是簡化的）跑通過；開局的勾選項目與開選修清單走的是真的 applyStart 與 upkeepJobs。
 // 如果是測試自己寫錯，照工單改測試並在回報寫明，不要反過來改模組。
 // 移到 engine/tests/ 時：'../../src' 改成 '../src'、'../helpers' 改成 './helpers'、START 少一層。
 
@@ -18,7 +18,7 @@ import type { World } from '../../src/world/types'
 import { lustincity } from '../../src/worlds/lustincity'
 import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
 
-/** 開局的勾選項目（M8-start）；還不存在，所以動態載入 */
+/** 開局的勾選項目（M8-start） */
 const START = '../../src/world/start'
 
 const any = (x: unknown) => x as any
