@@ -513,8 +513,15 @@ const subscribe: GameModule<OrganizationState>['subscribe'] = [
       const org = orgById(ctx, str(e.payload.org))
       const m = org && memberOf(ctx, org.id)
       if (!org || !m) return
-      const hours = Number(e.payload.minutes) / 60
-      const gain = Math.max(1, Math.round(hours * (0.5 + cultureFor(ctx, org).transparency / 100) * (m.backstage ? 2 : 1)))
+      const rate = (0.5 + cultureFor(ctx, org).transparency / 100) * (m.backstage ? 2 : 1)
+      const at = (minutes: number) => Math.round((minutes / 60) * rate)
+      const minutes = Number(e.payload.minutes)
+      let gain = Math.max(1, at(minutes))
+      // 半小時一步上的（帶 steps；直播這類一段一段送的）照累計的分鐘算：切成幾段和一次上完一樣快，不是每段各進位、各保底
+      if (e.payload.steps) {
+        const total = ctx.state.events.reduce((n, x) => n + (x.type === 'shift_worked' && x.payload.steps && x.payload.org === org.id && x.seq <= e.seq ? Number(x.payload.minutes) : 0), 0)
+        gain = at(total) - at(total - minutes)
+      }
       const amount = Math.min(gain, 100 - viewOf(ctx, org.id).revealed)
       if (amount > 0) ctx.emit('insight_gained', { org: org.id, amount, reason: 'shift' })
     },

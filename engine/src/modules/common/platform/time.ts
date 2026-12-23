@@ -2,6 +2,7 @@
 
 import { stableUnit, type EventSubscription, type ModuleContext, type TickHandler } from '../../../kernel'
 import { dataOf } from './data'
+import { turnId } from './commands'
 import { nowOf, platformOf, stateOf, transfer, type Transfer } from './logic'
 import { NAME_MAX, type Numbers } from './types'
 
@@ -44,10 +45,17 @@ interface Signed {
   clauses?: { type?: string }[]
 }
 
-/** 合約寫了帳號歸誰：同一個組織有舊的就接回，沒有就開一個 */
-function signed(ctx: ModuleContext, c: Signed): void {
+/** 這幾份合約結束：掛在上面的帳號歸公司，停用 */
+function release(ctx: ModuleContext, contracts: unknown[], c: Signed | undefined): void {
+  for (const a of stateOf(ctx).accounts.filter((x) => contracts.includes(x.contract)))
+    ctx.emit('account_stopped', { id: a.id, standing: { warns: a.warns.map((w) => ({ ...w })), stopped: { until: null, why: `合約結束，帳號歸${c?.partyName ?? '公司'}`, since: ctx.state.time } } })
+}
+
+/** 合約寫了帳號歸誰：同一個組織有舊的就接回，沒有就開一個。換約而新約沒有寫：照舊約結束處理 */
+function signed(ctx: ModuleContext, c: Signed, replaces: unknown[]): void {
   const { studio } = dataOf(ctx.world)
-  if (!studio || !c.clauses?.some((x) => x.type === 'account_ownership')) return
+  if (!c.clauses?.some((x) => x.type === 'account_ownership')) return release(ctx, replaces, c)
+  if (!studio) return
   const platform = platformOf(ctx, studio.platform)
   if (!platform || platform.in) return
   const old = stateOf(ctx).accounts.find((a) => a.org === c.party)
@@ -55,7 +63,7 @@ function signed(ctx: ModuleContext, c: Signed): void {
   const [lo, hi] = studio.fans
   ctx.emit('account_opened', {
     account: {
-      id: `pa${ctx.state.nextSeq}`,
+      id: turnId(ctx, 'pa', `org:${c.party}`),
       platform: platform.id,
       name: `${c.partyName ?? '公司'}・${ctx.state.protagonist.name}`.slice(0, NAME_MAX),
       fans: lo + Math.floor(stableUnit(ctx.state.seed, `studio:${c.party}`) * (hi - lo + 1)),
@@ -70,16 +78,13 @@ function signed(ctx: ModuleContext, c: Signed): void {
 }
 
 export const platformSubscriptions: EventSubscription[] = [
-  { id: 'platform.contract_signed', events: ['contract_signed'], run: (ctx, e) => signed(ctx, e.payload.contract as Signed) },
+  { id: 'platform.contract_signed', events: ['contract_signed'], run: (ctx, e) => signed(ctx, e.payload.contract as Signed, (e.payload.replaces as unknown[] | undefined) ?? []) },
   {
     id: 'platform.contract_ended',
     events: ['contract_ended'],
     run(ctx, e) {
-      // 換約：新的那一份簽下來時接回
-      if (e.payload.reason === 'replaced') return
-      const c = e.payload.contract as Signed | undefined
-      for (const a of stateOf(ctx).accounts.filter((x) => x.contract === e.payload.id))
-        ctx.emit('account_stopped', { id: a.id, standing: { warns: a.warns.map((w) => ({ ...w })), stopped: { until: null, why: `合約結束，帳號歸${c?.partyName ?? '公司'}`, since: ctx.state.time } } })
+      // 換約：等新的那一份簽下來再看
+      if (e.payload.reason !== 'replaced') release(ctx, [e.payload.id], e.payload.contract as Signed | undefined)
     },
   },
 ]

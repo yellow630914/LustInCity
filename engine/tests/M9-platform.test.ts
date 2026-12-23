@@ -9,11 +9,11 @@ import { parseContractData } from '../src/modules/common/contract/data'
 import { economyModule } from '../src/modules/common/economy'
 import { phoneModule } from '../src/modules/common/phone'
 import { platformModule } from '../src/modules/common/platform'
-import { runInstant, undoChange } from '../src/pipeline/changes'
+import { runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
 import { crowdCard, runCrowd } from '../src/pipeline/crowd'
 import { appView, deviceViews } from '../src/pipeline/device'
 import { moduleCtx, type Session } from '../src/pipeline/session'
-import { reextractTurn, regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../src/pipeline/turn'
+import { reextractTurn, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
 import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
@@ -786,5 +786,81 @@ describe('再記一次正文（ADR 0060）', () => {
     expect(posts(s).map((p) => p.text)).toEqual(['改過了'])
     expect(acc(s, 'g').now).toBe('有人找她')
     eachBranchReplays(s)
+  })
+})
+
+describe('審查 2026-12-23（M9a-director）', () => {
+  const told = { commands: [{ type: 'record_account', params: { platform: '晨露', name: '備用號', fans: 500 } }] }
+
+  for (const [name, how] of [['重生成', regenerateTurn], ['再記一次', reextractTurn]] as const)
+    it(`${name}：正文記出的帳號上，畫面上發的貼文還掛在同一個帳號，粉絲與讚沒有少`, async () => {
+      const { s, next } = stage()
+      next.extraction = structuredClone(told)
+      await runTurn(s, '看晨露')
+      const id = st(s).accounts[0].id
+      publish(s, { account: id })
+      const before = structuredClone(st(s).accounts)
+      next.extraction = structuredClone(told)
+      expect((await how(s)).warnings).toEqual([])
+      expect(st(s).accounts).toEqual(before)
+      expect(posts(s).map((p) => p.account)).toEqual([id])
+      eachBranchReplays(s)
+    })
+
+  it('清單外的平台：再記一次是同一個 id', async () => {
+    const { s, next } = stage()
+    const heard = { commands: [{ type: 'know_platform', params: { name: '回聲' } }] }
+    next.extraction = structuredClone(heard)
+    await runTurn(s, '聽說回聲')
+    const id = q(s, 'platform.find', '回聲').id
+    next.extraction = structuredClone(heard)
+    await reextractTurn(s)
+    expect(q(s, 'platform.find', '回聲').id).toBe(id)
+  })
+
+  it('刪掉一則貼文後重新判定：不會刪到另一則同樣內文的', async () => {
+    const { s, next, wait } = stage({ accounts: [GRAM] })
+    const first = publish(s, { text: '早安' }).id
+    await wait(60)
+    next.intent = [{ type: 'post_said', params: { platform: '晨露', text: '早安', level: 1 } }]
+    await runTurn(s, '在晨露發「早安」')
+    now(s, 'delete_post', { post: posts(s).at(-1).id })
+    next.intent = [{ type: 'post_said', params: { platform: '晨露', text: '早安', level: 1 } }]
+    await rejudgeTurn(s)
+    expect(posts(s).map((p) => p.id)).toContain(first)
+    expect(posts(s)).toHaveLength(2)
+    eachBranchReplays(s)
+  })
+
+  it('永久停用的帳號，正文寫恢復不收；換約而新約沒有帳號條款，照合約結束處理', async () => {
+    const { s, next, ui } = stage()
+    await ui('x_sign', { id: 'c1' })
+    await ui('x_end', { id: 'c1' })
+    const id = st(s).accounts[0].id
+    next.extraction = { commands: [{ type: 'record_account', params: { id, stopped: false } }] }
+    await runTurn(s, '看晨露')
+    expect(q(s, 'platform.standing', id).state).toBe('已封')
+    expect(now(s, 'edit_account', { account: id, stopped: false })).toEqual({ ok: true })
+    expect(q(s, 'platform.standing', id).state).toBe('正常')
+
+    const other = stage()
+    await other.ui('x_sign', { id: 'c1' })
+    await other.ui('x_end', { id: 'c1', reason: 'replaced' })
+    // 替身的 x_sign 不帶 replaces：直接發事件
+    other.s.kernel.emit(other.s, 'contract_signed', { contract: { id: 'c2', party: 'org_studio', partyName: '測試工作室', kind: 'employment', title: '約', clauses: [] }, replaces: ['c1'] })
+    await runTurn(other.s, '走走')
+    expect(q(other.s, 'platform.standing', st(other.s).accounts[0].id).state).toBe('已封')
+  })
+
+  it('畫面上開帳號、發文：本輪變化不標「你改的」；改帳號照樣標', async () => {
+    const { s } = stage()
+    await runTurn(s, '出門')
+    expect(now(s, 'open_account', { platform: '晨露', name: '新的' })).toEqual({ ok: true })
+    const id = st(s).accounts[0].id
+    publish(s, { account: id })
+    for (const l of turnChanges(s)) expect(l, l.text).not.toHaveProperty('manual')
+    expect(turnChanges(s).some((l) => l.text.startsWith('開了帳號'))).toBe(true)
+    now(s, 'edit_account', { account: id, name: '改名' })
+    expect(turnChanges(s).find((l) => l.text.startsWith('改了帳號'))).toMatchObject({ manual: true })
   })
 })

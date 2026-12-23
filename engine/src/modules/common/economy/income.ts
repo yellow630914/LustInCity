@@ -7,7 +7,7 @@
 // - state 的 incomes、wages 第一次寫入才出現：沒有固定收入的存檔一字不差。
 
 import type { CommandHandler, ContributionFn, DecisionForm, EventDef, GameTime, ModuleContext, PanelRow, PanelSection, PromptFragment, Resolution, StatusItem } from '../../../kernel'
-import { calendarDate, dayNumberOf, formatDay, isGameTime, MINUTES_PER_DAY, periodIndex } from '../../../kernel'
+import { calendarDate, dayNumberOf, formatDay, isGameTime, MINUTES_PER_DAY, nameKey, periodIndex, stableUnit } from '../../../kernel'
 import { dataOf } from './data'
 import { isIncomeDeal, readDeal } from './deal'
 import { isDue, newTx, nextDue, stateOf, type Schedule } from './rules'
@@ -690,7 +690,8 @@ export const incomeCommands: CommandHandler[] = [
       const where = str(p.where, WHERE_MAX)
       const note = str(p.note, NOTE_MAX)
       const income: Income = {
-        id: `inc${ctx.state.nextSeq}`,
+        // 「輪次＋名稱」不用序號：重生成、再記一次是同一輪，id 一樣，掛在這筆收入上的（傳到群裡的、玩家改的）接得上
+        id: `inc${ctx.state.turn}-${Math.floor(stableUnit(0, nameKey(str(p.name, NAME_MAX))) * 36 ** 6).toString(36)}`,
         name: str(p.name, NAME_MAX),
         ...(heads ? { price: parseAmount(p.price)!, count: countArg(p.count)! } : { amount: parseAmount(p.amount)! }),
         every,

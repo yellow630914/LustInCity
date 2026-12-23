@@ -1,4 +1,5 @@
-// feed 的事件。reducer 只讀 payload；App 裡做的（manual）每個分支都套用，指到的種子不在那個分支時略過。
+// feed 的事件。reducer 只讀 payload；App 裡做的（manual）每個分支都套用。它指到的那一則可能是那一輪長出來或記下的，
+// 新的分支上還沒有（重新判定、倒回、再記一次）：事件帶著整則，沒有就先補上再改；之後長出來的同一個 id 會略過。
 
 import { MINUTES_PER_DAY, type EventDef, type EventReducer, type GameTime, type ModuleContext } from '../../../kernel'
 import {
@@ -23,7 +24,27 @@ import {
 type State = Parameters<EventReducer>[0]
 export const slice = (state: State) => state.modules[FEED_ID] as FeedState
 const clone = <T>(x: T): T => structuredClone(x)
-const seedAt = (state: State, id: unknown) => slice(state).seeds.find((s) => s.id === id)
+/** 那一則；這個分支沒有時照事件帶的補上（連發的路人） */
+function seedAt(state: State, p: Record<string, unknown>): Seed | undefined {
+  const st = slice(state)
+  const old = st.seeds.find((s) => s.id === p.id)
+  if (old || !p.seed) return old
+  const added = clone(p.seed as Seed)
+  added.at = Math.min(added.at, state.time)
+  st.seeds.push(added)
+  const other = p.other as Other | undefined
+  if (other && !st.others.some((o) => o.id === other.id)) st.others.push(clone(other))
+  return added
+}
+
+function dmAt(state: State, p: Record<string, unknown>): Dm | undefined {
+  const st = slice(state)
+  const old = st.dms.find((d) => d.id === p.id)
+  if (old || !p.dm) return old
+  const added = { ...clone(p.dm as Dm), at: Math.min((p.dm as Dm).at, state.time) }
+  st.dms.push(added)
+  return added
+}
 
 export const touched = (s: Seed) => !!s.liked || !!s.paid || !!s.comments?.some((c) => c.me)
 export const oldSeed = (s: Seed, now: GameTime) => now - s.at >= SEED_DAYS * MINUTES_PER_DAY
@@ -85,10 +106,10 @@ export const feedEvents: Record<string, EventReducer | EventDef> = {
     },
     hidden: true,
   },
-  /** { id, liked } */
+  /** { id, liked, seed, other? }（帶整則的理由在檔頭；下面幾個一樣） */
   feed_liked: {
     reduce(state, e) {
-      const s = seedAt(state, e.payload.id)
+      const s = seedAt(state, e.payload)
       if (!s) return
       if (e.payload.liked) s.liked = true
       else delete s.liked
@@ -106,12 +127,12 @@ export const feedEvents: Record<string, EventReducer | EventDef> = {
     },
     hidden: true,
   },
-  /** { writes: { id, set }[], openings, page?: { platform, page } }：寫好的內文（寫過的不蓋） */
+  /** { writes: { id, set, seed, other? }[], openings, page?: { platform, page } }：寫好的內文（寫過的不蓋） */
   feed_written: {
     reduce(state, e) {
       const st = slice(state)
       for (const w of e.payload.writes as Write[]) {
-        const s = seedAt(state, w.id)
+        const s = seedAt(state, w as unknown as Record<string, unknown>)
         if (s && s.text === undefined) Object.assign(s, clone(w.set))
       }
       const openings = (e.payload.openings as string[]).map((t) => [...t].slice(0, OPENING_CHARS).join(''))
@@ -121,26 +142,26 @@ export const feedEvents: Record<string, EventReducer | EventDef> = {
     },
     hidden: true,
   },
-  /** { id, comments }：貼文底下的留言（主角的標 me） */
+  /** { id, comments, seed, other? }：貼文底下的留言（主角的標 me） */
   feed_commented: {
     reduce(state, e) {
-      const s = seedAt(state, e.payload.id)
+      const s = seedAt(state, e.payload)
       if (s) s.comments = [...(s.comments ?? []), ...clone(e.payload.comments as Reply[])].slice(-COMMENTS_KEEP)
     },
     hidden: true,
   },
-  /** { id, paid } */
+  /** { id, paid, seed, other? } */
   feed_unlocked: {
     reduce: (state, e) => {
-      const s = seedAt(state, e.payload.id)
+      const s = seedAt(state, e.payload)
       if (s) s.paid = Number(e.payload.paid)
     },
     hidden: true,
   },
-  /** { id } */
+  /** { id, seed, other? } */
   feed_noted: {
     reduce: (state, e) => {
-      const s = seedAt(state, e.payload.id)
+      const s = seedAt(state, e.payload)
       if (s) s.noted = true
     },
     hidden: true,
@@ -172,10 +193,10 @@ export const feedEvents: Record<string, EventReducer | EventDef> = {
     },
     hidden: true,
   },
-  /** { id, who, text }：陌生私訊的名字與第一句 */
+  /** { id, who, text, dm }：陌生私訊的名字與第一句 */
   feed_dm_written: {
     reduce(state, e) {
-      const d = slice(state).dms.find((x) => x.id === e.payload.id)
+      const d = dmAt(state, e.payload)
       if (d && d.text === undefined) Object.assign(d, { who: String(e.payload.who), text: String(e.payload.text) })
     },
     hidden: true,
@@ -194,6 +215,8 @@ export const feedEvents: Record<string, EventReducer | EventDef> = {
   feed_used: {
     reduce(state, e) {
       const st = slice(state)
+      // 倒回、重新判定之後，丟掉的那一輪後面滑的手機不算進重玩的這一輪（輪次號會重複）
+      if (e.turn > state.turn) return
       if (st.used.turn !== e.turn) st.used = { minutes: 0, mood: 0, notes: [], turn: e.turn }
       st.used.minutes += Number(e.payload.minutes ?? 0)
       st.used.mood += Number(e.payload.mood ?? 0)

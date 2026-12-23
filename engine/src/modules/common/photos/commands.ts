@@ -1,6 +1,6 @@
 // 拍照、錄影、正文記下的照片、玩家改刪、便宜呼叫的存回。
 
-import type { CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
+import { stableUnit, type CommandHandler, type ModuleContext, type ValidationResult } from '../../../kernel'
 import { dataOf } from './data'
 import { cameraNow, clampGrade, exposureOf, fallbackLevel, gearNow, lightNow, lookKey, luckOf, photoOf, placeName, scoreOf, seenNow, skillBonus, stateOf } from './logic'
 import { PHOTOS_MAX, TEXT_MAX, WHY_MAX, type Grade, type Look, type Photo } from './types'
@@ -153,11 +153,16 @@ const record: CommandHandler = {
     const { turn } = ctx.state
     const same = (x: { turn?: number; text: string }) => x.turn === turn && x.text === str(p.text)
     const st = stateOf(ctx)
-    if (st.photos.some((x) => same({ turn: x.turn, text: x.was ?? x.text })) || st.gone?.some(same)) return
+    const deleted = ctx.state.events.some((e) => {
+      const d = e.manual && e.type === 'photo_deleted' ? (e.payload.photo as Photo) : undefined
+      return !!d?.told && same({ turn: d.turn, text: d.was ?? d.text })
+    })
+    if (deleted || st.photos.some((x) => same({ turn: x.turn, text: x.was ?? x.text }))) return
     const told = str(p.by)
     const by = told && !isSelfTaken(ctx, told) ? told : ''
     const self = !(p.self === false || p.self === 'false')
-    const id = `ph${ctx.state.nextSeq}`
+    // 「輪次＋描述」不用序號：重生成、再記一次是同一輪，id 一樣，玩家發出去、改過的接得上
+    const id = `ph${turn}-${Math.floor(stableUnit(0, str(p.text)) * 36 ** 6).toString(36)}`
     const names = Array.isArray(p.who) ? p.who : typeof p.who === 'string' ? p.who.split(/[、,，]/) : []
     const who = names.flatMap((n) => {
       const name = str(n)

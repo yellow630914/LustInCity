@@ -4,7 +4,7 @@
 import { clipText, MINUTES_PER_DAY, type AppBlock, type AppButton, type AppCard, type AppComment, type CommandHandler, type CrowdDef, type EventDef, type EventReducer, type MemoryHook, type ModuleContext, type PromptFragment, type ValidationResult } from '../../../kernel'
 import { dataOf } from './data'
 import { slice } from './events'
-import { acquaintances, active, ago, attitudeOf, cell, cutText, describe, notesOf, personName, platforms, seedOf, shortTime, stateOf, str, unit } from './logic'
+import { acquaintances, active, ago, attitudeOf, cell, cutText, describe, notesOf, personName, platforms, seedOf, shortTime, stateOf, str, turnId, unit } from './logic'
 import { BATCH_MAX, COMMENT_MAX, FEED_ID, MOMENTS_KEEP, PIC_TEXT_MAX, type FeedState, type Moment, type PageItem, type PageValue, type Platform, type Seed } from './types'
 
 const HOUR = 60
@@ -66,7 +66,8 @@ const hoursAfter = (ctx: ModuleContext, key: string) => {
 }
 
 export function newMoment(ctx: ModuleContext, text: string, photo: string | undefined, app: boolean): Moment {
-  const id = `mo${ctx.state.nextSeq}`
+  // 正文記的用「輪次＋內容」不用序號（turnId）：再記一次 id 一樣，玩家刪過、留過言的照他的再套一次（restate）
+  const id = app ? `mo${ctx.state.nextSeq}` : turnId(ctx, 'mo', text)
   const likes = acquaintances(ctx).flatMap((who) => {
     const affinity = ctx.has('relations') ? (ctx.query<{ affinity: number }>('relations.get', who)?.affinity ?? 0) : 0
     const chance = Math.min(0.8, Math.max(0.1, 0.35 + affinity / 250))

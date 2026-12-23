@@ -920,7 +920,7 @@ export interface ChangeLine {
   undone: boolean
   /** kind 為 pending 時，回答用的請求 id */
   requestId?: string
-  /** 玩家手動改的（GameEvent.manual；ADR 0046）：介面標「你改的」，不能撤銷（再改一次就好） */
+  /** 玩家手動改的（GameEvent.manual，App 裡做的事除外；ADR 0046）：介面標「你改的」，不能撤銷（再改一次就好） */
   manual?: true
   /** kind 為 decision 時：某個模組認得這件事，替玩家填好一張表，按了才記 */
   form?: DecisionForm

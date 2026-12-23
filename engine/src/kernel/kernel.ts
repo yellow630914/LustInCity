@@ -511,6 +511,7 @@ export class Kernel {
     if (this.cause?.commandId) e.causedBy = this.cause.commandId
     if (this.cause?.source) e.source = this.cause.source
     if (this.cause?.manual) e.manual = true
+    if (this.cause?.app) e.app = true
     if (meta.restates) e.restates = meta.restates
     if (this.origin) e.origin = this.origin
     if (this.cause?.decision) e.decision = this.cause.decision
@@ -1597,7 +1598,7 @@ export class Kernel {
         ...(e.source ? { source: e.source } : {}),
         undoable: false,
         undone: undone.has(e.id),
-        ...(e.manual || e.restates ? { manual: true as const } : {}),
+        ...((e.manual && !e.app) || e.restates ? { manual: true as const } : {}),
       }
       if (e.type === 'command_rejected') {
         line.kind = 'rejected'

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { stableUnit } from '../src/kernel'
 import type { GameModule } from '../src/kernel/types'
 import { photosModule } from '../src/modules/common/photos'
-import { runInstant, undoChange } from '../src/pipeline/changes'
+import { runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
 import { crowdCard, runCrowd } from '../src/pipeline/crowd'
 import { appView, deviceViews } from '../src/pipeline/device'
 import { moduleCtx, type Session } from '../src/pipeline/session'
@@ -517,5 +517,37 @@ describe('工單 §6 的其他情形', () => {
     delete any(s.world.modules).photos
     snap(s, { subject: 'body', clip: 180 })
     expect(q(s, 'photos.pic', photos(s)[0].id).clip).toBe('3:00')
+  })
+})
+
+describe('審查 2026-12-23（M9a-director）', () => {
+  it('拍一張之後，那一頁最上面有「剛拍好」；本輪變化不標「你改的」', async () => {
+    const { s } = stage()
+    await runTurn(s, '出門')
+    expect(block(s, 'rows', { page: 'take' })).toBeUndefined()
+    const id = snap(s, { clip: 15 })
+    expect(block(s, 'rows', { page: 'take' })).toMatchObject({ title: '剛拍好', rows: [{ id, title: '影片', open: { page: 'photo', id } }] })
+    expect(turnChanges(s)).toHaveLength(1)
+    expect(turnChanges(s)[0]).not.toHaveProperty('manual')
+  })
+
+  it('詳情的地點、誰拍的、影片長度另寫一行，不放標籤', async () => {
+    const { s, next } = stage()
+    next.extraction = { commands: [{ type: 'record_photo', params: { text: '她在吧台邊笑', by: '阿Ken', video: true } }] }
+    await runTurn(s, '喝酒')
+    const at = { page: 'photo', id: photos(s)[0].id }
+    expect(block(s, 'post', at).card).not.toHaveProperty('tags')
+    expect(block(s, 'text', at).text).toMatch(/誰拍的：阿Ken・影片 0:15|誰拍的：阿Ken・影片 /)
+  })
+
+  it('再記一次：正文記的照片是同一個 id（發出去的貼文、傳到群裡的接得上）', async () => {
+    const { s, next } = stage()
+    const told = { commands: [{ type: 'record_photo', params: { text: '她在吧台邊笑', by: '阿Ken' } }] }
+    next.extraction = structuredClone(told)
+    await runTurn(s, '喝酒')
+    const id = photos(s)[0].id
+    next.extraction = structuredClone(told)
+    await reextractTurn(s)
+    expect(photos(s).map((p) => p.id)).toEqual([id])
   })
 })

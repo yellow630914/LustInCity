@@ -54,6 +54,8 @@ export const isProtagonist = (ctx: ModuleContext, name: string): boolean => {
 }
 /** 不能給路人用的名字：主角、主角的帳號、認識的人 */
 export const taken = (ctx: ModuleContext, name: string) => isProtagonist(ctx, name) || findPeople(ctx, name).length > 0
+/** 正文記出來的東西：id 用「輪次＋名稱」組，不用序號。重生成、再記一次是同一輪，id 一樣，玩家之後在畫面上做的事接得上 */
+export const turnId = (ctx: ModuleContext, prefix: string, key: string): string => `${prefix}${ctx.state.turn}-${Math.floor(stableUnit(0, key) * 36 ** 6).toString(36)}`
 export const walkName = (ctx: ModuleContext, key: string) => `用戶${1000 + Math.floor(unit(ctx, `walk:${key}`) * 9000)}`
 /** 人物的描述第一句 */
 export const describe = (ctx: ModuleContext, id: string): string => firstSentence((ctx.state.npcs[id] ?? ctx.world.characters[id])?.description ?? '', 80)
@@ -64,7 +66,11 @@ export const attitudeOf = (ctx: ModuleContext, id: string): string => (ctx.has('
 /** 給旁人的聲音的資料：主角的本名與稱呼換成帳號名（朋友在公開留言不叫本名） */
 export function mask(ctx: ModuleContext, text: string, account: string | undefined): string {
   const pc = ctx.state.protagonist
-  return [pc.name, ...(pc.aliases ?? [])].filter((n) => n.length >= 2).reduce((t, n) => t.split(n).join(account ?? '主角'), text)
+  const names = [pc.name, ...(pc.aliases ?? [])].filter((n) => n.length >= 2)
+  if (!account) return names.reduce((t, n) => t.split(n).join('主角'), text)
+  // 帳號名本身含本名（工作室的「公司・主角名」）：帳號名原樣留著，其他地方的本名寫「主角」
+  const to = names.some((n) => account.includes(n)) ? '主角' : account
+  return names.reduce((t, n) => t.split(n).join(to), text.split(account).join('\u0000')).split('\u0000').join(account)
 }
 
 /** 認識的人：聯絡人，加上在場過的 */

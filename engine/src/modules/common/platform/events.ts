@@ -5,8 +5,6 @@ import { clipText, type EventDef, type EventReducer, type GameEvent, type GameSt
 import { platformName } from './logic'
 import { COMMENTS_MAX, PLATFORM_ID, POSTS_MAX, REGULARS_MAX, type Account, type Comment, type CustomPlatform, type Numbers, type PlatformState, type Post, type Preview, type StandingPatch } from './types'
 
-const GONE_MAX = 50
-
 export const emptyState = (): PlatformState => ({ installed: [], heard: [], invited: [], accounts: [], posts: [] })
 
 export const slice = (state: GameState) => (state.modules[PLATFORM_ID] ??= emptyState()) as PlatformState
@@ -14,17 +12,18 @@ export const slice = (state: GameState) => (state.modules[PLATFORM_ID] ??= empty
 const clone = <T>(x: T): T => structuredClone(x)
 const addOnce = (list: string[], id: string) => void (list.includes(id) || list.push(id))
 
-/** 先找 id；再找平台加名稱（正文記的帳號再記一次之後 id 不一樣） */
-function locate(state: GameState, p: Record<string, unknown>): Account | undefined {
-  const list = slice(state).accounts
-  return list.find((a) => a.id === p.id) ?? list.find((a) => a.platform === p.platform && (a.name === p.name || a.was === p.name))
-}
 const byId = (state: GameState, id: unknown) => slice(state).accounts.find((a) => a.id === id)
+const postAt = (state: GameState, id: unknown) => slice(state).posts.find((x) => x.id === id)
 
-/** 先找 id；再找同一個帳號、同樣的內文 */
-function postAt(state: GameState, p: Record<string, unknown>): Post | undefined {
-  const list = slice(state).posts
-  return list.find((x) => x.id === p.id) ?? list.find((x) => x.account === p.account && x.text === p.was)
+/** 畫面上做的事套到每個分支：帳號是那一輪正文記的、這個分支還沒有時（重來之後、再記之前）照事件帶的整條補上 */
+function ensureAccount(state: GameState, account: unknown): Account | undefined {
+  const a = account as Account | undefined
+  if (!a) return undefined
+  const old = byId(state, a.id)
+  if (old) return old
+  const added = { ...clone(a), at: Math.min(a.at, state.time) }
+  slice(state).accounts.push(added)
+  return added
 }
 
 export function patch(a: Account, s: StandingPatch) {
@@ -144,8 +143,8 @@ export const platformEvents: Record<string, EventReducer | EventDef> = {
   /** { id, platform, name, changes, account }：玩家改帳號。platform、name 是改之前的，account 是改完的整條 */
   account_edited: {
     reduce(state, e) {
-      const a = locate(state, e.payload)
-      if (!a) return void slice(state).accounts.push({ ...clone(accountIn(e)), at: Math.min(accountIn(e).at, state.time) })
+      const a = byId(state, e.payload.id)
+      if (!a) return void ensureAccount(state, accountIn(e))
       applyEdit(a, e.payload.changes as Record<string, unknown>)
       // 正文記的帳號：記著原本的名字，同一輪再記一次時認得出來、以玩家改的為準
       const was = accountIn(e).was
@@ -157,14 +156,7 @@ export const platformEvents: Record<string, EventReducer | EventDef> = {
   /** { id, platform, name, account }：玩家刪帳號 */
   account_deleted: {
     reduce(state, e) {
-      const target = locate(state, e.payload)
-      if (target) removeAccount(state, target.id)
-      // 正文記的：記下刪過，同一輪再記一次時不再出現
-      const a = accountIn(e)
-      if (!a.told || a.turn === undefined) return
-      const note = { turn: a.turn, platform: a.platform, name: a.was ?? a.name }
-      const gone = slice(state).gone ?? []
-      if (!gone.some((g) => JSON.stringify(g) === JSON.stringify(note))) slice(state).gone = [...gone, note].slice(-GONE_MAX)
+      removeAccount(state, String(e.payload.id))
     },
     summary: (e, ctx) => `刪掉帳號：${titled(ctx, accountIn(e))}`,
     icon: 'userX',
@@ -232,7 +224,7 @@ export const platformEvents: Record<string, EventReducer | EventDef> = {
     hidden: true,
   },
 
-  /** { post, minutes, note?, standing?, link? }：minutes 是從畫面發花的時間（用說的是 0，時間由那一輪過） */
+  /** { post, minutes, account?, note?, standing?, link? }：minutes 是從畫面發花的時間（用說的是 0，時間由那一輪過）；account 是畫面上發的那一刻的整個帳號 */
   post_published: {
     reduce(state, e) {
       const st = slice(state)
@@ -242,7 +234,7 @@ export const platformEvents: Record<string, EventReducer | EventDef> = {
       const mine = st.posts.filter((p) => p.account === post.account)
       const over = new Set(mine.slice(0, Math.max(0, mine.length - POSTS_MAX)))
       if (over.size) st.posts = st.posts.filter((p) => !over.has(p))
-      const a = byId(state, post.account)
+      const a = byId(state, post.account) ?? ensureAccount(state, e.payload.account)
       if (a) {
         a.fans += post.now.fans
         a.likes += post.now.likes
@@ -276,7 +268,7 @@ export const platformEvents: Record<string, EventReducer | EventDef> = {
   /** { id, account, was, changes, post }：玩家改貼文。was 是改之前的內文，post 是改完的整條 */
   post_edited: {
     reduce(state, e) {
-      const p = postAt(state, e.payload)
+      const p = postAt(state, e.payload.id)
       if (p) Object.assign(p, clone(e.payload.changes as Partial<Post>))
       else if (byId(state, e.payload.account)) slice(state).posts.push({ ...clone(postIn(e)), at: Math.min(postIn(e).at, state.time) })
     },
@@ -286,8 +278,7 @@ export const platformEvents: Record<string, EventReducer | EventDef> = {
   /** { id, account, was, post }：玩家刪貼文。漲過的粉絲留著 */
   post_deleted: {
     reduce(state, e) {
-      const target = postAt(state, e.payload)
-      if (target) slice(state).posts = slice(state).posts.filter((p) => p.id !== target.id)
+      slice(state).posts = slice(state).posts.filter((p) => p.id !== e.payload.id)
     },
     summary: (e) => `刪掉貼文：${short(postIn(e).text)}`,
     icon: 'trash',

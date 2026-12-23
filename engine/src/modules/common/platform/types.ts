@@ -198,12 +198,8 @@ export interface PlatformState {
   accounts: Account[]
   posts: Post[]
   preview?: Preview
-  /** 玩家刪掉的正文帳號（哪一輪、哪個平台、原本的名字）：那一輪的正文再記一次時不再出現 */
-  gone?: { turn: number; platform: string; name: string }[]
   /** 固定收入 id → 傳到那個群的東西，舊的在前；第一次傳才出現 */
   sent?: Record<string, Sent[]>
-  /** 玩家刪掉的正文記的那幾則：那一輪的正文再記一次時不再出現 */
-  sentGone?: { turn: number; income: string; text: string }[]
 }
 
 /** 帳號的處境改了什麼（警告、限流、停用的最後值） */

@@ -1,6 +1,6 @@
 // 開帳號、發文、連結、玩家改刪、便宜呼叫的存回、正文記的帳號與平台、給直播用的系統指令。
 
-import { clipText, MINUTES_PER_DAY, nameKey, type CommandHandler, type ModuleContext, type ValidationResult } from '../../../kernel'
+import { clipText, MINUTES_PER_DAY, nameKey, stableUnit, type CommandHandler, type ModuleContext, type ValidationResult } from '../../../kernel'
 import { dataOf } from './data'
 import {
   accountOf,
@@ -43,7 +43,10 @@ export function tagsOf(v: unknown): string[] {
 
 export const gradeOf = (v: unknown, fallback = 1): number => (Number.isFinite(Number(v)) && given(v) ? Math.min(5, Math.max(1, Math.round(Number(v)))) : fallback)
 
-const newAccount = (ctx: ModuleContext, platform: string, name: string): Account => ({ id: `pa${ctx.state.nextSeq}`, platform, name, fans: 0, likes: 0, warns: [], regulars: [], at: ctx.state.time })
+/** 正文記出來的東西：id 用「輪次＋名稱」組，不用序號。重生成、再記一次是同一輪，id 一樣，玩家之後在畫面上做的事接得上 */
+export const turnId = (ctx: ModuleContext, prefix: string, key: string): string => `${prefix}${ctx.state.turn}-${Math.floor(stableUnit(0, key) * 36 ** 6).toString(36)}`
+
+const newAccount = (ctx: ModuleContext, platform: string, name: string, id = `pa${ctx.state.nextSeq}`): Account => ({ id, platform, name, fans: 0, likes: 0, warns: [], regulars: [], at: ctx.state.time })
 
 const sameName = (ctx: ModuleContext, platform: string, name: string) => accountsOn(ctx, platform).find((a) => nameKey(a.name) === nameKey(name))
 
@@ -110,6 +113,8 @@ function publish(ctx: ModuleContext, a: Account, d: Draft, app: boolean): Crosse
   const link = transfer(ctx, a, now.fans)
   ctx.emit('post_published', {
     post,
+    // 畫面上發的套到每個分支：帳號是那一輪正文記的、那個分支還沒有時照這份補上
+    ...(app ? { account: structuredClone(a) } : {}),
     minutes: app ? POST_MINUTES : 0,
     ...(c.text ? { note: c.text } : {}),
     ...(c.warn || c.stop ? { standing: patchFor(ctx, a, c, '貼文的尺度') } : {}),
@@ -454,14 +459,15 @@ export const platformCommands: CommandHandler[] = [
       const stop = () => ({ until: ctx.state.time + dataOf(ctx.world).rules.stopDays * MINUTES_PER_DAY, why: now || '被停用', since: ctx.state.time })
       const { turn } = ctx.state
       if (a) {
-        // 這一輪記出來、玩家已經改過的（重生成、再記一次）：以玩家的為準
-        if (a.told && a.turn === turn && a.was !== undefined) return
+        // 這一輪記出來、玩家已經在畫面上動過的（重生成、再記一次：事件帶著整個帳號先套用了）：以玩家的為準
+        if (a.told && a.turn === turn && ctx.state.events.some((e) => e.manual && (e.payload.account as Partial<Account> | undefined)?.id === a.id)) return
         const name = str(p.name, NAME_MAX)
         const changes: Record<string, unknown> = {
           ...(name && name !== a.name && name !== a.was && (p.id === a.id || p.account === a.id) ? { name } : {}),
           ...(now && now !== a.now ? { now } : {}),
           ...(fans !== undefined && fans !== a.fans && !touched(ctx, a.id) ? { fans } : {}),
-          ...(yes(p.stopped) && !isStopped(ctx, a) ? { stopped: stop() } : no(p.stopped) && a.stopped ? { stopped: null } : {}),
+          // 永久停用的（合約結束帳號歸公司）正文寫恢復也不收；玩家自己改照收
+          ...(yes(p.stopped) && !isStopped(ctx, a) ? { stopped: stop() } : no(p.stopped) && a.stopped && a.stopped.until !== null ? { stopped: null } : {}),
         }
         if (!Object.keys(changes).length) return
         const before = Object.fromEntries(Object.keys(changes).map((k) => [k, structuredClone((a as unknown as Record<string, unknown>)[k] ?? null)]))
@@ -470,9 +476,14 @@ export const platformCommands: CommandHandler[] = [
       }
       const platform = findPlatform(ctx, p.platform)!
       const name = str(p.name, NAME_MAX)
-      if (platform.in || stateOf(ctx).gone?.some((g) => g.turn === turn && g.platform === platform.id && nameKey(g.name) === nameKey(name))) return
+      // 這一輪記出來、玩家刪掉的不再開
+      const deleted = ctx.state.events.some((e) => {
+        const d = e.manual && e.type === 'account_deleted' ? (e.payload.account as Account) : undefined
+        return d?.told && d.turn === turn && d.platform === platform.id && nameKey(d.was ?? d.name) === nameKey(name)
+      })
+      if (platform.in || deleted) return
       const account: Account = {
-        ...newAccount(ctx, platform.id, name),
+        ...newAccount(ctx, platform.id, name, turnId(ctx, 'pa', `${platform.id}/${nameKey(name)}`)),
         ...(now ? { now } : {}),
         ...(fans !== undefined ? { fans } : {}),
         ...(yes(p.stopped) ? { stopped: stop() } : {}),
@@ -502,7 +513,7 @@ export const platformCommands: CommandHandler[] = [
         if (heard || invited) ctx.emit('platform_known', { id: p.id, ...(heard ? { heard } : {}), ...(invited ? { invited } : {}) })
         return
       }
-      const id = `pf${ctx.state.nextSeq}`
+      const id = turnId(ctx, 'pf', nameKey(name))
       const description = str(cmd.params.description, NOW_MAX)
       ctx.emit('platform_known', { id, custom: { id, name, ...(description ? { description } : {}) }, heard: true })
     },

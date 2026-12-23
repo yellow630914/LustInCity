@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GameModule } from '../src/kernel/types'
 import { feedModule } from '../src/modules/common/feed'
+import { mask } from '../src/modules/common/feed/logic'
 import { phoneModule } from '../src/modules/common/phone'
 import { platformModule } from '../src/modules/common/platform'
 import { runInstant, undoChange } from '../src/pipeline/changes'
@@ -12,7 +13,7 @@ import { crowdCard, runCrowd } from '../src/pipeline/crowd'
 import { appView, deviceViews, leaveDevice } from '../src/pipeline/device'
 import { runStaged } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
-import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../src/pipeline/turn'
+import { reextractTurn, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
 import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
@@ -773,5 +774,89 @@ describe('提示詞、版本與存檔', () => {
     for (const at of [{}, { page: 'follow' }, { page: 'city' }]) if (more(page(s, at))) await open(s, page(s, at))
     expect(cards(s, { page: 'city' }).length).toBeGreaterThan(0)
     expect(page(s, { page: 'dm' }).at.page).toBe('dm')
+  })
+})
+
+describe('審查 2026-12-23（M9a-director）', () => {
+  const FREE = { id: 'f', platform: 'free', name: 'xx' }
+  const paid = () => stage({ accounts: [FREE], installed: ['free'], followed: ['pay'], data: { accounts: [{ id: 'pay', platform: 'free', name: '付費號', text: 'x', fans: 500, perDay: 6, topics: ['甲', '乙', '丙', '丁'] }] } })
+
+  it('解鎖過的付費貼文：重新判定、倒回再等之後還是解開的，寫好的字在，不能再扣一次', async () => {
+    for (const how of ['rejudge', 'rewind'] as const) {
+      const x = paid()
+      await x.wait(DAY)
+      await open(x.s, page(x.s, { page: 'follow' }, 'free'))
+      const { id } = cards(x.s, { page: 'follow' }, 'free').find((c) => c.locked)
+      ok(x.s, 'unlock_post', { id })
+      ok(x.s, 'like_post', { id })
+      const spent = spentOf(x.s.state)
+      const before = structuredClone(seeds(x.s).find((k) => k.id === id))
+      if (how === 'rejudge') await rejudgeTurn(x.s)
+      else {
+        rewindTurn(x.s)
+        await x.wait(DAY)
+      }
+      expect(seeds(x.s).filter((k) => k.id === id), how).toEqual([expect.objectContaining({ paid: before.paid, liked: true, text: before.text })])
+      expect(now(x.s, 'unlock_post', { id }).ok, how).toBe(false)
+      expect(spentOf(x.s.state), how).toBe(spent)
+      eachBranchReplays(x.s)
+    }
+  })
+
+  it('寫好第一句的私訊：重新判定之後名字與那一句還在', async () => {
+    const x = stage({ accounts: [{ ...GRAM, fans: 50_000 }] })
+    await x.wait(2 * DAY)
+    const { id } = st(x.s).dms[0]
+    await open(x.s, page(x.s, { page: 'dm', id }))
+    const d = structuredClone(st(x.s).dms.find((k: any) => k.id === id))
+    expect(d.text).toBeDefined()
+    await rejudgeTurn(x.s)
+    expect(st(x.s).dms.filter((k: any) => k.id === id)).toEqual([expect.objectContaining({ who: d.who, text: d.text })])
+    eachBranchReplays(x.s)
+  })
+
+  it('正文記的朋友圈：刪掉的再記一次不回來，留言過的只有一則、留言還在；別人的動態也是', async () => {
+    const mine = { commands: [cmd('record_post', { who: '主角', platform: '泡泡圈', text: '今天的晚霞' })] }
+    for (const act of ['delete', 'comment'] as const) {
+      const x = stage()
+      await x.told(structuredClone(mine), '發泡泡圈')
+      const { id } = st(x.s).circle[0]
+      if (act === 'delete') ok(x.s, 'delete_moment', { id })
+      else ok(x.s, 'comment_post', { id, text: '謝謝大家' })
+      x.next.extraction = structuredClone(mine)
+      const r = await reextractTurn(x.s)
+      expect(r.warnings.join()).not.toContain('對不上')
+      expect(st(x.s).circle.map((m: any) => [m.text, m.mine.length]), act).toEqual(act === 'delete' ? [] : [['今天的晚霞', 1]])
+      eachBranchReplays(x.s)
+    }
+    const x = stage({ accounts: [GRAM] })
+    const theirs = { commands: [cmd('record_post', { who: '周以寧', platform: '泡泡圈', text: '下班了' })] }
+    await x.told(structuredClone(theirs), '看泡泡圈')
+    await open(x.s, message(x.s, { page: 'circle' }))
+    const k = seeds(x.s, 'circle')[0]
+    ok(x.s, 'like_post', { id: k.id })
+    ok(x.s, 'comment_post', { id: k.id, text: '辛苦了' })
+    x.next.extraction = structuredClone(theirs)
+    await reextractTurn(x.s)
+    expect(seeds(x.s, 'circle')).toEqual([expect.objectContaining({ id: k.id, liked: true, comments: [expect.objectContaining({ text: '辛苦了' })] })])
+    eachBranchReplays(x.s)
+  })
+
+  it('帳號名含主角本名：帳號名不重複一截，其他地方的本名寫「主角」', () => {
+    const ctx = any({ state: { protagonist: { name: '林夏', aliases: [] } } })
+    expect(mask(ctx, '帳號「星光・林夏」。朋友叫她林夏', '星光・林夏')).toBe('帳號「星光・林夏」。朋友叫她主角')
+    expect(mask(ctx, '帳號「summer」。朋友叫她林夏', 'summer')).toBe('帳號「summer」。朋友叫她summer')
+    expect(mask(ctx, '朋友叫她林夏', undefined)).toBe('朋友叫她主角')
+  })
+
+  it('倒回之後，倒回掉的那一輪後面滑的手機不算進重玩的那一輪', async () => {
+    const x = stage({ accounts: [GRAM] })
+    await x.wait(60)
+    await open(x.s, page(x.s))
+    expect(leaveDevice(x.s, 'phone')).toHaveLength(1)
+    rewindTurn(x.s)
+    await x.wait(60)
+    expect(leaveDevice(x.s, 'phone')).toEqual([])
+    eachBranchReplays(x.s)
   })
 })

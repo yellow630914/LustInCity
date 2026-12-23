@@ -460,3 +460,29 @@ describe('清單外的平台與再記一次', () => {
     }
   })
 })
+
+describe('審查 2026-12-23（M9a-director）', () => {
+  for (const [name, how] of [['重生成', regenerateTurn], ['再記一次', reextractTurn]] as const)
+    it(`${name}：開群那一輪重來，是同一筆收入，玩家傳進群的還在`, async () => {
+      const { s, next, open } = stage()
+      const id = await open()
+      give(s, id, { photo: 'p1', text: '第一張' })
+      next.extraction = { commands: [cmd('add_income', GROUP)] }
+      expect((await how(s)).warnings).toEqual([])
+      expect(incomes(s).map((i) => i.id)).toEqual([id])
+      expect(sent(s, id).map((x) => x.text)).toEqual(['第一張'])
+      eachBranchReplays(s)
+    })
+
+  it('撤銷記錯的「傳到群裡」：那一次的警告一起退回', async () => {
+    const { s, open, told } = stage({ accounts: [{ id: 'a', platform: 'strict', name: '號' }] })
+    const id = await open({ where: '嚴格站' })
+    const account = () => any(s.state.modules.platform).accounts[0]
+    const before = structuredClone(account())
+    const r = await told([cmd('sent_to_group', { group: id, text: '內衣', photo: 'v4' })])
+    expect(account().warns).toHaveLength(1)
+    expect(undoChange(s, change(r, '傳到')!.eventId).ok).toBe(true)
+    expect(account()).toEqual(before)
+    eachBranchReplays(s)
+  })
+})

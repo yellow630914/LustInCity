@@ -19,6 +19,7 @@ import {
   stateOf,
   str,
   tagsOf,
+  turnId,
   unit,
   walkFans,
 } from './logic'
@@ -48,6 +49,12 @@ const save = (c: Omit<CommandHandler, 'tier' | 'sources' | 'instant' | 'unlisted
 })
 
 const need = (ctx: ModuleContext, id: unknown): ValidationResult => (seedOf(ctx, id) ? OK : reject('沒有這一則'))
+
+/** 畫面上做的事的事件帶著整則：套到沒有這一則的分支時 reducer 照著補上 */
+function carried(ctx: ModuleContext, s: Seed): { seed: Seed; other?: Other } {
+  const other = otherOf(ctx, s.who)
+  return { seed: structuredClone(s), ...(other ? { other: structuredClone(other) } : {}) }
+}
 
 // ---- 路人的那一則 ----
 
@@ -102,7 +109,7 @@ function written(ctx: ModuleContext, params: Record<string, unknown>): void {
     if (!seed || seed.text !== undefined) continue
     const pic = str(x.pic, 40)
     const want = str(x.want, WANT_MAX)
-    writes.push({ id: seed.id, set: { text, tags: tagsOf(x.tags), ...(pic ? { pic, picText: str(x.picText, PIC_TEXT_MAX) } : {}), mood: moodOf(x.mood), ...(want ? { want } : {}) } })
+    writes.push({ id: seed.id, ...carried(ctx, seed), set: { text, tags: tagsOf(x.tags), ...(pic ? { pic, picText: str(x.picText, PIC_TEXT_MAX) } : {}), mood: moodOf(x.mood), ...(want ? { want } : {}) } })
     const o = seed.tab === 'circle' ? undefined : otherOf(ctx, seed.who)
     const who = seed.tab === 'circle' ? personName(ctx, seed.who) : o?.npc ? o.name : undefined
     if (who) notes.push(`看到${who}發了：${clipText(text, 40)}`)
@@ -148,7 +155,7 @@ function heard(ctx: ModuleContext, params: Record<string, unknown>): Heard {
   const found = platform ? accounts.find((o) => o.platform === platform.id) : said ? undefined : accounts[0]
   if (found) return post(found)
   if (hasFeed(platform)) {
-    const id = `o:h${ctx.state.nextSeq}`
+    const id = turnId(ctx, 'o:h', `${platform.id}/${label}`)
     return post({ id, platform: platform.id, name: label, text: '', fans: walkFans(ctx, id), ...(person ? { npc: person } : {}) }, true)
   }
   if (person && !said && circle) return toCircle()
@@ -178,7 +185,7 @@ const recordPost: CommandHandler = {
       const photo = (shot?.payload.photo as { id?: string } | undefined)?.id
       postMoment(ctx, newMoment(ctx, text, photo && ctx.query('photos.get', photo) ? photo : undefined, false), 0)
     } else if ('seed' in t) {
-      const seed: Seed = { id: `fh:${ctx.state.nextSeq}`, ...t.seed, at: ctx.state.time, fact: text }
+      const seed: Seed = { id: turnId(ctx, 'fh:', `${t.seed.who}/${t.seed.platform}/${text}`), ...t.seed, at: ctx.state.time, fact: text }
       ctx.emit('feed_heard', { seed, who: t.who, ...(t.other ? { other: t.other } : {}) })
     }
   },
@@ -209,7 +216,7 @@ export const feedCommands: CommandHandler[] = [
     validate: (ctx, cmd) => need(ctx, cmd.params.id),
     resolve(ctx, cmd) {
       const s = seedOf(ctx, cmd.params.id)!
-      ctx.emit('feed_liked', { id: s.id, liked: !s.liked })
+      ctx.emit('feed_liked', { id: s.id, liked: !s.liked, ...carried(ctx, s) })
     },
   }),
   app({
@@ -245,7 +252,7 @@ export const feedCommands: CommandHandler[] = [
       const circle = s.tab === 'circle'
       const who = circle ? ctx.state.protagonist.name : myName(ctx, s.platform)!
       const author = circle ? personName(ctx, s.who) : (otherOf(ctx, s.who)?.name ?? '匿名')
-      ctx.emit('feed_commented', { id: s.id, comments: [{ who, text, me: true }] })
+      ctx.emit('feed_commented', { id: s.id, comments: [{ who, text, me: true }], ...carried(ctx, s) })
       const where = (circle ? circleName(ctx) : undefined) ?? platformName(ctx, s.platform)
       ctx.emit('feed_used', { minutes: 0, notes: [`在${where}給${author}留言：「${text}」`] })
     },
@@ -263,7 +270,7 @@ export const feedCommands: CommandHandler[] = [
       const s = seedOf(ctx, cmd.params.id)!
       const paid = lockPrice(ctx, s)!
       ctx.dispatch('spend', { amount: paid, what: `解鎖${platformName(ctx, s.platform)}的付費內容`, category: '娛樂' })
-      ctx.emit('feed_unlocked', { id: s.id, paid })
+      ctx.emit('feed_unlocked', { id: s.id, paid, ...carried(ctx, s) })
     },
   }),
   app({
@@ -279,7 +286,7 @@ export const feedCommands: CommandHandler[] = [
     resolve(ctx, cmd) {
       const s = seedOf(ctx, cmd.params.id)!
       ctx.dispatch('edit_fact', { text: s.fact })
-      ctx.emit('feed_noted', { id: s.id })
+      ctx.emit('feed_noted', { id: s.id, ...carried(ctx, s) })
     },
   }),
   save({
@@ -299,7 +306,7 @@ export const feedCommands: CommandHandler[] = [
         .map((x) => ({ who: str(x.who, 80), text: str(x.text, COMMENT_MAX) }))
         .filter((x) => x.who && x.text)
       // 寫的途中別處已經加過留言的不要
-      if (comments.length && (s.comments?.length ?? 0) === Number(cmd.params.n)) ctx.emit('feed_commented', { id: s.id, comments })
+      if (comments.length && (s.comments?.length ?? 0) === Number(cmd.params.n)) ctx.emit('feed_commented', { id: s.id, comments, ...carried(ctx, s) })
     },
   }),
   save({
@@ -310,7 +317,8 @@ export const feedCommands: CommandHandler[] = [
       const first = items(cmd.params.items)[0]
       const who = str(first?.who, WHO_MAX)
       const text = str(first?.text, COMMENT_MAX)
-      if (who && text) ctx.emit('feed_dm_written', { id: String(cmd.params.id), who, text })
+      const dm = stateOf(ctx).dms.find((d) => d.id === cmd.params.id)
+      if (who && text && dm) ctx.emit('feed_dm_written', { id: dm.id, who, text, dm: structuredClone(dm) })
     },
   }),
   {

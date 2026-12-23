@@ -465,6 +465,17 @@ describe('印象、看穿、prompt 不含數值（INV-66）', () => {
     expect(q(s, 'organization.view', 'org_a').impression).toBe('表面很溫暖')
   })
 
+  it('半小時一段一段上，看穿的速度和一次上完一樣', () => {
+    const { s } = stage()
+    join(s, 'org_a', 'assistant', 'ct_a1')
+    const t = q(s, 'organization.culture', 'org_a').transparency
+    const want = (hours: number) => Math.round(hours * (0.5 + t / 100) * 2)
+    for (let half = 1; half <= 8; half++) {
+      expect(run(s, cmd('system', 'work_shift', { minutes: 30 })).rejected).toEqual([])
+      expect(q(s, 'organization.view', 'org_a').revealed, `${half} 段`).toBe(want(half / 2))
+    }
+  })
+
   it('看穿之前寫表層氛圍；到門檻之後寫真實的氛圍與業務；prompt 與面板都不寫文化的數值', () => {
     const { s } = stage()
     join(s, 'org_a', 'assistant', 'ct_a1')

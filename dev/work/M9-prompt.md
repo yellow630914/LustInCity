@@ -164,6 +164,8 @@ open_account_said：玩家說要開帳號時用，platform、name。post_said：
 〈S0〉
 ```
 
+M9a 審查後，`record_account` 那幾句後面加一句（**未試寫**，交白箱驗）：「粉絲數照正文寫的，正文沒寫數字就不要自己估。」
+
 ---
 
 ## A7. 固定收入、薪水、收費群：定稿

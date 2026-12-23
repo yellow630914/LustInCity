@@ -3,19 +3,13 @@
 import type { EventDef, EventReducer, GameEvent, GameState, ModuleContext } from '../../../kernel'
 import { PHOTOS_ID, type Look, type Photo, type PhotosState } from './types'
 
-const GONE_MAX = 50
-
 function slice(state: GameState): PhotosState {
   return (state.modules[PHOTOS_ID] ??= { photos: [], look: null }) as PhotosState
 }
 
 const photoIn = (e: GameEvent) => e.payload.photo as Photo
 
-/** 先找 id；正文記下的找不到時再找原本的描述（再記一次正文之後 id 不一樣） */
-function locate(state: GameState, id: unknown, text: unknown, told: boolean): Photo | undefined {
-  const list = slice(state).photos
-  return list.find((p) => p.id === id) ?? (told ? [...list].reverse().find((p) => p.told && p.text === text) : undefined)
-}
+const locate = (state: GameState, id: unknown) => slice(state).photos.find((p) => p.id === id)
 
 const drop = (state: GameState, ids: unknown[]) => {
   const st = slice(state)
@@ -65,7 +59,7 @@ export const photoEvents: Record<string, EventReducer | EventDef> = {
   /** { id, was, text, photo }：玩家改描述。was 是改之前的，photo 是改完的整條 */
   photo_edited: {
     reduce(state, e) {
-      const target = locate(state, e.payload.id, e.payload.was, !!photoIn(e).told)
+      const target = locate(state, e.payload.id)
       if (target) Object.assign(target, { text: String(e.payload.text), was: photoIn(e).was })
       else slice(state).photos.push({ ...structuredClone(photoIn(e)), at: Math.min(photoIn(e).at, state.time) })
     },
@@ -75,13 +69,7 @@ export const photoEvents: Record<string, EventReducer | EventDef> = {
   /** { id, text, photo }：玩家刪掉 */
   photo_deleted: {
     reduce(state, e) {
-      const p = photoIn(e)
-      const target = locate(state, e.payload.id, e.payload.text, !!p.told)
-      if (target) drop(state, [target.id])
-      // 正文記的：記下刪過，同一輪再記一次時不再出現（套兩次結果相同）
-      const note = p.told && p.turn !== undefined ? { turn: p.turn, text: p.was ?? p.text } : undefined
-      const gone = (slice(state).gone ?? []) as NonNullable<PhotosState['gone']>
-      if (note && !gone.some((g) => g.turn === note.turn && g.text === note.text)) slice(state).gone = [...gone, note].slice(-GONE_MAX)
+      drop(state, [e.payload.id])
     },
     summary: (e) => `刪掉${kind(photoIn(e))}：${String(e.payload.text)}`,
     icon: 'image',

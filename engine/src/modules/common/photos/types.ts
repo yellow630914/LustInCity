@@ -71,8 +71,6 @@ export interface Look {
 export interface PhotosState {
   photos: Photo[]
   look: Look | null
-  /** 玩家刪掉的正文照片（哪一輪、原本的描述）：那一輪的正文再記一次時不再出現 */
-  gone?: { turn: number; text: string }[]
 }
 
 export interface PhotosData {

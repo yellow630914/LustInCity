@@ -3,7 +3,7 @@
 import { formatWorldTime, MINUTES_PER_DAY, type AppAt, type AppButton, type AppCard, type AppField, type AppView, type ModuleContext, type PanelDef, type PromptFragment } from '../../../kernel'
 import { GRADES } from './crowd'
 import { dataOf } from './data'
-import { clipMark, clipWords, newestFirst, photoOf, placeName, wordOf } from './logic'
+import { clipMark, clipWords, newestFirst, photoOf, placeName, stateOf, wordOf } from './logic'
 import { TEXT_MAX, type Photo } from './types'
 
 export const ALBUM = 'photos.album'
@@ -31,7 +31,10 @@ function takeView(ctx: ModuleContext): AppView {
     { kind: 'choice', key: 'subject', label: '拍什麼', options: data.subjects.map((s) => ({ value: s.id, label: s.label })), value: data.subjects[0]!.id },
     { kind: 'text', key: 'note', label: '備註', placeholder: `想拍什麼，${TEXT_MAX} 字以內（可以不寫）` },
   ]
-  return { at: { page: 'take' }, title: '拍一張', back: {}, blocks: [{ kind: 'form', id: 'take', fields, submit: { label: '拍', run: 'app', command: 'take_photo', tone: 'primary' } }] }
+  // 剛拍好（畫面上拍的、時間還沒過）的那一張放在最上面，點了看、接著發
+  const last = stateOf(ctx).photos.at(-1)
+  const just: AppView['blocks'] = last && !last.told && last.at === ctx.state.time ? [{ kind: 'rows', title: '剛拍好', rows: [{ id: last.id, title: last.clip ? '影片' : '照片', text: last.text, open: { page: 'photo', id: last.id } }] }] : []
+  return { at: { page: 'take' }, title: '拍一張', back: {}, blocks: [...just, { kind: 'form', id: 'take', fields, submit: { label: '拍', run: 'app', command: 'take_photo', tone: 'primary' } }] }
 }
 
 /** 別的模組給的「發到……」「傳到……」（貢獻點 photoActions，參數 { id }） */
@@ -40,11 +43,12 @@ const actionsFor = (ctx: ModuleContext, id: string): AppButton[] =>
 
 function photoView(ctx: ModuleContext, p: Photo): AppView {
   const who = p.who.flatMap((id) => ctx.query<string>('core.people.label', id) ?? [])
+  // 卡片的 tags 介面畫成 #標籤；這些是照片的資料，另寫一行
+  const about = [placeName(ctx, p.place), ...(who.length ? [`有誰：${who.join('、')}`] : []), ...(p.by ? [`誰拍的：${p.by}`] : []), ...(p.clip ? [`影片 ${clipWords(p.clip)}`] : [])]
   const card: AppCard = {
     id: p.id,
     at: formatWorldTime(ctx.world.calendar, p.at),
     text: p.text,
-    tags: [placeName(ctx, p.place), ...(who.length ? [`有誰：${who.join('、')}`] : []), ...(p.by ? [`誰拍的：${p.by}`] : []), ...(p.clip ? [`影片・${clipWords(p.clip)}`] : [])],
     pic: picOf(p),
     buttons: [
       takeButton,
@@ -59,7 +63,7 @@ function photoView(ctx: ModuleContext, p: Photo): AppView {
     at: { page: 'photo', id: p.id },
     title: p.clip ? '影片' : '照片',
     back: {},
-    blocks: [{ kind: 'post', card, comments: [], ...(more ? { more } : {}) }, ...(p.guess ? [{ kind: 'text' as const, tone: 'warn' as const, text: '這一張沒有看成，尺度和分數是估的。再打開一次會再看一次。' }] : [])],
+    blocks: [{ kind: 'post', card, comments: [], ...(more ? { more } : {}) }, { kind: 'text', text: about.join('・') }, ...(p.guess ? [{ kind: 'text' as const, tone: 'warn' as const, text: '這一張沒有看成，尺度和分數是估的。再打開一次會再看一次。' }] : [])],
   }
 }
 

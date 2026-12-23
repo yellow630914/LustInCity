@@ -30,16 +30,15 @@ import {
   type PromptFragment,
   type ValidationResult,
 } from '../../../kernel'
-import { app, gradeOf, instant, str } from './commands'
+import { app, gradeOf, instant, str, turnId } from './commands'
 import { dataOf } from './data'
 import { patch, slice } from './events'
 import { accountsOn, ago, crossed, groupsOf, isStopped, messagesPlatform, money, patchFor, perHeadIncomes, platformOf, stateOf, type Group, type PerHead, type Platform } from './logic'
 import { APP_ID, lines, photoField } from './present'
 import { COMMENT_MAX, PLATFORM_ID, POST_TEXT_MAX, WHO_MAX, type PageValue, type PlatformState, type Reply, type Sent, type StandingPatch } from './types'
 
-/** 一個群留幾則、刪過的記幾筆 */
+/** 一個群留幾則 */
 const SENT_MAX = 30
-const GONE_MAX = 50
 /** 傳一次花的時間（畫面上傳的；正文寫的時間由那一輪過） */
 const SEND_MINUTES = 5
 /** 群裡一次最多幾則回覆、素材裡帶幾個常說話的人 */
@@ -102,7 +101,8 @@ function stale(ctx: ModuleContext, byApp: boolean): string[] {
 
 function send(ctx: ModuleContext, g: PerHead, d: { text: string; photo?: string; media?: 'photo' | 'video' }, byApp: boolean): void {
   const sent: Sent = {
-    id: `gs${ctx.state.nextSeq}`,
+    // 正文記的用「輪次＋內容」（同 turnId 的理由）
+    id: byApp ? `gs${ctx.state.nextSeq}` : turnId(ctx, 'gs', `${g.id}/${d.text}/${d.photo ?? d.media ?? ''}`),
     at: ctx.state.time,
     turn: ctx.state.turn,
     text: d.text,
@@ -121,7 +121,7 @@ function send(ctx: ModuleContext, g: PerHead, d: { text: string; photo?: string;
     sent,
     minutes: byApp ? SEND_MINUTES : 0,
     ...(drop.length ? { drop } : {}),
-    ...(a && c && (c.warn || c.stop) ? { account: a.id, standing: patchFor(ctx, a, c, '傳到群裡的尺度'), note: c.text } : {}),
+    ...(a && c && (c.warn || c.stop) ? { account: a.id, before: standingIn(a), standing: patchFor(ctx, a, c, '傳到群裡的尺度'), note: c.text } : {}),
   })
 }
 
@@ -187,7 +187,9 @@ export const groupCommands: CommandHandler[] = [
     resolve(ctx, cmd) {
       const g = findGroup(ctx, cmd.params.group)!
       const text = str(cmd.params.text, POST_TEXT_MAX)
-      if (stateOf(ctx).sentGone?.some((x) => x.turn === ctx.state.turn && x.income === g.id && x.text === text)) return
+      // 這一輪記出來、玩家刪掉的不再記
+      const { turn, events } = ctx.state
+      if (events.some((e) => e.manual && e.type === 'sent_deleted' && !e.payload.app && e.payload.turn === turn && e.payload.income === g.id && e.payload.text === text)) return
       const media = mediaArg(cmd.params.media)
       const given = str(cmd.params.photo, 80)
       const photo = shotOf(ctx, given) ? given : media && justTaken(ctx, media)
@@ -227,14 +229,8 @@ export const groupCommands: CommandHandler[] = [
 
 // ---- 事件 ----
 
-/** 先找 id；再找同一輪、同一句話的（正文記的再記一次之後 id 不一樣） */
-function locate(state: GameState, p: Record<string, unknown>): { list: Sent[]; at: number } | undefined {
-  const list = slice(state).sent?.[String(p.income)]
-  if (!list) return undefined
-  let at = list.findIndex((x) => x.id === p.sent)
-  if (at < 0) at = list.findIndex((x) => x.turn === p.turn && x.text === p.text)
-  return at < 0 ? undefined : { list, at }
-}
+/** 帳號現在的警告與停用 */
+const standingIn = (a: StandingPatch): StandingPatch => structuredClone({ warns: a.warns, limitedUntil: a.limitedUntil, stopped: a.stopped, lastStop: a.lastStop })
 
 function remove(state: GameState, income: string, id: string) {
   const st = slice(state)
@@ -269,31 +265,37 @@ export const groupEvents: Record<string, EventReducer | EventDef> = {
       return `傳到「${String(e.payload.name)}」：${described(ctx, sentIn(e))}${note}`
     },
     icon: 'image',
-    undo: (ctx, e) => void ctx.emit('sent_removed', { income: e.payload.income, sent: sentIn(e).id }),
+    undo: (ctx, e) => {
+      const { income, account, before, standing } = e.payload
+      ctx.emit('sent_removed', { income, sent: sentIn(e).id, ...(before ? { account, before, standing } : {}) })
+    },
     canUndo: (ctx, e) => !!ctx.slice<PlatformState>(PLATFORM_ID)?.sent?.[String(e.payload.income)]?.some((x) => x.id === sentIn(e).id),
   },
-  /** { income, sent: id }：撤銷 group_sent */
-  sent_removed: { reduce: (state, e) => remove(state, String(e.payload.income), String(e.payload.sent)), hidden: true },
+  /** { income, sent: id, account?, before?, standing? }：撤銷 group_sent；那一則記的警告一起退回 */
+  sent_removed: {
+    reduce(state, e) {
+      remove(state, String(e.payload.income), String(e.payload.sent))
+      const a = slice(state).accounts.find((x) => x.id === e.payload.account)
+      const { before, standing } = e.payload as { before?: StandingPatch; standing?: StandingPatch }
+      // 之後帳號又被記過別的就不動
+      if (!a || !before || JSON.stringify(standingIn(a)) !== JSON.stringify(standingIn({ ...before, ...standing! }))) return
+      delete a.limitedUntil
+      delete a.stopped
+      delete a.lastStop
+      Object.assign(a, structuredClone(before))
+    },
+    hidden: true,
+  },
   /** { income, name, sent: id, turn, text, app? }：玩家刪掉一則 */
   sent_deleted: {
-    reduce(state, e) {
-      const found = locate(state, e.payload)
-      if (found) remove(state, String(e.payload.income), found.list[found.at]!.id)
-      if (e.payload.app) return
-      // 正文記的：記下刪過，同一輪再記一次時不再出現
-      const st = slice(state)
-      const note = { turn: Number(e.payload.turn), income: String(e.payload.income), text: String(e.payload.text) }
-      const gone = st.sentGone ?? []
-      if (!gone.some((g) => g.turn === note.turn && g.income === note.income && g.text === note.text)) st.sentGone = [...gone, note].slice(-GONE_MAX)
-    },
+    reduce: (state, e) => remove(state, String(e.payload.income), String(e.payload.sent)),
     summary: (e) => `刪掉了傳到「${String(e.payload.name)}」的一則`,
     icon: 'trash',
   },
   /** { income, sent: id, turn, text, replies }：群裡的回覆；寫過就不再變 */
   group_replied: {
     reduce(state, e) {
-      const found = locate(state, e.payload)
-      const sent = found && found.list[found.at]!
+      const sent = slice(state).sent?.[String(e.payload.income)]?.find((x) => x.id === e.payload.sent)
       if (sent && !sent.replies.length) sent.replies = structuredClone(e.payload.replies as Reply[])
     },
     hidden: true,
