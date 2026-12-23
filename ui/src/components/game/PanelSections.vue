@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { PanelButtonView, PanelRowView, PanelSectionView } from '@engine/kernel/types'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
@@ -26,6 +26,16 @@ watch(
     asking.value = ''
     refused.value = {}
   },
+)
+
+// 不在編輯時，只有改資料按鈕、又沒東西可看的列不畫（沒填的欄位、和節標題重複的名稱）；整節都沒有可看的就不畫
+function visibleRow(s: PanelSectionView, r: PanelRowView): boolean {
+  if (props.editing || !r.buttons?.length || !r.buttons.every((b) => b.instant)) return true
+  if (r.kind === 'meter' || r.tags?.length || r.sub) return true
+  return !!r.text && r.text !== '—' && r.text !== s.title
+}
+const visible = computed(() =>
+  props.sections.map((s) => ({ ...s, rows: s.rows.filter((r) => visibleRow(s, r)) })).filter((s) => s.rows.length || s.title || s.note),
 )
 
 const rowKey = (s: PanelSectionView, r: PanelRowView) => `${s.id}/${r.id}`
@@ -98,7 +108,7 @@ function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
   <div class="sections">
     <component
       :is="s.collapsed ? 'details' : 'section'"
-      v-for="s in sections"
+      v-for="s in visible"
       :key="s.id"
       class="psec"
       data-testid="panel-section"

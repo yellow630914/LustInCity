@@ -28,7 +28,10 @@ import { useWorld, WORLD_DEF } from './world'
 import { activeFacts } from '@engine/modules/core/people'
 import { formatGameTime } from '@engine/core/types'
 import type { ChangeLine, PanelButtonView, PanelView } from '@engine/kernel/types'
-import type { PortraitSubject } from '@/services/image/imageInfo'
+import { protagonistAppearance, type PortraitSubject } from '@/services/image/imageInfo'
+import { applyStart, type StartChoice } from '@engine/world/start'
+import type { World } from '@engine/world/types'
+import type { BodyPartId } from '@engine/core/state'
 
 export const AUTO_SLOT = 'auto'
 /** 送進 prompt 的 context 預算（token） */
@@ -39,6 +42,10 @@ export interface Opening {
   age: number
   pronouns: string
   description: string
+  /** 開局填的身體部位（只放有填的） */
+  parts?: Partial<Record<BodyPartId, string>>
+  /** 開局勾的項目（世界資料的 start.options） */
+  choices?: StartChoice[]
   locationId: string
   time: number
 }
@@ -116,8 +123,8 @@ export const useGame = defineStore('game', () => {
     return d !== null ? { scanDepth: d } : {}
   }
 
-  function makeSession(state?: GameState, timeline?: Timeline): Session {
-    const world = useWorld().world()
+  // world：開新遊戲時傳套過開局項目的那一份（模組的初始值在建立 session 時從 world.start 讀）
+  function makeSession(state?: GameState, timeline?: Timeline, world: World = useWorld().world()): Session {
     const e2e = e2eScript()
     const ai = e2e?.replies ? e2eRouter(CONTEXT_BUDGET) : createUiRouter(CONTEXT_BUDGET, {
       onUsage: (task: TaskId, u) => {
@@ -145,8 +152,13 @@ export const useGame = defineStore('game', () => {
     if (!age.ok) return age.reason ?? '年齡不合格'
     const world = useWorld().world()
     if (!world.locations[o.locationId]) return '找不到開局地點'
-    const state = newGameFromWorld({ ...world, start: { ...(world.start ?? { npcIds: [] }), locationId: o.locationId, time: o.time, protagonist: { name: o.name, age: o.age, pronouns: o.pronouns, description: o.description } } }, e2eScript()?.seed !== undefined ? { seed: e2eScript()!.seed } : {})
-    session.value = makeSession(state)
+    const base = world.start?.options ? applyStart(world, o.choices ?? []) : (world.start ?? { npcIds: [] })
+    const started: World = {
+      ...world,
+      start: { ...base, locationId: o.locationId, time: o.time, protagonist: { name: o.name, age: o.age, pronouns: o.pronouns, description: o.description, ...(o.parts ? { parts: o.parts } : {}) } },
+    }
+    const state = newGameFromWorld(started, e2eScript()?.seed !== undefined ? { seed: e2eScript()!.seed } : {})
+    session.value = makeSession(state, undefined, started)
     rewound.value = []
     gameId.value = newGameId()
     staged.value = []
@@ -260,7 +272,7 @@ export const useGame = defineStore('game', () => {
     if (pending.value) return
     const a = actions.value.find((x) => x.id === id)
     const label = a?.label ?? id
-    // 安靜的按鈕（上班等）預設由引擎寫系統紀錄；設定「上班時寫正文」開了才寫一般正文
+    // 安靜的按鈕（上班等）預設由引擎寫系統紀錄；設定「上班、上課時寫正文」開了才寫一般正文
     const describe = a?.quiet === true && useSettings().workNarration
     return play(label, (s, cb) => runAction(s, id, describe ? { ...cb, describe: true } : cb))
   }
@@ -414,7 +426,7 @@ export const useGame = defineStore('game', () => {
     if (!s) return undefined
     if (id === 'pc') {
       const pc = s.state.protagonist
-      return { id, name: pc.name, age: pc.age, role: '主角', appearance: pc.description, outfit: '', personality: '', background: '' }
+      return { id, name: pc.name, age: pc.age, role: '主角', appearance: protagonistAppearance(pc), outfit: '', personality: '', background: '' }
     }
     const n = s.state.npcs[id]
     const def = s.world.characters[id]
@@ -449,7 +461,7 @@ export const useGame = defineStore('game', () => {
       .filter((x): x is PortraitSubject => !!x)
       .map((x) => ({ name: x.name, age: x.age, appearance: x.appearance }))
     const pc = s.state.protagonist
-    cast.unshift({ name: pc.name, age: pc.age, appearance: pc.description })
+    cast.unshift({ name: pc.name, age: pc.age, appearance: protagonistAppearance(pc) })
     await useGallery().generateScene(sceneKey(gameId.value, versionId), {
       location: locationName(s, record?.location ?? ''),
       time: formatGameTime(record?.time ?? s.state.time),

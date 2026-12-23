@@ -27,7 +27,7 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 
 ## 設定與模組面板
 
-- 設定 →「顯示」：「移動時寫抵達描寫」「上班時寫正文」（皆預設關，存在本機設定）。地點動作按鈕若是安靜的（`ActionView.quiet`，如「上班」）且「上班時寫正文」開著，才以 `describe: true` 呼叫 `runAction`；否則由引擎寫系統紀錄（被打斷、要回答時引擎自動改寫正文）。
+- 設定 →「顯示」：「移動時寫抵達描寫」「上班、上課時寫正文」（皆預設關，存在本機設定）。地點動作按鈕若是安靜的（`ActionView.quiet`，如「上班」）且「上班、上課時寫正文」開著，才以 `describe: true` 呼叫 `runAction`；否則由引擎寫系統紀錄（被打斷、要回答時引擎自動改寫正文）。
 - 「工作」「合約」等分頁、面板與確認卡都是通用元件畫引擎給的資料（`Kernel.tabs`／`panels`、`state.pending`）；介面不為特定模組寫元件，條款可見與否、按鈕灰不灰都由引擎判斷。
 - App 格（`game/AppGrid.vue`）：`TabView.layout === 'apps'` 的分頁（例：手機）把遊戲面板畫成圖示格（`PanelView.icon`、`title`、`badge`），點一格看那個面板、上方「‹ 分頁名稱」回到格子；那個面板消失時回到格子。沒有 `layout` 的分頁照舊。
 - 角標：`TabBar` 的頁籤、面板入口、App 圖示只照引擎給的 `badge` 數字畫（99 以上寫「99+」）。
@@ -35,7 +35,9 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 
 ## 直接改資料（ADR 0046）
 
-- 遊戲畫面：狀態欄「已知事實」清單上方與人物框標題旁各有一個不顯眼的「編輯」（`ui/EditToggle.vue`），打開才看得到改、刪、補、儲存、移除與面板上的改資料按鈕（`PanelSections` 的 `editing`；引擎標 `instant` 的按鈕）。主角沒有。
+- 遊戲畫面：狀態欄「已知事實」清單上方與人物框標題旁各有一個不顯眼的「編輯」（`ui/EditToggle.vue`），打開才看得到改、刪、補、儲存、移除與面板上的改資料按鈕（`PanelSections` 的 `editing`；引擎標 `instant` 的按鈕）。遊戲面板對話框裡有這種按鈕時也有同一個「編輯」；沒打開時，沒填值、只供編輯的列不畫。
+- 主角的「編輯」改的是背景與十四個部位（`dialogs/ProtagonistBody.vue`，`edit_protagonist`）；私密部位預設摺疊。讀外貌一律用 `partsOf`、`descriptionOf`；生圖用 `protagonistAppearance`（不帶私密部位）。
+- 開局畫面的勾選項目照世界資料的 `start.options` 畫，用 `applyStart` 疊出開局；建立狀態與 session 用同一份世界。
 - 一律走 `game.instant`（引擎的 `runInstant`）：立刻生效、不花一輪、自動存檔；能不能改、理由都由引擎給；生成中按不下去。
 - 逐行清單（事實、人物筆記）共用 `ui/EditableList.vue`。移除的人收在人物清單下的「已移除」。
 - 世界書 → 角色：內建或匯入的角色可以「停用」（寫進「玩家修改」的 `removeCharacters`），自己新增的是「刪除」。世界包頁列出 `worldProblems` 找到的資料問題，只提醒不擋。

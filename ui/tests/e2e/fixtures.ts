@@ -125,10 +125,13 @@ export function tab(page: Page, label: '遊戲' | '新遊戲' | '世界書' | '�
 }
 
 /** 從新遊戲畫面開一局（不自動寫第一段）；回到遊戲畫面 */
-export async function startGame(page: Page, opts: { name?: string; autoStart?: boolean } = {}) {
+// 預設清掉「背景與其他」：有描述、部位又空著時，第一輪會多一次整理呼叫（把描述分欄），數呼叫次數的測試會多一筆。
+// 要測分欄的自己帶 background: true
+export async function startGame(page: Page, opts: { name?: string; autoStart?: boolean; background?: boolean } = {}) {
   await page.goto('/')
   await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
   if (opts.name) await page.getByLabel('名字', { exact: true }).fill(opts.name)
+  if (!opts.background) await page.getByLabel('背景與其他').fill('')
   const auto = page.getByLabel('開局後直接寫出第一段')
   if (await auto.isEnabled()) await auto.setChecked(opts.autoStart ?? false)
   await page.getByRole('button', { name: '開始' }).click()

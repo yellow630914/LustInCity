@@ -25,6 +25,8 @@ export interface ImageRecord {
   service?: string
   seed?: number
   from?: 'generate' | 'upload'
+  /** 形象圖生成時用的外貌文字：之後外貌改了，介面提示可以重畫 */
+  appearance?: string
   time: number
 }
 
@@ -171,7 +173,7 @@ export const useGallery = defineStore('gallery', () => {
   }
 
   /** 描述 →（選了預處理時）改寫 → 出圖 → 存成這個 key 的圖 */
-  async function generate(key: string, semantic: string, service: ImageServiceId, landscape = false) {
+  async function generate(key: string, semantic: string, service: ImageServiceId, landscape = false, appearance?: string) {
     const image = useImageSettings()
     await withJob(key, { stage: 'tags', semantic }, async (signal, step) => {
       if (!image.ready(service)) throw new Error('插圖生成還沒設定好（⚙️ 設定 → 插圖生成）')
@@ -181,7 +183,7 @@ export const useGallery = defineStore('gallery', () => {
       const out = await render(service, { prompt, signal, ...image.sizeFor(service, landscape) }, key)
       await put(key, {
         blob: out.blob, prompt, ...(prompt !== semantic ? { semantic } : {}), service, ...(out.seed !== undefined ? { seed: out.seed } : {}),
-        from: 'generate', time: Date.now(),
+        from: 'generate', time: Date.now(), ...(appearance !== undefined ? { appearance } : {}),
       })
     })
   }
@@ -189,7 +191,7 @@ export const useGallery = defineStore('gallery', () => {
   /** 形象圖：角色資料照形象插圖的模板組成描述 */
   async function generatePortrait(key: string, subject: PortraitSubject) {
     const image = useImageSettings()
-    await generate(key, portraitPrompt(subject, image.template, image.style), image.service)
+    await generate(key, portraitPrompt(subject, image.template, image.style), image.service, false, subject.appearance)
   }
 
   /** 正文插圖：地點、時間、登場角色與正文 */

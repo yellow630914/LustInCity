@@ -172,9 +172,12 @@ test('人物：改名字與描述、年齡不合格被擋、筆記', async ({ pa
   await useScript(page, script)
   await startGame(page)
   await sendTurn(page, '和周以寧聊天')
-  // 主角沒有「編輯」
+  // 主角沒有名字、年齡的表單，也不能移除（主角的「編輯」改的是外貌，見 m8.spec.ts）
   await openPerson(page)
-  await expect(toggle(dlg(page))).toHaveCount(0)
+  await toggle(dlg(page)).click()
+  await expect(dlg(page).getByTestId('person-form')).toHaveCount(0)
+  await expect(dlg(page).getByTestId('person-remove')).toHaveCount(0)
+  await toggle(dlg(page)).click()
 
   await dlg(page).locator('.people li', { hasText: '周以寧' }).click()
   await expect(dlg(page).getByTestId('person-form')).toHaveCount(0)
@@ -258,7 +261,9 @@ test('移除與恢復人物', async ({ page }) => {
   await dlg(page).getByTestId('person-remove').click()
   await dlg(page).getByTestId('person-remove-confirm').click()
   await expect(dlg(page).locator('.people li.active')).toHaveCount(1)
-  await expect(toggle(dlg(page))).toHaveCount(0)
+  // 回到主角：編輯是收起的
+  await expect(toggle(dlg(page))).toHaveAttribute('aria-pressed', 'false')
+  await expect(dlg(page).getByTestId('person-remove')).toHaveCount(0)
   const removed = dlg(page).getByTestId('removed-people')
   await removed.locator('summary', { hasText: '已移除（1）' }).click()
   await shot(page, `edit-removed-${test.info().project.name}`)

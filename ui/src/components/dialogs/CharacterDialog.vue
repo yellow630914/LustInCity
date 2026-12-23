@@ -6,6 +6,9 @@ import PanelSections from '../game/PanelSections.vue'
 import TabBar from '../ui/TabBar.vue'
 import EditableList from '../ui/EditableList.vue'
 import EditToggle from '../ui/EditToggle.vue'
+import ProtagonistBody from './ProtagonistBody.vue'
+import { protagonistAppearance } from '@/services/image/imageInfo'
+import { descriptionOf } from '@engine/modules/core/people'
 import { personTabs } from '@engine/pipeline/panels'
 import { portraitKey, useGallery } from '@/stores/gallery'
 import { useGame } from '@/stores/game'
@@ -43,7 +46,7 @@ const info = computed(() => {
   if (!s) return null
   if (sel.value === 'pc') {
     const p = s.protagonist
-    return { name: p.name, age: p.age, sub: `主角 · ${p.pronouns}`, description: p.description, facts: [] as NpcFact[], tags: [] as string[], seen: undefined as number | undefined, seenTime: undefined as GameTime | undefined }
+    return { name: p.name, age: p.age, sub: `主角 · ${p.pronouns}`, description: descriptionOf(p), facts: [] as NpcFact[], tags: [] as string[], seen: undefined as number | undefined, seenTime: undefined as GameTime | undefined }
   }
   const n = s.npcs[sel.value]
   const def = game.view!.world.characters[sel.value]
@@ -149,6 +152,11 @@ watchEffect(() => void gallery.load(key.value))
 const url = computed(() => gallery.urls[key.value])
 const job = computed(() => gallery.jobs[key.value])
 const canDraw = computed(() => image.ready())
+// 主角的外貌在生成之後改過：只提示，不自動重畫
+const stale = computed(() => {
+  const drawn = gallery.records[key.value]?.appearance
+  return sel.value === 'pc' && !!url.value && drawn !== undefined && !!st.value && drawn !== protagonistAppearance(st.value.protagonist)
+})
 
 function upload() {
   const input = document.createElement('input')
@@ -187,6 +195,7 @@ function upload() {
             <template v-if="job.stage === 'error'">失敗：{{ job.error }} <button class="ghost small" @click="gallery.clearError(key)">關閉</button></template>
             <template v-else>{{ job.stage === 'tags' ? '整理提示詞中…' : '生成中…' }} <button class="ghost small" @click="gallery.cancel(key)">取消</button></template>
           </figcaption>
+          <p v-if="stale" class="small warn-text stale" data-testid="portrait-stale">外貌改過了，可以重畫。</p>
           <div class="row">
             <button class="small" :disabled="!canDraw || (!!job && job.stage !== 'error')" :title="canDraw ? '依描述生成形象圖' : '插圖生成還沒設定好（設定 → 插圖生成）'" @click="game.drawPortrait(sel)"><GameIcon name="image" :size="14" />{{ url ? '重畫' : '生成' }}</button>
             <button class="ghost small" @click="upload"><GameIcon name="upload" :size="14" />上傳</button>
@@ -196,7 +205,7 @@ function upload() {
         <div class="text">
           <div class="title">
             <h3>{{ info.name }} <span class="muted small">{{ info.age }} 歲 · {{ info.sub }}</span></h3>
-            <EditToggle v-if="canEdit" v-model="editing" />
+            <EditToggle v-if="canEdit || sel === 'pc'" v-model="editing" />
           </div>
           <p v-if="removed" class="small warn-text" data-testid="person-removed">這個人已經移除了。<button class="ghost small" :disabled="game.busy" @click="restorePerson(sel)">恢復</button></p>
           <form v-if="editing && canEdit" class="pform" data-testid="person-form" novalidate @submit.prevent="saveForm">
@@ -214,7 +223,8 @@ function upload() {
           </form>
           <p v-if="!editing && aliases.length" class="small muted aliases" data-testid="person-aliases">又叫：{{ aliases.join('、') }}</p>
           <div v-if="info.tags.length" class="row"><span v-for="t in info.tags" :key="t" class="chip small">{{ t }}</span></div>
-          <p v-if="!editing" class="desc">{{ info.description || '（還沒有描述）' }}</p>
+          <ProtagonistBody v-if="sel === 'pc' && st" :pc="st.protagonist" :editing="editing" :tick="st" />
+          <p v-else-if="!editing" class="desc">{{ info.description || '（還沒有描述）' }}</p>
           <p v-if="info.seenTime !== undefined || info.seen !== undefined" class="small muted seen" data-testid="npc-seen">最後出現：{{ info.seenTime !== undefined ? formatWorldTime(calendar, info.seenTime) : `第 ${info.seen} 輪` }}</p>
           <template v-if="activeList.length || pastList.length || editing">
             <h4>記得的事</h4>
@@ -288,6 +298,7 @@ function upload() {
 .text h4 { margin: 14px 0 4px; color: var(--accent-2); font-size: var(--fs-sm); }
 .desc { white-space: pre-wrap; line-height: 1.8; }
 .seen { margin: 0 0 6px; }
+.stale { margin: 0; }
 .facts { list-style: none; margin: 0; padding: 0; line-height: 1.7; }
 .facts li { display: flex; gap: 6px; align-items: baseline; }
 .facts .ftext { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
