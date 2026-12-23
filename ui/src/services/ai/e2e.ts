@@ -31,6 +31,15 @@ export const e2eScript = (): E2eScript | null => (typeof window !== 'undefined' 
 
 let cached: AiRouter | null = null
 
+/** 劇本裡的 {{id:文字}}：換成這次提示詞裡「[編號] 文字」那一行的編號（編號由引擎給，劇本不寫死） */
+function fillIds(reply: string, req: ChatRequest): string {
+  return reply.replace(/\{\{id:(.+?)\}\}/g, (all, text: string) => {
+    const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const found = `${req.system}\n${req.user}`.match(new RegExp(`\\[([^\\]\\s]+)\\] ${escaped}(?=（|$)`, 'm'))
+    return found?.[1] ?? all
+  })
+}
+
 /** 整個頁面只建一次：讀檔、refresh() 會重建 session，劇本要接著往下走，不能從頭開始 */
 export function e2eRouter(contextBudget: number): AiRouter {
   if (cached) return cached
@@ -41,7 +50,7 @@ export function e2eRouter(contextBudget: number): AiRouter {
     return (req: ChatRequest) => {
       const s = window.__LIC_E2E__
       if (s) (s.calls ??= []).push({ task, user: req.user })
-      return replies[Math.min(i++, replies.length - 1)]!
+      return fillIds(replies[Math.min(i++, replies.length - 1)]!, req)
     }
   }
   const provider = createFakeProvider(

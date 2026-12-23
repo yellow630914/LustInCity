@@ -10,7 +10,7 @@ const script: Script = {
     JSON.stringify({ narrativeLine: '和周以寧聊了很多', characters: [zhou], facts: ['主角欠周以寧兩百元', '周以寧約主角週六去看展', ...small] }),
     JSON.stringify({ narrativeLine: '主角還了周以寧一百元', characters: [zhou], facts: ['主角還了周以寧一百元'] }),
   ],
-  summarization: ['{"expired":["g9"],"merged":[{"from":["g10","g11"],"text":"合租房的小事1、2都處理好了"}]}'],
+  summarization: ['{"expired":["{{id:周以寧約主角週六去看展}}"],"merged":[{"from":["{{id:合租房的小事1}}","{{id:合租房的小事2}}"],"text":"合租房的小事1、2都處理好了"}]}'],
 }
 
 /** 手機版狀態欄收在側欄：切換開關（桌機沒有按鈕，什麼都不做） */

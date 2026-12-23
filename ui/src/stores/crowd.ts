@@ -108,8 +108,9 @@ export const useCrowd = defineStore('crowd', () => {
   }
 
   const stop = () => running.forEach((c) => c.abort())
-  // 切頁、收起裝置、開始一輪：停下還在寫的（收到的留著）
-  watch([() => device.isOpen, () => device.appId, () => JSON.stringify(device.at), () => game.busy], stop)
+  // 切頁、收起裝置、開始一輪：停下還在寫的（收到的留著）。
+  // 要在改的當下就停（sync）：晚一步會把新那一頁剛開始的請求一起停掉
+  watch([() => device.isOpen, () => device.appId, () => JSON.stringify(device.at), () => game.busy], stop, { flush: 'sync' })
   watch([() => game.gameId, () => game.epoch], () => {
     stop()
     feeds.clear()

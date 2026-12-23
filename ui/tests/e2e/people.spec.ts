@@ -24,7 +24,7 @@ test('人物事實：重要度排序、被取代的收起來、存讀檔、手�
       `{"narrativeLine":"周以寧說房東同意她提早退租","characters":[{"id":"roommate_zhou","name":"周以寧","role":"present"}],"npcNotes":[{"id":"roommate_zhou","name":"周以寧","note":"${long}","importance":4,"replaces":"${replaces}"}],"facts":[]}`,
     ],
   })
-  await useScript(page, mk('f8'))
+  await useScript(page, mk('{{id:下個月要搬去濱江金融區附近}}'))
   await startGame(page)
   await sendTurn(page, '和周以寧聊天')
   await openZhou(page)

@@ -1,6 +1,6 @@
 // 平台那一類的畫面（M9 介面）：卡片、貼文與留言、表單、數字、尺度條、群、邊寫邊出與失敗。
 // 用介面的範例資料（src/e2e/feedDemo.ts）與假的 AI；引擎的平台、相簿接上後改用真的模組。
-import { test, expect, startGame, openApp, devicePage, deviceHome, shot } from './fixtures'
+import { test, expect, startGame, openApp, devicePage, deviceHome, shot, quickSave, loadSave } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const APP = 'uidemo.app'
@@ -51,6 +51,23 @@ test('推薦：先有寫好的，之後一則一則出現；按讚、看留言�
   await shot(page, `feed-post-${proj}`)
   await devicePage(page).getByTestId('device-up').click()
   await expect(cards(page)).toHaveCount(11)
+  await expect(cards(page).filter({ hasText: '海鹽拿鐵' }).getByRole('button', { name: '收回讚' })).toBeVisible()
+})
+
+test('按過讚的路人貼文存進這一局：讀檔後還在', async ({ page }) => {
+  await start(page, [PAGE1])
+  await openApp(page, APP)
+  await expect(cards(page)).toHaveCount(11, { timeout: 15_000 })
+  const mine = cards(page).filter({ hasText: '海鹽拿鐵' })
+  await mine.getByRole('button', { name: '讚', exact: true }).click()
+  await expect(mine.getByRole('button', { name: '收回讚' })).toBeVisible()
+  await page.getByTestId('device-close').click()
+  await quickSave(page)
+  await page.reload()
+  await loadSave(page)
+  // 讓新的一頁先不要回來：畫面上只有存在這一局裡的
+  await page.evaluate(() => (window.__LIC_E2E__!.hold = ['crowd']))
+  await openApp(page, APP)
   await expect(cards(page).filter({ hasText: '海鹽拿鐵' }).getByRole('button', { name: '收回讚' })).toBeVisible()
 })
 

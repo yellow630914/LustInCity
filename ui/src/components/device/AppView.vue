@@ -90,7 +90,10 @@ function press(b: AppButton, card?: AppCard, value?: string) {
 }
 async function submitForm(b: AppButton, done: () => void) {
   if (b.disabled) return ui.notify(b.disabled)
-  if (await fire(b)) done()
+  if (!(await fire(b))) return
+  done()
+  // 送出之後要換到哪一頁（傳到群之後回到群）
+  if (b.to) go(b.to)
 }
 function confirmAsk() {
   const b = asking.value
@@ -134,6 +137,10 @@ function confirmAsk() {
 <style scoped>
 .appview { display: grid; gap: 8px; align-content: start; }
 .appview.chatting { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 0; }
+/* 對話上面的說明（收費群的人數、有沒有在經營）：留邊、收得緊一點，名字在標題列就有了 */
+.appview.chatting > p { flex: none; margin: 0; padding: 0 12px 4px; }
+.appview.chatting > .profile { flex: none; padding: 0 12px; }
+.appview.chatting :deep(.profile :is(.av, h4)) { display: none; }
 .notice { margin: 0; }
 .block-text.warn { color: var(--warn); }
 .block-text.good { color: var(--good); }
