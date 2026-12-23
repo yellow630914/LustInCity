@@ -18,7 +18,7 @@
 // 不 import 其他模組；不讀組織、合約的狀態；限制（頂班、冷處理）靠貢獻點與提示詞，程式只做結構檢查。
 
 import type { GameModule, ModuleContext, PanelRow, PanelSection, Resolution } from '../../../kernel'
-import { dayNumberOf, nameKey, periodIndex } from '../../../kernel'
+import { dayNumberOf, dayStart, MINUTES_PER_DAY, nameKey, periodIndex } from '../../../kernel'
 import { dataOf, DEFAULT_SHIFT, occupationDataProblems, OCCUPATION_ID, parsePay, resolveAmount } from './data'
 import { PAY_FIELDS, type JobRates, type JobView, type OccupationDef, type OccupationState, type ShiftRisk, type ShiftSpec, type ShiftTerms } from './types'
 
@@ -171,6 +171,8 @@ const jobHere = (ctx: ModuleContext): JobView | undefined => jobsOf(ctx).find((j
 // ---- 上班的試算（合理性與判定共用） ----
 
 const WORK_LABEL = '上班'
+/** 照常上班最早從幾點開始（當天第幾分鐘；開得更早或一直開的地點） */
+const WORK_FROM = 9 * 60
 
 interface Plan {
   job: JobView
@@ -461,6 +463,31 @@ export const occupationModule: GameModule<OccupationState> = {
     today: (ctx, key) => todayMinutes(ctx, String(key)),
     /** (工作的 key) → { minutes, pay }（不是這個月的算 0） */
     month: (ctx, key) => monthOf(ctx, String(key)),
+  },
+  contributes: {
+    /**
+     * 照常過一天（管線收集）：每份工作一天一班，時段是工作地點開門起（最早 WORK_FROM）一班那麼長、最晚到關門；
+     * 已經過了一部分的上剩下的整點。做不了的不給：精力不夠、狀態標籤擋著。有自己動詞的工作（例：開播）要玩家自己開始
+     */
+    routine(ctx) {
+      const { time: now, locationId: here } = ctx.state
+      if (ctx.query<{ blocks?: string[] }[]>('body.statuses')?.some((t) => t.blocks?.includes('work_shift'))) return null
+      const day = dayStart(dayNumberOf(now))
+      return jobsOf(ctx).flatMap((job) => {
+        if (job.verb) return []
+        const open = (t: number) => ctx.query<boolean>('hours.isOpen', job.workplace, t) !== false
+        const shift = shiftOf(ctx, job)
+        let from = day + WORK_FROM
+        while (from < day + MINUTES_PER_DAY && !open(from)) from += 30
+        let to = from
+        while (to < from + shift.hours * 60 && open(to)) to += 30
+        const place = atPlace(ctx, job.workplace) ? here : job.workplace
+        const start = Math.max(from, now + (ctx.query<{ minutes: number } | null>('core.space.route', here, place)?.minutes ?? 0))
+        const hours = Math.floor(Math.min(to - start, remainMinutes(ctx, job)) / 60)
+        if (hours < 1 || staminaFor(shift, hours) > (ctx.query<{ value: number }>('body.stamina')?.value ?? Infinity)) return []
+        return [{ start, end: start + hours * 60, label: `上班（${job.title}）`, place, commands: [{ type: 'work_shift', params: { job: job.key, hours } }] }]
+      })
+    },
   },
   actions: [
     {

@@ -290,12 +290,14 @@ function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: R
     if (!n || amount <= 0) return
     const plan = planPay(stateOf(ctx), data, amount)
     const paid = amount - plan.short
+    // 上一次結算就已經付不出來了：事實照寫，鉤子不再給（同一件事只提一次；中間付得出來過，再花光時又會提）
+    const already = Number([...ctx.state.events].reverse().find((e) => e.type === 'living_charged')?.payload.unpaid) > 0
     const tx = paid > 0 ? newTx(ctx, { at: lastT, amount: -paid, category: LIVING_CATEGORY, what: LIVING_CATEGORY, parts: plan.parts }) : undefined
     ctx.emit('living_charged', { from: firstT, to: lastT, days: n, amount, parts: plan.parts, unpaid: plan.short, ...(tx ? { tx } : {}) })
     if (plan.short > 0 && !warned) {
       warned = true
       out.facts.push('錢花光了，這幾天吃住都很省')
-      out.hooks.push('錢花光了：正文可以寫主角怎麼省吃儉用、向誰開口，或這幾天的狼狽')
+      if (!already) out.hooks.push('錢花光了：正文可以寫主角怎麼省吃儉用、向誰開口，或這幾天的狼狽')
     }
   }
   for (let k = first; k <= last; k++) {

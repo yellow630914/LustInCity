@@ -50,6 +50,7 @@ export * from './pipeline/device'
 export * from './pipeline/crowd'
 export * from './pipeline/side'
 export * from './pipeline/map'
+export * from './pipeline/routine'
 
 export * from './kernel/types'
 export * from './kernel/device'

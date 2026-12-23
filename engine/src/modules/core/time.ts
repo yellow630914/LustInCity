@@ -129,7 +129,8 @@ export const timeModule: GameModule = {
       type: 'wait',
       tier: 1,
       label: '等待',
-      description: '花一段時間做某件事、等待或休息',
+      // 照常過好幾天有自己的做法（pipeline/routine.ts，介面的按鈕）：一次 wait 跳過去，班、課、薪水都不會算
+      description: '花一段時間做某件事、等待或休息。玩家說照常過幾天、照常上班上課到某天時，不要用 wait 一次跳過去，只等到下一件事',
       params: { minutes: WAIT_MINUTES_HINT, until: WAIT_UNTIL_HINT, activity: '做什麼' },
       // 寫正文之前由引擎決定花多久；萃取送來時改用 advance_time 照正文記錄
       judged: true,

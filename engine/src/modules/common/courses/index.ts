@@ -10,12 +10,12 @@
 // 不 import 其他模組：只用查詢（core.space、core.turn、core.calendar、economy）與後續指令（行事曆、charge、void_debt、modify_stamina）。
 
 import type { GameModule, World } from '../../../kernel'
-import { weekdayNames } from '../../../kernel'
+import { MINUTES_PER_DAY, weekdayNames } from '../../../kernel'
 import { attendAction, attendCommand } from './attend'
 import { courseCommands, voidDebts } from './commands'
 import { dataOf, dataProblems, startOf, termAt, termSpan } from './data'
 import { courseEvents } from './events'
-import { heldNow, itemsOf, stateOf } from './logic'
+import { atPlace, between, findPlace, heldNow, itemsOf, slotsOf, stateOf } from './logic'
 import { offerJob } from './offer'
 import { coursePanels, coursePrompt } from './present'
 import { arrange, courseTick, offSubscription } from './schedule'
@@ -93,6 +93,18 @@ export const coursesModule: GameModule<CourseState> = {
   contributes: {
     /** 新學期的選修清單請 AI 開 */
     upkeepJobs: (ctx) => offerJob(ctx),
+    /** 照常過一天（管線收集）：有固定時段、還沒上過、沒停掉的每一堂；過去已經晚了的上剩下的 */
+    routine(ctx) {
+      const { time: now, locationId: here } = ctx.state
+      return itemsOf(ctx).flatMap((c) => {
+        if (c.status !== 'taking') return []
+        const place = atPlace(ctx, c.place) ? here : findPlace(ctx, c.place)?.id
+        const arrive = now + (ctx.query<{ minutes: number } | null>('core.space.route', here, place)?.minutes ?? 0)
+        return between(ctx, slotsOf(ctx, c), Math.max(c.from, (c.got ?? -1) + 1, now - MINUTES_PER_DAY), Math.min(c.until ?? Infinity, now + MINUTES_PER_DAY))
+          .filter((o) => o.end > arrive && !c.off?.includes(o.start))
+          .map((o) => ({ start: Math.max(o.start, arrive), end: o.end, label: `上課（${c.name}）`, place, commands: [{ type: 'attend_class', params: { course: c.id } }] }))
+      })
+    },
   },
 
   actions: [attendAction],
