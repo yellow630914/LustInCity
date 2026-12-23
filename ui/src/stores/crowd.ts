@@ -24,6 +24,8 @@ export interface Feed {
   loading: boolean
   /** 沒有照平常寫完的理由（原文） */
   reason: string
+  /** 沒寫出來的那一份要法（JSON.stringify(more)）：同一份不自動再要，玩家按「再試一次」才要 */
+  failed?: string
   /** 要過幾次了 */
   asked: number
   /** 這一批開始前清單的高度（算「這一頁的六成」用） */
@@ -83,6 +85,7 @@ export const useCrowd = defineStore('crowd', () => {
     running.add(control)
     f.loading = true
     f.asked++
+    const asked = JSON.stringify(more)
     const gameId = game.gameId
     const params = JSON.parse(JSON.stringify(more.params)) as Record<string, unknown>
     let n = 0
@@ -98,9 +101,13 @@ export const useCrowd = defineStore('crowd', () => {
       })
       if (game.session !== s) return
       if (r.source !== 'none') game.saved()
-      if (!control.signal.aborted && r.reason) f.reason = r.reason
+      if (control.signal.aborted) return
+      f.failed = r.reason ? asked : undefined
+      if (r.reason) f.reason = r.reason
     } catch (e) {
+      if (control.signal.aborted) return
       f.reason = e instanceof Error ? e.message : String(e)
+      f.failed = asked
     } finally {
       f.loading = false
       running.delete(control)

@@ -33,7 +33,8 @@ const said = computed(() => crowd.feed(props.id))
 const request = () => { if (props.more) void crowd.load(props.id, props.more) }
 const lineCount = () => props.rounds.reduce((n, r) => n + r.lines.length, 0)
 watch(lineCount, (n, was) => { if (n > was) said.value.entries = [] })
-watch(() => JSON.stringify(props.more ?? null), (m) => { if (m !== 'null') request() }, { immediate: true })
+// 上次沒寫出來的同一份不自動再要：原文與「再試一次」還留著
+watch(() => JSON.stringify(props.more ?? null), (m) => { if (m !== 'null' && m !== said.value.failed) request() }, { immediate: true })
 const game = useGame()
 const device = useDevice()
 const { ready } = useSubmit()

@@ -108,7 +108,7 @@ function confirmAsk() {
   <div class="appview" :class="{ chatting: filling }">
     <p v-if="view.notice" class="small muted notice">{{ view.notice }}</p>
     <template v-for="(b, i) in view.blocks" :key="i">
-      <ChatBlock v-if="b.kind === 'chat'" :key="`chat:${b.with}`" :id="idOf(i)" :with="b.with" :name="view.title" :rounds="b.rounds" :open="b.open" :send="b.send" :note="b.note" :more="b.more" :attach="b.attach" :editing="editing" @press="(x) => press(x)" />
+      <ChatBlock v-if="b.kind === 'chat'" :key="idOf(i)" :id="idOf(i)" :with="b.with" :name="view.title" :rounds="b.rounds" :open="b.open" :send="b.send" :note="b.note" :more="b.more" :attach="b.attach" :editing="editing" @press="(x) => press(x)" />
       <RowsBlock v-else-if="b.kind === 'rows'" :title="b.title" :note="b.note" :rows="b.rows" @go="go" @press="(x) => press(x)" />
       <CardsBlock v-else-if="b.kind === 'cards'" :id="idOf(i)" :key="idOf(i)" :block="b" :editing="editing" @press="press" @open="open" />
       <PostBlock v-else-if="b.kind === 'post'" :id="idOf(i)" :key="idOf(i)" :block="b" :editing="editing" @press="press" />

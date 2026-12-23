@@ -53,8 +53,11 @@ test('相簿、看效果、發文、個人頁、收費群走一遍', async ({ pa
   // 從相簿發到抖音：先開帳號
   await button(page, '發到抖音').click().catch(async () => {
     // 還沒有帳號時沒有這顆按鈕
+    // 抖音一打開就在首頁要動態：先卡住，換頁就停掉，不吃掉劇本裡給別人的回覆
+    await page.evaluate(() => (window.__LIC_E2E__!.hold = ['crowd']))
     await openApp(page, 'platform.app:douyin')
     await nav(page, 'me').click()
+    await page.evaluate(() => (window.__LIC_E2E__!.hold = []))
     await d(page).locator('[data-key="name"] input').fill('小滿')
     await button(page, '開帳號').click()
     await openApp(page, 'photos.album')
@@ -114,4 +117,26 @@ test('沒有設定模型：相簿照拍、描述那裡寫目前連不上', async
   await card(page).first().click()
   await expect(d(page)).toContainText('目前連不上')
   await shot(page, `social-offline-${proj}`)
+})
+
+test('收費群的回覆沒寫出來：再打開不自動重要，按「再試一次」才要', async ({ page }) => {
+  const refusal = '這一段我寫不了。'
+  await start(page, [refusal, GROUP_1])
+  await sendTurn(page, '開一個收費群')
+  await openApp(page, 'platform.app:telegram')
+  await button(page, /夜貓群/).click()
+  await d(page).locator('.chat input').fill('晚安各位')
+  await button(page, '傳送').click()
+  await expect(d(page).getByTestId('crowd-reason')).toHaveText(refusal)
+  const asked = () => page.evaluate(() => window.__LIC_E2E__!.calls!.filter((c) => c.task === 'crowd').length)
+  expect(await asked()).toBe(1)
+  await page.getByTestId('device-close').click()
+  await expect(page.getByTestId('device')).toHaveCount(0)
+  await openApp(page, 'platform.app:telegram')
+  await button(page, /夜貓群/).click()
+  await expect(d(page).getByTestId('crowd-reason')).toHaveText(refusal)
+  expect(await asked()).toBe(1)
+  await d(page).getByTestId('crowd-retry').click()
+  await expect(d(page)).toContainText('晚安，等好久了')
+  await expect(d(page).getByTestId('crowd-fail')).toHaveCount(0)
 })

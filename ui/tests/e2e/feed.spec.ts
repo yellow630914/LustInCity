@@ -63,6 +63,8 @@ test('按過讚的路人貼文存進這一局：讀檔後還在', async ({ page 
   await expect(mine.getByRole('button', { name: '收回讚' })).toBeVisible()
   await page.getByTestId('device-close').click()
   await quickSave(page)
+  // 存檔是非同步的：看到「已快速存檔」才重新整理
+  await expect(page.getByText('已快速存檔')).toBeVisible()
   await page.reload()
   await loadSave(page)
   // 讓新的一頁先不要回來：畫面上只有存在這一局裡的
