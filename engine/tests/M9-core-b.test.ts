@@ -665,3 +665,49 @@ describe('不能撤銷的理由（EventDef.canUndo 可以回傳一句話）', ()
     eachBranchReplays(s)
   })
 })
+
+describe('拒絕附資料（ValidationResult.data）', () => {
+  const due = { code: 'already_paid', amount: 30, list: [1] }
+  /** 付錢：fee 已經付過（資料想蓋掉引擎的欄位），toll 只給一句話；rule 是驗證規則擋的 */
+  const gate: GameModule = {
+    id: 'x.gate',
+    name: '收費站（測試）',
+    tier: 'common',
+    commands: ['fee', 'toll', 'rule'].map((type) => ({
+      type,
+      tier: 1 as const,
+      label: '付錢',
+      description: '付錢',
+      params: {},
+      validate: () => {
+        if (type === 'rule') return { ok: true as const }
+        return { ok: false as const, severity: 'reject' as const, reason: '付過了', ...(type === 'fee' ? { data: { ...due, text: '假的', type: 'x', source: 'x', commandId: 'x' } } : {}) }
+      },
+      resolve: () => {},
+    })),
+    validators: [{ id: 'x.gate', appliesTo: ['rule'], check: () => ({ ok: false, severity: 'reject', reason: '規則', data: { code: 'by_rule' } }) }],
+  }
+  const logged = (s: Session) => s.state.events.filter((e) => e.type === 'command_rejected')
+
+  it('併進 command_rejected，蓋不掉引擎的欄位；沒附的和以前一字不差；給人看的字不變', async () => {
+    const { session: s } = testSession({ ...REPLIES, extraction: JSON.stringify({ narrativeLine: '路過收費站', facts: [], commands: ['fee', 'toll', 'rule'].map((type) => ({ type, params: {} })) }) }, [gate])
+    const r = await runTurn(s, '走過去')
+    const [fee, toll, rule] = logged(s)
+    expect(fee!.payload).toEqual({ ...due, commandId: fee!.causedBy, type: 'fee', source: 'extraction', text: '付錢：付過了' })
+    expect(toll!.payload).toEqual({ commandId: toll!.causedBy, type: 'toll', source: 'extraction', text: '付錢：付過了' })
+    expect(rule!.payload).toMatchObject({ code: 'by_rule', text: '付錢：規則' })
+    expect(r.changes.filter((l) => l.kind === 'rejected').map((l) => l.text)).toEqual(['沒有記錄：付錢：付過了', '沒有記錄：付錢：付過了', '沒有記錄：付錢：規則'])
+    // 事件裡的是複本：模組之後改自己的那一份，事件不變
+    due.list.push(2)
+    expect(fee!.payload.list).toEqual([1])
+    eachBranchReplays(s)
+    expect(logged(saveAndLoad(s)).map((e) => e.payload)).toEqual(logged(s).map((e) => e.payload))
+  })
+
+  it('介面送的不記事件，只回理由', async () => {
+    const { session: s } = testSession(REPLIES, [gate])
+    const r = await runTurn(s, '', { commands: [{ type: 'fee' }] })
+    expect(r.rejected).toEqual(['付錢：付過了'])
+    expect(logged(s)).toEqual([])
+  })
+})

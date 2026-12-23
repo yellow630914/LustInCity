@@ -224,7 +224,7 @@ const UNKNOWN_COMMAND = '遊戲裡沒有對應的規則'
 const JUDGED_BEFORE_NARRATION = '結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄'
 
 /** 驗證一個指令的結果：通過（可能被夾值、可能是重大決定）或被拒絕（給人看的理由，不含行動名稱） */
-type Checked = { ok: true; cmd: Command; major: ConfirmationDraft | null } | { ok: false; cmd: Command; reason: string }
+type Checked = { ok: true; cmd: Command; major: ConfirmationDraft | null } | { ok: false; cmd: Command; reason: string; data?: Record<string, unknown> }
 
 /** 由 AI 提出、玩家可以撤銷的來源（01 章 §4.4：萃取與意圖解析可能誤判） */
 const UNDOABLE_SOURCES: CommandSource[] = ['intent', 'extraction']
@@ -808,7 +808,7 @@ export class Kernel {
     const relaxed = recording || (raw.parentCommandId !== undefined && this.chain === 'extraction')
     const checked = this.check(ctx, d, raw, relaxed)
     if (!checked.ok) {
-      this.reject(ctx, checked.cmd, rejection(d, checked.reason), out)
+      this.reject(ctx, checked.cmd, rejection(d, checked.reason), out, checked.data)
       return
     }
     const cmd = checked.cmd
@@ -902,7 +902,7 @@ export class Kernel {
         major ??= { title: labelOf(d), summary: r.reason }
         continue
       }
-      return { ok: false, cmd, reason: r.reason }
+      return { ok: false, cmd, reason: r.reason, ...(r.data ? { data: r.data } : {}) }
     }
     return { ok: true, cmd, major }
   }
@@ -1420,13 +1420,13 @@ export class Kernel {
     return rejection(def, why)
   }
 
-  /** 被拒絕：告訴正文；不是介面發出的，另外記成事件（01 章 §3.4：不靜默丟棄，面板灰色顯示）。text 是給人看的文字 */
-  private reject(ctx: ModuleContext, cmd: Command, line: string, out: Resolution): void {
+  /** 被拒絕：告訴正文；不是介面發出的，另外記成事件（01 章 §3.4：不靜默丟棄，面板灰色顯示）。text 是給人看的文字，data 是給程式看的（ValidationResult.data） */
+  private reject(ctx: ModuleContext, cmd: Command, line: string, out: Resolution, data?: Record<string, unknown>): void {
     const text = clipText(line, REASON_MAX)
     out.rejected.push(text)
     if (cmd.source === 'ui') return
     this.withCause({ commandId: cmd.id, source: cmd.source }, () =>
-      ctx.emit('command_rejected', { commandId: cmd.id, type: cmd.type, source: cmd.source, text }),
+      ctx.emit('command_rejected', { ...structuredClone(data), commandId: cmd.id, type: cmd.type, source: cmd.source, text }),
     )
   }
 

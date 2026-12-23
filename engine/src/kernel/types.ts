@@ -76,8 +76,10 @@ export type ValidationResult =
   /**
    * reject：不執行；clamp：改用 fixed 執行；ask_player：這是主角的重大決定（和 CommandHandler.confirm 同樣處理，ADR 0008）。
    * reason 是給人看的一句話（會進判定摘要與「本輪狀態變化」面板）：不要寫指令 id、參數名稱或來源名稱。
+   * data 給程式看（例：{ code: 'already_charged', amount }）：併進 command_rejected 的 payload，之後要判斷「為什麼被拒絕」的模組
+   * 讀它，不要比對 reason 的字。只放可以存成 JSON 的值；不能蓋掉 commandId、type、source、text；介面送的不記事件，也就沒有
    */
-  | { ok: false; reason: string; severity: 'reject' | 'clamp' | 'ask_player'; fixed?: Command }
+  | { ok: false; reason: string; severity: 'reject' | 'clamp' | 'ask_player'; fixed?: Command; data?: Record<string, unknown> }
 
 export type { ConfirmationRequest }
 

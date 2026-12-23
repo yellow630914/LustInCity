@@ -178,7 +178,7 @@ export const bodyModule: GameModule<BodyState> = {
 1. **狀態只經過事件改變**：在 `resolve` / `run` 裡 `ctx.emit(type, payload)`，由自己的 reducer 改 `state.modules[id]`。不直接改 `ctx.state`。一個事件型別只能有一個擁有者。payload 建立後不可變（kernel 會凍結）：reducer 不改 payload，也不把 payload 的物件直接放進狀態（要複製，INV-12）。
 2. **指令分三層**（01 §3.3）：L1 行動介面、意圖解析、萃取都能用；L2 通用修改、L3 新實體開放給 AI（意圖解析與萃取），介面不能直接送。`sources` 可以覆寫。指令寫 `label`（給人看的名稱）。
 3. **驗證分兩種**（ADR 0007）：
-   - **結構檢查**（`validate`、一般的驗證規則）：所有來源都跑。格式、對象存在、數值夾在欄位本身的值域、時間不溢位（`isGameTime`）。回傳 `reject` / `clamp`（附 `fixed`）/ `ask_player`。
+   - **結構檢查**（`validate`、一般的驗證規則）：所有來源都跑。格式、對象存在、數值夾在欄位本身的值域、時間不溢位（`isGameTime`）。回傳 `reject` / `clamp`（附 `fixed`）/ `ask_player`。`reject` 可以附 `data`（例：`{ code, amount }`），併進 `command_rejected` 的 payload：之後要知道「為什麼被拒絕」的程式讀它，不比對給人看的字。
    - **合理性檢查**（`plausibility`、驗證規則標 `plausibility: true`）：只在寫正文之前跑（意圖解析、介面），萃取略過。門禁、時段、到不到得了、精力夠不夠上班這類世界的規則寫在這裡（引擎的判定，不是限制 AI 的輸出）。
    - **判定類的行動**（`judged: true`）：結果在寫正文之前由引擎決定（擲骰、花多久）。萃取不能用；萃取送來時用 `recordAs` 改成照正文記錄的指令（例：`move` → `arrive`、`wait` → `advance_time`），沒有 `recordAs` 就拒絕。
    - **AI 輸出的限制寫在提示詞，不寫成程式**（使用者 2026-12-16，ADR 0019）：意圖解析與萃取都一樣。程式只做結構檢查——格式與型別、對象存在、年齡 ≥ 18、數字溢位（`GAME_TIME_MAX`）、資料的一致（時間不倒退、同一個名字不同時指兩個人、同一件事不重複記）——不設故事上的數量、範圍、長度上限。數值夾在欄位本身的值域內（精力 0–100）是結構；一次變化的幅度（一次最多 ±30）、合理的長短（一次最多等 12 小時）是故事上的判斷。要 AI 少寫、寫短、寫在範圍內，寫進提示詞（預設提示詞組的規則、指令的參數說明、萃取各段的說明）。新加程式上的限制時，ADR 要寫明它屬於哪一種結構檢查。本節開頭範例的 `modify_stamina` 就是這樣寫：一次變多少寫在參數說明，程式只把精力夾在值域。文字欄位的長度上限（`EntityField.text` 的 `max`、`EntityKind.nameMax`）是擋失控輸出的安全網，寫寬一點（預期長度的數倍）；寫短的要求寫在提示詞（ADR 0021）。
