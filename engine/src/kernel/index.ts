@@ -21,6 +21,8 @@ export type {
   GameTime,
   NarrativeBrief,
   NarrativeEntry,
+  NarrativeSide,
+  SideLine,
   TurnRecord,
 } from '../core/types'
 export { GAME_TIME_MAX, MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE, earlier, formatGameTime, isGameTime } from '../core/types'

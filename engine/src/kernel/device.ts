@@ -5,7 +5,7 @@
 // App 的畫面（PanelDef.app）只是資料：引擎給區塊，介面用通用元件畫，沒有任何一種區塊是為某個模組做的。
 // 標「A」的區塊與按鈕的種類由 M9a 起才用到（介面可以先不畫）。這個檔案只有型別與純函式，模組與介面都用它。
 
-import type { GameTime } from '../core/types'
+import type { GameTime, SideLine } from '../core/types'
 
 // ---- App 的畫面 ----
 
@@ -153,6 +153,46 @@ export interface AppView {
   bar?: AppButton[]
   /** 頂端一句話 */
   notice?: string
+}
+
+// ---- 場景自己的畫面 ----
+
+/** 畫面上方的一個數字 */
+export interface SceneStat {
+  label: string
+  icon?: string
+  value: number | string
+  /** 從多少跳到 value（這一輪開始時的數） */
+  from?: number
+  /** lines：這一輪側欄裡帶 value 的列跳出來時才往上加（從 from 開始），全部跳完剛好是 value */
+  by?: 'lines'
+}
+
+/**
+ * 場景自己的全螢幕畫面（SceneModeDef.view；ADR 0051）：左邊正文、右邊側欄，上面是數字與按鈕。只是資料，介面用同一套樣子畫。
+ * 正文與側欄不在這裡：介面從那幾輪的 NarrativeEntry（body、side）拿
+ */
+export interface SceneScreen {
+  title: string
+  stats: SceneStat[]
+  gauge?: Extract<AppBlock, { kind: 'gauge' }>
+  progress?: { label: string; done: number; total?: number }
+  /** 每一輪正文上面的分隔線（turn：哪一輪） */
+  segments?: { turn: number; text: string }[]
+  pic?: AppCard['pic']
+  cards?: { id: string; title: string; text: string; tone: 'warn' | 'info' }[]
+  /** 一次跑完好幾段時，一段一行：介面一行一行跳出來，lines 接在那一行下面。side：右邊的字（例「¥46」） */
+  rows?: { id: string; label: string; text: string; side?: string; lines?: SideLine[] }[]
+  /** 側欄最後面接著顯示的：這一輪寫完之後，玩家自己加的（例：剛按的送禮） */
+  lines?: SideLine[]
+  /** 按了放進輸入框 */
+  chips?: { label: string; text: string }[]
+  /** 上方的按鈕（例：離開場景） */
+  buttons?: AppButton[]
+  /** 輸入框旁的按鈕 */
+  tools?: AppButton[]
+  /** 輸入框的提示 */
+  placeholder?: string
 }
 
 // ---- 模組的宣告 ----

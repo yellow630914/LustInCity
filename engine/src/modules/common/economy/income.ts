@@ -309,8 +309,8 @@ const unmarkEnded = (st: EconomyState, id: string) => {
  */
 const endedHere = (st: EconomyState, income: Income, name: string) => !!st.endedIncomes?.some((x) => x.id === income.id || (x.name === name && x.at > income.since))
 
-/** 沒有別筆叫這個名字（同名只有一筆） */
-const nameFree = (ctx: ModuleContext, income: Income) => !incomesOf(stateOf(ctx)).some((x) => x.id !== income.id && x.name === income.name)
+/** 同名只有一筆：那個名稱已經給了別筆時不能撤銷，寫出理由 */
+const nameFree = (ctx: ModuleContext, income: Income): true | string => (incomesOf(stateOf(ctx)).some((x) => x.id !== income.id && x.name === income.name) ? '已經有同名的固定收入' : true)
 
 /** 改過的欄位一樣嗎（撤銷前確認之後沒有再被改過） */
 const sameTerms = (a: Income, b: Income) => (['name', 'price', 'count', 'amount', 'every', 'dueDay', 'account', 'where', 'note'] as const).every((k) => a[k] === b[k])

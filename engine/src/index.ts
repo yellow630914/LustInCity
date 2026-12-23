@@ -47,6 +47,7 @@ export * from './pipeline/actions'
 export * from './pipeline/panels'
 export * from './pipeline/device'
 export * from './pipeline/crowd'
+export * from './pipeline/side'
 export * from './pipeline/map'
 
 export * from './kernel/types'

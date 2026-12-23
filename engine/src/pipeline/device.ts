@@ -3,17 +3,18 @@
 // - deviceViews：有哪些裝置，桌面上的 App、角標、通知、不在手上的理由。App 有兩種來源：
 //   直接放在裝置分頁的面板（一個面板一個圖示，或 PanelDef.apps 的好幾個），和整個放進去的分頁（TabDef.app）。
 // - deviceTab、appView：打開一個 App 要畫的東西；contactView：聯絡人頁；whereIs：某個面板、分頁、群組在哪一個 App。
+// - sceneView：場景自己的全螢幕畫面（SceneModeDef.view；ADR 0051），用同一套按鈕與區塊。
 // - leaveDevice：收起裝置時，有沒有要排一件事進下一輪的面板（PanelDef.leave；ADR 0052）。
 // - 換位置而已：指令、存檔、提示詞和沒放進去時一字不差；裝置沒有載入時那些分頁留在狀態欄（INV-104）。
 
 import { clipText } from '../core/text'
 import type { GameTime } from '../core/types'
-import type { AppAt, AppTo, AppView, Notice } from '../kernel/device'
+import type { AppAt, AppTo, AppView, Notice, SceneScreen } from '../kernel/device'
 import { cleanAt } from '../kernel/device'
 import type { PanelView, TabView } from '../kernel/types'
 import { personActive, PROTAGONIST_ID } from '../modules/core'
 import { availablePanels, tabContents, type StagedCommand, type StatusTab } from './panels'
-import { moduleCtx, personName, type Session } from './session'
+import { moduleCtx, personName, turnScenes, type Session } from './session'
 
 /** 一支裝置最多列幾則通知（新的在前） */
 export const NOTICES_MAX = 20
@@ -160,6 +161,25 @@ export function appView(s: Session, panel: string, at: AppAt = {}): AppView | nu
   const view = s.kernel.appView(moduleCtx(s), panel, at)
   if (view) linkApps(s, view)
   return view
+}
+
+/** 場景自己的畫面，與它是哪一個場景、從哪一輪開始（正文與側欄拿這一輪以後的 state.narrative） */
+export interface SceneScreenView extends SceneScreen {
+  mode: string
+  turn: number
+  /** 這一輪剛離開：結算的畫面。下一輪就沒有了 */
+  over?: true
+}
+
+/** 進行中的場景（或這一輪剛離開的）自己的畫面；沒有（一般正文、照舊的場景）→ null。按鈕灰掉的理由和送出時相同。只讀 */
+export function sceneView(s: Session): SceneScreenView | null {
+  for (const { scene, over } of turnScenes(s)) {
+    const view = s.kernel.sceneView(moduleCtx(s), scene.mode)
+    if (!view) continue
+    linkApps(s, view)
+    return { ...view, mode: scene.mode, turn: scene.turn, ...(over ? { over: true as const } : {}) }
+  }
+  return null
 }
 
 /**

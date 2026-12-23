@@ -4,6 +4,7 @@
 // - AI 的輸出是一行一個 JSON 物件：寫完一行就讀、就給介面（onItem），不等整批寫完。
 // - 寫完由模組自己的立刻生效的指令存回（CrowdDef.save，runInstant）：事件標 manual，每個分支都有，不會再寫一次。
 // - 不改輪次、時間、地點、場景、紀要、正文；前後的狀態只差那個指令的事件（INV-98）。
+// - 場景的側欄（一輪之內、和萃取同時寫；pipeline/side.ts）用同一個呼叫與讀法（ask）。
 // - 一輪進行中不能跑。反過來，一輪開始時還沒寫完的先停下、把寫好的存起來（settleCrowds；turn.ts 呼叫），兩邊不會同時改狀態。
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
@@ -184,6 +185,7 @@ export async function whilePlaying<T>(s: Session, fn: () => Promise<T>): Promise
 
 // ---- 執行 ----
 
+/** 正在寫的一批 */
 interface Job {
   key: string
   stop: AbortController
@@ -222,10 +224,17 @@ export async function runCrowd(s: Session, id: string, params: Record<string, un
   const def = s.kernel.crowdDef(id)
   if (!def) throw new Error(`沒有「${id}」這種旁人的聲音`)
   if (inTurn(s)) throw new Error('一輪進行中，不能同時寫旁人的聲音')
-  if (cb.signal?.aborted) return { items: [], source: 'none', reason: STOPPED }
   // 參數一律是 JSON：複製一份（介面的響應式物件也收）
   const given = JSON.parse(JSON.stringify(params)) as Record<string, unknown>
-  const key = `${id} ${JSON.stringify(given)}`
+  return inJob(s, `${id} ${JSON.stringify(given)}`, cb, (signal, send) => write(s, def, given, signal, send))
+}
+
+/**
+ * 在一輪之外寫一批字：同一個 key 的正在寫時接著收同一批；最多 CROWD_MAX 批，多的排隊；一輪開始時先收好（settleCrowds）。
+ * run：真的去寫，send 一則一則給出去
+ */
+export async function inJob(s: Session, key: string, cb: CrowdCallbacks, run: (signal: AbortSignal, send: (item: unknown) => void) => Promise<CrowdResult>): Promise<CrowdResult> {
+  if (cb.signal?.aborted) return { items: [], source: 'none', reason: STOPPED }
   const all = jobsOf(s)
   let job = [...all].find((j) => j.key === key && !j.stop.signal.aborted)
   const watcher: Watcher = cb.onItem ? { onItem: cb.onItem } : {}
@@ -236,7 +245,15 @@ export async function runCrowd(s: Session, id: string, params: Record<string, un
     const made: Job = { key, stop: new AbortController(), watchers: new Set([watcher]), sent: [], done: Promise.resolve({ items: [], source: 'none' }) }
     const ahead = [...all]
     all.add(made)
-    made.done = write(s, def, given, made, ahead).finally(() => all.delete(made))
+    const send = (item: unknown) => {
+      made.sent.push(item)
+      for (const w of [...made.watchers]) w.onItem?.(item, made.sent.length - 1)
+    }
+    const go = async (): Promise<CrowdResult> => {
+      if (ahead.length >= CROWD_MAX) await room(ahead, made.stop.signal)
+      return made.stop.signal.aborted ? { items: [], source: 'none', reason: STOPPED } : run(made.stop.signal, send)
+    }
+    made.done = go().finally(() => all.delete(made))
     job = made
   }
   const mine = job
@@ -256,27 +273,51 @@ export async function runCrowd(s: Session, id: string, params: Record<string, un
   })
 }
 
-async function write(s: Session, def: CrowdDef, params: Record<string, unknown>, job: Job, ahead: Job[]): Promise<CrowdResult> {
-  const signal = job.stop.signal
-  // 排隊：前面的寫完到剩 CROWD_MAX - 1 批
+/** 排隊：前面的寫完到剩 CROWD_MAX - 1 批 */
+async function room(ahead: Job[], signal: AbortSignal): Promise<void> {
   const waiting = new Set(ahead)
   for (const j of ahead) void j.done.finally(() => waiting.delete(j)).catch(() => {})
   while (waiting.size >= CROWD_MAX && !signal.aborted) await Promise.race([...waiting].map((j) => j.done.catch(() => {})).concat(aborted(signal)))
-  if (signal.aborted) return { items: [], source: 'none', reason: STOPPED }
+}
 
+async function write(s: Session, def: CrowdDef, params: Record<string, unknown>, signal: AbortSignal, give: (item: unknown) => void): Promise<CrowdResult> {
   const ctx = moduleCtx(s)
   const brief = s.kernel.readOnly(() => def.build(ctx, params))
   if (!brief) return { items: [], source: 'none' }
-  const prompt = crowdPrompt(s, def, brief)
+  const items: unknown[] = []
+  const { source, ...extra } = await ask(s, def, brief, params, {
+    signal,
+    send: (item) => {
+      items.push(item)
+      give(item)
+    },
+  })
+  // 一則都沒有（AI 失敗、也沒有準備）：排好的照樣給，但不存，下次打開再寫
+  if (source !== 'none' && def.save) {
+    const kept = runInstant(s, { type: def.save, params: { ...params, items: [...items] } })
+    if (!kept.ok) (extra.errors ??= []).push({ where: def.id, detail: `沒有存回：${kept.reason ?? ''}` })
+  }
+  return { items, source, ...extra }
+}
+
+export interface AskOptions {
+  signal: AbortSignal
+  /** 照畫面的順序一則一則給（含引擎排的） */
+  send: (item: unknown) => void
+  /** 用不用 CrowdDef.fallback：failed（預設）AI 失敗時用；never 不用；only 不呼叫 AI，直接用 */
+  spare?: 'failed' | 'never' | 'only'
+}
+
+/**
+ * 呼叫一次、邊收邊讀、把引擎排的插進去。不存回。AI 的錯不丟出來（reason、errors）；模組的 parse、send 丟的錯照樣往外丟。
+ * source 是 none 時（除了停下的）排好的已經都給了
+ */
+export async function ask(s: Session, def: CrowdDef, brief: CrowdBrief, params: Record<string, unknown>, { signal, send, spare = 'failed' }: AskOptions): Promise<Omit<CrowdResult, 'items'>> {
+  const prompt = spare === 'only' ? undefined : crowdPrompt(s, def, brief)
   const max = def.single || def.kind === 'judge' ? 1 : brief.max
   // sort 是穩定的：同一個位置照給的順序
   const fixed = [...(brief.fixed ?? [])].sort((a, b) => a.after - b.after)
-  const { sent } = job
   let written = 0
-  const send = (item: unknown) => {
-    sent.push(item)
-    for (const w of [...job.watchers]) w.onItem?.(item, sent.length - 1)
-  }
   /** 排在第 n 則以前的（含）都放進來 */
   const insert = (n: number) => {
     while (fixed.length && fixed[0]!.after <= n) send(fixed.shift()!.item)
@@ -321,54 +362,50 @@ async function write(s: Session, def: CrowdDef, params: Record<string, unknown>,
     }
   }
   insert(0)
-  try {
-    const either = anySignal(signal, enough.signal)
-    const chat = s.ai.chat('crowd', prompt, {
-      signal: either,
-      onText: (d) => {
-        text += d
-        guard(() => read(reader.push(d)))
-      },
-    })
-    // 停下時不等服務回應（有的服務停不下來）：之後才到的字由 guard 擋掉
-    const res = await Promise.race([chat, aborted(either).then(() => null)])
-    // 不串流的服務一次給全部
-    if (!text && res?.text) {
-      text = res.text
-      guard(() => read(reader.push(text)))
+  if (prompt)
+    try {
+      const either = anySignal(signal, enough.signal)
+      const chat = s.ai.chat('crowd', prompt, {
+        signal: either,
+        onText: (d) => {
+          text += d
+          guard(() => read(reader.push(d)))
+        },
+      })
+      // 停下時不等服務回應（有的服務停不下來）：之後才到的字由 guard 擋掉
+      const res = await Promise.race([chat, aborted(either).then(() => null)])
+      // 不串流的服務一次給全部
+      if (!text && res?.text) {
+        text = res.text
+        guard(() => read(reader.push(text)))
+      }
+    } catch (e) {
+      // 停下引起的錯（AbortError）不算失敗
+      if (!enough.signal.aborted && !signal.aborted) {
+        reason = errorBrief(e)
+        errors.push({ where: def.id, detail: errorDetail(e) })
+      }
     }
-  } catch (e) {
-    // 停下引起的錯（AbortError）不算失敗
-    if (!enough.signal.aborted && !signal.aborted) {
-      reason = errorBrief(e)
-      errors.push({ where: def.id, detail: errorDetail(e) })
-    }
-  }
   // 最後一行後面沒有換行；中途斷線時，已經寫完整的那一則也算
   guard(() => read(reader.end()))
   if (broken) throw (broken as { error: unknown }).error
   if (signal.aborted) reason = STOPPED
-  if (!written && !reason) {
+  if (prompt && !written && !reason) {
     // 一則都讀不出來：AI 說了什麼就照原文給玩家看（多半是在文字裡拒絕）
     reason = text.trim() || UNREADABLE
     errors.push({ where: def.id, detail: `讀不出任何一則：${text}` })
   }
-  const extra = { ...(reason ? { reason } : {}), ...(errors.length ? { errors } : {}), prompt }
+  const extra = { ...(reason ? { reason } : {}), ...(errors.length ? { errors } : {}), ...(prompt ? { prompt } : {}) }
 
-  if (!written && signal.aborted) return { items: [...sent], source: 'none', ...extra }
+  if (!written && signal.aborted) return { source: 'none', ...extra }
   let source: CrowdResult['source'] = 'ai'
   if (!written) {
-    const spare = def.fallback ? s.kernel.readOnly(() => def.fallback!(moduleCtx(s), params)) : []
-    for (const item of spare) add(item)
-    source = spare.length ? 'fallback' : 'none'
+    const own = def.fallback && spare !== 'never' ? s.kernel.readOnly(() => def.fallback!(moduleCtx(s), params)) : []
+    for (const item of own) add(item)
+    source = own.length ? 'fallback' : 'none'
   }
   insert(Infinity)
-  // 一則都沒有（AI 失敗、也沒有準備）：排好的照樣給，但不存，下次打開再寫
-  if (source !== 'none' && def.save) {
-    const kept = runInstant(s, { type: def.save, params: { ...params, items: [...sent] } })
-    if (!kept.ok) (extra.errors ??= []).push({ where: def.id, detail: `沒有存回：${kept.reason ?? ''}` })
-  }
-  return { items: [...sent], source, ...extra }
+  return { source, ...extra }
 }
 
 /** 停下時完成的 Promise */

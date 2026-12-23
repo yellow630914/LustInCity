@@ -31,7 +31,7 @@ npm run play
 - `import-worldbook`：把 `../source/worldbook_v2_四季國際中心.json` 轉成 `src/worlds/lustincity/data/worldbook.json`，處理包括簡轉繁、地名替換，以及依附錄 B 設定分類與開關。
 - `play -- --fake`：不呼叫 AI，只檢查流程。
 - `play`：需要 `ANTHROPIC_API_KEY`，或先執行 `ant auth login`。可選的設定檔見 `scripts/play.ts` 開頭的說明；`*.local.json` 不會被提交。
-- 試玩時的指令：`/changes` 本輪變化、`/undo <事件 id>`、`/pending`、`/yes <id>`、`/no <id>`、`/regen` 重生成正文、`/again` 再記一次、`/rejudge` 重新判定、`/versions`、`/switch <版本 id>`。
+- 試玩時的指令：`/changes` 本輪變化、`/undo <事件 id>`、`/pending`、`/yes <id>`、`/no <id>`、`/regen` 重生成正文、`/again` 再記一次、`/side` 側欄再試一次、`/rejudge` 重新判定、`/versions`、`/switch <版本 id>`。
 
 ## 結構
 
@@ -59,6 +59,7 @@ npm run play
                 → 每一步之後的事件訂閱與後續指令 → 場景模式的一輪 → 時間有前進就跑 tick
   → narration   AI：判定摘要 + 狀態 + 記憶 + 最近正文 → 正文（串流），套用清理規則
   → extraction  AI：照正文記錄，分三段——時空（地點、時刻）、角色（人物、新角色（年齡驗證）、NPC 筆記（重要度、取代哪一條舊事實））、事件與狀態（narrativeLine、事實、模組的指令、正文替主角做的重大決定）
+                （同時）場景有側欄時：便宜的 AI 寫旁邊的人說的話，屬於這一版正文（ADR 0051）
   → bookkeeping 引擎：寫入事件，萃取指令走同一條匯流排（只做結構檢查），組裝 ≤ 120 字的回合紀要
   → memory      AI（只在到期的那一輪）：把累積的回合紀要壓縮成章節摘要（約 15 輪一次）、把筆記超過 12 條的人物整理得更精簡（summarization；並行送出，失敗只有警告，下一輪再試）
 ```
@@ -74,7 +75,7 @@ npm run play
 - **場景模式**（ADR 0014）：`sceneOf(s)` 是進行中的模式（一般正文時 `null`）；判定摘要帶 `sceneMode`；模式中常駐「結束〈模式〉」按鈕。
 - **本輪狀態變化**（01 §4.4）：`TurnResult.changes` / `turnChanges(s)`；`undoChange(s, eventId)` 撤銷最新一輪由 AI 提出的變化。
 - **玩家直接改資料**（ADR 0046）：`runInstant(s, { type, params })` 改已知事實、人物、筆記，移除與恢復人物；立刻生效、不花一輪，重生成與倒回都不退回。改過什麼由 `pipeline/corrections.ts` 寫進提示詞。
-- **Swipe**（01 §5）：`regenerateTurn(s)` 判定不變、只重寫正文；`rejudgeTurn(s)` 重跑整輪；`turnVersions(s)`、`switchVersion(s, versionId)` 切換版本。`reextractTurn(s)` 再記一次：正文不變，只重跑萃取；`reextractState(s)` 是能不能用與最新一輪有沒有記到（ADR 0060）。`rewindTurn(s)` 回到最新一輪開始前（分出新分支、不重跑；原本那一輪留在 `branch.parentId`，`switchBranch` 切回去），`canRewind(s)` 是不能倒回的理由（ADR 0040）。分支樹在 `session.timeline`，存檔用 `saveGame(s)`（state + timeline），讀檔交給 `createSession`。
+- **Swipe**（01 §5）：`regenerateTurn(s)` 判定不變、只重寫正文；`rejudgeTurn(s)` 重跑整輪；`turnVersions(s)`、`switchVersion(s, versionId)` 切換版本。`reextractTurn(s)` 再記一次：正文不變，只重跑萃取；`reextractState(s)` 是能不能用與最新一輪有沒有記到（ADR 0060）。`rerunSide(s)`：場景的側欄沒寫出來時再試一次（ADR 0051）。`rewindTurn(s)` 回到最新一輪開始前（分出新分支、不重跑；原本那一輪留在 `branch.parentId`，`switchBranch` 切回去），`canRewind(s)` 是不能倒回的理由（ADR 0040）。分支樹在 `session.timeline`，存檔用 `saveGame(s)`（state + timeline），讀檔交給 `createSession`。
 - **亂數**（01 §3.5）：模組在判定裡用 `ctx.rng`，值由「存檔種子（`state.seed`）+ 事件序號」決定，結果寫進事件 payload；重播不擲骰，重生成正文不重擲，重新判定重擲。
 - **在場人物**（ADR 0020）：`presentNpcIds(s)`——場景參與者、上一筆紀要在這裡標在場的人，加上世界包角色在常駐地點（同一個時段以萃取最後一次記錄她的紀要為準，下一個時段回到常駐地點）。判定摘要、正文的「在場人物」與介面的狀態欄共用。
 - **AI 輸出的限制寫在提示詞**（ADR 0019）：意圖解析與萃取只做結構檢查（格式、對象存在、年齡、數字溢位、資料的一致），不設故事上的條數或範圍上限。

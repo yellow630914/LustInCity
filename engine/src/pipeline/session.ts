@@ -2,7 +2,7 @@
 
 import type { AiRouter } from '../ai/router'
 import { cleanBodyParts, migrateNpcNotes, newGameState, type GameState, type NpcState } from '../core/state'
-import type { GameEvent } from '../core/types'
+import type { ActiveScene, GameEvent } from '../core/types'
 import { MAIN_BRANCH } from '../core/types'
 import { freezePayload, Kernel } from '../kernel/kernel'
 import type { GameModule, ModuleContext } from '../kernel/types'
@@ -22,6 +22,8 @@ export interface SessionOptions {
    * 省略時用世界包的 scanDepth（世界包也沒寫時 1）
    */
   scanDepth?: number
+  /** false：場景的側欄（SceneModeDef.side；ADR 0051）不呼叫 AI，用模組準備的句子（CrowdDef.fallback）。省略＝由 AI 寫 */
+  side?: boolean
 }
 
 export interface Session {
@@ -185,6 +187,17 @@ export function sceneOf(s: Session): SceneView | null {
     ...(s.kernel.sceneRemote(sc.mode) ? { remote: true as const } : {}),
     ...(input !== undefined ? { input: s.kernel.commandLabel(input) } : {}),
   }
+}
+
+/**
+ * 這一輪在哪些場景裡：進行中的在前，接著是這一輪離開的（最後離開的在前；over）。
+ * 判定後、萃取前問，就是這一輪正文寫的場景；一輪結束之後問，就是剛結束的那一輪的
+ */
+export function turnScenes(s: Pick<Session, 'state'>): { scene: ActiveScene; over: boolean }[] {
+  const { scene, events, turn } = s.state
+  const out = scene ? [{ scene, over: false }] : []
+  for (let i = events.length - 1; i >= 0 && events[i]!.turn >= turn; i--) if (events[i]!.type === 'scene_ended') out.push({ scene: events[i]!.payload.scene as ActiveScene, over: true })
+  return out
 }
 
 /**

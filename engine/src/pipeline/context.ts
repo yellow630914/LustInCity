@@ -53,6 +53,12 @@ export function remoteNpcIds(s: Session): string[] {
   return sc.participants.filter((id) => knownNpc(s, id))
 }
 
+/** 判定摘要的場景與在場的人：判定完之後的場景模式（這一輪進入的就是新的模式；結束的就是一般正文）、在場的人、遠端場景的參與者（不在身邊；ADR 0044 §1） */
+export function stageOf(s: Session): Pick<NarrativeBrief, 'sceneMode' | 'participants' | 'remote'> {
+  const remote = remoteNpcIds(s)
+  return { sceneMode: s.state.scene?.mode ?? NARRATIVE_MODE, participants: presentNpcIds(s), ...(remote.length ? { remote } : {}) }
+}
+
 /**
  * 在場的 NPC（判定摘要的 participants、正文與意圖解析的「在場人物」、介面的狀態欄共用；WB-3、ADR 0020）：
  * 1. 進行中的場景模式的參與者（遠端的模式除外：參與者不在身邊，見 remoteNpcIds；ADR 0044 §1）；

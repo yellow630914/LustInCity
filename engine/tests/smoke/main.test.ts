@@ -9,6 +9,7 @@
 // → 整理記憶：章節摘要（M2-chapter，ADR 0010、0023）；M2 記憶：知識關鍵字、人物筆記整理、回想線索（ADR 0010、0022、0024）。
 // → M3 掛點（ADR 0030）：模組的世界資料沒有問題（checkData）；面板的按鈕在場景模式中灰掉、排進下一輪（runStaged）。
 // → 裝置（ADR 0052）與旁人的聲音、App 動作（ADR 0052）：在一輪之外寫一頁、按讚、收起時排一件事進下一輪。
+// → 有自己的畫面與側欄的場景（ADR 0051）：從 App 開始、一段一段、結算。
 
 import { describe, expect, it } from 'vitest'
 import { AiRouter, defaultAiConfig } from '../../src/ai/router'
@@ -28,7 +29,7 @@ import { WORLDS } from '../../src/worlds'
 import { COMMON_MODULES } from '../../src/modules/common'
 import { ALL_FIXTURE_MODULES, BOARD_FIXTURE_ID, ENERGY_FIXTURE_ID, FIXTURE_MODULES, MAILBOX_FIXTURE_ID, MAILBOX_OFFICE, SCHEDULE_FIXTURE_ID, type EnergyFixtureState } from '../../src/testing/fixtures'
 import { availableActions, runAction } from '../../src/pipeline/actions'
-import { appView, deviceTab, deviceViews, leaveDevice } from '../../src/pipeline/device'
+import { appView, deviceTab, deviceViews, leaveDevice, sceneView } from '../../src/pipeline/device'
 import type { AppBlock } from '../../src/kernel/device'
 import { availablePanels, runStaged } from '../../src/pipeline/panels'
 import type { GameState } from '../../src/core/state'
@@ -281,6 +282,15 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       expect(s.state.turn).toBe(turn)
       const r5 = await runStaged(s, '', leaveDevice(s, 'mailbox'))
       expect(r5.brief.facts).toContain('看了 5 分鐘的布告欄')
+      // 有自己的畫面與側欄的場景（ADR 0051）：從 App 的按鈕開始；側欄屬於那一輪的正文；離開的那一輪是結算
+      const go = appView(s, `${BOARD_FIXTURE_ID}.wall`)!.bar!.find((b) => b.command === 'test_tale_start')!
+      await runStaged(s, '', [{ label: go.label, command: { type: go.command!, params: {} } }])
+      expect(s.state.narrative.at(-1)!.side).toMatchObject({ source: 'ai' })
+      const { buttons, stats } = sceneView(s)!
+      expect(stats.length).toBeGreaterThan(0)
+      const r6 = await runStaged(s, '', [{ label: buttons![0]!.label, command: { type: buttons![0]!.command!, params: {} } }])
+      expect(r6.brief.facts.join()).toContain('說完了')
+      expect(sceneView(s)).toMatchObject({ over: true })
       // 22. 存讀檔後重播一致（訂閱不重跑、模式只經由事件改變）
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules, ...roundTrip(saveGame(s)) })
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))

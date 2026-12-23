@@ -2,7 +2,7 @@
 // 任何一步失敗都會把狀態還原到這一輪開始前，不留下半套結果。
 //
 // 一輪的每一步都寫成事件（01 章 §5.3：LLM 的輸出以事件 payload 保存）：
-//   turn_started → intent_parsed → （判定的事件）→ turn_resolved → narration_written → extraction_parsed → （萃取的事件）→ record_written
+//   turn_started → intent_parsed → （判定的事件）→ turn_resolved → narration_written →（場景的側欄）side_written → extraction_parsed → （萃取的事件）→ record_written
 //   →（到期時）chapter_summarized、facts_tidied、npc_facts_merged（整理記憶，pipeline/maintain.ts；失敗只有警告與 upkeep_failed，不還原這一輪）
 // Swipe（01 章 §5.2）：
 // - 重生成正文：在 turn_resolved 之後分出新分支，判定事件原樣沿用（不重擲骰），只重跑敘事、萃取、記帳。
@@ -12,7 +12,7 @@
 //   上面每一種重來都會保留，新的正文與萃取看到的是改過的資料。
 // 回到這一輪之前（ADR 0040，rewindTurn）：在最新一輪開始前（重新判定分出的同一個位置）分出新分支，不重跑、不呼叫 AI；
 //   狀態回到這一輪開始前。任何一輪都適用（玩家輸入、介面動作、地圖移動、安靜的一輪）；原本那一輪留在原分支。
-// 再記一次（ADR 0060，reextractTurn）：在最新一輪的 narration_written 之後分出新分支，正文與版本 id 不變，只重跑萃取、記帳、整理記憶。
+// 再記一次（ADR 0060，reextractTurn）：在最新一輪的 narration_written（有側欄時是 side_written）之後分出新分支，正文、側欄與版本 id 不變，只重跑萃取、記帳、整理記憶。
 //   沒記到就整個退回原狀。同一版正文的記錄以最新的那一份為準（switchVersion）。
 // 地點動作的按鈕（ADR 0013，pipeline/actions.ts 的 runAction）：intent: false，不做意圖解析，只判定按鈕的 L1 指令；
 //   turn_started 記下 intent: false，重新判定時照樣跳過。
@@ -27,6 +27,7 @@
 //   遠端的模式（SceneModeDef.remote，ADR 0044 §1）：判定摘要另外帶 remote（不在身邊的參與者）。
 //   模式的輸入（SceneModeDef.input，ADR 0044 §3）：這一輪開始時已經在模式裡、會做意圖解析、玩家有打字時，打的字包成那個介面指令
 //   排在最前面（介面指令裡已經有同一個指令或 end_scene 時不包）；記進 turn_started.commands，重新判定照它重跑、不再包一次。
+// 場景的側欄（SceneModeDef.side，ADR 0051；pipeline/side.ts）：正文寫好之後和萃取同時送，兩個都結束才往下；沒寫出來不影響這一輪。
 // 安靜的一輪（ADR 0038 §5、INV-59；pipeline/map.ts 的 runTravel）：intent: false 時才有效。判定照舊；判定完之後沒有進行中的
 //   場景模式、沒有被拒絕的行動、沒有等玩家確認的事、沒有劇情鉤子（含上一輪帶過來的）時，不呼叫正文與萃取，
 //   正文由引擎照判定摘要寫成系統紀錄（NarrativeEntry.quiet）。
@@ -34,13 +35,12 @@
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
 import type { GameEvent, NarrativeBrief, NarrativeEntry, TurnRecord } from '../core/types'
-import { NARRATIVE_MODE } from '../core/types'
 import type { Command, ConfirmationRequest } from '../core/types'
 import type { ChangeLine } from '../kernel/types'
 import type { ComposedPrompt } from '../prompts/compose'
 import { bookkeep } from './bookkeep'
 import { turnChanges } from './changes'
-import { presentNpcIds, remoteNpcIds, scanTextFor } from './context'
+import { scanTextFor, stageOf } from './context'
 import { inTurn, whilePlaying } from './crowd'
 import { extract, type Extraction } from './extract'
 import { parseIntent } from './intent'
@@ -50,16 +50,16 @@ import { resolveCommands } from './resolve'
 import { lostEdits, restateEdits, standingEdits, undoneAgain, undoneIn } from './restate'
 import type { Session } from './session'
 import { emit, locationName, moduleCtx } from './session'
+import { writeSide, type SideCallbacks } from './side'
 import { allEvents, checkpoint, forkAt, lineageOf, rememberSnapshot, rollback, switchBranch, syncTimeline, type Branch } from './timeline'
 
 /** memory：一輪的最後整理記憶（章節摘要、已知事實的整理、人物筆記的整理；有東西到期時才有這個階段） */
 export type TurnStage = 'intent' | 'resolve' | 'narration' | 'extraction' | 'bookkeeping' | 'memory'
 
-export interface TurnCallbacks {
+export interface TurnCallbacks extends SideCallbacks {
   onStage?: (stage: TurnStage) => void
   /** 正文串流 */
   onText?: (delta: string) => void
-  signal?: AbortSignal
 }
 
 /** 介面直接送出的指令（不經意圖解析），例：回答確認請求、地點按鈕、面板的按鈕。來源一律是 ui */
@@ -130,9 +130,10 @@ export interface TurnResult {
   quiet?: boolean
   /**
    * 除錯用：這一輪送出的 prompt（重生成正文時沒有意圖解析）。萃取拆成多個請求時 extraction 是第一個。
-   * 安靜的一輪沒有送正文：narration 是空的（system、user 都是空字串），沒有 extraction。再記一次也沒有送正文，narration 是空的
+   * 安靜的一輪沒有送正文：narration 是空的（system、user 都是空字串），沒有 extraction。再記一次也沒有送正文，narration 是空的。
+   * side：場景的側欄（有送才有）
    */
-  prompts: { intent?: ComposedPrompt; narration: ComposedPrompt; extraction?: ComposedPrompt }
+  prompts: { intent?: ComposedPrompt; narration: ComposedPrompt; extraction?: ComposedPrompt; side?: ComposedPrompt }
   /** 萃取拆成多個請求時（AiConfig.extractionSplit），每個請求的 prompt（ADR 0007） */
   extractionPrompts?: ComposedPrompt[]
   /** 這一輪最後整理記憶時送出的 prompt（章節摘要、已知事實的整理、人物筆記的整理），依送出順序；有送出才有 */
@@ -182,6 +183,8 @@ interface TurnMarks {
   started: GameEvent
   resolved?: GameEvent
   written?: GameEvent
+  /** 正文之後和它一起寫的最後一個事件（側欄；沒有側欄時就是正文）：再記一次從這裡之後分出 */
+  told?: GameEvent
   /**
    * 這一輪開始前最後一個事件的序號（重新判定從這裡分出；turnVersions 用它認同一輪的不同版本）。
    * 跳過玩家手動改資料的事件：它們每個分支都有，算進去的話改過資料之後，舊的版本會從清單裡消失（ADR 0046 §2）
@@ -208,11 +211,13 @@ function marksOf(s: Session, events: GameEvent[], turn: number): TurnMarks | nul
   }
   if (i < 0) return null
   const after = events.slice(i)
+  const written = after.find((e) => e.type === 'narration_written')
   return {
     turn,
     started: events[i]!,
     resolved: after.find((e) => e.type === 'turn_resolved'),
-    written: after.find((e) => e.type === 'narration_written'),
+    written,
+    told: after.find((e) => e.type === 'side_written' && e.turn === turn && !e.manual) ?? written,
     beforeSeq: events.slice(0, i).filter((e) => !e.manual).at(-1)?.seq ?? s.timeline.root.seq,
   }
 }
@@ -331,12 +336,6 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   return finishTurn(s, { turn, input, brief, rejected: res.rejected, pending: res.pending, warnings, ...(intent ? { intentPrompt: intent.prompt } : {}) }, opts)
 }
 
-/** 判定摘要的場景與在場的人：判定完之後的場景模式（這一輪進入的就是新的模式；結束的就是一般正文）、在場的人、遠端場景的參與者（不在身邊；ADR 0044 §1） */
-function stageOf(s: Session): Pick<NarrativeBrief, 'sceneMode' | 'participants' | 'remote'> {
-  const remote = remoteNpcIds(s)
-  return { sceneMode: s.state.scene?.mode ?? NARRATIVE_MODE, participants: presentNpcIds(s), ...(remote.length ? { remote } : {}) }
-}
-
 /** 介面指令給人看的標籤：帶了 label 就用它（去頭尾空白），否則用指令的名稱（不出現指令 id） */
 function commandLabelOf(s: Session, c: CommandInput): string {
   const label = typeof c.label === 'string' ? c.label.trim() : ''
@@ -400,7 +399,7 @@ interface Written {
 }
 
 /**
- * 正文之後：萃取 → 記帳 → 整理記憶（再記一次只跑這一段）。
+ * 正文之後：萃取（同時寫場景的側欄）→ 記帳 → 整理記憶（再記一次只跑這一段，側欄不重寫）。
  * again：再記一次（ADR 0060）。沒記到就丟錯（呼叫端退回原狀）；edits：記完之後照玩家改的再寫一次的
  */
 async function recordTurn(s: Session, r: Resolved, w: Written, cb: TurnCallbacks, again?: { edits: GameEvent[] }): Promise<TurnResult> {
@@ -409,10 +408,20 @@ async function recordTurn(s: Session, r: Resolved, w: Written, cb: TurnCallbacks
   const quiet = brief.quiet === true
   const errors: ErrorNote[] = []
   let ex: Extraction | null = null
+  let sidePrompt: ComposedPrompt | undefined
   if (!quiet) {
     cb.onStage?.('extraction')
+    // 側欄和萃取同時送（材料都是正文剛寫好時的狀態），兩個都結束才寫事件，順序固定
+    const reading = extract(s, { brief, body, input }, cb.signal)
+    const [read, side] = await Promise.all([reading.then((ok) => ({ ok }), (error: unknown) => ({ error })), again ? null : writeSide(s, { brief, body }, cb)])
+    if (side) {
+      emit(s, 'side_written', { versionId, ...side.side })
+      errors.push(...side.errors)
+      sidePrompt = side.prompt
+    }
     try {
-      ex = await extract(s, { brief, body, input }, cb.signal)
+      if ('error' in read) throw read.error
+      ex = read.ok
       if (again && ex.failures.length) throw ex.failures[0]
       warnings.push(...ex.warnings)
       errors.push(...ex.errors)
@@ -458,7 +467,7 @@ async function recordTurn(s: Session, r: Resolved, w: Written, cb: TurnCallbacks
     pending: [...r.pending, ...pending],
     changes: turnChanges(s, turn),
     ...(quiet ? { quiet: true } : {}),
-    prompts: { ...(r.intentPrompt ? { intent: r.intentPrompt } : {}), narration: w.prompt, ...(ex ? { extraction: ex.prompt } : {}) },
+    prompts: { ...(r.intentPrompt ? { intent: r.intentPrompt } : {}), narration: w.prompt, ...(ex ? { extraction: ex.prompt } : {}), ...(sidePrompt ? { side: sidePrompt } : {}) },
     ...(ex && ex.requests.length > 1 ? { extractionPrompts: ex.requests.map((q) => q.prompt) } : {}),
     ...(memoryPrompts.length ? { memoryPrompts } : {}),
     ...(errors.length ? { errors } : {}),
@@ -569,7 +578,7 @@ export function reextractState(s: Session): ReextractState {
 
 /**
  * 再記一次：正文不變，只重跑萃取、記帳與整理記憶（ADR 0060）。用在那一輪沒記到，或記得不對。
- * 在最新一輪的 narration_written 之後分出新分支：原本那份記錄造成的改動（錢、關係、紀要、確認請求、整理記憶……）都不在新分支上，
+ * 在最新一輪的 narration_written（有側欄時是 side_written）之後分出新分支：原本那份記錄造成的改動（錢、關係、紀要、確認請求、整理記憶……）都不在新分支上，
  * 判定、擲骰、正文與版本 id 是同一批事件。玩家之後改過的資料照樣在，新的記錄動到的以玩家改的為準（restate.ts）。
  * 沒記到（請求失敗、拒答、讀不出來、停止）時丟出那個錯誤，狀態與分支和按之前一樣
  */
@@ -581,15 +590,16 @@ export async function reextractTurn(s: Session, cb: TurnCallbacks = {}): Promise
 
 async function reextract(s: Session, cb: TurnCallbacks): Promise<TurnResult> {
   syncTimeline(s)
-  const { turn, started, resolved, written } = marksOf(s, s.state.events, s.state.turn)!
+  const { turn, started, resolved, written, told } = marksOf(s, s.state.events, s.state.turn)!
+  const at = told!.seq
   const entry = written!.payload.entry as NarrativeEntry
   const saved = checkpoint(s)
   try {
     const undone = undoneIn(s, turn)
     const before = s.state
-    forkAt(s, written!.seq, 'reextract', turn).versionId = entry.versionId
-    const lost = lostEdits(s, before, written!.seq)
-    const edits = standingEdits(s, written!.seq)
+    forkAt(s, at, 'reextract', turn).versionId = entry.versionId
+    const lost = lostEdits(s, before, at)
+    const edits = standingEdits(s, at)
     const { remote: _remote, ...judged } = structuredClone(resolved!.payload.brief as NarrativeBrief)
     const brief: NarrativeBrief = { ...judged, ...stageOf(s) }
     const start = s.state.nextSeq

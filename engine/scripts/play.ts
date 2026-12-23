@@ -10,7 +10,7 @@
 //
 // 指令：/state 狀態、/prompt intent|narration|extraction|summarization 看上一輪送出的 prompt、/quit 離開
 //       /changes 本輪變化、/undo <事件 id> 撤銷、/pending 等待確認、/yes <id> 確認、/no <id> 拒絕
-//       /regen 重生成正文、/rejudge 重新判定、/again 再記一次（正文不變）、/versions 這一輪的版本、/switch <版本 id> 切換版本
+//       /regen 重生成正文、/rejudge 重新判定、/again 再記一次（正文不變）、/side 側欄沒寫出來時再試一次、/versions 這一輪的版本、/switch <版本 id> 切換版本
 
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -25,6 +25,7 @@ import { createSession, locationName } from '../src/pipeline/session'
 import { WORLDS } from '../src/worlds'
 import { reextractTurn, regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions, type TurnOptions, type TurnResult } from '../src/pipeline/turn'
 import { answerCommand, turnChanges, undoChange } from '../src/pipeline/changes'
+import { rerunSide } from '../src/pipeline/side'
 import { loadWorld } from '../src/world/load'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -109,9 +110,15 @@ async function handle(line: string): Promise<void> {
   const cb: TurnOptions = {
     onStage: (s) => s !== 'narration' && process.stderr.write(`[${s}] `),
     onText: (d) => process.stdout.write(d),
+    // 場景的側欄（直播的聊天室……）
+    onSide: (l) => process.stdout.write(`\n  ${l.who}${l.who ? '：' : ''}${l.text}${l.amount ? ` ${l.amount}` : ''}`),
   }
   try {
     process.stdout.write('\n')
+    if (cmd === '/side') {
+      const { reason } = await rerunSide(session, cb)
+      return console.log(reason ?? '')
+    }
     if (cmd === '/regen') last = await regenerateTurn(session, cb)
     else if (cmd === '/rejudge') last = await rejudgeTurn(session, cb)
     else if (cmd === '/again') last = await reextractTurn(session, cb)

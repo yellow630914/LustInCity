@@ -4,7 +4,7 @@
 //
 // 這些事件都沒有 summary：它們是流程的紀錄，不是「本輪狀態變化」。
 
-import type { GameModule, MemoryItem, ModuleContext, NarrativeEntry, TurnRecord } from '../../kernel'
+import type { GameModule, MemoryItem, ModuleContext, NarrativeEntry, NarrativeSide, TurnRecord } from '../../kernel'
 import { foldText, hasWord } from '../../kernel'
 
 /** 比對用：全形、大小寫、簡繁摺疊，去掉空白、標點與符號 */
@@ -82,6 +82,13 @@ export const turnModule: GameModule = {
     /** 正文：{ entry: NarrativeEntry, model, stopReason } */
     narration_written(state, e) {
       state.narrative.push(structuredClone(e.payload.entry as NarrativeEntry))
+    },
+    /** 場景的側欄（SceneModeDef.side；ADR 0051）：{ versionId, …NarrativeSide }。那一版正文不在這個分支上時略過（再試一次的是 manual，每個分支都有） */
+    side_written(state, e) {
+      const { versionId, ...side } = structuredClone(e.payload) as unknown as NarrativeSide & { versionId: string }
+      const i = state.narrative.findIndex((n) => n.versionId === versionId)
+      // 換成新物件（不就地修改）：介面以物件參照判斷要不要重畫這一輪
+      if (i >= 0) state.narrative[i] = { ...state.narrative[i]!, side }
     },
     /** 萃取的結果（ExtractionData）：{ scene, characters, npcNotes, narrativeLine, facts, commands, majorDecisions }（ADR 0007、0009；舊存檔的 payload 可能有 newNpcs，重播不讀它） */
     extraction_parsed() {},

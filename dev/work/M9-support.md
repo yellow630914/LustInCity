@@ -9,7 +9,7 @@
 - 前置：驗收測試
 - 可以改的路徑：上面三個資料夾、`engine/tests/`
 - 不可以做的事：不 import 其他模組；程式的文字不寫「直播」（由貢獻者給）；不改收入公式的形狀；`M9-income` 加的每月發薪照舊（底薪那一份進待發，分鐘數用實際的）；沒有用到新欄位時擲骰順序不變；不 commit。
-- 驗收測試：`engine/tests/pending/M9-support.test.ts`
+- 驗收測試：`engine/tests/pending/M9-support.test.ts`（19 條，已用拋棄式的參考實作跑通過；「和以前一字不差」那一組的數字是改之前的程式跑出來的）
 
 ## 要加的
 

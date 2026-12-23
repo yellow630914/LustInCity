@@ -50,6 +50,7 @@
 // Kernel.panelIcons（桌面的圖示）、appView（App 的畫面，按鈕灰掉的理由在這裡填）、panelJumps（聯絡人頁的按鈕）、tabOf（放在哪一頁）；
 // 桌面、角標、通知由 pipeline/device.ts 組。
 //
+// 場景的側欄與自己的畫面（ADR 0051）：SceneModeDef.side 指到一種旁人的聲音（流程在 pipeline/side.ts），SceneModeDef.view 走 sceneView。
 // 旁人的聲音與 App 動作（ADR 0052）：GameModule.crowd 登記一批請便宜的 AI 寫的字（Kernel.crowdDef；流程在 pipeline/crowd.ts）；
 // CommandHandler.app 是主角在 App 裡的小動作，介面送的和 instant 走同一條路，只多了可以花錢、記一條已知事實（後續指令只能送標了 afterApp 的，
 // 沒有發生時丟 AppRefused，由 pipeline/changes.ts 整個退回）。
@@ -63,7 +64,7 @@ import type { TaskId } from '../prompts/types'
 import { formatDuration, periodIndex } from '../world/calendar'
 import { tabAppOf } from '../world/pack'
 import type { LocationDef, TabDef, World } from '../world/types'
-import { cleanAt, isAccent, type AppAt, type AppButton, type AppCard, type AppComment, type AppJump, type AppView, type ChatLine } from './device'
+import { cleanAt, isAccent, type AppAt, type AppButton, type AppCard, type AppComment, type AppJump, type AppView, type ChatLine, type SceneScreen } from './device'
 import { entityRegistry } from './entities'
 import { savepoint } from './savepoint'
 import type {
@@ -439,6 +440,12 @@ export class Kernel {
       if (!this.sourcesOf(h).includes('ui')) throw new KernelError(`${where}不開放給介面`)
       if (Array.isArray(h.scenes) && !h.scenes.includes(def.id)) throw new KernelError(`${where}不能在這個模式裡用（scenes）`)
       if (def.commands && !def.commands.includes(h.type)) throw new KernelError(`${where}不在這個模式的指令清單（commands）`)
+    }
+    // 場景模式的側欄（ADR 0051）：屬於那一版正文，不另外存回
+    for (const { module, def } of this.modes.values()) {
+      if (def.side === undefined) continue
+      const c = this.crowds.get(def.side)?.def
+      if (!c || c.save !== undefined) throw new KernelError(`場景模式「${def.id}」（${module}）的 side「${def.side}」${c ? '不能有 save' : '沒有載入'}`)
     }
     // 狀態欄的群組打開的面板要存在、而且是遊戲的面板（ADR 0030）
     for (const g of this.groups) {
@@ -1047,6 +1054,19 @@ export class Kernel {
     this.withCause({ source: 'system' }, () => this.judge(ctx, out, () => this.withActor(m.module, () => this.scoped('judge', () => m.def.turn!(ctx, out)))))
   }
 
+  /** 場景自己的畫面（SceneModeDef.view；ADR 0051）；沒有、現在不畫 → null。按鈕照 App 的規則檢查與試算。回傳複本，只讀 */
+  sceneView(ctx: ModuleContext, mode: string): SceneScreen | null {
+    const m = this.modes.get(mode)
+    if (!m?.def.view) return null
+    return this.scoped('read', () => {
+      const made = m.def.view!(ctx)
+      if (!made) return null
+      const view = structuredClone(made)
+      this.appButtons(ctx, `場景模式「${mode}」（${m.module}）的畫面`, view)
+      return view
+    })
+  }
+
   // ---- 地點動作（ADR 0013） ----
 
   /**
@@ -1467,16 +1487,29 @@ export class Kernel {
 
   /** 這個事件現在能不能撤銷；不能時回傳原因 */
   undoBlocker(ctx: ModuleContext, eventId: string): string | null {
+    return this.undoCheck(ctx, eventId)?.why ?? null
+  }
+
+  /** 不能撤銷的原因；owner：擁有事件的模組自己寫的那一句（EventDef.canUndo），不是這裡的規則。可以撤銷時是 null */
+  private undoCheck(ctx: ModuleContext, eventId: string): { why: string; owner?: true } | null {
     const e = ctx.state.events.find((x) => x.id === eventId)
-    if (!e) return '找不到這個變化'
-    if (e.turn !== ctx.state.turn) return '只能撤銷最新一輪的變化'
-    if (e.causedBy?.startsWith(UNDO_PREFIX)) return '撤銷產生的變化不能再撤銷'
-    if (!e.source || (!UNDOABLE_SOURCES.includes(e.source) && !this.standsAlone(ctx, e))) return '這是引擎判定或玩家決定的結果，不能撤銷'
-    if (ctx.state.events.some((x) => x.type === 'undone' && x.payload.eventId === e.id)) return '已經撤銷過了'
+    if (!e) return { why: '找不到這個變化' }
+    if (e.turn !== ctx.state.turn) return { why: '只能撤銷最新一輪的變化' }
+    if (e.causedBy?.startsWith(UNDO_PREFIX)) return { why: '撤銷產生的變化不能再撤銷' }
+    if (!e.source || (!UNDOABLE_SOURCES.includes(e.source) && !this.standsAlone(ctx, e))) return { why: '這是引擎判定或玩家決定的結果，不能撤銷' }
+    if (ctx.state.events.some((x) => x.type === 'undone' && x.payload.eventId === e.id)) return { why: '已經撤銷過了' }
+    if (!this.eventDef(e.type)?.undo) return { why: '這種變化不能撤銷' }
+    const no = this.ownerRefusesUndo(ctx, e)
+    if (no === null) return null
+    return no ? { why: no, owner: true } : { why: '這個變化現在不能撤銷' }
+  }
+
+  /** 擁有者說這一次不能撤銷（EventDef.canUndo）：回傳它寫的理由，沒寫理由時是空字串；可以撤銷時是 null */
+  private ownerRefusesUndo(ctx: ModuleContext, e: GameEvent): string | null {
     const def = this.eventDef(e.type)
-    if (!def?.undo) return '這種變化不能撤銷'
-    if (def.canUndo && !this.scoped('read', () => def.canUndo!(ctx, e))) return '這個變化現在不能撤銷'
-    return null
+    if (!def?.canUndo) return null
+    const can = this.scoped('read', () => def.canUndo!(ctx, e))
+    return typeof can === 'string' ? can.trim() : can ? null : ''
   }
 
   /**
@@ -1550,7 +1583,12 @@ export class Kernel {
           line.kind = 'pending'
           line.requestId = id
         } else if (outcome.has(id)) line.text = `${e.summary}（${outcome.get(id)}）`
-      } else line.undoable = this.undoBlocker(ctx, e.id) === null
+      } else {
+        const no = this.undoCheck(ctx, e.id)
+        line.undoable = no === null
+        // 只帶擁有者寫的那一句：其他的（之前的輪次、引擎判定的、已經撤銷過的）介面本來就不放按鈕，不用解釋
+        if (no?.owner) line.undoWhy = no.why
+      }
       out.push(line)
     }
     return out
@@ -1858,7 +1896,7 @@ export class Kernel {
               // 後來的先撤：每一個都看當下還能不能撤（canUndo），不能的留著
               for (const x of [...k.undoGroup(ctx, e), e]) {
                 const def = k.eventDef(x.type)
-                if (!def?.undo || (x !== e && def.canUndo && !k.scoped('read', () => def.canUndo!(ctx, x)))) continue
+                if (!def?.undo || (x !== e && k.ownerRefusesUndo(ctx, x) !== null)) continue
                 def.undo(ctx, x)
                 ctx.emit('undone', { eventId: x.id })
               }

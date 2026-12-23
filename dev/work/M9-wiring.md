@@ -9,7 +9,7 @@
 - 前置：那一批的模組與 `M9-stage-data` 那一段。A 段包含 `M9-income`
 - 可以改的路徑：`engine/src/modules/common/index.ts`、`engine/src/worlds/lustincity/modules/index.ts`、`engine/tests/`、`dev/invariants.md`
 - 不可以做的事：不改模組與資料，問題寫 bug 報告；既有測試的期望只改「多了模組」造成的差異，逐條寫原因；不 commit。
-- 驗收測試：`engine/tests/pending/M9-stage-a.test.ts`（15 條，已用拋棄式的參考實作與最小的資料跑通過）、`-b`、`-c`；`npm test`、`npm run typecheck`、`cd ui && npm run build`
+- 驗收測試：`engine/tests/pending/M9-stage-a.test.ts`（15 條）、`M9-stage-b.test.ts`（16 條，其中「資料」5 條給 `M9-stage-data` B），都已用拋棄式的參考實作與最小的資料跑通過；`-c` 之後補；`npm test`、`npm run typecheck`、`cd ui && npm run build`
 
 ## A. `photos`、`platform`（含收費群）、`feed`
 
@@ -32,6 +32,9 @@
 14. X 到一千粉之後：這個月有發文，下個月 1 日入帳；沒發文就沒有。
 
 ## B. `livestream`
+
+- `lustincity/modules/index.ts` 接在 `feed` 後面、`director` 前面。測試的編號對著下面十條，第 11 條是「沒碰直播的五輪一字不差」。
+- 第 10 條的長時間模擬已經用參考實作跑過（抖音、日常、手機，五個種子、三個月）：每月 ¥845／2,190／3,380，是表上的八成二，粉絲 2,290／8,940／16,270；做的人用真的模組再跑一次、寫在回報就好，不進主套件。
 
 1. 手機開播三段 → 下播；每一筆收入都來自 `work_shift`，帳上的錢、合約的時數對得起來。
 2. 買入門直播電腦 → 隔天送到 → 在家用電腦播，流水多兩成 → 出門只能用手機 → 搬家後還能用。

@@ -7,9 +7,9 @@
 // 地點動作的按鈕（actions，ADR 0013）、記憶掛點與事件的重要度下限（memory、EventDef.importance，ADR 0010）。
 // 另外幾個不在 FIXTURE_MODULES 的範例：事件訂閱與後續指令（scheduleFixture，ADR 0012）、場景模式（sceneFixture，ADR 0014）、
 // 面板與狀態欄的面板入口、摺疊、檔位字、分頁（panelFixture，ADR 0030、0035）、裝置（mailboxFixture，ADR 0052），
-// 以及旁人的聲音與 App 動作（boardFixture，ADR 0052）。
+// 以及旁人的聲音、App 動作、有自己的畫面與側欄的場景（boardFixture，ADR 0051、0052）。
 
-import type { AppBlock, AppCard, AppRow, ChatLine, GameModule, GameTime, ModuleContext, Notice } from '../kernel'
+import type { AppBlock, AppCard, AppRow, ChatLine, GameModule, GameTime, ModuleContext, Notice, Resolution, SceneScreen, SideLine } from '../kernel'
 import { chatLines, dayNumberOf, dayStart, formatWorldTime } from '../kernel'
 
 export interface EnergyFixtureState {
@@ -782,6 +782,22 @@ export interface BoardNote {
   office?: true
 }
 
+/** 說書的一段 */
+export interface TaleRound {
+  turn: number
+  at: number
+  hearers: [from: number, to: number]
+  tips: { who: string; coins: number }[]
+  /** 有人起鬨 */
+  heckled?: true
+}
+
+export interface BoardTale {
+  rounds: TaleRound[]
+  /** 請大家喝一杯：在哪一輪之後按的（App 動作，立刻生效） */
+  treats: number[]
+}
+
 export interface BoardFixtureState {
   /** 看過的每一頁：寫好就不再變 */
   pages: Record<string, BoardNote[]>
@@ -790,12 +806,19 @@ export interface BoardFixtureState {
   mine: string[]
   /** 看了幾分鐘，還沒算進時間 */
   minutes: number
+  /** 正在說書；說完了搬到 told */
+  tale: BoardTale | null
+  told: BoardTale | null
 }
 
 export const BOARD_FIXTURE_ID = 'test.board'
 /** 一頁幾張（不含告示）、看一頁幾分鐘 */
 export const BOARD_PAGE = 4
 export const BOARD_MINUTES = 5
+/** 說書：一段幾分鐘、最多幾段 */
+export const TALE_MINUTES = 20
+export const TALE_ROUNDS = 3
+const HEARERS = ['老鐵匠', '挑夫', '賣花的', '守夜人', '小學徒']
 
 const boardOf = (state: { modules: Record<string, unknown> }) => state.modules[BOARD_FIXTURE_ID] as BoardFixtureState
 const board = (ctx: ModuleContext) => ctx.slice<BoardFixtureState>(BOARD_FIXTURE_ID)!
@@ -810,14 +833,15 @@ const noNote = { ok: false, severity: 'reject', reason: '沒有這張字條' } a
  * 測試用的「布告欄」（介面的 e2e 用 fixtures: 'all' 載入；裝進信匣）。示範：
  * - 旁人的聲音（crowd）：一頁字條（voice：排好的告示、存回、引擎寫的退路、收到一張就畫）、看一眼給幾分（judge）、大家在聊（chat）；
  * - App 動作（app）：按讚；打賞＝花錢的後續指令（afterApp），硬幣不夠時整個退回；
- * - 安靜的一輪（貼一張）、收起裝置時排一件事（leave）。
+ * - 安靜的一輪（貼一張）、收起裝置時排一件事（leave）；
+ * - 有自己的畫面與側欄的場景（ADR 0051）：在布告欄前說書，圍觀的人在旁邊你一言我一語，引擎決定誰丟了幾枚硬幣。
  */
 export const boardFixture: GameModule<BoardFixtureState> = {
   id: BOARD_FIXTURE_ID,
   name: '布告欄（測試）',
   tier: 'common',
   dependencies: [PANEL_FIXTURE_ID, MAILBOX_FIXTURE_ID],
-  initState: () => ({ pages: {}, liked: [], tipped: [], mine: [], minutes: 0 }),
+  initState: () => ({ pages: {}, liked: [], tipped: [], mine: [], minutes: 0, tale: null, told: null }),
   events: {
     /** { page, notes }：一頁寫好了 */
     board_page_kept(state, e) {
@@ -837,7 +861,49 @@ export const boardFixture: GameModule<BoardFixtureState> = {
     /** { text } */
     board_posted: { reduce: (state, e) => void boardOf(state).mine.push(String(e.payload.text)), summary: () => '在布告欄貼了一張字條', icon: 'clipboard' },
     board_read: (state) => void (boardOf(state).minutes = 0),
+    tale_started: (state) => void Object.assign(boardOf(state), { tale: { rounds: [], treats: [] }, told: null }),
+    /** TaleRound */
+    tale_round: (state, e) => void boardOf(state).tale?.rounds.push(structuredClone(e.payload) as unknown as TaleRound),
+    /** { turn }：App 動作，每個分支都有；沒有在說書的分支略過 */
+    tale_treated: (state, e) => void (boardOf(state).tale ?? boardOf(state).told)?.treats.push(Number(e.payload.turn)),
+    tale_closed: (state) => void Object.assign(boardOf(state), { tale: null, told: boardOf(state).tale }),
   },
+  scenes: [
+    {
+      id: 'test_tale',
+      label: '說書',
+      enter: 'player',
+      length: { min: 200, max: 400 },
+      side: `${BOARD_FIXTURE_ID}.hearers`,
+      prompt: [
+        {
+          // 上一段最後，圍觀的人說的（這一輪的正文還沒寫，最後一筆就是上一輪）
+          id: 'test_tale.last',
+          title: '圍觀的人剛才說',
+          placement: 'state',
+          tasks: ['narration'],
+          render: (ctx) => (ctx.state.narrative.at(-1)?.side?.lines ?? []).slice(-2).map((l) => `${l.who}：${l.text}`).join('\n'),
+        },
+      ],
+      turn(ctx, out) {
+        taleRound(ctx, out)
+        if (board(ctx).tale!.rounds.length >= TALE_ROUNDS) ctx.scene.exit('天黑了')
+      },
+      view: (ctx) => taleView(ctx),
+    },
+  ],
+  subscribe: [
+    {
+      id: 'board.tale_closed',
+      events: ['scene_ended'],
+      run(ctx, e, out) {
+        const { tale } = board(ctx)
+        if ((e.payload.scene as { mode?: string }).mode !== 'test_tale' || !tale) return
+        out.facts.push(`說完了，一共收到 ${taleCoins(tale)} 枚硬幣`)
+        ctx.emit('tale_closed', {})
+      },
+    },
+  ],
   commands: [
     {
       // 存回：立刻生效、不列給 AI；只由 runCrowd 送
@@ -903,6 +969,33 @@ export const boardFixture: GameModule<BoardFixtureState> = {
         out.facts.push(`看了 ${Number(cmd.params.minutes)} 分鐘的布告欄`)
       },
     },
+    {
+      type: 'test_tale_start',
+      tier: 1,
+      label: '說書',
+      description: '在布告欄前說書',
+      sources: ['ui'],
+      params: {},
+      resolve(ctx, _cmd, out) {
+        ctx.scene.enter('test_tale')
+        ctx.emit('tale_started', {})
+        taleRound(ctx, out)
+      },
+    },
+    {
+      type: 'test_tale_treat',
+      tier: 1,
+      label: '請大家喝一杯',
+      description: '請圍觀的人喝一杯',
+      sources: ['ui'],
+      app: true,
+      params: {},
+      validate: (ctx) => (board(ctx).tale ? { ok: true } : { ok: false, severity: 'reject', reason: '沒有人在聽' }),
+      resolve(ctx) {
+        ctx.emit('tale_treated', { turn: ctx.state.turn })
+        ctx.dispatch('test_spend', { amount: 1 })
+      },
+    },
   ],
   crowd: [
     {
@@ -945,6 +1038,33 @@ export const boardFixture: GameModule<BoardFixtureState> = {
       parse: (_ctx, raw) => (written(raw) ? { who: raw.who.trim(), text: raw.text.trim() } : null),
       card: (_ctx, item): ChatLine => ({ who: 'them', name: (item as BoardNote).who, text: (item as BoardNote).text }),
     },
+    {
+      // 場景的側欄（SceneModeDef.side）：params 是 { brief, body }
+      id: `${BOARD_FIXTURE_ID}.hearers`,
+      kind: 'chat',
+      build(ctx, params) {
+        const { tale, told } = board(ctx)
+        const t = tale ?? told
+        const round = t?.rounds.at(-1)
+        // 這一輪沒有說新的一段（例：直接收攤）：沒有側欄
+        if (!round || round.turn !== ctx.state.turn) return null
+        const fixed: { after: number; item: SideLine }[] = [
+          // 上一段之後按的，排在最前面
+          ...t!.treats.filter((n) => n === round.turn - 1).map(() => ({ after: 0, item: treatLine(ctx) })),
+          ...round.tips.map((x, i) => ({ after: i + 1, item: { who: x.who, text: '丟了硬幣', kind: 'gift' as const, amount: `${x.coins} 枚`, value: x.coins } })),
+          ...(round.heckled ? [{ after: 3, item: { who: '', text: '有人起鬨', kind: 'event' as const, hot: true as const } }] : []),
+        ]
+        return {
+          context: `正文：\n${String(params.body)}\n圍觀的人：${HEARERS.join('、')}`,
+          task: '照上面的正文，寫圍觀的人說的話，三則，一行一則：{"who":"誰","text":"說什麼"}',
+          max: 3,
+          fixed,
+          pace: Math.min(1, round.hearers[1] / 20),
+        }
+      },
+      parse: (ctx, raw): SideLine | null => (written(raw) && raw.who.trim() !== ctx.state.protagonist.name ? { who: raw.who.trim(), text: raw.text.trim(), ...(raw.who.trim() === HEARERS[0] ? { regular: true } : {}) } : null),
+      fallback: (): SideLine[] => [{ who: HEARERS[1]!, text: '好！' }, { who: HEARERS[2]!, text: '再來一段' }],
+    },
   ],
   // 和信匣模組宣告同一頁：名稱以先載入的為準
   tabs: [{ id: 'mailbox', title: '信匣', icon: 'mail', order: 910, layout: 'device' }],
@@ -978,7 +1098,7 @@ export const boardFixture: GameModule<BoardFixtureState> = {
           cards: pages.flat().map((n) => boardCard(ctx, n)),
           more: { crowd: `${BOARD_FIXTURE_ID}.page`, params: { page: pages.length + 1 }, ahead: true },
         }
-        return { at: {}, title: '布告欄', blocks: [wall], bar: [{ label: '貼一張', run: 'quiet', command: 'test_board_post', ask: { param: 'text', label: '寫什麼', kind: 'text' } }] }
+        return { at: {}, title: '布告欄', blocks: [wall], bar: [{ label: '貼一張', run: 'quiet', command: 'test_board_post', ask: { param: 'text', label: '寫什麼', kind: 'text' } }, { label: '說書', run: 'turn', command: 'test_tale_start' }] }
       },
       leave(ctx) {
         const { minutes } = board(ctx)
@@ -986,6 +1106,49 @@ export const boardFixture: GameModule<BoardFixtureState> = {
       },
     },
   ],
+}
+
+const treatLine = (ctx: ModuleContext): SideLine => ({ who: ctx.state.protagonist.name, text: '請大家喝了一杯', kind: 'me', hot: true })
+const taleCoins = (t: BoardTale) => t.rounds.flatMap((r) => r.tips).reduce((n, x) => n + x.coins, 0)
+
+/** 說一段：引擎決定來了幾個人、誰丟了幾枚 */
+function taleRound(ctx: ModuleContext, out: Resolution): void {
+  const from = board(ctx).tale!.rounds.at(-1)?.hearers[1] ?? 2
+  const to = Math.max(1, from + ctx.rng.int(-2, 6))
+  const tips = ctx.rng.shuffle(HEARERS).slice(0, ctx.rng.int(1, 2)).map((who) => ({ who, coins: ctx.rng.int(1, 3) }))
+  const heckled = ctx.rng.chance(0.3)
+  ctx.emit('tale_round', { turn: ctx.state.turn, at: ctx.state.time, hearers: [from, to], tips, ...(heckled ? { heckled } : {}) })
+  ctx.emit('time_advanced', { minutes: TALE_MINUTES })
+  out.facts.push(`說了一段：${to} 個人在聽；${tips.map((x) => `${x.who}丟了 ${x.coins} 枚`).join('、')}${heckled ? '；有人起鬨' : ''}`)
+}
+
+function taleView(ctx: ModuleContext): SceneScreen | null {
+  const { tale, told } = board(ctx)
+  const t = tale ?? told
+  const last = t?.rounds.at(-1)
+  if (!t || !last) return null
+  const coins = taleCoins(t)
+  const stats: SceneScreen['stats'] = [
+    { icon: 'users', label: '聽眾', value: last.hearers[1], from: last.hearers[0] },
+    { icon: 'coins', label: '收到', value: coins, from: coins - last.tips.reduce((n, x) => n + x.coins, 0), by: 'lines' },
+  ]
+  const segments = t.rounds.map((r, i) => ({ turn: r.turn, text: `第 ${i + 1} 段` }))
+  // 說完了：結算
+  if (!tale) return { title: '說完了', stats, segments, rows: t.rounds.map((r, i) => ({ id: String(i + 1), label: `第 ${i + 1} 段`, text: `${r.hearers[1]} 個人在聽`, side: `${r.tips.reduce((n, x) => n + x.coins, 0)} 枚` })) }
+  return {
+    title: '布告欄前',
+    stats,
+    segments,
+    gauge: { kind: 'gauge', steps: 3, at: t.rounds.length, lines: [{ at: TALE_ROUNDS, label: '天黑', tone: 'warn' }], text: '天黑就收攤' },
+    progress: { label: '天黑以前', done: t.rounds.length, total: TALE_ROUNDS },
+    pic: { scene: 'street', text: '布告欄前圍了一圈人' },
+    ...(last.heckled ? { cards: [{ id: 'heckle', title: '有人起鬨', text: '他說這個故事他聽過。', tone: 'warn' as const }] } : {}),
+    ...(t.treats.includes(ctx.state.turn) ? { lines: t.treats.filter((n) => n === ctx.state.turn).map(() => treatLine(ctx)) } : {}),
+    chips: [{ label: `回${last.tips[0]!.who}`, text: `我對${last.tips[0]!.who}點點頭` }],
+    buttons: [{ label: '收攤', run: 'turn', command: 'end_scene', tone: 'danger' }],
+    tools: [{ label: '請大家喝一杯', run: 'app', command: 'test_tale_treat' }],
+    placeholder: '接下來說什麼？',
+  }
 }
 
 function boardCard(ctx: ModuleContext, n: BoardNote): AppCard {

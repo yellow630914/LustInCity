@@ -68,6 +68,9 @@
 | `clip` | 0.8% | OnlyFans、夜蝶 | 有人說在別的群組看到她的錄影 |
 | `down` | 0.6% | 夜蝶 | 畫面斷掉，App 打不開了 |
 
+7. **A 段的格式要改一處**：`feed.accounts[].live` 是清單（`M9-feed` §1），現在寫成單一個物件，改成 `[ { days, from, hours, kind } ]`。`days` 是星期的索引，0 是星期一；空的清單是每天。
+8. 驗收測試：`engine/tests/pending/M9-stage-b.test.ts` 的「資料」那一組（5 條）：`npx vitest run tests/pending/M9-stage-b.test.ts -t 資料`。`livestream` 還沒登錄時，看 `dataProblems` 與流水表的那兩條會失敗，其他三條照樣能跑。
+
 ## C. 技能與查緝
 
 1. **加成清單**（`skills.kinds`）六項：`stream` 直播、`post` 貼文、`service` 服務、`haggle` 議價、`poise` 應對、`intimacy` 性愛。`hint` 用 `M9-prompt.md` 的 S1。`intimacy` 標 `waits: true`（`M10-intimacy` 接上之前不列給 AI，也不顯示）。類別 `service`、`gray` 的 `bonus` 是 `service`；主播不寫。

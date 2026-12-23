@@ -186,7 +186,7 @@ export const bodyModule: GameModule<BodyState> = {
    - 和年齡有關的理由只用正面寫法（「要 18 歲以上」），不寫反面字眼（16 章 §1.2、INV-9）。`checkAge(...).reason` 已經是正面寫法，可以直接當拒絕理由。
    - `resolve` 進行到一半才被拒絕（萃取的指令擲骰、`SceneError`）時，kernel 退回這個指令已經造成的一切，只留下被拒絕的一行（ADR 0016、INV-29）。
 4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪）；萃取寫到的不執行、標在變化面板（玩家這一輪自己做過標題相同的決定時，只寫「這一輪已經決定過了」；`GameEvent.decision`）；系統與導演提出的拒絕。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
-   - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。萃取的指令用後續指令叫別人做的事，撤銷時由 kernel 一起撤，不用自己寫（ADR 0050、INV-93）；同一件事這一輪被 AI 用別的指令另外記下的，寫 `undoWith(ctx, e)` 回傳那幾個事件的 id，會一起撤；看不到的整理（沒有摘要的）要自己聽反向事件改回來。流程性的事件不寫摘要（ADR 0003）。
+   - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。有 `undo` 但這一次不行時寫 `canUndo`：回傳 `false`，或一句給玩家看的理由（例：「已經有同名的固定收入」）；玩家想不到為什麼的才寫理由。萃取的指令用後續指令叫別人做的事，撤銷時由 kernel 一起撤，不用自己寫（ADR 0050、INV-93）；同一件事這一輪被 AI 用別的指令另外記下的，寫 `undoWith(ctx, e)` 回傳那幾個事件的 id，會一起撤；看不到的整理（沒有摘要的）要自己聽反向事件改回來。流程性的事件不寫摘要（ADR 0003）。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
    - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`），擲骰之前發的事件、寫的事實、送的後續指令一起退回（ADR 0016）。
    - **這一局固定、兩個不同的值**（ADR 0041 §2、INV-67）：組織文化的偏移、工資在範圍內的落點、條款幾天後發作，用 `stableUnit(ctx.state.seed, key)`（kernel 公開入口；`[0, 1)`，不消耗擲骰，查詢、貢獻、prompt、`initState` 也能用）。key 帶種類、東西的 id 與用途（例：`org:<組織 id>:<文化欄位>`）。**不得**用它決定「這一次會不會發生」（那是 `ctx.rng`）。見 §27。
@@ -210,6 +210,7 @@ export const bodyModule: GameModule<BodyState> = {
 20. **分頁**（ADR 0035）：狀態欄群組與面板（game、person）寫 `tab: '分頁 id'`，放在哪一頁由「類別」決定（錢、身體、衣著、經歷……），不是由模組決定；用到的分頁在 `tabs: [{ id, title, icon?, order? }]` 自己宣告一份（別的模組也宣告同一個 id 時以先載入的為準；沒有模組宣告的分頁，建立 kernel 時 `KernelError`）。分頁 id 用類別的英文小寫，不用模組 id。沒寫 `tab` 的放預設分頁（`DEFAULT_TAB_ID`，「其他」）。一個面板只在一頁，內容要分在兩頁就拆成兩個面板（例：`body.person` 與 `body.experiences`）。世界包的 `tabs` 可以改名、改順序、加分頁、改放（§24）。介面用 `statusTabs`、`personTabs`（`pipeline/panels.ts`）畫，不寫死分頁或模組 id。
 21. **地點的功能**（ADR 0038 §4，04 §6.5）：會建立資料、AI 掌控不了的功能（商品清單、住處、診所的療程……）是 L1 指令 `sources: ['ui']`，由地點動作或面板的按鈕開（規則寫在指令，灰掉的理由由引擎試算）；開了之後模組貢獻 `placeFeatures`（`(ctx, 地點 id) => string[]`，功能 id），由世界包的 `modules['core.space'].featureTags` 對照成地點標籤（只影響描述與顯示）。功能不檢查地點的上下層、不檢查標籤（要提示寫在按鈕的 `hint`，不擋）。AI 只能用 `tag_location` 加描述用的標籤，不能開功能。地圖上的一行附註（門禁、營業）貢獻 `placeNote`（§24、§26）。
 22. **App 裡的小動作與旁人寫的字**（ADR 0052，§34）：主角在 App 裡按讚、發一則這種**不花一輪**的事寫成 `app: true` 的指令（玩家改資料仍用 `instant`）；最多只能花錢、把一句話記進事實（後續指令要標 `afterApp`），不推進時間、不寫判定摘要，要正文知道的自己留著、下一輪寫進提示詞片段。別人寫的東西、別人的反應用 `crowd: [CrowdDef]` 請便宜的 AI 寫：數字、誰在場、發生了什麼由 `build` 決定，AI 只寫字；名字盡量由引擎填；寫好用自己的 `unlisted` 指令存回，之後不再寫。**素材照送，不因為模型可能拒寫就少給或多加限制**；沒寫出來就留空，介面照原樣顯示 `reason`，給「再試一次」。
+23. **有側欄、有自己畫面的場景**（ADR 0051，§37）：`SceneModeDef.side` 指到一種 `crowd`（不寫 `save`），`SceneModeDef.view` 回傳整個場景的畫面。發生了什麼、多少錢、誰送的由 `turn`／指令在判定時算好寫進事件，`build` 把它們放進 `fixed`；正文只寫看得到的過程，側欄只寫旁邊的人說的話。場景裡的 App 動作（`app` 指令）自己記下是哪一輪之後做的：`view.lines` 顯示這一輪的，下一輪的 `build` 只放上一輪之後的——這樣重生成不會變成兩份。`app` 指令不能寫 `scenes`，要不要在場景裡由 `validate` 看自己的狀態。範例：`boardFixture` 的 `test_tale`。
 
 ## 5. 換一套世界觀
 
@@ -240,7 +241,7 @@ record_written { record }
 |---|---|---|---|
 | `runTurn(s, input, { commands })` | `pipeline/turn.ts` | `commands`：介面直接送的指令（回答確認請求；之後的地點按鈕），先於意圖解析的指令判定。`input` 是空白時不做意圖解析（ADR 0043）。判定完之後，之前輪次沒有回答的確認請求作廢 | 0002、0008、0043 |
 | `answerCommand(id, 'confirm' \| 'decline')` | `pipeline/changes.ts` | 回答 `state.pending` 裡的確認請求（只有這一輪的；玩家也可以直接打字回答） | 0002、0008 |
-| `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undone }`；`text` 是完整的句子，介面照樣顯示 | 0003、0007、0008 |
+| `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undoWhy, undone }`；`text` 是完整的句子，介面照樣顯示；`undoWhy` 只在 `canUndo` 寫了理由時有（其他不能撤銷的，介面照舊不放按鈕、不解釋） | 0003、0007、0008 |
 | `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷（最新一輪、AI 提出的變化），連同它引起的後續 | 0003、0050 |
 | `runInstant(s, { type, params })` → `{ ok, reason? }` | `pipeline/changes.ts` | 玩家直接改資料：立刻生效、不花一輪、不退回（§30） | 0046 |
 | `regenerateTurn(s)`、`rejudgeTurn(s)`、`swipeState(s)` | `pipeline/turn.ts` | 重生成正文（判定不變）、重新判定（重跑整輪） | 0004 |
@@ -1265,6 +1266,7 @@ pipeline/device.ts：deviceViews（桌面）、deviceTab／appView（打開一�
 | 萃取 | 正文照留，警告「萃取失敗：〈原文〉」；玩家可以「再記一次」（§36），又失敗時丟出原文、原狀不變 |
 | 整理記憶、模組請 AI 開的清單 | 警告「〈工作〉失敗：〈原文〉（N 輪後再試）」，照樣退避 |
 | 旁人的聲音 | `CrowdResult.reason` 是原文；有 `fallback` 的（判斷類）用引擎的數字，`reason` 照樣給 |
+| 場景的側欄 | 正文與這一輪照留；`NarrativeSide.reason` 是原文（存進那一輪），玩家可以再試一次（§37） |
 
 - 沒有自動換模型：`ModelSource.fallback` 與服務端備援的標頭都拿掉了；舊設定檔裡有那個欄位時略過。`ROUTE_FALLBACK` 是另一回事（沒有設定的任務沿用哪一個任務的設定）。
 - `AiRouter.chat` 有一道保險：自己注入的服務只回 `stopReason` 是 `refusal`、`content_filter` 時也丟 `AiRefusal`。`ChatResult` 不會帶著拒答回來。
@@ -1276,7 +1278,7 @@ pipeline/device.ts：deviceViews（桌面）、deviceTab／appView（打開一�
 最新一輪沒記到（萃取失敗、拒答、讀不出來），或記得不對時，玩家按「再記一次」。
 
 ```
-narration_written { entry }   ← forkAt(…, 'reextract')；branch.versionId ＝ 這一版正文
+narration_written { entry }、side_written（有側欄的那幾輪，§37）   ← forkAt(…, 'reextract')；branch.versionId ＝ 這一版正文
 （玩家在這一輪之後手動改過的：每個分支都有，INV-79）
 extraction_parsed { … }、萃取的事件、record_written、整理記憶      ← 重新跑的
 （restates 的事件：新的記錄動到玩家改過的地方，照玩家改的再寫一次）
@@ -1302,3 +1304,43 @@ extraction_parsed { … }、萃取的事件、record_written、整理記憶     
 - 重生成正文不走這一段：正文換了，後面的發展蓋過先前改的，照舊。
 - 模組的規則（`CommandHandler.instant` 的說明）：先找 id、再找改之前的名字；刪除也帶名字；補上時不帶「已經付過」的記號；事件要有 `summary`。萃取會建檔、玩家又能改的東西都要照這樣寫，範例 `treatment_edited`、`treatment_deleted`。
 - 不變式：INV-122。測試：`tests/M9-reextract.test.ts`。
+
+## 37. 場景的側欄、場景自己的畫面（ADR 0051，M9-core B）
+
+一種場景可以有自己的畫面（旁邊一塊、上面一條），而且正文旁邊有別人在說話、打字。核心不知道那是什麼場景；測試模組的例子是在布告欄前說書（`boardFixture` 的 `test_tale`）。沒有場景用到時，提示詞、事件、存檔一字不差。
+
+```
+narration_written
+  ├─ 萃取（和現在一樣）
+  └─ writeSide：SceneModeDef.side 那一種字（CrowdDef），params = { brief, body } ──→ 收到一則 → onSide
+兩個都結束 → side_written { versionId, lines, pace, source, reason? }（併進這一版的 NarrativeEntry.side）→ extraction_parsed → …
+```
+
+### 側欄（`pipeline/side.ts`；INV-100）
+
+| 東西 | 說明 |
+|---|---|
+| `SceneModeDef.side` | 一種旁人的聲音的 id。登記時檢查：那一種要載入了，而且沒有 `save`（它不走 `runCrowd`，結果屬於這一輪） |
+| 哪一輪有 | 進行中的場景有 `side`；沒有時看這一輪剛離開的那一個。`CrowdDef.build` 回 null＝這一輪沒有。安靜的一輪、再記一次不寫 |
+| `NarrativeEntry.side`：`NarrativeSide { lines, pace, source, reason? }` | 屬於那一版正文：重生成、重新判定換新的，切換版本換回來，倒回就沒有。不進記憶、紀要、「最近的正文」；萃取看不到。模組要用時自己讀：寫正文的片段裡上一段是 `narrative.at(-1)?.side`；`build` 裡這一輪已經寫好了，上一段是 `narrative.at(-2)?.side` |
+| `SideLine` | `who`、`text`、`kind?`（`gift` 送東西、`event` 系統訊息、`host` 主角以外的主持人、`me` 主角）、`amount?`（顯示的字）、`value?`（數字，讓畫面跟著加）、`regular?`、`hot?`。**`gift`、`event`、`amount`、`value` 只有引擎排的有**：AI 寫了就拿掉或略過 |
+| 引擎排的（`CrowdBrief.fixed`） | 全部出現、各剛好一次，不管 AI 寫了幾則、失敗或被停下 |
+| `CrowdBrief.pace` | 0–1，有多熱鬧；省略是 0.5。只決定跳出來的快慢 |
+| `source` | `ai`；`none`：沒寫出來，`lines` 只有引擎排的，`reason` 是原因（拒答是原文，最多 `SIDE_REASON_MAX` 字；全文在 `TurnResult.errors`）；`fallback`：玩家關掉了這種 AI（`SessionOptions.side: false`），用模組準備的句子。寫到一半斷掉是 `ai` 加 `reason` |
+| 失敗 | 不影響這一輪、沒有警告、不補通用的句子、不自動重試。模組寫錯也是：讀壞的一行只丟那一行 |
+| `rerunSide(s, { onSide, signal })` | 最新一輪是 `none` 時再要一次：材料是正文剛寫好的那一刻的狀態，所以引擎排的、給 AI 的字和第一次相同。寫出來才存（`side_written` 標 `manual`，每個分支都有，照版本 id 找，那一版不在的分支略過）；又沒寫出來就維持原樣、回傳這次的原因。`onSide` 從 AI 寫出第一則才開始送。一輪進行中丟錯；一輪開始時先收好；同時按兩次只送一次 |
+| `releaseOffsets(lines, pace, seed)` | 每一則相對第一則幾毫秒後出現：種子（版本 id）相同就相同，一直往後，最長 `SIDE_SPAN_MAX`。串流時收到一則就整份再算一次；重新整理後不用跳，直接全部顯示 |
+
+- 不存「什麼時候跳出來」：同一份 `lines` 加種子算得出來。
+- 再記一次的分出點是這一輪自己寫的 `side_written`（沒有時是 `narration_written`），所以不重寫、不多花一次。
+- 金鑰、模型、思考強度照任務 `crowd` 的設定；提示詞在 `TurnResult.prompts.side`。
+
+### 場景自己的畫面（`SceneModeDef.view`；`sceneView(s)`）
+
+`view(ctx)` 回傳 `SceneScreen` 或 null，和 App 的畫面同一套零件：`title`、`stats`（一格一個數字；`from` 是上一段的，`by: 'lines'` 是跟著側欄帶 `value` 的那幾則往上加）、`segments`（每一輪正文上面的分隔線）、`gauge`、`progress`、`pic`、`lines`（這一輪寫完之後玩家自己加的，接在側欄後面）、`rows`、`cards`、`chips`（點了把一句話放進輸入框）、`buttons`、`tools`、`placeholder`。
+
+- 唯讀：不能擲骰、不能寫事件；回傳複本。按鈕照送出時的規則試算，灰掉的理由和真的送出時相同（INV-44）；按鈕的寫法錯了丟 `Error`。
+- `sceneView(s)` 多給 `mode`、`turn`（從哪一輪開始）。剛離開場景的那一輪還有一次，標 `over: true`：模組在那時回結算；下一輪就是 null。
+- 不是另一個頁面：主畫面在有它的時候換樣子，正文還是同一份。
+
+不變式：INV-100。測試：`tests/M9-core-b.test.ts`、`tests/smoke/main.test.ts`。

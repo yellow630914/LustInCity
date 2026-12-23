@@ -237,6 +237,34 @@ export interface ChapterSummary {
   characters: EntityId[]
 }
 
+/** 場景側欄的一列（SceneModeDef.side；ADR 0051）：群眾、聊天室這類和正文同時出現、一句一句跳出來的字 */
+export interface SideLine {
+  /** 誰；系統訊息可以是空字串 */
+  who: string
+  text: string
+  /** gift：送東西；event：系統訊息；host：這個場合的主人；me：主角。省略＝一般的一句。gift 與 event 只來自引擎排的，AI 不能寫 */
+  kind?: 'gift' | 'event' | 'host' | 'me'
+  /** 給人看的數字，例「¥30」；由模組填，不由 AI */
+  amount?: string
+  /** amount 的數字：畫面上標 by 的合計（SceneStat）在這一列跳出來時往上加這麼多 */
+  value?: number
+  /** 常來的人 */
+  regular?: true
+  /** 熱鬧的：前後跳得比較快 */
+  hot?: true
+}
+
+/** 一段正文的側欄：和正文一起屬於那一版。引擎排的（送東西、系統訊息）一定都在，不管 AI 有沒有寫出來 */
+export interface NarrativeSide {
+  lines: SideLine[]
+  /** 多快，0–1（pipeline 的 releaseOffsets） */
+  pace: number
+  /** ai：AI 寫的；fallback：玩家關掉 AI，用引擎準備的句子；none：沒寫出來，只有引擎排的，可以再試（rerunSide） */
+  source: 'ai' | 'fallback' | 'none'
+  /** 沒有照平常寫完的理由，原樣給玩家看（dev/architecture.md §35） */
+  reason?: string
+}
+
 /** 一輪的正文（含 Swipe 後的多個版本時，以 versionId 區分）。 */
 export interface NarrativeEntry {
   turn: number
@@ -246,4 +274,6 @@ export interface NarrativeEntry {
   recordId: string
   /** 安靜的一輪（ADR 0038 §5）：body 是引擎寫的系統紀錄（判定摘要的事實），不是 AI 的正文。之後的 prompt 標成（系統紀錄） */
   quiet?: boolean
+  /** 場景的側欄（SceneModeDef.side）；之後的 prompt 不會自動帶，要用的由模組自己的片段讀 */
+  side?: NarrativeSide
 }

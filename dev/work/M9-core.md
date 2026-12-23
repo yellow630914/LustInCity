@@ -167,6 +167,19 @@ export interface SwitchDef { id: string; label: string; hint?: string; default: 
 - 一行 JSON 的結尾多寫了逗號或引號時，去掉再讀一次。
 - 多兩樣：`AppTo { app?, key?, page?, id? }`（按鈕、列、卡片可以開到**另一個** App；桌面上沒有時按鈕灰掉「現在打不開」、列與卡片不能點），相簿「發到〈平台〉」、私訊轉到訊息 App 用；貢獻點 `decisionForms`（沒有記錄的重大決定附一張填好的表，按了才記），`M9-income` §6.1 用。
 
+## B 段做出來和上面不同的（2026-12-23）
+
+以 `dev/architecture.md` §37 為準。
+
+- 型別叫 **`SceneScreen`**，不叫 `SceneView`（那個名字已經是 `sceneOf` 的回傳值）。入口 `sceneView(s): SceneScreenView | null`，多 `mode`、`turn`（從哪一輪開始）、`over?: true`（這一輪剛離開：結算；下一輪就是 null）。
+- `SceneScreen` 比 §6 多：`stats[].by: 'lines'`（跟著側欄帶 `value` 的那幾則往上加）、`segments: { turn, text }[]`（取代 `segment`：每一輪正文上面的分隔線）、`rows`（一次跑完好幾段時一段一行）、`lines`（這一輪寫完之後玩家自己加的，例：App 按鈕送的禮）、`tools`（輸入框旁的按鈕；`buttons` 是上方的）。`chips`、`buttons`、`icon` 可以不寫。
+- `SideLine.value?: number`：`amount` 的數字，和 `gift`、`event` 一樣只有引擎排的有。`CrowdBrief.pace?: number`（0–1）由 `build` 給。
+- `build` 回 null＝這一輪沒有側欄，不寫 `side_written`。`fixed` 的 `who` 可以是空字串（系統訊息）；AI 寫的一定要有 `who`、`text`。`parse` 給字串 `id` 可以擋同一批重複的，不會存起來。
+- 寫到一半斷掉：寫完整的幾則照留，`source: 'ai'` 加 `reason`；「再試一次」只在 `none` 時有。
+- `SessionOptions.side: false` 時 `source` 一律是 `fallback`，也不能「再試一次」。
+- `rerunSide` 的材料是正文剛寫好那一刻的狀態（不是現在的），所以引擎排的、給 AI 的字和第一次相同；`onSide` 從 AI 寫出第一則才開始送，送的是整份的新順序。回傳這一次的結果。舊版本存的那一輪不能再試。
+- `releaseOffsets` 的 `seed` 是字串，用版本 id。
+
 ## 要測的
 
 1. `off` 送出去的參數：引擎與 ui 各自對 Haiku 5.5、Sonnet 5.5、Opus 5.5、OpenAI 相容、Gemini；玩家在來源設了 `high` 時 `crowd` 仍是關的，其他任務照舊。沒有模組用到新掛點：三種提示詞、事件、存檔和現在一字不差；舊的提示詞組、舊設定讀得進來。

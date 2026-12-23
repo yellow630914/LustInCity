@@ -14,7 +14,7 @@ import type { Rng } from '../core/rng'
 import type { ActiveScene, Command, CommandSource, ConfirmationRequest, GameEvent, GameTime } from '../core/types'
 import type { TaskId } from '../prompts/types'
 import type { LocationDef, TabApp, TabDef, World } from '../world/types'
-import type { AppAt, AppCard, AppComment, AppField, AppJump, AppView, ChatLine, PanelApp } from './device'
+import type { AppAt, AppCard, AppComment, AppField, AppJump, AppView, ChatLine, PanelApp, SceneScreen } from './device'
 
 export type ModuleTier = 'core' | 'common' | 'world'
 
@@ -351,6 +351,20 @@ export interface SceneModeDef {
    * 介面指令裡沒有同一個指令也沒有 end_scene 時包裝（排在介面指令的最前面）；重新判定照 turn_started 重跑，不再包一次
    */
   input?: string
+  /**
+   * 側欄（ADR 0051）：正文寫好之後、和萃取同時請便宜的 AI 寫的一批短句（群眾、聊天室），屬於那一版正文（NarrativeEntry.side）。
+   * 值是 CrowdDef 的 id（不能有 save）。判定後還在這個模式、或這一輪剛離開它時寫；安靜的一輪、再記一次不寫；build 回 null 時沒有。
+   * - build 的參數是 { brief, body }：判定摘要與這一輪的正文；這一輪的是 state.narrative 的最後一筆，上一輪的側欄在倒數第二筆。
+   *   已經離開場景時，模組自己從結算的資料組。fixed 是 SideLine（送東西、系統訊息），一定全部出現；parse 回 SideLine，
+   *   gift、event 與數字不收 AI 寫的；有 id 時只用來擋重複，不存。
+   * - 沒寫出來時只有 fixed，不影響這一輪，也不用 fallback；fallback 只在玩家關掉這種 AI 時用（SessionOptions.side）
+   */
+  side?: string
+  /**
+   * 場景自己的全螢幕畫面（ADR 0051；唯讀，不能擲骰）。進行中時問；離開的那一輪再問一次（ctx.scene.current 不是這個模式），
+   * 可以回結算的畫面，不要就回 null。用 pipeline 的 sceneView
+   */
+  view?(ctx: ModuleContext): SceneScreen | null
 }
 
 /** ModuleContext.scene */
@@ -716,11 +730,13 @@ export interface CrowdBrief {
   max: number
   /** 引擎自己排進去的，不由 AI 寫：在 AI 的第 after 則後面出現（0＝最前面）；AI 寫得比較少時排在最後，一定全部出現 */
   fixed?: { after: number; item: unknown }[]
+  /** 場景的側欄用：一句一句跳出來多快，0–1（省略 0.5） */
+  pace?: number
 }
 
 /**
  * 請便宜的 AI 寫一批短的字（AI 任務 crowd）：別人寫的東西、別人的反應、看一眼給一行判斷。在一輪之外、邊寫邊給，寫完由模組自己的指令存回。
- * 介面用 pipeline 的 runCrowd。AI 只管文字：數字、誰在場、發生了什麼由模組在 build 決定
+ * 介面用 pipeline 的 runCrowd。場景的側欄（SceneModeDef.side）也用它寫，那時在一輪之內、和萃取同時、不存回。AI 只管文字：數字、誰在場、發生了什麼由模組在 build 決定
  */
 export interface CrowdDef {
   /** 全遊戲唯一，慣例「模組 id.名稱」 */
@@ -833,8 +849,11 @@ export interface EventDef {
   /** 「本輪狀態變化」面板的圖示（介面 GameIcon 的名稱） */
   icon?: string
   undo?(ctx: ModuleContext, e: GameEvent): void
-  /** 有 undo 但這一次不能撤銷時回傳 false（例：物品已經被用掉） */
-  canUndo?(ctx: ModuleContext, e: GameEvent): boolean
+  /**
+   * 有 undo 但這一次不能撤銷時回傳 false（例：物品已經被用掉），或一句給玩家看的理由（例：已經有同名的固定收入）。
+   * 有寫理由的，本輪變化那一行帶著（ChangeLine.undoWhy）
+   */
+  canUndo?(ctx: ModuleContext, e: GameEvent): boolean | string
   /**
    * 撤銷這一行時，這一輪還有哪幾行要一起撤（事件 id；ADR 0050）：同一件事被 AI 用好幾個指令記下時用
    * （例：撤銷「決定買車」，為它記的欠款也不成立）。系統替它做的後續由 kernel 自己找，不用列。
@@ -863,6 +882,8 @@ export interface ChangeLine {
   source?: CommandSource
   /** 現在可以撤銷（規則在引擎：最新一輪、AI 提出、模組提供反向事件、還沒撤銷過） */
   undoable: boolean
+  /** 本來可以撤銷、這一次不行，而且擁有事件的模組寫了理由（EventDef.canUndo 回傳的那句話） */
+  undoWhy?: string
   undone: boolean
   /** kind 為 pending 時，回答用的請求 id */
   requestId?: string
