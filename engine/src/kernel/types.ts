@@ -93,6 +93,23 @@ export interface ConfirmationDraft {
   consequences?: string[]
 }
 
+/**
+ * 執行前請玩家挑一種做法（CommandHandler.choose；ADR 0056 §2）。字都是給玩家看的；none.note 給正文。
+ * 要玩家挑的每一樣都在 params 裡，之後由指令自己的 validate 檢查
+ */
+export interface ChoiceDraft {
+  title: string
+  text?: string
+  /** 一個以上，id 不重複。挑了就把 params 併進指令的參數（蓋過原本的） */
+  options: { id: string; label: string; hint?: string; params: Record<string, unknown> }[]
+  /** 先標好的選項（例：玩家的話已經說了要哪一種）；不在 options 裡就當作沒有 */
+  preset?: string
+  /** 一格可以改的數字：value 是先填好的；玩家清空＝拿掉這個參數 */
+  field?: { param: string; label: string; hint?: string; value?: number }
+  /** 「先不要」：按鈕的字，與寫給正文的一句（這件事沒有發生） */
+  none: { label: string; note: string }
+}
+
 /** 一批指令的判定結果。facts 會進判定摘要，AI 不得改變。 */
 export interface Resolution {
   facts: string[]
@@ -166,6 +183,18 @@ export interface CommandHandler {
    * - 系統、導演提出的：拒絕（系統可以施壓，不能替玩家決定）。
    */
   confirm?(ctx: ModuleContext, cmd: Command): ConfirmationDraft | null
+  /**
+   * 執行前請玩家挑一種做法（ADR 0056 §2、INV-116）：回傳選項，不用問時回傳 null（例：對象不對，留給 validate 拒絕）。唯讀，不能擲骰。
+   * 只問介面與意圖解析送的（來源至少要有其中一個）；畫面停在正文之前，挑完同一輪接著判定。沒有挑就不執行。
+   * 問的時候這一輪還沒有判定：看到的是上一輪結束時的狀態。參數可能已經是挑過的（介面送的、重新判定），拿來當 preset 就好。
+   * 其他來源（系統、萃取、導演）不會問，要不要接受由 sources 與 validate 決定
+   */
+  choose?(ctx: ModuleContext, cmd: Command): ChoiceDraft | null
+  /**
+   * 萃取送的一批指令裡，標了的先執行（其餘順序不變）：這個指令說「這件事成了，由引擎記」，同一批裡別的模組的指令才知道不要再記一次。
+   * 只影響萃取寫的；extraction_parsed 存的順序照原本的
+   */
+  early?: true
   /** 玩家拒絕確認請求時的後果（01 章 §3.6，例：工作室調冷門時段）：發事件、寫事實到 out.facts。沒有回答（作廢）不呼叫 */
   declined?(ctx: ModuleContext, cmd: Command, out: Resolution): void
   /**
@@ -181,7 +210,7 @@ export interface CommandHandler {
   /**
    * 玩家直接改資料的指令（ADR 0046）：不是主角的行動。介面用 pipeline 的 runInstant 立刻執行，不排進下一輪、不花一輪、不進判定摘要。
    * resolve 只發自己模組的事件：不推進時間、不擲骰、不寫事實與鉤子、不送後續指令、不進出場景。
-   * 來源要含 ui；不能同時有 judged、confirm、input、scenes（建立 kernel 時檢查）。場景模式的指令清單不限制介面送的這種指令。
+   * 來源要含 ui；不能同時有 judged、confirm、choose、input、scenes（建立 kernel 時檢查）。場景模式的指令清單不限制介面送的這種指令。
    *
    * 介面送的產生的事件標 manual，會套到每個分支（重生成、切換版本都不退回），而那裡的狀態可能不一樣，所以事件與 reducer 要做到：
    * - 寫改完的值，不寫增量；
@@ -195,7 +224,7 @@ export interface CommandHandler {
   instant?: boolean
   /**
    * 主角在 App 裡做的小動作（ADR 0052：按讚、發一則、付一筆小錢）：和 instant 走同一條路（介面用 runInstant 立刻執行、不花一輪、
-   * 事件標 manual、每個分支都有），按鈕平常就顯示。限制也相同（來源要含 ui；沒有 judged、confirm、input、scenes；不推進時間、
+   * 事件標 manual、每個分支都有），按鈕平常就顯示。限制也相同（來源要含 ui；沒有 judged、confirm、choose、input、scenes；不推進時間、
    * 不寫事實與鉤子；事件遵守上面套到每個分支的四條），只有兩點不同：
    * - 可以送後續指令，但只能送標了 afterApp 的（花錢、記一條已知事實）；那個指令被拒絕（錢不夠）時整個退回，理由回給介面；它寫的事實不進判定摘要；
    * - 擲骰會丟錯：要運氣用 stableUnit(種子, 物件 id)（結果不隨重來改變）。

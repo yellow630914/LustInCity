@@ -70,6 +70,8 @@ export interface Command {
    * 只對重大決定有作用，也只看意圖解析送來的指令。
    */
   ask?: boolean
+  /** 玩家在執行前挑過怎麼做（CommandHandler.choose），挑的已經併進 params。只由管線設定，AI 與介面寫的不算 */
+  chosen?: true
   /**
    * 後續指令（01 章 §3.5 followUps、ADR 0012）：送出它的指令 id，或觸發它的事件 id（ev…）。
    * 只由 kernel 的 ModuleContext.dispatch 設定；後續指令的來源一律是 system。

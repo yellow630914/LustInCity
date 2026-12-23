@@ -50,6 +50,8 @@
 // Kernel.panelIcons（桌面的圖示）、appView（App 的畫面，按鈕灰掉的理由在這裡填）、panelJumps（聯絡人頁的按鈕）、tabOf（放在哪一頁）；
 // 桌面、角標、通知由 pipeline/device.ts 組。
 //
+// 執行前請玩家挑做法（CommandHandler.choose；ADR 0056）：Kernel.choice 給選項，問的流程在 pipeline/choice.ts；沒有挑過的在 runOne 拒絕。
+//
 // 場景的側欄與自己的畫面（ADR 0051）：SceneModeDef.side 指到一種旁人的聲音（流程在 pipeline/side.ts），SceneModeDef.view 走 sceneView。
 // 旁人的聲音與 App 動作（ADR 0052）：GameModule.crowd 登記一批請便宜的 AI 寫的字（Kernel.crowdDef；流程在 pipeline/crowd.ts）；
 // CommandHandler.app 是主角在 App 裡的小動作，介面送的和 instant 走同一條路，只多了可以花錢、記一條已知事實（後續指令只能送標了 afterApp 的，
@@ -72,6 +74,7 @@ import type {
   ActionView,
   AppLeave,
   ChangeLine,
+  ChoiceDraft,
   CommandHandler,
   ConfirmationDraft,
   Contribution,
@@ -226,6 +229,9 @@ const JUDGED_BEFORE_NARRATION = '結果要在寫正文之前由遊戲判定，�
 /** 驗證一個指令的結果：通過（可能被夾值、可能是重大決定）或被拒絕（給人看的理由，不含行動名稱） */
 type Checked = { ok: true; cmd: Command; major: ConfirmationDraft | null } | { ok: false; cmd: Command; reason: string; data?: Record<string, unknown> }
 
+/** 玩家自己的操作與話 */
+const PLAYER_SOURCES: readonly CommandSource[] = ['ui', 'intent']
+
 /** 由 AI 提出、玩家可以撤銷的來源（01 章 §4.4：萃取與意圖解析可能誤判） */
 const UNDOABLE_SOURCES: CommandSource[] = ['intent', 'extraction']
 
@@ -348,9 +354,10 @@ export class Kernel {
         const now = def.instant ? 'instant' : def.app ? 'app' : null
         if (now) {
           if (!this.sourcesOf(def).includes('ui')) throw new KernelError(`指令「${def.type}」立刻生效（${now}），要開放給介面`)
-          const clash = [...(def.instant && def.app ? ['app'] : []), ...(['judged', 'confirm', 'input', 'scenes'] as const).filter((k) => def[k])]
+          const clash = [...(def.instant && def.app ? ['app'] : []), ...(['judged', 'confirm', 'choose', 'input', 'scenes'] as const).filter((k) => def[k])]
           if (clash.length) throw new KernelError(`指令「${def.type}」立刻生效（${now}），不能同時有 ${clash.join('、')}`)
         }
+        if (def.choose && !PLAYER_SOURCES.some((x) => this.sourcesOf(def).includes(x))) throw new KernelError(`指令「${def.type}」的 choose：指令不開放給介面，也不開放給意圖解析`)
         this.handlers.set(def.type, { module: m.id, def })
       }
       for (const [name, fn] of Object.entries(m.queries ?? {})) this.queries.set(`${m.id}.${name}`, fn)
@@ -812,6 +819,11 @@ export class Kernel {
       return
     }
     const cmd = checked.cmd
+    // 要玩家挑做法的指令，玩家沒有挑就不執行（INV-116）：管線問的時候還不用問、執行時變成要問了也一樣
+    if (d.choose && !isConfirmed && !raw.chosen && PLAYER_SOURCES.includes(raw.source) && this.scoped('read', () => d.choose!(ctx, cmd))) {
+      this.reject(ctx, cmd, rejection(d, '還沒有挑要怎麼做'), out)
+      return
+    }
     let major = checked.major
     let decision: string | undefined
     if (!isConfirmed && d.confirm) {
@@ -1127,6 +1139,21 @@ export class Kernel {
   rejectionText(type: string, reason: string): string {
     const d = this.command(type)
     return d ? rejection(d, reason) : reason
+  }
+
+  /**
+   * 這個指令執行前要不要先請玩家挑怎麼做（CommandHandler.choose；pipeline/choice.ts 用）。不用問、來源或場景模式本來就會擋掉的是 null。
+   * 回傳複本；preset 不在選項裡就拿掉；沒有選項、選項的 id 重複是寫錯程式。只讀，不能擲骰
+   */
+  choice(ctx: ModuleContext, cmd: Command): ChoiceDraft | null {
+    const d = this.command(cmd.type)
+    if (!d?.choose || !this.sourcesOf(d).includes(cmd.source) || this.sceneBlock(d, cmd.source, ctx.state.scene)) return null
+    const draft = this.scoped('read', () => d.choose!(ctx, cmd))
+    if (!draft) return null
+    const ids = new Set(draft.options.map((o) => o.id))
+    if (!ids.size || ids.size !== draft.options.length) throw new KernelError(`指令「${cmd.type}」的 choose：選項是空的，或有重複的 id`)
+    const { preset, ...rest } = structuredClone(draft)
+    return { ...rest, ...(preset !== undefined && ids.has(preset) ? { preset } : {}) }
   }
 
   /** 指令給人看的名稱（label，沒有時 description；遊戲裡沒有的指令是「這個行動」）：不出現指令 id（INV-21） */

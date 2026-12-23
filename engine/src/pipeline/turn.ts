@@ -4,6 +4,7 @@
 // 一輪的每一步都寫成事件（01 章 §5.3：LLM 的輸出以事件 payload 保存）：
 //   turn_started → intent_parsed → （判定的事件）→ turn_resolved → narration_written →（場景的側欄）side_written → extraction_parsed → （萃取的事件）→ record_written
 //   →（到期時）chapter_summarized、facts_tidied、npc_facts_merged（整理記憶，pipeline/maintain.ts；失敗只有警告與 upkeep_failed，不還原這一輪）
+// 執行前請玩家挑做法（CommandHandler.choose，ADR 0056 §2；pipeline/choice.ts）：寫 turn_started、intent_parsed 之前停下來問，挑的跟著指令寫進事件。
 // Swipe（01 章 §5.2）：
 // - 重生成正文：在 turn_resolved 之後分出新分支，判定事件原樣沿用（不重擲骰），只重跑敘事、萃取、記帳。
 // - 重新判定：在這一輪開始前分出新分支，用同樣的輸入重跑整輪。
@@ -40,6 +41,7 @@ import type { ChangeLine } from '../kernel/types'
 import type { ComposedPrompt } from '../prompts/compose'
 import { bookkeep } from './bookkeep'
 import { turnChanges } from './changes'
+import { askChoices, choiceLog, type ChoiceCallbacks } from './choice'
 import { scanTextFor, stageOf } from './context'
 import { inTurn, whilePlaying } from './crowd'
 import { extract, type Extraction } from './extract'
@@ -53,10 +55,13 @@ import { emit, locationName, moduleCtx } from './session'
 import { writeSide, type SideCallbacks } from './side'
 import { allEvents, checkpoint, forkAt, lineageOf, rememberSnapshot, rollback, switchBranch, syncTimeline, type Branch } from './timeline'
 
-/** memory：一輪的最後整理記憶（章節摘要、已知事實的整理、人物筆記的整理；有東西到期時才有這個階段） */
-export type TurnStage = 'intent' | 'resolve' | 'narration' | 'extraction' | 'bookkeeping' | 'memory'
+/**
+ * choice：等玩家挑怎麼做（要問時才有；介面送的在 intent 之前，意圖解析的在它之後）。
+ * memory：一輪的最後整理記憶（章節摘要、已知事實的整理、人物筆記的整理；有東西到期時才有這個階段）
+ */
+export type TurnStage = 'intent' | 'choice' | 'resolve' | 'narration' | 'extraction' | 'bookkeeping' | 'memory'
 
-export interface TurnCallbacks extends SideCallbacks {
+export interface TurnCallbacks extends SideCallbacks, ChoiceCallbacks {
   onStage?: (stage: TurnStage) => void
   /** 正文串流 */
   onText?: (delta: string) => void
@@ -140,7 +145,7 @@ export interface TurnResult {
   memoryPrompts?: ComposedPrompt[]
   /**
    * 除錯紀錄：這一輪接住、只以警告呈現的錯誤的原文（萃取、整理記憶；AI 服務回傳的英文、request_id 都在這裡）。
-   * 警告（warnings）裡只有給玩家看的簡短中文（M2-WB-08、ADR 0032）。有才有
+   * 警告（warnings）裡只有給玩家看的簡短中文（M2-WB-08、ADR 0032）；準備選項時模組出的錯（pipeline/choice.ts）也在這裡。有才有
    */
   errors?: ErrorNote[]
   stopReason: string
@@ -266,27 +271,32 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   // 場景模式包好的那一個帶的就是打的字，不重複。不做意圖解析的一輪（intent: false）照舊：有打字（按鈕上的字）就是打的字。
   // 重新判定：typed 是 turn_started 的輸入（已經接好），原樣用，不再接一次
   const input = replay ? typed : opts.intent === false ? typed || commandWords(s, commands) : [commandWords(s, opts.commands ?? []), typed].filter(Boolean).join('\n')
-  // 介面指令帶了玩家的話（含場景模式包好的那一個；重新判定照 turn_started 的指令算，結果相同）：意圖解析的「已經排好」說明
-  // 多一句「話裡提到的其他行動照常產生指令」（M6-WB-02）
-  const spoken = commandWords(s, commands) !== ''
-  const uiCommands: Command[] = commands.map((c, i) => ({
+  const sent: Command[] = commands.map((c, i) => ({
     id: `t${turn}.u${i + 1}`,
     type: c.type,
     params: c.params ?? {},
     source: 'ui',
     tier: s.kernel.command(c.type)?.tier ?? 1,
   }))
-  // 介面指令的標籤（ADR 0030）：有任何一個帶 label 時記進 turn_started（和 commands 同順序；沒有 label 的用指令的名稱），重新判定時照樣帶
+  // 執行前要玩家挑做法的（ADR 0056 §2）：挑的併進參數；沒有挑的拿掉。sent 是玩家當初送的，重新判定從它重來（再問一次）
+  const choice = choiceLog()
+  const asking = () => opts.onStage?.('choice')
+  const uiCommands = await askChoices(s, sent, choice, opts, asking)
+  const kept = commands.filter((_, i) => uiCommands.some((c) => c.id === sent[i]!.id))
+  // 介面指令帶了玩家的話（含場景模式包好的那一個；重新判定照 turn_started 的指令算，結果相同）：意圖解析的「已經排好」說明
+  // 多一句「話裡提到的其他行動照常產生指令」（M6-WB-02）
+  const spoken = commandWords(s, kept) !== ''
+  // 介面指令的標籤（ADR 0030）：有任何一個帶 label 時記進 turn_started（和 commands（有 sent 時是 sent）同順序；沒有 label 的用指令的名稱），重新判定時照樣帶
   const labels = commands.some((c) => typeof c.label === 'string' && c.label.trim()) ? commands.map((c) => commandLabelOf(s, c)) : null
   // 不做意圖解析：地點動作與面板的按鈕（intent: false，ADR 0013、0030）；玩家沒有打字、只用介面送了指令時也不做
   // （確認卡的按鈕，ADR 0043、M5-WB-02）——介面指令就是這一輪的全部行動，沒有話可以解析。記進 turn_started，重新判定時照樣不做。
   // 介面指令帶了玩家的話時 input 已經是那句話（上面），照常解析
-  const skip = opts.intent === false || (!input && uiCommands.length > 0)
+  const skip = opts.intent === false || (!input && sent.length > 0)
   // 上一輪萃取階段的判定（推進時間後的 tick、提醒的鉤子）：正文還不知道，這一輪的判定摘要帶入（ADR 0012、0018）
   const carry = carriedFrom(s)
   // 安靜的一輪只在不做意圖解析時有效（ADR 0038 §5）；記進 turn_started，重新判定時照樣帶
   const quietAsked = skip && opts.quiet === true
-  emit(s, 'turn_started', { turn, input, commands: uiCommands, ...(labels ? { labels } : {}), ...(skip ? { intent: false } : {}), ...(quietAsked ? { quiet: true } : {}) }, { turn })
+  emit(s, 'turn_started', { turn, input, commands: uiCommands, ...(uiCommands !== sent ? { sent } : {}), ...(labels ? { labels } : {}), ...(skip ? { intent: false } : {}), ...(quietAsked ? { quiet: true } : {}) }, { turn })
   const start = s.state.time
   const scanText = scanTextFor(s, input)
 
@@ -294,15 +304,18 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   // 玩家在確認卡上回答的請求不再交給意圖解析（避免同一個請求回答兩次）
   const answered = uiCommands.filter((c) => c.type === 'answer').map((c) => String(c.params.requestId))
   // 玩家這一輪已經用介面做的事（回答確認卡的不列，它在「玩家已經回答的事」）：意圖解析不再為這些事產生指令（ADR 0030）
-  const staged = commands.flatMap((c) => (c.type === 'answer' ? [] : [commandLabelOf(s, c)]))
+  const staged = kept.flatMap((c) => (c.type === 'answer' ? [] : [commandLabelOf(s, c)]))
   const intent = skip ? null : await parseIntent(s, input, scanText, opts.signal, answered, staged, spoken)
   warnings.push(...(intent?.warnings ?? []))
   const recall = intent?.recall ?? []
-  emit(s, 'intent_parsed', { commands: intent?.commands ?? [], summary: intent?.summary ?? '', ...(recall.length ? { recall } : {}), ...(skip ? { skipped: true } : {}) })
+  const wanted = await askChoices(s, intent?.commands ?? [], choice, opts, asking)
+  warnings.push(...choice.warnings)
+  emit(s, 'intent_parsed', { commands: wanted, summary: intent?.summary ?? '', ...(recall.length ? { recall } : {}), ...(skip ? { skipped: true } : {}) })
 
   opts.onStage?.('resolve')
   // 介面指令（回答確認請求、地點動作）先判定，再判定意圖解析的指令；在場景模式中時跑模式的每一輪（ADR 0014）
-  const res = resolveCommands(s, [...uiCommands, ...(intent?.commands ?? [])], { scene: true })
+  const res = resolveCommands(s, [...uiCommands, ...wanted], { scene: true })
+  const rejected = [...choice.notes, ...res.rejected]
   // 確認請求只活一輪（ADR 0008）：之前輪次問的、這一輪玩家沒有回答的，作廢（不是拒絕，不進判定摘要）
   s.kernel.expirePending(moduleCtx(s))
   const hooks = [...carry.hooks, ...res.hooks]
@@ -310,7 +323,7 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   // 有劇情鉤子（這一輪的與上一輪帶過來的：行事曆提醒、累垮、帳單逾期……）時也寫正文：鉤子只給正文，系統紀錄寫不進去，
   // 不寫正文就永遠丟了（行事曆提醒只發一次；04 §6.1「跳過的過程不能真的消失」；M4 審查必修-2）。
   // 判定摘要沒有任何事實時也寫正文（沒有東西可以記成系統紀錄）
-  const quiet = quietAsked && !s.state.scene && !res.rejected.length && !s.state.pending.length && !hooks.length && carry.facts.length + res.facts.length > 0
+  const quiet = quietAsked && !s.state.scene && !rejected.length && !s.state.pending.length && !hooks.length && carry.facts.length + res.facts.length > 0
   const brief: NarrativeBrief = {
     ...stageOf(s),
     location: locationName(s),
@@ -321,7 +334,7 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
     facts: res.facts,
     // 給正文的可發揮方向（行事曆提醒等）：不是已經發生的結果
     ...(hooks.length ? { hooks } : {}),
-    ...(res.rejected.length ? { rejected: res.rejected } : {}),
+    ...(rejected.length ? { rejected } : {}),
     // 這一輪問玩家的事（玩家的話有歧義時才有）：正文停在選擇點，不能寫成已經發生
     ...(s.state.pending.length ? { pending: s.state.pending.map((p) => p.title + (p.summary ? `：${p.summary}` : '')) } : {}),
     // 回想線索（ADR 0010）：正文的記憶檢索用，不寫進判定摘要的文字；重生成正文沿用
@@ -333,7 +346,7 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   const logged = new Set(res.events.filter((e) => e.type === 'command_rejected').map((e) => e.summary))
   for (const t of res.rejected) if (!logged.has(t)) warnings.push(`沒有執行：${t}`)
 
-  return finishTurn(s, { turn, input, brief, rejected: res.rejected, pending: res.pending, warnings, ...(intent ? { intentPrompt: intent.prompt } : {}) }, opts)
+  return finishTurn(s, { turn, input, brief, rejected, pending: res.pending, warnings, ...(choice.errors.length ? { errors: choice.errors } : {}), ...(intent ? { intentPrompt: intent.prompt } : {}) }, opts)
 }
 
 /** 介面指令給人看的標籤：帶了 label 就用它（去頭尾空白），否則用指令的名稱（不出現指令 id） */
@@ -356,6 +369,7 @@ interface Resolved {
   rejected: string[]
   pending: ConfirmationRequest[]
   warnings: string[]
+  errors?: ErrorNote[]
   intentPrompt?: ComposedPrompt
 }
 
@@ -406,7 +420,7 @@ async function recordTurn(s: Session, r: Resolved, w: Written, cb: TurnCallbacks
   const { turn, input, brief, warnings } = r
   const { versionId, body } = w.entry
   const quiet = brief.quiet === true
-  const errors: ErrorNote[] = []
+  const errors: ErrorNote[] = [...(r.errors ?? [])]
   let ex: Extraction | null = null
   let sidePrompt: ComposedPrompt | undefined
   if (!quiet) {
@@ -530,7 +544,7 @@ async function rejudge(s: Session, cb: TurnCallbacks): Promise<TurnResult> {
     forkAt(s, m.beforeSeq, 'rejudge', m.turn)
     // 介面指令的標籤（ADR 0030）照樣帶回去：重新判定的意圖解析看得到同樣的「玩家這一輪已經用介面做的事」
     const labels = m.started.payload.labels as string[] | undefined
-    const commands = ((m.started.payload.commands as Command[] | undefined) ?? []).map((c, i): CommandInput => ({
+    const commands = (((m.started.payload.sent ?? m.started.payload.commands) as Command[] | undefined) ?? []).map((c, i): CommandInput => ({
       type: c.type,
       params: c.params,
       ...(typeof labels?.[i] === 'string' ? { label: labels[i] } : {}),

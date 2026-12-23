@@ -10,6 +10,7 @@
 //
 // 指令：/state 狀態、/prompt intent|narration|extraction|summarization 看上一輪送出的 prompt、/quit 離開
 //       /changes 本輪變化、/undo <事件 id> 撤銷、/pending 等待確認、/yes <id> 確認、/no <id> 拒絕
+//       執行前要挑怎麼做的（CommandHandler.choose）會列出選項：打數字，0 是先不要，直接按 Enter 是標好的那一個
 //       /regen 重生成正文、/rejudge 重新判定、/again 再記一次（正文不變）、/side 側欄沒寫出來時再試一次、/versions 這一輪的版本、/switch <版本 id> 切換版本
 
 import { readFileSync } from 'node:fs'
@@ -23,6 +24,8 @@ import { formatGameTime } from '../src/core/types'
 import { loadPromptSet } from '../src/prompts/promptset'
 import { createSession, locationName } from '../src/pipeline/session'
 import { WORLDS } from '../src/worlds'
+import type { ChoiceDraft } from '../src/kernel/types'
+import type { ChoiceAnswer } from '../src/pipeline/choice'
 import { reextractTurn, regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions, type TurnOptions, type TurnResult } from '../src/pipeline/turn'
 import { answerCommand, turnChanges, undoChange } from '../src/pipeline/changes'
 import { rerunSide } from '../src/pipeline/side'
@@ -111,6 +114,7 @@ async function handle(line: string): Promise<void> {
     onStage: (s) => s !== 'narration' && process.stderr.write(`[${s}] `),
     onText: (d) => process.stdout.write(d),
     // 場景的側欄（直播的聊天室……）
+    onChoice: pick,
     onSide: (l) => process.stdout.write(`\n  ${l.who}${l.who ? '：' : ''}${l.text}${l.amount ? ` ${l.amount}` : ''}`),
   }
   try {
@@ -131,6 +135,21 @@ async function handle(line: string): Promise<void> {
   } catch (e) {
     console.error(`\n這一輪失敗，狀態已還原：${(e as Error).message}`)
   }
+}
+
+/** 執行前請玩家挑怎麼做 */
+async function pick(d: ChoiceDraft): Promise<ChoiceAnswer | null> {
+  console.log(`\n${d.title}${d.text ? `\n${d.text}` : ''}`)
+  d.options.forEach((o, i) => console.log(`  ${i + 1}${o.id === d.preset ? '*' : ' '} ${o.label}${o.hint ? `：${o.hint}` : ''}`))
+  console.log(`  0  ${d.none.label}`)
+  const said = (await rl.question('挑一個：')).trim()
+  const option = said ? d.options[Number(said) - 1] : d.options.find((o) => o.id === d.preset)
+  if (!option) return null
+  if (!d.field) return { option: option.id }
+  if (d.field.hint) console.log(d.field.hint)
+  const value = (await rl.question(`${d.field.label}${d.field.value === undefined ? '' : `（Enter 是 ${d.field.value}，- 清掉）`}：`)).trim()
+  const field = value ? Number(value) : d.field.value
+  return { option: option.id, ...(field !== undefined && Number.isFinite(field) ? { field } : {}) }
 }
 
 function printChanges(): void {

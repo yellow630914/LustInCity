@@ -4,7 +4,7 @@
 // 照這個順序記錄：
 //   角色（人物的辨識與建檔、別名、出場、筆記；ADR 0009）→ 事實
 //   → 萃取的指令交給指令匯流排（ADR 0007，只做結構檢查）：
-//     時空的地點（arrive）→ 事件與狀態的指令 → 時空的時間（advance_time，推進到正文結束的時刻；指令已經推進過頭時不再推進）
+//     時空的地點（arrive）→ 事件與狀態的指令（標了 early 的先）→ 時空的時間（advance_time，推進到正文結束的時刻；指令已經推進過頭時不再推進）
 // 正文替主角做的重大決定不記錄，標在本輪變化（ADR 0008）；萃取用指令與 majorDecisions 回報同一個決定時只標一行（P-7）。
 //
 // 萃取推進時間之後跑的 tick（與它引起的訂閱）是引擎在正文之後的判定（例：行事曆提醒、行程結束時的缺席判定）：
@@ -272,7 +272,9 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
   }
   // 萃取的指令：和意圖解析走同一條匯流排（來源 extraction，只做結構檢查，不再加環境時間）
   const scene = sceneCommands(turn, sceneEx, startTime)
-  const cmds = ex ? [...scene.move, ...ex.commands, ...scene.time] : []
+  // 標了 early 的先執行，其餘照萃取寫的順序（ADR 0056 §5）
+  const early = (c: Command) => s.kernel.command(c.type)?.early === true
+  const cmds = ex ? [...scene.move, ...ex.commands.filter(early), ...ex.commands.filter((c) => !early(c)), ...scene.time] : []
   const exRes = emptyResolution()
   // 萃取推進時間之後的 tick 與它引起的訂閱：引擎在正文之後的判定，分開收（留給下一輪的判定摘要）
   const after = emptyResolution()

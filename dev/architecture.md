@@ -244,6 +244,7 @@ record_written { record }
 | `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undoWhy, undone }`；`text` 是完整的句子，介面照樣顯示；`undoWhy` 只在 `canUndo` 寫了理由時有（其他不能撤銷的，介面照舊不放按鈕、不解釋） | 0003、0007、0008 |
 | `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷（最新一輪、AI 提出的變化），連同它引起的後續 | 0003、0050 |
 | `runInstant(s, { type, params })` → `{ ok, reason? }` | `pipeline/changes.ts` | 玩家直接改資料：立刻生效、不花一輪、不退回（§30） | 0046 |
+| `TurnCallbacks.onChoice(draft)` | `pipeline/choice.ts` | 有的指令執行前要請玩家挑怎麼做：回傳挑的，或 null（先不要）（§38） | 0056 |
 | `regenerateTurn(s)`、`rejudgeTurn(s)`、`swipeState(s)` | `pipeline/turn.ts` | 重生成正文（判定不變）、重新判定（重跑整輪） | 0004 |
 | `reextractTurn(s)`、`reextractState(s)` | `pipeline/turn.ts` | 再記一次：正文不變，只重跑萃取、記帳、整理記憶（§36） | 0060 |
 | `turnVersions(s, turn)`、`switchVersion(s, versionId)` | `pipeline/turn.ts` | Swipe 的版本與切換；再記過的那一版用最新那一份記錄 | 0004、0060 |
@@ -1356,3 +1357,34 @@ narration_written
 - 不是另一個頁面：主畫面在有它的時候換樣子，正文還是同一份。
 
 不變式：INV-100。測試：`tests/M9-core-b.test.ts`、`tests/smoke/main.test.ts`。
+
+## 38. 執行前請玩家挑做法、萃取的先執行（ADR 0056，M10-choice）
+
+一個指令可以在執行前請玩家挑「怎麼做」：畫面停在正文之前，挑完同一輪接著寫。核心不知道那是什麼指令；沒有指令用到時，提示詞、事件、存檔一字不差。
+
+```
+介面送的 ──→ 問 ──→ turn_started { commands：挑好的, sent?：玩家當初送的 }
+意圖解析 ──→ 問 ──→ intent_parsed { commands：挑好的 } ──→ 判定 ──→ 正文 ……
+```
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `CommandHandler.choose(ctx, cmd)` → `ChoiceDraft` 或 null | `kernel/types.ts` | 唯讀。null＝不用問（例：對象不對，留給 `validate` 拒絕）。來源要含 ui 或 intent，不能和 `instant`、`app` 同時有（建立 kernel 時檢查）。問的時候這一輪還沒有判定，看到的是上一輪結束時的狀態 |
+| `ChoiceDraft` | 同上 | `title`、`text?`、`options: { id, label, hint?, params }[]`、`preset?`、`field?`（一格可以改的數字）、`none: { label, note }`。字給玩家看；`none.note` 給正文 |
+| `TurnCallbacks.onChoice(draft)` → `{ option, field? }` 或 null | `pipeline/choice.ts` | 介面給的。null＝先不要；`field` 沒寫、不是數字＝空白，拿掉那個參數。沒有給 `onChoice` 時當成先不要，多一條警告 |
+| `onStage('choice')` | `pipeline/turn.ts` | 真的要問時才有：介面送的在 `intent` 之前，意圖解析的在它之後 |
+| `Command.chosen` | `core/types.ts` | 玩家挑過了，挑的已經併進 `params`。只由管線設定，AI 與介面寫的不算 |
+| `Kernel.choice(ctx, cmd)` | `kernel/kernel.ts` | 給選項；來源不對、場景模式不開放時是 null |
+
+- **沒有挑就不執行**（INV-116）：管線把它拿掉；問的時候還不用問、執行時變成要問了，kernel 也拒絕。`none.note` 放進判定摘要的「沒有發生的行動」，其他指令照做，正文照一般寫。
+- 只問介面與意圖解析送的。系統、萃取、導演送的不問，也不擋：要不要接受由 `sources` 與 `validate` 決定。
+- 一輪最多問一次（兩邊合起來算）。同一種指令送了兩次當作同一件事；別種的拿掉，告訴正文這一輪還沒有輪到，並警告。
+- 重播、重生成正文、切換版本、存讀檔都不再問。重新判定從 `sent` 與玩家的話重來，會再問一次；先前挑的不會留在參數裡。
+- 等的時候按停止：整輪還原，介面不用結束那個 Promise。等的時候和等 AI 時一樣，介面不讓玩家做別的事。
+- `choose` 丟錯、選項是空的或 id 重複：當成沒有發生，原文進 `TurnResult.errors`。
+- 和確認卡（`confirm`）各管各的：先挑，話有歧義時再出確認卡，確認之後照挑的執行。
+- `npm run play` 會列出選項，打數字。
+
+**萃取的先執行**（`CommandHandler.early`）：萃取送的一批指令裡，標了的在地點之後、其餘之前執行，其餘順序不變，`extraction_parsed` 存的順序照原本的。用在「這件事成了，由引擎記」的指令：同一批裡別的模組的指令要先知道這件事，才不會再記一次。只排萃取寫的，不排引擎自己加的（地點、時間），也不影響其他來源。
+
+不變式：INV-116。測試：`tests/M10-choice.test.ts`。
