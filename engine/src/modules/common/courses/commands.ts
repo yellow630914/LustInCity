@@ -263,7 +263,7 @@ export function voidDebts(ctx: ModuleContext): void {
         e.turn === ctx.state.turn &&
         e.type === 'extraction_parsed' &&
         (e.payload.commands as Command[]).some(
-          ({ type, params: p }) => type === 'record_course' && p.status === 'taking' && (str(p.id) === c.id || [c.name, ...(c.aliases ?? [])].some((n) => sameName(n, nameArg(p.name)))) && playerSaid(ctx, p.said),
+          ({ type, params: p }) => type === 'record_course' && p.status === 'taking' && (byId(ctx, p.id)?.id === c.id || [c.name, ...(c.aliases ?? [])].some((n) => sameName(n, nameArg(p.name)))) && playerSaid(ctx, p.said),
         ),
     )
   for (const d of ctx.query<{ id: string; note?: string }[]>('economy.debts') ?? []) {

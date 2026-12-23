@@ -123,3 +123,4 @@ decline_treatment：玩家明確說不做清單上的某一項（「不用了」
 
 - 同一天自己記過回診（標題寫到療程名稱，或回診、複診）就不另外排，卡上的 `next` 照那一筆（WB-04）。
 - 付不出的錢不算 `paid`：記成帳單的另記 `billed`（核欠款時一起扣）；付不出的還款什麼都不記。撤銷時帳單一起拿掉（economy 的 `bill_overdue` 可撤銷，新查詢 `economy.chargeable`）。
+- `record_treatment` 多一個可省略的 `at`（`HH:MM`），回診照正文約的時間（WB-08）。`spend`／`repay` 的說明寫明付尾款用 `repay`（WB-11，在 `economy`）。

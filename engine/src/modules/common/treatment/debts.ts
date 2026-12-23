@@ -3,7 +3,7 @@
 // 只讀 economy 的查詢與這一輪的事件；沒有載入 economy 時什麼都不做。
 
 import type { Command, ModuleContext } from '../../../kernel'
-import { findRef, flat, itemsOf, keysOf, nameArg, nameKeyOf, playerSaid, str } from './logic'
+import { byId, findRef, flat, itemsOf, keysOf, nameArg, nameKeyOf, playerSaid } from './logic'
 import type { Treatment } from './types'
 
 /** economy.debts 回傳的一筆（只列用得到的欄位） */
@@ -67,7 +67,7 @@ const agreeing = (ctx: ModuleContext, t: Treatment) =>
     (e) =>
       e.type === 'extraction_parsed' &&
       (e.payload.commands as Command[]).some(
-        ({ type, params: p }) => type === 'record_treatment' && p.status === 'accepted' && (str(p.id) === t.id || keysOf(t).includes(nameKeyOf(nameArg(p.name)))) && playerSaid(ctx, p.said),
+        ({ type, params: p }) => type === 'record_treatment' && p.status === 'accepted' && (byId(ctx, p.id)?.id === t.id || keysOf(t).includes(nameKeyOf(nameArg(p.name)))) && playerSaid(ctx, p.said),
       ),
   )
 

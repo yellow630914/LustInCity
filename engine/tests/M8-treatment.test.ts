@@ -698,3 +698,48 @@ describe('M8 真 AI 白箱（M8-WB-01、02、04 與小修）', () => {
     eachBranchReplays(s)
   })
 })
+
+describe('M8 真 AI 補測（M8-WB-05 尾巴、08、09、11）', () => {
+  const taken = { ...PROPOSED, status: 'accepted', said: SAID }
+  const clock = (s: Session) => visits(s).map((v) => [Math.floor((v.start % DAY) / 60), v.start % 60])
+
+  it('id 和名稱寫在一起：認得是那一張', async () => {
+    const { s, play } = stage()
+    await play('問問看', { extraction: [rec(PROPOSED)] })
+    const ref = `${items(s)[0].id} ${NOSE}`
+    await play('好', { intent: [accept(ref)], extraction: [c('record_treatment', { id: ref, upkeep: '不用補' })] })
+    expect(items(s)).toEqual([expect.objectContaining({ name: NOSE, status: 'accepted', upkeep: '不用補' })])
+  })
+
+  it('回診照正文約的時間；沒寫是 14:00，之後再寫同一天不蓋掉', async () => {
+    const { s, play } = stage()
+    await play(SAID, { extraction: [rec({ ...taken, next: 14, at: '10:00' })] })
+    expect(clock(s)).toEqual([[10, 0]])
+    await play('等著', { extraction: [rec({ name: NOSE, next: 14 })] })
+    expect(clock(s)).toEqual([[10, 0]])
+    await play('改到下午', { extraction: [rec({ name: NOSE, next: 14, at: '15:30' })] })
+    expect(clock(s)).toEqual([[15, 30]])
+    const b = stage()
+    await b.play(SAID, { extraction: [rec({ ...taken, next: 14, at: '看狀況' })] })
+    expect(clock(b.s)).toEqual([[14, 0]])
+    eachBranchReplays(s)
+  })
+
+  it('說「好」由意圖接受、萃取再更新：撤銷更新，這一輪記的欠款一起退', async () => {
+    const { s, play } = stage()
+    await play('問問看', { extraction: [rec(PROPOSED)] })
+    const money = total(s)
+    await play(SAID, { intent: [accept(NOSE)], extraction: [rec({ name: NOSE, paid: 3000, next: 14 }), c('owe', { to: CLINIC, amount: 18000, what: `${NOSE}尾款` })] })
+    expect(debts(s).map((d) => d.amount)).toEqual([15000])
+    undoChange(s, s.state.events.filter((e) => e.type === 'treatment_recorded' && e.turn === s.state.turn).at(-1)!.id)
+    expect([total(s), debts(s), visits(s), items(s)[0].status]).toEqual([money, [], [], 'accepted'])
+    eachBranchReplays(s)
+  })
+
+  it('付尾款的指令說明：用 repay，不用 spend', async () => {
+    const { play, last } = stage()
+    await play('到櫃台把尾款付掉')
+    expect(last('intent')).toContain('付尾款、還欠款用 repay，不用 spend')
+    expect(last('intent')).toContain('還欠款、付尾款')
+  })
+})

@@ -46,7 +46,12 @@ export const flat = (t: string) => foldText(t).replace(/[\s\p{P}\p{S}\p{Cf}]/gu,
 /** 名稱的比對鍵：另外去掉括號裡的字 */
 export const nameKeyOf = (name: string) => flat(name.replace(/[（(【〔[][^）)】〕\]]*[）)】〕\]]/g, '')) || flat(name)
 
-export const byId = (ctx: ModuleContext, id: unknown) => itemsOf(ctx).find((t) => t.id === str(id))
+/** AI 常把清單上的 id 和名稱照抄在一起（「tr9 鼻型微調」；M8-WB-09）：整串對不到時拿第一個空白前的字再找 */
+export const byId = (ctx: ModuleContext, id: unknown) => {
+  const ref = str(id)
+  const items = itemsOf(ctx)
+  return items.find((t) => t.id === ref) ?? items.find((t) => t.id === ref.split(/\s/)[0])
+}
 
 /** 這張卡認得的名稱（名稱與改名前的短稱）的比對鍵 */
 export const keysOf = (t: Treatment) => [t.name, ...(t.aliases ?? [])].map(nameKeyOf).filter(Boolean)

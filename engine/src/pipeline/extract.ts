@@ -17,6 +17,7 @@
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
 import { parseJsonLoose } from '../ai/json'
+import { echo } from '../core/text'
 import type { CharacterTag, Command, NarrativeBrief } from '../core/types'
 import type { EntityKind, ExtractionSegmentId } from '../kernel/types'
 import { NOTE_BODY_CHANGE_HINT, partsStatusLine, PROTAGONIST_ID } from '../modules/core'
@@ -481,14 +482,49 @@ export function extractionPrompt(s: Session, x: ExtractionInput, segments: Extra
   return buildPrompt(s, { task: 'extraction', scanText: x.body, withMemory: false, withRecent: false, lead, input, segments: segments.map((g) => g.id) })
 }
 
+/** 各段會讀的欄位（newNpcs：舊格式） */
+const FIELDS = new Set(['scene', 'characters', 'npcNotes', 'newNpcs', 'narrativeLine', 'importance', 'facts', 'commands', 'majorDecisions'])
+
+/**
+ * 最外層的欄位名指的是哪個指令：萃取能用的指令名，或「照正文記下」類的指令（record_、note_）去掉開頭、可以是複數
+ * （例：experiences → record_experience）。別的動詞不猜
+ */
+function commandOfField(s: Session, key: string): string | undefined {
+  const one = key.replace(/s$/, '')
+  return [key, one, `record_${one}`, `note_${one}`].find((t) => {
+    const d = s.kernel.command(t)
+    return !!d && (s.kernel.sourcesOf(d).includes('extraction') || !!d.recordAs)
+  })
+}
+
+/** AI 把指令寫在 commands 外面（{"record_x": [{…}]}；白箱 M8-WB-10）：併進 commands，之後的檢查都一樣。其他不認得的欄位記一條警告 */
+function liftStray(s: Session, j: Record<string, unknown>, segments: ExtractionSegment[], warnings: string[]): Record<string, unknown> {
+  const stray: unknown[] = []
+  const unknown: string[] = []
+  for (const [key, v] of Object.entries(j)) {
+    if (FIELDS.has(key) || absent(v) || v === '' || (typeof v === 'object' && !Object.keys(v!).length)) continue
+    const type = segments.includes(eventsSegment) ? commandOfField(s, key) : undefined
+    if (!type) unknown.push(echo(key))
+    // 不是物件的原樣放進去，由 commands 的檢查警告
+    else stray.push(...(Array.isArray(v) ? v : [v]).map((x) => (isObj(x) ? { type, params: isObj(x.params) ? x.params : x } : x)))
+  }
+  if (unknown.length) warnings.push(`萃取寫了不認得的欄位，沒有記錄：${unknown.join('、')}`)
+  if (!stray.length) return j
+  const list = listOf(j.commands, '指令', warnings)
+  // 裡外各寫一次的只算一次
+  const same = (a: unknown, b: unknown) => isObj(a) && isObj(b) && a.type === b.type && JSON.stringify(a.params) === JSON.stringify(b.params)
+  return { ...j, commands: [...list, ...stray.filter((x) => !list.some((y) => same(x, y)))] }
+}
+
 /** 解析一個請求的回應：交給這個請求包含的每一段 */
 function parseInto(s: Session, data: ExtractionData, segments: ExtractionSegment[], text: string, warnings: string[]): void {
-  const j = parseJsonLoose<Record<string, unknown>>(text)
-  if (!j || typeof j !== 'object' || Array.isArray(j)) {
+  const raw = parseJsonLoose<Record<string, unknown>>(text)
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     const which = segments.length === EXTRACTION_SEGMENTS.length ? '' : `（${segments.map((x) => x.title).join('、')}）`
     warnings.push(`萃取${which}的輸出不是 JSON，${which ? '這一段沒有記錄' : '本輪紀要只含引擎事實'}`)
     return
   }
+  const j = liftStray(s, raw, segments, warnings)
   for (const seg of segments) Object.assign(data, seg.parse(s, j, warnings))
 }
 

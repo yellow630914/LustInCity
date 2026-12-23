@@ -44,9 +44,11 @@ export const treatmentEvents: Record<string, EventDef> = {
     undo: (ctx, e) => void ctx.emit('treatment_reverted', { item: itemOf(e), ...(beforeOf(e) ? { before: beforeOf(e) } : {}) }),
     // 之後又改過（例：玩家直接改了）就不能退回，免得把那次修改一起蓋掉
     canUndo: (ctx, e) => JSON.stringify(ctx.slice<TreatmentState>(TREATMENT_ID)?.items.find((t) => t.id === itemOf(e).id)) === JSON.stringify(itemOf(e)),
-    // 這一輪才接受的：為它記的欠款一起撤（ADR 0050）
+    // 這一輪才接受的（這一行記的，或玩家先說了要做、這一行是更新）：為它記的欠款一起撤（ADR 0050）
     undoWith(ctx, e) {
-      if (itemOf(e).acceptedAt === undefined || beforeOf(e)?.acceptedAt !== undefined) return []
+      const newly = itemOf(e).acceptedAt !== undefined && beforeOf(e)?.acceptedAt === undefined
+      const byPlayer = () => ctx.state.events.some((x) => x.turn === e.turn && x.type === 'treatment_accepted' && itemOf(x).id === itemOf(e).id)
+      if (!newly && !byPlayer()) return []
       const keys = keysOf(itemOf(e))
       return ctx.state.events.filter((x) => x.turn === e.turn && x.type === 'debt_noted' && keys.some((k) => flat((x.payload.debt as { note?: string }).note ?? '').includes(k))).map((x) => x.id)
     },

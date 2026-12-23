@@ -829,3 +829,25 @@ describe('M8 真 AI 白箱（M8-WB-01、02、03）', () => {
     expect(x.last('extraction')).toContain('record_course')
   })
 })
+
+describe('M8 真 AI 補測（M8-WB-05 尾巴、09）', () => {
+  const card = { name: '花藝班', time: '週六 10:00-12:00' }
+
+  it('id 和課名寫在一起：報的是清單上那一門', async () => {
+    const x = stage()
+    await x.play('問問看', { extraction: [rec({ ...card, status: 'proposed' })] })
+    await x.play('好', { intent: [enroll(`${only(x.s).id} ${card.name}`)] })
+    expect(only(x.s)).toMatchObject({ name: card.name, status: 'taking' })
+  })
+
+  it('說「好」由意圖報名、萃取再更新：撤銷更新，這一輪記的欠款一起退', async () => {
+    const x = stage()
+    await x.play('問問看', { extraction: [rec({ ...card, status: 'proposed' })] })
+    await x.play('我要報花藝班', { intent: [enroll(card.name)], extraction: [rec({ name: card.name, paid: 900, now: '下週第一堂' }), c('owe', { to: '花藝教室', amount: 900, what: `${card.name}尾款` })] })
+    expect(q(x.s, 'economy.debts')).toHaveLength(1)
+    const line = x.s.state.events.filter((e) => e.type === 'course_recorded' && e.turn === x.s.state.turn && e.summary).at(-1)!
+    undoChange(x.s, line.id)
+    expect([q(x.s, 'economy.debts'), only(x.s).status]).toEqual([[], 'taking'])
+    eachBranchReplays(x.s)
+  })
+})

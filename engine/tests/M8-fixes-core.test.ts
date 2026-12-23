@@ -1,6 +1,6 @@
 // M8 審查（dev/reviews/review-2026-12-23-M8.md）屬於核心的修正：
 // 必修 1（玩家改過的部位不被同一格蓋掉；INV-85）、必修 3（跟著萃取的記錄扣的錢能一起撤銷；INV-93）、
-// 白箱 M8（dev/reviews/whitebox-2026-12-23-M8.md）的 WB-05（欠款跟著卡一起撤銷）、WB-06（未記錄的誤報）與「剛改過的部位」、
+// 白箱 M8（dev/reviews/whitebox-2026-12-23-M8.md）的 WB-05（欠款跟著卡一起撤銷）、WB-06（未記錄的誤報）與「剛改過的部位」、WB-10（指令寫在 commands 外面）、
 // 建議 6（majorDecisions 不和專門的說明打架）、狀態欄的「一週內還有」、開新局時模組補齊開局狀態（onNewGame；INV-94）。
 
 import { describe, expect, it } from 'vitest'
@@ -15,7 +15,7 @@ import { partsOf, type BodyChange } from '../src/modules/core'
 import { STATUS_ROUTINE_MAX } from '../src/modules/core/calendar'
 import { answerCommand, runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
 import { LOOKS_RECORD_NOTE } from '../src/pipeline/corrections'
-import { eventsSegment } from '../src/pipeline/extract'
+import { eventsSegment, extract } from '../src/pipeline/extract'
 import { PARTS_SPEC } from '../src/pipeline/maintain'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { moduleCtx, type Session } from '../src/pipeline/session'
@@ -464,6 +464,56 @@ describe('其他', () => {
       expect(s.state.protagonist.partWork!.notes.some((n) => n.part === 'hair' && n.text === '染回黑色')).toBe(true)
       expect(partsOf(s.state.protagonist).hair).toBe('淺金色短鮑伯，髮尾內收')
       eachBranchReplays(s)
+    })
+  })
+
+  describe('WB-10：萃取把指令寫在 commands 外面', () => {
+    /** 測試用的指令：萃取能用的兩個、只有系統能送的一個、判定類改記的一個 */
+    const cmd = (type: string, extra: object = {}) => ({ type, tier: 2 as const, label: type, description: type, params: { name: '名稱' }, resolve: () => {}, ...extra })
+    const toys = { id: 'test.toys', name: '玩具（測試）', tier: 'common', commands: [cmd('record_toy'), cmd('sell_toy'), cmd('burn_toy', { sources: ['system'] }), cmd('buy_toy', { judged: true, recordAs: (c: object) => ({ ...c, type: 'record_toy' }) })] } as unknown as GameModule
+    const read = async (reply: object, mode: 'combined' | 'split' = 'combined') => {
+      const { session: s } = testSession({ extraction: JSON.stringify(reply) }, [toys])
+      const ex = await extract(s, { body: '她看了看。', input: '看看', brief: { sceneMode: 'narrative', participants: [], location: '', time: 0, facts: [] } as any }, undefined, mode)
+      return { got: ex.commands.map((c) => [c.type, c.params]), ids: ex.commands.map((c) => c.id), warnings: ex.warnings, source: ex.commands.every((c) => c.source === 'extraction') }
+    }
+
+    it('最外層的欄位名是萃取能用的指令：併進 commands（一筆或清單、有沒有包 params 都可以），不警告', async () => {
+      const r = await read({ narrativeLine: '看看', record_toy: [{ name: '熊' }, { name: '兔', extra: 1 }], sell_toy: { params: { name: '車' } }, buy_toy: { type: 'buy_toy', params: { name: '球' } }, commands: [{ type: 'record_toy', params: { name: '狗' } }] })
+      expect(r.got).toEqual([['record_toy', { name: '狗' }], ['record_toy', { name: '熊' }], ['record_toy', { name: '兔', extra: 1 }], ['sell_toy', { name: '車' }], ['buy_toy', { name: '球' }]])
+      expect([r.ids, r.source, r.warnings]).toEqual([['t0.x1', 't0.x2', 't0.x3', 't0.x4', 't0.x5'], true, []])
+    })
+
+    it('「照正文記下」的指令去掉開頭、寫成複數也認得；別的動詞不猜', async () => {
+      for (const key of ['toy', 'toys', 'record_toys']) expect(await read({ [key]: [{ name: '熊' }] })).toMatchObject({ got: [['record_toy', { name: '熊' }]], warnings: [] })
+      expect(await read({ sell: [{ name: '熊' }] })).toMatchObject({ got: [], warnings: ['萃取寫了不認得的欄位，沒有記錄：sell'] })
+    })
+
+    it('裡外各寫一次的只算一次；清單裡格式不對的照舊警告', async () => {
+      expect((await read({ sell_toy: { name: '車' }, commands: [{ type: 'sell_toy', params: { name: '車' } }] })).got).toEqual([['sell_toy', { name: '車' }]])
+      expect(await read({ record_toy: ['熊', { name: '兔' }] })).toMatchObject({ got: [['record_toy', { name: '兔' }]], warnings: ['萃取的指令有 1 筆格式不對，沒有記錄'] })
+      expect(await read({ record_toy: { name: '兔' }, commands: '沒有' })).toMatchObject({ got: [['record_toy', { name: '兔' }]], warnings: ['萃取的指令不是清單，沒有記錄'] })
+    })
+
+    it('不認得的欄位、萃取不能用的指令：一條警告；空的不警告', async () => {
+      const r = await read({ burn_toy: { name: '熊' }, mood: '開心', notes: [], memo: '', extra: null, more: {}, facts: [], scene: null, newNpcs: [] })
+      expect(r).toMatchObject({ got: [], warnings: ['萃取寫了不認得的欄位，沒有記錄：burn_toy、mood'] })
+    })
+
+    it('拆成三個請求：只有「事件與狀態」那一個收指令，別的段寫了只警告', async () => {
+      const r = await read({ record_toy: { name: '熊' } }, 'split')
+      expect(r.got).toEqual([['record_toy', { name: '熊' }]])
+      expect(r.warnings).toEqual(Array(2).fill('萃取寫了不認得的欄位，沒有記錄：record_toy'))
+    })
+
+    it('白箱的兩種寫法（record_treatment、treatments）：兩張等決定的卡都記得到', async () => {
+      const items = [{ name: '玻尿酸鼻樑墊高', effect: '鼻樑挺高一些', parts: ['expression'], price: 3800, status: 'proposed' }, { name: '假體隆鼻', effect: '鼻樑挺直很多', parts: ['expression'], price: 19800, status: 'proposed' }]
+      for (const key of ['record_treatment', 'treatments']) {
+        const { session: s } = testSession({ intent: '{"commands":[]}', narration: '她報了兩種做法。', extraction: JSON.stringify({ narrativeLine: '聽介紹', [key]: items }), summarization: '{"parts":[]}' }, [economyModule as GameModule, treatmentModule as GameModule], { world: withMoney })
+        const r = await runTurn(s, '問問看')
+        expect(any(s.state.modules.treatment).items.map((t: any) => [t.name, t.status, t.price])).toEqual([['玻尿酸鼻樑墊高', 'proposed', 3800], ['假體隆鼻', 'proposed', 19800]])
+        expect(r.warnings).toEqual([])
+        eachBranchReplays(s)
+      }
     })
   })
 

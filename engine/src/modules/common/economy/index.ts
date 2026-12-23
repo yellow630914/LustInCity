@@ -790,7 +790,7 @@ export const economyModule: GameModule<EconomyState> = {
       type: 'spend',
       tier: 2,
       label: '花錢',
-      description: '主角花了錢（買東西、付費、請客、打車；判定摘要已經寫「花了……」的不要再送）',
+      description: '主角花了錢（買東西、付費、請客、打車；付尾款、還欠款用 repay，不用 spend；判定摘要已經寫「花了……」的不要再送）',
       sources: ['intent', 'extraction', 'system', 'director'],
       params: {
         amount: AMOUNT_HINT,
@@ -1104,7 +1104,7 @@ export const economyModule: GameModule<EconomyState> = {
       type: 'repay',
       tier: 1,
       label: '還錢',
-      description: '還一筆私人欠款（還清或還一部分）',
+      description: '還欠款、付尾款（欠人、欠店家的都算；還清或還一部分）',
       params: { debt: '欠款的 id 或債主的名字（見狀態區的「欠款」）', amount: '還多少（元，省略：全部還清）', account: '哪個帳戶付（帳戶 id；可省略）' },
       validate(ctx, cmd) {
         const debt = findDebt(ctx, cmd.params.debt)

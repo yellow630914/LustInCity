@@ -64,11 +64,12 @@ export const courseEvents: Record<string, EventDef> = {
       const card = ctx.slice<CourseState>(COURSES_ID)?.items.find((c) => c.id === e.payload.id) as unknown as Record<string, unknown> | undefined
       return !!card && Object.entries((e.payload.set ?? {}) as Record<string, unknown>).every(([k, v]) => JSON.stringify(card[k] ?? null) === JSON.stringify(v))
     },
-    // 這一輪才報名的：為它記的欠款一起撤（ADR 0050）
+    // 這一輪才報名的（這一行記的，或玩家先說了要報、這一行是更新）：為它記的欠款一起撤（ADR 0050）
     undoWith(ctx, e) {
       const now = (e.payload.item ?? e.payload.set) as { joined?: boolean }
       const key = nameKey(String(e.payload.name))
-      if (!now.joined || !key) return []
+      const byPlayer = () => ctx.state.events.some((x) => x.turn === e.turn && x.type === 'course_enrolled' && itemOf(x).id === e.payload.id)
+      if (!key || (!now.joined && !byPlayer())) return []
       return ctx.state.events.filter((x) => x.turn === e.turn && x.type === 'debt_noted' && nameKey((x.payload.debt as { note?: string }).note ?? '').includes(key)).map((x) => x.id)
     },
   },

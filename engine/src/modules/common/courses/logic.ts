@@ -47,7 +47,12 @@ export function courseTalk(ctx: ModuleContext): boolean {
 // ---- 找卡 ----
 
 const namesOf = (c: Course) => [c.name, ...(c.aliases ?? [])].map(nameKey)
-export const byId = (ctx: ModuleContext, id: unknown) => itemsOf(ctx).find((c) => c.id === str(id))
+/** AI 常把清單上的 id 和名稱照抄在一起（「c9 職場進修班」；M8-WB-09）：整串對不到時拿第一個空白前的字再找 */
+export const byId = (ctx: ModuleContext, id: unknown) => {
+  const ref = str(id)
+  const items = itemsOf(ctx)
+  return items.find((c) => c.id === ref) ?? items.find((c) => c.id === ref.split(/\s/)[0])
+}
 /** 同名的取最新的那一張 */
 export function byName(ctx: ModuleContext, name: string, ok: (c: Course) => boolean = () => true): Course | undefined {
   const key = nameKey(name)
