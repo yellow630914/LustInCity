@@ -80,7 +80,15 @@ export const useDevice = defineStore('device', () => {
     if (!isOpen.value) return
     isOpen.value = false
     shade.value = false
+    leaveChat()
     dropEntry()
+  }
+  /** 停在對話頁收起的話退回上一層：再打開時不會直接把新訊息看掉（打開對話頁就送出） */
+  function leaveChat() {
+    if (!view.value?.blocks.some((b) => b.kind === 'chat')) return
+    if (!view.value.back) return home()
+    layers.value = []
+    at.value = { ...keyOf(), ...view.value.back }
   }
   function home() {
     appId.value = null

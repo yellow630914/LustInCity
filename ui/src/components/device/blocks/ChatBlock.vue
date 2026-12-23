@@ -114,12 +114,12 @@ watch(
 <template>
   <div class="chat" data-testid="device-chat">
     <div class="chead">
-      <button class="ghost who" title="看這個人" data-testid="chat-who" @click="device.openContact(props.with)"><Avatar :id="props.with" :name="name" :size="26" /><span>{{ name }}</span></button>
+      <button class="ghost who" title="看這個人" :aria-label="`看${name}的資料`" data-testid="chat-who" @click="device.openContact(props.with)"><Avatar :id="props.with" :name="name" :size="26" /></button>
       <button v-if="inScene" class="small" :disabled="game.busy" data-testid="chat-end" @click="game.act('end_scene')">結束</button>
     </div>
     <div ref="scroller" class="bubbles">
       <p v-if="!past.length && !live" class="muted small center">還沒有訊息</p>
-      <template v-for="r in past" :key="r.turn">
+      <template v-for="(r, n) in past" :key="r.turn ?? `n${n}`">
         <p class="small muted center">{{ r.at }}</p>
         <p v-if="r.me" class="bubble me" data-testid="bubble-me">{{ r.me }}</p>
         <template v-for="(l, i) in r.lines" :key="i">

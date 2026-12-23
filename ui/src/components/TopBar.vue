@@ -52,8 +52,14 @@ function openMap() {
   .brand { font-size: var(--fs-md); padding: 5px 4px; letter-spacing: 0; }
   .topbar button { padding: 5px 8px; }
   .right button span { display: none; }
+  .topbar .right button { padding: 5px 6px; }
   .main { gap: 2px; }
   .main button { gap: 3px; padding: 5px 6px; font-size: var(--fs-sm); }
   .main button :deep(.game-icon) { display: none; }
+}
+@media (max-width: 400px) {
+  .topbar { gap: 2px; padding: 6px 4px; }
+  .main button { padding: 5px 3px; }
+  .topbar .right button { padding: 5px 3px; }
 }
 </style>

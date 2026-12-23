@@ -111,6 +111,29 @@ test('點橫幅直接到對話', async ({ page }) => {
   await expect(devicePage(page).getByTestId('device-title')).toHaveText('周以寧')
 })
 
+test('停在對話頁收起：再打開回到訊息列表，不自動看訊息', async ({ page }) => {
+  await useScript(page, { intent: [NONE], narration: ['（正文）'], extraction: [MSG, '{}'] }, undefined, { fixtures: false })
+  await startGame(page)
+  await openChat(page)
+  await expect(devicePage(page).getByTestId('device-chat')).toBeVisible()
+  await closePanel(page)
+  await sendTurn(page, '在家看電視')
+  const entries = await page.locator('article.entry').count()
+
+  await page.getByTestId('device-tool').first().click()
+  await expect(zhou(page).getByTestId('device-row-badge')).toHaveText('1')
+  await expect(page.getByTestId('device-chat')).toHaveCount(0)
+  await idle(page)
+  await expect(page.locator('article.entry')).toHaveCount(entries)
+  await expect(page.getByTestId('device-tool-badge')).toHaveText('1')
+
+  // 其他頁照舊停在原處
+  await openApp(page, 'tab:money')
+  await closePanel(page)
+  await page.getByTestId('device-tool').first().click()
+  await expect(devicePage(page).getByTestId('device-title')).toHaveText('銀行')
+})
+
 test('付帳單：排進下一輪、手機底部顯示、送出後銀行更新；側欄點經濟打開銀行', async ({ page }) => {
   const proj = test.info().project.name
   await useScript(page, { intent: [LATE, '{"commands":[{"type":"borrow","params":{"from":"roommate_zhou","amount":1500,"note":"先應急"}}]}'], narration: ['（正文）'], extraction: ['{}'] }, undefined, { fixtures: false })
