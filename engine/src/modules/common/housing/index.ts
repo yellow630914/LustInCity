@@ -8,7 +8,7 @@
 // - 限制靠提示詞，程式只做結構檢查；搬入、退租是主角的重大決定（簽約與解約由 contract 把關），這裡不替玩家決定。
 // - 貢獻：staminaRecovery（body 收集；住處的睡眠品質）、placeNote、placeFeatures（core.space 收集）。
 // 不 import 其他模組：只用查詢（core.space.find / within、core.people.label、contract.*、inventory.*、economy.format）與事件
-// （contract_signed、contract_ended）、後續指令（offer_contract、add_container、remove_container、grant_item、revoke_item）。
+// （contract_signed、contract_ended、bill_overdue）、後續指令（offer_contract、add_container、remove_container、grant_item、revoke_item）。
 
 import type { ActionDef, GameModule, ModuleContext, PanelRow, PanelSection, ValidationResult } from '../../../kernel'
 import { looksLikeId } from '../../../kernel'
@@ -126,11 +126,23 @@ const commands: GameModule<HousingState>['commands'] = [
   },
 ]
 
-// ---- 訂閱（搬入、搬出） ----
+// ---- 訂閱（搬入、搬出、房租逾期） ----
 
 const containersOf = (ctx: ModuleContext) => (ctx.has('inventory') ? (ctx.query<{ id: string; location?: string }[]>('inventory.containers') ?? []) : [])
 
 const subscribe: GameModule<HousingState>['subscribe'] = [
+  {
+    // 租約的房租逾期：找上門的是房東（經濟只說催款的人）
+    id: 'housing.bill_overdue',
+    events: ['bill_overdue'],
+    run(ctx, e, out) {
+      const ref = str(e.payload.ref)
+      const bill = e.payload.bill
+      if (!ref || !isObj(bill) || !ctx.has('contract')) return
+      if (ctx.query<{ kind: string } | null>('contract.get', ref)?.kind !== 'lease') return
+      out.hooks.push(`${str(bill.name)}逾期了：房東可能會找上門`)
+    },
+  },
   {
     id: 'housing.contract_signed',
     events: ['contract_signed'],

@@ -125,8 +125,10 @@ export interface Standing {
 export function standingOf(ctx: ModuleContext, a: Account): Standing {
   const warns = activeWarns(ctx, a).length
   if (isStopped(ctx, a)) {
-    const { until } = a.stopped!
-    return until === null ? { state: '已封', warns, text: '永久停用' } : { state: '停用中', warns, until, text: `停用中，到 ${when(ctx, until)}` }
+    const { until, why } = a.stopped!
+    // 停用的原因寫得出東西時帶上（合約結束帳號歸誰、哪一條線）
+    const because = why && why !== '停用' && why !== '被停用' ? `（${why}）` : ''
+    return until === null ? { state: '已封', warns, text: `永久停用${because}` } : { state: '停用中', warns, until, text: `停用中，到 ${when(ctx, until)}${because}` }
   }
   if (isLimited(ctx, a)) return { state: '限流中', warns, until: a.limitedUntil!, text: `限流中，到 ${when(ctx, a.limitedUntil!)}` }
   return { state: '正常', warns, text: warns ? `正常（警告 ${warns} 次）` : '正常' }

@@ -228,7 +228,6 @@ function mePage(ctx: ModuleContext, p: Platform, id?: string): Page {
       ...switcher(ctx, p, a, 'me'),
       profile,
       ...(p.warn || p.ban ? [{ kind: 'gauge' as const, steps: 5, ...(a.level ? { at: a.level } : {}), lines: lines(p), text: s.text }] : s.state !== '正常' ? [{ kind: 'text' as const, tone: 'warn' as const, text: s.text }] : []),
-      ...(a.stopped && isStopped(ctx, a) ? [{ kind: 'text' as const, tone: 'warn' as const, text: a.stopped.why }] : []),
       ...(a.now ? [{ kind: 'text' as const, text: a.now }] : []),
       ...(a.regulars.length ? [{ kind: 'rows' as const, title: '常來的人', rows: a.regulars.map((r): AppRow => ({ id: r.name, title: r.name, text: `來過 ${r.times} 次`, side: ago(ctx, r.last), ...(r.npc ? { face: r.npc } : {}) })) }] : []),
       ...(p.post ? [grid] : []),

@@ -1,4 +1,4 @@
-// M10-polish（dev/work/M10-polish.md；總覽 M10-overview §9.2）：每件小修一個 it。第 3、4、7、10 件（economy）另外做。
+// M10-polish（dev/work/M10-polish.md；總覽 M10-overview §9.2）：每件小修一個 it。第 10 件要 kernel 先給介面，還沒做。
 // 測試自己帶資料，不依賴魔都迷途世界包的數字。
 
 import { describe, expect, it } from 'vitest'
@@ -7,6 +7,7 @@ import { bodyModule } from '../src/modules/common/body'
 import { contractModule } from '../src/modules/common/contract'
 import { coursesModule } from '../src/modules/common/courses'
 import { economyModule } from '../src/modules/common/economy'
+import { housingModule } from '../src/modules/common/housing'
 import { inventoryModule } from '../src/modules/common/inventory'
 import { phoneModule } from '../src/modules/common/phone'
 import { treatmentModule } from '../src/modules/common/treatment'
@@ -107,6 +108,51 @@ describe('M10-polish', () => {
     eachBranchReplays(s)
   })
 
+  // 第 3 件在 6e3154c 已經修掉；這裡釘住：跟著萃取記錄扣不到的錢記成帳單，撤銷那一行時帳單一起拿掉
+  it('3. 撤銷記錄時，跟著它的逾期帳單一起拿掉', async () => {
+    const { s, play } = stage([economyModule as GameModule, coursesModule as GameModule], {
+      money: 100,
+      world(x) {
+        x.start.locationId = SCHOOL
+        x.modules.courses = {
+          terms: { weeks: 8, break: 1 },
+          schools: { test: { name: '測試大學', place: SCHOOL } },
+          catalog: [{ id: 'photo', name: '攝影史', place: SCHOOL, time: '週二 19:00-21:00', elective: true }],
+          places: [SCHOOL],
+          interruptions: [],
+        }
+        x.start.modules.courses = { school: { id: 'test', note: '大三' }, take: ['photo'] }
+      },
+    })
+    const r = await play({ extraction: [c('record_course', { name: '攝影史', now: '補交了材料費', paid: 500 })] })
+    expect(q(s, 'economy.bills')).toMatchObject([{ name: '攝影史', amount: 500 }])
+    expect(undoChange(s, r.changes.find((x) => x.text.includes('攝影史') && !x.text.includes('逾期'))!.eventId).ok).toBe(true)
+    expect(q(s, 'economy.bills')).toEqual([])
+    eachBranchReplays(s)
+  })
+
+  it('4. 一般帳單逾期只說催款的人；租約的房租逾期才提房東', async () => {
+    const { s } = stage([economyModule as GameModule, contractModule as GameModule, housingModule as GameModule], {
+      money: 100,
+      world(x) {
+        x.modules.contract = { templates: [{ id: 't_old', kind: 'lease', title: '合租房租約', clauses: [{ number: '1', type: 'rent', text: '月租 {amount} 元', params: { amount: 2500, prepay: 0 } }] }] }
+        x.modules.housing = { places: {} }
+        x.start.modules.contract = { contracts: [{ id: 'lease_home', template: 't_old', party: '老房東', subject: 'old_compound' }] }
+        x.start.modules.housing = { homes: ['old_compound'] }
+        x.start.modules.economy.expenses = [
+          { id: 'rent', name: '房租', amount: 2500, account: 'bank', every: 'month', dueDay: 3, ref: 'lease_home' },
+          { id: 'gym', name: '健身房月費', amount: 300, account: 'bank', every: 'month', dueDay: 3 },
+        ]
+      },
+    })
+    const r = await runTurn(s, '過日子', { commands: [c('wait', { minutes: 4 * 24 * 60 })] })
+    expect(events(s, 'bill_overdue')).toHaveLength(2)
+    const hooks = (r.brief.hooks ?? []).join('\n')
+    for (const text of ['房租逾期了：催款的人可能會找上門', '健身房月費逾期了：催款的人可能會找上門', '房租逾期了：房東可能會找上門']) expect(hooks).toContain(text)
+    expect(hooks).not.toContain('健身房月費逾期了：房東')
+    expect(hooks).not.toContain('房東或催款')
+  })
+
   it('5. 撤銷睡眠一起放回精疲力盡；精力上限削到 0 也算耗盡', async () => {
     const a = stage([bodyModule as GameModule], { world: (x) => void (x.start.modules.body = { stamina: 5, stress: 0 }) })
     await a.play({ intent: [c('modify_stamina', { delta: -10 })] })
@@ -149,6 +195,21 @@ describe('M10-polish', () => {
     const ok = await play({ extraction: [c('give_item', { item: '止痛藥', to: twins[1]!.id })] })
     expect(ok.rejected).toEqual([])
     expect(has()).toBe(0)
+  })
+
+  it('7. 收支的句子帶帳戶名稱；拆好幾個帳戶付的寫分幾個', async () => {
+    const { s, play } = stage([economyModule as GameModule], {
+      world: (x) => void x.start.modules.economy.accounts.push({ id: 'cash', name: '現金', kind: 'cash', balance: 100 }, { id: 'wallet', name: '零錢包', kind: 'wallet', balance: 50 }),
+    })
+    const texts = async (p: { intent?: unknown[]; extraction?: unknown[] }) => {
+      const r = await play(p)
+      return [...r.changes.map((x) => x.text), ...r.brief.facts].join('\n')
+    }
+    expect(await texts({ intent: [c('spend', { amount: 30, what: '午餐' })] })).toContain('花了 ¥30（午餐），從現金付')
+    expect(await texts({ intent: [c('spend', { amount: 100, what: '雜貨' })] })).toContain('花了 ¥100（雜貨），分兩個帳戶付')
+    expect(await texts({ intent: [c('spend', { amount: 60, what: '車資', account: 'bank' })] })).toContain('花了 ¥60（車資），從銀行卡付')
+    expect(await texts({ extraction: [c('earn', { amount: 500, what: '打工' })] })).toMatch(/收入 ¥500（打工），入(銀行卡|現金)/)
+    eachBranchReplays(s)
   })
 
   it('8. 萃取說明寫明店家問號碼不算交換聯絡方式', async () => {

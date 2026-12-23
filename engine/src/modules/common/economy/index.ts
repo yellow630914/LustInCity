@@ -48,8 +48,15 @@ const byDue = (a: Bill, b: Bill) => a.due - b.due || a.id.localeCompare(b.id)
 
 // ---- 給人看的句子（事件摘要與判定事實共用同一句，撤銷時才會連帶從回合紀要移除） ----
 
-const spentText = (data: EconomyData, tx: Transaction) => `花了 ${formatMoney(data, -tx.amount)}${tx.what ? `（${tx.what}）` : ''}`
-const earnedText = (data: EconomyData, tx: Transaction) => `收入 ${formatMoney(data, tx.amount)}${tx.what ? `（${tx.what}）` : ''}`
+const COUNT_WORDS = ['兩', '三', '四', '五', '六', '七', '八', '九', '十']
+/** 一個帳戶的帶帳戶名稱；拆好幾個帳戶的寫分幾個 */
+const viaText = (ctx: ModuleContext, tx: Transaction, one: [string, string], many: string) => {
+  const n = tx.parts.length
+  if (n === 1) return `，${one[0]}${accountName(ctx, tx.parts[0]!.account)}${one[1]}`
+  return n > 1 ? `，分${COUNT_WORDS[n - 2] ?? n}個帳戶${many}` : ''
+}
+const spentText = (ctx: ModuleContext, tx: Transaction) => `花了 ${money(ctx, -tx.amount)}${tx.what ? `（${tx.what}）` : ''}${viaText(ctx, tx, ['從', '付'], '付')}`
+const earnedText = (ctx: ModuleContext, tx: Transaction) => `收入 ${money(ctx, tx.amount)}${tx.what ? `（${tx.what}）` : ''}${viaText(ctx, tx, ['入', ''], '入')}`
 const expenseWhen = (e: Pick<Expense, 'every' | 'dueDay'>) => (e.every === 'month' && e.dueDay !== undefined ? `（${e.dueDay === -1 ? '月底' : `${e.dueDay} 日`}）` : '')
 const dueWord = (ctx: ModuleContext, t: number) => formatDay(ctx.world.calendar, t)
 
@@ -248,9 +255,9 @@ function chargeExpense(ctx: ModuleContext, e: Expense, T: number, out: Resolutio
     return
   }
   const bill: Bill = { id: `bill${ctx.state.nextSeq}`, expense: e.id, name: e.name, amount: e.amount, due: T }
-  ctx.emit('bill_overdue', { bill, account: e.account })
+  ctx.emit('bill_overdue', { bill, account: e.account, ...(e.ref ? { ref: e.ref } : {}) })
   out.facts.push(`${e.name}逾期：${acc?.name ?? '帳戶'}的錢不夠`)
-  out.hooks.push(`${e.name}逾期了：房東或催款的人可能會找上門`)
+  out.hooks.push(`${e.name}逾期了：催款的人可能會找上門`)
   overdueStress(ctx, e.name)
 }
 
@@ -527,7 +534,7 @@ export const economyModule: GameModule<EconomyState> = {
     /** { tx, once?, charge? }：花錢（AI 提出的可以撤銷；once、charge：系統的扣款） */
     money_spent: {
       reduce: (state, e) => book(slice(state), txOf(e)),
-      summary: (e, ctx) => spentText(dataOf(ctx.world), txOf(e)),
+      summary: (e, ctx) => spentText(ctx, txOf(e)),
       icon: 'wallet',
       undo(ctx, e) {
         ctx.emit('transaction_reverted', { tx: txOf(e) })
@@ -539,7 +546,7 @@ export const economyModule: GameModule<EconomyState> = {
     /** { tx }：收入 */
     money_earned: {
       reduce: (state, e) => book(slice(state), txOf(e)),
-      summary: (e, ctx) => earnedText(dataOf(ctx.world), txOf(e)),
+      summary: (e, ctx) => earnedText(ctx, txOf(e)),
       icon: 'wallet',
       undo: (ctx, e) => void ctx.emit('transaction_reverted', { tx: txOf(e) }),
       canUndo: (ctx, e) => revertable(ctx, txOf(e)),
@@ -731,7 +738,7 @@ export const economyModule: GameModule<EconomyState> = {
       summary: (e, ctx) => `${String(e.payload.name)} ${money(ctx, Number(e.payload.amount))} 已扣款`,
       icon: 'wallet',
     },
-    /** { bill, account?, once? }：帳戶的錢不夠，記成逾期帳單（引擎判定）；系統的扣款（charge）付不出時沒有帳戶 */
+    /** { bill, account?, ref?, once? }：帳戶的錢不夠，記成逾期帳單（引擎判定）；系統的扣款（charge）付不出時沒有帳戶。ref：固定支出指向的東西（例：租約） */
     bill_overdue: {
       reduce(state, e) {
         const st = slice(state)
@@ -803,7 +810,7 @@ export const economyModule: GameModule<EconomyState> = {
         const party = partyOf(ctx, p.to)
         const tx = newTx(ctx, { amount: -amount, category: str(p.category, CATEGORY_MAX) || '其他', what: str(p.what, WHAT_MAX), ...(party ? { party } : {}), parts: acc.value.parts })
         ctx.emit('money_spent', { tx })
-        out.facts.push(spentText(dataOf(ctx.world), tx))
+        out.facts.push(spentText(ctx, tx))
       },
     },
     {
@@ -869,7 +876,7 @@ export const economyModule: GameModule<EconomyState> = {
           return
         }
         ctx.emit('money_spent', { tx, ...mark })
-        out.facts.push(spentText(data, tx))
+        out.facts.push(spentText(ctx, tx))
       },
     },
     {
@@ -953,7 +960,7 @@ export const economyModule: GameModule<EconomyState> = {
         const party = partyOf(ctx, p.from)
         const tx = newTx(ctx, { amount, category: str(p.category, CATEGORY_MAX) || '收入', what: str(p.what, WHAT_MAX), ...(party ? { party } : {}), parts: [{ account: acc.value.id, amount }] })
         ctx.emit('money_earned', { tx })
-        out.facts.push(earnedText(dataOf(ctx.world), tx))
+        out.facts.push(earnedText(ctx, tx))
       },
     },
     {
