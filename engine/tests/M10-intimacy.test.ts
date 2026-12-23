@@ -479,14 +479,15 @@ describe('一段一段來：每輪的算式（INV-113 的前半：換算全在�
     expect(none.prompt('extraction')).not.toContain('性愛')
   })
 
-  it('這兩個指令只在這種場景裡用得到；萃取不能寫等級，玩家的話不能寫「對方停下」', () => {
+  it('這兩個指令只在這種場景裡用得到；萃取不能寫等級；「對方停下」萃取與玩家的話都能記', () => {
     const { s } = stage()
     expect(judge(s, 'intent', c('intimate_step', { ...NEUTRAL })).rejected).toHaveLength(1)
     expect(judge(s, 'extraction', c('intimate_stopped')).rejected).toHaveLength(1)
+    expect(judge(s, 'intent', c('intimate_stopped')).rejected).toHaveLength(1)
     judge(s, 'ui', c('start_intimate', { with: HE, style: 'steps' }))
     expect(judge(s, 'extraction', c('intimate_step', { ...NEUTRAL, intensity: 3 })).rejected).toHaveLength(1)
-    expect(judge(s, 'intent', c('intimate_stopped')).rejected).toHaveLength(1)
-    expect(now(s).stopped).toBeUndefined()
+    expect(judge(s, 'intent', c('intimate_stopped')).rejected).toHaveLength(0)
+    expect(now(s).stopped).toBe(true)
   })
 })
 
@@ -561,15 +562,31 @@ describe('停下：和數值無關（INV-109、INV-113）', () => {
     expect([mode(s), amounts(s), bodyMoves(s, 'stress_changed')]).toEqual([undefined, [800], [5]])
   })
 
-  it('記錯了可以撤銷「停下來」，撤銷後照常繼續', async () => {
-    const { s, start, step } = stage()
-    await start()
+  it('INV-113：「停下來了」那一行不能撤銷，下一輪一定離開', async () => {
+    const { s, start, steps, step, say } = stage()
+    await start('steps', 2000)
+    await steps(3, { fit: 1 })
     await step({}, [c('intimate_stopped')])
     const line = turnChanges(s).find((x) => x.text.includes('停下來'))!
-    expect(line.undoable).toBe(true)
-    expect(undoChange(s, line.eventId).ok).toBe(true)
-    await step()
-    expect(mode(s)).toBe('intimate')
+    expect(line.undoable).toBe(false)
+    expect(undoChange(s, line.eventId).ok).toBe(false)
+    await say('我靠近一點。', [c('intimate_step', { ...NEUTRAL })])
+    expect([mode(s), amounts(s)]).toEqual([undefined, []])
+  })
+
+  it('INV-113：萃取漏記、下一輪玩家的話補上：和結束同一輪時算對方停下，順序先後都一樣', async () => {
+    for (const cmds of [[c('intimate_stopped'), c('end_scene')], [c('end_scene'), c('intimate_stopped')], [c('intimate_stopped'), c('intimate_step', { ...NEUTRAL })], [c('intimate_stopped')]]) {
+      const at = cmds.map((x) => x.type).join()
+      const { s, start, steps, say, prompt } = stage()
+      await start('steps', 2000)
+      await steps(4, { fit: 1, mine: 1 })
+      expect(prompt('intent'), at).toContain('intimate_stopped：上一段正文裡對方已經停下、離開或不願意繼續時，先送這個，再處理玩家的行動。')
+      await say('好，先這樣。', cmds)
+      expect([mode(s), amounts(s), bodyMoves(s, 'stress_changed')], at).toEqual([undefined, [], []])
+      expect(facts(s), at).not.toMatch(/記帳|小費|現在沒有/)
+      expect(prompt('narration'), at).toContain('這一段在這裡結束。')
+      eachBranchReplays(s)
+    }
   })
 
   it('玩家任何一輪都能停：第一輪就停也可以，不扣任何東西', async () => {
@@ -1278,6 +1295,75 @@ describe('重播、重生成、重新判定、再記一次、存讀檔', () => {
     const s = createSession({ world: old.s.world, prompts: old.s.prompts, ai: old.s.ai, modules: [...old.s.kernel.modules.filter((m) => m.tier !== 'core'), intimacyModule as GameModule], state: data.state, timeline: data.timeline })
     judge(s, 'ui', c('start_intimate', { with: HE, style: 'steps' }))
     expect([mode(s), now(s).with]).toEqual(['intimate', [HE]])
+  })
+})
+
+// ---- 人走開了 ----
+
+describe('主角走開或睡了：離開場景，照玩家結束算', () => {
+  const ended = async (go: (x: ReturnType<typeof stage>) => Promise<unknown>) => {
+    const x = stage()
+    await x.start('steps', 2000)
+    await x.steps(4, { fit: 1 })
+    await go(x)
+    return x
+  }
+
+  it('用說的走到別處、用按鈕走（安靜的一輪）：不跟著走、不算那一輪，價錢與小費照記，正文與萃取照常寫', async () => {
+    const ways: [string, (x: ReturnType<typeof stage>) => Promise<unknown>][] = [
+      ['說的', (x) => x.say('我下樓。', [c('move', { to: 'fsic_1f' }), c('intimate_step', { ...NEUTRAL, intensity: 3 })])],
+      ['按鈕', (x) => runTurn(x.s, '', { commands: [any(c('move', { to: 'fsic_1f' }))], intent: false, quiet: true })],
+    ]
+    for (const [name, go] of ways) {
+      const x = await ended(go)
+      expect([x.s.state.locationId, mode(x.s), slice(x.s).now ?? null], name).toEqual(['fsic_1f', undefined, null])
+      expect([amounts(x.s), bodyMoves(x.s, 'stamina_changed')], name).toEqual([[2400], []])
+      expect(x.prompt('narration'), name).toContain('主角走開了，和賀安的這一段到這裡結束')
+      expect(x.prompt('narration'), name).toContain('這一段在這裡結束。')
+      expect(x.prompt('extraction'), name).toContain('剛結束的一段')
+      eachBranchReplays(x.s)
+    }
+  })
+
+  it('睡覺的指令、正文寫到睡著：離開', async () => {
+    const a = await ended((x) => x.say('我睡了。', [c('sleep', { hours: 6 })]))
+    expect([mode(a.s), amounts(a.s)]).toEqual([undefined, [2400]])
+    expect(a.prompt('narration')).toContain('主角睡下了，和賀安的這一段到這裡結束')
+    const b = await ended((x) => x.step({ fit: 1 }, [c('record_sleep', { hours: 6 })]))
+    expect(mode(b.s)).toBe('intimate')
+    await b.say('早。', [c('intimate_step', { ...NEUTRAL })])
+    expect(mode(b.s)).toBeUndefined()
+    expect(amounts(b.s)).toHaveLength(1)
+    eachBranchReplays(a.s)
+    eachBranchReplays(b.s)
+  })
+
+  it('還沒算過任何一輪就走開：引擎不記', async () => {
+    const { s, start, say } = stage()
+    await start('steps', 2000)
+    await say('我下樓。', [c('move', { to: 'fsic_1f' })])
+    expect([mode(s), amounts(s)]).toEqual([undefined, []])
+  })
+})
+
+describe('開始前的其他限制', () => {
+  it('狀態標籤擋著（拘留中）：不問、不開始；世界的拘留清單有這個指令', async () => {
+    const { s, start, onChoice } = stage()
+    judge(s, 'system', c('add_status_tag', { name: '拘留中', hours: 240, blocks: ['start_intimate'] }))
+    await start('steps', 2000)
+    expect([mode(s), onChoice.mock.calls.length]).toEqual([undefined, 0])
+    expect(facts(s)).toContain('拘留中，現在做不了')
+    expect(any(testSession({}).session.world.modules!.organization).raid.held.blocks).toContain('start_intimate')
+  })
+
+  it('價錢大到帳務收不了：當沒寫，不寫「已經記帳」', async () => {
+    const { s, start, steps, end } = stage()
+    await start('steps', 9007199254740000)
+    await steps(2, { fit: 1 })
+    expect(now(s).price).toBeUndefined()
+    await end()
+    expect(amounts(s)).toEqual([])
+    expect(facts(s)).not.toContain('記帳')
   })
 })
 

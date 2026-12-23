@@ -11,6 +11,7 @@ export const ROUND_MINUTES = 10
 export const PLANNED_ROUNDS = 4
 
 export type Style = 'steps' | 'once' | 'fade'
+export type Left = 'moved' | 'slept'
 export interface Levels {
   initiative: number
   intensity: number
@@ -35,7 +36,11 @@ export interface Now extends Meters {
   with: string[]
   price?: number
   rounds: number
+  /** 開始的地點：主角不在這裡了就離開場景 */
+  place: string
   stopped?: true
+  /** 主角自己走開或睡了：下一次結算這一輪之前離開，照玩家結束算 */
+  left?: Left
   /** 這一輪意圖解析看出的等級；只在同一輪有效 */
   step?: Levels & { turn: number }
 }
@@ -89,10 +94,13 @@ export const levelsOf = (p: Record<string, unknown>): Levels => ({
   mine: level(p.mine, -1, 1, NEUTRAL.mine),
 })
 
-/** 價錢：1 以上的安全整數（逗號、貨幣符號略過）；看不懂時當沒寫 */
+/** 價錢的上限：再大帳務可能拒收（超出能記錄的範圍），當沒寫 */
+const PRICE_MAX = 1_000_000_000
+
+/** 價錢：1 到上限的整數（逗號、貨幣符號略過）；看不懂時當沒寫 */
 export function priceOf(v: unknown): number | undefined {
   const n = numberOf(typeof v === 'string' ? v.replace(/[,，\s¥￥$元]/g, '') : v)
-  return n !== undefined && n >= 1 && Number.isSafeInteger(n) ? n : undefined
+  return n !== undefined && n >= 1 && n <= PRICE_MAX && Number.isInteger(n) ? n : undefined
 }
 
 // ---- 算式 ----

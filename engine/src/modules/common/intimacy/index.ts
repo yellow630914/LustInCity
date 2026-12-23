@@ -2,7 +2,8 @@
 //
 // - 只有玩家的話與按鈕能開始，而且每次都問怎麼寫（choose）。參與者用結構檢查：建檔、沒被移除、成年、在主角身邊。
 // - 一段一段來：場景模式 intimate，每一輪由引擎換算主導、興奮、滿意。玩家結束時記帳（價錢與小費一筆、壓力）。
-//   對方停下（intimate_stopped）時下一輪一定離開，不結算。
+//   對方停下（intimate_stopped；萃取記，漏記時意圖解析補）時下一輪一定離開，不結算，記下的停下撤不掉。
+//   主角自己走開（換了地點）或睡了：離開場景，照玩家結束算。
 // - 一次寫完、只帶過：不進模式，用同一組公式連算四輪；正文寫成了（intimate_done）才記。
 // - 三條數值只說明氣氛：任何檢查（能不能開始、能不能繼續）都不讀它們。
 // - 這一輪引擎記過的錢、精力、壓力用貢獻點 settledThisTurn 告訴 economy 與 body，萃取不再記第二次（INV-115）。
@@ -31,6 +32,7 @@ import {
   type Due,
   type IntimacyState,
   type Last,
+  type Left,
   type Levels,
   type Meters,
   type Now,
@@ -89,10 +91,22 @@ function participants(ctx: ModuleContext, raw: unknown): Who {
 function startCheck(ctx: ModuleContext, cmd: Command): Who {
   const who = participants(ctx, cmd.params.with)
   if (!who.ok) return who
+  // 狀態標籤擋住的（例：拘留中）：body 的驗證規則會拒絕，這裡先擋，免得問了怎麼寫才說不行
+  const held = ctx.query<{ name: string; blocks?: string[] }[]>('body.statuses')?.find((t) => t.blocks?.includes('start_intimate'))
+  if (held) return { ok: false, reason: `${held.name}，現在做不了` }
   const scene = ctx.state.scene
   if (scene && scene.mode !== INTIMATE) return { ok: false, reason: `先結束${ctx.scene.def(scene.mode)?.label ?? '目前的場景'}` }
   const why = ctx.scene.blocked(INTIMATE, cmd.source)
   return why ? { ok: false, reason: why } : who
+}
+
+/**
+ * 這一輪玩家的話是不是也送了「對方停下」：排在 end_scene 後面時，結束的當下還沒記到。
+ * 從這一輪的 intent_parsed 讀（指令都記在那裡）
+ */
+function stopAsked(ctx: ModuleContext): boolean {
+  const commands = [...ctx.state.events].reverse().find((e) => e.turn === ctx.state.turn && e.type === 'intent_parsed')?.payload.commands
+  return Array.isArray(commands) && commands.some((c) => (c as { type?: unknown } | null)?.type === 'intimate_stopped')
 }
 
 // ---- 錢 ----
@@ -203,7 +217,7 @@ export const intimacyModule: GameModule<IntimacyState> = {
       st.now = structuredClone(e.payload.now as Now)
       st.booked = structuredClone(e.payload.booked as IntimacyState['booked'])
     },
-    /** { name }：正文寫了對方停下（萃取記的，記錯可以撤銷） */
+    /** { name }：對方停下了。沒有反向事件：撤得掉就能繞過停下（記錯時用「回到這一輪之前」） */
     intimate_stop_noted: {
       reduce(state, e) {
         const now = slice(state).now
@@ -211,10 +225,12 @@ export const intimacyModule: GameModule<IntimacyState> = {
       },
       summary: (e) => `${String(e.payload.name)}停下來了`,
       icon: 'hand',
-      undo: (ctx) => void ctx.emit('intimate_resumed'),
-      canUndo: (ctx) => !!stateOf(ctx).now?.stopped,
     },
-    intimate_resumed: (state) => void delete slice(state).now?.stopped,
+    /** { left }：主角自己走開或睡了 */
+    intimate_left: (state, e) => {
+      const now = slice(state).now
+      if (now) now.left = e.payload.left as Left
+    },
     /** { last }：離開了場景 */
     intimate_ended: (state, e) => {
       const st = slice(state)
@@ -294,7 +310,7 @@ export const intimacyModule: GameModule<IntimacyState> = {
         const style = cmd.params.style
         if (style !== 'once' && style !== 'fade') {
           ctx.scene.enter(INTIMATE, { participants: who.ids })
-          ctx.emit('intimate_started', { now: { ...base, ...startMeters(price), rounds: 0 } })
+          ctx.emit('intimate_started', { now: { ...base, ...startMeters(price), rounds: 0, place: ctx.state.locationId } })
           return
         }
         const levels = levelsOf(cmd.params)
@@ -322,13 +338,19 @@ export const intimacyModule: GameModule<IntimacyState> = {
       tier: 2,
       label: '對方停下來',
       description: '正文寫了對方停下來、離開或不願意繼續',
-      sources: ['extraction'],
-      scenes: [INTIMATE],
+      sources: ['intent', 'extraction'],
       unlisted: true,
       params: {},
-      validate: (ctx) => (stateOf(ctx).now && !stateOf(ctx).now!.stopped ? { ok: true } : reject('已經記下了')),
+      // 不用 scenes 限制：玩家的話可能把它排在 end_scene 後面，那時場景已經照停下結束了
+      validate(ctx, cmd) {
+        const { now, last } = stateOf(ctx)
+        if (now) return now.stopped && cmd.source === 'extraction' ? reject('已經記下了') : { ok: true }
+        return cmd.source === 'intent' && last?.turn === ctx.state.turn && last.how === 'stopped' ? { ok: true } : reject('現在沒有進行中的親密場景')
+      },
       resolve(ctx, _cmd, out) {
-        const e = ctx.emit('intimate_stop_noted', { name: namesOf(ctx, stateOf(ctx).now!.with) })
+        const now = stateOf(ctx).now
+        if (!now || now.stopped) return
+        const e = ctx.emit('intimate_stop_noted', { name: namesOf(ctx, now.with) })
         if (e.summary) out.facts.push(e.summary)
       },
     },
@@ -367,6 +389,14 @@ export const intimacyModule: GameModule<IntimacyState> = {
           ctx.scene.exit('對方停下來了')
           return
         }
+        // 主角自己走開或睡了：不跟著走、不算這一輪，照玩家結束
+        const left = now.left ?? (ctx.state.locationId === now.place ? undefined : 'moved')
+        if (left) {
+          if (!now.left) ctx.emit('intimate_left', { left })
+          out.hooks.push(T.leftHook(namesOf(ctx, now.with), left === 'slept'))
+          ctx.scene.exit(left === 'slept' ? '主角睡下了' : '主角走開了')
+          return
+        }
         const { step, ...rest } = now
         const levels = step?.turn === ctx.state.turn ? step : NEUTRAL
         const { next, mine, theirs } = advance(now, levels, bonusOf(ctx))
@@ -397,7 +427,7 @@ export const intimacyModule: GameModule<IntimacyState> = {
           render(ctx) {
             const cur = ongoing(ctx)
             // 附對方的檔案（態度與筆記），判斷合不合意要看
-            return cur ? [T.ongoingIntent(cur.names), ...cur.now.with.map((id) => ctx.query<string>('core.people.profile', id) ?? '')].join('\n') : null
+            return cur ? [T.ongoingIntent(cur.names), T.STOP_MISSED, ...cur.now.with.map((id) => ctx.query<string>('core.people.profile', id) ?? '')].join('\n') : null
           },
         },
         {
@@ -469,15 +499,23 @@ export const intimacyModule: GameModule<IntimacyState> = {
 
   subscribe: [
     {
+      // 睡覺、正文裡睡著、等待跨過整夜都算（body 沒有載入時不會有這個事件）
+      id: 'intimacy.slept',
+      events: ['slept'],
+      run(ctx) {
+        if (stateOf(ctx).now && ctx.state.scene?.mode === INTIMATE) ctx.emit('intimate_left', { left: 'slept' })
+      },
+    },
+    {
       id: 'intimacy.ended',
       events: ['scene_ended'],
       run(ctx, e, out) {
         const scene = e.payload.scene as ActiveScene
         const now = stateOf(ctx).now
         if (scene.mode !== INTIMATE || !now) return
-        const byPlayer = e.source === 'ui' || e.source === 'intent'
-        // 對方停下在先：玩家接著說要結束也算對方停下的
-        const how: Last['how'] = now.stopped ? 'stopped' : !byPlayer ? 'interrupted' : now.rounds > 0 ? 'end' : 'early'
+        const byPlayer = e.source === 'ui' || e.source === 'intent' || !!now.left
+        // 對方停下在先：玩家接著說要結束、走開，也算對方停下的
+        const how: Last['how'] = now.stopped || stopAsked(ctx) ? 'stopped' : !byPlayer ? 'interrupted' : now.rounds > 0 ? 'end' : 'early'
         let result = ''
         if (how === 'end') result = settle(ctx, { ...now, since: scene.since }, out)
         else if (how === 'stopped' && byPlayer) {

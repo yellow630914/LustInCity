@@ -34,6 +34,12 @@ export const ongoingNarration = (name: string, lead: string, heat: string, joy: 
 export const ongoingIntent = (name: string) =>
   `現在是親密場景（和${name}）。玩家要停下、離開、睡覺、做別的事，想跳過剩下的，或上一段正文裡${name}已經停下、離開 → end_scene。其他情形每一輪送一次 intimate_step，寫【這一輪的等級】。只是歇一下、喘口氣、說說話，還在這一段：也送 intimate_step，intensity 寫 0。`
 
+/** 意圖解析接在 P3 後面：正文寫了停下、萃取漏記時由玩家這一輪補上（E3，未試寫） */
+export const STOP_MISSED = 'intimate_stopped：上一段正文裡對方已經停下、離開或不願意繼續時，先送這個，再處理玩家的行動。'
+
+/** 主角自己走開或睡下時給正文的一句（未試寫）；同時讓安靜的一輪照常寫正文與萃取 */
+export const leftHook = (name: string, slept: boolean) => `主角${slept ? '睡下了' : '走開了'}，和${name}的這一段到這裡結束`
+
 /** 進行中的萃取（工單 §3）＋ E1 */
 export const ongoingExtraction = (name: string) =>
   [

@@ -3455,7 +3455,7 @@
           "text": "流量扶持被撤，排班被調到冷門時段，群聊裡沒人再提到主角"
         }
       },
-      "raid": {"levels": {"low": {"label": "低", "chance": 0.0015, "weights": [70, 25, 5], "fine": [500, 1500]}, "medium": {"label": "中", "chance": 0.004, "weights": [50, 35, 15], "fine": [1000, 3000]}, "high": {"label": "高", "chance": 0.01, "weights": [30, 40, 30], "fine": [2000, 5000]}}, "text": "有人來查場子", "hooks": {"clear": "他們看了證件、問了幾句就走了，沒有找主角的麻煩。", "fine": "主角登記了名字，罰款 {amount}，當天就能走。", "held": "主角被帶走，要留置 {days} 天。這一輪寫到主角被帶進去、東西交出去為止；之後的日子由玩家推進，不要寫主角已經出來。"}, "stress": [5, 12, 25], "held": {"days": [10, 15], "tag": "拘留中", "description": "被留置中，還不能離開。", "blocks": ["move", "work_shift", "attend_class", "go_live", "send_message", "post_said"], "experience": "被拘留過"}, "calmDays": 30}
+      "raid": {"levels": {"low": {"label": "低", "chance": 0.0015, "weights": [70, 25, 5], "fine": [500, 1500]}, "medium": {"label": "中", "chance": 0.004, "weights": [50, 35, 15], "fine": [1000, 3000]}, "high": {"label": "高", "chance": 0.01, "weights": [30, 40, 30], "fine": [2000, 5000]}}, "text": "有人來查場子", "hooks": {"clear": "他們看了證件、問了幾句就走了，沒有找主角的麻煩。", "fine": "主角登記了名字，罰款 {amount}，當天就能走。", "held": "主角被帶走，要留置 {days} 天。這一輪寫到主角被帶進去、東西交出去為止；之後的日子由玩家推進，不要寫主角已經出來。"}, "stress": [5, 12, 25], "held": {"days": [10, 15], "tag": "拘留中", "description": "被留置中，還不能離開。", "blocks": ["move", "work_shift", "attend_class", "go_live", "send_message", "post_said", "start_intimate"], "experience": "被拘留過"}, "calmDays": 30}
     },
     "housing": {
       "places": {
