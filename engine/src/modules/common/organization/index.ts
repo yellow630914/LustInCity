@@ -7,7 +7,8 @@
 //   職位只在玩家下令（apply_job、change_position、簽約）時改；任何後果都不改職位、不送重大決定（INV-65）。
 // - 上班：貢獻點 jobs、shiftRisks、shiftTerms（occupation 收集；這裡不認得 occupation）；訂閱 shift_worked（看穿）、shift_interrupted（自己的事件）。
 //   組織的要求（頂班、升級）由 org_ask（L2、系統、重大決定）提出：在玩家操作引起的連鎖裡變成確認請求，確認＝答應、拒絕＝有後果、沒回答＝周旋。
-// - 其他貢獻：hoursPass（hours：員工的營業時段例外，INV-68）、contractInsight（contract：你見過這條）、placeNote（core.space：地圖註記）。
+// - 其他貢獻：hoursPass（hours：員工的營業時段例外，INV-68）、contractInsight（contract：你見過這條）、placeNote（core.space：地圖註記）、
+//   feedNews（feed 收集：組織事件傳出去的一句）。
 // - 限制靠提示詞，程式只做結構檢查；系統可以施壓，不能替主角做決定。
 // 不 import 其他模組：合約只用 offer_contract、contract_signed、contract_ended 與查詢 contract.get（都可選）；壓力用 modify_stress（可選）。
 
@@ -119,6 +120,12 @@ function chanceOf(ctx: ModuleContext, org: OrgDef, ev: OrgEventDef): number {
 
 const joinedText = (ctx: ModuleContext, p: Record<string, unknown>) => `成為${orgById(ctx, String(p.org))?.name ?? String(p.org)}的${String(p.title)}`
 const askOf = (ctx: ModuleContext, entry: unknown) => dataOf(ctx.world).events.find((e) => e.id === entry)?.ask ?? String(entry)
+/** 外面的人聽到的一句（動態的同城；不寫主角，事件的文字是寫給主角看的，不照抄） */
+const NEWS_TEXT: Record<OrgEventDef['kind'], (org: string) => string> = {
+  incident: (org) => `聽說${org}裡面最近鬧得不太愉快`,
+  opportunity: (org) => `聽說${org}那邊最近有臨時的機會`,
+  escalation: (org) => `聽說${org}最近催得很緊`,
+}
 const staffText = (groups: StaffGroup[]) => groups.map((g) => `${g.title}（${g.functions.map((f) => FUNCTION_NAMES[f]).join('、')}）`).join('、')
 
 // ---- 事件 ----
@@ -546,6 +553,17 @@ const subscribe: GameModule<OrganizationState>['subscribe'] = [
 // ---- 貢獻 ----
 
 const contributes: GameModule<OrganizationState>['contributes'] = {
+  /** 動態的新聞：組織事件每發生一次一句（M9-feed §2；收的一方照 id 只收一次） */
+  feedNews(ctx, arg: unknown) {
+    const since = Number((arg as { since?: number } | undefined)?.since ?? 0)
+    const { seen } = stateOf(ctx)
+    return dataOf(ctx.world).orgs.flatMap((org) =>
+      dataOf(ctx.world).events.flatMap((ev) => {
+        const s = seen[`${org.id}:${ev.id}`]
+        return s && s.last >= since ? [{ id: `org:${org.id}:${ev.id}:${s.last}`, text: NEWS_TEXT[ev.kind](org.name) }] : []
+      }),
+    )
+  },
   jobs(ctx) {
     return stateOf(ctx).members.flatMap((m) => {
       const org = orgById(ctx, m.org)

@@ -1,4 +1,4 @@
-// M9-stage-data A 段（社群、相簿、固定收入的世界資料）：結構與引用檢查。行為在 tests/pending/M9-stage-a.test.ts。
+// M9-stage-data A 段（社群、相簿、固定收入的世界資料）：結構與引用檢查。行為在 tests/M9-stage-a.test.ts。
 import { describe, expect, it } from 'vitest'
 import type { GameModule } from '../src/kernel/types'
 import { lustincity } from '../src/worlds/lustincity'

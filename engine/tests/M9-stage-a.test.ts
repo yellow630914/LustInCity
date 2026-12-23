@@ -1,24 +1,21 @@
 // M9a 舞台的整合測試（dev/work/M9-wiring.md A 段；附錄 C 階段 10；M9-overview §3–§6）：魔都迷途的世界包與 lustincity.modules
 // （登錄 photos、platform、feed 之後，資料是 M9-stage-data A 段）、假 AI。編號對著工單的十四條。
 // 平台、帳號都用名稱或資料裡的關係去找，不寫死 id。偶遇、主動傳訊息、上班途中的事改成 0（結果固定）。
-//
-// 這個檔案在 pending/，主套件不會跑；做工單的人跑：npx vitest run tests/pending/M9-stage-a.test.ts
-// 已用拋棄式的參考實作與最小的資料跑通過。做完移到 engine/tests/。如果是測試自己寫錯，照工單改測試並在回報寫明，不要反過來改模組。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { runAction } from '../../src/pipeline/actions'
-import { runInstant, turnChanges } from '../../src/pipeline/changes'
-import { crowdCard, runCrowd } from '../../src/pipeline/crowd'
-import { appView, deviceViews, leaveDevice } from '../../src/pipeline/device'
-import { availablePanels, runStaged } from '../../src/pipeline/panels'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { createSession, moduleCtx, type Session } from '../../src/pipeline/session'
-import { saveGame } from '../../src/pipeline/timeline'
-import { regenerateTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { lustincity } from '../../src/worlds/lustincity'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { runAction } from '../src/pipeline/actions'
+import { runInstant, turnChanges } from '../src/pipeline/changes'
+import { crowdCard, runCrowd } from '../src/pipeline/crowd'
+import { appView, deviceViews, leaveDevice } from '../src/pipeline/device'
+import { availablePanels, runStaged } from '../src/pipeline/panels'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { createSession, moduleCtx, type Session } from '../src/pipeline/session'
+import { saveGame } from '../src/pipeline/timeline'
+import { regenerateTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { lustincity } from '../src/worlds/lustincity'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const HOUR = 60

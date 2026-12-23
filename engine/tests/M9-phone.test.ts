@@ -182,13 +182,14 @@ describe('訊息的 App 畫面', () => {
     eachBranchReplays(s)
   })
 
+  // 登錄 feed 之後訊息 App 多一個朋友圈，底下有兩個分頁，位置寫得出是哪一頁（home＝列表）
   it('玩家移除的人不在列表、對話打不開；不認得的位置回到列表', async () => {
     const { s } = stage({ patches: [contacts(ZHOU, KEN)] })
     await send(s, '週六一起吃飯？')
     await runTurn(s, '', { commands: [{ type: 'wait', params: { minutes: 30 } }] }) // 放下手機：手機訊息的場景結束才能移除
     expect(runInstant(s, { type: 'remove_person', params: { npcId: ZHOU } }).ok).toBe(true)
     expect(list(s).rows.map((r: any) => r.id)).toEqual([KEN])
-    for (const at of [{ page: 'chat', id: ZHOU }, { page: 'chat', id: 'nobody' }, { page: 'nope' }, { page: 'chat' }]) expect(messages(s, at).at, JSON.stringify(at)).toEqual({})
+    for (const at of [{ page: 'chat', id: ZHOU }, { page: 'chat', id: 'nobody' }, { page: 'nope' }, { page: 'chat' }]) expect(messages(s, at).at, JSON.stringify(at)).toEqual({ page: 'home' })
   })
 })
 
@@ -477,8 +478,8 @@ describe('分頁設定', () => {
   })
 
   it('不載入 phone：六個分頁全部留在側欄，沒有裝置，資料沒有問題', () => {
-    // 相簿與平台自己也宣告「手機」這個分頁，要一起拿掉才沒有裝置
-    const { s } = stage({ modules: without('phone', 'shop', 'photos', 'platform') })
+    // 相簿、平台、動態自己也宣告「手機」這個分頁，要一起拿掉才沒有裝置
+    const { s } = stage({ modules: without('phone', 'shop', 'photos', 'platform', 'feed') })
     expect(deviceViews(s)).toEqual([])
     expect(s.kernel.dataProblems(s.world, lustincity.modules)).toEqual([])
     const ids = statusTabs(s).map((t) => t.tab.id)
