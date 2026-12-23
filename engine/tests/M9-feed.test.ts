@@ -1,25 +1,20 @@
 // M9-feed 的驗收測試（dev/work/M9-feed.md；10 章 §6；ADR 0052；INV-96、INV-98、INV-120）。
 // 平台與帳號是測試自己的（名稱是編的），相簿、帳務、關係用替身，平台與訊息用真的模組。型別上用 any 存取狀態。
 // 人物用魔都迷途世界包的：周以寧 roommate_zhou 是聯絡人，阿Ken bartender_ken 不是。第 1 天是 2025-09-01（週一）。
-//
-// 這個檔案在 pending/，主套件不會跑；做工單的人跑：npx vitest run tests/pending/M9-feed.test.ts
-// 已用拋棄式的參考實作跑通過。做完移到 engine/tests/。如果是測試自己寫錯，照工單改測試並在回報寫明，不要反過來改模組。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-// @ts-ignore 工單完成前還不存在（整個檔案載入不了是正常的）
-import { feedModule } from '../../src/modules/common/feed'
-import { phoneModule } from '../../src/modules/common/phone'
-// @ts-ignore 前置的工單完成前還不存在
-import { platformModule } from '../../src/modules/common/platform'
-import { runInstant, undoChange } from '../../src/pipeline/changes'
-import { crowdCard, runCrowd } from '../../src/pipeline/crowd'
-import { appView, deviceViews, leaveDevice } from '../../src/pipeline/device'
-import { runStaged } from '../../src/pipeline/panels'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { feedModule } from '../src/modules/common/feed'
+import { phoneModule } from '../src/modules/common/phone'
+import { platformModule } from '../src/modules/common/platform'
+import { runInstant, undoChange } from '../src/pipeline/changes'
+import { crowdCard, runCrowd } from '../src/pipeline/crowd'
+import { appView, deviceViews, leaveDevice } from '../src/pipeline/device'
+import { runStaged } from '../src/pipeline/panels'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60

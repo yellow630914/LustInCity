@@ -41,7 +41,8 @@ export const phoneCommands: CommandHandler[] = [
     tier: 1,
     label: '傳訊息',
     description: '主角用手機傳一則訊息給聯絡人（只有玩家按手機的按鈕、或在手機訊息的場景裡打字時才有；text 是主角傳出的原話）',
-    sources: ['ui'],
+    // system：別的模組接著玩家那一下送的（例：回一則陌生私訊；後續指令要寫 byPlayer）
+    sources: ['ui', 'system'],
     input: 'text',
     params: { with: '聯絡人的 id 或名字（省略：正在傳訊息的對象）', text: '傳出的訊息（玩家的原話）' },
     validate(ctx, cmd) {
