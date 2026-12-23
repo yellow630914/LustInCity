@@ -638,7 +638,9 @@
       "tags": [
         "家人"
       ]
-    }
+    },
+    {"id": "lead_luo", "name": "羅佩珊", "aliases": ["佩珊", "珊姐"], "age": 31, "description": "霓虹唱享 KTV 的帶班，嗓門大、手腳快，對講機不離手；排班和分房歸她管，新來的人也是她帶。", "locationId": "fsic_15f_ktv", "tags": ["娛樂"]},
+    {"id": "manager_qin", "name": "秦慕雲", "aliases": ["秦經理", "慕雲"], "age": 38, "description": "雲上會所的經理，說話輕而客氣，訂位本從不離手；記得每一位熟客的習慣，也記得誰遲到過。", "locationId": "fsic_15f_club", "tags": ["娛樂"]}
   ],
   "calendar": { "system": "gregorian", "start": "2025-09-01" },
   "start": {
@@ -2730,7 +2732,10 @@
             "when": "month"
           },
           "description": "在門口接待來客：登記訂位、引路、收寄外套與包、轉告經理。要站得住、記得住臉，也要懂得什麼不該問。"
-        }
+        },
+        {"id": "ktv_server", "name": "包廂服務員", "aliases": ["KTV 服務員"], "category": "service", "pay": {"hourly": [20, 26], "tips": [2, 8]}, "description": "量販式 KTV 的包廂雜工：帶客人進房、點單送酒水、收拾桌面與話筒。晚上忙、走廊長，音樂聲整班不停。"},
+        {"id": "ktv_companion", "name": "陪唱", "category": "gray", "pay": {"tips": [50, 150]}, "description": "坐在包房裡陪客人唱歌說話、把場子帶熱，收入看客人給多少小費，下班當場結。燈光暗、酒氣重，什麼客人都遇得到。"},
+        {"id": "club_companion", "name": "陪侍", "category": "gray", "pay": {"tips": [80, 260]}, "description": "在會所包間裡陪酒局與牌桌上的客人，收入看小費，下班當場結。客人多半是熟人帶來的，出手闊，脾氣也大。"}
       ],
       "categories": {
         "formal": {
@@ -2739,7 +2744,8 @@
         },
         "service": {
           "hours": 8,
-          "stamina": 30
+          "stamina": 30,
+          "bonus": "service"
         },
         "gig": {
           "hours": 4,
@@ -2747,7 +2753,8 @@
         },
         "gray": {
           "hours": 6,
-          "stamina": 35
+          "stamina": 35,
+          "bonus": "service"
         },
         "underground": {
           "hours": 4,
@@ -3334,7 +3341,7 @@
             "會所"
           ],
           "type": "club",
-          "location": "fsic_15f_club",
+          "location": "fsic_15f_club", "heat": "high",
           "scale": 10,
           "presentedVibe": "門廳燈光很暗，前台上擺著鮮花和訂位本，有人客客氣氣問你找誰。",
           "description": "需要熟人帶路的私人會所，晚上才熱鬧，包間裡是酒局與牌桌。前台只管接待與登記。",
@@ -3344,10 +3351,12 @@
               "title": "前台接待",
               "occupation": "club_reception",
               "backstage": true
-            }
+            },
+            {"id": "companion", "title": "陪侍", "occupation": "club_companion"}
           ],
           "hire": "reception"
-        }
+        },
+        {"id": "org_neon", "name": "霓虹唱享 KTV", "aliases": ["霓虹唱享", "KTV"], "type": "ktv", "location": "fsic_15f_ktv", "heat": "medium", "scale": 8, "presentedVibe": "前台的螢幕輪著播熱門歌單，帶班拿著對講機招呼人，走廊裡一間間包房透出彩色的光。", "description": "15F 走廊盡頭的量販式 KTV，入夜才開。服務員管點單、送酒水與收房，陪唱在包房裡陪客人；帶班排班分房，忙的時候誰都得頂上。", "positions": [{"id": "server", "title": "包廂服務員", "occupation": "ktv_server", "backstage": true}, {"id": "companion", "title": "陪唱", "occupation": "ktv_companion"}], "hire": "server"}
       ],
       "events": [
         {
@@ -3421,7 +3430,11 @@
           "chance": 0.008,
           "text": "工作中發生了不愉快的事",
           "hook": "工作場合裡有人越了界：可能是一句玩笑、一個動作，也可能是一件被默許的規矩。"
-        }
+        },
+        {"id": "ktv_fill_in", "kind": "opportunity", "orgs": ["org_neon"], "positions": ["server"], "chance": 0.008, "text": "包廂缺人，帶班的目光停在剛收完房的主角身上", "hook": "帶班握著對講機看了一圈，目光停在剛收完房的主角身上：「808 少一個人，你要不要進去頂一下？」", "ask": "包廂缺人", "offer": {"position": "companion"}},
+        {"id": "club_vip_request", "kind": "opportunity", "orgs": ["org_yunshang"], "positions": ["reception"], "chance": 0.008, "text": "一位貴賓點名要主角進包間", "hook": "經理合上訂位本走過來，聲音很輕：「裡面那位貴賓剛才點了你的名字，要不要進去坐坐？」", "ask": "貴賓點名", "offer": {"position": "companion"}},
+        {"id": "ktv_room_pressure", "kind": "escalation", "orgs": ["org_neon"], "positions": ["companion"], "chance": 0.015, "text": "帶班說熟客的包房想要主角放得更開一點", "hook": "帶班在走廊攔住主角：「那桌熟客說你太拘著了，放開一點，下回好房間都先排給你。」", "ask": "熟客包房的要求", "cooldownDays": 7},
+        {"id": "club_after_party", "kind": "escalation", "orgs": ["org_yunshang"], "positions": ["companion"], "chance": 0.015, "text": "經理說貴賓散場後還有一局，希望主角跟著去", "hook": "經理把聲音壓得很低：「裡面那位散場後還有一局，指名要你。去不去你自己想，不過他很少開口第二次。」", "ask": "散場後的那一局", "cooldownDays": 10}
       ],
       "decline": {
         "light": {
@@ -3439,7 +3452,8 @@
           "stress": 10,
           "text": "流量扶持被撤，排班被調到冷門時段，群聊裡沒人再提到主角"
         }
-      }
+      },
+      "raid": {"levels": {"low": {"label": "低", "chance": 0.0015, "weights": [70, 25, 5], "fine": [500, 1500]}, "medium": {"label": "中", "chance": 0.004, "weights": [50, 35, 15], "fine": [1000, 3000]}, "high": {"label": "高", "chance": 0.01, "weights": [30, 40, 30], "fine": [2000, 5000]}}, "text": "有人來查場子", "hooks": {"clear": "他們看了證件、問了幾句就走了，沒有找主角的麻煩。", "fine": "主角登記了名字，罰款 {amount}，當天就能走。", "held": "主角被帶走，要留置 {days} 天。這一輪寫到主角被帶進去、東西交出去為止；之後的日子由玩家推進，不要寫主角已經出來。"}, "stress": [5, 12, 25], "held": {"days": [10, 15], "tag": "拘留中", "description": "被留置中，還不能離開。", "blocks": ["move", "work_shift", "attend_class", "go_live", "send_message", "post_said"], "experience": "被拘留過"}, "calmDays": 30}
     },
     "housing": {
       "places": {
@@ -5307,7 +5321,8 @@
         {"location": "fsic_15f_studio", "org": "org_xingqiao", "label": "工作室的直播主機", "boost": 1.35, "light": 90},
         {"location": "fsic_15f_studio_b", "org": "org_studio_b", "label": "工作室的直播主機", "boost": 1.35, "light": 90}
       ]
-    }
+    },
+    "skills": {"note": "加成清單（13 章 §2、ADR 0053；dev/work/M9-stage-data.md C 段 1；hint 照 M9-prompt.md S1）。", "kinds": [{"id": "stream", "name": "直播", "hint": "鏡頭表現、帶氣氛、唱歌跳舞"}, {"id": "post", "name": "貼文", "hint": "拍照、剪輯、文案"}, {"id": "service", "name": "服務", "hint": "按摩、採耳、待客、酒量"}, {"id": "haggle", "name": "議價", "hint": "殺價、談判"}, {"id": "poise", "name": "應對", "hint": "察言觀色、打圓場、嚇阻"}, {"id": "intimacy", "name": "性愛", "hint": "床上的技巧、懂得對方要什麼", "waits": true}]}
   },
   "tabs": {
     "defs": [

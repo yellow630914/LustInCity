@@ -21,6 +21,7 @@ import { photosModule } from './photos'
 import { platformModule } from './platform'
 import { relationsModule } from './relations'
 import { shopModule } from './shop'
+import { skillsModule } from './skills'
 import { treatmentModule } from './treatment'
 import { wardrobeModule } from './wardrobe'
 
@@ -45,5 +46,6 @@ export const COMMON_MODULES: Record<string, GameModule> = {
   platform: platformModule,
   feed: feedModule,
   livestream: livestreamModule,
+  skills: skillsModule,
   director: directorModule,
 }
