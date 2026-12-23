@@ -1,0 +1,186 @@
+// courses 的共用邏輯：找卡、一堂一堂的時間、可以記到課的是哪一堂。都只讀。
+
+import type { GameTime, LocationDef, ModuleContext } from '../../../kernel'
+import { calendarDate, clipText, dayNumberOf, dayStart, nameKey, weekdayNames } from '../../../kernel'
+import { dataOf, parseTime, termAt, termSpan } from './data'
+import { COURSES_ID, DAY, NAME_MAX, TEXT_MAX, type Course, type CourseDef, type CourseState, type Slot } from './types'
+
+export const stateOf = (ctx: ModuleContext): CourseState => ctx.slice<CourseState>(COURSES_ID) ?? { items: [] }
+export const itemsOf = (ctx: ModuleContext) => stateOf(ctx).items
+
+// ---- 參數 ----
+
+export const str = (v: unknown, max = TEXT_MAX): string => {
+  const s = typeof v === 'string' ? v.trim() : typeof v === 'number' && Number.isFinite(v) ? String(v) : ''
+  return clipText(s, max)
+}
+export const nameArg = (v: unknown) => str(v, NAME_MAX)
+
+/** min 以上的整數（數字，或只有數字的字串）；看不懂時 undefined */
+export function intArg(v: unknown, min: number): number | undefined {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*\d+\s*$/.test(v) ? Number(v) : NaN
+  return Number.isSafeInteger(n) && n >= min ? n : undefined
+}
+
+export function moneyArg(v: unknown): number | undefined {
+  return intArg(typeof v === 'string' ? v.replace(/[,，\s¥￥$元]/g, '') : v, 1)
+}
+
+// ---- 地點 ----
+
+export const findPlace = (ctx: ModuleContext, ref: string | undefined) => (ref ? ctx.query<LocationDef>('core.space.find', ref) : undefined)
+export const placeName = (ctx: ModuleContext, ref: string | undefined) => (ref ? (findPlace(ctx, ref)?.name ?? ref) : '')
+/** 主角在這個地點（含底下的地點）；地點對不上任何地點時 false */
+export function atPlace(ctx: ModuleContext, ref: string | undefined): boolean {
+  const p = findPlace(ctx, ref)
+  return !!p && ctx.query<boolean>('core.space.within', ctx.state.locationId, p.id) === true
+}
+/** 能不能在這裡上這門課：卡上的地點對不上任何地點時不檢查 */
+export const canBeHere = (ctx: ModuleContext, card: Course) => !findPlace(ctx, card.place) || atPlace(ctx, card.place)
+
+/** 人在談得到課的地點：目錄某門課的地點，或資料另外列的 */
+export function courseTalk(ctx: ModuleContext): boolean {
+  const data = dataOf(ctx.world)
+  return data.places.some((p) => atPlace(ctx, p)) || data.catalog.some((c) => atPlace(ctx, c.place))
+}
+
+// ---- 找卡 ----
+
+const namesOf = (c: Course) => [c.name, ...(c.aliases ?? [])].map(nameKey)
+export const byId = (ctx: ModuleContext, id: unknown) => itemsOf(ctx).find((c) => c.id === str(id))
+/** 同名的取最新的那一張 */
+export function byName(ctx: ModuleContext, name: string, ok: (c: Course) => boolean = () => true): Course | undefined {
+  const key = nameKey(name)
+  return key ? [...itemsOf(ctx)].reverse().find((c) => ok(c) && namesOf(c).includes(key)) : undefined
+}
+/** 指令的 course 參數：卡的 id 或課名 */
+export const findRef = (ctx: ModuleContext, ref: unknown, ok: (c: Course) => boolean = () => true) => {
+  const card = byId(ctx, ref)
+  return card && ok(card) ? card : byName(ctx, str(ref), ok)
+}
+
+export const sameName = (a: string, b: string) => nameKey(a) === nameKey(b)
+
+/** 清單與目錄裡叫這個名字（或 id）的課；清單上選過的不算 */
+export function findDef(ctx: ModuleContext, ref: string): { def: CourseDef; offered: boolean } | undefined {
+  if (!ref) return undefined
+  const st = stateOf(ctx)
+  const hit = (d: CourseDef) => d.id === ref || sameName(d.name, ref)
+  const offered = st.school ? st.offer?.courses.find((d) => !d.taken && hit(d)) : undefined
+  if (offered) return { def: offered, offered: true }
+  const def = dataOf(ctx.world).catalog.find(hit)
+  return def ? { def, offered: false } : undefined
+}
+
+// ---- 學期 ----
+
+export const weekDaysOf = (ctx: ModuleContext) => weekdayNames(ctx.world.calendar).length || 7
+export const weekMinutes = (ctx: ModuleContext) => weekDaysOf(ctx) * DAY
+export const termNow = (ctx: ModuleContext) => termAt(dataOf(ctx.world), ctx.state.time, weekDaysOf(ctx))
+/** 現在用得到的是哪一學期：休息中就是下一個 */
+export const targetTerm = (ctx: ModuleContext) => {
+  const t = termNow(ctx)
+  return t.inBreak ? t.n + 1 : t.n
+}
+export const spanOfTerm = (ctx: ModuleContext, n: number) => termSpan(dataOf(ctx.world), n, weekDaysOf(ctx))
+
+// ---- 一堂一堂 ----
+
+export interface Occurrence {
+  start: GameTime
+  end: GameTime
+}
+
+export const slotsOf = (ctx: ModuleContext, card: { time?: string }) => parseTime(ctx.world.calendar, card.time).slots
+
+const mod = (a: number, n: number) => ((a % n) + n) % n
+
+/** 這個時段在 [a, b) 裡第一次與最後一次是第幾天（從 0 起）；沒有時 null */
+function daysOf(ctx: ModuleContext, slot: Slot, a: GameTime, b: GameTime): { first: number; last: number; step: number } | null {
+  const names = weekdayNames(ctx.world.calendar)
+  const step = names.length
+  if (!step || b <= a) return null
+  const first0 = names.indexOf(calendarDate(ctx.world.calendar, 0).weekdayName ?? '')
+  const want = mod(slot.weekday - first0, step)
+  const lo = Math.max(0, Math.ceil((a - slot.start) / DAY))
+  const hi = Math.floor((b - 1 - slot.start) / DAY)
+  const first = lo + mod(want - lo, step)
+  if (first > hi) return null
+  return { first, last: first + Math.floor((hi - first) / step) * step, step }
+}
+
+/** 開始時間在 [a, b) 裡的堂數與最後一堂（用算的：跳很多天也一樣快） */
+export function countBetween(ctx: ModuleContext, slots: Slot[], a: GameTime, b: GameTime): { count: number; last?: GameTime } {
+  let count = 0
+  let last: number | undefined
+  for (const slot of slots) {
+    const d = daysOf(ctx, slot, a, b)
+    if (!d) continue
+    count += (d.last - d.first) / d.step + 1
+    last = Math.max(last ?? 0, d.last * DAY + slot.start)
+  }
+  return { count, ...(last !== undefined ? { last } : {}) }
+}
+
+/** 開始時間在 [a, b) 裡的每一堂（依時間排）；只給短的範圍用 */
+export function between(ctx: ModuleContext, slots: Slot[], a: GameTime, b: GameTime): Occurrence[] {
+  const out: Occurrence[] = []
+  for (const slot of slots) {
+    const d = daysOf(ctx, slot, a, b)
+    if (!d) continue
+    for (let day = d.first; day <= d.last; day += d.step) out.push({ start: day * DAY + slot.start, end: day * DAY + slot.start + slot.minutes })
+  }
+  return out.sort((x, y) => x.start - y.start)
+}
+
+/** 這一堂在這張卡現在的時段裡（含開課與上完的範圍） */
+export function isOccurrence(ctx: ModuleContext, card: Course, start: GameTime): boolean {
+  if (start < card.from || (card.until !== undefined && start >= card.until)) return false
+  return between(ctx, slotsOf(ctx, card), start, start + 1).length > 0
+}
+
+const untilOf = (card: Course) => card.until ?? Number.MAX_SAFE_INTEGER
+
+/** 開課日之後、上完之前，a（含）以後的第一堂 */
+export function nextClass(ctx: ModuleContext, card: Course, a: GameTime): Occurrence | undefined {
+  const lo = Math.max(a, card.from)
+  return between(ctx, slotsOf(ctx, card), lo, Math.min(untilOf(card), lo + 2 * weekMinutes(ctx)))[0]
+}
+
+/** 這一輪開始的時間（沒有紀錄時是現在） */
+function turnStart(ctx: ModuleContext): GameTime {
+  const { events, turn, time } = ctx.state
+  for (let i = events.length - 1; i >= 0 && events[i]!.turn >= turn; i--) if (events[i]!.type === 'turn_started') return events[i]!.at
+  return time
+}
+
+/** 往回找「這一輪裡剛結束的」最多找幾天 */
+const LOOKBACK_DAYS = 400
+
+/**
+ * 可以記到課的堂（優先序：正在上的 → 剛結束的 → 今天等一下的）：今天的，或這一輪裡剛結束的，而且比 got 晚。
+ * 沒有固定時段的課一天最多一次（回傳今天 0:00）
+ */
+export function recordable(ctx: ModuleContext, card: Course): Occurrence[] {
+  const now = ctx.state.time
+  if (card.status === 'proposed') return []
+  const today = dayStart(dayNumberOf(now))
+  const slots = slotsOf(ctx, card)
+  if (!slots.length) {
+    if (card.from > now || now >= untilOf(card) || (card.got !== undefined && card.got >= today)) return []
+    return [{ start: today, end: today }]
+  }
+  const began = turnStart(ctx)
+  const lo = Math.max(card.from, (card.got ?? -1) + 1, Math.min(today, Math.max(began, now - LOOKBACK_DAYS * DAY)) - DAY)
+  const list = between(ctx, slots, lo, Math.min(untilOf(card), today + DAY)).filter((o) => o.start >= today || (o.end > began && o.end <= now))
+  const ongoing = list.filter((o) => o.start <= now && o.end > now)
+  const done = list.filter((o) => o.end <= now).reverse()
+  const later = list.filter((o) => o.start > now && o.start < today + DAY)
+  return [...ongoing, ...done, ...later]
+}
+
+/** 記到了哪幾堂之後的 got */
+export const gotOf = (list: Occurrence[]) => Math.max(...list.map((o) => o.start))
+
+/** 給人看與給 AI 看的應到 */
+export const heldOf = (card: Course) => Math.max(card.held, card.attended)

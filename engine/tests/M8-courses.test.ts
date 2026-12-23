@@ -1,27 +1,26 @@
 // M8-courses 的驗收測試（dev/work/M8-courses.md；ADR 0049 §1–§5）：一門課一張卡，上課像另一種上班。
 // 前面 22 個測試的編號對著工單 §7 的表；最後一段是工單其他寫明的規則。測試自己帶課程與經濟資料，不依賴魔都迷途世界包的課。
-// 模組還不存在，所以用路徑動態載入（做好、移到 engine/tests/ 時，把 PATH 與 '../../src' 改成 '../src'、'../helpers' 改成 './helpers'）。
 //
 // 已用拋棄式的原型跑通過。如果是測試自己寫錯，照工單改測試並在回報寫明，不要反過來改模組。
 // 第 1 天是週一；時間都是遊戲開始起算的分鐘數，day(1, 19) ＝ 第 2 天（週二）19:00。
 
 import { beforeAll, describe, expect, it } from 'vitest'
-import type { FakeReply } from '../../src/ai/fake'
-import type { GameModule } from '../../src/kernel/types'
-import { bodyModule } from '../../src/modules/common/body'
-import { economyModule } from '../../src/modules/common/economy'
-import { occupationModule } from '../../src/modules/common/occupation'
-import { availableActions, runAction } from '../../src/pipeline/actions'
-import { answerCommand, runInstant, undoChange } from '../../src/pipeline/changes'
-import { availablePanels } from '../../src/pipeline/panels'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { createSession, moduleCtx, type Session } from '../../src/pipeline/session'
-import { saveGame } from '../../src/pipeline/timeline'
-import { regenerateTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { FakeReply } from '../src/ai/fake'
+import type { GameModule } from '../src/kernel/types'
+import { bodyModule } from '../src/modules/common/body'
+import { economyModule } from '../src/modules/common/economy'
+import { occupationModule } from '../src/modules/common/occupation'
+import { availableActions, runAction } from '../src/pipeline/actions'
+import { answerCommand, runInstant, undoChange } from '../src/pipeline/changes'
+import { availablePanels } from '../src/pipeline/panels'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { createSession, moduleCtx, type Session } from '../src/pipeline/session'
+import { saveGame } from '../src/pipeline/timeline'
+import { regenerateTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
-const PATH = '../../src/modules/common/courses'
+const PATH = '../src/modules/common/courses'
 let courses: GameModule[] = []
 beforeAll(async () => {
   try {
