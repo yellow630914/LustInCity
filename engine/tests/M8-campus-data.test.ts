@@ -2,20 +2,19 @@
 // 學校、選修與進修班的目錄、開局的「學生」與「住宿舍」、宿舍這個住處與兩位室友。
 // 工單完成前會失敗（資料還不存在）；型別上用 any 存取。已用照工單補上的資料跑通過。
 // 如果是測試自己寫錯，照工單改測試並在回報寫明。
-// 移到 engine/tests/ 時：'../../src' 改成 '../src'、'../helpers' 改成 './helpers'。
-// 跑法（engine/）：npx vitest run tests/pending/M8-campus-data.test.ts
+// 跑法（engine/）：npx vitest run tests/M8-campus-data.test.ts
 
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { checkAge } from '../../src/core/validate'
-import { runInstant } from '../../src/pipeline/changes'
-import { moduleCtx, newGameFromWorld, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import { sanitizeWorldPack } from '../../src/world/pack'
-import { applyStart, pickList } from '../../src/world/start'
-import type { World } from '../../src/world/types'
-import { lustincity } from '../../src/worlds/lustincity'
-import { dataPath, eachBranchReplays, readJson, testSession } from '../helpers'
+import { checkAge } from '../src/core/validate'
+import { runInstant } from '../src/pipeline/changes'
+import { moduleCtx, newGameFromWorld, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import { sanitizeWorldPack } from '../src/world/pack'
+import { applyStart, pickList } from '../src/world/start'
+import type { World } from '../src/world/types'
+import { lustincity } from '../src/worlds/lustincity'
+import { dataPath, eachBranchReplays, readJson, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60

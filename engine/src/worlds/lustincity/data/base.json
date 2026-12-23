@@ -129,7 +129,8 @@
       "tags": ["城市"],
       "links": [
         { "to": "fsic_1f", "minutes": 40, "via": "地鐵" },
-        { "to": "old_compound", "minutes": 35, "via": "地鐵" }
+        { "to": "old_compound", "minutes": 35, "via": "地鐵" },
+        { "to": "university_dorm", "minutes": 5 }
       ]
     },
     {
@@ -367,6 +368,15 @@
       "links": [{ "to": "fsic_b3", "minutes": 1 }],
       "parentId": "fsic_b3",
       "level": -3
+    },
+    {
+      "id": "university_dorm",
+      "name": "滬海城市大學宿舍",
+      "aliases": ["大學宿舍", "宿舍", "寢室"],
+      "description": "滬海城市大學的學生宿舍：四人間、上床下桌，隔音差，隔壁講電話聽得一清二楚。晚上十一點關大門，晚歸要叫醒宿管阿姨開門。",
+      "tags": ["城市"],
+      "links": [{ "to": "university", "minutes": 5 }],
+      "parentId": "university"
     }
   ],
   "characters": [
@@ -459,6 +469,34 @@
       "description": "塞壬生命美學中心前廳的諮詢師，說話輕聲細語，先問清楚想調哪裡，再把價目表翻到貴一點的那一頁。",
       "locationId": "fsic_b3",
       "tags": ["醫美"]
+    },
+    {
+      "id": "dorm_lu",
+      "name": "陸小棠",
+      "aliases": [
+        "小棠",
+        "棠棠"
+      ],
+      "age": 20,
+      "description": "同寢室的廣告系同學，追星、愛拼團，零食永遠分大家一份。熄燈後話最多。",
+      "locationId": "university_dorm",
+      "tags": [
+        "roommate"
+      ]
+    },
+    {
+      "id": "dorm_song",
+      "name": "宋知夏",
+      "aliases": [
+        "知夏",
+        "夏姐"
+      ],
+      "age": 21,
+      "description": "同寢室的金融系同學，作息規律、記帳很細，早上七點就坐在桌前。嘴上嫌吵，耳塞卻多備了一副給室友。",
+      "locationId": "university_dorm",
+      "tags": [
+        "roommate"
+      ]
     }
   ],
   "calendar": { "system": "gregorian", "start": "2025-09-01" },
@@ -649,7 +687,122 @@
           "attitude": "把你當成好相處的室友，但不太過問你的事"
         }
       }
-    }
+    },
+    "options": [
+      {
+        "id": "student",
+        "label": "學生",
+        "hint": "在滬海城市大學念書，可以挑這學期的選修",
+        "description": "在滬海城市大學念書，廣告系大三，從外地來到滬海的年輕女性。行李箱還沒完全打開，手頭的錢不多。",
+        "modules": {
+          "courses": {
+            "school": {
+              "id": "huhai",
+              "note": "廣告系大三"
+            }
+          }
+        },
+        "picks": {
+          "module": "courses",
+          "from": "catalog",
+          "where": "elective",
+          "to": "take",
+          "title": "這學期的選修",
+          "default": [
+            "el_photo",
+            "el_edit"
+          ]
+        }
+      },
+      {
+        "id": "dorm",
+        "label": "住宿舍",
+        "hint": "住進四人間，住宿費比合租便宜得多",
+        "needs": "student",
+        "locationId": "university_dorm",
+        "npcIds": [
+          "dorm_lu",
+          "dorm_song"
+        ],
+        "modules": {
+          "housing": {
+            "homes": [
+              "university_dorm"
+            ]
+          },
+          "contract": {
+            "contracts": [
+              {
+                "id": "lease_home",
+                "template": "lease_dorm",
+                "party": "宿管",
+                "subject": "university_dorm"
+              }
+            ]
+          },
+          "economy": {
+            "expenses": [
+              {
+                "id": "rent",
+                "name": "住宿費",
+                "amount": 200,
+                "every": "month",
+                "dueDay": -1,
+                "account": "bank",
+                "category": "住房",
+                "locked": true,
+                "ref": "lease_home"
+              },
+              {
+                "id": "utilities",
+                "name": "手機通訊費",
+                "amount": 60,
+                "every": "month",
+                "dueDay": 15,
+                "account": "bank",
+                "category": "固定雜項",
+                "locked": true
+              }
+            ]
+          },
+          "inventory": {
+            "containers": [
+              {
+                "id": "home_closet",
+                "name": "宿舍的衣櫃",
+                "kind": "wardrobe",
+                "location": "university_dorm"
+              },
+              {
+                "id": "home_room",
+                "name": "宿舍的床位與書桌",
+                "kind": "storage",
+                "location": "university_dorm"
+              }
+            ]
+          },
+          "phone": {
+            "contacts": [
+              "dorm_lu",
+              "dorm_song"
+            ]
+          },
+          "relations": {
+            "roommate_zhou": null,
+            "dorm_lu": {
+              "affinity": 20,
+              "trust": 15,
+              "attitude": "把你當自己人，什麼都想拉你一起"
+            },
+            "dorm_song": {
+              "affinity": 20,
+              "trust": 15,
+              "attitude": "客氣而有分寸，熟了才肯多說兩句"
+            }
+          }
+        }
+      }
+    ]
   },
   "modules": {
     "body": {
@@ -1538,6 +1691,28 @@
         "residence": ["住處"]
       }
     },
+    "courses": {
+      "terms": { "weeks": 8, "break": 1 },
+      "schools": {
+        "huhai": { "name": "滬海城市大學", "place": "university", "note": "校風務實，社團熱鬧，老師大多不管你課外在忙什麼。" }
+      },
+      "catalog": [
+        {"id": "el_brand", "name": "品牌企劃實務", "place": "university", "time": "週一、週三 10:00-12:00", "note": "廣告系的重頭課，分組做提案；老師要求上台，班上多是想進公司的人。", "elective": true},
+        {"id": "el_photo", "name": "攝影史", "place": "university", "time": "週二 19:00-21:00", "note": "看老照片、聊拍的人；老師講話慢，班上常有背著相機的人。", "elective": true},
+        {"id": "el_edit", "name": "短影音剪輯", "place": "university", "time": "週四 19:00-21:00", "note": "從腳本剪到上字幕，要交成片；同學裡有自己在經營帳號的。", "elective": true},
+        {"id": "el_consumer", "name": "消費心理學", "place": "university", "time": "週二 10:00-12:00", "note": "講人為什麼掏錢，大班課，後排多半在滑手機。", "elective": true},
+        {"id": "el_acting", "name": "表演入門", "place": "university", "time": "週三 14:00-16:00", "note": "發聲、走位、即興對戲；老師愛點人上場，班上一半是來練膽的。", "elective": true},
+        {"id": "el_fitness", "name": "體態與肌力訓練", "place": "university", "time": "週一、週四 16:00-17:30", "note": "深蹲、核心、拉伸，很累；教練嗓門大，練完一起去食堂。", "elective": true},
+        {"id": "el_law", "name": "生活中的法律", "place": "university", "time": "週三 19:00-20:30", "note": "租約、打工、借貸的案例；老師兼做律師，下課常被圍著問問題。", "elective": true},
+        {"id": "el_drink", "name": "飲品與品味", "place": "university", "time": "週五 14:00-16:00", "note": "認茶、咖啡和無酒精調飲，輕鬆好過；班上什麼科系的都有。", "elective": true},
+        {"id": "night_class", "name": "夜間進修班", "place": "university", "time": "週二、週四 19:00-21:00", "note": "給校外人士開的職場技能班，簡報、文書與表達；同學多是下班趕來的上班族。", "weeks": 6, "fee": 3600}
+      ],
+      "places": ["university", "fsic_b3_inner"],
+      "interruptions": [
+        { "id": "called_on", "chance": 0.04, "text": "老師點到主角回答", "hook": "老師忽然點到主角回答問題，全班都轉頭看過來。" },
+        { "id": "classmate", "chance": 0.04, "text": "旁邊的同學搭話", "hook": "旁邊的同學湊過來，壓低聲音跟主角搭話。" }
+      ]
+    },
     "treatment": {
       "clinics": {
         "fsic_b3": {
@@ -2134,6 +2309,32 @@
               "text": "入會須由一名在冊會員擔保。"
             }
           ]
+        },
+        {
+          "id": "lease_dorm",
+          "kind": "lease",
+          "title": "滬海城市大學住宿約",
+          "readMinutes": 5,
+          "days": 3,
+          "clauses": [
+            {
+              "number": "1.1",
+              "type": "rent",
+              "text": "住宿費每月 ¥{amount}，月底前繳清。",
+              "params": {
+                "amount": 200
+              },
+              "hidden": false
+            },
+            {
+              "number": "2.1",
+              "text": "宿舍限在校學生入住，離校即須退宿。"
+            },
+            {
+              "number": "3.1",
+              "text": "晚上十一點關大門，晚歸須叫醒宿管開門；寢室內禁止使用大功率電器與明火。"
+            }
+          ]
         }
       ],
       "desks": [
@@ -2424,6 +2625,11 @@
         "old_compound": {
           "lease": "lease_old_compound",
           "quality": 0.9
+        },
+        "university_dorm": {
+          "lease": "lease_dorm",
+          "landlord": "宿管",
+          "quality": 0.85
         }
       }
     },
