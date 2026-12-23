@@ -3,22 +3,22 @@
 // - 世界資料 world.modules.courses：學期長度、學校、課程目錄、談得到課的地點、途中會發生的事、一小時扣多少精力（data.ts）。
 //   開局 world.start.modules.courses：{ school?, take? }。
 // - 在修只來自玩家（按鈕、自己的話）；萃取寫「在修」要附玩家這一輪的原話，而且沒有等回答的確認卡。
-// - 有固定時段的課排進行事曆（只排之後七天，例行的行程），時間過了算應到；attend_class 是安靜的一輪。
+// - 有固定時段的課排進行事曆（只排之後七天，例行的行程）；應到是現算的；attend_class 是安靜的一輪。
 // - 出席率只給人看、給正文參考，不判定任何事。學期上完給一個鉤子。
 // - 新學期的選修清單：先放目錄的，再用貢獻點 upkeepJobs 請便宜的 AI 換掉（offer.ts）。
-// - 收集的貢獻點 classRisks（attend.ts）；沒有學籍、沒有卡、不在談得到課的地點時完全安靜。
-// 不 import 其他模組：只用查詢（core.space、core.turn、core.calendar、economy）與後續指令（行事曆、charge、modify_stamina）。
+// - 沒答應的課不扣錢、不記欠款；沒有學籍、沒有卡、不在談得到課的地點時完全安靜。
+// 不 import 其他模組：只用查詢（core.space、core.turn、core.calendar、economy）與後續指令（行事曆、charge、void_debt、modify_stamina）。
 
 import type { GameModule, World } from '../../../kernel'
 import { weekdayNames } from '../../../kernel'
 import { attendAction, attendCommand } from './attend'
-import { courseCommands } from './commands'
+import { courseCommands, voidDebts } from './commands'
 import { dataOf, dataProblems, startOf, termAt, termSpan } from './data'
 import { courseEvents } from './events'
-import { itemsOf, stateOf } from './logic'
+import { heldNow, itemsOf, stateOf } from './logic'
 import { offerJob } from './offer'
 import { coursePanels, coursePrompt } from './present'
-import { courseTick, heldSubscription, offSubscription } from './schedule'
+import { arrange, courseTick, offSubscription } from './schedule'
 import { COURSES_ID, type Course, type CourseState } from './types'
 
 export { COURSES_ID } from './types'
@@ -46,12 +46,12 @@ function initState(world: World): CourseState {
       ...(d.time ? { time: d.time } : {}),
       ...(d.note ? { note: d.note } : {}),
       status: 'taking',
+      joined: true,
       held: 0,
       attended: 0,
       from,
       ...(until !== undefined ? { until } : {}),
       ...(elective ? { term } : d.weeks ? { weeks: d.weeks } : {}),
-      booked: time,
       at: time,
     }
   })
@@ -69,23 +69,28 @@ export const coursesModule: GameModule<CourseState> = {
   dependencies: ['core.time', 'core.space', 'core.calendar', 'core.turn'],
 
   initState,
+  // 開局就看得到這週的課（之後每次時間推進再補）
+  onNewGame: (ctx) => arrange(ctx),
   checkData: dataProblems,
   events: courseEvents,
   commands: [...courseCommands, attendCommand],
   prompt: coursePrompt,
-  subscribe: [heldSubscription, offSubscription],
+  subscribe: [
+    offSubscription,
+    { id: 'courses.debt', events: ['debt_noted'], run: (ctx) => voidDebts(ctx) },
+    // 撤銷了報名、改時段：行事曆跟著改回來
+    { id: 'courses.reverted', events: ['course_reverted'], run: (ctx) => arrange(ctx) },
+  ],
   ticks: [courseTick],
 
   queries: {
-    /** () → 課程卡（複本） */
-    items: (ctx) => structuredClone(itemsOf(ctx)),
+    /** () → 課程卡（複本；held 是算到現在的應到） */
+    items: (ctx) => itemsOf(ctx).map((c) => ({ ...structuredClone(c), held: heldNow(ctx, c) })),
     /** () → 學籍（複本）或 null（不是學生） */
     school: (ctx) => structuredClone(stateOf(ctx).school ?? null),
   },
 
   contributes: {
-    /** 「上課」途中會發生什麼（自己給的；別的模組也能貢獻） */
-    classRisks: (ctx) => dataOf(ctx.world).interruptions,
     /** 新學期的選修清單請 AI 開 */
     upkeepJobs: (ctx) => offerJob(ctx),
   },

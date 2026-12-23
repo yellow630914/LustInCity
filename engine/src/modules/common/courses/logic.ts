@@ -3,7 +3,7 @@
 import type { GameTime, LocationDef, ModuleContext } from '../../../kernel'
 import { calendarDate, clipText, dayNumberOf, dayStart, nameKey, weekdayNames } from '../../../kernel'
 import { dataOf, parseTime, termAt, termSpan } from './data'
-import { COURSES_ID, DAY, NAME_MAX, TEXT_MAX, type Course, type CourseDef, type CourseState, type Slot } from './types'
+import { COURSES_ID, DAY, EARLY_MINUTES, NAME_MAX, TEXT_MAX, type Course, type CourseDef, type CourseState, type Slot } from './types'
 
 export const stateOf = (ctx: ModuleContext): CourseState => ctx.slice<CourseState>(COURSES_ID) ?? { items: [] }
 export const itemsOf = (ctx: ModuleContext) => stateOf(ctx).items
@@ -93,43 +93,17 @@ export interface Occurrence {
 
 export const slotsOf = (ctx: ModuleContext, card: { time?: string }) => parseTime(ctx.world.calendar, card.time).slots
 
-const mod = (a: number, n: number) => ((a % n) + n) % n
-
-/** 這個時段在 [a, b) 裡第一次與最後一次是第幾天（從 0 起）；沒有時 null */
-function daysOf(ctx: ModuleContext, slot: Slot, a: GameTime, b: GameTime): { first: number; last: number; step: number } | null {
-  const names = weekdayNames(ctx.world.calendar)
-  const step = names.length
-  if (!step || b <= a) return null
-  const first0 = names.indexOf(calendarDate(ctx.world.calendar, 0).weekdayName ?? '')
-  const want = mod(slot.weekday - first0, step)
-  const lo = Math.max(0, Math.ceil((a - slot.start) / DAY))
-  const hi = Math.floor((b - 1 - slot.start) / DAY)
-  const first = lo + mod(want - lo, step)
-  if (first > hi) return null
-  return { first, last: first + Math.floor((hi - first) / step) * step, step }
-}
-
-/** 開始時間在 [a, b) 裡的堂數與最後一堂（用算的：跳很多天也一樣快） */
-export function countBetween(ctx: ModuleContext, slots: Slot[], a: GameTime, b: GameTime): { count: number; last?: GameTime } {
-  let count = 0
-  let last: number | undefined
-  for (const slot of slots) {
-    const d = daysOf(ctx, slot, a, b)
-    if (!d) continue
-    count += (d.last - d.first) / d.step + 1
-    last = Math.max(last ?? 0, d.last * DAY + slot.start)
-  }
-  return { count, ...(last !== undefined ? { last } : {}) }
-}
-
 /** 開始時間在 [a, b) 裡的每一堂（依時間排）；只給短的範圍用 */
 export function between(ctx: ModuleContext, slots: Slot[], a: GameTime, b: GameTime): Occurrence[] {
   const out: Occurrence[] = []
-  for (const slot of slots) {
-    const d = daysOf(ctx, slot, a, b)
-    if (!d) continue
-    for (let day = d.first; day <= d.last; day += d.step) out.push({ start: day * DAY + slot.start, end: day * DAY + slot.start + slot.minutes })
-  }
+  const names = weekdayNames(ctx.world.calendar)
+  if (!slots.length || !names.length) return out
+  const first = names.indexOf(calendarDate(ctx.world.calendar, 0).weekdayName ?? '')
+  for (let day = Math.max(0, Math.floor(a / DAY)); day * DAY < b; day++)
+    for (const s of slots) {
+      const start = day * DAY + s.start
+      if (s.weekday === (first + day) % names.length && start >= a && start < b) out.push({ start, end: start + s.minutes })
+    }
   return out.sort((x, y) => x.start - y.start)
 }
 
@@ -160,7 +134,8 @@ function turnStart(ctx: ModuleContext): GameTime {
 const LOOKBACK_DAYS = 400
 
 /**
- * 可以記到課的堂（優先序：正在上的 → 剛結束的 → 今天等一下的）：今天的，或這一輪裡剛結束的，而且比 got 晚。
+ * 可以記到課的堂（優先序：正在上的 → 剛結束的 → 快開始的）：今天的，或這一輪裡剛結束的，而且比 got 晚。
+ * 快開始＝EARLY_MINUTES 內（早上提到課、萃取誤寫時，不占掉晚上那一堂）。
  * 沒有固定時段的課一天最多一次（回傳今天 0:00）
  */
 export function recordable(ctx: ModuleContext, card: Course): Occurrence[] {
@@ -177,12 +152,34 @@ export function recordable(ctx: ModuleContext, card: Course): Occurrence[] {
   const list = between(ctx, slots, lo, Math.min(untilOf(card), today + DAY)).filter((o) => !isOff(card, o) && (o.start >= today || (o.end > began && o.end <= now)))
   const ongoing = list.filter((o) => o.start <= now && o.end > now)
   const done = list.filter((o) => o.end <= now).reverse()
-  const later = list.filter((o) => o.start > now && o.start < today + DAY)
-  return [...ongoing, ...done, ...later]
+  const soon = list.filter((o) => o.start > now && o.start <= now + EARLY_MINUTES)
+  return [...ongoing, ...done, ...soon]
 }
 
 /** 記到了哪幾堂之後的 got */
 export const gotOf = (list: Occurrence[]) => Math.max(...list.map((o) => o.start))
 
+/** 應到：下課了的堂才算。since 之前的照存下的底數，之後的現算（停掉的不算） */
+export function heldNow(ctx: ModuleContext, card: Course): number {
+  const slots = slotsOf(ctx, card)
+  if (card.status === 'proposed' || !slots.length) return card.held
+  const now = ctx.state.time
+  const week = weekMinutes(ctx)
+  const lo = Math.max(card.since ?? 0, card.from)
+  const hi = Math.min(now, card.until ?? now)
+  const ended = (a: GameTime, b: GameTime) => between(ctx, slots, a, b).filter((o) => o.end <= now)
+  // 整週用乘的（一次跳幾年也一樣快），最後的一兩週一堂一堂看
+  const weeks = Math.max(0, Math.floor((hi - lo) / week) - 1)
+  const off = (card.off ?? []).filter((t) => t >= lo && t < hi && ended(t, t + 1).length).length
+  return card.held + weeks * slots.length + ended(lo + weeks * week, hi).length - off
+}
+
+/** 最近下課的一堂（開始時間） */
+export function lastClass(ctx: ModuleContext, card: Course): GameTime | undefined {
+  const now = ctx.state.time
+  const list = between(ctx, slotsOf(ctx, card), Math.max(card.from, now - 2 * weekMinutes(ctx)), Math.min(now, card.until ?? now))
+  return list.filter((o) => o.end <= now && !isOff(card, o)).at(-1)?.start
+}
+
 /** 給人看與給 AI 看的應到 */
-export const heldOf = (card: Course) => Math.max(card.held, card.attended)
+export const heldOf = (ctx: ModuleContext, card: Course) => Math.max(heldNow(ctx, card), card.attended)

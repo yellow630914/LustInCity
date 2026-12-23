@@ -126,7 +126,8 @@ function stage(o: Opts = {}) {
 
 const q = (s: Session, name: string, ...args: unknown[]) => any(moduleCtx(s)).query(name, ...args)
 const st = (s: Session) => any(s.state.modules.courses)
-const items = (s: Session) => st(s).items as any[]
+/** 課程卡（查詢：held 是算到現在的應到） */
+const items = (s: Session) => q(s, 'courses.items') as any[]
 const only = (s: Session) => {
   expect(items(s)).toHaveLength(1)
   return items(s)[0]
@@ -232,7 +233,7 @@ describe('驗收條件', () => {
     expect([r.rejected, count(x.s)]).toEqual([[], [2, 2]])
   })
 
-  it('6. 沒按，正文寫到上了課：上課前、上課中、同一天下課後都記到同一堂；隔天不記，也不提示；寫 2 記最近的兩堂', async () => {
+  it('6. 沒按，正文寫到上了課：快上課、上課中、同一天下課後都記到同一堂；隔天不記，也不提示；寫 2 記最近的兩堂', async () => {
     const x = stage({ take: ['photo'], place: SCHOOL })
     const wrote = async (n = 1) => {
       const [t, stamina] = [x.s.state.time, evs(x.s, 'stamina_changed').length]
@@ -241,7 +242,10 @@ describe('驗收條件', () => {
       expect([x.s.state.time - t < 60, evs(x.s, 'stamina_changed').length]).toEqual([true, stamina])
       return count(x.s)
     }
+    // 早上寫到的不算今晚那一堂；開始前一小時內才算
     await x.until(day(1, 10))
+    expect((await wrote())[0]).toBe(0)
+    await x.until(day(1, 18, 30))
     expect((await wrote())[0]).toBe(1)
     await x.until(day(1, 19, 30))
     expect((await wrote())[0]).toBe(1)
@@ -259,7 +263,7 @@ describe('驗收條件', () => {
     eachBranchReplays(x.s)
   })
 
-  it('7. 途中有事：停在第一小時、有鉤子、寫正文、算到課；別的模組的 classRisks 也擲得到', async () => {
+  it('7. 途中有事：停在第一小時、有鉤子、寫正文、算到課', async () => {
     const x = stage({ take: ['photo'], place: SCHOOL, data: { interruptions: [{ id: 'ask', chance: 1, text: '老師點到主角', hook: '老師點到主角回答' }] } })
     await x.until(day(1, 18, 20))
     const r = await attend(x.s)
@@ -269,13 +273,6 @@ describe('驗收條件', () => {
     expect(x.s.state.time).toBeLessThan(day(1, 21))
     await x.until(day(1, 21, 30))
     expect(count(x.s)).toEqual([1, 1])
-
-    const seen: string[] = []
-    const risky: GameModule = { id: 'test.risk', name: '途中（測試）', tier: 'common', contributes: { classRisks: (_ctx: unknown, card: any) => (seen.push(card.name), [{ id: 'visit', chance: 1, text: '有人在教室門口等主角' }, { id: 'bad', chance: 'x' }]) } }
-    const y = stage({ take: ['photo'], place: SCHOOL, modules: [risky] })
-    await y.until(day(1, 19))
-    const r2 = await attend(y.s)
-    expect([hooks(r2), y.s.state.events.filter((e) => e.type === 'class_attended')[0]!.payload.minutes, seen[0]]).toEqual([['有人在教室門口等主角'], 60, PHOTO.name])
   })
 
   it('8. 沒有固定時段的課：不進行事曆、沒有應到；一次 2 小時（或寫的時數）；一天一次', async () => {
@@ -747,5 +744,65 @@ describe('其他寫明的規則', () => {
       await x.wait(8 * WEEK)
       expect(x.s.state.events.filter((e) => e.type === 'courses_offered' && e.summary).length, reply).toBe(want)
     }
+  })
+})
+
+describe('M8 審查修正', () => {
+  const debts = (s: Session) => q(s, 'economy.debts') as any[]
+  const card = { name: '花藝班', place: CLUB, time: '週六 10:00-12:00' }
+
+  it('沒報過名的新卡，寫結束也不扣錢、下一輪付也不扣', async () => {
+    const x = stage()
+    const money = total(x.s)
+    await x.play('我看看', { extraction: [rec({ ...card, status: 'ended', paid: 60000 })] })
+    await x.play('我看看', { extraction: [rec({ id: only(x.s).id, name: card.name, paid: 3000 })] })
+    expect(total(x.s)).toBe(money)
+  })
+
+  it('還沒答應的課不記欠款（先到後到都一樣）；報了名的照記', async () => {
+    const owe = c('owe', { to: '花藝教室', amount: 3600, what: '花藝班學費' })
+    for (const extraction of [[rec({ ...card, status: 'proposed' }), owe], [owe, rec({ ...card, status: 'proposed' })]]) {
+      for (const intent of [[enroll(card.name, true)], []]) {
+        const x = stage()
+        await x.play('嗯……好像可以', { intent, extraction })
+        expect(debts(x.s)).toEqual([])
+        eachBranchReplays(x.s)
+      }
+    }
+    const y = stage()
+    await y.play('我要報花藝班', { extraction: [rec({ ...card, status: 'taking', said: '我要報花藝班' }), owe] })
+    expect(debts(y.s).map((d) => d.amount)).toEqual([3600])
+  })
+
+  it('同一筆 record_course 送兩次只扣一次', async () => {
+    const x = stage()
+    const money = total(x.s)
+    const one = rec({ ...card, status: 'taking', said: '我要報花藝班', paid: 900 })
+    await x.play('我要報花藝班', { extraction: [one, one] })
+    expect(money - total(x.s)).toBe(900)
+    eachBranchReplays(x.s)
+  })
+
+  it('應到是現算的：跳一年也對，沒有另外寫事件', async () => {
+    const x = stage({ place: SCHOOL })
+    await x.ui(enroll(NIGHT.name))
+    runInstant(x.s, c('edit_course', { id: only(x.s).id, weeks: 0 }))
+    const from = x.s.state.nextSeq
+    await x.wait(52 * WEEK)
+    expect(count(x.s)).toEqual([0, 104])
+    expect(x.s.state.events.filter((e) => e.seq >= from && e.type.startsWith('course_')).map((e) => e.type)).toEqual([])
+    eachBranchReplays(x.s)
+  })
+
+  it('結束很久的課不再佔意圖解析與萃取的提示詞；萃取的說明寫了翹課不要取消行事曆', async () => {
+    const x = stage()
+    await x.play('我要報花藝班', { extraction: [rec({ ...card, status: 'taking', said: '我要報花藝班' })] })
+    await x.play('過日子')
+    expect(x.last('extraction')).toContain('翹課、不想去也不要用 cancel_calendar_entry 取消')
+    await x.play('不上了', { extraction: [rec({ id: only(x.s).id, name: card.name, status: 'ended' })] })
+    await x.wait(15 * DAY)
+    await x.play('過日子')
+    for (const task of ['intent', 'extraction']) expect(x.last(task), task).not.toContain('record_course')
+    expect(x.last('intent')).not.toContain('attend_class')
   })
 })

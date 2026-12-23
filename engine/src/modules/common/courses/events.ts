@@ -53,6 +53,8 @@ export const courseEvents: Record<string, EventDef> = {
     },
     summary(e) {
       const item = e.payload.item as Course | undefined
+      // 只是記下付過哪一筆的不另外列（扣款自己有一行）
+      if (!item && Object.keys(e.payload.set as object).join() === 'paidMark') return null
       return item ? `課程「${item.name}」：${STATUS_WORD[item.status]}` : `課程「${String(e.payload.name)}」更新`
     },
     icon: 'book',
@@ -82,17 +84,6 @@ export const courseEvents: Record<string, EventDef> = {
     summary: (e) => attendedText(String(e.payload.name), Number(e.payload.minutes)),
     icon: 'book',
   },
-  /** { id, start }：排定的一堂時間過了（應到） */
-  class_held: {
-    reduce(state, e) {
-      const card = find(state, e.payload.id)
-      if (!card) return
-      const start = Number(e.payload.start)
-      card.held += 1
-      card.last = Math.max(card.last ?? start, start)
-      card.booked = Math.max(card.booked, start + 1)
-    },
-  },
   /** { id, start, off }：一堂停掉了（off），或取消被撤銷、又排回來 */
   class_cancelled: {
     reduce(state, e) {
@@ -103,16 +94,6 @@ export const courseEvents: Record<string, EventDef> = {
       if (e.payload.off) off.push(start)
       if (off.length) card.off = off
       else delete card.off
-    },
-  },
-  /** { id, booked, passed, last? }：應到算到哪裡；passed 是沒排到就過去的堂數 */
-  course_booked: {
-    reduce(state, e) {
-      const card = find(state, e.payload.id)
-      if (!card) return
-      card.booked = Number(e.payload.booked)
-      card.held += Number(e.payload.passed)
-      if (typeof e.payload.last === 'number') card.last = Math.max(card.last ?? e.payload.last, e.payload.last)
     },
   },
   /** { id, name, held, attended, timed, at }：到了上完的日子 */
@@ -160,22 +141,16 @@ export const courseEvents: Record<string, EventDef> = {
       const st = slice(state)
       st.school = structuredClone(e.payload.school as School)
       if (e.payload.offer) st.offer = structuredClone(e.payload.offer as CourseState['offer'])
-      for (const before of e.payload.items as Course[]) {
-        const card = find(state, before.id)
-        if (!card) continue
-        card.status = before.status
-        if (before.until === undefined) delete card.until
-        else card.until = before.until
-      }
+      for (const before of e.payload.items as Course[]) upsert(state, before)
     },
   },
-  /** { term, courses, settled?, first? }：選修清單（settled：AI 開的；first：之前是空的） */
+  /** { term, courses, settled?, replaced? }：選修清單（settled：AI 開的；replaced：換掉已經列出來的） */
   courses_offered: {
     reduce(state, e) {
       slice(state).offer = { term: Number(e.payload.term), courses: structuredClone(e.payload.courses as CourseDef[]), ...(e.payload.settled ? { settled: true as const } : {}) }
     },
-    // 有東西可選、而且是第一次出現時才說（目錄沒有選修時，等 AI 開好才說）
-    summary: (e) => ((e.payload.courses as CourseDef[]).length && (!e.payload.settled || e.payload.first) ? '新學期的選修清單出來了' : null),
+    // 第一次有東西可選時說（目錄沒有選修時，等 AI 開好才說）
+    summary: (e) => ((e.payload.courses as CourseDef[]).length && !e.payload.replaced ? '新學期的選修清單出來了' : null),
     icon: 'book',
   },
   /** { id, was, set, item, added? }：玩家直接改（set 是改到的欄位，null＝清掉；item 是改完的整張） */
@@ -185,7 +160,7 @@ export const courseEvents: Record<string, EventDef> = {
       const card = e.payload.added ? find(state, e.payload.id) : locate(state, e.payload.id, e.payload.was)
       if (!card) {
         const item = itemOf(e)
-        upsert(state, { ...item, at: Math.min(item.at, state.time), from: Math.min(item.from, state.time), booked: Math.min(item.booked, state.time) })
+        upsert(state, { ...item, at: Math.min(item.at, state.time), from: Math.min(item.from, state.time) })
         return
       }
       const set = e.payload.set as Record<string, unknown>

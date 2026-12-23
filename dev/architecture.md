@@ -12,7 +12,7 @@
 |---|---|---|---|
 | 核心框架 | 指令匯流排、事件、驗證、玩家確認、亂數、tick、AI 管線、提示詞、世界包（含曆法）、記憶、狀態欄機制，加上任何世界都需要的核心模組（回合、時間、行事曆、空間、人物、事實） | `engine/src/{core,ai,prompts,world,kernel,pipeline}`、`engine/src/modules/core`、`ui/` 的框架部分 | 不動 |
 | 題材模組 | 一類題材都用得上的系統（身體、經濟、物品、關係、組織、手機、平台……）。只寫機制，名詞與數值由世界包資料提供 | `engine/src/modules/common/<模組>` | 同題材的世界直接選用；不同題材的世界挑用得上的 |
-| 世界觀專屬 | 只有這個世界觀才有的規則（四季國際中心的門禁與電梯偶遇、塞壬改造、場所風聲與掃黃）＋內建世界包資料 | `engine/src/worlds/<世界>/`（`index.ts`、`modules/`、`data/`） | 重寫 |
+| 世界觀專屬 | 只有這個世界觀才有的規則（場所風聲與掃黃）＋內建世界包資料 | `engine/src/worlds/<世界>/`（`index.ts`、`modules/`、`data/`） | 重寫 |
 
 世界觀以 `WorldDefinition` 描述（`engine/src/kernel/types.ts`）：
 
@@ -186,7 +186,7 @@ export const bodyModule: GameModule<BodyState> = {
    - 和年齡有關的理由只用正面寫法（「要 18 歲以上」），不寫反面字眼（16 章 §1.2、INV-9）。`checkAge(...).reason` 已經是正面寫法，可以直接當拒絕理由。
    - `resolve` 進行到一半才被拒絕（萃取的指令擲骰、`SceneError`）時，kernel 退回這個指令已經造成的一切，只留下被拒絕的一行（ADR 0016、INV-29）。
 4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪）；萃取寫到的不執行、標在變化面板；系統與導演提出的拒絕。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
-   - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。流程性的事件不寫摘要（ADR 0003）。
+   - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。萃取的指令用後續指令叫別人做的事，撤銷時由 kernel 一起撤，不用自己寫（ADR 0050、INV-93）；看不到的整理（沒有摘要的）要自己聽反向事件改回來。流程性的事件不寫摘要（ADR 0003）。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
    - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`），擲骰之前發的事件、寫的事實、送的後續指令一起退回（ADR 0016）。
    - **這一局固定、兩個不同的值**（ADR 0041 §2、INV-67）：組織文化的偏移、工資在範圍內的落點、條款幾天後發作，用 `stableUnit(ctx.state.seed, key)`（kernel 公開入口；`[0, 1)`，不消耗擲骰，查詢、貢獻、prompt、`initState` 也能用）。key 帶種類、東西的 id 與用途（例：`org:<組織 id>:<文化欄位>`）。**不得**用它決定「這一次會不會發生」（那是 `ctx.rng`）。見 §27。
@@ -199,7 +199,7 @@ export const bodyModule: GameModule<BodyState> = {
 9. 寫在 `modules/common/<id>/`，在 `modules/common/index.ts` 的 `COMMON_MODULES` 登錄；要用它的世界觀在自己的 `modules/index.ts` 加進清單。
 10. 測試：`testSession(replies, [模組])`（`engine/tests/helpers.ts`）＋假的 AI 服務；用到每一個掛點的範例模組在 `engine/src/testing/fixtures.ts`，kernel 的用法見 `engine/tests/kernel.test.ts`。
 11. **新的一種 L3 實體**（店家、組織、職業……；ADR 0009）：在 `GameModule.entities` 登記 `EntityKind`（名稱、名字長度、欄位 schema、`sameName`、萃取名單放哪一段、`list`），新建的指令（tier 3）在 `validate` 裡呼叫 `ctx.entities.check(kind, params)` 做結構檢查，`same` 不是空的就照 `sameName` 合併或拒絕；辨識一律用 `ctx.entities.find`，不要自己比字串。範例：`engine/src/testing/fixtures.ts` 的 `shopFixture`。
-12. **聽別的模組、叫別的模組做事**（ADR 0012）：`subscribe: [{ id, events: ['別的模組的事件'], run(ctx, e, out) }]`；要改別的模組的狀態就 `ctx.dispatch('它的指令', params)`，不直接改。訂閱與後續指令在判定的每一步之後執行，記在 system 帳上（不能撤銷），連鎖超過 4 代就停；重播不執行。後續指令做主角的重大決定時，連鎖的起點是玩家才會問玩家，否則拒絕。範例：`scheduleFixture`。
+12. **聽別的模組、叫別的模組做事**（ADR 0012）：`subscribe: [{ id, events: ['別的模組的事件'], run(ctx, e, out) }]`；要改別的模組的狀態就 `ctx.dispatch('它的指令', params)`，不直接改。訂閱與後續指令在判定的每一步之後執行，記在 system 帳上（不能單獨撤銷；起點是萃取的記錄時跟著那一行一起撤，`GameEvent.origin`，ADR 0050），連鎖超過 4 代就停；重播不執行。後續指令做主角的重大決定時，連鎖的起點是玩家才會問玩家，否則拒絕。範例：`scheduleFixture`。
 13. **地點動作的按鈕**（ADR 0013）：`actions: [{ id, label, command, params?, hint?, icon?, order?, at?, when?, blocked?, quiet? }]`，只能送開放給介面的 L1 指令。規則寫在指令裡（`validate`、`plausibility`），按鈕灰掉的理由由引擎試算；地點專屬的按鈕用 `at: 'listed'`，由世界包在 `LocationDef.actions` 列出。重複的機械動作（上班）寫 `quiet: true`：按下去是安靜的一輪，要交棒給正文時（中斷）在 `out.hooks` 寫鉤子（ADR 0041 §1、§27）。範例：`energyFixture` 的 `test.work`。
 14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
 15. **kernel 要用的能力**（ADR 0017）：kernel 與管線自己要用的東西（目前有地點的定義 `locationDef`、人物的名稱 `personLabel`、地圖的節點 `mapNodes`）由模組在 `services` 提供，kernel 不寫死模組名稱。一項能力最多一個提供者；目前由核心模組 `core.space`、`core.people` 提供。題材與世界觀模組通常用不到；模組之間仍用查詢、訂閱、後續指令。
@@ -240,7 +240,7 @@ record_written { record }
 | `runTurn(s, input, { commands })` | `pipeline/turn.ts` | `commands`：介面直接送的指令（回答確認請求；之後的地點按鈕），先於意圖解析的指令判定。`input` 是空白時不做意圖解析（ADR 0043）。判定完之後，之前輪次沒有回答的確認請求作廢 | 0002、0008、0043 |
 | `answerCommand(id, 'confirm' \| 'decline')` | `pipeline/changes.ts` | 回答 `state.pending` 裡的確認請求（只有這一輪的；玩家也可以直接打字回答） | 0002、0008 |
 | `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undone }`；`text` 是完整的句子，介面照樣顯示 | 0003、0007、0008 |
-| `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷（最新一輪、AI 提出的變化） | 0003 |
+| `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷（最新一輪、AI 提出的變化），連同它引起的後續 | 0003、0050 |
 | `runInstant(s, { type, params })` → `{ ok, reason? }` | `pipeline/changes.ts` | 玩家直接改資料：立刻生效、不花一輪、不退回（§30） | 0046 |
 | `regenerateTurn(s)`、`rejudgeTurn(s)`、`swipeState(s)` | `pipeline/turn.ts` | 重生成正文（判定不變）、重新判定（重跑整輪） | 0004 |
 | `turnVersions(s, turn)`、`switchVersion(s, versionId)` | `pipeline/turn.ts` | Swipe 的版本與切換 | 0004 |
@@ -468,7 +468,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | `KnowledgeChunk`（`body`：不含〈名稱〉與補上的標題）、`chunkLore`、`knowledgeChunks`、`entryChunks`、`CHUNK_MAX`（800）、`CHUNK_MIN`（200） | `world/knowledge.ts` | 切法只看格式：標題行（去掉開頭空白後以 `#` 開頭）分小節，相鄰的標題行是同一組；超過上限的小節依區塊切成長短接近的幾段（清單項目連同縮排更深的行是一個區塊；沒有清單時一行一個；區塊或單一行超過的再切），接續段只補第一行標題；太短的往後合併（P-11）。`directive` 不切。片段以 `World` 物件快取（`WeakMap`），`lore` 陣列換了就重算 |
 | `LoreEntry.audience`（`narrator` / `all`） | `world/types.ts`、`world/pack.ts` | narrator＝敘事模型知道、主角不知道；消毒只接受這兩個值；narrator 的片段只送給 `narration` |
 | `knowledgeItems`、`KNOWLEDGE_PER_ENTRY`（3）、`keywordScores`、`NARRATOR_ONLY_NOTE`（在 `world/lore.ts`） | `pipeline/memory.ts` | 觸發照舊用 `selectLore`（掃描文字另外併進回想線索）；每一段依自己的內容算相關度（§20），第 0 段一定在，其餘取相關度最高的 2 段、相關度 0 的不取。記憶段 `kn:<條目>#<段>`、kind `knowledge`、`matchText`＝`body`、理由「被關鍵字觸發：命中的關鍵字」；narrator 的段文字前面加 `NARRATOR_ONLY_NOTE`（INV-37） |
-| `MemoryItem.audience`、`loreHits` | `kernel/types.ts`、`world/lore.ts` | 模組的記憶過濾掛點可以把 narrator 改成 all（13 章的知識解鎖、塞壬的發現階段），或回 null 擋掉 |
+| `MemoryItem.audience`、`loreHits` | `kernel/types.ts`、`world/lore.ts` | 模組的記憶過濾掛點可以把 narrator 改成 all（例：13 章的知識解鎖），或回 null 擋掉 |
 
 - 常駐條目（constant）照舊整條放在系統區，不切；`audience: narrator` 的常駐條目只放進正文的系統區、前面加 `NARRATOR_ONLY_NOTE`（M-1，`world/lore.ts` 的 `appliesTo`）。
 - 片段的大小是送給 AI 看的篇幅，不是限制 AI 的輸出（ADR 0019 的原則不適用）。
@@ -663,7 +663,6 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `contractInsight` | `contract`（M5） | `party` | `{ why }`：主角見過這一方的隱藏條款（INV-63） | `organization`（後台職位，M5） | — |
 | `bodyChanges` | `core.people`（`BODY_CHANGES_POINT`、`bodyChanges`；M8-core） | — | `BodyChange` 或它的清單：`{ key, parts, text, step, line, turn }`，主角身上正在進行的改變（形狀見 §31） | `treatment`（M8） | 訓練、藥物 |
 | `upkeepJobs` | 管線（`pipeline/maintain.ts` 的 `UPKEEP_JOBS_POINT`；M8-start） | — | `UpkeepJob` 或它的清單：`{ key, label, input, spec, command, params?, once? }`，請便宜的 AI 在一輪最後開一份清單（形狀見 §32） | `courses`（M8，選修清單） | 客人、貼文、排行榜 |
-| `classRisks` | `courses`（M8） | `card: Course`（這門課的卡） | `{ id, chance, text, hook? }[]`：這一堂每小時可能發生的中斷（形狀同 `shiftRisks`） | `courses`（自己，世界包 `modules.courses.interruptions`） | 同學、老師、組織事件 |
 
 `personProfile` 已經在 `core.people` 收集（M3-core）；其他四個點由收集者的工單實作。M5 的五個點（`jobs`、`shiftRisks`、`shiftTerms`、`hoursPass`、`contractInsight`）由收集者的工單定義與實作（`dev/work/M5-overview.md` §2），形狀以收集者的工單與檔頭為準。`placeNote`、`placeFeatures` 在 `core.space` 收集（M4-core，§26）。收集者對形狀不對的值略過、不丟錯。
 
@@ -1055,6 +1054,8 @@ Protagonist { description; parts?: Partial<Record<BodyPartId, string>>; partWork
 BodyPartWork {
   notes: { id, part, text, turn, time }[]   // 正文寫到、還沒改寫進部位的
   steps: Record<string, number>             // 每一筆正在進行的改變，寫到第幾格
+  mine?: Record<string, { [部位]: number }>  // 玩家改過的部位：改的時候那一筆改變走到第幾格
+  cleared?: BodyPartId[]                    // 玩家清空的部位：不再從描述抄回來（改了描述就清掉）
   seeded?: boolean                          // 描述已經抄進部位（玩家改了描述就清掉，再抄一次）
   last?: number                             // 上一次照依據改寫的輪次（只抄描述的那次不算）
 }
@@ -1068,7 +1069,7 @@ BodyPartWork {
 
 | 寫法 | 指令／事件 | 說明 |
 |---|---|---|
-| 玩家直接改 | `edit_protagonist { description?, parts? }` → `protagonist_edited` | `ui`、`instant`（§30）。只寫有改的欄位、值是改完的整段；改到的部位還沒處理的依據一起丟掉 |
+| 玩家直接改 | `edit_protagonist { description?, parts? }` → `protagonist_edited` | `ui`、`instant`（§30）。只寫有改的欄位、值是改完的整段；改到的部位還沒處理的依據一起丟掉；正在進行的改變走到第幾格寫進 payload 的 `seen`（每個分支都套得到），那一格不再改寫這個部位，之後新的一格照常。一筆改變的部位都是玩家寫的，就當成寫到那一格（`steps`） |
 | 維護任務 | `protagonist_parts_updated { parts, steps, notes, seeded? }` | 只改得到這次有依據的部位；沒有要改的也記（沒有摘要） |
 | 萃取（只能記依據） | `note_body_change { part, text }` → `body_change_noted` | 可撤銷，處理過就不行 |
 
@@ -1076,9 +1077,9 @@ BodyPartWork {
 
 ```
 partsDue(state, bodyChanges(ctx))：只看上一輪以前的
-  1. 某一筆改變的 step 大於 partWork.steps[key]（跳過幾格也只跑一次）
+  1. 某一筆改變的 step 大於 partWork.steps[key]（跳過幾格也只跑一次），而且還有部位不是玩家在這一格改過的（pendingParts）
   2. 有 notes，而且距離上一次改寫滿 PARTS_NOTE_GAP（5）輪，或累積 PARTS_NOTE_MAX（4）筆；沒有改寫過時不等
-  3. 描述還沒抄過，而且有空著的部位：只抄進空著的
+  3. 描述還沒抄過，而且有空著的部位（玩家清空的不算）：只抄進空著的
   都沒有 → 不呼叫 AI。反正要跑時，等著的 notes 一起處理
 → partsPrompt：現在、要更新的部位、（描述）、依據 [T1] [N1] [D]、暫時的狀態、PARTS_SPEC；不放正文、別的部位
 → parseParts：部位要在這次的清單上、from 至少一個對得上；其他略過並警告。沒有 parts 清單算失敗（進退避）
@@ -1109,11 +1110,11 @@ partsDue(state, bodyChanges(ctx))：只看上一輪以前的
 
 ### 查詢 `core.turn.said(文字)`
 
-玩家這一輪的輸入裡有沒有這句話（去掉空白、標點、符號，全形與簡繁摺疊之後比）。給「正文寫了主角答應，要附上玩家的原話」這類指令核對用；只比文字，不判斷意思，擋不住猶豫。沒有輸入的一輪、空的話都是否。
+玩家這一輪的輸入裡有沒有這句話（去掉空白、標點、符號，全形與簡繁摺疊之後比）；一兩個字的要等於整句輸入。給「正文寫了主角答應，要附上玩家的原話」這類指令核對用；只比文字，不判斷意思，擋不住猶豫。沒有輸入的一輪、空的話都是否。
 
-## 32. M8 的掛點：開局的勾選項目、模組請 AI 開一份清單、例行的行程（ADR 0049，M8-start）
+## 32. M8 的掛點：開局的勾選項目、開新局的補齊、模組請 AI 開一份清單、例行的行程（ADR 0049，M8-start）
 
-三個都不知道「學生」「課程」，換一套世界觀照樣用。
+都不知道「學生」「課程」，換一套世界觀照樣用。
 
 ### 開局的勾選項目（`world/start.ts`；INV-92）
 
@@ -1128,6 +1129,14 @@ pickList(world, option)                                                         
 - 依 `options` 的順序疊；`needs` 沒勾（或被略過）的略過；`picks` 省略時用資料的 `default`，只收清單上的。
 - 描述、地點、人物是取代；`modules` 用 `mergeModuleData` 的規則，多一條「值是 `null` 就拿掉那個鍵」。
 - 世界包的檢查（`world/pack.ts`）：沒有 `id`、`label`、`id` 重複、`needs` 不是排在前面的項目 → 略過那一項；`picks` 欄位不全 → 拿掉 `picks`。都列在世界包的問題裡。
+
+### 開新局的補齊（`GameModule.onNewGame(ctx)`；INV-94）
+
+`initState` 只能寫自己的狀態。開局的狀態要用到別的模組時（例：把這一週的課排進行事曆），用 `onNewGame`：
+
+- `createSession` 沒有收到 `timeline`、狀態也還沒有任何事件時跑一次（`Kernel.openGame`），在所有模組的 `initState` 之後、建立時間線的根之前。讀檔不跑。
+- 執行方式和 tick 一樣：可以查詢、寫自己的事件、送後續指令。事件套用之後不留在日誌：它們是開局狀態的一部分，所以沒有第 0 輪的變化，重播從根開始就有。
+- 沒有地方寫事實與鉤子；要讓正文知道的寫進提示詞片段。要能重複執行。
 
 ### 貢獻點 `upkeepJobs`（`pipeline/maintain.ts`；INV-91）
 
@@ -1152,7 +1161,7 @@ pickList(world, option)                                                         
 模組用後續指令送 `{ title, start, minutes, location?, ref, routine: true }`：
 
 - 不提醒、沒有鉤子，所以不會讓安靜的一輪改寫正文；排入與模組自己取消都不進本輪變化、不寫判定結果。玩家或正文取消的照樣列出來，可以撤銷。
-- 狀態欄只列今天與明天的；給 AI 的行程、時間衝突、`calendar_entry_ended` 和一般的一樣。
+- 狀態欄逐筆只列今天與明天的，後天起到一週內的收成一行「一週內還有」（最多 `STATUS_ROUTINE_MAX` 筆，其餘寫還有幾筆）；給 AI 的行程、時間衝突、`calendar_entry_ended` 和一般的一樣。
 - 重複的判斷只看同一個模組、同一個 `ref`、同一個開始時間：AI 先記了名稱差不多的，不影響模組排入。
 - `start` 已經過了的照樣拒絕：一次跳到某一堂的中間時，那一堂要由模組自己算。
 - AI 或玩家送的 `routine`、`ref` 沒有作用。

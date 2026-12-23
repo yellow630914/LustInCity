@@ -22,7 +22,7 @@ export function offerJob(ctx: ModuleContext) {
   const span = spanOfTerm(ctx, offer.term)
   const past = itemsOf(ctx)
     .filter((c) => c.status !== 'proposed')
-    .map((c) => `- ${c.name}：${countText(slotsOf(ctx, c).length > 0, c.attended, heldOf(c))}。${c.now ? `目前：${c.now}` : ''}`)
+    .map((c) => `- ${c.name}：${countText(slotsOf(ctx, c).length > 0, c.attended, heldOf(ctx, c))}。${c.now ? `目前：${c.now}` : ''}`)
   const samples = data.catalog.filter((d) => d.elective).map((d) => `- ${d.name}${d.time ? `（${d.time}）` : ''}：${d.note}`)
   return {
     key: `offer${offer.term}`,

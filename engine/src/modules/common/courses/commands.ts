@@ -2,10 +2,10 @@
 // 扣款與行事曆用後續指令；出席率不拿來判定任何事。
 
 import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
-import { dayNumberOf, dayStart, isGameTime, MINUTES_PER_DAY } from '../../../kernel'
+import { dayNumberOf, dayStart, isGameTime, MINUTES_PER_DAY, nameKey } from '../../../kernel'
 import { dataOf, parseTime } from './data'
 import { droppedText, enrolledText } from './events'
-import { byId, byName, findDef, findPlace, findRef, gotOf, intArg, itemsOf, moneyArg, nameArg, picked, recordable, sameName, spanOfTerm, stateOf, str, targetTerm, weekMinutes } from './logic'
+import { byId, byName, findDef, findPlace, findRef, gotOf, heldNow, intArg, itemsOf, moneyArg, nameArg, picked, recordable, sameName, spanOfTerm, stateOf, str, targetTerm, weekMinutes } from './logic'
 import { arrange } from './schedule'
 import { type Course, type CourseDef, type School } from './types'
 
@@ -19,7 +19,6 @@ const newCard = (ctx: ModuleContext, name: string): Course => ({
   held: 0,
   attended: 0,
   from: ctx.state.time,
-  booked: ctx.state.time,
   at: ctx.state.time,
 })
 
@@ -41,6 +40,7 @@ function accept(ctx: ModuleContext, card: Course, later: boolean): void {
     if (!card.note && def.note) card.note = def.note
   }
   card.status = 'taking'
+  card.joined = true
   if (def?.elective && stateOf(ctx).school) {
     const term = targetTerm(ctx)
     const span = spanOfTerm(ctx, term)
@@ -53,6 +53,13 @@ function accept(ctx: ModuleContext, card: Course, later: boolean): void {
     if (!card.weeks && def?.weeks) card.weeks = def.weeks
     setUntil(card, untilAfter(ctx, card.from, card.weeks))
   }
+}
+
+/** 時段、開課日、期限、狀態改了：之前的應到照舊的算好存起來，之後的照新的算 */
+function rebase(ctx: ModuleContext, card: Course, before: Course): void {
+  if ((['time', 'from', 'until', 'status'] as const).every((k) => card[k] === before[k])) return
+  card.held = heldNow(ctx, before)
+  card.since = ctx.state.time
 }
 
 // ---- enroll_course、drop_course ----
@@ -184,7 +191,7 @@ function period(ctx: ModuleContext, card: Course, params: Record<string, unknown
   if (card.status === 'taking') setUntil(card, until)
 }
 
-const KEYS = ['name', 'aliases', 'stub', 'status', 'place', 'time', 'note', 'now', 'weeks', 'term', 'from', 'until', 'attended', 'got'] as const
+const KEYS = ['name', 'aliases', 'stub', 'status', 'place', 'time', 'note', 'now', 'weeks', 'term', 'from', 'until', 'attended', 'got', 'held', 'since', 'joined', 'paidMark'] as const
 
 const record: CommandHandler = {
   type: 'record_course',
@@ -211,6 +218,7 @@ const record: CommandHandler = {
         card.until = ctx.state.time
       }
     }
+    if (before) rebase(ctx, card, before)
     const times = intArg(p.attended, 1)
     if (times && card.status !== 'proposed') {
       const list = recordable(ctx, card).slice(0, times)
@@ -220,6 +228,10 @@ const record: CommandHandler = {
       }
     }
 
+    // 玩家沒報過名的不扣錢（不管萃取寫什麼狀態）；同一輪同金額送兩次只扣一次
+    const mark = `${ctx.state.turn}:${moneyArg(p.paid)}`
+    const paid = card.joined && card.paidMark !== mark ? moneyArg(p.paid) : undefined
+    if (paid !== undefined) card.paidMark = mark
     if (!before) ctx.emit('course_recorded', { id: card.id, name: card.name, item: card })
     else {
       const changed = KEYS.filter((k) => JSON.stringify(before[k]) !== JSON.stringify(card[k]))
@@ -228,14 +240,30 @@ const record: CommandHandler = {
         ctx.emit('course_recorded', { id: card.id, name: card.name, set: pick(card), was: pick(before) })
       }
     }
-    // 還在等決定的不扣錢：玩家還沒答應
-    const paid = card.status === 'proposed' ? undefined : moneyArg(p.paid)
     if (paid !== undefined && ctx.has('economy')) {
       const to = findPlace(ctx, card.place)?.name
       ctx.dispatch('charge', { amount: paid, what: card.name, once: true, ...(to ? { to } : {}) })
     }
     arrange(ctx)
+    voidDebts(ctx)
   },
+}
+
+// ---- 還沒答應的課不記欠款 ----
+
+/** 這一輪新記下、note 寫到一門玩家沒答應的課的欠款，拿掉（在修的同名課可能真的欠著，那就不動） */
+export function voidDebts(ctx: ModuleContext): void {
+  const fresh = ctx.state.events.flatMap((e) => (e.turn === ctx.state.turn && e.type === 'debt_noted' && !e.payload.before ? [(e.payload.debt as { id: string }).id] : []))
+  if (!fresh.length) return
+  const asking = ctx.state.pending.filter((p) => p.command.type === 'enroll_course').map((p) => enrollName(ctx, p.command.params.course))
+  for (const d of ctx.query<{ id: string; note?: string }[]>('economy.debts') ?? []) {
+    if (!fresh.includes(d.id)) continue
+    const note = nameKey(d.note ?? '')
+    const hit = (name: string) => !!nameKey(name) && note.includes(nameKey(name))
+    const cards = itemsOf(ctx).filter((c) => [c.name, ...(c.aliases ?? [])].some(hit))
+    const unagreed = cards.some((c) => !c.joined) || asking.some(hit)
+    if (unagreed && !cards.some((c) => c.joined && c.status === 'taking')) ctx.dispatch('void_debt', { debt: d.id })
+  }
 }
 
 // ---- note_school ----
@@ -298,8 +326,8 @@ const offerCourses: CommandHandler = {
   },
   resolve(ctx, cmd) {
     const term = Number(cmd.params.term)
-    const first = !stateOf(ctx).offer?.courses.length
-    ctx.emit('courses_offered', { term, courses: parseOffer(ctx, term, cmd.params.result), settled: true, ...(first ? { first } : {}) })
+    const replaced = !!stateOf(ctx).offer?.courses.length
+    ctx.emit('courses_offered', { term, courses: parseOffer(ctx, term, cmd.params.result), settled: true, ...(replaced ? { replaced } : {}) })
   },
 }
 
@@ -313,7 +341,7 @@ function editOf(ctx: ModuleContext, params: Record<string, unknown>): Edit {
   const name = nameArg(params.name)
   if (!isNew && !old) return { ok: false, reason: '沒有要改的' }
   if (isNew && !name) return { ok: false, reason: '沒有寫課名' }
-  const card: Course = old ?? { ...newCard(ctx, name), status: 'taking' }
+  const card: Course = old ?? { ...newCard(ctx, name), status: 'taking', joined: true }
   const set: Record<string, unknown> = {}
   if (name && name !== card.name) set.name = name
   for (const k of ['place', 'time', 'note', 'now'] as const) {
@@ -332,11 +360,17 @@ function editOf(ctx: ModuleContext, params: Record<string, unknown>): Edit {
       set.until = until ?? null
     }
   }
+  const held = heldNow(ctx, card)
   for (const k of ['held', 'attended'] as const) {
     if (params[k] === undefined || params[k] === null || str(params[k]) === '') continue
     const n = intArg(params[k], 0)
     if (n === undefined) return { ok: false, reason: '次數要是 0 以上的整數' }
-    if (n !== card[k]) set[k] = n
+    if (n !== (k === 'held' ? held : card.attended)) set[k] = n
+  }
+  // 改了時段、期限或應到：從現在起重新算
+  if (!isNew && ['time', 'until', 'held'].some((k) => k in set)) {
+    set.held ??= held
+    set.since = ctx.state.time
   }
   return isNew || Object.keys(set).length ? { ok: true, card, set, isNew } : { ok: false, reason: '沒有要改的' }
 }

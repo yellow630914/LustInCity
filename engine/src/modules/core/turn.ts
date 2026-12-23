@@ -10,15 +10,22 @@ import { foldText } from '../../kernel'
 /** 比對用：全形、大小寫、簡繁摺疊，去掉空白、標點與符號 */
 const bare = (t: unknown) => (typeof t === 'string' ? foldText(t).replace(/[\s\p{P}\p{S}\p{Cf}]/gu, '') : '')
 
+/** 這麼短的話要等於整句輸入才算說過 */
+const SHORT_WORDS = 2
+
 /**
  * 玩家這一輪說過這句話嗎（ADR 0048 §4）：萃取記「主角答應了」時附上玩家的原話，用它核對。
- * 只比文字（去掉空白與標點後有沒有出現在這一輪的輸入裡），不判斷意思；空的話、這一輪沒有輸入都是沒有
+ * 只比文字（去掉空白與標點後有沒有出現在這一輪的輸入裡），不判斷意思；空的話、這一輪沒有輸入都是沒有。
+ * 一兩個字的（「好」「可以」）太容易碰巧出現在別的話裡（「這個好貴，我再想想」），要等於整句輸入
  */
 export function saidThisTurn(ctx: ModuleContext, words: unknown): boolean {
   const w = bare(words)
   if (!w) return false
   const { events, turn } = ctx.state
-  for (let i = events.length - 1; i >= 0 && events[i]!.turn >= turn; i--) if (events[i]!.type === 'turn_started') return bare(events[i]!.payload.input).includes(w)
+  for (let i = events.length - 1; i >= 0 && events[i]!.turn >= turn; i--) if (events[i]!.type === 'turn_started') {
+      const input = bare(events[i]!.payload.input)
+      return [...w].length > SHORT_WORDS ? input.includes(w) : input === w
+    }
   return false
 }
 

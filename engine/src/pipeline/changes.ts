@@ -2,7 +2,8 @@
 //
 // - turnChanges：某一輪的變化清單（事件摘要、被拒絕的嘗試、等待確認的請求）。
 // - undoChange：撤銷一項變化。發出 undo 指令（來源 ui），由事件擁有者的模組發出反向事件，同樣寫入事件日誌；
-//   回合紀要裡和那個事件摘要相同的事實一併移除，重新組裝紀要文字（02 章 §2.2.1 撤銷連動）；
+//   萃取的記錄引起的後續（系統替它扣的錢、排的行程）一起撤銷（kernel 的 followUps）；
+//   回合紀要裡和撤銷的事件摘要相同的事實一併移除，重新組裝紀要文字（02 章 §2.2.1 撤銷連動）；
 //   撤銷移動（回到原地）時，紀要的地點也跟著改；撤銷新人物時，紀要的人物標籤拿掉那個人。
 // - runInstant：玩家直接改資料（ADR 0046）。立刻生效、不花一輪、不呼叫 AI；事件標 manual，每個分支都有，
 //   所以重生成、重新判定、切換版本、回到這輪之前都不會退回。
@@ -34,7 +35,7 @@ export interface UndoResult {
 
 /** 撤銷一項變化（只限最新一輪、由 AI 提出的變化；規則在 kernel 的 undoBlocker） */
 export function undoChange(s: Session, eventId: string): UndoResult {
-  const target = s.state.events.find((e) => e.id === eventId)
+  const from = s.state.nextSeq
   const cmd: Command = { id: `${UNDO_PREFIX}${eventId}`, type: 'undo', params: { eventId }, source: 'ui', tier: 1 }
   const res = s.kernel.resolve(moduleCtx(s), [cmd])
   if (res.rejected.length) return { ok: false, reason: res.rejected[0], changes: turnChanges(s) }
@@ -42,11 +43,13 @@ export function undoChange(s: Session, eventId: string): UndoResult {
   // 撤銷了新人物時人物標籤拿掉那個人（ADR 0009）；重組紀要文字
   const rec = s.state.records.at(-1)
   if (rec && rec.turn === s.state.turn) {
-    const dropFact = !!target?.summary && rec.facts.includes(target.summary)
+    const undone = new Set(s.state.events.filter((e) => e.seq >= from && e.type === 'undone').map((e) => String(e.payload.eventId)))
+    const summaries = new Set(s.state.events.filter((e) => undone.has(e.id) && e.summary).map((e) => e.summary!))
+    const dropFact = rec.facts.some((f) => summaries.has(f))
     const moved = rec.location !== s.state.locationId
     const gone = rec.characters.filter((c) => !s.state.npcs[c.id] && !s.world.characters[c.id]).map((c) => c.id)
     if (dropFact || moved || gone.length) {
-      const facts = dropFact ? rec.facts.filter((f) => f !== target!.summary) : rec.facts
+      const facts = dropFact ? rec.facts.filter((f) => !summaries.has(f)) : rec.facts
       const location = s.state.locationId
       const characters = rec.characters.filter((c) => !gone.includes(c.id))
       const text = assembleRecordText(rec.time, locationName(s, location), characters, facts, rec.narrativeLine)

@@ -341,13 +341,13 @@ describe('例行的行程（routine；INV-91）', () => {
     expect(x.entries()).toEqual([expect.objectContaining({ routine: true, reminded: true })])
   })
 
-  it('狀態欄只列今天與明天的，其他約定照舊七天；給 AI 的行程與時間衝突照舊', () => {
+  it('狀態欄逐筆只列今天與明天的，之後一週內的收成一行；其他約定照舊七天；給 AI 的行程與時間衝突照舊', () => {
     const { s, at, cmd, entries } = plan()
     cmd('book', { entries: [1, 2, 3].map((d) => ({ ...LESSON, title: `第 ${d} 天的課`, ref: `c1@${d}`, start: at(d, 10) })) })
     cmd('add_calendar_entry', { title: '看牙醫', day: '第 4 天', time: '11:00' }, 'extraction')
     const group = any(s.kernel.status(moduleCtx(s)).find((g) => g.id === 'calendar'))
     const shown = group.items.map((i: any) => i.text)
-    expect(shown.filter((t: string) => t.includes('課'))).toEqual(['第 1 天的課'])
+    expect(shown.filter((t: string) => t.includes('課'))).toEqual(['第 1 天的課', '週三 10:00 第 2 天的課、週四 10:00 第 3 天的課（時間衝突）'])
     expect(shown).toContain('看牙醫（時間衝突）')
     expect(any(moduleCtx(s)).query('core.calendar.conflicts')).toHaveLength(2)
     expect(entries()).toHaveLength(4)

@@ -3,9 +3,9 @@
 
 import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
 import { dayNumberOf, dayStart, isGameTime } from '../../../kernel'
-import { checkDebt, oldDebt } from './debts'
+import { checkDebt, oldDebt, voidDebts } from './debts'
 import { acceptedText, declinedText } from './events'
-import { byId, byName, clinicAt, daysArg, findRef, itemsOf, money, moneyArg, nameArg, nameKeyOf, partsArg, stepOf, str } from './logic'
+import { byId, byName, clinicAt, daysArg, done, findRef, itemsOf, money, moneyArg, nameArg, nameKeyOf, partsArg, stepOf, str } from './logic'
 import { DAY, DONE, NAME_MAX, TEXT_MAX, TREATMENT_ID, VISIT_MINUTE, type Treatment, type TreatmentStatus } from './types'
 
 const OK: ValidationResult = { ok: true }
@@ -19,6 +19,21 @@ function markAccepted(ctx: ModuleContext, t: Treatment): void {
   t.acceptedAt = ctx.state.time
   t.acceptedTurn = ctx.state.turn
   delete t.stoppedStep
+}
+
+/** 「鼻型微調（第二次）」 */
+function againName(ctx: ModuleContext, name: string): string {
+  const key = nameKeyOf(name)
+  const n = itemsOf(ctx).filter((t) => nameKeyOf(t.name) === key).length + 1
+  const suffix = `（第${'一二三四五六七八九十'[n - 1] ?? n}次）`
+  const base = name.replace(/（第[^）]*次）$/, '')
+  return `${[...base].slice(0, NAME_MAX - suffix.length).join('')}${suffix}`
+}
+
+/** 同一種再做一次的新卡：做什麼照舊，價錢、付款、回診重新來 */
+function again(ctx: ModuleContext, old: Treatment): Treatment {
+  const { effect, parts, days, upkeep, aliases } = old
+  return { ...newCard(ctx, againName(ctx, old.name)), ...structuredClone({ ...(effect ? { effect } : {}), ...(parts ? { parts } : {}), ...(days ? { days } : {}), ...(upkeep ? { upkeep } : {}), ...(aliases ? { aliases } : {}) }) }
 }
 
 // ---- accept_treatment、decline_treatment ----
@@ -35,7 +50,8 @@ const accept: CommandHandler = {
   params: { treatment: '療程卡的 id 或名稱' },
   validate(ctx, cmd) {
     const card = findRef(ctx, cmd.params.treatment)
-    if (card) return card.status === 'accepted' ? reject('已經接受了') : OK
+    // 做完的可以再做一次
+    if (card) return card.status === 'accepted' && !done(ctx, card) ? reject('已經接受了') : OK
     const ref = nameArg(cmd.params.treatment)
     if (!ref) return reject('沒有寫是哪一個療程')
     // 寫的是卡的 id、但那張卡已經不在：不拿 id 當名稱建卡
@@ -49,7 +65,7 @@ const accept: CommandHandler = {
   },
   resolve(ctx, cmd, out) {
     const old = findRef(ctx, cmd.params.treatment)
-    const item: Treatment = old ? structuredClone(old) : { ...newCard(ctx, nameArg(cmd.params.treatment)), stub: true }
+    const item: Treatment = !old ? { ...newCard(ctx, nameArg(cmd.params.treatment)), stub: true } : done(ctx, old) ? again(ctx, old) : structuredClone(old)
     markAccepted(ctx, item)
     item.changedTurn = ctx.state.turn
     ctx.emit('treatment_accepted', { item })
@@ -86,25 +102,17 @@ const decline: CommandHandler = {
 const finished = (ctx: ModuleContext, t: Treatment) =>
   t.status === 'stopped' || (t.status === 'accepted' && t.acceptedTurn !== ctx.state.turn && !!t.effect && stepOf(ctx, t) >= DONE)
 
-/** 「鼻型微調（第二次）」 */
-function againName(ctx: ModuleContext, name: string): string {
-  const key = nameKeyOf(name)
-  const n = itemsOf(ctx).filter((t) => nameKeyOf(t.name) === key).length + 1
-  const suffix = `（第${'一二三四五六七八九十'[n - 1] ?? n}次）`
-  const base = name.replace(/（第[^）]*次）$/, '')
-  return `${[...base].slice(0, NAME_MAX - suffix.length).join('')}${suffix}`
-}
-
 /**
  * id → 名稱相同 → 這一輪剛接受、還沒有內容的那一張；都沒有就用 name 建新的。
- * 只寫名稱又寫 proposed、對到做完或停掉的卡：另開一張（寫 id 的、付尾款的照舊併進去）
+ * 只寫名稱、又是新的提案（proposed，對到做完或停掉的卡）或玩家說要再做（accepted 附原話，對到做完的卡）：另開一張。
+ * 寫 id 的、付尾款的照舊併進去
  */
-function target(ctx: ModuleContext, params: Record<string, unknown>): { card?: Treatment; name: string } {
+function target(ctx: ModuleContext, params: Record<string, unknown>): { card?: Treatment; name: string; redo?: Treatment } {
   const name = nameArg(params.name)
   const card = byId(ctx, params.id)
   if (card || !name) return { card, name }
   const same = byName(ctx, name)
-  if (same && params.status === 'proposed' && finished(ctx, same)) return { name: againName(ctx, name) }
+  if (same && ((params.status === 'proposed' && finished(ctx, same)) || (params.status === 'accepted' && done(ctx, same) && playerSaid(ctx, params.said)))) return { name, redo: same }
   return { card: same ?? itemsOf(ctx).find((t) => t.status === 'accepted' && t.acceptedTurn === ctx.state.turn && !t.effect), name }
 }
 
@@ -186,12 +194,16 @@ const record: CommandHandler = {
   validate: (ctx, cmd) => (nameArg(cmd.params.name) || byId(ctx, cmd.params.id) ? OK : reject('沒有寫是哪一個療程')),
   resolve(ctx, cmd) {
     const p = cmd.params
-    const { card: before, name } = target(ctx, p)
-    const item = before ? structuredClone(before) : newCard(ctx, name)
+    const { card: before, name, redo } = target(ctx, p)
+    const item = before ? structuredClone(before) : redo ? again(ctx, redo) : newCard(ctx, name)
     apply(ctx, item, p, !before)
-    // 還在等決定的卡（含被降回來的）不扣錢：玩家還沒接受
-    const paid = item.status === 'proposed' ? undefined : moneyArg(p.paid)
-    if (paid !== undefined && Number.isSafeInteger((item.paid ?? 0) + paid)) item.paid = (item.paid ?? 0) + paid
+    // 玩家沒接受過的不扣錢（不管萃取寫什麼狀態）；同一輪同金額送兩次只扣一次
+    const mark = `${ctx.state.turn}:${moneyArg(p.paid)}`
+    const paid = item.acceptedAt !== undefined && item.status !== 'proposed' && item.paidMark !== mark ? moneyArg(p.paid) : undefined
+    if (paid !== undefined && Number.isSafeInteger((item.paid ?? 0) + paid)) {
+      item.paid = (item.paid ?? 0) + paid
+      item.paidMark = mark
+    }
     // 回診只排給已經接受的（還在等決定的沒有約）
     const next = daysArg(p.next)
     if (next !== undefined && item.status === 'accepted') setNext(ctx, item, next)
@@ -202,6 +214,7 @@ const record: CommandHandler = {
     if (paid !== undefined) charge(ctx, item, paid)
     if (next !== undefined && item.status === 'accepted' && item.next !== undefined) syncVisit(ctx, item)
     checkDebt(ctx, item)
+    voidDebts(ctx)
   },
 }
 

@@ -1,11 +1,11 @@
-// 排進行事曆與應到（工單 §2）。行事曆只排之後七天；沒排到就過去的直接算應到；上完的日子到了就結束。
+// 排進行事曆與上完（工單 §2）。行事曆只排之後七天（應到是現算的，不靠行事曆）；上完的日子到了就結束。
 // 不讀行事曆以外的東西；排與取消都用後續指令（add_calendar_entry、cancel_calendar_entry）。
 
 import type { EventSubscription, ModuleContext, Resolution, TickHandler } from '../../../kernel'
-import { dayNumberOf, MINUTES_PER_DAY } from '../../../kernel'
+import { MINUTES_PER_DAY } from '../../../kernel'
 import { dataOf } from './data'
 import { countText, endedText } from './events'
-import { between, byId, countBetween, findPlace, heldOf, isOccurrence, itemsOf, sameName, slotsOf, stateOf, targetTerm, weekMinutes } from './logic'
+import { between, byId, findPlace, heldOf, isOccurrence, itemsOf, sameName, slotsOf, stateOf, targetTerm, weekMinutes } from './logic'
 import { BOOK_DAYS, COURSES_ID, type Course, type CourseDef } from './types'
 
 interface Entry {
@@ -45,24 +45,13 @@ function book(ctx: ModuleContext, entries: Entry[]): void {
   const now = ctx.state.time
   for (const card of itemsOf(ctx)) {
     if (card.status !== 'taking') continue
-    const slots = slotsOf(ctx, card)
-    if (!slots.length) continue
-    const until = card.until ?? Number.MAX_SAFE_INTEGER
     const have = new Set(entries.filter((e) => cardIdOf(e.ref) === card.id).map((e) => e.start))
-    const off = new Set(card.off)
-    for (const o of between(ctx, slots, Math.max(now, card.from), Math.min(now + BOOK_DAYS * MINUTES_PER_DAY + 1, until))) {
-      if (have.has(o.start) || off.has(o.start)) continue
+    const end = Math.min(now + BOOK_DAYS * MINUTES_PER_DAY + 1, card.until ?? Number.MAX_SAFE_INTEGER)
+    for (const o of between(ctx, slotsOf(ctx, card), Math.max(now, card.from), end)) {
+      if (have.has(o.start) || card.off?.includes(o.start)) continue
       const location = locationOf(ctx, card)
       ctx.dispatch('add_calendar_entry', { title: card.name, start: o.start, minutes: o.end - o.start, ...(location ? { location } : {}), ref: `${card.id}@${o.start}`, routine: true })
     }
-    const lo = Math.max(card.booked, card.from)
-    if (now <= lo) continue
-    // 沒排到就過去了（一次跳過好幾週，或跳到一堂的中間）：直接算應到。行事曆上還有的等它結束再算，停掉的不算
-    const hi = Math.min(now, until)
-    const past = countBetween(ctx, slots, lo, hi)
-    const skip = [...have, ...off].filter((t) => t >= lo && t < hi && isOccurrence(ctx, card, t))
-    const passed = past.count - skip.length
-    ctx.emit('course_booked', { id: card.id, booked: now, passed, ...(passed > 0 ? { last: past.last } : {}) })
   }
 }
 
@@ -79,25 +68,21 @@ function isOver(ctx: ModuleContext, card: Course): boolean {
   return !last || last.end <= ctx.state.time
 }
 
-/** 上完了：一門一條事實，同一天結束的合成一個鉤子 */
+/** 上完了：一門一條事實，同一次結束的合成一個鉤子 */
 function finish(ctx: ModuleContext, out: Resolution): void {
-  const groups = new Map<string, { elective: boolean; list: { name: string; timed: boolean; attended: number; held: number }[] }>()
-  for (const card of itemsOf(ctx).filter((c) => isOver(ctx, c))) {
-    const done = { name: card.name, timed: slotsOf(ctx, card).length > 0, attended: card.attended, held: heldOf(card) }
-    const elective = card.term !== undefined
-    const key = `${dayNumberOf(card.until!)}:${elective}`
-    ctx.emit('course_ended', { id: card.id, ...done, at: card.until })
-    out.facts.push(endedText(done.name, countText(done.timed, done.attended, done.held)))
-    const group = groups.get(key) ?? { elective, list: [] }
-    group.list.push(done)
-    groups.set(key, group)
+  const done = itemsOf(ctx)
+    .filter((c) => isOver(ctx, c))
+    .map((c) => ({ id: c.id, name: c.name, timed: slotsOf(ctx, c).length > 0, attended: c.attended, held: heldOf(ctx, c), at: c.until!, elective: c.term !== undefined }))
+  if (!done.length) return
+  for (const { elective: _, ...x } of done) {
+    ctx.emit('course_ended', x)
+    out.facts.push(endedText(x.name, countText(x.timed, x.attended, x.held)))
   }
-  for (const { elective, list } of groups.values()) {
-    const counts = list.every((x) => x.timed)
-      ? `到課 ${list.map((x) => `${x.attended}／${x.held}`).join('、')}`
-      : list.map((x) => countText(x.timed, x.attended, x.held)).join('、')
-    out.hooks.push(`${list.map((x) => x.name).join('、')}${elective ? '這學期' : ''}上完了（${counts}）。成績與老師的反應由你寫，要和到課的情形對得上，不寫出次數。`)
-  }
+  const counts = done.every((x) => x.timed)
+    ? `到課 ${done.map((x) => `${x.attended}／${x.held}`).join('、')}`
+    : done.map((x) => countText(x.timed, x.attended, x.held)).join('、')
+  const term = done.every((x) => x.elective) ? '這學期' : ''
+  out.hooks.push(`${done.map((x) => x.name).join('、')}${term}上完了（${counts}）。成績與老師的反應由你寫，要和到課的情形對得上，不寫出次數。`)
 }
 
 /** 目錄裡還沒修過的選修 */
@@ -138,18 +123,5 @@ export const offSubscription: EventSubscription = {
     const off = e.type === 'calendar_entry_removed' && e.payload.reason === 'cancelled' && !e.payload.quiet
     if (!card || off === !!card.off?.includes(entry.start)) return
     ctx.emit('class_cancelled', { id: card.id, start: entry.start, off })
-  },
-}
-
-/** 自己排的一堂時間過了：應到加一。對不上卡、或不在現在時段裡的不算 */
-export const heldSubscription: EventSubscription = {
-  id: 'courses.held',
-  events: ['calendar_entry_ended'],
-  run(ctx, e) {
-    if (e.payload.owner !== COURSES_ID) return
-    const m = REF.exec(String(e.payload.ref ?? ''))
-    const card = m ? byId(ctx, m[1]) : undefined
-    if (!m || !card || card.status === 'proposed' || !isOccurrence(ctx, card, Number(m[2]))) return
-    ctx.emit('class_held', { id: card.id, start: Number(m[2]) })
   },
 }

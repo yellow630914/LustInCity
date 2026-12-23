@@ -150,7 +150,13 @@ export const ALWAYS_COMMANDS: ReadonlySet<string> = new Set(['answer', 'undo', '
 type Phase = 'judge' | 'record' | 'read'
 
 /** 等著執行的訂閱（事件）與後續指令。gen：產生它的那一代；root：這一串最早是誰引起的（玩家的操作、萃取、系統……） */
-type Queued = { kind: 'event'; e: GameEvent; gen: number; root?: CommandSource } | { kind: 'command'; cmd: Command; gen: number; root?: CommandSource }
+type Queued = ({ kind: 'event'; e: GameEvent } | { kind: 'command'; cmd: Command }) & {
+  gen: number
+  /** 連鎖的起點是哪一種來源 */
+  root?: CommandSource
+  /** 起點是萃取的記錄時：那個指令的 id（GameEvent.origin） */
+  origin?: string
+}
 
 /** kernel 操作的對象：狀態 + 世界（Session 就符合） */
 export interface Scope {
@@ -285,6 +291,8 @@ export class Kernel {
   private gen = 0
   /** 目前這一串最早是誰引起的（後續指令遇到重大決定時看它） */
   private chain: CommandSource | undefined
+  /** 正在執行的連鎖是萃取的記錄引起的：那個指令的 id（GameEvent.origin） */
+  private origin: string | undefined
   /** 現在執行的是哪個模組的程式（後續指令的 by） */
   private actor: string | undefined
 
@@ -446,6 +454,7 @@ export class Kernel {
     if (this.cause?.commandId) e.causedBy = this.cause.commandId
     if (this.cause?.source) e.source = this.cause.source
     if (this.cause?.manual) e.manual = true
+    if (this.origin) e.origin = this.origin
     st.nextSeq += 1
     this.apply(st, e)
     const def = this.defs.get(type)?.def
@@ -456,7 +465,7 @@ export class Kernel {
     }
     // 有人訂閱：排進佇列（ADR 0012）。不在任何判定步驟裡（管線直接寫入）時立刻執行
     if (this.subs.has(type)) {
-      this.queue.push({ kind: 'event', e, gen: this.gen, ...((this.chain ?? e.source) ? { root: this.chain ?? e.source } : {}) })
+      this.enqueue({ kind: 'event', e }, e.source, e.causedBy ?? e.id)
       if (this.units === 0) this.drain(this.ctx(s), emptyResolution())
     }
     return e
@@ -503,7 +512,7 @@ export class Kernel {
         const gen = item.gen + 1
         if (item.kind === 'command') {
           if (gen > SUBSCRIPTION_DEPTH_MAX) this.halt(ctx, { command: item.cmd.type, by: item.cmd.by, gen })
-          else this.inChain(gen, item.root, item.cmd.by, () => this.runOne(ctx, item.cmd, out, null))
+          else this.inChain(gen, item, item.cmd.by, () => this.runOne(ctx, item.cmd, out, null))
           continue
         }
         for (const { module, sub } of this.subs.get(item.e.type) ?? []) {
@@ -513,7 +522,7 @@ export class Kernel {
           }
           // 訂閱產生的事件：引擎判定（system），causedBy 沿用觸發的事件（撤銷產生的反應也跟著不顯示）；
           // 玩家手動修改引起的也屬於每個分支（manual；ADR 0046 §2）
-          this.inChain(gen, item.root, module, () =>
+          this.inChain(gen, item, module, () =>
             this.withCause({ commandId: item.e.causedBy ?? item.e.id, source: 'system', ...(item.e.manual ? { manual: true } : {}) }, () => this.scoped('judge', () => sub.run(ctx, item.e, out))),
           )
         }
@@ -526,16 +535,18 @@ export class Kernel {
     }
   }
 
-  private inChain(gen: number, root: CommandSource | undefined, actor: string | undefined, fn: () => void): void {
-    const prev = { gen: this.gen, chain: this.chain, actor: this.actor }
+  private inChain(gen: number, from: Pick<Queued, 'root' | 'origin'>, actor: string | undefined, fn: () => void): void {
+    const prev = { gen: this.gen, chain: this.chain, origin: this.origin, actor: this.actor }
     this.gen = gen
-    this.chain = root
+    this.chain = from.root
+    this.origin = from.origin
     this.actor = actor
     try {
       fn()
     } finally {
       this.gen = prev.gen
       this.chain = prev.chain
+      this.origin = prev.origin
       this.actor = prev.actor
     }
   }
@@ -872,7 +883,14 @@ export class Kernel {
       parentCommandId: this.cause?.commandId ?? '',
       ...(this.actor ? { by: this.actor } : {}),
     }
-    this.queue.push({ kind: 'command', cmd, gen: this.gen, ...((this.chain ?? this.cause?.source) ? { root: this.chain ?? this.cause?.source } : {}) })
+    this.enqueue({ kind: 'command', cmd }, this.cause?.source, this.cause?.commandId)
+  }
+
+  /** 排進佇列。source、id：連鎖從這裡開始時的來源與指令（已經在連鎖裡時沿用起點的） */
+  private enqueue(item: { kind: 'event'; e: GameEvent } | { kind: 'command'; cmd: Command }, source?: CommandSource, id?: string): void {
+    const root = this.chain ?? source
+    const origin = this.chain ? this.origin : source === 'extraction' ? id : undefined
+    this.queue.push({ ...item, gen: this.gen, ...(root ? { root } : {}), ...(origin ? { origin } : {}) })
   }
 
   // ---- 場景模式（01 章 §7、ADR 0014） ----
@@ -1224,12 +1242,30 @@ export class Kernel {
     if (!e) return '找不到這個變化'
     if (e.turn !== ctx.state.turn) return '只能撤銷最新一輪的變化'
     if (e.causedBy?.startsWith(UNDO_PREFIX)) return '撤銷產生的變化不能再撤銷'
-    if (!e.source || !UNDOABLE_SOURCES.includes(e.source)) return '這是引擎判定或玩家決定的結果，不能撤銷'
+    if (!e.source || (!UNDOABLE_SOURCES.includes(e.source) && !this.standsAlone(ctx, e))) return '這是引擎判定或玩家決定的結果，不能撤銷'
     if (ctx.state.events.some((x) => x.type === 'undone' && x.payload.eventId === e.id)) return '已經撤銷過了'
     const def = this.eventDef(e.type)
     if (!def?.undo) return '這種變化不能撤銷'
     if (def.canUndo && !this.scoped('read', () => def.canUndo!(ctx, e))) return '這個變化現在不能撤銷'
     return null
+  }
+
+  /**
+   * 萃取的記錄引起的後續（GameEvent.origin；例：記一張卡 → 系統替它扣款、排行程）跟著那個記錄走：
+   * - 那個指令自己寫了變化：撤銷那一行時，看得到的後續一起撤銷（followUps），後續自己沒有撤銷。
+   *   只撤一半會對不起來（卡上記了付掉多少、錢卻回來了），所以不分開。
+   * - 那個指令自己沒有寫變化（例：卡的內容沒有變，只有扣款）：後續自己可以撤銷。
+   */
+  private standsAlone(ctx: ModuleContext, e: GameEvent): boolean {
+    return !!e.origin && !ctx.state.events.some((x) => !x.origin && x.source === 'extraction' && (x.causedBy ?? x.id) === e.origin && !!x.summary)
+  }
+
+  /** 這個變化引起的、本輪變化看得到的、還沒撤銷的後續（新的在前面）。看不到的是模組自己的整理，由模組跟著改回來 */
+  private followUps(ctx: ModuleContext, e: GameEvent): GameEvent[] {
+    if (e.origin || e.source !== 'extraction') return []
+    const key = e.causedBy ?? e.id
+    const undone = new Set(ctx.state.events.filter((x) => x.type === 'undone').map((x) => x.payload.eventId))
+    return ctx.state.events.filter((x) => x.origin === key && x.turn === e.turn && !!x.summary && x.visibility !== 'hidden' && !undone.has(x.id)).reverse()
   }
 
   // ---- 本輪狀態變化（01 章 §4.4） ----
@@ -1275,6 +1311,20 @@ export class Kernel {
       out.push(line)
     }
     return out
+  }
+
+  // ---- 開新局 ----
+
+  /**
+   * 開新局的最後一步：依模組順序跑 onNewGame。產生的事件只用來套用，套完就從日誌拿掉——它們是開局狀態的一部分
+   * （時間線的根），不是玩家經歷過的事；序號照樣往前走，之後的 id 不會重複。沒有模組要做時什麼都不變
+   */
+  openGame(ctx: ModuleContext): void {
+    this.withCause({ source: 'system' }, () => {
+      for (const m of this.modules)
+        if (m.onNewGame) this.judge(ctx, emptyResolution(), () => this.withActor(m.id, () => this.scoped('judge', () => m.onNewGame!(ctx))))
+    })
+    ctx.state.events = []
   }
 
   // ---- 時間推進 ----
@@ -1548,8 +1598,13 @@ export class Kernel {
           resolve(ctx, cmd) {
             const e = ctx.state.events.find((x) => x.id === cmd.params.eventId)!
             k.withCause({ commandId: `${UNDO_PREFIX}${e.id}`, source: 'ui' }, () => {
-              k.eventDef(e.type)!.undo!(ctx, e)
-              ctx.emit('undone', { eventId: e.id })
+              // 後來的先撤：每一個都看當下還能不能撤（canUndo），不能的留著
+              for (const x of [...k.followUps(ctx, e), e]) {
+                const def = k.eventDef(x.type)
+                if (!def?.undo || (x !== e && def.canUndo && !k.scoped('read', () => def.canUndo!(ctx, x)))) continue
+                def.undo(ctx, x)
+                ctx.emit('undone', { eventId: x.id })
+              }
             })
           },
         },

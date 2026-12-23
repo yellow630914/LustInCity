@@ -16,7 +16,8 @@
 - 2026-12-23 使用者同意開工：「都照你建議，可以開工了」（學生開局簡單版放進 M8；宿舍只用住處資料；完整窮學生劇本留 M10）。
 - 順序：core ‖ support → treatment ‖ stage-data ‖ start → courses ‖ campus-data → wiring → ui → 白箱 B 段與審查。
 
-- 完成：`M8-support`（0d926b0）、`M8-core`。下一步：treatment ‖ stage-data ‖ start。
+- 實作、介面、設計書完成；審查 `review-2026-12-23-M8.md` 必修 5 條已修（ADR 0050 撤銷連帶後續、`onNewGame` 開局排課）。
+- 進行中：完整 e2e、真 AI 白箱（`M8-whitebox` B 段）。待修小項：`bill_overdue` 沒有撤銷。
 - 收尾時：設計書 07 章 `expression` 改名「五官」；CLAUDE.md 表要使用者同意後更新（M7、M8）。
 
 ### M8 規劃（2026-12-22，等使用者決定）

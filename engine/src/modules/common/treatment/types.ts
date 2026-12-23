@@ -25,6 +25,8 @@ export interface Treatment {
   price?: number
   /** 累計付掉多少：只用來核對欠款，不顯示 */
   paid?: number
+  /** 最近付的一筆「輪次:金額」：同一輪送兩次只扣一次 */
+  paidMark?: string
   /** 慢慢變成要幾天；省略＝做完當天就是 */
   days?: number
   /** 保養說明，一句話 */
@@ -61,6 +63,8 @@ export interface TreatmentData {
 export const DONE = 4
 /** 等決定的卡不在可以談的地點時，列在清單上幾天 */
 export const PROPOSAL_DAYS = 14
+/** 沒有部位（感受類）或一直沒寫內容的療程，做完幾天後就不再列給 AI */
+export const FEEL_DAYS = 3
 /** 過了回診之後提醒幾天 */
 export const OVERDUE_DAYS = 14
 /** 回診排在那天的幾點（分鐘） */

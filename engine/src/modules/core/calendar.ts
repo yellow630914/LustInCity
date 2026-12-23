@@ -8,7 +8,7 @@
 // - 有沒有赴約由正文決定；缺席的後果（合約時數、帳單逾期）由排入項目的模組自己處理：模組用後續指令（ctx.dispatch）
 //   送 add_calendar_entry（項目記下 owner、ref），再訂閱 calendar_entry_ended 判定（ADR 0006、0012）。
 // - 例行的行程（routine；ADR 0049 §2）：只有模組能排，例：每週固定的課。不提醒、不產生鉤子（不然每一次都會讓安靜的一輪改寫正文），
-//   模組排入與取消都不進本輪變化、不寫判定結果；狀態欄只列今天與明天的。其他（給 AI 的行程、衝突、結束的事件）和一般的一樣。
+//   模組排入與取消都不進本輪變化、不寫判定結果；狀態欄逐筆只列今天與明天的，之後到一週內的收成一行。其他（給 AI 的行程、衝突、結束的事件）和一般的一樣。
 // - 敘事為核心（P9）：項目只留介面與規則用得到的欄位（標題、時間、地點、提醒）；和誰、為什麼寫在標題裡，交給 AI。
 
 import type { GameModule, GameTime, LocationDef, ModuleContext } from '../../kernel'
@@ -65,6 +65,8 @@ export const LOOKUP_DAYS = 14
 /** 狀態欄：幾天之內、最多幾筆 */
 export const STATUS_WINDOW = 7 * MINUTES_PER_DAY
 export const STATUS_MAX = 5
+/** 狀態欄：後天起到一週內的例行行程收成一行，最多寫幾筆（其他的寫還有幾筆） */
+export const STATUS_ROUTINE_MAX = 6
 
 const slice = (state: { modules: Record<string, unknown> }) => state.modules[CALENDAR_ID] as CalendarState
 const entriesOf = (ctx: ModuleContext) => ctx.slice<CalendarState>(CALENDAR_ID)?.entries ?? []
@@ -399,6 +401,17 @@ export const calendarModule: GameModule<CalendarState> = {
             label: e.start <= now ? '進行中' : `${dayWord(ctx, e.start)} ${clock(e.start)}`,
             text: `${e.title}${clash.has(e.id) ? '（時間衝突）' : ''}`,
             hint: `${formatDay(cal, e.start)} ${range(ctx, e)}${e.location ? `・${placeName(ctx, e.location)}` : ''}`,
+          })
+        }
+        // 後天起到一週內的例行行程（例：這週其他的課）：收成一行，免得逐筆列就佔滿版面
+        const later = list.filter((x) => x.routine && !soon(x) && x.start < now + STATUS_WINDOW)
+        if (later.length) {
+          const line = (e: CalendarEntry) => `${calendarDate(cal, e.start).weekdayName || dayWord(ctx, e.start)} ${clock(e.start)} ${e.title}${clash.has(e.id) ? '（時間衝突）' : ''}`
+          const rest = later.length - STATUS_ROUTINE_MAX
+          items.push({
+            label: '一週內還有',
+            text: `${later.slice(0, STATUS_ROUTINE_MAX).map(line).join('、')}${rest > 0 ? `……另外 ${rest} 筆` : ''}`,
+            hint: later.map((e) => `${formatDay(cal, e.start)} ${range(ctx, e)} ${e.title}`).join('；'),
           })
         }
         return items.length ? items : null

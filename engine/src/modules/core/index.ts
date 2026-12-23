@@ -50,6 +50,7 @@ export {
   partLines,
   PARTS_FIRST_NOTE,
   partsOf,
+  pendingParts,
   partsStatusLine,
   PC_DESC_MAX,
   temporaryLooks,

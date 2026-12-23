@@ -7,7 +7,7 @@
 // - 舊存檔沒有 parts：partsOf、descriptionOf 讀的時候從描述裡「頭髮：…」這種行現算，不轉檔；第一次寫入時才存成真的（materialize）。
 //   讀部位與描述一律走這兩個函式。
 
-import type { BodyNote, BodyPartId, CommandHandler, EventDef, GameEvent, ModuleContext, Protagonist, ValidationResult } from '../../../kernel'
+import type { BodyNote, BodyPartId, BodyPartWork, CommandHandler, EventDef, GameEvent, ModuleContext, Protagonist, ValidationResult } from '../../../kernel'
 import { BODY_PART_LABELS, BODY_PARTS, bodyPartId, PART_TEXT_MAX } from '../../../kernel'
 
 export type BodyPartTexts = Partial<Record<BodyPartId, string>>
@@ -116,16 +116,16 @@ export function partLines(ctx: ModuleContext, scanText: string): string[] {
   })
 }
 
-/** 給萃取的一行：哪些部位寫過、哪些空著（不給內容，免得照著改寫） */
+/** 給萃取的一行：哪些部位寫過、哪些空著（不給內容，免得照著改寫）。只列名稱：每一輪都送，note_body_change 也收名稱 */
 export function partsStatusLine(pc: Pick<Protagonist, 'description' | 'parts'>): string {
   const texts = partsOf(pc)
-  const list = (written: boolean) => BODY_PARTS.filter((p) => !!texts[p.id] === written).map((p) => `${p.id} ${p.name}`).join('、') || '（沒有）'
+  const list = (written: boolean) => BODY_PARTS.filter((p) => !!texts[p.id] === written).map((p) => p.name).join('、') || '（沒有）'
   return `主角的部位：寫過的：${list(true)}；空著的：${list(false)}。`
 }
 
 /** note_body_change 的用法（萃取的「事件與狀態」一段，接在上面那一行後面；定稿見 dev/reviews/whitebox-2026-12-22-M8-prompt.md） */
 export const NOTE_BODY_CHANGE_HINT =
-  '正文寫到主角身體上會一直留著的改變（剪短或染了頭髮、留下的疤、明顯瘦了或壯了、做過的效果淡了），或第一次寫到空著的部位固定的樣子時，一定要用 note_body_change 記一筆（只寫進 facts 不算）：part 部位 id、text 變成什麼樣子（照正文，一句話）。會自己消失的（妝、美甲、腫、瘀青、曬紅、濕頭髮）用 add_status_tag，不要兩邊都記。姿勢、神情、穿著、當下的感受不記。正在慢慢變化的，進度由遊戲算，不記。玩家沒說要做的刺青、穿孔、手術寫進 majorDecisions。'
+  '正文寫到主角身體上會一直留著的改變（剪短或染了頭髮、留下的疤、明顯瘦了或壯了、做過的效果淡了），或第一次寫到空著的部位固定的樣子時，一定要用 note_body_change 記一筆（只寫進 facts 不算）：part 部位、text 變成什麼樣子（照正文，一句話）。會自己消失的（妝、美甲、腫、瘀青、曬紅、濕頭髮）用 add_status_tag，不要兩邊都記。姿勢、神情、穿著、當下的感受不記。正在慢慢變化的，進度由遊戲算，不記。玩家沒說要做的刺青、穿孔、手術寫進 majorDecisions。'
 
 // ---- reducer ----
 
@@ -153,22 +153,60 @@ function setParts(pc: Protagonist, set: unknown): BodyPartId[] {
 }
 
 const workOf = (pc: Protagonist) => (pc.partWork ??= { notes: [], steps: {} })
+
+/** 玩家改部位時，那幾個部位正在進行的改變走到第幾格（protagonist_edited 的 seen） */
+interface SeenChange {
+  key: string
+  step: number
+  parts: BodyPartId[]
+}
+
+/**
+ * 玩家改過的部位，改的當下那一格就算寫過了（不管整理工作跑了沒有、失敗了沒有）；同一個改變的其他部位照樣寫。
+ * 整個改變的部位都改過了，就記成寫到那一格
+ */
+function markSeen(work: BodyPartWork, seen: SeenChange[], changed: BodyPartId[]) {
+  for (const c of seen) {
+    if ((work.steps[c.key] ?? 0) >= c.step) continue
+    const mine = ((work.mine ??= {})[c.key] ??= {})
+    for (const p of c.parts) if (changed.includes(p)) mine[p] = c.step
+    if (c.parts.every((p) => (mine[p] ?? 0) >= c.step)) work.steps[c.key] = c.step
+  }
+}
+
+/** 這個改變現在這一格還要寫哪些部位（寫過的、玩家在這一格改過的不寫）；空的就是不用寫 */
+export function pendingParts(work: BodyPartWork | undefined, c: BodyChange): BodyPartId[] {
+  if (c.step <= (work?.steps[c.key] ?? 0)) return []
+  return c.parts.filter((p) => c.step > (work?.mine?.[c.key]?.[p] ?? 0))
+}
+
 const partNames = (set: unknown) => BODY_PARTS.filter((p) => isRecord(set) && set[p.id] !== undefined).map((p) => p.name).join('、')
 const noteId = (e: GameEvent) => `b${e.seq}`
 
 export const partEvents: Record<string, EventDef> = {
   /**
-   * 玩家改了主角的外貌或背景：{ description?, parts? }，只有改到的欄位，值是改完的整段（空字串＝清空）。
-   * 改到的部位還沒處理的依據一起丟掉（不然下一次整理又改回去）；描述改了就再抄一次進空著的部位
+   * 玩家改了主角的外貌或背景：{ description?, parts?, seen? }，只有改到的欄位，值是改完的整段（空字串＝清空）。
+   * 改到的部位還沒處理的依據一起丟掉，正在進行的改變在當下那一格（seen）也不再寫它（不然下一次整理、失敗之後重試、
+   * 重生成都會改回去；這個事件每個分支都有，所以格數寫在 payload 裡）；描述改了就再抄一次進空著的部位
    */
   protagonist_edited: {
     reduce(state, e) {
       const pc = state.protagonist
       const changed = setParts(pc, e.payload.parts)
       if (typeof e.payload.description === 'string') pc.description = e.payload.description
-      if (!pc.partWork) return
-      pc.partWork.notes = pc.partWork.notes.filter((n) => !changed.includes(n.part))
-      if (typeof e.payload.description === 'string') delete pc.partWork.seeded
+      const seen = Array.isArray(e.payload.seen) ? (e.payload.seen as SeenChange[]) : []
+      const emptied = changed.filter((id) => !pc.parts?.[id])
+      if (!pc.partWork && !seen.length && !emptied.length) return
+      const work = workOf(pc)
+      work.notes = work.notes.filter((n) => !changed.includes(n.part))
+      markSeen(work, seen, changed)
+      const cleared = [...(work.cleared ?? []).filter((id) => !changed.includes(id)), ...emptied]
+      if (cleared.length) work.cleared = cleared
+      else delete work.cleared
+      if (typeof e.payload.description === 'string') {
+        delete work.seeded
+        delete work.cleared
+      }
     },
     summary: (e, ctx) => `改了${ctx.state.protagonist.name}的${[partNames(e.payload.parts), ...(typeof e.payload.description === 'string' ? ['背景與描述'] : [])].filter(Boolean).join('、')}`,
     icon: 'users',
@@ -262,7 +300,11 @@ export const partCommands: CommandHandler[] = [
     resolve(ctx, cmd) {
       const r = editOf(ctx, cmd.params)
       if (!r.ok) return
-      ctx.emit('protagonist_edited', { ...(r.description !== undefined ? { description: r.description } : {}), ...(r.parts ? { parts: r.parts } : {}) })
+      const edited = Object.keys(r.parts ?? {}) as BodyPartId[]
+      const seen = bodyChanges(ctx)
+        .filter((c) => c.step > 0 && c.parts.some((p) => edited.includes(p)))
+        .map((c): SeenChange => ({ key: c.key, step: c.step, parts: c.parts }))
+      ctx.emit('protagonist_edited', { ...(r.description !== undefined ? { description: r.description } : {}), ...(r.parts ? { parts: r.parts } : {}), ...(seen.length ? { seen } : {}) })
     },
   },
   {
@@ -271,7 +313,7 @@ export const partCommands: CommandHandler[] = [
     sources: ['extraction'],
     label: '身體的改變',
     description: '主角身體上會一直留著的改變',
-    params: { part: '部位 id', text: '變成什麼樣子（一句話）' },
+    params: { part: '部位', text: '變成什麼樣子' },
     validate(_ctx, cmd) {
       if (!bodyPartId(cmd.params.part)) return reject('沒有這個部位')
       return noteText(cmd.params.text) ? { ok: true } : reject('沒有寫變成什麼樣子')

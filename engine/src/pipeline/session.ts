@@ -55,6 +55,8 @@ export function createSession(init: {
   const kernel = new Kernel([...CORE_MODULES, ...(init.modules ?? [])])
   const state = init.state ?? newGameFromWorld(init.world)
   kernel.ensureState(state, init.world)
+  // 開新局（還沒有發生過任何事、也沒有時間線）：模組補齊開局狀態，要在建立時間線的根之前
+  if (!init.timeline && !state.events.length) kernel.openGame(kernel.ctx({ state, world: init.world }))
   // 沒有分支資訊的舊事件算在主分支；讀進來的事件 payload 凍結（INV-12、BND-4：JSON 讀進來的沒有凍結）
   for (const e of state.events) freezePayload(e).branchId ??= MAIN_BRANCH
   const fits = timelineFits(init.timeline, state)

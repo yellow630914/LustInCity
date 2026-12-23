@@ -295,7 +295,8 @@ describe('課程', () => {
   }
   const mine = (s: Session, id: string) => calendar(s).filter((e) => String(e.ref ?? '').startsWith(`${id}@`))
   const upcoming = (s: Session) => courses(s).items.flatMap((k: any) => mine(s, k.id).map((e) => ({ ...e, course: k.id }))).filter((e: any) => e.start > s.state.time).sort((a: any, b: any) => a.start - b.start)
-  const of = (s: Session, id: string) => courses(s).items.find((k: any) => k.id === id)
+  // 查詢的 held 是算到現在的應到
+  const of = (s: Session, id: string) => q(s, 'courses.items').find((k: any) => k.id === id)
   /** 班上工作室的助理（系統送約、介面簽下），走到工作的地方 */
   const hire = async (x: ReturnType<typeof stage>) => {
     const o = q(x.s, 'organization.get', 'org_xingqiao')

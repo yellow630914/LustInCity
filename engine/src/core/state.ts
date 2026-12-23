@@ -79,6 +79,10 @@ export interface BodyPartWork {
   notes: BodyNote[]
   /** 進行中的改變（貢獻點 bodyChanges）的鍵 → 已經寫到第幾格 */
   steps: Record<string, number>
+  /** 玩家自己改過的部位：改變的鍵 → 部位 → 改的時候走到第幾格。那一格（含更早的）不再改寫這個部位，之後新的一格照常 */
+  mine?: Record<string, Partial<Record<BodyPartId, number>>>
+  /** 玩家清空的部位：不再從描述抄回來（玩家改了描述就清掉） */
+  cleared?: BodyPartId[]
   /** 描述裡的外貌已經抄進部位；玩家改了描述就清掉 */
   seeded?: true
   /** 上一次照依據改寫的輪次（只把描述分欄的那一次不算：不然開局第一輪分完欄，接著幾輪剪的頭髮都要等） */

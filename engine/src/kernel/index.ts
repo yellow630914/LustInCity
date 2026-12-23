@@ -6,7 +6,7 @@ export type { Scope, Cause } from './kernel'
 export { ALIAS_MIN, byRank, tidyAliases } from './entities'
 export { cleanName, foldText, looksLikeId, mentions, nameKey, sameName, spellingIn } from '../world/names'
 export { clipText, echo, ECHO_MAX, REASON_MAX, spaceAfter } from '../core/text'
-export type { BodyNote, BodyPartDef, BodyPartId, GameState, NpcFact, NpcState, Protagonist } from '../core/state'
+export type { BodyNote, BodyPartDef, BodyPartId, BodyPartWork, GameState, NpcFact, NpcState, Protagonist } from '../core/state'
 export { BODY_PART_LABELS, BODY_PARTS, bodyPartId, migrateNpc, PART_TEXT_MAX } from '../core/state'
 export type {
   ChapterSummary,

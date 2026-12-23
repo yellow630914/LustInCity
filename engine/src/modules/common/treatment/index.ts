@@ -4,6 +4,7 @@
 //   accept_treatment 一定有 confirm（猶豫的話先問）；帶 ask 的 decline_treatment 不執行。
 // - 慢慢變化：只算過了幾天（四格），貢獻 bodyChanges；部位的文字由核心的整理工作改寫，這裡不改。
 // - 付掉的錢送 charge（once）；欠款由 owe 記，這裡只照總價核一次（debts.ts，訂閱 debt_noted）。沒有載入 economy 時照跑、不扣錢。
+//   玩家沒接受過的不扣錢，這一輪記下的欠款收回（void_debt）。做完的療程可以再做一次（另開「（第二次）」）。
 // - 保養與回診只提醒：行事曆一筆、過期 14 天內清單上一句（行程和卡的對齊在 visits.ts）。錢不夠不擋；沒有懲罰、標籤、數值、擲骰。
 // - 資料（world.modules.treatment.clinics）只用來決定什麼時候放提示詞、給 AI 參考價錢。
 // 不 import 其他模組：只用查詢（core.space、core.turn、core.calendar、economy）與後續指令（charge、owe、行事曆）。
@@ -11,7 +12,7 @@
 import type { BodyPartId, GameModule } from '../../../kernel'
 import { treatmentCommands } from './commands'
 import { dataProblems } from './data'
-import { checkNoted, type DebtView } from './debts'
+import { checkNoted, voidDebts, type DebtView } from './debts'
 import { treatmentEvents } from './events'
 import { itemsOf, progressText, stepOf, writtenStep } from './logic'
 import { treatmentPanels, treatmentPrompt } from './present'
@@ -33,7 +34,17 @@ export const treatmentModule: GameModule<TreatmentState> = {
   events: treatmentEvents,
   commands: treatmentCommands,
   prompt: treatmentPrompt,
-  subscribe: [{ id: 'treatment.debt', events: ['debt_noted'], run: (ctx, e) => checkNoted(ctx, e.payload.debt as DebtView) }, visitSubscription],
+  subscribe: [
+    {
+      id: 'treatment.debt',
+      events: ['debt_noted'],
+      run(ctx, e) {
+        checkNoted(ctx, e.payload.debt as DebtView)
+        voidDebts(ctx)
+      },
+    },
+    visitSubscription,
+  ],
   ticks: [visitTick],
 
   queries: {

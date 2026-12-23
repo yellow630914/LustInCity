@@ -920,6 +920,12 @@ export interface GameModule<S = unknown> {
    */
   initState?(world: World, state: GameState): S
   /**
+   * 開新局、所有模組的 initState 都做完之後跑一次（Kernel.openGame；INV-94）：開局的狀態要用到別的模組時用它補齊
+   * （例：把這一週的課排進行事曆）。執行方式和 tick 一樣，可以送後續指令；結果是開局狀態的一部分，不留在事件日誌、
+   * 不進本輪變化，所以沒有地方寫事實與鉤子。讀檔不跑。要能重複執行（已經做過的不再做一次）
+   */
+  onNewGame?(ctx: ModuleContext): void
+  /**
    * 世界資料的問題（ADR 0030）：world.modules?.[自己的 id] 與 world.start?.modules?.[自己的 id] 的格式問題，
    * 給人看的句子（例：「物品目錄的 white_shirt 沒有名稱」）。只讀 world；Kernel.dataProblems 收集
    */

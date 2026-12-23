@@ -228,7 +228,7 @@ describe('提示詞', () => {
 
   it('萃取：一行寫過的與空著的部位（沒有內容），接著用法；其他任務沒有', async () => {
     const { s, fake } = game()
-    const line = '- 主角的部位：寫過的：build 體型、hair 頭髮；空著的：height 身高、skin 膚色、marks 特徵、expression 五官、lips 口唇、chest 胸部、waist 腰肢、hips 臀部、genitals 性器、anus 後庭、hands 手部、feet 足部。'
+    const line = '- 主角的部位：寫過的：體型、頭髮；空著的：身高、膚色、特徵、五官、口唇、胸部、腰肢、臀部、性器、後庭、手部、足部。'
     expect(eventsSegment.spec(s)).toContain(`${line}${NOTE_BODY_CHANGE_HINT}\n"majorDecisions"`)
     await turns(s, 1)
     expect(fake.calls.filter((c) => c.user.includes('主角的部位：')).map((c) => c.task)).toEqual(['extraction'])
@@ -438,5 +438,13 @@ describe('查詢 core.turn.said', () => {
     await runTurn(s, '回家')
     expect(seen[0]).toEqual([true, true, true, true, false, false, false, false, false])
     expect(seen.at(-1)).toEqual(words.map(() => false))
+  })
+
+  it('一兩個字的要等於整句輸入：「這個好貴，我再想想」不算說過「好」', async () => {
+    const seen: boolean[][] = []
+    const probe: GameModule = { id: 'test.said', name: '話（測試）', tier: 'common', prompt: [{ id: 'said', title: '話', placement: 'state', tasks: ['extraction'], render: (ctx) => (seen.push(['好', '可以', '好貴，我'].map((w) => ctx.query<boolean>('core.turn.said', w)!)), null) }] }
+    const { s } = game({ modules: [probe] })
+    for (const input of ['這個好貴，我再想想', '好。', '可以！']) await runTurn(s, input)
+    expect(seen).toEqual([[false, false, true], [true, false, false], [false, true, false]])
   })
 })

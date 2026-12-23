@@ -3,7 +3,7 @@
 import type { BodyPartId, ModuleContext } from '../../../kernel'
 import { BODY_PARTS, bodyPartId, clipText, dayNumberOf, foldText } from '../../../kernel'
 import { dataOf } from './data'
-import { DAY, DONE, NAME_MAX, OVERDUE_DAYS, PROPOSAL_DAYS, TREATMENT_ID, type Clinic, type Treatment, type TreatmentState } from './types'
+import { DAY, DONE, FEEL_DAYS, NAME_MAX, OVERDUE_DAYS, PROPOSAL_DAYS, TREATMENT_ID, type Clinic, type Treatment, type TreatmentState } from './types'
 
 export const itemsOf = (ctx: ModuleContext) => ctx.slice<TreatmentState>(TREATMENT_ID)?.items ?? []
 
@@ -71,6 +71,9 @@ export function stepOf(ctx: ModuleContext, t: Treatment): number {
 
 const STEP_WORDS = ['剛開始，還看不出來', '大約四分之一', '大約一半', '大約四分之三', '完成']
 
+/** 接受超過一天、也走完了：再說要做就是另一次 */
+export const done = (ctx: ModuleContext, t: Treatment) => t.status === 'accepted' && elapsedDays(ctx, t) >= 1 && stepOf(ctx, t) >= DONE
+
 /** 給人與 AI 看的進度，例：「大約四分之一（第 15 天／約 60 天）」「完成」 */
 export function progressText(ctx: ModuleContext, t: Treatment): string {
   const step = stepOf(ctx, t)
@@ -110,7 +113,7 @@ export function listed(ctx: ModuleContext): Treatment[] {
   return itemsOf(ctx).filter((t) => {
     if (t.status === 'proposed') return here || ctx.state.time - t.at <= PROPOSAL_DAYS * DAY
     if (t.status !== 'accepted') return false
-    if (!t.effect || !t.parts?.length) return true
+    if (!t.effect || !t.parts?.length) return elapsedDays(ctx, t) < (t.days ?? 0) + FEEL_DAYS || overdueDays(ctx, t) !== undefined
     return writtenStep(ctx, t) < DONE || overdueDays(ctx, t) !== undefined
   })
 }

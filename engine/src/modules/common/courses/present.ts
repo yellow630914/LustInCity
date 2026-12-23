@@ -5,7 +5,7 @@ import type { ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment } 
 import { dayNumberOf, formatDay } from '../../../kernel'
 import { dataOf } from './data'
 import { STATUS_WORD } from './events'
-import { atPlace, between, courseTalk, heldOf, itemsOf, picked, placeName, sameName, slotsOf, spanOfTerm, stateOf, targetTerm, termNow } from './logic'
+import { atPlace, between, courseTalk, heldNow, heldOf, itemsOf, lastClass, picked, placeName, sameName, slotsOf, spanOfTerm, stateOf, targetTerm, termNow } from './logic'
 import { COURSES_ID, DAY, ENDED_DAYS, type Course } from './types'
 
 const C1 = `到課的次數是遊戲在記的，只給你參考：正文不寫上了幾堂、一共幾堂、缺了幾堂，老師與同學的話、點名表、成績單、公告裡也不寫；只寫看得出來的樣子（很少來、幾乎每堂都在）。要不要去上課由玩家決定：不替主角出門上課，也不用每一段都提醒。老師與同學的反應照到課的情形寫；遊戲不會因為缺課就讓她不及格或退學，要不要走到那一步由故事決定。`
@@ -22,7 +22,7 @@ const C3 = `課程（學校的課、進修班、培訓、教練課這類要去�
 - now：這門課目前的情形，一句話（作業、考試、成績、老師或同學的事）。正文、訊息或同學說到有改變時一定要寫（只寫進 facts 或人物筆記不算），把清單上舊的那句整句換成現在的情形；沒有改變就省略。
 - attended：正文寫主角這一輪真的去上了課才寫，一堂寫 1，好幾堂寫幾堂。判定結果已經寫了上課的、只是提到課的、在考慮要不要去的、翹課的，都不寫。
 - paid：這一輪主角為這門課付掉的錢（元），遊戲會從帳戶扣；同一筆不要再送 spend。還沒付清的用 owe 記。
-- 上課時間由遊戲排進行事曆，不要再用 add_calendar_entry 記。`
+- 上課時間由遊戲排進行事曆，不要再用 add_calendar_entry 記。翹課、不想去也不要用 cancel_calendar_entry 取消（老師停課、這一堂取消了才取消）。`
 
 const C4 = `主角的學籍有變化時用 note_school 記：text 改成現在的一句話；正文寫學校已經讓她離校、或她畢業了，加上 "left": true。主角自己提出休學或退學、而玩家沒說過的，寫進 majorDecisions，不記。`
 
@@ -42,13 +42,15 @@ function schoolLine(ctx: ModuleContext): string | null {
   return `學籍：${[name, school.note].filter(Boolean).join('，')}（${termText(ctx)}）`
 }
 
-const missed = (ctx: ModuleContext, c: Course) =>
-  c.status === 'taking' && c.last !== undefined && (c.got === undefined || c.got < c.last) && dayNumberOf(ctx.state.time) > dayNumberOf(c.last)
+function missed(ctx: ModuleContext, c: Course): boolean {
+  const last = c.status === 'taking' ? lastClass(ctx, c) : undefined
+  return last !== undefined && (c.got === undefined || c.got < last) && dayNumberOf(ctx.state.time) > dayNumberOf(last)
+}
 
 /** 「到課 4／5」「上了 6 次」；還沒開課的寫哪天開課 */
 function attendance(ctx: ModuleContext, c: Course): string {
   if (c.status === 'taking' && c.from > ctx.state.time) return `${formatDay(ctx.world.calendar, c.from)}開課`
-  return slotsOf(ctx, c).length || c.term !== undefined ? `到課 ${c.attended}／${heldOf(c)}` : `上了 ${c.attended} 次`
+  return slotsOf(ctx, c).length || c.term !== undefined ? `到課 ${c.attended}／${heldOf(ctx, c)}` : `上了 ${c.attended} 次`
 }
 
 const head = (ctx: ModuleContext, c: Course) => {
@@ -106,7 +108,7 @@ function offeredHere(ctx: ModuleContext): string[] {
 }
 
 const block = (lines: (string | null)[]) => lines.filter(Boolean).join('\n') || null
-const usable = (ctx: ModuleContext) => itemsOf(ctx).length > 0 || !!stateOf(ctx).school || courseTalk(ctx)
+const usable = (ctx: ModuleContext) => allListed(ctx).length > 0 || !!stateOf(ctx).school || courseTalk(ctx)
 
 export const coursePrompt: PromptFragment[] = [
   {
@@ -144,7 +146,7 @@ function cardSection(ctx: ModuleContext, c: Course): PanelSection {
     row('place', '地點', placeName(ctx, c.place) || '—', change('place', '地點', placeName(ctx, c.place))),
   ]
   if (c.status !== 'proposed') {
-    rows.push(row('attendance', '出席', attendance(ctx, c), { ...change('attended', '到課幾次', String(c.attended), 'number'), label: '改到課' }, { ...change('held', '應到幾次', String(c.held), 'number'), label: '改應到' }))
+    rows.push(row('attendance', '出席', attendance(ctx, c), { ...change('attended', '到課幾次', String(c.attended), 'number'), label: '改到課' }, { ...change('held', '應到幾次', String(heldNow(ctx, c)), 'number'), label: '改應到' }))
     rows.push(row('now', '目前', c.now ?? '—', change('now', '目前的情形', c.now ?? '')))
   }
   rows.push(row('note', '班上', c.note ?? '—', change('note', '在教什麼、班上是什麼人', c.note ?? '')))

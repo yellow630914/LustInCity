@@ -36,6 +36,7 @@ import {
   KEY_FACT_TEXT_MAX,
   NPC_FACT_TEXT_MAX,
   partsOf,
+  pendingParts,
   personHeadline,
   temporaryLooks,
   type BodyChange,
@@ -283,16 +284,20 @@ export interface PartsDue {
  * 這一輪要不要改寫主角的部位（ADR 0048 §2；引擎決定的時機）。三個理由，都沒有就不呼叫 AI：
  * 1. 正在進行的改變（bodyChanges）比上一次寫到的多走了一格以上（跳過很多天也只跑一次）；
  * 2. 正文寫到的改變，而且距離上一次改寫滿 PARTS_NOTE_GAP 輪（沒有改寫過時不等），或累積了 PARTS_NOTE_MAX 筆；
- * 3. 描述有字、還沒抄過，而且有空著的部位：只抄進空著的（寫過的以部位為準，玩家寫的不會被舊的描述蓋掉）。
+ * 3. 描述有字、還沒抄過，而且有空著的部位：只抄進空著的（寫過的以部位為準，玩家寫的不會被舊的描述蓋掉；玩家清空的也不抄）。
+ * 玩家自己改過的部位，改的當下那一格不再寫（pendingParts）；整理沒跑、失敗之後重試、重生成都一樣。
  * 只看上一輪以前成立、記下的（這一輪的還可以撤銷）。反正要跑時，等著的依據一起處理。不看退避（maintainMemory 另外看）
  */
 export function partsDue(state: Pick<GameState, 'protagonist' | 'turn'>, changes: BodyChange[]): PartsDue | null {
   const pc = state.protagonist
   const work = pc.partWork
-  const moved = changes.filter((c) => c.turn < state.turn && c.step > (work?.steps[c.key] ?? 0))
+  const moved = changes
+    .filter((c) => c.turn < state.turn)
+    .map((c) => ({ ...c, parts: pendingParts(work, c) }))
+    .filter((c) => c.parts.length)
   const waiting = (work?.notes ?? []).filter((n) => n.turn < state.turn)
   const texts = partsOf(pc)
-  const blank = BODY_PARTS.filter((p) => !texts[p.id]).map((p) => p.id)
+  const blank = BODY_PARTS.filter((p) => !texts[p.id] && !work?.cleared?.includes(p.id)).map((p) => p.id)
   const description = work?.seeded || !blank.length ? '' : descriptionOf(pc).trim()
   const ripe = waiting.length >= PARTS_NOTE_MAX || (waiting.length > 0 && (work?.last === undefined || state.turn - work.last >= PARTS_NOTE_GAP))
   if (!moved.length && !ripe && !description) return null

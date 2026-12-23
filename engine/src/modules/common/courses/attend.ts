@@ -1,12 +1,11 @@
-// 「上課」（工單 §3）：比照上班的批次，另寫一份——先等到上課，逐小時擲 classRisks，第一個中的就停。
-// 收集的貢獻點 classRisks（參數：那張課程卡）：{ id, chance, text, hook? }[]，形狀和上班的 shiftRisks 相同。
+// 「上課」（工單 §3）：比照上班的批次，另寫一份——先等到上課，逐小時擲世界資料的 interruptions，第一個中的就停。
 
 import type { ActionDef, CommandHandler, ModuleContext, Resolution } from '../../../kernel'
 import { dayNumberOf, dayStart, formatDay, formatWorldTime } from '../../../kernel'
 import { dataOf, parseTime } from './data'
 import { attendedText } from './events'
 import { canBeHere, findRef, itemsOf, nextClass, placeName, recordable, slotsOf, str } from './logic'
-import { DEFAULT_HOURS, EARLY_MINUTES, type Course } from './types'
+import { DEFAULT_HOURS, EARLY_MINUTES, type Course, type CourseInterruption } from './types'
 
 const LABEL = '上課'
 
@@ -68,28 +67,6 @@ function planOf(ctx: ModuleContext, params: Record<string, unknown>): { card: Co
   return at ? { card, at } : { reason: whyNot(ctx, card) }
 }
 
-interface Risk {
-  module: string
-  id: string
-  chance: number
-  text: string
-  hook?: string
-}
-
-function risksOf(ctx: ModuleContext, card: Course): Risk[] {
-  const out: Risk[] = []
-  for (const c of ctx.gather<unknown>('classRisks', structuredClone(card))) {
-    for (const raw of Array.isArray(c.value) ? c.value : [c.value]) {
-      const r = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
-      const id = str(r.id)
-      const text = str(r.text)
-      if (!id || !text || typeof r.chance !== 'number' || !Number.isFinite(r.chance)) continue
-      out.push({ module: c.module, id, text, chance: Math.min(1, Math.max(0, r.chance)), ...(str(r.hook) ? { hook: str(r.hook) } : {}) })
-    }
-  }
-  return out
-}
-
 const staminaFor = (ctx: ModuleContext, minutes: number) => Math.round((dataOf(ctx.world).stamina * minutes) / 60)
 
 function attend(ctx: ModuleContext, params: Record<string, unknown>, out: Resolution): void {
@@ -102,15 +79,15 @@ function attend(ctx: ModuleContext, params: Record<string, unknown>, out: Resolu
   const now = ctx.state.time
   const wait = Math.max(0, at.start - now)
   const total = at.end - Math.max(now, at.start)
-  const risks = risksOf(ctx, card)
+  const risks = dataOf(ctx.world).interruptions
   let done = 0
-  let hit: Risk | undefined
+  let hit: CourseInterruption | undefined
   while (done < total && !hit) {
     done = Math.min(total, done + 60)
     hit = risks.find((r) => ctx.rng.chance(r.chance))
   }
   ctx.emit('time_advanced', { minutes: wait + done })
-  ctx.emit('class_attended', { id: card.id, name: card.name, start: at.start, minutes: done, got: at.got, ...(hit ? { interrupted: { module: hit.module, entry: hit.id } } : {}) })
+  ctx.emit('class_attended', { id: card.id, name: card.name, start: at.start, minutes: done, got: at.got, ...(hit ? { interrupted: hit.id } : {}) })
   out.facts.push(attendedText(card.name, done))
   const stamina = staminaFor(ctx, done)
   if (stamina > 0 && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: `上課（${card.name}）` })

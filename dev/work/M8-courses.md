@@ -12,7 +12,7 @@
 - 可以用的介面：
   - 查詢 `core.space.find`、`core.space.within`、`core.turn.said`、`core.calendar.entries`、`economy.format`
   - 後續指令 `add_calendar_entry { title, start, minutes, location, ref, routine: true }`、`cancel_calendar_entry { id }`、`modify_stamina`、`charge { amount, what, to, once: true }`
-  - 訂閱 `calendar_entry_ended`（payload 有 `owner`、`ref`）；貢獻 `upkeepJobs`；自己收集 `classRisks`（形狀和 `occupation` 的 `shiftRisks` 相同：`{ id, chance, text, hook? }[]`，參數是那張卡）
+  - 訂閱 `calendar_entry_removed`／`added`（停課與撤銷）、`debt_noted`（沒答應的課不記欠款）；貢獻 `upkeepJobs`。途中事件只讀世界資料的 `interruptions`
   - 可以照抄樣式的程式：`occupation` 的 `work_shift` 與它的地點動作；`treatment` 的「接受」與併卡
 - 不可以做的事：
   - 不寫「大學」與校名，它們在世界資料。可以寫課程、學期、學籍、選修。
@@ -31,7 +31,7 @@ interface CourseData {
   schools?: Record<string, { name: string; place: string; note: string }>
   catalog: CourseDef[]
   places?: string[]                          // 目錄之外，還有哪些地點談得到課
-  interruptions?: { id: string; chance: number; text: string; hook?: string }[]   // 自己給 classRisks 的一兩個，每小時的機率要低（0.04 上下）
+  interruptions?: { id: string; chance: number; text: string; hook?: string }[]   // 上課途中的事件一兩個，每小時的機率要低（0.04 上下）
   stamina?: number                           // 一小時扣多少精力，預設 5
 }
 interface CourseDef {
@@ -54,7 +54,9 @@ interface Course {
   from: GameTime; until?: GameTime           // 哪天開始、哪天上完（到了就算上完；沒有＝沒有期限）
   weeks?: number                             // 一共幾週；學校的選修不用
   term?: number                              // 學校的選修才有
-  booked: GameTime                           // 行事曆排到什麼時候
+  since?: GameTime                           // held 是這之前的底數（時段、期限、狀態、應到改過時存下）；之後的現算
+  joined?: true                              // 玩家報過名：沒有的不扣錢、不算欠款
+  off?: GameTime[]                           // 停掉的堂
   last?: GameTime                            // 最近結束的一堂（那堂的開始時間）
   got?: GameTime                             // 最近記到課的一堂（沒有固定時段的，記那天 0:00）
   at: GameTime
@@ -71,13 +73,12 @@ interface CourseState {
 
 ## 2. 排進行事曆與應到
 
-- `arrange(ctx)`：在修、有固定時段的課，把從 `booked` 到「現在加 7 天」之間的每一堂排進行事曆（不早於 `from`、不晚於 `until`），再把 `booked` 往後移。`ref` 是「卡 id@開始時間」。
+- `arrange(ctx)`：在修、有固定時段的課，把「現在到加 7 天」之間的每一堂排進行事曆（不早於 `from`、不晚於 `until`，停掉的不排；重複的由行事曆擋）。`ref` 是「卡 id@開始時間」。
 - 什麼時候跑：報名、改時段之後；每次時間推進（`on_time_advance`）。
-- **`booked` 之後、現在以前就過去的課**（一次跳過好幾週）：直接算應到，不補排。
-- **應到**：自己排的 `calendar_entry_ended` → `class_held`，`held` 加一。對不上卡、或那堂不在現在的時段裡的，不算。
-- 給人看與給 AI 的應到取 `held` 與 `attended` 較大的：課上到一半被打斷時，到課先記、應到要等那堂的時間過完。
-- 被取消的行程（老師停課）不算應到，也不會再排回去（`booked` 已經過了）。
-- 時段、`from`、`until` 改了，或課已結束、刪掉：把自己排的、對不上的行程取消（玩家直接改的，等下一次時間推進）。改了時 `booked` 退回現在。
+- **應到是現算的**（`logic.heldNow`）：`held` 底數加上 `max(since, from)` 到「現在與 `until` 較早者」之間、已經下課的堂，減掉停掉的。不靠行事曆、不寫事件；一次跳過好幾週也一樣。查詢 `courses.items` 的 `held` 是算好的值。
+- 給人看與給 AI 的應到取它與 `attended` 較大的：課上到一半被打斷時，到課先記、應到要等那堂的時間過完。
+- 被取消的行程（老師停課）記在卡的 `off`：不算應到、不能按「上課」、不會再排回去；撤銷取消就恢復。
+- 時段、課名、地點、`from`、`until` 改了，或課已結束、刪掉：把自己排的、對不上的行程取消（玩家直接改的，等下一次時間推進）。時段、期限、狀態、應到改了時，先把之前的應到存成底數。
 - 沒有固定時段的課不排行事曆，也沒有應到，只有「上了幾次」。
 - **期限**（`weeks`、`starts`，都可以省略）：
   - `from` 是今天 0:00 加 `starts` 天；沒寫 `starts` 就是現在，從下一個時段開始。
@@ -88,7 +89,7 @@ interface CourseState {
 
 ## 3. 記到課
 
-**同一堂只記一次。** 可以記的那一堂：今天的，或這一輪裡剛結束的，而且比 `got` 晚。優先序：正在上的 → 剛結束的 → 今天等一下的。沒有固定時段的課一天最多一次。隔天就不能再補。
+**同一堂只記一次。** 可以記的那一堂：今天的，或這一輪裡剛結束的，而且比 `got` 晚。優先序：正在上的 → 剛結束的 → 一小時內開始的（早上寫到課，不占掉晚上那一堂）。沒有固定時段的課一天最多一次。隔天就不能再補。
 
 三條路都用同一個函式：
 
@@ -100,7 +101,7 @@ interface CourseState {
 **`attend_class { course? }`**（`ui`、`intent`；`judged`），比照 `work_shift`：
 
 - 條件：人在上課的地點（卡上的地點對不上任何地點時不檢查）；正在上，或 60 分鐘內開始；這堂還沒記過。理由寫清楚下一堂是什麼時候。
-- 先等到上課，再逐小時走：每小時依序擲 `classRisks`（別的模組也能加；自己貢獻 `interruptions`），第一個中的就停，寫鉤子交棒給正文（這堂照樣算到課）。沒有就走到下課。
+- 先等到上課，再逐小時走：每小時依序擲世界資料的 `interruptions`，第一個中的就停，寫鉤子交棒給正文（這堂照樣算到課）。沒有就走到下課。
 - 時間、精力、`class_attended { id, start, minutes, interrupted? }`、判定結果「上了 2 小時的課（攝影史）」。精力不夠不擋。
 - 沒有固定時段的課：人在那個地點、今天還沒上過就能按；上 `parseTime` 的 `hours`，沒寫是 2 小時。
 - 地點動作 `courses.attend`，標籤「上課」，`quiet: true`，提示「攝影史：到 21:00，精力約 −10」。玩家設定「上班也寫正文」時照樣適用。
@@ -225,7 +226,7 @@ drop_course：玩家明確說退掉清單上的某一門課時用。
 | 4 | 上課前 40 分鐘按「上課」 | 時間到下課、精力扣了、到課 1、應到 1、沒有呼叫正文與萃取 |
 | 5 | 按了之後萃取又寫 `attended: 1`；同一堂再按一次 | 還是 1；按鈕灰掉 |
 | 6 | 沒按，萃取寫 `attended: 1`：上課前、上課中、下課後同一天、隔天 | 前三種記到同一堂；隔天不記 |
-| 7 | 打斷的機率設 1；另一個模組貢獻 `classRisks` | 停在第一小時、有鉤子、寫正文、算到課；別的模組的也擲得到 |
+| 7 | 打斷的機率設 1 | 停在第一小時、有鉤子、寫正文、算到課 |
 | 8 | 沒有固定時段的課 | 不進行事曆；按一次上 2 小時；同一天第二次不算；沒有應到 |
 | 9 | 上班蓋過一堂課 | 班照上、應到加一、到課不變、沒有任何懲罰 |
 | 10 | 猶豫的報名、`said` 對不上、正文自己替主角報名 | 確認卡；等決定；等決定。都不排課 |
@@ -241,3 +242,10 @@ drop_course：玩家明確說退掉清單上的某一門課時用。
 | 20 | 同一門課，兩個欄位都沒有；寫成「六週」、負數 | 從下一個時段開始排，不會自己上完；寫壞的只略過那一欄 |
 | 21 | 等決定的卡有 `weeks`、`starts`：開課前報名、開課後才報名 | 從記下的那天開始；從報名那天開始。都上滿 `weeks` 週 |
 | 22 | `time` 寫「每週六 10:00-11:30」 | 每週六一堂，照樣排進行事曆 |
+
+## 審查後的修改（`dev/reviews/review-2026-12-23-M8.md`）
+
+- 開局就排好這週的課：`onNewGame: (ctx) => arrange(ctx)`（`dev/architecture.md` §32）。撤銷 `record_course` 時馬上重排，不等下一次時間推進。
+- 扣學費只限報過名的卡（`joined`）；萃取寫「結束」的新卡不扣。同一輪同金額的 `paid` 只扣一次。
+- 沒答應的課（卡沒有 `joined`，或確認卡還沒回答）：這一輪記下、`what` 寫到課名的欠款用 `void_debt` 收回；同名的課正在修時不動。
+- 結束超過 14 天的課不再帶出指令用法。萃取的說明多一句「翹課不要取消行事曆」（提示詞定稿以程式為準）。

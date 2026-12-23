@@ -79,8 +79,14 @@ export interface Course {
   /** 目前，一句話 */
   now?: string
   status: CourseStatus
-  /** 應到 */
+  /** 應到的底數：since 之前的；之後的現算（logic.heldNow） */
   held: number
+  /** 時段、期限、狀態、應到改過的時間 */
+  since?: GameTime
+  /** 玩家報過名（沒有的不扣錢、不算欠款） */
+  joined?: true
+  /** 最近付的一筆「輪次:金額」：同一輪送兩次只扣一次 */
+  paidMark?: string
   /** 到課 */
   attended: number
   /** 哪天開始 */
@@ -91,12 +97,8 @@ export interface Course {
   weeks?: number
   /** 學校的選修才有 */
   term?: number
-  /** 應到算到什麼時候（這之前開始的堂都處理過了） */
-  booked: GameTime
   /** 停掉的堂（玩家或正文取消的行程）的開始時間：不算應到、不能上、不排回去 */
   off?: GameTime[]
-  /** 最近結束的一堂（那堂的開始時間） */
-  last?: GameTime
   /** 最近記到課的一堂（沒有固定時段的，記那天 0:00） */
   got?: GameTime
   at: GameTime

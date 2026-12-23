@@ -135,7 +135,7 @@ export function defaultPromptSet(): PromptSet {
           { id: 'E1', name: '不重複判定', text: '判定摘要「結果」裡已經結算的事不要再記一次；地點與時間寫在 scene，不要寫進 facts；facts 只放正文中新揭露、之後需要記得的事實。', on: true, locked: true, segments: ['scene', 'events'] },
           { id: 'E2', name: '新角色要有年齡', text: '名單上沒有、有名字且之後可能再見到的角色才當成新的人（"new": true），每一位都寫年齡：正文寫了就照寫，沒寫就依外貌與身分估一個 18 歲以上的整數。', on: true, locked: true, segments: ['people'] },
           { id: 'E3', name: '簡短', text: 'narrativeLine 不超過 60 字；每條 fact 與 note 不超過 40 字。', on: true, segments: ['people', 'events'] },
-          { id: 'E4', name: '主角的重大決定', text: '正文替主角做了重大決定（越線、改造、簽約、職位變更、借貸），但判定摘要的結果裡沒有、玩家也沒有說要做的，只寫進 majorDecisions，不要用指令記錄。', on: true, locked: true, segments: ['events'] },
+          { id: 'E4', name: '主角的重大決定', text: '正文替主角做了重大決定（越線、改造、簽約、職位變更、借貸），但判定摘要的結果裡沒有、玩家也沒有說要做的，只寫進 majorDecisions，不要用指令記錄；另外說明了怎麼記的，照那個說明。', on: true, locked: true, segments: ['events'] },
           { id: 'E5', name: '名單上的寫 id', text: '已知名單上的人物、地點一律寫 id；正文換了稱呼也是同一個，把新的稱呼寫進 aliases。', on: true, locked: true },
           { id: 'E6', name: '同名的人', text: '正文裡的名字和名單上的人（包括又叫的稱呼）相同時，那通常就是名單上的那一位，寫他的 id；正文明白寫出是另一個人時，才當成新的人（"new": true）。', on: true, segments: ['people'] },
           // M2-WB-06：萃取偶爾夾雜英文字（「店員小蔓answer可幫忙留貨」）。M3 白箱：Haiku 的人物筆記與事實混了簡體字——
