@@ -19,7 +19,7 @@ export const ORG_FUNCTIONS = ['leadership', 'talent_ops', 'live_control', 'patro
 export type OrgFunction = (typeof ORG_FUNCTIONS)[number]
 
 /** 職位的薪資覆寫（形狀同 occupation 的 pay；這個模組不解讀，原樣交給 jobs） */
-export type PayOverride = Record<string, number | [number, number]>
+export type PayOverride = Record<string, number | [number, number] | 'month' | 'shift'>
 
 export interface PositionDef {
   id: string

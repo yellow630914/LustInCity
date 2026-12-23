@@ -7,6 +7,7 @@ import { periodIndex } from '../src/kernel'
 import type { GameModule } from '../src/kernel/types'
 import { economyModule } from '../src/modules/common/economy'
 import { occupationModule } from '../src/modules/common/occupation'
+import { organizationModule } from '../src/modules/common/organization'
 import { runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
 import { availablePanels } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
@@ -531,5 +532,36 @@ describe('每月發薪', () => {
     expect([owed(s), evs(s, 'wage_paid').length]).toEqual([0, 1])
     expect(coreOf(saveAndLoad(s).state)).toEqual(coreOf(s.state))
     eachBranchReplays(s)
+  })
+})
+
+describe('職位的發薪時機優先於職業', () => {
+  // 組織的職位寫了 pay.when 就照它；寫了不認得的字當沒寫，照職業的
+  const run = async (position: string) => {
+    const positions = [
+      { id: 'clerk', title: '店員', occupation: 'o_shift', pay: { when: 'month' } },
+      { id: 'temp', title: '臨時工', occupation: 'o_monthly', pay: { when: 'shift' } },
+      { id: 'odd', title: '幫手', occupation: 'o_monthly', pay: { when: 'weekly' } },
+    ]
+    const org = { id: 'org_shop', name: '測試小店', type: 'company', location: 'w_shop', scale: 5, presentedVibe: '普通', description: '一間小店', hire: position, positions }
+    const { session: s } = testSession({ intent: '{"commands":[]}', narration: '她照自己的步調過了這段時間。', extraction: '{}' }, [economyModule, occupationModule as GameModule, organizationModule as GameModule], {
+      world: (w: World) => any({ ...w, locations: { ...w.locations, w_shop: PLACE }, modules: { economy: ECO, occupation: OCC, organization: { orgs: [org] } }, start: { ...w.start, locationId: 'w_shop', time: 9 * 60, modules: { economy: START } } }),
+    })
+    await runTurn(s, '應徵', { commands: [cmd('apply_job', {})] })
+    await runTurn(s, '上班', { commands: [cmd('work_shift', {})] })
+    expect(evs(s, 'shift_worked')).toHaveLength(1)
+    return owed(s)
+  }
+
+  it('職位寫按月：職業當班領的也記進待發', async () => {
+    expect(await run('clerk')).toBe(80)
+  })
+
+  it('職位寫當班領：職業按月的也當場領', async () => {
+    expect(await run('temp')).toBe(0)
+  })
+
+  it('寫了別的字當沒寫', async () => {
+    expect(await run('odd')).toBe(80)
   })
 })

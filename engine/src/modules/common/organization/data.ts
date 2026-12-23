@@ -60,7 +60,10 @@ function parsePay(raw: unknown): PayOverride | undefined {
   if (!isObj(raw)) return undefined
   const out: PayOverride = {}
   for (const [k, v] of Object.entries(raw)) {
-    if (num(v) && v >= 0) out[k] = v
+    // 發薪時機（occupation 的 pay.when）：只收這兩個字，其他當沒寫
+    if (k === 'when') {
+      if (v === 'month' || v === 'shift') out[k] = v
+    } else if (num(v) && v >= 0) out[k] = v
     else if (Array.isArray(v) && v.length === 2 && num(v[0]) && num(v[1]) && v[0] >= 0 && v[1] >= 0) out[k] = v[0] <= v[1] ? [v[0], v[1]] : [v[1], v[0]]
   }
   return Object.keys(out).length ? out : undefined

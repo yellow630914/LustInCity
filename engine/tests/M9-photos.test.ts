@@ -1,21 +1,17 @@
 // M9-photos 的驗收測試（dev/work/M9-photos.md；10 章 §4.3；ADR 0052；INV-120）。
 // 衣物、身體、物品、技能都用替身（只回查詢），資料由測試自己帶。型別上用 any 存取狀態。第 1 天是 2025-09-01（週一）。
-//
-// 這個檔案在 pending/，主套件不會跑；做工單的人跑：npx vitest run tests/pending/M9-photos.test.ts
-// 已用拋棄式的參考實作跑通過。做完移到 engine/tests/。如果是測試自己寫錯，照工單改測試並在回報寫明，不要反過來改模組。
 
 import { describe, expect, it } from 'vitest'
-import { stableUnit } from '../../src/kernel'
-import type { GameModule } from '../../src/kernel/types'
-// @ts-ignore 工單完成前還不存在（整個檔案載入不了是正常的）
-import { photosModule } from '../../src/modules/common/photos'
-import { runInstant, undoChange } from '../../src/pipeline/changes'
-import { crowdCard, runCrowd } from '../../src/pipeline/crowd'
-import { appView, deviceViews } from '../../src/pipeline/device'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import { stableUnit } from '../src/kernel'
+import type { GameModule } from '../src/kernel/types'
+import { photosModule } from '../src/modules/common/photos'
+import { runInstant, undoChange } from '../src/pipeline/changes'
+import { crowdCard, runCrowd } from '../src/pipeline/crowd'
+import { appView, deviceViews } from '../src/pipeline/device'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { reextractTurn, regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60
@@ -418,5 +414,108 @@ describe('相簿', () => {
     await write(s, id)
     expect(photos(s)[0]).toMatchObject({ level: 1, score: expected(s, id, { look: 4 }) })
     expect(page(s, { page: 'photo', id }).blocks.length).toBeGreaterThan(0)
+  })
+})
+
+describe('工單 §6 的其他情形', () => {
+  const told = (text: string) => ({ commands: [{ type: 'record_photo', params: { text, by: '阿Ken', level: 2 } }] })
+
+  /** 正文記下一張，玩家改或刪，再記一次（id 不一樣，新的記錄排在玩家改的之後） */
+  async function redo(how: typeof reextractTurn, act: 'edit' | 'delete', again: string | null) {
+    const { s, next } = stage()
+    next.extraction = { narrativeLine: '喝了酒', ...told('她在吧台邊笑') }
+    await runTurn(s, '喝酒')
+    const first = photos(s)[0].id
+    const r = act === 'edit' ? runInstant(s, { type: 'edit_photo', params: { id: first, text: '我改的' } }) : runInstant(s, { type: 'delete_photo', params: { id: first } })
+    expect(r).toEqual({ ok: true })
+    next.extraction = { narrativeLine: '喝了酒', ...(again === null ? {} : told(again)) }
+    const turn = await how(s)
+    eachBranchReplays(s)
+    return { s, first, warnings: turn.warnings }
+  }
+
+  for (const [name, how] of [['再記一次', reextractTurn], ['重生成', regenerateTurn]] as const)
+    it(`${name}：正文記的被玩家改過、刪掉又記到同一張，只有玩家那一份`, async () => {
+      expect(photos((await redo(how, 'edit', '她在吧台邊笑')).s).map((p) => p.text)).toEqual(['我改的'])
+      expect(photos((await redo(how, 'delete', '她在吧台邊笑')).s)).toEqual([])
+      // 沒有再記到：改過的那張整條補回來
+      const lost = await redo(how, 'edit', null)
+      expect(photos(lost.s)).toMatchObject([{ id: lost.first, text: '我改的', by: '阿Ken' }])
+      expect(photos((await redo(how, 'delete', null)).s)).toEqual([])
+    })
+
+  it('再記一次：在相簿裡拍的留著，順序不動，不當成被改到', async () => {
+    const { s, next } = stage()
+    next.extraction = { narrativeLine: '喝了酒' }
+    await runTurn(s, '喝酒')
+    const [a, b] = [snap(s), snap(s)]
+    await write(s, a)
+    const before = structuredClone(photos(s))
+    next.extraction = { narrativeLine: '喝了酒', ...told('她在吧台邊笑') }
+    const r = await reextractTurn(s)
+    expect(r.warnings).toEqual([])
+    expect(photos(s).map((p) => p.id).slice(0, 2)).toEqual([a, b])
+    expect(photos(s).slice(0, 2)).toEqual(before)
+    expect(photos(s).map((p) => p.text).at(-1)).toBe('她在吧台邊笑')
+  })
+
+  it('在相簿裡拍的：刪掉只刪那一張，描述一樣的留著', () => {
+    const { s } = stage()
+    const [a, b] = [snap(s), snap(s)]
+    runInstant(s, { type: 'delete_photo', params: { id: a } })
+    expect(photos(s).map((p) => p.id)).toEqual([b])
+  })
+
+  it('中止：照片還在，是還沒寫好，數字是估的；下次打開再寫', async () => {
+    const { s } = stage({ kit: { exposure: 80 } })
+    const id = snap(s, { note: '洗完澡' })
+    const stop = new AbortController()
+    stop.abort()
+    expect((await runCrowd(s, 'photos.shot', { id }, { signal: stop.signal })).source).toBe('none')
+    expect(photos(s)[0]).toMatchObject({ text: '洗完澡', level: 4, pending: true, score: expected(s, id, {}) })
+    expect(block(s, 'post', { page: 'photo', id }).more).toBeTruthy()
+  })
+
+  it('晚一點才寫成：照拍的當下的穿著、時間與光線，不照現在的；舊的不蓋掉現在看到的樣子', async () => {
+    let reply = '（不寫）'
+    const { s, fake, kit } = stage({ crowd: () => reply })
+    const id = snap(s)
+    await write(s, id)
+    kit.outfit = '睡衣'
+    s.state.time += 12 * 60
+    reply = '{"camera":2,"level":1,"why":"剛睡醒"}'
+    await runCrowd(s, 'photos.look')
+    reply = shot({ camera: 5 })
+    await write(s, id)
+    expect(user(fake)).toContain('白襯衫、牛仔褲')
+    expect(user(fake)).toContain('10:00')
+    expect(user(fake)).not.toContain('睡衣')
+    expect(photos(s)[0].score).toBe(expected(s, id, { look: 5, light: 60 }))
+    expect(st(s).look).toMatchObject({ camera: 2 })
+  })
+
+  it('玩家改過描述的，之後寫成也不蓋掉', async () => {
+    let reply = '（不寫）'
+    const { s } = stage({ crowd: () => reply })
+    const id = snap(s)
+    await write(s, id)
+    runInstant(s, { type: 'edit_photo', params: { id, text: '我的描述' } })
+    reply = shot({ level: 3 })
+    await write(s, id)
+    expect(photos(s)[0]).toMatchObject({ text: '我的描述', level: 3, pic: 'window' })
+  })
+
+  it('沒有資料也能拍；寫錯的資料回報、一小時以上的長度不收', () => {
+    const problems = (data: unknown) => {
+      const { s } = stage()
+      return photosModule.checkData!(any({ ...s.world, modules: { photos: data } }))
+    }
+    expect(problems(DATA)).toEqual([])
+    expect(problems(undefined)).toEqual([])
+    expect(problems({ gear: [{ kind: 'lens' }], clips: [{ seconds: 3600, minutes: 90 }], base: { light: [1] } })).toHaveLength(3)
+    const { s } = stage()
+    delete any(s.world.modules).photos
+    snap(s, { subject: 'body', clip: 180 })
+    expect(q(s, 'photos.pic', photos(s)[0].id).clip).toBe('3:00')
   })
 })
