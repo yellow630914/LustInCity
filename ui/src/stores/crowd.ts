@@ -1,0 +1,120 @@
+// 旁人的聲音在畫面上的樣子（ADR 0052）：收到一則畫一則、下一頁、失敗的理由，以及還沒存進這一局的路人貼文。
+// 只放在介面記憶體裡：收起裝置後留著，換局、讀檔清掉。要寫什麼、寫幾則、存不存都在引擎（pipeline/crowd）。
+
+import { defineStore } from 'pinia'
+import { reactive, watch } from 'vue'
+import { crowdCard, runCrowd } from '@engine/pipeline/crowd'
+import { useDevice } from './device'
+import { useGame } from './game'
+
+/** 一份清單最多留幾則 */
+const MAX = 200
+
+export interface FeedEntry {
+  id: string
+  item: any
+  /** 引擎的畫面給的（沒了就跟著拿掉）；否則只有介面記著 */
+  kept: boolean
+  /** 雙欄版面放哪一欄（放進來時決定，之後不換欄） */
+  col: 0 | 1
+}
+
+export interface Feed {
+  entries: FeedEntry[]
+  loading: boolean
+  /** 沒有照平常寫完的理由（原文） */
+  reason: string
+  /** 要過幾次了 */
+  asked: number
+  /** 這一批開始前清單的高度（算「這一頁的六成」用） */
+  pageStart: number
+  scroll: number
+}
+
+export const useCrowd = defineStore('crowd', () => {
+  const game = useGame()
+  const device = useDevice()
+  const feeds = reactive(new Map<string, Feed>())
+  /** 表單打到一半的值 */
+  const forms = reactive(new Map<string, Record<string, unknown>>())
+  const running = new Set<AbortController>()
+
+  function feed(key: string): Feed {
+    if (!feeds.has(key)) feeds.set(key, { entries: [], loading: false, reason: '', asked: 0, pageStart: 0, scroll: 0 })
+    return feeds.get(key)!
+  }
+
+  const column = (f: Feed): 0 | 1 => (f.entries.filter((e) => e.col === 0).length <= f.entries.length / 2 ? 0 : 1)
+
+  function add(f: Feed, item: any, id: string = item.id) {
+    const had = f.entries.find((e) => e.id === id)
+    if (had) return void (had.item = item)
+    f.entries.push({ id, item, kept: false, col: column(f) })
+    if (f.entries.length > MAX) f.entries.splice(0, f.entries.length - MAX)
+  }
+
+  /** 引擎重新給了這一頁：同一個 id 原地換掉，沒有的放最前面（atEnd：放最後，留言用），引擎拿掉的跟著拿掉 */
+  function merge(key: string, given: readonly { id: string; keep?: unknown }[], atEnd = false) {
+    const f = feed(key)
+    const next = new Map(given.map((x) => [x.id, x]))
+    const had = new Set(f.entries.map((e) => e.id))
+    const first = !f.entries.length
+    f.entries = f.entries.filter((e) => !e.kept || next.has(e.id))
+    for (const e of f.entries) {
+      const item = next.get(e.id)
+      if (item) Object.assign(e, { item, kept: !item.keep })
+    }
+    const fresh: FeedEntry[] = []
+    let i = 0
+    for (const item of given) {
+      if (had.has(item.id)) continue
+      fresh.push({ id: item.id, item, kept: !item.keep, col: first ? ((i++ % 2) as 0 | 1) : column(f) })
+    }
+    if (fresh.length) f.entries = atEnd ? [...f.entries, ...fresh].slice(-MAX) : [...fresh, ...f.entries].slice(0, MAX)
+  }
+
+  async function load(key: string, more: { crowd: string; params: Record<string, unknown> }) {
+    const f = feed(key)
+    const s = game.session
+    if (!s || f.loading || game.busy) return
+    f.reason = ''
+    if (!game.aiReady) return void (f.reason = '目前連不上')
+    const control = new AbortController()
+    running.add(control)
+    f.loading = true
+    f.asked++
+    const gameId = game.gameId
+    const params = JSON.parse(JSON.stringify(more.params)) as Record<string, unknown>
+    let n = 0
+    try {
+      const r = await runCrowd(s, more.crowd, params, {
+        signal: control.signal,
+        onItem: (raw) => {
+          if (game.gameId !== gameId) return
+          const card = crowdCard(s, more.crowd, raw, params) as any
+          // 對話的一行沒有 id
+          if (card) add(f, card, card.id ?? `${f.asked}:${n++}`)
+        },
+      })
+      if (game.session !== s) return
+      if (r.source !== 'none') game.saved()
+      if (!control.signal.aborted && r.reason) f.reason = r.reason
+    } catch (e) {
+      f.reason = e instanceof Error ? e.message : String(e)
+    } finally {
+      f.loading = false
+      running.delete(control)
+    }
+  }
+
+  const stop = () => running.forEach((c) => c.abort())
+  // 切頁、收起裝置、開始一輪：停下還在寫的（收到的留著）
+  watch([() => device.isOpen, () => device.appId, () => JSON.stringify(device.at), () => game.busy], stop)
+  watch([() => game.gameId, () => game.epoch], () => {
+    stop()
+    feeds.clear()
+    forms.clear()
+  })
+
+  return { feed, merge, load, forms }
+})

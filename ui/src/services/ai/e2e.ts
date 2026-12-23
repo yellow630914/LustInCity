@@ -4,7 +4,7 @@
 
 import { AiRouter, defaultAiConfig } from '@engine/ai/router'
 import { createFakeProvider } from '@engine/ai/fake'
-import type { ChatRequest } from '@engine/ai/types'
+import type { ChatRequest, Provider } from '@engine/ai/types'
 
 export interface E2eScript {
   /** 劇本模式：每個任務依序回傳的文字（用完之後一直回傳最後一個）。沒有 replies 時 AI 照設定走（真 AI） */
@@ -12,7 +12,9 @@ export interface E2eScript {
   /** 新遊戲的存檔種子（固定擲骰的結果用）；省略時隨機 */
   seed?: number
   /** 是否載入引擎的測試模組（預設 true＝只載入精力模組；'all'＝全部的測試模組） */
-  fixtures?: boolean | 'all'
+  fixtures?: boolean | 'all' | 'feed'
+  /** 旁人的聲音每一行之間隔幾毫秒（看邊寫邊出的樣子） */
+  crowdDelay?: number
   /** 劇本模式下每次呼叫 AI 的紀錄（介面寫入，測試讀） */
   calls?: { task: string; user: string }[]
 }
@@ -44,6 +46,21 @@ export function e2eRouter(contextBudget: number): AiRouter {
     { intent: seq('intent', '{"commands":[]}'), narration: seq('narration', '{}'), extraction: seq('extraction', '{}'), summarization: seq('summarization', '{"text":"（這一章的摘要）","keyFacts":[]}'), crowd: seq('crowd', '') },
     'anthropic',
   )
-  cached = new AiRouter({ ...defaultAiConfig(), contextBudget }, [provider])
+  // 旁人的聲音：有設 crowdDelay 時一行一行慢慢給（停下時不再給）
+  const slow: Provider = {
+    id: provider.id,
+    async chat(req) {
+      const wait = window.__LIC_E2E__?.crowdDelay
+      if (req.task !== 'crowd' || !wait || !req.onText) return provider.chat(req)
+      const res = await provider.chat({ ...req, onText: undefined })
+      for (const line of res.text.split('\n')) {
+        await new Promise((r) => setTimeout(r, wait))
+        if (req.signal?.aborted) break
+        req.onText(`${line}\n`)
+      }
+      return res
+    },
+  }
+  cached = new AiRouter({ ...defaultAiConfig(), contextBudget }, [slow])
   return cached
 }

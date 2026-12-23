@@ -3,7 +3,7 @@
 
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
-import { appView, contactView, deviceTab, deviceViews, whereIs, type DeviceApp, type NoticeView } from '@engine/pipeline/device'
+import { appView, contactView, deviceTab, deviceViews, leaveDevice, whereIs, type DeviceApp, type NoticeView } from '@engine/pipeline/device'
 import type { AppAt } from '@engine/kernel/device'
 import { useGame } from './game'
 import { useUi } from './ui'
@@ -80,6 +80,8 @@ export const useDevice = defineStore('device', () => {
     if (!isOpen.value) return
     isOpen.value = false
     shade.value = false
+    // 滑了一陣子之類的事：排進下一輪（小標籤，可以拿掉）
+    if (game.session && ui.screen === 'game' && current.value) game.setLeave(leaveDevice(game.session, current.value.tab.id))
     leaveChat()
     dropEntry()
   }

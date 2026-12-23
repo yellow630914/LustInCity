@@ -10,13 +10,14 @@ import { answerCommand, runInstant, turnChanges, undoChange } from '@engine/pipe
 import { canRewind, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { availableActions, runAction } from '@engine/pipeline/actions'
 import { mapView, runTravel, travelLabel, type MapNodeView } from '@engine/pipeline/map'
-import { availablePanels, runStaged, STAGED_JOINER, type StagedCommand } from '@engine/pipeline/panels'
+import { availablePanels, runStaged, STAGED_JOINER, type StagedCommand, runQuiet } from '@engine/pipeline/panels'
 import { saveGame, switchBranch, type Timeline } from '@engine/pipeline/timeline'
 import type { GameState } from '@engine/core/state'
 import { checkAge } from '@engine/core/validate'
 import type { TaskId } from '@engine/prompts/types'
 import { createUiRouter, type UsageTotal } from '@/services/ai/engineBridge'
 import { e2eRouter, e2eScript } from '@/services/ai/e2e'
+import { feedDemoModule } from '@/e2e/feedDemo'
 import { ALL_FIXTURE_MODULES, FIXTURE_MODULES } from '@engine/testing/fixtures'
 import { deleteSave, listSaves, readSave, writeSave } from '@/services/saveStore'
 import { useGallery, portraitKey, sceneKey } from './gallery'
@@ -139,7 +140,7 @@ export const useGame = defineStore('game', () => {
         if (task === 'narration' && pending.value) pending.value.thinking += text
       },
     })
-    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures === 'all' ? [...WORLD_DEF.modules, ...ALL_FIXTURE_MODULES] : e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, ...(state ? { state } : {}), ...(timeline ? { timeline } : {}), options: settingsScanDepth() }))
+    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures === 'feed' ? [...WORLD_DEF.modules, feedDemoModule] : e2e && e2e.fixtures === 'all' ? [...WORLD_DEF.modules, ...ALL_FIXTURE_MODULES] : e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, ...(state ? { state } : {}), ...(timeline ? { timeline } : {}), options: settingsScanDepth() }))
   }
 
   /** 世界或提示詞改了：重建 session（狀態保留） */
@@ -225,6 +226,22 @@ export const useGame = defineStore('game', () => {
     const ok = await play(shown, (s, cb) => runStaged(s, '', list, cb))
     if (ok) staged.value = []
     return ok
+  }
+
+  /** 安靜的一輪：只有這一個指令（裝置裡 run: 'quiet' 的按鈕） */
+  const quiet = (label: string, command: { type: string; params: Record<string, unknown> }) => play(label, (s, cb) => runQuiet(s, { label, command }, cb))
+
+  /** 引擎在一輪之外改了狀態（旁人的聲音寫完存回）：重畫、自動存檔 */
+  function saved() {
+    touch()
+    autoSave()
+  }
+
+  /** 收起裝置時要排進下一輪的事（leaveDevice）：同一個面板的換成新的，不疊；玩家可以拿掉 */
+  function setLeave(list: (StagedCommand & { panel: string })[]) {
+    if (!list.length) return
+    const panelsOf = new Set(list.map((x) => x.panel))
+    staged.value = [...staged.value.filter((x) => !panelsOf.has((x as { panel?: string }).panel ?? '')), ...list]
   }
 
   // ---- 面板（ADR 0030）：按鈕排進下一輪，不立刻跑 ----
@@ -679,7 +696,7 @@ export const useGame = defineStore('game', () => {
 
   return {
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
-    session, gameId, epoch, runNow, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
+    session, gameId, epoch, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
     staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, instant, regenerate, rejudge, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })

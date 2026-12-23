@@ -6,10 +6,14 @@ import AppView from './AppView.vue'
 import ContactPage from './ContactPage.vue'
 import DeviceHome from './DeviceHome.vue'
 import DeviceNotices from './DeviceNotices.vue'
+import EditToggle from '@/components/ui/EditToggle.vue'
+import type { IconName } from '@/components/ui/iconPaths'
 import PanelPage from './PanelPage.vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { IN_DEVICE } from '@/composables/usePopup'
 import { useSubmit } from '@/composables/useSubmit'
+import { ICON_PATHS } from '@/components/ui/iconPaths'
+import { useUi } from '@/stores/ui'
 import { useDevice } from '@/stores/device'
 import { useGame } from '@/stores/game'
 
@@ -17,6 +21,7 @@ import { useGame } from '@/stores/game'
 provide(IN_DEVICE, true)
 const game = useGame()
 const device = useDevice()
+const ui = useUi()
 const { send } = useSubmit()
 const el = ref<HTMLElement | null>(null)
 onMounted(() => el.value?.focus({ preventScroll: true }))
@@ -53,7 +58,20 @@ watch(atKey, async (key) => {
 
 const showStaged = ref(false)
 const notices = computed(() => d.value?.notices ?? [])
-const flush = computed(() => !!device.view?.blocks.some((b) => b.kind === 'chat'))
+const flush = computed(() => !!device.view?.blocks.some((b) => b.kind === 'chat' || (b.kind === 'cards' && b.layout === 'reel')))
+
+// 有改資料的按鈕的頁才有「編輯」
+const editing = ref(false)
+watch(atKey, () => (editing.value = false))
+const hasEdit = (x: unknown): boolean =>
+  !!x && typeof x === 'object' && ((x as { run?: unknown }).run === 'edit' || Object.values(x).some(hasEdit))
+const editable = computed(() => hasEdit(device.view?.blocks) || hasEdit(device.view?.bar))
+const switchTab = (page: string) => void (device.at = { ...(device.at.key === undefined ? {} : { key: device.at.key }), page })
+function nav(n: { page: string; disabled?: string }) {
+  if (n.disabled) return ui.notify(n.disabled)
+  switchTab(n.page)
+}
+const icon = (name: string) => (name in ICON_PATHS ? (name as IconName) : 'more')
 </script>
 
 <template>
@@ -68,17 +86,28 @@ const flush = computed(() => !!device.view?.blocks.some((b) => b.kind === 'chat'
 
     <div class="screen">
       <DeviceHome v-if="!device.app" />
-      <section v-for="(layer, i) in pages" :key="layer ? `${i}:${JSON.stringify(layer)}` : `app:${device.appId}`" class="page" :class="{ under: i < pages.length - 1 }" :data-testid="i === pages.length - 1 ? 'device-page' : 'device-page-under'">
+      <section v-for="(layer, i) in pages" :key="layer ? `${i}:${JSON.stringify(layer)}` : `app:${device.appId}`" class="page" :style="device.view?.accent ? { '--accent': device.view.accent } : undefined" :class="{ under: i < pages.length - 1 }" :data-testid="i === pages.length - 1 ? 'device-page' : 'device-page-under'">
         <header class="apphead">
           <button class="ghost up" aria-label="上一頁" data-testid="device-up" @click="device.back()">‹</button>
           <h3 data-testid="device-title">{{ pageTitle(i) }}</h3>
+          <EditToggle v-if="!layer && editable" v-model="editing" class="edit" />
         </header>
-        <div :ref="(e) => setBody(e, i)" class="body" :class="{ flush: !layer && flush }">
+        <div v-if="!layer && device.view?.tabs?.length" class="tabs" role="tablist">
+          <button v-for="t in device.view.tabs" :key="t.id" role="tab" class="ghost" :aria-selected="t.id === device.view.at.page" data-testid="app-tab" @click="switchTab(t.id)">{{ t.label }}</button>
+        </div>
+        <div :ref="(e) => setBody(e, i)" data-scroll class="body" :class="{ flush: !layer && flush }">
           <ContactPage v-if="layer?.kind === 'contact'" :id="layer.id" />
           <PanelPage v-else-if="layer?.kind === 'section'" :panel="layer.panel" :sections="sectionsOf(layer.panel)" :only="layer.section" />
-          <AppView v-else-if="device.view" :view="device.view" />
+          <AppView v-else-if="device.view" :view="device.view" :editing="editing" />
           <AppTab v-else-if="device.page" :page="device.page" />
         </div>
+        <nav v-if="!layer && device.view?.nav?.length" class="appnav">
+          <button v-for="n in device.view.nav" :key="n.page" class="ghost" :class="{ main: n.main, off: n.disabled }" :aria-current="n.page === device.view.at.page ? 'page' : undefined" :aria-label="n.label" data-testid="app-nav" :data-page="n.page" @click="nav(n)">
+            <GameIcon :name="icon(n.icon)" :size="n.main ? 20 : 17" />
+            <span v-if="!n.main" class="xs">{{ n.label }}</span>
+            <em v-if="n.badge">{{ n.badge > 99 ? '99+' : n.badge }}</em>
+          </button>
+        </nav>
       </section>
       <div v-if="device.shade" class="shade" data-testid="device-shade">
         <p v-if="!notices.length" class="muted small">沒有通知</p>
@@ -122,6 +151,17 @@ const flush = computed(() => !!device.view?.blocks.some((b) => b.kind === 'chat'
 .apphead { display: flex; align-items: center; gap: 4px; flex: none; padding: 2px 8px 4px; border-bottom: 1px solid #ffffff12; }
 .apphead h3 { margin: 0; flex: 1; text-align: center; padding-right: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .up { border: none; width: 36px; justify-content: center; font-size: 1.4rem; line-height: 1; padding: 2px 0; }
+.edit { position: absolute; right: 8px; }
+.apphead { position: relative; }
+.tabs { display: flex; justify-content: center; gap: 2px; flex: none; border-bottom: 1px solid #ffffff12; overflow-x: auto; }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--muted); font-size: var(--fs-sm); padding: 5px 9px; white-space: nowrap; }
+.tabs button[aria-selected='true'] { color: var(--title); border-bottom-color: var(--accent); font-weight: 700; }
+.appnav { display: flex; flex: none; border-top: 1px solid var(--border); background: var(--panel); }
+.appnav button { position: relative; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; border: 0; color: var(--muted); padding: 4px 0; min-width: 0; }
+.appnav button[aria-current] { color: var(--title); }
+.appnav button.main { flex: 0 0 52px; align-self: center; margin: 0 6px; padding: 4px 0; border-radius: 12px; background: var(--accent); color: var(--on-accent); }
+.appnav em { position: absolute; top: 2px; right: calc(50% - 18px); min-width: 15px; padding: 0 3px; border-radius: 8px; background: var(--accent); color: var(--bg); font-size: 10px; font-style: normal; font-weight: 700; }
+.appnav .off { opacity: 0.45; }
 .body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
 .body.flush { display: flex; flex-direction: column; overflow: hidden; padding: 6px 0 0; }
 .shade { position: absolute; inset: 0 0 auto 0; max-height: 80%; overflow-y: auto; z-index: 3; background: var(--bg-2); border-bottom: 1px solid var(--border); box-shadow: 0 12px 30px #000a; padding: 8px 10px; display: grid; gap: 6px; }
