@@ -40,7 +40,21 @@ export {
   profileFacts,
   overflowFacts,
   factImportance,
+  BODY_CHANGES_POINT,
+  bodyChanges,
+  CHANGE_DONE,
+  descriptionOf,
+  LOOKS_POINT,
+  NOTE_BODY_CHANGE_HINT,
+  partLine,
+  partLines,
+  PARTS_FIRST_NOTE,
+  partsOf,
+  partsStatusLine,
+  PC_DESC_MAX,
+  temporaryLooks,
 } from './people'
+export type { BodyChange, BodyPartTexts } from './people'
 export type { FactRecord, FactsState } from './facts'
 export { FACTS_ID, STATE_FACTS, FACT_TEXT_MAX, activeFactRecords, factsStateOf, deriveFactsState } from './facts'
 export { recordMemory } from './turn'

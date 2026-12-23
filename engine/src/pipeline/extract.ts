@@ -19,7 +19,7 @@ import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
 import { parseJsonLoose } from '../ai/json'
 import type { CharacterTag, Command, NarrativeBrief } from '../core/types'
 import type { EntityKind, ExtractionSegmentId } from '../kernel/types'
-import { PROTAGONIST_ID } from '../modules/core'
+import { NOTE_BODY_CHANGE_HINT, partsStatusLine, PROTAGONIST_ID } from '../modules/core'
 import type { ComposedPrompt, PromptSection } from '../prompts/compose'
 import { buildPrompt, renderBrief } from './context'
 import type { Session } from './session'
@@ -431,6 +431,8 @@ export const eventsSegment: ExtractionSegment = {
           ]
         : []),
       ...hintLines(s, 'events'),
+      // 哪些部位寫過、哪些空著：只有整理部位之後才變，一局沒幾次，所以和用法放在一起（試寫驗過的排法；ADR 0048）
+      ...(cmds?.includes('note_body_change') ? [`- ${partsStatusLine(s.state.protagonist)}${NOTE_BODY_CHANGE_HINT}`] : []),
       '"majorDecisions": ["一句話"]：正文替主角做了重大決定（越線、改造、簽約、職位變更、借貸……），但判定摘要的結果裡沒有、玩家這一輪也沒有說要做的，寫在這裡，不要用指令記錄。遊戲不會讓它生效，玩家可以重寫這段正文。',
     ].join('\n')
   },

@@ -16,6 +16,9 @@
 - 2026-12-23 使用者同意開工：「都照你建議，可以開工了」（學生開局簡單版放進 M8；宿舍只用住處資料；完整窮學生劇本留 M10）。
 - 順序：core ‖ support → treatment ‖ stage-data ‖ start → courses ‖ campus-data → wiring → ui → 白箱 B 段與審查。
 
+- 完成：`M8-support`（0d926b0）、`M8-core`。下一步：treatment ‖ stage-data ‖ start。
+- 收尾時：設計書 07 章 `expression` 改名「五官」；CLAUDE.md 表要使用者同意後更新（M7、M8）。
+
 ### M8 規劃（2026-12-22，等使用者決定）
 
 - 產出：`dev/work/M8-overview.md` 與 9 張工單草稿、ADR 0048／0049（提議）、INV-83–88 預留。

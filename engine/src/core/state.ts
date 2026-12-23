@@ -7,13 +7,107 @@ import { newSeed } from './rng'
 import type { ActiveScene, ConfirmationRequest, EntityId, GameEvent, GameTime, NarrativeEntry, TurnRecord } from './types'
 import { MAIN_BRANCH } from './types'
 
+/** 主角的十四個身體部位（07 章 §2.7；ADR 0048 §1） */
+export type BodyPartId = 'height' | 'build' | 'skin' | 'marks' | 'hair' | 'expression' | 'lips' | 'chest' | 'waist' | 'hips' | 'genitals' | 'anus' | 'hands' | 'feet'
+
+export interface BodyPartDef {
+  id: BodyPartId
+  name: string
+  /** overall：整體；part：部位（介面分組） */
+  group: 'overall' | 'part'
+  /** 輸入框的提示 */
+  hint: string
+  /** 有內容時每一輪都送給正文 */
+  always?: true
+  /** 介面預設摺疊 */
+  intimate?: true
+  /** 不是每輪送的：玩家這一輪的話或上一段正文出現這些詞才送（和世界書同一種比對：文字包含，不分大小寫） */
+  keys?: string[]
+}
+
+/** 部位的固定清單（顯示與提示詞的順序）。每一欄只有一段文字：會自己消失的樣子（妝、腫、曬紅）是狀態標籤，不寫在這裡 */
+export const BODY_PARTS: readonly BodyPartDef[] = [
+  { id: 'height', name: '身高', group: 'overall', hint: '例：一百六十二公分，在人群裡不太顯眼', always: true },
+  { id: 'build', name: '體型', group: 'overall', hint: '骨架、胖瘦、肌肉線條', always: true },
+  { id: 'skin', name: '膚色', group: 'overall', hint: '膚色、膚質', always: true },
+  { id: 'marks', name: '特徵', group: 'overall', hint: '痣、胎記、疤、刺青，讓人記得的地方', always: true },
+  { id: 'hair', name: '頭髮', group: 'part', hint: '長度、髮色、髮質', always: true },
+  { id: 'expression', name: '五官', group: 'part', hint: '眉眼、鼻子、臉型', keys: ['五官', '臉型', '臉頰', '長相', '眉', '眼睛', '睫毛', '鼻', '下巴', '鏡子'] },
+  { id: 'lips', name: '口唇', group: 'part', hint: '唇形、厚薄', keys: ['唇', '口紅', '吻'] },
+  { id: 'chest', name: '胸部', group: 'part', hint: '大小、形狀', intimate: true, keys: ['胸', '乳', '內衣'] },
+  { id: 'waist', name: '腰肢', group: 'part', hint: '腰圍、線條', keys: ['腰', '小腹', '肚臍'] },
+  { id: 'hips', name: '臀部', group: 'part', hint: '大小、曲線', intimate: true, keys: ['臀', '屁股', '內褲'] },
+  { id: 'genitals', name: '性器', group: 'part', hint: '形狀、毛髮', intimate: true, keys: ['性器', '私處', '私密處', '下體', '下身', '陰部', '陰唇', '陰莖', '腿間', '內褲'] },
+  { id: 'anus', name: '後庭', group: 'part', hint: '樣子', intimate: true, keys: ['後庭', '後穴', '肛', '股間'] },
+  { id: 'hands', name: '手部', group: 'part', hint: '手型、膚質、指甲的形狀', keys: ['手指', '指尖', '指甲', '手掌', '掌心', '手背', '手腕', '虎口', '雙手'] },
+  { id: 'feet', name: '足部', group: 'part', hint: '腳型、膚質', keys: ['腳踝', '腳趾', '腳掌', '腳底', '腳背', '赤腳', '光腳', '雙腳'] },
+]
+
+/** 部位的其他寫法（讀 AI 的輸出與舊的描述時認得）：設計書 07 章原本叫「表情」 */
+const PART_ALIASES: Record<string, BodyPartId> = { 表情: 'expression' }
+
+/** 一個部位的文字最多幾個字：安全網（多長寫在提示詞；ADR 0019、0021） */
+export const PART_TEXT_MAX = 300
+
+/** 認得的部位 id；也認得名稱（AI 偶爾寫「頭髮」而不是 hair）。不認得時 undefined */
+export function bodyPartId(v: unknown): BodyPartId | undefined {
+  if (typeof v !== 'string') return undefined
+  const t = v.trim()
+  return BODY_PARTS.find((p) => p.id === t || p.name === t)?.id ?? (Object.hasOwn(PART_ALIASES, t) ? PART_ALIASES[t] : undefined)
+}
+
+/** 部位的名稱與其他寫法（描述裡「頭髮：…」這種行開頭的字） */
+export const BODY_PART_LABELS: readonly string[] = [...BODY_PARTS.map((p) => p.name), ...Object.keys(PART_ALIASES)]
+
+/** 整理外面來的部位（世界包、開局畫面；不信任資料）：不認得的部位、不是文字的、空的略過；回傳新物件，照清單的順序 */
+export function cleanBodyParts(v: unknown): Partial<Record<BodyPartId, string>> {
+  const src = v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
+  const out: Partial<Record<BodyPartId, string>> = {}
+  for (const { id } of BODY_PARTS) {
+    const t = Object.hasOwn(src, id) && typeof src[id] === 'string' ? clipSafe((src[id] as string).trim(), PART_TEXT_MAX) : ''
+    if (t) out[id] = t
+  }
+  return out
+}
+
+/** 以字元計的截斷（不切壞代理對） */
+const clipSafe = (t: string, n: number) => ([...t].length > n ? [...t].slice(0, n).join('') : t)
+
+/** 部位的整理工作（一輪最後的維護任務）自己用的紀錄；玩家看不到 */
+export interface BodyPartWork {
+  /** 正文寫到的改變（萃取記的依據），還沒改寫進部位 */
+  notes: BodyNote[]
+  /** 進行中的改變（貢獻點 bodyChanges）的鍵 → 已經寫到第幾格 */
+  steps: Record<string, number>
+  /** 描述裡的外貌已經抄進部位；玩家改了描述就清掉 */
+  seeded?: true
+  /** 上一次照依據改寫的輪次（只把描述分欄的那一次不算：不然開局第一輪分完欄，接著幾輪剪的頭髮都要等） */
+  last?: number
+}
+
+/** 一筆依據：哪個部位變成什麼樣子 */
+export interface BodyNote {
+  /** b + 事件序號 */
+  id: string
+  part: BodyPartId
+  text: string
+  turn: number
+  time: GameTime
+}
+
 export interface Protagonist {
   id: EntityId
   name: string
   age: number
   pronouns: string
-  /** 外貌、背景等自由描述（15 章）；直接注入 prompt */
+  /** 背景與其他的自由描述（15 章），直接注入 prompt。沒有分欄的外貌也留在這裡：讀的時候用 core.people 的 descriptionOf */
   description: string
+  /**
+   * 十四個部位，每欄一段文字（沒有內容的不寫）。省略＝還沒分欄（舊存檔、開局沒有給）：描述裡「身高：…」這種有標籤的行就是部位，
+   * 讀的時候用 core.people 的 partsOf 現算；第一次寫入時才存成真的
+   */
+  parts?: Partial<Record<BodyPartId, string>>
+  partWork?: BodyPartWork
   /** 正文裡別人對主角用的其他稱呼（萃取記下，辨識人物時排除主角用；ADR 0009）。舊存檔沒有 */
   aliases?: string[]
 }

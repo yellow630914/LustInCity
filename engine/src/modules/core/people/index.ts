@@ -20,15 +20,33 @@
 // - 移除只是標記（NpcState.removed）：不在名單、在場、檢索裡，指令找不到他；名字照樣查得到（紀要、欠款、契約不會露出 id）。
 //   要問「這個人還在嗎」用 personActive（別的模組用查詢 core.people.active）。用他的名字或稱呼也不能重新建檔（removedNamed），
 //   除非主角或名單上另有人叫這個名字（nameInUse）。
+// - 主角的十四個身體部位（ADR 0048）：玩家直接改、萃取記依據、一輪最後的整理工作改寫；收集貢獻點 bodyChanges。寫在 parts.ts。
 // - 正文建檔的人物 id 由名字決定（narrativeId）：同一個人在不同版本裡是同一個 id，手動修改才套得到他身上。
 
 import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState, World } from '../../../kernel'
 import { formatDay, migrateNpc, nameKey, sameName, spaceAfter, stableUnit } from '../../../kernel'
 import { activeFacts, DEFAULT_FACT_IMPORTANCE, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
 import { personCommands, personEvents } from './edit'
+import { partCommands, partEvents } from './parts'
 
 export { activeFacts, DEFAULT_FACT_IMPORTANCE, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
 export { PLAYER_NOTE_IMPORTANCE } from './edit'
+export {
+  BODY_CHANGES_POINT,
+  bodyChanges,
+  CHANGE_DONE,
+  descriptionOf,
+  LOOKS_POINT,
+  NOTE_BODY_CHANGE_HINT,
+  partLine,
+  partLines,
+  PARTS_FIRST_NOTE,
+  partsOf,
+  partsStatusLine,
+  PC_DESC_MAX,
+  temporaryLooks,
+} from './parts'
+export type { BodyChange, BodyPartTexts } from './parts'
 
 export const PEOPLE_ID = 'core.people'
 /** 主角在人物名單上的 id（萃取用它回報主角的其他稱呼） */
@@ -205,6 +223,7 @@ export const peopleModule: GameModule = {
   checkData: peopleDataProblems,
   events: {
     ...personEvents,
+    ...partEvents,
     npc_created: {
       reduce(state, e) {
         const npc = structuredClone(npcOf(e.payload))
@@ -350,6 +369,7 @@ export const peopleModule: GameModule = {
   },
   commands: [
     ...personCommands,
+    ...partCommands,
     {
       // L3 新實體（01 章 §3.3）：正文裡第一次出現的角色。萃取的「角色」一段用它建檔（記帳時送出）
       type: 'create_npc',

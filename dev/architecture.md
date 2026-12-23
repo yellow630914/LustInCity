@@ -83,12 +83,13 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 | 06 | 借貸階梯 | 題材模組 | `loan` | 現代 |
 | 06 §6 | 合約（邀約、條款、隱藏條款、簽約與解約要確認、換約） | 題材模組＋世界包資料（範本、條文） | `contract`（M5） | 任何 |
 | 07 | 精力、壓力、狀態標籤、經歷紀錄 | 題材模組 | `body` | 任何 |
-| 07 | 外貌投資、永久性改造 | 題材模組 | `appearance` | 任何 |
-| 07 | 塞壬改造（發現、療程、維護、培訓、交付廳） | 世界觀 | `lustincity.siren` | — |
+| 07 §2.7 | 主角的身體部位（十四段文字）、正文寫到的改變、照依據改寫 | 核心框架 | `core.people`（`people/parts.ts`）、`pipeline/maintain.ts`（§31，ADR 0048） | 任何 |
+| 07 §4 | 療程（醫美、整形、調理）：一個療程一張卡，由正文驅動 | 題材模組＋世界包資料（在哪裡談、價錢） | `treatment`（M8，ADR 0048） | 任何 |
+| 07 | 塞壬（B3 的前廳與會員區、會籍、療程的地點、培訓班的氛圍） | 世界包資料 | `worlds/lustincity/data`（M8-stage-data）；不寫世界觀模組（ADR 0048 §5） | — |
 | 08 §3–7 | 組織框架（職能、生成器、四數值文化 + 氛圍）、主角的雇用與職位清單、組織事件、職場暗流 | 題材模組 | `organization`（M5） | 任何 |
 | 08 §2、01 §3 | 職業資料、上班（批次動作、中斷交棒） | 題材模組 | `occupation`（M5） | 任何 |
 | 08 | 直播工作室等組織原型、組織、職位、職業、合約範本、組織事件 | 世界包資料 | `worlds/lustincity/data`（M5-stage-data） | — |
-| 09 | 大學（學籍、課表、出勤與作業、宿舍） | 題材模組 | `university` | 現代 |
+| 09 | 課程（選修、進修班、培訓）、學籍一行、選修清單；宿舍是 `housing` 的一個住處 | 題材模組＋世界包資料（課程目錄、學校） | `courses`（M8，ADR 0049） | 任何 |
 | 10 | 平台、貼文與演算法、引流 | 題材模組 | `platform` | 現代 |
 | 10 | 直播（快速 / 互動、聊天室、打賞） | 題材模組 | `livestream` | 現代 |
 | 10 | 夜蝶等具體平台 | 世界包資料 | `worlds/lustincity/data` | — |
@@ -245,7 +246,7 @@ record_written { record }
 | `turnVersions(s, turn)`、`switchVersion(s, versionId)` | `pipeline/turn.ts` | Swipe 的版本與切換 | 0004 |
 | `rewindTurn(s)` → `Branch`、`canRewind(s)` → `string \| null` | `pipeline/turn.ts` | 回到這一輪之前：在最新一輪開始前分出 `reason: 'rewind'` 的新分支、不重跑（不呼叫 AI）；原本那一輪在 `branch.parentId`，`switchBranch` 切回去；倒回後重玩的同一輪在 `turnVersions` 裡是 `rewind` 版本。`canRewind` 是灰掉的理由（INV-60） | 0040 |
 | `saveGame(s)` → `createSession({ state, timeline })` | `pipeline/timeline.ts` | 存讀檔要帶分支樹 | 0004 |
-| `maintainMemory(s, signal?)`、`TurnStage` 的 `memory`、`TurnResult.memoryPrompts` | `pipeline/maintain.ts`、`pipeline/turn.ts` | 整理記憶：一輪記帳完（`record_written` 之後）有到期的章節時才跑（`onStage('memory')`）；失敗只有警告，下一輪再試；一輪之外也能單獨呼叫（沒有到期時什麼都不做） | 0010、0023 |
+| `maintainMemory(s, signal?)`、`TurnStage` 的 `memory`、`TurnResult.memoryPrompts` | `pipeline/maintain.ts`、`pipeline/turn.ts` | 整理記憶：一輪記帳完（`record_written` 之後）有到期的工作（章節、已知事實、主角的部位、人物筆記）時才跑（`onStage('memory')`）；失敗只有警告，下一輪再試；一輪之外也能單獨呼叫（沒有到期時什麼都不做） | 0010、0023 |
 
 `TurnResult.prompts.extraction` 是第一個萃取請求的 prompt；萃取拆成多個請求時（`AiConfig.extractionSplit`），全部在 `TurnResult.extractionPrompts`（ADR 0007）。
 
@@ -504,7 +505,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | 人物的記憶掛點 `people` | `modules/core/people/index.ts` | 檔案同上；重要度＝有效事實的最高值（沒有時 3）；時間＝`lastSeenTime`（沒有在場過時用最後一次被標進人物標籤的紀要） |
 | `NpcNote.importance` / `replaces`、`NPC_NOTES_SPEC` | `pipeline/extract.ts` | 角色一段的寫法與說明（重要度 1–5 的意思、取代哪一條）；解析：重要度夾在 1–5、看不懂時省略並警告；`replaces` 要是文字 |
 | `MERGE_AT`（12）、`MERGE_PER_TURN`（2）、`mergeDue`、`mergePrompt`、`parseMerge`、`NPC_MERGE_SPEC` | `pipeline/maintain.ts` | 送整理請求的時機（程式）；整理成幾條（最多 6）、每條多長（40 字內）寫在 `NPC_MERGE_SPEC`（提示詞），程式不截條數，0 條算失敗；重要度看不懂時取被整理的最高值 |
-| `maintainMemory` | `pipeline/maintain.ts` | 章節、已知事實與人物各一個請求（一輪最多 `UPKEEP_PER_TURN` 個，§19），`Promise.allSettled` 並行；事件依固定順序寫入（章節、已知事實，再依人物 id）；`MaintainResult.prompts` 依送出順序（也是 `TurnResult.memoryPrompts`） |
+| `maintainMemory` | `pipeline/maintain.ts` | 章節、已知事實與人物各一個請求（一輪最多 `UPKEEP_PER_TURN` 個，§19），`Promise.allSettled` 並行；事件依固定順序寫入（章節、已知事實、主角的部位（§31），再依人物 id）；`MaintainResult.prompts` 依送出順序（也是 `TurnResult.memoryPrompts`） |
 | 舊存檔 | `pipeline/session.ts` 的 `createSession` | 沒有時間線：直接轉目前的狀態；有時間線：轉根，目前的狀態從根重播重建（`stateAt`），讀檔後和「從根重播」一樣（INV-3） |
 
 - 數字分三種（ADR 0024 §1）：對 AI 輸出的要求寫在提示詞（40 字內、最多 6 條）；我們決定的時機與打包預算留在程式（12、2、8）；值域與資料的一致是結構（重要度 1–5、同樣的文字不重複、`replaces` 要對得上）。
@@ -648,7 +649,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | 點 | 收集者 | 參數 | 值的形狀 | 貢獻者（M3） | 之後 |
 |---|---|---|---|---|---|
 | `personProfile` | `core.people`（`PERSON_PROFILE_POINT`、`profileLines`） | `npcId` | `string`：人物檔案的一行，接在第一行（名字、年齡、描述）之後、人物事實之前 | `relations` | — |
-| `appearance` | `wardrobe` | — | `{ text: string; hidden?: boolean }` | `body`（可見標籤的樣子） | `appearance`（妝容）、塞壬的記號 |
+| `appearance` | `wardrobe`；`core.people` 整理部位時當成「暫時的狀態」（`LOOKS_POINT`、`temporaryLooks`，M8） | — | `{ text: string; hidden?: boolean }` | `body`（可見標籤的樣子；妝容也是標籤，M8-support） | — |
 | `staminaRecovery` | `body` | `hours` | `{ factor?: number; delta?: number; why: string }` | `economy`（飲食檔次） | `housing`（住處品質，M5） |
 | `leverage` | `relations` | `npcId` | `string`：一句話的理由（「你欠周以寧 ¥500」） | `economy`（欠這個人的錢） | 原本是數字加理由，M7 拿掉數字（ADR 0047 §3） |
 | `itemStatus` | `inventory` | `itemId` | `{ text: string; hideInCarried?: boolean }` | `wardrobe`（穿著中） | 設備欄 |
@@ -660,6 +661,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `shiftTerms` | `occupation`（M5） | `job: JobView` | `{ share?, factor?, why? }`：分成與收入倍率 | `contract`（分成）、`organization`（拒絕後的冷處理）（M5） | — |
 | `hoursPass` | `hours`（M5-support） | `locId` | `{ why }`：主角在這裡不受營業時段限制（INV-68） | `organization`（員工，M5） | — |
 | `contractInsight` | `contract`（M5） | `party` | `{ why }`：主角見過這一方的隱藏條款（INV-63） | `organization`（後台職位，M5） | — |
+| `bodyChanges` | `core.people`（`BODY_CHANGES_POINT`、`bodyChanges`；M8-core） | — | `BodyChange` 或它的清單：`{ key, parts, text, step, line, turn }`，主角身上正在進行的改變（形狀見 §31） | `treatment`（M8） | 訓練、藥物 |
 
 `personProfile` 已經在 `core.people` 收集（M3-core）；其他四個點由收集者的工單實作。M5 的五個點（`jobs`、`shiftRisks`、`shiftTerms`、`hoursPass`、`contractInsight`）由收集者的工單定義與實作（`dev/work/M5-overview.md` §2），形狀以收集者的工單與檔頭為準。`placeNote`、`placeFeatures` 在 `core.space` 收集（M4-core，§26）。收集者對形狀不對的值略過、不丟錯。
 
@@ -1039,3 +1041,70 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 - 題材模組的部分：`relations` 的 `set_relation`（`M7-relations`）、手機過濾移除的人（`M7-phone`）。
 - 測試：`tests/M7-core.test.ts`、`tests/M7-core-prompt.test.ts`、`tests/M7-core-world.test.ts`、`tests/M7-relations.test.ts`、`tests/M7-phone.test.ts`、`tests/M7-fixes.test.ts`（審查與白箱之後的修正）。
+
+## 31. M8 的掛點：主角的身體部位、正在進行的改變、玩家的原話（ADR 0048，M8-core）
+
+使用者決定（2026-12-22）：療程由正文驅動、部位慢慢改寫，改寫交給獨立的 AI 任務。核心只認得「部位」與「正在進行的改變」，不知道改變是療程還是別的。`dev/work/M8-overview.md` §3。
+
+### 資料（`core/state.ts`）
+
+```typescript
+Protagonist { description; parts?: Partial<Record<BodyPartId, string>>; partWork?: BodyPartWork }
+BodyPartWork {
+  notes: { id, part, text, turn, time }[]   // 正文寫到、還沒改寫進部位的
+  steps: Record<string, number>             // 每一筆正在進行的改變，寫到第幾格
+  seeded?: boolean                          // 描述已經抄進部位（玩家改了描述就清掉，再抄一次）
+  last?: number                             // 上一次照依據改寫的輪次（只抄描述的那次不算）
+}
+```
+
+- `BODY_PARTS`：十四個部位的名稱、每輪送不送（`always`）、關鍵詞、介面預設摺疊不摺疊。`bodyPartId(v)` 認 id 與中文名稱。
+- **讀一律走 `partsOf(pc)`、`descriptionOf(pc)`**（`modules/core/people/parts.ts`）：舊存檔沒有 `parts`，讀的時候從描述裡「頭髮：…」這種行現算，不轉檔；第一次寫入時才存成真的，那時有標籤的行從 `description` 移到 `parts`。直接讀 `pc.description` 會看不到它們。
+- 開局：`WorldPack.start.protagonist.parts`、`newGameFromWorld` 都經過 `cleanBodyParts`；不認得的鍵列在世界包的問題裡。
+
+### 誰可以寫（INV-84）
+
+| 寫法 | 指令／事件 | 說明 |
+|---|---|---|
+| 玩家直接改 | `edit_protagonist { description?, parts? }` → `protagonist_edited` | `ui`、`instant`（§30）。只寫有改的欄位、值是改完的整段；改到的部位還沒處理的依據一起丟掉 |
+| 維護任務 | `protagonist_parts_updated { parts, steps, notes, seeded? }` | 只改得到這次有依據的部位；沒有要改的也記（沒有摘要） |
+| 萃取（只能記依據） | `note_body_change { part, text }` → `body_change_noted` | 可撤銷，處理過就不行 |
+
+### 維護任務（`pipeline/maintain.ts` 的 `partsJob`；INV-85）
+
+```
+partsDue(state, bodyChanges(ctx))：只看上一輪以前的
+  1. 某一筆改變的 step 大於 partWork.steps[key]（跳過幾格也只跑一次）
+  2. 有 notes，而且距離上一次改寫滿 PARTS_NOTE_GAP（5）輪，或累積 PARTS_NOTE_MAX（4）筆；沒有改寫過時不等
+  3. 描述還沒抄過，而且有空著的部位：只抄進空著的
+  都沒有 → 不呼叫 AI。反正要跑時，等著的 notes 一起處理
+→ partsPrompt：現在、要更新的部位、（描述）、依據 [T1] [N1] [D]、暫時的狀態、PARTS_SPEC；不放正文、別的部位
+→ parseParts：部位要在這次的清單上、from 至少一個對得上；其他略過並警告。沒有 parts 清單算失敗（進退避）
+```
+
+排在章節、已知事實之後，人物筆記之前，一樣算進 `UPKEEP_PER_TURN`。
+
+### 貢獻點 `bodyChanges`
+
+模組回傳一筆或一個清單，核心只看進度：
+
+| 欄位 | 寫什麼 |
+|---|---|
+| `key` | 整個存檔裡不重複的鍵（例：卡的 id） |
+| `parts` | 部位 id |
+| `text` | 完成之後的樣子，一句話。前面的「完成之後的樣子：」由核心加 |
+| `step` | 0（還看不出來）、1–3（四分之幾）、4（完成，`CHANGE_DONE`） |
+| `line` | 給 AI 看的進度：「大約四分之一（第 15 天／約 60 天）」「完成」。未完成時「現在」由核心加 |
+| `turn` | 成立的輪次：這一輪才成立的還可以撤銷，下一輪才處理 |
+
+形狀不對的略過。寫到第幾格由核心記在 `ctx.state.protagonist.partWork.steps[key]`，模組可以讀，不能寫。
+
+### 送給 AI 的
+
+- 正文：`stateSections` 的主角那一段接 `partLines`（每輪送的、被提到的、正在變化的）；有描述時前面加一句 `PARTS_FIRST_NOTE`。意圖解析沒有部位。
+- 萃取：一行 `partsStatusLine`（寫過的、空著的，不給內容）＋`NOTE_BODY_CHANGE_HINT`，在事件的說明裡。
+- 玩家改過外貌：「玩家更正過的資料」多一行 `LOOKS_LINE`，不列舊的那一句。
+
+### 查詢 `core.turn.said(文字)`
+
+玩家這一輪的輸入裡有沒有這句話（去掉空白、標點、符號，全形與簡繁摺疊之後比）。給「正文寫了主角答應，要附上玩家的原話」這類指令核對用；只比文字，不判斷意思，擋不住猶豫。沒有輸入的一輪、空的話都是否。

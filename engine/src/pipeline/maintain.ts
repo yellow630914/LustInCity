@@ -1,41 +1,48 @@
 // 整理記憶（02 章 §2.3、§2.4、§6；ADR 0010、0023、0024、0026、0027）：一輪的最後（記帳之後），到期就請 AI（summarization）
-// 把回合紀要壓縮成章節摘要、整理已知事實（找出已經不成立與說同一件事的）、把筆記太多的人物整理得更精簡。各自一個請求、並行送出。
+// 把回合紀要壓縮成章節摘要、整理已知事實（找出已經不成立與說同一件事的）、照依據改寫主角的身體部位（ADR 0048）、
+// 把筆記太多的人物整理得更精簡。各自一個請求、並行送出。
 //
-// - 到不到期由引擎決定（章節：chapterDue；已知事實：factsTidyDue；人物：mergeDue）；介面不判斷。
+// - 到不到期由引擎決定（章節：chapterDue；已知事實：factsTidyDue；主角的部位：partsDue；人物：mergeDue）；介面不判斷。
 // - 排程（ADR 0026）：
-//   - 一輪最多送 UPKEEP_PER_TURN 個請求，依序：章節 → 已知事實 → 人物（人物另外最多 MERGE_PER_TURN 個）；沒輪到的下一輪再送。
-//   - 已知事實與人物筆記只整理上一輪以前的（已經不能撤銷的）：這一輪剛記下的可以撤銷，整理不會先把它併掉。
+//   - 一輪最多送 UPKEEP_PER_TURN 個請求，依序：章節 → 已知事實 → 主角的部位 → 人物（人物另外最多 MERGE_PER_TURN 個）；沒輪到的下一輪再送。
+//   - 已知事實、部位的依據與人物筆記只看上一輪以前的（已經不能撤銷的）：這一輪剛記下的可以撤銷，整理不會先把它併掉。
 //   - 失敗（不是 JSON、沒有內容、AI 丟出例外、寫入時丟出例外）只回警告、不丟例外：那一輪照樣完成（runTurn 不會還原）。
 //     失敗記成 upkeep_failed（不顯示），同一個工作連續失敗時隔 UPKEEP_BACKOFF 輪再試（2、4、8），不每輪重送；
 //     玩家按停止的不算失敗，下一輪再試。各個工作互不影響。
 //   - 寫入一個工作的結果要嘛全部成立、要嘛全部退回（kernel.atomic，S-1）。
-// - 成功時寫成事件（system 帳）：chapter_summarized、facts_tidied、npc_facts_merged。AI 的輸出在 payload，重播不呼叫 AI（INV-36）。
-//   事件的順序固定：章節、已知事實，再依人物 id（和送出、回來的順序無關）。
-// - 多長、幾條寫在提示詞（CHAPTER_SPEC、FACT_TIDY_SPEC、NPC_MERGE_SPEC，和預設提示詞組 summarization 任務的規則）；解析只做結構檢查，
+// - 成功時寫成事件（system 帳）：chapter_summarized、facts_tidied、protagonist_parts_updated、npc_facts_merged。AI 的輸出在 payload，重播不呼叫 AI（INV-36）。
+//   事件的順序固定：章節、已知事實、主角的部位，再依人物 id（和送出、回來的順序無關）。
+// - 多長、幾條寫在提示詞（CHAPTER_SPEC、FACT_TIDY_SPEC、PARTS_SPEC、NPC_MERGE_SPEC，和預設提示詞組 summarization 任務的規則）；解析只做結構檢查，
 //   文字只截到寬鬆的安全網（CHAPTER_TEXT_MAX、KEY_FACT_TEXT_MAX、FACT_TEXT_MAX、NPC_FACT_TEXT_MAX），不限條數（ADR 0019、0021、0023、0024）。
 //   什麼時候送（MERGE_AT、MERGE_PER_TURN、FACT_TIDY_AT、FACT_TIDY_TURNS、UPKEEP_PER_TURN、UPKEEP_BACKOFF）是引擎決定的時機，留在程式。
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
 import { parseJsonLoose } from '../ai/json'
-import type { GameState, NpcFact } from '../core/state'
+import { BODY_PARTS, bodyPartId, PART_TEXT_MAX, type BodyNote, type BodyPartId, type GameState, type NpcFact } from '../core/state'
 import type { ChapterSummary, GameEvent, TurnRecord } from '../core/types'
 import {
   activeFactRecords,
   activeFacts,
+  bodyChanges,
+  CHANGE_DONE,
   CHAPTER_TEXT_MAX,
   chapterDue,
   chapterText,
+  descriptionOf,
   FACT_TEXT_MAX,
   factImportance,
   factsStateOf,
   KEY_FACT_TEXT_MAX,
   NPC_FACT_TEXT_MAX,
+  partsOf,
   personHeadline,
+  temporaryLooks,
+  type BodyChange,
   type ChapterDue,
   type FactRecord,
 } from '../modules/core'
 import type { ComposedPrompt, PromptSection } from '../prompts/compose'
-import { formatDay, formatWorldTime } from '../world/calendar'
+import { calendarDate, formatDay, formatWorldTime } from '../world/calendar'
 import { buildPrompt } from './context'
 import { correctionSections } from './corrections'
 import type { Session } from './session'
@@ -46,7 +53,7 @@ export interface MaintainResult {
   warnings: string[]
   /** 除錯紀錄：失敗的工作的錯誤原文（AI 服務回傳的英文、request_id 都在這裡） */
   errors: ErrorNote[]
-  /** 這一輪送出的整理記憶 prompt（章節摘要、已知事實的整理、人物筆記的整理），依送出順序。沒有送出時是空的 */
+  /** 這一輪送出的整理記憶 prompt（章節摘要、已知事實的整理、主角的部位、人物筆記的整理），依送出順序。沒有送出時是空的 */
   prompts: ComposedPrompt[]
 }
 
@@ -118,9 +125,31 @@ export const CHAPTER_SPEC =
 /** 有上一章時加在「要寫的」後面：上一章只是前情 */
 export const CHAPTER_PREV_NOTE = '「上一章的摘要」是前情，用來接續；這一章只寫「要壓縮的回合紀要」裡的事。'
 
+/** 正文寫到的身體改變：距離上一次照依據改寫滿這麼多輪才處理（一兩筆就跑太頻繁；ADR 0048）。暫定值 */
+export const PARTS_NOTE_GAP = 5
+/** 累積到這麼多筆就不等 PARTS_NOTE_GAP */
+export const PARTS_NOTE_MAX = 4
+/** 描述裡的外貌抄進部位時的那一條依據 */
+const DESCRIPTION_BASIS = 'D'
+const DESCRIPTION_LINE = '主角的描述裡已經寫到的外貌，抄到對應的部位；背景、個性、衣服不抄'
+/** 還沒有內容的部位怎麼寫 */
+const PART_BLANK = '（還沒寫過）'
 /**
- * 一輪最多送幾個整理記憶的請求（章節、已知事實、人物合計；ADR 0026）：一輪多幾次 AI 呼叫是成本與等待時間，
- * 依序章節 → 已知事實 → 人物，沒輪到的下一輪再送
+ * 改寫部位要寫什麼（「要寫的」一段；試寫定稿，dev/reviews/whitebox-2026-12-22-M8-prompt.md P5）。多長、哪些不寫是對 AI 輸出的要求，
+ * 程式只檢查部位在清單上、有依據、文字不是空的（parseParts），不判斷寫得對不對（ADR 0019）
+ */
+export const PARTS_SPEC = [
+  '"parts": [{"part": "部位 id", "text": "這個部位現在的樣子", "from": ["依據的編號"]}]：照「依據」把部位改寫成現在的樣子。只寫有改變的部位；沒有要改的寫空的清單。',
+  '- 只寫依據裡有的改變。依據沒有提到的原有特徵（痣、疤、膚質、髮色）照原來的留著；依據沒有的細節不添加、不猜。',
+  '- 慢慢變化的照進度寫：剛開始是剛看得出來，到一半是一半的樣子，寫「完成」時才是最後的樣子。',
+  '- 寫現在的樣子，一段話，60 字以內。不寫經過、日期、項目的名稱、價錢、店名。',
+  '- 「暫時的狀態」會自己消失，不寫進部位。',
+  '- 當成第一次見到她的人在描寫：只寫現在看得到的樣子，不和以前比，不寫進度、幾分之幾或目標，也不用部位名稱開頭。',
+].join('\n')
+
+/**
+ * 一輪最多送幾個整理記憶的請求（章節、已知事實、主角的部位、人物合計；ADR 0026）：一輪多幾次 AI 呼叫是成本與等待時間，
+ * 依序章節 → 已知事實 → 主角的部位 → 人物，沒輪到的下一輪再送
  */
 export const UPKEEP_PER_TURN = 3
 /**
@@ -156,6 +185,7 @@ type Done = (e: GameEvent) => boolean
 const JOB_DONE: Record<string, Done> = {
   chapter: (e) => e.type === 'chapter_summarized',
   facts: (e) => e.type === 'facts_tidied',
+  parts: (e) => e.type === 'protagonist_parts_updated',
 }
 const doneOf = (job: string): Done => JOB_DONE[job] ?? ((e) => e.type === 'npc_facts_merged' && `npc:${String(e.payload.npcId)}` === job)
 
@@ -230,6 +260,39 @@ export function factsTidyDue(state: Pick<GameState, 'facts' | 'events' | 'module
   return { facts, records: state.records.filter((r) => r.turn >= last && r.turn < now).slice(-FACT_TIDY_RECORDS) }
 }
 
+/** 要改寫的主角部位 */
+export interface PartsDue {
+  /** 送給 AI 的部位，也是只能改的部位（照清單的順序） */
+  parts: BodyPartId[]
+  /** 往前走了一格的改變 */
+  changes: BodyChange[]
+  /** 正文寫到的改變 */
+  notes: BodyNote[]
+  /** 描述還沒抄進部位時：主角的描述 */
+  description?: string
+}
+
+/**
+ * 這一輪要不要改寫主角的部位（ADR 0048 §2；引擎決定的時機）。三個理由，都沒有就不呼叫 AI：
+ * 1. 正在進行的改變（bodyChanges）比上一次寫到的多走了一格以上（跳過很多天也只跑一次）；
+ * 2. 正文寫到的改變，而且距離上一次改寫滿 PARTS_NOTE_GAP 輪（沒有改寫過時不等），或累積了 PARTS_NOTE_MAX 筆；
+ * 3. 描述有字、還沒抄過，而且有空著的部位：只抄進空著的（寫過的以部位為準，玩家寫的不會被舊的描述蓋掉）。
+ * 只看上一輪以前成立、記下的（這一輪的還可以撤銷）。反正要跑時，等著的依據一起處理。不看退避（maintainMemory 另外看）
+ */
+export function partsDue(state: Pick<GameState, 'protagonist' | 'turn'>, changes: BodyChange[]): PartsDue | null {
+  const pc = state.protagonist
+  const work = pc.partWork
+  const moved = changes.filter((c) => c.turn < state.turn && c.step > (work?.steps[c.key] ?? 0))
+  const waiting = (work?.notes ?? []).filter((n) => n.turn < state.turn)
+  const texts = partsOf(pc)
+  const blank = BODY_PARTS.filter((p) => !texts[p.id]).map((p) => p.id)
+  const description = work?.seeded || !blank.length ? '' : descriptionOf(pc).trim()
+  const ripe = waiting.length >= PARTS_NOTE_MAX || (waiting.length > 0 && (work?.last === undefined || state.turn - work.last >= PARTS_NOTE_GAP))
+  if (!moved.length && !ripe && !description) return null
+  const wanted = new Set<BodyPartId>([...moved.flatMap((c) => c.parts), ...waiting.map((n) => n.part), ...(description ? blank : [])])
+  return { parts: BODY_PARTS.filter((p) => wanted.has(p.id)).map((p) => p.id), changes: moved, notes: waiting, ...(description ? { description } : {}) }
+}
+
 /** 章節到期、而且不在退避中 */
 function chapterReady(state: GameState): ChapterDue | null {
   const due = chapterDue(state)
@@ -242,9 +305,15 @@ function factsReady(state: GameState): FactsTidyDue | null {
   return due && !upkeepBlocked(state, 'facts') ? due : null
 }
 
+/** 主角的部位到期、而且不在退避中 */
+function partsReady(s: Session): PartsDue | null {
+  const due = partsDue(s.state, bodyChanges(moduleCtx(s)))
+  return due && !upkeepBlocked(s.state, 'parts') ? due : null
+}
+
 /** 有東西要整理嗎（一輪的最後，管線用它決定要不要進「整理記憶」階段） */
 export function memoryDue(s: Session): boolean {
-  return chapterReady(s.state) !== null || factsReady(s.state) !== null || mergeDue(s.state).length > 0
+  return chapterReady(s.state) !== null || factsReady(s.state) !== null || partsReady(s) !== null || mergeDue(s.state).length > 0
 }
 
 // ---- prompt 與解析 ----
@@ -410,13 +479,61 @@ export function parseTidy(raw: string, ids: readonly string[]): ({ ok: true; bad
   return { ok: true, expired, merged, bad }
 }
 
+/** 依據的編號：改變是 T1、T2……，正文寫到的是 N1、N2……，描述是 D */
+function partsBasis(s: Session, due: PartsDue): { id: string; line: string }[] {
+  const end = (t: string) => t.replace(/[。．.]+$/, '')
+  return [
+    ...due.changes.map((c, i) => ({ id: `T${i + 1}`, line: `完成之後的樣子：${end(c.text)}。${c.step < CHANGE_DONE && !c.line.startsWith('現在') ? '現在' : ''}${c.line}` })),
+    ...due.notes.map((n, i) => ({ id: `N${i + 1}`, line: `正文（第 ${calendarDate(s.world.calendar, n.time).dayNumber} 天）：${n.text}` })),
+    ...(due.description ? [{ id: DESCRIPTION_BASIS, line: DESCRIPTION_LINE }] : []),
+  ]
+}
+
+/** 改寫主角部位的 prompt（給檢視與測試）：只有現在的日期、相關部位現在的文字、依據、暫時的狀態；不放正文、別的部位與人物 */
+export function partsPrompt(s: Session, due: PartsDue): ComposedPrompt {
+  const texts = partsOf(s.state.protagonist)
+  const looks = temporaryLooks(moduleCtx(s))
+  const input: PromptSection[] = [
+    { id: 'now', title: '現在', text: formatDay(s.world.calendar, s.state.time) },
+    { id: 'parts', title: '要更新的部位（主角）', text: BODY_PARTS.filter((p) => due.parts.includes(p.id)).map((p) => `[${p.id}] ${p.name}：${texts[p.id] ?? PART_BLANK}`).join('\n') },
+    ...(due.description ? [{ id: 'description', title: '主角的描述（玩家寫的）', text: due.description }] : []),
+    { id: 'basis', title: '依據', text: partsBasis(s, due).map((b) => `[${b.id}] ${b.line}`).join('\n') },
+    ...(looks.length ? [{ id: 'temporary', title: '暫時的狀態（會自己消失）', text: looks.join('\n') }] : []),
+    { id: 'spec', title: '要寫的', text: PARTS_SPEC },
+  ]
+  return buildPrompt(s, { task: 'summarization', scanText: '', withMemory: false, withRecent: false, withState: false, input })
+}
+
+/**
+ * 解析改寫後的部位（結構檢查）：JSON 物件、parts 是清單（空的也算成功）。每一筆的部位要在 allowed、from 至少一個在 basis、文字不是空的；
+ * 其他的（含同一個部位的第二筆）略過，bad 是筆數。文字去掉開頭多寫的部位名稱，只截到安全網 PART_TEXT_MAX
+ */
+export function parseParts(raw: string, allowed: readonly BodyPartId[], basis: readonly string[]): { ok: true; parts: Partial<Record<BodyPartId, string>>; bad: number } | { ok: false; reason: string } {
+  const j = parseJsonLoose<unknown>(raw)
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return { ok: false, reason: '輸出不是 JSON' }
+  const list = (j as Record<string, unknown>).parts
+  if (!Array.isArray(list)) return { ok: false, reason: '沒有部位的清單' }
+  const parts: Partial<Record<BodyPartId, string>> = {}
+  let bad = 0
+  for (const x of list) {
+    const o = x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : {}
+    const id = bodyPartId(o.part)
+    const name = BODY_PARTS.find((p) => p.id === id)?.name ?? ''
+    const text = textIn(o.text).replace(/\s+/g, ' ').replace(new RegExp(`^${name}\\s*[：:]\\s*`), '')
+    const from = (Array.isArray(o.from) ? o.from : [o.from]).map(textIn)
+    if (!id || !allowed.includes(id) || parts[id] !== undefined || !text || !from.some((f) => basis.includes(f))) bad++
+    else parts[id] = clip(text, PART_TEXT_MAX)
+  }
+  return { ok: true, parts, bad }
+}
+
 // ---- 工作 ----
 
 /** 一個整理工作 */
 interface Job {
-  /** 退避用的鍵：chapter、facts、npc:<人物 id> */
+  /** 退避用的鍵：chapter、facts、parts、npc:<人物 id> */
   job: string
-  /** 事件的順序：章節、已知事實，再依人物 id */
+  /** 事件的順序：章節、已知事實、主角的部位，再依人物 id */
   key: string
   /** 給人看的名稱：警告寫「〈名稱〉失敗：…」 */
   label: string
@@ -478,6 +595,37 @@ function factsJob(s: Session, due: FactsTidyDue): Job {
   }
 }
 
+/** 主角的部位：記成 protagonist_parts_updated（沒有要改的也記，依據用掉了）。和現在一樣的文字不算改 */
+function partsJob(s: Session, due: PartsDue): Job {
+  return {
+    job: 'parts',
+    key: '1p',
+    label: PARTS_LABEL,
+    prompt: partsPrompt(s, due),
+    finish(text, warnings) {
+      const parsed = parseParts(
+        text,
+        due.parts,
+        partsBasis(s, due).map((b) => b.id),
+      )
+      if (!parsed.ok) return parsed.reason
+      const now = partsOf(s.state.protagonist)
+      const parts = Object.fromEntries(Object.entries(parsed.parts).filter(([id, t]) => now[id as BodyPartId] !== t))
+      s.kernel.withCause({ source: 'system' }, () =>
+        emit(s, 'protagonist_parts_updated', {
+          parts,
+          steps: Object.fromEntries(due.changes.map((c) => [c.key, c.step])),
+          notes: due.notes.map((n) => n.id),
+          ...(due.description ? { seeded: true } : {}),
+        }),
+      )
+      if (parsed.bad) warnings.push(`${PARTS_LABEL}：有 ${parsed.bad} 筆格式不對或沒有依據，沒有記錄`)
+      return null
+    },
+  }
+}
+const PARTS_LABEL = '更新主角的外貌'
+
 /** 一個人的筆記整理：記成 npc_facts_merged（merged＝送出時這個人上一輪以前的有效事實；from 只留其中的 id） */
 function mergeJob(s: Session, due: MergeDue): Job {
   const name = personName(s, due.npcId)
@@ -534,6 +682,8 @@ export async function maintainMemory(s: Session, signal?: AbortSignal): Promise<
   if (chapter) add('chapter', '章節摘要', () => chapterJob(s, chapter))
   const facts = factsReady(s.state)
   if (facts) add('facts', '整理已知事實', () => factsJob(s, facts))
+  const parts = partsReady(s)
+  if (parts) add('parts', PARTS_LABEL, () => partsJob(s, parts))
   for (const due of mergeDue(s.state)) add(`npc:${due.npcId}`, `整理${personName(s, due.npcId)}的筆記`, () => mergeJob(s, due))
   if (!jobs.length) return { warnings, errors, prompts: [] }
   // AI 丟出例外（含中止）：接住變成警告，這一輪照樣完成

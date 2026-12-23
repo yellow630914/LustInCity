@@ -23,6 +23,9 @@ export const CORRECTIONS_IDS_NOTE = `（${NOTE_HEAD}正文寫到新的發展時�
 /** 有移除的人時接在最後一行：約好的行程、提醒的文字裡可能還有他的名字（資料不刪） */
 export const GONE_NOTE = '（行程或提醒裡還寫著離開的人時，只略過他：他不會來，也不必解釋原因。）'
 
+/** 玩家改了主角的外貌或背景（ADR 0048）：現在的樣子就在狀態區，不列舊的那一句 */
+export const LOOKS_LINE = '- 主角的外貌改過了，以現在寫的為準'
+
 /** 改寫與刪除最多列幾條（最近的）；移除的人物另外算，也是這個數（最近移除的） */
 export const CORRECTIONS_MAX = 12
 /** 列出來的每一句最多幾個字（送給 AI 看的篇幅；一般的事實與筆記在 40 字內） */
@@ -54,6 +57,7 @@ function collect(s: Session, since: number, ids: boolean): { lines: string[]; go
   const { state } = s
   const byObject = new Map<string, Correction>()
   const renamed = new Map<string, string>()
+  let looks = false
   /** 移除的先後（人物 id → 第幾個事件） */
   const dismissed = new Map<string, number>()
   for (const e of state.events) {
@@ -75,6 +79,7 @@ function collect(s: Session, since: number, ids: boolean): { lines: string[]; go
       if (cur && cur.from === undefined) byObject.delete(key)
       else byObject.set(key, { ...(who ? { who } : {}), from: cur?.from ?? String(p.text), turn })
     } else if (e.type === 'npc_edited' && who && (p.set as { name?: string }).name !== undefined && !renamed.has(who)) renamed.set(who, String(p.before))
+    else if (e.type === 'protagonist_edited') looks = true
   }
   const facts = activeFactRecords(factsStateOf(state))
   /** 這一句現在還成立的那一條（事實，或那個人的筆記） */
@@ -98,6 +103,7 @@ function collect(s: Session, since: number, ids: boolean): { lines: string[]; go
     const npc = state.npcs[id]
     if (npc && !npc.removed && npc.name !== from) lines.push(`- ${quote(from)}現在叫${quote(npc.name)}，是同一個人`)
   }
+  if (looks) lines.push(LOOKS_LINE)
   // 主角或名單上還有人叫這個名字（例：玩家移除的是重複建檔的那一位）：不列，不然會叫 AI 不要寫還在的那個人
   const gone = Object.values(state.npcs)
     .filter((n) => n.removed && !nameInUse(moduleCtx(s), n.name))

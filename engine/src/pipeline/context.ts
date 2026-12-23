@@ -2,7 +2,7 @@
 
 import type { CharacterTag, NarrativeBrief, TurnRecord } from '../core/types'
 import { NARRATIVE_MODE } from '../core/types'
-import { chaptersOf, personActive, personProfile, STATE_FACTS } from '../modules/core'
+import { chaptersOf, descriptionOf, partLines, PARTS_FIRST_NOTE, personActive, personProfile, STATE_FACTS } from '../modules/core'
 import { composePrompt, type ComposedPrompt, type PromptSection } from '../prompts/compose'
 import type { PackUnit } from '../prompts/packer'
 import type { TaskId } from '../prompts/types'
@@ -97,15 +97,21 @@ export function locationLine(s: Session): string {
 export const REMOTE_TITLE = '遠端的人物'
 export const REMOTE_NOTE = '不在主角身邊'
 
-export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief): PromptSection[] {
+/** scanText：掃描範圍的文字（世界書用的同一段）；決定主角的哪些部位被提到 */
+export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief, scanText = ''): PromptSection[] {
   const st = s.state
   const pc = st.protagonist
+  const about = descriptionOf(pc)
+  // 主角的部位只給正文（ADR 0048）；萃取只看得到哪些寫過（extract.ts）
+  const looks = task === 'narration' ? partLines(moduleCtx(s), scanText) : []
   const date = calendarDate(s.world.calendar, st.time).label
   const lines = [
     // 星期與日期由世界包的曆法推導（01 章 §3.1）；沒有曆法的世界只有「第 N 天」
     `時間：${formatWorldTime(s.world.calendar, st.time)}${date ? `，${date}` : ''}`,
     locationLine(s),
-    `主角：${pc.name}（${pc.age} 歲，${pc.pronouns}）${pc.description ? `\n${pc.description}` : ''}`,
+    `主角：${pc.name}（${pc.age} 歲，${pc.pronouns}）${about ? `\n${about}` : ''}`,
+    ...(looks.length && about ? [PARTS_FIRST_NOTE] : []),
+    ...looks,
     // 進行中的場景模式（ADR 0014）；一般正文不寫。正文與萃取從判定摘要的「場景」得知，這裡只給意圖解析（P-10：不重複）
     ...(st.scene && task === 'intent' ? [`場景：${sceneLabel(s, st.scene.mode)}`] : []),
   ]
@@ -260,7 +266,7 @@ export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
     set: s.prompts,
     vars: promptVars(s),
     setting: settingSections(s, o.task, o.scanText),
-    state: [...(o.withState === false ? [] : stateSections(s, o.task, o.brief)), ...(o.extraState ?? [])],
+    state: [...(o.withState === false ? [] : stateSections(s, o.task, o.brief, o.scanText)), ...(o.extraState ?? [])],
     // 分數不到下限的不載入（釘選的不看下限；ADR 0025）
     memory: recall ? recall.ranked.filter(aboveFloor).map(memoryUnit) : [],
     recent,

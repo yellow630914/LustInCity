@@ -22,3 +22,9 @@
    - 沒有 `options` 的世界，畫面和現在一樣。
 5. 療程與課程由既有的面板元件畫，原則上不用新元件。確認手機版放得下。
 6. e2e：打聽 → 卡片 → 同意 → 已接受；改一欄 → 重生成後還在；私密預設收起；本輪變化看得到「外貌更新」。勾「學生」選兩門課 → 進遊戲看得到課程面板與行事曆 → 到學校按「上課」→ 到課 1；都不勾時沒有課程面板。
+
+## 補充（總指揮，2026-12-23，依 M8-core 回報）
+
+- 讀外貌一律用 `partsOf(pc)`、`descriptionOf(pc)`、`BODY_PARTS`；改用 `runInstant` 送 `edit_protagonist { description?, parts? }`（空字串＝清空）。
+- 形象圖（`ui/src/stores/game.ts` 約 416、451 行）與 `CharacterDialog.vue` 現在只讀 `description`，部位分出去後看不到頭髮、身材，要改。
+- 新遊戲第一輪多一次便宜 AI 呼叫（描述分欄）：`actions.spec.ts:19`、`map.spec.ts:57、91` 數呼叫次數會紅。在 `fixtures.ts` 讓測試開局預設已分欄；另留一條專測第一輪分欄。

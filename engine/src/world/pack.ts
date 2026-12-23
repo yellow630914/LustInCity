@@ -1,6 +1,7 @@
 // 世界包的消毒、合併與匯出。
 // 消毒只清結構（型別不對的丟掉），不審查內容；唯一的內容檢查是角色年齡（16 章 §1、D19）。
 
+import { BODY_PARTS, cleanBodyParts } from '../core/state'
 import { echo } from '../core/text'
 import { checkAge } from '../core/validate'
 import type { TaskId } from '../prompts/types'
@@ -327,6 +328,10 @@ export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: Pa
         time: num(r.start.time, 8 * 60),
         protagonist: { name: str(p.name, '你'), age: p.age as number, pronouns: str(p.pronouns, '她'), description: str(p.description) },
         npcIds: strArr(r.start.npcIds),
+      }
+      if (isRecord(p.parts)) {
+        pack.start.protagonist.parts = cleanBodyParts(p.parts)
+        for (const k of Object.keys(p.parts)) if (!BODY_PARTS.some((d) => d.id === k)) problems.push({ where: 'start.protagonist.parts', message: `沒有這個部位：「${echo(k)}」，已略過` })
       }
       const startModules = sanitizeModuleData(r.start.modules, 'start.modules', problems)
       if (startModules) pack.start.modules = startModules

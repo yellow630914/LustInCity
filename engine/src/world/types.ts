@@ -1,6 +1,7 @@
 // 世界包：可以由玩家修改、疊加與分享的世界資料（P6 資料驅動）。
 // 一個存檔使用一串世界包，後面的包以 id 覆蓋前面的同名項目（mergePacks）。
 
+import type { BodyPartId } from '../core/state'
 import type { TaskId } from '../prompts/types'
 
 export const WORLD_PACK_FORMAT = 'lic-world'
@@ -90,7 +91,10 @@ export interface StartDef {
     name: string
     age: number
     pronouns: string
+    /** 背景與其他 */
     description: string
+    /** 身體部位（ADR 0048）；省略時從描述裡「身高：…」這種行現算 */
+    parts?: Partial<Record<BodyPartId, string>>
   }
   /** 開局就存在的 NPC id（取自 characters） */
   npcIds?: string[]

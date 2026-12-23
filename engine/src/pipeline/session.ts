@@ -1,7 +1,7 @@
 // 一局遊戲的執行環境：狀態 + 世界 + 提示詞組 + AI 路由。
 
 import type { AiRouter } from '../ai/router'
-import { migrateNpcNotes, newGameState, type GameState, type NpcState } from '../core/state'
+import { cleanBodyParts, migrateNpcNotes, newGameState, type GameState, type NpcState } from '../core/state'
 import type { GameEvent } from '../core/types'
 import { MAIN_BRANCH } from '../core/types'
 import { freezePayload, Kernel } from '../kernel/kernel'
@@ -99,7 +99,7 @@ export function newGameFromWorld(world: World, opts: { seed?: number } = {}): Ga
     .filter((c) => !!c)
     .map((c) => ({ id: c!.id, name: c!.name, aliases: [...(c!.aliases ?? [])], age: c!.age, description: c!.description, facts: [], origin: 'world' as const }))
   return newGameState({
-    protagonist: { id: 'pc', ...start.protagonist },
+    protagonist: { id: 'pc', ...start.protagonist, ...(start.protagonist.parts ? { parts: cleanBodyParts(start.protagonist.parts) } : {}) },
     locationId: start.locationId,
     time: start.time,
     npcs,
