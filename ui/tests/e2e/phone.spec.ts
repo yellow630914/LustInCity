@@ -1,6 +1,7 @@
 // 手機的訊息（ADR 0062）：傳訊息不跑一輪、回覆一則一則出現；「結束」或下一次行動才寫進故事。
 // 劇本模式、真模組（fixtures: false）、魔都迷途的世界；對方的回覆是劇本的 crowd。
-import { test, expect, startGame, sendTurn, useScript, saveAndReload, openApp, devicePage, deviceHome, closePanel, scriptCalls, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, saveAndReload, quickSave, openApp, devicePage, deviceHome, closePanel, scriptCalls, shot } from './fixtures'
+import fs from 'node:fs'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
@@ -141,6 +142,38 @@ test('有兩則未讀時按停止：寫好的那一則存著，剩下的不自�
   await expect(them(page)).toHaveCount(1)
   await page.waitForTimeout(2000)
   expect(await crowdCalls(page)).toBe(1)
+})
+
+test('AI 寫的一則都用不上：不把原始內容列出來', async ({ page }) => {
+  await start(page, { crowd: ['{"foo":"raw-json"}'] })
+  await openChat(page)
+  await say(page, '在嗎')
+  await expect(devicePage(page).getByTestId('crowd-reason')).toHaveText('AI 寫的內容一則都用不上')
+  await expect(devicePage(page).getByTestId('crowd-detail')).toHaveCount(0)
+  await expect(devicePage(page)).not.toContainText('raw-json')
+})
+
+test('舊版本存的那一輪不能重新判定：按下時顯示理由', async ({ page }) => {
+  await start(page, {})
+  await sendTurn(page, '在家看電視')
+  await quickSave(page)
+  await page.locator('header.topbar').getByRole('button', { name: '存讀檔', exact: true }).click()
+  const dlg = page.locator('dialog')
+  await dlg.locator('nav.tabs button', { hasText: '讀檔' }).click()
+  const [download] = await Promise.all([page.waitForEvent('download'), dlg.locator('li.row', { hasText: '快速存檔' }).getByRole('button', { name: '匯出' }).click()])
+  const data = JSON.parse(fs.readFileSync(await download.path(), 'utf8'))
+  // 舊版本：那一輪排的指令是現在已經沒有的那一種
+  for (const e of data.state.events) if (e.type === 'turn_started') e.payload.commands = [{ type: 'read_messages', params: { with: 'roommate_zhou' } }]
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), dlg.getByRole('button', { name: '匯入存檔' }).click()])
+  await chooser.setFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) })
+  await expect(dlg).toHaveCount(0)
+  const rejudge = page.getByRole('button', { name: '重新判定' })
+  await expect(rejudge).toHaveAttribute('aria-disabled', 'true')
+  const before = (await scriptCalls(page)).length
+  await rejudge.click({ force: true })
+  await expect(page.getByText('這一輪是在舊版本存的，不能重新判定')).toBeVisible()
+  await shot(page, `rejudge-old-${test.info().project.name}`)
+  expect((await scriptCalls(page)).length).toBe(before)
 })
 
 test('AI 拒答照原文顯示', async ({ page }) => {

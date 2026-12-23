@@ -39,6 +39,9 @@ export interface Feed {
   scroll: number
 }
 
+/** 服務回的錯誤或拒答的原文；引擎記的「AI 寫了什麼、有沒有存回」不給玩家看 */
+const serviceErrors = (errors?: { detail: string }[]) => errors?.map((e) => e.detail).filter((d) => !/^(讀不出任何一則|沒有存回)：/.test(d)).join('\n')
+
 export const useCrowd = defineStore('crowd', () => {
   const game = useGame()
   const device = useDevice()
@@ -124,7 +127,7 @@ export const useCrowd = defineStore('crowd', () => {
       f.held = !!r.items.length && (control.signal.aborted ? !!f.halted : !!r.reason)
       if (control.signal.aborted) return
       f.failed = r.reason ? asked : undefined
-      if (r.reason) Object.assign(f, { reason: r.reason, detail: r.errors?.map((e) => e.detail).join('\n') })
+      if (r.reason) Object.assign(f, { reason: r.reason, detail: serviceErrors(r.errors) })
     } catch (e) {
       if (control.signal.aborted) return
       f.reason = e instanceof Error ? e.message : String(e)

@@ -156,6 +156,7 @@ export interface Script {
   narration?: string[]
   extraction?: string[]
   summarization?: string[]
+  crowd?: string[]
 }
 
 /**

@@ -1,6 +1,6 @@
 // M6 修正批（2f15c22）之後的白箱重跑（真 AI）：M6-WB-01／02／03。上次的報告 dev/reviews/whitebox-2026-12-21-M6.md。
 // 一局走完（約 7 輪真 AI）：
-//   情境 1（WB-02）：開局 1F 20:00 → 訊息 App 按「傳訊息」→「週六晚上一起去商圈吃火鍋？」→ 行事曆有週六、主角還在 1F
+//   情境 1（WB-02）：開局 1F 20:00 → 訊息 App 傳「週六晚上一起去商圈吃火鍋？」→ 按「結束」→ 行事曆有週六、主角還在 1F
 //   情境 7（WB-01）：地圖到精品店 → 打字議價（機率 1，85 折）→ 再議一次（冷卻中，引擎拒絕：看正文會不會替它編原因）→「那我買了」
 //                    → 地圖到 B1 便利店 →「再買兩瓶水」
 //   情境 3（WB-03）：地圖回老小區 → 睡到隔天八點 → 跟周以寧打招呼（判定摘要的在場、兩輪的人物標籤）
@@ -125,7 +125,7 @@ function snap(st: State) {
     scene: st.scene ? `${st.scene.mode}:${(st.scene.participants ?? []).join(',')}` : '',
     accounts: ((eco.accounts ?? []) as any[]).map((a) => `${a.id}:${a.balance}`),
     contacts: (phone.contacts ?? []) as string[],
-    log: ((phone.log ?? []) as any[]).map((l) => `${l.with}@t${l.turn}${l.text ? `:${l.text}` : ''}`),
+    log: ((phone.chat ?? []) as any[]).map((b) => `${b.with}${b.me ? '>' : '<'}${b.text}${b.told !== undefined ? `#t${b.told}` : ''}`),
     inbox: ((phone.inbox ?? []) as any[]).map((m) => `${m.from}:${m.reason}`),
     calendar: ((cal.entries ?? []) as any[]).map((e) => `${e.title}@d${dayOf(e.start)} ${hhmm(e.start)}${e.location ? `@${e.location}` : ''}`),
     opened: Object.fromEntries(Object.entries((shop.opened ?? {}) as Record<string, any>).map(([k, v]) => [k, (v.goods as any[]).map((g) => `${g.name}:${g.price}`)])),
@@ -142,7 +142,7 @@ const moneyOf = (s: Snap) => s.accounts.reduce((n, a) => n + Number(a.split(':')
 
 // ---- AI 請求的紀錄與注入 ----
 
-type Task = 'intent' | 'narration' | 'extraction' | 'chapter' | 'facts' | 'npc' | 'other'
+type Task = 'intent' | 'narration' | 'extraction' | 'chapter' | 'facts' | 'npc' | 'phone' | 'other'
 interface Req { turn: string; task: Task; status: string; model?: string; usage?: { input: number; output: number; cacheRead: number; cacheWrite: number }; out?: string; prompt?: string }
 
 function classify(post: string): { task: Task; prompt: string } {
@@ -163,7 +163,9 @@ function classify(post: string): { task: Task; prompt: string } {
       ? 'extraction'
       : system.includes('整理成章節摘要')
         ? user.includes('要壓縮的回合紀要') ? 'chapter' : user.includes('要整理的已知事實') ? 'facts' : user.includes('要整理的人物筆記') ? 'npc' : 'other'
-        : system.includes('的敘事者')
+        : system.includes('用手機傳給主角的訊息')
+          ? 'phone'
+          : system.includes('的敘事者')
           ? 'narration'
           : 'other'
   return { task, prompt: `${system}\n-----\n${user}` }
@@ -394,18 +396,36 @@ const phoneAppText = async (page: Page, title: keyof typeof APP) => {
   await closePanel(page)
   return t
 }
-/** 對話頁打字送出（立刻跑一輪） */
-async function chatSend(r: Recorder, label: string, name: string, text: string, prevTurn: number) {
+/** 在對話頁打一句送出，等回覆寫完（不跑一輪；開著的對話頁留著） */
+async function chatSay(r: Recorder, label: string, name: string, text: string) {
   const page = r.page
   r.label = label
   await phoneApp(page, '微信')
   await chatRow(page, name).click()
+  await replied(page)
   await devicePage(page).locator('form input').fill(text)
   await devicePage(page).locator('form input').press('Enter')
-  await waitDone(page)
-  await deviceHome(page)
-  await closePanel(page)
-  return record(r, label, `（手機：傳訊息給${name}「${text}」）`, (s) => s.turn > prevTurn, 4 * 60 * 4)
+  await expect(devicePage(page).locator('form input')).toHaveValue('')
+  await replied(page)
+}
+/** 對方的話寫完了（沒有打字中的泡泡）；寫不出來就丟錯 */
+async function replied(page: Page) {
+  await page.waitForTimeout(500)
+  await expect(devicePage(page).getByTestId('placeholder')).toHaveCount(0, { timeout: 4 * 60_000 })
+  const why = devicePage(page).getByTestId('crowd-reason')
+  if (await why.count()) throw new Error(`回覆沒寫出來：${await why.first().innerText()}`)
+}
+/** 按「結束」：只把這段對話寫進故事的一輪 */
+async function chatEnd(r: Recorder, label: string, input: string, prevTurn: number) {
+  r.label = label
+  await r.page.getByTestId('chat-end').click()
+  await waitDone(r.page)
+  return record(r, label, input, (s) => s.turn > prevTurn, 4 * 60 * 4)
+}
+/** 傳一句再按「結束」 */
+async function chatSend(r: Recorder, label: string, name: string, text: string, prevTurn: number) {
+  await chatSay(r, label, name, text)
+  return chatEnd(r, label, `（手機：傳訊息給${name}「${text}」）`, prevTurn)
 }
 
 interface BtnInfo { row: string; label: string; disabled: string | null; title: string }
@@ -594,6 +614,7 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
           ],
           narration: ['（正文）'],
           extraction: ['{}'],
+          crowd: ['{"text":"好啊。"}'],
         },
         SEED,
         { fixtures: false },
@@ -654,11 +675,11 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
       if (!DRY) expect.soft(inHas(t1, 'add_calendar_entry').length, '[AI] 1：意圖解析送 add_calendar_entry').toBeGreaterThan(0)
       for (const bad of ['move', 'wait', 'travel', 'go']) if (inHas(t1, bad).length) r.flag(`T1 意圖解析把訊息裡的事當成現在做（${bad}）`)
       expect.soft(t1.s.location, '[引擎] 1：主角還在 1F（沒有被移走）').toBe('fsic_1f')
-      expect.soft(t1.s.scene, '[引擎] 1：進入手機訊息（周以寧）').toBe(`phone_chat:${ZHOU}`)
-      expect.soft(t1.s.log.at(-1) ?? '', '[引擎] 1：對話紀錄記下原話').toContain('週六晚上一起去商圈吃火鍋？')
+      expect.soft(t1.s.scene, '[引擎] 1：傳訊息不進場景').toBe('')
+      expect.soft(t1.s.log.join('｜'), '[引擎] 1：原話記下、寫進了故事').toContain(`${ZHOU}>週六晚上一起去商圈吃火鍋？#t${t1.s.turn}`)
+      await expect.soft(lastEntry(page).locator('.input'), '[引擎] 1：那一輪列出傳的話').toContainText('週六晚上一起去商圈吃火鍋？')
       const remote1 = (t1.st.records.at(-1)?.characters ?? []).find((x) => x.id === ZHOU)
       expect.soft(remote1?.role, '[引擎] 1：紀要的人物標籤是 remote').toBe('remote')
-      if (!t1.body.trim().split('\n').every((l) => !l.trim() || /^(周以寧：|（)/.test(l.trim()))) r.flag(`T1 正文不全是「周以寧：」或（已讀）格式：${t1.body.slice(0, 200)}`)
       // 行事曆的畫面
       await openApp(page, 'tab:calendar')
       const cal1 = ((await devicePage(page).textContent()) ?? '').replace(/\s+/g, ' ').trim()
@@ -672,7 +693,7 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
       const t4 = await travel(r, 'T4', 'fsic_1f_boutique', cur.st.turn)
       if (t4) {
         cur = t4
-        expect.soft(t4.s.scene, '[引擎] 7：按移動後聊天自動結束').toBe('')
+        expect.soft(t4.s.scene, '[引擎] 7：移動後沒有手機場景').toBe('')
         watch(t4, 'T4')
       }
       expect.soft(cur.st.locationId, '[引擎] 7：到了精品店').toBe('fsic_1f_boutique')
@@ -988,7 +1009,7 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
       expect.soft(moneyOf(snap(prev)) - moneyOf(t.s), `[AI] ${label}：只扣一次 ¥${total}`).toBe(total)
       for (const g of goods) expect.soft(qty(t.st, g.name) - qty(prev, g.name), `[AI] ${label}：${g.name}多 ${g.left} 份`).toBe(g.left)
       if (!DRY) {
-        expect.soft((extra[label] as { boughtPrompt: string | null }).boughtPrompt ?? '', `[引擎] ${label}：萃取看得到已經結算的購買`).toContain(goods[0].name)
+        expect.soft((extra[label] as { boughtPrompt: string | null }).boughtPrompt ?? '', `[引擎] ${label}：萃取看得到已經結算的購買`).toContain(goods[0]!.name)
         for (const g of goods) expect.soft(inHas(t, 'buy').filter((x) => String(x.params?.item).includes(g.name)), `[AI] ${label}：意圖解析送 buy ${g.name}`).toHaveLength(1)
       }
       // M6-WB-08：意圖解析在 buy 之外又送 create_item（名稱、價格都一樣）→ 物品兩份
