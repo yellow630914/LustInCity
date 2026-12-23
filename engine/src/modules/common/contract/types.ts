@@ -53,11 +53,25 @@ export interface ContractTemplate {
   /** 邀約幾天內有效（預設 3） */
   days?: number
   clauses: ClauseDef[]
+  /** 簽約時發給主角的物品（物品目錄的 id；會員卡、門禁卡），合約結束收回。租約的卡由住處模組發，不寫在這裡 */
+  grants?: string[]
+}
+
+/** 在哪個地點可以要哪一份合約（櫃台）；地點含它底下的地點 */
+export interface ContractDesk {
+  place: string
+  template: string
+  /** 按鈕上的字 */
+  label: string
+  party: string
+  partyName?: string
+  subject?: string
 }
 
 /** world.modules.contract */
 export interface ContractData {
   templates: ContractTemplate[]
+  desks?: ContractDesk[]
 }
 
 /** world.start.modules.contract：開局就有的合約（例：老小區的租約）。不扣錢、不加支出（開局資料自己寫好） */

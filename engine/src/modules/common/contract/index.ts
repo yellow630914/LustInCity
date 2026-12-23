@@ -1,6 +1,7 @@
 // contract：合約系統（06 章 §6；08 章 §5.4–5.5；01 章 §3.6；ADR 0042 §2、§5、§6；決定 D6–D9；工單 M5-contract）。題材模組：範本都在世界包資料，預設沒有範本。
 //
 // - 所有合約都從邀約來（D6）：邀約有期限，可以細讀（花時間，攤開附件）、簽字（重大決定）、拒絕；拒絕與過期沒有引擎的後果。
+// - 櫃台（desks）：玩家在指定的地點可以自己要一份邀約（ask_contract、地點動作）；範本的 grants 在簽約時發物品、結束收回。
 // - 參數、隱藏與否在邀約時定下，發作的日子在簽約時定下（INV-62）；之後世界資料或組織文化改變不影響已提出的邀約與已簽的合約。
 // - 引擎執行的條款（D7）：分成（shiftTerms）、每月時數、保底、墊付扣款、違約金、一次付清、預付租金與鎖住的月租、押金；其他都是敘事條款（照樣顯示、可以設幾天後發作）。
 //   不做議約、合約期限、附件、行事曆排班、自動罰款或自動解約（D7、D8）。
@@ -14,6 +15,7 @@
 import type { GameModule } from '../../../kernel'
 import { contractCommands } from './commands'
 import { contractDataProblems, startOf, templateOf } from './data'
+import { deskActions, deskLine } from './desks'
 import { contractEvents } from './events'
 import { EXTRACTION_TEXT, INTENT_TEXT, panelSections, previewOf, stateLines, statusItems, viewOf } from './present'
 import { activeContracts, buildClauses, findContract, findOffer, signClauses, stateOf, DEFAULT_TERMS } from './rules'
@@ -21,7 +23,7 @@ import { contractSubscriptions, contractTicks } from './ticks'
 import { CONTRACT_ID, SHIFT_TERMS_POINT, type Contract, type ContractState, type Offer } from './types'
 
 export { CONTRACT_ID, INSIGHT_POINT, SHIFT_TERMS_POINT } from './types'
-export type { Amount, Clause, ClauseDef, ClauseView, Contract, ContractData, ContractPreview, ContractStart, ContractState, ContractTemplate, ContractView, Offer, OfferClause } from './types'
+export type { Amount, Clause, ClauseDef, ClauseView, Contract, ContractData, ContractDesk, ContractPreview, ContractStart, ContractState, ContractTemplate, ContractView, Offer, OfferClause } from './types'
 
 const copy = <T>(x: T): T => structuredClone(x)
 
@@ -64,6 +66,7 @@ export const contractModule: GameModule<ContractState> = {
   commands: contractCommands,
   ticks: contractTicks,
   subscribe: contractSubscriptions,
+  actions: deskActions,
 
   contributes: {
     /** 分成：job.contract 是這份生效中的合約，且有 revenue_share 條款 */
@@ -98,6 +101,7 @@ export const contractModule: GameModule<ContractState> = {
   prompt: [
     { id: 'contract.state', title: '合約', tasks: ['narration'], placement: 'state', order: 30, render: (ctx) => stateLines(ctx, false).join('\n') || null },
     { id: 'contract.state.ids', title: '合約', tasks: ['intent', 'extraction'], placement: 'state', order: 30, render: (ctx) => stateLines(ctx, true).join('\n') || null },
+    { id: 'contract.desks', title: '合約', tasks: ['intent'], placement: 'state', order: 31, render: deskLine },
     {
       id: 'contract.intent',
       title: '合約',

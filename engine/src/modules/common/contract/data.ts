@@ -4,12 +4,14 @@
 
 import type { World } from '../../../kernel'
 import { clipText } from '../../../kernel'
-import { CLAUSE_TYPES, CONTRACT_ID, REQUIRED_PARAMS, type Amount, type ClauseDef, type ClauseType, type ContractData, type ContractStart, type ContractTemplate, type TriggerDef } from './types'
+import { CLAUSE_TYPES, CONTRACT_ID, REQUIRED_PARAMS, type Amount, type ClauseDef, type ClauseType, type ContractData, type ContractDesk, type ContractStart, type ContractTemplate, type TriggerDef } from './types'
 
 export const DEFAULT_READ_MINUTES = 20
 export const DEFAULT_OFFER_DAYS = 3
 export const OFFER_DAYS_MAX = 30
 export const READ_MINUTES_MAX = 24 * 60
+/** 同一個地點一次最多幾個「要合約」的按鈕（動作 id 要事先登錄；安全網） */
+export const DESK_SLOTS = 8
 export const TEXT_MAX = 600
 export const NAME_MAX = 60
 
@@ -82,7 +84,20 @@ function parseTemplate(raw: unknown): ContractTemplate | null {
     ...(posInt(raw.readMinutes) ? { readMinutes: Math.min(raw.readMinutes, READ_MINUTES_MAX) } : {}),
     ...(posInt(raw.days) ? { days: Math.min(raw.days, OFFER_DAYS_MAX) } : {}),
     clauses,
+    ...(Array.isArray(raw.grants) && raw.grants.some((x) => str(x)) ? { grants: raw.grants.map(str).filter(Boolean) } : {}),
   }
+}
+
+/** 櫃台（缺欄位、範本不存在的略過） */
+function parseDesk(raw: unknown, templates: ContractTemplate[]): ContractDesk | null {
+  if (!isObj(raw)) return null
+  const place = str(raw.place)
+  const template = str(raw.template)
+  const label = str(raw.label)
+  const party = str(raw.party)
+  if (!place || !label || !party || !templates.some((t) => t.id === template)) return null
+  const opt = (k: string) => (str(raw[k]) ? { [k]: clipText(str(raw[k]), NAME_MAX) } : {})
+  return { place, template, label: clipText(label, NAME_MAX), party: clipText(party, NAME_MAX), ...opt('partyName'), ...opt('subject') }
 }
 
 export function parseContractData(raw: unknown): ContractData {
@@ -91,7 +106,12 @@ export function parseContractData(raw: unknown): ContractData {
     const t = parseTemplate(x)
     if (t && !templates.some((y) => y.id === t.id)) templates.push(t)
   }
-  return { templates }
+  const desks: ContractDesk[] = []
+  for (const x of isObj(raw) && Array.isArray(raw.desks) ? raw.desks : []) {
+    const d = parseDesk(x, templates)
+    if (d) desks.push(d)
+  }
+  return { templates, ...(desks.length ? { desks } : {}) }
 }
 
 /** 開局的合約（格式不對、範本不存在、id 重複的略過） */
@@ -169,10 +189,31 @@ export function contractDataProblems(world: World): string[] {
         if (!str(t.title)) out.push(`合約範本 ${tid} 沒有 title`)
         if (t.readMinutes !== undefined && !posInt(t.readMinutes)) out.push(`合約範本 ${tid} 的 readMinutes 要是正整數`)
         if (t.days !== undefined && !posInt(t.days)) out.push(`合約範本 ${tid} 的 days 要是正整數`)
+        if (t.grants !== undefined) {
+          if (!Array.isArray(t.grants) || t.grants.some((x) => !str(x))) out.push(`合約範本 ${tid} 的 grants 要是物品 id 的清單`)
+          else if (t.grants.length && str(t.kind) === 'lease') out.push(`合約範本 ${tid} 是租約，卡由住處的資料發；又寫了 grants 會發兩張`)
+        }
         const seen = new Set<string>()
         if (!Array.isArray(t.clauses)) out.push(`合約範本 ${tid} 的 clauses 要是陣列`)
         else t.clauses.forEach((c, j) => out.push(...clauseProblems(tid, c, j, seen)))
       })
+  }
+  if (isObj(raw) && raw.desks !== undefined) {
+    if (!Array.isArray(raw.desks)) out.push('合約資料的 desks 要是陣列')
+    else {
+      const perPlace = new Map<string, number>()
+      raw.desks.forEach((d, i) => {
+        if (!isObj(d)) return void out.push(`合約櫃台第 ${i + 1} 項不是物件`)
+        const where = `合約櫃台第 ${i + 1} 項`
+        const place = str(d.place)
+        if (!place || !world.locations[place]) out.push(`${where}的地點 ${place || '（沒寫）'} 不是世界裡的地點`)
+        else perPlace.set(place, (perPlace.get(place) ?? 0) + 1)
+        if (!ids.has(str(d.template))) out.push(`${where}的範本 ${str(d.template) || '（沒寫）'} 不存在`)
+        if (!str(d.label)) out.push(`${where}沒有 label`)
+        if (!str(d.party)) out.push(`${where}沒有 party`)
+      })
+      for (const [place, n] of perPlace) if (n > DESK_SLOTS) out.push(`地點 ${place} 的合約櫃台超過 ${DESK_SLOTS} 張，多的不會有按鈕`)
+    }
   }
   const start = world.start?.modules?.[CONTRACT_ID]
   if (start !== undefined) {

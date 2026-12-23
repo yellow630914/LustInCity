@@ -48,9 +48,10 @@ export interface Bill {
   due: GameTime
 }
 
-/** 私人債務（06 章 §5.5）；creditor 是人物 id */
+/** 私人債務（06 章 §5.5） */
 export interface Debt {
   id: string
+  /** 人物 id；找不到人物時（店家、機構）就是名稱本身。顯示一律走 core.people.label，查不到用原來的字 */
   creditor: string
   amount: number
   principal: number
@@ -58,6 +59,8 @@ export interface Debt {
   note?: string
   since: GameTime
   dueNoticed?: boolean
+  /** 用 owe 記下的欠款（不是借錢拿到現金的）：note 是為了什麼 */
+  noted?: true
 }
 
 export interface Transaction {

@@ -3,8 +3,9 @@
 // 錢的後果（付款、扣款、退款、房租）一律是系統送的後續指令，只在有 economy 時送。
 
 import type { CommandHandler, ConfirmationDraft, ModuleContext, ValidationResult } from '../../../kernel'
-import { MINUTES_PER_DAY, clipText } from '../../../kernel'
+import { MINUTES_PER_DAY, clipText, sameName } from '../../../kernel'
 import { DEFAULT_OFFER_DAYS, DEFAULT_READ_MINUTES, NAME_MAX, OFFER_DAYS_MAX, templateOf } from './data'
+import { desksHere, takenReason } from './desks'
 import {
   buildClauses, describeClause, findContract, findOffer, monthOf, money, nameOfParty, ofType, owedOf, param, prepayMonths, replacedBy, signClauses, stateOf, termsOf, upfrontOf, visibleOf,
 } from './rules'
@@ -72,6 +73,20 @@ function endContract(ctx: ModuleContext, c: Contract, reason: 'replaced' | 'play
   if (reason === 'player') for (const k of copy.clauses) k.read = true
   ctx.emit('contract_ended', { id: c.id, reason, ...(note ? { note } : {}), contract: copy })
   endEffects(ctx, before, reason)
+  revokeItems(ctx, before)
+}
+
+// ---- 發卡與收卡（範本的 grants；只在有 inventory 時） ----
+
+function grantItems(ctx: ModuleContext, c: Contract) {
+  if (!ctx.has('inventory')) return
+  for (const def of templateOf(ctx.world, c.template)?.grants ?? []) ctx.dispatch('grant_item', { def, ref: c.id, from: nameOfParty(c) })
+}
+
+/** 只收這份合約發過的（範本沒有 grants 的不動：租約的卡由住處模組收） */
+function revokeItems(ctx: ModuleContext, c: Contract) {
+  if (!ctx.has('inventory') || !templateOf(ctx.world, c.template)?.grants?.length) return
+  if ((ctx.query<{ ref?: string }[]>('inventory.items') ?? []).some((i) => i.ref === c.id)) ctx.dispatch('revoke_item', { ref: c.id })
 }
 
 // ---- 指令 ----
@@ -102,10 +117,8 @@ const offerContract: CommandHandler = {
     // 整數以外拒絕；超出 1 到 30 夾值（故事上的長短不是程式的上限）
     if (p.days !== undefined && !(typeof p.days === 'number' && Number.isInteger(p.days))) return reject('有效天數要是整數')
     const subject = str(p.subject)
-    const s = stateOf(ctx)
-    if (s.offers.some((o) => o.template === t.id && o.party === party && (o.subject ?? '') === subject)) return reject('已經有這份邀約')
-    if (s.contracts.some((c) => c.status === 'active' && c.template === t.id && c.party === party && (c.subject ?? '') === subject)) return reject('已經簽了這份合約')
-    return { ok: true }
+    const taken = takenReason(ctx, t.id, party, subject)
+    return taken ? reject(taken) : { ok: true }
   },
   resolve(ctx, cmd, out) {
     const p = cmd.params
@@ -125,6 +138,34 @@ const offerContract: CommandHandler = {
     }
     ctx.emit('offer_made', { offer })
     out.facts.push(`${nameOfParty(offer)}提出${offer.title}（${days} 天內回覆）`)
+  },
+}
+
+/** 玩家在這裡要的那一張櫃台：範本 id、範本名稱或按鈕上的字；同一份有好幾張時取還沒要過的第一張 */
+function deskFor(ctx: ModuleContext, ref: unknown) {
+  const t = str(ref)
+  if (!t) return undefined
+  const found = desksHere(ctx).filter((d) => d.template === t || sameName(d.label, t) || sameName(templateOf(ctx.world, d.template)?.title ?? '', t))
+  return found.find((d) => !takenReason(ctx, d.template, d.party, d.subject ?? '')) ?? found[0]
+}
+
+const askContract: CommandHandler = {
+  type: 'ask_contract',
+  tier: 1,
+  label: '要合約',
+  description: '主角在櫃台要一份合約看看（只拿到邀約，不會簽字；只有可以要合約的地點能用）',
+  sources: ['ui', 'intent'],
+  params: { template: '合約範本 id' },
+  validate(ctx, cmd) {
+    const d = deskFor(ctx, cmd.params.template)
+    if (!d) return reject('這裡不能要這份合約')
+    const taken = takenReason(ctx, d.template, d.party, d.subject ?? '')
+    return taken ? reject(taken) : { ok: true }
+  },
+  resolve(ctx, cmd) {
+    const d = deskFor(ctx, cmd.params.template)!
+    const partyName = d.partyName ?? ctx.query<string>('core.people.label', d.party)
+    ctx.dispatch('offer_contract', { template: d.template, party: d.party, ...optional('partyName', partyName ?? ''), ...optional('subject', d.subject ?? '') })
   },
 }
 
@@ -214,6 +255,7 @@ const signContract: CommandHandler = {
     for (const c of old) endContract(ctx, c, 'replaced')
     ctx.emit('contract_signed', { contract, offer: offer.id, replaces: old.map((c) => c.id) })
     startEffects(ctx, contract)
+    grantItems(ctx, contract)
     out.facts.push(`簽下${contract.title}`)
   },
 }
@@ -304,5 +346,5 @@ const noteBreach: CommandHandler = {
   },
 }
 
-export const contractCommands: CommandHandler[] = [offerContract, readContract, signContract, declineOffer, terminateContract, endContractCmd, noteBreach]
+export const contractCommands: CommandHandler[] = [offerContract, askContract, readContract, signContract, declineOffer, terminateContract, endContractCmd, noteBreach]
 

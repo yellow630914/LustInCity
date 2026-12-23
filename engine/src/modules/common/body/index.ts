@@ -530,6 +530,7 @@ function stateText(ctx: ModuleContext, withIds: boolean): string {
 const EXTRACTION_TEXT =
   '主角明顯變累或恢復精神時用 modify_stamina；緊張、被騷擾、帳單逾期、放鬆時用 modify_stress（幅度照參數說明）。' +
   '正文寫到身體的新狀況（宿醉、扭到腳、感冒）用 add_status_tag，名稱短、寫期限與一句描述；好了用 remove_status_tag。' +
+  '過一陣子會自己消失的打理（妝、美甲、一次性的髮色）也用 add_status_tag：look 寫看起來的樣子，hours 寫多久退掉（妝當天、美甲約兩週），visible 寫 true。剪短、染髮、疤、刺青這種會一直留著的不用它。' +
   '主角第一次做某類事時用 record_experience（同一類事用同一個 key）。正文寫她睡了一覺時用 record_sleep（寫 hours）；' +
   '判定摘要已經有「睡了 N 小時」「睡了一覺」「睡了 N 晚」時，這一覺遊戲已經記過了，不要再送 record_sleep，也不要為這一覺另外用 modify_stamina 補記恢復的精力。'
 
