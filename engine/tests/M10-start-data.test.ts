@@ -313,3 +313,40 @@ describe('頭兩個月付得出房租（每月 28 日發薪）', () => {
     for (const id of IDS) expect(late(id), id).toEqual([])
   })
 })
+
+describe('第六個劇本「被收號的主播」（15 章 §3 ⑥；開局資料用 M9 的平台與技能）', () => {
+  it('錢、違約金、22F、停用中的帳號、拿手的直播技能、三個聯絡人；資料檢查沒有問題', () => {
+    const { s } = open(['revoked_streamer'])
+    expect(s.kernel.dataProblems(s.world)).toEqual([])
+    expect(q(s, 'economy.balance')).toBe(6000)
+    expect(q(s, 'economy.debts').map((d: any) => d.amount)).toEqual([12_000])
+    expect([s.state.locationId, q(s, 'housing.homes')]).toEqual(['fsic_2209', ['fsic_2209']])
+    const [account] = q(s, 'platform.accounts') as any[]
+    expect([account.fans, q(s, 'platform.standing', account.id).state]).toEqual([300_000, '已封'])
+    expect(q(s, 'skills.bonus', 'stream')).toBeCloseTo(0.3, 5)
+    expect(q(s, 'phone.contacts')).toEqual(option('revoked_streamer').npcIds)
+    for (const id of option('revoked_streamer').npcIds) expect(person(id).age, id).toBeGreaterThanOrEqual(18)
+  })
+
+  it('照現有最低的助理上班、每月付一期違約金，9 月與 10 月不逾期', () => {
+    const { s } = open(['revoked_streamer'])
+    const e = any(s.state.modules.economy)
+    const job = mod('occupation').occupations.find((o: any) => o.id === 'studio_assistant')
+    const shift = Math.round(((job.pay.hourly[0] + job.pay.hourly[1]) / 2) * job.shift.hours)
+    let [money, owed] = [q(s, 'economy.balance') as number, 0]
+    const out: string[] = []
+    const pay = (amount: number, what: string) => {
+      if (money < amount) out.push(what)
+      money = Math.max(0, money - amount)
+    }
+    for (let day = 2; day <= 61; day++) {
+      const [m, d] = day <= 30 ? [9, day] : [10, day - 30]
+      if (day > 3 && (day - 1) % 7 < 5) owed += shift
+      if (d === 28) [money, owed] = [money + owed, 0]
+      money = Math.max(0, money - q(s, 'economy.dailyLiving'))
+      if (d === 14) pay(1000, `分期 ${m}/${d}`)
+      for (const x of e.expenses) if (d === (x.dueDay === -1 ? (m === 9 ? 30 : 31) : x.dueDay)) pay(x.amount, `${x.id} ${m}/${d}`)
+    }
+    expect(out).toEqual([])
+  })
+})
