@@ -7,19 +7,19 @@
 // 已用拋棄式的參考實作與最小的資料跑通過。做完移到 engine/tests/。如果是測試自己寫錯，照工單改測試並在回報寫明，不要反過來改模組。
 
 import { describe, expect, it } from 'vitest'
-import type { SideLine } from '../../src/core/types'
-import type { GameModule } from '../../src/kernel/types'
-import { runAction } from '../../src/pipeline/actions'
-import { runInstant } from '../../src/pipeline/changes'
-import { appView, sceneView } from '../../src/pipeline/device'
-import { runQuiet, runStaged } from '../../src/pipeline/panels'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { createSession, moduleCtx, type Session } from '../../src/pipeline/session'
-import { saveGame } from '../../src/pipeline/timeline'
-import { regenerateTurn, rejudgeTurn, rewindTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { lustincity } from '../../src/worlds/lustincity'
-import { coreOf, dataPath, eachBranchReplays, readJson, saveAndLoad, testSession } from '../helpers'
+import type { SideLine } from '../src/core/types'
+import type { GameModule } from '../src/kernel/types'
+import { runAction } from '../src/pipeline/actions'
+import { runInstant } from '../src/pipeline/changes'
+import { appView, sceneView } from '../src/pipeline/device'
+import { runQuiet, runStaged } from '../src/pipeline/panels'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { createSession, moduleCtx, type Session } from '../src/pipeline/session'
+import { saveGame } from '../src/pipeline/timeline'
+import { regenerateTurn, rejudgeTurn, rewindTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { lustincity } from '../src/worlds/lustincity'
+import { coreOf, dataPath, eachBranchReplays, readJson, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const HOUR = 60

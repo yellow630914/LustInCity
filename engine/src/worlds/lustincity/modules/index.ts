@@ -33,6 +33,8 @@ export const LUSTINCITY_MODULES: GameModule[] = [
   COMMON_MODULES.photos!,
   COMMON_MODULES.platform!,
   COMMON_MODULES.feed!,
+  // M9：直播（開播、看直播）；沒有帳號、沒提到直播時完全安靜
+  COMMON_MODULES.livestream!,
   // M10：AI 導演與故事偏好（放最後：方向的鉤子在別的模組的時間結算之後給）
   COMMON_MODULES.director!,
 ]

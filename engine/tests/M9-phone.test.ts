@@ -479,7 +479,7 @@ describe('分頁設定', () => {
 
   it('不載入 phone：六個分頁全部留在側欄，沒有裝置，資料沒有問題', () => {
     // 相簿、平台、動態自己也宣告「手機」這個分頁，要一起拿掉才沒有裝置
-    const { s } = stage({ modules: without('phone', 'shop', 'photos', 'platform', 'feed') })
+    const { s } = stage({ modules: without('phone', 'shop', 'photos', 'platform', 'feed', 'livestream') })
     expect(deviceViews(s)).toEqual([])
     expect(s.kernel.dataProblems(s.world, lustincity.modules)).toEqual([])
     const ids = statusTabs(s).map((t) => t.tab.id)

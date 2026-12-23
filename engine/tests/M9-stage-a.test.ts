@@ -22,7 +22,7 @@ const HOUR = 60
 const DAY = 24 * HOUR
 const ZHOU = 'roommate_zhou'
 const XQ = 'org_xingqiao'
-const NEW = ['photos', 'platform', 'feed']
+const NEW = ['photos', 'platform', 'feed', 'livestream']
 /** 9 月 1 日是第 1 天；10 月 1 日是第 31 天、11 月 1 日是第 62 天 */
 const day = (n: number, h = 0) => (n - 1) * DAY + h * HOUR
 
