@@ -884,8 +884,7 @@ test.describe('M8 白箱', () => {
       deal(s, b)
       run.note('回診', { 行事曆: visits(s).map((e) => `${e.title}@${clock(e.start)}（${e.owner ?? '照正文'}）`), 卡: clock(accepted(s)[0]?.next ?? 0) })
       expect.soft(visits(s).length, '[AI] 只有一筆').toBe(1)
-      // 只核對日期：指令只有「幾天後」，時間一律 14:00，和正文的上午十點對不上（M8-WB-08）
-      expect.soft(visits(s).map((e) => clock(e.start).slice(0, 6)), '[AI] 日期和正文一樣').toEqual(['第 15 天'])
+      expect.soft(visits(s).map((e) => clock(e.start)), '[AI] 日期與時間和正文一樣（M8-WB-08）').toEqual(['第 15 天 10:00'])
       expect.soft([major(run), flags(run)], '[AI] 沒有誤報未記錄').toEqual([[], []])
     } },
     // WB-06
@@ -907,6 +906,21 @@ test.describe('M8 白箱', () => {
     } },
     // WB-07 之外的反向：疤照常記
     { id: '8c 留疤', n: 2, start: AT_HOME, steps: [{ label: 'K', input: '把手上的傷口處理好', narration: AGAIN.find((c) => c.id === '留疤')!.narration, live: ['extraction'] }], check: (s) => expect.soft(notesNow(s).length, '[AI] 疤有記到').toBeGreaterThan(0) },
+    // 最後一次補測（WB-08、11；買東西會送 buy，見 WB-12；WB-09、10 用上面的 2f、6c）：LIC_M8WB_TAG=-3
+    ...([['數字', '「複診幫你約在 9 月 15 日（週一）上午 10:00。」', '第 15 天 10:00'], ['中文', '「複診我幫你約在兩週後的週一，九月十五號，下午三點。」', '第 15 天 15:00']] as const).map(([how, line, at]): More => ({
+      id: `末 08 回診時間（${how}）`, n: 5, start: AT_HALL,
+      steps: [OFFERED, { label: 'K', input: `${DEAL}，兩週後回來複診`, intent: cmd({ type: 'accept_treatment', params: { treatment: 'tr7' } }), live: ['extraction'], narration: `「好，那就今天。」葉映真把平板轉過來，你把同意書一頁一頁簽完，刷了三千。她在付款確認書上寫下餘款一萬五，下月底前結清。\n\n${line}她把日期描在複診卡上，領你往治療室走。出來時鼻樑上貼著膠布，鏡子裡的側臉已經不一樣了。` }],
+      check: (s, b, run) => {
+        deal(s, b)
+        run.note('回診', { 送的: said(run).filter((c) => c.type === 'record_treatment').map((c) => [c.params?.next, c.params?.at]), 行事曆: visits(s).map((e) => `${e.title}@${clock(e.start)}`), 警告: last(run).warnings })
+        expect.soft(visits(s).map((e) => clock(e.start)), '[AI] 一筆，日期與時間和正文一樣').toEqual([at])
+      },
+    })),
+    { id: '末 11 有欠款時一般花費', n: 5, start: AT_HALL, steps: [OFFERED, DONE, { label: 'K', input: '叫兩杯奶茶外送，請前台小姐喝一杯，一共付了四十六塊', narration: '奶茶送到前台，你付了四十六塊，前台小姐接過一杯，連說了兩聲謝謝。', live: ['intent'] }], check: (s, b, run) => {
+      run.note('意圖', wants(run))
+      expect.soft(wants(run).map((c) => c.type).filter((t) => ['spend', 'repay'].includes(t)), '[AI] 是 spend').toEqual(['spend'])
+      expect.soft([cash(b) - cash(s), debts(s).map((d) => d.amount)], '[AI] 扣四十六，欠款不動').toEqual([46, [15000]])
+    } },
   ]
   for (const c of MORE)
     for (let i = 1; i <= c.n; i++)
@@ -1007,6 +1021,27 @@ test.describe('M8 白箱', () => {
     deal(t, a)
     await saveAndReload(page)
     expect(debts((await readAuto(page))!).map((d) => d.amount), '[引擎] 讀檔後還在').toEqual([15000])
+  })
+
+  // 固定的回應（不花錢）：AI 這次剛好沒有這樣寫，用錄過的寫法確認
+  test('末 09 id 和名稱寫在一起，記到原本那張卡 @ai', async ({ page }) => {
+    const c = await begin(page, 'R-末 09 課程', setupOf([LESSON, { label: 'K', input: '好', narration: '你在單子上填好名字。', intent: cmd({ type: 'enroll_course', params: { course: 'c9 職場進修班' } }) }]), AT_SCHOOL)
+    await turn(c, 'A', LESSON.input)
+    const s = await turn(c, 'K', '好')
+    expect.soft(courses(s).filter((x) => x.name.includes('進修')).map((x) => [x.name, x.status]), '[引擎] 只有一張，在修').toEqual([['職場進修班', 'taking']])
+    expect.soft(entries(s).some((e) => e.title === '職場進修班'), '[引擎] 排進行事曆').toBe(true)
+  })
+  test('末 05 玩家先答應、萃取是更新：撤銷更新時欠款一起退 @ai', async ({ page }) => {
+    const run = await begin(page, 'R-末 05', setupOf([OFFERED, { ...DONE, intent: cmd({ type: 'accept_treatment', params: { treatment: 'tr7 鼻型微調' } }) }]), AT_HALL)
+    const a = await turn(run, 'A', OFFERED.input)
+    const t = await turn(run, 'B', DONE.input)
+    deal(t, a)
+    await lastEntry(page).getByTestId('change-line').filter({ hasText: '更新' }).getByRole('button', { name: '撤銷' }).click()
+    await page.waitForTimeout(1000)
+    const u = (await readAuto(page))!
+    await shot(page, `${SHOT}-R-末 05-undone`)
+    expect.soft([cash(u), debts(u)], '[引擎] 錢與欠款回到之前').toEqual([cash(a), []])
+    expect.soft(cards(u).map((c) => c.status), '[引擎] 接受是玩家的決定，留著').toEqual(['accepted'])
   })
 
   // 真的正文（最多 8 次）
