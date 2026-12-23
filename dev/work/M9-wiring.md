@@ -9,9 +9,12 @@
 - 前置：那一批的模組與 `M9-stage-data` 那一段。A 段包含 `M9-income`
 - 可以改的路徑：`engine/src/modules/common/index.ts`、`engine/src/worlds/lustincity/modules/index.ts`、`engine/tests/`、`dev/invariants.md`
 - 不可以做的事：不改模組與資料，問題寫 bug 報告；既有測試的期望只改「多了模組」造成的差異，逐條寫原因；不 commit。
-- 驗收測試：`engine/tests/pending/M9-stage-a.test.ts`、`-b`、`-c`；`npm test`、`npm run typecheck`、`cd ui && npm run build`
+- 驗收測試：`engine/tests/pending/M9-stage-a.test.ts`（15 條，已用拋棄式的參考實作與最小的資料跑通過）、`-b`、`-c`；`npm test`、`npm run typecheck`、`cd ui && npm run build`
 
 ## A. `photos`、`platform`（含收費群）、`feed`
+
+- `lustincity/modules/index.ts` 接在 `courses` 後面：`photos`、`platform`、`feed`。
+- 已知要改的既有測試（桌面多了圖示，不是壞掉）：`tests/M9-phone.test.ts` 的「側欄只剩角色狀態…」多相簿、應用商店、三個平台；「不載入 phone…」要連這三個模組一起拿掉（它們自己也宣告「手機」這個分頁，所以相簿與平台沒有 `phone` 也看得到）。上班當場有沒有錢的那幾條在 `M9-stage-data` A 那張改。
 
 1. 從零開始：打開小紅書看兩頁 → 拍照 → 開帳號 → 看效果 → 發文 → 睡一覺 → 讚與粉絲長好、有留言。
 2. 發到警告線三次 → 限流 → 七天後恢復；看過預覽還是發到封禁線 → 停用、到期恢復。

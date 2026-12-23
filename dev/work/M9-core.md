@@ -23,7 +23,7 @@
 | ui `taskReasoning` | `off` → `reasoning: 'off'`，**蓋過玩家在那個來源設的思考強度**（那是給正文與萃取用的）；只對 Anthropic。其他服務原樣回傳 |
 
 - 預設提示詞組加三個任務前言：`crowd`（C0，旁人的聲音）、`crowdJudge`（CJ，判斷類）、`crowdChat`（CL，場景的側欄）。城市名用世界資料的，不寫死。舊的提示詞組讀進來時補上，做法照 `summarization`。
-- **不因為模型可能拒寫就少送素材、多加限制**（使用者 2026-12-23；ADR 0052）：前言只說明用途與格式；拒寫時那一批留空，不改寫素材、不自動重試，玩家可以再試一次，或在設定替「社群與聊天室」換模型。遊戲與測試都不放繞過拒寫的提示詞。
+- **不因為模型可能拒寫就少送素材、多加限制**（使用者 2026-12-23；ADR 0052）：前言只說明用途與格式；被拒寫時不改寫素材、不自動重試、不換模型，照原文顯示（`dev/architecture.md` §35），玩家可以再試一次。遊戲與測試都不放繞過拒寫的提示詞。
 - 世界書條目的 `tasks` 可以選 `crowd`；預設不送。世界知識的檢索照現有規則，預算 600 token。
 - ui：`AiFeature` 多一項「社群與聊天室」，說明「寫貼文、留言、聊天室（JSON），可以用便宜的模型」；舊設定沒有時沿用萃取。提示詞頁、世界書頁的任務名稱補上。假的 AI 服務與 e2e 服務補上 `crowd`。
 
@@ -61,7 +61,7 @@ export function runCrowd(s: Session, id: string, params: Record<string, unknown>
 1. AI 的輸出是一行一個 JSON 物件。`runCrowd` 用 `onText` 累積，遇到換行就試著讀那一行、`parse`、`onItem`。每行前後的 ``` 與逗號容忍；讀不懂的行略過。寫在同一行的好幾個物件要分得開。超過 `max` 則就中止。**只要一行的（`single`）例外**：第一個非空白行（圍欄不算）不是 JSON 就整個不要。理由：模型拒絕時，說明後面會附一行改寫過的假答案，照單全收會把大膽的貼文判成日常。
 2. 全部讀完後有 `save` 才用 `runInstant` 送那個指令（所以是 `manual`、每個分支都有）。
 3. 中止（玩家離開、換頁）：已經讀到的完整幾則照存；沒有寫到的不存。
-4. 失敗（連不上、拒寫、一則都讀不懂）：不丟錯，回傳 `source`、簡短中文 `reason`（`errorBrief`）；原文進除錯紀錄，不顯示。不自動重試。沒有 `fallback` 時 `items` 是空的、`source: 'none'`、**什麼都不存**，所以同樣的參數再呼叫一次就是「再試一次」。`build` 回 null（都寫過了）也是 `none`，但沒有 `reason`。
+4. 失敗（連不上、拒寫、一則都讀不懂）：不丟錯，回傳 `source` 與 `reason`：平常是簡短中文（`errorBrief`），服務回傳的拒答是服務的原文，模型只說了一段話時就是那段話（`dev/architecture.md` §35）。介面照原樣顯示 `reason`。不自動重試。沒有 `fallback` 時 `items` 是空的、`source: 'none'`、**什麼都不存**，所以同樣的參數再呼叫一次就是「再試一次」。`build` 回 null（都寫過了）也是 `none`，但沒有 `reason`。
 5. 一輪進行中呼叫丟 `Error`（介面會先中止）。同時最多兩個（目前這一個，加滑到六成時先要的下一頁）；同一個 `id` 與相同參數的不送第二次。
 6. `fixed`：AI 寫到第 `after` 則就接著 `onItem`，結果照排好的順序；不經過 `parse`，不算進 `max`。失敗時 `fallback` 的結果同樣插入。
 7. 不改輪次、時間、地點、場景、紀要、正文；不寫判定摘要。`runCrowd` 前後狀態的差別只有 `save` 指令的事件（INV-98）。
@@ -74,11 +74,11 @@ export function runCrowd(s: Session, id: string, params: Record<string, unknown>
 |---|---|---|
 | 意思 | 玩家改資料 | 主角在 App 裡做的小動作 |
 | 按鈕 | 打開「編輯」才顯示 | 平常就顯示（`PanelButtonView.app`） |
-| 後續指令 | 不行 | 只有標了 `afterApp` 的（`economy` 的 `spend`；核心不寫死指令名稱）；錢不夠就整個退回，回傳理由 |
+| 後續指令 | 不行 | 只有標了 `afterApp` 的（`economy` 的 `spend`、`core.facts` 的 `edit_fact`；核心不寫死指令名稱）；錢不夠就整個退回，回傳理由 |
 | 擲骰 | 不行 | 不行；要運氣用 `stableUnit(種子, 物件 id)` |
 | 判定摘要 | 不寫 | 不寫；要讓正文知道的由模組自己留著，下一輪再寫 |
 
-`instant` 與 `app` 不能同時標。`app` 的來源要含 `ui`，其他限制照 `instant`。寫的事件要遵守 `instant` 註解裡「套到每個分支」的四條規則；增量事件（花錢）照原樣重播。
+App 畫面裡送 `instant` 的按鈕寫 `run: 'edit'`（改、刪；介面打開「編輯」才顯示），送 `app` 的寫 `run: 'app'`，寫反了 `Kernel.appView` 丟錯；對話的一輪可以有自己的按鈕（`ChatRound.buttons`）。`instant` 與 `app` 不能同時標。`app` 的來源要含 `ui`，其他限制照 `instant`。寫的事件要遵守 `instant` 註解裡「套到每個分支」的四條規則；增量事件（花錢）照原樣重播。
 
 ## 4. 場景的側欄：`SceneModeDef.side`
 
@@ -96,13 +96,13 @@ export interface SideLine {
   regular?: true
   hot?: true
 }
-// NarrativeEntry 加 side?: { lines: SideLine[]; pace: number; source: 'ai' | 'fallback' | 'none' }
+// NarrativeEntry 加 side?: { lines: SideLine[]; pace: number; source: 'ai' | 'fallback' | 'none'; reason?: string }
 // TurnCallbacks 加 onSide?: (line: SideLine) => void；TurnStage 不加新的
 ```
 
 1. 判定後還在那個場景模式（或這一輪剛離開它）、不是安靜的一輪、設定沒有關掉時，`finishTurn` 在 `narration_written` 之後同時跑 `extract` 與側欄，兩個都結束才往下；事件順序固定：`extraction_parsed`、`side_written`、萃取的記帳。
-2. `build` 的參數多 `{ brief, body }`。`side_written { versionId, lines, pace, source }` 由 `core.turn` 的 reducer 寫進那一筆 `NarrativeEntry`。
-3. 失敗（含拒寫）：`lines` 只有 `build` 給的 `fixed`（禮物、系統訊息照常），`source: 'none'`，不補通用的句子；只有除錯紀錄，不變成這一輪的警告、不還原這一輪。
+2. `build` 的參數多 `{ brief, body }`。`side_written { versionId, lines, pace, source, reason? }` 由 `core.turn` 的 reducer 寫進那一筆 `NarrativeEntry`。
+3. 失敗（含拒寫）：`lines` 只有 `build` 給的 `fixed`（禮物、系統訊息照常），`source: 'none'`、`reason`（同 §2 第 4 點，存進事件時最多 500 字），不補通用的句子；不變成這一輪的警告、不還原這一輪。
    **再試一次**：`rerunSide(s, cb?)`（`pipeline/side.ts`）：最近一輪的 `source` 是 `none` 時，用同一批素材再要一次。成功才寫 `side_written`（標 `manual`、帶 `versionId`；那一版不在時略過，所以重生成、切換版本不會錯放），失敗就維持原樣。一輪進行中、或 `source` 不是 `none` 時丟錯。
 4. 重生成重跑、重新判定重跑；切換版本、存讀檔不跑。
 5. 上一輪的側欄怎麼給下一輪的正文看，由模組自己的提示詞片段讀 `state.narrative.at(-1)?.side`；最近正文區塊不變。
@@ -120,7 +120,8 @@ export interface SideLine {
 
 - `AppButton.run`：`app` 走 `runInstant`；`quiet` 立刻跑安靜的一輪（`runStaged`，只有這一個指令）。
 - `CrowdDef.card?(ctx, item, params): AppCard | AppComment | ChatLine`：`cards.more`、`post.more`、`chat.more` 收到一則就能畫。`form.preview` 收到的那一行照欄位的 `key` 填回表單。
-- 收起裝置：`PanelDef.leave?(ctx): StagedCommand | null`；介面收起裝置時對每個打開過的面板問一次，有就排進下一輪的小標籤（同一個面板只留最新一個，可以拿掉）。
+- 收起裝置：`PanelDef.leave?(ctx): StagedCommand | null`；介面收起裝置時呼叫 `leaveDevice(s, 那個分頁的 id)`，放在那個分頁的每個面板各問一次（**不管有沒有打開**：花了多少時間由模組自己記），有就排進下一輪的小標籤（同一個面板只留最新一個，可以拿掉）。只管收起、沒有畫面的面板 `render` 回 null，不會有圖示。
+- 還沒存進這一局的卡片：`AppCard.keep?: { command, params? }`。介面對這張卡做任何事（按它的按鈕、打開它）之前先用 `runInstant` 送它，成功了再做；它的按鈕不試算（東西還不存在，試算一定失敗）。指令要標 `app`；同一張送兩次要沒有副作用。
 
 ## 6. 場景自己的畫面：`SceneModeDef.view`
 
@@ -159,7 +160,11 @@ export interface SwitchDef { id: string; label: string; hint?: string; default: 
 - 三個前言放在 `crowd` 任務自己的 `preamble` 與 `preambles.judge`、`preambles.chat`，不是三個任務。
 - 材料的順序依 `kind`：`voice`、`judge` 說明在前、資料在後；`chat` 資料在前、說明在後（試寫時就是這樣）。
 - 超過兩批時排隊，不丟錯；一輪開始時先收掉還在寫的（收到的完整幾則照存）。
+- 一批裡重複的不收：一則有字串 `id` 時，同一批第二個相同的 `id` 略過，不算進 `max`。
+- **玩家的指令接著做的同一件事**：`ctx.dispatch(type, params, { byPlayer: true })`，那個後續可以進入「要玩家開口」的場景模式（例：回陌生私訊＝建人物、加聯絡人、傳訊息；沒有它時傳訊息會被「進入手機訊息要等玩家開口」擋下）。只能寫在玩家的指令（介面、意圖解析）自己的 `resolve` 裡；訂閱、tick、萃取裡寫了丟錯。主角的重大決定照舊要確認。
 - 入口的名稱：`runCrowd`、`crowdCard`、`runInstant`（`app` 也走它）、`runQuiet`、`leaveDevice`。
+- 拒答照原文（使用者 2026-12-23，和 A 段一起做）：拿掉 Anthropic 的服務端備援；服務回傳的拒答丟 `AiRefusal`；模型只說了一段話時接在警告後面。整個遊戲同一條路，見 `dev/architecture.md` §35。
+- 一行 JSON 的結尾多寫了逗號或引號時，去掉再讀一次。
 - 多兩樣：`AppTo { app?, key?, page?, id? }`（按鈕、列、卡片可以開到**另一個** App；桌面上沒有時按鈕灰掉「現在打不開」、列與卡片不能點），相簿「發到〈平台〉」、私訊轉到訊息 App 用；貢獻點 `decisionForms`（沒有記錄的重大決定附一張填好的表，按了才記），`M9-income` §6.1 用。
 
 ## 要測的
@@ -168,9 +173,9 @@ export interface SwitchDef { id: string; label: string; hint?: string; default: 
 2. `runCrowd`：逐行、一行被切成好幾段送來、``` 圍欄、尾端逗號、壞掉的一行、一行兩個物件、超過 `max`、空的回應、丟錯、中止；`single`：先寫一段說明再附 JSON、先圍欄再 JSON、第一行就是 JSON；`onItem` 的順序；`fixed` 在最前、中間、AI 寫得不夠時、AI 失敗時都全部出現；存回一次；前後狀態只差那個指令。
 3. 存回之後：重生成、重新判定、切換版本、倒回、存讀檔，寫好的字都在，重播一致。
 4. 一輪進行中呼叫會丟錯；同參數不送第二次。
-5. `app`：立刻生效；花錢的錢夠與不夠；每個分支都有那一筆帳；送其他後續指令、推進時間、寫事實都是寫錯程式。
-6. 側欄：和萃取同時送出（假服務記錄時間交錯）；事件順序固定；失敗、逾時、拒寫時只有 `fixed`，這一輪照樣完成；關掉設定時用 `fallback`；`rerunSide` 成功、又失敗、切換版本之後、倒回之後；重生成換新的、切換版本換回來、倒回消失；安靜的一輪沒有。
+5. `app`：立刻生效；花錢的錢夠與不夠；每個分支都有那一筆帳；「記下來」的事實每個分支都有；送沒有標 `afterApp` 的後續指令、推進時間都是寫錯程式。
+6. 側欄：和萃取同時送出（假服務記錄時間交錯）；事件順序固定；失敗、逾時、拒寫時只有 `fixed`，`reason` 是原文、存讀檔後還在，這一輪照樣完成；關掉設定時用 `fallback`；`rerunSide` 成功、又失敗、切換版本之後、倒回之後；重生成換新的、切換版本換回來、倒回消失；安靜的一輪沒有。
 7. `releaseOffsets`：同一個種子結果相同、遞增、有上限；0 則、1 則。
-8. `sceneView` 不能擲骰、不改狀態；`disabled` 和送出時的理由相同；`leave` 只問打開過的面板。
+8. `sceneView` 不能擲骰、不改狀態；`disabled` 和送出時的理由相同；`leave` 問那個分頁的每個面板，沒有打開過的也問；`keep` 的卡片按鈕不試算，存過之後照常。
 9. `switches`：預設、改、存讀檔、切換版本；沒有登記的 id。
 10. 測試模組：`engine/src/testing/fixtures.ts` 加一個「布告欄」（`boardFixture`）用到全部掛點，放進 `ALL_FIXTURE_MODULES`；冒煙多一步。
