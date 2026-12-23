@@ -3,7 +3,7 @@
 
 import type { World } from '../../../kernel'
 import { stableUnit } from '../../../kernel'
-import { PAY_FIELDS, type Amount, type OccupationData, type OccupationDef, type OccupationPay, type PayField, type ShiftSpec } from './types'
+import { PAY_FIELDS, PAY_WHEN, type Amount, type OccupationData, type OccupationDef, type OccupationPay, type PayField, type PayWhen, type ShiftSpec } from './types'
 
 export const OCCUPATION_ID = 'occupation'
 
@@ -38,6 +38,8 @@ export function parsePay(raw: unknown): OccupationPay {
     const a = parseAmount(r[f])
     if (a !== undefined) pay[f] = f === 'commission' ? clampAmount01(a) : a
   }
+  // 寫錯的值當沒寫（＝shift），問題由 occupationDataProblems 回報
+  if (PAY_WHEN.includes(r.when as PayWhen)) pay.when = r.when as PayWhen
   return pay
 }
 
@@ -130,6 +132,8 @@ export function occupationDataProblems(world: World): string[] {
     if (!str(o.name)) out.push(`${label}沒有名稱`)
     if (o.pay !== undefined && !isObj(o.pay)) out.push(`${label}的 pay 格式不對`)
     else for (const f of PAY_FIELDS) out.push(...[amountProblem(label, f, (o.pay as Record<string, unknown> | undefined)?.[f])].filter((x): x is string => !!x))
+    const when = isObj(o.pay) ? o.pay.when : undefined
+    if (when !== undefined && !PAY_WHEN.includes(when as PayWhen)) out.push(`${label}的 pay.when 要是 ${PAY_WHEN.join('、')} 之一`)
     const sp = shiftProblem(label, o.shift)
     if (sp) out.push(sp)
     if (o.description !== undefined && typeof o.description !== 'string') out.push(`${label}的 description 要是文字`)

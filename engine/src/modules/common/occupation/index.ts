@@ -10,6 +10,8 @@
 // - 按鈕 occupation.work 是安靜的一輪（ActionDef.quiet，INV-59）：中斷時寫鉤子交棒給正文。
 // - 事件 shift_worked（一班一個）、shift_interrupted；payload 是和 contract、organization 的約定（見工單 §4）。
 // - 狀態：today、month（各工作的分鐘與收入）。查詢：jobs、get、rates、shift、today、month。
+// - 每月發薪（工單 M9-income §5）：pay.when 是 month 的工作，底薪送 accrue_wage 記進待發（economy 到發薪日才給），
+//   分成與小費照樣當場；離職、換職位時送 settle_wage 結清。shift_worked 的 pay 仍是這一班賺的全部，owed 是其中記進薪水的。
 // 不 import 其他模組；不讀組織、合約的狀態；限制（頂班、冷處理）靠貢獻點與提示詞，程式只做結構檢查。
 
 import type { GameModule, ModuleContext, PanelRow, PanelSection, Resolution } from '../../../kernel'
@@ -68,6 +70,9 @@ function ratesOf(ctx: ModuleContext, job: JobView): JobRates {
   const at = (f: (typeof PAY_FIELDS)[number]) => resolveAmount(ctx.state.seed, `occupation:${job.key}:${f}`, job.pay?.[f] ?? def?.pay[f])
   return { hourly: at('hourly'), revenue: at('revenue'), commission: at('commission'), tips: at('tips') }
 }
+
+/** 底薪記進待發薪水嗎（職位的 when 優先，其次職業的）；沒有 economy 時照舊當場給 */
+const paidMonthly = (ctx: ModuleContext, job: JobView): boolean => ctx.has('economy') && (job.pay?.when ?? defOf(ctx, job.occupation)?.pay.when) === 'month'
 
 /** 一班：職業的 shift → 類別的預設 → 8 小時 30 精力 */
 function shiftOf(ctx: ModuleContext, job: JobView): ShiftSpec {
@@ -236,6 +241,8 @@ function workShift(ctx: ModuleContext, params: Record<string, unknown>, out: Res
   const share = terms.share ?? rates.commission
   const pay = Math.round((rates.hourly * worked + revenue * share + tips) * terms.factor)
   const stamina = Math.round((shift.stamina * worked) / shift.hours)
+  // 每月發薪的：底薪那一份記進待發，其餘當場給
+  const owed = paidMonthly(ctx, job) ? Math.min(pay, Math.round(rates.hourly * worked * terms.factor)) : 0
 
   const who = { job: job.key, ...(job.org ? { org: job.org } : {}), ...(job.position ? { position: job.position } : {}), ...(job.contract ? { contract: job.contract } : {}) }
   const payload: Record<string, unknown> = {
@@ -245,6 +252,7 @@ function workShift(ctx: ModuleContext, params: Record<string, unknown>, out: Res
     workplace: job.workplace,
     minutes: worked * 60,
     pay,
+    ...(owed > 0 ? { owed } : {}),
     revenue: Math.round(revenue),
     share,
     factor: terms.factor,
@@ -256,7 +264,8 @@ function workShift(ctx: ModuleContext, params: Record<string, unknown>, out: Res
   ctx.emit('time_advanced', { minutes: worked * 60 })
   ctx.emit('shift_worked', payload)
   out.facts.push(workedText(ctx, payload))
-  if (pay > 0 && ctx.has('economy')) ctx.dispatch('earn', { amount: pay, what: `${job.title}，${worked} 小時`, category: '工作' })
+  if (pay - owed > 0 && ctx.has('economy')) ctx.dispatch('earn', { amount: pay - owed, what: `${job.title}，${worked} 小時`, category: '工作' })
+  if (owed > 0) ctx.dispatch('accrue_wage', { ref: job.key, name: job.title, amount: owed, from: startTime })
   if (stamina > 0 && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: `上班（${job.title}）` })
   if (hit) {
     ctx.emit('shift_interrupted', { ...who, title: job.title, workplace: job.workplace, module: hit.module, entry: hit.id, text: hit.text, hour: worked })
@@ -277,6 +286,12 @@ function workText(ctx: ModuleContext): string | null {
   return jobs.length ? jobs.map((j) => `工作：${jobLine(ctx, j)}`).join('\n') : null
 }
 
+function payText(ctx: ModuleContext, job: JobView): string {
+  const day = ctx.query<{ day: number }>('economy.payday')?.day
+  const owed = ctx.query<{ owed: number } | null>('economy.wage', job.key)?.owed ?? 0
+  return `每月${day === -1 ? '月底' : ` ${day} 日`}・已累積 ${money(ctx, owed)}`
+}
+
 function workSections(ctx: ModuleContext): PanelSection[] | null {
   const jobs = jobsOf(ctx)
   if (!jobs.length) return null
@@ -294,6 +309,7 @@ function workSections(ctx: ModuleContext): PanelSection[] | null {
     rows.push({ id: 'shift', label: '一班', text: `${shift.hours} 小時，精力約 −${shift.stamina}` })
     rows.push({ id: 'today', label: '今天', text: `${hoursText(todayMinutes(ctx, j.key))} / ${shift.hours} 小時` })
     rows.push({ id: 'month', label: '本月', text: `${hoursText(month.minutes)} 小時，收入 ${money(ctx, month.pay)}` })
+    if (paidMonthly(ctx, j)) rows.push({ id: 'payday', label: '發薪', text: payText(ctx, j) })
     return { id: `job:${j.key}`, title: j.title, note: `${def?.name ?? j.occupation}・${placeName(ctx, j.workplace)}`, rows }
   })
 }
@@ -336,6 +352,19 @@ export const occupationModule: GameModule<OccupationState> = {
       icon: 'alert',
     },
   },
+  // 離職、換職位（續約不算）：待發的當天付清
+  subscribe: [
+    {
+      id: 'occupation.settle',
+      events: ['org_left', 'position_changed'],
+      run(ctx, e) {
+        const org = str(e.payload.org)
+        if (e.type === 'position_changed' && e.payload.renewed) return
+        // 沒有待發的不送（沒有 economy 時查不到）
+        if (org && ctx.query('economy.wage', org)) ctx.dispatch('settle_wage', { ref: org })
+      },
+    },
+  ],
   commands: [
     {
       type: 'work_shift',

@@ -646,7 +646,7 @@ describe('資料與介面', () => {
     const panel: any = availablePanels(s, 'game').find((p) => p.id === 'economy.finance')
     expect(panel.title).toBe('帳務')
     const titles = panel.sections.map((x: any) => x.title)
-    expect(titles).toEqual(['帳戶', '欠款', '固定支出', '生活檔次', '最近收支'])
+    expect(titles).toEqual(['帳戶', '固定收入', '欠款', '固定支出', '生活檔次', '最近收支'])
     const debtRow = section(panel, '欠款').rows[0]
     expect(debtRow.buttons[0]).toMatchObject({ label: '還錢', command: { type: 'repay', params: { debt: econ(s).debts[0].id } }, ask: { param: 'amount', kind: 'number' } })
     expect(debtRow.buttons[0].disabled).toBeUndefined()

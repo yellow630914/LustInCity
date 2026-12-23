@@ -74,10 +74,12 @@ export function currentTiers(st: EconomyState, data: EconomyData): { category: s
 /** 每天的生活費 = round(各類別目前檔次的月額合計 ÷ 30) */
 export const livingPerDay = (st: EconomyState, data: EconomyData) => Math.round(currentTiers(st, data).reduce((n, x) => n + x.tier.monthly, 0) / PLAIN_MONTH_DAYS)
 
-// ---- 固定支出的到期日 ----
+// ---- 固定支出的到期日（固定收入與發薪日同一套） ----
+
+export type Schedule = Pick<Expense, 'every' | 'dueDay' | 'since' | 'start'>
 
 /** 到期日的 0:00（時刻 T）這筆固定支出要不要扣 */
-export function isDue(cal: CalendarDef | undefined, e: Expense, T: GameTime): boolean {
+export function isDue(cal: CalendarDef | undefined, e: Schedule, T: GameTime): boolean {
   if (T <= e.since) return false
   // 預付的固定支出：start 之前不扣（也不記逾期）
   if (e.start !== undefined && e.start > T) return false
@@ -94,7 +96,7 @@ export function isDue(cal: CalendarDef | undefined, e: Expense, T: GameTime): bo
 }
 
 /** after 之後（不含）第一個要扣款的日子（0:00）；limitDays 天內沒有回傳 undefined */
-export function nextDue(cal: CalendarDef | undefined, e: Expense, after: GameTime, limitDays = 400): GameTime | undefined {
+export function nextDue(cal: CalendarDef | undefined, e: Schedule, after: GameTime, limitDays = 400): GameTime | undefined {
   const k0 = Math.floor(after / MINUTES_PER_DAY) + 1
   for (let k = k0; k < k0 + limitDays; k++) if (isDue(cal, e, k * MINUTES_PER_DAY)) return k * MINUTES_PER_DAY
   return undefined

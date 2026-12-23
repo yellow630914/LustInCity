@@ -73,6 +73,8 @@ export interface Transaction {
   /** 對方（人物 id 或名稱） */
   party?: string
   parts: { account: string; amount: number }[]
+  /** 固定收入與薪水的來源（只有這兩種寫；economy.received 照它加總） */
+  ref?: string
 }
 
 export interface MonthReport {
@@ -93,6 +95,69 @@ export interface EconomyState {
   lifestyle: Record<string, string>
   ledger: Transaction[]
   reports: MonthReport[]
+  /** 自訂的固定收入、待發薪水：第一次寫入才出現，讀的時候當空的 */
+  incomes?: Income[]
+  wages?: Wage[]
+}
+
+// ---- 固定收入與每月發薪（工單 M9-income） ----
+
+/** 自訂的固定收入：正文裡真的開了才有，玩家可以直接改 */
+export interface Income {
+  /** inc + 事件序號 */
+  id: string
+  name: string
+  /** 一人一份：單價 × 人數 */
+  price?: number
+  count?: number
+  /** 或談好整筆的；和上面二選一 */
+  amount?: number
+  every: ExpenseEvery
+  /** 同 Expense */
+  dueDay?: number
+  account: string
+  /** 在哪裡經營，一個名稱。只存字 */
+  where?: string
+  /** 他們付錢是為了什麼，一句話 */
+  note?: string
+  /** 從哪一個重大決定記下來的（事件 id）；記過就不再給那張表 */
+  from?: string
+  since: GameTime
+  /** 上一次有在經營（新增、改、萃取說有動） */
+  touched: GameTime
+}
+
+/** 待發薪水：一份工作一筆 */
+export interface Wage {
+  id: string
+  ref: string
+  name: string
+  amount: number
+}
+
+/** 貢獻點 incomes（參數 { from, to }：這一期的起訖）的一項 */
+export interface IncomeTerms {
+  /** 全遊戲唯一 */
+  ref: string
+  name: string
+  unit?: string
+  every: 'week' | 'month'
+  price: number
+  count: number
+  /** 抽幾成（0–1） */
+  cut?: number
+  /** 有值＝這一期不入帳，理由給人看 */
+  skip?: string
+  /** 流水與月報的類別（省略：訂閱） */
+  category?: string
+}
+
+/** 貢獻點 incomeCare（參數 { id, from, to }：自訂的那一筆、這一期的起訖）的值 */
+export interface IncomeCare {
+  /** 這一期裡最後一次有在經營的時間 */
+  at?: GameTime
+  /** 有在經營時，入帳之後多幾個人（0 以上的整數） */
+  more?: number
 }
 
 // ---- 世界資料（world.modules.economy） ----
@@ -123,6 +188,10 @@ export interface EconomyData {
   personalLoan: { minScore: number; yuanPerPoint: number }
   /** 幾天內到期的帳單排進行事曆 */
   billLookaheadDays: number
+  /** 每月幾號發薪（1–31，月底 -1），發到前一天為止 */
+  payday: number
+  /** 自訂收入一整期沒經營時各週期少掉的人數比例；整筆的超過 days 天沒往來就停 */
+  idle: { day: number; week: number; month: number; days: number }
 }
 
 /** 開局（world.start.modules.economy）；due 是 AI 也看得懂的日子寫法（第 N 天、日期） */

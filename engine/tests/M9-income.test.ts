@@ -1,21 +1,18 @@
 // M9-income 的驗收測試（dev/work/M9-income.md；ADR 0059；INV-117、INV-118）。
 // 測試自己帶資料：現金 300、銀行卡 2,800、房租 2,500（每月 30 日扣）、每天生活費 50；工作與兩個貢獻點用替身。型別上用 any 存取狀態。
 // 第 1 天是 2025-09-01（週一）09:00，9 月 28 日是第 28 天，10 月 1 日是第 31 天。
-//
-// 這個檔案在 pending/，主套件不會跑；做工單的人跑：npx vitest run tests/pending/M9-income.test.ts
-// 已用拋棄式的參考實作跑通過。做完移到 engine/tests/。如果是測試自己寫錯，照工單改測試並在回報寫明，不要反過來改模組。
 
 import { describe, expect, it } from 'vitest'
-import { periodIndex } from '../../src/kernel'
-import type { GameModule } from '../../src/kernel/types'
-import { economyModule } from '../../src/modules/common/economy'
-import { occupationModule } from '../../src/modules/common/occupation'
-import { runInstant, turnChanges, undoChange } from '../../src/pipeline/changes'
-import { availablePanels } from '../../src/pipeline/panels'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions, type CommandInput, type TurnResult } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import { periodIndex } from '../src/kernel'
+import type { GameModule } from '../src/kernel/types'
+import { economyModule } from '../src/modules/common/economy'
+import { occupationModule } from '../src/modules/common/occupation'
+import { runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
+import { availablePanels } from '../src/pipeline/panels'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions, type CommandInput, type TurnResult } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60

@@ -12,7 +12,12 @@ export interface OccupationPay {
   commission?: Amount
   /** 每小時的小費（元） */
   tips?: Amount
+  /** 底薪（時薪那一份）什麼時候給：shift 每班當場、month 每月發薪日一起（省略＝shift）。分成與小費一律當場 */
+  when?: PayWhen
 }
+
+export const PAY_WHEN = ['shift', 'month'] as const
+export type PayWhen = (typeof PAY_WHEN)[number]
 
 export const PAY_FIELDS = ['hourly', 'revenue', 'commission', 'tips'] as const
 export type PayField = (typeof PAY_FIELDS)[number]

@@ -20,6 +20,8 @@ export const DEFAULT_DATA: EconomyData = {
   ],
   personalLoan: { minScore: -20, yuanPerPoint: 100 },
   billLookaheadDays: 7,
+  payday: 28,
+  idle: { day: 0.01, week: 0.05, month: 0.2, days: 60 },
 }
 
 /** 沒有開局的帳戶時給的現金帳戶 */
@@ -33,6 +35,8 @@ const nonNegInt = (v: unknown): v is number => typeof v === 'number' && Number.i
 const isKind = (v: unknown): v is AccountKind => (ACCOUNT_KINDS as readonly unknown[]).includes(v)
 const isEvery = (v: unknown): v is ExpenseEvery => (EXPENSE_EVERY as readonly unknown[]).includes(v)
 const isDueDay = (v: unknown) => typeof v === 'number' && Number.isInteger(v) && ((v >= 1 && v <= 31) || v === -1)
+const isRatio = (v: unknown): v is number => finite(v) && v >= 0 && v <= 1
+const IDLE_RATIOS = ['day', 'week', 'month'] as const
 
 function parseTier(raw: unknown): Tier | null {
   if (!isObj(raw)) return null
@@ -62,6 +66,8 @@ export function parseEconomyData(raw: unknown): EconomyData {
     ? r.wealthBands.filter((b): b is { min: number; label: string } => isObj(b) && finite(b.min) && typeof b.label === 'string').map((b) => ({ min: b.min, label: b.label })).sort((a, b) => a.min - b.min)
     : []
   const loan = isObj(r.personalLoan) ? r.personalLoan : {}
+  const idle = isObj(r.idle) ? r.idle : {}
+  const ratio = (k: (typeof IDLE_RATIOS)[number]) => (isRatio(idle[k]) ? (idle[k] as number) : d.idle[k])
   return {
     currency,
     payOrder: order.length ? order : [...d.payOrder],
@@ -75,6 +81,8 @@ export function parseEconomyData(raw: unknown): EconomyData {
       yuanPerPoint: finite(loan.yuanPerPoint) && loan.yuanPerPoint > 0 ? loan.yuanPerPoint : d.personalLoan.yuanPerPoint,
     },
     billLookaheadDays: finite(r.billLookaheadDays) && r.billLookaheadDays >= 0 ? Math.floor(r.billLookaheadDays) : d.billLookaheadDays,
+    payday: isDueDay(r.payday) ? (r.payday as number) : d.payday,
+    idle: { day: ratio('day'), week: ratio('week'), month: ratio('month'), days: posInt(idle.days) ? idle.days : d.idle.days },
   }
 }
 
@@ -194,6 +202,12 @@ export function dataProblems(world: World): string[] {
       if ((l.minScore !== undefined && !finite(l.minScore)) || (l.yuanPerPoint !== undefined && !(finite(l.yuanPerPoint) && l.yuanPerPoint > 0))) out.push('私人借款（personalLoan）的 minScore 要是數字、yuanPerPoint 要大於 0')
     } else if (r.personalLoan !== undefined) out.push('私人借款（personalLoan）要是物件')
     if (r.billLookaheadDays !== undefined && !(finite(r.billLookaheadDays) && r.billLookaheadDays >= 0)) out.push('帳單提前排進行事曆的天數（billLookaheadDays）要是 0 以上的數字')
+    if (r.payday !== undefined && !isDueDay(r.payday)) out.push('發薪日（payday）要是 1–31 或 -1（月底）')
+    if (r.idle !== undefined) {
+      const i = isObj(r.idle) ? r.idle : null
+      if (!i || IDLE_RATIOS.some((k) => i[k] !== undefined && !isRatio(i[k])) || (i.days !== undefined && !posInt(i.days)))
+        out.push('沒有經營的規則（idle）的 day、week、month 要在 0 到 1 之間，days 要是正整數')
+    }
   }
   const sraw = world.start?.modules?.economy
   if (sraw !== undefined) {
