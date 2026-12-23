@@ -141,7 +141,7 @@ describe('手機（11 §2、§5；決定 D5、D6）', () => {
     expect(raw().tabs?.assign?.['shop.online']).toBe('phone')
     const s = stageSession()
     expect(availablePanels(s).find((p) => p.id === 'shop.online')?.tab).toBe('phone')
-    expect(any(s.kernel.tabs(s.world).find((t) => t.id === 'phone'))).toMatchObject({ layout: 'apps' })
+    expect(any(s.kernel.tabs(s.world).find((t) => t.id === 'phone'))).toMatchObject({ layout: 'device' })
   })
 })
 

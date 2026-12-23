@@ -17,6 +17,14 @@ export const LOG_KEEP = 100
 
 /** world.modules.phone */
 export interface PhoneData {
+  /** 訊息 App 在這個世界叫什麼、長什麼樣（省略：「訊息」）；名稱也寫進和訊息有關的提示詞 */
+  app?: {
+    title?: string
+    /** 介面的圖示名稱 */
+    icon?: string
+    /** 圖示與 App 的底色 #rrggbb */
+    accent?: string
+  }
   /** NPC 主動傳訊息（11 §5）；省略時不主動傳 */
   proactive?: {
     /** 一個聯絡人一天大約傳幾次（0–24） */

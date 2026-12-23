@@ -10,19 +10,27 @@
 // - 玩家移除過的人（core.people.active）：聯絡人、訊息面板、未讀、通訊錄提示、主動傳訊息都不列、不挑；資料留著，
 //   恢復後照樣在（ADR 0046 §4）。讀取一律走 logic.ts 的 contactsOf、inboxAll。
 // - 查詢：phone.contacts、phone.isContact、phone.unread、phone.chatting。
+// - 介面樞紐（ADR 0052、工單 M9-phone）：分頁是裝置版面；訊息的 App 畫面、通知（notices）、身上標籤擋著傳訊息時
+//   手機不在身上（deviceOff）。這些只讀，不存檔、不進提示詞。
 // 不 import 其他模組：只用查詢（core.people.find / label、relations.get）與事件。
 
-import type { GameModule } from '../../../kernel'
+import type { GameModule, ModuleContext } from '../../../kernel'
 import { phoneCommands } from './commands'
 import { initialState, phoneDataProblems } from './data'
 import { phoneEvents } from './events'
 import { chattingWith, contactsOf, stateOf, unreadOf } from './logic'
-import { chatPrompts, extractionHints, phonePanels, recentMessages, statePrompts, statusGroups } from './present'
+import { chatPrompts, extractionHints, messageNotices, phonePanels, recentMessages, statePrompts, statusGroups } from './present'
 import { phoneTicks } from './ticks'
 import { PHONE_CHAT, PHONE_ID, type PhoneState } from './types'
 
 export { PHONE_CHAT, PHONE_ID } from './types'
 export type { PhoneData, PhoneInboxEntry, PhoneLogEntry, PhoneStart, PhoneState } from './types'
+
+/** 身上擋著傳訊息的標籤（body 的查詢；沒有載入 body 時沒有）→ 手機不在身上的理由 */
+function offReason(ctx: ModuleContext): string | null {
+  const tag = ctx.query<{ name: string; blocks?: string[] }[]>('body.statuses')?.find((t) => t.blocks?.includes('send_message'))
+  return tag ? `${tag.name}，手機不在身上` : null
+}
 
 export const phoneModule: GameModule<PhoneState> = {
   id: PHONE_ID,
@@ -66,7 +74,11 @@ export const phoneModule: GameModule<PhoneState> = {
 
   memory: [{ id: 'phone.recent', tasks: ['narration'], collect: (ctx, q) => recentMessages(ctx, q.present, q.mentioned) }],
 
-  tabs: [{ id: 'phone', title: '手機', icon: 'phone', order: 30, layout: 'apps' }],
+  tabs: [{ id: 'phone', title: '手機', icon: 'phone', order: 30, layout: 'device' }],
   status: statusGroups,
   panels: phonePanels,
+  contributes: {
+    notices: (ctx) => messageNotices(ctx),
+    deviceOff: (ctx, tab) => (tab === 'phone' ? offReason(ctx) : null),
+  },
 }

@@ -7,7 +7,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { test, expect, useScript, statusPanel, shot, startGame, sendTurn } from './fixtures'
+import { test, expect, useScript, statusPanel, openApp, devicePage, closePanel, shot, startGame, sendTurn } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const dlg = (page: Page) => page.locator('dialog')
@@ -90,22 +90,15 @@ test.describe('大額購買（D9）', () => {
 // ---- M6-WB-02 ----
 const CHAT_NOTE = '訊息裡約好的事記進行事曆'
 const intentUsers = (page: Page) => page.evaluate(() => window.__LIC_E2E__!.calls!.filter((c) => c.task === 'intent').map((c) => c.user))
+/** 手機的訊息 App → 周以寧 → 打字送出（立刻跑一輪） */
 async function sendByButton(page: Page, text: string) {
-  const tab = statusPanel(page).getByTestId('status-tabs-tab').filter({ hasText: '手機' })
-  await tab.evaluate((el) => (el as HTMLElement).click())
-  const grid = statusPanel(page).getByTestId('app-grid')
-  await grid.getByTestId('app-icon').filter({ hasText: '訊息' }).evaluate((el) => (el as HTMLElement).click())
-  const sec = grid.locator('[data-testid="panel-section"]', { hasText: '周以寧' })
-  await sec.locator('summary, h4, .phead').first().evaluate((el) => (el as HTMLElement).click())
-  await sec.getByTestId('panel-button').filter({ hasText: '傳訊息' }).evaluate((el) => (el as HTMLElement).click())
-  const b = page.getByRole('button', { name: '狀態欄', exact: true })
-  if (await b.isVisible()) await b.click()
-  await sec.getByTestId('panel-ask').locator('input').fill(text)
-  await sec.getByTestId('panel-ask').locator('input').press('Enter')
-  const c = page.getByRole('button', { name: '收起側欄' })
-  if (await c.isVisible()) await c.click()
-  await page.getByRole('button', { name: '送出' }).click()
-  await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
+  await openApp(page, 'phone.messages:main')
+  await devicePage(page).locator('[data-testid="device-row"]', { hasText: '周以寧' }).locator('.main').click()
+  await devicePage(page).locator('form input').fill(text)
+  await devicePage(page).locator('form input').press('Enter')
+  await expect(devicePage(page).getByTestId('bubble-them')).toHaveCount(1, { timeout: 30_000 })
+  await expect(page.getByRole('button', { name: '停止' })).toHaveCount(0)
+  await closePanel(page)
 }
 
 // 修法（框架，pipeline/intent.ts 的 STAGED_WORDS_NOTE）：介面指令帶了玩家的話時，「已經排好、不要再產生指令」的說明多一句

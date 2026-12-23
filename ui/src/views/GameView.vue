@@ -1,5 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
+import DeviceShell from '@/components/device/DeviceShell.vue'
+import DeviceNotices from '@/components/device/DeviceNotices.vue'
+import { useDevice } from '@/stores/device'
+import { useSubmit } from '@/composables/useSubmit'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
 import StoryEntry from '@/components/game/StoryEntry.vue'
@@ -14,7 +18,8 @@ import { useUi } from '@/stores/ui'
 // 遊戲主畫面：上方工具列、中間正文、右邊狀態欄、下方輸入框。其他功能開在對話框裡。
 const game = useGame()
 const ui = useUi()
-const input = ref('')
+const device = useDevice()
+const { submit, send } = useSubmit()
 const story = ref<HTMLElement | null>(null)
 const sideOpen = ref(false)
 // 場景模式有 input（例：傳訊息）時，輸入框的提示照引擎給的名稱寫
@@ -57,22 +62,9 @@ async function scrollToEnd() {
 }
 watch(() => [entries.value.length, game.pending?.text.length, game.view?.state.pending.length], scrollToEnd)
 
-/** 送出輸入框的文字：AI 沒設定時提示並打開設定，成功後清空，失敗時把文字放回輸入框 */
-async function submit(run: (text: string) => Promise<unknown>) {
-  const text = input.value.trim()
-  if (game.busy) return
-  if (!game.aiReady) {
-    ui.notify('還沒設定 AI 服務')
-    ui.open('settings')
-    return
-  }
-  input.value = ''
-  await run(text)
-  if (game.error) input.value = text
-}
-
-const send = () => submit((t) => game.send(t))
 const answer = (id: string, ans: 'confirm' | 'decline') => submit((t) => game.answer(id, ans, t))
+watch(() => device.isOpen, (on) => { if (on) sideOpen.value = false })
+const toggleDevice = (id: string) => (device.isOpen && device.current?.tab.id === id ? device.close() : device.open(id))
 
 function onKey(e: KeyboardEvent) {
   // Enter 送出、Shift+Enter 換行；輸入法選字時不送
@@ -96,17 +88,18 @@ if (!game.session) ui.screen = 'home'
 </script>
 
 <template>
-  <div v-if="st" class="game" :class="{ 'side-open': sideOpen }">
+  <div v-if="st" class="game" :class="{ 'side-open': sideOpen, 'device-open': device.isOpen }">
 
     <main ref="story" class="story">
       <div class="column">
         <nav class="tools">
           <button class="ghost" title="快速存檔" aria-label="快速存檔" @click="quickSave"><GameIcon name="save" :size="16" /><span>快速存檔</span></button>
           <button class="ghost" title="人物" aria-label="人物" @click="ui.open('character', { id: 'pc' })"><GameIcon name="users" :size="16" /><span>人物</span></button>
-          <button v-for="p in game.toolbarPanels" :key="p.id" class="ghost" :title="p.title" :aria-label="p.title" data-testid="panel-tool" :data-id="p.id" @click="ui.open('panel', { id: p.id })"><GameIcon :name="panelIcon(p.icon)" :size="16" /><span>{{ p.title }}</span></button>
+          <button v-for="p in game.toolbarPanels" :key="p.id" class="ghost" :title="p.title" :aria-label="p.title" data-testid="panel-tool" :data-id="p.id" @click="ui.openPanel(p.id)"><GameIcon :name="panelIcon(p.icon)" :size="16" /><span>{{ p.title }}</span></button>
           <button class="ghost" title="回合紀要與章節" aria-label="紀要" @click="ui.open('records')"><GameIcon name="bookmark" :size="16" /><span>紀要</span></button>
           <button class="ghost" title="檢視上一輪送出的提示詞" aria-label="檢視" @click="ui.open('inspect')"><GameIcon name="code" :size="16" /><span>檢視</span></button>
           <span class="grow" />
+          <button v-for="d in device.devices" :key="d.tab.id" class="ghost dtool" :title="d.tab.title" :aria-label="d.tab.title" data-testid="device-tool" @click="toggleDevice(d.tab.id)"><GameIcon :name="panelIcon(d.tab.icon)" :size="16" /><span>{{ d.tab.title }}</span><em v-if="d.badge" class="dbadge" data-testid="device-tool-badge">{{ d.badge > 99 ? '99+' : d.badge }}</em></button>
           <button class="ghost side-toggle" title="狀態欄" aria-label="狀態欄" @click="sideOpen = !sideOpen"><GameIcon name="sliders" :size="16" /><span>狀態欄</span></button>
           <button class="ghost" title="結束這局回到首頁（自動存檔已保存）" aria-label="離開" @click="home"><GameIcon name="close" :size="16" /><span>離開</span></button>
         </nav>
@@ -144,12 +137,15 @@ if (!game.session) ui.screen = 'home'
       <StatusPanel />
     </aside>
 
+    <Transition name="device"><DeviceShell v-if="device.isOpen" class="device-slot" /></Transition>
+    <DeviceNotices v-if="!device.isOpen" class="device-banners" />
+
     <footer class="inputbar">
       <ActionBar />
       <StagedCommands />
       <div class="column row">
         <textarea
-          v-model="input"
+          v-model="ui.draft"
           rows="2"
           :placeholder="placeholder"
           :disabled="game.busy"
@@ -174,6 +170,13 @@ if (!game.session) ui.screen = 'home'
 .tools { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; position: sticky; top: 0; z-index: 2; padding: 6px 0; background: var(--bg); border-bottom: 1px solid #ffffff0d; }
 .tools button { border-color: transparent; }
 .side-toggle { display: none; }
+.game.device-open { grid-template-columns: minmax(0, 1fr) 390px; }
+.device-slot { grid-area: side; z-index: 8; margin: 8px; min-width: 0; }
+.device-enter-active, .device-leave-active { transition: transform 0.24s cubic-bezier(0.2, 0.8, 0.3, 1), opacity 0.24s; }
+.device-enter-from, .device-leave-to { transform: translateY(40px); opacity: 0; }
+.device-banners { position: fixed; top: 56px; right: 14px; width: min(290px, calc(100vw - 28px)); z-index: 7; }
+.dtool { position: relative; }
+.dbadge { min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--bg); font-size: 11px; line-height: 16px; text-align: center; font-weight: 700; font-style: normal; }
 .side-close, .side-mask { display: none; }
 .story { grid-area: story; overflow-y: auto; padding: 0 20px; }
 .column { max-width: 780px; margin: 0 auto; width: 100%; }
@@ -196,7 +199,9 @@ if (!game.session) ui.screen = 'home'
 .warnings { color: var(--warn); padding-left: 1.2em; margin: 8px 0 16px; }
 
 @media (max-width: 900px) {
-  .game { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'story' 'input'; }
+  .game, .game.device-open { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'story' 'input'; }
+  .device-slot { position: fixed; inset: 0; margin: 0; z-index: 20; border: 0; border-radius: 0; }
+  .device-banners { top: 100px; left: 10px; right: 10px; width: auto; }
   .side { display: none; position: fixed; top: 93px; right: 0; bottom: 0; width: min(320px, 90vw); z-index: 5; box-shadow: -10px 0 30px #000a; }
   .side.open { display: block; }
   .side-toggle { display: inline-flex; }
@@ -204,6 +209,8 @@ if (!game.session) ui.screen = 'home'
   .game.side-open .tools { z-index: 6; }
   .side-close { display: inline-flex; margin-left: auto; margin-bottom: 8px; }
   .tools span:not(.grow) { display: none; }
+  .tools button { padding-inline: 8px; }
+  .dtool { margin-left: auto; }
   .side-close span { display: inline; }
 }
 </style>

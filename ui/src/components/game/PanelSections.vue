@@ -3,6 +3,8 @@ import { computed, ref, watch } from 'vue'
 import type { PanelButtonView, PanelRowView, PanelSectionView } from '@engine/kernel/types'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
+import { usePopup, useInDevice } from '@/composables/usePopup'
+import { useDevice } from '@/stores/device'
 
 // 通用的面板內容（ADR 0030）：畫引擎給的 PanelSectionView[]，不認得任何模組。
 // 哪些列、哪些按鈕、能不能按都來自引擎；按鈕只是把指令排進下一輪（輸入框上方的小標籤）。
@@ -11,12 +13,18 @@ import { useUi } from '@/stores/ui'
 const props = defineProps<{ sections: PanelSectionView[]; editing?: boolean }>()
 const game = useGame()
 const ui = useUi()
+const inDevice = useInDevice()
+const device = useDevice()
+/** 這一列是某個人：裝置裡開聯絡人頁，其他地方開人物對話框 */
+const openPerson = (id: string) => (inDevice ? device.openContact(id) : ui.open('character', { id }))
 
 /** 正在填值的按鈕（節 / 列 / 第幾個）與輸入的字 */
 const asking = ref('')
 const askText = ref('')
 /** 灰掉的按鈕被按時顯示的那一行（列的鍵 → 文字） */
 const refused = ref<Record<string, string>>({})
+
+usePopup(() => !!asking.value, () => (asking.value = ''))
 
 const shown = (b: PanelButtonView) => !b.instant || !!props.editing
 const hasButtons = (r: PanelRowView) => !!r.buttons?.some(shown)
@@ -120,13 +128,16 @@ function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
       <p v-else-if="s.note" class="muted small pnote">{{ s.note }}</p>
       <div v-for="r in s.rows" :key="r.id" class="prow" :class="[r.emphasis, { muted: r.muted }]" data-testid="panel-row" :data-id="r.id">
         <div class="line">
-          <span v-if="r.label" class="plabel muted small">{{ r.label }}</span>
+          <button v-if="r.label && r.person && (inDevice || !r.text)" type="button" class="ghost plabel person small" data-testid="panel-person" @click="openPerson(r.person)">{{ r.label }}</button>
+          <span v-else-if="r.label" class="plabel muted small">{{ r.label }}</span>
           <template v-if="r.kind === 'meter'">
             <span class="meter" :class="{ signed: signed(r) }"><span :style="fillStyle(r)" /></span>
             <span class="num small">{{ numText(r) }}</span>
           </template>
           <span v-else-if="r.kind === 'tags'" class="ptags"><span v-for="t in r.tags ?? []" :key="t" class="chip small">{{ t }}</span></span>
+          <button v-else-if="r.text && r.person && !(inDevice && r.label)" type="button" class="ghost ptext person" data-testid="panel-person" @click="openPerson(r.person)">{{ r.text }}</button>
           <span v-else-if="r.text" class="ptext">{{ r.text }}</span>
+          <span v-if="r.kind !== 'tags' && r.tags?.length" class="ptags extra"><span v-for="t in r.tags" :key="t" class="chip small">{{ t }}</span></span>
           <span v-if="hasButtons(r)" class="pbtns">
             <template v-for="(b, i) in r.buttons" :key="i">
             <button
@@ -167,6 +178,8 @@ p.pnote { margin: 0 0 6px; }
 .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .plabel { min-width: 3em; }
 .ptext { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.plabel.person, .ptext.person { border: none; padding: 0; justify-content: flex-start; text-align: left; white-space: normal; text-decoration: underline dotted; text-underline-offset: 3px; }
+.ptags.extra { flex: none; }
 .ptags { display: flex; flex-wrap: wrap; gap: 4px; flex: 1; }
 .meter { position: relative; flex: 1; min-width: 80px; height: 8px; border-radius: 4px; background: #ffffff14; overflow: hidden; }
 .meter > span { position: absolute; top: 0; bottom: 0; left: 0; background: linear-gradient(90deg, var(--accent-2), var(--accent)); }

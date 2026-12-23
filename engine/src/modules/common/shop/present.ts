@@ -86,6 +86,9 @@ export const shopPanels: PanelDef[] = [
     icon: 'cart',
     order: 20,
     tab: 'shopping',
+    // 放在裝置裡時（ADR 0052）：底列；不在手上時不能下單
+    group: 'dock',
+    online: true,
     when: (ctx) => onlineShops(ctx).length > 0 || stateOf(ctx).orders.length > 0,
     render: onlineSections,
   },

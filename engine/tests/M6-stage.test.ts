@@ -95,7 +95,7 @@ describe('M6 舞台（魔都迷途）', () => {
     const { s } = stage()
     expect(s.kernel.dataProblems(s.world)).toEqual([])
     expect(q(s, 'phone.contacts')).toEqual([ZHOU])
-    expect(any(s.kernel.tabs(s.world).find((t) => t.id === 'phone'))).toMatchObject({ title: '手機', layout: 'apps' })
+    expect(any(s.kernel.tabs(s.world).find((t) => t.id === 'phone'))).toMatchObject({ title: '手機', layout: 'device' })
     expect(panel(s, 'phone.messages')?.tab).toBe('phone')
     expect(panel(s, 'shop.online')?.tab).toBe('phone')
   })

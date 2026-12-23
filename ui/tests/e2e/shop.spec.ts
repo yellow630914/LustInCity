@@ -1,5 +1,5 @@
 // M6-ui 的驗收：實體店買東西、手機的網購、商圈的「在這裡購物」。劇本模式、真模組（fixtures: false）、魔都迷途的世界。
-import { test, expect, startGame, sendTurn, useScript, statusPanel, statusTab, actionBar, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, statusPanel, statusTab, actionBar, openApp, devicePage, closePanel, shot } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
@@ -18,18 +18,10 @@ async function goTo(page: Page, id: string) {
   await expect(dlg(page)).toHaveCount(0)
   await done(page)
 }
-const closeSide = async (page: Page) => {
-  const b = page.getByRole('button', { name: '收起側欄' })
-  if (await b.isVisible()) await b.click()
-}
-const openSide = async (page: Page) => {
-  const b = page.getByRole('button', { name: '狀態欄', exact: true })
-  if (await b.isVisible()) await b.click()
-}
-/** 狀態欄「經濟」頁目前顯示的所有數字文字 */
+/** 狀態欄「角色狀態」頁的經濟群組 */
 const economyText = async (page: Page) => {
-  await statusTab(page, '經濟')
-  return statusPanel(page).innerText()
+  await statusTab(page, '角色狀態')
+  return statusPanel(page).locator('[data-testid="status-group"][data-id="economy"]').textContent()
 }
 /** 切到某一頁，打開那一頁第 n 個面板入口（群組標題或面板按鈕）的對話框 */
 async function openEntry(page: Page, tab: string, title: string) {
@@ -70,17 +62,17 @@ test('手機「網購」下單 → 配送中；等一天後在老小區的待收
   await useScript(page, { intent: [WAIT, NONE], narration: ['（正文）'], extraction: ['{}'] }, 1, { fixtures: false })
   await startGame(page)
 
-  await statusTab(page, '手機')
-  const app = statusPanel(page).getByTestId('app-icon').filter({ hasText: '網購' })
-  await click(app)
-  const btn = statusPanel(page).getByTestId('panel-button').filter({ hasText: '下單' }).first()
-  await openSide(page)
+  await openApp(page, 'shop.online')
+  const btn = devicePage(page).getByTestId('panel-button').filter({ hasText: '下單' }).first()
   await shot(page, `shop-online-${proj}`)
   await click(btn)
-  await closeSide(page)
+  await expect(page.getByTestId('device-staged')).toContainText('已排 1 件')
+  await closePanel(page)
   await page.getByRole('button', { name: '送出' }).click()
   await done(page)
-  await expect(statusPanel(page)).toContainText('配送中')
+  await openApp(page, 'shop.online')
+  await expect(devicePage(page)).toContainText('配送中')
+  await closePanel(page)
 
   await sendTurn(page, '睡一覺等包裹')
   await openEntry(page, '物品', '物品')

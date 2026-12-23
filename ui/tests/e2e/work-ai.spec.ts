@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page, Route } from '@playwright/test'
-import { test, expect, startGame, statusPanel, shot, quickSave, loadSave, useScript, actionBar } from './fixtures'
+import { test, expect, startGame, statusPanel, shot, quickSave, loadSave, useScript, actionBar, openPanel, closePanel } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const OUT = path.join(here, '.out', 'whitebox-m5')
@@ -324,21 +324,20 @@ class Recorder {
 
 // ---- 畫面 ----
 
-const dlg = (page: Page) => page.locator('dialog')
+const dlg = (page: Page) => page.locator('dialog, [data-testid="device-page"]')
 const lastEntry = (page: Page) => page.locator('article.entry').last()
 const node = (page: Page, id: string) => dlg(page).locator(`[data-testid="map-node"][data-id="${id}"]`)
 const go = (page: Page, id: string) => node(page, id).locator(':scope > .main [data-testid="map-go"]')
 const when = (page: Page) => statusPanel(page).locator('.when').innerText()
 const where = (page: Page) => statusPanel(page).locator('.where')
 const card = (page: Page) => page.getByTestId('confirm-card')
-const sendBtn = (page: Page) => page.getByRole('button', { name: '送出' })
+const sendBtn = (page: Page) => page.locator('footer.inputbar').getByRole('button', { name: '送出' })
 
 async function closeDlg(page: Page) {
-  await dlg(page).getByRole('button', { name: '關閉' }).first().click()
-  await expect(dlg(page)).toHaveCount(0)
+  await closePanel(page)
 }
 async function safeClose(page: Page) {
-  if (await dlg(page).count()) await dlg(page).getByRole('button', { name: '關閉' }).first().click({ timeout: 3_000 }).catch(() => page.keyboard.press('Escape'))
+  if (await dlg(page).count()) await closePanel(page).catch(() => page.keyboard.press('Escape'))
 }
 
 async function openMap(page: Page) {
@@ -368,20 +367,13 @@ async function mapSnapshot(page: Page) {
 }
 
 /** 狀態欄切到某一頁、打開群組面板或面板入口（手機版狀態欄收在側欄裡：用程式點） */
-async function openPanel(page: Page, tab: string, id: string) {
-  const t = statusPanel(page).getByTestId('status-tabs-tab').filter({ hasText: tab })
-  await expect(t).toHaveCount(1)
-  await t.evaluate((el) => (el as HTMLElement).click())
-  await expect(t).toHaveAttribute('aria-selected', 'true')
-  const open = statusPanel(page).locator(`[data-testid="status-group"][data-id="${id}"] [data-testid="status-group-open"], [data-testid="status-panel-open"][data-id="${id}"]`)
-  await expect(open.first()).toBeAttached()
-  await open.first().evaluate((el) => (el as HTMLElement).click())
-  await expect(dlg(page).getByTestId('panel-section').first()).toBeVisible()
+async function openPanelOf(page: Page, id: string) {
+  await openPanel(page, id === 'contract' ? 'contract.list' : id === 'economy' ? 'economy.finance' : id)
 }
 const dlgText = async (page: Page) => ((await dlg(page).textContent()) ?? '').replace(/\s+/g, ' ').trim()
 async function panelText(page: Page, tab: string, id: string) {
   try {
-    await openPanel(page, tab, id)
+    await openPanelOf(page, id)
   } catch {
     await safeClose(page)
     return `（打不開 ${tab}/${id}）`
@@ -393,7 +385,7 @@ async function panelText(page: Page, tab: string, id: string) {
 interface RowInfo { section: string; id: string; text: string; sub: string; buttons: string[] }
 /** 合約面板每一列（section id、列 id、文字、sub、按鈕） */
 async function contractRows(page: Page): Promise<RowInfo[]> {
-  await openPanel(page, '合約', 'contract')
+  await openPanelOf(page, 'contract')
   const rows = await dlg(page).locator('[data-testid="panel-row"]').evaluateAll((els) =>
     els.map((e) => ({
       section: (e.closest('[data-testid="panel-section"]') as HTMLElement | null)?.getAttribute('data-id') ?? '',
@@ -493,6 +485,7 @@ async function waitDone(page: Page) {
 /** 打字送出一輪（有排進下一輪的按鈕時一起送） */
 async function turn(r: Recorder, label: string, input: string, prevTurn: number) {
   r.label = label
+  if (await r.page.getByTestId('device').count()) await closePanel(r.page)
   await r.page.locator('footer.inputbar textarea').fill(input)
   await sendBtn(r.page).click()
   await waitDone(r.page)
@@ -514,7 +507,7 @@ async function act(r: Recorder, label: string, button: string, prevTurn: number)
 async function contractButton(r: Recorder, label: string, section: { prefix: 'offer:' | 'contract:'; has: string }, button: string, prevTurn: number, input = '') {
   const page = r.page
   r.label = label
-  await openPanel(page, '合約', 'contract')
+  await openPanelOf(page, 'contract')
   const sec = dlg(page).locator(`[data-testid="panel-section"][data-id^="${section.prefix}"]`).filter({ hasText: section.has })
   await expect(sec, `${label}：合約面板有「${section.has}」那一份`).toHaveCount(1)
   await sec.getByRole('button', { name: button, exact: true }).first().click()
@@ -664,7 +657,7 @@ async function tail(r: Recorder, page: Page, start: TurnOut | { st: State }, ORG
     expect.soft(cards8, '[引擎] 8：卡包畫面有住戶卡').toMatch(/住戶/)
     const eco8 = await panelText(page, '經濟', 'economy')
     extra.eco8 = eco8
-    await openPanel(page, '合約', 'contract')
+    await openPanelOf(page, 'contract')
     await S('19-lease-signed')
     await closeDlg(page)
     // 住戶卡：自己從大堂上 23F
@@ -706,7 +699,7 @@ async function tail(r: Recorder, page: Page, start: TurnOut | { st: State }, ORG
   // ===== 10 手機版 =====
   await page.setViewportSize({ width: 412, height: 915 })
   await page.waitForTimeout(300)
-  await openPanel(page, '工作', 'occupation.work')
+  await openPanelOf(page, 'occupation.work')
   await S('m-02-work')
   const noOverflow = async () => {
     const b = await dlg(page).boundingBox()
@@ -715,10 +708,10 @@ async function tail(r: Recorder, page: Page, start: TurnOut | { st: State }, ORG
   }
   expect.soft(await noOverflow(), '[引擎] 手機版：工作分頁沒有超出畫面').toBe(true)
   await closeDlg(page)
-  await openPanel(page, '工作', 'organization.jobs')
+  await openPanelOf(page, 'organization.jobs')
   await S('m-03-org')
   await closeDlg(page)
-  await openPanel(page, '合約', 'contract')
+  await openPanelOf(page, 'contract')
   await S('m-04-contract')
   await dlg(page).locator('[data-testid="panel-row"][data-id="c6.3"]').first().scrollIntoViewIfNeeded().catch(() => {})
   await S('m-05-contract-6.3')
@@ -804,7 +797,7 @@ test.describe('M5 工作白箱（真 AI）', () => {
       const offerSecs = [...new Set(rows1.filter((x) => x.section.startsWith('offer:')).map((x) => x.section))]
       extra.offers1 = rows1
       expect.soft(offerSecs.length, '[引擎] 1：合約面板有兩份邀約').toBe(2)
-      await openPanel(page, '合約', 'contract')
+      await openPanelOf(page, 'contract')
       await S('02-two-offers')
       await closeDlg(page)
 
@@ -813,7 +806,7 @@ test.describe('M5 工作白箱（真 AI）', () => {
       const rows2 = await contractRows(page)
       extra.offers2 = rows2
       const xqSection = (await (async () => {
-        await openPanel(page, '合約', 'contract')
+        await openPanelOf(page, 'contract')
         const id = await dlg(page).locator('[data-testid="panel-section"][data-id^="offer:"]').filter({ hasText: ORG_NAME[XQ]! }).getAttribute('data-id')
         await S('03-read-offer')
         await closeDlg(page)
@@ -847,7 +840,7 @@ test.describe('M5 工作白箱（真 AI）', () => {
       expect.soft(t2s.changes.join('｜'), '[引擎] 2：本輪變化有「簽下助理勞務協議」').toContain('簽下助理勞務協議')
       const job2 = await panelText(page, '工作', 'organization.jobs')
       expect.soft(job2, '[引擎] 2：工作分頁有助理').toContain('助理')
-      await openPanel(page, '工作', 'organization.jobs')
+      await openPanelOf(page, 'organization.jobs')
       await S('05-job-assistant')
       await closeDlg(page)
 
@@ -977,12 +970,12 @@ test.describe('M5 工作白箱（真 AI）', () => {
       const folded4 = r4.filter((x) => x.id === 'cfolded')
       extra.folded4 = folded4
       expect.soft(r4.filter((x) => x.sub === '你見過這條').map((x) => x.id).sort(), '[引擎] 4：隱藏條款（6.3、9.2）都看得到並標「你見過這條」（助理是後台職位）').toEqual(['c6.3', 'c9.2'])
-      await openPanel(page, '合約', 'contract')
+      await openPanelOf(page, 'contract')
       await S('09-streamer-offer')
       await closeDlg(page)
 
       // 換約（會取代現有合約的邀約）沒有「簽字」按鈕，面板寫「要換約請在正文裡說」
-      await openPanel(page, '合約', 'contract')
+      await openPanelOf(page, 'contract')
       const swap = dlg(page).locator('[data-testid="panel-section"][data-id^="offer:"]').filter({ hasText: '主播經紀合作協議' })
       await expect.soft(swap, '[引擎] 4：換約的邀約寫「要換約請在正文裡說」').toContainText('要換約請在正文裡說')
       await expect.soft(swap.getByRole('button', { name: '簽字', exact: true }), '[引擎] 4：換約的邀約沒有簽字按鈕').toHaveCount(0)
@@ -998,7 +991,7 @@ test.describe('M5 工作白箱（真 AI）', () => {
       const job4 = await panelText(page, '工作', 'occupation.work')
       extra.work4 = job4
       expect.soft(job4, '[引擎] 4：工作分頁寫了分成').toContain('分成')
-      await openPanel(page, '工作', 'occupation.work')
+      await openPanelOf(page, 'occupation.work')
       await S('10-job-streamer')
       await closeDlg(page)
 
@@ -1058,7 +1051,7 @@ test.describe('M5 工作白箱（真 AI）', () => {
         const work6 = await panelText(page, '工作', 'occupation.work')
         extra.work6 = work6
         expect.soft(work6, '[引擎] 6：工作分頁有收入倍率').toMatch(/收入倍率\s*×0\.\d+/)
-        await openPanel(page, '工作', 'occupation.work')
+        await openPanelOf(page, 'occupation.work')
         await S('13-work-factor')
         await closeDlg(page)
         const bt = actionBar(page).getByRole('button', { name: '上班', exact: true })
@@ -1103,7 +1096,7 @@ test.describe('M5 工作白箱（真 AI）', () => {
       expect.soft(rows5.some((x) => x.id === 'c6.3' && x.sub === '已生效'), '[引擎] 5：合約分頁的第 6.3 條標「已生效」').toBe(true)
       if (!/(片段|廣告|剪|影像|連結|素材)/.test(t5.body)) r.flag('T5 正文沒接上第 6.3 條的發作（片段被剪進廣告）')
       if (!/(6\.3|條|合約)/.test(t5.body)) r.flag('T5 正文沒有引用條文')
-      await openPanel(page, '合約', 'contract')
+      await openPanelOf(page, 'contract')
       await dlg(page).locator('[data-testid="panel-row"][data-id="c6.3"]').first().scrollIntoViewIfNeeded().catch(() => {})
       await S('15-clause-triggered')
       await closeDlg(page)

@@ -108,7 +108,7 @@ describe('開局與資料', () => {
 
   it('手機分頁是 App 格；訊息 App 在手機分頁', () => {
     const { s } = stage()
-    expect(any(s.kernel.tabs(s.world).find((t) => t.id === 'phone'))).toMatchObject({ title: '手機', layout: 'apps' })
+    expect(any(s.kernel.tabs(s.world).find((t) => t.id === 'phone'))).toMatchObject({ title: '手機', layout: 'device' })
     expect(panel(s, 'phone.messages')).toMatchObject({ tab: 'phone', title: '訊息' })
   })
 })

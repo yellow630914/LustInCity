@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page, Route } from '@playwright/test'
-import { test, expect, statusPanel, shot, useScript, actionBar } from './fixtures'
+import { test, expect, statusPanel, shot, useScript, actionBar, deviceHome, openApp, devicePage, closePanel } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const OUT = path.join(here, '.out', 'whitebox-m6-rerun')
@@ -323,25 +323,26 @@ class Recorder {
 
 // ---- 畫面 ----
 
-const dlg = (page: Page) => page.locator('dialog')
+const dlg = (page: Page) => page.locator('dialog, [data-testid="device-page"]')
 const lastEntry = (page: Page) => page.locator('article.entry').last()
 const node = (page: Page, id: string) => dlg(page).locator(`[data-testid="map-node"][data-id="${id}"]`)
 const go = (page: Page, id: string) => node(page, id).locator(':scope > .main [data-testid="map-go"]')
 const when = (page: Page) => statusPanel(page).locator('.when').innerText()
 const card = (page: Page) => page.getByTestId('confirm-card')
-const sendBtn = (page: Page) => page.getByRole('button', { name: '送出' })
+const sendBtn = (page: Page) => page.locator('footer.inputbar').getByRole('button', { name: '送出' })
 const banner = (page: Page) => page.getByTestId('scene-banner')
 const jsClick = (loc: ReturnType<Page['locator']>) => loc.evaluate((el) => (el as HTMLElement).click())
-const grid = (page: Page) => statusPanel(page).getByTestId('app-grid')
-const appIcon = (page: Page, title: string) => grid(page).getByTestId('app-icon').filter({ hasText: title })
-const tabBadge = (page: Page) => statusPanel(page).getByTestId('status-tabs').locator('[data-id="phone"] [data-testid="tab-badge"]')
+const APP = { 微信: 'phone.messages:main', 網購: 'shop.online' } as const
+const appIcon = (page: Page, title: keyof typeof APP) => page.locator(`[data-testid="device-app"][data-id="${APP[title]}"]`)
+const tabBadge = (page: Page) => page.getByTestId('device-tool-badge')
+/** 通訊 App 裡某個人的那一列 */
+const chatRow = (page: Page, name: string) => devicePage(page).locator('[data-testid="device-row"]', { hasText: name }).locator('.main')
 
 async function closeDlg(page: Page) {
-  await dlg(page).getByRole('button', { name: '關閉' }).first().click()
-  await expect(dlg(page)).toHaveCount(0)
+  await closePanel(page)
 }
 async function safeClose(page: Page) {
-  if (await dlg(page).count()) await dlg(page).getByRole('button', { name: '關閉' }).first().click({ timeout: 3_000 }).catch(() => page.keyboard.press('Escape'))
+  if (await dlg(page).count()) await closePanel(page).catch(() => page.keyboard.press('Escape'))
 }
 
 async function openMap(page: Page) {
@@ -359,7 +360,11 @@ async function statusTabClick(page: Page, title: string) {
 }
 
 /** 狀態欄切到某一頁、打開群組面板或面板入口 */
-async function openPanel(page: Page, tab: string, title: string) {
+async function openPanelOf(page: Page, tab: string, title: string) {
+  if (tab === '行事曆') {
+    await openApp(page, 'tab:calendar')
+    return
+  }
   await statusTabClick(page, tab)
   const open = statusPanel(page).locator('[data-testid="status-group-open"], [data-testid="status-panel-open"]').filter({ hasText: title })
   await expect(open.first()).toBeAttached()
@@ -369,7 +374,7 @@ async function openPanel(page: Page, tab: string, title: string) {
 const dlgText = async (page: Page) => ((await dlg(page).textContent()) ?? '').replace(/\s+/g, ' ').trim()
 async function panelText(page: Page, tab: string, title: string) {
   try {
-    await openPanel(page, tab, title)
+    await openPanelOf(page, tab, title)
   } catch {
     await safeClose(page)
     return `（打不開 ${tab}/${title}）`
@@ -379,22 +384,28 @@ async function panelText(page: Page, tab: string, title: string) {
   return t
 }
 
-/** 手機分頁 → App 格（在 App 裡時先按返回） */
-async function phoneGrid(page: Page) {
-  await statusTabClick(page, '手機')
-  const back = grid(page).getByTestId('app-back')
-  if (await back.count()) await jsClick(back)
-  await expect(grid(page).getByTestId('app-icon').first()).toBeAttached()
-}
 /** 手機 → 某個 App */
-async function phoneApp(page: Page, title: string) {
-  await phoneGrid(page)
-  await jsClick(appIcon(page, title))
-  await expect(grid(page).getByTestId('app-back')).toBeAttached()
+async function phoneApp(page: Page, title: keyof typeof APP) {
+  await openApp(page, APP[title])
 }
-const phoneAppText = async (page: Page, title: string) => {
+const phoneAppText = async (page: Page, title: keyof typeof APP) => {
   await phoneApp(page, title)
-  return ((await grid(page).textContent()) ?? '').replace(/\s+/g, ' ').trim()
+  const t = ((await devicePage(page).textContent()) ?? '').replace(/\s+/g, ' ').trim()
+  await closePanel(page)
+  return t
+}
+/** 對話頁打字送出（立刻跑一輪） */
+async function chatSend(r: Recorder, label: string, name: string, text: string, prevTurn: number) {
+  const page = r.page
+  r.label = label
+  await phoneApp(page, '微信')
+  await chatRow(page, name).click()
+  await devicePage(page).locator('form input').fill(text)
+  await devicePage(page).locator('form input').press('Enter')
+  await waitDone(page)
+  await deviceHome(page)
+  await closePanel(page)
+  return record(r, label, `（手機：傳訊息給${name}「${text}」）`, (s) => s.turn > prevTurn, 4 * 60 * 4)
 }
 
 interface BtnInfo { row: string; label: string; disabled: string | null; title: string }
@@ -487,6 +498,7 @@ async function waitDone(page: Page) {
 /** 打字送出一輪（有排進下一輪的按鈕時一起送） */
 async function turn(r: Recorder, label: string, input: string, prevTurn: number) {
   r.label = label
+  if (await r.page.getByTestId('device').count()) await closePanel(r.page)
   await r.page.locator('footer.inputbar textarea').fill(input)
   await sendBtn(r.page).click()
   await waitDone(r.page)
@@ -496,6 +508,7 @@ async function turn(r: Recorder, label: string, input: string, prevTurn: number)
 /** 排進下一輪的按鈕已經排好：不打字直接送出 */
 async function sendStaged(r: Recorder, label: string, what: string, prevTurn: number, input = '') {
   const page = r.page
+  if (await page.getByTestId('device').count()) await closePanel(page)
   r.label = label
   await expect.soft(page.getByTestId('staged-command'), `[引擎] ${label}：按鈕排進下一輪`).toHaveCount(1)
   await page.locator('footer.inputbar textarea').fill(input)
@@ -629,14 +642,7 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
       let cur: TurnOut | { st: State } = { st: st0 }
 
       // ===== 情境 1（WB-02）：按鈕傳的第一則訊息 =====
-      r.label = 'T1'
-      await phoneApp(page, '訊息')
-      const sec = grid(page).locator('[data-testid="panel-section"]', { hasText: '周以寧' })
-      await jsClick(sec.locator('summary, h4, .phead').first())
-      await jsClick(sec.getByTestId('panel-button').filter({ hasText: '傳訊息' }))
-      await sec.getByTestId('panel-ask').locator('input').fill('週六晚上一起去商圈吃火鍋？')
-      await sec.getByTestId('panel-ask').locator('input').press('Enter')
-      const t1 = await sendStaged(r, 'T1', '手機：傳訊息給周以寧「週六晚上一起去商圈吃火鍋？」', cur.st.turn)
+      const t1 = await chatSend(r, 'T1', '周以寧', '週六晚上一起去商圈吃火鍋？', cur.st.turn)
       cur = t1
       aiCommands(r, t1, 'T1')
       watch(t1, 'T1')
@@ -653,9 +659,9 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
       expect.soft(remote1?.role, '[引擎] 1：紀要的人物標籤是 remote').toBe('remote')
       if (!t1.body.trim().split('\n').every((l) => !l.trim() || /^(周以寧：|（)/.test(l.trim()))) r.flag(`T1 正文不全是「周以寧：」或（已讀）格式：${t1.body.slice(0, 200)}`)
       // 行事曆的畫面
-      await statusTabClick(page, '其他')
-      const calGroup = statusPanel(page).locator('section.group', { has: page.locator('h4', { hasText: '行事曆' }) })
-      const cal1 = ((await calGroup.textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ').trim()
+      await openApp(page, 'tab:calendar')
+      const cal1 = ((await devicePage(page).textContent()) ?? '').replace(/\s+/g, ' ').trim()
+      await closePanel(page)
       extra.t1calUi = { group: cal1.slice(0, 600), changes: t1.changes }
       expect.soft(cal1, '[引擎] 1：狀態欄的行事曆有火鍋').toMatch(/火鍋/)
       expect.soft(t1.changes.join('｜'), '[引擎] 1：本輪變化有行事曆一行').toMatch(/行事曆：第 6 天/)
@@ -679,7 +685,7 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
       expect.soft((t5.brief?.rejected ?? []).join('｜'), '[引擎] 7：議價沒有被拒絕').toBe('')
       expect.soft(hag?.success, '[引擎] 7：議價成功（機率 1）').toBe(true)
       expect.soft(hag?.multiplier, '[引擎] 7：85 折').toBe(0.85)
-      await openPanel(page, '購物', '這裡的店')
+      await openPanelOf(page, '購物', '這裡的店')
       const boutique1 = await buttonsIn(dlg(page))
       extra.boutique1 = boutique1
       await S('03-haggled')

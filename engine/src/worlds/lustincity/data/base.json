@@ -2806,6 +2806,7 @@
       }
     },
     "phone": {
+      "app": { "title": "微信", "accent": "#07c160" },
       "proactive": {
         "perDay": 0.5,
         "minAffinity": 10,
@@ -2819,5 +2820,21 @@
       }
     }
   },
-  "tabs": { "assign": { "shop.online": "phone" } }
+  "tabs": {
+    "defs": [
+      { "id": "social", "title": "人際", "app": { "on": "phone", "title": "通訊錄", "group": "生活", "order": 10 } },
+      { "id": "contracts", "title": "合約", "app": { "on": "phone", "group": "生活", "order": 20 } },
+      { "id": "money", "title": "經濟", "app": { "on": "phone", "title": "銀行", "group": "生活", "order": 30 } },
+      { "id": "calendar", "title": "行事曆", "icon": "calendar", "order": 40, "app": { "on": "phone", "group": "生活", "order": 40 } },
+      { "id": "work", "title": "工作", "app": { "on": "phone", "group": "生活", "order": 50 } },
+      { "id": "courses", "title": "課程", "icon": "book", "order": 26, "app": { "on": "phone", "group": "生活", "order": 60 } }
+    ],
+    "assign": {
+      "shop.online": "phone",
+      "economy": "condition",
+      "calendar": "calendar",
+      "calendar.list": "calendar",
+      "courses.cards": "courses"
+    }
+  }
 }

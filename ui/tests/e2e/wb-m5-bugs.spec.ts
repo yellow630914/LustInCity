@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { test, expect, useScript, statusPanel, shot, actionBar, sendTurn, scriptCalls } from './fixtures'
+import { test, expect, useScript, openPanel, closePanel, showSection, shot, actionBar, sendTurn, scriptCalls } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const dlg = (page: Page) => page.locator('dialog')
@@ -25,13 +25,6 @@ function richWorld() {
   }
 }
 
-async function openPanel(page: Page, tab: string, id: string) {
-  const t = statusPanel(page).getByTestId('status-tabs-tab').filter({ hasText: tab })
-  await t.evaluate((el) => (el as HTMLElement).click())
-  const open = statusPanel(page).locator(`[data-testid="status-group"][data-id="${id}"] [data-testid="status-group-open"], [data-testid="status-panel-open"][data-id="${id}"]`)
-  await open.first().evaluate((el) => (el as HTMLElement).click())
-  await expect(dlg(page).getByTestId('panel-section').first()).toBeVisible()
-}
 const done = async (page: Page) => {
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(/這一輪失敗|已停止，這一輪沒有寫入/)).toHaveCount(0)
@@ -58,16 +51,17 @@ test('M5-WB-01 租下 2307 之後，經濟分頁的固定支出名稱不露出�
   // 看房 → 合約面板的 2307 邀約按「簽字」→ 送出
   await actionBar(page).getByRole('button', { name: '看房', exact: true }).click()
   await done(page)
-  await openPanel(page, '合約', 'contract')
-  await dlg(page).locator('[data-testid="panel-section"][data-id^="offer:"]').filter({ hasText: '2307' }).getByRole('button', { name: '簽字', exact: true }).click()
-  await dlg(page).getByRole('button', { name: '關閉' }).click()
+  const contracts = await openPanel(page, 'contract.list')
+  await contracts.locator('[data-testid="panel-section"][data-id^="offer:"]').filter({ hasText: '2307' }).getByRole('button', { name: '簽字', exact: true }).click()
+  await closePanel(page)
   await page.getByRole('button', { name: '送出' }).click()
   await done(page)
   await expect(page.getByTestId('change-line').filter({ hasText: '簽下2307' })).not.toHaveCount(0)
 
   // 經濟分頁：固定支出多了 2307 的月租；名稱是給人看的，不該有地點 id
-  await openPanel(page, '經濟', 'economy')
-  const text = ((await dlg(page).textContent()) ?? '').replace(/\s+/g, ' ')
+  const bank = await openPanel(page, 'economy.finance')
+  await showSection(page, 'expenses')
+  const text = ((await bank.textContent()) ?? '').replace(/\s+/g, ' ')
   await shot(page, `wb-m5-01-expense-${proj}`)
   expect(text).toContain('4,500')
   expect(text).not.toMatch(/fsic_\w+/)

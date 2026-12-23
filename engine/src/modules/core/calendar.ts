@@ -11,7 +11,7 @@
 //   模組排入與取消都不進本輪變化、不寫判定結果；狀態欄逐筆只列今天與明天的，之後到一週內的收成一行。其他（給 AI 的行程、衝突、結束的事件）和一般的一樣。
 // - 敘事為核心（P9）：項目只留介面與規則用得到的欄位（標題、時間、地點、提醒）；和誰、為什麼寫在標題裡，交給 AI。
 
-import type { GameModule, GameTime, LocationDef, ModuleContext } from '../../kernel'
+import type { GameModule, GameTime, LocationDef, ModuleContext, Notice, PanelRow, PanelSection } from '../../kernel'
 import { calendarDate, dayNumberOf, dayStart, echo, formatDay, formatDuration, formatWorldTime, GAME_TIME_MAX, hasDates, isGameTime, MINUTES_PER_DAY, parseClock, parseDayRef, weekdayNames } from '../../kernel'
 
 /** 舊的匯入路徑（時刻的解析搬到 world/calendar.ts，萃取的時間同步也用） */
@@ -60,6 +60,10 @@ export const TITLE_MAX = 100
 export const NARRATION_WINDOW = 2 * MINUTES_PER_DAY
 /** 記憶檢索的回想線索：24 小時內開始或進行中的行程標題（ADR 0010） */
 export const RECALL_WINDOW = MINUTES_PER_DAY
+/** 行事曆面板：今天起幾天 */
+export const PANEL_DAYS = 14
+/** 通知：開始前多久 */
+export const NOTICE_MINUTES = 120
 /** 給意圖解析與萃取的日期對照：往後幾天 */
 export const LOOKUP_DAYS = 14
 /** 狀態欄：幾天之內、最多幾筆 */
@@ -196,6 +200,56 @@ function reminderHook(ctx: ModuleContext, e: CalendarEntry, now: GameTime): stri
   return `這段時間裡排了行程：${formatDay(ctx.world.calendar, e.start)} ${range(ctx, e)} ${e.title}`
 }
 
+// ---- 面板與通知（工單 M9-phone §2、§3） ----
+
+const dayTitle = (ctx: ModuleContext, day: number) => {
+  const t = dayStart(day)
+  const word = dayWord(ctx, t)
+  const full = formatDay(ctx.world.calendar, t)
+  return word === full ? full : `${word}・${full}`
+}
+
+/** 今天起十四天，一天一節、一列一項；跨日的算在開始那一天，已經開始的算今天。一定至少一節（群組的標題一直打得開） */
+function agendaSections(ctx: ModuleContext): PanelSection[] {
+  const now = ctx.state.time
+  const today = dayNumberOf(now)
+  const list = entriesOf(ctx)
+  const clash = overlapping(list)
+  const days = new Map<number, PanelRow[]>()
+  for (const e of list) {
+    const day = Math.max(dayNumberOf(e.start), today)
+    if (e.end <= now || day >= today + PANEL_DAYS) continue
+    // 一下子就結束的（例：帳單扣款）只寫開始的時刻
+    const time = e.end - e.start <= 1 ? clock(e.start) : range(ctx, e)
+    const row: PanelRow = {
+      id: e.id,
+      label: e.start <= now ? `進行中 ${time}` : time,
+      text: e.title,
+      ...(e.location ? { sub: placeName(ctx, e.location) } : {}),
+      ...(clash.has(e.id) ? { tags: ['時間衝突'], emphasis: 'warn' as const } : {}),
+      // 模組排的（帳單、上班、課）與例行的不能從這裡取消
+      ...(e.owner || e.routine ? {} : { buttons: [{ label: '取消', command: 'cancel_calendar_entry', params: { id: e.id } }] }),
+    }
+    days.set(day, [...(days.get(day) ?? []), row])
+  }
+  if (!days.size) return [{ id: 'empty', rows: [{ id: 'empty', text: '這兩週沒有排事情', muted: true }] }]
+  return [...days].sort((a, b) => a[0] - b[0]).map(([day, rows]) => ({ id: `day${day}`, title: dayTitle(ctx, day), rows }))
+}
+
+/** 兩小時內開始、不是例行的 */
+function entryNotices(ctx: ModuleContext): Notice[] {
+  const now = ctx.state.time
+  return entriesOf(ctx)
+    .filter((e) => !e.routine && e.start > now && e.start - now <= NOTICE_MINUTES)
+    .map((e) => ({
+      id: `cal:${e.id}:${e.start}`,
+      app: 'calendar.list',
+      title: e.title,
+      text: `${clock(e.start)}${e.location ? `・${placeName(ctx, e.location)}` : ''}`,
+      at: e.start - NOTICE_MINUTES,
+    }))
+}
+
 export const calendarModule: GameModule<CalendarState> = {
   id: CALENDAR_ID,
   name: '行事曆',
@@ -286,6 +340,8 @@ export const calendarModule: GameModule<CalendarState> = {
     {
       type: 'cancel_calendar_entry',
       tier: 2,
+      // ui：行事曆面板的「取消」（M9-phone）
+      sources: ['ui', 'intent', 'extraction', 'system', 'director'],
       label: '取消行程',
       description: '約定取消時，從行事曆移除（改期：取消後再加一筆）',
       params: { id: '行程的 id（見「日期與行程」）', title: '或寫行程的名稱' },
@@ -386,6 +442,7 @@ export const calendarModule: GameModule<CalendarState> = {
       title: '行事曆',
       icon: 'calendar',
       order: 150,
+      panel: 'calendar.list',
       render(ctx) {
         const cal = ctx.world.calendar
         const now = ctx.state.time
@@ -418,6 +475,10 @@ export const calendarModule: GameModule<CalendarState> = {
       },
     },
   ],
+  panels: [{ id: 'calendar.list', title: '行事曆', icon: 'calendar', order: 150, render: (ctx) => agendaSections(ctx) }],
+  contributes: {
+    notices: (ctx) => entryNotices(ctx),
+  },
   queries: {
     /** 某個時間（預設現在）的日期與星期 */
     date: (ctx, t) => calendarDate(ctx.world.calendar, typeof t === 'number' ? t : ctx.state.time),

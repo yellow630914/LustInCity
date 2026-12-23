@@ -1,5 +1,5 @@
 // M8 的介面：開局的勾選項目、主角的部位、療程卡、課程與選修清單（劇本模式）。
-import { test, expect, startGame, sendTurn, useScript, scriptCalls, statusPanel, statusTab, actionButton, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, scriptCalls, openApp, devicePage, openPanel, hasPanel, closePanel, showSection, actionButton, shot } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
@@ -25,30 +25,8 @@ async function begin(page: Page) {
   await expect(page.locator('footer.inputbar textarea')).toBeVisible()
 }
 
-/** 狀態欄裡逐頁找這個面板的按鈕並打開（手機版側欄收著：用程式點） */
-async function openPanel(page: Page, id: string) {
-  const tabs = statusPanel(page).getByTestId('status-tabs-tab')
-  const entry = statusPanel(page).locator(`[data-testid="status-panel-open"][data-id="${id}"]`)
-  for (let i = 0; i < (await tabs.count()); i++) {
-    await tabs.nth(i).evaluate((el) => (el as HTMLElement).click())
-    if (await entry.count()) break
-  }
-  await entry.evaluate((el) => (el as HTMLElement).click())
-  await expect(dlg(page)).toBeVisible()
-}
-const hasPanel = async (page: Page, id: string) => {
-  const tabs = statusPanel(page).getByTestId('status-tabs-tab')
-  for (let i = 0; i < (await tabs.count()); i++) {
-    await tabs.nth(i).evaluate((el) => (el as HTMLElement).click())
-    if (await statusPanel(page).locator(`[data-testid="status-panel-open"][data-id="${id}"]`).count()) return true
-  }
-  return false
-}
-async function closeDlg(page: Page) {
-  await dlg(page).getByRole('button', { name: '關閉', exact: true }).click()
-  await expect(dlg(page)).toHaveCount(0)
-}
-const row = (page: Page, id: string) => dlg(page).locator(`[data-testid="panel-row"][data-id="${id}"]`)
+const box = (page: Page) => page.locator('dialog, [data-testid="device-page"]')
+const row = (page: Page, id: string) => box(page).locator(`[data-testid="panel-row"][data-id="${id}"]`)
 
 test('開局勾選：前提、背景與地點跟著換，改過的不動', async ({ page }) => {
   const proj = test.info().project.name
@@ -114,7 +92,7 @@ test('主角的部位：開局填、私密收起、直接改；第一輪分欄',
   await expect(form.getByTestId('pc-error')).toHaveCount(0)
   await dlg(page).getByTestId('edit-toggle').first().click()
   await expect(dlg(page).getByTestId('pc-body')).toContainText('黑色齊耳短髮')
-  await closeDlg(page)
+  await closePanel(page)
 
   await page.getByRole('button', { name: '重生成' }).click()
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
@@ -146,7 +124,7 @@ test('療程：打聽 → 卡片 → 同意；改一欄後重生成還在；不�
   await expect(card.getByRole('button', { name: '改' })).toHaveCount(0)
   await shot(page, `m8-treatment-proposed-${proj}`)
   await card.getByRole('button', { name: '同意' }).click()
-  await closeDlg(page)
+  await closePanel(page)
   await page.getByRole('button', { name: '送出' }).click()
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
 
@@ -159,7 +137,7 @@ test('療程：打聽 → 卡片 → 同意；改一欄後重生成還在；不�
   await dlg(page).getByTestId('panel-ask').getByRole('button', { name: '確定' }).click()
   await expect(row(page, 'effect')).toContainText('鼻頭小一圈')
   await shot(page, `m8-treatment-edit-${proj}`)
-  await closeDlg(page)
+  await closePanel(page)
 
   await page.getByRole('button', { name: '重生成' }).click()
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
@@ -173,7 +151,7 @@ test('療程：不做', async ({ page }) => {
   await sendTurn(page, '打聽一下')
   await openPanel(page, 'treatment.cards')
   await dlg(page).getByRole('button', { name: '不做' }).click()
-  await closeDlg(page)
+  await closePanel(page)
   await page.getByRole('button', { name: '送出' }).click()
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
   if (await hasPanel(page, 'treatment.cards')) {
@@ -197,19 +175,19 @@ test('課程：學生開局、到學校上課、到課 1', async ({ page }) => {
   await begin(page)
 
   await openPanel(page, 'courses.cards')
-  await expect(dlg(page)).toContainText('廣告系大三')
-  await expect(dlg(page)).toContainText('攝影史')
-  await expect(dlg(page)).toContainText('品牌企劃實務')
-  await closeDlg(page)
+  await expect(box(page)).toContainText('廣告系大三')
+  await expect(box(page)).toContainText('攝影史')
+  await expect(box(page)).toContainText('品牌企劃實務')
+  await closePanel(page)
   await actionButton(page, '上課').click()
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
   await openPanel(page, 'courses.cards')
-  await expect(dlg(page)).toContainText('到課 1／1')
+  await expect(box(page)).toContainText('到課 1／1')
   await shot(page, `m8-courses-${proj}`)
-  await closeDlg(page)
+  await closePanel(page)
   // 時間走過之後，這一週接下來的課排進行事曆
-  await statusTab(page, '其他')
-  await expect(statusPanel(page)).toContainText('攝影史')
+  await openApp(page, 'tab:calendar')
+  await expect(devicePage(page)).toContainText('攝影史')
 })
 
 test('課程：選修清單上選一門；不勾學生沒有課程面板', async ({ page }) => {
@@ -226,16 +204,17 @@ test('課程：選修清單上選一門；不勾學生沒有課程面板', async
   await begin(page)
 
   await openPanel(page, 'courses.cards')
-  const offerBox = dlg(page).locator('[data-testid="panel-section"][data-id="offer"]')
+  await showSection(page, 'offer')
+  const offerBox = box(page).locator('[data-testid="panel-section"][data-id="offer"]')
   if ((await offerBox.evaluate((e) => e.tagName)) === 'DETAILS') await offerBox.locator('summary').click()
   await expect(offerBox).toContainText('消費心理學')
   await shot(page, `m8-offer-${proj}`)
   await offerBox.locator('[data-testid="panel-row"][data-id="el_consumer"]').getByRole('button', { name: '選' }).click()
-  await closeDlg(page)
+  await closePanel(page)
   await page.getByRole('button', { name: '送出' }).click()
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
   await openPanel(page, 'courses.cards')
-  await expect(dlg(page).locator('[data-testid="panel-section"]', { hasText: '消費心理學' }).first()).toContainText('到課 0／0')
+  await expect(box(page).locator('[data-testid="panel-section"]', { hasText: '消費心理學' }).first()).toContainText('到課 0／0')
 })
 
 /** 遊戲中再開一局 */

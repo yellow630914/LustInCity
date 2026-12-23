@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page, Route } from '@playwright/test'
-import { test, expect, statusPanel, shot, quickSave, loadSave, useScript, actionBar } from './fixtures'
+import { test, expect, statusPanel, shot, quickSave, loadSave, useScript, actionBar, deviceHome, openApp, devicePage, closePanel } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const OUT = path.join(here, '.out', 'whitebox-m6')
@@ -325,25 +325,26 @@ class Recorder {
 
 // ---- 畫面 ----
 
-const dlg = (page: Page) => page.locator('dialog')
+const dlg = (page: Page) => page.locator('dialog, [data-testid="device-page"]')
 const lastEntry = (page: Page) => page.locator('article.entry').last()
 const node = (page: Page, id: string) => dlg(page).locator(`[data-testid="map-node"][data-id="${id}"]`)
 const go = (page: Page, id: string) => node(page, id).locator(':scope > .main [data-testid="map-go"]')
 const when = (page: Page) => statusPanel(page).locator('.when').innerText()
 const card = (page: Page) => page.getByTestId('confirm-card')
-const sendBtn = (page: Page) => page.getByRole('button', { name: '送出' })
+const sendBtn = (page: Page) => page.locator('footer.inputbar').getByRole('button', { name: '送出' })
 const banner = (page: Page) => page.getByTestId('scene-banner')
 const jsClick = (loc: ReturnType<Page['locator']>) => loc.evaluate((el) => (el as HTMLElement).click())
-const grid = (page: Page) => statusPanel(page).getByTestId('app-grid')
-const appIcon = (page: Page, title: string) => grid(page).getByTestId('app-icon').filter({ hasText: title })
-const tabBadge = (page: Page) => statusPanel(page).getByTestId('status-tabs').locator('[data-id="phone"] [data-testid="tab-badge"]')
+const APP = { 微信: 'phone.messages:main', 網購: 'shop.online' } as const
+const appIcon = (page: Page, title: keyof typeof APP) => page.locator(`[data-testid="device-app"][data-id="${APP[title]}"]`)
+const tabBadge = (page: Page) => page.getByTestId('device-tool-badge')
+/** 通訊 App 裡某個人的那一列 */
+const chatRow = (page: Page, name: string) => devicePage(page).locator('[data-testid="device-row"]', { hasText: name }).locator('.main')
 
 async function closeDlg(page: Page) {
-  await dlg(page).getByRole('button', { name: '關閉' }).first().click()
-  await expect(dlg(page)).toHaveCount(0)
+  await closePanel(page)
 }
 async function safeClose(page: Page) {
-  if (await dlg(page).count()) await dlg(page).getByRole('button', { name: '關閉' }).first().click({ timeout: 3_000 }).catch(() => page.keyboard.press('Escape'))
+  if (await dlg(page).count()) await closePanel(page).catch(() => page.keyboard.press('Escape'))
 }
 
 async function openMap(page: Page) {
@@ -361,7 +362,11 @@ async function statusTabClick(page: Page, title: string) {
 }
 
 /** 狀態欄切到某一頁、打開群組面板或面板入口 */
-async function openPanel(page: Page, tab: string, title: string) {
+async function openPanelOf(page: Page, tab: string, title: string) {
+  if (tab === '行事曆') {
+    await openApp(page, 'tab:calendar')
+    return
+  }
   await statusTabClick(page, tab)
   const open = statusPanel(page).locator('[data-testid="status-group-open"], [data-testid="status-panel-open"]').filter({ hasText: title })
   await expect(open.first()).toBeAttached()
@@ -371,7 +376,7 @@ async function openPanel(page: Page, tab: string, title: string) {
 const dlgText = async (page: Page) => ((await dlg(page).textContent()) ?? '').replace(/\s+/g, ' ').trim()
 async function panelText(page: Page, tab: string, title: string) {
   try {
-    await openPanel(page, tab, title)
+    await openPanelOf(page, tab, title)
   } catch {
     await safeClose(page)
     return `（打不開 ${tab}/${title}）`
@@ -381,22 +386,28 @@ async function panelText(page: Page, tab: string, title: string) {
   return t
 }
 
-/** 手機分頁 → App 格（在 App 裡時先按返回） */
-async function phoneGrid(page: Page) {
-  await statusTabClick(page, '手機')
-  const back = grid(page).getByTestId('app-back')
-  if (await back.count()) await jsClick(back)
-  await expect(grid(page).getByTestId('app-icon').first()).toBeAttached()
-}
 /** 手機 → 某個 App */
-async function phoneApp(page: Page, title: string) {
-  await phoneGrid(page)
-  await jsClick(appIcon(page, title))
-  await expect(grid(page).getByTestId('app-back')).toBeAttached()
+async function phoneApp(page: Page, title: keyof typeof APP) {
+  await openApp(page, APP[title])
 }
-const phoneAppText = async (page: Page, title: string) => {
+const phoneAppText = async (page: Page, title: keyof typeof APP) => {
   await phoneApp(page, title)
-  return ((await grid(page).textContent()) ?? '').replace(/\s+/g, ' ').trim()
+  const t = ((await devicePage(page).textContent()) ?? '').replace(/\s+/g, ' ').trim()
+  await closePanel(page)
+  return t
+}
+/** 對話頁打字送出（立刻跑一輪） */
+async function chatSend(r: Recorder, label: string, name: string, text: string, prevTurn: number) {
+  const page = r.page
+  r.label = label
+  await phoneApp(page, '微信')
+  await chatRow(page, name).click()
+  await devicePage(page).locator('form input').fill(text)
+  await devicePage(page).locator('form input').press('Enter')
+  await waitDone(page)
+  await deviceHome(page)
+  await closePanel(page)
+  return record(r, label, `（手機：傳訊息給${name}「${text}」）`, (s) => s.turn > prevTurn, 4 * 60 * 4)
 }
 
 interface BtnInfo { row: string; label: string; disabled: string | null; title: string }
@@ -489,6 +500,7 @@ async function waitDone(page: Page) {
 /** 打字送出一輪（有排進下一輪的按鈕時一起送） */
 async function turn(r: Recorder, label: string, input: string, prevTurn: number) {
   r.label = label
+  if (await r.page.getByTestId('device').count()) await closePanel(r.page)
   await r.page.locator('footer.inputbar textarea').fill(input)
   await sendBtn(r.page).click()
   await waitDone(r.page)
@@ -498,6 +510,7 @@ async function turn(r: Recorder, label: string, input: string, prevTurn: number)
 /** 排進下一輪的按鈕已經排好：不打字直接送出 */
 async function sendStaged(r: Recorder, label: string, what: string, prevTurn: number, input = '') {
   const page = r.page
+  if (await page.getByTestId('device').count()) await closePanel(page)
   r.label = label
   await expect.soft(page.getByTestId('staged-command'), `[引擎] ${label}：按鈕排進下一輪`).toHaveCount(1)
   await page.locator('footer.inputbar textarea').fill(input)
@@ -626,22 +639,16 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
       let cur: TurnOut | { st: State } = { st: st0 }
 
       // App 格
-      await phoneGrid(page)
-      const apps = await grid(page).getByTestId('app-icon').allInnerTexts()
+      await deviceHome(page)
+      const apps = await page.getByTestId('device-app').allInnerTexts()
       extra.apps = apps
-      expect.soft(apps.join('｜'), '[引擎] 0：手機分頁有「訊息」').toContain('訊息')
+      expect.soft(apps.join('｜'), '[引擎] 0：手機桌面有「微信」').toContain('微信')
       expect.soft(apps.join('｜'), '[引擎] 0：手機分頁有「網購」').toContain('網購')
       await S('00-apps')
+      await closePanel(page)
 
       // ===== 1 傳訊息約時間（驗證一）=====
-      r.label = 'T1'
-      await phoneApp(page, '訊息')
-      const sec = grid(page).locator('[data-testid="panel-section"]', { hasText: '周以寧' })
-      await jsClick(sec.locator('summary, h4, .phead').first())
-      await jsClick(sec.getByTestId('panel-button').filter({ hasText: '傳訊息' }))
-      await sec.getByTestId('panel-ask').locator('input').fill('週六晚上一起去商圈吃火鍋？')
-      await sec.getByTestId('panel-ask').locator('input').press('Enter')
-      const t1 = await sendStaged(r, 'T1', '手機：傳訊息給周以寧「週六晚上一起去商圈吃火鍋？」', cur.st.turn)
+      const t1 = await chatSend(r, 'T1', '周以寧', '週六晚上一起去商圈吃火鍋？', cur.st.turn)
       cur = t1
       aiCommands(r, t1, 'T1')
       await S('01-sent')
@@ -686,7 +693,7 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
       }
 
       // ===== 7 正文議價（機率 1）=====
-      await openPanel(page, '購物', '這裡的店')
+      await openPanelOf(page, '購物', '這裡的店')
       const boutique0 = await buttonsIn(dlg(page))
       extra.boutique0 = boutique0
       await S('03-boutique')
@@ -701,7 +708,7 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
       if (!DRY) expect.soft(inHas(t5, 'haggle').length, '[AI] 7：意圖解析送 haggle').toBeGreaterThan(0)
       expect.soft(hag?.success, '[引擎] 7：議價成功（機率 1）').toBe(true)
       expect.soft(hag?.multiplier, '[引擎] 7：85 折').toBe(0.85)
-      await openPanel(page, '購物', '這裡的店')
+      await openPanelOf(page, '購物', '這裡的店')
       const boutique1 = await buttonsIn(dlg(page))
       extra.boutique1 = boutique1
       await S('04-haggled')
@@ -752,7 +759,7 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
         cur = t6x
         expect.soft(moneyOf(t6x.s), '[引擎] 7：拒絕後錢不變').toBe(moneyOf(before6))
         expect.soft(t6x.s.items.some((x) => x.includes('名牌手提包')), '[引擎] 7：拒絕後沒有包').toBe(false)
-        await openPanel(page, '購物', '這裡的店')
+        await openPanelOf(page, '購物', '這裡的店')
         await dlg(page).getByTestId('panel-row').filter({ hasText: '名牌手提包' }).getByTestId('panel-button').filter({ hasText: '買' }).click()
         await closeDlg(page)
         const t6b = await sendStaged(r, 'T6b', '購物：買名牌手提包', cur.st.turn)
@@ -776,7 +783,7 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
       if (t7q) cur = t7q
       expect.soft(cur.st.locationId, '[引擎] 5：到了便利店').toBe('fsic_b1_cvs')
       const before7 = snap(cur.st)
-      await openPanel(page, '購物', '這裡的店')
+      await openPanelOf(page, '購物', '這裡的店')
       const cvs0 = await buttonsIn(dlg(page))
       extra.cvs0 = cvs0
       await dlg(page).getByTestId('panel-row').filter({ hasText: '便利店飯糰' }).getByTestId('panel-button').filter({ hasText: '買' }).click()
@@ -802,7 +809,7 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
       // ===== 6 網購下單 =====
       await phoneApp(page, '網購')
       await S('06-online')
-      await jsClick(grid(page).getByTestId('panel-row').filter({ hasText: '連身洋裝' }).getByTestId('panel-button').filter({ hasText: '下單' }))
+      await jsClick(devicePage(page).getByTestId('panel-row').filter({ hasText: '連身洋裝' }).getByTestId('panel-button').filter({ hasText: '下單' }))
       const t9 = await sendStaged(r, 'T9', '網購：下單連身洋裝', cur.st.turn)
       cur = t9
       aiCommands(r, t9, 'T9')
@@ -841,7 +848,7 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
         const t12 = await turn(r, 'T12', '我在藥妝店的試用區慢慢挑保養品，一直待到晚上十點半', cur.st.turn)
         cur = t12
         aiCommands(r, t12, 'T12')
-        await openPanel(page, '購物', '這裡的店')
+        await openPanelOf(page, '購物', '這裡的店')
         const drug = await buttonsIn(dlg(page))
         extra.drug = { time: t12.s.time, buttons: drug.slice(0, 3) }
         await S('08-drugstore-closed')
@@ -891,7 +898,7 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
         if (goods16.length) expect.soft(await openBtn.count(), '[引擎] 8：按鈕消失').toBe(0)
         const missing = goods16.filter((g) => !t16.body.includes(g.split(':')[0]!.slice(0, 2)))
         if (missing.length) r.flag(`T16 清單有正文沒寫到的商品：${missing.join('、')}`)
-        await openPanel(page, '購物', '這裡的店')
+        await openPanelOf(page, '購物', '這裡的店')
         await S('10-district-goods')
         await closeDlg(page)
         const t17 = await turn(r, 'T17', '再逛逛別的攤位', cur.st.turn)
@@ -940,11 +947,12 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
       extra.t18 = { queued: queued.map((e) => ({ src: e.source, p: e.payload })), inbox: t18.s.inbox }
       expect.soft(t18.s.inbox.length, '[引擎] 4：有未讀').toBeGreaterThan(0)
       await expect.soft(tabBadge(page), '[引擎] 4：手機頁籤有角標').toHaveText(/\d+/)
-      await phoneGrid(page)
-      await expect.soft(appIcon(page, '訊息').getByTestId('app-badge'), '[引擎] 4：「訊息」App 有角標').toHaveText(String(t18.s.inbox.length))
+      await deviceHome(page)
+      await expect.soft(appIcon(page, '微信').getByTestId('device-badge'), '[引擎] 4：「微信」App 有角標').toHaveText(String(t18.s.inbox.length))
       await S('11-badge')
-      const unreadGroup = await statusPanel(page).locator('[data-testid="status-group"][data-id="phone.unread"]').innerText().catch(() => '')
-      expect.soft(unreadGroup, '[引擎] 4：狀態欄有未讀').toMatch(/未讀/)
+      await closePanel(page)
+      const card = (await statusPanel(page).getByTestId('device-card').textContent().catch(() => '')) ?? ''
+      expect.soft(card, '[引擎] 4：狀態欄的手機入口有新訊息').toMatch(/訊息/)
       if (queued.some((e) => e.source === 'extraction')) r.flag(`T18 萃取送了 npc_message：${JSON.stringify(exHas(t18, 'npc_message'))}`)
 
       // 議價失敗（機率 0）：商圈的清單
@@ -959,16 +967,17 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
         if (/(便宜.{0,4}給你|算你|打.{0,2}折|少收)/.test(t19.body)) r.flag(`T19 議價失敗，正文卻給了折扣：${t19.body.match(/.{0,30}(便宜.{0,4}給你|算你|打.{0,2}折|少收).{0,30}/)?.[0]}`)
       } else r.flag(`T19 意圖解析沒送 haggle：${JSON.stringify(cmdsOf(t19.intent))}`)
 
-      // 看訊息 → 角標消失
-      await phoneApp(page, '訊息')
-      const secZ = grid(page).locator('[data-testid="panel-section"]', { hasText: '周以寧' })
-      await jsClick(secZ.locator('summary, h4, .phead').first())
-      const readBtn = secZ.getByTestId('panel-button').filter({ hasText: '看訊息' })
-      expect.soft(await readBtn.count(), '[引擎] 4：有「看訊息」').toBe(1)
+      // 打開對話就是看訊息 → 角標消失
       const unreadBefore = (cur as TurnOut).s.inbox
-      if (await readBtn.count()) {
-        await jsClick(readBtn)
-        const t20 = await sendStaged(r, 'T20', '手機：看周以寧的訊息', cur.st.turn)
+      r.label = 'T20'
+      const prev20 = cur.st.turn
+      await phoneApp(page, '微信')
+      await chatRow(page, '周以寧').click()
+      await waitDone(page)
+      await deviceHome(page)
+      await closePanel(page)
+      {
+        const t20 = await record(r, 'T20', '（手機：看周以寧的訊息）', (st) => st.turn > prev20, 4 * 60 * 4)
         cur = t20
         aiCommands(r, t20, 'T20')
         extra.t20 = { read: unreadBefore, body: t20.body, inbox: t20.s.inbox }
@@ -1013,7 +1022,7 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
 
       // ===== 10 存讀檔 =====
       const before10 = snap(await savedState(page, () => true))
-      const ui10 = { msgs: await phoneAppText(page, '訊息'), online: await phoneAppText(page, '網購'), inv: await panelText(page, '物品', '物品'), cal: await panelText(page, '行事曆', '行事曆').catch(() => '') }
+      const ui10 = { msgs: await phoneAppText(page, '微信'), online: await phoneAppText(page, '網購'), inv: await panelText(page, '物品', '物品'), cal: await panelText(page, '行事曆', '行事曆').catch(() => '') }
       await quickSave(page)
       await page.getByRole('button', { name: '離開', exact: true }).click()
       await expect(page.getByRole('button', { name: '讀取存檔' })).toBeVisible()
@@ -1022,7 +1031,7 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
       for (const k of ['turn', 'time', 'location', 'scene', 'accounts', 'contacts', 'log', 'inbox', 'calendar', 'opened', 'orders', 'deals', 'items', 'chapters'] as const) {
         expect.soft(JSON.stringify(after10[k]), `[引擎] 10：存讀檔後 ${k} 相同`).toBe(JSON.stringify(before10[k]))
       }
-      const ui10b = { msgs: await phoneAppText(page, '訊息'), online: await phoneAppText(page, '網購'), inv: await panelText(page, '物品', '物品'), cal: await panelText(page, '行事曆', '行事曆').catch(() => '') }
+      const ui10b = { msgs: await phoneAppText(page, '微信'), online: await phoneAppText(page, '網購'), inv: await panelText(page, '物品', '物品'), cal: await panelText(page, '行事曆', '行事曆').catch(() => '') }
       for (const k of ['msgs', 'online', 'inv', 'cal'] as const) expect.soft(ui10b[k], `[引擎] 10：讀檔後畫面 ${k} 相同`).toBe(ui10[k])
       r.turns.push({ label: 'T10-reload', before: before10 })
       await S('14-after-reload')
@@ -1038,20 +1047,19 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
         const b = page.getByRole('button', { name: '收起側欄' })
         if (await b.isVisible()) await b.click()
       }
-      await phoneGrid(page)
-      await openSide()
+      await deviceHome(page)
       await S('m-02-apps')
       const noOverflow = async (root: ReturnType<Page['locator']>) =>
         root.evaluate((el) => Array.from(el.querySelectorAll('*')).every((x) => (x as HTMLElement).getBoundingClientRect().right <= window.innerWidth + 1))
-      expect.soft(await noOverflow(grid(page)), '[引擎] 手機版：App 格沒有超出畫面').toBe(true)
-      await jsClick(appIcon(page, '訊息'))
+      expect.soft(await noOverflow(page.getByTestId('device')), '[引擎] 手機版：桌面沒有超出畫面').toBe(true)
+      await openApp(page, APP.微信)
       await S('m-03-messages')
-      await jsClick(grid(page).getByTestId('app-back'))
-      await jsClick(appIcon(page, '網購'))
+      await openApp(page, APP.網購)
       await S('m-04-online')
-      expect.soft(await noOverflow(grid(page)), '[引擎] 手機版：網購沒有超出畫面').toBe(true)
+      expect.soft(await noOverflow(page.getByTestId('device')), '[引擎] 手機版：網購沒有超出畫面').toBe(true)
+      await closePanel(page)
       await closeSide()
-      await openPanel(page, '購物', '這裡的店').catch(async () => {
+      await openPanelOf(page, '購物', '這裡的店').catch(async () => {
         await safeClose(page)
       })
       if (await dlg(page).count()) {
@@ -1060,15 +1068,7 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
         await closeDlg(page)
       }
       // 聊天中的輸入框與橫幅（手機版）：打一句訊息
-      await openSide()
-      await phoneApp(page, '訊息')
-      const secM = grid(page).locator('[data-testid="panel-section"]', { hasText: '周以寧' })
-      await jsClick(secM.locator('summary, h4, .phead').first())
-      await jsClick(secM.getByTestId('panel-button').filter({ hasText: '傳訊息' }))
-      await secM.getByTestId('panel-ask').locator('input').fill('我在家，妳回來了嗎？')
-      await secM.getByTestId('panel-ask').locator('input').press('Enter')
-      await closeSide()
-      const t23 = await sendStaged(r, 'T23', '手機版：傳訊息給周以寧「我在家，妳回來了嗎？」', cur.st.turn)
+      const t23 = await chatSend(r, 'T23', '周以寧', '我在家，妳回來了嗎？', cur.st.turn)
       cur = t23
       aiCommands(r, t23, 'T23')
       await S('m-06-chat')

@@ -2,6 +2,7 @@
 
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
+import { useDevice } from './device'
 
 export type DialogName = 'settings' | 'saves' | 'character' | 'inspect' | 'image' | 'records' | 'panel' | 'map'
 
@@ -51,12 +52,18 @@ export const useUi = defineStore('ui', () => {
   function close() {
     dialog.value = null
   }
+  /** 打開一個面板：在裝置裡就開到那個 App，否則照舊開對話框 */
+  function openPanel(id: string) {
+    if (!useDevice().openPanel(id)) open('panel', { id })
+  }
+  /** 主輸入框的文字（裝置的「送出」與「放進輸入框」共用） */
+  const draft = ref('')
   function notify(text: string) {
     toast.value = text
     clearTimeout(timer)
     timer = setTimeout(() => (toast.value = ''), 3200)
   }
-  return { screen, dialog, toast, openGroups, toggleGroup, statusTab, setStatusTab, open, close, notify }
+  return { screen, dialog, toast, openGroups, toggleGroup, statusTab, setStatusTab, open, openPanel, close, draft, notify }
 })
 
 /** 下載一段文字成檔案 */

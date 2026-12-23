@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { test, expect, statusPanel, statusTab, actionButton, shot, saveAndReload } from './fixtures'
+import { test, expect, statusPanel, actionButton, shot, saveAndReload, openApp, openPanel, hasPanel, closePanel, showSection } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const DRY = !!process.env.LIC_M8WB_DRY
@@ -220,29 +220,20 @@ class Run {
 
 // ---- 畫面 ----
 
-const dlg = (page: Page) => page.locator('dialog')
+const dlg = (page: Page) => page.locator('dialog, [data-testid="device-page"]')
 const lastEntry = (page: Page) => page.locator('article.entry').last()
 const changesUi = async (page: Page) => (await lastEntry(page).getByTestId('change-line').allInnerTexts()).map((x) => x.replace(/\s+/g, ' ').trim())
 const confirmCard = (page: Page) => page.getByTestId('confirm-card')
 async function closeDlg(page: Page) {
-  await dlg(page).getByRole('button', { name: '關閉', exact: true }).click()
-  await expect(dlg(page)).toHaveCount(0)
+  await closePanel(page)
 }
-async function openPanel(page: Page, id: string): Promise<boolean> {
-  const tabs = statusPanel(page).getByTestId('status-tabs-tab')
-  const entry = statusPanel(page).locator(`[data-testid="status-panel-open"][data-id="${id}"]`)
-  for (let i = 0; i < (await tabs.count()); i++) {
-    await tabs.nth(i).evaluate((el) => (el as HTMLElement).click())
-    if (await entry.count()) {
-      await entry.evaluate((el) => (el as HTMLElement).click())
-      await expect(dlg(page)).toBeVisible()
-      return true
-    }
-  }
-  return false
+async function tryOpenPanel(page: Page, id: string): Promise<boolean> {
+  if (!(await hasPanel(page, id))) return false
+  await openPanel(page, id)
+  return true
 }
 async function panelShot(run: Run, id: string, name: string) {
-  if (!(await openPanel(run.page, id))) return ''
+  if (!(await tryOpenPanel(run.page, id))) return ''
   await shot(run.page, `${SHOT}-${run.id}-${name}`)
   const text = await dlg(run.page).innerText()
   await closeDlg(run.page)
@@ -587,8 +578,9 @@ test.describe('M8 白箱', () => {
     expect(entries(s0).some((e) => /攝影史/.test(e.title)), '[引擎] 開局就有這週的課').toBe(true)
     if (!DRY) expect.soft(s0.narrative.at(-1)!.body, '[AI] 開局寫的是宿舍').toMatch(/宿舍|寢室|室友|小棠|知夏/)
     await panelShot(run, 'courses.cards', 'S0-courses')
-    await statusTab(page, '其他')
+    await openApp(page, 'tab:calendar')
     await shot(page, `${SHOT}-S-calendar`)
+    await closePanel(page)
 
     // 2：按「上課」
     await travel(run, 'university')
@@ -641,7 +633,8 @@ test.describe('M8 白箱', () => {
     const slot = (d: Rec) => String(d.time ?? '')
     const dayOf = (d: Rec) => /[一二三四五六日]/.exec(slot(d))?.[0]
     const clash = list.slice(1).find((d) => dayOf(d) === dayOf(list[0]!)) ?? list[1]!
-    await openPanel(page, 'courses.cards')
+    await tryOpenPanel(page, 'courses.cards')
+    await showSection(page, 'offer')
     const offer = dlg(page).locator('[data-testid="panel-section"][data-id="offer"]')
     if ((await offer.evaluate((e) => e.tagName)) === 'DETAILS' && !(await offer.evaluate((e) => (e as HTMLDetailsElement).open))) await offer.locator('summary').click()
     for (const d of [list[0]!, clash]) await offer.locator(`[data-testid="panel-row"][data-id="${d.id}"]`).getByRole('button', { name: '選' }).click()
@@ -652,7 +645,9 @@ test.describe('M8 白箱', () => {
     for (const d of [list[0]!, clash]) expect(courses(s8).find((c) => c.name === d.name)?.status, `[引擎] 選了 ${d.name}`).toBe('taking')
 
     // 5：直接改一門課的時段
-    await openPanel(page, 'courses.cards')
+    await tryOpenPanel(page, 'courses.cards')
+    const folded = page.getByTestId('device-section').filter({ hasText: list[0]!.name })
+    if (await folded.count()) await folded.first().evaluate((e) => (e as HTMLElement).click())
     if (await dlg(page).getByTestId('edit-toggle').count()) await dlg(page).getByTestId('edit-toggle').first().click()
     const card = section(page, list[0]!.name).first()
     await card.locator('[data-testid="panel-row"][data-id="time"]').getByRole('button', { name: '改' }).click()

@@ -1,6 +1,6 @@
 // M5-work-ui 的驗收：應徵 → 合約分頁的邀約 → 簽字（確認卡）→ 工作分頁 → 安靜的「上班」→ 設定「上班時寫正文」。
 // 劇本模式、真模組（fixtures: false）、魔都迷途的世界；文字照引擎給的比對。
-import { test, expect, startGame, sendTurn, useScript, statusPanel, shot, actionBar, scriptCalls } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, statusPanel, openPanel, showSection, closePanel, deviceHome, shot, actionBar, scriptCalls } from './fixtures'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,16 +20,7 @@ const done = async (page: Page) => {
   await expect(send(page)).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(/這一輪失敗|已停止，這一輪沒有寫入/)).toHaveCount(0)
 }
-/** 狀態欄切到某一頁、打開群組面板（手機版狀態欄收在側欄裡：用程式點） */
-async function openGroup(page: Page, tab: string, group: string) {
-  const t = statusPanel(page).getByTestId('status-tabs-tab').filter({ hasText: tab })
-  await t.evaluate((el) => (el as HTMLElement).click())
-  await expect(t).toHaveAttribute('aria-selected', 'true')
-  // 有狀態群組的點群組標題；只有面板入口的（工作）點入口按鈕
-  const open = statusPanel(page).locator(`[data-testid="status-group"][data-id="${group}"] [data-testid="status-group-open"], [data-testid="status-panel-open"][data-id="${group}"]`)
-  await open.first().evaluate((el) => (el as HTMLElement).click())
-  await expect(dlg(page).getByTestId('panel-section').first()).toBeVisible()
-}
+const box = (page: Page) => page.locator('dialog, [data-testid="device-page"]')
 const closeDlg = async (page: Page) => {
   await dlg(page).getByRole('button', { name: '關閉' }).click()
   await expect(dlg(page)).toHaveCount(0)
@@ -56,8 +47,8 @@ test('M5 工作：應徵、邀約、簽字、上班（安靜）、設定「上�
   await done(page)
 
   // 合約分頁：邀約的條文、細讀／簽字／拒絕；生效中的老小區租約
-  await openGroup(page, '合約', 'contract')
-  const d = dlg(page)
+  await openPanel(page, 'contract.list')
+  const d = box(page)
   await expect(d).toContainText('助理勞務協議')
   await expect(d).toContainText('第 1.1 條')
   // 助理約沒有隱藏條款：沒有摺疊的附件就沒有「細讀」（INV-63，M5 修正批）
@@ -70,7 +61,8 @@ test('M5 工作：應徵、邀約、簽字、上班（安靜）、設定「上�
 
   // 簽字：排進下一輪（小標籤），送出後出確認卡
   await d.getByRole('button', { name: '簽字' }).first().click()
-  await closeDlg(page)
+  await expect(page.getByTestId('device-staged')).toContainText('已排 1 件')
+  await closePanel(page)
   await expect(staged(page)).toHaveCount(1)
   await expect(staged(page).first()).toContainText('簽字')
   await page.locator('footer.inputbar textarea').fill('我簽')
@@ -80,15 +72,15 @@ test('M5 工作：應徵、邀約、簽字、上班（安靜）、設定「上�
   await expect(card(page)).toHaveCount(0)
   await expect(page.getByTestId('change-line').filter({ hasText: '簽下助理勞務協議' })).toHaveCount(1)
 
-  // 工作分頁：有助理
-  const tabs = (await statusPanel(page).getByTestId('status-tabs-tab').allInnerTexts()).map((n) => n.trim())
-  expect(tabs).toContain('工作')
-  await openGroup(page, '工作', 'organization.jobs')
-  await expect(dlg(page)).toContainText('星橋直播工作室')
-  await expect(dlg(page)).toContainText('助理')
+  // 手機桌面有「工作」
+  await deviceHome(page)
+  await expect(page.locator('[data-testid="device-app"][data-id="tab:work"]')).toContainText('工作')
+  await openPanel(page, 'organization.jobs')
+  await expect(box(page)).toContainText('星橋直播工作室')
+  await expect(box(page)).toContainText('助理')
   expect(await noOverflow(page)).toBe(true)
   await shot(page, `work-job-${proj}`)
-  await closeDlg(page)
+  await closePanel(page)
 
   // 按「上班」：安靜的一輪，沒有正文請求，故事區多一則系統紀錄
   const before = (await scriptCalls(page)).filter((t) => t === 'narration').length
@@ -155,9 +147,9 @@ test('M5 確認卡：猶豫時簽約出確認卡；拒絕、沒回答（下一�
   await expect(card(page)).toHaveCount(0)
 
   // 邀約還在、沒有簽成：工作分頁沒有星橋
-  await openGroup(page, '合約', 'contract')
-  await expect(dlg(page)).toContainText('助理勞務協議')
-  await expect(dlg(page).getByRole('button', { name: '簽字' }).first()).toBeVisible()
+  await openPanel(page, 'contract.list')
+  await expect(box(page)).toContainText('助理勞務協議')
+  await expect(box(page).getByRole('button', { name: '簽字' }).first()).toBeVisible()
 })
 
 /** 世界覆寫：組織事件只剩「頂班」機率 1（其他 0），不靠固定種子觸發 */
@@ -194,9 +186,9 @@ async function toSubstituteCard(page: Page) {
   await goStudio(page)
   await actionBar(page).getByRole('button', { name: '應徵', exact: true }).click()
   await done(page)
-  await openGroup(page, '合約', 'contract')
-  await dlg(page).getByRole('button', { name: '簽字' }).first().click()
-  await closeDlg(page)
+  await openPanel(page, 'contract.list')
+  await box(page).getByRole('button', { name: '簽字' }).first().click()
+  await closePanel(page)
   await sendTurn(page, '我簽')
   await expect(page.getByTestId('change-line').filter({ hasText: '簽下助理勞務協議' })).toHaveCount(1)
   await actionBar(page).getByRole('button', { name: '上班', exact: true }).click()
@@ -217,11 +209,11 @@ test('M5 組織的要求：上班時有人請假，頂班的確認卡按「拒�
   await done(page)
   await expect(card(page)).toHaveCount(0)
   // 拒絕沒有替玩家答應：沒有主播約的邀約，職位仍是助理
-  await openGroup(page, '工作', 'organization.jobs')
-  await expect(dlg(page)).toContainText('助理')
-  await closeDlg(page)
-  await openGroup(page, '合約', 'contract')
-  await expect(dlg(page)).not.toContainText('主播經紀合作協議')
+  await openPanel(page, 'organization.jobs')
+  await expect(box(page)).toContainText('助理')
+  await closePanel(page)
+  await openPanel(page, 'contract.list')
+  await expect(box(page)).not.toContainText('主播經紀合作協議')
 })
 
 test('M5 組織的要求：頂班的確認卡不回答（打字做別的事）：下一輪作廢、職位不變', async ({ page }) => {
@@ -229,9 +221,9 @@ test('M5 組織的要求：頂班的確認卡不回答（打字做別的事）�
   // 這一輪不回答：下一輪作廢，職位不變
   await sendTurn(page, '先不管這個')
   await expect(card(page)).toHaveCount(0)
-  await openGroup(page, '工作', 'organization.jobs')
-  await expect(dlg(page)).toContainText('助理')
-  await closeDlg(page)
-  await openGroup(page, '合約', 'contract')
-  await expect(dlg(page)).not.toContainText('主播經紀合作協議')
+  await openPanel(page, 'organization.jobs')
+  await expect(box(page)).toContainText('助理')
+  await closePanel(page)
+  await openPanel(page, 'contract.list')
+  await expect(box(page)).not.toContainText('主播經紀合作協議')
 })

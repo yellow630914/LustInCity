@@ -29,9 +29,17 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 
 - 設定 →「顯示」：「移動時寫抵達描寫」「上班、上課時寫正文」（皆預設關，存在本機設定）。地點動作按鈕若是安靜的（`ActionView.quiet`，如「上班」）且「上班、上課時寫正文」開著，才以 `describe: true` 呼叫 `runAction`；否則由引擎寫系統紀錄（被打斷、要回答時引擎自動改寫正文）。
 - 「工作」「合約」等分頁、面板與確認卡都是通用元件畫引擎給的資料（`Kernel.tabs`／`panels`、`state.pending`）；介面不為特定模組寫元件，條款可見與否、按鈕灰不灰都由引擎判斷。
-- App 格（`game/AppGrid.vue`）：`TabView.layout === 'apps'` 的分頁（例：手機）把遊戲面板畫成圖示格（`PanelView.icon`、`title`、`badge`），點一格看那個面板、上方「‹ 分頁名稱」回到格子；那個面板消失時回到格子。沒有 `layout` 的分頁照舊。
-- 角標：`TabBar` 的頁籤、面板入口、App 圖示只照引擎給的 `badge` 數字畫（99 以上寫「99+」）。
+- App 格（`game/AppGrid.vue`）：`TabView.layout === 'apps'` 的側欄分頁把面板畫成圖示格，點一格看那個面板、上方「‹ 分頁名稱」回到格子。手機改成裝置外殼後目前只有測試世界這類還用得到。
+- 角標：頁籤、面板入口、裝置與 App 圖示只照引擎給的 `badge` 數字畫（99 以上寫「99+」）。
 - 場景模式：`SceneView.input` 有值時輸入框提示寫成「〈input〉給〈參與者〉」；`SceneView.remote` 時橫幅不寫「和」；紀要有 `role: 'remote'` 的人物標籤時，正文下方的場景標籤寫「場景名稱・名字」。
+
+## 裝置（手機外殼）
+
+- 引擎給的裝置（`deviceViews`）不在側欄的分頁裡，而是工具列與側欄的一個入口；打開是 `device/DeviceShell`（桌機佔側欄那一欄，900px 以下蓋滿畫面）。介面不寫任何 App、分頁的名稱與 id，有什麼、叫什麼、角標多少都照引擎。
+- 畫面元件在 `components/device/`：桌面、`AppView`（`appView` 給的對話、列、文字、按鈕）、`AppTab`（整個分頁變成的 App，和側欄同樣的群組與面板）、聯絡人頁、通知（清單與橫幅；讀檔不跳橫幅）。面板超過三節時前兩節展開，其他點進去看。
+- 返回一次退一層（`stores/device.ts` 的 `back`）：彈出的東西 → 人物頁或點進去的節 → App 的上一層 → 桌面 → 收起。畫面上的兩個返回、Esc、瀏覽器返回都走同一個函式；返回不送指令，打到一半的字留著。裝置裡新加的彈出框用 `composables/usePopup` 登記。
+- 對話頁送出用 `game.runNow` 立刻跑一輪；其他按鈕照舊排進下一輪，底部顯示已排幾件。
+- e2e 找面板一律用 `tests/e2e/fixtures.ts` 的 `openPanel(page, 面板 id)`／`closePanel`，不管它在側欄、工具列還是裝置裡。
 
 ## 直接改資料（ADR 0046）
 

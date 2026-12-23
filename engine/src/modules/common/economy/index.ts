@@ -12,7 +12,7 @@
 // - 資料（貨幣、檔次、門檻、開局的錢）在世界包的 modules.economy 與 start.modules.economy（INV-45）。
 // - 對別的模組：有 relations 時查 relations.get；有 body 時逾期送 modify_stress；貢獻 leverage（欠這個人的錢）與 staminaRecovery（飲食檔次的倍率）。
 
-import type { GameEvent, GameModule, GameState, MemoryItem, ModuleContext, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
+import type { GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
 import { calendarDate, clipText, dayNumberOf, dayStart, echo, formatDay, isGameTime, MINUTES_PER_DAY, parseDayRef, periodIndex } from '../../../kernel'
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, planPay, stateOf, totalBalance, wealthLabel } from './rules'
@@ -533,6 +533,40 @@ function financeSections(ctx: ModuleContext): PanelSection[] {
       rows: [...st.reports].reverse().map((r): PanelRow => ({ id: r.id, label: r.label, text: `收入 ${m(sum(r.income))}；支出 ${m(sum(r.expense))}；結餘 ${m(r.net)}` })),
     })
   return sections
+}
+
+// ---- 通知（ADR 0052、工單 M9-phone §3） ----
+
+/** 固定支出幾天內要扣、餘額不夠時通知 */
+const DUE_NOTICE_DAYS = 3
+
+/**
+ * 逾期的帳單與快扣款又不夠錢的固定支出。快扣款的照每日結算的做法走一遍：同一帳戶照到期順序扣（同一天照清單順序），
+ * 輪到付不起的那一筆才通知。at 用逾期那天、扣款前幾天（不用現在的時間，不然每一輪都像新的）
+ */
+function moneyNotices(ctx: ModuleContext): Notice[] {
+  const st = stateOf(ctx)
+  const now = ctx.state.time
+  const note = { app: 'economy.finance' }
+  const out: Notice[] = st.bills.map((b) => ({ ...note, id: `bill:${b.id}`, title: b.name, text: `${money(ctx, b.amount)}，已逾期`, at: b.due }))
+  const left = new Map(st.accounts.map((a) => [a.id, a.balance]))
+  const seen = new Set<string>()
+  const first = Math.floor(now / MINUTES_PER_DAY) + 1
+  for (let k = first; k < first + DUE_NOTICE_DAYS; k++) {
+    const T = k * MINUTES_PER_DAY
+    for (const e of st.expenses) {
+      if (!isDue(ctx.world.calendar, e, T)) continue
+      const balance = left.get(e.account) ?? 0
+      if (balance >= e.amount) left.set(e.account, balance - e.amount)
+      else if (!seen.has(e.id)) {
+        seen.add(e.id)
+        const diff = dayNumberOf(T) - dayNumberOf(now)
+        const when = diff === 1 ? '明天' : diff === 2 ? '後天' : `${diff} 天後`
+        out.push({ ...note, id: `due:${e.id}:${T}`, title: e.name, text: `${money(ctx, e.amount)}，${when}扣，餘額不夠`, at: T - DUE_NOTICE_DAYS * MINUTES_PER_DAY })
+      }
+    }
+  }
+  return out
 }
 
 // ---- 模組 ----
@@ -1306,10 +1340,12 @@ export const economyModule: GameModule<EconomyState> = {
       order: 20,
       tab: 'money',
       render: (ctx) => financeSections(ctx),
+      badge: (ctx) => moneyNotices(ctx).length,
     },
   ],
 
   contributes: {
+    notices: (ctx) => moneyNotices(ctx),
     /** relations 收集：欠這個人的錢 → 一句把柄與人情 */
     leverage(ctx, npcId) {
       const owed = stateOf(ctx)

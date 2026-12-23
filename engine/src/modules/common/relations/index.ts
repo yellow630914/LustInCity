@@ -15,7 +15,7 @@
 // - 訂閱 `npc_removed`（撤銷新人物）：關係一起清掉。
 // - 查詢：get（單一人物）、leverage（籌碼的理由）、all（全部紀錄的複本）。economy 的借錢門檻等其他模組用它們，不直接 import。
 
-import type { GameEvent, GameModule, ModuleContext, PanelButtonDef, StatusItem } from '../../../kernel'
+import type { GameEvent, GameModule, ModuleContext, PanelButtonDef, PanelRow, StatusItem } from '../../../kernel'
 import { clipText } from '../../../kernel'
 import { ATTITUDE_MAX, RELATIONS_ID, attitudeOf, clampValue, numberOf, startProblems, startRelations, type Relation, type RelationsState } from './data'
 
@@ -26,6 +26,8 @@ export type { Relation, RelationsState }
 export const LEVERAGE_POINT = 'leverage'
 /** 變化原因的長度安全網（字） */
 const REASON_MAX = 100
+/** 通訊錄裡一行簡介的長度 */
+const BRIEF_MAX = 40
 
 const slice = (state: { modules: Record<string, unknown> }) => state.modules[RELATIONS_ID] as RelationsState
 const stateOf = (ctx: ModuleContext): RelationsState => ctx.slice<RelationsState>(RELATIONS_ID) ?? {}
@@ -102,6 +104,26 @@ function tidy(state: RelationsState, id: string) {
 }
 
 const sortKey = (ctx: ModuleContext, id: string, r: Relation) => ({ seen: ctx.state.npcs[id]?.lastSeenTurn ?? -1, weight: Math.abs(r.affinity) + Math.abs(r.trust) })
+
+type SortKey = ReturnType<typeof sortKey> & { id: string }
+/** 最近在場的在前（lastSeenTurn 大的在前，沒有的在後），再依 |好感|＋|信任| 大到小；最後依 id（確定的順序） */
+const byRecent = (a: SortKey, b: SortKey) => b.seen - a.seen || b.weight - a.weight || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+
+/** 描述的第一句 */
+const briefOf = (description: string) => clipText((description.split('\n').map((l) => l.trim()).find(Boolean) ?? '').split('。')[0]!, BRIEF_MAX)
+
+/** 通訊錄：認識而且還在的人（人物檔案與有關係資料的），沒有關係資料的也列 */
+function peopleRows(ctx: ModuleContext): PanelRow[] {
+  const all = stateOf(ctx)
+  const list = [...new Set([...Object.keys(ctx.state.npcs), ...Object.keys(all)])]
+    .filter((id) => id !== 'pc' && ctx.query<boolean>('core.people.active', id) !== false)
+    .map((id) => ({ id, r: all[id], ...sortKey(ctx, id, all[id] ?? { affinity: 0, trust: 0 }) }))
+  list.sort(byRecent)
+  return list.map(({ id, r }): PanelRow => {
+    const sub = r?.attitude ?? briefOf(ctx.state.npcs[id]?.description || ctx.world.characters[id]?.description || '')
+    return { id, label: nameOf(ctx, id), ...(r ? { text: `好感 ${r.affinity}｜信任 ${r.trust}` } : {}), ...(sub ? { sub } : {}), person: id }
+  })
+}
 
 export const relationsModule: GameModule<RelationsState> = {
   id: RELATIONS_ID,
@@ -302,18 +324,29 @@ export const relationsModule: GameModule<RelationsState> = {
       icon: 'users',
       order: 40,
       tab: 'social',
+      panel: 'relations.people',
       render(ctx) {
         const rows = Object.entries(stateOf(ctx))
           .filter(([id]) => ctx.query<boolean>('core.people.active', id) !== false)
           .map(([id, r]) => ({ id, r, ...sortKey(ctx, id, r) }))
         if (!rows.length) return null
-        // 最近在場的在前（lastSeenTurn 大的在前，沒有的在後），再依 |好感|＋|信任| 大到小；最後依 id（確定的順序）
-        rows.sort((a, b) => b.seen - a.seen || b.weight - a.weight || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        rows.sort(byRecent)
         return rows.map(({ id, r }): StatusItem => ({ label: nameOf(ctx, id), text: `好感 ${r.affinity}｜信任 ${r.trust}` }))
       },
     },
   ],
   panels: [
+    {
+      id: 'relations.people',
+      title: '通訊錄',
+      icon: 'users',
+      order: 40,
+      tab: 'social',
+      render(ctx) {
+        const rows = peopleRows(ctx)
+        return [{ id: 'people', rows: rows.length ? rows : [{ id: 'none', text: '還沒有認識的人', muted: true }] }]
+      },
+    },
     {
       id: 'relations.person',
       title: '關係',

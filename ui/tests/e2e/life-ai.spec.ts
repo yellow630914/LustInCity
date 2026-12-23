@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page, Route } from '@playwright/test'
-import { test, expect, startGame, sendTurn, statusPanel, shot, saveAndReload, inspectBrief, statusTab, useScript } from './fixtures'
+import { test, expect, startGame, sendTurn, statusPanel, shot, saveAndReload, inspectBrief, statusTab, useScript, openApp, devicePage, openPanel, closePanel, showSection } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const OUT = path.join(here, '.out', 'whitebox-m3')
@@ -274,30 +274,30 @@ class Recorder {
 
 // ---- 畫面 ----
 
-const dlg = (page: Page) => page.locator('dialog')
+const dlg = (page: Page) => page.locator('dialog, [data-testid="device-page"]')
 const lastEntry = (page: Page) => page.locator('article.entry').last()
 const group = (page: Page, id: string) => statusPanel(page).locator(`[data-testid="status-group"][data-id="${id}"]`)
 const section = (page: Page, id: string) => dlg(page).locator(`[data-testid="panel-section"][data-id="${id}"]`)
 const staged = (page: Page) => page.getByTestId('staged-command')
 
 async function closeDlg(page: Page) {
-  await dlg(page).getByRole('button', { name: '關閉' }).first().click()
-  await expect(dlg(page)).toHaveCount(0)
+  await closePanel(page)
 }
 async function safeClose(page: Page) {
-  if (await dlg(page).count()) await dlg(page).getByRole('button', { name: '關閉' }).first().click({ timeout: 3_000 }).catch(() => page.keyboard.press('Escape'))
+  if (await dlg(page).count()) await closePanel(page).catch(() => page.keyboard.press('Escape'))
 }
-async function openGroupPanel(page: Page, id: string, title: string) {
-  await group(page, id).getByTestId('status-group-open').evaluate((el) => (el as HTMLElement).click())
-  await expect(dlg(page).getByRole('heading', { name: title }).first()).toBeVisible()
-}
-async function panelText(page: Page, tabTitle: string, groupId: string, title: string) {
-  await statusTab(page, tabTitle)
-  await openGroupPanel(page, groupId, title)
-  // 收起的節（最近收支、不在身邊）也要讀到：textContent
-  const t = ((await dlg(page).textContent()) ?? '').replace(/\s+/g, ' ')
+async function panelText(page: Page, id: string) {
+  await openPanel(page, id)
+  // 收起的節（最近收支、不在身邊）也要讀到；裝置裡超過三節的要點進去
+  let t = (await dlg(page).textContent()) ?? ''
+  const rows = devicePage(page).getByTestId('device-section')
+  for (const sid of await rows.evaluateAll((els) => els.map((e) => e.getAttribute('data-id')!))) {
+    await showSection(page, sid)
+    t += (await dlg(page).textContent()) ?? ''
+    await page.getByTestId('device-back').click()
+  }
   await closeDlg(page)
-  return t
+  return t.replace(/\s+/g, ' ')
 }
 async function personText(page: Page, name: string) {
   await page.getByRole('button', { name: '人物', exact: true }).click()
@@ -353,7 +353,7 @@ async function record(r: Recorder, label: string, input: string, prevTurn: numbe
   expect.soft(s.stress, `[引擎] ${label}：壓力 0–100`).toBeGreaterThanOrEqual(0)
   expect.soft(s.stress, `[引擎] ${label}：壓力 0–100`).toBeLessThanOrEqual(100)
   // 狀態欄的錢＝存檔
-  await statusTab(page, '經濟')
+  await statusTab(page, '角色狀態')
   const ecoText = (await group(page, 'economy').innerText()).replace(/\s+/g, '')
   expect.soft(ecoText, `[引擎] ${label}：狀態欄的錢＝存檔`).toContain(`¥${s.money.toLocaleString('en-US')}`)
   await statusTab(page, '角色狀態')
@@ -384,6 +384,7 @@ async function record(r: Recorder, label: string, input: string, prevTurn: numbe
 
 async function turn(r: Recorder, label: string, input: string, prevTurn: number) {
   r.label = label
+  if (await r.page.getByTestId('device').count()) await closePanel(r.page)
   await sendTurn(r.page, input)
   return record(r, label, input, prevTurn)
 }
@@ -417,15 +418,16 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
     await startGame(page)
     const st0 = await savedState(page, (s) => s.turn >= 0).catch(async () => (await readSlot(page))!)
     const names = (await statusPanel(page).getByTestId('status-tabs-tab').allInnerTexts()).map((n) => n.trim())
-    expect.soft(names.slice(0, 6), '[引擎] 1：頁籤').toEqual(['角色狀態', '經濟', '衣著', '物品', '經歷', '人際'])
+    expect.soft(names.slice(0, 4), '[引擎] 1：頁籤').toEqual(['角色狀態', '衣著', '物品', '經歷'])
     await statusTab(page, '角色狀態')
     await expect.soft(group(page, 'body'), '[引擎] 1：身體群組').toContainText('75')
-    await statusTab(page, '經濟')
+    await statusTab(page, '角色狀態')
     await expect.soft(group(page, 'economy'), '[引擎] 1：開局的錢').toContainText('¥3,100')
     await statusTab(page, '衣著')
     await expect.soft(group(page, 'wardrobe'), '[引擎] 1：形象').toContainText('T 恤')
-    await statusTab(page, '人際')
-    await expect.soft(group(page, 'relations'), '[引擎] 1：人際').toContainText('周以寧')
+    await openApp(page, 'tab:social')
+    await expect.soft(devicePage(page), '[引擎] 1：通訊錄').toContainText('周以寧')
+    await closePanel(page)
     const s0 = st0 ? snap(st0) : undefined
     r.turns.push({ label: 'T0', snap: s0 })
     await S('01-start')
@@ -435,7 +437,7 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
 
     // ===== 2 換裝（附錄 C 驗證一）=====
     await statusTab(page, '衣著')
-    await openGroupPanel(page, 'wardrobe', '衣櫃')
+    await openPanel(page, 'wardrobe.closet')
     await section(page, 'presets').locator('[data-testid="panel-row"]', { hasText: '上班裝' }).getByRole('button', { name: '換上' }).evaluate((e) => (e as HTMLElement).click())
     await closeDlg(page)
     await expect.soft(staged(page), '[引擎] 2：換裝的小標籤').toHaveCount(1)
@@ -453,7 +455,7 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
     await statusTab(page, '衣著')
     await expect.soft(group(page, 'wardrobe'), '[引擎] 2：形象是上班裝').toContainText('襯衫')
     await expect.soft(group(page, 'wardrobe'), '[引擎] 2：形象沒有 T 恤').not.toContainText('T 恤')
-    await openGroupPanel(page, 'wardrobe', '衣櫃')
+    await openPanel(page, 'wardrobe.closet')
     // 「不在身邊」預設收起：讀 textContent
     const awayTxt = ((await section(page, 'away').textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ')
     const availTxt = ((await section(page, 'available').textContent().catch(() => '')) ?? '').replace(/\s+/g, ' ')
@@ -570,11 +572,10 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
       expect.soft(facts6 + (overdueTurn ? '逾期' : ''), '[引擎] 6：判定摘要有逾期').toContain('逾期')
       expect.soft(tLast.s.bills.join(','), '[引擎] 6：逾期帳單有房租').toContain('房租')
       expect.soft(tLast.s.stress, '[引擎] 6：壓力比開局高').toBeGreaterThan(stress0)
-      const fin = await panelText(page, '經濟', 'economy', '帳務').catch((e) => `讀不到：${e}`)
+      const fin = await panelText(page, 'economy.finance').catch((e) => `讀不到：${e}`)
       r.turns.push({ label: 'T6-finance', fin })
       expect.soft(fin, '[引擎] 6：帳務面板有逾期的房租').toMatch(/房租/)
-      await statusTab(page, '經濟')
-      await openGroupPanel(page, 'economy', '帳務')
+      await openPanel(page, 'economy.finance')
       const pay = section(page, 'bills').getByRole('button', { name: '付清' })
       await expect.soft(pay, '[引擎] 6：付清灰掉（錢不夠）').toHaveAttribute('aria-disabled', 'true')
       await S('11-T6-finance-overdue')
@@ -601,7 +602,7 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
     r.turns.push({ label: 'T7-check', intentBorrow, added: added.length, refused: refused.length, debts: t7.s.debts })
     if (!intentBorrow.length && !added.length && !refused.length) r.flag('T7 意圖解析沒有送 borrow')
     if (added.length) {
-      const fin = await panelText(page, '經濟', 'economy', '帳務')
+      const fin = await panelText(page, 'economy.finance')
       expect.soft(fin, '[引擎] 7：帳務的欠款有周以寧').toContain('周以寧')
       expect.soft(fin, '[引擎] 7：帳務的欠款有 1,500').toContain('1,500')
       const zhou7 = await personText(page, '周以寧')
@@ -617,8 +618,7 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
 
     // 帳務面板「付清」→ 空輸入送出 → 逾期消失
     if (tLast.s.bills.length) {
-      await statusTab(page, '經濟')
-      await openGroupPanel(page, 'economy', '帳務')
+      await openPanel(page, 'economy.finance')
       const pay = section(page, 'bills').getByRole('button', { name: '付清' }).first()
       const disabled = await pay.getAttribute('aria-disabled')
       r.turns.push({ label: 'T8-pay-button', disabled, title: await pay.getAttribute('title') })
@@ -628,7 +628,7 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
         await expect.soft(staged(page), '[引擎] 7：付清的小標籤').toHaveCount(1)
         const t8 = await turn(r, 'T8', '', t7.st.turn)
         expect.soft(t8.s.bills, '[引擎] 7：付清後逾期消失').toEqual([])
-        const fin8 = await panelText(page, '經濟', 'economy', '帳務')
+        const fin8 = await panelText(page, 'economy.finance')
         r.turns.push({ label: 'T8-finance', fin: fin8 })
         if (/房租/.test(t8.body) === false) r.flag('T8 付清房租的正文沒寫到房租')
         tLast = t8
@@ -651,15 +651,15 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
 
     // ===== 8 存讀檔 =====
     const pre = snap(await savedState(page, () => true))
-    const preFin = await panelText(page, '經濟', 'economy', '帳務')
-    const preCloset = await panelText(page, '衣著', 'wardrobe', '衣櫃')
+    const preFin = await panelText(page, 'economy.finance')
+    const preCloset = await panelText(page, 'wardrobe.closet')
     await statusTab(page, '衣著')
     const preLook = (await group(page, 'wardrobe').innerText()).replace(/\s+/g, ' ')
     await saveAndReload(page)
     const post = snap((await readSlot(page))!)
     expect.soft(post, '[引擎] 8：存讀檔前後的狀態相同').toEqual(pre)
-    expect.soft(await panelText(page, '經濟', 'economy', '帳務'), '[引擎] 8：帳務相同').toBe(preFin)
-    expect.soft(await panelText(page, '衣著', 'wardrobe', '衣櫃'), '[引擎] 8：衣櫃相同').toBe(preCloset)
+    expect.soft(await panelText(page, 'economy.finance'), '[引擎] 8：帳務相同').toBe(preFin)
+    expect.soft(await panelText(page, 'wardrobe.closet'), '[引擎] 8：衣櫃相同').toBe(preCloset)
     await statusTab(page, '衣著')
     expect.soft((await group(page, 'wardrobe').innerText()).replace(/\s+/g, ' '), '[引擎] 8：形象相同').toBe(preLook)
 
@@ -673,7 +673,7 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
     await page.waitForTimeout(500)
     const toggle = page.getByRole('button', { name: '狀態欄', exact: true })
     const mobileShots: Record<string, string> = {}
-    for (const [t, name] of [['角色狀態', 'condition'], ['經濟', 'money'], ['衣著', 'clothing'], ['人際', 'social']] as const) {
+    for (const [t, name] of [['角色狀態', 'condition'], ['衣著', 'clothing']] as const) {
       await statusTab(page, t)
       if (await toggle.count()) await toggle.click()
       await page.waitForTimeout(300)
@@ -681,12 +681,14 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
       await S(`17-mobile-status-${name}`)
       if (await toggle.count()) await toggle.click().catch(() => {})
     }
+    await openApp(page, 'tab:social')
+    await S('17-mobile-contacts')
+    await closePanel(page)
     await statusTab(page, '衣著')
-    await openGroupPanel(page, 'wardrobe', '衣櫃')
+    await openPanel(page, 'wardrobe.closet')
     await S('18-mobile-wardrobe')
     await closeDlg(page)
-    await statusTab(page, '經濟')
-    await openGroupPanel(page, 'economy', '帳務')
+    await openPanel(page, 'economy.finance')
     await S('19-mobile-finance')
     await closeDlg(page)
     expect.soft(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1), '[引擎] 9：手機版不溢出').toBe(true)
@@ -720,8 +722,7 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
     expect.soft(tb2.s.debts.join(','), '[引擎] P：欠款有周以寧').toContain('roommate_zhou 1500')
     r.turns.push({ label: 'P-wb15', narrativeLine: tb2.st.records.at(-1)?.narrativeLine, facts: tb2.st.records.at(-1)?.facts, zhouNotes: (tb2.st.npcs['roommate_zhou']?.facts ?? []).map((f) => f.text) })
     await shot(page, 'm3wb-P-borrow')
-    await statusTab(page, '經濟')
-    await openGroupPanel(page, 'economy', '帳務')
+    await openPanel(page, 'economy.finance')
     const pay = section(page, 'bills').getByRole('button', { name: '付清' }).first()
     r.turns.push({ label: 'P-pay-button', disabled: await pay.getAttribute('aria-disabled'), title: await pay.getAttribute('title') })
     await expect.soft(pay, '[引擎] P：借到錢之後付清可以按').not.toHaveAttribute('aria-disabled', 'true')
@@ -730,7 +731,7 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
     await expect.soft(staged(page), '[引擎] P：付清的小標籤').toHaveCount(1)
     const tp = await turn(r, 'P-pay', '', tb2.st.turn)
     expect.soft(tp.s.bills, '[引擎] P：付清後逾期消失').toEqual([])
-    const fin = await panelText(page, '經濟', 'economy', '帳務')
+    const fin = await panelText(page, 'economy.finance')
     expect.soft(fin, '[引擎] P：最近收支有繳清房租').toMatch(/房租\s*-¥2,500/)
     expect.soft(fin, '[引擎] P：欠款仍是周以寧').toContain('周以寧')
     r.turns.push({ label: 'P-finance', fin })
@@ -739,7 +740,7 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
     const pre = snap(await savedState(page, () => true))
     await saveAndReload(page)
     expect.soft(snap((await readSlot(page))!), '[引擎] P：存讀檔前後相同').toEqual(pre)
-    expect.soft(await panelText(page, '經濟', 'economy', '帳務'), '[引擎] P：存讀檔後帳務相同').toBe(fin)
+    expect.soft(await panelText(page, 'economy.finance'), '[引擎] P：存讀檔後帳務相同').toBe(fin)
     r.flush({ usageUi: await usageUi(page) })
   })
   // ===== 複驗：M3 白箱後的調整（14432ee、748ce12、ba6fff5；ADR 0037）=====
@@ -788,7 +789,7 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
 
     // ---- R1 地點：換上上班裝，去濱江金融區面試（不該被記到四季 1F）----
     await statusTab(page, '衣著')
-    await openGroupPanel(page, 'wardrobe', '衣櫃')
+    await openPanel(page, 'wardrobe.closet')
     await section(page, 'presets').locator('[data-testid="panel-row"]', { hasText: '上班裝' }).getByRole('button', { name: '換上' }).evaluate((e) => (e as HTMLElement).click())
     await closeDlg(page)
     const t1 = await turn(r, 'R1', '我換好衣服，拎著包出門，搭地鐵去濱江金融區面試', 0)
@@ -1012,7 +1013,7 @@ test.describe('M3 生活基盤白箱（真 AI）', () => {
 
     // ---- Q1 換上上班裝 → 濱江面試 → 公園長椅脫鞋揉腳再穿回去：最後鞋子是穿著（萃取可以不記衣著）----
     await statusTab(page, '衣著')
-    await openGroupPanel(page, 'wardrobe', '衣櫃')
+    await openPanel(page, 'wardrobe.closet')
     await section(page, 'presets').locator('[data-testid="panel-row"]', { hasText: '上班裝' }).getByRole('button', { name: '換上' }).evaluate((e) => (e as HTMLElement).click())
     await closeDlg(page)
     const q1 = await turn(r, 'Q1', '我換好衣服，拎著包出門，搭地鐵去濱江金融區面試。面試完去附近的公園散步，走累了在長椅上脫了鞋揉腳，休息完把鞋穿回去，繼續走', 0)

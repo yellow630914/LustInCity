@@ -119,5 +119,6 @@ export const contractModule: GameModule<ContractState> = {
 
   status: [{ id: 'contract', title: '合約', icon: 'file', order: 28, tab: 'contracts', panel: 'contract.list', render: statusItems }],
 
-  panels: [{ id: 'contract.list', title: '合約', icon: 'file', order: 28, tab: 'contracts', render: (ctx) => panelSections(ctx) }],
+  // 角標：等主角回覆的邀約
+  panels: [{ id: 'contract.list', title: '合約', icon: 'file', order: 28, tab: 'contracts', render: (ctx) => panelSections(ctx), badge: (ctx) => stateOf(ctx).offers.length }],
 }

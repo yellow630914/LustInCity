@@ -249,3 +249,76 @@ export async function statusTab(page: Page, title: string) {
   await btn.evaluate((el) => (el as HTMLElement).click())
   await expect(btn).toHaveAttribute('aria-selected', 'true')
 }
+
+// ---- 面板與裝置 ----
+
+const press = (loc: ReturnType<Page['locator']>) => loc.evaluate((el) => (el as HTMLElement).click())
+
+/** 裝置最上面那一頁 */
+export const devicePage = (page: Page) => page.getByTestId('device-page')
+
+/** 打開裝置（已經開著就回桌面） */
+export async function deviceHome(page: Page) {
+  if (!(await page.getByTestId('device').count())) await press(page.getByTestId('device-tool').first())
+  await press(page.getByTestId('device-home'))
+  await expect(page.getByTestId('device-home-screen')).toBeVisible()
+}
+
+/** 打開桌面上的一個 App（id 是引擎給的 DeviceApp.id） */
+export async function openApp(page: Page, id: string) {
+  await deviceHome(page)
+  await press(page.locator(`[data-testid="device-app"][data-id="${id}"]`))
+  await expect(devicePage(page)).toBeVisible()
+  return devicePage(page)
+}
+
+/** 側欄或工具列上這個面板的入口；沒有的話是 null */
+async function sideEntry(page: Page, id: string) {
+  const entry = page.locator(`aside.status [data-testid="status-panel-open"][data-id="${id}"], aside.status [data-testid="status-group-open"][data-panel="${id}"], [data-testid="panel-tool"][data-id="${id}"]`)
+  const tabs = statusPanel(page).getByTestId('status-tabs-tab')
+  if (await entry.count()) return entry.first()
+  for (let i = 0; i < (await tabs.count()); i++) {
+    await press(tabs.nth(i))
+    if (await entry.count()) return entry.first()
+  }
+  return null
+}
+
+/** 現在找得到這個面板嗎（側欄、工具列、裝置的桌面） */
+export async function hasPanel(page: Page, id: string) {
+  if (await sideEntry(page, id)) return true
+  if (!(await page.getByTestId('device-tool').count())) return false
+  await deviceHome(page)
+  const found = !!(await page.locator(`[data-testid="device-app"][data-panels~="${id}"]`).count())
+  await press(page.getByTestId('device-close'))
+  // 收起有轉場：等它真的不見，不然下一步會按到正在收的那一支
+  await expect(page.getByTestId('device')).toHaveCount(0)
+  return found
+}
+
+/** 打開一個面板，不管它在側欄、工具列還是裝置裡；回傳裝著它的容器（對話框或裝置畫面） */
+export async function openPanel(page: Page, id: string) {
+  const entry = await sideEntry(page, id)
+  if (entry) await press(entry)
+  else {
+    await deviceHome(page)
+    await press(page.locator(`[data-testid="device-app"][data-panels~="${id}"]`))
+  }
+  const box = page.locator('dialog, [data-testid="device-page"]').first()
+  await expect(box.getByTestId('panel-section').first()).toBeVisible()
+  return box
+}
+
+/** 裝置裡收成一列的節：點進去（已經看得到就不動） */
+export async function showSection(page: Page, id: string) {
+  const row = devicePage(page).locator(`[data-testid="device-section"][data-id="${id}"]`)
+  if (await row.count()) await press(row)
+}
+
+/** 關掉面板：對話框按關閉，裝置按收起 */
+export async function closePanel(page: Page) {
+  const dlg = page.locator('dialog')
+  if (await dlg.count()) await dlg.getByRole('button', { name: '關閉', exact: true }).click()
+  else await press(page.getByTestId('device-close'))
+  await expect(page.locator('dialog, [data-testid="device"]')).toHaveCount(0)
+}

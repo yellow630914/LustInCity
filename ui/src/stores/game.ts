@@ -93,6 +93,8 @@ export const useGame = defineStore('game', () => {
   const session = shallowRef<Session | null>(null)
   const gameId = ref('')
   const tick = ref(0)
+  /** 狀態整個換掉的次數（新遊戲、讀檔、切版本、倒回）：裝置的通知據此「全部記成看過」 */
+  const epoch = ref(0)
   const pending = ref<Pending | null>(null)
   const last = shallowRef<TurnResult | null>(null)
   /** 面板按鈕排進下一輪的指令（暫時的，不進存檔；送出成功、新遊戲、讀檔、Swipe 時清空） */
@@ -159,6 +161,7 @@ export const useGame = defineStore('game', () => {
     }
     const state = newGameFromWorld(started, e2eScript()?.seed !== undefined ? { seed: e2eScript()!.seed } : {})
     session.value = makeSession(state, undefined, started)
+    epoch.value++
     rewound.value = []
     gameId.value = newGameId()
     staged.value = []
@@ -213,6 +216,15 @@ export const useGame = defineStore('game', () => {
       return ok
     }
     return play(input, (s, cb) => runTurn(s, input, { ...cb, ...(opts.commands ? { commands: opts.commands } : {}) }))
+  }
+
+  /** 立刻跑一輪這個按鈕的指令（裝置的對話、按鈕；已經排好的一起送）。成功才清掉排好的 */
+  async function runNow(label: string, command: { type: string; params: Record<string, unknown> }) {
+    const list = [...staged.value, { label, command }]
+    const shown = list.map((x) => x.label.trim()).filter(Boolean).join(STAGED_JOINER)
+    const ok = await play(shown, (s, cb) => runStaged(s, '', list, cb))
+    if (ok) staged.value = []
+    return ok
   }
 
   // ---- 面板（ADR 0030）：按鈕排進下一輪，不立刻跑 ----
@@ -342,6 +354,7 @@ export const useGame = defineStore('game', () => {
     warnings.value = []
     error.value = ''
     if (from) rewound.value = [...rewound.value, { branchId: from, turn }]
+    epoch.value++
     touch()
     autoSave()
     return null
@@ -352,6 +365,7 @@ export const useGame = defineStore('game', () => {
     const r = rewound.value.at(-1)
     if (!s || !r || pending.value) return
     switchBranch(s, r.branchId)
+    epoch.value++
     const rest = rewound.value.slice(0, -1)
     clearStaged()
     last.value = null
@@ -372,6 +386,7 @@ export const useGame = defineStore('game', () => {
     const s = session.value
     if (!s || pending.value) return
     switchVersion(s, versionId)
+    epoch.value++
     rewound.value = []
     clearStaged()
     last.value = null
@@ -554,6 +569,7 @@ export const useGame = defineStore('game', () => {
       if (!raw) return '找不到這個存檔'
       const data = JSON.parse(raw) as SaveData
       session.value = makeSession(data.state, data.timeline)
+      epoch.value++
       rewound.value = []
       gameId.value = data.gameId
       staged.value = []
@@ -603,6 +619,7 @@ export const useGame = defineStore('game', () => {
       const prevGid = gameId.value
       session.value = s
       gameId.value = gid
+      epoch.value++
       const err = await save(slot, '匯入的存檔')
       if (err) {
         session.value = prevSession
@@ -662,7 +679,7 @@ export const useGame = defineStore('game', () => {
 
   return {
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
-    session, gameId, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
+    session, gameId, epoch, runNow, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
     staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, instant, regenerate, rejudge, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })

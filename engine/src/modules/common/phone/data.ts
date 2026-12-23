@@ -2,7 +2,8 @@
 // checkData 只回報「格式錯」的資料；沒有資料就是不主動傳訊息、沒有開局聯絡人。
 
 import type { World } from '../../../kernel'
-import { PHONE_ID, type PhoneState } from './types'
+import { isAccent } from '../../../kernel'
+import { PHONE_ID, type PhoneData, type PhoneState } from './types'
 
 export const DEFAULT_HOURS: [number, number] = [9, 23]
 export const DEFAULT_REASON = '閒聊近況'
@@ -41,6 +42,15 @@ export function proactiveOf(world: World): Proactive | null {
   }
 }
 
+/** 訊息 App 在這個世界的名稱、圖示、底色（沒寫、寫錯的欄位不回傳，照預設） */
+export function appLook(world: World): NonNullable<PhoneData['app']> {
+  const a = rawOf(world)?.app
+  if (!isObj(a)) return {}
+  const title = typeof a.title === 'string' ? a.title.trim() : ''
+  const icon = typeof a.icon === 'string' ? a.icon.trim() : ''
+  return { ...(title ? { title } : {}), ...(icon ? { icon } : {}), ...(isAccent(a.accent) ? { accent: a.accent } : {}) }
+}
+
 /** 個別聯絡人的覆蓋 */
 export function personData(world: World, id: string): { perDay?: number; reasons?: string[] } {
   const people = rawOf(world)?.people
@@ -69,6 +79,14 @@ export function phoneDataProblems(world: World): string[] {
   if (raw !== undefined) {
     if (!isObj(raw)) out.push('手機的資料要是物件')
     else {
+      const a = raw.app
+      if (a !== undefined) {
+        if (!isObj(a)) out.push('手機的 app 要是物件')
+        else {
+          for (const k of ['title', 'icon'] as const) if (a[k] !== undefined && !(typeof a[k] === 'string' && a[k].trim())) out.push(`手機的 app.${k} 要是非空字串`)
+          if (a.accent !== undefined && !isAccent(a.accent)) out.push('手機的 app.accent 要是 #rrggbb')
+        }
+      }
       const p = raw.proactive
       if (p !== undefined) {
         if (!isObj(p)) out.push('手機的 proactive 要是物件')

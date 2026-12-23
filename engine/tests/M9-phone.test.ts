@@ -1,25 +1,24 @@
 // M9-phone 的驗收測試（dev/work/M9-phone.md；11 章 §2；ADR 0052；INV-104）。用魔都迷途的世界包與全部的題材模組、假的 AI。
 // 電梯偶遇與主動傳訊息的機率改成 0（結果固定）。型別上用 any 存取面板與模組狀態。
-//
-// 這個檔案在 pending/，主套件不會跑；做工單的人跑：npx vitest run tests/pending/M9-phone.test.ts
-// 已用拋棄式的參考實作跑通過。做完移到 engine/tests/。如果是測試自己寫錯，照工單改測試並在回報寫明，不要反過來改模組。
 
 import { describe, expect, it } from 'vitest'
-import { MINUTES_PER_DAY } from '../../src/kernel'
-import type { AppAt } from '../../src/kernel/device'
-import { runInstant } from '../../src/pipeline/changes'
-import { appView, contactView, deviceTab, deviceViews, whereIs } from '../../src/pipeline/device'
-import { availablePanels, personTabs, runStaged, statusTabs } from '../../src/pipeline/panels'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { saveGame } from '../../src/pipeline/timeline'
-import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { lustincity } from '../../src/worlds/lustincity'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import { MINUTES_PER_DAY } from '../src/kernel'
+import type { AppAt } from '../src/kernel/device'
+import { runInstant } from '../src/pipeline/changes'
+import { appView, contactView, deviceTab, deviceViews, whereIs } from '../src/pipeline/device'
+import { availablePanels, personTabs, runStaged, statusTabs } from '../src/pipeline/panels'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { saveGame } from '../src/pipeline/timeline'
+import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { lustincity } from '../src/worlds/lustincity'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = MINUTES_PER_DAY
+/** 訊息 App 在桌面上的 id */
+const MSG = 'phone.messages:main'
 const ZHOU = 'roommate_zhou'
 const KEN = 'bartender_ken'
 const XU = 'resident_xu'
@@ -121,14 +120,14 @@ describe('訊息的 App 畫面', () => {
     expect(list(s).rows[0]).toMatchObject({ id: ZHOU, title: '周以寧', face: ZHOU, text: '傳來訊息', badge: 2, open: { page: 'chat', id: ZHOU } })
     const seen = JSON.stringify([deviceViews(s), messages(s), messages(s, { page: 'chat', id: ZHOU })])
     for (const secret of ['房租什麼時候繳', '包裹到了']) expect(seen).not.toContain(secret)
-    expect(app(s, 'phone.messages').badge).toBe(2)
+    expect(app(s, MSG).badge).toBe(2)
     const open = chat(s).open
     expect(open).toMatchObject({ run: 'turn', command: 'read_messages', params: { with: ZHOU } })
     next.narration = '周以寧：房租記得這兩天轉我。\n周以寧：你的包裹我拿進來了。'
     expect((await press(s, open)).rejected).toEqual([])
     expect(chat(s)).not.toHaveProperty('open')
     expect(chat(s).rounds.at(-1)).toEqual({ turn: 1, at: expect.any(String), lines: [{ who: 'them', text: '房租記得這兩天轉我。' }, { who: 'them', text: '你的包裹我拿進來了。' }] })
-    expect(app(s, 'phone.messages')).not.toHaveProperty('badge')
+    expect(app(s, MSG)).not.toHaveProperty('badge')
     expect(list(s).rows[0]).toMatchObject({ text: '你的包裹我拿進來了。' })
   })
 
@@ -153,7 +152,7 @@ describe('訊息的 App 畫面', () => {
     expect(list(s).rows.map((r: any) => r.id)).toEqual([XU, KEN, ZHOU])
 
     const { s: lonely } = stage({ patches: [contacts()] })
-    expect(app(lonely, 'phone.messages')).toBeDefined()
+    expect(app(lonely, MSG)).toBeDefined()
     expect(messages(lonely).blocks).toEqual([{ kind: 'text', text: '還沒有聯絡人' }])
   })
 
@@ -193,6 +192,53 @@ describe('訊息的 App 畫面', () => {
   })
 })
 
+describe('訊息 App 的名稱與樣子（world.modules.phone.app）', () => {
+  const plain: Patch = (w) => {
+    const { app: _app, ...phone } = w.modules.phone
+    w.modules = { ...w.modules, phone }
+  }
+
+  it('世界包取的名稱與底色：桌面圖示、App 頁、人物對話框的頁', async () => {
+    const { s } = stage()
+    expect(app(s, MSG)).toMatchObject({ title: '微信', accent: '#07c160', icon: 'message', group: 'dock' })
+    expect(messages(s)).toMatchObject({ title: '微信', accent: '#07c160' })
+    await send(s, '週六一起吃飯？')
+    expect(messages(s, { page: 'chat', id: ZHOU })).toMatchObject({ title: '周以寧', accent: '#07c160' })
+    expect(availablePanels(s, 'person', ZHOU).find((p) => p.id === 'phone.thread')!.title).toBe('微信')
+    expect(whereIs(s, 'phone.messages')).toEqual({ device: 'phone', app: MSG })
+  })
+
+  it('沒寫：叫「訊息」、沒有底色，提示詞照舊寫「手機」；寫了：提示詞用那個名稱，「傳訊息：」的寫法不變', async () => {
+    const play = async (patches: Patch[]) => {
+      const { s, fake } = stage({ patches })
+      await send(s, '週六一起吃飯？')
+      run(s, 'npc_message', { from: ZHOU, reason: '問她在哪' })
+      await send(s, '快到了')
+      return { s, text: fake.calls.map((c) => `${c.system}\n${c.user}`).join('\n') }
+    }
+    const before = await play([plain])
+    expect(app(before.s, MSG)).toMatchObject({ title: '訊息' })
+    expect(app(before.s, MSG)).not.toHaveProperty('accent')
+    expect(messages(before.s)).not.toHaveProperty('accent')
+    for (const line of ['這一段是手機訊息：', '手機的聯絡人：', '手機：周以寧傳來 1 則訊息還沒看', '現在在用手機傳訊息給周以寧']) expect(before.text, line).toContain(line)
+    // 別的地方本來就有「微信」（例：帳戶名），只看和訊息有關的這幾句
+    for (const line of ['這一段是微信訊息：', '微信的聯絡人：', '微信：周以寧傳來', '用微信傳']) expect(before.text, line).not.toContain(line)
+
+    const after = await play([])
+    for (const line of ['這一段是微信訊息：', '微信的聯絡人：', '微信：周以寧傳來 1 則訊息還沒看', '現在在用微信傳訊息給周以寧', '「傳訊息：……」是主角用微信傳給對方的話']) expect(after.text, line).toContain(line)
+    // 「這一段是手機訊息：正文約……字」是場景模式的名稱（固定字串），不在這裡換
+    for (const line of ['這一段是手機訊息：只寫', '手機的聯絡人：', '現在在用手機傳訊息']) expect(after.text, line).not.toContain(line)
+  })
+
+  it('寫錯的欄位照預設，資料檢查列出來', () => {
+    const { s } = stage({ patches: [(w) => void (w.modules = { ...w.modules, phone: { ...w.modules.phone, app: { title: ' ', icon: 3, accent: 'green' } } })] })
+    expect(app(s, MSG)).toMatchObject({ title: '訊息', icon: 'message' })
+    expect(app(s, MSG)).not.toHaveProperty('accent')
+    const problems = JSON.stringify(s.kernel.dataProblems(s.world))
+    for (const field of ['app.title', 'app.icon', 'app.accent']) expect(problems, field).toContain(field)
+  })
+})
+
 describe('通訊錄與聯絡人頁', () => {
   it('認識的人都列（沒有關係資料的也列），主角不在；點一列看那個人；移除過的不列', () => {
     const { s } = stage()
@@ -220,7 +266,7 @@ describe('通訊錄與聯絡人頁', () => {
     await send(s, '週六一起吃飯？')
     const c = any(contactView(s, ZHOU))
     expect(c.panels.map((p: any) => p.id)).toEqual(['relations.person'])
-    expect(c.buttons).toEqual([expect.objectContaining({ id: 'phone.thread', label: '傳訊息', app: 'phone.messages', to: { page: 'chat', id: ZHOU } })])
+    expect(c.buttons).toEqual([expect.objectContaining({ id: 'phone.thread', label: '傳訊息', app: MSG, to: { page: 'chat', id: ZHOU } })])
     expect(personTabs(s, ZHOU).map((t) => t.tab.title)).toEqual(expect.arrayContaining(['人際', '手機']))
     expect(personTabs(s, ZHOU).flatMap((t) => t.panels.map((p) => p.id))).toEqual(expect.arrayContaining(['relations.person', 'phone.thread']))
   })
@@ -273,7 +319,7 @@ describe('通知與角標', () => {
     expect(phone(s).notices).toEqual([])
     run(s, 'npc_message', { from: ZHOU, reason: '問她在哪' })
     const [one] = notices(s, 'msg:')
-    expect(one).toMatchObject({ app: 'phone.messages', title: '周以寧', text: '傳來 1 則訊息', at: s.state.time, to: { page: 'chat', id: ZHOU } })
+    expect(one).toMatchObject({ app: MSG, title: '周以寧', text: '傳來 1 則訊息', at: s.state.time, to: { page: 'chat', id: ZHOU } })
     run(s, 'npc_message', { from: ZHOU, reason: '說她先睡了' })
     run(s, 'npc_message', { from: KEN, reason: '說有新酒' })
     expect(notices(s, 'msg:')).toHaveLength(2)
@@ -312,6 +358,23 @@ describe('通知與角標', () => {
     expect(app(s, 'tab:money')).not.toHaveProperty('badge')
   })
 
+  it('同一帳戶照到期順序累計：各自付得起、合起來付不起時，只通知輪到付不起的那一筆', () => {
+    // 房租改成和水電同一天扣（清單裡房租在前）
+    const sameDay: Patch = (w) => {
+      const eco = w.start.modules.economy
+      w.start.modules = { ...w.start.modules, economy: { ...eco, expenses: eco.expenses.map((e: any) => (e.id === 'rent' ? { ...e, dueDay: 15 } : e)) } }
+    }
+    const { s } = stage({ patches: [bank(2700), sameDay] })
+    const money = () => phone(s).notices.filter((x: any) => x.app === 'tab:money')
+    wait(s, q(s, 'economy.nextBill').due - DAY - s.state.time)
+    expect(money().map((x: any) => x.title)).toEqual(['水電網路通訊'])
+    expect(app(s, 'tab:money').badge).toBe(1)
+    // 這時銀行卡剩下的錢單看任何一筆都夠
+    expect(q(s, 'economy.balance', 'bank')).toBe(2500)
+    run(s, 'earn', { amount: 400, what: '借來的', account: 'bank' })
+    expect(money()).toEqual([])
+  })
+
   it('錢夠的固定支出不通知', () => {
     const { s } = stage({ patches: [bank(50000)] })
     wait(s, q(s, 'economy.nextBill').due - DAY - s.state.time)
@@ -346,14 +409,14 @@ describe('不在手上', () => {
     run(s, 'add_status_tag', { name: '拘留中', hours: 24, blocks: ['send_message'] })
     const why = '拘留中，手機不在身上'
     expect(phone(s).off).toBe(why)
-    expect(app(s, 'phone.messages').off).toBe(why)
+    expect(app(s, MSG).off).toBe(why)
     expect(app(s, 'shop.online').off).toBe(why)
     for (const a of phone(s).apps.filter((x: any) => x.id.startsWith('tab:'))) expect(a, a.id).not.toHaveProperty('off')
     expect(appView(s, 'phone.messages')).toBeNull()
     expect(contactView(s, ZHOU)!.buttons[0]!.disabled).toBe(why)
     run(s, 'remove_status_tag', { tag: '拘留中' })
     expect(phone(s)).not.toHaveProperty('off')
-    expect(app(s, 'phone.messages')).not.toHaveProperty('off')
+    expect(app(s, MSG)).not.toHaveProperty('off')
     expect(messages(s)).not.toBeNull()
   })
 
@@ -373,7 +436,7 @@ describe('分頁設定', () => {
     expect(s.kernel.dataProblems(s.world)).toEqual([])
     expect(statusTabs(s).map((t) => t.tab.id)).toEqual(['condition', 'clothing', 'items', 'history'])
     expect(phone(s).apps.map((a: any) => [a.id, a.title, a.group])).toEqual([
-      ['phone.messages', '訊息', 'dock'],
+      [MSG, '微信', 'dock'],
       ['tab:social', '通訊錄', '生活'],
       ['shop.online', '網購', 'dock'],
       ['tab:contracts', '合約', '生活'],

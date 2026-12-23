@@ -1,10 +1,12 @@
 // M1-calendar-ui 的驗收：時間帶星期、行事曆狀態群組、行程與提醒的變化行、存檔種子固定的擲骰（劇本模式）。
-import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, statusTab, shot, type Script } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, deviceHome, openApp, devicePage, closePanel, shot, type Script } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const when = (page: Page) => statusPanel(page).locator('.when')
-const group = (page: Page) => statusPanel(page).locator('section.group', { has: page.locator('h4', { hasText: '行事曆' }) })
-const items = (page: Page) => group(page).locator('.item')
+const cal = (page: Page) => devicePage(page)
+const items = (page: Page) => cal(page).getByTestId('panel-row')
+const secs = (page: Page) => cal(page).getByTestId('panel-section')
+const openCal = (page: Page) => openApp(page, 'tab:calendar')
 const lines = (page: Page) => page.getByTestId('change-line')
 const undoBtn = (line: ReturnType<Page['locator']>) => line.getByRole('button', { name: '撤銷', exact: true })
 
@@ -28,36 +30,45 @@ test('行程與提醒：星期、行事曆群組、變化行、撤銷、提醒�
   const proj = test.info().project.name
   await useScript(page, scriptA)
   await startGame(page)
-  await statusTab(page, '其他')
 
   // 1
   await expect(when(page)).toHaveText('第 1 天（週一）09:00')
-  await expect(items(page)).toHaveCount(1)
-  await expect(items(page).first()).toContainText('今天')
-  await expect(items(page).first()).toContainText('2025 年 9 月 1 日 週一')
+  await deviceHome(page)
+  await expect(page.getByTestId('device-date')).toContainText('2025 年 9 月 1 日')
+  await openCal(page)
+  await expect(cal(page)).toContainText('這兩週沒有排事情')
+  await closePanel(page)
 
   // 2
   await sendTurn(page, '答應小魚')
   await expect(when(page)).toHaveText('第 1 天（週一）09:05')
   await expect(page.locator('footer.meta')).toContainText('（週一）')
-  await expect(items(page)).toHaveCount(2)
-  const fish = items(page).filter({ hasText: '和小魚在商圈見面' })
-  await expect(fish).toContainText('今天 11:00')
-  await expect(fish).toHaveAttribute('title', '第 1 天（週一） 11:00–12:00・商圈')
   const fishLine = lines(page).filter({ hasText: '行事曆：第 1 天（週一）11:00 和小魚在商圈見面' })
   await expect(fishLine).toHaveCount(1)
   await expect(undoBtn(fishLine)).toBeVisible()
+  await openCal(page)
+  await expect(items(page)).toHaveCount(1)
+  const fish = items(page).filter({ hasText: '和小魚在商圈見面' })
+  await expect(secs(page).first()).toContainText('今天')
+  await expect(fish).toContainText('11:00–12:00')
+  await expect(fish).toContainText('商圈')
   await shot(page, `calendar-2-${proj}`)
+  await closePanel(page)
 
   // 3
   await sendTurn(page, '再約牙醫')
-  await expect(items(page)).toHaveCount(3)
-  await expect(items(page).nth(2)).toContainText('明天 10:00')
-  await expect(items(page).nth(2)).toContainText('看牙醫')
+  await openCal(page)
+  await expect(items(page)).toHaveCount(2)
+  await expect(secs(page).nth(1)).toContainText('明天')
+  await expect(secs(page).nth(1)).toContainText('10:00')
+  await expect(secs(page).nth(1)).toContainText('看牙醫')
+  await closePanel(page)
   const dentist = lines(page).filter({ hasText: '行事曆：第 2 天（週二）10:00 看牙醫' })
   await undoBtn(dentist).click()
   await expect(dentist).toContainText('已撤銷')
-  await expect(group(page)).not.toContainText('看牙醫')
+  await openCal(page)
+  await expect(cal(page)).not.toContainText('看牙醫')
+  await closePanel(page)
 
   // 4
   await sendTurn(page, '等一下')
@@ -72,31 +83,34 @@ test('行程與提醒：星期、行事曆群組、變化行、撤銷、提醒�
   // 5
   await sendTurn(page, '過去')
   await expect(when(page)).toHaveText('第 1 天（週一）11:20')
-  await expect(items(page).filter({ hasText: '和小魚在商圈見面' })).toContainText('進行中')
   await expect(page.getByTestId('changes-panel').last().getByTestId('change-line').filter({ hasText: '提醒：' })).toHaveCount(0)
+  await openCal(page)
+  await expect(items(page).filter({ hasText: '和小魚在商圈見面' })).toContainText('進行中')
+  await closePanel(page)
 
   // 6
   await saveAndReload(page)
   await expect(when(page)).toHaveText('第 1 天（週一）11:20')
+  await openCal(page)
   await expect(items(page).filter({ hasText: '和小魚在商圈見面' })).toContainText('進行中')
+  await closePanel(page)
 
   // 7
   await sendTurn(page, '吃飯')
   await expect(when(page)).toHaveText('第 1 天（週一）12:20')
-  await expect(items(page)).toHaveCount(1)
-  await expect(items(page).first()).toContainText('今天')
+  await openCal(page)
+  await expect(cal(page)).toContainText('這兩週沒有排事情')
 })
 
-test('手機版也看得到行事曆一組', async ({ page }) => {
+test('手機版也打得開行事曆', async ({ page }) => {
   test.skip(test.info().project.name !== 'mobile', '只在手機版')
   await useScript(page, scriptA)
   await startGame(page)
-  await statusTab(page, '其他')
   await sendTurn(page, '答應小魚')
-  await page.getByRole('button', { name: '狀態欄' }).click()
-  await expect(group(page)).toBeVisible()
+  await openCal(page)
+  await expect(secs(page).first()).toContainText('今天')
   await expect(items(page).filter({ hasText: '和小魚在商圈見面' })).toBeVisible()
-  await expect(items(page).filter({ hasText: '今天 11:00' })).toBeVisible()
+  await expect(items(page).filter({ hasText: '11:00' })).toBeVisible()
   await shot(page, 'calendar-8-mobile')
 })
 

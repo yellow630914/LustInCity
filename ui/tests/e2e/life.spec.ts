@@ -1,6 +1,6 @@
 // M3-life-ui 的驗收（附錄 C 階段 3）：真的 M3 模組（身體、經濟、衣著、物品、人際）在介面上能用；狀態欄與人物頁依分頁（ADR 0035）。
 // 劇本模式、fixtures: false：只有魔都迷途自己的模組，沒有測試模組。
-import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, inspectBrief, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, inspectBrief, deviceHome, openApp, devicePage, openPanel, closePanel, showSection, shot } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const dlg = (page: Page) => page.locator('dialog')
@@ -9,16 +9,12 @@ const lines = (page: Page) => page.getByTestId('change-line')
 const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
 const tabBtn = (page: Page, title: string) => statusPanel(page).getByTestId('status-tabs-tab').filter({ hasText: title })
 const group = (page: Page, id: string) => statusPanel(page).locator(`[data-testid="status-group"][data-id="${id}"]`)
-const section = (page: Page, id: string) => dlg(page).locator(`[data-testid="panel-section"][data-id="${id}"]`)
+const section = (page: Page, id: string) => page.locator('dialog, [data-testid="device-page"]').locator(`[data-testid="panel-section"][data-id="${id}"]`)
 
 /** 狀態欄切到某一頁（手機版狀態欄收在側欄裡：用程式點） */
 async function goTab(page: Page, title: string) {
   await tabBtn(page, title).evaluate((el) => (el as HTMLElement).click())
   await expect(tabBtn(page, title)).toHaveAttribute('aria-selected', 'true')
-}
-async function openGroupPanel(page: Page, id: string, title: string) {
-  await group(page, id).getByTestId('status-group-open').evaluate((el) => (el as HTMLElement).click())
-  await expect(dlg(page).getByRole('heading', { name: title }).first()).toBeVisible()
 }
 async function closeDlg(page: Page) {
   await dlg(page).getByRole('button', { name: '關閉' }).click()
@@ -47,12 +43,13 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await useScript(page, { intent: [NONE], narration: ['（正文）'.repeat(4)], extraction: ['{}'] }, undefined, { fixtures: false })
     await startGame(page)
 
-    // 頁籤順序來自引擎：角色狀態、經濟、合約（開局有老小區租約）、衣著、物品、經歷、人際（其他有內容才出現）
+    // 頁籤順序來自引擎：角色狀態、衣著、物品、經歷（經濟、合約、人際、行事曆在手機裡）
     const names = (await statusPanel(page).getByTestId('status-tabs-tab').allInnerTexts()).map((n) => n.trim())
-    expect(names).toEqual(expect.arrayContaining(['角色狀態', '經濟', '合約', '衣著', '物品', '經歷', '人際']))
-    const order = ['角色狀態', '經濟', '衣著', '物品', '經歷', '人際'].map((n) => names.indexOf(n))
+    expect(names).toEqual(expect.arrayContaining(['角色狀態', '衣著', '物品', '經歷']))
+    for (const n of ['經濟', '合約', '人際', '手機']) expect(names).not.toContain(n)
+    const order = ['角色狀態', '衣著', '物品', '經歷'].map((n) => names.indexOf(n))
     expect(order).toEqual([...order].sort((a, b) => a - b))
-    // 預設第一頁：身體群組（精力、壓力）與主角的「身體」卡片；看不到經濟群組
+    // 預設第一頁：身體群組（精力、壓力）、主角的「身體」卡片、錢那一行
     await expect(tabBtn(page, '角色狀態')).toHaveAttribute('aria-selected', 'true')
     await expect(group(page, 'body')).toContainText('75')
     await expect(group(page, 'body')).toContainText('35')
@@ -62,12 +59,11 @@ test.describe('M3 生活基盤（真的模組）', () => {
     // 狀態欄只有一個「身體」（群組）；詳情在人物對話框
     await expect(group(page, 'body').locator('h4')).toContainText('身體')
     await expect(statusPanel(page).getByTestId('status-person-panel').filter({ hasText: '身體' })).toHaveCount(0)
-    await expect(group(page, 'economy')).toHaveCount(0)
-    await shotStatus(page, `life-tab-condition-${proj}`)
-
-    await goTab(page, '經濟')
     await expect(group(page, 'economy')).toContainText('¥3,100｜捉襟見肘')
-    await shotStatus(page, `life-tab-money-${proj}`)
+    await shotStatus(page, `life-tab-condition-${proj}`)
+    await deviceHome(page)
+    for (const [id, title] of [['tab:social', '通訊錄'], ['tab:contracts', '合約'], ['tab:money', '銀行'], ['tab:calendar', '行事曆']]) await expect(page.locator(`[data-testid="device-app"][data-id="${id}"]`)).toContainText(title!)
+    await closePanel(page)
 
     await goTab(page, '衣著')
     await expect(group(page, 'wardrobe')).toContainText('T 恤')
@@ -82,17 +78,18 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await goTab(page, '經歷')
     await expect(statusPanel(page).getByTestId('status-person-panel').filter({ hasText: '經歷' })).toContainText('還沒有')
 
-    // 人際：直接看得到周以寧（不預設收起）
-    await goTab(page, '人際')
-    await expect(group(page, 'relations')).toContainText('周以寧')
-    await shotStatus(page, `life-tab-social-${proj}`)
+    // 通訊錄：直接看得到周以寧（不預設收起）
+    await openApp(page, 'tab:social')
+    await expect(devicePage(page).getByTestId('panel-person').filter({ hasText: '周以寧' })).toBeVisible()
+    await shot(page, `life-tab-social-${proj}`)
     expect(await noOverflow(page)).toBe(true)
+    await closePanel(page)
 
-    // 記住上次的頁（重新整理、讀檔後仍在「人際」）
+    // 記住上次的頁（重新整理、讀檔後仍在「經歷」）
+    await goTab(page, '經歷')
     expect(await page.evaluate(() => localStorage.getItem('lustincity.ui.statusTab'))).toBeTruthy()
     await saveAndReload(page)
-    await expect(tabBtn(page, '人際')).toHaveAttribute('aria-selected', 'true')
-    await expect(group(page, 'relations')).toContainText('周以寧')
+    await expect(tabBtn(page, '經歷')).toHaveAttribute('aria-selected', 'true')
 
     // 主角的人物對話框：頁籤「角色狀態」「經歷」
     await openPeople(page)
@@ -123,7 +120,7 @@ test.describe('M3 生活基盤（真的模組）', () => {
 
     // 衣櫃：現在穿著、套裝；換上「上班裝」
     await goTab(page, '衣著')
-    await openGroupPanel(page, 'wardrobe', '衣櫃')
+    await openPanel(page, 'wardrobe.closet')
     await expect(dlg(page)).toContainText('T 恤')
     for (const n of ['上班裝', '休假裝', '睡衣']) await expect(dlg(page)).toContainText(n)
     await shot(page, `life-wardrobe-${proj}`)
@@ -148,7 +145,7 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await goTab(page, '衣著')
     await expect(group(page, 'wardrobe')).toContainText('襯衫')
     await expect(group(page, 'wardrobe')).not.toContainText('T 恤')
-    await openGroupPanel(page, 'wardrobe', '衣櫃')
+    await openPanel(page, 'wardrobe.closet')
     // 換下來的日常衣物放進合租房的衣櫃（沒有包；脫下的規則見 ADR 0031 §2 修訂），出門後和睡衣、風衣一樣不在身邊
     await expect(section(page, 'away')).toContainText('T 恤')
     await expect(section(page, 'away')).toContainText('合租房的衣櫃')
@@ -163,24 +160,26 @@ test.describe('M3 生活基盤（真的模組）', () => {
     expect(facts2).toContain('逾期')
     await expect(lines(page).filter({ hasText: '房租逾期' }).first()).toBeVisible()
     await expect(lines(page).filter({ hasText: '生活費' }).first()).toBeVisible()
-    await goTab(page, '經濟')
+    await goTab(page, '角色狀態')
     await expect(group(page, 'economy')).toContainText('逾期')
-    await openGroupPanel(page, 'economy', '帳務')
+    await openPanel(page, 'economy.finance')
+    await expect(devicePage(page).getByTestId('device-title')).toHaveText('銀行')
     await expect(section(page, 'bills')).toContainText('房租')
     const pay = section(page, 'bills').getByRole('button', { name: '付清' })
     await expect(pay).toHaveAttribute('aria-disabled', 'true')
     await expect(pay).toHaveAttribute('title', /錢不夠/)
     await shot(page, `life-finance-overdue-${proj}`)
     expect(await noOverflow(page)).toBe(true)
-    await closeDlg(page)
+    await closePanel(page)
 
     // 5 借錢：帳務面板的「欠款」有周以寧 ¥1,500；周以寧的「把柄與人情」有欠款那一條
     await sendTurn(page, '我跟周以寧借一千五，說好下個月還', 60_000)
     await expect(page.getByTestId('confirm-card')).toHaveCount(0)
-    await openGroupPanel(page, 'economy', '帳務')
+    await openPanel(page, 'economy.finance')
+    await showSection(page, 'debts')
     await expect(section(page, 'debts')).toContainText('周以寧')
     await expect(section(page, 'debts')).toContainText('1,500')
-    await closeDlg(page)
+    await closePanel(page)
     await openPeople(page)
     await dlg(page).locator('.people li', { hasText: '周以寧' }).click()
     await dlg(page).getByTestId('person-tabs-tab').filter({ hasText: '人際' }).click()
@@ -190,24 +189,25 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await closeDlg(page)
 
     // 6 付清房租（借來的錢夠了）：小標籤 → 空輸入送出 → 逾期消失；最近收支有「繳清房租」
-    await openGroupPanel(page, 'economy', '帳務')
+    await openPanel(page, 'economy.finance')
     await section(page, 'bills').getByRole('button', { name: '付清' }).evaluate((e) => (e as HTMLElement).click())
-    await closeDlg(page)
+    await closePanel(page)
     await expect(staged(page)).toHaveCount(1)
     await page.getByRole('button', { name: '送出' }).click()
     await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
-    await openGroupPanel(page, 'economy', '帳務')
+    await openPanel(page, 'economy.finance')
     await expect(section(page, 'bills')).toHaveCount(0)
-    await expect(dlg(page)).toContainText(/房租\s*-¥2,500/)
-    await closeDlg(page)
+    await showSection(page, 'recent')
+    await expect(devicePage(page)).toContainText(/房租\s*-¥2,500/)
+    await closePanel(page)
 
     // 8 存讀檔後與存檔前相同
     await saveAndReload(page)
-    await goTab(page, '經濟')
-    await openGroupPanel(page, 'economy', '帳務')
+    await openPanel(page, 'economy.finance')
     await expect(section(page, 'bills')).toHaveCount(0)
+    await showSection(page, 'debts')
     await expect(section(page, 'debts')).toContainText('周以寧')
-    await closeDlg(page)
+    await closePanel(page)
     await goTab(page, '衣著')
     await expect(group(page, 'wardrobe')).toContainText('襯衫')
   })
