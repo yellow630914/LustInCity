@@ -26,6 +26,12 @@ const device = useDevice()
 const { submit, send } = useSubmit()
 const story = ref<HTMLElement | null>(null)
 const sideOpen = ref(false)
+// 窄螢幕的側欄從工具列的下緣開始：工具列換幾行不一定，打開時量一次
+const sideTop = ref(0)
+function toggleSide() {
+  sideTop.value = story.value?.querySelector('.tools')?.getBoundingClientRect().bottom ?? 0
+  sideOpen.value = !sideOpen.value
+}
 const stage = useStage()
 const placeholder = computed(() => {
   if (stage.on && stage.view?.placeholder) return `${stage.view.placeholder}（Enter 送出）`
@@ -73,7 +79,7 @@ if (!game.session) ui.screen = 'home'
     <SceneStage v-if="stage.on" class="story" />
     <main v-else ref="story" class="story">
       <div class="column">
-        <GameTools status @side="sideOpen = !sideOpen" />
+        <GameTools status @side="toggleSide" />
         <SceneBanner />
         <div v-if="!entries.length && !game.pending" class="empty">
           <p>故事從這裡開始。</p>
@@ -87,7 +93,7 @@ if (!game.session) ui.screen = 'home'
     </main>
 
     <div v-if="sideOpen && !stage.on" class="side-mask" @click="sideOpen = false" />
-    <aside v-if="!stage.on" class="side" :class="{ open: sideOpen }">
+    <aside v-if="!stage.on" class="side" :class="{ open: sideOpen }" :style="sideTop ? { '--side-top': `${sideTop}px` } : undefined">
       <button class="ghost side-close" aria-label="收起側欄" @click="sideOpen = false"><GameIcon name="close" :size="14" /><span>關閉</span></button>
       <StatusPanel />
     </aside>
@@ -146,7 +152,7 @@ if (!game.session) ui.screen = 'home'
   .device-slot { position: fixed; inset: 0; margin: 0; z-index: 20; border: 0; border-radius: 0; }
   /* 蓋在工具列那一排上，不蓋正文 */
   .device-banners { top: 50px; left: 8px; right: 8px; width: auto; }
-  .side { display: none; position: fixed; top: 93px; right: 0; bottom: 0; width: min(320px, 90vw); z-index: 5; box-shadow: -10px 0 30px #000a; }
+  .side { display: none; position: fixed; top: var(--side-top, 93px); right: 0; bottom: 0; width: min(320px, 90vw); z-index: 5; box-shadow: -10px 0 30px #000a; }
   .side.open { display: block; }
   .side-mask { display: block; position: fixed; inset: 0; z-index: 4; background: #0006; }
   .game.side-open :deep(.tools) { z-index: 6; }

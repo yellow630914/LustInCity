@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, watchEffect } from 'vue'
 import { useSettings } from './stores/settings'
+import { useLongPressTip } from './composables/useLongPressTip'
 import { useUi } from './stores/ui'
 import HomeView from './views/HomeView.vue'
 import GameView from './views/GameView.vue'
@@ -20,6 +21,7 @@ import MapDialog from './components/dialogs/MapDialog.vue'
 
 const ui = useUi()
 const settings = useSettings()
+useLongPressTip()
 
 const DIALOGS = {
   settings: SettingsDialog,

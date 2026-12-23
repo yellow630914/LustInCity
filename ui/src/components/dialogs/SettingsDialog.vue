@@ -159,6 +159,7 @@ function removeSource() {
 .direction summary { cursor: pointer; color: var(--muted); }
 .panel { margin-bottom: 12px; }
 h3.head { margin: 0 0 10px; font-size: var(--fs-md, 1rem); }
+.panel > * + h3.head { margin-top: 20px; }
 .routes { border-collapse: collapse; width: 100%; }
 .routes td { border-bottom: 1px solid var(--border); padding: 6px 8px 6px 0; vertical-align: top; }
 .routes .name { white-space: nowrap; font-weight: 600; }

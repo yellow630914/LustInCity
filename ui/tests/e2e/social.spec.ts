@@ -106,6 +106,24 @@ test('相簿、看效果、發文、個人頁、收費群走一遍', async ({ pa
   await shot(page, `social-group-${proj}`)
 })
 
+test('照片沒看成：詳情頁寫是估的、留原文；再試一次看成了就拿掉', async ({ page }) => {
+  const proj = test.info().project.name
+  const refusal = '這一張我不方便看。'
+  await start(page, [refusal, SHOT])
+  await openApp(page, 'photos.album')
+  await button(page, '拍一張').click()
+  await d(page).getByTestId('app-form').locator('button[type="submit"]').click()
+  await back(page).click()
+  await card(page).first().click()
+  await expect(d(page).getByTestId('crowd-reason')).toHaveText(refusal)
+  await expect(d(page)).toContainText('尺度和分數是估的')
+  await shot(page, `social-guess-${proj}`)
+  await d(page).getByTestId('crowd-retry').click()
+  await expect(d(page)).toContainText('靠在窗邊回頭笑')
+  await expect(d(page)).not.toContainText('尺度和分數是估的')
+  await expect(d(page).getByTestId('crowd-reason')).toHaveCount(0)
+})
+
 test('沒有設定模型：相簿照拍、描述那裡寫目前連不上', async ({ page }) => {
   const proj = test.info().project.name
   await page.addInitScript(() => (window.__LIC_E2E__ = { fixtures: false }))

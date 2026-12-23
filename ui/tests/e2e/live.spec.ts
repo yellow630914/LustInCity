@@ -1,5 +1,5 @@
 // 直播的場景畫面（M9-ui-live）：開播、一段一段播、聊天室、下播結算、快速播、看別人直播。真的直播模組，假的 AI。
-import { test, expect, startGame, sendTurn, openApp, devicePage, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, openApp, devicePage, shot, saveAndReload } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const LINES = [
@@ -211,4 +211,146 @@ test('看別人直播：留言、按鈕送禮、離開', async ({ page }) => {
   await send(page, '主播好')
   await stage(page).getByRole('button', { name: '離開直播間' }).click()
   await expect(stage(page)).toHaveCount(0)
+})
+
+const gifted = (page: Page) => lines(page).locator('em').allInnerTexts().then((all) => all.reduce((n, t) => n + money(t), 0))
+const again = (page: Page) => stage(page).getByRole('button', { name: '重生成' })
+const versions = (page: Page) => stage(page).getByTestId('version-switch')
+const LINES2 = LINES.replaceAll('晚安呀', '換一批')
+
+test('本場打賞跟著跳出來的打賞列加；直播中存讀檔、切版本、倒回', async ({ page }) => {
+  test.setTimeout(150_000)
+  await start(page, { crowd: [LINES, LINES, LINES2] })
+  await goLive(page)
+  await allLines(page)
+  await sendTurn(page, '唱一首歌')
+  await expect(page.getByTestId('side-all')).toBeVisible()
+  // 跳的途中：上方的數字等於畫面上已經出現的打賞
+  for (let i = 0; i < 4; i++) {
+    await expect.poll(async () => Number(await stat(page, '本場打賞').getAttribute('data-value')) - (await gifted(page))).toBe(0)
+    await page.waitForTimeout(400)
+  }
+  await allLines(page)
+  const total = await gifted(page)
+  expect(total).toBeGreaterThan(0)
+  await expect(stat(page, '本場打賞')).toHaveAttribute('data-value', String(total))
+  const all = await lines(page).allTextContents()
+
+  // 存讀檔：整段直接列出、不重播
+  await saveAndReload(page)
+  await expect(stage(page)).toBeVisible()
+  await expect(page.getByTestId('segment')).toHaveCount(2)
+  await expect(page.getByTestId('side-all')).toHaveCount(0)
+  await expect(lines(page)).toHaveCount(all.length)
+  await expect(stat(page, '本場打賞')).toHaveAttribute('data-value', String(total))
+
+  // 重生成、切回原來的版本
+  await again(page).click()
+  await allLines(page)
+  await expect(versions(page)).toContainText('2/2')
+  await expect(lines(page).filter({ hasText: '換一批' })).not.toHaveCount(0)
+  await versions(page).getByRole('button', { name: /上一|前一/ }).click()
+  await expect(versions(page)).toContainText('1/2')
+  await expect(page.getByTestId('side-all')).toHaveCount(0)
+  await expect(lines(page)).toHaveText(all)
+
+  // 倒回一段，再切回來
+  await stage(page).getByTestId('rewind').click()
+  await expect(page.getByTestId('segment')).toHaveCount(1)
+  await expect(stat(page, '本場打賞')).toHaveAttribute('data-value', String(await gifted(page)))
+  await page.getByTestId('unrewind').click()
+  await expect(page.getByTestId('segment')).toHaveCount(2)
+  await expect(lines(page)).toHaveText(all)
+})
+
+test('聊天室再試一次的途中切版本：舊的那次中止，不蓋到別的版本', async ({ page }) => {
+  await start(page, { crowd: [LINES, '抱歉，這個我不能寫。', LINES2] })
+  await goLive(page)
+  await allLines(page)
+  const first = await lines(page).allTextContents()
+  await again(page).click()
+  await allLines(page)
+  await expect(page.getByTestId('side-fail')).toBeVisible()
+  await hold(page, ['crowd'])
+  await page.getByTestId('side-fail').getByTestId('crowd-retry').click()
+  await expect(page.getByTestId('side-fail')).toContainText('再試一次中')
+  await versions(page).getByRole('button', { name: /上一|前一/ }).click()
+  await expect(page.getByTestId('side-fail')).toHaveCount(0)
+  await hold(page, [])
+  await page.waitForTimeout(500)
+  await expect(lines(page)).toHaveText(first)
+  await expect(page.getByTestId('turn-error')).toHaveCount(0)
+  await versions(page).getByRole('button', { name: /下一|後一/ }).click()
+  await expect(page.getByTestId('side-fail')).toContainText('這個我不能寫')
+  await expect(lines(page).filter({ hasText: '換一批' })).toHaveCount(0)
+})
+
+test('照鏡子看到一半就開播：停掉那一次，聊天室拿到該拿的回覆', async ({ page }) => {
+  await start(page, { crowd: [LINES, LINES2] })
+  await openLivePage(page)
+  await hold(page, ['crowd'])
+  await d(page).getByTestId('form-preview').click()
+  await d(page).getByRole('button', { name: '開始直播' }).click()
+  await expect(stage(page)).toBeVisible()
+  await hold(page, [])
+  await allLines(page)
+  await expect(lines(page).filter({ hasText: '晚安呀' })).toHaveCount(1)
+  await expect(page.getByTestId('turn-error')).toHaveCount(0)
+})
+
+test('超過尺度：警告、最後警告、斷播，之後不能開播', async ({ page }) => {
+  test.setTimeout(120_000)
+  const proj = test.info().project.name
+  // 尺度是每一段玩家自己選：下一段也照樣播大膽
+  await start(page, { intent: ['{"commands":[{"type":"stream_act","params":{"level":4}}]}'] })
+  await openLivePage(page)
+  await d(page).locator('[data-key="level"]').getByText('大膽', { exact: true }).click()
+  await d(page).getByRole('button', { name: '開始直播' }).click()
+  await allLines(page)
+  await expect(lines(page).filter({ hasText: '平台跳出警告' })).toHaveCount(1)
+  await expect(page.getByTestId('stage-card').filter({ hasText: '最後警告' })).toBeVisible()
+  await shot(page, `live-lastwarn-${proj}`)
+  await send(page, '繼續')
+  await expect(page.getByTestId('settlement')).toBeVisible()
+  await expect(page.getByTestId('stage-card').filter({ hasText: '這一場的警告' })).toContainText('平台切斷了直播')
+  await shot(page, `live-cut-${proj}`)
+  await page.getByRole('button', { name: '回到故事' }).click()
+  await openApp(page, 'platform.app:douyin')
+  await nav(page, 'live').click()
+  await expect(d(page)).toContainText('停用中')
+  await expect(d(page).getByRole('button', { name: '開始直播' })).toHaveCount(0)
+})
+
+test('家裡有電腦才多一個選項；用電腦播到一半出門就結算；快速播完剩下的', async ({ page }) => {
+  test.setTimeout(150_000)
+  const proj = test.info().project.name
+  const pc = '{"commands":[{"type":"create_item","params":{"name":"直播電腦"}}]}'
+  const out = '{"commands":[{"type":"move","params":{"to":"fsic_1f"}}]}'
+  await start(page, { intent: [pc, out, '{"commands":[]}'] })
+  await sendTurn(page, '組一台電腦')
+  await openLivePage(page)
+  await expect(d(page).locator('[data-key="with"]')).toContainText('電腦：直播電腦')
+  await expect(d(page)).not.toContainText('這裡沒有直播用的電腦')
+  await shot(page, `live-rig-${proj}`)
+  await d(page).getByRole('button', { name: '開始直播' }).click()
+  await allLines(page)
+  await sendTurn(page, '下樓買東西')
+  await expect(page.getByTestId('settlement')).toContainText('直播結束')
+  await page.getByRole('button', { name: '回到故事' }).click()
+
+  // 人在外面：沒有電腦那個選項
+  await openApp(page, 'platform.app:douyin')
+  await nav(page, 'live').click()
+  await expect(d(page)).toContainText('這裡沒有直播用的電腦')
+  await expect(d(page).locator('[data-key="with"]')).not.toContainText('電腦')
+  // 用手機播，打算播三段，第一段之後按快速播完
+  await d(page).locator('[data-key="segments"] input').fill('3')
+  await d(page).getByRole('button', { name: '開始直播' }).click()
+  await allLines(page)
+  await expect(page.getByTestId('stage-progress')).toContainText('打算播到')
+  await shot(page, `live-rest-${proj}`)
+  await stage(page).getByRole('button', { name: '快速播完剩下的' }).click()
+  await expect(page.getByTestId('settlement')).toBeVisible()
+  await page.getByRole('button', { name: '跳過' }).click()
+  await expect(page.getByTestId('settle-row')).toHaveCount(3)
 })
