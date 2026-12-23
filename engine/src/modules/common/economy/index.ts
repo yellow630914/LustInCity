@@ -272,6 +272,13 @@ function overdueStress(ctx: ModuleContext, name: string) {
   if (ctx.has('body') && data.overdueStress !== 0) ctx.dispatch('modify_stress', { delta: data.overdueStress, reason: `${name}逾期` })
 }
 
+/** 合約有到期日、T 已經到了：那筆支出不再扣（合約模組的結算排在後面，一次跳很久時要在這裡擋） */
+function leaseOver(ctx: ModuleContext, e: Pick<Expense, 'ref'>, T: number): boolean {
+  if (!e.ref || !ctx.has('contract')) return false
+  const endsAt = ctx.query<{ endsAt?: number } | null>('contract.get', e.ref)?.endsAt
+  return endsAt !== undefined && T >= endsAt
+}
+
 function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: Resolution) {
   const data = dataOf(ctx.world)
   const cal = ctx.world.calendar
@@ -310,7 +317,7 @@ function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: R
     owed += livingPerDay(stateOf(ctx), data)
     days++
     lastT = T
-    const due = stateOf(ctx).expenses.filter((e) => isDue(cal, e, T))
+    const due = stateOf(ctx).expenses.filter((e) => isDue(cal, e, T) && !leaseOver(ctx, e, T))
     if (due.length) {
       flush()
       for (const e of due) chargeExpense(ctx, e, T, out)
@@ -339,7 +346,7 @@ function scheduleBills(ctx: ModuleContext, now: number) {
     if (e.every !== 'month') continue
     for (let k = k0; k <= k1; k++) {
       const T = k * MINUTES_PER_DAY
-      if (!isDue(cal, e, T) || !isGameTime(T + 1)) continue
+      if (!isDue(cal, e, T) || leaseOver(ctx, e, T) || !isGameTime(T + 1)) continue
       const ref = `bill:${e.id}:${dayNumberOf(T)}`
       if (have.has(ref)) continue
       ctx.dispatch('add_calendar_entry', { title: `${e.name}扣款（${money(ctx, e.amount)}，${accountName(ctx, e.account)}）`, day: dayNumberOf(T), time: '00:00', minutes: 1, remind: 1440, ref })
@@ -381,7 +388,7 @@ function upcomingBills(ctx: ModuleContext): { e: Expense; T: number }[] {
   return stateOf(ctx)
     .expenses.flatMap((e) => {
       const T = nextDue(cal, e, ctx.state.time, UPCOMING_DAYS)
-      return T === undefined ? [] : [{ e, T }]
+      return T === undefined || leaseOver(ctx, e, T) ? [] : [{ e, T }]
     })
     .sort((a, b) => a.T - b.T)
 }
@@ -445,7 +452,8 @@ function financeSections(ctx: ModuleContext): PanelSection[] {
       id: 'expenses',
       title: '固定支出',
       rows: st.expenses.map((e): PanelRow => {
-        const next = nextDue(cal, e, ctx.state.time)
+        const due = nextDue(cal, e, ctx.state.time)
+        const next = due !== undefined && leaseOver(ctx, e, due) ? undefined : due
         return {
           id: e.id,
           label: e.name,
@@ -511,7 +519,7 @@ function moneyNotices(ctx: ModuleContext): Notice[] {
     const pay = wagesArriving(ctx, T)
     if (pay) left.set(pay.account, (left.get(pay.account) ?? 0) + pay.amount)
     for (const e of st.expenses) {
-      if (!isDue(ctx.world.calendar, e, T)) continue
+      if (!isDue(ctx.world.calendar, e, T) || leaseOver(ctx, e, T)) continue
       const balance = left.get(e.account) ?? 0
       if (balance >= e.amount) left.set(e.account, balance - e.amount)
       else if (!seen.has(e.id)) {
@@ -1368,7 +1376,7 @@ export const economyModule: GameModule<EconomyState> = {
       let best: { name: string; amount: number; due: number } | null = null
       for (const e of stateOf(ctx).expenses) {
         const T = nextDue(cal, e, ctx.state.time)
-        if (T !== undefined && (!best || T < best.due)) best = { name: e.name, amount: e.amount, due: T }
+        if (T !== undefined && !leaseOver(ctx, e, T) && (!best || T < best.due)) best = { name: e.name, amount: e.amount, due: T }
       }
       return best
     },

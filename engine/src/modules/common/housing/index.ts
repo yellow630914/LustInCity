@@ -11,7 +11,7 @@
 // （contract_signed、contract_ended、bill_overdue）、後續指令（offer_contract、add_container、remove_container、grant_item、revoke_item）。
 
 import type { ActionDef, GameModule, ModuleContext, PanelRow, PanelSection, ValidationResult } from '../../../kernel'
-import { looksLikeId } from '../../../kernel'
+import { formatDay, looksLikeId } from '../../../kernel'
 import { dataOf, housingDataProblems, startHomes } from './data'
 import { DEFAULT_LANDLORD, HOUSING_ID, type HousingPlace, type HousingState } from './types'
 
@@ -66,11 +66,25 @@ function targetOf(ctx: ModuleContext, params: Record<string, unknown>): { id: st
   return def ? { id: def.id, name: def.name } : null
 }
 
-/** 看房的對象：目前地點出租、還不是住處、還沒有這裡的邀約 */
-function rentable(ctx: ModuleContext): { id: string; data: HousingPlace } | null {
+/** 住處的租約快到期、可以續的那一份（contract 判斷） */
+interface Renewable {
+  id: string
+  template: string
+  party: string
+  partyName?: string
+  endsAt: number
+}
+const renewableAt = (ctx: ModuleContext, place: string): Renewable | null => (ctx.has('contract') && homesOf(ctx).includes(place) ? (ctx.query<Renewable | null>('contract.renewable', place) ?? null) : null)
+
+/** 看房的對象：目前地點出租、還不是住處、還沒有這裡的邀約；住處的租約快到期時是續租 */
+function rentable(ctx: ModuleContext): { id: string; data: HousingPlace; renew?: Renewable } | null {
   const id = ctx.state.locationId
   const data = listing(ctx, id)
-  if (!data || homesOf(ctx).includes(id)) return null
+  if (!data) return null
+  if (homesOf(ctx).includes(id)) {
+    const renew = renewableAt(ctx, id)
+    return renew ? { id, data, renew } : null
+  }
   const offers = ctx.has('contract') ? (ctx.query<{ subject?: string }[]>('contract.offers') ?? []) : []
   return offers.some((o) => o.subject === id) ? null : { id, data }
 }
@@ -111,11 +125,20 @@ const commands: GameModule<HousingState>['commands'] = [
     validate(ctx, cmd) {
       const t = targetOf(ctx, cmd.params)
       if (!t || !listing(ctx, t.id)) return reject('這裡不出租')
-      if (homesOf(ctx).includes(t.id)) return reject('這裡已經是主角的住處')
+      if (homesOf(ctx).includes(t.id) && !renewableAt(ctx, t.id)) {
+        const pending = ctx.has('contract') && (ctx.query<{ subject?: string; renews?: string }[]>('contract.offers') ?? []).some((o) => o.renews && o.subject === t.id)
+        return reject(pending ? '已經有續租的邀約' : '這裡已經是主角的住處')
+      }
       return { ok: true }
     },
     resolve(ctx, cmd, out) {
       const t = targetOf(ctx, cmd.params)!
+      const renew = renewableAt(ctx, t.id)
+      if (renew) {
+        ctx.dispatch('offer_contract', { template: renew.template, party: renew.party, renews: renew.id })
+        out.facts.push(`向${renew.partyName ?? renew.party}問了續租${t.name}`)
+        return
+      }
       const data = listing(ctx, t.id)!
       const landlord = data.landlord ?? DEFAULT_LANDLORD
       // landlord 是人物 id 或名稱；世界包沒有這個人物（例：玩家停用了他）時寫「房東」，不露出 id
@@ -247,7 +270,7 @@ const contributes: GameModule<HousingState>['contributes'] = {
 const actions: ActionDef[] = [
   {
     id: 'housing.rent',
-    label: '看房',
+    label: (ctx) => (rentable(ctx)?.renew ? '續租' : '看房'),
     command: 'ask_lease',
     icon: 'home',
     order: 32,
@@ -255,6 +278,7 @@ const actions: ActionDef[] = [
     params: (ctx) => ({ place: rentable(ctx)?.id ?? ctx.state.locationId }),
     hint(ctx) {
       const r = rentable(ctx)
+      if (r?.renew) return `租約${formatDay(ctx.world.calendar, r.renew.endsAt)}到期；房租照舊，不另收押金`
       const p = r && previewOf(ctx, r.data.lease)
       if (!p) return null
       return p.upfront > 0 ? `月租 ${money(ctx, p.monthly)}，簽約先付 ${money(ctx, p.upfront)}` : `月租 ${money(ctx, p.monthly)}`
@@ -284,6 +308,9 @@ const stateText = (ids: boolean) => (ctx: ModuleContext) => {
 const INTENT_TEXT =
   '玩家說想租這裡、去看房 → ask_lease（place 寫地點的 id 或名稱，在那裡時可以省略）。退租是解除租約 → terminate_contract（見合約）。' +
   '簽約與退租是主角的重大決定，只有玩家自己說了才用；住處的搬家、鑰匙、室友、隱私、房況用描述，不要替玩家決定。'
+
+/** 只在有住處的租約可以續時接在後面（這一句未試寫） */
+const RENEW_TEXT = '住處的租約快到期了：玩家說要續租、問房東能不能續 → ask_lease（place 寫住處的 id）。'
 
 // ---- 模組 ----
 
@@ -319,6 +346,6 @@ export const housingModule: GameModule<HousingState> = {
   prompt: [
     { id: 'housing.state', title: '住處', placement: 'state', tasks: ['narration'], order: 42, render: stateText(false) },
     { id: 'housing.state.ids', title: '住處', placement: 'state', tasks: ['intent'], order: 42, render: stateText(true) },
-    { id: 'housing.intent', title: '住處', placement: 'setting', tasks: ['intent'], order: 46, render: (ctx) => (Object.keys(dataOf(ctx.world).places).length || homesOf(ctx).length ? INTENT_TEXT : null) },
+    { id: 'housing.intent', title: '住處', placement: 'setting', tasks: ['intent'], order: 46, render: (ctx) => (Object.keys(dataOf(ctx.world).places).length || homesOf(ctx).length ? INTENT_TEXT + (homesOf(ctx).some((h) => renewableAt(ctx, h)) ? RENEW_TEXT : '') : null) },
   ],
 }

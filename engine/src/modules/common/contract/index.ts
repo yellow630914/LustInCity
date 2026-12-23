@@ -19,7 +19,7 @@ import { contractDataProblems, startOf, templateOf } from './data'
 import { deskActions, deskLine } from './desks'
 import { contractEvents } from './events'
 import { EXTRACTION_TEXT, INTENT_TEXT, panelSections, previewOf, stateLines, statusItems, viewOf } from './present'
-import { activeContracts, buildClauses, findContract, findOffer, signClauses, stateOf, DEFAULT_TERMS } from './rules'
+import { activeContracts, buildClauses, findContract, findOffer, renewableOf, signClauses, stateOf, DEFAULT_TERMS } from './rules'
 import { contractSubscriptions, contractTicks } from './ticks'
 import { CONTRACT_ID, SHIFT_TERMS_POINT, type Contract, type ContractState, type Offer } from './types'
 
@@ -48,7 +48,7 @@ function initState(world: Parameters<NonNullable<GameModule['initState']>>[0], s
       signedAt: state.time,
       status: 'active',
       // 「剩 N 天」：第 N+1 天的開頭到期（開局那一天算第 1 天）
-      ...(s.termDays ? { endsAt: (Math.floor(state.time / MINUTES_PER_DAY) + s.termDays) * MINUTES_PER_DAY } : {}),
+      ...(s.termDays ? { endsAt: (Math.floor(state.time / MINUTES_PER_DAY) + s.termDays) * MINUTES_PER_DAY, termDays: s.termDays } : {}),
       clauses,
       owed: clauses.reduce((n, c) => (c.type === 'debt_offset' ? n + Math.max(0, Math.round(c.params.total ?? 0)) : n), 0),
       breaches: [],
@@ -91,6 +91,11 @@ export const contractModule: GameModule<ContractState> = {
       return c ? copy(c) : null
     },
     offers: (ctx) => copy(stateOf(ctx).offers),
+    /** (標的) → 快到期、可以續的合約（複本）；沒有時 null */
+    renewable: (ctx, subject) => {
+      const c = renewableOf(ctx, String(subject))
+      return c ? copy(c) : null
+    },
     offer: (ctx, ref): Offer | null => {
       const o = findOffer(ctx, ref)
       return o ? copy(o) : null

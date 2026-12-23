@@ -665,3 +665,48 @@ describe('登錄', () => {
     expect(lustincity.modules).toContain(directorModule)
   })
 })
+
+describe('帳號與場所的風聲（M9-M10 剩餘第 9 項）', () => {
+  const platform: GameModule = any({
+    id: 'platform',
+    name: '平台替身',
+    tier: 'common',
+    queries: {
+      accounts: () => [{ id: 'a1', platform: 'p', name: '晚安主播', fans: 1200 }],
+      find: () => ({ name: '泡泡圈' }),
+      standing: () => ({ state: '限流中', text: '限流到 9/9' }),
+    },
+  })
+  const RAID = 'organization.raid'
+  const organization: GameModule = any({
+    id: 'organization',
+    name: '組織替身',
+    tier: 'common',
+    switches: [{ id: RAID, label: '有人來查場子', default: true }],
+    queries: {
+      all: () => ['o1', 'o2'],
+      get: (_: unknown, id: string) => ({ id, name: id === 'o1' ? '霓虹酒吧' : '沒去過的店', heat: 'high' }),
+      members: () => [{ org: 'o1' }],
+      at: () => [],
+      heat: (ctx: { isOn(id: string): boolean }) => (ctx.isOn(RAID) ? '高' : null),
+    },
+  })
+
+  it('帳號與粉絲、自己待的場所的風聲給導演；查緝關掉時不給風聲、叫它別安排', async () => {
+    const x = stage({ modules: [platform, organization] })
+    await x.directed()
+    const on = x.asks().at(-1)!.user
+    expect(on).toContain('【帳號與粉絲】\n- 泡泡圈帳號「晚安主播」：粉絲 1200（限流到 9/9）')
+    expect(on).toContain('【場所的風聲】\n- 霓虹酒吧：風聲高')
+    expect(on).not.toContain('沒去過的店')
+    expect(on).not.toContain('不安排有人來查場子')
+    expect(runInstant(x.s, { type: 'set_switch', params: { id: RAID, on: false } })).toEqual({ ok: true })
+    const n = x.asks().length
+    await x.wait(3 * DAY)
+    await x.plays(8)
+    expect(x.asks().length).toBeGreaterThan(n)
+    const off = x.asks().at(-1)!.user
+    expect(off).not.toContain('【場所的風聲】')
+    expect(off).toContain('這一局不安排有人來查場子、臨檢、把主角帶走的事。')
+  })
+})

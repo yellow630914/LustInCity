@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import { checkAge } from '../src/core/validate'
-import { runAction } from '../src/pipeline/actions'
+import { availableActions, runAction } from '../src/pipeline/actions'
 import { runInstant } from '../src/pipeline/changes'
 import { moduleCtx, newGameFromWorld, type Session } from '../src/pipeline/session'
 import { runTurn } from '../src/pipeline/turn'
@@ -343,6 +343,52 @@ describe('第六個劇本「被收號的主播」（15 章 §3 ⑥；開局資�
     expect(q(s, 'contract.preview', 'lease_2209').upfront).toBe(7000)
     await runTurn(s, '', { commands: [{ type: 'ask_lease', params: { place: 'fsic_2209' } }], intent: false, quiet: true })
     expect(q(s, 'contract.offers')).toHaveLength(1)
+    eachBranchReplays(s)
+  })
+
+  it('到期前十天可以續租：照原條件延一期，不收押金與預付；原到期日不搬出，新到期日才結束', async () => {
+    const { s } = open(['revoked_streamer'])
+    const act = (type: string, params: object = {}) => runTurn(s, '', { commands: [{ type, params: any(params) }], intent: false, quiet: true })
+    const pass = (days: number) => act('wait', { minutes: days * DAY })
+    const button = () => availableActions(s).find((a) => a.id === 'housing.rent')
+    // 第 20 天：還太早
+    await pass(19)
+    expect(button()).toBeUndefined()
+    expect((await act('ask_lease', { place: 'fsic_2209' })).rejected.join()).toContain('已經是主角的住處')
+    // 第 23 天：房東來問的那一天
+    await pass(3)
+    expect(button()).toMatchObject({ label: '續租' })
+    await act('ask_lease', { place: 'fsic_2209' })
+    const [offer] = q(s, 'contract.offers') as any[]
+    expect(offer).toMatchObject({ renews: 'lease_home', template: 'lease_2209', expires: 30 * DAY })
+    expect((await act('ask_lease', { place: 'fsic_2209' })).rejected.join()).toContain('已經有續租的邀約')
+    const had = q(s, 'economy.balance')
+    const signed = await runTurn(s, '', { commands: [{ type: 'sign_contract', params: { offer: offer.id } }] })
+    expect(signed.rejected).toEqual([])
+    expect(q(s, 'economy.balance')).toBe(had)
+    expect(q(s, 'contract.get', 'lease_home')).toMatchObject({ status: 'active', endsAt: 60 * DAY })
+    expect(q(s, 'contract.contracts')).toHaveLength(1)
+    expect(q(s, 'contract.offers')).toEqual([])
+    await pass(10)
+    expect(q(s, 'housing.homes')).toEqual(['fsic_2209'])
+    expect(any(s.state.modules.economy).expenses.filter((x: any) => x.ref === 'lease_home')).toHaveLength(1)
+    await pass(30)
+    expect(q(s, 'contract.get', 'lease_home').status).toBe('ended')
+    eachBranchReplays(s)
+  })
+
+  it('沒簽續約：邀約和租約一起結束；一次跳過到期日，到期之後的房租不扣', async () => {
+    const { s } = open(['revoked_streamer'])
+    const act = (type: string, params: object = {}) => runTurn(s, '', { commands: [{ type, params: any(params) }], intent: false, quiet: true })
+    await act('wait', { minutes: 22 * DAY })
+    await act('ask_lease', { place: 'fsic_2209' })
+    // 一次跳過到期日與 10 月底：只扣 9 月那一期
+    await act('wait', { minutes: 50 * DAY })
+    expect(q(s, 'contract.offers')).toEqual([])
+    expect(q(s, 'housing.homes')).toEqual([])
+    const rent = any(s.state.modules.economy).ledger.filter((t: any) => t.what === '房租')
+    expect(rent.map((t: any) => t.amount)).toEqual([-3500])
+    expect(any(s.state.modules.economy).bills.filter((b: any) => b.name === '房租')).toEqual([])
     eachBranchReplays(s)
   })
 

@@ -174,6 +174,14 @@ describe('開關', () => {
     expect(gameSwitches(stage().s)).toContainEqual({ id: 'organization.raid', label: '有人來查場子', hint: '在風聲緊的地方上班，可能遇到臨檢。關掉後不會發生，正文也不會主動安排。', on: true })
   })
 
+  it('查詢 organization.heat：有風聲的組織給字，沒有的、開關關掉時是 null', () => {
+    const { s } = stage()
+    const heat = (id: string) => any(moduleCtx(s)).query('organization.heat', id)
+    expect([heat('q_ktv'), heat('q_co')]).toEqual([expect.any(String), null])
+    off(s)
+    expect(heat('q_ktv')).toBeNull()
+  })
+
   it('關掉後上一百班沒有查緝；風聲不顯示；提示詞改送 H2', async () => {
     const { s, play } = stage({ weights: [1, 1, 1] })
     off(s)

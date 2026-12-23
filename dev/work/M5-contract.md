@@ -58,6 +58,8 @@ export interface ContractStart {
   contracts: { id: string; template: string; party: string; partyName?: string; subject?: string; position?: string; positionTitle?: string; termDays?: number }[]
 }
 // termDays（可省略，≥ 1）：開局起幾天後到期；到期那天的日結照既有的結束流程（押金退回、停扣、撤門卡、搬出）
+// 續約：有到期日的租約，到期前 10 天起玩家可以對現住處 ask_lease，房東給一份續約的邀約（offer.renews）；
+// 簽了只把到期日往後延一期（同 termDays），條款、房租照舊，不另收押金與預付。到期日之後的那期房租不扣
 ```
 
 `checkData`：範本 id 唯一；`kind`、`title` 非空；條款編號在同一個範本裡唯一；`text` 裡的每個 `{名稱}`／`{名稱%}` 都有參數；§3 的類型有它要的參數；`hidden` 是布林或 0–100；`trigger.afterDays` 是 ≥ 1 的整數或範圍；開局合約的 id 唯一、範本存在。沒有資料時沒有範本（什麼邀約都送不出去）。

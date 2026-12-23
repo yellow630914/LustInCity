@@ -3,7 +3,7 @@
 import type { ActionDef, ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment } from '../../../kernel'
 import { nameKey } from '../../../kernel'
 import { dataOf } from './data'
-import { activeDeal, discountText, hereShops, isOpenNow, listName, listPlaces, money, onlineShops, stateOf, timeText, unitOf, within } from './logic'
+import { activeDeal, allShops, discountText, hereShops, isOpenNow, listName, listPlaces, money, onlineShops, stateOf, timeText, unitOf, within } from './logic'
 import { PROMPT_GOODS_MAX, type Goods, type ShopView } from './types'
 
 // ---- 動作：在這裡購物 ----
@@ -131,11 +131,21 @@ const DISCOUNTED_NOTE = '價格已含議價折扣，不要再打折。'
 /** 打字購買時意圖解析在 buy 之外又送 create_item、spend，物品變兩份、錢扣兩次（M6-WB-08） */
 const BUY_COVERS = 'buy 已經包含付錢（刷卡、微信都算）與拿到東西：同一筆不要再送 create_item、spend。'
 
+/**
+ * 這裡沒有登記的店（M8-WB-12：櫃台買東西，AI 把地點 id 填進 buy 的 shop，整筆被擋）：改用 spend。
+ * 這幾句未試寫
+ */
+const noShopNote = (online: ShopView[]) =>
+  `這裡沒有登記的店：玩家在這裡買東西（櫃台、攤子之類）而且說了價錢 → spend（amount 照玩家說的、what 寫買了什麼）；沒說價錢就不送。不要在這裡用 buy。${
+    online.length ? `網購才用 buy，shop 寫網路商店：${online.map((s) => `${s.name}〔${s.id}〕`).join('、')}。${BUY_COVERS}` : ''
+  }`
+
 const intentNote = (ctx: ModuleContext) => {
   const online = onlineShops(ctx)
+  if (!hereShops(ctx).length) return noShopNote(online)
   const net = online.length ? `網購才寫 shop（網路商店：${online.map((s) => `${s.name}〔${s.id}〕`).join('、')}）` : ''
-  const note = hereShops(ctx).length ? `實體店不寫 shop（就是所在的店，shop 不是地點 id）${net ? `；${net}` : ''}` : net
-  return `玩家說要買這裡賣的東西 → buy（item 照「這裡的店」的名稱、quantity 照玩家說的）${note ? `；${note}` : ''}。${BUY_COVERS}玩家跟老闆殺價、說自己是熟客要便宜 → haggle（結果由遊戲判定）。`
+  const note = `實體店不寫 shop（就是所在的店，shop 不是地點 id）${net ? `；${net}` : ''}`
+  return `玩家說要買這裡賣的東西 → buy（item 照「這裡的店」的名稱、quantity 照玩家說的）；${note}。${BUY_COVERS}玩家跟老闆殺價、說自己是熟客要便宜 → haggle（結果由遊戲判定）。`
 }
 
 /**
@@ -178,8 +188,7 @@ export const shopPrompt: PromptFragment[] = [
     order: 44,
     render(ctx) {
       const here = hereLines(ctx, true)
-      const hasShop = hereShops(ctx).length > 0 || onlineShops(ctx).length > 0
-      return join([...here, ...orderLines(ctx), ...(hasShop ? [intentNote(ctx)] : [])])
+      return join([...here, ...orderLines(ctx), ...(allShops(ctx).length ? [intentNote(ctx)] : [])])
     },
   },
   {

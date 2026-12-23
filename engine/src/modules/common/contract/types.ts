@@ -110,7 +110,14 @@ export interface Parties {
   positionTitle?: string
 }
 
+/** 有期限的合約：到期前幾天起可以續（房東照原條件續一期） */
+export const RENEW_DAYS = 10
+/** 續一期的天數（合約沒有記原本的期限時） */
+export const DEFAULT_TERM_DAYS = 30
+
 export interface Offer extends Parties {
+  /** 續哪一份合約：簽了是把它的到期日往後延，不另開合約、不再收簽約的錢 */
+  renews?: string
   id: string // 'of' + 序號
   template: string
   kind: string
@@ -130,6 +137,8 @@ export interface Contract extends Parties {
   status: 'active' | 'ended'
   /** 到期的時刻（那一天的開頭）：過了就由每天的 tick 照對方終止的流程結束 */
   endsAt?: GameTime
+  /** 一期幾天（有 endsAt 的合約）：續約照這個往後延 */
+  termDays?: number
   endedAt?: GameTime
   endReason?: 'replaced' | 'player' | 'party'
   clauses: Clause[]

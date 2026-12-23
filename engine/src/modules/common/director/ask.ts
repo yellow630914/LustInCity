@@ -18,6 +18,10 @@ export const DIRECTION_SPEC = `"direction"：接下來幾輪可以發生的一�
 - 【玩家想看到的】優先。不和【前幾次的方向】重複。
 - 最後對照【玩家不想看到的】：相關的人、錢、話題，連別人順口提起、打聽、擔心也算。碰到了就整件換掉，改寫和它無關的人與事；換不到就寫空字串。資料裡有那件事，不代表要寫它。`
 
+/** 查緝的開關關掉時接在「要寫的」後面（這一句未試寫） */
+export const NO_RAID_SPEC = '- 這一局不安排有人來查場子、臨檢、把主角帶走的事。'
+const RAID_SWITCH = 'organization.raid'
+
 /** 送給 AI 看的篇幅（工單 §3） */
 const RECORDS = 15
 const CHAPTERS = 2
@@ -45,7 +49,7 @@ export function directorJob(ctx: ModuleContext) {
     key: `ask${stateOf(ctx).asked?.turn ?? 0}`,
     label: '故事的方向',
     input: inputOf(ctx),
-    spec: DIRECTION_SPEC,
+    spec: !ctx.isOn(RAID_SWITCH) && raidWorld(ctx) ? `${DIRECTION_SPEC}\n${NO_RAID_SPEC}` : DIRECTION_SPEC,
     role: DIRECTOR_ROLE,
     command: 'note_direction',
   }
@@ -62,6 +66,8 @@ function inputOf(ctx: ModuleContext): { title: string; text: string }[] {
     ['已知事實', keep(ctx.state.facts.slice(-FACTS)).map((f) => `- ${f}`)],
     ['認識的人', people(ctx)],
     ['接下來的日子', keep(ahead(ctx))],
+    ['帳號與粉絲', keep(accounts(ctx))],
+    ['場所的風聲', keep(heat(ctx))],
     ['放著沒回的訊息', unread(ctx)],
     ['這個世界常見的事', themesOf(ctx.world).map((t) => `- ${t}`)],
     ['玩家想看到的', st.wish ? [st.wish] : []],
@@ -138,6 +144,29 @@ function ahead(ctx: ModuleContext): string[] {
     out.push(`- 固定收入：${i.where && !i.name.includes(i.where) ? `${i.where}・` : ''}${i.name}${when}`)
   }
   return out
+}
+
+/** 主角的社群帳號：平台、名稱、粉絲；被限制時照平台的說法 */
+function accounts(ctx: ModuleContext): string[] {
+  const list = ctx.query<{ id: string; platform: string; name: string; fans: number }[]>('platform.accounts') ?? []
+  return list.map((a) => {
+    const site = ctx.query<{ name: string }>('platform.find', a.platform)?.name ?? a.platform
+    const standing = ctx.query<{ state: string; text: string }>('platform.standing', a.id)
+    return `- ${site}帳號「${a.name}」：粉絲 ${a.fans}${standing && standing.state !== '正常' ? `（${standing.text}）` : ''}`
+  })
+}
+
+/** 這個世界的場所有沒有風聲可言（查緝關掉時才需要叫 AI 別安排） */
+const raidWorld = (ctx: ModuleContext) => (ctx.query<string[]>('organization.all') ?? []).some((id) => ctx.query<{ heat?: string }>('organization.get', id)?.heat)
+
+/** 主角待的、和人在的地方的風聲（開關關掉時查詢回 null） */
+function heat(ctx: ModuleContext): string[] {
+  const mine = (ctx.query<{ org: string }[]>('organization.members') ?? []).map((m) => m.org)
+  const here = ctx.query<string[]>('organization.at', ctx.state.locationId) ?? []
+  return [...new Set([...mine, ...here])].flatMap((id) => {
+    const label = ctx.query<string | null>('organization.heat', id)
+    return label ? [`- ${ctx.query<{ name: string }>('organization.get', id)?.name ?? id}：風聲${label}`] : []
+  })
 }
 
 /** 別人傳來、主角還沒看的訊息 */

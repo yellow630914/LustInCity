@@ -771,5 +771,10 @@ export const organizationModule: GameModule<OrganizationState> = {
     },
     /** (地點) → 在那裡（含下層）的組織 id */
     at: (ctx, loc) => dataOf(ctx.world).orgs.filter((o) => within(ctx, String(loc), o.location)).map((o) => o.id),
+    /** (組織) → 給人看的風聲（「中」）；沒有風聲、開關關掉時是 null */
+    heat: (ctx, ref) => {
+      const org = findOrg(ctx, ref)
+      return (org && heatLabel(ctx, org)) ?? null
+    },
   },
 }

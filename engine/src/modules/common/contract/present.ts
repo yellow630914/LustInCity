@@ -4,7 +4,7 @@
 import type { ModuleContext, PanelButtonDef, PanelRow, PanelSection, StatusItem } from '../../../kernel'
 import { formatDay } from '../../../kernel'
 import { templateOf } from './data'
-import { DEFAULT_TERMS, buildClauses, findContract, findOffer, isSeen, monthlyOf, nameOfParty, replacedBy, signClauses, stateOf, termsOf, upfrontOf, visibleOf } from './rules'
+import { DEFAULT_TERMS, buildClauses, findContract, findOffer, isSeen, monthlyOf, nameOfParty, renewedEnd, replacedBy, signClauses, stateOf, termsOf, upfrontOf, visibleOf } from './rules'
 import type { Clause, ClauseView, OfferClause, Contract, ContractPreview, ContractView, Offer } from './types'
 
 // ---- 查詢 ----
@@ -61,6 +61,12 @@ const joinClauses = (c: ClauseView[], folded: number) => [...c.map((x) => (x.tri
 /** 有期限的合約寫到期日 */
 const endsPart = (ctx: ModuleContext, c: Contract) => (c.endsAt === undefined ? '' : `，${formatDay(ctx.world.calendar, c.endsAt)}到期`)
 
+/** 續約的邀約寫簽了租到哪天 */
+function renewPart(ctx: ModuleContext, o: Offer): string {
+  const c = o.renews === undefined ? undefined : stateOf(ctx).contracts.find((x) => x.id === o.renews)
+  return c ? `，續租到${formatDay(ctx.world.calendar, renewedEnd(c))}，不另收押金、不用預付` : ''
+}
+
 /** 狀態區的合約與邀約（只有看得到的條款）。ids：意圖解析與萃取要看到 id */
 export function stateLines(ctx: ModuleContext, ids: boolean): string[] {
   const s = stateOf(ctx)
@@ -74,7 +80,7 @@ export function stateLines(ctx: ModuleContext, ids: boolean): string[] {
   for (const o of s.offers) {
     const v = clauseViews(ctx, o)
     const body = joinClauses(v.clauses, v.folded)
-    lines.push(`邀約（等主角回覆）：${o.title}（${nameOfParty(o)}${idPart(o.id)}，到${formatDay(ctx.world.calendar, o.expires)}）${body ? `：${body}` : ''}`)
+    lines.push(`邀約（等主角回覆）：${o.title}（${nameOfParty(o)}${idPart(o.id)}，到${formatDay(ctx.world.calendar, o.expires)}${renewPart(ctx, o)}）${body ? `：${body}` : ''}`)
   }
   return lines
 }
@@ -92,7 +98,7 @@ export const EXTRACTION_TEXT =
 export function statusItems(ctx: ModuleContext): StatusItem[] | null {
   const s = stateOf(ctx)
   const items: StatusItem[] = []
-  for (const o of s.offers) items.push({ label: '邀約', text: `${o.title}（${nameOfParty(o)}，到${formatDay(ctx.world.calendar, o.expires)}）` })
+  for (const o of s.offers) items.push({ label: '邀約', text: `${o.title}（${nameOfParty(o)}，到${formatDay(ctx.world.calendar, o.expires)}${renewPart(ctx, o)}）` })
   for (const c of s.contracts.filter((x) => x.status === 'active')) items.push({ label: '合約', text: `${c.title}（${nameOfParty(c)}${endsPart(ctx, c)}）` })
   return items.length ? items : null
 }
@@ -119,7 +125,8 @@ export function panelSections(ctx: ModuleContext): PanelSection[] | null {
   const sections: PanelSection[] = []
   const readButton = (id: string, folded: number): PanelButtonDef[] => (folded ? [btn('細讀', 'read_contract', { target: id }, '花一點時間，附件裡摺疊的條款會攤開')] : [])
   for (const o of s.offers) {
-    const replace = replacedBy(ctx, o).length > 0
+    // 續約是玩家自己向房東提的，可以直接簽
+    const replace = !o.renews && replacedBy(ctx, o).length > 0
     const buttons: PanelButtonDef[] = [
       ...readButton(o.id, visibleOf(ctx, o.clauses, o.party).folded.length),
       // 換約是玩家在正文裡的決定（使用者決定 5）：不給「簽字」；一般邀約的簽字、拒絕留著
@@ -129,7 +136,7 @@ export function panelSections(ctx: ModuleContext): PanelSection[] | null {
     sections.push({
       id: `offer:${o.id}`,
       title: `邀約：${o.title}`,
-      note: `${nameOfParty(o)}｜到${formatDay(ctx.world.calendar, o.expires)}`,
+      note: `${nameOfParty(o)}｜到${formatDay(ctx.world.calendar, o.expires)}${renewPart(ctx, o)}`,
       rows: [
         { id: 'act', text: o.positionTitle ? `職位：${o.positionTitle}` : '等你回覆', buttons },
         ...(replace ? [{ id: 'replace', text: REPLACE_HINT, muted: true }] : []),

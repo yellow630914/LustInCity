@@ -36,7 +36,15 @@ const reduceSigned: EventReducer = (state, e) => {
   removeOffer(state, e.payload.offer)
 }
 
+const reduceRenewed: EventReducer = (state, e) => {
+  const c = st(state).contracts.find((x) => x.id === e.payload.id)
+  if (c) c.endsAt = Number(e.payload.endsAt)
+  removeOffer(state, e.payload.offer)
+}
+
 const reduceEnded: EventReducer = (state, e) => {
+  // 合約沒了，它的續約邀約也不用回了
+  st(state).offers = st(state).offers.filter((o) => o.renews !== e.payload.id)
   const c = st(state).contracts.find((x) => x.id === e.payload.id)
   if (!c) return
   c.status = 'ended'
@@ -94,6 +102,7 @@ export const contractEvents: Record<string, EventReducer | EventDef> = {
   offer_expired: { reduce: reduceOfferGone, summary: (e) => `${obj<Offer>(e.payload.offer).title}的邀約過期了`, icon: 'file' },
   contract_read: { reduce: reduceRead, summary: (e, ctx) => `細讀了${titleOf(ctx, e.payload.target)}`, icon: 'file' },
   contract_signed: { reduce: reduceSigned, summary: (e) => `簽下${obj<Contract>(e.payload.contract).title}`, icon: 'file', importance: 4 },
+  contract_renewed: { reduce: reduceRenewed, summary: (e, ctx) => `續租了${titleOf(ctx, e.payload.id)}`, icon: 'file', importance: 4 },
   contract_ended: { reduce: reduceEnded, summary: (e) => `${obj<Contract>(e.payload.contract).title}終止`, icon: 'file' },
   clause_triggered: { reduce: reduceTriggered, summary: (e, ctx) => `${titleOf(ctx, e.payload.contract)}第 ${e.payload.number} 條生效`, icon: 'file', importance: 4 },
   clause_breached: {

@@ -579,7 +579,7 @@ function lumpChange(ctx: ModuleContext, old: Income | undefined, p: Record<strin
   if (!perHead(next) && next.amount === old.amount) return null
   const heads = perHead(next) ? `（一人一份 ${money(ctx, next.price)} × ${next.count} 人）` : ''
   // 寫成認得出週期、金額、給錢方向的一句（deal.ts），那一行才有表
-  const title = `${old.name}改成${EVERY_WORD[old.every]}給她 ${money(ctx, cycleAmount(next))}${heads}`
+  const title = `${old.name}改成${EVERY_WORD[old.every]}給主角 ${money(ctx, cycleAmount(next))}${heads}`
   return { title, summary: title }
 }
 

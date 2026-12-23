@@ -2,12 +2,12 @@
 // 意圖解析標 ask 的先問，萃取記成待決定，系統與導演不在來源裡（被拒絕）。對方終止（end_contract）不是主角的決定。
 // 錢的後果（付款、扣款、退款、房租）一律是系統送的後續指令，只在有 economy 時送。
 
-import type { CommandHandler, ConfirmationDraft, ModuleContext, ValidationResult } from '../../../kernel'
-import { MINUTES_PER_DAY, clipText, sameName } from '../../../kernel'
+import type { CommandHandler, ConfirmationDraft, ModuleContext, Resolution, ValidationResult } from '../../../kernel'
+import { MINUTES_PER_DAY, clipText, formatDay, sameName } from '../../../kernel'
 import { DEFAULT_OFFER_DAYS, DEFAULT_READ_MINUTES, NAME_MAX, OFFER_DAYS_MAX, templateOf } from './data'
 import { desksHere, takenReason } from './desks'
 import {
-  buildClauses, describeClause, findContract, findOffer, monthOf, money, nameOfParty, ofType, owedOf, param, prepayMonths, replacedBy, signClauses, stateOf, termsOf, upfrontOf, visibleOf,
+  activeContracts, buildClauses, describeClause, findContract, findOffer, monthOf, money, nameOfParty, ofType, owedOf, param, prepayMonths, renewedEnd, replacedBy, signClauses, stateOf, termsOf, upfrontOf, visibleOf,
 } from './rules'
 import { breachText } from './events'
 import type { ClauseBase, Contract, Offer, Parties } from './types'
@@ -91,6 +91,26 @@ function revokeItems(ctx: ModuleContext, c: Contract) {
 
 // ---- 指令 ----
 
+/** 可以續的合約：生效中、有期限 */
+const renewing = (ctx: ModuleContext, id: unknown): Contract | undefined => activeContracts(ctx).find((c) => c.id === id && c.endsAt !== undefined)
+
+/** 續約的邀約：條款照原合約（只給人看；簽了也只是往後延），原合約到期時一起失效 */
+function offerRenewal(ctx: ModuleContext, c: Contract, out: Resolution) {
+  const offer: Offer = {
+    id: `of${ctx.state.nextSeq}`,
+    template: c.template,
+    kind: c.kind,
+    title: c.title,
+    ...partiesOf(c),
+    renews: c.id,
+    at: ctx.state.time,
+    expires: c.endsAt!,
+    clauses: c.clauses.map(({ trigger: _trigger, triggered: _triggered, ...k }) => structuredClone(k)),
+  }
+  ctx.emit('offer_made', { offer })
+  out.facts.push(`${nameOfParty(offer)}同意續租${offer.title}（${formatDay(ctx.world.calendar, offer.expires)}前回覆）`)
+}
+
 const offerContract: CommandHandler = {
   type: 'offer_contract',
   tier: 2,
@@ -107,9 +127,15 @@ const offerContract: CommandHandler = {
     from: '誰提出的（人物 id，可省略）',
     days: '幾天內有效（1 到 30；省略用範本的）',
     terms: '條件：{ tilt: 0 到 1，條款的數值偏向哪一邊；transparency: 0 到 100，對方有多坦白 }',
+    renews: '續約的合約 id：照原條件續一期（可省略）',
   },
   validate(ctx, cmd) {
     const p = cmd.params
+    if (p.renews) {
+      const c = renewing(ctx, p.renews)
+      if (!c) return reject('沒有可以續的合約')
+      return stateOf(ctx).offers.some((o) => o.renews === c.id) ? reject('已經有續約的邀約') : { ok: true }
+    }
     const t = templateOf(ctx.world, p.template)
     if (!t) return reject('沒有這個合約範本')
     const party = typeof p.party === 'string' ? p.party.trim() : ''
@@ -122,6 +148,7 @@ const offerContract: CommandHandler = {
   },
   resolve(ctx, cmd, out) {
     const p = cmd.params
+    if (p.renews) return offerRenewal(ctx, renewing(ctx, p.renews)!, out)
     const t = templateOf(ctx.world, p.template)!
     const days = typeof p.days === 'number' ? Math.min(OFFER_DAYS_MAX, Math.max(1, p.days)) : (t.days ?? DEFAULT_OFFER_DAYS)
     const now = ctx.state.time
@@ -215,6 +242,16 @@ const signConfirm = (ctx: ModuleContext, offer: Offer): ConfirmationDraft => {
   return { title: `簽下${nameOfParty(offer)}的${offer.title}`, summary: `和${nameOfParty(offer)}簽${offer.title}`, consequences: lines }
 }
 
+const renewConfirm = (ctx: ModuleContext, offer: Offer, c: Contract): ConfirmationDraft => ({
+  title: `續租${offer.title}`,
+  summary: `和${nameOfParty(offer)}續租${offer.title}`,
+  consequences: [
+    `租期延到${formatDay(ctx.world.calendar, renewedEnd(c))}`,
+    ...ofType(c.clauses, 'rent').map((k) => `房租照舊 ${money(ctx, param(k, 'amount'))}`),
+    '條件照原租約，不另收押金，也不用預付租金',
+  ],
+})
+
 const signContract: CommandHandler = {
   type: 'sign_contract',
   tier: 1,
@@ -222,20 +259,34 @@ const signContract: CommandHandler = {
   description: '主角簽下一份合約邀約（重大決定：只有玩家自己決定；玩家猶豫時標 ask）',
   sources: [...SIGN_SOURCES],
   params: { offer: '邀約的 id 或名稱（見狀態區的「邀約」）' },
-  validate: (ctx, cmd) => (findOffer(ctx, cmd.params.offer) ? { ok: true } : reject('沒有這份邀約')),
+  validate(ctx, cmd) {
+    const offer = findOffer(ctx, cmd.params.offer)
+    if (!offer) return reject('沒有這份邀約')
+    return offer.renews && !renewing(ctx, offer.renews) ? reject('原來的合約已經結束') : { ok: true }
+  },
   plausibility(ctx, cmd) {
     const offer = findOffer(ctx, cmd.params.offer)
-    if (!offer || !ctx.has('economy')) return { ok: true }
+    // 續約不收簽約的錢
+    if (!offer || offer.renews || !ctx.has('economy')) return { ok: true }
     const upfront = upfrontOf(offer.clauses)
     const have = ctx.query<number>('economy.balance') ?? 0
     return upfront > have ? reject(`錢不夠：簽約時要先付 ${money(ctx, upfront)}`) : { ok: true }
   },
   confirm: (ctx, cmd) => {
     const offer = findOffer(ctx, cmd.params.offer)
-    return offer ? signConfirm(ctx, offer) : null
+    if (!offer) return null
+    const c = offer.renews ? renewing(ctx, offer.renews) : undefined
+    return c ? renewConfirm(ctx, offer, c) : signConfirm(ctx, offer)
   },
   resolve(ctx, cmd, out) {
     const offer = findOffer(ctx, cmd.params.offer)!
+    if (offer.renews) {
+      const c = renewing(ctx, offer.renews)!
+      const endsAt = renewedEnd(c)
+      ctx.emit('contract_renewed', { id: c.id, endsAt, offer: offer.id })
+      out.facts.push(`續租了${c.title}，租到${formatDay(ctx.world.calendar, endsAt)}`)
+      return
+    }
     const id = `ct${ctx.state.nextSeq}`
     const now = ctx.state.time
     const clauses = signClauses(offer.clauses, id, now, ctx.state.seed)

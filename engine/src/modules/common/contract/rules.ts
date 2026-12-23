@@ -3,7 +3,7 @@
 
 import type { GameTime, ModuleContext } from '../../../kernel'
 import { MINUTES_PER_DAY, clipText, periodIndex, sameName, stableUnit } from '../../../kernel'
-import { CONTRACT_ID, INSIGHT_POINT, type Amount, type Clause, type ClauseBase, type ClauseType, type ContractState, type ContractTemplate, type Contract, type Offer, type OfferClause } from './types'
+import { CONTRACT_ID, DEFAULT_TERM_DAYS, INSIGHT_POINT, RENEW_DAYS, type Amount, type Clause, type ClauseBase, type ClauseType, type ContractState, type ContractTemplate, type Contract, type Offer, type OfferClause } from './types'
 
 export const stateOf = (ctx: ModuleContext): ContractState => ctx.slice<ContractState>(CONTRACT_ID)!
 
@@ -143,6 +143,15 @@ export const activeContracts = (ctx: ModuleContext) => stateOf(ctx).contracts.fi
 /** 同一方、同一種、同一個標的（都沒有也算相同）的生效中合約：換約時被取代的 */
 export const replacedBy = (ctx: ModuleContext, o: { party: string; kind: string; subject?: string }) =>
   activeContracts(ctx).filter((c) => c.party === o.party && c.kind === o.kind && (c.subject ?? '') === (o.subject ?? ''))
+
+/** 續一期之後的到期時刻 */
+export const renewedEnd = (c: Contract): GameTime => (c.endsAt ?? 0) + (c.termDays ?? DEFAULT_TERM_DAYS) * MINUTES_PER_DAY
+
+/** 這個標的可以續的合約：生效中、有期限、快到了、還沒有續約的邀約 */
+export function renewableOf(ctx: ModuleContext, subject: string): Contract | null {
+  const c = activeContracts(ctx).find((x) => (x.subject ?? '') === subject && x.endsAt !== undefined && x.endsAt - ctx.state.time <= RENEW_DAYS * MINUTES_PER_DAY)
+  return c && !stateOf(ctx).offers.some((o) => o.renews === c.id) ? c : null
+}
 
 export const monthOf = (ctx: ModuleContext, t: GameTime) => periodIndex(ctx.world.calendar, t, 'month')
 export const nameOfParty = (x: { party: string; partyName?: string }) => x.partyName ?? x.party

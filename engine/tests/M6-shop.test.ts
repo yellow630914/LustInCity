@@ -346,6 +346,18 @@ describe('shop 參數的店識別（M6-WB-01；INV-77、INV-78）', () => {
     expect(run(s, cmd('intent', 'buy', { shop: 'shopping_district', item: '髮夾' })).rejected).toEqual([])
   })
 
+  it('這裡沒有登記的店（M8-WB-12）：意圖解析改叫它用 spend，網購才用 buy', async () => {
+    const { s, fake } = stage({ at: 'fsic' })
+    expect(q(s, 'shop.here')).toEqual([])
+    await runTurn(s, '在櫃台買一條兩百八的面霜')
+    const intent = fake.calls.filter((c) => c.task === 'intent').at(-1)!.user
+    expect(intent).toContain('這裡沒有登記的店')
+    expect(intent).toContain('→ spend')
+    expect(intent).toContain('網購才用 buy，shop 寫網路商店：測試網購〔t_net〕')
+    expect(intent).not.toContain('玩家說要買這裡賣的東西')
+    expect(intent).not.toContain('haggle（結果由遊戲判定）')
+  })
+
   it('意圖解析的商店說明：帶店的 id，寫明實體店不寫 shop、網購才寫；正文的片段不帶 id', async () => {
     const { s, fake } = stage({ at: 'fsic_1f' })
     await runTurn(s, '這個包多少錢？')

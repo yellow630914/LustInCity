@@ -157,8 +157,9 @@ describe('條目 28 拆成兩條', () => {
   })
 
   it('其他條目和原本一字不差', () => {
-    // st14（瀏覽小紅書）之後停用、加了停用的理由（手機的 App 取代它）：還原那兩欄再比
-    const rest = book().lore.filter((l: any) => !l.id.startsWith('st28')).map(({ note, ...l }: any) => (l.id === 'st14' ? { ...l, enabled: true } : { ...l, ...(note === undefined ? {} : { note }) }))
+    // st14（瀏覽小紅書）、st16（刷抖音）之後停用、加了停用的理由（手機的 App 取代它）：還原那兩欄再比
+    const replaced = ['st14', 'st16']
+    const rest = book().lore.filter((l: any) => !l.id.startsWith('st28')).map(({ note, ...l }: any) => (replaced.includes(l.id) ? { ...l, enabled: true } : { ...l, ...(note === undefined ? {} : { note }) }))
     expect(createHash('sha256').update(JSON.stringify(rest)).digest('hex')).toBe('d11a2be406b5c18a5bf663fc47c48f4d0cd32a5c67edd577aca68b7bf30ae5f3')
   })
 
