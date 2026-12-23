@@ -165,7 +165,7 @@ const monthOf = (ctx: ModuleContext, key: string): { minutes: number; pay: numbe
 /** 今天還能上幾分鐘（一班 × 60 − 今天已上的；不會小於 0） */
 const remainMinutes = (ctx: ModuleContext, job: JobView): number => Math.max(0, shiftOf(ctx, job).hours * 60 - todayMinutes(ctx, job.key))
 
-/** 「上班」按鈕挑的那一份：在這裡、沒有另外寫動詞的 */
+/** 「上班」按鈕與沒指定工作時挑的那一份：在這裡、沒有另外寫動詞的 */
 const jobHere = (ctx: ModuleContext): JobView | undefined => jobsOf(ctx).find((j) => !j.verb && atPlace(ctx, j.workplace))
 
 // ---- 上班的試算（合理性與判定共用） ----
@@ -224,7 +224,8 @@ function planOf(ctx: ModuleContext, cmd: { source: string; params: Record<string
     job = found[0]!
     if (!atPlace(ctx, job.workplace)) return { reason: `${job.title}的工作在${placeName(ctx, job.workplace)}` }
   } else {
-    job = jobHere(ctx) ?? jobs.find((j) => atPlace(ctx, j.workplace))
+    // 沒指定哪一份時只挑沒有動詞的：有動詞的（直播）有自己的開始方式
+    job = jobHere(ctx)
     if (!job) return { reason: '這裡沒有主角的工作' }
   }
   const shift = shiftOf(ctx, job)

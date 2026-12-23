@@ -139,6 +139,16 @@ describe('動詞（JobView.verb）', () => {
     expect(button(s)).toBeUndefined()
     expect(rows(s, LIVE.title).length).toBeGreaterThan(0)
   })
+
+  it('沒指定哪一份時也不挑有動詞的；指定了照上', () => {
+    const { s } = stage({ jobs: [LIVE] })
+    expect(work(s, { hours: 1 }, 'ui').rejected).toEqual(['上班：這裡沒有主角的工作'])
+    expect(shift(s)).toBeUndefined()
+    expect(work(s, { job: LIVE.key, hours: 1 }, 'ui').rejected).toEqual([])
+    const both = stage({ jobs: [LIVE, FLAT] })
+    work(both.s, { hours: 1 }, 'ui')
+    expect(shift(both.s).job).toBe('flat')
+  })
 })
 
 describe('幾分鐘（minutes）：半小時一步', () => {
