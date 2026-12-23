@@ -62,7 +62,8 @@
         { "to": "fsic_23f", "minutes": 4, "via": "電梯" },
         { "to": "fsic_top", "minutes": 5, "via": "電梯" },
         { "to": "fsic_41f", "minutes": 5, "via": "電梯" },
-        { "to": "expo_center", "minutes": 60, "via": "地鐵" }
+        { "to": "expo_center", "minutes": 60, "via": "地鐵" },
+        { "to": "midtown_flat", "minutes": 30, "via": "地鐵" }
       ],
       "parentId": "fsic",
       "level": 1
@@ -139,7 +140,7 @@
       "aliases": ["辦公區", "金融區", "濱江辦公區"],
       "description": "玻璃帷幕的寫字樓群，正規職場。",
       "tags": ["城市"],
-      "links": [{ "to": "fsic_1f", "minutes": 30, "via": "地鐵" }]
+      "links": [{ "to": "fsic_1f", "minutes": 30, "via": "地鐵" }, { "to": "midtown_flat", "minutes": 15, "via": "步行" }]
     },
     {
       "id": "shopping_district",
@@ -263,7 +264,8 @@
       "level": 23,
       "links": [
         { "to": "fsic_res", "minutes": 1 },
-        { "to": "fsic_1f", "minutes": 4, "via": "電梯" }
+        { "to": "fsic_1f", "minutes": 4, "via": "電梯" },
+        { "to": "fsic_2312", "minutes": 1 }
       ]
     },
     {
@@ -377,6 +379,50 @@
       "tags": ["城市"],
       "links": [{ "to": "university", "minutes": 5 }],
       "parentId": "university"
+    },
+    {
+      "id": "midtown_flat",
+      "name": "中檔一室戶",
+      "aliases": [
+        "一室戶",
+        "濱江的一室戶"
+      ],
+      "description": "金融區附近一棟新式公寓裡的一室戶：一房一衛帶開放廚房，落地窗、感應燈、樓下有門衛。地段好，租金也跟地段一樣高。",
+      "tags": [
+        "城市",
+        "住宅"
+      ],
+      "links": [
+        {
+          "to": "riverside_office",
+          "minutes": 15,
+          "via": "步行"
+        },
+        {
+          "to": "fsic_1f",
+          "minutes": 30,
+          "via": "地鐵"
+        }
+      ]
+    },
+    {
+      "id": "fsic_2312",
+      "name": "2312 小開間",
+      "aliases": [
+        "2312",
+        "2312 房"
+      ],
+      "description": "23F 的一間小開間：一張床、一張沙發、小廚台和小浴室，窗外是對面樓的招牌。東西不多，衣架上掛得滿滿的。",
+      "tags": [
+        "住宅"
+      ],
+      "parentId": "fsic_23f",
+      "links": [
+        {
+          "to": "fsic_23f",
+          "minutes": 1
+        }
+      ]
     }
   ],
   "characters": [
@@ -496,6 +542,101 @@
       "locationId": "university_dorm",
       "tags": [
         "roommate"
+      ]
+    },
+    {
+      "id": "counselor_han",
+      "name": "韓靜宜",
+      "aliases": [
+        "靜宜",
+        "韓老師",
+        "輔導員"
+      ],
+      "age": 32,
+      "description": "滬海城市大學廣告系的輔導員，住在校外。說話溫和，出勤表卻一格一格看得很細。",
+      "tags": [
+        "大學"
+      ]
+    },
+    {
+      "id": "senior_cheng",
+      "name": "程佳穎",
+      "aliases": [
+        "佳穎",
+        "佳穎學姐",
+        "學姐"
+      ],
+      "age": 23,
+      "description": "廣告系的學姐，課少之後大半時間都在外面打工，住在校外的合租房。出手比一般學生寬，問到收入只說兼職做得久。",
+      "tags": [
+        "大學"
+      ]
+    },
+    {
+      "id": "friend_tang",
+      "name": "唐婉婷",
+      "aliases": [
+        "婉婷",
+        "糖糖"
+      ],
+      "age": 23,
+      "description": "大學時最要好的朋友，畢業後在濱江一家公司做人事，住得離公司很近。愛操心，也愛問後續。",
+      "tags": [
+        "朋友"
+      ]
+    },
+    {
+      "id": "mate_shen",
+      "name": "沈曼琳",
+      "aliases": [
+        "曼琳",
+        "琳姐"
+      ],
+      "age": 28,
+      "description": "以前濱江公司的同事，離職後轉做直播，住在四季國際中心 33F。打扮講究，說話爽快，聊起流量就停不下來。",
+      "tags": [
+        "直播"
+      ]
+    },
+    {
+      "id": "sister_su",
+      "name": "蘇小滿",
+      "aliases": [
+        "小滿",
+        "小滿姐"
+      ],
+      "age": 27,
+      "description": "住在四季國際中心 2312 的小開間。說自己做服務業，細節笑笑帶過；手腳勤快，作息很晚。",
+      "locationId": "fsic_2312",
+      "tags": [
+        "住戶"
+      ]
+    },
+    {
+      "id": "creditor_wei",
+      "name": "魏德昌",
+      "aliases": [
+        "德昌",
+        "魏哥",
+        "老魏"
+      ],
+      "age": 46,
+      "description": "放款的人，住在西區。說話客氣，約好的日子記得很清楚，總說自己認識不少有門路的朋友。",
+      "tags": [
+        "債主"
+      ]
+    },
+    {
+      "id": "brother_chuan",
+      "name": "阿川",
+      "aliases": [
+        "小川",
+        "弟弟"
+      ],
+      "age": 20,
+      "description": "主角的弟弟，在老家附近打工。家裡出事之後訊息比以前多，話卻變少了。",
+      "tags": [
+        "家人"
       ]
     }
   ],
@@ -801,7 +942,522 @@
             }
           }
         }
+      },
+      {
+        "id": "poor_student",
+        "label": "窮學生",
+        "hint": "學生加住宿舍，錢很緊",
+        "scenario": {
+          "pitch": "大二，助學貸款只夠付學費，家裡幫不上忙，還在等你寄錢回去。"
+        },
+        "includes": [
+          "student",
+          "dorm"
+        ],
+        "description": "主角是滬海城市大學廣告系大二的學生。助學貸款只夠付學費，家裡幫不上忙，還等著主角寄錢回去。白天有課，能打工的時間零零碎碎，住學校四人間，花錢得一筆一筆算。",
+        "opening": "開學第一週的早上，宿舍裡室友還在收拾床鋪，書桌上攤著課表，手機裡躺著一則助學貸款的入帳與扣費通知。",
+        "npcIds": [
+          "dorm_lu",
+          "dorm_song",
+          "counselor_han",
+          "senior_cheng"
+        ],
+        "modules": {
+          "courses": {
+            "school": {
+              "id": "huhai",
+              "note": "廣告系大二"
+            }
+          },
+          "economy": {
+            "accounts": [
+              {
+                "id": "cash",
+                "name": "現金",
+                "kind": "cash",
+                "balance": 200
+              },
+              {
+                "id": "wechat",
+                "name": "微信錢包",
+                "kind": "wallet",
+                "balance": 300
+              },
+              {
+                "id": "bank",
+                "name": "銀行卡",
+                "kind": "bank",
+                "balance": 1000
+              }
+            ],
+            "debts": [
+              {
+                "creditor": "助學貸款",
+                "amount": 24000,
+                "note": "畢業後開始還"
+              }
+            ]
+          },
+          "phone": {
+            "contacts": [
+              "dorm_lu",
+              "dorm_song",
+              "counselor_han",
+              "senior_cheng"
+            ]
+          },
+          "relations": {
+            "counselor_han": {
+              "affinity": 10,
+              "trust": 15,
+              "attitude": "客氣關心，留意學生的出勤"
+            },
+            "senior_cheng": {
+              "affinity": 15,
+              "trust": 10,
+              "attitude": "覺得主角看著老實，願意拉一把"
+            }
+          },
+          "director": {
+            "seeds": [
+              {
+                "day": 2,
+                "text": "學姐程佳穎來找主角，說四季國際中心 15F 有份兼職，時薪比校內高一倍。"
+              },
+              {
+                "day": 6,
+                "text": "輔導員韓靜宜發訊息約主角聊聊，順便問起家裡的情況。"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "fresh_graduate",
+        "label": "應屆生",
+        "hint": "剛畢業，三條路擺在眼前，適合第一次玩",
+        "scenario": {
+          "pitch": "剛畢業，簡歷投了兩百份，回覆的只有三家，其中一家的辦公室在四季國際中心。"
+        },
+        "description": "主角剛從大學畢業，簡歷投了兩百份，回覆的只有三家，其中一家的辦公室在四季國際中心。租在老小區的合租房，手上有一筆不算多的錢，日子還沒定型。",
+        "opening": "週一早上的合租房裡，熱水器剛輪到主角用完，手機裡躺著幾封剛到的招聘回覆。",
+        "npcIds": [
+          "roommate_zhou",
+          "friend_tang"
+        ],
+        "modules": {
+          "economy": {
+            "accounts": [
+              {
+                "id": "cash",
+                "name": "現金",
+                "kind": "cash",
+                "balance": 500
+              },
+              {
+                "id": "wechat",
+                "name": "微信錢包",
+                "kind": "wallet",
+                "balance": 800
+              },
+              {
+                "id": "bank",
+                "name": "銀行卡",
+                "kind": "bank",
+                "balance": 3700
+              }
+            ]
+          },
+          "phone": {
+            "contacts": [
+              "roommate_zhou",
+              "friend_tang"
+            ]
+          },
+          "relations": {
+            "roommate_zhou": {
+              "affinity": 20,
+              "trust": 15,
+              "attitude": "當主角是好相處的室友，不太過問私事"
+            },
+            "friend_tang": {
+              "affinity": 45,
+              "trust": 40,
+              "attitude": "把主角當最好的朋友，什麼都想問清楚"
+            }
+          },
+          "director": {
+            "seeds": [
+              {
+                "day": 1,
+                "text": "雲帆貿易公司發來面試通知，請主角到四季國際中心 15F 面談行政專員。"
+              },
+              {
+                "day": 2,
+                "text": "星橋直播工作室和雲上會所也回了訊息：工作室在找助理，會所在找前台，兩邊都在四季國際中心 15F。"
+              },
+              {
+                "day": 5,
+                "text": "好友唐婉婷發訊息來，問主角最後選了哪一家。"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "laid_off",
+        "label": "墜落的白領",
+        "hint": "資源最好，開銷也最高",
+        "scenario": {
+          "pitch": "上個月還在濱江金融區寫簡報，這個月被「優化」了。衣櫃裡都是名牌，帳戶只夠兩個月房租。"
+        },
+        "description": "主角上個月還在濱江金融區做簡報，這個月部門裁員，被請走了。衣櫃裡是成套的上班裝與名牌，中檔一室戶月租五千，存款撐不了太久，父母還不知道。",
+        "opening": "週一早上九點，中檔一室戶裡沒有鬧鐘。衣櫃敞著，上班穿的衣服掛得整整齊齊，冰箱門上夾著信用卡帳單。",
+        "locationId": "midtown_flat",
+        "npcIds": [
+          "mate_shen"
+        ],
+        "modules": {
+          "contract": {
+            "contracts": [
+              {
+                "id": "lease_home",
+                "template": "lease_midtown",
+                "party": "房東",
+                "partyName": "房東",
+                "subject": "midtown_flat"
+              }
+            ]
+          },
+          "housing": {
+            "homes": [
+              "midtown_flat"
+            ]
+          },
+          "economy": {
+            "accounts": [
+              {
+                "id": "cash",
+                "name": "現金",
+                "kind": "cash",
+                "balance": 600
+              },
+              {
+                "id": "wechat",
+                "name": "微信錢包",
+                "kind": "wallet",
+                "balance": 1400
+              },
+              {
+                "id": "bank",
+                "name": "銀行卡",
+                "kind": "bank",
+                "balance": 10000
+              }
+            ],
+            "expenses": [
+              {
+                "id": "rent",
+                "name": "房租",
+                "amount": 5000,
+                "every": "month",
+                "dueDay": -1,
+                "account": "bank",
+                "category": "住房",
+                "locked": true,
+                "ref": "lease_home"
+              }
+            ],
+            "debts": [
+              {
+                "creditor": "信用卡",
+                "amount": 21600,
+                "note": "分十二期，每月 ¥1,800"
+              }
+            ]
+          },
+          "inventory": {
+            "containers": [
+              {
+                "id": "home_closet",
+                "name": "一室戶的衣櫃",
+                "kind": "wardrobe",
+                "location": "midtown_flat"
+              },
+              {
+                "id": "home_room",
+                "name": "一室戶的房間",
+                "kind": "storage",
+                "location": "midtown_flat"
+              }
+            ],
+            "items": [
+              {
+                "id": "it_slacks",
+                "def": "slacks",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_blouse",
+                "def": "blouse",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_high_heels",
+                "def": "high_heels",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_evening_dress",
+                "def": "evening_dress",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_belt",
+                "def": "belt",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_silk_scarf",
+                "def": "silk_scarf",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_earrings",
+                "def": "earrings",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_designer_bag",
+                "def": "designer_bag",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_designer_coat",
+                "def": "designer_coat",
+                "container": "home_closet"
+              }
+            ]
+          },
+          "phone": {
+            "contacts": [
+              "mate_shen"
+            ]
+          },
+          "relations": {
+            "roommate_zhou": null,
+            "mate_shen": {
+              "affinity": 30,
+              "trust": 20,
+              "attitude": "念著舊同事的情分，熱心得很"
+            }
+          },
+          "director": {
+            "seeds": [
+              {
+                "day": 2,
+                "text": "前同事沈曼琳發訊息，約主角到她在四季國際中心 33F 的住處坐坐。"
+              },
+              {
+                "day": 7,
+                "text": "父母打電話來，問起主角最近工作怎麼樣。"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "newcomer",
+        "label": "來滬投奔",
+        "hint": "借住在樓裡，沒有租約",
+        "scenario": {
+          "pitch": "從小鎮來滬海，投奔在大城市「混得很好」的老鄉姐姐。她住在四季中心 23 樓。"
+        },
+        "description": "主角剛從老家小鎮來到滬海，投奔同鄉的姐姐蘇小滿，借住在四季國際中心 23F 的小開間裡，每月貼補八百塊房租。身上帶的錢不多，對城裡的規矩還很生疏。",
+        "opening": "行李箱還堆在 2312 的門邊，沙發上鋪著借來的被子，窗外對面樓的招牌還沒熄。",
+        "locationId": "fsic_2312",
+        "npcIds": [
+          "sister_su"
+        ],
+        "modules": {
+          "contract": {
+            "contracts": null
+          },
+          "housing": {
+            "homes": [
+              "fsic_2312"
+            ]
+          },
+          "economy": {
+            "accounts": [
+              {
+                "id": "cash",
+                "name": "現金",
+                "kind": "cash",
+                "balance": 300
+              },
+              {
+                "id": "wechat",
+                "name": "微信錢包",
+                "kind": "wallet",
+                "balance": 500
+              },
+              {
+                "id": "bank",
+                "name": "銀行卡",
+                "kind": "bank",
+                "balance": 1200
+              }
+            ],
+            "expenses": [
+              {
+                "id": "rent",
+                "name": "貼補房租",
+                "amount": 800,
+                "every": "month",
+                "dueDay": -1,
+                "account": "bank",
+                "category": "住房",
+                "locked": true
+              }
+            ]
+          },
+          "inventory": {
+            "containers": [
+              {
+                "id": "home_closet",
+                "name": "2312 裡分到的衣架",
+                "kind": "wardrobe",
+                "location": "fsic_2312"
+              },
+              {
+                "id": "home_room",
+                "name": "2312 的沙發邊",
+                "kind": "storage",
+                "location": "fsic_2312"
+              }
+            ],
+            "items": [
+              {
+                "id": "it_card_resident",
+                "def": "card_resident",
+                "container": "carried"
+              }
+            ]
+          },
+          "phone": {
+            "contacts": [
+              "sister_su"
+            ]
+          },
+          "relations": {
+            "roommate_zhou": null,
+            "sister_su": {
+              "affinity": 35,
+              "trust": 30,
+              "attitude": "當主角是從老家來的自己人，能幫的就幫"
+            }
+          },
+          "director": {
+            "seeds": [
+              {
+                "day": 2,
+                "text": "蘇小滿凌晨才回到住處，說起工作只笑笑帶過。"
+              },
+              {
+                "day": 6,
+                "text": "有人敲 2312 的門要找蘇小滿，而蘇小滿不在屋裡。"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "in_debt",
+        "label": "背債者",
+        "hint": "高壓開局，有明確的還款期限",
+        "scenario": {
+          "pitch": "家人做生意失敗，留下一筆債。催收電話已經打到你的通訊錄裡了。"
+        },
+        "description": "家裡做生意失敗，留下八萬塊欠款，三個月後到期。主角租在老小區的合租房單間，手頭很緊，債主是魏德昌，弟弟阿川還在老家等消息。",
+        "opening": "合租房的單間裡，手機螢幕亮著一條還款提醒，寫著八萬塊和一個日期。隔壁傳來周以寧出門的聲音。",
+        "npcIds": [
+          "roommate_zhou",
+          "creditor_wei",
+          "brother_chuan"
+        ],
+        "modules": {
+          "economy": {
+            "accounts": [
+              {
+                "id": "cash",
+                "name": "現金",
+                "kind": "cash",
+                "balance": 200
+              },
+              {
+                "id": "wechat",
+                "name": "微信錢包",
+                "kind": "wallet",
+                "balance": 100
+              },
+              {
+                "id": "bank",
+                "name": "銀行卡",
+                "kind": "bank",
+                "balance": 1200
+              }
+            ],
+            "debts": [
+              {
+                "creditor": "creditor_wei",
+                "amount": 80000,
+                "due": "2025-12-01",
+                "note": "家裡做生意留下的欠款"
+              }
+            ]
+          },
+          "phone": {
+            "contacts": [
+              "roommate_zhou",
+              "creditor_wei",
+              "brother_chuan"
+            ]
+          },
+          "relations": {
+            "roommate_zhou": {
+              "affinity": 20,
+              "trust": 15,
+              "attitude": "當主角是好相處的室友，不太過問私事"
+            },
+            "creditor_wei": {
+              "affinity": 0,
+              "trust": 0,
+              "attitude": "客客氣氣，只盯著約好的日子"
+            },
+            "brother_chuan": {
+              "affinity": 50,
+              "trust": 45,
+              "attitude": "擔心主角，又幫不上忙"
+            }
+          },
+          "director": {
+            "seeds": [
+              {
+                "day": 2,
+                "text": "債主魏德昌打電話來，說自己認識人，給了一個四季國際中心 15F 的聯絡方式。"
+              },
+              {
+                "day": 8,
+                "text": "催款的電話打到了周以寧那裡。"
+              }
+            ]
+          }
+        }
       }
+    ],
+    "numbers": [
+      { "id": "bank", "label": "銀行卡裡的錢", "module": "economy", "list": "accounts", "item": "bank", "key": "balance", "min": 0, "max": 1000000 }
     ]
   },
   "modules": {
@@ -1560,6 +2216,40 @@
               "grants": ["b3_member"]
             }
           }
+        },
+        {
+          "id": "designer_bag",
+          "name": "舊季名牌皮包",
+          "description": "前兩年買的名牌皮包，邊角有點磨，五金還亮。",
+          "price": 6800,
+          "components": {
+            "wearable": {
+              "slot": "bag",
+              "formality": 80,
+              "exposure": 0,
+              "style": [
+                "正式",
+                "通勤"
+              ]
+            }
+          }
+        },
+        {
+          "id": "designer_coat",
+          "name": "名牌羊毛大衣",
+          "description": "剪裁很好的羊毛大衣，乾洗店的吊牌還沒拆。",
+          "price": 4600,
+          "components": {
+            "wearable": {
+              "slot": "outerwear",
+              "formality": 80,
+              "exposure": 0,
+              "style": [
+                "正式",
+                "通勤"
+              ]
+            }
+          }
         }
       ]
     },
@@ -1763,7 +2453,13 @@
       },
       "holders": {
         "resident_xu": ["resident", "b3_member"],
-        "manager_gu": ["hotel_guest", "resident"]
+        "manager_gu": ["hotel_guest", "resident"],
+        "mate_shen": [
+          "resident"
+        ],
+        "sister_su": [
+          "resident"
+        ]
       },
       "escort": { "minAffinity": 0 }
     },
@@ -2001,6 +2697,39 @@
             "stamina": 37
           },
           "description": "在鏡頭前開播：聊天、才藝、陪伴與互動，收入來自觀眾的打賞與禮物。每小時的流水波動很大，簽約主播要被工作室與平台分成；沒有合約時主角拿到的比例取決於自己的談判。"
+        },
+        {
+          "id": "office_clerk",
+          "name": "行政專員",
+          "aliases": [
+            "行政",
+            "文員"
+          ],
+          "category": "formal",
+          "pay": {
+            "hourly": [
+              19,
+              34
+            ],
+            "when": "month"
+          },
+          "description": "公司的行政雜務：收發文件、排會議、訂辦公用品、整理報銷單與樣品清單。朝九晚五，按月發薪，規矩多、起伏少。"
+        },
+        {
+          "id": "club_reception",
+          "name": "前台接待",
+          "aliases": [
+            "前台"
+          ],
+          "category": "service",
+          "pay": {
+            "hourly": [
+              28,
+              36
+            ],
+            "when": "month"
+          },
+          "description": "在門口接待來客：登記訂位、引路、收寄外套與包、轉告經理。要站得住、記得住臉，也要懂得什麼不該問。"
         }
       ],
       "categories": {
@@ -2337,6 +3066,63 @@
               "text": "晚上十一點關大門，晚歸須叫醒宿管開門；寢室內禁止使用大功率電器與明火。"
             }
           ]
+        },
+        {
+          "id": "office_standard",
+          "kind": "employment",
+          "title": "一般勞動合約",
+          "readMinutes": 10,
+          "days": 3,
+          "clauses": [
+            {
+              "number": "1.1",
+              "text": "甲方（公司）聘用乙方擔任行政專員，工作內容為文件收發、會議安排、用品採買與其他行政事務。"
+            },
+            {
+              "number": "2.1",
+              "text": "工作日每天八小時；工資按實際出勤的小時計算，每月 28 日發放、結算到前一天，離職當天結清。"
+            },
+            {
+              "number": "3.1",
+              "text": "任一方解除合約須提前三十天通知；乙方提出離職無須賠償。"
+            },
+            {
+              "number": "4.1",
+              "text": "乙方在工作中接觸到的客戶與報價資料屬於公司內部資料，請勿對外傳播。"
+            }
+          ]
+        },
+        {
+          "id": "lease_midtown",
+          "kind": "lease",
+          "title": "一室戶租約",
+          "readMinutes": 10,
+          "days": 3,
+          "clauses": [
+            {
+              "number": "1.1",
+              "type": "rent",
+              "text": "月租 ¥{amount}，每月月底前支付；簽約時先付 {prepay} 個月的租金。",
+              "params": {
+                "amount": 5000,
+                "prepay": 1
+              },
+              "hidden": false
+            },
+            {
+              "number": "1.2",
+              "type": "deposit",
+              "text": "押金 ¥{amount}，由出租方保管；出租方終止租約時全額退還，承租人自行提前退租則不退。",
+              "params": {
+                "amount": 5000
+              },
+              "hidden": false
+            },
+            {
+              "number": "2.1",
+              "text": "水電、網路與物業費另計，依帳單繳付。"
+            }
+          ]
         }
       ],
       "desks": [
@@ -2512,6 +3298,55 @@
             "設備是老闆自己的，請愛惜；弄壞的自己想辦法。",
             "有大客人點名時，請無論如何配合。"
           ]
+        },
+        {
+          "id": "org_yunfan",
+          "name": "雲帆貿易公司",
+          "aliases": [
+            "雲帆",
+            "雲帆貿易"
+          ],
+          "type": "company",
+          "location": "fsic_15f_trade",
+          "scale": 6,
+          "archetype": "cold_fair",
+          "presentedVibe": "前台沒有人，訪客簿上寫著日期與事由；桌面收得乾淨，牆上貼著考勤規定和快遞收發登記表。",
+          "description": "15F 的小型貿易公司，兩間辦公室加一間樣品倉。幾個人各管一攤，下班時間到就鎖門。行政要收發文件、排會議、整理樣品清單與報銷單。",
+          "positions": [
+            {
+              "id": "clerk",
+              "title": "行政專員",
+              "occupation": "office_clerk",
+              "contract": "office_standard"
+            }
+          ],
+          "hire": "clerk",
+          "policies": [
+            "遲到超過十五分鐘要寫明原因。",
+            "樣品出入倉一律登記。"
+          ]
+        },
+        {
+          "id": "org_yunshang",
+          "name": "雲上會所",
+          "aliases": [
+            "雲上",
+            "會所"
+          ],
+          "type": "club",
+          "location": "fsic_15f_club",
+          "scale": 10,
+          "presentedVibe": "門廳燈光很暗，前台上擺著鮮花和訂位本，有人客客氣氣問你找誰。",
+          "description": "需要熟人帶路的私人會所，晚上才熱鬧，包間裡是酒局與牌桌。前台只管接待與登記。",
+          "positions": [
+            {
+              "id": "reception",
+              "title": "前台接待",
+              "occupation": "club_reception",
+              "backstage": true
+            }
+          ],
+          "hire": "reception"
         }
       ],
       "events": [
@@ -2632,6 +3467,20 @@
           "lease": "lease_dorm",
           "landlord": "宿管",
           "quality": 0.85
+        },
+        "midtown_flat": {
+          "lease": "lease_midtown",
+          "quality": 1.1,
+          "containers": [
+            {
+              "name": "一室戶的衣櫃",
+              "kind": "wardrobe"
+            },
+            {
+              "name": "一室戶的收納",
+              "kind": "storage"
+            }
+          ]
         }
       }
     },

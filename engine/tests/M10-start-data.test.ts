@@ -2,20 +2,20 @@
 // 五個劇本的錢、債、住處、人物、聯絡人、鉤子；雲帆貿易公司與會所前台的職缺；一室戶與 2312；可以改的錢。
 // 工單完成前會失敗（資料還不存在）；型別上用 any 存取。已用拋棄式的最小資料跑通過。
 // 如果是測試自己寫錯，照工單改測試並在回報寫明。
-// 跑法（engine/）：npx vitest run tests/pending/M10-start-data.test.ts；做完移到 engine/tests/（import 路徑少一層）。
+// 跑法（engine/）：npx vitest run tests/M10-start-data.test.ts
 
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { checkAge } from '../../src/core/validate'
-import { runAction } from '../../src/pipeline/actions'
-import { runInstant } from '../../src/pipeline/changes'
-import { moduleCtx, newGameFromWorld, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import { sanitizeWorldPack } from '../../src/world/pack'
-import { applyStart, startNumbers, type StartExtra } from '../../src/world/start'
-import type { World } from '../../src/world/types'
-import { lustincity } from '../../src/worlds/lustincity'
-import { dataPath, eachBranchReplays, readJson, testSession } from '../helpers'
+import { checkAge } from '../src/core/validate'
+import { runAction } from '../src/pipeline/actions'
+import { runInstant } from '../src/pipeline/changes'
+import { moduleCtx, newGameFromWorld, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import { sanitizeWorldPack } from '../src/world/pack'
+import { applyStart, startNumbers, type StartExtra } from '../src/world/start'
+import type { World } from '../src/world/types'
+import { lustincity } from '../src/worlds/lustincity'
+import { dataPath, eachBranchReplays, readJson, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const HOUR = 60

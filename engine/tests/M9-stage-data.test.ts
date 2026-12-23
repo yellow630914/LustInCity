@@ -52,7 +52,7 @@ describe('M9 A 段世界資料', () => {
   it('助理每月發薪、發薪日 28 日；主播照舊當場；沒有反面年齡字眼', () => {
     expect(m.economy.payday).toBe(28)
     const occ = Object.fromEntries(m.occupation.occupations.map((o: any) => [o.id, o.pay.when]))
-    expect(occ).toEqual({ studio_assistant: 'month', streamer: undefined })
+    expect([occ.studio_assistant, occ.streamer]).toEqual(['month', undefined])
     const text = JSON.stringify([m.platform, m.photos, m.feed, m.director])
     expect(NEGATIVE_AGE_WORDS.filter((w) => text.includes(w))).toEqual([])
   })

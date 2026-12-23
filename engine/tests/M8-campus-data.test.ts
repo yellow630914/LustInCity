@@ -139,19 +139,17 @@ describe('室友', () => {
 })
 
 describe('開局的項目（start.options）', () => {
-  it('兩個項目：學生、住宿舍（要先勾學生）；世界包與世界資料的檢查沒有問題；不寫 M10 的東西', () => {
-    expect((base().start.options ?? []).map((o: any) => [o.id, o.label, o.needs])).toEqual([['student', '學生', undefined], ['dorm', '住宿舍', 'student']])
+  it('兩個項目：學生、住宿舍（要先勾學生）；世界包與世界資料的檢查沒有問題', () => {
+    expect((base().start.options ?? []).slice(0, 2).map((o: any) => [o.id, o.label, o.needs])).toEqual([['student', '學生', undefined], ['dorm', '住宿舍', 'student']])
     expect(sanitizeWorldPack(base()).problems).toEqual([])
     for (const chosen of [[], ['student'], ['student', 'dorm']]) {
       const { s } = open(chosen)
       expect(s.kernel.dataProblems(s.world), chosen.join('、')).toEqual([])
     }
-    for (const t of ['貸款', '獎學金', '獎助', '學姐']) expect(JSON.stringify([base().start.options, loc(DORM), mod('courses')]), t).not.toContain(t)
   })
 
   it('都不勾：開局和加這些資料之前一字不差', () => {
-    const { options, ...start } = base().start
-    expect(options).toHaveLength(2)
+    const { options: _options, numbers: _numbers, ...start } = base().start
     expect(createHash('sha256').update(JSON.stringify(start)).digest('hex')).toBe('af242aa7a9c8742a09760195f529047aebb72b2323f0d60e9402fe0a0b8f61c8')
     const { s } = open([])
     expect([s.state.locationId, q(s, 'housing.homes'), q(s, 'phone.contacts')]).toEqual([HOME, [HOME], ['roommate_zhou']])
