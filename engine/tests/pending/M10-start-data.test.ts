@@ -30,7 +30,7 @@ const loc = (id: string) => any(base().locations.find((l: any) => l.id === id))
 
 /** 工單的表。money：帳戶合計；debt：金額與備註（due：有沒有期限）；known：開局就認識的既有人物；fresh：新人物幾位 */
 const TABLE = {
-  poor_student: { money: 800, debt: { amount: 24000, note: '畢業', due: false }, home: 'university_dorm', at: 'university_dorm', known: ['dorm_lu', 'dorm_song'], fresh: 2, seeds: [2, 6], rent: 200 },
+  poor_student: { money: 1500, debt: { amount: 24000, note: '畢業', due: false }, home: 'university_dorm', at: 'university_dorm', known: ['dorm_lu', 'dorm_song'], fresh: 2, seeds: [2, 6], rent: 200 },
   fresh_graduate: { money: 5000, debt: null, home: 'old_compound', at: 'old_compound', known: [ZHOU], fresh: 1, seeds: [1, 2, 5], rent: 2500 },
   laid_off: { money: 12000, debt: { amount: 21600, note: '1,800', due: false }, home: 'midtown_flat', at: 'midtown_flat', known: [], fresh: 1, seeds: [2, 7], rent: 5000 },
   newcomer: { money: 2000, debt: null, home: 'fsic_2312', at: 'fsic_2312', known: [], fresh: 1, seeds: [2, 6], rent: 800 },

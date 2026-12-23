@@ -60,14 +60,15 @@ describe('wait 的 until：引擎換算要等多久（ADR 0037 補充 2）', () 
   it('跨月：9/2 → 10/3 20:00；M/D、含年份的日期、「M 月 D 日」、第 N 天都到同一個時間', () => {
     for (const until of ['10/3 20:00', '2025-10-03 20:00', '10月3日 20:00', '第 33 天 20:00', '10/3 晚上8點']) {
       const { s } = at0902()
-      const r = run1(s, cmd('wait', { until }))
+      // 一次超過 30 天，意圖解析送的會先問（ADR 0061）；這裡只看換算，用介面送
+      const r = run1(s, cmd('wait', { until }, 'ui'))
       expect(r.rejected, until).toEqual([])
       expect(date(s), until).toBe('10/3 20:00')
       expect(s.state.time, until).toBe(dayStart(33) + 20 * 60)
     }
     // 跨年：12/31 23:59 → 1/1 00:01
     const { s } = at0902()
-    run1(s, cmd('wait', { until: '12/31 23:59' }))
+    run1(s, cmd('wait', { until: '12/31 23:59' }, 'ui'))
     expect(calendarDate(s.world.calendar, s.state.time).label).toBe('2025 年 12 月 31 日')
     run1(s, cmd('wait', { until: '1/1 00:01' }))
     expect(calendarDate(s.world.calendar, s.state.time).label).toBe('2026 年 1 月 1 日')
@@ -186,7 +187,7 @@ describe('wait 的 until：引擎換算要等多久（ADR 0037 補充 2）', () 
     expect(run1(s, cmd('wait', { until: `第 ${far} 天 08:00` })).rejected).toEqual(['等待：時間超出遊戲能記錄的範圍'])
     expect(s.state.time).toBe(t0)
     // 十年後：不設上限
-    expect(run1(s, cmd('wait', { until: '2035-09-02 08:00' })).rejected).toEqual([])
+    expect(run1(s, cmd('wait', { until: '2035-09-02 08:00' }, 'ui')).rejected).toEqual([])
     expect(calendarDate(s.world.calendar, s.state.time).label).toBe('2035 年 9 月 2 日')
   })
 
@@ -299,17 +300,15 @@ const START = {
 }
 
 function econSession() {
-  const next: unknown[][] = []
   const world = (w: World): World => any({ ...w, modules: { economy: DATA }, start: { ...w.start, modules: { economy: START } } })
   const { session: s } = testSession(
-    { intent: () => j({ commands: next.shift() ?? [] }), narration: '她照自己的步調過了這段時間。', extraction: '{}' },
+    { intent: '{}', narration: '她照自己的步調過了這段時間。', extraction: '{}' },
     [economyModule],
     { world },
   )
-  /** 意圖解析送一個 wait */
+  /** 送一個 wait（跳兩個多月意圖解析會先問，ADR 0061，所以由介面送） */
   const wait = async (params: Record<string, unknown>) => {
-    next.push([{ type: 'wait', params: { ...params, activity: '過日子' } }])
-    const r = await runTurn(s, '過日子')
+    const r = await runTurn(s, '過日子', { commands: [{ type: 'wait', params: { ...params, activity: '過日子' } }] })
     expect(r.rejected).toEqual([])
   }
   return { s, wait }
@@ -397,5 +396,36 @@ describe('萃取的規則 E9：長正文看完整段，記這一輪結束時的�
     const off = JSON.parse(JSON.stringify(defaultPromptSet()))
     off.tasks.extraction.rules = off.tasks.extraction.rules.map((r: { id: string }) => (r.id === 'E9' ? { ...r, on: false } : r))
     expect(loadPromptSet(off).tasks.extraction.rules.find((r) => r.id === 'E9')!.on).toBe(false)
+  })
+})
+
+describe('一次跳超過 30 天先問玩家（ADR 0061；2026-12-23-M9p-WB-02）', () => {
+  const say = (until: string) => ({ intent: j({ commands: [{ type: 'wait', params: { until } }] }), narration: '她點了點頭。', extraction: '{}' })
+
+  it('「直到週日晚上」被讀成 5/5：時間不動，出確認卡；玩家確認後才跳', async () => {
+    const { s } = at0902(say('5/5 22:00'))
+    const t0 = s.state.time
+    await runTurn(s, '這三天我照常上夜班，直到週日晚上')
+    expect(s.state.time - t0).toBeLessThan(DAY)
+    expect(s.state.pending).toHaveLength(1)
+    expect(s.state.pending[0]!.title).toBe('一次跳過 245 天')
+    expect(s.state.pending[0]!.summary).toContain('5 月 5 日')
+    await runTurn(s, '確認', { commands: [{ type: 'answer', params: { requestId: s.state.pending[0]!.id, answer: 'confirm' } }] })
+    expect(s.state.pending).toEqual([])
+    expect(date(s)).toContain('5/5')
+    eachBranchReplays(s)
+  })
+
+  it('沒有回答就作廢；剛好 30 天不問；按鈕送的不問', async () => {
+    const { s } = at0902(say('5/5 22:00'))
+    await runTurn(s, '直到週日晚上')
+    await runTurn(s, '算了', { commands: [{ type: 'wait', params: { minutes: 30 } }], intent: false })
+    expect(s.state.pending).toEqual([])
+    expect(date(s)).toContain('9/2')
+    run1(s, cmd('wait', { minutes: 30 * DAY }))
+    expect(s.state.pending).toEqual([])
+    run1(s, cmd('wait', { minutes: 60 * DAY }, 'ui'))
+    expect(s.state.pending).toEqual([])
+    expect(s.state.time).toBeGreaterThan(90 * DAY)
   })
 })

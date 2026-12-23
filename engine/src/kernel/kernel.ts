@@ -845,7 +845,7 @@ export class Kernel {
         else this.reject(ctx, cmd, `${major.title}：主角的重大決定要等玩家開口`, out)
         return
       }
-      if (cmd.source === 'intent' && cmd.ask) {
+      if (cmd.source === 'intent' && (cmd.ask || major.always)) {
         this.request(ctx, cmd, major, out)
         return
       }

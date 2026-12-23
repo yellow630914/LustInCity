@@ -427,7 +427,7 @@ describe('驗收條件', () => {
       const stop = new AbortController()
       const x = stage({ take: ['photo'], offer: () => { stop.abort(); throw new Error('aborted') } })
       // 玩家按了停止（不算失敗）：下一輪本來會再請一次
-      await x.play('發呆到學期結束', { intent: [c('wait', { minutes: 8 * WEEK })], signal: stop.signal })
+      await runTurn(x.s, '發呆到學期結束', { commands: [c('wait', { minutes: 8 * WEEK })], signal: stop.signal })
       expect([names(x.s), x.asked()]).toEqual([CATALOG, 1])
       await x.ui(enroll(EDIT.name))
       await x.play('過日子')

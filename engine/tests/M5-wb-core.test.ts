@@ -186,8 +186,9 @@ describe('INV-72、D1-B：等待跨過整夜，每晚照常睡覺（ADR 0043、0
   })
 
   it('46 天（M5 白箱 D1）：一個睡眠事件記 46 晚，精力到上限；存讀檔、重播一致', async () => {
-    const { s, play } = nightSession({ stamina: 15 })
-    const r = await play([wait(46 * DAY)], [], '接下來一個半月照常過日子，直接跳到 46 天後')
+    const { s } = nightSession({ stamina: 15 })
+    // 超過 30 天意圖解析會先問（ADR 0061）：由介面送
+    const r = await runTurn(s, '接下來一個半月照常過日子，直接跳到 46 天後', { commands: [wait(46 * DAY)] })
     expect(sleptEvents(s)).toHaveLength(1)
     expect(sleptEvents(s)[0]!.payload).toMatchObject({ nights: 46, perNight: 8 * H, minutes: 46 * 8 * H, delta: 85 })
     expect(stamina(s)).toBe(100)
@@ -297,8 +298,8 @@ describe('INV-72、D1-B 用魔都迷途的世界與全部模組', () => {
   })
 
   it('M5 白箱 D1：在住處「照常過日子，直接跳到 46 天後」→ 精力回滿、事實寫每晚照常睡覺；重播一致', async () => {
-    const { s, play } = stage(19 * H + 5, 15)
-    const r = await play([wait(46 * DAY)], '接下來一個半月照常過日子，直接跳到 46 天後')
+    const { s } = stage(19 * H + 5, 15)
+    const r = await runTurn(s, '接下來一個半月照常過日子，直接跳到 46 天後', { commands: [wait(46 * DAY)] })
     expect(r.rejected).toEqual([])
     expect(stamina(s)).toBe(100)
     expect(r.brief.facts.some((f) => f.startsWith('每晚照常睡覺：睡了 46 晚'))).toBe(true)

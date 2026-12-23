@@ -3,7 +3,7 @@
 // - 寫正文之前（意圖解析、介面）：玩家要等待、休息、做一段時間的事 → wait（判定類的行動）。
 // - 寫正文之後（萃取）：正文寫出來就是結果（ADR 0007）。正文裡過了多少時間，萃取的「時空」一段照正文記錄成
 //   advance_time（只做結構檢查：看得懂、時間不倒退；不設上限）。萃取送來 wait 時也改用 advance_time 記錄。
-// - 一次等多久是故事上的判斷，寫在 wait 的參數說明（提示詞），程式不設上限（ADR 0019、0021）；
+// - 一次等多久是故事上的判斷，寫在 wait 的參數說明（提示詞），程式不設上限（ADR 0019、0021）；意圖解析送的一次超過 30 天時先問玩家（ADR 0061）；
 //   程式只擋結構上的問題：分鐘數看不懂或不是正的、推進後超出遊戲能記錄的時間（GAME_TIME_MAX）。
 // - 玩家說「等到某天某時」：wait 寫 until（日子＋時刻），由引擎換算要等多久，AI 不自己算天數（ADR 0037 補充 2）。
 //   結構檢查：看得懂、不早於現在（時間不倒退）、不超出 GAME_TIME_MAX。合不合理不檢查。
@@ -23,6 +23,9 @@ export const WAIT_MINUTES_HINT = '分鐘數（和 until 擇一。玩家說了多
  */
 export const WAIT_UNTIL_HINT =
   '等到什麼時候（玩家說「等到某天某時」時用它，不寫 minutes）。照玩家的話填日期，不要自己換算成分鐘或天數，引擎會算要等多久。寫成「日期 HH:MM」，日期照「日期與行程」的寫法（9/10、第 10 天、明天、週五），例：玩家說「等到九月十號早上」寫 9/10 08:00。玩家說週幾就寫週幾（「直到週日晚上」寫 週日 22:00），說今天、明天就照寫，玩家沒有說月份時不要自己換成月/日。只寫 HH:MM 是下一次到這個時刻。until 只寫日期與時刻：玩家說等到某件事發生（例：等她洗完澡、等雨停）時不寫 until，估計要多久，寫 minutes'
+
+/** 意圖解析的等待一次超過這麼久，先出確認卡問玩家（ADR 0061）。不是上限：按了確認就照跳 */
+export const LONG_WAIT_DAYS = 30
 
 const has = (v: unknown) => v !== undefined && v !== null && String(v).trim() !== ''
 
@@ -144,6 +147,19 @@ export const timeModule: GameModule = {
         if (!has(cmd.params.until)) return { ok: true }
         const { until: _until, ...rest } = cmd.params
         return { ok: false, severity: 'clamp', reason: '換算成分鐘數', fixed: { ...cmd, params: { ...rest, minutes: r.minutes } } }
+      },
+      // 日期讀錯時一輪會跳掉大半年：跳很久的先問，玩家按確認才跳。按鈕送的不問（玩家自己選的）
+      confirm(ctx, cmd) {
+        const m = Math.round(Number(cmd.params.minutes))
+        if (cmd.source !== 'intent' || !(m > LONG_WAIT_DAYS * MINUTES_PER_DAY)) return null
+        const cal = ctx.world.calendar
+        const to = calendarDate(cal, ctx.state.time + m)
+        return {
+          title: `一次跳過 ${Math.floor(m / MINUTES_PER_DAY)} 天`,
+          summary: `時間會直接跳到 ${to.month} 月 ${to.day} 日（${formatWorldTime(cal, ctx.state.time + m)}）。`,
+          consequences: ['這段時間的房租、帳單、合約照常到期'],
+          always: true,
+        }
       },
       resolve(ctx, cmd, out) {
         const m = Math.round(Number(cmd.params.minutes))

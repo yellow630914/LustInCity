@@ -91,6 +91,8 @@ export interface ConfirmationDraft {
   title: string
   summary: string
   consequences?: string[]
+  /** 意圖解析送的也一律先問（話沒有歧義也問）：讀錯玩家的話時代價很大的事用（例：一次跳很多天，ADR 0061） */
+  always?: true
 }
 
 /**

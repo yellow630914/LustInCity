@@ -79,7 +79,7 @@ function withProvider(p: Provider) {
 // ============================================================================================
 
 describe('B1 一次等待（01 §3.4；ADR 0021：一次等多久寫在提示詞，程式只擋看不懂、不是正的、超出遊戲能記錄的時間）', () => {
-  const cases: [unknown, number | 'reject' | 'overflow'][] = [
+  const cases: [unknown, number | 'reject' | 'overflow' | 'ask'][] = [
     [0, 'reject'], // 零
     [-1, 'reject'], // 下限−1（下限是 1）
     [0.49, 'reject'], // 四捨五入成 0
@@ -89,7 +89,9 @@ describe('B1 一次等待（01 §3.4；ADR 0021：一次等多久寫在提示詞
     [721, 721], // 舊的上限+1：不擋
     [3000, 3000],
     [7 * MINUTES_PER_DAY, 7 * MINUTES_PER_DAY],
-    [1e9, 1e9], // 極大：只要還在遊戲能記錄的時間之內就照記
+    [30 * MINUTES_PER_DAY, 30 * MINUTES_PER_DAY], // 不問的最大值（ADR 0061）
+    [30 * MINUTES_PER_DAY + 1, 'ask'],
+    [1e9, 'ask'], // 極大：先問玩家，不是拒絕
     [GAME_TIME_MAX, 'overflow'], // 推進之後超出 GAME_TIME_MAX（結構）
     [1e300, 'overflow'],
     ['30', 30],
@@ -103,7 +105,14 @@ describe('B1 一次等待（01 §3.4；ADR 0021：一次等多久寫在提示詞
       const { session: s } = testSession({})
       const t = s.state.time
       const r = run1(s, cmd('wait', { minutes }, 'intent'))
-      if (want === 'reject' || want === 'overflow') {
+      if (want === 'ask') {
+        expect(r.rejected).toEqual([])
+        expect(r.pending).toHaveLength(1)
+        expect(s.state.time).toBe(t)
+        // 玩家確認後照等，不設上限
+        run1(s, cmd('answer', { requestId: r.pending[0]!.id, answer: 'confirm' }, 'ui'))
+        expect(s.state.time - t).toBe(minutes)
+      } else if (want === 'reject' || want === 'overflow') {
         expect(r.rejected).toEqual([want === 'reject' ? '等待：時間無效' : '等待：時間超出遊戲能記錄的範圍'])
         expect(s.state.time).toBe(t)
       } else {
@@ -512,12 +521,12 @@ describe('C 對抗性的 AI 回應', () => {
     expect(s.state.locationId).toBe(before.locationId)
   })
 
-  it('意圖解析：wait 100000 分鐘照判定推進（不設上限，ADR 0021）；萃取再寫「過了三天」照記', async () => {
-    const { s, r, before } = await turn({ intent: j({ commands: [{ type: 'wait', params: { minutes: 100000 } }] }), extraction: j({ scene: { minutes: 3 * MINUTES_PER_DAY } }) })
+  it('意圖解析：wait 40000 分鐘照判定推進（30 天以內不問，ADR 0061）；萃取再寫「過了三天」照記', async () => {
+    const { s, r, before } = await turn({ intent: j({ commands: [{ type: 'wait', params: { minutes: 40000 } }] }), extraction: j({ scene: { minutes: 3 * MINUTES_PER_DAY } }) })
     expect(r.rejected).toEqual([])
-    expect(r.brief.time - before.time).toBe(100000)
-    // 和萃取推進時間的寫法一致（P-10 i）：100000 分鐘 = 69 天 10 小時 40 分鐘
-    expect(r.brief.facts).toContain('過了 69 天 10 小時 40 分鐘')
+    expect(r.brief.time - before.time).toBe(40000)
+    // 和萃取推進時間的寫法一致（P-10 i）：40000 分鐘 = 27 天 18 小時 40 分鐘
+    expect(r.brief.facts).toContain('過了 27 天 18 小時 40 分鐘')
     // 經過的分鐘數從判定摘要的時間（正文開始）算起
     expect(s.state.time - r.brief.time).toBe(3 * MINUTES_PER_DAY)
   })
