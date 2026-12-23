@@ -1,12 +1,12 @@
 # M9-income
 
-> 已決定（使用者 2026-12-23：訂閱與自訂的固定收入、「改成每月發薪」、發薪日每月 28 日，發到前一天為止、收費群能傳照片與影片）。提示詞以 `M9-prompt` A7 試寫後的定稿為準。
+> 已決定（使用者 2026-12-23：訂閱與自訂的固定收入、「改成每月發薪」、發薪日每月 28 日，發到前一天為止、收費群能傳照片與影片）。提示詞用 `M9-prompt.md` 的 P4 定稿（A7 試寫過）。談好每月一整筆的，**玩家按過才記**（§6.1）：試寫時萃取把它當成重大決定，兩種寫法都改不掉。
 
 - 交給：lic-feature
 - 目標：帳務多一節「固定收入」：自訂的（收費群、固定贊助）、平台訂閱、每月發的薪水，走同一條入帳的路。正規工作改成每月發薪。
 - 設計書出處：06 章 §2、§5；08 章 §2.4、§2.7（以 ADR 0059 為準）；`dev/work/M9-overview.md` §2.2、§5.4、§5.5
 - 層：題材（`engine/src/modules/common/{economy,occupation}`）
-- 前置：`M9-phone`（同樣會改 `economy`）。不需要 `M9-core`，可以和它同時做
+- 前置：`M9-phone`（同樣會改 `economy`）、`M9-core` A（貢獻點 `decisionForms`，只有 §6.1 用到）
 - 可以改的路徑：`engine/src/modules/common/{economy,occupation}/**`、`engine/tests/`
 - 可以用的介面：`ctx.gather`、`core.calendar.entries`、`add_calendar_entry`、`cancel_calendar_entry`；訂閱 `org_left`、`position_changed`；照抄 `Expense` 的寫法（`isDue`、`nextDue`、`boundaries`、`accountArg`、`newTx`、`book`／`unbook`）
 - 不可以做的事：
@@ -31,6 +31,7 @@ export interface Income {
   account: string
   where?: string                   // 在哪裡經營，一個名稱（「Telegram」「微信」）。只存字，這個模組不認得平台
   note?: string                    // 他們付錢是為了什麼，一句話
+  from?: string                    // 從哪一個重大決定記下來的（事件 id）；記過就不再給那張表（§6.1）
   since: GameTime
   touched: GameTime                // 上一次有在經營（新增、改、萃取說有動）
 }
@@ -100,10 +101,11 @@ when?: 'shift' | 'month'           // 底薪什麼時候給；省略＝shift。�
 
 | 指令 | 來源 | 規則 |
 |---|---|---|
-| `add_income { name, price?, count?, amount?, every, dueDay?, account?, where?, note? }` | `extraction`、`system`、`director` | 有 `amount`，或 `price` 與 `count` 都有。同名的已經有＝當作 `set_income`。每月的省略 `dueDay` 時用今天幾號。**第一次入帳是下一個到期日**，開的當下不入帳 |
+| `add_income { name, price?, count?, amount?, every, dueDay?, account?, where?, note? }` | `extraction`、`system`、`director` | 有 `amount`，或 `price` 與 `count` 都有。**萃取送的只收一人一份的**；整筆的拒絕，理由「每個月一整筆的，要你按過才記」。同名的已經有＝當作 `set_income`。每月的省略 `dueDay` 時用今天幾號。**第一次入帳是下一個到期日**，開的當下不入帳 |
 | `set_income { income, price?, count?, amount?, name?, where?, note? }` | `extraction`、`system` | `income` 收 id 或名稱。更新 `touched`；只寫 `income` 也收（這一輪有在經營，數字沒變），這時不留紀錄行 |
 | `end_income { income }` | `extraction`、`system` | |
 | `edit_income`、`delete_income` | `ui`、`instant` | 面板上的「改人數」「改單價」（或「改金額」）「改平台」（`where`）「結束」；照 `instant` 的規則寫改完的值 |
+| `note_income { text?, name?, amount?, every?, dueDay?, from? }` | `ui`、`instant` | 記一筆談好整筆的（§6.1）。沒填的欄位從 `text` 認；最後還是沒有金額 → 拒絕「沒有寫多少錢」；沒有名稱 → 「固定贊助」；沒有週期 → 每月。同名的已經有＝改那一筆 |
 | `accrue_wage { ref, name, amount }` | `system` | 加進那一筆；摘要一句「底薪 ¥180 記進薪水，9 月 28 日發」 |
 | `settle_wage { ref }` | `system` | 有待發就全部付清，沒有就什麼都不做（不是錯） |
 | `advance_wage { wage?, amount }` | `extraction` | 預支：從待發裡先領；只有一份工作時可以省略 `wage`。超過已累積的，給到已累積的為止，摘要寫實際給了多少；沒有待發就拒絕 |
@@ -125,6 +127,7 @@ when?: 'shift' | 'month'           // 底薪什麼時候給；省略＝shift。�
 ## 6. 給人看的、給 AI 看的
 
 - **銀行**（`economy.finance`）：節 `income`「固定收入」，排在「逾期帳單」後面，沒有就不出現。
+  - 編輯時最下面一顆「加一筆固定收入」（`note_income`，問一個值 `text`：「誰、多少、多久一次」，例「老顧，每月 3000」）；一筆都沒有時，這顆放在「固定支出」那一節下面。
   - 自訂：「Telegram 收費群｜¥30 × 40 人」，第二行「Telegram・每月・下次入帳 1 月 23 日・每晚一張照片」（沒有 `where` 就不寫），改資料的按鈕。**`where` 是什麼、有沒有那個 App 都照樣能用**：入帳、改人數、結束都在這裡。
   - 貢獻的：「B站大航海｜¥168 × 18 人」，第二行「每月・抽 5 成・下次入帳 1 月 1 日」；`skip` 有值時寫理由。沒有按鈕。
   - 薪水：「工作室助理｜已累積 ¥2,310」，第二行「10 月 28 日發」。
@@ -133,7 +136,21 @@ when?: 'shift' | 'month'           // 底薪什麼時候給；省略＝shift。�
 - **狀態區**（三種任務；萃取與意圖解析帶 id）：
   - 「待發薪水：[wage3] 工作室助理 ¥2,310，10 月 28 日發（到那天自動入帳）」
   - 「固定收入：[inc12] Telegram 收費群 每月 ¥30 × 40 人（每晚一張照片）」（名稱裡沒有 `where` 時前面加上，例「微信・老粉小群」）。貢獻的不寫在這裡，由平台自己的狀態行寫。
-- **萃取說明**：一段 `economy.income`（`M9-prompt.md` 的 P4）。只在下面任一成立時送：已經有自訂收入或待發薪水；這一輪的正文或玩家的話出現「訂閱、收費、會員、月費、包月、贊助、每個月、每月、每週、薪、預支」。
+- **萃取說明**：一段 `economy.income`（`M9-prompt.md` 的 P4）。只在下面任一成立時送：已經有自訂收入或待發薪水；這一輪的正文或玩家的話出現「訂閱、收費、會員、月費、包月、贊助、每個月、每月、每週、薪、預支」。說明的最後一行「用這些指令記了的，不要再寫進 facts」。
+
+### 6.1 談好每月一整筆的：按了才記
+
+對方說「每個月給你三千」、主角答應了，萃取會寫進 `majorDecisions`，「本輪變化」那一行寫著「正文提到…（沒有記錄）」。這裡讓那一行多一顆「記成固定收入」：
+
+- 貢獻 `decisionForms(ctx, { id, text })`（`M9-core` A）：文字裡認得出**每隔一段時間**與**給錢**才回傳，其他一律 null。
+  - 週期：每個月、每月、按月、月付 → `month`；每週、每個禮拜、每星期 → `week`。沒有週期的不給表。
+  - 給錢的方向：有「給、付、轉、匯、贊助、資助、養」其中一個；文字裡有「房租、月費、會員費、還」而沒有「給主角、給她」時不給（那是主角付出去的）。
+  - 金額：阿拉伯數字（含逗號、「3k」「1.5 萬」）、中文數字（三千、一萬二、兩千五）。認不出來就讓那一欄空著，表照樣給。
+  - 每月幾號：「1 號」「15 日」，有就填。
+  - `id` 已經是某一筆的 `from` → null。
+- 表：名稱（文字裡第一個認識的人 ＋「的贊助」，沒有就「固定贊助」）、金額、多久一次、每月幾號（空著＝今天幾號）。都可以改。指令 `note_income { from: id }`。
+- 認字寫成一個純函式 `readDeal(text) → { amount?, every?, dueDay? }`，「加一筆固定收入」也用它。只是幫忙先填，不求全對：玩家看過才按。
+- 沒有按：就沒有這筆收入，不催、不再提。之後想記，從銀行加。
 
 ## 7. 發薪日為什麼是每月 28 日（使用者 2026-12-23 同意）
 
@@ -176,3 +193,4 @@ when?: 'shift' | 'month'           // 底薪什麼時候給；省略＝shift。�
 10. 重生成、重新判定、切換版本、倒回、存讀檔：待發與固定收入都對；玩家改過的人數在每個版本都在。
 11. 貢獻的：`cut`、`skip`、0 人；沒有人貢獻時照跑。
 12. 行事曆：提前七天出現、不重複、離職後取消。
+13. 按過才記：`readDeal` 的表格測試（數字、逗號、萬、中文數字、沒有金額、沒有週期、主角付出去的）；萃取送 `amount` 被拒絕；變化那一行有表、按了多一筆、同一行不再有表；重生成之後那一行換了、按過記下的還在；改了名稱與金額再按；從銀行加一筆；不相干的重大決定（搬家、分手）沒有表。

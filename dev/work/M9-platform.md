@@ -3,11 +3,11 @@
 > 已決定（使用者 2026-12-23）。提示詞用 `M9-prompt.md` 的定稿（試寫已完成）。
 
 - 交給：lic-feature
-- 目標：題材模組 `platform`：平台資料、主角的帳號、發文與反應、兩條線、引流、訂閱的人數、工作室的帳號；每個平台一個 App，加上應用商店。收費群是同一個模組裡的另一個檔案，在 `M9-groups`（接著這張做），這裡只留好位置。
+- 目標：題材模組 `platform`：平台資料、主角的帳號、發文與反應、兩條線、引流、訂閱的人數、工作室的帳號；每個平台一個 App，加上應用商店；也讓「住在訊息 App 裡的平台」（微信）接得上（§6.1）。收費群是同一個模組裡的另一個檔案，在 `M9-groups`（接著這張做），朋友圈在 `M9-feed`，這裡只留好位置。
 - 設計書出處：10 章 §2–§4（以 ADR 0052 為準）；`dev/work/M9-overview.md` §2.6、§5、§9、§10
 - 層：題材（`engine/src/modules/common/platform/`，新）
-- 前置：`M9-core` A、`M9-income`（貢獻點 `incomes`）、`M9-photos` 的查詢（介面先定，可以並行）
-- 可以改的路徑：`engine/src/modules/common/platform/**`、`engine/tests/`
+- 前置：`M9-core` A、`M9-phone`、`M9-income`（貢獻點 `incomes`）、`M9-photos` 的查詢（介面先定，可以並行）
+- 可以改的路徑：`engine/src/modules/common/platform/**`、`engine/tests/`；`engine/src/modules/common/phone/{present,types}.ts` 只加 §6.1 的收集點
 - 可以用的介面：查詢 `photos.*`、`skills.bonus`、`occupation.month`、`housing.homes`、`core.turn.said`；`economy.received`；訂閱 `contract_signed`、`contract_ended`、`shift_worked`；貢獻 `incomes`
 - 不可以做的事：不 import 其他模組；程式不寫平台的名稱；不送任何收支指令（INV-95；訂閱的錢由帳務入帳）；過線不擲骰；不改 `modules/common/index.ts`；不 commit。
 - 驗收測試：`engine/tests/pending/M9-platform.test.ts`
@@ -31,13 +31,15 @@ interface PlatformDef {
   get?: 'store' | 'invite'                             // 省略＝開局就裝好；store 要下載；invite 要邀請碼
   description: string                                  // 氣氛、觀眾、文化，一兩句
   voice?: string                                       // 貼文的文風，300 字以內（給便宜的 AI）
-  layout: 'masonry' | 'reel' | 'list'
+  layout?: 'masonry' | 'reel' | 'list'                 // 省略＝list
+  in?: 'messages'                                      // 沒有自己的 App，住在訊息 App 裡（§6.1）；最多一個
+  circle?: { name: string }                            // 認識的人看得到的動態（「朋友圈」）；只有 in 的平台能寫，內容在 M9-feed
   post?: true; live?: true; chat?: true
   group?: true                                         // 可以開群：App 多一頁「群」（內容在 M9-groups）
   video?: number                                       // 貼文放影片時觸及的倍率，省略＝1
   warn?: 2 | 3 | 4 | 5; ban?: 3 | 4 | 5                // 省略＝沒有那條線
-  reach: number; tip: number; grow: number; cut: number
-  hot: [number, number][]                              // 熱門時段 [從幾點, 到幾點)；跨夜寫 [21, 26]
+  reach?: number; tip?: number; grow?: number; cut?: number   // 省略＝1、1、1、0.5；不能發文、不能直播的用不到
+  hot?: [number, number][]                             // 熱門時段 [從幾點, 到幾點)；跨夜寫 [21, 26]；省略＝沒有
   paid?: {                                             // 訂閱。每個平台同一個設定，差別只在資料
     name: string                                       // 銀行裡的名稱：「B站大航海」
     unit: string                                       // 付錢的人叫什麼：「艦長」
@@ -53,7 +55,7 @@ interface PlatformDef {
 // 存檔：installed: string[]（多裝的）、heard: string[]（正文提過的）、invited: string[]
 ```
 
-清單外的平台：`custom: { id, name, description? }[]` 存在存檔，其他欄位用預設（`post`、`live`、`chat`、`group` 都有，沒有線，係數 1，抽成 0.5，`list`，`get: 'store'`）。
+清單外的平台：`custom: { id, name, description? }[]` 存在存檔，其他欄位用預設（`post`、`live`、`chat`、`group` 都有，沒有線，係數 1，抽成 0.5，`list`，`get: 'store'`）。正文寫的平台名稱對得到清單上的（id、名稱、別名）就是那一個，不另外建。
 
 ## 2. 帳號
 
@@ -135,7 +137,7 @@ interface Post {
 |---|---|---|
 | `open_account { platform, name, bio? }` | `ui`，`app`；`intent` 另有 `open_account_said`（同一個函式） | 同平台同名就當作那一個 |
 | `publish_post { account, text, tags?, photo?, level?, fit?, previewed? }` | `ui`，`app` | 停用中拒絕並寫理由。沒有看效果：`level` 用照片的（沒有照片 1），`fit` 1。文字與照片至少一樣。`photo` 是相簿的 id，照片、影片都可以。事件 `post_published { post, minutes: 10 }` |
-| `post_said { account?, platform?, text, level }` | `intent`，`judged` | 玩家打字說要發文：同一個函式，時間前進 10 分鐘，寫事實 |
+| `post_said { account?, platform?, text, level }` | `intent`，`judged` | 玩家打字說要發文：同一個函式，時間前進 10 分鐘，寫事實。對到不能發文的平台（微信、Telegram）時什麼都不做，也不算被拒絕：交給正文，萃取再記（朋友圈、收費群） |
 | `set_link`、`edit_account`、`delete_account`、`edit_post`、`delete_post` | `ui`、`instant` | 粉絲、狀態都可以改 |
 | `comment_own { post, text, to? }` | `ui`，`app` | 主角在自己貼文下留言或回覆 |
 | `comments_written { post, items }`、`preview_written` | `app`、`unlisted` | 存回 |
@@ -156,7 +158,7 @@ interface Post {
 | `platform.preview`（`judge`） | 發文頁按「看看效果」 | 一行 `{"level":1,"fit":2,"tags":["…"],"draft":"…"}`；`draft` 只在文案是空的時候才寫進格式裡，有寫文案卻回了 `draft` 就丟掉；標籤去掉開頭的 `#`。退路：`level` 用照片的、`fit` 1、沒有標籤 |
 | `platform.comments` | 打開自己的貼文，讚數是 `wrote` 的三倍以上或還沒寫過 | 一行一則 `{"who":"…","text":"…"}`，則數 `clamp(round(√now.likes), 1, 12)`；讚不到 5 就不呼叫 |
 
-暱稱避開主角與認識的人；`text` 最多 60 字。提示詞用定稿 C3、C4。
+暱稱避開主角與認識的人；`text` 最多 60 字。提示詞用定稿 C3、C4。素材（文案、照片描述、尺度）一律照送，不看尺度。留言失敗或拒寫：什麼都不存，畫面「這次沒有人回，再試一次」；下次打開也會再要一次。
 
 ## 6. 每個平台一個 App，加應用商店
 
@@ -171,6 +173,30 @@ interface Post {
 面板 `platform.store`（名稱「應用商店」，`online`，`group: 'dock'`，圖示 `store`）：`app` 一頁 `rows`：所有平台與正文提過的，一列一個：名稱、一句描述、按鈕「下載」「打開」或灰掉的「需要邀請碼」。`invite` 的在 `heard` 之前不列。
 
 通知（貢獻點 `notices`）：警告、限流、停用、貼文爆了（24 小時內）、新的陌生私訊（由 `feed` 給）。
+
+### 6.1 住在訊息 App 裡的平台（`in: 'messages'`）
+
+使用者：「改成微信全部加」。滬海的「訊息」App 就叫微信，所以微信的群和朋友圈不另開一個 App，長在訊息 App 裡。`phone` 不認得平台，`platform` 不認得對話，中間只有一個貢獻點。
+
+```typescript
+// phone 定義的貢獻點 messagePages(ctx, at: AppAt) → MessagePage | null
+export interface MessagePage {
+  rows?: { row: AppRow; at?: GameTime }[]                    // 首頁：併進對話列表
+  nav?: { page: string; label: string; icon: string }[]      // 首頁的底列，接在「訊息」後面
+  view?: AppView                                             // at.page 是我的頁：整頁由我畫
+}
+```
+
+- `phone` 這邊（約 25 行）：
+  - `at.page` 是 `chat`（而且打得開）→ 照舊自己畫。
+  - 其他有寫 `page` 的 → 問貢獻點，第一個有 `view` 的就用；都沒有 → 首頁。
+  - 首頁：貢獻的列和對話一起排：有未讀的 → 有時間的由新到舊 → 其他。時間相同時對話在前。
+  - 底列：只要有人給 `nav` 就出現，第一個是「訊息」（首頁），圖示 `message`。首頁與底列上的那幾頁都放同一份底列。
+  - 顏色照訊息 App 的。**沒有人貢獻時，畫面、面板、提示詞和現在一字不差。**
+- `platform` 這邊：找 `in: 'messages'` 的那一個平台（沒有就回 null）。首頁給 `rows`（群，`M9-groups`）與 `nav`（有 `circle` 而且有人畫 `circle` 這一頁時給一項，名稱用 `circle.name`）；其他頁用**同一個組頁函式**（自己的頁加 `platformPages`），所以群的頁、朋友圈的頁都只寫一次。
+- 這種平台：沒有桌面圖示、不在應用商店、不能開帳號、沒有發文與直播；`dataProblems` 檢查：最多一個、不能同時寫 `get`、`post`、`live`、`paid`、`warn`、`ban`，`circle` 只能寫在它身上。
+- **「這一輪提到平台」不算它**：平常一直會寫到用微信付錢、傳訊息；算進去的話，每一輪都會多送平台的說明（INV-99）。
+- 從別的 App 開到這裡（相簿的「傳到〈群名〉」「發到朋友圈」）：`to: { app: 'phone.messages', page, id }`。`phone.messages` 是訊息面板的固定 id，沒有載入時按鈕會灰掉（`M9-core` 的 `AppTo`）。
 
 ## 7. 提示詞
 
@@ -193,3 +219,5 @@ interface Post {
 9. 沒有帳號、沒提到平台時三種提示詞一字不差。
 10. 應用商店：開局裝好的在桌面；下載後多一個圖示，存讀檔、切換版本、倒回都在；邀請碼：沒聽過不列、聽過灰掉、拿到可以下載；清單外的平台。
 11. 沒載入 `photos`、`skills`、`occupation`、`contract`、`economy` 時照跑。
+12. 訊息 App 裡的平台：沒有圖示、商店裡沒有、`open_account` 拒絕；`messagePages` 沒有人貢獻時訊息 App 和現在一字不差（列、底列、對話頁）；有貢獻時列照時間排、未讀在前；不認得的頁回首頁；頁名撞到 `chat` 時以對話為準。正文寫「用微信付了 ¥16」的十輪，提示詞沒有平台的說明。沒載入 `phone` 時照跑；兩個 `in` 是資料錯誤。
+13. `post_said` 對到微信、Telegram：什麼都沒發生，不在被拒絕的清單裡。
