@@ -2,11 +2,11 @@
 // prompt 寫「手機」「訊息」，不寫死通訊軟體的名稱（世界包取了名字就換成它：world.modules.phone.app）；年齡只由驗證器把關。
 // 訊息 App 的氣泡不另存：主角的話在 log，對方的話是那一輪正文切出來的（kernel 的 chatLines）。
 
-import type { AppAt, AppBlock, AppRow, AppView, ExtractionHint, MemoryItem, ModuleContext, Notice, PanelDef, PanelRow, PanelSection, PromptFragment, StatusGroup } from '../../../kernel'
+import type { AppAt, AppBlock, AppRow, AppView, ExtractionHint, GameTime, MemoryItem, ModuleContext, Notice, PanelDef, PanelRow, PanelSection, PromptFragment, StatusGroup } from '../../../kernel'
 import { chatLines, clipText, formatWorldTime } from '../../../kernel'
 import { appLook } from './data'
 import { bodyOf, chattingWith, contactsOf, inboxAll, inboxOf, nameOf, oneLine, roundsOf, stateOf, unreadOf } from './logic'
-import { PHONE_ID } from './types'
+import { PHONE_ID, type MessagePage } from './types'
 
 const CONTACTS_MAX = 20
 
@@ -191,11 +191,12 @@ function lastLine(ctx: ModuleContext, id: string): string | undefined {
   return undefined
 }
 
-function listView(ctx: ModuleContext): AppView {
-  const rows = sortedContacts(ctx).map((o): AppRow => {
+/** 對話列表的每一列與它的時間（沒往來過的沒有時間） */
+const conversationRows = (ctx: ModuleContext): { row: AppRow; at?: GameTime }[] =>
+  sortedContacts(ctx).map((o) => {
     const text = o.unread ? '傳來訊息' : lastLine(ctx, o.id)
     const at = o.unread ? inboxOf(ctx, o.id).at(-1)!.at : o.last
-    return {
+    const row: AppRow = {
       id: o.id,
       title: nameOf(ctx, o.id),
       face: o.id,
@@ -204,8 +205,30 @@ function listView(ctx: ModuleContext): AppView {
       ...(o.unread ? { badge: o.unread } : {}),
       open: { page: 'chat', id: o.id },
     }
+    return { row, at }
   })
-  return { at: {}, title: appTitle(ctx), blocks: [rows.length ? { kind: 'rows', rows } : { kind: 'text', text: '還沒有聯絡人' }] }
+
+// ---- 別的模組併進訊息 App 的頁（貢獻點 messagePages） ----
+
+const extraPages = (ctx: ModuleContext, at: AppAt): MessagePage[] =>
+  ctx.gather<unknown>('messagePages', at).flatMap((c) => (c.value && typeof c.value === 'object' ? [c.value as MessagePage] : []))
+
+const rank = (x: { row: AppRow; at?: GameTime }) => (x.row.badge ? 0 : x.at !== undefined ? 1 : 2)
+
+/** 首頁：別的模組給的列和對話一起排（有未讀的 → 有時間的由新到舊 → 其他；一樣時對話在前）；有人給底列時第一個是「訊息」 */
+function listView(ctx: ModuleContext, extra: MessagePage[]): AppView {
+  const added = extra.flatMap((p) => p.rows ?? [])
+  const list = [...conversationRows(ctx), ...added]
+  // sort 是穩定的；沒有別人的列時不重排
+  if (added.length) list.sort((a, b) => rank(a) - rank(b) || (rank(a) === 1 ? b.at! - a.at! : 0))
+  const rows = list.map((x) => x.row)
+  const nav = extra.flatMap((p) => p.nav ?? [])
+  return {
+    at: nav.length ? { page: 'home' } : {},
+    title: appTitle(ctx),
+    blocks: [rows.length ? { kind: 'rows', rows } : { kind: 'text', text: '還沒有聯絡人' }],
+    ...(nav.length ? { nav: [{ page: 'home', label: '訊息', icon: 'message' }, ...nav] } : {}),
+  }
 }
 
 /** 這個人的對話打得開嗎：聯絡人或有過往來，而且沒有被玩家移除 */
@@ -225,9 +248,18 @@ function chatView(ctx: ModuleContext, id: string): AppView {
 }
 
 function messagesApp(ctx: ModuleContext, at: AppAt): AppView {
-  const view = at.page === 'chat' && at.id && threadExists(ctx, at.id) ? chatView(ctx, at.id) : listView(ctx)
+  const view = at.page === 'chat' && at.id && threadExists(ctx, at.id) ? chatView(ctx, at.id) : otherView(ctx, at)
   const { accent } = appLook(ctx.world)
   return accent ? { ...view, accent } : view
+}
+
+/** 對話以外：別的模組有那一頁就用它的（底列上的頁掛同一份底列），沒有就是首頁 */
+function otherView(ctx: ModuleContext, at: AppAt): AppView {
+  const home = listView(ctx, extraPages(ctx, {}))
+  if (!at.page || at.page === 'chat' || at.page === 'home') return home
+  const view = extraPages(ctx, at).find((p) => p.view)?.view
+  if (!view) return home
+  return home.nav?.some((n) => n.page === at.page) ? { ...view, nav: home.nav } : view
 }
 
 // ---- 通知 ----

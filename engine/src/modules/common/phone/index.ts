@@ -24,7 +24,7 @@ import { phoneTicks } from './ticks'
 import { PHONE_CHAT, PHONE_ID, type PhoneState } from './types'
 
 export { PHONE_CHAT, PHONE_ID } from './types'
-export type { PhoneData, PhoneInboxEntry, PhoneLogEntry, PhoneStart, PhoneState } from './types'
+export type { MessagePage, PhoneData, PhoneInboxEntry, PhoneLogEntry, PhoneStart, PhoneState } from './types'
 
 /** 身上擋著傳訊息的標籤（body 的查詢；沒有載入 body 時沒有）→ 手機不在身上的理由 */
 function offReason(ctx: ModuleContext): string | null {

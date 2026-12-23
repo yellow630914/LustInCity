@@ -59,8 +59,8 @@ function parseClause(raw: unknown): ClauseDef | null {
     const a = parseAmount(v)
     if (a !== undefined) params[k] = a
   }
-  // 類型要的參數不齊（或寫了不認得的類型）：當成敘事條款，不讓引擎拿到缺的數字
-  const type = isType(raw.type) && REQUIRED_PARAMS[raw.type].every((p) => p in params) ? raw.type : undefined
+  // 類型要的參數不齊：當成敘事條款，不讓引擎拿到缺的數字。不認得的類型照留（別的模組看得到，例：帳號歸誰）
+  const type = !isType(raw.type) ? str(raw.type) || undefined : REQUIRED_PARAMS[raw.type].every((p) => p in params) ? raw.type : undefined
   const hidden = raw.hidden === true ? true : finite(raw.hidden) && raw.hidden >= 0 && raw.hidden <= 100 ? raw.hidden : undefined
   const trigger = parseTrigger(raw.trigger)
   return { number, text: clipText(text, TEXT_MAX), ...(type ? { type } : {}), ...(Object.keys(params).length ? { params } : {}), ...(hidden !== undefined ? { hidden } : {}), ...(trigger ? { trigger } : {}) }

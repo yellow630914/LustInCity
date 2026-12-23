@@ -1,25 +1,21 @@
 // M9-platform 的驗收測試（dev/work/M9-platform.md；10 章 §2–§4；ADR 0052；INV-95、INV-97、INV-99）。
 // 平台是測試自己的四個（名稱是編的），相簿、技能、上班、合約用替身；訊息與帳務用真的模組。型別上用 any 存取狀態。
 // 第 1 天是 2025-09-01（週一），10 月 1 日是第 31 天。
-//
-// 這個檔案在 pending/，主套件不會跑；做工單的人跑：npx vitest run tests/pending/M9-platform.test.ts
-// 已用拋棄式的參考實作跑通過。做完移到 engine/tests/。如果是測試自己寫錯，照工單改測試並在回報寫明，不要反過來改模組。
 
 import { describe, expect, it } from 'vitest'
-import { stableUnit } from '../../src/kernel'
-import type { GameModule } from '../../src/kernel/types'
-import { parseContractData } from '../../src/modules/common/contract/data'
-import { economyModule } from '../../src/modules/common/economy'
-import { phoneModule } from '../../src/modules/common/phone'
-// @ts-ignore 工單完成前還不存在（整個檔案載入不了是正常的）
-import { platformModule } from '../../src/modules/common/platform'
-import { runInstant, undoChange } from '../../src/pipeline/changes'
-import { crowdCard, runCrowd } from '../../src/pipeline/crowd'
-import { appView, deviceViews } from '../../src/pipeline/device'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import { stableUnit } from '../src/kernel'
+import type { GameModule } from '../src/kernel/types'
+import { parseContractData } from '../src/modules/common/contract/data'
+import { economyModule } from '../src/modules/common/economy'
+import { phoneModule } from '../src/modules/common/phone'
+import { platformModule } from '../src/modules/common/platform'
+import { runInstant, undoChange } from '../src/pipeline/changes'
+import { crowdCard, runCrowd } from '../src/pipeline/crowd'
+import { appView, deviceViews } from '../src/pipeline/device'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { reextractTurn, regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60
@@ -735,5 +731,46 @@ describe('版本與存檔', () => {
     expect(posts(s)[0].text).toBe('第 2 則')
     await wait(DAY)
     for (const at of [{ page: 'post' }, { page: 'me' }, { page: 'mine', id: posts(s)[0].id }]) expect(page(s, 'gram', at).blocks.length).toBeGreaterThan(0)
+  })
+})
+
+describe('再記一次正文（ADR 0060）', () => {
+  const told = { commands: [{ type: 'record_account', params: { platform: '晨露', name: '備用號', fans: 500, now: '剛開' } }] }
+
+  /** 正文記出一個帳號，玩家改或刪，再記一次（新的記錄排在玩家改的之後） */
+  async function redo(how: typeof reextractTurn, act: 'edit' | 'delete', again: boolean) {
+    const { s, next } = stage()
+    next.extraction = structuredClone(told)
+    await runTurn(s, '看晨露')
+    const id = st(s).accounts[0].id
+    const r = act === 'edit' ? now(s, 'edit_account', { account: id, name: '我改的', fans: 900 }) : now(s, 'delete_account', { account: id })
+    expect(r).toEqual({ ok: true })
+    next.extraction = again ? structuredClone(told) : {}
+    await how(s)
+    eachBranchReplays(s)
+    return st(s).accounts as any[]
+  }
+
+  for (const [name, how] of [['再記一次', reextractTurn], ['重生成', regenerateTurn]] as const)
+    it(`${name}：玩家改過、刪掉的帳號，只有玩家那一份`, async () => {
+      expect(await redo(how, 'edit', true)).toMatchObject([{ name: '我改的', fans: 900 }])
+      expect(await redo(how, 'edit', false)).toMatchObject([{ name: '我改的', fans: 900 }])
+      expect(await redo(how, 'delete', true)).toEqual([])
+      expect(await redo(how, 'delete', false)).toEqual([])
+    })
+
+  it('畫面上開的帳號與發的貼文：改過、刪掉之後再記一次，照玩家的', async () => {
+    const { s, next } = stage({ accounts: [GRAM] })
+    await runTurn(s, '出門')
+    const a = publish(s, { text: '第一則' }).id
+    const b = publish(s, { text: '第二則' }).id
+    await runTurn(s, '看晨露')
+    now(s, 'edit_post', { post: a, text: '改過了' })
+    now(s, 'delete_post', { post: b })
+    next.extraction = { commands: [{ type: 'record_account', params: { id: 'g', now: '有人找她' } }] }
+    await reextractTurn(s)
+    expect(posts(s).map((p) => p.text)).toEqual(['改過了'])
+    expect(acc(s, 'g').now).toBe('有人找她')
+    eachBranchReplays(s)
   })
 })

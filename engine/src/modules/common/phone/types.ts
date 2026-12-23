@@ -1,6 +1,6 @@
 // phone 的型別與常數（11 章 §3、§5；ADR 0045 §1、§4）。
 
-import type { GameTime } from '../../../kernel'
+import type { AppRow, AppView, GameTime } from '../../../kernel'
 
 export const PHONE_ID = 'phone'
 /** 場景模式：手機訊息（遠端；01 章 §7） */
@@ -65,4 +65,14 @@ export interface PhoneState {
   contacts: string[]
   log: PhoneLogEntry[]
   inbox: PhoneInboxEntry[]
+}
+
+/** 貢獻點 messagePages（參數 AppAt）：別的模組併進訊息 App 的頁。首頁傳 {}，拿 rows 與 nav；別的頁拿 view */
+export interface MessagePage {
+  /** 首頁：併進對話列表 */
+  rows?: { row: AppRow; at?: GameTime }[]
+  /** 首頁的底列，接在「訊息」後面 */
+  nav?: { page: string; label: string; icon: string }[]
+  /** at.page 是我的頁：整頁由我畫 */
+  view?: AppView
 }

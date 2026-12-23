@@ -102,6 +102,8 @@ function narration(ctx: ModuleContext): string | null {
 
 const EXTRACTION = [
   '正文裡別人拍了主角、或主角這一輪拍了一張照片、錄了一段影片留下來時用 record_photo：text 畫面一句話、by 誰拍的與在誰手上、level 照尺度五檔，是影片就多寫 video true。',
+  // 這一句未試寫（M9-prompt 的 E1 定稿沒有；等白箱驗）
+  '主角沒有入鏡的（拍風景、食物、別人）寫 self false；一起入鏡的人寫進 who，沒有就不寫。',
   '用指令記了的，不要再寫進 facts。',
   GRADES,
 ].join('\n')
