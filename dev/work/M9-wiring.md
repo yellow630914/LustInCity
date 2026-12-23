@@ -9,7 +9,7 @@
 - 前置：那一批的模組與 `M9-stage-data` 那一段。A 段包含 `M9-income`
 - 可以改的路徑：`engine/src/modules/common/index.ts`、`engine/src/worlds/lustincity/modules/index.ts`、`engine/tests/`、`dev/invariants.md`
 - 不可以做的事：不改模組與資料，問題寫 bug 報告；既有測試的期望只改「多了模組」造成的差異，逐條寫原因；不 commit。
-- 驗收測試：`engine/tests/pending/M9-stage-a.test.ts`（15 條）、`M9-stage-b.test.ts`（16 條，其中「資料」5 條給 `M9-stage-data` B），都已用拋棄式的參考實作與最小的資料跑通過；`-c` 之後補；`npm test`、`npm run typecheck`、`cd ui && npm run build`
+- 驗收測試：`engine/tests/pending/M9-stage-a.test.ts`（15 條）、`M9-stage-b.test.ts`（16 條，其中「資料」5 條給 `M9-stage-data` B），都已用拋棄式的參考實作與最小的資料跑通過；`engine/tests/M9-stage-c.test.ts`（C 段，14 條：C 段的五條加上照常過幾天與直播；登錄做完就會過）；`npm test`、`npm run typecheck`、`cd ui && npm run build`
 
 ## A. `photos`、`platform`（含收費群）、`feed`
 
