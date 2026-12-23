@@ -6,12 +6,14 @@ import { dayNumberOf, MINUTES_PER_DAY } from '../../../kernel'
 import { dataOf } from './data'
 import { countText, endedText } from './events'
 import { between, byId, countBetween, findPlace, heldOf, isOccurrence, itemsOf, sameName, slotsOf, stateOf, targetTerm, weekMinutes } from './logic'
-import { BOOK_DAYS, COURSES_ID, type Course, type OfferCourse } from './types'
+import { BOOK_DAYS, COURSES_ID, type Course, type CourseDef } from './types'
 
 interface Entry {
   id: string
+  title: string
   start: number
   end: number
+  location?: string
   owner?: string
   ref?: string
 }
@@ -19,13 +21,21 @@ interface Entry {
 const REF = /^(.+)@(\d+)$/
 const cardIdOf = (ref: string | undefined) => REF.exec(ref ?? '')?.[1]
 
-/** 自己排的、對得上現在時段的行程；對不上的（改了時段、課結束或刪掉）取消 */
+const locationOf = (ctx: ModuleContext, card: Course) => findPlace(ctx, card.place)?.id ?? card.place
+
+/** 這筆行程和卡對得上：時段相同；還沒開始的，課名與地點也要相同 */
+function fits(ctx: ModuleContext, card: Course, e: Entry): boolean {
+  if (card.status !== 'taking' || !isOccurrence(ctx, card, e.start)) return false
+  if (!between(ctx, slotsOf(ctx, card), e.start, e.start + 1).some((o) => o.end === e.end)) return false
+  return e.start < ctx.state.time || (e.title === card.name && (e.location ?? '') === (locationOf(ctx, card) ?? ''))
+}
+
+/** 自己排的行程裡對得上的；對不上的（改了時段、課名、地點，課結束或刪掉）取消 */
 function sweep(ctx: ModuleContext): Entry[] {
   const mine = (ctx.query<Entry[]>('core.calendar.entries') ?? []).filter((e) => e.owner === COURSES_ID)
   return mine.filter((e) => {
     const card = byId(ctx, cardIdOf(e.ref))
-    const ok =
-      !!card && card.status === 'taking' && isOccurrence(ctx, card, e.start) && between(ctx, slotsOf(ctx, card), e.start, e.start + 1).some((o) => o.end === e.end)
+    const ok = !!card && fits(ctx, card, e)
     if (!ok) ctx.dispatch('cancel_calendar_entry', { id: e.id })
     return ok
   })
@@ -38,20 +48,21 @@ function book(ctx: ModuleContext, entries: Entry[]): void {
     const slots = slotsOf(ctx, card)
     if (!slots.length) continue
     const until = card.until ?? Number.MAX_SAFE_INTEGER
-    const lo = Math.max(card.booked, card.from)
     const have = new Set(entries.filter((e) => cardIdOf(e.ref) === card.id).map((e) => e.start))
-    // 沒排到就過去了（一次跳過好幾週，或跳到一堂的中間）：直接算應到。行事曆上還有的等它結束再算
-    const past = countBetween(ctx, slots, lo, Math.min(now, until))
-    const passed = past.count - [...have].filter((t) => t >= lo && t < now).length
-    const coming = between(ctx, slots, Math.max(lo, now), Math.min(now + BOOK_DAYS * MINUTES_PER_DAY + 1, until))
-    for (const o of coming) {
-      if (have.has(o.start)) continue
-      const location = findPlace(ctx, card.place)?.id ?? card.place
+    const off = new Set(card.off)
+    for (const o of between(ctx, slots, Math.max(now, card.from), Math.min(now + BOOK_DAYS * MINUTES_PER_DAY + 1, until))) {
+      if (have.has(o.start) || off.has(o.start)) continue
+      const location = locationOf(ctx, card)
       ctx.dispatch('add_calendar_entry', { title: card.name, start: o.start, minutes: o.end - o.start, ...(location ? { location } : {}), ref: `${card.id}@${o.start}`, routine: true })
     }
-    const top = coming.at(-1)?.start ?? past.last
-    if (top === undefined || top + 1 <= card.booked) continue
-    ctx.emit('course_booked', { id: card.id, booked: top + 1, passed, ...(passed > 0 ? { last: past.last } : {}) })
+    const lo = Math.max(card.booked, card.from)
+    if (now <= lo) continue
+    // 沒排到就過去了（一次跳過好幾週，或跳到一堂的中間）：直接算應到。行事曆上還有的等它結束再算，停掉的不算
+    const hi = Math.min(now, until)
+    const past = countBetween(ctx, slots, lo, hi)
+    const skip = [...have, ...off].filter((t) => t >= lo && t < hi && isOccurrence(ctx, card, t))
+    const passed = past.count - skip.length
+    ctx.emit('course_booked', { id: card.id, booked: now, passed, ...(passed > 0 ? { last: past.last } : {}) })
   }
 }
 
@@ -90,7 +101,7 @@ function finish(ctx: ModuleContext, out: Resolution): void {
 }
 
 /** 目錄裡還沒修過的選修 */
-export function catalogElectives(ctx: ModuleContext): OfferCourse[] {
+export function catalogElectives(ctx: ModuleContext): CourseDef[] {
   const place = dataOf(ctx.world).schools[stateOf(ctx).school?.id ?? '']?.place ?? ''
   return dataOf(ctx.world)
     .catalog.filter((d) => d.elective && !itemsOf(ctx).some((c) => c.status !== 'proposed' && sameName(c.name, d.name)))
@@ -113,6 +124,20 @@ export const courseTick: TickHandler = {
     arrange(ctx)
     finish(ctx, out)
     offer(ctx)
+  },
+}
+
+/** 自己排的一堂被玩家或正文取消（停課）就記下；取消被撤銷、排回來就拿掉。自己取消的（quiet）不算 */
+export const offSubscription: EventSubscription = {
+  id: 'courses.off',
+  events: ['calendar_entry_removed', 'calendar_entry_added'],
+  run(ctx, e) {
+    const entry = e.payload.entry as Entry
+    if (entry.owner !== COURSES_ID) return
+    const card = byId(ctx, cardIdOf(entry.ref))
+    const off = e.type === 'calendar_entry_removed' && e.payload.reason === 'cancelled' && !e.payload.quiet
+    if (!card || off === !!card.off?.includes(entry.start)) return
+    ctx.emit('class_cancelled', { id: card.id, start: entry.start, off })
   },
 }
 

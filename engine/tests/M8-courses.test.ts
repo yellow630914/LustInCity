@@ -709,4 +709,43 @@ describe('其他寫明的規則', () => {
     for (const t of ['edit_course', 'delete_course', 'edit_school']) expect(src(t), t).toEqual(['ui'])
     expect(src('offer_courses')).toEqual(['system'])
   })
+
+  it('停掉的堂不能按「上課」、改了期限也不排回去、不算應到；撤銷取消就排回來', async () => {
+    const x = stage({ take: ['poise'], place: SCHOOL })
+    await x.ui(enroll(NIGHT.name))
+    const id = named(x.s, NIGHT.name).id
+    const [first] = booked(x.s, id)
+    const r = await x.play('班群說這週二停課', { extraction: [c('cancel_calendar_entry', { id: first.id })] })
+    const undone = structuredClone(starts(x.s, id))
+    expect([undone, named(x.s, NIGHT.name).off]).toEqual([[day(3, 19)], [day(1, 19)]])
+    expect(undoChange(x.s, r.changes.find((k) => k.undoable && k.text.includes('取消行程'))!.eventId).ok).toBe(true)
+    expect([starts(x.s, id), named(x.s, NIGHT.name).off]).toEqual([[day(1, 19), day(3, 19)], undefined])
+    await x.play('又說停課了', { extraction: [c('cancel_calendar_entry', { id: first.id })] })
+    runInstant(x.s, c('edit_course', { id, weeks: 3 }))
+    await x.until(day(1, 18, 30))
+    expect(starts(x.s, id)).toEqual([day(3, 19)])
+    await expect(runTurn(x.s, '', { commands: [c('attend_class', { course: id })], intent: false })).resolves.toMatchObject({ rejected: [expect.stringContaining('下一堂是 第 4 天（週四）19:00')] })
+    await x.until(day(2, 9))
+    expect(count(x.s, NIGHT.name)).toEqual([0, 0])
+    eachBranchReplays(x.s)
+  })
+
+  it('改課名或地點：還沒開始的行程跟著改', async () => {
+    const x = stage()
+    await x.ui(enroll(NIGHT.name))
+    runInstant(x.s, c('edit_course', { id: only(x.s).id, name: '寫作班', place: CLUB }))
+    await x.wait(10)
+    expect(booked(x.s).map((e) => [e.title, e.location, e.start])).toEqual([day(1, 19), day(3, 19)].map((t) => ['寫作班', CLUB, t]))
+    expect(evs(x.s, 'class_cancelled')).toEqual([])
+  })
+
+  it('沒有東西可選時不說清單出來了；AI 開好才說', async () => {
+    const data = { catalog: [LOOSE] }
+    const offer = JSON.stringify({ courses: [{ name: '城市散步', time: '週五 10:00-12:00', note: '' }] })
+    for (const [reply, want] of [['壞掉的', 0], [offer, 1]] as const) {
+      const x = stage({ take: [], data, offer: reply })
+      await x.wait(8 * WEEK)
+      expect(x.s.state.events.filter((e) => e.type === 'courses_offered' && e.summary).length, reply).toBe(want)
+    }
+  })
 })

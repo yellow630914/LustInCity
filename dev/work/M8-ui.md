@@ -29,3 +29,5 @@
 - 形象圖（`ui/src/stores/game.ts` 約 416、451 行）與 `CharacterDialog.vue` 現在只讀 `description`，部位分出去後看不到頭髮、身材，要改。
 - 新遊戲第一輪多一次便宜 AI 呼叫（描述分欄）：`actions.spec.ts:19`、`map.spec.ts:57、91` 數呼叫次數會紅。在 `fixtures.ts` 讓測試開局預設已分欄；另留一條專測第一輪分欄。
 - `ui/src/stores/game.ts` 的 `newGame`：`newGameFromWorld` 與 `makeSession` 兩處都要用套過 `applyStart` 的世界（模組初始值在建立 session 時讀），否則勾了學生也沒有學籍與課。可挑的清單用 `pickList(world, option)`。
+- 「上班也寫正文」的設定同樣管「上課」，設定文字一起提到。
+- 面板最後版本：`courses.cards`（分頁 `work`，徽章是可選門數）、`treatment.cards`（分頁 `condition`）；欄位與按鈕見模組的 `present.ts`。

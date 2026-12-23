@@ -5,6 +5,7 @@ import type { GameModule } from '../../kernel'
 import { accessModule } from './access'
 import { bodyModule } from './body'
 import { contractModule } from './contract'
+import { coursesModule } from './courses'
 import { economyModule } from './economy'
 import { encountersModule } from './encounters'
 import { hoursModule } from './hours'
@@ -15,6 +16,7 @@ import { organizationModule } from './organization'
 import { phoneModule } from './phone'
 import { relationsModule } from './relations'
 import { shopModule } from './shop'
+import { treatmentModule } from './treatment'
 import { wardrobeModule } from './wardrobe'
 
 export const COMMON_MODULES: Record<string, GameModule> = {
@@ -32,4 +34,6 @@ export const COMMON_MODULES: Record<string, GameModule> = {
   housing: housingModule,
   phone: phoneModule,
   shop: shopModule,
+  treatment: treatmentModule,
+  courses: coursesModule,
 }

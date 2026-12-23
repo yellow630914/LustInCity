@@ -5,7 +5,7 @@ import type { ModuleContext } from '../../../kernel'
 import { formatDay } from '../../../kernel'
 import { dataOf } from './data'
 import { countText } from './events'
-import { heldOf, itemsOf, slotsOf, spanOfTerm, stateOf } from './logic'
+import { heldOf, itemsOf, picked, slotsOf, spanOfTerm, stateOf } from './logic'
 import { DAY } from './types'
 
 const C5 = `"courses": [{"name": "課名", "time": "週二、週四 19:00-21:00", "note": "在教什麼、老師與班上是什麼樣的人，一兩句"}]：寫這間學校新學期開給主角選的 4 到 6 門選修課。
@@ -15,7 +15,7 @@ const C5 = `"courses": [{"name": "課名", "time": "週二、週四 19:00-21:00"
 
 export function offerJob(ctx: ModuleContext) {
   const { school, offer } = stateOf(ctx)
-  if (!school || !offer || offer.settled || offer.courses.some((c) => c.taken)) return null
+  if (!school || !offer || offer.settled || picked(ctx)) return null
   const data = dataOf(ctx.world)
   const cal = ctx.world.calendar
   const pc = ctx.state.protagonist

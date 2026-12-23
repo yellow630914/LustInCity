@@ -1,6 +1,6 @@
 // 魔都迷途載入的模組：選用的題材模組（modules/common）＋世界觀專屬模組（本資料夾）。
 // M5 的四個題材模組 occupation（工作與班）、contract（合約）、organization（組織與職位）、housing（住處）
-// 也在這裡載入；M6 的 phone（手機）、shop（商店）接在最後；星橋、第二間工作室、老小區與 2307 的資料在世界包（worlds/lustincity/data）。
+// 也在這裡載入；M6 的 phone（手機）、shop（商店）、M8 的 treatment（療程）、courses（課程）接在最後；星橋、第二間工作室、老小區與 2307 的資料在世界包（worlds/lustincity/data）。
 // 四季國際中心的門禁、營業時段與電梯偶遇（04 章）由題材模組 access / hours / encounters 加世界資料提供，
 // 不另建世界觀模組。之後的世界觀模組例：lustincity.siren（塞壬改造，07 章）、lustincity.venue_heat（場所風聲與掃黃，13 章）。
 
@@ -26,4 +26,7 @@ export const LUSTINCITY_MODULES: GameModule[] = [
   // M6：手機（聯絡人、傳訊息、遠端場景）、商店（實體店與網購）；placeFeatures 的順序：住處 → 商店
   COMMON_MODULES.phone!,
   COMMON_MODULES.shop!,
+  // M8：療程（身體的改變由正文帶動）、課程（上課像另一種上班）。沒有療程、不是學生也沒有課時完全安靜
+  COMMON_MODULES.treatment!,
+  COMMON_MODULES.courses!,
 ]

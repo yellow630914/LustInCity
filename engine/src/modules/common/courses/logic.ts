@@ -61,16 +61,16 @@ export const findRef = (ctx: ModuleContext, ref: unknown, ok: (c: Course) => boo
 
 export const sameName = (a: string, b: string) => nameKey(a) === nameKey(b)
 
-/** 清單與目錄裡叫這個名字（或 id）的課；清單上選過的不算 */
-export function findDef(ctx: ModuleContext, ref: string): { def: CourseDef; offered: boolean } | undefined {
+/** 清單與目錄裡叫這個名字（或 id）的課 */
+export function findDef(ctx: ModuleContext, ref: string): CourseDef | undefined {
   if (!ref) return undefined
-  const st = stateOf(ctx)
+  const { school, offer } = stateOf(ctx)
   const hit = (d: CourseDef) => d.id === ref || sameName(d.name, ref)
-  const offered = st.school ? st.offer?.courses.find((d) => !d.taken && hit(d)) : undefined
-  if (offered) return { def: offered, offered: true }
-  const def = dataOf(ctx.world).catalog.find(hit)
-  return def ? { def, offered: false } : undefined
+  return (school ? offer?.courses.find(hit) : undefined) ?? dataOf(ctx.world).catalog.find(hit)
 }
+
+/** 這一學期的清單，玩家有沒有選過 */
+export const picked = (ctx: ModuleContext) => itemsOf(ctx).some((c) => c.term !== undefined && c.term === stateOf(ctx).offer?.term)
 
 // ---- 學期 ----
 
@@ -141,10 +141,12 @@ export function isOccurrence(ctx: ModuleContext, card: Course, start: GameTime):
 
 const untilOf = (card: Course) => card.until ?? Number.MAX_SAFE_INTEGER
 
-/** 開課日之後、上完之前，a（含）以後的第一堂 */
+const isOff = (card: Course, o: Occurrence) => !!card.off?.includes(o.start)
+
+/** 開課日之後、上完之前，a（含）以後的第一堂（停掉的不算） */
 export function nextClass(ctx: ModuleContext, card: Course, a: GameTime): Occurrence | undefined {
   const lo = Math.max(a, card.from)
-  return between(ctx, slotsOf(ctx, card), lo, Math.min(untilOf(card), lo + 2 * weekMinutes(ctx)))[0]
+  return between(ctx, slotsOf(ctx, card), lo, Math.min(untilOf(card), lo + 2 * weekMinutes(ctx))).find((o) => !isOff(card, o))
 }
 
 /** 這一輪開始的時間（沒有紀錄時是現在） */
@@ -167,12 +169,12 @@ export function recordable(ctx: ModuleContext, card: Course): Occurrence[] {
   const today = dayStart(dayNumberOf(now))
   const slots = slotsOf(ctx, card)
   if (!slots.length) {
-    if (card.from > now || now >= untilOf(card) || (card.got !== undefined && card.got >= today)) return []
+    if (card.from > now || now > untilOf(card) || (card.got !== undefined && card.got >= today)) return []
     return [{ start: today, end: today }]
   }
   const began = turnStart(ctx)
   const lo = Math.max(card.from, (card.got ?? -1) + 1, Math.min(today, Math.max(began, now - LOOKBACK_DAYS * DAY)) - DAY)
-  const list = between(ctx, slots, lo, Math.min(untilOf(card), today + DAY)).filter((o) => o.start >= today || (o.end > began && o.end <= now))
+  const list = between(ctx, slots, lo, Math.min(untilOf(card), today + DAY)).filter((o) => !isOff(card, o) && (o.start >= today || (o.end > began && o.end <= now)))
   const ongoing = list.filter((o) => o.start <= now && o.end > now)
   const done = list.filter((o) => o.end <= now).reverse()
   const later = list.filter((o) => o.start > now && o.start < today + DAY)

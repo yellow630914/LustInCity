@@ -5,7 +5,7 @@ import type { ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment } 
 import { dayNumberOf, formatDay } from '../../../kernel'
 import { dataOf } from './data'
 import { STATUS_WORD } from './events'
-import { atPlace, between, courseTalk, heldOf, itemsOf, placeName, sameName, slotsOf, spanOfTerm, stateOf, targetTerm, termNow } from './logic'
+import { atPlace, between, courseTalk, heldOf, itemsOf, picked, placeName, sameName, slotsOf, spanOfTerm, stateOf, targetTerm, termNow } from './logic'
 import { COURSES_ID, DAY, ENDED_DAYS, type Course } from './types'
 
 const C1 = `到課的次數是遊戲在記的，只給你參考：正文不寫上了幾堂、一共幾堂、缺了幾堂，老師與同學的話、點名表、成績單、公告裡也不寫；只寫看得出來的樣子（很少來、幾乎每堂都在）。要不要去上課由玩家決定：不替主角出門上課，也不用每一段都提醒。老師與同學的反應照到課的情形寫；遊戲不會因為缺課就讓她不及格或退學，要不要走到那一步由故事決定。`
@@ -73,7 +73,7 @@ function listText(ctx: ModuleContext, cards: Course[], ids: boolean): string[] {
   ]
 }
 
-const recentlyEnded = (ctx: ModuleContext, c: Course) => c.status === 'ended' && ctx.state.time - (c.endedAt ?? c.until ?? c.at) <= ENDED_DAYS * DAY
+const recentlyEnded = (ctx: ModuleContext, c: Course) => c.status === 'ended' && ctx.state.time - (c.until ?? c.at) <= ENDED_DAYS * DAY
 
 /** 意圖解析與萃取看到的課 */
 const allListed = (ctx: ModuleContext) => itemsOf(ctx).filter((c) => c.status !== 'ended' || recentlyEnded(ctx, c))
@@ -166,7 +166,7 @@ function cardSection(ctx: ModuleContext, c: Course): PanelSection {
 function choices(ctx: ModuleContext) {
   const { school, offer } = stateOf(ctx)
   if (!school || !offer || offer.term < targetTerm(ctx)) return []
-  return offer.courses.filter((d) => !d.taken && !itemsOf(ctx).some((c) => c.status === 'taking' && sameName(c.name, d.name)))
+  return offer.courses.filter((d) => !itemsOf(ctx).some((c) => c.status === 'taking' && sameName(c.name, d.name)))
 }
 const started = (ctx: ModuleContext) => ctx.state.time >= spanOfTerm(ctx, stateOf(ctx).offer?.term ?? 1).start
 
@@ -207,6 +207,6 @@ export const coursePanels: PanelDef[] = [
     when: (ctx) => !!stateOf(ctx).school || itemsOf(ctx).length > 0,
     render: sections,
     /** 新學期的清單出來了、還沒開學、一門都還沒選 */
-    badge: (ctx) => (!stateOf(ctx).offer?.courses.some((d) => d.taken) && !started(ctx) ? choices(ctx).length : null),
+    badge: (ctx) => (!picked(ctx) && !started(ctx) ? choices(ctx).length : null),
   },
 ]

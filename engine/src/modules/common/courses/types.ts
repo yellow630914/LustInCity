@@ -69,8 +69,8 @@ export interface Course {
   name: string
   /** 改名前的短稱：併卡時一起認 */
   aliases?: string[]
-  /** 照玩家的短稱建的、還沒有內容 */
-  stub?: true
+  /** 照玩家的短稱建的、還沒有內容：記下是哪一輪報名的（併卡用） */
+  stub?: number
   /** 地點 id 或名稱 */
   place?: string
   time?: string
@@ -91,16 +91,14 @@ export interface Course {
   weeks?: number
   /** 學校的選修才有 */
   term?: number
-  /** 行事曆排到什麼時候（這之前的開始時間都處理過了） */
+  /** 應到算到什麼時候（這之前開始的堂都處理過了） */
   booked: GameTime
+  /** 停掉的堂（玩家或正文取消的行程）的開始時間：不算應到、不能上、不排回去 */
+  off?: GameTime[]
   /** 最近結束的一堂（那堂的開始時間） */
   last?: GameTime
   /** 最近記到課的一堂（沒有固定時段的，記那天 0:00） */
   got?: GameTime
-  /** 報名的輪次（併卡用） */
-  enrolledTurn?: number
-  /** 什麼時候結束的 */
-  endedAt?: GameTime
   at: GameTime
 }
 
@@ -110,11 +108,9 @@ export interface School {
   note: string
 }
 
-export type OfferCourse = CourseDef & { taken?: true }
-
 export interface Offer {
   term: number
-  courses: OfferCourse[]
+  courses: CourseDef[]
   /** AI 開過了，或是開局的 */
   settled?: true
 }

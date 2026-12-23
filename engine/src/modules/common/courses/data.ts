@@ -149,10 +149,8 @@ export function parseTime(calendar: CalendarDef | undefined, text: string | unde
     const days = weekdaysOf(t.slice(end, m.index), names)
     const [h1, m1, h2, m2] = [m[1], m[2], m[3], m[4]].map(Number) as [number, number, number, number]
     const from = h1 * 60 + m1
-    let to = h2 * 60 + m2
-    if (!days || h1 > 23 || m1 > 59 || m2 > 59 || to > DAY) return none
-    // 跨過午夜的
-    if (to <= from) to += DAY
+    const to = h2 * 60 + m2
+    if (!days || h1 > 23 || m1 > 59 || m2 > 59 || to > DAY || to <= from) return none
     for (const weekday of days) slots.push({ weekday, start: from, minutes: to - from })
     end = m.index + m[0].length
   }

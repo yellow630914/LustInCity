@@ -3,23 +3,22 @@
 //
 // 已用拋棄式的原型（課程模組與校園資料是簡化的）跑通過；開局的勾選項目與開選修清單走的是真的 applyStart 與 upkeepJobs。
 // 如果是測試自己寫錯，照工單改測試並在回報寫明，不要反過來改模組。
-// 移到 engine/tests/ 時：'../../src' 改成 '../src'、'../helpers' 改成 './helpers'、START 少一層。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { runAction } from '../../src/pipeline/actions'
-import { answerCommand, runInstant } from '../../src/pipeline/changes'
-import { availablePanels } from '../../src/pipeline/panels'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { createSession, moduleCtx, type Session } from '../../src/pipeline/session'
-import { saveGame } from '../../src/pipeline/timeline'
-import { regenerateTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { lustincity } from '../../src/worlds/lustincity'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { runAction } from '../src/pipeline/actions'
+import { answerCommand, runInstant } from '../src/pipeline/changes'
+import { availablePanels } from '../src/pipeline/panels'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { createSession, moduleCtx, type Session } from '../src/pipeline/session'
+import { saveGame } from '../src/pipeline/timeline'
+import { regenerateTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { lustincity } from '../src/worlds/lustincity'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 /** 開局的勾選項目（M8-start） */
-const START = '../../src/world/start'
+const START = '../src/world/start'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60

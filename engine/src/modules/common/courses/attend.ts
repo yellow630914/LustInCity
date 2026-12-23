@@ -2,10 +2,10 @@
 // 收集的貢獻點 classRisks（參數：那張課程卡）：{ id, chance, text, hook? }[]，形狀和上班的 shiftRisks 相同。
 
 import type { ActionDef, CommandHandler, ModuleContext, Resolution } from '../../../kernel'
-import { dayNumberOf, dayStart, formatDay, formatWorldTime, MINUTES_PER_DAY } from '../../../kernel'
+import { dayNumberOf, dayStart, formatDay, formatWorldTime } from '../../../kernel'
 import { dataOf, parseTime } from './data'
 import { attendedText } from './events'
-import { atPlace, canBeHere, findRef, itemsOf, nextClass, placeName, recordable, slotsOf, str } from './logic'
+import { canBeHere, findRef, itemsOf, nextClass, placeName, recordable, slotsOf, str } from './logic'
 import { DEFAULT_HOURS, EARLY_MINUTES, type Course } from './types'
 
 const LABEL = '上課'
@@ -39,18 +39,16 @@ function whyNot(ctx: ModuleContext, card: Course): string {
     if (card.from > now) return `${card.name}${formatDay(cal, card.from)}開課`
     return card.got !== undefined && card.got >= dayStart(dayNumberOf(now)) ? '今天已經上過了' : '這門課沒有下一堂了'
   }
-  const got = card.got ?? -1
-  const next = nextClass(ctx, card, Math.max(now + 1, got + 1))
+  const next = nextClass(ctx, card, Math.max(now, card.got ?? -1) + 1)
   if (!next) return '這門課沒有下一堂了'
-  const done = got >= 0 && got >= now - MINUTES_PER_DAY && got <= now + EARLY_MINUTES
-  return `${done ? '這堂已經記過了，' : card.from > now ? '還沒開課，' : ''}下一堂是 ${formatWorldTime(cal, next.start)}`
+  return `${card.from > now ? '還沒開課，' : ''}下一堂是 ${formatWorldTime(cal, next.start)}`
 }
 
 const here = (ctx: ModuleContext) => itemsOf(ctx).filter((c) => c.status === 'taking' && canBeHere(ctx, c))
 
-/** 按鈕與沒寫 course 時挑哪一門：現在能上的 → 下一堂最近的；人在的地點優先 */
+/** 按鈕與沒寫 course 時挑哪一門：現在能上的 → 下一堂最近的 */
 function pick(ctx: ModuleContext): Course | undefined {
-  const list = here(ctx).sort((a, b) => Number(atPlace(ctx, b.place)) - Number(atPlace(ctx, a.place)))
+  const list = here(ctx)
   const soon = (c: Course) => nextClass(ctx, c, ctx.state.time)?.start ?? Number.MAX_SAFE_INTEGER
   return list.find((c) => ready(ctx, c)) ?? [...list].sort((a, b) => soon(a) - soon(b))[0]
 }

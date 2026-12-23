@@ -18,7 +18,7 @@ import { courseEvents } from './events'
 import { itemsOf, stateOf } from './logic'
 import { offerJob } from './offer'
 import { coursePanels, coursePrompt } from './present'
-import { courseTick, heldSubscription } from './schedule'
+import { courseTick, heldSubscription, offSubscription } from './schedule'
 import { COURSES_ID, type Course, type CourseState } from './types'
 
 export { COURSES_ID } from './types'
@@ -73,7 +73,7 @@ export const coursesModule: GameModule<CourseState> = {
   events: courseEvents,
   commands: [...courseCommands, attendCommand],
   prompt: coursePrompt,
-  subscribe: [heldSubscription],
+  subscribe: [heldSubscription, offSubscription],
   ticks: [courseTick],
 
   queries: {

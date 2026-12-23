@@ -5,9 +5,9 @@ import type { Command, CommandHandler, ModuleContext, ValidationResult } from '.
 import { dayNumberOf, dayStart, isGameTime, MINUTES_PER_DAY } from '../../../kernel'
 import { dataOf, parseTime } from './data'
 import { droppedText, enrolledText } from './events'
-import { byId, byName, findDef, findPlace, findRef, gotOf, intArg, itemsOf, moneyArg, nameArg, recordable, sameName, spanOfTerm, stateOf, str, targetTerm, weekMinutes } from './logic'
+import { byId, byName, findDef, findPlace, findRef, gotOf, intArg, itemsOf, moneyArg, nameArg, picked, recordable, sameName, spanOfTerm, stateOf, str, targetTerm, weekMinutes } from './logic'
 import { arrange } from './schedule'
-import { NAME_MAX, TEXT_MAX, type Course, type OfferCourse, type School } from './types'
+import { type Course, type CourseDef, type School } from './types'
 
 const OK: ValidationResult = { ok: true }
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
@@ -31,20 +31,16 @@ function setUntil(card: Course, until: number | undefined): void {
 
 /**
  * 改成在修：缺的欄位從清單或目錄補；學校的選修從那個學期的頭到尾（中途加選從現在）。
- * later：等決定的卡從記下的那天與現在較晚的算起。回傳選修清單上對到的那一門
+ * later：等決定的卡從記下的那天與現在較晚的算起
  */
-function accept(ctx: ModuleContext, card: Course, later: boolean): string | undefined {
-  const found = findDef(ctx, card.name)
-  const def = found?.def
+function accept(ctx: ModuleContext, card: Course, later: boolean): void {
+  const def = findDef(ctx, card.name)
   if (def) {
     if (!card.place && def.place) card.place = def.place
     if (!card.time && def.time) card.time = def.time
     if (!card.note && def.note) card.note = def.note
   }
   card.status = 'taking'
-  delete card.endedAt
-  card.booked = ctx.state.time
-  card.enrolledTurn = ctx.state.turn
   if (def?.elective && stateOf(ctx).school) {
     const term = targetTerm(ctx)
     const span = spanOfTerm(ctx, term)
@@ -57,7 +53,6 @@ function accept(ctx: ModuleContext, card: Course, later: boolean): string | unde
     if (!card.weeks && def?.weeks) card.weeks = def.weeks
     setUntil(card, untilAfter(ctx, card.from, card.weeks))
   }
-  return found?.offered ? found.def.id : undefined
 }
 
 // ---- enroll_course、drop_course ----
@@ -69,7 +64,7 @@ const proposed = (c: Course) => c.status === 'proposed'
 function enrollName(ctx: ModuleContext, ref: unknown): string {
   const card = findRef(ctx, ref, proposed) ?? findRef(ctx, ref)
   if (card) return card.name
-  return findDef(ctx, str(ref))?.def.name ?? nameArg(ref)
+  return findDef(ctx, str(ref))?.name ?? nameArg(ref)
 }
 
 const enroll: CommandHandler = {
@@ -92,7 +87,7 @@ const enroll: CommandHandler = {
   // 一定回傳內容：猶豫的話（ask）才會先問
   confirm(ctx, cmd) {
     const name = enrollName(ctx, cmd.params.course)
-    const time = findRef(ctx, cmd.params.course, proposed)?.time ?? findDef(ctx, name)?.def.time
+    const time = findRef(ctx, cmd.params.course, proposed)?.time ?? findDef(ctx, name)?.time
     return { title: `報名「${name}」`, summary: `決定上「${name}」${time ? `（${time}）` : ''}` }
   },
   resolve(ctx, cmd, out) {
@@ -103,10 +98,10 @@ const enroll: CommandHandler = {
       const name = enrollName(ctx, cmd.params.course)
       card = newCard(ctx, name)
       // 只有名稱的：萃取這一輪可以併上內容
-      if (!findDef(ctx, name)) card.stub = true
+      if (!findDef(ctx, name)) card.stub = ctx.state.turn
     }
-    const offered = accept(ctx, card, true)
-    ctx.emit('course_enrolled', { item: card, ...(offered ? { offered } : {}) })
+    accept(ctx, card, true)
+    ctx.emit('course_enrolled', { item: card })
     out.facts.push(enrolledText(card.name))
     arrange(ctx)
   },
@@ -142,7 +137,7 @@ function target(ctx: ModuleContext, params: Record<string, unknown>): Course | u
   const again = params.status === 'taking' || params.status === 'proposed'
   return (
     byName(ctx, nameArg(params.name), (c) => !(again && c.status === 'ended')) ??
-    itemsOf(ctx).find((c) => c.stub && c.status === 'taking' && c.enrolledTurn === ctx.state.turn && !c.place && !c.time && !c.note)
+    itemsOf(ctx).find((c) => c.stub === ctx.state.turn && c.status === 'taking')
   )
 }
 
@@ -161,7 +156,7 @@ function content(ctx: ModuleContext, card: Course, params: Record<string, unknow
   if (note) card.note = note
   if (now) card.now = now
   // 照短稱建的卡第一次補齊：可以改成全名，短稱留著比對
-  if (card.stub && (place || time || note)) {
+  if (card.stub !== undefined && (place || time || note)) {
     const name = nameArg(params.name)
     if (name && !sameName(name, card.name)) {
       card.aliases = [...(card.aliases ?? []), card.name]
@@ -189,7 +184,7 @@ function period(ctx: ModuleContext, card: Course, params: Record<string, unknown
   if (card.status === 'taking') setUntil(card, until)
 }
 
-const KEYS = ['name', 'aliases', 'stub', 'status', 'place', 'time', 'note', 'now', 'weeks', 'term', 'from', 'until', 'booked', 'attended', 'got', 'enrolledTurn', 'endedAt'] as const
+const KEYS = ['name', 'aliases', 'stub', 'status', 'place', 'time', 'note', 'now', 'weeks', 'term', 'from', 'until', 'attended', 'got'] as const
 
 const record: CommandHandler = {
   type: 'record_course',
@@ -207,18 +202,15 @@ const record: CommandHandler = {
     const card = before ? structuredClone(before) : newCard(ctx, nameArg(p.name))
     content(ctx, card, p)
     period(ctx, card, p, !before)
-    let offered: string | undefined
     if (p.status === 'taking') {
-      if (card.status !== 'taking' && playerSaid(ctx, p.said)) offered = accept(ctx, card, !!before)
+      if (card.status !== 'taking' && playerSaid(ctx, p.said)) accept(ctx, card, !!before)
     } else if (p.status === 'ended') {
       // 還在等決定的不照做：那等於替玩家說不上
       if (card.status === 'taking' || !before) {
         card.status = 'ended'
-        card.endedAt = ctx.state.time
+        card.until = ctx.state.time
       }
     }
-    // 排課用的欄位改了：行事曆從現在重新排
-    if (before && (['time', 'from', 'until', 'status'] as const).some((k) => card[k] !== before[k])) card.booked = ctx.state.time
     const times = intArg(p.attended, 1)
     if (times && card.status !== 'proposed') {
       const list = recordable(ctx, card).slice(0, times)
@@ -228,13 +220,12 @@ const record: CommandHandler = {
       }
     }
 
-    const extra = offered ? { offered } : {}
-    if (!before) ctx.emit('course_recorded', { id: card.id, name: card.name, item: card, ...extra })
+    if (!before) ctx.emit('course_recorded', { id: card.id, name: card.name, item: card })
     else {
       const changed = KEYS.filter((k) => JSON.stringify(before[k]) !== JSON.stringify(card[k]))
       if (changed.length) {
         const pick = (c: Course) => Object.fromEntries(changed.map((k) => [k, c[k] ?? null]))
-        ctx.emit('course_recorded', { id: card.id, name: card.name, set: pick(card), was: pick(before), ...extra })
+        ctx.emit('course_recorded', { id: card.id, name: card.name, set: pick(card), was: pick(before) })
       }
     }
     // 還在等決定的不扣錢：玩家還沒答應
@@ -276,11 +267,11 @@ const note: CommandHandler = {
 // ---- offer_courses ----
 
 /** AI 開的清單：要有名稱、時段看得懂；地點一律是學校的 */
-function parseOffer(ctx: ModuleContext, term: number, result: unknown): OfferCourse[] {
+function parseOffer(ctx: ModuleContext, term: number, result: unknown): CourseDef[] {
   const list = (result as { courses?: unknown } | null)?.courses
   const data = dataOf(ctx.world)
   const place = data.schools[stateOf(ctx).school?.id ?? '']?.place || data.catalog.find((d) => d.elective)?.place || ''
-  const out: OfferCourse[] = []
+  const out: CourseDef[] = []
   for (const [i, raw] of (Array.isArray(list) ? list : []).entries()) {
     const x = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
     const name = nameArg(x.name)
@@ -302,12 +293,13 @@ const offerCourses: CommandHandler = {
   validate(ctx, cmd) {
     const { school, offer } = stateOf(ctx)
     const term = Number(cmd.params.term)
-    if (!school || !offer || offer.term !== term || offer.settled || offer.courses.some((c) => c.taken)) return reject('清單已經定了')
+    if (!school || !offer || offer.term !== term || offer.settled || picked(ctx)) return reject('清單已經定了')
     return parseOffer(ctx, term, cmd.params.result).length ? OK : reject('沒有看得懂的課')
   },
   resolve(ctx, cmd) {
     const term = Number(cmd.params.term)
-    ctx.emit('courses_offered', { term, courses: parseOffer(ctx, term, cmd.params.result), settled: true })
+    const first = !stateOf(ctx).offer?.courses.length
+    ctx.emit('courses_offered', { term, courses: parseOffer(ctx, term, cmd.params.result), settled: true, ...(first ? { first } : {}) })
   },
 }
 
@@ -392,7 +384,7 @@ const del: CommandHandler = {
 }
 
 function schoolOf(ctx: ModuleContext, text: unknown): School | null {
-  const note = typeof text === 'string' ? str(text, Math.max(NAME_MAX, TEXT_MAX)) : ''
+  const note = str(text)
   return note ? { id: stateOf(ctx).school?.id ?? Object.keys(dataOf(ctx.world).schools)[0] ?? '', note } : null
 }
 
