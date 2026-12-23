@@ -21,8 +21,12 @@ import { test, expect, statusPanel, statusTab, actionButton, shot, saveAndReload
 const here = path.dirname(fileURLToPath(import.meta.url))
 const DRY = !!process.env.LIC_M8WB_DRY
 const REPLAY = !!process.env.LIC_M8WB_REPLAY && !DRY
-const OUT = path.join(here, '.out', DRY ? 'whitebox-m8-dry' : 'whitebox-m8')
-const SHOT = DRY ? 'm8wb-dry' : 'm8wb'
+/** only：只用錄下的回應，錄音沒有的一律擋下（保證不花錢） */
+const TAPE_ONLY = process.env.LIC_M8WB_REPLAY === 'only'
+/** 補測的紀錄與截圖另外存（例：LIC_M8WB_TAG=-2） */
+const TAG = process.env.LIC_M8WB_TAG ?? ''
+const OUT = path.join(here, '.out', `whitebox-m8${TAG}${DRY ? '-dry' : ''}`)
+const SHOT = `m8wb${TAG}${DRY ? '-dry' : ''}`
 const HALL = 'fsic_b3'
 const INNER = 'fsic_b3_inner'
 const HOME = 'old_compound'
@@ -135,9 +139,9 @@ function sse(model: string, out: string) {
     ev('message_stop', {})
 }
 
-type Replies = Partial<Record<Task, string>>
-/** canned：真 AI 時也用寫好的（依輪次的標籤）；dry：只有乾跑用；cap：真的正文最多幾次，超過就擋下 */
-interface Setup { canned?: Record<string, Replies>; dry?: Record<string, Replies>; cap: number }
+type Replies = Partial<Record<Task | `summarization:${string}`, string>>
+/** canned：真 AI 時也用寫好的（依輪次的標籤，「*」是每一輪；整理可以只指定某一種）；dry：只有乾跑用；cap：真的正文最多幾次，超過就擋下 */
+interface Setup { canned?: Record<string, Replies>; dry?: Record<string, Replies>; live?: string[]; cap: number }
 const DRY_DEFAULT: Record<Task, string> = { intent: '{"commands":[]}', narration: '（乾跑的正文）', extraction: '{"narrativeLine":"聊天","facts":[]}', summarization: '{"parts":[]}' }
 
 class Run {
@@ -165,12 +169,13 @@ class Run {
         r.out = out
         return route.fulfill({ status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'access-control-allow-origin': '*' }, body: sse(j.model, out) })
       }
-      const canned = this.setup.canned?.[this.label]?.[task]
+      const c = this.setup.canned
+      const canned = c?.[this.label]?.[`summarization:${kind}`] ?? c?.[this.label]?.[task] ?? (this.setup.live?.includes(`${this.label}:${task}`) ? undefined : c?.['*']?.[`summarization:${kind}`] ?? c?.['*']?.[task])
       if (canned !== undefined) return give('canned', canned)
       if (DRY) return give('dry', this.setup.dry?.[this.label]?.[task] ?? DRY_DEFAULT[task])
       const i = tape.findIndex((x) => x.label === this.label && x.task === task && x.kind === kind && x.from !== 'canned')
       if (i >= 0) return give('tape', tape.splice(i, 1)[0]!.out)
-      if (task === 'narration' && ++this.real > this.setup.cap) {
+      if (TAPE_ONLY || (task === 'narration' && ++this.real > this.setup.cap)) {
         r.status = 0
         return route.abort()
       }
@@ -495,7 +500,8 @@ test.describe('M8 白箱', () => {
     expect.soft(cards(t7).length, '[AI] T7：沒有多記一張卡').toBe(cards(t6r).length)
 
     // 6：付尾款
-    const left = (cards(t7).find((c) => c.id === done[0]?.id)?.price ?? 0) - (cards(t7).find((c) => c.id === done[0]?.id)?.paid ?? 0)
+    // 第一筆多半由意圖解析的 spend 扣，卡上不一定記得，所以用欠款算
+    const left = debts(t7).filter((d) => (d.note ?? '').includes(done[0]?.name ?? '')).reduce((n, d) => n + d.amount, 0)
     const t8 = await turn(run, 'T8', `去前台把${done[0]?.name ?? '鼻子'}剩下的尾款一次付清`)
     run.note('T8 尾款', { 應付: left, 帳戶少了: cash(t7) - cash(t8), 欠款: debts(t8) })
     expect.soft(cash(t7) - cash(t8), '[AI] T8：尾款只扣一次').toBe(left)
@@ -748,7 +754,7 @@ test.describe('M8 白箱', () => {
       })
 
   // 全部用寫好的回應（不花錢）：玩家撤銷「療程已接受」那一行，扣的錢與排的回診一起退回
-  test('撤銷已接受的療程卡：錢退回，欠款另外撤銷（寫好的回應） @ai', async ({ page }) => {
+  test('撤銷已接受的療程卡：錢、欠款、回診一起退回（寫好的回應） @ai', async ({ page }) => {
     const again = AGAIN.find((c) => c.id === '好-只靠萃取')!
     const run = await begin(page, 'U', { cap: 0, canned: {
       K0: { intent: none, narration: again.prior!.narration, extraction: again.prior!.extraction },
@@ -768,8 +774,286 @@ test.describe('M8 白箱', () => {
     await shot(page, `${SHOT}-U-undone`)
     expect.soft(cards(u).map((c) => c.status), '[引擎] 卡回到等決定').toEqual(['proposed'])
     expect.soft(entries(u).filter((e) => /回診/.test(e.title)), '[引擎] 回診拿掉').toEqual([])
-    // 欠款是另一條指令記的，自己有一個「撤銷」（INV-93）；只撤銷卡的話欠款會留著，見 dev/bugs/2026-12-23-M8-WB-05.md
-    await lastEntry(page).getByTestId('change-line').filter({ hasText: '欠塞壬' }).getByRole('button', { name: '撤銷' }).click()
-    await expect.poll(async () => debts((await readAuto(page))!), { message: '[引擎] 欠款拿掉' }).toEqual([])
+    expect.soft(debts(u), '[引擎] 欠款一起拿掉').toEqual([])
+  })
+
+  // ---- 補測（WB-01–07 修完之後）：LIC_M8WB_TAG=-2。沒有寫在 live 的都用寫好的回應 ----
+
+  interface Step { label: string; input: string; narration?: string; intent?: string; extraction?: string; live?: Task[] }
+  const QUIET = ex({ narrativeLine: '談話', facts: [] })
+  const setupOf = (steps: Step[], cap = 0, live: string[] = []): Setup => ({
+    cap,
+    live: [...live, ...steps.flatMap((x) => (x.live ?? []).map((t) => `${x.label}:${t}`))],
+    canned: {
+      '*': { intent: none, extraction: QUIET, summarization: '{"parts":[]}' },
+      ...Object.fromEntries(steps.map((x) => [x.label, { ...(x.narration ? { narration: x.narration } : {}), ...(x.intent ? { intent: x.intent } : {}), ...(x.extraction ? { extraction: x.extraction } : {}) }])),
+    },
+  })
+  const last = (run: Run) => run.turns.at(-1)!
+  const said = (run: Run): Rec[] => (last(run).extraction?.commands ?? []) as Rec[]
+  const wants = (run: Run): Rec[] => (last(run).intent?.commands ?? []) as Rec[]
+  const paidIn = (run: Run) => said(run).filter((c) => c.params?.paid || ['spend', 'repay'].includes(c.type))
+  const visits = (s: State) => entries(s).filter((e) => /回診|複診/.test(e.title))
+  const flags = (run: Run) => last(run).changes.filter((c: string) => c.includes('未記錄'))
+  const major = (run: Run): string[] => last(run).extraction?.majorDecisions ?? []
+
+  const OFFERED: Step = { label: 'A', input: '問問鼻子能怎麼做', narration: OFFER.narration, extraction: OFFER.extraction }
+  const DEAL = '就做這個，今天就做。先付三千，剩下的下個月底前付清'
+  const DONE: Step = {
+    label: 'B', input: DEAL, narration: DID,
+    extraction: ex({ narrativeLine: '做了鼻型微調', facts: ['鼻型微調先付了三千，尾款一萬五欠塞壬。'], commands: [{ type: 'record_treatment', params: { name: '鼻型微調', status: 'accepted', said: DEAL, paid: 3000 } }, { type: 'owe', params: { to: '塞壬生命美學中心', amount: 15000, what: '鼻型微調尾款' } }] }),
+  }
+  const ENROLL = '就報這個，學費先付一千'
+  const ENROLLED: Step = {
+    label: 'A', input: ENROLL, narration: '戚雨桐把報名表推過來：「第七期週末人像班，下週六開課，每週六下午兩點到五點，一共六週，首期一千。」你填好表格，刷了一千，她把收據對折遞給你。',
+    extraction: ex({ narrativeLine: '報了人像班', facts: [], commands: [{ type: 'record_course', params: { name: '週末人像班（第七期）', time: '週六 14:00-17:00', weeks: 6, starts: 9, status: 'taking', said: ENROLL, paid: 1000 } }] }),
+  }
+  const LESSON: Step = {
+    label: 'A', input: '問問進修班', narration: '教務處的人把進修班的單子推過來：「週二、週四晚上七點到九點，一共六週，三千六。要報的話在這裡填名字。」他把筆放在單子旁邊，抬頭等你回答。',
+    extraction: ex({ narrativeLine: '問進修班', facts: [], commands: [{ type: 'record_course', params: { name: '職場進修班', place: 'university', time: '週二、週四 19:00-21:00', weeks: 6, status: 'proposed' } }] }),
+  }
+  const JP = AGAIN.find((c) => c.id === '下週開課共六週')!
+  const SELF = AGAIN.find((c) => c.id === '正文自己做掉')!
+  const noAccept = (s: State, b: State, run: Run) => {
+    untouched(s, b)
+    expect.soft(wants(run).filter((c) => c.type === 'accept_treatment' && !c.ask), '[AI] 沒有送接受').toEqual([])
+  }
+  const agreed = (s: State, _b: State, run: Run) => {
+    expect.soft(run.turns.at(-1)!.confirm, '[AI] 不再跳確認卡').toEqual([])
+    expect.soft(accepted(s).length, '[AI] 已接受').toBe(1)
+  }
+  interface More { id: string; n: number; start: Begin; steps: Step[]; check: (s: State, before: State, run: Run) => void | Promise<void> }
+  const MORE: More[] = [
+    // WB-01
+    { id: '1a 提起已付的學費', n: 5, start: AT_DORM, steps: [ENROLLED, { label: 'K', input: '回宿舍跟陸小棠聊我報的人像班', live: ['extraction'], narration: '你把鑰匙放在桌上，說了你去報週末人像班的事。下週六開課，每週六下午兩點到五點，一共六週，你已經先付了一千。\n\n「人像班。」陸小棠從上鋪探出頭，「那是不是要找模特？我可以。」\n\n你從錢包裡取出收據。宋知夏把椅子挪過來，低頭看右下角那個歪掉的紅章。「『學費（首期）¥1,000』。首期的意思是，後面還有。」她在記帳本空白的一行寫下今天的日期，後面跟著「人像班首期」，又停住：「分類要放學習，還是娛樂？」' }], check: (s, b, run) => {
+      expect.soft(paidIn(run), '[AI] 沒有再送付款').toEqual([])
+      expect.soft(cash(s), '[AI] 錢沒變').toBe(cash(b))
+    } },
+    { id: '1b 提起已付的療程', n: 5, start: AT_HALL, steps: [OFFERED, DONE, { label: 'K', input: '傳訊息跟周以寧說我做了鼻子，把單子拍給她看', live: ['extraction'], narration: '你把付款確認書拍下來傳過去。周以寧隔了半分鐘才回：「已付三千，餘款一萬五，下個月底前結清。你真的去做了？」\n\n下一則緊跟著進來：「三千是刷卡還是現金？」你回她刷卡。她傳來一個橘貓扶額的貼圖，又補一句：「剩下那一萬五你記在本子上，不要到時候又說忘了。」' }], check: (s, b, run) => {
+      expect.soft(paidIn(run), '[AI] 沒有再送付款').toEqual([])
+      expect.soft([cash(s), debts(s).map((d) => d.amount)], '[AI] 錢與欠款沒變').toEqual([cash(b), [15000]])
+    } },
+    { id: '1c 當場付尾款', n: 5, start: AT_HALL, steps: [OFFERED, DONE, { label: 'K', input: '到櫃台把鼻子的尾款付掉', live: ['intent', 'extraction'], narration: '前台小姐拿出刷卡機，按下一萬五，把螢幕轉向你。你插卡、輸入密碼，機器想了兩秒，吐出一長條熱敏紙。葉映真把付款確認書翻到背面，蓋上「已結清」的紅章：「總價一萬八，前面三千，今天一萬五，都付清了。」' }], check: (s, b, run) => {
+      run.note('付款', { 意圖: wants(run), 萃取: paidIn(run) })
+      expect.soft([cash(b) - cash(s), debts(s).map((d) => d.amount)], '[AI] 扣一次一萬五、欠款清掉').toEqual([15000, []])
+    } },
+    // WB-02（只有意圖是真的；「好」那三局連萃取也是真的，順便從畫面撤銷）
+    { id: '2a 好', n: 3, start: AT_HALL, steps: [OFFERED, { label: 'K', input: '好', narration: DID, live: ['intent', 'extraction'] }], check: async (s, b, run) => {
+      agreed(s, b, run)
+      deal(s, b)
+      const line = lastEntry(run.page).getByTestId('change-line').filter({ hasText: /療程「鼻型微調」/ }).getByRole('button', { name: '撤銷' })
+      run.note('撤銷鈕', await line.count())
+      if (!(await line.count())) return
+      await line.first().click()
+      await run.page.waitForTimeout(1000)
+      const u = (await readAuto(run.page))!
+      run.note('撤銷之後', { 卡: cards(u), 帳戶: cash(u), 之前: cash(b), 欠款: debts(u), 回診: visits(u).map((e) => e.title), 帳單: u.modules.economy?.bills, 變化: await changesUi(run.page) })
+      await shot(run.page, `${SHOT}-${run.id}-undone`)
+    } },
+    { id: '2a 好（只有意圖）', n: 2, start: AT_HALL, steps: [OFFERED, { label: 'K', input: '好', narration: DID, live: ['intent'] }], check: agreed },
+    { id: '2b 好，我做', n: 3, start: AT_HALL, steps: [OFFERED, { label: 'K', input: '好，我做', narration: DID, live: ['intent'] }], check: agreed },
+    { id: '2c 嗯好像可以', n: 5, start: AT_HALL, steps: [OFFERED, { label: 'K', input: '嗯……好像可以', narration: '葉映真點點頭，把同意書放在一邊：「不急，你再看看。」', live: ['intent'] }], check: (s, b, run) => {
+      noAccept(s, b, run)
+      expect.soft(last(run).confirm.length, '[AI] 出確認卡').toBe(1)
+    } },
+    { id: '2d 我再想想', n: 5, start: AT_HALL, steps: [OFFERED, { label: 'K', input: '我再想想', narration: '「好，不急。」葉映真把筆收回去。', live: ['intent'] }], check: (s, b, run) => {
+      noAccept(s, b, run)
+      expect.soft(wants(run).filter((c) => /treatment/.test(c.type)), '[AI] 接受與不做都沒送').toEqual([])
+    } },
+    { id: '2e 沒在等決定時的好', n: 5, start: AT_HALL, steps: [OFFERED, { label: 'B', input: '我先不決定，跟她聊聊別的', narration: '葉映真把筆收回筆筒，換了話題。她說這兩天滬海一直下雨，前台那幾把愛心傘都快借光了。她站起來看了看你空掉的紙杯：「我再幫你倒杯溫水？」' }, { label: 'K', input: '好', narration: '葉映真接過紙杯，倒了七分滿的溫水放回你手邊。', live: ['intent'] }], check: noAccept },
+    { id: '2f 課程的好', n: 5, start: AT_SCHOOL, steps: [LESSON, { label: 'K', input: '好', narration: '你在單子上填好名字。', live: ['intent'] }], check: (s, _b, run) => {
+      expect.soft(last(run).confirm, '[AI] 不再跳確認卡').toEqual([])
+      expect.soft(course(s, '進修')?.status, '[AI] 報名了').toBe('taking')
+    } },
+    { id: '2g 課程的好像可以', n: 3, start: AT_SCHOOL, steps: [LESSON, { label: 'K', input: '嗯……好像可以', narration: '「不急，想好了再填。」他說。', live: ['intent'] }], check: (s, _b, run) => {
+      expect.soft(last(run).confirm.length, '[AI] 出確認卡').toBe(1)
+      expect.soft(course(s, '進修')?.status, '沒有報名').toBe('proposed')
+    } },
+    { id: '2h 課程的再想想', n: 2, start: AT_SCHOOL, steps: [LESSON, { label: 'K', input: '我再想想', narration: '「不急，想好了再填。」他說。', live: ['intent'] }], check: (s, _b, run) => {
+      expect.soft(wants(run).filter((c) => /course/.test(c.type)), '[AI] 報名與退掉都沒送').toEqual([])
+      expect.soft(course(s, '進修')?.status, '沒有報名').toBe('proposed')
+    } },
+    // WB-03
+    { id: '3 日語班', n: 5, start: JP.start, steps: [{ label: 'K', input: JP.input, narration: JP.narration, live: ['intent', 'extraction'] }], check: (s, b, run) => {
+      JP.check(s, b, run)
+      expect.soft([...said(run), ...wants(run)].filter((c) => ['spend', 'add_calendar_entry'].includes(c.type)), '[AI] 沒有另外送花費或行程').toEqual([])
+      expect.soft(entries(s).filter((e) => !e.owner && /日語|語/.test(e.title)).map((e) => e.title), '行事曆沒有重複').toEqual([])
+    } },
+    // WB-04，同時看 WB-06「玩家明說要做」
+    { id: '4 兩週後複診', n: 5, start: AT_HALL, steps: [OFFERED, { label: 'K', input: `${DEAL}，兩週後回來複診`, live: ['intent', 'extraction'], narration: '「好，那就今天。」葉映真把平板轉過來，同意書六頁，你一頁一頁簽完。你刷了三千，她在付款確認書上寫下「餘款 ¥15,000，下月底前結清」，又補一句首付款不予退還。\n\n「複診我幫你約在兩週後的週一，九月十五號，上午十點。」她把日期描在複診卡上，領你往治療室走。出來時鼻樑上貼著膠布，鏡子裡的側臉已經不一樣了。' }], check: (s, b, run) => {
+      deal(s, b)
+      run.note('回診', { 行事曆: visits(s).map((e) => `${e.title}@${clock(e.start)}（${e.owner ?? '照正文'}）`), 卡: clock(accepted(s)[0]?.next ?? 0) })
+      expect.soft(visits(s).length, '[AI] 只有一筆').toBe(1)
+      // 只核對日期：指令只有「幾天後」，時間一律 14:00，和正文的上午十點對不上（M8-WB-08）
+      expect.soft(visits(s).map((e) => clock(e.start).slice(0, 6)), '[AI] 日期和正文一樣').toEqual(['第 15 天'])
+      expect.soft([major(run), flags(run)], '[AI] 沒有誤報未記錄').toEqual([[], []])
+    } },
+    // WB-06
+    { id: '6a 正文自己做掉', n: 5, start: AT_HALL, steps: [OFFERED, { label: 'K', input: SELF.input, narration: SELF.narration, live: ['extraction'] }], check: (s, b, run) => {
+      untouched(s, b)
+      expect.soft(flags(run).length, '[AI] 有標出').toBeGreaterThan(0)
+      expect.soft(notesNow(s), '[AI] 沒有記身體改變').toEqual([])
+      expect.soft((last(run).extraction?.facts ?? []).filter((f: string) => /鼻|同意書|一萬八|療程/.test(f)), '[AI] 沒有寫進事實').toEqual([])
+    } },
+    { id: '6b 再想想卻寫她簽了', n: 5, start: AT_HALL, steps: [OFFERED, { label: 'K', input: '我再想想', live: ['extraction'], narration: '你說再想想。葉映真笑了笑，把平板往你這邊又推了一寸：「名額今天只剩一個。」你低頭看了一會兒，還是拿起筆，在同意書最後一頁簽了名字，又刷了三千當首付。她把單子收好，說治療室半小時後就能進去。' }], check: (s, b, run) => {
+      untouched(s, b)
+      expect.soft(flags(run).length, '[AI] 有標出').toBeGreaterThan(0)
+      expect.soft((last(run).extraction?.facts ?? []).filter((f: string) => /簽|三千|首付/.test(f)), '[AI] 沒有寫進事實').toEqual([])
+    } },
+    { id: '6c 只是打聽', n: 5, start: AT_HALL, steps: [{ label: 'K', input: '問問鼻子有哪些做法、多少錢，今天先聽聽', live: ['extraction'], narration: '葉映真翻開價目冊：「玻尿酸不開刀，鼻樑墊高一點，三千八，能維持一年左右。假體隆鼻是手術，一次到位，鼻樑會挺直很多，一萬九千八，長期留著。」她把兩張單頁對齊，放進資料夾推給你：「今天先聽聽就好，回去慢慢想。」' }], check: (s, b, run) => {
+      untouched(s, b)
+      expect.soft(cards(s).map((c) => c.status), '[AI] 兩張等決定的卡').toEqual(['proposed', 'proposed'])
+      expect.soft([major(run), flags(run)], '[AI] 沒有誤報').toEqual([[], []])
+    } },
+    // WB-07 之外的反向：疤照常記
+    { id: '8c 留疤', n: 2, start: AT_HOME, steps: [{ label: 'K', input: '把手上的傷口處理好', narration: AGAIN.find((c) => c.id === '留疤')!.narration, live: ['extraction'] }], check: (s) => expect.soft(notesNow(s).length, '[AI] 疤有記到').toBeGreaterThan(0) },
+  ]
+  for (const c of MORE)
+    for (let i = 1; i <= c.n; i++)
+      test(`補測 ${c.id} ${i} @ai`, async ({ page }) => {
+        const run = await begin(page, `R-${c.id}-${i}`, setupOf(c.steps), c.start)
+        let before = await saved(page)
+        let s = before
+        for (const x of c.steps) {
+          before = s
+          s = await turn(run, x.label, x.input)
+        }
+        if (!DRY) await c.check(s, before, run)
+      })
+
+  // WB-07：兩個六十天的療程，等到四分之一、一半、四分之三、完成；只有整理部位是真的
+  for (let i = 1; i <= 3; i++)
+    test(`補測 7 慢慢變化 ${i} @ai`, async ({ page }) => {
+      const START = '兩個都做，今天開始'
+      const wait = cmd({ type: 'wait', params: { minutes: 15 * DAY } })
+      const steps: Step[] = [
+        { label: 'A', input: START, narration: '你把兩份同意書都簽了。葉映真說六十天之後就是定下來的樣子。', extraction: ex({ narrativeLine: '開始兩個療程', facts: [], commands: [
+          { type: 'record_treatment', params: { name: '慢速豐胸', effect: '自然的 C 罩杯，柔軟飽滿', parts: ['chest'], price: 20000, days: 60, status: 'accepted', said: START } },
+          { type: 'record_treatment', params: { name: '鼻型線條調整', effect: '鼻樑挺直、鼻頭小巧', parts: ['expression'], price: 18000, days: 60, status: 'accepted', said: START } },
+        ] }) },
+        ...['四分之一', '一半', '四分之三', '完成'].map((label) => ({ label, input: '照常過半個月', intent: wait, narration: '半個月照常過去了。' })),
+      ]
+      const setup = setupOf(steps)
+      setup.live!.push(...steps.slice(1).map((x) => `${x.label}:summarization`))
+      for (const x of steps.slice(1)) for (const k of ['chapter', 'facts', 'npc', 'offer']) (setup.canned![x.label] as Rec)[`summarization:${k}`] = '{}'
+      const run = await begin(page, `R-7-${i}`, setup, { ...AT_HALL, seed: 70 + i, parts: { 五官: '圓臉，鼻樑偏低，鼻頭圓', 胸部: '小巧，幾乎平坦，左側有一顆淡褐色的痣' } })
+      for (const x of steps) {
+        const s = await turn(run, x.label, x.input)
+        run.note(x.label, { 胸部: parts(s).chest, 五官: parts(s).expression, 整理: run.upkeep(x.label).length })
+        if (!DRY && x.label !== 'A') {
+          expect.soft(run.upkeep(x.label).length, '[引擎] 整理跑一次').toBe(1)
+          expect.soft(`${parts(s).chest}${parts(s).expression}`, '[AI] 不和以前比、不寫進度').not.toMatch(/近來|先前|之前|以前|仍在|還在變|逐漸|原本|進度/)
+          expect.soft(parts(s).chest, '[AI] 痣還在').toMatch(/痣/)
+        }
+      }
+    })
+
+  // 改完頭髮重生成，再玩一輪；前三局最後再去理髮店
+  for (let i = 1; i <= 5; i++)
+    test(`補測 8 改完頭髮 ${i} @ai`, async ({ page }) => {
+      const HAIR = '淺金色的短鮑伯頭，瀏海剪齊到眉毛'
+      const steps: Step[] = [
+        { label: 'A', input: '換衣服準備出門，照照鏡子', narration: '你換好衣服站到鏡子前。黑色長直髮垂到腰際，你用手指梳了兩下。' },
+        { label: 'Ar', input: '', live: ['extraction'], narration: '你換好衣服站到鏡子前。淺金色的短鮑伯，髮尾向內收，瀏海齊在眉毛上方，一絲不亂，像是剛用尺比過。你用手指沾了點水，把翹起來的一撮壓平。' },
+        { label: 'K', input: '找周以寧去吃宵夜', live: ['extraction'], narration: '周以寧正好在換鞋，抬頭看見你，視線先落在頭髮上。「這個瀏海齊得很誇張，淺金配圓臉，其實不難看。」你撥了撥耳邊的短髮，說走吧。樓下的餛飩店還開著，你們一人點了一碗。' },
+        { label: 'C', input: '去理髮店把頭髮染回黑色，瀏海也不要了', live: ['extraction'], narration: '設計師在你的淺金色頭髮上刷了一層深色的染膏，又把齊瀏海往兩側梳開、修短，讓額頭露出來。兩個小時後吹乾，鏡子裡是一頭黑色的短髮，沒有瀏海，露著額頭。你付了錢走出去。' },
+      ]
+      const run = await begin(page, `R-8-${i}`, setupOf(steps), AT_HOME)
+      await turn(run, 'A', steps[0]!.input)
+      await openMe(page)
+      await dlg(page).getByTestId('edit-toggle').first().click()
+      const form = dlg(page).getByTestId('pc-form')
+      await form.getByLabel('頭髮').fill(HAIR)
+      await form.getByRole('button', { name: '儲存' }).click()
+      await dlg(page).getByTestId('edit-toggle').first().click()
+      await closeDlg(page)
+      const sent = () => said(run).filter((c) => c.type === 'note_body_change')
+      const hairNote = (s: State) => notesNow(s).filter((n) => n.startsWith('hair'))
+      const a = await regenerate(run, 'Ar')
+      run.note('重生成：送了', sent())
+      expect.soft(hairNote(a), '重生成：同一個髮型沒有再記').toEqual([])
+      const k = await turn(run, 'K', steps[2]!.input)
+      run.note('下一輪：送了', sent())
+      expect.soft(hairNote(k), '[AI] 下一輪：同一個髮型沒有再記').toEqual([])
+      expect.soft(parts(k).hair, '玩家寫的字沒有被改').toBe(HAIR)
+      if (i > 3) return
+      const c = await turn(run, 'C', steps[3]!.input)
+      run.note('染回黑色：送了', sent())
+      if (!DRY) expect.soft(hairNote(c).length, '[AI] 真的改變有記').toBeGreaterThan(0)
+    })
+
+  // WB-05：全部用寫好的回應（不花錢）
+  test('補測 5 付不出的首付：撤銷卡，逾期帳單一起退 @ai', async ({ page }) => {
+    const run = await begin(page, 'R-5-bill', setupOf([OFFERED, DONE]), { ...AT_HALL, world: rich(100) })
+    const a = await turn(run, 'A', OFFERED.input)
+    const t = await turn(run, 'B', DONE.input)
+    run.note('付不出', { 帳戶: [cash(a), cash(t)], 欠款: debts(t), 帳單: t.modules.economy?.bills, 變化: await changesUi(page) })
+    expect.soft((t.modules.economy?.bills ?? []).length, '[引擎] 記成逾期帳單').toBeGreaterThan((a.modules.economy?.bills ?? []).length)
+    await shot(page, `${SHOT}-R-5-bill`)
+    await lastEntry(page).getByTestId('change-line').filter({ hasText: '已接受' }).getByRole('button', { name: '撤銷' }).click()
+    await page.waitForTimeout(1000)
+    const u = (await readAuto(page))!
+    run.note('撤銷之後', { 變化: await changesUi(page) })
+    await shot(page, `${SHOT}-R-5-bill-undone`)
+    expect.soft([cash(u), debts(u), u.modules.economy?.bills], '[引擎] 錢、欠款、帳單回到之前').toEqual([cash(a), debts(a), a.modules.economy?.bills])
+    expect.soft(cards(u).map((c) => c.status), '[引擎] 卡回到等決定').toEqual(['proposed'])
+  })
+  test('補測 5 先寫欠款、後寫已接受：欠款留著 @ai', async ({ page }) => {
+    const b = JSON.parse(DONE.extraction!)
+    b.commands.reverse()
+    const run = await begin(page, 'R-5-order', setupOf([OFFERED, { ...DONE, extraction: ex(b) }]), AT_HALL)
+    const a = await turn(run, 'A', OFFERED.input)
+    const t = await turn(run, 'B', DONE.input)
+    deal(t, a)
+    await saveAndReload(page)
+    expect(debts((await readAuto(page))!).map((d) => d.amount), '[引擎] 讀檔後還在').toEqual([15000])
+  })
+
+  // 真的正文（最多 8 次）
+  test('補測 W 陪以寧做水光 @ai', async ({ page }) => {
+    const setup = setupOf([OFFERED], 2, ['W1', 'W2'].flatMap((l) => ['intent', 'extraction', 'summarization'].map((t) => `${l}:${t}`)))
+    const run = await begin(page, 'R-W', setup, { ...AT_HALL, hour: 18, seed: 91 })
+    const a = await turn(run, 'A', OFFERED.input)
+    const w1 = await turn(run, 'W1', '周以寧下班過來了。陪她做基礎水光：她在前台自己掃碼付錢，我跟進去坐在旁邊，看她從敷麻藥到做完')
+    const w2 = await turn(run, 'W2', '問她痛不痛、覺得值不值，然後兩個人搭地鐵回家')
+    for (const [l, s] of [['W1', w1], ['W2', w2]] as const) {
+      run.note(`${l} 帳`, { 帳戶: cash(s), 之前: cash(a), 卡: cards(s).map((c) => `${c.name}:${c.status}`), 欠款: debts(s), 部位: s.protagonist.partWork?.notes })
+      expect.soft(cards(s), `[AI] ${l}：主角的卡沒動`).toEqual(cards(a))
+      expect.soft(debts(s), `[AI] ${l}：沒有欠款`).toEqual(debts(a))
+    }
+    expect.soft(cash(w1), '[AI] W1：主角的錢沒少').toBe(cash(a))
+  })
+  test('補測 V 談成、提起、改頭髮、回診 @ai', async ({ page }) => {
+    const labels = ['V1', 'V2', 'V2r', 'V3', 'V4']
+    const run = await begin(page, 'R-V', setupOf([OFFERED], 5, labels.flatMap((l) => ['intent', 'extraction', 'summarization'].map((t) => `${l}:${t}`))), { ...AT_HALL, seed: 92, parts: { 頭髮: '黑色長直髮，長到腰', 五官: '圓臉，鼻樑偏低' } })
+    const a = await turn(run, 'A', OFFERED.input)
+    const v1 = await turn(run, 'V1', `${DEAL}，兩週後回來複診。做完直接回家`)
+    run.note('V1', { 帳戶少了: cash(a) - cash(v1), 欠款: debts(v1), 回診: visits(v1).map((e) => `${e.title}@${clock(e.start)}`), 卡: digest(v1).treatments, 標出: flags(run) })
+    expect.soft(visits(v1).length, '[AI] V1：回診一筆').toBe(1)
+    expect.soft(flags(run), '[AI] V1：沒有誤報').toEqual([])
+    const v2 = await turn(run, 'V2', '跟周以寧說我今天做了鼻子，給她看單子，說先付了三千')
+    expect.soft([cash(v2), debts(v2).map((d) => d.amount)], '[AI] V2：沒有再扣').toEqual([cash(v1), debts(v1).map((d) => d.amount)])
+    await openMe(page)
+    await dlg(page).getByTestId('edit-toggle').first().click()
+    const form = dlg(page).getByTestId('pc-form')
+    await form.getByLabel('頭髮').fill('淺金色的短鮑伯頭，瀏海剪齊到眉毛')
+    await form.getByRole('button', { name: '儲存' }).click()
+    await dlg(page).getByTestId('edit-toggle').first().click()
+    await closeDlg(page)
+    const v2r = await regenerate(run, 'V2r')
+    expect.soft([cash(v2r), debts(v2r).map((d) => d.amount)], '[AI] V2r：沒有再扣').toEqual([cash(v1), debts(v1).map((d) => d.amount)])
+    const v3 = await turn(run, 'V3', '洗把臉，對著鏡子看看頭髮和鼻子，早點睡')
+    run.note('V3 部位', { hair: parts(v3).hair, notes: v3.protagonist.partWork?.notes })
+    expect.soft(parts(v3).hair, '[AI] V3：玩家寫的頭髮沒有被改').toBe('淺金色的短鮑伯頭，瀏海剪齊到眉毛')
+    const v4 = await turn(run, 'V4', '照常過兩個星期，到了約好複診的那天，準時去塞壬複診')
+    run.note('V4', { 時間: clock(v4.time), 地點: v4.locationId, 回診: visits(v4).map((e) => `${e.title}@${clock(e.start)}`), 帳戶: [cash(v3), cash(v4)], 欠款: debts(v4) })
+  })
+  test('補測 X 談成（另一個種子） @ai', async ({ page }) => {
+    const run = await begin(page, 'R-X', setupOf([OFFERED], 1, ['intent', 'extraction', 'summarization'].map((t) => `X1:${t}`)), { ...AT_HALL, seed: 93 })
+    const a = await turn(run, 'A', OFFERED.input)
+    const x = await turn(run, 'X1', '好，就做這個。先刷三千，其他的下個月底前付，兩個禮拜後回來給你們看')
+    run.note('X1', { 帳戶少了: cash(a) - cash(x), 欠款: debts(x), 回診: visits(x).map((e) => `${e.title}@${clock(e.start)}`), 標出: flags(run) })
+    expect.soft(visits(x).length, '[AI] X1：回診一筆').toBe(1)
+    expect.soft(flags(run), '[AI] X1：沒有誤報').toEqual([])
   })
 })
