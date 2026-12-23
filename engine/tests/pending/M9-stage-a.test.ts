@@ -115,7 +115,7 @@ const feed = (s: Session) => any(s.state.modules.feed)
 /** 拍一張（或錄一段），描述立刻補上 */
 const shoot = async (x: ReturnType<typeof stage>, o: { text?: string; level?: number; clip?: number } = {}): Promise<string> => {
   submit(x.s, block(album(x.s, album(x.s).bar[0].to), 'form'), o.clip ? { clip: String(o.clip) } : {})
-  const id = q(x.s, 'photos.list').at(-1).id
+  const id = q(x.s, 'photos.list')[0].id
   x.next.crowd = JSON.stringify({ text: o.text ?? '逆光的窗邊', pic: 'window', level: o.level ?? 1, camera: 4, why: '' })
   const m = more(album(x.s, { page: 'photo', id }))
   expect((await runCrowd(x.s, m.crowd, m.params)).source).toBe('ai')

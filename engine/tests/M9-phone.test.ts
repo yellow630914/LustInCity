@@ -439,9 +439,15 @@ describe('分頁設定', () => {
       [MSG, '微信', 'dock'],
       ['tab:social', '通訊錄', '生活'],
       ['shop.online', '網購', 'dock'],
+      ['photos.album', '相簿', 'dock'],
       ['tab:contracts', '合約', '生活'],
       ['tab:money', '銀行', '生活'],
+      // M9a：開局就裝好的平台各一個圖示
+      ['platform.app:xiaohongshu', '小紅書', '平台'],
+      ['platform.app:douyin', '抖音', '平台'],
+      ['platform.app:bilibili', 'B站', '平台'],
       ['tab:calendar', '行事曆', '生活'],
+      ['platform.store', '應用商店', 'dock'],
     ])
     // 錢那一行留在側欄，點標題打開銀行
     const economy = statusTabs(s).find((t) => t.tab.id === 'condition')!.groups.find((g) => g.id === 'economy')!
@@ -471,7 +477,8 @@ describe('分頁設定', () => {
   })
 
   it('不載入 phone：六個分頁全部留在側欄，沒有裝置，資料沒有問題', () => {
-    const { s } = stage({ modules: without('phone', 'shop') })
+    // 相簿與平台自己也宣告「手機」這個分頁，要一起拿掉才沒有裝置
+    const { s } = stage({ modules: without('phone', 'shop', 'photos', 'platform') })
     expect(deviceViews(s)).toEqual([])
     expect(s.kernel.dataProblems(s.world, lustincity.modules)).toEqual([])
     const ids = statusTabs(s).map((t) => t.tab.id)
