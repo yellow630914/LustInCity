@@ -37,6 +37,8 @@ export const LUSTINCITY_MODULES: GameModule[] = [
   COMMON_MODULES.livestream!,
   // M9：技能（文字卡與加成）；沒有技能時正文與意圖解析的提示詞不變
   COMMON_MODULES.skills!,
+  // M10：親密場景；沒有開始時只多意圖解析的開始說明
+  COMMON_MODULES.intimacy!,
   // M10：AI 導演與故事偏好（放最後：方向的鉤子在別的模組的時間結算之後給）
   COMMON_MODULES.director!,
 ]

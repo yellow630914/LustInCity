@@ -1,15 +1,15 @@
 # M10-intimacy
 
-> 已決定，試寫過（2026-12-23）。文字照 `M10-prompt.md` §2 的 P1–P6、E1、E2 抄，不要改字。
+> 已決定，試寫過（2026-12-23）。**驗收測試已定稿，前置都合併了，可以開工。** 文字照 `M10-prompt.md` §2 的 P1–P6、E1、E2 抄，不要改字。
 > 用語：只寫規則，不寫範例段落；測試的文字也是（例：「我靠過去。」）。
 
 - 交給：lic-feature
 - 目標：`intimacy` 模組：每次問玩家怎麼寫；一段一段來時每輪由引擎結算主導、興奮、滿意；結束時一次記帳與小費。
 - 設計書出處：17 章（以 ADR 0056 為準）；16 章 §1、§2；01 章 §3.6；`M10-overview.md` §4
 - 層：題材模組
-- 前置：`M10-choice`（`choose` 與 `early`）、`M9-income`（同樣改 `economy`）
-- 可以改的路徑：`engine/src/modules/common/intimacy/`（新）、`modules/common/index.ts`、`worlds/lustincity/index.ts`、`modules/common/economy/`（只加 §5.1 的三處）、`modules/common/body/index.ts`（只加 §5.1 的一處）、`engine/tests/M10-intimacy.test.ts`、既有的 economy、body 測試
-- 可以用的介面：`CommandHandler.choose`、`CommandHandler.early`（`M10-choice`）、`ctx.gather`（貢獻點）、`GameModule.scenes`（`SceneModeDef` 的 `turn`、`prompt`、`length`；範例 `modules/common/phone`）、`ctx.scene.enter／exit／blocked`、kernel 的 `end_scene`、訂閱 `scene_ended`、`ctx.dispatch`、`ctx.entities.find('npc', …)`、`core.people.active`、`core.people.profile`、`ctx.query('skills.bonus', 'intimacy')`、`StatusGroup` 的 `meter`、`extractionHints`
+- 前置：`M10-choice`（`choose` 與 `early`）、`M9-income`（同樣改 `economy`）：都已合併。`M9-skills` 也合併並登錄了；沒有載入 `skills` 時加成當 0
+- 可以改的路徑：`engine/src/modules/common/intimacy/`（新）、`modules/common/index.ts`、`worlds/lustincity/modules/index.ts`（登錄，放在 `director` 前面）、`modules/common/economy/`（只加 §5.1 的三處，不動 `income.ts` 的提示詞）、`modules/common/body/index.ts`（只加 §5.1 的一處）、`engine/tests/M10-intimacy.test.ts`、既有的 economy、body 測試
+- 可以用的介面：`CommandHandler.choose`、`CommandHandler.early`（`M10-choice`）、`ctx.gather`（貢獻點）、`GameModule.scenes`（`SceneModeDef` 的 `turn`、`prompt`、`length`；範例 `modules/common/phone`）、`ctx.scene.enter／exit／blocked`、kernel 的 `end_scene`、訂閱 `scene_ended`、`ctx.dispatch`、`ctx.entities.find('npc', …)`、`core.people.find`、`core.people.active`、`core.people.label`、`core.people.names`、`core.people.profile`、`economy.format`、`ctx.query('skills.bonus', 'intimacy')`、`StatusGroup` 的 `meter`、`extractionHints`
 - 不可以做的事：
   - 不動 kernel、pipeline、`core/validate.ts`。不 import 別的模組；沒有載入 `economy`、`body`、`skills` 時略過那一段。
   - **任何檢查都不讀三條數值**：能不能開始、能不能繼續、對方答不答應，都和數值無關。
@@ -17,7 +17,7 @@
   - 提示詞裡不出現數字、「主導度」「興奮度」「滿意度」這類詞。
   - 提示詞只用正面寫法描述年齡（不用寫，N3 已經有），不得出現反面字眼。
   - 不 commit。
-- 驗收測試：`engine/tests/pending/M10-intimacy.test.ts`（開工時由 lic-architect 寫好）
+- 驗收測試：`engine/tests/pending/M10-intimacy.test.ts`（81 條，已用拋棄式的參考實作跑通過）。先單跑看它失敗，做完移到 `engine/tests/`（`../../src` 改成 `../src`、`../helpers` 改成 `./helpers`，拿掉 `@ts-ignore`）。測試會直接讀寫 `state.modules.intimacy.now`、`.due`，欄位照 §3 的名稱
 
 ## 1. 指令
 
@@ -30,16 +30,16 @@
 
 `start_intimate` 的檢查，任何一項不過就整筆拒絕，理由寫給人看：
 
-1. 每個人都是建檔的人物、沒被移除。沒建檔：「還不知道對方是誰」。
-2. 每個人的年齡是數字而且 ≥18（直接讀實體，不相信參數）。
-3. 每個人在主角身邊：上一筆紀要標 `present`，或他所在的地點就是這裡。
-4. `ctx.scene.blocked('intimate')` 是 null。
+1. 每個人都是建檔的人物、沒被移除（`with` 收 id、名字、別名，一個或陣列；重複的算一個）。沒建檔、沒寫：「還不知道對方是誰」。
+2. 每個人的年齡是數字而且 ≥18（直接讀實體，不相信參數；字串 `"30"` 不算）。理由寫「不能這樣做」這類中性的話：它會進正文的提示詞，不提年齡。
+3. 每個人在主角身邊：上一筆紀要標 `present`（`mentioned`、`remote` 不算），或他所在的地點就是這裡。理由帶名字：「沈朗不在身邊」。
+4. 不在別的場景裡（任何一種：「先結束{場景的名稱}」），而且 `ctx.scene.blocked('intimate')` 是 null（已經在這種場景裡時不會重來）。kernel 本來會直接換場景，這裡要自己擋。
 
-等級的格式：`initiative` −2..2、`intensity` 0..3、`fit` 與 `mine` −1..1，取整數夾範圍；缺的用中性值 0、1、0、0。`price` 是 1 以上的整數，否則當沒寫。
+等級的格式：`initiative` −2..2、`intensity` 0..3、`fit` 與 `mine` −1..1，取整數夾範圍；缺的用中性值 0、1、0、0。`price` 是 1 以上的安全整數，否則當沒寫；模型常寫成字串，`"2,000"`、`"¥2,000"`、`"2000元"` 照算。
 
 ## 2. 每次問
 
-`choose`：第 1、2 項不過就回 null（留給檢查拒絕，不跳視窗）；否則：
+`choose`：§1 的檢查有一項不過就回 null（留給檢查拒絕，不跳視窗）。問的時候這一輪還沒有判定，所以同一輪「先走過去再開始」、「先結束別的場景再開始」也是不問、這一輪不開始，玩家下一輪再說一次。都過了：
 
 - 標題「和{名字}，這一段怎麼寫？」
 - 選項：`steps` 一段一段來（你說一步寫一步，隨時能停）／`once` 一次寫完（一篇寫到結束，結果一次記）／`fade` 只帶過（不寫過程，直接接到之後）
@@ -50,11 +50,11 @@
 ## 3. 一段一段來：模式 `intimate`
 
 - `enter: 'player'`、`length: { min: 400, max: 900 }`、不設 `commands`。
-- 狀態：`now: { with, price?, lead, me: { heat, joy }, them: { heat, joy }, peaks, rounds, stopped?, step? }`。多人時 `them` 合成一份。另外存 `booked: { turn, from: string[], body: boolean } | null`（最近一次結算，§5.1 用）與 `settledAt: Record<人物 id, GameTime>`（上一次和這個人結算的時間）。
+- 狀態：`now: { with, price?, lead, me: { heat, joy }, them: { heat, joy }, peaks, rounds, stopped?, step? }`，不在這種場景裡時是 null。從哪一輪、幾點開始用場景自己的（`scene.turn`、`scene.since`）。多人時 `them` 合成一份。另外存 `booked: { turn, from: string[], body: boolean } | null`（最近一次結算，§5.1 用）與 `settledAt: Record<人物 id, GameTime>`（上一次和這個人結算的時間）。
 - 起始：`lead` 50（有 `price` 時 40）、`heat` 10、`joy` 40。進入的那一輪不結算。
-- `turn`：`stopped` → `ctx.scene.exit('對方停下來了')`，不結算。否則照這一輪的 `step`（沒送就用中性值）算：
+- `turn`：`stopped` → `ctx.scene.exit('對方停下來了')`，不結算。否則照這一輪的 `step`（沒送就用中性值，上一輪的不沿用）算：
 
-| 數值 | 算法（夾 0–100，結束才取整） |
+| 數值 | 算法（夾 0–100；存的不取整，換成文字、檔次、畫面時才取整再比） |
 |---|---|
 | 主導 `lead`（主角那一份，對方是 100 減它） | `+ initiative × 8` |
 | 興奮 `heat`（各一份） | `intensity` 是 0 → −5；否則 `+ intensity × 8 + 合意 × 4`（對方用 `fit`，主角用 `mine`） |
@@ -66,7 +66,7 @@
   - 正文 P2（「此刻」照 §4 填）。文字都用 `M10-prompt` 試寫後的定稿。
   - 意圖解析 P3，附對方的態度與筆記（`core.people.profile`），讓它判斷 `fit`。
   - 萃取：`這一段還沒有結束：關係、態度、經歷和錢，等結束那一輪一起記。現在只記時間、衣著、物品和身上看得到的狀態。`＋ E1（`M10-prompt`）。
-- 有人被玩家移除時 kernel 已經會結束模式，不另外處理。
+- 進行中不能移除對方（`core.people` 已經擋了，要先結束），不另外處理。
 
 ## 4. 數值換成文字
 
@@ -82,16 +82,18 @@
 
 共用一個 `settle(ctx, result, out)`：
 
-- 錢（有 `price`、有 `economy`）：小費 = `price` × 檔次，四捨五入到 10 元。對方滿意 <50 → 0、50–64 → 10%、65–79 → 20%、≥80 → 30%（世界資料 `world.modules.intimacy.tips` 可以改）。送一次 `earn { amount, what, from }`，金額是 **`max(0, price − 已收) + 小費`**，大於 0 才送；`what` 寫「和{名字}（含小費 ¥n）」，`from` 寫他的 id。
-  **已收**＝這些人先前付給主角、還沒算進任何一次結算的錢：`economy.receivedFrom(with, 起點)`，起點是「24 小時前」與 `settledAt` 較晚的那個。訂金、分兩次付、先付清都用同一條算式，不比對金額。
+- 錢（有 `price`、有 `economy`）：小費 = `price` × 檔次，四捨五入到 10 元。對方滿意 <50 → 0、50–64 → 10%、65–79 → 20%、≥80 → 30%（世界資料可以改：`world.modules.intimacy.tips: { from: number; rate: number }[]`，例 `[{ "from": 50, "rate": 0.1 }, …]`；寫壞的列略過，一列都沒有就用預設）。送一次 `earn { amount, what, from }`，金額是 **`max(0, price − 已收) + 小費`**，大於 0 才送；`what` 寫「和{名字}（含小費 ¥n）」，沒有小費就不寫括號；`from` 寫他的 id（多人時寫第一個，錢還是一筆）。
+  **已收**＝這些人先前付給主角、還沒算進任何一次結算的錢：`economy.receivedFrom(with, 起點)`，起點是「**這一段開始的** 24 小時前」與 `settledAt` 之後（同一分鐘不算）較晚的那個，每個人各算各的；這樣視窗說會扣的，結束時一定扣得到。進行中他先付的也算在裡面。訂金、分兩次付、先付清都用同一條算式，不比對金額。
 - 壓力（有 `body`）：主角滿意 ≥70 → −8；50–69 → −4；其餘不動。
 - 判定結果寫一句：「{名字}{很滿足}；付了談好的 ¥2,000，另外給 ¥400（已經記帳）」。先付清：「談好的 ¥2,000 先前付過了，另外給 ¥400（已經記帳）」；先付一部分：「付了剩下的 ¥1,500，另外給 ¥400（已經記帳）」。
 
 | 怎麼結束 | 錢 |
 |---|---|
-| 玩家結束（`scene_ended` 的來源是 `ui` 或 `intent`），結算過至少一輪 | `settle` |
+| 玩家結束（`scene_ended` 的來源是 `ui` 或 `intent`），結算過至少一輪，**而且沒有 `stopped`** | `settle` |
 | 還沒結算過任何一輪就結束 | 引擎不記；正文寫了付錢就照 `earn` |
-| 對方停下、別的模組打斷、人被移除 | 同上，沒有小費 |
+| 對方停下、別的模組打斷 | 同上，沒有小費，也不減壓力 |
+
+  **對方停下之後，下一輪多半是玩家的話送 `end_scene`**（P3 就是這樣寫的），來源是 `intent`：看 `stopped`，照對方停下算，不能當成玩家結束。
 
 結束那一輪（狀態 `last: { with, fromTurn, turn, how }`）判定結果加 P4；萃取多一段：
 `剛結束的一段（下面是每一輪的紀要）。整段一起記一次：關係與態度有沒有變；第一次的經歷（同一類只記一次）；留下的身體狀態。判定結果寫「已經記帳」的錢、精力和壓力不要再記。` ＋從 `fromTurn` 起的紀要。
@@ -119,7 +121,7 @@
    - `from` 認得出是 `settledThisTurn` 的人（id、名字、別名）→ 不記，**不管金額**。理由帶金額：「{名字}這一輪付的錢已經一起記了，¥500 沒有另外記」（kernel 會在前面加上指令的名稱）。
    - `from` 是別人 → 照記，**金額一樣也照記**。
    - 沒寫 `from`：`what` 裡有那個人的名字或別名 → 不記；沒有就看第 3 點。
-3. 只剩金額可以比的（上班、直播、發薪這些系統記的收入）：萃取的金額等於這一輪系統記過的某一筆，或那幾筆的合計 → 不記，和 `spend` 現在的做法相同。兩邊都寫了是誰付的而且不同人，就不算同一筆。
+3. 只剩金額可以比的（上班、直播、發薪這些系統記的收入）：**只看 `extraction`**，金額等於這一輪系統記過的某一筆，或那幾筆的合計 → 不記，理由「這一筆已經記過了（¥300）」，和 `spend` 現在的做法相同（一筆只抵一筆：同金額的第二筆照記）。兩邊都寫了是誰付的而且不同人，就不算同一筆。
 
 **`body`**（約 6 行）：來源是 `extraction` 的 `modify_stamina`、`modify_stress`，有人貢獻 `body` 時不記，理由「這一輪的精力和壓力已經算好了」。睡覺（`record_sleep`）、狀態標籤照記。
 
@@ -129,14 +131,14 @@
 |---|---|
 | 別人付的（同一輪有人還錢、朋友包紅包） | 照記 |
 | 同一個人，但這一段沒有談價錢 | 引擎沒有記錢，照記（所以 E2 沒有談價錢時不寫「錢、小費」） |
-| 同一個人，以後每個月固定給 | 走 `add_income`，不受影響；給東西、送禮物也是 |
+| 同一個人，以後每個月固定給 | 萃取寫在 `majorDecisions`，玩家按過才記（`M9-income`），不受影響；**第一期當場付的**是一筆 `earn`，照下一列。給東西、送禮物不受影響 |
 | 同一個人、談了價錢，又付了一筆不相干的（還他借的錢） | **不記，但是看得到**：「本輪變化」多一行「……許曼青這一輪付的錢已經一起記了，¥500 沒有另外記」。真的是另一筆，玩家下一輪說一句「他還我的五百我收好了」就會記上 |
 
 最後一種選擇「少記、看得到」而不是「多記」：試寫裡重複送很常見，真的另有一筆很少見；少記的玩家補得回來，多記的會悄悄變成憑空的錢。
 
 ## 6. 畫面資料
 
-狀態欄群組，**id 和模式相同（`intimate`）**，`order: 1`，不在模式中回 null。項目：主導（`meter`，`note` 寫 §4 的句子）、興奮・你、興奮・{名字}、滿意・你、滿意・{名字}（`meter`）、「第 n 輪・n 分鐘」、有 `price` 時「談好 ¥…」。結束按鈕是現成的。
+狀態欄群組，id 是 **`intimacy.intimate`**（模組 id＋「.」＋模式 id：前半是既有的命名規則，`M3-tabs` 會查；後半讓手機版的場景標示找得到），`order: 1`（排在那一頁最上面），不在模式中回 null。項目：主導（`meter`，`note` 寫 §4 的句子）、興奮・你、興奮・{名字}、滿意・你、滿意・{名字}（`meter`）、「第 n 輪・n 分鐘」、有 `price` 時「談好 ¥…」。結束按鈕是現成的。
 
 ## 6.1 技能加成
 
@@ -145,10 +147,10 @@
 ## 7. 要測的
 
 - 開始：玩家的話與按鈕可以；萃取、系統、導演送一律拒絕（INV-108）。沒問過玩家不會開始（INV-116）。
-- 參與者 17 歲、年齡缺、沒建檔、被移除、不在場、兩個人其中一個不合格：都整筆拒絕，沒有進入模式，也沒有跳視窗（INV-107）。
+- 參與者 17 歲、年齡缺、年齡是字串、沒建檔、被移除、不在場、兩個人其中一個不合格：都整筆拒絕，沒有進入模式，也沒有跳視窗，理由不提年齡（INV-107）。
 - 算式：每一格的正負、夾值、到頂、強度 0、缺等級、亂填的等級；同樣的等級算兩次結果相同；拖長到 20 輪滿意不超過目標加到頂。
-- 對方停下（`intimate_stopped`）：滿意 100 時下一輪一樣離開；沒有小費（INV-113）。玩家任何一輪都能 `end_scene`，不扣任何東西（INV-109）。
-- 三種提示詞裡沒有數值；離開後片段一字不剩。
+- 對方停下（`intimate_stopped`）：滿意 100 時下一輪一樣離開；沒有小費，下一輪玩家的話送 `end_scene` 也一樣（INV-113）。三條數值全是 0 與全是 100 時，能做的事完全相同。玩家任何一輪都能 `end_scene`，不扣任何東西（INV-109）。
+- 三種提示詞裡沒有數值；文字和定稿一字不差；離開後片段一字不剩。
 - 小費：四個檔次的邊界、沒有價錢、價錢亂寫、先付過、沒有結算過、被打斷；沒有 `economy`、`body`、`skills`。
 - 同一筆錢只記一次（INV-115）：照試寫的六種寫法各一條——2,000 一筆；2,000＋200；2,000＋400；2,400 一筆；2,200 一筆；`intimate_done` 寫在 `earn` 前面與後面——帳本都只有引擎那一筆。`from` 寫 id、名字、別名、沒寫但名目有名字。撤銷 `intimate_done` 連錢一起退回（ADR 0050）。
 - 不相干的收入（§5.1 的表每一列一條）：同一輪別人付同樣的金額照記；沒談價錢時照記；同一個人的另一筆不記而且變化裡看得到；下一輪玩家自己說的照記。
@@ -158,3 +160,6 @@
 - 再記一次（ADR 0060）：`once` 那一輪沒記到 → 再記一次才入帳；記過的再記一次還是一筆；一段一段來結束那一輪再記一次，錢不變、關係與經歷各一次。
 - `once`、`fade`：沒有進模式；沒送 `intimate_done` 什麼都沒記；下一輪再送無效；結果和一段一段來用同樣等級跑四輪相同。
 - 重播、重生成、重新判定、倒回、存讀檔、舊存檔。
+- 真的 `skills` 模組：性愛這一項因為 `skillReads` 才列給萃取，等級加在對方的目標上。
+- 登錄在魔都迷途：全部題材模組一起跑開始、一輪、結束、下一輪；沒有資料問題。
+- `economy` 多了第 3 點，既有的測試若有「同一輪系統記過、萃取又寫同金額」的，照新規則改並在回報列出。參考實作在 ee6b5f0 上跑過全套：既有的測試沒有一條要改。

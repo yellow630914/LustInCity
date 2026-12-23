@@ -12,6 +12,7 @@ import { encountersModule } from './encounters'
 import { feedModule } from './feed'
 import { hoursModule } from './hours'
 import { housingModule } from './housing'
+import { intimacyModule } from './intimacy'
 import { inventoryModule } from './inventory'
 import { livestreamModule } from './livestream'
 import { occupationModule } from './occupation'
@@ -47,5 +48,6 @@ export const COMMON_MODULES: Record<string, GameModule> = {
   feed: feedModule,
   livestream: livestreamModule,
   skills: skillsModule,
+  intimacy: intimacyModule,
   director: directorModule,
 }

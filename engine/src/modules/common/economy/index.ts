@@ -231,6 +231,57 @@ function alreadyCharged(ctx: ModuleContext, kind: 'spend' | 'repay', amount: num
   return used(kind) < charges.length && (used('spend') + used('repay') < charges.length || used(kind) < linked)
 }
 
+// ---- 收入只記一次（earn；工單 M10-intimacy §5.1） ----
+
+/** 算收入的事件：system 來源的就是引擎記的（上班、直播、發薪、固定收入、別的模組的結算） */
+const INCOME_EVENTS = ['money_earned', 'income_paid', 'wage_paid']
+const EARNED = 'already_earned'
+
+/** 仍在帳本裡的收入（撤銷掉的不算） */
+function liveIncome(ctx: ModuleContext, events: GameEvent[]): Transaction[] {
+  const live = new Set(stateOf(ctx).ledger.map((t) => t.id))
+  return events.flatMap((e) => (INCOME_EVENTS.includes(e.type) && live.has(txOf(e).id) ? [txOf(e)] : []))
+}
+
+/**
+ * 貢獻點 settledThisTurn：引擎這一輪已經替這個人付的錢記好帳了，他付的不再記（看人，不看金額）。
+ * 回傳那個人的 id；'other' 是寫明由別人付的（照記，不再比金額）；null 是從人看不出來
+ */
+function settledPayer(ctx: ModuleContext, from: string, what: string): { id: string } | 'other' | null {
+  const ids = ctx.gather<{ from?: unknown }>('settledThisTurn').flatMap((c) => (Array.isArray(c.value.from) ? c.value.from.map(String) : []))
+  if (!ids.length) return null
+  const names = (id: string) => ctx.query<string[]>('core.people.names', id) ?? []
+  const found = from ? ctx.entities.find('npc', from) : []
+  const id = ids.find((x) => (from ? x === from || names(x).includes(from) || found.some((f) => f.id === x) : names(x).some((n) => n && what.includes(n))))
+  if (id !== undefined) return { id }
+  return from ? 'other' : null
+}
+
+/**
+ * 萃取又寫了一次引擎記過的收入：金額等於這一輪某一筆、或那幾筆的合計（兩邊都寫了是誰付的而且不同人就不算）。
+ * 一筆只抵一筆：抵掉的記在被拒絕的事件上。回傳抵掉的收支 id
+ */
+function alreadyEarned(ctx: ModuleContext, amount: number, party: string | undefined): string[] | null {
+  const events = thisTurn(ctx)
+  const used = new Set(events.flatMap((e) => (e.type === 'command_rejected' && e.payload.code === EARNED ? (e.payload.used as string[]) : [])))
+  const left = liveIncome(ctx, events.filter((e) => e.source === 'system')).filter((t) => !used.has(t.id) && !(party && t.party && party !== t.party))
+  const one = left.find((t) => t.amount === amount)
+  if (one) return [one.id]
+  return left.length > 1 && left.reduce((n, t) => n + t.amount, 0) === amount ? left.map((t) => t.id) : null
+}
+
+/** earn 的重複檢查：不用記時回傳拒絕的結果 */
+function earnedBefore(ctx: ModuleContext, cmd: { source: string; params: Record<string, unknown> }, amount: number): ValidationResult | null {
+  if (cmd.source !== 'extraction' && cmd.source !== 'intent') return null
+  const from = str(cmd.params.from)
+  const payer = settledPayer(ctx, from, str(cmd.params.what))
+  if (payer === 'other') return null
+  if (payer) return reject(`${personName(ctx, payer.id)}這一輪付的錢已經一起記了，${money(ctx, amount)} 沒有另外記`)
+  if (cmd.source !== 'extraction') return null
+  const used = alreadyEarned(ctx, amount, partyOf(ctx, from))
+  return used ? { ok: false, severity: 'reject', reason: duplicate(ctx, amount), data: { code: EARNED, used } } : null
+}
+
 // ---- 不記帳的還款（錢先用 spend 記了，欠款這時才跟著減）的撤銷 ----
 
 /** 把減掉的金額加回去（不動帳） */
@@ -962,6 +1013,8 @@ export const economyModule: GameModule<EconomyState> = {
       validate(ctx, cmd) {
         const amount = parseAmount(cmd.params.amount)
         if (amount === undefined) return reject('金額要是正整數（元）')
+        const dup = earnedBefore(ctx, cmd, amount)
+        if (dup) return dup
         const acc = accountArg(ctx, cmd.params.account, cashAccount)
         if (!acc.ok) return reject(acc.reason)
         if (overflows(ctx, amount)) return reject('金額太大，超出能記錄的範圍')
@@ -1368,6 +1421,12 @@ export const economyModule: GameModule<EconomyState> = {
     accounts: (ctx) => structuredClone(stateOf(ctx).accounts),
     bills: (ctx) => structuredClone(stateOf(ctx).bills),
     debts: (ctx) => structuredClone(stateOf(ctx).debts),
+    /** (人物 id[], 時間) → 這些人在那之後付給主角、不是系統記的收入合計 */
+    receivedFrom(ctx, ids, since) {
+      const want = new Set((Array.isArray(ids) ? ids : []).map(String))
+      const theirs = ctx.state.events.filter((e) => e.type === 'money_earned' && e.source !== 'system')
+      return liveIncome(ctx, theirs).reduce((n, t) => (t.party && want.has(t.party) && t.at >= Number(since) ? n + t.amount : n), 0)
+    },
     /** 欠某個人物的總額 */
     debtsTo: (ctx, npc) => stateOf(ctx).debts.filter((d) => d.creditor === npc).reduce((n, d) => n + d.amount, 0),
     /** 下一筆要扣款的固定支出（時間最近的） */

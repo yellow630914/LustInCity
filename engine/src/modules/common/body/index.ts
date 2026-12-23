@@ -366,6 +366,12 @@ function specOf(p: Record<string, unknown>): TagSpec | null {
 
 const reasonOf = (v: unknown) => text(v, REASON_TEXT_MAX)
 
+/** modify_stamina、modify_stress 的檢查：引擎這一輪已經算過的（貢獻點 settledThisTurn 的 body），萃取不再記一次 */
+function checkChange(ctx: ModuleContext, cmd: { source: string; params: Record<string, unknown> }) {
+  if (cmd.source === 'extraction' && ctx.gather<{ body?: unknown }>('settledThisTurn').some((c) => c.value.body)) return { ok: false, severity: 'reject', reason: '這一輪的精力和壓力已經算好了' } as const
+  return checkDelta(cmd)
+}
+
 function statusRef(b: BodyState, ref: unknown): StatusTag | undefined {
   const s = typeof ref === 'string' ? ref.trim() : ''
   if (!s) return undefined
@@ -448,7 +454,7 @@ const commands: GameModule<BodyState>['commands'] = [
       delta: '變化量（正數恢復、負數消耗，照正文的程度估：吃飯休息 +5～+15、上一段班 −15～−30，一般一次在 ±30 以內）',
       reason: '原因（可省略）',
     },
-    validate: (_ctx, cmd) => checkDelta(cmd),
+    validate: checkChange,
     resolve(ctx, cmd) {
       const b = bodyOf(ctx)
       const next = clampInt(b.stamina + Math.round(signedDelta(cmd)!), 0, staminaMaxOf(b.statuses))
@@ -465,7 +471,7 @@ const commands: GameModule<BodyState>['commands'] = [
       delta: '變化量（正數變大、負數放鬆，被騷擾、帳單逾期 +5～+15，休息、娛樂、和信任的人相處 −5～−15，一般一次在 ±15 以內）',
       reason: '原因（可省略）',
     },
-    validate: (_ctx, cmd) => checkDelta(cmd),
+    validate: checkChange,
     resolve(ctx, cmd) {
       const b = bodyOf(ctx)
       const next = clampInt(b.stress + Math.round(signedDelta(cmd)!), 0, 100)

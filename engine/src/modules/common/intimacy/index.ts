@@ -1,0 +1,503 @@
+// intimacy（題材模組）：親密場景（17 章、ADR 0056；工單 M10-intimacy）。
+//
+// - 只有玩家的話與按鈕能開始，而且每次都問怎麼寫（choose）。參與者用結構檢查：建檔、沒被移除、成年、在主角身邊。
+// - 一段一段來：場景模式 intimate，每一輪由引擎換算主導、興奮、滿意。玩家結束時記帳（價錢與小費一筆、壓力）。
+//   對方停下（intimate_stopped）時下一輪一定離開，不結算。
+// - 一次寫完、只帶過：不進模式，用同一組公式連算四輪；正文寫成了（intimate_done）才記。
+// - 三條數值只說明氣氛：任何檢查（能不能開始、能不能繼續）都不讀它們。
+// - 這一輪引擎記過的錢、精力、壓力用貢獻點 settledThisTurn 告訴 economy 與 body，萃取不再記第二次（INV-115）。
+// 不 import 別的模組；沒有載入 economy、body、skills 時略過那一段。
+
+import type { ActiveScene, Command, GameModule, GameTime, ModuleContext, Resolution, StatusItem, ValidationResult } from '../../../kernel'
+import { checkAge, MINUTES_PER_DAY } from '../../../kernel'
+import {
+  advance,
+  heatWord,
+  INTIMACY_ID,
+  INTIMATE,
+  joyWord,
+  leadWord,
+  levelsOf,
+  NEUTRAL,
+  PLANNED_ROUNDS,
+  priceOf,
+  ROUND_MINUTES,
+  slice,
+  startMeters,
+  stateOf,
+  stressDelta,
+  tipDataProblems,
+  tipOf,
+  type Due,
+  type IntimacyState,
+  type Last,
+  type Levels,
+  type Meters,
+  type Now,
+  type Style,
+} from './rules'
+import * as T from './text'
+
+export { INTIMACY_ID, INTIMATE } from './rules'
+export type { Due, IntimacyState, Last, Now, TipRow } from './rules'
+
+/** 場景的名稱；也是精力、壓力變化寫的原因 */
+const LABEL = '親密場景'
+
+const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
+const nameOf = (ctx: ModuleContext, id: string) => ctx.query<string>('core.people.label', id) ?? id
+const namesOf = (ctx: ModuleContext, ids: readonly string[]) => ids.map((id) => nameOf(ctx, id)).join('、')
+const yuan = (ctx: ModuleContext, n: number) => ctx.query<string>('economy.format', n) ?? `${n}`
+const bonusOf = (ctx: ModuleContext) => Math.max(0, Math.min(0.3, ctx.query<number>('skills.bonus', 'intimacy') ?? 0))
+
+// ---- 參與者 ----
+
+/** 在主角身邊：上一筆紀要（在這個地點）標了在場，或他所在的地點就是這裡 */
+function isHere(ctx: ModuleContext, id: string): boolean {
+  const here = ctx.state.locationId
+  const last = ctx.state.records.at(-1)
+  if (last?.location === here && last.characters.some((c) => c.id === id && c.role === 'present')) return true
+  return ctx.world.characters[id]?.locationId === here
+}
+
+/** 年齡讀實體上的那個數字（不相信參數） */
+const isAdult = (ctx: ModuleContext, id: string) => checkAge((ctx.state.npcs[id] ?? ctx.world.characters[id])?.age).ok
+
+type Who = { ok: true; ids: string[] } | { ok: false; reason: string }
+
+/** 理由會進正文的提示詞：不寫年齡（16 章 §1.2） */
+function participants(ctx: ModuleContext, raw: unknown): Who {
+  const unknown: Who = { ok: false, reason: '還不知道對方是誰' }
+  const refs = Array.isArray(raw) ? raw : [raw]
+  const ids: string[] = []
+  for (const ref of refs) {
+    const t = typeof ref === 'string' ? ref.trim() : ''
+    const found = t ? ctx.entities.find('npc', t).filter((x) => ctx.query<boolean>('core.people.active', x.id)) : []
+    if (!found.length) return unknown
+    // 同名的挑在身邊的那一位
+    const id = (found.find((x) => isHere(ctx, x.id)) ?? found[0]!).id
+    if (!ids.includes(id)) ids.push(id)
+  }
+  if (!ids.length) return unknown
+  if (!checkAge(ctx.state.protagonist.age).ok || !ids.every((id) => isAdult(ctx, id))) return { ok: false, reason: '不能這樣做' }
+  const away = ids.find((id) => !isHere(ctx, id))
+  if (away !== undefined) return { ok: false, reason: `${nameOf(ctx, away)}不在身邊` }
+  return { ok: true, ids }
+}
+
+/** 能不能開始（開始指令的 validate 與 choose 共用）。和三條數值無關 */
+function startCheck(ctx: ModuleContext, cmd: Command): Who {
+  const who = participants(ctx, cmd.params.with)
+  if (!who.ok) return who
+  const scene = ctx.state.scene
+  if (scene && scene.mode !== INTIMATE) return { ok: false, reason: `先結束${ctx.scene.def(scene.mode)?.label ?? '目前的場景'}` }
+  const why = ctx.scene.blocked(INTIMATE, cmd.source)
+  return why ? { ok: false, reason: why } : who
+}
+
+// ---- 錢 ----
+
+/** 這些人先前付給主角、還沒算進任何一次結算的錢：start 的 24 小時前起，上一次結算（同一分鐘不算）之後 */
+function receivedSince(ctx: ModuleContext, ids: readonly string[], start: GameTime): number {
+  const { settledAt } = stateOf(ctx)
+  return ids.reduce((n, id) => n + (ctx.query<number>('economy.receivedFrom', [id], Math.max(start - MINUTES_PER_DAY, (settledAt[id] ?? -Infinity) + 1)) ?? 0), 0)
+}
+
+/** 結算的對象 */
+interface Deal extends Meters {
+  with: string[]
+  price?: number
+  since: GameTime
+}
+
+/** 這一段結束時引擎要付的錢與寫法；沒有談價錢或沒有 economy 時 null */
+function payment(ctx: ModuleContext, d: Deal): { pay: number; tip: number; text: string } | null {
+  if (d.price === undefined || !ctx.has('economy')) return null
+  const received = receivedSince(ctx, d.with, d.since)
+  const rest = Math.max(0, d.price - received)
+  const tip = tipOf(ctx.world, d.price, d.them.joy)
+  const agreed = received <= 0 ? `付了談好的 ${yuan(ctx, d.price)}` : rest === 0 ? `談好的 ${yuan(ctx, d.price)} 先前付過了` : `付了剩下的 ${yuan(ctx, rest)}`
+  return { pay: rest + tip, tip, text: `${agreed}${tip ? `，另外給 ${yuan(ctx, tip)}` : ''}` }
+}
+
+/**
+ * 結束時記帳（兩種進行方式共用）：價錢與小費一筆、主角的壓力；記下「這一輪已經記好了」與結算的時間。
+ * 回傳判定結果的一句。planned：一次寫完、只帶過的那一段
+ */
+function settle(ctx: ModuleContext, d: Deal, out: Resolution, planned = false): string {
+  const names = namesOf(ctx, d.with)
+  const money = payment(ctx, d)
+  const result = `${names}${joyWord(d.them.joy)}${money ? `；${money.text}（已經記帳）` : ''}`
+  const before = stateOf(ctx).settledAt
+  ctx.emit('intimate_booked', {
+    booked: { turn: ctx.state.turn, from: money ? d.with : [], body: true },
+    with: d.with,
+    at: ctx.state.time,
+    before: Object.fromEntries(d.with.map((id) => [id, before[id] ?? null])),
+    ...(planned ? { planned: true } : {}),
+    result,
+  })
+  out.facts.push(result)
+  if (money && money.pay > 0) ctx.dispatch('earn', { amount: money.pay, what: `和${names}${money.tip ? `（含小費 ${yuan(ctx, money.tip)}）` : ''}`, from: d.with[0] })
+  const stress = stressDelta(d.me.joy)
+  if (stress && ctx.has('body')) ctx.dispatch('modify_stress', { delta: stress, reason: LABEL })
+  return result
+}
+
+// ---- 提示詞 ----
+
+/** 進行中那一段的名字與數值；不在模式裡是 null */
+const ongoing = (ctx: ModuleContext): { now: Now; names: string } | null => {
+  const now = stateOf(ctx).now
+  return now && ctx.state.scene?.mode === INTIMATE ? { now, names: namesOf(ctx, now.with) } : null
+}
+const dueNow = (ctx: ModuleContext): Due | null => {
+  const d = stateOf(ctx).due
+  return d && d.turn === ctx.state.turn ? d : null
+}
+const endedNow = (ctx: ModuleContext): Last | null => {
+  const l = stateOf(ctx).last
+  return l && l.turn === ctx.state.turn && ctx.state.scene?.mode !== INTIMATE ? l : null
+}
+
+// ---- 狀態欄 ----
+
+function statusItems(ctx: ModuleContext): StatusItem[] | null {
+  const cur = ongoing(ctx)
+  if (!cur) return null
+  const { now, names } = cur
+  const meter = (label: string, value: number, note?: string): StatusItem => ({ label, kind: 'meter', value: Math.round(value), max: 100, ...(note ? { note } : {}) })
+  return [
+    meter('主導', now.lead, leadWord(now.lead, names)),
+    meter('興奮・你', now.me.heat),
+    meter(`興奮・${names}`, now.them.heat),
+    meter('滿意・你', now.me.joy),
+    meter(`滿意・${names}`, now.them.joy),
+    { text: `第 ${now.rounds} 輪・${Math.max(0, ctx.state.time - ctx.state.scene!.since)} 分鐘` },
+    ...(now.price !== undefined ? [{ text: `談好 ${yuan(ctx, now.price)}` }] : []),
+  ]
+}
+
+// ---- 模組 ----
+
+export const intimacyModule: GameModule<IntimacyState> = {
+  id: INTIMACY_ID,
+  name: LABEL,
+  tier: 'common',
+  chapter: '17 章',
+  dependencies: ['core.time', 'core.people'],
+  initState: () => ({ now: null, due: null, last: null, booked: null, settledAt: {} }),
+  checkData: tipDataProblems,
+
+  events: {
+    /** { now }：一段一段來的開始 */
+    intimate_started: (state, e) => void (slice(state).now = structuredClone(e.payload.now as Now)),
+    /** { step }：這一輪的等級 */
+    intimate_step_noted: (state, e) => {
+      const now = slice(state).now
+      if (now) now.step = structuredClone(e.payload.step as Levels & { turn: number })
+    },
+    /** { now, booked }：引擎結算了一輪 */
+    intimate_round: (state, e) => {
+      const st = slice(state)
+      st.now = structuredClone(e.payload.now as Now)
+      st.booked = structuredClone(e.payload.booked as IntimacyState['booked'])
+    },
+    /** { name }：正文寫了對方停下（萃取記的，記錯可以撤銷） */
+    intimate_stop_noted: {
+      reduce(state, e) {
+        const now = slice(state).now
+        if (now) now.stopped = true
+      },
+      summary: (e) => `${String(e.payload.name)}停下來了`,
+      icon: 'hand',
+      undo: (ctx) => void ctx.emit('intimate_resumed'),
+      canUndo: (ctx) => !!stateOf(ctx).now?.stopped,
+    },
+    intimate_resumed: (state) => void delete slice(state).now?.stopped,
+    /** { last }：離開了場景 */
+    intimate_ended: (state, e) => {
+      const st = slice(state)
+      st.last = structuredClone(e.payload.last as Last)
+      st.now = null
+    },
+    /** { due }：一次寫完、只帶過的結果先算好 */
+    intimate_planned: (state, e) => void (slice(state).due = structuredClone(e.payload.due as Due)),
+    /** { booked, with, at, before, planned?, result }：引擎記帳了 */
+    intimate_booked: {
+      reduce(state, e) {
+        const st = slice(state)
+        st.booked = structuredClone(e.payload.booked as IntimacyState['booked'])
+        for (const id of e.payload.with as string[]) st.settledAt[id] = Number(e.payload.at)
+        if (e.payload.planned && st.due) st.due.done = true
+      },
+      summary: (e) => String(e.payload.result),
+      icon: 'heart',
+      // 只有 intimate_done（萃取）那一筆撤得了；錢、精力、壓力跟著一起退回（ADR 0050）
+      undo: (ctx, e) => void ctx.emit('intimate_unbooked', { before: e.payload.before }),
+    },
+    /** { before }：撤銷記帳：結算的時間退回去 */
+    intimate_unbooked: (state, e) => {
+      const st = slice(state)
+      for (const [id, at] of Object.entries(e.payload.before as Record<string, number | null>)) {
+        if (at === null) delete st.settledAt[id]
+        else st.settledAt[id] = at
+      }
+    },
+  },
+
+  commands: [
+    {
+      type: 'start_intimate',
+      tier: 1,
+      label: '開始親密場景',
+      description: T.START_DESCRIPTION,
+      sources: ['ui', 'intent'],
+      params: {
+        with: '對方：人物的 id 或名字，多人時寫陣列',
+        price: T.PRICE_HINT,
+        style: T.STYLE_HINT,
+        initiative: T.LEVEL_HINT,
+        intensity: T.LEVEL_HINT,
+        fit: T.LEVEL_HINT,
+        mine: T.LEVEL_HINT,
+      },
+      validate(ctx, cmd) {
+        const who = startCheck(ctx, cmd)
+        return who.ok ? { ok: true } : reject(who.reason)
+      },
+      // 每次都問；檢查不過就不問，留給 validate 拒絕。沒有挑的 kernel 不會執行（INV-116）
+      choose(ctx, cmd) {
+        const who = startCheck(ctx, cmd)
+        if (!who.ok) return null
+        const price = priceOf(cmd.params.price)
+        const received = ctx.has('economy') ? receivedSince(ctx, who.ids, ctx.state.time) : 0
+        const option = (id: Style, label: string, hint: string) => ({ id, label, hint, params: { style: id } })
+        return {
+          title: `和${namesOf(ctx, who.ids)}，這一段怎麼寫？`,
+          options: [option('steps', '一段一段來', '你說一步寫一步，隨時能停'), option('once', '一次寫完', '一篇寫到結束，結果一次記'), option('fade', '只帶過', '不寫過程，直接接到之後')],
+          ...(typeof cmd.params.style === 'string' ? { preset: cmd.params.style } : {}),
+          field: {
+            param: 'price',
+            label: '談好的價錢（沒有就留空）',
+            ...(price !== undefined ? { value: price } : {}),
+            ...(received > 0 ? { hint: `這一天已經收過他 ${yuan(ctx, received)}，會從裡面扣；那是別的錢的話，把價錢加上去` } : {}),
+          },
+          none: { label: '先不要', note: '主角沒有往下走，停在這裡' },
+        }
+      },
+      resolve(ctx, cmd) {
+        const who = startCheck(ctx, cmd)
+        if (!who.ok) return
+        const price = priceOf(cmd.params.price)
+        const base = { with: who.ids, ...(price !== undefined ? { price } : {}) }
+        const style = cmd.params.style
+        if (style !== 'once' && style !== 'fade') {
+          ctx.scene.enter(INTIMATE, { participants: who.ids })
+          ctx.emit('intimate_started', { now: { ...base, ...startMeters(price), rounds: 0 } })
+          return
+        }
+        const levels = levelsOf(cmd.params)
+        const bonus = bonusOf(ctx)
+        let meters = startMeters(price)
+        for (let i = 0; i < PLANNED_ROUNDS; i++) meters = advance(meters, levels, bonus).next
+        ctx.emit('intimate_planned', { due: { ...base, ...meters, turn: ctx.state.turn, since: ctx.state.time, style, intensity: levels.intensity } })
+      },
+    },
+    {
+      type: 'intimate_step',
+      tier: 2,
+      label: '親密場景的一步',
+      description: '記下這一步的四個等級',
+      sources: ['intent'],
+      scenes: [INTIMATE],
+      unlisted: true,
+      params: { initiative: T.LEVEL_HINT, intensity: T.LEVEL_HINT, fit: T.LEVEL_HINT, mine: T.LEVEL_HINT },
+      resolve(ctx, cmd) {
+        ctx.emit('intimate_step_noted', { step: { ...levelsOf(cmd.params), turn: ctx.state.turn } })
+      },
+    },
+    {
+      type: 'intimate_stopped',
+      tier: 2,
+      label: '對方停下來',
+      description: '正文寫了對方停下來、離開或不願意繼續',
+      sources: ['extraction'],
+      scenes: [INTIMATE],
+      unlisted: true,
+      params: {},
+      validate: (ctx) => (stateOf(ctx).now && !stateOf(ctx).now!.stopped ? { ok: true } : reject('已經記下了')),
+      resolve(ctx, _cmd, out) {
+        const e = ctx.emit('intimate_stop_noted', { name: namesOf(ctx, stateOf(ctx).now!.with) })
+        if (e.summary) out.facts.push(e.summary)
+      },
+    },
+    {
+      type: 'intimate_done',
+      tier: 2,
+      label: '親密場景記帳',
+      description: '一次寫完、只帶過的那一段寫成了',
+      sources: ['extraction'],
+      unlisted: true,
+      // 同一批萃取裡要比錢、精力、壓力的指令先執行
+      early: true,
+      params: {},
+      validate(ctx) {
+        const d = dueNow(ctx)
+        return d && !d.done ? { ok: true } : reject('這一輪沒有要記的親密場景')
+      },
+      resolve(ctx, _cmd, out) {
+        const d = dueNow(ctx)!
+        settle(ctx, d, out, true)
+        const stamina = d.intensity * 2 * PLANNED_ROUNDS
+        if (stamina && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: LABEL })
+      },
+    },
+  ],
+
+  scenes: [
+    {
+      id: INTIMATE,
+      label: LABEL,
+      enter: 'player',
+      length: { min: 400, max: 900 },
+      turn(ctx, out) {
+        const now = stateOf(ctx).now
+        if (!now || now.stopped) {
+          ctx.scene.exit('對方停下來了')
+          return
+        }
+        const { step, ...rest } = now
+        const levels = step?.turn === ctx.state.turn ? step : NEUTRAL
+        const { next, mine, theirs } = advance(now, levels, bonusOf(ctx))
+        ctx.emit('intimate_round', { now: { ...rest, ...next, rounds: now.rounds + 1 }, booked: { turn: ctx.state.turn, from: [], body: true } })
+        const peak = (who: string) => out.facts.push(`${who}到了頂點，慢慢緩下來；這一段還沒有結束`)
+        if (theirs) peak(namesOf(ctx, now.with))
+        if (mine) peak('主角')
+        ctx.emit('time_advanced', { minutes: ROUND_MINUTES })
+        if (levels.intensity && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -levels.intensity * 2, reason: LABEL })
+      },
+      prompt: [
+        {
+          id: 'intimacy.ongoing',
+          title: LABEL,
+          placement: 'state',
+          render(ctx) {
+            const cur = ongoing(ctx)
+            if (!cur) return null
+            const { now, names } = cur
+            return T.ongoingNarration(names, leadWord(now.lead, names), heatWord(now.them.heat), joyWord(now.them.joy))
+          },
+        },
+        {
+          id: 'intimacy.ongoing.intent',
+          title: LABEL,
+          tasks: ['intent'],
+          placement: 'state',
+          render(ctx) {
+            const cur = ongoing(ctx)
+            // 附對方的檔案（態度與筆記），判斷合不合意要看
+            return cur ? [T.ongoingIntent(cur.names), ...cur.now.with.map((id) => ctx.query<string>('core.people.profile', id) ?? '')].join('\n') : null
+          },
+        },
+        {
+          id: 'intimacy.ongoing.extraction',
+          title: LABEL,
+          tasks: ['extraction'],
+          placement: 'state',
+          render(ctx) {
+            const cur = ongoing(ctx)
+            return cur ? T.ongoingExtraction(cur.names) : null
+          },
+        },
+      ],
+    },
+  ],
+
+  prompt: [
+    {
+      id: 'intimacy.levels',
+      title: T.LEVELS_TITLE,
+      tasks: ['intent'],
+      placement: 'state',
+      render: (ctx) => (ctx.scene.commandBlocked('start_intimate', 'intent') ? null : T.LEVELS),
+    },
+    {
+      id: 'intimacy.ended',
+      title: LABEL,
+      placement: 'state',
+      render(ctx) {
+        const l = endedNow(ctx)
+        return l ? T.endNarration(namesOf(ctx, l.with), l.result) : null
+      },
+    },
+    {
+      id: 'intimacy.ended.extraction',
+      title: T.END_EXTRACTION_TITLE,
+      tasks: ['extraction'],
+      placement: 'state',
+      render(ctx) {
+        const l = endedNow(ctx)
+        if (!l) return null
+        const records = ctx.state.records.filter((r) => r.turn >= l.fromTurn && r.turn < l.turn)
+        return [T.END_EXTRACTION, ...records.map((r) => r.text)].join('\n')
+      },
+    },
+    {
+      id: 'intimacy.planned',
+      title: LABEL,
+      placement: 'state',
+      render(ctx) {
+        const d = dueNow(ctx)
+        if (!d) return null
+        const names = namesOf(ctx, d.with)
+        const money = payment(ctx, d)
+        return T.plannedNarration(d.style === 'fade', names, leadWord(d.lead, names), joyWord(d.them.joy), money ? `${money.text}。` : '')
+      },
+    },
+    {
+      id: 'intimacy.planned.extraction',
+      title: LABEL,
+      tasks: ['extraction'],
+      placement: 'state',
+      render(ctx) {
+        const d = dueNow(ctx)
+        return d ? T.plannedExtraction(namesOf(ctx, d.with), d.price !== undefined && ctx.has('economy')) : null
+      },
+    },
+  ],
+
+  subscribe: [
+    {
+      id: 'intimacy.ended',
+      events: ['scene_ended'],
+      run(ctx, e, out) {
+        const scene = e.payload.scene as ActiveScene
+        const now = stateOf(ctx).now
+        if (scene.mode !== INTIMATE || !now) return
+        const byPlayer = e.source === 'ui' || e.source === 'intent'
+        // 對方停下在先：玩家接著說要結束也算對方停下的
+        const how: Last['how'] = now.stopped ? 'stopped' : !byPlayer ? 'interrupted' : now.rounds > 0 ? 'end' : 'early'
+        let result = ''
+        if (how === 'end') result = settle(ctx, { ...now, since: scene.since }, out)
+        else if (how === 'stopped' && byPlayer) {
+          result = `${namesOf(ctx, now.with)}先停下來了`
+          out.facts.push(result)
+        }
+        ctx.emit('intimate_ended', { last: { with: now.with, fromTurn: scene.turn, turn: ctx.state.turn, how, result } })
+      },
+    },
+  ],
+
+  status: [{ id: `${INTIMACY_ID}.${INTIMATE}`, title: LABEL, icon: 'heart', order: 1, render: statusItems }],
+
+  contributes: {
+    /** skills 收集：性愛加成有人在讀 */
+    skillReads: () => ['intimacy'],
+    /** economy、body 收集：這一輪引擎已經記好帳的事 */
+    settledThisTurn(ctx) {
+      const b = stateOf(ctx).booked
+      return b && b.turn === ctx.state.turn ? { ...(b.from.length ? { from: b.from } : {}), ...(b.body ? { body: true } : {}) } : null
+    },
+  },
+}
