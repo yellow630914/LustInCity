@@ -14,7 +14,8 @@ import { moduleCtx, type Session } from '../src/pipeline/session'
 import { runTurn } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
 import { occupationModule } from '../src/modules/common/occupation'
-import { organizationModule } from '../src/modules/common/organization'
+import { organizationModule, parseOrganizationData } from '../src/modules/common/organization'
+import { organizationDataProblems } from '../src/modules/common/organization/data'
 import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
@@ -56,7 +57,21 @@ function orgData(chances: Record<string, number>) {
       warm_trap: { name: '溫水', culture: { exploitation: 80, transparency: 20, protection: 40, cohesion: 70 }, vibe: '溫暖底下是控制' },
       fair: { name: '公道', culture: { exploitation: 30, transparency: 80, protection: 70, cohesion: 60 } },
     },
-    functionTitles: { '*': { leadership: '老闆', talent_ops: '運營' }, warm_trap: { talent_ops: '運營小姐姐' } },
+    staff: {
+      studio: {
+        functions: [
+          { id: 'lead', name: '管理', title: '老闆' },
+          { id: 'ops', name: '經營', title: '運營' },
+          { id: 'care', name: '客戶維護' },
+          { id: 'control', name: '控場' },
+        ],
+        packs: [
+          { upTo: 10, groups: [['lead'], ['ops', 'care'], ['control']] },
+          { upTo: 3, groups: [['lead', 'ops'], ['control', 'care']] },
+        ],
+      },
+    },
+    functionTitles: { warm_trap: { ops: '運營小姐姐', care: '用不到' } },
     orgs: [
       { id: 'org_a', name: '測試工作室甲', aliases: ['甲室工作室'], type: 'studio', location: 'g_room_a', scale: 8, archetype: 'warm_trap', presentedVibe: '像一家人', description: '一間直播工作室', trueBusiness: '經營客戶關係', hire: 'assistant', positions: STUDIO_POSITIONS, policies: ['不准私下聯絡客戶'] },
       { id: 'org_b', name: '測試工作室乙', type: 'studio', location: 'g_room_b', scale: 3, archetype: 'warm_trap', presentedVibe: '小而溫馨', description: '小工作室', hire: 'assistant', positions: STUDIO_POSITIONS },
@@ -196,19 +211,52 @@ describe('文化：原型＋穩定偏移（08 §4；INV-67）', () => {
 })
 
 describe('工作人員：職能打包（08 §4.2）', () => {
-  it('規模 8 → 7 組、3 → 2 組、20 → 9 組；名稱：原型 → * → 預設', () => {
+  it('職能與怎麼併都看資料：規模 8 → 3 組、3 → 2 組、20 → 一個職能一組；名稱：原型 → title → name', () => {
     const { s } = stage()
-    const a = q(s, 'organization.staff', 'org_a')
-    expect(a.length).toBe(7)
-    expect(a.map((x: any) => x.title).slice(0, 3)).toEqual(['老闆', '運營小姐姐', '場控'])
-    expect(a[1].functions).toEqual(['talent_ops', 'patron_relations'])
-    const b = q(s, 'organization.staff', 'org_b')
-    expect(b.length).toBe(2)
-    expect(b.map((x: any) => x.title)).toEqual(['老闆', '場控'])
-    const c = q(s, 'organization.staff', 'org_c')
-    expect(c.length).toBe(9)
-    expect(c[1].title).toBe('運營')
-    expect(c.map((x: any) => x.title)).toContain('助理')
+    expect(q(s, 'organization.staff', 'org_a')).toEqual([
+      { title: '老闆', functions: ['lead'] },
+      { title: '運營小姐姐', functions: ['ops', 'care'] },
+      { title: '控場', functions: ['control'] },
+    ])
+    expect(q(s, 'organization.staff', 'org_b')).toEqual([
+      { title: '老闆', functions: ['lead', 'ops'] },
+      { title: '控場', functions: ['control', 'care'] },
+    ])
+    expect(q(s, 'organization.staff', 'org_c').map((x: any) => x.title)).toEqual(['老闆', '運營', '客戶維護', '控場'])
+  })
+
+  it('這一類組織沒有寫：正文的提示詞與工作面板都沒有工作人員那一行', async () => {
+    const { s, fake } = stage({ start: 'g_room_d' })
+    expect(q(s, 'organization.staff', 'org_d')).toEqual([])
+    await runTurn(s, '看看四周。')
+    const said = fake.calls.filter((c) => c.task === 'narration').at(-1)!
+    expect(`${said.system}\n${said.user}`).toContain('測試公司丁')
+    expect(`${said.system}\n${said.user}`).not.toContain('工作人員')
+    const a = stage()
+    await runTurn(a.s, '看看四周。')
+    const there = a.fake.calls.filter((c) => c.task === 'narration').at(-1)!
+    expect(`${there.system}\n${there.user}`).toContain('工作人員：老闆（管理）、運營小姐姐（經營、客戶維護）、控場（控場）')
+  })
+
+  it('資料問題：缺名稱、職能重複、packs 或原型的叫法寫了不認得的職能；寫壞的略過', () => {
+    const raw = {
+      staff: {
+        ok: { functions: [{ id: 'a', name: '甲' }] },
+        twice: { functions: [{ id: 'a', name: '甲' }, { id: 'a', name: '乙' }, { id: 'b' }] },
+        packs: { functions: [{ id: 'a', name: '甲' }], packs: [{ upTo: 3, groups: [['a', 'z']] }, { groups: [] }] },
+        lost: { functions: [{ id: 'a', name: '甲' }], packs: [{ upTo: 3, groups: [['a', 'z']] }] },
+        bad: '店長',
+      },
+      functionTitles: { x: { a: '甲姐', q: '沒有這個' } },
+      orgs: [],
+    }
+    const text = organizationDataProblems(any({ modules: { organization: raw } })).join('\n')
+    for (const t of ['staff 的 twice', 'staff 的 packs 的 packs', 'staff 的 lost 的 packs 有不認得的職能 z', 'staff 的 bad', 'functionTitles 的 x 有不認得的職能 q']) expect(text).toContain(t)
+    expect(text).not.toMatch(/staff 的 ok|職能 a/)
+    const d = parseOrganizationData(raw)
+    expect(Object.keys(d.staff)).toEqual(['ok', 'twice', 'packs', 'lost'])
+    expect(d.staff.twice!.functions).toEqual([{ id: 'a', name: '甲' }])
+    expect(d.staff.lost!.packs).toEqual([{ upTo: 3, groups: [['a']] }])
   })
 })
 

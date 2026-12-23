@@ -6,7 +6,6 @@ import { nameKey, stableUnit } from '../../../kernel'
 import {
   CULTURE_FIELDS,
   HEATS,
-  ORG_FUNCTIONS,
   type Culture,
   type DeclineKey,
   type DeclineLevel,
@@ -14,11 +13,11 @@ import {
   type OrgDef,
   type OrgEventDef,
   type OrgEventKind,
-  type OrgFunction,
   type OrganizationData,
   type PayOverride,
   type PositionDef,
   type RaidData,
+  type StaffDef,
   type StaffGroup,
 } from './types'
 
@@ -184,6 +183,23 @@ function parseLevel(raw: unknown, fallback: DeclineLevel): DeclineLevel {
   return { ...(factor !== undefined ? { factor } : {}), ...(days !== undefined ? { days } : {}), ...(stress !== undefined ? { stress } : {}), text: str(raw.text) || fallback.text }
 }
 
+/** 重複的職能、packs 裡不認得的職能略過；一個職能都沒有＝沒有 */
+function parseStaff(raw: unknown): StaffDef | undefined {
+  if (!isObj(raw) || !Array.isArray(raw.functions)) return undefined
+  const functions: StaffDef['functions'] = []
+  for (const f of raw.functions) {
+    if (!isObj(f) || !str(f.id) || !str(f.name) || functions.some((x) => x.id === str(f.id))) continue
+    functions.push({ id: str(f.id), name: str(f.name), ...(str(f.title) ? { title: str(f.title) } : {}) })
+  }
+  if (!functions.length) return undefined
+  const packs = (Array.isArray(raw.packs) ? raw.packs : []).flatMap((p) => {
+    if (!isObj(p) || !num(p.upTo) || !Array.isArray(p.groups)) return []
+    const groups = p.groups.map((g) => strList(g).filter((id) => functions.some((f) => f.id === id))).filter((g) => g.length)
+    return groups.length ? [{ upTo: p.upTo, groups }] : []
+  })
+  return { functions, packs: packs.sort((a, b) => a.upTo - b.upTo) }
+}
+
 /** 世界資料 → 解析好的資料。不丟錯：格式不對的項目略過（問題由 organizationDataProblems 回報） */
 export function parseOrganizationData(raw: unknown): OrganizationData {
   const r = isObj(raw) ? raw : {}
@@ -197,9 +213,13 @@ export function parseOrganizationData(raw: unknown): OrganizationData {
   if (isObj(r.functionTitles))
     for (const [k, v] of Object.entries(r.functionTitles)) {
       if (!isObj(v) || !k.trim()) continue
-      const titles: Partial<Record<OrgFunction, string>> = {}
-      for (const f of ORG_FUNCTIONS) if (str(v[f])) titles[f] = str(v[f])
-      functionTitles[k.trim()] = titles
+      functionTitles[k.trim()] = Object.fromEntries(Object.entries(v).flatMap(([f, t]) => (str(t) ? [[f, str(t)]] : [])))
+    }
+  const staff: OrganizationData['staff'] = {}
+  if (isObj(r.staff))
+    for (const [k, v] of Object.entries(r.staff)) {
+      const def = parseStaff(v)
+      if (def && k.trim()) staff[k.trim()] = def
     }
   const orgs: OrgDef[] = []
   if (Array.isArray(r.orgs))
@@ -220,6 +240,7 @@ export function parseOrganizationData(raw: unknown): OrganizationData {
   const incident = Object.fromEntries(LEVEL_KEYS.map((k) => [k, num(inc[k]) && inc[k] >= 0 ? (inc[k] as number) : DEFAULT_INCIDENT[k]])) as Record<DeclineKey, number>
   return {
     archetypes,
+    staff,
     functionTitles,
     orgs,
     events,
@@ -261,11 +282,26 @@ export function organizationDataProblems(world: World): string[] {
       if (!isObj(v)) out.push(`原型 ${k} 的格式不對`)
       else out.push(...cultureProblems(`原型 ${k}`, v.culture))
     }
+  /** 各類組織寫過的職能 */
+  const known = new Set<string>()
+  if (raw.staff !== undefined && !isObj(raw.staff)) out.push('組織資料的 staff 格式不對')
+  else
+    for (const [k, v] of Object.entries(raw.staff ?? {})) {
+      const def = parseStaff(v)
+      if (!def || def.functions.length !== (v as { functions: unknown[] }).functions.length) out.push(`staff 的 ${k} 格式不對（functions 要有 id、name，id 不能重複）`)
+      if (!def) continue
+      const ids = new Set(def.functions.map((f) => f.id))
+      for (const id of ids) known.add(id)
+      const packs = (v as { packs?: unknown }).packs
+      if (packs === undefined) continue
+      if (!Array.isArray(packs) || def.packs.length !== packs.length) out.push(`staff 的 ${k} 的 packs 格式不對（upTo、groups）`)
+      else for (const f of new Set((packs as { groups: unknown[] }[]).flatMap((p) => p.groups.flatMap(strList)))) if (!ids.has(f)) out.push(`staff 的 ${k} 的 packs 有不認得的職能 ${f}`)
+    }
   if (raw.functionTitles !== undefined && !isObj(raw.functionTitles)) out.push('組織資料的 functionTitles 格式不對')
   else
     for (const [k, v] of Object.entries(raw.functionTitles ?? {})) {
       if (!isObj(v)) out.push(`functionTitles 的 ${k} 格式不對`)
-      else for (const f of Object.keys(v)) if (!ORG_FUNCTIONS.includes(f as OrgFunction)) out.push(`functionTitles 的 ${k} 有不認得的職能 ${f}`)
+      else for (const f of Object.keys(v)) if (!known.has(f)) out.push(`functionTitles 的 ${k} 有不認得的職能 ${f}`)
     }
   const orgs = Array.isArray(raw.orgs) ? raw.orgs : []
   if (raw.orgs !== undefined && !Array.isArray(raw.orgs)) out.push('組織資料的 orgs 要是清單')
@@ -371,41 +407,20 @@ export function declineKeyOf(c: Culture): DeclineKey {
   return score < 40 ? 'light' : score < 65 ? 'medium' : 'heavy'
 }
 
-const DEFAULT_TITLES: Record<OrgFunction, string> = {
-  leadership: '負責人',
-  talent_ops: '運營',
-  live_control: '場控',
-  patron_relations: '客戶維護',
-  training: '培訓',
-  production: '製作',
-  recruiting: '招募',
-  finance: '財務',
-  support: '助理',
-}
-
-export const FUNCTION_NAMES: Record<OrgFunction, string> = {
-  leadership: '管理',
-  talent_ops: '藝人運營',
-  live_control: '場控',
-  patron_relations: '客戶維護',
-  training: '培訓',
-  production: '製作',
-  recruiting: '招募',
-  finance: '財務',
-  support: '後勤',
-}
-
-function packFunctions(scale: number): OrgFunction[][] {
-  if (scale <= 3) return [['leadership', 'talent_ops', 'recruiting', 'finance'], ['live_control', 'production', 'support']]
-  if (scale <= 10) return [['leadership'], ['talent_ops', 'patron_relations'], ['live_control'], ['production'], ['recruiting', 'training'], ['finance'], ['support']]
-  return ORG_FUNCTIONS.map((f) => [f])
-}
-
-/** 工作人員（08 §4.2）：規模決定打包，名稱 functionTitles[原型][第一個職能] → ['*'] → 預設 */
+/** 工作人員（08 §4.2）：這一類組織的職能，規模決定怎麼併；名稱 functionTitles[原型][第一個職能] → title → name */
 export function staffOf(data: OrganizationData, org: OrgDef): StaffGroup[] {
-  return packFunctions(org.scale).map((fs) => {
-    const first = fs[0]!
-    const title = (org.archetype ? data.functionTitles[org.archetype]?.[first] : undefined) ?? data.functionTitles['*']?.[first] ?? DEFAULT_TITLES[first]
-    return { title, functions: [...fs] }
+  const def = data.staff[org.type]
+  if (!def) return []
+  const titles = org.archetype ? data.functionTitles[org.archetype] : undefined
+  const groups = def.packs.find((p) => org.scale <= p.upTo)?.groups ?? def.functions.map((f) => [f.id])
+  return groups.map((ids) => {
+    const first = def.functions.find((f) => f.id === ids[0])!
+    return { title: titles?.[first.id] ?? first.title ?? first.name, functions: [...ids] }
   })
+}
+
+/** 工作人員寫成一行：「老闆娘（管理）、場控哥（場控）」；沒有時是空字串 */
+export function staffText(data: OrganizationData, org: OrgDef): string {
+  const name = (id: string) => data.staff[org.type]!.functions.find((f) => f.id === id)!.name
+  return staffOf(data, org).map((g) => `${g.title}（${g.functions.map(name).join('、')}）`).join('、')
 }

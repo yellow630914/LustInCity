@@ -15,8 +15,13 @@ export interface Culture {
 
 export const CULTURE_FIELDS = ['exploitation', 'transparency', 'protection', 'cohesion'] as const
 
-export const ORG_FUNCTIONS = ['leadership', 'talent_ops', 'live_control', 'patron_relations', 'training', 'production', 'recruiting', 'finance', 'support'] as const
-export type OrgFunction = (typeof ORG_FUNCTIONS)[number]
+/** 一類組織有哪些職能、多大規模時怎麼併成幾個人（08 §4.2）。內容都在世界資料，程式不認得任何一個職能 */
+export interface StaffDef {
+  /** 依列出的順序。name：職能（管理）；title：做這件事的人叫什麼（負責人），省略＝name */
+  functions: { id: string; name: string; title?: string }[]
+  /** 依 upTo 由小到大，用第一個 scale ≤ upTo 的；都不符合時一個職能一個人 */
+  packs: { upTo: number; groups: string[][] }[]
+}
 
 /** 職位的薪資覆寫（形狀同 occupation 的 pay；這個模組不解讀，原樣交給 jobs） */
 export type PayOverride = Record<string, number | [number, number] | 'month' | 'shift'>
@@ -37,7 +42,7 @@ export interface OrgDef {
   id: string
   name: string
   aliases?: string[]
-  /** studio、company、venue……（開放；事件表可以用它篩） */
+  /** studio、company、venue……（開放；工作人員照它找，事件表可以用它篩） */
   type: string
   /** 地點 id：工作的地方（員工的營業時段例外、應徵按鈕都在這裡或它的下層） */
   location: string
@@ -118,8 +123,10 @@ export type DeclineKey = 'light' | 'medium' | 'heavy'
 
 export interface OrganizationData {
   archetypes: Record<string, { name: string; culture: Culture; vibe?: string }>
-  /** 原型 id 或 '*' → 職能 → 職位名稱 */
-  functionTitles: Record<string, Partial<Record<OrgFunction, string>>>
+  /** 組織的 type → 工作人員；沒有寫的那一類不列工作人員 */
+  staff: Record<string, StaffDef>
+  /** 原型 id → 職能 → 這種原型的叫法（蓋過 staff 的 title） */
+  functionTitles: Record<string, Record<string, string>>
   orgs: OrgDef[]
   events: OrgEventDef[]
   decline: Record<DeclineKey, DeclineLevel>
@@ -184,5 +191,5 @@ export interface OrganizationState {
 /** 組織的人員編制：一組職能一個職位 */
 export interface StaffGroup {
   title: string
-  functions: OrgFunction[]
+  functions: string[]
 }

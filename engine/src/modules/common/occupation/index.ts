@@ -468,12 +468,11 @@ export const occupationModule: GameModule<OccupationState> = {
   contributes: {
     /**
      * 照常過一天（管線收集）：每份工作一天一班，時段是工作地點開門起（最早 WORK_FROM）一班那麼長、最晚到關門；
-     * 已經過了一部分、或要讓開別的事時（shorten）上剩下的整點。做不了的不給：精力不夠、狀態標籤擋著（往後看時不管）。
+     * 已經過了一部分、或要讓開別的事時（shorten）上剩下的整點。精力不夠時不給（往後看時不管）。
      * 有自己動詞的工作（例：開播）要玩家自己開始
      */
     routine(ctx, { time: now, place: here }: { time: number; place: string }) {
       const ahead = now > ctx.state.time
-      if (!ahead && ctx.query<{ blocks?: string[] }[]>('body.statuses')?.some((t) => t.blocks?.includes('work_shift'))) return null
       const day = dayStart(dayNumberOf(now))
       const today = day === dayStart(dayNumberOf(ctx.state.time))
       return jobsOf(ctx).flatMap((job) => {

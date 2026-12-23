@@ -177,16 +177,21 @@ studio_types:                      # 常見樣板，AI 可新建其他類型（0
 # ─────────────────────────────────────────────
 # 六、組織職能清單與文化原型（詳見 08 章）
 # ─────────────────────────────────────────────
-org_functions:
-  - leadership        # 決策、簽約
-  - talent_ops        # 排班、人設、看數據
-  - live_control      # 直播中控場
-  - patron_relations  # 維護大額支持者
-  - training          # 培訓
-  - production        # 拍攝、剪輯、化妝、服裝
-  - recruiting        # 招人
-  - finance           # 分帳、扣款
-  - support           # 雜務、助理
+staff:                             # world.modules.organization.staff：組織的 type → 工作人員（08 章 §4.1、§4.2）；沒寫的那一類不列
+  studio:
+    functions:                     # name：職能；title：做這件事的人叫什麼（省略＝name），原型的叫法在 functionTitles
+      - { id: leadership, name: 管理, title: 負責人 }
+      - { id: talent_ops, name: 藝人運營, title: 運營 }
+      - { id: live_control, name: 場控 }
+      - { id: patron_relations, name: 客戶維護 }
+      - { id: training, name: 培訓 }
+      - { id: production, name: 製作 }
+      - { id: recruiting, name: 招募 }
+      - { id: finance, name: 財務 }
+      - { id: support, name: 後勤, title: 助理 }
+    packs:                         # 規模小的時候怎麼併；都不符合時一職能一人
+      - { upTo: 3, groups: [[leadership, talent_ops, recruiting, finance], [live_control, production, support]] }
+      - { upTo: 10, groups: [[leadership], [talent_ops, patron_relations], [live_control], [production], [recruiting, training], [finance], [support]] }
 
 culture_archetypes:                # 四個引擎用數值 + 氛圍描述（08 章 §4.3–4.4）
   - { id: true_family, name: 姐妹小作坊, culture: { exploitation: 20, transparency: 75, protection: 70, cohesion: 85 },

@@ -95,9 +95,6 @@ export const coursesModule: GameModule<CourseState> = {
     upkeepJobs: (ctx) => offerJob(ctx),
     /** 照常過一天（管線收集）：有固定時段、還沒上過、沒停掉的每一堂；過去已經晚了的上剩下的 */
     routine(ctx, { time: now, place: here }: { time: number; place: string }) {
-      // 擋上課的狀態到那一堂開始時還在：列在沒去成的，不送指令（送了會被擋下來，整天停在那裡）
-      const tags = (ctx.query<{ blocks?: string[]; until: number | null }[]>('body.statuses') ?? []).filter((t) => t.blocks?.includes('attend_class'))
-      const blockedAt = (at: number) => tags.some((t) => t.until === null || t.until > at)
       return itemsOf(ctx).flatMap((c) => {
         if (c.status !== 'taking') return []
         const site = findPlace(ctx, c.place)?.id
@@ -112,7 +109,6 @@ export const coursesModule: GameModule<CourseState> = {
             kind: { id: COURSES_ID, name: '上課' },
             place,
             commands: [{ type: 'attend_class', params: { course: c.id } }],
-            ...(blockedAt(Math.max(o.start, arrive)) ? { blocked: true as const } : {}),
           }))
       })
     },

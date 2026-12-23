@@ -15,9 +15,9 @@
 
 import type { ActionDef, GameEvent, GameModule, ModuleContext, PanelRow, PanelSection, Resolution } from '../../../kernel'
 import { clipText, MINUTES_PER_DAY, nameKey } from '../../../kernel'
-import { cultureOf, dataOf, declineKeyOf, findOrg, FUNCTION_NAMES, ORGANIZATION_ID, organizationDataProblems, pressureOf, RAID_ENTRY, staffOf, termsOf } from './data'
+import { cultureOf, dataOf, declineKeyOf, findOrg, ORGANIZATION_ID, organizationDataProblems, pressureOf, RAID_ENTRY, staffOf, staffText, termsOf } from './data'
 import { heatLabel, poiseOf, raided, raidEvents, raidNews, raidPrompt, raidRisk, raidSwitch, releaseAction, setHeat } from './raid'
-import type { Culture, DeclineKey, Member, OrgDef, OrgEventDef, OrganizationState, PositionDef, StaffGroup } from './types'
+import type { Culture, DeclineKey, Member, OrgDef, OrgEventDef, OrganizationState, PositionDef } from './types'
 
 export { ORGANIZATION_ID, parseOrganizationData } from './data'
 export type { Culture, Heat, Member, OrgDef, OrgEventDef, OrganizationData, OrganizationState, PositionDef, RaidData, StaffGroup } from './types'
@@ -119,7 +119,6 @@ const NEWS_TEXT: Record<OrgEventDef['kind'], (org: string) => string> = {
   opportunity: (org) => `聽說${org}那邊最近有臨時的機會`,
   escalation: (org) => `聽說${org}最近催得很緊`,
 }
-const staffText = (groups: StaffGroup[]) => groups.map((g) => `${g.title}（${g.functions.map((f) => FUNCTION_NAMES[f]).join('、')}）`).join('、')
 
 // ---- 事件 ----
 
@@ -654,8 +653,8 @@ function jobsSections(ctx: ModuleContext): PanelSection[] | null {
       { id: 'position', label: '職位', text: m.title, buttons: [{ label: '離職', command: 'leave_job', params: { org: org.id } }] },
       { id: 'impression', label: '印象', text: viewOf(ctx, org.id).impression ?? org.presentedVibe },
     ]
-    const staff = staffOf(data, org)
-    if (staff.length) rows.push({ id: 'staff', label: '工作人員', text: staffText(staff) })
+    const staff = staffText(data, org)
+    if (staff) rows.push({ id: 'staff', label: '工作人員', text: staff })
     const heat = heatLabel(ctx, org)
     if (heat) rows.push({ id: 'heat', label: '風聲', text: heat })
     out.push({ id: `org:${org.id}`, title: org.name, note: placeName(ctx, org.location), rows })
@@ -679,8 +678,8 @@ function orgBlock(ctx: ModuleContext, org: OrgDef, ids: boolean): string {
     if (vibe) lines.push(`真實的樣子：${vibe}`)
     if (org.trueBusiness) lines.push(`實際在做：${org.trueBusiness}`)
   } else if (org.presentedVibe) lines.push(`給人的感覺：${org.presentedVibe}`)
-  const staff = staffOf(data, org)
-  if (staff.length) lines.push(`工作人員：${staffText(staff)}`)
+  const staff = staffText(data, org)
+  if (staff) lines.push(`工作人員：${staff}`)
   const m = memberOf(ctx, org.id)
   if (m) lines.push(`主角：${m.title}`)
   else if (ids && hireOf(org)) lines.push(`在招人：${hireOf(org)!.title}`)

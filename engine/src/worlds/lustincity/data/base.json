@@ -3196,18 +3196,55 @@
           "vibe": "親切但混亂，想紅想瘋了；今天說要轉型帶貨，明天說要做 ASMR，後天老闆失聯了"
         }
       },
-      "functionTitles": {
-        "*": {
-          "leadership": "負責人",
-          "talent_ops": "運營",
-          "live_control": "場控",
-          "patron_relations": "客戶維護",
-          "training": "培訓",
-          "production": "製作",
-          "recruiting": "招募",
-          "finance": "財務",
-          "support": "助理"
+      "staff": {
+        "studio": {
+          "functions": [
+            { "id": "leadership", "name": "管理", "title": "負責人" },
+            { "id": "talent_ops", "name": "藝人運營", "title": "運營" },
+            { "id": "live_control", "name": "場控" },
+            { "id": "patron_relations", "name": "客戶維護" },
+            { "id": "training", "name": "培訓" },
+            { "id": "production", "name": "製作" },
+            { "id": "recruiting", "name": "招募" },
+            { "id": "finance", "name": "財務" },
+            { "id": "support", "name": "後勤", "title": "助理" }
+          ],
+          "packs": [
+            { "upTo": 3, "groups": [["leadership", "talent_ops", "recruiting", "finance"], ["live_control", "production", "support"]] },
+            { "upTo": 10, "groups": [["leadership"], ["talent_ops", "patron_relations"], ["live_control"], ["production"], ["recruiting", "training"], ["finance"], ["support"]] }
+          ]
         },
+        "company": {
+          "functions": [
+            { "id": "leadership", "name": "管理", "title": "負責人" },
+            { "id": "sales", "name": "接單與客戶", "title": "業務" },
+            { "id": "admin", "name": "文件與會議", "title": "行政" },
+            { "id": "storage", "name": "樣品與快遞", "title": "倉管" },
+            { "id": "finance", "name": "財務" }
+          ]
+        },
+        "ktv": {
+          "functions": [
+            { "id": "leadership", "name": "管理", "title": "店長" },
+            { "id": "floor_lead", "name": "排班分房", "title": "帶班" },
+            { "id": "front_desk", "name": "接待訂房", "title": "前台" },
+            { "id": "bar", "name": "酒水點心", "title": "吧檯" },
+            { "id": "security", "name": "門口與秩序", "title": "保全" },
+            { "id": "cleaning", "name": "收房清潔", "title": "保潔" }
+          ]
+        },
+        "club": {
+          "functions": [
+            { "id": "leadership", "name": "管理", "title": "經理" },
+            { "id": "floor_lead", "name": "排班與包間", "title": "帶班" },
+            { "id": "front_desk", "name": "接待登記", "title": "前台" },
+            { "id": "bar", "name": "酒水", "title": "吧檯" },
+            { "id": "security", "name": "門禁與秩序", "title": "保全" },
+            { "id": "cleaning", "name": "清潔", "title": "保潔" }
+          ]
+        }
+      },
+      "functionTitles": {
         "sugarcoated_family": {
           "leadership": "老闆娘",
           "talent_ops": "運營小姐姐",

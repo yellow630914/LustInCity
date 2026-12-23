@@ -421,6 +421,140 @@ describe('撞在一起時讓玩家選', () => {
   })
 })
 
+describe('有狀態擋住時照樣過', () => {
+  // 品牌（週一、週三 10–12）；助理的班 18–24
+  const jailed = async (until: number, o: Opt = {}) => {
+    const x = stage({ take: ['el_brand'], time: at(1, 8), ...o })
+    await hire(x.s)
+    const { tag, description, blocks } = any(x.s.world.modules).organization.raid.held
+    hold(x.s, { name: tag, description, blocks, hours: (until - x.s.state.time) / 60 })
+    return x.s
+  }
+  const hold = (s: Session, params: object) => {
+    resolveCommands(s, [any({ id: 'sys.hold', type: 'add_status_tag', params, source: 'system', tier: 2 })], { ambient: false })
+    expect(q(s, 'body.statuses').at(-1).blocks?.length).toBeGreaterThan(0)
+  }
+  const [WORK, CLASS] = ['上班（助理）', '上課（品牌企劃實務）']
+  const shifts = (s: Session) => evs(s, 'shift_worked').map((e) => [e.at, e.payload.minutes])
+
+  it('拘留中：一天一輪照常過，在原地睡，哪裡都不去；每天去不了的班和課都列出來，不停、不叫 AI', async () => {
+    const s = await jailed(at(13, 21))
+    const r = await runRoutine(s, { days: 4 })
+    expect([r.days, r.stopped]).toEqual([4, undefined])
+    expect(s.state).toMatchObject({ locationId: HOME, time: at(5, 7) })
+    expect(evs(s, 'slept').map((e) => [e.at, e.payload.minutes])).toEqual([1, 2, 3, 4].map((d) => [at(d, 23), 480]))
+    expect([evs(s, 'moved'), evs(s, 'shift_worked'), evs(s, 'class_attended')]).toEqual([[], [], []])
+    const missed = [CLASS, WORK, WORK, CLASS, WORK, WORK]
+    expect(r.missed).toEqual(missed)
+    expect(r.last!.quiet).toBe(true)
+    eachBranchReplays(s)
+    expect(coreOf(saveAndLoad(s).state)).toEqual(coreOf(s.state))
+    await rejudgeTurn(s)
+    expect(s.state.time).toBe(at(5, 7))
+  })
+
+  it('上班時真的被帶走：那天停下來寫正文；再按就一天一天過，留置期滿那天自己回家', async () => {
+    const { s } = stage({
+      bank: 50000,
+      patch: (w) => {
+        const o = w.modules.organization
+        const org = o.orgs.find((x: any) => x.id === XQ)
+        org.heat = 'high'
+        org.positions.find((p: any) => p.id === 'assistant').backstage = false
+        Object.assign(o.raid.levels.high, { chance: 1, weights: [0, 0, 1] })
+      },
+    })
+    await hire(s)
+    const caught = await runRoutine(s, { days: 14 })
+    expect([caught.days, s.state.locationId]).toEqual([1, STUDIO])
+    const { until } = q(s, 'body.statuses').find((t: any) => t.blocks?.includes('move'))
+    const all = { days: 0, missed: [] as string[] }
+    // 途中只會為行事曆的提醒停（房租、發薪）
+    while (s.state.time < until) {
+      const r = await runRoutine(s, { days: Math.min(14, Math.ceil((until - s.state.time) / MINUTES_PER_DAY)) })
+      if (r.stopped) expect(r.stopped).toMatch(/^行事曆提醒/)
+      all.days += r.days
+      all.missed.push(...r.missed)
+      expect(all.days).toBeLessThan(20)
+    }
+    expect(all.days).toBeGreaterThanOrEqual(10)
+    expect(all.missed.length).toBeGreaterThanOrEqual(9)
+    expect(s.state.locationId).toBe(HOME)
+    eachBranchReplays(s)
+  })
+
+  it('人被關在上班的地方也一樣：不會在那裡上班，也不會走回家', async () => {
+    const s = await jailed(at(8, 21), { patch: (w) => void (w.start.locationId = STUDIO) })
+    const r = await runRoutine(s, { days: 3 })
+    expect([r.days, r.stopped, s.state.locationId]).toEqual([3, undefined, STUDIO])
+    expect(r.missed.filter((x) => x === WORK)).toHaveLength(3)
+    expect(shifts(s)).toEqual([])
+  })
+
+  it('能走的那天：能走了才出門，趕得上的照去，晚了的班上剩下的整點；睡前還走不了就再睡一晚', async () => {
+    // 第 3 天中午：課沒趕上，班照上
+    const noon = await jailed(at(3, 12))
+    expect((await runRoutine(noon, { days: 3 })).missed).toEqual([CLASS, WORK, WORK, CLASS])
+    expect(shifts(noon)).toEqual([[at(4, 0), 360]])
+    expect(noon.state.locationId).toBe(HOME)
+
+    // 19:30 能走，20:25 到：剩三個整點
+    const evening = await jailed(at(2, 19, 30))
+    expect((await runRoutine(evening, { days: 2 })).missed).toEqual([CLASS, WORK])
+    expect(shifts(evening).map((x) => x[1])).toEqual([180])
+
+    // 課上到一半能走：上剩下的
+    const half = await jailed(at(3, 10, 30))
+    expect((await runRoutine(half, { days: 3 })).missed).toEqual([CLASS, WORK, WORK])
+    expect(evs(half, 'class_attended').map((e) => e.payload.minutes)).toEqual([55])
+
+    // 半夜能走：在原地睡到天亮，隔天照常
+    const night = await jailed(at(2, 23, 30), { patch: (w) => void (w.start.locationId = STUDIO) })
+    const r = await runRoutine(night, { days: 3 })
+    expect([r.stopped, r.missed]).toEqual([undefined, [CLASS, WORK, WORK]])
+    expect(evs(night, 'slept').map((e) => e.at)).toEqual([at(1, 23), at(2, 23), at(4, 0, 50)])
+    expect(night.state.locationId).toBe(HOME)
+
+    // 傍晚能走、那天已經沒有事：回家睡
+    const free = await jailed(at(2, 22, 30), { patch: (w) => void (w.start.locationId = 'university') })
+    await runRoutine(free, { days: 2 })
+    expect([free.state.locationId, evs(free, 'moved').length]).toEqual([HOME, 1])
+  })
+
+  it('只擋某一件事的：別的照常，人回家睡；同一天好了就照做', async () => {
+    const x = stage({ take: ['el_brand'], time: at(1, 8) })
+    await hire(x.s)
+    hold(x.s, { name: '手燙傷', blocks: ['work_shift'], hours: 48 + 9 })
+    const r = await runRoutine(x.s, { days: 3 })
+    expect([r.stopped, r.missed]).toEqual([undefined, [WORK, WORK]])
+    expect(shifts(x.s)).toEqual([[at(4, 0), 360]])
+    expect(evs(x.s, 'class_attended')).toHaveLength(2)
+    expect(x.s.state.locationId).toBe(HOME)
+  })
+
+  it('往後看撞不撞時也算進去：去不了的那幾天不必問', async () => {
+    // 攝影史（週二 19–21）、剪輯（週四 19–21）都和班撞
+    const s = await jailed(at(3, 12), { take: ['el_photo', 'el_edit'] })
+    expect(routineClashes(s, 7).clashes.map((c) => c.day)).toEqual([4])
+    const free = stage({ take: ['el_photo', 'el_edit'], time: at(1, 8) })
+    await hire(free.s)
+    expect(routineClashes(free.s, 7).clashes.map((c) => c.day)).toEqual([2, 4])
+  })
+
+  it('規則不認得是哪個模組、什麼狀態；形狀不對的略過', () => {
+    const step = (h: number, to: number, label: string, more: object = {}): RoutineStep => ({ start: at(1, h), end: at(1, to), label, commands: [{ type: 'wait', params: { minutes: (to - h) * 60, activity: label } }], ...more })
+    const plan = (blocks: unknown) => {
+      const { session } = testSession({}, [any({ id: 'x.chores', name: '測試', tier: 'common', contributes: { routine: () => [step(12, 13, '打掃'), { ...step(14, 16, '練琴'), commands: [{ type: 'x_play' }] }], routineBlocks: () => blocks } })])
+      return planDay(session).missed
+    }
+    expect(plan({ commands: ['x_play'], until: null })).toEqual(['練琴'])
+    expect(plan([{ commands: ['x_play'], until: at(1, 16) }])).toEqual(['練琴'])
+    expect(plan([{ commands: ['x_play'], until: at(1, 15) }])).toEqual([])
+    expect(plan({ commands: ['x_other'], until: null })).toEqual([])
+    for (const bad of [null, 'x_play', { commands: 'x_play', until: null }, { commands: ['x_play'], until: '明天' }]) expect(plan(bad)).toEqual([])
+  })
+})
+
 describe('有事就停', () => {
   it('第三天被打斷：停在那一刻，正文寫那件事，剩下的不做；前兩天的帳都在', async () => {
     const { s, count, trouble } = stage()

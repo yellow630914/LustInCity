@@ -4,7 +4,9 @@
 // - 一天＝從現在到睡醒（標 last 的那一步做完）。照開始的時間排，撞在一起時留先開始的，沒去的記進 missed；
 //   前一件事結束了才開始、只是路上會遲到的照樣去。沒有模組說什麼時候睡時，一天是 24 小時。
 // - 玩家可以選撞在一起時哪一類優先（RoutineOptions.first）：別類的能縮短就縮到空檔裡（RoutineStep.shorten），不能就不去。
-//   類別的 id 與名稱由貢獻的模組給。routineClashes 先往後看幾天，有沒有不同類的撞在一起（介面用：沒有就不必問）。
+//   類別的 id 與名稱由貢獻的模組給。
+// - 有狀態擋住某些事時（貢獻點 routineBlocks）：擋住移動就留在原地過、在原地睡，能走了才走；因此去不了的班和課記進 missed，不停下來。
+// - routineClashes 先往後看幾天，有沒有不同類的撞在一起（介面用：沒有就不必問）。
 // - 每一天就是一般的一輪（runTurn、quiet）：有紀要、可以倒回、照常觸發章節摘要。途中有事（鉤子、被拒絕、要確認、進了場景）時
 //   剩下的指令不做（resolve.ts），那一輪照常寫正文，然後停下來。不叫別的 AI。
 
@@ -17,10 +19,12 @@ import { runTurn, type CommandInput, type TurnCallbacks, type TurnResult } from 
 
 /**
  * 貢獻點 routine（參數：RoutineFrom）：主角從那時起照常會做的事，一次只看接下來的一天。值是 RoutineStep、RoutineStep[] 或 null。
- * - from.time 晚於現在時是往後看（routineClashes）：到時才知道的（精力、狀態）當作沒問題，其他照現在的資料。
- * - 做不了的（精力不夠、還沒開門）不要給：給了被拒絕，這一天就停在那裡
+ * - from.time 晚於現在時是往後看（routineClashes）：到時才知道的（精力）當作沒問題，其他照現在的資料。
+ * - 做不了的（精力不夠、還沒開門）不要給：給了被拒絕，這一天就停在那裡。被狀態擋住的照給，由這裡看 routineBlocks
  */
 export const ROUTINE_POINT = 'routine'
+/** 貢獻點 routineBlocks（沒有參數）：現在有哪些指令做不了、到什麼時候。值是 RoutineBlock、RoutineBlock[] 或 null */
+export const ROUTINE_BLOCKS_POINT = 'routineBlocks'
 /** 一次最多照常過幾天 */
 export const ROUTINE_DAYS_MAX = 14
 /** 照常過的那一輪的輸入（介面顯示、給正文看） */
@@ -51,8 +55,6 @@ export interface RoutineStep {
   commands: CommandInput[]
   /** 在哪裡做（地點 id）；省略＝當時在哪就在哪 */
   place?: string
-  /** 已經知道做不了（例：狀態擋著）：不送指令、不去那裡，列在沒去成的 */
-  blocked?: true
   /** 一天在這一步結束（睡到隔天）：先到那個地方，再等到 start；前面的事做晚了就跟著晚。在它的 start 之後才開始的事不算這一天的 */
   last?: true
   /** 省略＝玩家不能選它優先，別類優先時它讓開 */
@@ -62,6 +64,14 @@ export interface RoutineStep {
    * 沒有時，讓開就是整件不做
    */
   shorten?: (start: GameTime, end: GameTime) => Pick<RoutineStep, 'start' | 'end' | 'commands'> | null
+}
+
+/** 有些事暫時做不了（例：腳扭到了，不能運動；被關著，不能移動） */
+export interface RoutineBlock {
+  /** 指令名稱。含 move 時哪裡都去不了 */
+  commands: string[]
+  /** 到什麼時候；null＝不知道 */
+  until: GameTime | null
 }
 
 /** 不同類的兩件事撞在一起（時間重疊；只是路上會遲到的不算） */
@@ -86,7 +96,7 @@ export interface RoutineResult {
   days: number
   /** 為什麼停下來（給人看）；過完指定的天數時沒有 */
   stopped?: string
-  /** 撞在一起而沒去的事，依時間（同一件事每次都列）；縮短了還是有去的不算 */
+  /** 沒去的事：撞在一起的、那天被狀態擋住的。依時間（同一件事每次都列）；縮短了還是有去的不算 */
   missed: string[]
   /** 這幾天的變化（收支、精力……），依時間；和每一輪的變化清單同一份 */
   changes: ChangeLine[]
@@ -101,6 +111,8 @@ const isStep = (v: unknown): v is RoutineStep => {
   if (v.kind !== undefined && !(isObject(v.kind) && typeof v.kind.id === 'string' && typeof v.kind.name === 'string')) return false
   return Array.isArray(v.commands) && v.commands.every((c) => isObject(c) && typeof c.type === 'string')
 }
+
+const isBlock = (v: unknown): v is RoutineBlock => isObject(v) && Array.isArray(v.commands) && (v.until === null || Number.isFinite(v.until))
 
 const overlaps = (a: RoutineStep, b: RoutineStep) => a.start < b.end && b.start < a.end
 const byStart = (a: RoutineStep, b: RoutineStep) => a.start - b.start
@@ -117,33 +129,47 @@ export interface DayPlan {
 export function planDay(s: Session, first?: string, from: RoutineFrom = { time: s.state.time, place: s.state.locationId }): DayPlan {
   const ctx = moduleCtx(s)
   // 形狀不對的略過
-  const steps = ctx
-    .gather<unknown>(ROUTINE_POINT, from)
-    .flatMap((c): unknown[] => (Array.isArray(c.value) ? c.value : [c.value]))
-    .filter(isStep)
+  const gather = (point: string, ...args: unknown[]) => ctx.gather<unknown>(point, ...args).flatMap((c): unknown[] => (Array.isArray(c.value) ? c.value : [c.value]))
+  const steps = gather(ROUTINE_POINT, from).filter(isStep)
+  const blocks = gather(ROUTINE_BLOCKS_POINT).filter(isBlock)
+  /** 被狀態擋住的事最早什麼時候能做；沒有擋著的是 0 */
+  const free = (type: string) => Math.max(0, ...blocks.filter((b) => b.commands.includes(type)).map((b) => b.until ?? Infinity))
+  const leave = free('move')
   const night = steps.find((x) => x.last)
   const bed = night?.start ?? from.time + MINUTES_PER_DAY
-  const today = steps.filter((x) => !x.last && x.start < bed).sort(byStart)
-  const day = today.filter((x) => !x.blocked)
   const between = (a: string | undefined, b: string | undefined) => (a && b && a !== b ? (routeBetween(ctx, a, b)?.minutes ?? 0) : 0)
 
-  const missed: RoutineStep[] = today.filter((x) => x.blocked)
+  const missed: RoutineStep[] = []
+  const day = steps
+    .filter((x) => !x.last && x.start < bed)
+    .flatMap((x) => {
+      const away = leave > from.time && x.place && x.place !== from.place
+      const start = Math.max(away ? leave + between(from.place, x.place) : 0, ...x.commands.map((c) => free(c.type)))
+      if (start <= x.start) return [x]
+      // 能做的時候已經晚了：做剩下的
+      const part = start >= x.end ? null : x.shorten ? x.shorten(start, x.end) : { start }
+      if (part) return [{ ...x, ...part }]
+      missed.push(x)
+      return []
+    })
+    .sort(byStart)
   const doing = giveWay(day, first, between, missed)
   // at：做到這裡是幾點（遲到的算晚一點結束，可能比實際晚幾分鐘）；busy：前一件事原定做到幾點
   let at = from.time
   let busy = at
   let place = from.place
   const commands: CommandInput[] = []
-  const go = (to: string | undefined) => {
-    if (!to || to === place) return
-    at += between(place, to)
-    commands.push({ type: 'move', params: { to } })
-    place = to
-  }
   const wait = (until: GameTime) => {
     if (until <= at) return
     commands.push({ type: 'wait', params: { minutes: until - at } })
     at = until
+  }
+  const go = (to: string | undefined) => {
+    if (!to || to === place) return
+    wait(leave)
+    at += between(place, to)
+    commands.push({ type: 'move', params: { to } })
+    place = to
   }
   for (const x of doing) {
     const way = between(place, x.place)
@@ -157,7 +183,8 @@ export function planDay(s: Session, first?: string, from: RoutineFrom = { time: 
     at += x.end - x.start
     busy = x.end
   }
-  go(night?.place)
+  // 睡前還走不了：在原地睡
+  if (leave <= bed) go(night?.place)
   wait(bed)
   commands.push(...(night?.commands ?? []))
   const clashes = day.flatMap((a, i) => day.slice(i + 1).flatMap((b): RoutineClash['steps'][] => (a.kind && b.kind && a.kind.id !== b.kind.id && overlaps(a, b) ? [[a, b]] : [])))

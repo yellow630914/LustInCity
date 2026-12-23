@@ -1,6 +1,7 @@
 // M9-stage-data A 段（社群、相簿、固定收入的世界資料）：結構與引用檢查。行為在 tests/M9-stage-a.test.ts。
 import { describe, expect, it } from 'vitest'
 import type { GameModule } from '../src/kernel/types'
+import { dataOf, staffText } from '../src/modules/common/organization/data'
 import { lustincity } from '../src/worlds/lustincity'
 import { testSession } from './helpers'
 
@@ -55,5 +56,24 @@ describe('M9 A 段世界資料', () => {
     expect([occ.studio_assistant, occ.streamer]).toEqual(['month', undefined])
     const text = JSON.stringify([m.platform, m.photos, m.feed, m.director])
     expect(NEGATIVE_AGE_WORDS.filter((w) => text.includes(w))).toEqual([])
+  })
+})
+
+describe('組織的工作人員（world.modules.organization.staff）', () => {
+  const s = stage()
+  const d = dataOf(s.world)
+  const text = (id: string) => staffText(d, d.orgs.find((o) => o.id === id)!)
+
+  it('直播工作室：和搬進資料之前一字不差', () => {
+    expect(text('org_xingqiao')).toBe('老闆娘（管理）、運營小姐姐（藝人運營、客戶維護）、場控哥（場控）、攝影化妝（製作）、招募專員（招募、培訓）、財務（財務）、小助理（後勤）')
+    expect(text('org_studio_b')).toBe('老闆娘（管理、藝人運營、招募、財務）、場控哥（場控、製作、後勤）')
+  })
+
+  it('每個組織都有自己的一份；不是工作室的沒有直播的職能', () => {
+    for (const o of d.orgs) {
+      expect(text(o.id), o.name).not.toBe('')
+      if (o.type !== 'studio') expect(text(o.id), o.name).not.toMatch(/直播|藝人|運營|場控|製作/)
+    }
+    for (const id of ['org_neon', 'org_yunshang']) for (const t of ['帶班', '前台', '吧檯', '保全']) expect(text(id), id).toContain(t)
   })
 })

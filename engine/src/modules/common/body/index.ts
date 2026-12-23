@@ -592,7 +592,8 @@ export const bodyModule: GameModule<BodyState> = {
       plausibility: true,
       check(ctx, cmd) {
         if ((cmd.source !== 'ui' && cmd.source !== 'intent') || cmd.parentCommandId !== undefined) return { ok: true }
-        const t = bodyOf(ctx).statuses.find((x) => x.blocks?.includes(cmd.type))
+        // 到期的標籤要等這一輪的 tick 才拿掉；同一輪先等到那時再做的不擋
+        const t = bodyOf(ctx).statuses.find((x) => x.blocks?.includes(cmd.type) && (x.until === null || x.until > ctx.state.time))
         return t ? { ok: false, severity: 'reject', reason: `${t.name}，現在做不了` } : { ok: true }
       },
     },
@@ -773,6 +774,8 @@ export const bodyModule: GameModule<BodyState> = {
         .map((t) => `${t.name}：${t.look}`)
       return parts.length ? { text: parts.join('；') } : null
     },
+    /** 狀態標籤擋住哪些行動、到什麼時候（管線收集，照常過幾天用） */
+    routineBlocks: (ctx) => bodyOf(ctx).statuses.flatMap((t) => (t.blocks?.length ? [{ commands: [...t.blocks], until: t.until }] : [])),
     /** 照常過一天（管線收集）：夜裡回住處睡一覺，睡醒這一天就結束。已經是半夜時，睡到起床時間為止那麼久 */
     routine(ctx, { time: now, place: here }: { time: number; place: string }) {
       const { nightHours, wakeMinute } = dataOf(ctx.world).sleep

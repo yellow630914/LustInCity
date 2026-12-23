@@ -669,6 +669,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `bodyChanges` | `core.people`（`BODY_CHANGES_POINT`、`bodyChanges`；M8-core） | — | `BodyChange` 或它的清單：`{ key, parts, text, step, line, turn }`，主角身上正在進行的改變（形狀見 §31） | `treatment`（M8） | 訓練、藥物 |
 | `upkeepJobs` | 管線（`pipeline/maintain.ts` 的 `UPKEEP_JOBS_POINT`；M8-start） | — | `UpkeepJob` 或它的清單：`{ key, label, input, spec, command, params?, role?, once? }`，請便宜的 AI 在一輪最後開一份清單（形狀見 §32） | `courses`（M8，選修清單） | 客人、貼文、排行榜 |
 | `routine` | 管線（`pipeline/routine.ts` 的 `ROUTINE_POINT`；M10-routine） | `from: { time, place }` | `RoutineStep` 或它的清單：`{ start, end, label, commands, place?, last?, kind?, shorten? }`，主角從那時起一天照常會做的事（形狀見 §39） | `occupation`（班）、`courses`（課）、`body`（夜裡的睡眠）（M10） | 固定的練習、打工以外的例行事 |
+| `routineBlocks` | 管線（`ROUTINE_BLOCKS_POINT`） | — | `{ commands, until }` 或它的清單：現在有哪些指令做不了、到什麼時候（null＝不知道），見 §39 | `body`（狀態標籤的 `blocks`）（M10） | 停駛、封城 |
 
 `personProfile` 已經在 `core.people` 收集（M3-core）；其他四個點由收集者的工單實作。M5 的五個點（`jobs`、`shiftRisks`、`shiftTerms`、`hoursPass`、`contractInsight`）由收集者的工單定義與實作（`dev/work/M5-overview.md` §2），形狀以收集者的工單與檔頭為準。`placeNote`、`placeFeatures` 在 `core.space` 收集（M4-core，§26）。收集者對形狀不對的值略過、不丟錯。
 
@@ -1405,7 +1406,7 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 
 ### 貢獻點 `routine`
 
-唯讀。參數是 `from: { time, place }`（這一天從幾點、在哪裡開始），一次只看接下來的一天。`from.time` 晚於現在時是 `routineClashes` 往後看：到時才知道的（精力、狀態標籤）當作沒問題。形狀不對的略過。
+唯讀。參數是 `from: { time, place }`（這一天從幾點、在哪裡開始），一次只看接下來的一天。`from.time` 晚於現在時是 `routineClashes` 往後看：到時才知道的（精力）當作沒問題。形狀不對的略過。
 
 | 欄位 | 說明 |
 |---|---|
@@ -1418,6 +1419,7 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 | `shorten?(start, end)` | 可以只做一部分的才有：給一段已經扣掉路程的空檔，回傳做得成的 `{ start, end, commands }`，做不成是 null |
 
 - **做不了的不要給**（精力不夠、還沒開門）：給了被拒絕，這一天就停在那裡，再按一次又停在同一個地方。
+- **被狀態擋住的照給**，由管線看貢獻點 `routineBlocks`（`{ commands, until }`）：擋住的事那天不做，記進 `missed`，不停下來。擋住 `move` 時哪裡都去不了：在原地過、在原地睡；能走了才出門，已經晚了的做剩下的（有 `shorten` 的用它），睡前還走不了就再睡一晚。留置十幾天照樣一天一輪過完。
 - 要玩家挑做法的指令（`choose`，§38）也不要給：沒有挑就不執行，每天都會為它停。
 - 撞在一起時留先開始的（玩家選了哪一類優先時見下一節）；前一件事結束了才開始、只是路上會遲到的照樣去。
 - 現在的貢獻者：`occupation` 一份工作一天一班，從工作地點開門起（最早 9:00）一班那麼長、最晚到關門，已經過了一部分的上剩下的整點，自己有動詞的工作（開播）不自動做；`courses` 有固定時段、還沒上過、沒停掉的每一堂；`body` 回住處睡 `nightHours` 小時，已經是半夜時睡到起床時間為止那麼久。
@@ -1439,7 +1441,7 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 |---|---|
 | `days` | 過了幾天，含停下來的那一天 |
 | `stopped?` | 為什麼停（給人看）：要玩家回答的那件事 → 被拒絕的那一行 → 場景的名稱 → 發生的事；按停止是「已停止」。過完天數時沒有 |
-| `missed` | 撞在一起而沒去的事；縮短了還是有去的不算 |
+| `missed` | 沒去的事：撞在一起的、那天被狀態擋住的；縮短了還是有去的不算 |
 | `changes` | 這幾天的變化清單，和每一輪的同一份；進出的錢是 `icon` 為 `wallet` 的那幾行 |
 | `last?` | 最後一輪的 `TurnResult` |
 
