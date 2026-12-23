@@ -2,7 +2,7 @@
 
 import { stableUnit, type EventSubscription, type ModuleContext, type TickHandler } from '../../../kernel'
 import { dataOf } from './data'
-import { turnId } from './commands'
+import { cut, turnId } from './commands'
 import { nowOf, platformOf, stateOf, transfer, type Transfer } from './logic'
 import { NAME_MAX, type Numbers } from './types'
 
@@ -65,7 +65,7 @@ function signed(ctx: ModuleContext, c: Signed, replaces: unknown[]): void {
     account: {
       id: turnId(ctx, 'pa', `org:${c.party}`),
       platform: platform.id,
-      name: `${c.partyName ?? '公司'}・${ctx.state.protagonist.name}`.slice(0, NAME_MAX),
+      name: cut(`${c.partyName ?? '公司'}・${ctx.state.protagonist.name}`, NAME_MAX),
       fans: lo + Math.floor(stableUnit(ctx.state.seed, `studio:${c.party}`) * (hi - lo + 1)),
       likes: 0,
       warns: [],

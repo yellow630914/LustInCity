@@ -150,7 +150,7 @@ const goLive: CommandHandler = {
   description: '主角開直播',
   sources: ['ui', 'intent'],
   unlisted: true,
-  params: { account: '帳號 id', kind: '播什麼', with: 'phone 或 rig', outfit: '換哪一套', level: '尺度 1–5', effort: '投入 0–2', quick: '快速播', segments: '幾段' },
+  params: { account: '帳號 id', kind: '播什麼', with: 'phone 或 rig', outfit: '換哪一套', level: '尺度 1–5', effort: '投入 0–2', quick: '快速播', segments: `幾段（每段 ${SEGMENT_MINUTES} 分鐘，一次最多 ${QUICK_MAX} 段）` },
   validate(ctx, cmd) {
     const live = stateOf(ctx).live
     if (live) return reject(live.role === 'host' ? '正在直播' : '正在看直播')
@@ -175,7 +175,8 @@ const goLive: CommandHandler = {
       level: inRange(p.level, 1, 5, 1),
       effort: inRange(p.effort, 0, 2, 1),
       quick: yes(p.quick),
-      segments: inRange(p.segments, 1, QUICK_MAX, 0),
+      // 超過上限的照原數字往下送，live_begin 夾到上限並說明；看不懂、不是正的當沒寫
+      segments: Math.max(0, int(p.segments) ?? 0),
     })
   },
 }
@@ -200,7 +201,7 @@ const liveBegin: CommandHandler = {
   unlisted: true,
   params: { account: '帳號 id' },
   validate: (ctx, cmd) => ('reason' in pick(ctx, cmd.params.account) ? reject('沒有可以直播的帳號') : OK),
-  resolve(ctx, cmd) {
+  resolve(ctx, cmd, out) {
     const got = pick(ctx, cmd.params.account)
     if ('reason' in got) return
     const { a, job } = got
@@ -208,8 +209,12 @@ const liveBegin: CommandHandler = {
     const found = p.with === 'phone' ? null : rigHere(ctx)
     const place = found?.place ?? (a.org ? job.workplace : undefined)
     const quick = p.quick === true
-    const want = Number(p.segments)
+    const asks = Number(p.segments)
+    const want = Math.min(QUICK_MAX, asks)
     const n = quick ? affordable(ctx, job.key, Math.max(1, want)) : 1
+    // 不是快速播的是預定播到 want 段之後；快速播是精力與當天時數實際播得起的段數
+    const first = quick ? n : want
+    if (asks > QUICK_MAX) out.facts.push(`一次最多播四小時，先播${first === QUICK_MAX ? '四小時' : ` ${first * SEGMENT_MINUTES} 分鐘`}`)
     const asked = quick ? undefined : actAsked(ctx)
     const level = quick ? quickLevel(platformOf(ctx, a.platform), Number(p.level)) : asked ? inRange(asked.level, 1, 5, 1) : Number(p.level)
     const effort = quick ? 1 : asked ? inRange(asked.effort, 0, 2, 1) : Number(p.effort)

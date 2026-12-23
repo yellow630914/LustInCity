@@ -98,8 +98,10 @@ export const levelsOf = (p: Record<string, unknown>): Levels => ({
 const PRICE_MAX = 1_000_000_000
 
 /** 價錢：1 到上限的整數（逗號、貨幣符號略過）；看不懂時當沒寫 */
+const priceNumber = (v: unknown) => numberOf(typeof v === 'string' ? v.replace(/[,，\s¥￥$元]/g, '') : v)
+export const priceTooBig = (v: unknown): boolean => (priceNumber(v) ?? 0) > PRICE_MAX
 export function priceOf(v: unknown): number | undefined {
-  const n = numberOf(typeof v === 'string' ? v.replace(/[,，\s¥￥$元]/g, '') : v)
+  const n = priceNumber(v)
   return n !== undefined && n >= 1 && n <= PRICE_MAX && Number.isInteger(n) ? n : undefined
 }
 

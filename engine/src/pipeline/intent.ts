@@ -135,11 +135,16 @@ export async function parseIntent(
   const warnings: string[] = []
   const j = parseJsonLoose<{ commands?: unknown; summary?: unknown; recall?: unknown }>(res.text)
   if (!j) warnings.push(withWords('意圖解析的輸出不是 JSON，本輪不執行指令', res.text))
+  else if (typeof j !== 'object' || Array.isArray(j) || (j.commands != null && !Array.isArray(j.commands))) warnings.push('意圖解析的指令不是清單，本輪不執行指令')
   const list = Array.isArray(j?.commands) ? j.commands : []
+  let bad = 0
   const decided = new Set(s.state.pending.filter((p) => answered.includes(p.id)).map((p) => p.command.type))
   const commands: Command[] = []
   for (const c of list) {
-    if (!c || typeof c !== 'object' || typeof (c as { type?: unknown }).type !== 'string') continue
+    if (!c || typeof c !== 'object' || typeof (c as { type?: unknown }).type !== 'string') {
+      bad++
+      continue
+    }
     const { type, params, ask } = c as { type: string; params?: unknown; ask?: unknown }
     if (type === 'answer' && answered.includes(String((params as { requestId?: unknown } | undefined)?.requestId))) continue
     if (decided.has(type)) continue
@@ -155,5 +160,6 @@ export async function parseIntent(
       ...(ask === true ? { ask: true } : {}),
     })
   }
+  if (bad) warnings.push(`意圖解析的指令有 ${bad} 筆格式不對，沒有執行`)
   return { commands, summary: typeof j?.summary === 'string' ? j.summary : '', recall: parseRecall(j?.recall), prompt, raw: res.text, warnings }
 }

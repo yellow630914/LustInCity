@@ -21,7 +21,7 @@ function shotTask(ctx: ModuleContext, p: Photo): string {
 
 const LOOK_TASK = ['主角準備開播，看主角現在的樣子。照下面的資料寫一行：', '{"camera":3,"level":1,"why":"…"}', GRADES, CAMERA].join('\n')
 
-const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+const str = (v: unknown, max: number): string => (typeof v === 'string' ? [...v.trim()].slice(0, max).join('') : '')
 
 /** 尺度與上鏡要是數字（夾在 1–5），不然整行不要 */
 function judged(raw: unknown) {

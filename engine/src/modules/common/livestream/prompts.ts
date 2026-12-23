@@ -71,7 +71,7 @@ function goLiveHint(ctx: ModuleContext): string | null {
   const able = accountsOf(ctx).filter((a) => canLive(ctx, a) && !stopped(ctx, a.id))
   if (!able.length) return null
   return [
-    'go_live：玩家說主角要開播、上播時用；有說帳號就寫 account 的 id，說用電腦或手機就寫 with（rig／phone）；玩家說不寫過程、直接播完時寫 quick true 與 segments（播幾段，每段三十分鐘）。level（1 日常、2 養眼、3 擦邊、4 大膽、5 露骨）：玩家自己說了要播到什麼程度才寫，沒說就省略。',
+    'go_live：玩家說主角要開播、上播時用；有說帳號就寫 account 的 id，說用電腦或手機就寫 with（rig／phone）；玩家說不寫過程、直接播完時寫 quick true 與 segments（照玩家說的時間換算成幾段，每段三十分鐘；一次最多播 8 段，玩家說得更久也照實寫，遊戲只先播 8 段）。level（1 日常、2 養眼、3 擦邊、4 大膽、5 露骨）：玩家自己說了要播到什麼程度才寫，沒說就省略。',
     `可以開播的帳號：${able.map((a) => `${a.id}（${platformOf(ctx, a.platform)?.name ?? a.platform}「${a.name}」）`).join('、')}`,
   ].join('\n')
 }

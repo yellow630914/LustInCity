@@ -22,6 +22,7 @@ import {
   NEUTRAL,
   PLANNED_ROUNDS,
   priceOf,
+  priceTooBig,
   ROUND_MINUTES,
   slice,
   startMeters,
@@ -141,7 +142,9 @@ function payment(ctx: ModuleContext, d: Deal): { pay: number; tip: number; text:
 function settle(ctx: ModuleContext, d: Deal, out: Resolution, planned = false): string {
   const names = namesOf(ctx, d.with)
   const money = payment(ctx, d)
-  const result = `${names}${joyWord(d.them.joy)}${money ? `；${money.text}（已經記帳）` : ''}`
+  // 全部的錢會超過能記錄的範圍時 earn 會拒絕（和 economy 的檢查一樣）：不能寫「已經記帳」
+  const over = !!money && money.pay > 0 && (ctx.query<number>('economy.balance') ?? 0) + money.pay > Number.MAX_SAFE_INTEGER
+  const result = `${names}${joyWord(d.them.joy)}${money ? `；${money.text}（${over ? '帳上的金額到上限了，這筆沒有記帳' : '已經記帳'}）` : ''}`
   const before = stateOf(ctx).settledAt
   ctx.emit('intimate_booked', {
     booked: { turn: ctx.state.turn, from: money ? d.with : [], body: true },
@@ -302,10 +305,11 @@ export const intimacyModule: GameModule<IntimacyState> = {
           none: { label: '先不要', note: '主角沒有往下走，停在這裡' },
         }
       },
-      resolve(ctx, cmd) {
+      resolve(ctx, cmd, out) {
         const who = startCheck(ctx, cmd)
         if (!who.ok) return
         const price = priceOf(cmd.params.price)
+        if (priceTooBig(cmd.params.price)) out.facts.push('談好的價錢超過十億，當成沒有寫價錢')
         const base = { with: who.ids, ...(price !== undefined ? { price } : {}) }
         const style = cmd.params.style
         if (style !== 'once' && style !== 'fade') {

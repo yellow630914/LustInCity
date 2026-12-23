@@ -419,12 +419,14 @@ function monthlyRun(ctx: ModuleContext, span: { from: number; to: number }) {
   const wanted = new Map(ended.map((m) => [m.idx, [] as Transaction[]]))
   for (const tx of stateOf(ctx).ledger) wanted.get(periodIndex(cal, tx.at, 'month'))?.push(tx)
   for (const { T, idx } of ended) {
-    const income: Record<string, number> = {}
-    const expense: Record<string, number> = {}
+    // 類別是 AI 寫的文字（可能是 constructor 之類的內建名稱），用 Map 累加
+    const sums = { income: new Map<string, number>(), expense: new Map<string, number>() }
     for (const tx of wanted.get(idx) ?? []) {
-      if (tx.amount > 0) income[tx.category] = (income[tx.category] ?? 0) + tx.amount
-      else if (tx.amount < 0) expense[tx.category] = (expense[tx.category] ?? 0) - tx.amount
+      const side = tx.amount > 0 ? sums.income : sums.expense
+      if (tx.amount) side.set(tx.category, (side.get(tx.category) ?? 0) + Math.abs(tx.amount))
     }
+    const income = Object.fromEntries(sums.income)
+    const expense = Object.fromEntries(sums.expense)
     const d = calendarDate(cal, T - 1)
     const label = d.year !== undefined ? `${d.year} 年 ${d.monthName ?? `${d.month} 月`}` : `第 ${idx + 1} 個月`
     const report: MonthReport = { id: `rep${ctx.state.nextSeq}`, label, income, expense, net: sum(income) - sum(expense), at: T }

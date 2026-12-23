@@ -24,21 +24,29 @@ import { BIO_MAX, COMMENT_MAX, NAME_MAX, NOW_MAX, POST_TEXT_MAX, REGULARS_MAX, T
 const OK: ValidationResult = { ok: true }
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
 
-export const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+/** 照字元切（不切壞代理對；ADR 0021） */
+export const cut = (s: string, max: number): string => [...s].slice(0, max).join('')
+export const str = (v: unknown, max: number): string => (typeof v === 'string' ? cut(v.trim(), max) : '')
 const given = (v: unknown) => v !== undefined && v !== null
 const yes = (v: unknown) => v === true || v === 'true'
 const no = (v: unknown) => v === false || v === 'false'
 
-/** 0 以上的整數；不是的 undefined */
+/** 0 以上的整數（文字可以帶千分位、「萬」「w」「k」：「1.2萬」＝12000）；換算不出整數的 undefined */
 function count(v: unknown): number | undefined {
-  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v) : NaN
+  let n = typeof v === 'number' ? v : NaN
+  const m = typeof v === 'string' ? /^(\d+(?:\.\d+)?)(萬|万|w|k)?$/i.exec(v.replace(/[,，\s]/g, '')) : null
+  if (m) {
+    const unit = m[2]?.toLowerCase()
+    n = Number(m[1]) * (unit === 'k' ? 1000 : unit ? 10000 : 1)
+    if (unit) n = Math.round(n)
+  }
   return Number.isSafeInteger(n) && n >= 0 ? n : undefined
 }
 
 /** 陣列，或一串字（空白、頓號、逗號、# 分開） */
 export function tagsOf(v: unknown): string[] {
   const list = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/[\s、,，#＃]+/) : []
-  return [...new Set(list.map((t) => (typeof t === 'string' ? t.replace(/^[#＃\s]+/, '').trim().slice(0, TAG_MAX) : '')).filter(Boolean))].slice(0, TAGS_MAX)
+  return [...new Set(list.map((t) => (typeof t === 'string' ? cut(t.replace(/^[#＃\s]+/, '').trim(), TAG_MAX) : '')).filter(Boolean))].slice(0, TAGS_MAX)
 }
 
 export const gradeOf = (v: unknown, fallback = 1): number => (Number.isFinite(Number(v)) && given(v) ? Math.min(5, Math.max(1, Math.round(Number(v)))) : fallback)
@@ -456,6 +464,9 @@ export const platformCommands: CommandHandler[] = [
       const a = recorded(ctx, p)
       const now = str(p.now, NOW_MAX)
       const fans = count(p.fans)
+      // 有寫但換算不出來：其他的照記，粉絲數說一句
+      if (given(p.fans) && fans === undefined && String(p.fans).trim())
+        ctx.emit('account_fans_unread', { text: clipText(String(p.fans), 20) })
       const stop = () => ({ until: ctx.state.time + dataOf(ctx.world).rules.stopDays * MINUTES_PER_DAY, why: now || '被停用', since: ctx.state.time })
       const { turn } = ctx.state
       if (a) {

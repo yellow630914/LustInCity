@@ -8,7 +8,9 @@ import { PHOTOS_MAX, TEXT_MAX, WHY_MAX, type Grade, type Look, type Photo } from
 const OK: ValidationResult = { ok: true }
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
 
-const str = (v: unknown, max = TEXT_MAX): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
+/** 照字元切（不切壞代理對；ADR 0021） */
+const cut = (s: string, max: number): string => [...s].slice(0, max).join('')
+const str = (v: unknown, max = TEXT_MAX): string => (typeof v === 'string' ? cut(v.trim(), max) : '')
 const yes = (v: unknown): boolean => v === true || v === 'true'
 
 /** 影片長度：沒寫、空字串、0 是照片（undefined）；清單裡沒有的是 null */
@@ -63,7 +65,7 @@ const take: CommandHandler = {
       ...(clip ? { clip: clip.seconds } : {}),
       subject: subject.id,
       self: subject.self,
-      text: note || `在${placeName(ctx, ctx.state.locationId)}拍的${subject.label}`.slice(0, TEXT_MAX),
+      text: note || cut(`在${placeName(ctx, ctx.state.locationId)}拍的${subject.label}`, TEXT_MAX),
       pic: 'other',
       who: [],
       score: scoreOf({ ...seen, camera: subject.self ? cameraNow(ctx) : 3, luck: luckOf(ctx, id) }),

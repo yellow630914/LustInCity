@@ -2,7 +2,7 @@
 // 素材一律照送，不看尺度；提示詞是 M9-prompt 的定稿（C3、C4）。
 
 import type { CrowdDef, ModuleContext } from '../../../kernel'
-import { gradeOf, str, tagsOf } from './commands'
+import { cut, gradeOf, str, tagsOf } from './commands'
 import { accountOf, platformOf, stateOf } from './logic'
 import { COMMENT_MAX, POST_TEXT_MAX, WHO_MAX, type Post } from './types'
 
@@ -22,7 +22,7 @@ const shotOf = (ctx: ModuleContext, id: unknown) => (typeof id === 'string' && i
 
 const photoLine = (p: Shot | undefined) => (p ? `${p.clip ? '影片' : '照片'}：${p.text}（尺度 ${p.level}）` : '照片：沒有放')
 
-const firstSentence = (text: string) => (text.split(/[。！？!?\n]/)[0] ?? '').slice(0, 30)
+const firstSentence = (text: string) => cut(text.split(/[。！？!?\n]/)[0] ?? '', 30)
 
 /** 她最近三則：標籤與第一句 */
 const recentLine = (posts: Post[]) =>

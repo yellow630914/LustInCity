@@ -18,7 +18,7 @@
 // | 參與者 | 成年、年齡是數字 | 16 §1、INV-107 | 17、'30'、NaN、沒寫、混在多人裡、重複 200 次 |
 // | 照常過幾天 | 1–14 | INV-123 | 0、1、14、15、1.5、NaN、文字；六個開局 |
 //
-// 標 it.fails 的是還沒修的問題（dev/bugs/2026-12-23-M10-BD-NN.md）；修好後那一條會變紅，拿掉 .fails 就是回歸測試。
+// BD-NN 是 dev/bugs/2026-12-23-M10-BD-NN.md 的回歸測試。
 
 import { describe, expect, it } from 'vitest'
 import { runInstant } from '../src/pipeline/changes'
@@ -127,19 +127,19 @@ describe('錢與日期', () => {
     expect(send(x.s, 'add_income', { name: '收費群', every: 'week', price: MAX, count: 1 }).rejected).toEqual([])
   })
 
-  it.fails('BD-02：存款快到能記錄的上限時，固定收入到帳後餘額和明細仍然對得起來', async () => {
+  it('BD-02：存款快到能記錄的上限時，固定收入到帳後餘額和明細仍然對得起來', async () => {
     const x = full({ bank: MAX - 100 })
     runInstant(x.s, cmd('note_income', { name: '房客', amount: 1000, every: 'week' }))
     await x.ui('wait', { minutes: 8 * DAY })
     expect(broken(x.s, x.opening)).toEqual([])
   })
-  it.fails('BD-02：發薪也一樣', async () => {
+  it('BD-02：發薪也一樣', async () => {
     const x = full({ bank: MAX - 100 })
     send(x.s, 'accrue_wage', { ref: 'x', amount: 5000, name: '工資' })
     await x.ui('wait', { minutes: 28 * DAY })
     expect(broken(x.s, x.opening)).toEqual([])
   })
-  it.fails('BD-04：類別剛好是程式的內建名稱時，月報的數字仍然是數字', async () => {
+  it('BD-04：類別剛好是程式的內建名稱時，月報的數字仍然是數字', async () => {
     const x = full({ bank: 1000 })
     await x.say([], [cmd('earn', { amount: 100, what: '零工', category: 'constructor' })])
     await x.ui('wait', { minutes: 35 * DAY })
@@ -193,8 +193,11 @@ describe('直播與平台', () => {
   it('快速播 1 段與 8 段照做；0、看不懂時一段', async () => {
     expect([await played(1), await played(8), await played(0), await played('很多')]).toEqual([1, 8, 1, 1])
   })
-  it.fails('BD-01：說播五小時（10 段）時播到上限 8 段，不是只播一段', async () => {
+  it('BD-01：說播五小時（10 段）時播到上限 8 段，不是只播一段', async () => {
     expect([await played(9), await played(10)]).toEqual([8, 8])
+    const x = full({ bank: 0, accounts: [DOUYIN], patch: (w) => { w.start.modules.body.stamina = 100 } })
+    const r = await x.say([cmd('go_live', { with: 'phone', quick: true, segments: 10 })])
+    expect(r.brief.facts.join()).toContain('先播四小時')
   })
 
   it('越線：第一次最後警告、第二次切斷停用，停用期間不能開播；停用到期之後可以再播', async () => {
@@ -237,17 +240,23 @@ describe('直播與平台', () => {
     }
   })
 
-  it.fails('BD-05：開局帳號的粉絲寫負的或文字：資料檢查要說出來', () => {
+  it('BD-05：開局帳號的粉絲寫負的或文字：資料檢查要說出來', () => {
     for (const fans of [-5, '5000', MAX + 1]) expect(any(full({ accounts: [{ ...DOUYIN, fans }] }).s).kernel.dataProblems(full({ accounts: [{ ...DOUYIN, fans }] }).s.world), String(fans)).not.toEqual([])
   })
-  it.fails('BD-07：正文寫「1.2 萬」「12,000」粉絲時，記得到或說得出沒記到', async () => {
+  it('BD-07：正文寫「1.2 萬」「12,000」粉絲時，記得到或說得出沒記到', async () => {
     for (const fans of ['12,000', '1.2萬']) {
       const x = full({ accounts: [DOUYIN] })
       const r = await x.say([], [cmd('record_account', { id: 'dy', fans })])
-      expect(acc(x.s).fans === 12000 || r.rejected.length + r.warnings.length > 0, fans).toBe(true)
+      expect(acc(x.s).fans, fans).toBe(12000)
+      expect(r.rejected, fans).toEqual([])
     }
+    const x = full({ accounts: [DOUYIN] })
+    const before = acc(x.s).fans
+    await x.say([], [cmd('record_account', { id: 'dy', fans: '一萬多', now: '爆紅' })])
+    expect([acc(x.s).fans, acc(x.s).now]).toEqual([before, '爆紅'])
+    expect(evs(x.s, 'account_fans_unread').map((e) => e.text)).toEqual(['一萬多'])
   })
-  it.fails('BD-08：很長的帳號名截斷時不切斷一個字', async () => {
+  it('BD-08：很長的帳號名截斷時不切斷一個字', async () => {
     const x = full()
     await x.say([], [cmd('record_account', { platform: 'x', name: `a${'😀'.repeat(60)}` })])
     // 切在代理對中間會留下半個字
@@ -422,13 +431,20 @@ describe('親密場景', () => {
     expect(b.s.state.scene ?? null).toBeNull()
   })
 
-  it.fails('BD-03：錢沒有入帳時，結果不寫「已經記帳」', async () => {
+  it('BD-03：錢沒有入帳時，結果不寫「已經記帳」', async () => {
     const x = full({ bank: MAX - 100, patch: people })
     await x.say([cmd('start_intimate', { with: '賀安' })], [], choosing('steps', 1000))
     await x.say([cmd('intimate_step', {})])
     const r = await x.say([cmd('end_scene')])
     expect(evs(x.s, 'money_earned')).toEqual([])
     expect(r.brief.facts.join()).not.toContain('已經記帳')
+  })
+
+  it('價錢超過十億：當成沒寫，說一句', async () => {
+    const x = full({ bank: 0, patch: people })
+    const r = await x.say([cmd('start_intimate', { with: '賀安' })], [], choosing('steps', 2_000_000_000))
+    expect(r.brief.facts.join()).toContain('超過十億')
+    expect(any(x.s.state.modules.intimacy).now.price).toBeUndefined()
   })
 })
 

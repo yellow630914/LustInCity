@@ -61,20 +61,31 @@ function applyParts(st: EconomyState, parts: Transaction['parts'], sign: 1 | -1)
     if (a) a.balance = clampBalance(a.balance + sign * p.amount)
   }
 }
-/** 一筆收支生效：各帳戶改餘額、明細加一筆（INV-46：餘額夾在 0 以上） */
+/** 明細裡實際記的那一筆（餘額到上限時比原本的金額少）；明細沒有時照原本的 */
+const bookedOf = (st: EconomyState, tx: Transaction) => st.ledger.find((x) => x.id === tx.id) ?? tx
+
+/** 一筆收支生效：各帳戶改餘額、明細加一筆（INV-46：餘額夾在 0 與能記錄的上限之間，夾掉的部分明細也不記） */
 export function book(st: EconomyState, tx: Transaction) {
-  applyParts(st, tx.parts, 1)
-  st.ledger.push(structuredClone(tx))
+  let lost = 0
+  const parts = tx.parts.map((p) => {
+    const a = st.accounts.find((x) => x.id === p.account)
+    if (!a) return { ...p }
+    const before = a.balance
+    a.balance = clampBalance(before + p.amount)
+    lost += p.amount - (a.balance - before)
+    return { ...p, amount: a.balance - before }
+  })
+  st.ledger.push({ ...structuredClone(tx), parts, amount: tx.amount - lost })
 }
 /** 一筆收支撤回：各帳戶反向、明細移除 */
 export function unbook(st: EconomyState, tx: Transaction) {
-  applyParts(st, tx.parts, -1)
+  applyParts(st, bookedOf(st, tx).parts, -1)
   st.ledger = st.ledger.filter((x) => x.id !== tx.id)
 }
 /** 撤回之後每個帳戶的餘額還是 0 以上（不然這個事件不能撤銷） */
 export function revertable(ctx: ModuleContext, tx: Transaction): boolean {
   const st = stateOf(ctx)
-  return tx.parts.every((p) => {
+  return bookedOf(st, tx).parts.every((p) => {
     const a = st.accounts.find((x) => x.id === p.account)
     return !a || (a.balance - p.amount >= 0 && a.balance - p.amount <= Number.MAX_SAFE_INTEGER)
   })

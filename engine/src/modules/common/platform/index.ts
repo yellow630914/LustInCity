@@ -12,7 +12,7 @@
 import type { GameModule, World } from '../../../kernel'
 import { platformCommands } from './commands'
 import { platformCrowds } from './crowd'
-import { dataProblems } from './data'
+import { dataProblems, isCount, START_COUNTS } from './data'
 import { emptyState, platformEvents } from './events'
 import { groupCare, groupCommands, groupCrowd, groupEvents, groupGives, groupPages, groupPhotos, groupPrompt, groupRows } from './groups'
 import { accountOf, accountsOn, crossed, findPlatform, growthOf, installedIds, paidOf, platforms, standingOf, stateOf } from './logic'
@@ -29,7 +29,12 @@ export type { Standing } from './logic'
 function initState(world: World): PlatformState {
   const start = (world.start?.modules?.platform ?? {}) as { accounts?: Partial<Account>[]; installed?: string[] }
   const blank = (i: number) => ({ id: `pa:start${i}`, platform: '', name: '', fans: 0, likes: 0, warns: [], regulars: [], at: world.start?.time ?? 0 })
-  return { ...emptyState(), installed: [...(start.installed ?? [])], accounts: (start.accounts ?? []).map((a, i) => ({ ...blank(i), ...structuredClone(a) })) }
+  return { ...emptyState(), installed: [...(start.installed ?? [])], accounts: (start.accounts ?? []).map((a, i) => {
+    const account = { ...blank(i), ...structuredClone(a) }
+    // 寫壞的數字（資料檢查會報）當 0，免得畫面與漲粉算出 NaN
+    for (const [key] of START_COUNTS) if (account[key] !== undefined && !isCount(account[key])) account[key] = 0
+    return account
+  }) }
 }
 
 const copy = <T>(x: T): T | undefined => (x === undefined ? undefined : structuredClone(x))

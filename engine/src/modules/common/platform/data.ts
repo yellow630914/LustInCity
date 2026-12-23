@@ -26,6 +26,10 @@ export function dataOf(world: World): PlatformData {
   }
 }
 
+/** 開局帳號的數字欄 */
+export const START_COUNTS = [['fans', '粉絲'], ['likes', '獲讚'], ['members', '訂閱人數']] as const
+export const isCount = (v: unknown) => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0
+
 /** 住在訊息裡的平台不能寫的欄位 */
 const OWN_APP = ['get', 'post', 'live', 'paid', 'warn', 'ban'] as const
 
@@ -42,5 +46,9 @@ export function dataProblems(world: World): string[] {
     } else if (p.circle) out.push(`${where}寫了 circle，只有住在訊息裡的平台能寫`)
   }
   if (list.filter((p) => p.in === 'messages').length > 1) out.push('住在訊息裡的平台最多一個')
+  const start = (world.start?.modules?.platform as { accounts?: unknown } | undefined)?.accounts
+  for (const a of Array.isArray(start) ? start.filter(isObj) : [])
+    for (const [key, label] of START_COUNTS)
+      if (a[key] !== undefined && !isCount(a[key])) out.push(`開局帳號「${String(a.name ?? a.id)}」的${label}要是 0 以上的整數`)
   return out
 }

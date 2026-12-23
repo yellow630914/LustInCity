@@ -113,6 +113,8 @@ export const platformEvents: Record<string, EventReducer | EventDef> = {
     canUndo: (ctx, e) => JSON.stringify(ctx.slice<PlatformState>(PLATFORM_ID)?.accounts.find((a) => a.id === accountIn(e).id)) === JSON.stringify(accountIn(e)),
   },
   account_removed: { reduce: (state, e) => removeAccount(state, String(e.payload.id)), hidden: true },
+  /** { text }：正文寫的粉絲數換算不出來，只說一句 */
+  account_fans_unread: { reduce: () => {}, summary: (e) => `粉絲數「${String(e.payload.text)}」看不懂，沒有記` },
 
   /** { id, platform, name, changes, before }：正文寫到帳號的處境。changes／before 沒有的欄位是 null */
   account_recorded: {

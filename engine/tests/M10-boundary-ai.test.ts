@@ -47,7 +47,7 @@ describe('整份回應壞掉', () => {
       expect(broken(x.s, x.opening)).toEqual([])
     }
   })
-  it.fails('BD-06：意圖解析的指令格式不對時，和萃取一樣說得出來', async () => {
+  it('BD-06：意圖解析的指令格式不對時，和萃取一樣說得出來', async () => {
     for (const raw of ['{"commands":"earn"}', '{"commands":{"type":"wait","params":{"minutes":60}}}', '{"commands":[{"type":5}]}', '"abc"']) {
       const r = await full().raw(undefined, raw)
       expect(r.warnings.length + r.rejected.length, raw).toBeGreaterThan(0)
