@@ -28,22 +28,110 @@ input:focus,textarea:focus{outline:none;border-color:var(--accent)}
 .muted{color:var(--muted)} .small{font-size:var(--fs-sm)} .xs{font-size:var(--fs-xs)} .grow{flex:1;min-width:0}
 ::-webkit-scrollbar{width:7px;height:7px}::-webkit-scrollbar-thumb{background:#3a2d4d;border-radius:9px}
 
-#mocknav{flex:none;display:flex;gap:4px;align-items:center;padding:5px 10px;border-bottom:1px dashed var(--border);background:#08060c;overflow-x:auto;scrollbar-width:none}
-#mocknav b{color:var(--muted);font-size:var(--fs-xs);margin-right:6px;white-space:nowrap}
-#mocknav button{font-size:var(--fs-sm);padding:2px 10px;background:transparent}
-#mocknav button.on{border-color:var(--accent);color:var(--accent);background:#ff5fa214}
-#stage{flex:1;min-height:0;position:relative}
+/* ---- 遊戲畫面（照現有版型） ---- */
+#game{height:100%;display:grid;grid-template-columns:minmax(0,1fr) 300px;grid-template-rows:auto minmax(0,1fr) auto;grid-template-areas:'top top' 'story side' 'input side';background:radial-gradient(ellipse at 30% -20%,#ff5fa214,transparent 50%),var(--bg)}
+#game.phone-open{grid-template-columns:minmax(0,1fr) 408px}
+.topbar{grid-area:top;display:flex;align-items:center;gap:6px;padding:6px 12px;border-bottom:1px solid var(--border);overflow:hidden}
+.topbar .brand{color:#ffe6f1;text-shadow:0 0 10px #ff5fa2;letter-spacing:.1em;white-space:nowrap;margin-right:8px}
+.topbar button.on{border-color:var(--accent);color:var(--accent);background:#ff5fa214}
+.story-main{grid-area:story;overflow-y:auto;padding:0 20px}
+.column{max-width:780px;margin:0 auto;width:100%}
+.tools{display:flex;align-items:center;gap:2px;position:sticky;top:0;z-index:2;padding:6px 0;background:var(--bg);border-bottom:1px solid #ffffff0d}
+.tphone{display:none;position:relative}
+.entry{padding:16px 0 12px;border-bottom:1px dashed #ffffff14}
+.entry .sbody{font-family:var(--font-story);font-size:17px;line-height:1.95}
+.entry .sbody p{margin:0 0 .7em;text-indent:2em}
+.entry .input{color:var(--accent-2);font-size:var(--fs-sm);margin:0 0 8px;display:flex;gap:6px;align-items:baseline}
+.entry .meta{font-size:var(--fs-sm);color:var(--muted)}
+.entry .meta .chip{margin-left:4px}
+.chip{display:inline-flex;align-items:center;gap:4px;background:#ffffff0d;border:1px solid #ffffff1f;border-radius:999px;padding:0 9px;font-size:var(--fs-sm);line-height:1.7}
+.chip.scene{color:var(--accent-2);border-color:var(--accent-2)}
+.chip button{background:none;border:0;padding:0 2px}
+.stage{color:var(--accent);font-size:var(--fs-sm);display:flex;gap:8px;align-items:center}
+.spinner{width:12px;height:12px;border:2px solid var(--accent);border-right-color:transparent;border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.banner{padding:4px 10px;margin-top:6px;font-size:var(--fs-sm);color:var(--accent-2);border-left:3px solid var(--accent-2);background:#ffffff0a}
+.side{grid-area:side;overflow-y:auto;padding:12px;border-left:1px solid var(--border);background:#0f0b16;display:flex;flex-direction:column;gap:10px}
+.sc{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 12px;flex:none}
+.sc h5{margin:0 0 6px;color:var(--title);font-size:var(--fs-sm)}
+.sc .place{color:var(--accent-2)}
+.tabsline{display:flex;gap:4px;flex-wrap:wrap;background:none;border:0;padding:0}
+.phonecard{flex:none;justify-content:flex-start;gap:14px;padding:12px 14px;border-radius:10px;text-align:left;border-color:#ff5fa266;background:linear-gradient(120deg,#ff5fa222,#1a1424);white-space:normal}
+.phonecard b{display:block;color:var(--title)}
+.phonecard .grow>span{display:block;font-size:var(--fs-xs);color:var(--muted)}
+.mini{position:relative;display:inline-flex;color:var(--accent)}
+.badge{min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--accent);color:#14060e;font-size:11px;line-height:17px;text-align:center;font-weight:700;font-style:normal}
+.badge[hidden]{display:none}
+.mini .badge,.tphone .badge,.hicon .badge{position:absolute;top:-6px;right:-8px}
+.meter{display:grid;grid-template-columns:3em 1fr 2.4em;gap:8px;align-items:center;font-size:var(--fs-sm);margin-bottom:4px}
+.meter i{height:6px;border-radius:4px;background:#ffffff14;overflow:hidden}.meter i b{display:block;height:100%;background:var(--accent)}
+.meter em{font-style:normal;text-align:right;color:var(--muted)}
+.inputbar{grid-area:input;padding:8px 20px 12px;border-top:1px solid var(--border)}
+#chips{display:flex;gap:6px;margin-bottom:6px;flex-wrap:wrap}#chips:empty{display:none}
+#sayform{display:flex;gap:8px;align-items:stretch}
+#sayform textarea{flex:1;resize:none;min-width:0}
 
-/* ---- 手機外殼（桌機：浮在正文上；手機：整頁） ---- */
-.behind{position:absolute;inset:0;padding:30px 0;overflow:hidden;background:radial-gradient(ellipse at 30% -20%,#ff5fa214,transparent 50%),var(--bg)}
-.behind div{max-width:760px;margin:0 auto;font-family:var(--font-story);font-size:17px;line-height:1.95;opacity:.28;text-indent:2em;padding:0 20px}
-.scrim{position:absolute;inset:0;background:#06040a80;display:grid;place-items:center}
-.phone{position:relative;width:404px;height:min(820px,calc(100% - 24px));background:var(--bg);border:1px solid #57446f;border-radius:34px;overflow:hidden;box-shadow:0 30px 80px #000c,0 0 0 6px #17111f,0 0 30px #ff5fa222;display:flex;flex-direction:column}
-.statusbar{flex:none;display:flex;justify-content:space-between;padding:6px 22px 2px;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums}
+/* ---- 手機 ---- */
+.phone{position:fixed;right:8px;bottom:8px;width:392px;height:min(820px,calc(100dvh - 60px));z-index:20;background:var(--bg);border:1px solid #57446f;border-radius:36px;overflow:hidden;box-shadow:0 20px 70px #000c,0 0 0 5px #17111f,0 0 30px #ff5fa222;display:flex;flex-direction:column;transform:translateY(calc(100% + 30px));visibility:hidden;transition:transform .32s cubic-bezier(.2,.8,.3,1),visibility .32s}
+.phone.open{transform:none;visibility:visible}
+.phone.away{filter:saturate(.45)}
+.statusbar{flex:none;display:flex;justify-content:space-between;align-items:center;padding:4px 20px 0;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums}
+.put{background:#ffffff0d;border:0;border-radius:999px;padding:1px 12px;font-size:11px;color:var(--muted)}
+.screen{flex:1;position:relative;overflow:hidden;min-height:0}
+.homebar{flex:none;background:var(--bg);border:0;border-radius:0;padding:5px 0 8px;width:100%}
+.homebar i{display:block;width:120px;height:5px;border-radius:3px;background:#cdbfdc}
+.home{position:absolute;inset:0;display:flex;flex-direction:column;padding:6px 14px 6px;background:radial-gradient(circle at 80% 8%,#ff5fa244,transparent 45%),radial-gradient(circle at 0 70%,#4fd6e033,transparent 50%),#140e1f}
+.home.under{visibility:hidden}
+.clock{text-align:center;margin:6px 0 12px}.clock b{display:block;font-size:2.8rem;font-weight:400;line-height:1.1;color:var(--title);font-variant-numeric:tabular-nums}.clock span{font-size:var(--fs-xs);color:var(--muted)}
+.groups{flex:1;min-height:0;overflow-y:auto}
+.groups h6{margin:6px 4px 10px;font-size:var(--fs-xs);color:var(--muted);font-weight:400;letter-spacing:.2em}
+.hgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px 6px;margin-bottom:12px;padding-top:2px}
+.hicon{position:relative;background:none;border:0;flex-direction:column;gap:3px;padding:0;font-size:var(--fs-xs);min-width:0;justify-self:center}
+.hicon.off{opacity:.3}
+.hicon .badge{right:-4px}
+.aico{display:inline-grid;place-items:center;border-radius:27%;font-weight:900;flex:none;border:1px solid #ffffff22}
+.dock{display:flex;justify-content:space-around;background:#ffffff10;border-radius:24px;padding:8px;flex:none}
+.app{position:absolute;inset:0;background:var(--bg);visibility:hidden;--pf:var(--accent)}
+.app.on{visibility:visible}
+.page{position:absolute;inset:0;isolation:isolate;display:flex;flex-direction:column;background:var(--bg)}
+.appname{text-align:center;font-weight:900;color:var(--pf);padding:4px 0 0;font-size:var(--fs-sm);letter-spacing:.08em}
+.subhead{display:grid;grid-template-columns:64px 1fr 64px;align-items:center;text-align:center;padding:4px 6px;min-height:40px}
+.subhead>:last-child{justify-self:end}.subhead>:first-child{justify-self:start}.subhead i{font-style:normal}
+.trow,.srow,.lrow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid #ffffff0f;border-radius:0;padding:11px 14px;white-space:normal;flex:none}
+.trow .grow>*,.srow .grow>*{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trow .grow span,.srow .grow span,.lrow .grow span{font-size:var(--fs-xs);color:var(--muted)}
+.lrow{padding:8px 0}.lrow:last-child{border-bottom:0}.lrow .grow>*{display:block}.lrow b{font-weight:400}.lrow em{font-style:normal;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lrow.warn em,.lrow.warn .grow span{color:var(--warn)}
+.lbox p{margin:2px 0}
+.balance{text-align:center;padding:16px 0 6px}.balance span{display:block;font-size:var(--fs-xs);color:var(--muted)}.balance b{font-size:2rem;color:var(--title);font-variant-numeric:tabular-nums}
+.person{display:grid;justify-items:center;padding:12px 0 2px}.person .av{width:64px;height:64px;font-size:26px}
+.clause{margin-bottom:8px}.clause b{font-size:var(--fs-sm);color:var(--accent-2)}
+button:disabled{opacity:.45;cursor:not-allowed}
+.chatbody{padding:4px 12px 8px}
+.cform{display:flex;gap:6px;padding:8px 10px;border-top:1px solid #ffffff12;flex:none}
+.cform input{flex:1;border-radius:999px}
+.typing{display:flex;gap:4px;padding:12px}
+.typing i{width:7px;height:7px;border-radius:50%;background:var(--muted);animation:blink 1s infinite}
+.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
+.typing-say{font-size:var(--fs-xs);color:var(--muted)}
+.bubble.link{display:flex;border-color:var(--accent-2);color:var(--accent-2)}
+.heads{position:fixed;z-index:60;display:flex;gap:10px;align-items:center;text-align:left;white-space:normal;background:#2a2038f7;border:1px solid #6a5585;border-radius:14px;padding:8px 12px;box-shadow:0 8px 30px #000a;animation:drop .28s ease-out;justify-content:flex-start}
+.heads.in{position:absolute;top:28px;left:10px;right:10px}
+.heads.out{right:14px;top:56px;width:290px}
+.heads b{display:block;font-size:var(--fs-xs);color:var(--muted)}
+.heads span>span{display:block;font-size:var(--fs-sm)}
+@keyframes drop{from{transform:translateY(-14px);opacity:0}}
+#live{position:fixed;inset:0;z-index:40;background:var(--bg)}
+#live[hidden]{display:none}
+
+.cuts{position:fixed;left:0;bottom:96px;z-index:70;display:flex;align-items:flex-end;gap:4px}
+.cuts-btn{writing-mode:vertical-rl;font-size:11px;padding:8px 2px;border-radius:0 8px 8px 0;border-style:dashed;color:var(--muted);background:#08060cd9}
+.cuts-list{position:fixed;left:24px;bottom:12px;display:flex;flex-direction:column;background:var(--panel);border:1px dashed var(--border);border-radius:10px;padding:4px;box-shadow:0 8px 30px #000a;max-height:calc(100dvh - 24px);overflow-y:auto}
+.cuts-list[hidden]{display:none}
+.cuts-list button{background:none;border:0;justify-content:flex-start;font-size:var(--fs-sm);flex:none}
+
+/* ---- App 共用：標頭、分頁、內容、底列 ---- */
 .apphead{flex:none;border-bottom:1px solid #ffffff12}
-.pfrow{display:flex;gap:6px;overflow-x:auto;padding:4px 10px 6px;scrollbar-width:none}
-.pfrow button{border-radius:999px;font-size:var(--fs-sm);padding:2px 11px;background:#ffffff08;border-color:#ffffff14}
-.pfrow button.on{background:color-mix(in srgb,var(--pf) 18%,transparent);border-color:var(--pf);color:var(--pf)}
 .tabrow{display:flex;justify-content:center;gap:2px}
 .tabrow button{background:none;border:0;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);padding:5px 11px}
 .tabrow button.on{color:var(--text);border-bottom-color:var(--pf);font-weight:700}
@@ -175,12 +263,9 @@ input:focus,textarea:focus{outline:none;border-color:var(--accent)}
 
 /* 尺度線 */
 .gauge{position:relative;margin:4px 0 2px;padding-top:16px}
-.gauge .track{height:8px;border-radius:5px;display:flex;overflow:hidden;background:#ffffff14}
-.gauge .z1{background:#3d8a66}.gauge .z2{background:#a8792a}.gauge .z3{background:#9c3444}
 .gauge .lab{position:absolute;top:0;font-size:10px;transform:translateX(-50%);white-space:nowrap;line-height:14px}
 .gauge .lab::after{content:'';position:absolute;left:50%;top:13px;height:13px;border-left:2px solid currentColor}
 .gauge .lab.w{color:var(--warn)}.gauge .lab.b{color:var(--danger)}
-.gauge .me{position:absolute;top:13px;width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--accent);transform:translateX(-50%);transition:left .9s cubic-bezier(.3,1.3,.5,1);box-shadow:0 0 8px var(--accent)}
 .gauge-say{font-size:var(--fs-xs);color:var(--muted)}
 
 /* 開播設定 */
@@ -192,6 +277,22 @@ input:focus,textarea:focus{outline:none;border-color:var(--accent)}
 .seg2 button{flex-direction:column;gap:0;padding:8px;white-space:normal}
 .seg2 button.on{border-color:var(--accent);background:#ff5fa214}
 .stepper{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+
+.better{font-size:10px;color:var(--good);border:1px solid currentColor;border-radius:4px;padding:0 4px;line-height:1.4}
+
+.cells{display:grid;grid-template-columns:repeat(5,1fr);gap:0;border-radius:6px;overflow:hidden}
+.cells i{font-style:normal;font-size:10px;text-align:center;line-height:17px;color:#ffffffb0}
+.cells i.z1{background:#2f6b50}.cells i.z2{background:#7d5a20}.cells i.z3{background:#762a37}
+.cells i.me{box-shadow:inset 0 0 0 2px #fff;color:#fff;font-weight:700}
+.gauge .lab{transform:translateX(-50%)}
+.pact{color:var(--accent-2)}.acts button.pact{border:1px solid #4fd6e055;border-radius:999px;padding:1px 10px}
+.qbar{flex:none;display:flex;gap:6px;align-items:center;padding:6px 10px;border-top:1px solid var(--border);background:var(--panel);font-size:var(--fs-sm)}
+.qbar[hidden]{display:none}
+.qbar .grow{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.money{display:flex;justify-content:flex-start;text-align:left}.money b{margin-left:auto;font-variant-numeric:tabular-nums}
+
+.subform{display:grid;gap:10px}.subform input{width:100%;color:var(--text)}
+.danger-text{color:var(--danger)}
 
 /* ---- 直播畫面 ---- */
 .live{position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr) 340px;grid-template-areas:'top top' 'story chat' 'input chat';background:var(--bg)}
@@ -247,9 +348,17 @@ input:focus,textarea:focus{outline:none;border-color:var(--accent)}
 .qrow.stop{color:var(--warn)}
 
 @media (max-width:900px){
-  .behind,.scrim{background:var(--bg)}
-  .behind{display:none}
-  .phone{width:100%;height:100%;border:0;border-radius:0;box-shadow:none}
+  #game,#game.phone-open{grid-template-columns:minmax(0,1fr);grid-template-areas:'top' 'story' 'input'}
+  .side{display:none}
+  .phone{right:0;bottom:0;width:100%;height:100dvh;border:0;border-radius:0;box-shadow:none}
+  .tphone{display:inline-flex}
+  .cuts{bottom:44%}
+  .cuts-btn{font-size:9px;padding:6px 0;opacity:.7;line-height:1}
+  .tools span:not(.grow){display:none}
+  .topbar button span{display:none}.topbar{gap:3px;padding:6px;font-size:var(--fs-sm)}.topbar button{padding:4px 6px}.topbar .brand{margin-right:2px;letter-spacing:0}
+  .story-main{padding:0 14px}.inputbar{padding:8px 10px 10px}
+  .entry .sbody{font-size:16px}
+  .heads.out{left:10px;right:10px;width:auto;top:92px}
   .live{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1.15fr) minmax(0,1fr) auto;grid-template-areas:'top' 'sw' 'story' 'chat' 'input'}
   .ltop{gap:4px 10px;padding:5px 10px;font-size:var(--fs-sm)}
   .ltop .ltname{display:none}
@@ -269,28 +378,19 @@ input:focus,textarea:focus{outline:none;border-color:var(--accent)}
 </style>
 </head>
 <body>
-<nav id="mocknav">
-  <b>M9 樣稿</b>
-  <button data-go="feed">滑社群</button>
-  <button data-go="compose">發文</button>
-  <button data-go="me">我的帳號</button>
-  <button data-go="setup">開播</button>
-  <button data-go="live">直播中</button>
-  <button data-go="quick">快速播結果</button>
-  <button data-go="watch">看別人直播</button>
-</nav>
-<div id="stage"></div>
-<script>// Pixelarticons (MIT, (c) 2019 Gerrit Halfmann)，抄自 ui/src/components/ui/iconPaths.ts
-const ICONS = {"heart":"M13 22h-2v-2h2v2Zm-2-2H9v-2h2v2Zm4 0h-2v-2h2v2Zm-6-2H7v-2h2v2Zm8 0h-2v-2h2v2ZM7 16H5v-2h2v2Zm12 0h-2v-2h2v2ZM5 14H3v-2h2v2Zm16 0h-2v-2h2v2ZM3 12H1V6h2v6Zm20 0h-2V6h2v6ZM13 8h-2V6h2v2ZM5 6H3V4h2v2Zm6 0H9V4h2v2Zm4 0h-2V4h2v2Zm6 0h-2V4h2v2ZM9 4H5V2h4v2Zm10 0h-4V2h4v2Z","message":"M20 2H4v2h16zm0 14H6v2h14zm2-12h-2v12h2zM4 4H2v18h2zm2 14H4v2h2z","redo":"M20 8H6v2h14zM4 10h2v8H4zm2 8h6v2H6z M18 6h-2v6h2zm-2-2h-2v8h2zm0 8h-2v2h2z","user":"M9 2h6v2H9zm0 8h6v2H9zm6-6h2v6h-2zM7 4h2v6H7zM4 18h2v4H4zm14 0h2v4h-2zM8 14h8v2H8zm-2 2h2v2H6zm10 0h2v2h-2z","users":"M5 2h6v2H5zm10 0h4v2h-4zM5 10h6v2H5zm10 0h4v2h-4zm4-6h2v6h-2zm-8 0h2v6h-2zM3 4h2v6H3zM0 18h2v4H0zm14 0h2v4h-2zm8 0h2v4h-2zM4 14h8v2H4zm12 0h4v2h-4zM2 16h2v2H2zm10 0h2v2h-2zm8 0h2v2h-2z","userPlus":"M9 2h6v2H9zm0 8h6v2H9zm6-6h2v6h-2zM7 4h2v6H7zM4 18h2v4H4zm14 0h2v4h-2zM8 14h8v2H8zm-2 2h2v2H6z M18 16h2v6h-2z M16 18h6v2h-6z","search":"M22 22h-2v-2h2v2Zm-2-2h-2v-2h2v2Zm-6-2H6v-2h8v2Zm4 0h-2v-2h2v2ZM6 16H4v-2h2v2Zm10 0h-2v-2h2v2ZM4 14H2V6h2v8Zm14 0h-2V6h2v8ZM6 6H4V4h2v2Zm10 0h-2V4h2v2Zm-2-2H6V2h8v2Z","bookmark":"M6 2h12v2H6zM4 4h2v18H4zm14 0h2v18h-2zm-2 16h2v2h-2zm-2-2h2v2h-2zm-8 2h2v2H6zm2-2h2v2H8zm2-2h4v2h-4z","image":"M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zm-4 8h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2zm-8 0h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2z M20 16h2v2h-2zM8 16h2v2H8zm-2 2h2v2H6zM8 6h2v2H8zM6 8h2v2H6zm2 2h2v2H8zm2-2h2v2h-2z","arrowRight":"M4 11v2h16v-2zm12 2v2h2v-2zm-2 2v2h2v-2zm-2 2v2h2v-2zm4-6V9h2v2z M14 15V7h2v8zm-2 2V5h2v12z","plus":"M13 11h7v2h-7v7h-2v-7H4v-2h7V4h2v7Z","home":"M4 20h16v2H4zm16-10h2v10h-2zM2 10h2v10H2zm2-2h2v2H4zm2-2h2v2H6zm2-2h2v2H8zm2-2h4v2h-4zm4 2h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2zM8 14h2v6H8zm2-2h4v2h-4zm4 2h2v6h-2z","bell":"M9 2h6v2H9zM7 4h2v2H7zm8 0h2v2h-2zM5 6h2v7H5zm12 0h2v7h-2zM3 13h2v4H3zm16 0h2v4h-2z M3 15h18v2H3zm5 3h2v2H8zm6 0h2v2h-2zm-4 2h4v2h-4z","close":"M7 19H5V17H7V19ZM19 19H17V17H19V19ZM9 15V17H7V15H9ZM17 17H15V15H17V17ZM11 15H9V13H11V15ZM15 15H13V13H15V15ZM13 13H11V11H13V13ZM11 11H9V9H11V11ZM15 11H13V9H15V11ZM9 9H7V7H9V9ZM17 9H15V7H17V9ZM7 7H5V5H7V7ZM19 7H17V5H19V7Z","right":"M16 13v-2h-2v2h2Zm-2-2V9h-2v2h2Zm0 4v-2h-2v2h2Zm-2-6V7h-2v2h2Zm0 8v-2h-2v2h2ZM10 7V5H8v2h2Zm0 12v-2H8v2h2Z","down":"M13 16h-2v-2h2v2Zm-2-2H9v-2h2v2Zm4 0h-2v-2h2v2Zm-6-2H7v-2h2v2Zm8 0h-2v-2h2v2ZM7 10H5V8h2v2Zm12 0h-2V8h2v2Z","up":"M13 8h-2v2h2V8Zm-2 2H9v2h2v-2Zm4 0h-2v2h2v-2Zm-6 2H7v2h2v-2Zm8 0h-2v2h2v-2ZM7 14H5v2h2v-2Zm12 0h-2v2h2v-2Z","gift":"M4 6h16v2H4zM2 8h2v4H2zm2 4h16v2H4zm16-4h2v4h-2zM6 4h2v2H6zm2-2h3v2H8zm3 2h2v2h-2zm2-2h3v2h-3zm3 2h2v2h-2zM4 14h2v6H4zm2 6h12v2H6zm12-6h2v6h-2zm-7-6h2v4h-2zm0 6h2v6h-2z","eye":"M16 20H8v-2h8v2Zm-8-2H4v-2h4v2Zm12 0h-4v-2h4v2ZM4 16H2v-2h2v2Zm10-6h-2v2h2v-2h2v4h-2v2h-4v-2H8v-4h2V8h4v2Zm8 6h-2v-2h2v2ZM2 14H0v-4h2v4Zm22 0h-2v-4h2v4ZM4 10H2V8h2v2Zm18 0h-2V8h2v2ZM8 8H4V6h4v2Zm12 0h-4V6h4v2Zm-4-2H8V4h8v2Z","link":"M4 6h7v2H4zm0 10h7v2H4zM2 8h2v8H2zm18-2h-7v2h7zm0 10h-7v2h7zm2-8h-2v8h2zM7 11h10v2H7z","pause":"M10 20H4V4h6v16Zm8-16v16h-6V4h6Zm-4 2v12h2V6h-2ZM6 18h2V6H6v12Z","play":"M15 11h-2V9h2zm0 4h-2v-2h2zm-2 2h-2v-2h2zm0-8h-2V7h2zm-2-2H9V5h2zM9 21H7V3h2zm6-8h2v-2h-2zm-6 4h2v2H9z","lock":"M5 8h14v2H5zm0 12h14v2H5zM3 10h2v10H3zm16 0h2v10h-2zM7 4h2v4H7zm2-2h6v2H9zm6 2h2v4h-2z","warning":"M2 10h2v2H2zm0 4h2v-2H2zm20-4h-2v2h2zm0 4h-2v-2h2zM4 8h2v2H4zm0 8h2v-2H4zm16-8h-2v2h2zm0 8h-2v-2h2zM6 6h2v2H6zm0 12h2v-2H6zM18 6h-2v2h2zm0 12h-2v-2h2zM8 4h2v2H8zm0 16h2v-2H8zm8-16h-2v2h2zm0 16h-2v-2h2zM10 2h2v2h-2zm0 20h2v-2h-2zm4-20h-2v2h2zm0 20h-2v-2h2zm-3-5h2v-2h-2zm0-4h2V7h-2z","sliders":"M8 14H7v6H5v-6H2v-2h6v2Zm5 6h-2V10h2v10Zm9-2h-3v2h-2v-2h-1v-2h6v2Zm-3-4h-2V4h2v10ZM7 10H5V4h2v6Zm6-4h2v2H9V6h2V4h2v2Z","thumbUp":"M2 12h2v8H2zm2 8h14v2H4zm14-4h2v4h-2zm2-4h2v4h-2zm-6-2h6v2h-6zm0-2h2v2h-2zm2-4h2v4h-2zm-2-2h2v2h-2zm-2 2h2v2h-2zm-2 2h2v2h-2zM8 8h2v2H8zm-4 2h4v2H4zm2 2h2v8H6z","map":"M4 20h2v2H2V6h2v14Zm12 0h2v2h-4v-2h-2v-2h2V8h-2V6h4v14Zm-8 0H6v-2h2v2Zm12 0h-2v-2h2v2ZM10 4h2v2h-2v10h2v2H8V4H6V2h4v2Zm12 14h-2V4h-2V2h4v16ZM6 6H4V4h2v2Zm12 0h-2V4h2v2Z","fire":"M9 2h2v4H9zM7 6h2v2H7zM5 8h2v2H5zm8 2h2v2h-2zm2-2h2v2h-2zm2 2h2v2h-2zm2 2h2v6h-2zM3 10h2v8H3zm8-4h2v4h-2zm6 12h2v2h-2zM7 20h10v2H7zm-2-2h2v2H5zm4-2h6v4H9z M11 14h2v3h-2z","sparkles":"M11 1h2v4h-2zm0 22h2v-4h-2zM9 5h2v4H9zm0 14h2v-4H9zm4-14h2v4h-2zm0 14h2v-4h-2zM5 9h4v2H5zm14 0h-4v2h4zM1 11h4v2H1zm22 0h-4v2h4zM5 13h4v2H5zm14 0h-4v2h4zm0-12h2v6h-2z M17 3h6v2h-6zM3 17h2v2H3zm-2 2h2v2H1zm2 2h2v2H3zm2-2h2v2H5z","check":"M10 18H8v-2h2v2Zm-2-2H6v-2h2v2Zm4-2v2h-2v-2h2Zm-6 0H4v-2h2v2Zm8 0h-2v-2h2v2Zm2-2h-2v-2h2v2Zm2-2h-2V8h2v2Zm2-2h-2V6h2v2Z","phone":"M7 2h10v2H7zM5 4h2v16H5zm12 0h2v16h-2zM7 20h10v2H7zm3-3h4v2h-4zM7 4h10v2H7zm0 10h10v2H7z","grid":"M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z","mail":"M6 8h2v2H6zm2 2h2v2H8zm10-2h-2v2h2zm-2 2h-2v2h2zm-6 2h4v2h-4zM2 6h2v12H2zm18 0h2v12h-2zM4 4h16v2H4zm0 14h16v2H4z","crown":"M3 3h2v12H3zm16 0h2v12h-2zm-8 0h2v2h-2zM9 5h2v2H9zM5 5h2v2H5z M3 3h2v2H3zm4 4h2v2H7zm6-2h2v2h-2zm2 2h2v2h-2zm2-2h2v2h-2zM5 15h14v2H5zm-2 4h18v2H3z","clock":"M6 2h12v2H6zM2 6h2v12H2zm18 0h2v12h-2zm-2-2h2v2h-2zM4 4h2v2H4zm2 18h12v-2H6zm12-2h2v-2h-2zM4 20h2v-2H4zm7-14h2v7h-2zm2 7h2v2h-2zm2 2h2v2h-2z","coins":"M6 2h6v2H6zM4 4h2v2H4zm8 0h2v2h-2zm-8 8h2v2H4zm8 0h2v2h-2zm-6 2h6v2H6zM2 6h2v6H2zm12 0h2v6h-2z M14 8h4v2h-4zm-4 10h2v2h-2zm8-8h2v2h-2zm-6 10h2v2h-2zm6-2h2v2h-2z M12 20h6v2h-6zm-4-6h2v4H8zm12-2h2v6h-2zM7 6h4v2H7z M9 6h2v6H9zm6 8h2v4h-2zm-1-2h3v2h-3z","wallet":"M18 5h2v2h-2zM4 3h14v2H4zM2 5h2v14H2zm2 14h16v2H4zm12-4h6v2h-6zm0-4h6v2h-6zm-2 0h2v6h-2z M20 7h2v12h-2zM4 7h16v2H4z","music":"M4 12h4v2H4zm-2 2h2v4H2zm2 4h4v2H4zM8 6h2v12H8zm10 0h2v12h-2zm-6 8h2v4h-2zm2-2h4v2h-4zm0 6h4v2h-4zM10 4h8v2h-8z","edit":"M4 16H6V18H8V20H10V22H2V14H4V16ZM12 20H10V18H12V20ZM14 18H12V16H14V18ZM10 16H8V14H10V16ZM16 16H14V14H16V16ZM6 14H4V12H6V14ZM12 14H10V12H12V14ZM18 14H16V12H18V14ZM8 12H6V10H8V12ZM14 12H12V10H14V12ZM20 12H18V10H20V12ZM10 10H8V8H10V10ZM18 10H16V8H18V10ZM22 10H20V8H22V10ZM12 8H10V6H12V8ZM16 8H14V6H16V8ZM20 8H18V6H20V8ZM14 6H12V4H14V6ZM18 6H16V4H18V6ZM16 4H14V2H16V4Z","star":"M5 20H8V22H3V16H5V20ZM21 22H16V20H19V16H21V22ZM10 20H8V18H10V20ZM16 20H14V18H16V20ZM14 18H10V16H14V18ZM7 16H5V13H7V16ZM19 16H17V13H19V16ZM5 13H3V11H5V13ZM21 13H19V11H21V13ZM9 9H3V11H1V7H9V9ZM23 11H21V9H15V7H23V11ZM11 7H9V3H11V7ZM15 7H13V3H15V7ZM13 3H11V1H13V3Z","more":"M3 9h2v2H3zm8 0h2v2h-2zm8 0h2v2h-2zM1 11h2v2H1zm8 0h2v2H9zm8 0h2v2h-2zM3 13h2v2H3zm8 0h2v2h-2zm8 0h2v2h-2zM5 11h2v2H5zm8 0h2v2h-2zm8 0h2v2h-2z","save":"M2 2h16v1h-16zM2 3h16v1h-16zM2 4h2v1h-2zM6 4h2v1h-2zM11 4h2v1h-2zM14 4h2v1h-2zM18 4h2v1h-2zM2 5h2v1h-2zM6 5h2v1h-2zM14 5h2v1h-2zM18 5h2v1h-2zM2 6h2v1h-2zM6 6h10v1h-10zM20 6h2v1h-2zM2 7h2v1h-2zM6 7h10v1h-10zM20 7h2v1h-2zM2 8h2v1h-2zM20 8h2v1h-2zM2 9h2v1h-2zM20 9h2v1h-2zM2 10h2v1h-2zM6 10h12v1h-12zM20 10h2v1h-2zM2 11h2v1h-2zM6 11h12v1h-12zM20 11h2v1h-2zM2 12h2v1h-2zM6 12h2v1h-2zM16 12h2v1h-2zM20 12h2v1h-2zM2 13h2v1h-2zM6 13h2v1h-2zM11 13h2v1h-2zM16 13h2v1h-2zM20 13h2v1h-2zM2 14h2v1h-2zM6 14h2v1h-2zM11 14h2v1h-2zM16 14h2v1h-2zM20 14h2v1h-2zM2 15h2v1h-2zM6 15h2v1h-2zM11 15h2v1h-2zM16 15h2v1h-2zM20 15h2v1h-2zM2 16h2v1h-2zM6 16h2v1h-2zM9 16h6v1h-6zM16 16h2v1h-2zM20 16h2v1h-2zM2 17h2v1h-2zM6 17h2v1h-2zM10 17h4v1h-4zM16 17h2v1h-2zM20 17h2v1h-2zM2 18h2v1h-2zM6 18h2v1h-2zM11 18h2v1h-2zM16 18h2v1h-2zM20 18h2v1h-2zM2 19h2v1h-2zM6 19h2v1h-2zM16 19h2v1h-2zM20 19h2v1h-2zM2 20h20v1h-20zM2 21h20v1h-20z","globe":"M6 2h12v2H6zm0 18h12v2H6zM4 4h2v2H4zm5 0h2v2H9zm0 14h2v2H9zm4 0h2v2h-2zM7 6h2v12H7zm8 0h2v12h-2zm-2-2h2v2h-2zm7 0h-2v2h2zM2 6h2v12H2zm20 0h-2v12h2zM4 18h2v2H4zm16 0h-2v2h2z M3 11h18v2H3z","shuffle":"M10 19H2v-2h8v2Zm12 0h-8v-2h8v2Zm-10-2h-2v-6h2v6Zm6-10h2v2h2v2h-2v2h-2v2h-2v-4h-4V9h4V5h2v2ZM8 11H2V9h6v2Z","smile":"M6 20h12v2H6zM6 2h12v2H6zm12 2h2v2h-2zM4 4h2v2H4zm0 14h2v2H4zm14 0h2v2h-2zM2 6h2v12H2zm18 0h2v12h-2zM7 13h2v2H7zm2 2h6v2H9zm6-2h2v2h-2zM8 8h2v2H8zm6 0h2v2h-2z"};
+<script>
+// Pixelarticons (MIT, (c) 2019 Gerrit Halfmann)，抄自 ui/src/components/ui/iconPaths.ts
+const ICONS = {"heart":"M13 22h-2v-2h2v2Zm-2-2H9v-2h2v2Zm4 0h-2v-2h2v2Zm-6-2H7v-2h2v2Zm8 0h-2v-2h2v2ZM7 16H5v-2h2v2Zm12 0h-2v-2h2v2ZM5 14H3v-2h2v2Zm16 0h-2v-2h2v2ZM3 12H1V6h2v6Zm20 0h-2V6h2v6ZM13 8h-2V6h2v2ZM5 6H3V4h2v2Zm6 0H9V4h2v2Zm4 0h-2V4h2v2Zm6 0h-2V4h2v2ZM9 4H5V2h4v2Zm10 0h-4V2h4v2Z","message":"M20 2H4v2h16zm0 14H6v2h14zm2-12h-2v12h2zM4 4H2v18h2zm2 14H4v2h2z","redo":"M20 8H6v2h14zM4 10h2v8H4zm2 8h6v2H6z M18 6h-2v6h2zm-2-2h-2v8h2zm0 8h-2v2h2z","user":"M9 2h6v2H9zm0 8h6v2H9zm6-6h2v6h-2zM7 4h2v6H7zM4 18h2v4H4zm14 0h2v4h-2zM8 14h8v2H8zm-2 2h2v2H6zm10 0h2v2h-2z","users":"M5 2h6v2H5zm10 0h4v2h-4zM5 10h6v2H5zm10 0h4v2h-4zm4-6h2v6h-2zm-8 0h2v6h-2zM3 4h2v6H3zM0 18h2v4H0zm14 0h2v4h-2zm8 0h2v4h-2zM4 14h8v2H4zm12 0h4v2h-4zM2 16h2v2H2zm10 0h2v2h-2zm8 0h2v2h-2z","userPlus":"M9 2h6v2H9zm0 8h6v2H9zm6-6h2v6h-2zM7 4h2v6H7zM4 18h2v4H4zm14 0h2v4h-2zM8 14h8v2H8zm-2 2h2v2H6z M18 16h2v6h-2z M16 18h6v2h-6z","search":"M22 22h-2v-2h2v2Zm-2-2h-2v-2h2v2Zm-6-2H6v-2h8v2Zm4 0h-2v-2h2v2ZM6 16H4v-2h2v2Zm10 0h-2v-2h2v2ZM4 14H2V6h2v8Zm14 0h-2V6h2v8ZM6 6H4V4h2v2Zm10 0h-2V4h2v2Zm-2-2H6V2h8v2Z","bookmark":"M6 2h12v2H6zM4 4h2v18H4zm14 0h2v18h-2zm-2 16h2v2h-2zm-2-2h2v2h-2zm-8 2h2v2H6zm2-2h2v2H8zm2-2h4v2h-4z","image":"M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zm-4 8h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2zm-8 0h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2z M20 16h2v2h-2zM8 16h2v2H8zm-2 2h2v2H6zM8 6h2v2H8zM6 8h2v2H6zm2 2h2v2H8zm2-2h2v2h-2z","arrowRight":"M4 11v2h16v-2zm12 2v2h2v-2zm-2 2v2h2v-2zm-2 2v2h2v-2zm4-6V9h2v2z M14 15V7h2v8zm-2 2V5h2v12z","plus":"M13 11h7v2h-7v7h-2v-7H4v-2h7V4h2v7Z","home":"M4 20h16v2H4zm16-10h2v10h-2zM2 10h2v10H2zm2-2h2v2H4zm2-2h2v2H6zm2-2h2v2H8zm2-2h4v2h-4zm4 2h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2zM8 14h2v6H8zm2-2h4v2h-4zm4 2h2v6h-2z","bell":"M9 2h6v2H9zM7 4h2v2H7zm8 0h2v2h-2zM5 6h2v7H5zm12 0h2v7h-2zM3 13h2v4H3zm16 0h2v4h-2z M3 15h18v2H3zm5 3h2v2H8zm6 0h2v2h-2zm-4 2h4v2h-4z","close":"M7 19H5V17H7V19ZM19 19H17V17H19V19ZM9 15V17H7V15H9ZM17 17H15V15H17V17ZM11 15H9V13H11V15ZM15 15H13V13H15V15ZM13 13H11V11H13V13ZM11 11H9V9H11V11ZM15 11H13V9H15V11ZM9 9H7V7H9V9ZM17 9H15V7H17V9ZM7 7H5V5H7V7ZM19 7H17V5H19V7Z","right":"M16 13v-2h-2v2h2Zm-2-2V9h-2v2h2Zm0 4v-2h-2v2h2Zm-2-6V7h-2v2h2Zm0 8v-2h-2v2h2ZM10 7V5H8v2h2Zm0 12v-2H8v2h2Z","down":"M13 16h-2v-2h2v2Zm-2-2H9v-2h2v2Zm4 0h-2v-2h2v2Zm-6-2H7v-2h2v2Zm8 0h-2v-2h2v2ZM7 10H5V8h2v2Zm12 0h-2V8h2v2Z","up":"M13 8h-2v2h2V8Zm-2 2H9v2h2v-2Zm4 0h-2v2h2v-2Zm-6 2H7v2h2v-2Zm8 0h-2v2h2v-2ZM7 14H5v2h2v-2Zm12 0h-2v2h2v-2Z","gift":"M4 6h16v2H4zM2 8h2v4H2zm2 4h16v2H4zm16-4h2v4h-2zM6 4h2v2H6zm2-2h3v2H8zm3 2h2v2h-2zm2-2h3v2h-3zm3 2h2v2h-2zM4 14h2v6H4zm2 6h12v2H6zm12-6h2v6h-2zm-7-6h2v4h-2zm0 6h2v6h-2z","eye":"M16 20H8v-2h8v2Zm-8-2H4v-2h4v2Zm12 0h-4v-2h4v2ZM4 16H2v-2h2v2Zm10-6h-2v2h2v-2h2v4h-2v2h-4v-2H8v-4h2V8h4v2Zm8 6h-2v-2h2v2ZM2 14H0v-4h2v4Zm22 0h-2v-4h2v4ZM4 10H2V8h2v2Zm18 0h-2V8h2v2ZM8 8H4V6h4v2Zm12 0h-4V6h4v2Zm-4-2H8V4h8v2Z","link":"M4 6h7v2H4zm0 10h7v2H4zM2 8h2v8H2zm18-2h-7v2h7zm0 10h-7v2h7zm2-8h-2v8h2zM7 11h10v2H7z","pause":"M10 20H4V4h6v16Zm8-16v16h-6V4h6Zm-4 2v12h2V6h-2ZM6 18h2V6H6v12Z","play":"M15 11h-2V9h2zm0 4h-2v-2h2zm-2 2h-2v-2h2zm0-8h-2V7h2zm-2-2H9V5h2zM9 21H7V3h2zm6-8h2v-2h-2zm-6 4h2v2H9z","lock":"M5 8h14v2H5zm0 12h14v2H5zM3 10h2v10H3zm16 0h2v10h-2zM7 4h2v4H7zm2-2h6v2H9zm6 2h2v4h-2z","warning":"M2 10h2v2H2zm0 4h2v-2H2zm20-4h-2v2h2zm0 4h-2v-2h2zM4 8h2v2H4zm0 8h2v-2H4zm16-8h-2v2h2zm0 8h-2v-2h2zM6 6h2v2H6zm0 12h2v-2H6zM18 6h-2v2h2zm0 12h-2v-2h2zM8 4h2v2H8zm0 16h2v-2H8zm8-16h-2v2h2zm0 16h-2v-2h2zM10 2h2v2h-2zm0 20h2v-2h-2zm4-20h-2v2h2zm0 20h-2v-2h2zm-3-5h2v-2h-2zm0-4h2V7h-2z","sliders":"M8 14H7v6H5v-6H2v-2h6v2Zm5 6h-2V10h2v10Zm9-2h-3v2h-2v-2h-1v-2h6v2Zm-3-4h-2V4h2v10ZM7 10H5V4h2v6Zm6-4h2v2H9V6h2V4h2v2Z","thumbUp":"M2 12h2v8H2zm2 8h14v2H4zm14-4h2v4h-2zm2-4h2v4h-2zm-6-2h6v2h-6zm0-2h2v2h-2zm2-4h2v4h-2zm-2-2h2v2h-2zm-2 2h2v2h-2zm-2 2h2v2h-2zM8 8h2v2H8zm-4 2h4v2H4zm2 2h2v8H6z","map":"M4 20h2v2H2V6h2v14Zm12 0h2v2h-4v-2h-2v-2h2V8h-2V6h4v14Zm-8 0H6v-2h2v2Zm12 0h-2v-2h2v2ZM10 4h2v2h-2v10h2v2H8V4H6V2h4v2Zm12 14h-2V4h-2V2h4v16ZM6 6H4V4h2v2Zm12 0h-2V4h2v2Z","fire":"M9 2h2v4H9zM7 6h2v2H7zM5 8h2v2H5zm8 2h2v2h-2zm2-2h2v2h-2zm2 2h2v2h-2zm2 2h2v6h-2zM3 10h2v8H3zm8-4h2v4h-2zm6 12h2v2h-2zM7 20h10v2H7zm-2-2h2v2H5zm4-2h6v4H9z M11 14h2v3h-2z","sparkles":"M11 1h2v4h-2zm0 22h2v-4h-2zM9 5h2v4H9zm0 14h2v-4H9zm4-14h2v4h-2zm0 14h2v-4h-2zM5 9h4v2H5zm14 0h-4v2h4zM1 11h4v2H1zm22 0h-4v2h4zM5 13h4v2H5zm14 0h-4v2h4zm0-12h2v6h-2z M17 3h6v2h-6zM3 17h2v2H3zm-2 2h2v2H1zm2 2h2v2H3zm2-2h2v2H5z","check":"M10 18H8v-2h2v2Zm-2-2H6v-2h2v2Zm4-2v2h-2v-2h2Zm-6 0H4v-2h2v2Zm8 0h-2v-2h2v2Zm2-2h-2v-2h2v2Zm2-2h-2V8h2v2Zm2-2h-2V6h2v2Z","phone":"M7 2h10v2H7zM5 4h2v16H5zm12 0h2v16h-2zM7 20h10v2H7zm3-3h4v2h-4zM7 4h10v2H7zm0 10h10v2H7z","grid":"M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z","mail":"M6 8h2v2H6zm2 2h2v2H8zm10-2h-2v2h2zm-2 2h-2v2h2zm-6 2h4v2h-4zM2 6h2v12H2zm18 0h2v12h-2zM4 4h16v2H4zm0 14h16v2H4z","crown":"M3 3h2v12H3zm16 0h2v12h-2zm-8 0h2v2h-2zM9 5h2v2H9zM5 5h2v2H5z M3 3h2v2H3zm4 4h2v2H7zm6-2h2v2h-2zm2 2h2v2h-2zm2-2h2v2h-2zM5 15h14v2H5zm-2 4h18v2H3z","clock":"M6 2h12v2H6zM2 6h2v12H2zm18 0h2v12h-2zm-2-2h2v2h-2zM4 4h2v2H4zm2 18h12v-2H6zm12-2h2v-2h-2zM4 20h2v-2H4zm7-14h2v7h-2zm2 7h2v2h-2zm2 2h2v2h-2z","coins":"M6 2h6v2H6zM4 4h2v2H4zm8 0h2v2h-2zm-8 8h2v2H4zm8 0h2v2h-2zm-6 2h6v2H6zM2 6h2v6H2zm12 0h2v6h-2z M14 8h4v2h-4zm-4 10h2v2h-2zm8-8h2v2h-2zm-6 10h2v2h-2zm6-2h2v2h-2z M12 20h6v2h-6zm-4-6h2v4H8zm12-2h2v6h-2zM7 6h4v2H7z M9 6h2v6H9zm6 8h2v4h-2zm-1-2h3v2h-3z","wallet":"M18 5h2v2h-2zM4 3h14v2H4zM2 5h2v14H2zm2 14h16v2H4zm12-4h6v2h-6zm0-4h6v2h-6zm-2 0h2v6h-2z M20 7h2v12h-2zM4 7h16v2H4z","music":"M4 12h4v2H4zm-2 2h2v4H2zm2 4h4v2H4zM8 6h2v12H8zm10 0h2v12h-2zm-6 8h2v4h-2zm2-2h4v2h-4zm0 6h4v2h-4zM10 4h8v2h-8z","edit":"M4 16H6V18H8V20H10V22H2V14H4V16ZM12 20H10V18H12V20ZM14 18H12V16H14V18ZM10 16H8V14H10V16ZM16 16H14V14H16V16ZM6 14H4V12H6V14ZM12 14H10V12H12V14ZM18 14H16V12H18V14ZM8 12H6V10H8V12ZM14 12H12V10H14V12ZM20 12H18V10H20V12ZM10 10H8V8H10V10ZM18 10H16V8H18V10ZM22 10H20V8H22V10ZM12 8H10V6H12V8ZM16 8H14V6H16V8ZM20 8H18V6H20V8ZM14 6H12V4H14V6ZM18 6H16V4H18V6ZM16 4H14V2H16V4Z","star":"M5 20H8V22H3V16H5V20ZM21 22H16V20H19V16H21V22ZM10 20H8V18H10V20ZM16 20H14V18H16V20ZM14 18H10V16H14V18ZM7 16H5V13H7V16ZM19 16H17V13H19V16ZM5 13H3V11H5V13ZM21 13H19V11H21V13ZM9 9H3V11H1V7H9V9ZM23 11H21V9H15V7H23V11ZM11 7H9V3H11V7ZM15 7H13V3H15V7ZM13 3H11V1H13V3Z","more":"M3 9h2v2H3zm8 0h2v2h-2zm8 0h2v2h-2zM1 11h2v2H1zm8 0h2v2H9zm8 0h2v2h-2zM3 13h2v2H3zm8 0h2v2h-2zm8 0h2v2h-2zM5 11h2v2H5zm8 0h2v2h-2zm8 0h2v2h-2z","save":"M2 2h16v1h-16zM2 3h16v1h-16zM2 4h2v1h-2zM6 4h2v1h-2zM11 4h2v1h-2zM14 4h2v1h-2zM18 4h2v1h-2zM2 5h2v1h-2zM6 5h2v1h-2zM14 5h2v1h-2zM18 5h2v1h-2zM2 6h2v1h-2zM6 6h10v1h-10zM20 6h2v1h-2zM2 7h2v1h-2zM6 7h10v1h-10zM20 7h2v1h-2zM2 8h2v1h-2zM20 8h2v1h-2zM2 9h2v1h-2zM20 9h2v1h-2zM2 10h2v1h-2zM6 10h12v1h-12zM20 10h2v1h-2zM2 11h2v1h-2zM6 11h12v1h-12zM20 11h2v1h-2zM2 12h2v1h-2zM6 12h2v1h-2zM16 12h2v1h-2zM20 12h2v1h-2zM2 13h2v1h-2zM6 13h2v1h-2zM11 13h2v1h-2zM16 13h2v1h-2zM20 13h2v1h-2zM2 14h2v1h-2zM6 14h2v1h-2zM11 14h2v1h-2zM16 14h2v1h-2zM20 14h2v1h-2zM2 15h2v1h-2zM6 15h2v1h-2zM11 15h2v1h-2zM16 15h2v1h-2zM20 15h2v1h-2zM2 16h2v1h-2zM6 16h2v1h-2zM9 16h6v1h-6zM16 16h2v1h-2zM20 16h2v1h-2zM2 17h2v1h-2zM6 17h2v1h-2zM10 17h4v1h-4zM16 17h2v1h-2zM20 17h2v1h-2zM2 18h2v1h-2zM6 18h2v1h-2zM11 18h2v1h-2zM16 18h2v1h-2zM20 18h2v1h-2zM2 19h2v1h-2zM6 19h2v1h-2zM16 19h2v1h-2zM20 19h2v1h-2zM2 20h20v1h-20zM2 21h20v1h-20z","globe":"M6 2h12v2H6zm0 18h12v2H6zM4 4h2v2H4zm5 0h2v2H9zm0 14h2v2H9zm4 0h2v2h-2zM7 6h2v12H7zm8 0h2v12h-2zm-2-2h2v2h-2zm7 0h-2v2h2zM2 6h2v12H2zm20 0h-2v12h2zM4 18h2v2H4zm16 0h-2v2h2z M3 11h18v2H3z","shuffle":"M10 19H2v-2h8v2Zm12 0h-8v-2h8v2Zm-10-2h-2v-6h2v6Zm6-10h2v2h2v2h-2v2h-2v2h-2v-4h-4V9h4V5h2v2ZM8 11H2V9h6v2Z","smile":"M6 20h12v2H6zM6 2h12v2H6zm12 2h2v2h-2zM4 4h2v2H4zm0 14h2v2H4zm14 0h2v2h-2zM2 6h2v12H2zm18 0h2v12h-2zM7 13h2v2H7zm2 2h6v2H9zm6-2h2v2h-2zM8 8h2v2H8zm6 0h2v2h-2z","cart":"M2 2h2v2H2zm2 6h2v4H4zm2 4h2v4H6zm2 4h10v2H8zm10-4h2v4h-2zm2-4h2v4h-2zM4 6h18v2H4zm0-4h2v4H4zm2 17h3v3H6zm11 0h3v3h-3z","store":"M3 13h2v8H3zm2 8h14v2H5zm14-8h2v8h-2zm-9-2h4v2h-4zm4-2h4v2h-4zm4 2h4v2h-4zM6 9h4v2H6zm-4 2h4v2H2zM0 7h2v4H0zm2-2h2v2H2zm18 0h2v2h-2zm2 2h2v4h-2zM4 3h16v2H4zm6 12h4v2h-4zm-2 2h2v4H8zm6 0h2v4h-2z","download":"M21 15v4h-2v-4zm-2 4v2H5v-2zM5 15v4H3v-4zm8-12v14h-2V3z M7 11v2h10v-2zm2 2v2h2v-2zm4 0v2h2v-2z M15 11v2h2v-2z","backpack":"M5 6h14v2H5zM3 8h2v12H3zm2 12h14v2H5zM19 8h2v12h-2z M7 16h2v6H7zm8 0h2v6h-2zm-6-2h6v2H9zm-2-4h10v2H7zm1-6h2v2H8zm6 0h2v2h-2zm-4-2h4v2h-4z","shirt":"M4 3h6v2H4zM2 3h2v8H2zm2 6h4v2H4z M6 9h2v10H6zm2 10h8v2H8zm8-10h2v10h-2z M16 9h4v2h-4zm4-6h2v8h-2zm-6 0h6v2h-6zm-4 2h4v2h-4z","code":"M6 4h4v2H6zm12 0h-4v2h4zM6 20h4v-2H6zm12 0h-4v-2h4zM4 6h2v5H4zm16 0h-2v5h2zM4 18h2v-5H4zm16 0h-2v-5h2zM2 11h2v2H2zm20 0h-2v2h2z","settings":"M4 20h3v-2h4v4h2v-4h4v2h-2v4H9v-4H7v2H2v-5h2v3Zm18 2h-5v-2h3v-3h2v5ZM6 11H2v2h4v4H4v-2H0V9h4V7h2v4Zm14-2h4v6h-4v2h-2v-4h4v-2h-4V7h2v2Zm-6 7h-4v-2h4v2Zm-4-2H8v-4h2v4Zm6 0h-2v-4h2v4Zm-2-4h-4V8h4v2ZM7 4H4v3H2V2h5v2Zm8 0h2V2h5v5h-2V4h-3v2h-4V2h-2v4H7V4h2V0h6v4Z","saves":"M6 2h12v1h-12zM6 3h12v1h-12zM18 4h2v1h-2zM18 5h2v1h-2zM2 6h12v1h-12zM20 6h2v1h-2zM2 7h12v1h-12zM20 7h2v1h-2zM2 8h2v1h-2zM6 8h6v1h-6zM14 8h2v1h-2zM20 8h2v1h-2zM2 9h2v1h-2zM6 9h6v1h-6zM14 9h2v1h-2zM20 9h2v1h-2zM2 10h2v1h-2zM16 10h2v1h-2zM20 10h2v1h-2zM2 11h2v1h-2zM16 11h2v1h-2zM20 11h2v1h-2zM2 12h2v1h-2zM16 12h2v1h-2zM20 12h2v1h-2zM2 13h2v1h-2zM16 13h2v1h-2zM20 13h2v1h-2zM2 14h2v1h-2zM6 14h8v1h-8zM16 14h2v1h-2zM20 14h2v1h-2zM2 15h2v1h-2zM6 15h8v1h-8zM16 15h2v1h-2zM20 15h2v1h-2zM2 16h2v1h-2zM6 16h2v1h-2zM12 16h2v1h-2zM16 16h6v1h-6zM2 17h2v1h-2zM6 17h2v1h-2zM12 17h2v1h-2zM16 17h6v1h-6zM2 18h2v1h-2zM6 18h2v1h-2zM12 18h2v1h-2zM16 18h2v1h-2zM2 19h2v1h-2zM6 19h2v1h-2zM12 19h2v1h-2zM16 19h2v1h-2zM2 20h16v1h-16zM2 21h16v1h-16z","notes":"M6 8h2v12H6zM2 4h2v12H2zm18 4h2v8h-2zM8 6h12v2H8zM4 2h12v2H4zm14 14h2v2h-2zm-2 2h2v2h-2zm-8 2h8v2H8zm6-6h6v2h-6z M14 14h2v6h-2zm2-10h2v2h-2zM4 16h2v2H4z","flag":"M4 2h2v20H4z M4 4h16v2H4zm12 2h2v2h-2zm-2 2h2v2h-2zm2 2h2v2h-2zM4 12h16v2H4z","file":"M6 4H4v16h2zm10-2H6v2h10zm4 4h-2v14h2zm-2 14H6v2h12zM16 4h2v2h-2zm-4 0h2v6h-2z M12 8h6v2h-6zm-4 8h8v2H8zm0-4h8v2H8zm0-4h2v2H8z","briefcase":"M2 8h2v12H2zm18 0h2v12h-2zM4 6h16v2H4zm0 14h16v2H4zM8 4h2v2H8zm2-2h4v2h-4zm4 2h2v2h-2z","book":"M2 3h9v2H2zM0 19h11v2H0zM13 3h9v2h-9zm0 16h11v2H13zM11 5h2v18h-2zM0 5h2v14H0zm22 0h2v14h-2zm-7 2h5v2h-5zm0 4h5v2h-5zm0 4h2v2h-2z","calendar":"M5 4h14v2H5zm0 16h14v2H5zM3 10h2v10H3zm0-4h2v2H3zm16 0h2v2h-2zm0 4h2v10h-2zM3 8h18v2H3zm12-6h2v2h-2zM7 2h2v2H7z"};
 </script>
-<script>/* 全部是假資料。人物皆為成年人、虛構名字。 */
+<script>
+/* 全部是假資料。人物皆為成年人、虛構名字。 */
 
 // warn / ban：警告線與封禁線在尺度條上的位置（0-100）；null 表示沒有這條線
 const PLATFORMS = {
-  xhs:   { name: '小紅書', color: '#ff5470', feats: ['post','live','dm'], warn: 22, ban: 42, cut: '平台不抽打賞', handle: '阿梨的閣樓', fans: 3260 },
-  douyin:{ name: '抖音',   color: '#35e0da', feats: ['post','live','dm'], warn: 28, ban: 48, cut: '打賞平台抽五成', handle: '阿梨唱片行', fans: 12800 },
-  bili:  { name: 'B站',    color: '#fb7299', feats: ['post','live','dm'], warn: 33, ban: 58, cut: '打賞平台抽五成', handle: '阿梨_夜班', fans: 2140 },
-  x:     { name: 'X',      color: '#d7dde4', feats: ['post','dm'],        warn: 88, ban: null, cut: '沒有打賞，用來導流', handle: '@ali_after12', fans: 5410 },
+  xhs:   { name: '小紅書', color: '#ff5470', feats: ['post','live','dm'], warn: 2, ban: 4, cut: '打賞平台抽五成', handle: '阿梨的閣樓', fans: 3260 },
+  douyin:{ name: '抖音',   color: '#35e0da', feats: ['post','live','dm'], warn: 3, ban: 4, cut: '打賞平台抽五成', handle: '阿梨唱片行', fans: 12800 },
+  bili:  { name: 'B站',    color: '#fb7299', feats: ['post','live','dm'], warn: 3, ban: 5, cut: '打賞平台抽五成', handle: '阿梨_夜班', fans: 2140 },
+  x:     { name: 'X',      color: '#d7dde4', feats: ['post','dm'],        warn: 5, ban: null, cut: '沒有打賞；訂閱每週入帳', handle: '@ali_after12', fans: 5410 },
   of:    { name: 'OnlyFans', color: '#3fc4ff', feats: ['post','live','dm'], warn: null, ban: null, cut: '平台抽兩成', handle: 'aliroom', fans: 187 },
   yedie: { name: '夜蝶',   color: '#b794ff', feats: ['live','dm'],        warn: null, ban: null, cut: '平台與家族抽五成', handle: '梨子', fans: 620, note: '平台不審核，但隨時可能被端掉' },
   tg:    { name: 'Telegram', color: '#5aa9e6', feats: ['dm'],             warn: null, ban: null, cut: '私下交易', handle: 'ali_0412', fans: 0 },
@@ -325,7 +425,7 @@ const POSTS = [
   { a:3, k:'rec', s:'dance', t:'練了三個禮拜的轉身終於不暈了，膝蓋青的不要問。', tag:['舞蹈','打卡'], ago:'3 小時前' },
   { a:2, k:'follow', s:'sunset', t:'解約了。押金沒退，但覺得天特別寬。想接拍攝的可以找我。', tag:['重新開始'], ago:'4 小時前' },
   { a:9, k:'city', s:'night', t:'星河傳媒招主播，底薪寫八千，面試完才說要播滿一百二十小時。大家避一避。', tag:['避雷','滬海求職'], ago:'5 小時前', effect:['clue','記下了：星河傳媒的底薪有條件'] },
-  { a:4, k:'rec', s:'cafe', t:'環球港這家的海鹽拿鐵，好喝到想跟老闆結婚。', tag:['探店'], ago:'6 小時前' },
+  { a:4, k:'rec', s:'cafe', t:'四季商場這家的海鹽拿鐵，好喝到想跟老闆結婚。', tag:['探店'], ago:'6 小時前' },
   { a:10, k:'rec', s:'room', t:'獨居女生的房間改造，全部加起來不到六百。燈是靈魂。', tag:['出租屋改造'], ago:'8 小時前' },
   { a:5, k:'rec', s:'window', t:'約拍返圖。今天的光很給面子。', tag:['人像','約拍'], ago:'昨天', effect:['stress','滑到好看的照片，心情鬆了一點'] },
   { a:11, k:'city', s:'food', t:'西區專項檢查這週好像又開始了，做夜場的朋友自己小心。', tag:['同城'], ago:'昨天', effect:['clue','記下了：西區這週在查'] },
@@ -336,7 +436,7 @@ const COMMENTS = ['好美……這光絕了','姐姐出教程','第一！','在�
 
 const ALBUM = [
   { s:'window', q:'神圖', when:'今天 16:20・住處' },
-  { s:'mirror', q:'出片', when:'今天 13:05・環球港' },
+  { s:'mirror', q:'出片', when:'今天 13:05・四季商場' },
   { s:'room',   q:'普通', when:'昨晚 23:41・住處' },
   { s:'night',  q:'糊',   when:'昨晚 22:10・C 座天台' },
   { s:'cafe',   q:'出片', when:'週日・咖啡店' },
@@ -346,40 +446,43 @@ const ALBUM = [
 // 直播每一段（30 分鐘）：正文、聊天、打賞（金額由引擎給）
 // chat：[暱稱, 內容, 類型?]；類型 reg=常來的人, gift=打賞, sys=系統
 const ROUNDS = [
-  { heat: 14, viewers: [86, 142], fans: 41, income: 268,
+  { heat: 1, viewers: [86, 142], fans: 41, income: 16,
     story: ['你把環形燈往左挪了一點，臉上的陰影總算柔和下來。畫面右上角的數字從八十幾慢慢往上爬，你清了清嗓子，對著鏡頭笑了一下：「聽得到嗎？今天換了新麥。」',
       '彈幕裡有人喊清楚，有人催你唱上週沒唱完的那首。你拖過椅子坐好，膝蓋併著，手指在桌面上敲了兩拍，先哼了半段副歌試音。'],
-    chat: [['陸遲','來了','reg'],['橙子汽水','晚上好～'],['路過的鹹魚','聲音好清楚'],['陸遲','上週那首呢','reg'],['_momo','第一次來 好看'],['gift','老K','小心心 ×10','¥10'],['晚晚不睡','新麥不錯誒，沒底噪','reg'],['西柚','唱唱唱'],['gift','陸遲','啤酒','¥66'],['不加糖','燈光好溫柔'],['橙子汽水','副歌好聽！'],['gift','青山','跑車','¥188'],['路過的鹹魚','哇 大氣'],['_momo','關注了']] },
-  { heat: 18, viewers: [142, 231], fans: 77, income: 486, event: { title: '有人提到你住的那一帶', body: '一個新帳號連發兩次：「主播是不是住四季國際中心那邊，窗外那棟樓我認得。」聊天室有人跟著問。' },
-    story: ['唱到一半，青山又刷了一輛跑車。你停下來道謝，順手把外套脫下搭在椅背上，房間裡開著暖氣，悶得有點熱。',
+    chat: [['陸遲','來了','reg'],['橙子汽水','晚上好～'],['路過的鹹魚','聲音好清楚'],['陸遲','上週那首呢','reg'],['_momo','第一次來 好看'],['gift','老K','紙飛機','¥1'],['晚晚不睡','新麥不錯誒，沒底噪','reg'],['西柚','唱唱唱'],['gift','陸遲','熱可可','¥5'],['不加糖','燈光好溫柔'],['橙子汽水','副歌好聽！'],['gift','青山','星燈','¥15'],['路過的鹹魚','哇 大氣'],['_momo','關注了']] },
+  { heat: 1, viewers: [142, 231], fans: 77, income: 46, event: { title: '有人提到你住的那一帶', body: '一個新帳號連發兩次：「主播是不是住四季國際中心那邊，窗外那棟樓我認得。」聊天室有人跟著問。' },
+    story: ['唱到一半，青山又送了一盞星燈。你停下來道謝，順手把外套脫下搭在椅背上，房間裡開著暖氣，悶得有點熱。',
       '然後那條留言滑了上來。窗簾沒拉嚴，對面樓的燈牌剛好露出半截。你笑著接話，起身把簾子合上，手指在布料上停了半秒才鬆開。'],
-    chat: [['青山','這首是我大學聽的'],['gift','青山','跑車','¥188'],['陸遲','好聽','reg'],['新用戶8831','主播是不是住四季國際中心那邊','warn'],['橙子汽水','？'],['新用戶8831','窗外那棟樓我認得','warn'],['晚晚不睡','別問人家住哪，沒禮貌','reg'],['西柚','拉黑吧'],['不加糖','簾子拉上了哈哈'],['gift','老K','啤酒','¥66'],['_momo','沒事沒事 繼續唱'],['陸遲','不用理他','reg'],['gift','陸遲','告白氣球','¥132'],['路過的鹹魚','舉報了']] },
-  { heat: 21, viewers: [231, 204], fans: 35, income: 312,
+    chat: [['青山','這首是我大學聽的'],['gift','青山','星燈','¥15'],['陸遲','好聽','reg'],['新用戶8831','主播是不是住四季國際中心那邊','warn'],['橙子汽水','？'],['新用戶8831','窗外那棟樓我認得','warn'],['晚晚不睡','別問人家住哪，沒禮貌','reg'],['西柚','拉黑吧'],['不加糖','簾子拉上了哈哈'],['gift','老K','熱可可','¥5'],['_momo','沒事沒事 繼續唱'],['陸遲','不用理他','reg'],['gift','陸遲','熱氣球','¥10'],['路過的鹹魚','舉報了']] },
+  { heat: 1, viewers: [231, 204], fans: 35, income: 18,
     story: ['氣氛被攪了一下，觀眾掉了一些，留下來的話反而多了。有人問你平常幾點睡，有人說自己剛下夜班。',
       '你把下巴擱在手背上，挑著幾條慢慢回。這半小時沒唱歌，只是聊天。陸遲一直沒怎麼說話，只在你打哈欠的時候打了一行：早點下吧。'],
-    chat: [['夜班的阿哲','剛下班 來陪你'],['不加糖','主播幾點睡呀'],['橙子汽水','今天好放鬆'],['gift','夜班的阿哲','奶茶','¥30'],['西柚','聊天也好看'],['晚晚不睡','我下了 明天記得來我這','reg'],['_momo','晚安'],['gift','青山','啤酒','¥66'],['陸遲','早點下吧','reg'],['路過的鹹魚','再播十分鐘！'],['不加糖','+1']] },
+    chat: [['夜班的阿哲','剛下班 來陪你'],['不加糖','主播幾點睡呀'],['橙子汽水','今天好放鬆'],['gift','夜班的阿哲','糖葫蘆','¥3'],['西柚','聊天也好看'],['晚晚不睡','我下了 明天記得來我這','reg'],['_momo','晚安'],['gift','青山','熱可可','¥5'],['陸遲','早點下吧','reg'],['路過的鹹魚','再播十分鐘！'],['不加糖','+1']] },
 ];
 
 const EXTRA_CHAT = ['哈哈哈','主播看我','好聽','再來一首','來晚了','燈好好看','今天幾點下','愛了','這麼晚還在','聲音絕了'];
 
 const STORY_WATCH = ['晚晚的房間亮著粉紫色的燈。她戴著耳麥，正對著新麥克風小聲哼歌，看到你的名字跳出來，眼睛彎了一下：「阿梨來啦。」',
   '她把椅子拉近鏡頭，問大家底噪還有沒有。聊天室刷了一串「沒有」，她滿意地拍了拍麥。'];
-const WATCH_CHAT = [['小王子','今晚狀態好好'],['橙子汽水','新麥乾淨'],['gift','夜航船','跑車','¥188'],['晚晚不睡','謝謝夜航船！','host'],['西柚','唱晴天'],['陸遲','阿梨也在','reg'],['不加糖','麥好貴吧'],['晚晚不睡','分期的 別問','host'],['路過的鹹魚','哈哈哈哈'],['gift','小王子','啤酒','¥66'],['_momo','第一次來']];
+const WATCH_CHAT = [['小王子','今晚狀態好好'],['橙子汽水','新麥乾淨'],['gift','夜航船','星燈','¥15'],['晚晚不睡','謝謝夜航船！','host'],['西柚','唱晴天'],['陸遲','阿梨也在','reg'],['不加糖','麥好貴吧'],['晚晚不睡','分期的 別問','host'],['路過的鹹魚','哈哈哈哈'],['gift','小王子','熱可可','¥5'],['_momo','第一次來']];
 </script>
-<script>/* 樣稿用的畫面邏輯。這裡的數字與節奏都是假的；正式版由引擎決定。 */
+<script>
+/* 平台 App 裡的頁面與直播畫面。這裡的數字與節奏都是假的；正式版由引擎決定。 */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const stage = $('#stage');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ic = (n, s = 18) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 const num = (n) => (n >= 10000 ? (n / 10000).toFixed(1) + '萬' : Math.round(n).toLocaleString('en-US'));
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
 
-let timers = [];
-const later = (f, ms) => { const id = setTimeout(f, ms); timers.push(id); return id; };
-const every = (f, ms) => { const id = setInterval(f, ms); timers.push(id); return id; };
-const clearAll = () => { timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = []; };
+// App 裡的計時器掛在各自的頁面節點上（離開 App 也照跑）；直播畫面的另外收，下播時一起停
+const later = setTimeout.bind(window);
+const every = setInterval.bind(window);
+let liveTimers = [];
+const llater = (f, ms) => { const id = setTimeout(f, ms); liveTimers.push(id); return id; };
+const levery = (f, ms) => { const id = setInterval(f, ms); liveTimers.push(id); return id; };
+const stopLive = () => { liveTimers.forEach((t) => { clearTimeout(t); clearInterval(t); }); liveTimers = []; };
 
 /* ---------- 畫面描述框：沒有生圖時的呈現 ---------- */
 const PALETTE = {
@@ -409,41 +512,47 @@ function art(s) {
 const photo = (s, o = {}) => `<div class="ph ${o.q ? 'q-' + o.q : ''}" style="${o.ratio ? `aspect-ratio:${o.ratio}` : ''}" role="img" aria-label="${PHOTOS[s]}">${o.q && o.tag ? `<span class="qtag ${o.q}">${o.q}</span>` : ''}${art(s)}<div class="cap">${PHOTOS[s]}</div></div>`;
 const av = (name, color) => `<span class="av" style="background:linear-gradient(135deg,${color || '#5a2a55'},#1d1430)">${esc(name.replace(/[@_]/g, '').slice(0, 1))}</span>`;
 
-/* ---------- 尺度線 ---------- */
-function gauge(pid, level, say = true) {
+/* ---------- 尺度線（五檔） ---------- */
+const TIERS = ['日常', '養眼', '擦邊', '大膽', '露骨'];
+function gauge(pid, tier, say = true) {
   const p = PLATFORMS[pid];
-  if (p.warn == null) return `<div class="gauge-say">${p.name}沒有警告線和封禁線。${p.note || ''}</div>`;
-  const w = p.warn, b = p.ban ?? 100;
-  return `<div class="gauge"><span class="lab w" style="left:${w}%">警告線</span>${p.ban ? `<span class="lab b" style="left:${b}%">封禁線</span>` : ''}
-    <div class="track"><i class="z1" style="width:${w}%"></i><i class="z2" style="width:${b - w}%"></i><i class="z3" style="width:${100 - b}%"></i></div>
-    <span class="me" style="left:${level}%"></span></div>${say ? `<div class="gauge-say">${gaugeSay(pid, level)}</div>` : ''}`;
+  const lines = p.warn == null ? '' : `<span class="lab w" style="left:${(p.warn - 1) * 20}%">警告線</span>${p.ban ? `<span class="lab b" style="left:${(p.ban - 1) * 20}%">封禁線</span>` : ''}`;
+  return `<div class="gauge">${lines}<div class="cells">${TIERS.map((n, i) => {
+    const t = i + 1;
+    const zone = p.warn != null && p.ban && t >= p.ban ? 'z3' : p.warn != null && t >= p.warn ? 'z2' : 'z1';
+    return `<i class="${zone} ${t === tier ? 'me' : ''}">${n}</i>`;
+  }).join('')}</div></div>${say ? `<div class="gauge-say">${gaugeSay(pid, tier)}</div>` : ''}`;
 }
-function gaugeSay(pid, lv) {
+function gaugeSay(pid, t) {
   const p = PLATFORMS[pid];
-  if (p.warn == null) return '';
-  if (p.ban && lv >= p.ban) return '過了封禁線：隨時可能整個帳號沒掉';
-  if (lv >= p.warn) return '過了警告線：可能被下架、限流';
-  return p.warn - lv < 8 ? '離警告線很近了' : '離警告線還有一段';
+  const n = WARNS[pid] || 0;
+  const had = n ? `・已經 ${n} 次警告，再 ${3 - n} 次會限流` : '';
+  if (p.warn == null) return `${p.name}沒有警告線和封禁線。${p.note || ''}`;
+  if (p.ban && t >= p.ban) return '到封禁線：同一場第二次就斷播、停用七天' + had;
+  if (t >= p.warn) return '到警告線：記一次警告' + had;
+  return (t === p.warn - 1 ? '貼著警告線，再一步會被警告' : '離警告線還有一段') + had;
 }
+const WARNS = {};
 
-/* ---------- 外殼 ---------- */
-const BEHIND = '<div class="behind"><div><p>晚上九點多，出租屋只開了一盞床頭燈。周以寧在隔壁房間講電話，聲音隔著牆悶悶的。你靠在床頭，拇指無意識地劃開手機。</p><p>窗外的燈一格一格亮著，四季國際中心的招牌在雨後的空氣裡暈開一圈。明天沒有排班，你可以晚點睡。</p></div></div>';
-const S = { pf: 'xhs', tab: 'rec', level: 14, liked: new Set(), followed: new Set([0, 1, 2]), posted: null, standing: '正常' };
-
-function phone(inner, { pf = S.pf } = {}) {
-  stage.innerHTML = `${BEHIND}<div class="scrim"><div class="phone" style="--pf:${PLATFORMS[pf].color}">
-    <div class="statusbar"><span>21:40</span><span>滬海・68%</span></div>${inner}</div></div>`;
-  return $('.phone');
-}
+/* ---------- App 內的共用件（手機外殼在 phone.js） ---------- */
+const S = { pf: 'xhs', level: 1, liked: new Set(), followed: new Set([0, 1, 2]), posted: null, standing: '正常' };
 const botbar = (on) => `<div class="botbar">
   <button data-b="feed" class="${on === 'feed' ? 'on' : ''}">${ic('home', 20)}首頁</button>
-  <button data-b="dm" class="${on === 'dm' ? 'on' : ''}">${ic('mail', 20)}私訊</button>
+  <button data-b="dm">${ic('mail', 20)}私訊</button>
   ${PLATFORMS[S.pf].feats.includes('post') ? `<button class="plus" data-b="compose" aria-label="發布">${ic('plus', 20)}</button>` : ''}
   ${PLATFORMS[S.pf].feats.includes('live') ? `<button data-b="setup">${ic('play', 20)}開播</button>` : ''}
   <button data-b="me" class="${on === 'me' ? 'on' : ''}">${ic('user', 20)}我</button></div>`;
 function bindBar(el) {
-  $$('[data-b]', el).forEach((b) => (b.onclick = () => (b.dataset.b === 'dm' ? inbox(el) : go(b.dataset.b))));
+  $$('[data-b]', el).forEach((b) => (b.onclick = () => {
+    const k = b.dataset.b;
+    if (k === 'dm') return inbox(el);
+    popRoot();
+    if (k === 'me') me();
+    else if (k === 'compose') compose();
+    else if (k === 'setup') setup();
+  }));
 }
+const subhead = (title) => `<div class="apphead"><div class="subhead"><button class="ghost" data-back aria-label="返回">‹</button><span>${title}</span><i></i></div></div>`;
 function toast(el, text, ms = 2800) {
   $('.toast', el)?.remove();
   const t = h(`<div class="toast">${esc(text)}</div>`);
@@ -461,23 +570,26 @@ function sheet(el, title, listHtml, foot = '', tall = false) {
 }
 const closeSheet = (el) => $$('.sheet,.sheet-mask', el).forEach((x) => x.remove());
 
-/* ---------- 私訊 ---------- */
+/* ---------- 私訊（和訊息 App 同一套氣泡） ---------- */
 function inbox(el) {
-  const rows = [[1, '你晚上回不回來吃飯', '1 則未讀'], [0, '明天來我直播間當嘉賓嗎', '昨天'], [5, '上次的返圖收到了嗎', '週日']];
-  const s = sheet(el, `${PLATFORMS[S.pf].name}・私訊`, rows.map(([i, t, w]) => `<div class="cmt" data-i="${i}" style="cursor:pointer">${av(...PEOPLE[i])}<div class="grow"><b class="small">${PEOPLE[i][0]}</b><div class="n">${t}</div></div><span class="n">${w}</span></div>`).join(''), '', true);
-  $$('[data-i]', s).forEach((r) => (r.onclick = () => dm(el, +r.dataset.i)));
+  const keys = Object.keys(THREADS).filter((k) => THREADS[k].pf === S.pf);
+  const rows = keys.map((k) => threadRow(k)).join('') || '<div class="sysline">還沒有私訊</div>';
+  const s = sheet(el, `${PLATFORMS[S.pf].name}・私訊`, rows, '', true);
+  $$('[data-th]', s).forEach((r) => (r.onclick = () => openThreadSheet(el, r.dataset.th)));
+}
+function openThreadSheet(el, key) {
+  const t = THREADS[key];
+  const s = sheet(el, `和 ${t.name} 的私訊`, '', chatForm(), true);
+  bindChat($('.list', s), $('form', s), key);
 }
 function dm(el, i) {
-  const s = sheet(el, `和 ${PEOPLE[i][0]} 的私訊`, '<div class="sysline">對方的回覆會寫在正文那一輪裡</div>', '<form><input placeholder="傳訊息…" aria-label="訊息"><button class="primary">傳送</button></form>', true);
-  $('form', s).onsubmit = (e) => {
-    e.preventDefault();
-    const v = $('input', s).value.trim();
-    if (!v) return;
-    const list = $('.list', s);
-    list.append(h(`<div class="bubble me">${esc(v)}</div>`));
-    $('input', s).value = '';
-    later(() => list.append(h('<div class="sysline">已傳出・關掉手機後，這一輪的正文寫她的回覆</div>')), 700);
-  };
+  const [name, color] = PEOPLE[i];
+  let key = Object.keys(THREADS).find((k) => THREADS[k].pf === S.pf && THREADS[k].name === name);
+  if (!key) {
+    key = `${S.pf}-${i}`;
+    THREADS[key] = { pf: S.pf, name, color, msgs: [], unread: 0, replies: [['看到了～', '晚點回你，我這邊還在忙']] };
+  }
+  openThreadSheet(el, key);
 }
 
 /* ---------- 留言 ---------- */
@@ -511,7 +623,7 @@ function actBtns(p) {
   return `<button data-a="like" class="${liked ? 'liked' : ''}" aria-label="讚">${ic('heart')}<span>${num(p.likes + (liked ? 1 : 0))}</span></button>
     <button data-a="cm" aria-label="留言">${ic('message')}<span>${num(p.cm)}</span></button>
     <button data-a="share" aria-label="轉發">${ic('redo')}<span>${num(p.sh)}</span></button>
-    <button data-a="dm" aria-label="私訊">${ic('mail')}</button>`;
+    <button data-a="dm" aria-label="私訊">${ic('mail')}</button>${p.effect && p.effect[0] !== 'stress' ? `<button class="pact" data-a="${p.effect[0]}">${p.effect[0] === 'buy' ? '想買' : '記下來'}</button>` : ''}`;
 }
 function bindPost(el, node, p) {
   node.querySelectorAll('[data-a]').forEach((b) => (b.onclick = (e) => {
@@ -524,13 +636,14 @@ function bindPost(el, node, p) {
     } else if (a === 'cm') comments(el, p);
     else if (a === 'share') { p.sh++; b.querySelector('span').textContent = num(p.sh); toast(el, '已轉發到你的動態'); }
     else if (a === 'dm') dm(el, p.a);
+    else if (a === 'clue') { b.textContent = '已記下'; b.disabled = true; toast(el, p.effect[1]); }
+    else if (a === 'buy') { $('#say').value = '想買剛剛看到的那條裙子'; toast(el, '放進輸入框了，送出才算'); }
     else if (a === 'fo') {
       S.followed.has(p.a) ? S.followed.delete(p.a) : S.followed.add(p.a);
       b.classList.toggle('on');
       b.textContent = S.followed.has(p.a) ? '已追蹤' : '追蹤';
     }
   }));
-  if (p.effect) node.dataset.effect = p.effect[1];
 }
 const followBtn = (p) => `<button class="follow ${S.followed.has(p.a) ? 'on' : ''}" data-a="fo">${S.followed.has(p.a) ? '已追蹤' : '追蹤'}</button>`;
 const tagline = (p) => `<span class="tags">${p.tag.map((t) => '#' + t).join(' ')}</span>`;
@@ -584,7 +697,7 @@ const RENDER = {
 function liveList(el, body) {
   const hosts = [[0, 'studio', '新麥試音中', 318], [3, 'dance', '扒舞到能跳為止', 1240], [5, 'window', '修圖閒聊房', 76], [8, 'mirror', '今晚試穿十套', 2860]];
   body.innerHTML = `<div class="rooms">${hosts.map(([a, s, t, v]) => `<div class="card" data-room="${a}" style="position:relative"><span class="onair"><i></i>直播中</span><span class="vcount">${ic('eye', 11)} ${num(v)}</span>${photo(s)}<div class="t">${t}</div><div class="f">${av(...PEOPLE[a])}<span class="grow">${PEOPLE[a][0]}</span></div></div>`).join('')}</div>`;
-  $$('[data-room]', body).forEach((r) => (r.onclick = () => go('watch')));
+  $$('[data-room]', body).forEach((r) => (r.onclick = () => watchLive(+r.dataset.room)));
 }
 
 function telegram(el, body) {
@@ -593,22 +706,20 @@ function telegram(el, body) {
 }
 
 function feed() {
-  const p = PLATFORMS[S.pf];
+  const pid = S.pf, p = PLATFORMS[pid], app = appOf(pid);
   const tabs = TABS.filter(([id]) => (id === 'live' ? p.feats.includes('live') : p.feats.includes('post')));
-  if (!tabs.some(([id]) => id === S.tab)) S.tab = tabs.find(([id]) => id === 'rec')?.[0] ?? tabs[0]?.[0];
-  const el = phone(`<div class="apphead"><div class="pfrow">${Object.entries(PLATFORMS).map(([id, x]) => `<button data-pf="${id}" class="${id === S.pf ? 'on' : ''}" style="--pf:${x.color}">${x.name}</button>`).join('')}</div>
-    ${tabs.length ? `<div class="tabrow">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === S.tab ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}</div>
-    <div class="body ${S.pf === 'douyin' && S.tab !== 'live' ? 'snap' : ''}"></div>${botbar('feed')}`);
+  if (!tabs.some(([id]) => id === app.tab)) app.tab = tabs.find(([id]) => id === 'rec')?.[0] ?? tabs[0]?.[0];
+  const tab = app.tab;
+  const el = phone(`<div class="apphead"><div class="appname">${p.name}</div>
+    ${tabs.length ? `<div class="tabrow">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}</div>
+    <div class="body ${pid === 'douyin' && tab !== 'live' ? 'snap' : ''}"></div>${botbar('feed')}`, { name: 'feed' });
   bindBar(el);
-  $$('[data-pf]', el).forEach((b) => (b.onclick = () => { S.pf = b.dataset.pf; clearAll(); feed(); }));
-  $$('[data-tab]', el).forEach((b) => (b.onclick = () => { S.tab = b.dataset.tab; clearAll(); feed(); }));
-  $('.pfrow .on', el).scrollIntoView({ inline: 'center', block: 'nearest' });
+  $$('[data-tab]', el).forEach((b) => (b.onclick = () => { app.tab = b.dataset.tab; feed(); }));
   const body = $('.body', el);
-  if (S.pf === 'tg') return telegram(el, body);
-  if (S.tab === 'live') return liveList(el, body);
+  if (pid === 'tg') return telegram(el, body);
+  if (tab === 'live') return liveList(el, body);
 
-  serial = 0;
-  const kind = RENDER[S.pf] ? S.pf : 'x';
+  const kind = RENDER[pid] ? pid : 'x';
   let cols = [];
   if (kind === 'xhs') {
     const m = h('<div class="masonry"><div></div><div></div></div>');
@@ -616,22 +727,16 @@ function feed() {
     cols = [...m.children];
   }
   const sentinel = h('<div class="sentinel"></div>');
-  const seen = new IntersectionObserver((es) => es.forEach((e) => {
-    if (!e.isIntersecting || !e.target.dataset.effect) return;
-    toast(el, e.target.dataset.effect);
-    seen.unobserve(e.target);
-  }), { root: body, threshold: 0.9 });
-  const add = (n) => makePosts(S.tab, n).forEach((post) => {
+  const add = (n) => makePosts(tab, n).forEach((post) => {
     const node = RENDER[kind](post, el);
     if (cols.length) cols.reduce((a, b) => (a.offsetHeight <= b.offsetHeight ? a : b)).append(node);
     else body.insertBefore(node, sentinel.isConnected ? sentinel : null);
-    if (node.dataset.effect) seen.observe(node);
   });
   body.append(sentinel);
   add(kind === 'douyin' ? 3 : 8);
   let loading = false, pages = 0;
   new IntersectionObserver((es) => {
-    if (!es[0].isIntersecting || loading) return;
+    if (!es[0].isIntersecting || loading || !appVisible(pid)) return;
     loading = true;
     const sk = h(kind === 'xhs'
       ? '<div class="skwrap" style="grid-template-columns:1fr 1fr"><div class="sk" style="height:200px"></div><div class="sk" style="height:160px"></div></div>'
@@ -642,7 +747,8 @@ function feed() {
       sk.remove();
       add(kind === 'douyin' ? 3 : 6);
       loading = false;
-      if (++pages === 2) toast(el, '滑了一陣子・時間過了 15 分鐘');
+      pages++;
+      addScroll(5);
     }, 850);
   }, { root: body, rootMargin: '0px 0px 120px 0px' }).observe(sentinel);
 }
@@ -651,7 +757,7 @@ function feed() {
 function compose(step = 1, sel = 0) {
   if (!PLATFORMS[S.pf].feats.includes('post')) S.pf = 'xhs';
   const p = PLATFORMS[S.pf];
-  const head = `<div class="apphead"><h4 style="margin:0;padding:8px 14px;display:flex;justify-content:space-between;align-items:center"><button class="ghost" data-back aria-label="返回">‹</button><span class="small">發到${p.name}・${p.handle}</span><span style="width:30px"></span></h4></div>`;
+  const head = subhead(`<span class="small">發到${p.name}・${p.handle}</span>`);
   const steps = `<div class="steps"><span class="${step === 1 ? 'on' : ''}">1 選照片</span>›<span class="${step === 2 ? 'on' : ''}">2 寫文案</span>›<span>3 發布</span></div>`;
   const a = ALBUM[sel];
   const el = phone(step === 1
@@ -661,8 +767,8 @@ function compose(step = 1, sel = 0) {
     : `${head}<div class="body pad compose">${steps}<div style="display:flex;gap:10px;align-items:flex-start"><div style="width:110px;flex:none">${photo(a.s, { q: a.q, tag: true })}</div><div class="small muted">${a.when}<br>${PHOTOS[a.s]}</div></div>
        <textarea rows="4" aria-label="文案" placeholder="寫點什麼…"></textarea><button class="small" data-ai>${ic('sparkles', 14)}幫我起個草稿</button>
        <div class="lbl" style="margin-top:14px">話題</div><div class="opt"><button class="on">#滬漂日常</button><button>#今日份好看</button><button>#直播預告</button></div></div>
-       <div class="cbar"><button data-prev>上一步</button><button class="primary grow" data-pub>發布</button></div>`);
-  $('[data-back]', el).onclick = () => go('feed');
+       <div class="cbar"><button data-prev>上一步</button><button class="primary grow" data-pub>發布</button></div>`, { name: 'compose' });
+  $('[data-back]', el).onclick = () => pop();
   if (step === 1) {
     $$('[data-i]', el).forEach((b) => (b.onclick = () => compose(1, +b.dataset.i)));
     $('[data-next]', el).onclick = () => compose(2, sel);
@@ -670,13 +776,14 @@ function compose(step = 1, sel = 0) {
       const q = pick(['糊', '普通', '普通', '出片', '出片', '神圖']);
       ALBUM.unshift({ s: pick(['window', 'room', 'mirror']), q, when: '剛剛・住處' });
       compose(1, 0);
-      toast($('.phone'), `拍好了：${q}。拍照花了 10 分鐘`);
+      addScroll(5);
+      toast(topPage(), `拍好了：${q}`);
     };
   } else {
     $('[data-prev]', el).onclick = () => compose(1, sel);
     $('[data-ai]', el).onclick = () => ($('textarea', el).value = '下午的光太好了，忍不住多拍了幾張。你們今天過得怎麼樣？');
     $$('.opt button', el).forEach((b) => (b.onclick = () => b.classList.toggle('on')));
-    $('[data-pub]', el).onclick = () => { S.posted = { ...a, text: $('textarea', el).value.trim() || '下午的光剛剛好。' }; clearAll(); published(); };
+    $('[data-pub]', el).onclick = () => { S.posted = { ...a, text: $('textarea', el).value.trim() || '下午的光剛剛好。' }; pop(); published(); };
   }
 }
 
@@ -684,13 +791,18 @@ function published() {
   const p = PLATFORMS[S.pf], a = S.posted;
   const k = { 糊: 0.25, 普通: 0.6, 出片: 1.1, 神圖: 2.4 }[a.q];
   const target = { views: p.fans * 1.6 * k, likes: p.fans * 0.11 * k, fans: Math.round(p.fans * 0.006 * k * k) };
-  const el = phone(`<div class="apphead"><h4 style="margin:0;padding:8px 14px;display:flex;justify-content:space-between"><button class="ghost" data-back aria-label="返回">‹</button><span class="small">已發布</span><span style="width:30px"></span></h4></div>
+  const pid = S.pf;
+  const el = phone(`${subhead('<span class="small">已發布</span>')}
     <div class="body"><div class="pad">${photo(a.s, { q: a.q, ratio: '5/4' })}<p>${esc(a.text)}</p><div class="xs muted">剛剛・晚上 21:40 是大家都在滑手機的時候</div>
     <div class="big"><div><b data-n="views">0</b><span>瀏覽</span></div><div><b data-n="likes">0</b><span>讚</span></div><div><b data-n="fans">+0</b><span>新粉絲</span></div></div>
     <div class="trend"><span data-say>剛發出去…</span><button class="small" data-skip>${ic('clock', 14)}過兩個小時再看</button></div></div>
-    <div class="pad" style="padding-top:0"><div class="lbl">留言</div><div data-cm></div></div></div>${botbar('me')}`);
+    <div class="pad" style="padding-top:0"><div class="lbl">留言</div><div data-cm></div></div></div>${botbar('me')}`, { name: 'published' });
   bindBar(el);
-  $('[data-back]', el).onclick = () => go('me');
+  $('[data-back]', el).onclick = () => { pop(); me(); };
+  later(() => {
+    if (appVisible(pid) && el.isConnected && !el.nextSibling) return;
+    notify({ app: pid, title: '新留言', text: `你的貼文有新留言：「${pick(COMMENTS)}」`, n: 3, go: () => { openApp(pid); popTo(el); } });
+  }, 5500);
   let t = 0, cap = 1;
   const paint = () => {
     const f = cap * (1 - Math.exp(-t / 14));
@@ -705,28 +817,40 @@ function published() {
   every(() => { t++; paint(); }, 350);
   const total = { 糊: 2, 普通: 5, 出片: 8, 神圖: 14 }[a.q];
   for (let i = 0; i < total; i++) later(addCm, 1400 + i * (700 + ((i * 337) % 900)));
-  $('[data-skip]', el).onclick = () => { cap = 1.7; t += 40; paint(); addCm(); addCm(); $('[data-skip]', el).remove(); };
+  $('[data-skip]', el).onclick = (e) => {
+    const b = e.currentTarget;
+    enqueue({ label: '等兩小時', minutes: 120, text: '你等了兩個小時，再打開手機時，貼文底下又多了幾則留言。', run: () => { cap = 1.7; t += 40; paint(); addCm(); addCm(); b.remove(); }, undo: () => (b.disabled = false) });
+    b.disabled = true;
+  };
 }
 
 /* ---------- 我的帳號 ---------- */
+const SUSPEND = {};
+const SUB_WORD = { x: '訂閱', of: '訂閱者', bili: '艦長' };
+const SUB_NAME = { x: 'X 訂閱', of: 'OnlyFans 訂閱', bili: 'B 站大航海（艦長）' };
+const SUB_COUNT = (pid) => LIFE.subs.find((s) => s.name === SUB_NAME[pid])?.people ?? 0;
+const standing = (pid) => (SUSPEND[pid] ? '停用七天' : (WARNS[pid] || 0) >= 3 ? '限流七天' : WARNS[pid] ? `警告 ${WARNS[pid]} 次` : '正常');
 function me() {
-  if (S.pf === 'tg') S.pf = 'xhs';
   const p = PLATFORMS[S.pf];
   const linkTo = S.pf === 'x' ? 'of' : 'x';
-  const el = phone(`<div class="apphead"><div class="pfrow">${Object.entries(PLATFORMS).filter(([id]) => id !== 'tg').map(([id, x]) => `<button data-pf="${id}" class="${id === S.pf ? 'on' : ''}" style="--pf:${x.color}">${x.name}</button>`).join('')}</div></div>
+  const el = phone(`${subhead(`<span class="small">${p.name}・我</span>`)}
    <div class="body"><div class="cover"></div><div class="prof">${av('梨', '#8f2f68')}<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:var(--fs-lg)">${p.handle}</b><button class="small" data-edit>${ic('edit', 13)}編輯資料</button></div>
-     <div class="counts"><span><b>${num(p.fans)}</b>粉絲</span><span><b>86</b>追蹤</span><span><b>${num(p.fans * 7)}</b>獲讚</span></div>
+     <div class="counts"><span><b>${num(p.fans)}</b>粉絲</span><span><b>86</b>追蹤</span>${SUB_WORD[S.pf] ? `<span><b>${SUB_COUNT(S.pf)}</b>${SUB_WORD[S.pf]}</span>` : ''}<span><b>${num(p.fans * 7)}</b>獲讚</span></div>
      <div class="small" data-bio>唱歌給下夜班的人聽。週二、四、六晚上九點。</div>
      <div style="margin-top:6px"><span class="linkline" data-link>${ic('link', 13)}${PLATFORMS[linkTo].name}：${PLATFORMS[linkTo].handle}</span></div></div>
-   <div class="box"><h5><span>平台規範</span><span class="xs" style="color:var(--good)">帳號狀態：${S.standing}</span></h5>${gauge(S.pf, 16, false)}
-     <div class="xs muted" style="margin-top:6px">${p.warn == null ? '' : `白點是你最近內容的尺度。越過<span style="color:var(--warn)">黃線</span>可能下架、限流${p.ban ? `；越過<span style="color:var(--danger)">紅線</span>可能封號，粉絲一起沒` : ''}。`}</div></div>
-   <div class="box"><h5><span>本月收入</span><span>¥${num(p.fans * 0.19)}</span></h5><div class="xs muted">${p.cut}・下次可提現：週五</div></div>
+   <div class="box"><h5><span>平台規範</span><span class="xs" style="color:var(--good)">帳號狀態：${standing(S.pf)}</span></h5>${gauge(S.pf, 1, false)}
+     <div class="xs muted" style="margin-top:6px">${p.warn == null ? gaugeSay(S.pf, 1) : `亮框是最近內容的檔次。到<span style="color:var(--warn)">黃線</span>記一次警告，三次限流七天${p.ban ? `；到<span style="color:var(--danger)">紅線</span>先給最後警告，再犯停用七天` : ''}。${WARNS[S.pf] ? `目前 ${WARNS[S.pf]} 次，30 天後自己消掉。` : ''}`}</div></div>
+   <div class="box"><h5><span>本月收入</span><span>¥${num(p.fans * 0.08)}</span></h5><div class="xs muted">${p.cut}${p.cut.includes("沒有打賞") ? "" : "・打賞當場入帳"}</div></div>
    ${p.feats.includes('live') ? `<div class="box"><h5><span>常來的人</span><span class="xs muted">直播時會出現</span></h5>${[[5, '陸遲', '幾乎每場都在・打賞很多'], [0, '晚晚不睡', '同行・會來串場'], [9, '青山', '最近兩週常來・出手大方']].map(([i, n, t]) => `<div class="cmt">${av(n, PEOPLE[i][1])}<div class="grow"><div class="small">${n}</div><div class="n">${t}</div></div><button class="small ghost" data-dm="${i}" aria-label="私訊">${ic('mail', 16)}</button></div>`).join('')}</div>` : ''}
-   ${p.feats.includes('post') ? `<div class="grid3">${(S.posted ? [[S.posted.s, '剛剛']] : []).concat([['studio', '8,214'], ['night', '3,092'], ['window', '1.2萬'], ['rain', '977'], ['cafe', '2,410'], ['room', '1,586']]).map(([s, v]) => `<div>${photo(s)}<span class="v">${ic('play', 10)} ${v}</span></div>`).join('')}</div>` : '<div class="sysline">這個平台只有直播與私訊</div>'}</div>${botbar('me')}`);
+   ${p.feats.includes('post') ? `<div class="grid3">${(S.posted ? [[S.posted.s, '剛剛']] : []).concat([['studio', '8,214'], ['night', '3,092'], ['window', '1.2萬'], ['rain', '977'], ['cafe', '2,410'], ['room', '1,586']]).map(([s, v]) => `<div>${photo(s)}<span class="v">${ic('play', 10)} ${v}</span></div>`).join('')}</div>` : '<div class="sysline">這個平台只有直播與私訊</div>'}</div>${botbar('me')}`, { name: 'me' });
   bindBar(el);
-  $('.pfrow .on', el).scrollIntoView({ inline: 'center', block: 'nearest' });
-  $$('[data-pf]', el).forEach((b) => (b.onclick = () => { S.pf = b.dataset.pf; me(); }));
-  $('[data-link]', el).onclick = () => { S.pf = linkTo; me(); toast($('.phone'), `跳到你的 ${PLATFORMS[linkTo].name} 帳號`); };
+  $('[data-back]', el).onclick = () => popRoot();
+  $('[data-link]', el).onclick = () => {
+    if (!installed(linkTo)) return toast(el, `手機上還沒有裝 ${PLATFORMS[linkTo].name}，到應用商店下載`);
+    openApp(linkTo);
+    popRoot();
+    me();
+  };
   $$('[data-dm]', el).forEach((b) => (b.onclick = () => dm(el, +b.dataset.dm)));
   $('[data-edit]', el).onclick = () => {
     const s = sheet(el, '編輯資料', `<div class="lbl">簡介</div><input style="width:100%" aria-label="簡介" value="${$('[data-bio]', el).textContent}"><div class="lbl" style="margin-top:10px">簡介裡的連結（導到你的另一個帳號）</div><div class="opt">${['x', 'of', 'yedie', 'tg'].map((id) => `<button class="${id === linkTo ? 'on' : ''}">${PLATFORMS[id].name}</button>`).join('')}<button>不放</button></div>`, '<form><button class="primary grow">儲存</button></form>');
@@ -736,36 +860,41 @@ function me() {
 }
 
 /* ---------- 開播設定 ---------- */
-const SET = { pf: 'douyin', type: '唱歌', quick: false, rounds: 3, entry: '手機', wear: '居家針織' };
+const SET = { pf: 'douyin', type: '唱歌', quick: false, rounds: 3, entry: null, wear: '現在這身' };
 function setup() {
-  if (PLATFORMS[S.pf].feats.includes('live')) SET.pf = S.pf;
+  SET.pf = S.pf;
+  SET.entry = G.hasPC ? SET.picked ?? '電腦播' : '手機播';
   const p = PLATFORMS[SET.pf];
   const opt = (key, list) => `<div class="opt" data-k="${key}">${list.map((v) => `<button class="${SET[key] === v ? 'on' : ''}">${v}</button>`).join('')}</div>`;
-  const el = phone(`<div class="apphead"><h4 style="margin:0;padding:8px 14px;display:flex;justify-content:space-between"><button class="ghost" data-back aria-label="返回">‹</button><span>開播</span><span style="width:30px"></span></h4></div>
-    <div class="body pad"><div class="lbl">平台</div><div class="opt" data-pfs>${Object.entries(PLATFORMS).filter(([, x]) => x.feats.includes('live')).map(([id, x]) => `<button data-id="${id}" class="${id === SET.pf ? 'on' : ''}">${x.name}</button>`).join('')}</div>
-    <div class="xs muted" style="margin:-4px 0 8px">${p.handle}・粉絲 ${num(p.fans)}・${p.cut}</div>
-    <div class="box" style="margin:0 0 12px">${gauge(SET.pf, 14, false)}<div class="xs muted">${p.warn == null ? '' : '播的時候白點會跟著你做的事移動'}</div></div>
+  const el = phone(`${subhead('<span>開播</span>')}
+    <div class="body pad">
+    <div class="xs muted" style="margin:0 0 8px">${p.handle}・粉絲 ${num(p.fans)}・${p.cut}</div>
+    <div class="box" style="margin:0 0 12px">${gauge(SET.pf, 1, true)}</div>
     <div class="lbl">播什麼</div>${opt('type', ['聊天', '唱歌', '跳舞', '遊戲', '助眠'])}
-    <div class="lbl">在哪播</div>${opt('entry', ['手機', '住處直播角', '工作室直播間'])}
-    <div class="lbl">穿什麼</div>${opt('wear', ['居家針織', '通勤襯衫', '吊帶小裙'])}
+    <div class="lbl">用什麼播</div><div class="opt" data-k="entry"><button class="${!G.hasPC || SET.entry === '手機播' ? 'on' : ''}" data-v="手機播">手機播</button>${G.hasPC ? `<button class="${SET.entry === '電腦播' ? 'on' : ''}" data-v="電腦播">用電腦播<span class="better">觀眾與收入多兩成</span></button>` : ''}</div>
+    <div class="xs muted" style="margin:-4px 0 10px">${G.hasPC ? '現在在住處・次臥，桌上有電腦' : '這裡沒有電腦。買一台放在住處，觀眾與收入會多一些'}</div>
+    <div class="lbl">穿什麼</div>${opt('wear', ['現在這身', '居家針織', '通勤套裝', '吊帶小裙'])}
     <div class="lbl">怎麼播</div><div class="seg2"><button data-q="0" class="${SET.quick ? '' : 'on'}"><b>進場播</b><span class="xs muted">一段一段自己玩</span></button><button data-q="1" class="${SET.quick ? 'on' : ''}"><b>快速播</b><span class="xs muted">直接看結果，有事才停</span></button></div>
     <div class="lbl">播多久（一段 30 分鐘）</div><div class="stepper"><button data-d="-1" aria-label="少一段">−</button><b data-len>${SET.rounds} 段・${SET.rounds * 30} 分鐘</b><button data-d="1" aria-label="多一段">＋</button><span class="xs muted">${SET.quick ? '' : '隨時可以下播'}</span></div></div>
-    <div class="cbar"><button class="primary grow" data-start>${ic('play', 14)}開始直播</button></div>`, { pf: SET.pf });
-  $('[data-back]', el).onclick = () => go('feed');
-  const redo = () => { const y = $('.body', el).scrollTop; S.pf = SET.pf; setup(); $('.phone .body').scrollTop = y; };
-  $$('[data-pfs] button', el).forEach((b) => (b.onclick = () => { SET.pf = S.pf = b.dataset.id; redo(); }));
-  $$('[data-k] button', el).forEach((b) => (b.onclick = () => { SET[b.parentElement.dataset.k] = b.textContent; redo(); }));
+    <div class="cbar"><button class="primary grow" data-start ${SUSPEND[SET.pf] ? 'disabled' : ''}>${ic('play', 14)}${SUSPEND[SET.pf] ? '帳號停用中' : '開始直播'}</button></div>`, { name: 'setup' });
+  $('[data-back]', el).onclick = () => pop();
+  const redo = () => { const y = $('.body', el).scrollTop; $('.body', setup()).scrollTop = y; };
+  $$('[data-k] button', el).forEach((b) => (b.onclick = () => { const k = b.parentElement.dataset.k; SET[k] = b.dataset.v ?? b.textContent; if (k === 'entry') SET.picked = SET[k]; redo(); }));
   $$('[data-q]', el).forEach((b) => (b.onclick = () => { SET.quick = b.dataset.q === '1'; redo(); }));
   $$('[data-d]', el).forEach((b) => (b.onclick = () => { SET.rounds = Math.min(8, Math.max(1, SET.rounds + +b.dataset.d)); redo(); }));
-  $('[data-start]', el).onclick = () => go(SET.quick ? 'quick' : 'live');
+  $('[data-start]', el).onclick = () => { pop(); SET.quick ? quick() : live(); };
+  return el;
 }
 
 /* ---------- 直播畫面（主播與觀眾共用） ---------- */
 function liveShell({ watch = false }) {
-  const p = PLATFORMS[watch ? 'douyin' : SET.pf];
-  stage.innerHTML = `<div class="live" style="--pf:${p.color}">
+  const p = PLATFORMS[watch ? S.pf : SET.pf];
+  stopLive();
+  const layer = $('#live');
+  layer.hidden = false;
+  layer.innerHTML = `<div class="live" style="--pf:${p.color}">
    <header class="ltop">
-     <span class="onair" style="position:static"><i></i>${watch ? '觀看中' : '直播中'}</span><span class="small ltname">${p.name}・${watch ? '晚晚不睡' : p.handle}</span>
+     <span class="onair" style="position:static"><i></i>${watch ? '觀看中' : '直播中'}</span><span class="small ltname">${p.name}・${watch ? watch : `${p.handle}・${G.hasPC && SET.entry === '電腦播' ? '電腦' : '手機'}`}</span>
      <span class="kv" title="觀眾">${ic('eye', 16)}<b data-v>0</b></span>
      ${watch ? '<button class="small follow on" data-fo>已追蹤</button><button class="small" data-dm>私訊主播</button>' : `<span class="kv" title="本場收入">${ic('coins', 16)}<b data-inc>¥0</b></span>
      <span class="segs" data-segs></span><div class="gwrap" data-g></div>`}
@@ -786,8 +915,9 @@ function liveShell({ watch = false }) {
 }
 
 function chatLine(m) {
+  if (m[0] === 'captain') return h(`<div class="m gift hot">${ic('crown', 14)}<span><b>${m[1]}</b> 開通了艦長</span></div>`);
   if (m[0] === 'gift') {
-    const big = +m[3].slice(1) >= 120;
+    const big = +m[3].slice(1) >= 15;
     return h(`<div class="m gift ${big ? 'hot' : ''}">${ic('gift', 14)}<span><b>${m[1]}</b> 送出 ${m[2]}</span><em>${m[3]}</em></div>`);
   }
   const n = h(`<div class="m ${m[2] || ''}"><span class="u">${esc(m[0])}</span>${esc(m[1])}</div>`);
@@ -815,32 +945,31 @@ function type(el, paras, done) {
     col.append(node);
     const text = paras[i++];
     let n = 0;
-    const id = every(() => {
+    const id = levery(() => {
       n += 3;
       node.textContent = text.slice(0, n);
       story.scrollTop = story.scrollHeight;
       if (n >= text.length) { clearInterval(id); next(); }
     }, 24);
   };
-  later(() => { w.remove(); next(); }, 500);
+  llater(() => { w.remove(); next(); }, 500);
 }
 
 function live() {
   const pid = SET.pf;
   const el = liveShell({});
-  const st = { i: -1, income: 0, viewers: 86, fans: 0, queue: [], busy: false, timer: 0, asked: false };
-  S.level = 14;
+  const st = { i: -1, income: 0, viewers: 86, fans: 0, queue: [], busy: false, timer: 0, warned: false, last: false, tier: 1 };
+  S.level = 1;
   const segs = Math.max(SET.rounds, 3);
-  const paintG = () => ($('[data-g]', el).innerHTML = `<div style="margin-top:-2px">${gauge(pid, S.level, false)}</div><div class="gauge-say">${gaugeSay(pid, S.level) || '這裡沒有線'}</div>`);
+  const paintG = () => ($('[data-g]', el).innerHTML = `<div style="margin-top:-2px">${gauge(pid, S.level, false)}</div><div class="gauge-say">${gaugeSay(pid, S.level)}</div>`);
   const moveG = (v) => {
     S.level = v;
-    const dot = $('[data-g] .me', el);
-    if (dot) { dot.style.left = v + '%'; $('[data-g] .gauge-say', el).textContent = gaugeSay(pid, v); } else paintG();
+    paintG();
   };
   const paintSegs = () => ($('[data-segs]', el).innerHTML = `第 ${st.i + 1} 段 ` + Array.from({ length: Math.max(segs, st.i + 1) }, (_, k) => `<i><b style="width:${k < st.i ? 100 : 0}%"></b></i>`).join(''));
   const roll = (sel, from, to, fmt) => {
     let k = 0;
-    const id = every(() => { k++; const n = $(sel, el); if (n) n.textContent = fmt(from + ((to - from) * k) / 12); if (k >= 12) clearInterval(id); }, 60);
+    const id = levery(() => { k++; const n = $(sel, el); if (n) n.textContent = fmt(from + ((to - from) * k) / 12); if (k >= 12) clearInterval(id); }, 60);
   };
   const release = (m) => {
     if (m[0] === 'gift') { const v = +m[3].slice(1); roll('[data-inc]', st.income, st.income + v, (n) => '¥' + num(n)); st.income += v; }
@@ -855,7 +984,7 @@ function live() {
     const m = st.queue.shift();
     release(m);
     const next = st.queue[0];
-    st.timer = later(pump, !next ? 0 : next[0] === 'gift' || next[2] === 'warn' ? 350 : pick([450, 700, 900, 1500, 2300]));
+    st.timer = llater(pump, !next ? 0 : next[0] === 'gift' || next[2] === 'warn' ? 350 : pick([450, 700, 900, 1500, 2300]));
   };
   const flush = () => { clearTimeout(st.timer); while (st.queue.length) release(st.queue.shift()); };
 
@@ -870,22 +999,47 @@ function live() {
     if (input) col.append(h(`<p class="input">${ic('right', 12)} ${esc(input)}</p>`));
     paintSegs();
     $('[data-pend]', el).textContent = '正文寫完後開始跳訊息';
-    moveG(Math.max(base.heat, st.i ? S.level : base.heat));
+    moveG(st.tier);
     type(el, base.story, () => {
       if (base.event) col.append(h(`<div class="event"><b>${ic('warning', 14)} 突發：${base.event.title}</b><span class="small">${base.event.body} 要怎麼回應，寫在下一段。</span></div>`));
       roll('[data-v]', st.viewers, base.viewers[1], num);
       st.viewers = base.viewers[1];
       st.fans += base.fans;
       st.queue = [...base.chat];
+      if (pid === 'bili' && st.i === 0) st.queue.splice(3, 0, ['captain', '夜航船']);
       st.total = st.queue.length;
       st.busy = false;
+      judge();
       $('.story', el).scrollTop = $('.story', el).scrollHeight;
       pump();
     });
   };
 
+  const card = (title, body) => $('.story .col', el).append(h(`<div class="event"><b>${ic('warning', 14)} ${title}</b><span class="small">${body}</span></div>`));
+  // 過線的後果只看檔次與次數（總覽 §5.3）
+  const judge = () => {
+    const p = PLATFORMS[pid], t = st.tier;
+    if (p.warn == null || t < p.warn) return;
+    if (p.ban && t >= p.ban && st.last) {
+      SUSPEND[pid] = true;
+      card('直播中斷・帳號停用七天', '粉絲留著。三十天內再被斷播一次，帳號永久封掉。');
+      flush();
+      return llater(() => end('斷播'), 1800);
+    }
+    if (!st.warned) {
+      st.warned = true;
+      WARNS[pid] = (WARNS[pid] || 0) + 1;
+      card(`平台警告（第 ${WARNS[pid]} 次）`, WARNS[pid] >= 3 ? '三次了：限流七天，觀眾與觸及減半。' : '滿三次會限流七天。三十天後自己消掉。');
+    }
+    if (p.ban && t >= p.ban) {
+      st.last = true;
+      card('最後警告', '同一場再一次到封禁線，當場斷播、帳號停用七天。');
+    }
+    moveG(t);
+  };
+
   const chips = $('.chips', el);
-  const CHIPS = [['回陸遲', '（回 陸遲）好啦，再唱一首就下'], ['唱上週那首', '把上週沒唱完的那首唱完'], ['聊聊天', '放下麥，跟大家聊聊今天的事'], ['換件清涼點的', '起身去換一件清涼點的上衣']];
+  const CHIPS = [['回陸遲', '（回 陸遲）好啦，再唱一首就下'], ['唱上週那首', '把上週沒唱完的那首唱完'], ['聊聊天', '放下麥，跟大家聊聊今天的事'], ['換件貼身的', '起身去換一件貼身的上衣'], ['布料再少一點', '換件布料更少的，坐近鏡頭'], ['照起鬨的玩更大', '照聊天室起鬨的尺度玩更大']];
   CHIPS.forEach(([label, text]) => {
     const b = h(`<button type="button">${label}</button>`);
     b.onclick = () => ($('.linput input', el).value = text);
@@ -897,33 +1051,27 @@ function live() {
     const v = input.value.trim() || '繼續播';
     if (st.busy) return;
     input.value = '';
-    // 越線要玩家親口確認
-    if (/清涼|脫|露/.test(v) && !st.asked) {
-      flush();
-      const col = $('.story .col', el);
-      const card = h(`<div class="confirm"><b>這一步比你以前播過的都大膽</b><div class="small muted">${PLATFORMS[pid].warn == null ? '這個平台沒有審核線。' : `做了會超過${PLATFORMS[pid].name}的警告線。`}要不要做由你決定。</div><div class="r"><button class="primary" data-y>就這麼做</button><button data-n>算了</button></div></div>`);
-      col.append(card);
-      $('.story', el).scrollTop = $('.story', el).scrollHeight;
-      $('[data-y]', card).onclick = () => {
-        st.asked = true; card.remove();
-        moveG((PLATFORMS[pid].warn ?? 60) + 7);
-        round(v);
-      };
-      $('[data-n]', card).onclick = () => card.remove();
-      return;
-    }
+    st.tier = /更大|內衣/.test(v) ? 4 : /布料|擦邊/.test(v) ? 3 : /貼身|清涼/.test(v) ? 2 : 1;
     round(v);
   };
-  $('[data-end]', el).onclick = () => {
+  const end = (why) => {
+    if ($('.modal', el)) return;
     flush();
     const cut = ['douyin', 'bili', 'yedie'].includes(pid) ? 0.5 : pid === 'of' ? 0.2 : 0;
-    const m = h(`<div class="modal"><div class="dlg"><h3>下播了</h3><div class="small muted">播了 ${st.i + 1} 段・${(st.i + 1) * 30} 分鐘</div>
-      <div class="sum"><span>打賞合計</span><span>¥${num(st.income)}</span><span>平台抽成</span><span>${cut ? '−¥' + num(st.income * cut) : '不抽'}</span><span><b>到手</b></span><span><b>¥${num(st.income * (1 - cut))}</b></span><span>新粉絲</span><span>+${st.fans}</span><span>最高觀眾</span><span>231</span><span>精力</span><span>有點累了</span><span>帳號狀態</span><span>${PLATFORMS[pid].warn != null && S.level >= PLATFORMS[pid].warn ? '收到一次提醒' : '正常'}</span></div>
-      <div class="small muted">打賞最多：陸遲、青山</div><div style="display:flex;gap:8px;margin-top:12px"><button data-again>看直播回顧</button><button class="primary grow" data-ok>回到故事</button></div></div></div>`);
+    const m = h(`<div class="modal"><div class="dlg"><h3>${why === '斷播' ? '直播被中斷' : '下播了'}</h3><div class="small muted">播了 ${st.i + 1} 段・${(st.i + 1) * 30} 分鐘</div>
+      <div class="sum"><span>打賞合計</span><span>¥${num(st.income)}</span><span>平台抽成</span><span>${cut ? '−¥' + num(st.income * cut) : '不抽'}</span><span><b>到手</b></span><span><b>¥${num(st.income * (1 - cut))}</b></span><span>新粉絲</span><span>+${st.fans}</span><span>最高觀眾</span><span>231</span><span>精力</span><span>有點累了</span><span>帳號狀態</span><span>${standing(pid)}</span></div>
+      <div class="small muted">打賞最多：陸遲、青山</div><div style="display:flex;gap:8px;margin-top:12px"><button data-again>看直播回顧</button><button class="primary grow" data-ok>回到${PLATFORMS[pid].name}</button></div></div></div>`);
     el.append(m);
-    $('[data-ok]', m).onclick = () => go('me');
+    $('[data-ok]', m).onclick = () => {
+      closeLive();
+      liveRecord(PLATFORMS[pid].name, st.i + 1, st.income);
+      openApp(pid);
+      popRoot();
+      me();
+    };
     $('[data-again]', m).onclick = () => m.remove();
   };
+  $('[data-end]', el).onclick = () => end();
   paintG();
   $('[data-v]', el).textContent = '86';
   round();
@@ -932,14 +1080,15 @@ function live() {
 /* ---------- 快速播 ---------- */
 function quick() {
   const n = SET.rounds, pid = SET.pf;
-  const el = phone(`<div class="apphead"><h4 style="margin:0;padding:8px 14px;text-align:center">快速播・${PLATFORMS[pid].name}</h4></div>
+  const el = phone(`${subhead(`快速播・${PLATFORMS[pid].name}`)}
     <div class="body pad"><div class="xs muted">${SET.type}・預計 ${n} 段（${n * 30} 分鐘）</div>
     <div class="big"><div><b data-t="inc">¥0</b><span>本場打賞</span></div><div><b data-t="v">86</b><span>觀眾</span></div><div><b data-t="f">+0</b><span>新粉絲</span></div></div>
-    <div data-rows></div></div><div class="cbar" data-foot><button class="grow" data-stop>中途下播</button></div>`, { pf: pid });
-  const rows = [['21:40', '開場唱了兩首，陸遲準時到。', 268, 142, 41], ['22:10', '青山刷了跑車，人氣往上走。', 486, 231, 77], ['22:40', '有人說出你住的那一帶，聊天室開始跟著問。', 190, 204, 23], ['23:10', '後半場改成聊天，人少了但很黏。', 214, 168, 19], ['23:40', '快收尾時又熱了一下。', 305, 190, 30], ['00:10', '夜深了，留下的都是常客。', 152, 121, 12], ['00:40', '有人點歌點到你嗓子啞。', 120, 98, 8], ['01:10', '最後一段，收麥道晚安。', 96, 74, 6]].slice(0, n);
+    <div data-rows></div></div><div class="cbar" data-foot><button class="grow" data-stop>中途下播</button></div>`, { name: 'quick' });
+  $('[data-back]', el).onclick = () => { stopped = true; pop(); };
+  const rows = [['21:40', '開場唱了兩首，陸遲準時到。', 16, 142, 41], ['22:10', '青山送了星燈，人氣往上走。', 46, 231, 77], ['22:40', '有人說出你住的那一帶，聊天室開始跟著問。', 14, 204, 23], ['23:10', '後半場改成聊天，人少了但很黏。', 18, 168, 19], ['23:40', '快收尾時又熱了一下。', 27, 190, 30], ['00:10', '夜深了，留下的都是常客。', 12, 121, 12], ['00:40', '有人點歌點到你嗓子啞。', 9, 98, 8], ['01:10', '最後一段，收麥道晚安。', 6, 74, 6]].slice(0, n);
   let i = 0, inc = 0, f = 0, stopped = false;
   const box = $('[data-rows]', el);
-  const finish = (html) => { $('[data-foot]', el).innerHTML = html; $('[data-ok]', el).onclick = () => go('me'); };
+  const finish = (html) => { $('[data-foot]', el).innerHTML = html; $('[data-ok]', el).onclick = () => { liveRecord(PLATFORMS[pid].name, i, inc); popRoot(); me(); }; };
   const step = () => {
     if (stopped) return;
     if (i >= rows.length) return finish('<button class="primary grow" data-ok>結算完成・回到故事</button>');
@@ -955,7 +1104,7 @@ function quick() {
     if (ev) {
       box.append(h(`<div class="event" style="margin-top:10px"><b>${ic('warning', 14)} 停下來了：需要你決定</b><span class="small">新帳號說認得你窗外那棟樓。要進場自己處理，還是當沒看見？</span></div>`));
       $('[data-foot]', el).innerHTML = '<button data-go>當沒看見，繼續快播</button><button class="primary grow" data-in>進場處理</button>';
-      $('[data-in]', el).onclick = () => go('live');
+      $('[data-in]', el).onclick = () => { pop(); live(); };
       $('[data-go]', el).onclick = () => { $('[data-foot]', el).innerHTML = '<button class="grow" data-stop>中途下播</button>'; bindStop(); later(step, 600); };
       $('.body', el).scrollTop = 9999;
       return;
@@ -973,21 +1122,21 @@ function quick() {
 }
 
 /* ---------- 看別人直播 ---------- */
-function watchLive() {
-  const el = liveShell({ watch: true });
+function watchLive(a = 0) {
+  const el = liveShell({ watch: PEOPLE[a][0] });
   let v = 318, i = 0;
   $('[data-v]', el).textContent = v;
-  every(() => { v += Math.floor(Math.random() * 9) - 3; $('[data-v]', el).textContent = v; }, 2000);
+  levery(() => { v += Math.floor(Math.random() * 9) - 3; $('[data-v]', el).textContent = v; }, 2000);
   const loop = () => {
     push(el, i < WATCH_CHAT.length ? WATCH_CHAT[i] : [pick(['小王子', '西柚', '_momo', '不加糖', '橙子汽水']), pick(EXTRA_CHAT)]);
     i++;
-    later(loop, pick([600, 900, 1400, 2200]));
+    llater(loop, pick([600, 900, 1400, 2200]));
   };
   type(el, STORY_WATCH, loop);
   const chips = $('.chips', el);
-  [['啤酒', '¥66'], ['告白氣球', '¥132'], ['跑車', '¥188']].forEach(([g, y]) => {
+  [['熱可可', '¥5'], ['熱氣球', '¥52'], ['煙火', '¥99']].forEach(([g, y]) => {
     const b = h(`<button type="button">${ic('gift', 12)} ${g} ${y}</button>`);
-    b.onclick = () => { push(el, ['gift', '阿梨', g, y]); later(() => push(el, ['晚晚不睡', '阿梨破費啦！抱一下', 'host']), 1100); };
+    b.onclick = () => { push(el, ['gift', '阿梨', g, y]); llater(() => push(el, ['晚晚不睡', '阿梨破費啦！抱一下', 'host']), 1100); };
     chips.append(b);
   });
   $('.linput form', el).onsubmit = (e) => {
@@ -996,29 +1145,587 @@ function watchLive() {
     if (!t) return;
     input.value = '';
     push(el, ['我', t, 'me']);
-    later(() => push(el, ['晚晚不睡', '看到阿梨說話了～', 'host']), 1500);
+    llater(() => push(el, ['晚晚不睡', '看到阿梨說話了～', 'host']), 1500);
   };
   $('[data-fo]', el).onclick = (e) => { e.target.classList.toggle('on'); e.target.textContent = e.target.classList.contains('on') ? '已追蹤' : '追蹤'; };
-  $('[data-dm]', el).onclick = () => dm(el, 0);
-  $('[data-end]', el).onclick = () => { S.tab = 'live'; go('feed'); };
+  $('[data-dm]', el).onclick = () => { closeLive(); dm(topPage(), a); };
+  $('[data-end]', el).onclick = () => closeLive();
 }
 
-/* ---------- 導覽 ---------- */
-const SCREENS = { feed, compose: () => compose(), me, setup, live, quick, watch: watchLive };
-function go(name) {
-  if (location.hash.slice(1) === name) show(name);
-  else location.hash = name;
+</script>
+<script>
+/* 遊戲畫面背景、手機外殼、桌面、系統 App 與通知。全部假資料。 */
+const G = { min: 21 * 60 + 40, scene: null, busy: false, scroll: 0, chip: 0, wallet: 2318, cur: null, open: false, away: false, hasPC: true, queue: [], invite: false };
+const timeStr = () => `${String(Math.floor(G.min / 60) % 24).padStart(2, '0')}:${String(G.min % 60).padStart(2, '0')}`;
+const dayStr = () => `第 3 天（週四）${timeStr()}`;
+const PLATFORM_APPS = ['xhs', 'douyin', 'bili', 'x', 'of', 'tg', 'yedie'];
+const LIFE_APPS = ['contacts', 'contract', 'bank', 'calendar', 'work', 'courses'];
+const INSTALLED = ['xhs', 'douyin', 'bili', 'x'];
+const installed = (id) => !PLATFORM_APPS.includes(id) || INSTALLED.includes(id);
+// 手機不在身上時，只剩「自己的資料」能看
+const usable = (id) => !G.away || LIFE_APPS.includes(id);
+const APPINFO = {
+  msg: { name: '訊息', bg: '#3fae6a', icon: 'message' }, shop: { name: '網購', bg: '#e8803a', icon: 'cart' },
+  album: { name: '相簿', bg: '#8f6fd0', icon: 'image' }, store: { name: '應用商店', bg: '#3b7fd6', icon: 'store' },
+  contacts: { name: '通訊錄', bg: '#4a5a86', icon: 'users' }, contract: { name: '合約', bg: '#86566a', icon: 'file' },
+  bank: { name: '銀行', bg: '#2f7a70', icon: 'wallet' }, calendar: { name: '行事曆', bg: '#a8495a', icon: 'calendar' },
+  work: { name: '工作', bg: '#7a6438', icon: 'briefcase' }, courses: { name: '課程', bg: '#4f6e3c', icon: 'book' },
+  xhs: { name: '小紅書', bg: '#e63e5c', glyph: '紅' }, douyin: { name: '抖音', bg: '#111018', icon: 'music', fg: '#35e0da' },
+  bili: { name: 'B站', bg: '#fb7299', glyph: 'B' }, x: { name: 'X', bg: '#000', glyph: 'X' },
+  of: { name: 'OnlyFans', bg: '#0f9fe0', glyph: 'OF' }, tg: { name: 'Telegram', bg: '#2f8fd0', icon: 'arrowRight' },
+  yedie: { name: '夜蝶', bg: '#5b2f9e', glyph: '蝶' },
+};
+
+/* ---------- 對話 ---------- */
+const THREADS = {
+  zhou: { pf: 'msg', name: '周以寧', color: '#3d6a8a', msgs: [{ me: true, text: '冰箱那瓶牛奶我喝掉了' }, { text: '可以啊，算你幫我清庫存' }], unread: 1, pending: true,
+    replies: [['你晚上回不回來吃飯', '我煮多了，不回來我就裝便當'], ['好喔', '那熱水器今晚我先用', '你回來小聲點就好'], ['在追劇', '（貼圖：裹著毯子的貓）']] },
+  wan: { pf: 'msg', name: '晚晚不睡', color: '#8a4b7a', msgs: [{ text: '明天來我直播間當嘉賓嗎' }, { me: true, text: '幾點？' }, { text: '九點，老地方' }], unread: 0, replies: [['好耶', '那我預告掛你名字了？'], ['（已讀）']] },
+  luchi: { pf: 'msg', name: '陸遲', color: '#4a4f8f', msgs: [{ text: '上次的返圖收到了嗎' }, { me: true, text: '收到了，很好看' }], unread: 0, replies: [['那就好', '下次光好的時候再約']] },
+  dyluchi: { pf: 'douyin', name: '陸遲', color: '#4a4f8f', msgs: [], unread: 0, replies: [['今天還播嗎', '上週那首欠著呢'], ['好', '我等你']] },
+  xhsyou: { pf: 'xhs', name: '品牌合作小Q', color: '#96566a', msgs: [], unread: 0, replies: [['寶子你好呀～看了你的主頁很喜歡', '有一款香氛想寄給你體驗，方便聊聊嗎'], ['地址和稿費我們細說～']] },
+};
+const listeners = [];
+const unreadOfApp = (id) => Object.values(THREADS).filter((t) => t.pf === id).reduce((n, t) => n + t.unread, 0);
+const NOTI = {};
+/* ---------- 生活資料（欄位照現有面板） ---------- */
+const LIFE = {
+  bills: [{ name: '房租分攤', amount: 1200, due: '明天', paid: false }, { name: '手機話費', amount: 59, due: '下週一', paid: false, later: true }],
+  // 固定收入：平台訂閱由引擎照粉絲結算；custom 是 AI 依正文建立的（玩家可以改、可以結束）
+  subs: [
+    { name: 'OnlyFans 訂閱', price: 60, people: 9, next: '週一' },
+    { name: 'B 站大航海（艦長）', price: 138, people: 3, next: '週一' },
+    { name: 'X 訂閱', price: 18, people: 23, next: '週一' },
+    { name: 'Telegram 收費群', price: 50, people: 12, next: '1 月 1 日', every: '每月', custom: true },
+  ],
+  debts: [{ who: '周以寧', amount: 300, note: '上個月借的生活費' }],
+  expenses: [['房租分攤', '¥1,200 每月'], ['手機話費', '¥59 每月'], ['生活檔次', '節省（每月 ¥900）']],
+  ledger: [['打賞', '+¥38', '昨天・直播'], ['便利店', '−¥23', '昨天・飲食'], ['排班薪水', '+¥320', '週二・收入'], ['地鐵', '−¥6', '週二・交通']],
+  offer: { title: '主播經紀合約', party: '星河傳媒', until: '第 6 天', position: '簽約主播', state: 'wait',
+    clauses: [['薪酬', '保底每月 ¥4,000，打賞公司分五成。'], ['義務', '每月直播滿 120 小時，未滿則保底不發。'], ['帳號', '以公司資料註冊的帳號歸公司所有。']], folded: 2 },
+  active: { title: '房屋轉租協議', party: '周以寧', position: '', clauses: [['租金', '每月 ¥1,200，每月 5 日前付。'], ['解約', '搬走前兩週告知，押金 ¥1,200 退還。']] },
+  calendar: [['今天', '23:00', '追更新的劇（和周以寧）'], ['明天', '21:00', '晚晚直播間當嘉賓'], ['週六', '14:00', '舞蹈課'], ['週六', '19:00', '約拍返圖（陸遲）'], ['1 月 10 日', '', '發薪日（工作室助理）']],
+};
+const PEOPLEBOOK = [
+  { key: 'zhou', name: '周以寧', color: '#3d6a8a', note: '室友・24 歲', affinity: 46, trust: 38, attitude: '覺得你作息很亂，但願意幫你留飯。', why: ['欠她 ¥300'] },
+  { key: 'luchi', name: '陸遲', color: '#4a4f8f', note: '攝影師・27 歲', affinity: 31, trust: 22, attitude: '把你當成想長期合作的模特。', why: [] },
+  { key: 'wan', name: '晚晚不睡', color: '#8a4b7a', note: '同行主播・25 歲', affinity: 18, trust: 4, attitude: '', why: [] },
+  { key: null, name: '喬安', color: '#8f3f63', note: '服裝店員・26 歲', affinity: 6, trust: 0, attitude: '', why: [] },
+];
+const billsDue = () => LIFE.bills.filter((b) => !b.paid && !b.later).length;
+const lifeBadge = (id) => (id === 'bank' ? billsDue() : id === 'contract' ? (LIFE.offer.state === 'wait' ? 1 : 0) : 0);
+const badgeOf = (id) => unreadOfApp(id) + (NOTI[id] || 0) + lifeBadge(id);
+const totalBadge = () => Object.keys(APPINFO).reduce((n, id) => n + (installed(id) && usable(id) ? badgeOf(id) : 0), 0);
+const last = (t) => t.msgs.at(-1)?.text ?? '';
+const threadRow = (k) => { const t = THREADS[k]; return `<button class="trow" data-th="${k}">${av(t.name, t.color)}<span class="grow"><b>${t.name}</b><span>${t.pending ? '傳來訊息' : esc(last(t)) || '　'}</span></span>${t.unread ? `<em class="badge">${t.unread}</em>` : ''}</button>`; };
+const chatForm = () => '<form class="cform"><input placeholder="傳訊息…" aria-label="訊息"><button class="primary">傳送</button></form>';
+
+function paintThread(l) {
+  const t = THREADS[l.key];
+  l.list.innerHTML = `<div class="sysline">傳一句就是故事裡的一輪，回覆由那一輪正文寫</div>` + t.msgs.map((m) => `<div class="bubble ${m.me ? 'me' : ''}">${esc(m.text)}</div>`).join('')
+    + (t.typing ? '<div class="bubble typing" aria-label="對方正在輸入"><i></i><i></i><i></i></div><div class="typing-say">對方正在輸入…</div>' : '');
+  $('button', l.form).disabled = G.busy;
+  l.list.scrollTop = l.list.scrollHeight;
 }
-function show(name) {
-  clearAll();
-  const fn = SCREENS[name] || feed;
-  $$('#mocknav button').forEach((b) => b.classList.toggle('on', b.dataset.go === (SCREENS[name] ? name : 'feed')));
-  $('#mocknav .on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-  fn();
+function repaint() {
+  for (let i = listeners.length - 1; i >= 0; i--) {
+    if (!listeners[i].list.isConnected) listeners.splice(i, 1);
+    else paintThread(listeners[i]);
+  }
+  refreshBadges();
 }
-$$('#mocknav button').forEach((b) => (b.onclick = () => go(b.dataset.go)));
-window.onhashchange = () => show(location.hash.slice(1));
-show(location.hash.slice(1) || 'feed');
+function bindChat(list, form, key) {
+  const t = THREADS[key];
+  listeners.push({ list, form, key });
+  form.onsubmit = (e) => {
+    e.preventDefault();
+    const v = $('input', form).value.trim();
+    if (!v || G.busy) return;
+    $('input', form).value = '';
+    sendTurn(key, v);
+  };
+  t.unread = 0;
+  repaint();
+  // 有沒看的訊息：內容要到讀的這一輪才寫（11 章 §5.3）
+  if (t.pending && !G.busy) sendTurn(key, null);
+}
+const threadVisible = (key) => G.open && listeners.some((l) => l.key === key && l.list.isConnected && l.list.closest('.app.on'));
+
+/* ---------- 一輪：手機訊息與正文並行 ---------- */
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+function storyEntry(input) {
+  const e = h(`<article class="entry">${input ? `<p class="input">${ic('right', 13)}${esc(input)}</p>` : ''}<div class="sbody"></div><p class="stage"><span class="spinner"></span>寫正文…</p></article>`);
+  $('#entries').append(e);
+  scrollStory();
+  return e;
+}
+const scrollStory = () => { const s = $('.story-main'); s.scrollTop = s.scrollHeight; };
+async function typeInto(p, text) {
+  for (let i = 2; i < text.length + 2; i += 2) { p.textContent = text.slice(0, i); scrollStory(); await wait(35); }
+}
+function record(entry, tags, text) {
+  $('.stage', entry)?.remove();
+  entry.append(h(`<footer class="meta">${ic('bookmark', 12)} ${dayStr()}・住處 ${tags}<div>${text}</div></footer>`));
+  $('#lastrec').textContent = text;
+  scrollStory();
+}
+async function sendTurn(key, text) {
+  const t = THREADS[key];
+  if (G.busy) return;
+  G.busy = true;
+  G.scene = key;
+  const chip = takeChip();
+  if (text) t.msgs.push({ me: true, text });
+  t.pending = false;
+  t.typing = true;
+  repaint();
+  paintInput();
+  const entry = storyEntry([chip, text || `看手機上${t.name}傳來的訊息`].filter(Boolean).join('　'));
+  await wait(1500);
+  const lines = t.replies.length > 1 ? t.replies.shift() : t.replies[0];
+  for (const line of lines) {
+    const p = h('<p></p>');
+    $('.sbody', entry).append(p);
+    await typeInto(p, `${t.name}：${line}`);
+    t.msgs.push({ text: line });
+    repaint();
+    await wait(450);
+  }
+  const invited = t.invite;
+  t.invite = false;
+  if (invited) G.invite = true;
+  t.typing = false;
+  G.busy = false;
+  G.min += 5;
+  record(entry, `<span class="chip">#${t.name}</span><span class="chip scene">手機訊息・${t.name}</span>`, text ? `傳訊息給${t.name}，${t.name}回了話。` : `看了${t.name}傳來的訊息。`);
+  if (invited) notify({ app: 'store', title: '夜蝶可以下載了', text: '記下了晚晚給的邀請碼', n: 0, go: () => openApp('store') });
+  else if (!threadVisible(key)) notify({ app: t.pf, title: t.name, text: lines.at(-1), n: 0, go: () => openThread(key) });
+  repaint();
+  paintInput();
+  paintClock();
+}
+
+/* ---------- 通知 ---------- */
+function notify({ app, title, text, n = 1, go }) {
+  if (!installed(app) || !usable(app)) return;
+  if (G.open && G.cur === app && n) return;
+  NOTI[app] = (NOTI[app] || 0) + n;
+  refreshBadges();
+  $$('.heads').forEach((x) => x.remove());
+  const a = APPINFO[app];
+  const el = h(`<button class="heads ${G.open ? 'in' : 'out'}">${appIcon(app, 30)}<span><b>${esc(a.name)}・${esc(title)}</b><span>${esc(text)}</span></span></button>`);
+  el.onclick = () => { el.remove(); go(); };
+  (G.open ? $('.phone') : document.body).append(el);
+  setTimeout(() => el.remove(), 4500);
+}
+
+/* ---------- 手機外殼 ---------- */
+const appIcon = (id, size = 50) => { const a = APPINFO[id]; return `<span class="aico" style="width:${size}px;height:${size}px;background:${a.bg};color:${a.fg || '#fff'};font-size:${size * (a.glyph?.length > 1 ? 0.34 : 0.46)}px">${a.glyph ?? ic(a.icon, size * 0.55)}</span>`; };
+const APPS = {};
+const phoneEl = () => $('.phone');
+function appOf(id) {
+  if (!APPS[id]) {
+    const el = h(`<div class="app" data-app="${id}" style="--pf:${PLATFORMS[id]?.color ?? 'var(--accent)'}"></div>`);
+    $('.screen').append(el);
+    APPS[id] = { el, tab: 'rec' };
+  }
+  return APPS[id];
+}
+const appVisible = (id) => G.open && G.cur === id;
+// 在 App 裡開一頁：同名的頁換掉，不同名的疊上去（返回＝拿掉最上面那頁）
+function page(id, inner, name) {
+  const app = appOf(id).el;
+  const el = h(`<div class="page" data-page="${name}">${inner}</div>`);
+  if (name === 'feed') app.replaceChildren(el);
+  else if (app.lastElementChild?.dataset.page === name) app.lastElementChild.replaceWith(el);
+  else app.append(el);
+  return el;
+}
+const phone = (inner, { name } = {}) => page(S.pf, inner, name);
+const topPage = () => appOf(G.cur).el.lastElementChild;
+const pop = () => { const a = appOf(G.cur).el; if (a.children.length > 1) a.lastElementChild.remove(); };
+const popRoot = () => { const a = appOf(G.cur).el; while (a.children.length > 1) a.lastElementChild.remove(); };
+const popTo = (el) => { while (el.nextSibling) el.nextSibling.remove(); };
+
+function addScroll(n) { G.scroll += n; }
+function takeChip() {
+  const c = G.chip ? `（滑手機 ${G.chip} 分鐘）` : '';
+  if (G.chip) { G.min += G.chip; G.chip = 0; paintClock(); paintInput(); }
+  return c;
+}
+// 滑手機與拍照的時間，收起手機時一起算
+function settleScroll() {
+  if (G.scroll) { G.chip += G.scroll; G.scroll = 0; paintInput(); }
+}
+
+/* ---------- 在手機裡按的按鈕：排進下一輪 ---------- */
+function enqueue(item) {
+  G.queue.push(item);
+  paintQueue();
+}
+const queued = (key) => G.queue.some((q) => q.key === key);
+function paintQueue() {
+  const bar = $('.qbar');
+  bar.hidden = !G.queue.length;
+  bar.innerHTML = G.queue.length ? `<span class="grow">已排 ${G.queue.length} 件：${G.queue.map((q) => q.label).join('、')}</span><button class="ghost" data-qx>取消</button><button class="primary" data-qgo>送出</button>` : '';
+  $('[data-qx]', bar)?.addEventListener('click', () => { G.queue.splice(0).forEach((q) => q.undo?.()); paintQueue(); paintInput(); repaintLife(); });
+  $('[data-qgo]', bar)?.addEventListener('click', () => ordinaryTurn(''));
+  paintInput();
+}
+function repaintLife() {
+  if (G.cur && LIFE_APPS.includes(G.cur)) { popRoot(); SYSTEM[G.cur](); }
+}
+async function ordinaryTurn(v) {
+  if (G.busy) return;
+  G.busy = true;
+  G.scene = null;
+  const items = G.queue.splice(0);
+  paintQueue();
+  const chip = takeChip();
+  const e = storyEntry([chip, ...items.map((q) => q.label), v].filter(Boolean).join('　'));
+  await wait(700);
+  const text = items.map((q) => q.text).join('') || '你把手機扣在床單上，伸了個懶腰。隔壁的電話好像講完了，屋子裡只剩雨水沿著窗框滴落的聲音。';
+  const p = h('<p></p>');
+  $('.sbody', e).append(p);
+  await typeInto(p, text);
+  G.busy = false;
+  G.min += items.reduce((n, q) => n + (q.minutes || 0), 0) || 5;
+  items.forEach((q) => q.run?.());
+  record(e, '', items.length ? `${items.map((q) => q.label).join('、')}。` : '在房間裡歇了一會。');
+  paintClock();
+  refreshBadges();
+  repaintLife();
+}
+function openApp(id, from) {
+  openPhone();
+  if (!usable(id)) return toast($('.home'), '手機不在身上，現在用不了');
+  const app = appOf(id);
+  G.cur = id;
+  if (PLATFORMS[id]) { S.pf = id; G.scroll += 5; }
+  NOTI[id] = 0;
+  $$('.app').forEach((a) => a.classList.toggle('on', a === app.el));
+  $('.home').classList.add('under');
+  // 生活資料每次打開都重畫（帳單、合約會變）；其他 App 停在原來的地方
+  if (LIFE_APPS.includes(id) || id === 'store' || !app.el.children.length) SYSTEM[id] ? SYSTEM[id]() : feed();
+  if (from) {
+    const s = $('.screen').getBoundingClientRect(), r = from.getBoundingClientRect();
+    app.el.style.transformOrigin = `${r.x + r.width / 2 - s.x}px ${r.y + r.height / 2 - s.y}px`;
+  }
+  app.el.animate([{ transform: 'scale(.2)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 240, easing: 'cubic-bezier(.2,.8,.3,1)' });
+  refreshBadges();
+}
+function goHome() {
+  G.cur = null;
+  $$('.app').forEach((a) => a.classList.remove('on'));
+  $('.home').classList.remove('under');
+  paintHome();
+}
+function openPhone() {
+  if (G.open) return;
+  G.open = true;
+  phoneEl().classList.add('open');
+  $('#game').classList.add('phone-open');
+  $$('.heads.out').forEach((x) => x.remove());
+}
+function closePhone() {
+  settleScroll();
+  G.open = false;
+  phoneEl().classList.remove('open');
+  $('#game').classList.remove('phone-open');
+}
+function paintHome() {
+  const icon = (id) => `<button class="hicon ${usable(id) ? '' : 'off'}" data-open="${id}">${appIcon(id)}<span>${APPINFO[id].name}</span>${usable(id) && badgeOf(id) ? `<em class="badge">${badgeOf(id)}</em>` : ''}</button>`;
+  const group = (title, ids) => `<h6>${title}</h6><div class="hgrid">${ids.map(icon).join('')}</div>`;
+  $('.home').innerHTML = `<div class="clock"><b>${timeStr()}</b><span>${G.away ? '手機不在身上：只能看自己的資料' : '12 月 18 日・週四・滬海 14°'}</span></div>
+    <div class="groups">${group('平台', PLATFORM_APPS.filter(installed))}${group('生活', LIFE_APPS)}</div><div class="dock">${['msg', 'album', 'shop', 'store'].map(icon).join('')}</div>`;
+  $$('[data-open]', $('.home')).forEach((b) => (b.onclick = () => openApp(b.dataset.open, b)));
+}
+function refreshBadges() {
+  const n = totalBadge();
+  $$('[data-total]').forEach((b) => { b.textContent = n; b.hidden = !n; });
+  const sum = Object.keys(APPINFO).filter((id) => installed(id) && usable(id) && badgeOf(id)).map((id) => `${APPINFO[id].name} ${badgeOf(id)}`).join('・');
+  $('#phonesum').textContent = G.away ? '不在身上・仍可查自己的資料' : sum || '沒有新通知';
+  paintHome();
+}
+function paintClock() {
+  $$('[data-time]').forEach((x) => (x.textContent = timeStr()));
+  $('#gtime').textContent = dayStr();
+  $('#money').textContent = '¥' + num(G.wallet);
+  paintHome();
+}
+function install(id, open) {
+  if (!installed(id)) INSTALLED.push(id);
+  paintHome();
+  if (open) { goHome(); notify({ app: id, title: '已安裝', text: '點一下打開', n: 0, go: () => openApp(id) }); }
+}
+function setAway(v) {
+  G.away = v;
+  goHome();
+  $$('.app').forEach((a) => a.replaceChildren());
+  phoneEl().classList.toggle('away', v);
+  $$('.heads').forEach((x) => x.remove());
+  refreshBadges();
+}
+
+/* ---------- 系統 App ---------- */
+const head = (title, right = '<i></i>', back = false) => `<div class="apphead"><div class="subhead">${back ? '<button class="ghost" data-back aria-label="返回">‹</button>' : '<i></i>'}<span>${title}</span>${right}</div></div>`;
+// 一層清單、點進去一層細節
+const listPage = (id, title, body) => page(id, `${head(title)}<div class="body">${body}</div>`, 'feed');
+function detailPage(id, title, body) {
+  const el = page(id, `${head(title, '<i></i>', true)}<div class="body">${body}</div>`, 'view');
+  $('[data-back]', el).onclick = () => { pop(); SYSTEM[id](); refreshBadges(); };
+  return el;
+}
+const row = (label, value, sub = '', attr = '', cls = '') => `<${attr ? 'button' : 'div'} class="lrow ${cls}" ${attr}><span class="grow"><b>${label}</b>${sub ? `<span>${sub}</span>` : ''}</span><em>${value}</em>${attr ? ic('right', 14) : ''}</${attr ? 'button' : 'div'}>`;
+const sec = (title, rows) => `<div class="box lbox"><h5>${title}</h5>${rows}</div>`;
+const off = () => (G.away ? 'disabled' : '');
+const meter = (label, v) => `<div class="meter"><span>${label}</span><i><b style="width:${(v + 100) / 2}%"></b></i><em>${v}</em></div>`;
+
+const SYSTEM = {
+  contacts() {
+    const el = listPage('contacts', '通訊錄', PEOPLEBOOK.map((p, i) => `<button class="trow" data-p="${i}">${av(p.name, p.color)}<span class="grow"><b>${p.name}</b><span>${p.note}</span></span>${ic('right', 14)}</button>`).join(''));
+    $$('[data-p]', el).forEach((b) => (b.onclick = () => {
+      const p = PEOPLEBOOK[+b.dataset.p];
+      const v = detailPage('contacts', p.name, `<div class="person">${av(p.name, p.color)}<b>${p.name}</b><span class="xs muted">${p.note}</span></div>
+        ${sec('關係', meter('好感', p.affinity) + meter('信任', p.trust))}
+        ${sec('對方怎麼看你', `<p class="${p.attitude ? '' : 'muted'}">${p.attitude || '還不清楚'}</p>`)}
+        ${p.why.length ? sec('把柄與人情', p.why.map((w) => `<p>${w}</p>`).join('')) : ''}
+        ${p.key ? `<div class="pad"><button class="primary" style="width:100%" data-say ${off()}>${ic('message', 14)}傳訊息</button></div>` : '<div class="sysline">還沒有聯絡方式</div>'}`);
+      $('[data-say]', v)?.addEventListener('click', () => openThread(p.key));
+    }));
+  },
+  contract() {
+    const o = LIFE.offer, a = LIFE.active;
+    const state = { wait: `到${o.until}`, signed: '生效中', refused: '已回絕' }[o.state];
+    const el = listPage('contract', '合約',
+      sec(o.state === 'wait' ? '等你回覆' : '邀約', row(o.title, state, o.party, 'data-c="offer"', o.state === 'wait' ? 'warn' : '')) +
+      sec('生效中', row(a.title, '', a.party, 'data-c="active"') + (o.state === 'signed' ? row(o.title, '', o.party, 'data-c="offer"') : '')));
+    $$('[data-c]', el).forEach((b) => (b.onclick = () => {
+      const isOffer = b.dataset.c === 'offer', c = isOffer ? o : a;
+      const v = detailPage('contract', c.title, `<div class="pad small muted">${c.party}${c.position ? '・職位：' + c.position : ''}${isOffer && o.state === 'wait' ? `・到${o.until}` : ''}</div>
+        ${sec('條款', c.clauses.map(([t, x], i) => `<div class="clause"><b>${i + 1}・${t}</b><p>${x}</p></div>`).join('') + (c.folded ? `<p class="muted small">附件：還有 ${c.folded} 條沒細讀</p>` : ''))}
+        ${isOffer && o.state === 'wait' ? `<div class="pad" data-act><div class="opt"><button class="primary" data-sign ${off()}>簽約</button><button data-no ${off()}>回絕</button></div><div class="xs muted">簽約要你親自確認；故事不會替你簽。</div></div>` : ''}`);
+      const later = (label, state, text) => enqueue({ key: 'offer', label, text, run: () => { o.state = state; }, undo: () => {} });
+      const done = () => { pop(); SYSTEM.contract(); toast(topPage(), '排進下一輪了'); };
+      if (queued('offer')) { $$('[data-sign],[data-no]', v).forEach((x) => (x.disabled = true)); }
+      $('[data-sign]', v)?.addEventListener('click', () => {
+        $('[data-act]', v).innerHTML = `<div class="confirm"><b>確定要簽「${o.title}」？</b><div class="small muted">每月直播滿 120 小時；帳號歸公司。</div><div class="r"><button class="primary" data-yes>確定簽</button><button data-back2>再看看</button></div></div>`;
+        $('[data-yes]', v).onclick = () => { later(`簽「${o.title}」`, 'signed', '你在合約最後一頁簽下名字，按了送出。'); done(); };
+        $('[data-back2]', v).onclick = () => { pop(); SYSTEM.contract(); };
+      });
+      $('[data-no]', v)?.addEventListener('click', () => { later(`回絕「${o.title}」`, 'refused', '你回了一句「我再想想，這次先不簽」。'); done(); });
+    }));
+  },
+  bank() {
+    const due = LIFE.bills.filter((b) => !b.paid);
+    const el = listPage('bank', '銀行',
+      `<div class="balance"><span>帳戶餘額</span><b>¥${num(G.wallet)}</b></div>` +
+      sec('帳單', due.map((b) => row(b.name, '¥' + num(b.amount), `${b.due}到期`, `data-bill="${LIFE.bills.indexOf(b)}"`, b.later ? '' : 'warn')).join('') || '<p class="muted small">沒有要付的</p>') +
+      sec('固定收入', LIFE.subs.map((s, i) => row(s.name, `¥${num(s.price)} × ${s.people} 人`, `${s.every || '每週'}・下次入帳 ${s.next}`, s.custom ? `data-sub="${i}"` : '')).join('') + row('工作室助理', '已累積 ¥2,310', '下個月 10 日發薪')) +
+      sec('其他', row('欠款', '¥' + num(LIFE.debts.reduce((s, d) => s + d.amount, 0)), '', 'data-go="debt"') + row('固定支出', `${LIFE.expenses.length} 項`, '', 'data-go="exp"') + row('收支流水', `${LIFE.ledger.length} 筆`, '', 'data-go="ledger"')));
+    $$('[data-bill]', el).forEach((b) => (b.onclick = () => {
+      const bill = LIFE.bills[+b.dataset.bill];
+      const v = detailPage('bank', bill.name, `<div class="balance"><span>${bill.due}到期</span><b>¥${num(bill.amount)}</b></div><div class="pad"><button class="primary" style="width:100%" data-pay ${off()}>付清</button></div>`);
+      const btn = $('[data-pay]', v);
+      if (queued(bill.name)) { btn.disabled = true; btn.textContent = '已排，下一輪付'; }
+      btn.onclick = () => {
+        enqueue({ key: bill.name, label: `付清${bill.name}`, text: `你把${bill.name} ¥${num(bill.amount)} 轉了出去。`, run: () => { bill.paid = true; G.wallet -= bill.amount; LIFE.ledger.unshift([bill.name, `−¥${num(bill.amount)}`, '今天・帳單']); } });
+        pop(); SYSTEM.bank(); toast(topPage(), '排進下一輪了');
+      };
+    }));
+    $$('[data-sub]', el).forEach((b) => (b.onclick = () => {
+      const s = LIFE.subs[+b.dataset.sub];
+      const v = detailPage('bank', s.name, `<div class="balance"><span>${s.every}收入・下次入帳 ${s.next}</span><b>¥${num(s.price * s.people)}</b></div>
+        <form class="pad subform"><label class="lbl">每人多少（元）<input type="number" name="price" min="1" value="${s.price}"></label><label class="lbl">人數<input type="number" name="people" min="0" value="${s.people}"></label>
+        <button class="primary">儲存</button><button type="button" class="danger-text" data-end-sub>結束這筆收入</button><div class="xs muted">這筆是照故事內容記下的；改這裡是直接改資料，不花時間。</div></form>`);
+      $('form', v).onsubmit = (e) => {
+        e.preventDefault();
+        s.price = Math.max(1, +e.target.price.value || s.price);
+        s.people = Math.max(0, +e.target.people.value || 0);
+        pop(); SYSTEM.bank(); toast(topPage(), '已更新');
+      };
+      $('[data-end-sub]', v).onclick = () => { LIFE.subs.splice(LIFE.subs.indexOf(s), 1); pop(); SYSTEM.bank(); toast(topPage(), `${s.name}已結束`); };
+    }));
+    $$('[data-go]', el).forEach((b) => (b.onclick = () => {
+      const k = b.dataset.go;
+      if (k === 'debt') detailPage('bank', '欠款', sec('欠誰', LIFE.debts.map((d) => row(d.who, '¥' + num(d.amount), d.note)).join('')));
+      else if (k === 'exp') detailPage('bank', '固定支出', sec('每月', LIFE.expenses.map(([n, x]) => row(n, x)).join('')));
+      else detailPage('bank', '收支流水', sec('最近', LIFE.ledger.map(([n, x, s]) => row(n, x, s)).join('')));
+    }));
+  },
+  calendar() {
+    const days = [...new Set(LIFE.calendar.map((c) => c[0]))];
+    listPage('calendar', '行事曆', days.map((d) => sec(d, LIFE.calendar.filter((c) => c[0] === d).map(([, t, x]) => row(x, t)).join(''))).join(''));
+  },
+  work() {
+    const signed = LIFE.offer.state === 'signed';
+    const el = listPage('work', '工作', sec('咖啡店店員・四季商場', row('時薪', '¥32') + row('一班', '4 小時', '精力約 −20') + row('本月', '¥1,280', '40 小時') + `<div class="opt" style="margin:8px 0 2px"><button class="primary" data-shift ${off()}>上班</button></div>`) + (signed ? sec('簽約主播・星河傳媒', row('分成', '五成') + row('本月', '0 / 120 小時')) : ''));
+    const b = $('[data-shift]', el);
+    if (queued('shift')) { b.disabled = true; b.textContent = '已排'; }
+    b.onclick = () => { enqueue({ key: 'shift', label: '上班（咖啡店）', minutes: 240, text: '你換好衣服去四季商場，在吧台後面站了四個小時。這一班的 ¥128 記進薪水，下個月 10 日一起發。', run: () => {  } }); SYSTEM.work(); };
+  },
+  courses() {
+    listPage('courses', '課程', sec('舞蹈基礎', row('時段', '週六 14:00') + row('出席', '2 / 3 次')) + sec('聲樂入門', row('狀態', '可報名', '週三 19:00')));
+  },
+  msg() {
+    const keys = Object.keys(THREADS).filter((k) => THREADS[k].pf === 'msg');
+    const el = listPage('msg', '訊息', '');
+    el.repaint = () => {
+      $('.body', el).innerHTML = keys.map(threadRow).join('');
+      $$('[data-th]', el).forEach((r) => (r.onclick = () => openThread(r.dataset.th)));
+    };
+    el.repaint();
+  },
+  shop() {
+    const items = [['room', '暖光檯燈', 89], ['studio', '桌面補光燈', 169], ['mirror', '針織開衫', 129], ['food', '速食宵夜組', 36]];
+    const el = page('shop', `${head('網購', '<i class="xs" data-w></i>')}<div class="body"><div class="rooms">${items.map(([s, n, p]) => `<div class="card">${photo(s, { ratio: '1/1' })}<div class="t">${n}</div><div class="f"><b class="grow">¥${p}</b><button class="small" data-buy="${p}" data-n="${n}">買</button></div></div>`).join('')}</div></div>`, 'feed');
+    const w = () => ($('[data-w]', el).textContent = '¥' + num(G.wallet));
+    w();
+    $$('[data-buy]', el).forEach((b) => (b.onclick = () => {
+      const price = +b.dataset.buy, n = b.dataset.n;
+      enqueue({ label: `買${n}`, text: `你下單了${n}。`, run: () => { G.wallet -= price; LIFE.ledger.unshift([n, `−¥${num(price)}`, '今天・網購']); }, undo: () => { b.textContent = '買'; b.disabled = false; } });
+      b.textContent = '已排';
+      b.disabled = true;
+    }));
+  },
+  album() {
+    const el = page('album', `${head('相簿', '<button class="ghost small" data-shoot>拍一張</button>')}<div class="body pad"><div class="album">${ALBUM.map((x, i) => `<button class="cell" data-i="${i}">${photo(x.s, { q: x.q, tag: true })}</button>`).join('')}</div></div>`, 'feed');
+    $('[data-shoot]', el).onclick = () => {
+      ALBUM.unshift({ s: pick(['window', 'room', 'mirror']), q: pick(['糊', '普通', '普通', '出片', '出片', '神圖']), when: '剛剛・住處' });
+      SYSTEM.album();
+      toast(topPage(), `拍好了：${ALBUM[0].q}`);
+      addScroll(5);
+    };
+    $$('[data-i]', el).forEach((b) => (b.onclick = () => {
+      const i = +b.dataset.i, x = ALBUM[i];
+      const v = page('album', `${head(x.when, '<i></i>', true)}<div class="body pad">${photo(x.s, { q: x.q, tag: true })}<div class="lbl" style="margin-top:12px">發到</div><div class="opt">${INSTALLED.filter((id) => PLATFORMS[id].feats.includes('post')).map((id) => `<button data-to="${id}">${PLATFORMS[id].name}</button>`).join('')}</div></div>`, 'view');
+      $('[data-back]', v).onclick = () => pop();
+      $$('[data-to]', v).forEach((t) => (t.onclick = () => { openApp(t.dataset.to); popRoot(); compose(2, i); }));
+    }));
+  },
+  store() {
+    const list = [['of', '付費訂閱的境外平台'], ['tg', '加密聊天與頻道'], ['x', '短訊與動態'], ['xhs', '生活方式社區'], ['douyin', '短影片'], ['bili', '影片與彈幕'], ['yedie', '直播']];
+    const el = listPage('store', '應用商店', list.map(([id, d]) => `<div class="srow">${appIcon(id, 44)}<span class="grow"><b>${APPINFO[id].name}</b><span>${d}</span></span><button class="small" data-get="${id}" ${id === 'yedie' && !G.invite ? 'disabled' : ''}>${installed(id) ? '打開' : id === 'yedie' && !G.invite ? '需要邀請碼' : '下載'}</button></div>`).join(''));
+    $$('[data-get]', el).forEach((b) => (b.onclick = () => {
+      const id = b.dataset.get;
+      if (installed(id)) return openApp(id);
+      b.disabled = true;
+      b.textContent = '下載中…';
+      setTimeout(() => { install(id); b.disabled = false; b.textContent = '打開'; toast(el, `${APPINFO[id].name} 已放到桌面`); }, 1400);
+    }));
+  },
+};
+function openThread(key) {
+  const t = THREADS[key];
+  if (t.pf !== 'msg') { openApp(t.pf); return openThreadSheet(topPage(), key); }
+  openApp('msg');
+  popRoot();
+  const el = page('msg', `${head(t.name, '<i></i>', true)}<div class="body chatbody"></div>${chatForm()}`, 'thread');
+  $('[data-back]', el).onclick = () => { pop(); topPage().repaint(); };
+  bindChat($('.chatbody', el), $('form', el), key);
+}
+
+/* ---------- 直播畫面收起、下播記一筆 ---------- */
+function closeLive() {
+  stopLive();
+  $('#live').hidden = true;
+  $('#live').innerHTML = '';
+}
+function liveRecord(name, segs, income) {
+  G.min += segs * 30;
+  G.wallet += Math.round(income);
+  LIFE.ledger.unshift(['打賞', `+¥${num(income)}`, '今天・直播']);
+  const e = storyEntry('');
+  $('.sbody', e).append(h(`<p>你在${name}播了 ${segs * 30} 分鐘。關掉鏡頭，房間一下子安靜下來。</p>`));
+  record(e, '<span class="chip scene">直播</span>', `${name}直播 ${segs} 段，打賞 ¥${num(income)}。`);
+  paintClock();
+}
+
+/* ---------- 遊戲畫面 ---------- */
+function paintInput() {
+  const sc = G.scene && THREADS[G.scene];
+  $('#banner').hidden = !sc;
+  $('#banner').innerHTML = sc ? `${ic('play', 13)} 手機訊息中・${sc.name}` : '';
+  $('#chips').innerHTML = `${sc ? '<button data-endsc>結束手機訊息</button>' : ''}${G.queue.map((q) => `<span class="chip">${q.label}</span>`).join('')}${G.chip ? `<span class="chip">${ic('phone', 12)} 滑手機 ${G.chip} 分鐘 <button data-x aria-label="拿掉">×</button></span>` : ''}`;
+  $('[data-endsc]')?.addEventListener('click', () => { G.scene = null; paintInput(); });
+  $('[data-x]')?.addEventListener('click', () => { G.chip = 0; paintInput(); });
+  $('#say').placeholder = sc ? `傳訊息給${sc.name}（Enter 送出）` : '你想做什麼？（Enter 送出）';
+}
+function buildGame() {
+  const tool = (i, n) => `<button class="ghost" title="${n}" aria-label="${n}">${ic(i, 16)}<span>${n}</span></button>`;
+  document.body.append(h(`<div id="game">
+    <header class="topbar"><b class="brand">魔都迷途</b><button class="on">遊戲</button><button>新遊戲</button><button>世界書</button><button>提示詞</button><span class="grow"></span>${tool('map', '地圖')}${tool('saves', '存讀檔')}${tool('settings', '設定')}</header>
+    <main class="story-main"><div class="column"><nav class="tools">${tool('save', '快速存檔')}${tool('users', '人物')}${tool('shirt', '衣櫃')}${tool('backpack', '物品')}${tool('bookmark', '紀要')}<span class="grow"></span>
+      <button class="tphone" data-phone aria-label="手機">${ic('phone', 16)}<span>手機</span><em class="badge" data-total></em></button></nav>
+      <div id="banner" class="banner" hidden></div>
+      <div id="entries">
+        <article class="entry"><div class="sbody"><p>晚上九點多，出租屋只開了一盞床頭燈。周以寧在隔壁房間講電話，聲音隔著牆悶悶的。你靠在床頭，拇指無意識地轉著手機。</p><p>窗外的燈一格一格亮著，四季國際中心的招牌在雨後的空氣裡暈開一圈。明天沒有排班，你可以晚點睡。</p></div><footer class="meta">${ic('bookmark', 12)} 第 3 天（週四）21:40・住處<div>下班回到住處，周以寧在隔壁講電話。</div></footer></article>
+      </div></div></main>
+    <aside class="side">
+      <div class="sc who">${av('林夏', '#8f2f68')}<span><b>林夏</b><span class="xs muted">　22 歲・她</span></span></div>
+      <div class="sc"><div>${ic('clock', 14)} <span id="gtime">${dayStr()}</span></div><div class="place">${ic('map', 14)} 住處・次臥</div></div>
+      <button class="sc money" data-bank>${ic('wallet', 14)} 錢<b id="money">¥${num(G.wallet)}</b></button>
+      <button class="phonecard" data-phone><span class="mini">${ic('phone', 26)}<em class="badge" data-total></em></span><span class="grow"><b>手機</b><span id="phonesum"></span></span></button>
+      <div class="sc"><h5>精力與狀態</h5><div class="meter"><span>精力</span><i><b style="width:62%"></b></i><em>62</em></div><div class="meter"><span>壓力</span><i><b style="width:35%"></b></i><em>35</em></div><span class="chip">有點睏</span></div>
+      <div class="sc"><h5>在場</h5><div class="who">${av('周', '#3d6a8a')}<span>周以寧<span class="xs muted">　隔壁房間</span></span></div></div>
+      <div class="sc"><h5>最近紀要</h5><div class="xs muted" id="lastrec">下班回到住處，周以寧在隔壁講電話。</div></div>
+      <div class="sc tabsline"><span class="chip">${ic('heart', 12)}身體與療程</span><span class="chip">${ic('shirt', 12)}衣櫃</span><span class="chip">${ic('backpack', 12)}物品</span></div>
+    </aside>
+    <footer class="inputbar"><div class="column"><div id="chips"></div><form id="sayform"><textarea id="say" rows="2" aria-label="輸入"></textarea><button class="primary">${ic('arrowRight', 16)}送出</button></form></div></footer>
+  </div>`));
+  document.body.append(h(`<div class="phone" aria-label="手機"><div class="statusbar"><span data-time>${timeStr()}</span><button class="put" data-put aria-label="收起手機">${ic('down', 14)} 收起</button><span>5G・68%</span></div><div class="screen"><div class="home"></div></div><div class="qbar" hidden></div><button class="homebar" aria-label="回桌面"><i></i></button></div>`));
+  document.body.append(h('<div id="live" hidden></div>'));
+  $$('[data-phone]').forEach((b) => (b.onclick = () => (G.open ? closePhone() : openPhone())));
+  $('[data-put]').onclick = closePhone;
+  $('[data-bank]').onclick = () => openApp('bank');
+  $('.homebar').onclick = () => (G.cur ? goHome() : closePhone());
+  const say = async () => {
+    const v = $('#say').value.trim();
+    if (G.busy) return;
+    if (G.scene) { if (v) { $('#say').value = ''; sendTurn(G.scene, v); } return; }
+    $('#say').value = '';
+    ordinaryTurn(v);
+  };
+  $('#sayform').onsubmit = (e) => { e.preventDefault(); say(); };
+  $('#say').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); say(); } };
+}
+
+/* ---------- 樣稿捷徑 ---------- */
+function shortcuts() {
+  const back = () => { closeLive(); if (G.away) setAway(false); };
+  const goApp = (id) => () => { back(); openApp(id); popRoot(); };
+  const list = [
+    ['手機桌面', () => { back(); openPhone(); goHome(); }],
+    ['小紅書', goApp('xhs')], ['抖音', goApp('douyin')],
+    ['傳訊息給周以寧', () => { back(); openThread('zhou'); }],
+    ['通訊錄', goApp('contacts')], ['合約', goApp('contract')], ['銀行', goApp('bank')],
+    ['發文', () => { goApp('xhs')(); compose(); }],
+    ['我的帳號', () => { goApp('xhs')(); me(); }],
+    ['開播設定', () => { G.hasPC = true; goApp('douyin')(); setup(); }],
+    ['開播設定（沒有電腦）', () => { G.hasPC = false; goApp('douyin')(); setup(); }],
+    ['B 站直播（有人開艦長）', () => { goApp('bili')(); SET.pf = 'bili'; live(); }],
+    ['開播（直播中）', () => { goApp('douyin')(); SET.pf = 'douyin'; live(); }],
+    ['快速播結果', () => { goApp('douyin')(); SET.pf = 'douyin'; quick(); }],
+    ['看別人直播', () => { goApp('douyin')(); watchLive(0); }],
+    ['跳一則通知', () => { back(); closePhone(); THREADS.dyluchi.unread = 1; THREADS.dyluchi.pending = true; notify({ app: 'douyin', title: '陸遲', text: '傳來 1 則私訊', n: 0, go: () => openThread('dyluchi') }); }],
+    ['收到夜蝶邀請', () => { back(); closePhone(); const t = THREADS.wan; t.unread = 1; t.pending = true; t.replies.unshift(['有個地方打賞高很多，叫夜蝶', '邀請碼 YD-0412，只給你，別外傳']); t.invite = true; notify({ app: 'msg', title: '晚晚不睡', text: '傳來 1 則訊息', n: 0, go: () => openThread('wan') }); }],
+    ['手機不在身上（開／關）', () => { closeLive(); openPhone(); setAway(!G.away); }],
+    ['重新開始', () => location.reload()],
+  ];
+  const box = h(`<div class="cuts"><button class="cuts-btn">樣稿捷徑</button><div class="cuts-list" hidden></div></div>`);
+  const menu = $('.cuts-list', box);
+  list.forEach(([n, f]) => { const b = h(`<button>${n}</button>`); b.onclick = () => { menu.hidden = true; f(); }; menu.append(b); });
+  $('.cuts-btn', box).onclick = () => (menu.hidden = !menu.hidden);
+  document.body.append(box);
+}
+
+buildGame();
+paintHome();
+paintInput();
+refreshBadges();
+shortcuts();
+setTimeout(() => { if (THREADS.zhou.unread) notify({ app: 'msg', title: '周以寧', text: '傳來 1 則訊息', n: 0, go: () => openThread('zhou') }); }, 2500);
+setTimeout(() => { const t = THREADS.xhsyou; t.unread = 1; t.pending = true; notify({ app: 'xhs', title: '私訊', text: '有一則陌生人私訊', n: 0, go: () => openThread('xhsyou') }); }, 60000);
 </script>
 </body>
 </html>

@@ -1,17 +1,19 @@
-/* 樣稿用的畫面邏輯。這裡的數字與節奏都是假的；正式版由引擎決定。 */
+/* 平台 App 裡的頁面與直播畫面。這裡的數字與節奏都是假的；正式版由引擎決定。 */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
-const stage = $('#stage');
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ic = (n, s = 18) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
 const num = (n) => (n >= 10000 ? (n / 10000).toFixed(1) + '萬' : Math.round(n).toLocaleString('en-US'));
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
 
-let timers = [];
-const later = (f, ms) => { const id = setTimeout(f, ms); timers.push(id); return id; };
-const every = (f, ms) => { const id = setInterval(f, ms); timers.push(id); return id; };
-const clearAll = () => { timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = []; };
+// App 裡的計時器掛在各自的頁面節點上（離開 App 也照跑）；直播畫面的另外收，下播時一起停
+const later = setTimeout.bind(window);
+const every = setInterval.bind(window);
+let liveTimers = [];
+const llater = (f, ms) => { const id = setTimeout(f, ms); liveTimers.push(id); return id; };
+const levery = (f, ms) => { const id = setInterval(f, ms); liveTimers.push(id); return id; };
+const stopLive = () => { liveTimers.forEach((t) => { clearTimeout(t); clearInterval(t); }); liveTimers = []; };
 
 /* ---------- 畫面描述框：沒有生圖時的呈現 ---------- */
 const PALETTE = {
@@ -41,41 +43,47 @@ function art(s) {
 const photo = (s, o = {}) => `<div class="ph ${o.q ? 'q-' + o.q : ''}" style="${o.ratio ? `aspect-ratio:${o.ratio}` : ''}" role="img" aria-label="${PHOTOS[s]}">${o.q && o.tag ? `<span class="qtag ${o.q}">${o.q}</span>` : ''}${art(s)}<div class="cap">${PHOTOS[s]}</div></div>`;
 const av = (name, color) => `<span class="av" style="background:linear-gradient(135deg,${color || '#5a2a55'},#1d1430)">${esc(name.replace(/[@_]/g, '').slice(0, 1))}</span>`;
 
-/* ---------- 尺度線 ---------- */
-function gauge(pid, level, say = true) {
+/* ---------- 尺度線（五檔） ---------- */
+const TIERS = ['日常', '養眼', '擦邊', '大膽', '露骨'];
+function gauge(pid, tier, say = true) {
   const p = PLATFORMS[pid];
-  if (p.warn == null) return `<div class="gauge-say">${p.name}沒有警告線和封禁線。${p.note || ''}</div>`;
-  const w = p.warn, b = p.ban ?? 100;
-  return `<div class="gauge"><span class="lab w" style="left:${w}%">警告線</span>${p.ban ? `<span class="lab b" style="left:${b}%">封禁線</span>` : ''}
-    <div class="track"><i class="z1" style="width:${w}%"></i><i class="z2" style="width:${b - w}%"></i><i class="z3" style="width:${100 - b}%"></i></div>
-    <span class="me" style="left:${level}%"></span></div>${say ? `<div class="gauge-say">${gaugeSay(pid, level)}</div>` : ''}`;
+  const lines = p.warn == null ? '' : `<span class="lab w" style="left:${(p.warn - 1) * 20}%">警告線</span>${p.ban ? `<span class="lab b" style="left:${(p.ban - 1) * 20}%">封禁線</span>` : ''}`;
+  return `<div class="gauge">${lines}<div class="cells">${TIERS.map((n, i) => {
+    const t = i + 1;
+    const zone = p.warn != null && p.ban && t >= p.ban ? 'z3' : p.warn != null && t >= p.warn ? 'z2' : 'z1';
+    return `<i class="${zone} ${t === tier ? 'me' : ''}">${n}</i>`;
+  }).join('')}</div></div>${say ? `<div class="gauge-say">${gaugeSay(pid, tier)}</div>` : ''}`;
 }
-function gaugeSay(pid, lv) {
+function gaugeSay(pid, t) {
   const p = PLATFORMS[pid];
-  if (p.warn == null) return '';
-  if (p.ban && lv >= p.ban) return '過了封禁線：隨時可能整個帳號沒掉';
-  if (lv >= p.warn) return '過了警告線：可能被下架、限流';
-  return p.warn - lv < 8 ? '離警告線很近了' : '離警告線還有一段';
+  const n = WARNS[pid] || 0;
+  const had = n ? `・已經 ${n} 次警告，再 ${3 - n} 次會限流` : '';
+  if (p.warn == null) return `${p.name}沒有警告線和封禁線。${p.note || ''}`;
+  if (p.ban && t >= p.ban) return '到封禁線：同一場第二次就斷播、停用七天' + had;
+  if (t >= p.warn) return '到警告線：記一次警告' + had;
+  return (t === p.warn - 1 ? '貼著警告線，再一步會被警告' : '離警告線還有一段') + had;
 }
+const WARNS = {};
 
-/* ---------- 外殼 ---------- */
-const BEHIND = '<div class="behind"><div><p>晚上九點多，出租屋只開了一盞床頭燈。周以寧在隔壁房間講電話，聲音隔著牆悶悶的。你靠在床頭，拇指無意識地劃開手機。</p><p>窗外的燈一格一格亮著，四季國際中心的招牌在雨後的空氣裡暈開一圈。明天沒有排班，你可以晚點睡。</p></div></div>';
-const S = { pf: 'xhs', tab: 'rec', level: 14, liked: new Set(), followed: new Set([0, 1, 2]), posted: null, standing: '正常' };
-
-function phone(inner, { pf = S.pf } = {}) {
-  stage.innerHTML = `${BEHIND}<div class="scrim"><div class="phone" style="--pf:${PLATFORMS[pf].color}">
-    <div class="statusbar"><span>21:40</span><span>滬海・68%</span></div>${inner}</div></div>`;
-  return $('.phone');
-}
+/* ---------- App 內的共用件（手機外殼在 phone.js） ---------- */
+const S = { pf: 'xhs', level: 1, liked: new Set(), followed: new Set([0, 1, 2]), posted: null, standing: '正常' };
 const botbar = (on) => `<div class="botbar">
   <button data-b="feed" class="${on === 'feed' ? 'on' : ''}">${ic('home', 20)}首頁</button>
-  <button data-b="dm" class="${on === 'dm' ? 'on' : ''}">${ic('mail', 20)}私訊</button>
+  <button data-b="dm">${ic('mail', 20)}私訊</button>
   ${PLATFORMS[S.pf].feats.includes('post') ? `<button class="plus" data-b="compose" aria-label="發布">${ic('plus', 20)}</button>` : ''}
   ${PLATFORMS[S.pf].feats.includes('live') ? `<button data-b="setup">${ic('play', 20)}開播</button>` : ''}
   <button data-b="me" class="${on === 'me' ? 'on' : ''}">${ic('user', 20)}我</button></div>`;
 function bindBar(el) {
-  $$('[data-b]', el).forEach((b) => (b.onclick = () => (b.dataset.b === 'dm' ? inbox(el) : go(b.dataset.b))));
+  $$('[data-b]', el).forEach((b) => (b.onclick = () => {
+    const k = b.dataset.b;
+    if (k === 'dm') return inbox(el);
+    popRoot();
+    if (k === 'me') me();
+    else if (k === 'compose') compose();
+    else if (k === 'setup') setup();
+  }));
 }
+const subhead = (title) => `<div class="apphead"><div class="subhead"><button class="ghost" data-back aria-label="返回">‹</button><span>${title}</span><i></i></div></div>`;
 function toast(el, text, ms = 2800) {
   $('.toast', el)?.remove();
   const t = h(`<div class="toast">${esc(text)}</div>`);
@@ -93,23 +101,26 @@ function sheet(el, title, listHtml, foot = '', tall = false) {
 }
 const closeSheet = (el) => $$('.sheet,.sheet-mask', el).forEach((x) => x.remove());
 
-/* ---------- 私訊 ---------- */
+/* ---------- 私訊（和訊息 App 同一套氣泡） ---------- */
 function inbox(el) {
-  const rows = [[1, '你晚上回不回來吃飯', '1 則未讀'], [0, '明天來我直播間當嘉賓嗎', '昨天'], [5, '上次的返圖收到了嗎', '週日']];
-  const s = sheet(el, `${PLATFORMS[S.pf].name}・私訊`, rows.map(([i, t, w]) => `<div class="cmt" data-i="${i}" style="cursor:pointer">${av(...PEOPLE[i])}<div class="grow"><b class="small">${PEOPLE[i][0]}</b><div class="n">${t}</div></div><span class="n">${w}</span></div>`).join(''), '', true);
-  $$('[data-i]', s).forEach((r) => (r.onclick = () => dm(el, +r.dataset.i)));
+  const keys = Object.keys(THREADS).filter((k) => THREADS[k].pf === S.pf);
+  const rows = keys.map((k) => threadRow(k)).join('') || '<div class="sysline">還沒有私訊</div>';
+  const s = sheet(el, `${PLATFORMS[S.pf].name}・私訊`, rows, '', true);
+  $$('[data-th]', s).forEach((r) => (r.onclick = () => openThreadSheet(el, r.dataset.th)));
+}
+function openThreadSheet(el, key) {
+  const t = THREADS[key];
+  const s = sheet(el, `和 ${t.name} 的私訊`, '', chatForm(), true);
+  bindChat($('.list', s), $('form', s), key);
 }
 function dm(el, i) {
-  const s = sheet(el, `和 ${PEOPLE[i][0]} 的私訊`, '<div class="sysline">對方的回覆會寫在正文那一輪裡</div>', '<form><input placeholder="傳訊息…" aria-label="訊息"><button class="primary">傳送</button></form>', true);
-  $('form', s).onsubmit = (e) => {
-    e.preventDefault();
-    const v = $('input', s).value.trim();
-    if (!v) return;
-    const list = $('.list', s);
-    list.append(h(`<div class="bubble me">${esc(v)}</div>`));
-    $('input', s).value = '';
-    later(() => list.append(h('<div class="sysline">已傳出・關掉手機後，這一輪的正文寫她的回覆</div>')), 700);
-  };
+  const [name, color] = PEOPLE[i];
+  let key = Object.keys(THREADS).find((k) => THREADS[k].pf === S.pf && THREADS[k].name === name);
+  if (!key) {
+    key = `${S.pf}-${i}`;
+    THREADS[key] = { pf: S.pf, name, color, msgs: [], unread: 0, replies: [['看到了～', '晚點回你，我這邊還在忙']] };
+  }
+  openThreadSheet(el, key);
 }
 
 /* ---------- 留言 ---------- */
@@ -143,7 +154,7 @@ function actBtns(p) {
   return `<button data-a="like" class="${liked ? 'liked' : ''}" aria-label="讚">${ic('heart')}<span>${num(p.likes + (liked ? 1 : 0))}</span></button>
     <button data-a="cm" aria-label="留言">${ic('message')}<span>${num(p.cm)}</span></button>
     <button data-a="share" aria-label="轉發">${ic('redo')}<span>${num(p.sh)}</span></button>
-    <button data-a="dm" aria-label="私訊">${ic('mail')}</button>`;
+    <button data-a="dm" aria-label="私訊">${ic('mail')}</button>${p.effect && p.effect[0] !== 'stress' ? `<button class="pact" data-a="${p.effect[0]}">${p.effect[0] === 'buy' ? '想買' : '記下來'}</button>` : ''}`;
 }
 function bindPost(el, node, p) {
   node.querySelectorAll('[data-a]').forEach((b) => (b.onclick = (e) => {
@@ -156,13 +167,14 @@ function bindPost(el, node, p) {
     } else if (a === 'cm') comments(el, p);
     else if (a === 'share') { p.sh++; b.querySelector('span').textContent = num(p.sh); toast(el, '已轉發到你的動態'); }
     else if (a === 'dm') dm(el, p.a);
+    else if (a === 'clue') { b.textContent = '已記下'; b.disabled = true; toast(el, p.effect[1]); }
+    else if (a === 'buy') { $('#say').value = '想買剛剛看到的那條裙子'; toast(el, '放進輸入框了，送出才算'); }
     else if (a === 'fo') {
       S.followed.has(p.a) ? S.followed.delete(p.a) : S.followed.add(p.a);
       b.classList.toggle('on');
       b.textContent = S.followed.has(p.a) ? '已追蹤' : '追蹤';
     }
   }));
-  if (p.effect) node.dataset.effect = p.effect[1];
 }
 const followBtn = (p) => `<button class="follow ${S.followed.has(p.a) ? 'on' : ''}" data-a="fo">${S.followed.has(p.a) ? '已追蹤' : '追蹤'}</button>`;
 const tagline = (p) => `<span class="tags">${p.tag.map((t) => '#' + t).join(' ')}</span>`;
@@ -216,7 +228,7 @@ const RENDER = {
 function liveList(el, body) {
   const hosts = [[0, 'studio', '新麥試音中', 318], [3, 'dance', '扒舞到能跳為止', 1240], [5, 'window', '修圖閒聊房', 76], [8, 'mirror', '今晚試穿十套', 2860]];
   body.innerHTML = `<div class="rooms">${hosts.map(([a, s, t, v]) => `<div class="card" data-room="${a}" style="position:relative"><span class="onair"><i></i>直播中</span><span class="vcount">${ic('eye', 11)} ${num(v)}</span>${photo(s)}<div class="t">${t}</div><div class="f">${av(...PEOPLE[a])}<span class="grow">${PEOPLE[a][0]}</span></div></div>`).join('')}</div>`;
-  $$('[data-room]', body).forEach((r) => (r.onclick = () => go('watch')));
+  $$('[data-room]', body).forEach((r) => (r.onclick = () => watchLive(+r.dataset.room)));
 }
 
 function telegram(el, body) {
@@ -225,22 +237,20 @@ function telegram(el, body) {
 }
 
 function feed() {
-  const p = PLATFORMS[S.pf];
+  const pid = S.pf, p = PLATFORMS[pid], app = appOf(pid);
   const tabs = TABS.filter(([id]) => (id === 'live' ? p.feats.includes('live') : p.feats.includes('post')));
-  if (!tabs.some(([id]) => id === S.tab)) S.tab = tabs.find(([id]) => id === 'rec')?.[0] ?? tabs[0]?.[0];
-  const el = phone(`<div class="apphead"><div class="pfrow">${Object.entries(PLATFORMS).map(([id, x]) => `<button data-pf="${id}" class="${id === S.pf ? 'on' : ''}" style="--pf:${x.color}">${x.name}</button>`).join('')}</div>
-    ${tabs.length ? `<div class="tabrow">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === S.tab ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}</div>
-    <div class="body ${S.pf === 'douyin' && S.tab !== 'live' ? 'snap' : ''}"></div>${botbar('feed')}`);
+  if (!tabs.some(([id]) => id === app.tab)) app.tab = tabs.find(([id]) => id === 'rec')?.[0] ?? tabs[0]?.[0];
+  const tab = app.tab;
+  const el = phone(`<div class="apphead"><div class="appname">${p.name}</div>
+    ${tabs.length ? `<div class="tabrow">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}</div>
+    <div class="body ${pid === 'douyin' && tab !== 'live' ? 'snap' : ''}"></div>${botbar('feed')}`, { name: 'feed' });
   bindBar(el);
-  $$('[data-pf]', el).forEach((b) => (b.onclick = () => { S.pf = b.dataset.pf; clearAll(); feed(); }));
-  $$('[data-tab]', el).forEach((b) => (b.onclick = () => { S.tab = b.dataset.tab; clearAll(); feed(); }));
-  $('.pfrow .on', el).scrollIntoView({ inline: 'center', block: 'nearest' });
+  $$('[data-tab]', el).forEach((b) => (b.onclick = () => { app.tab = b.dataset.tab; feed(); }));
   const body = $('.body', el);
-  if (S.pf === 'tg') return telegram(el, body);
-  if (S.tab === 'live') return liveList(el, body);
+  if (pid === 'tg') return telegram(el, body);
+  if (tab === 'live') return liveList(el, body);
 
-  serial = 0;
-  const kind = RENDER[S.pf] ? S.pf : 'x';
+  const kind = RENDER[pid] ? pid : 'x';
   let cols = [];
   if (kind === 'xhs') {
     const m = h('<div class="masonry"><div></div><div></div></div>');
@@ -248,22 +258,16 @@ function feed() {
     cols = [...m.children];
   }
   const sentinel = h('<div class="sentinel"></div>');
-  const seen = new IntersectionObserver((es) => es.forEach((e) => {
-    if (!e.isIntersecting || !e.target.dataset.effect) return;
-    toast(el, e.target.dataset.effect);
-    seen.unobserve(e.target);
-  }), { root: body, threshold: 0.9 });
-  const add = (n) => makePosts(S.tab, n).forEach((post) => {
+  const add = (n) => makePosts(tab, n).forEach((post) => {
     const node = RENDER[kind](post, el);
     if (cols.length) cols.reduce((a, b) => (a.offsetHeight <= b.offsetHeight ? a : b)).append(node);
     else body.insertBefore(node, sentinel.isConnected ? sentinel : null);
-    if (node.dataset.effect) seen.observe(node);
   });
   body.append(sentinel);
   add(kind === 'douyin' ? 3 : 8);
   let loading = false, pages = 0;
   new IntersectionObserver((es) => {
-    if (!es[0].isIntersecting || loading) return;
+    if (!es[0].isIntersecting || loading || !appVisible(pid)) return;
     loading = true;
     const sk = h(kind === 'xhs'
       ? '<div class="skwrap" style="grid-template-columns:1fr 1fr"><div class="sk" style="height:200px"></div><div class="sk" style="height:160px"></div></div>'
@@ -274,7 +278,8 @@ function feed() {
       sk.remove();
       add(kind === 'douyin' ? 3 : 6);
       loading = false;
-      if (++pages === 2) toast(el, '滑了一陣子・時間過了 15 分鐘');
+      pages++;
+      addScroll(5);
     }, 850);
   }, { root: body, rootMargin: '0px 0px 120px 0px' }).observe(sentinel);
 }
@@ -283,7 +288,7 @@ function feed() {
 function compose(step = 1, sel = 0) {
   if (!PLATFORMS[S.pf].feats.includes('post')) S.pf = 'xhs';
   const p = PLATFORMS[S.pf];
-  const head = `<div class="apphead"><h4 style="margin:0;padding:8px 14px;display:flex;justify-content:space-between;align-items:center"><button class="ghost" data-back aria-label="返回">‹</button><span class="small">發到${p.name}・${p.handle}</span><span style="width:30px"></span></h4></div>`;
+  const head = subhead(`<span class="small">發到${p.name}・${p.handle}</span>`);
   const steps = `<div class="steps"><span class="${step === 1 ? 'on' : ''}">1 選照片</span>›<span class="${step === 2 ? 'on' : ''}">2 寫文案</span>›<span>3 發布</span></div>`;
   const a = ALBUM[sel];
   const el = phone(step === 1
@@ -293,8 +298,8 @@ function compose(step = 1, sel = 0) {
     : `${head}<div class="body pad compose">${steps}<div style="display:flex;gap:10px;align-items:flex-start"><div style="width:110px;flex:none">${photo(a.s, { q: a.q, tag: true })}</div><div class="small muted">${a.when}<br>${PHOTOS[a.s]}</div></div>
        <textarea rows="4" aria-label="文案" placeholder="寫點什麼…"></textarea><button class="small" data-ai>${ic('sparkles', 14)}幫我起個草稿</button>
        <div class="lbl" style="margin-top:14px">話題</div><div class="opt"><button class="on">#滬漂日常</button><button>#今日份好看</button><button>#直播預告</button></div></div>
-       <div class="cbar"><button data-prev>上一步</button><button class="primary grow" data-pub>發布</button></div>`);
-  $('[data-back]', el).onclick = () => go('feed');
+       <div class="cbar"><button data-prev>上一步</button><button class="primary grow" data-pub>發布</button></div>`, { name: 'compose' });
+  $('[data-back]', el).onclick = () => pop();
   if (step === 1) {
     $$('[data-i]', el).forEach((b) => (b.onclick = () => compose(1, +b.dataset.i)));
     $('[data-next]', el).onclick = () => compose(2, sel);
@@ -302,13 +307,14 @@ function compose(step = 1, sel = 0) {
       const q = pick(['糊', '普通', '普通', '出片', '出片', '神圖']);
       ALBUM.unshift({ s: pick(['window', 'room', 'mirror']), q, when: '剛剛・住處' });
       compose(1, 0);
-      toast($('.phone'), `拍好了：${q}。拍照花了 10 分鐘`);
+      addScroll(5);
+      toast(topPage(), `拍好了：${q}`);
     };
   } else {
     $('[data-prev]', el).onclick = () => compose(1, sel);
     $('[data-ai]', el).onclick = () => ($('textarea', el).value = '下午的光太好了，忍不住多拍了幾張。你們今天過得怎麼樣？');
     $$('.opt button', el).forEach((b) => (b.onclick = () => b.classList.toggle('on')));
-    $('[data-pub]', el).onclick = () => { S.posted = { ...a, text: $('textarea', el).value.trim() || '下午的光剛剛好。' }; clearAll(); published(); };
+    $('[data-pub]', el).onclick = () => { S.posted = { ...a, text: $('textarea', el).value.trim() || '下午的光剛剛好。' }; pop(); published(); };
   }
 }
 
@@ -316,13 +322,18 @@ function published() {
   const p = PLATFORMS[S.pf], a = S.posted;
   const k = { 糊: 0.25, 普通: 0.6, 出片: 1.1, 神圖: 2.4 }[a.q];
   const target = { views: p.fans * 1.6 * k, likes: p.fans * 0.11 * k, fans: Math.round(p.fans * 0.006 * k * k) };
-  const el = phone(`<div class="apphead"><h4 style="margin:0;padding:8px 14px;display:flex;justify-content:space-between"><button class="ghost" data-back aria-label="返回">‹</button><span class="small">已發布</span><span style="width:30px"></span></h4></div>
+  const pid = S.pf;
+  const el = phone(`${subhead('<span class="small">已發布</span>')}
     <div class="body"><div class="pad">${photo(a.s, { q: a.q, ratio: '5/4' })}<p>${esc(a.text)}</p><div class="xs muted">剛剛・晚上 21:40 是大家都在滑手機的時候</div>
     <div class="big"><div><b data-n="views">0</b><span>瀏覽</span></div><div><b data-n="likes">0</b><span>讚</span></div><div><b data-n="fans">+0</b><span>新粉絲</span></div></div>
     <div class="trend"><span data-say>剛發出去…</span><button class="small" data-skip>${ic('clock', 14)}過兩個小時再看</button></div></div>
-    <div class="pad" style="padding-top:0"><div class="lbl">留言</div><div data-cm></div></div></div>${botbar('me')}`);
+    <div class="pad" style="padding-top:0"><div class="lbl">留言</div><div data-cm></div></div></div>${botbar('me')}`, { name: 'published' });
   bindBar(el);
-  $('[data-back]', el).onclick = () => go('me');
+  $('[data-back]', el).onclick = () => { pop(); me(); };
+  later(() => {
+    if (appVisible(pid) && el.isConnected && !el.nextSibling) return;
+    notify({ app: pid, title: '新留言', text: `你的貼文有新留言：「${pick(COMMENTS)}」`, n: 3, go: () => { openApp(pid); popTo(el); } });
+  }, 5500);
   let t = 0, cap = 1;
   const paint = () => {
     const f = cap * (1 - Math.exp(-t / 14));
@@ -337,28 +348,40 @@ function published() {
   every(() => { t++; paint(); }, 350);
   const total = { 糊: 2, 普通: 5, 出片: 8, 神圖: 14 }[a.q];
   for (let i = 0; i < total; i++) later(addCm, 1400 + i * (700 + ((i * 337) % 900)));
-  $('[data-skip]', el).onclick = () => { cap = 1.7; t += 40; paint(); addCm(); addCm(); $('[data-skip]', el).remove(); };
+  $('[data-skip]', el).onclick = (e) => {
+    const b = e.currentTarget;
+    enqueue({ label: '等兩小時', minutes: 120, text: '你等了兩個小時，再打開手機時，貼文底下又多了幾則留言。', run: () => { cap = 1.7; t += 40; paint(); addCm(); addCm(); b.remove(); }, undo: () => (b.disabled = false) });
+    b.disabled = true;
+  };
 }
 
 /* ---------- 我的帳號 ---------- */
+const SUSPEND = {};
+const SUB_WORD = { x: '訂閱', of: '訂閱者', bili: '艦長' };
+const SUB_NAME = { x: 'X 訂閱', of: 'OnlyFans 訂閱', bili: 'B 站大航海（艦長）' };
+const SUB_COUNT = (pid) => LIFE.subs.find((s) => s.name === SUB_NAME[pid])?.people ?? 0;
+const standing = (pid) => (SUSPEND[pid] ? '停用七天' : (WARNS[pid] || 0) >= 3 ? '限流七天' : WARNS[pid] ? `警告 ${WARNS[pid]} 次` : '正常');
 function me() {
-  if (S.pf === 'tg') S.pf = 'xhs';
   const p = PLATFORMS[S.pf];
   const linkTo = S.pf === 'x' ? 'of' : 'x';
-  const el = phone(`<div class="apphead"><div class="pfrow">${Object.entries(PLATFORMS).filter(([id]) => id !== 'tg').map(([id, x]) => `<button data-pf="${id}" class="${id === S.pf ? 'on' : ''}" style="--pf:${x.color}">${x.name}</button>`).join('')}</div></div>
+  const el = phone(`${subhead(`<span class="small">${p.name}・我</span>`)}
    <div class="body"><div class="cover"></div><div class="prof">${av('梨', '#8f2f68')}<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:var(--fs-lg)">${p.handle}</b><button class="small" data-edit>${ic('edit', 13)}編輯資料</button></div>
-     <div class="counts"><span><b>${num(p.fans)}</b>粉絲</span><span><b>86</b>追蹤</span><span><b>${num(p.fans * 7)}</b>獲讚</span></div>
+     <div class="counts"><span><b>${num(p.fans)}</b>粉絲</span><span><b>86</b>追蹤</span>${SUB_WORD[S.pf] ? `<span><b>${SUB_COUNT(S.pf)}</b>${SUB_WORD[S.pf]}</span>` : ''}<span><b>${num(p.fans * 7)}</b>獲讚</span></div>
      <div class="small" data-bio>唱歌給下夜班的人聽。週二、四、六晚上九點。</div>
      <div style="margin-top:6px"><span class="linkline" data-link>${ic('link', 13)}${PLATFORMS[linkTo].name}：${PLATFORMS[linkTo].handle}</span></div></div>
-   <div class="box"><h5><span>平台規範</span><span class="xs" style="color:var(--good)">帳號狀態：${S.standing}</span></h5>${gauge(S.pf, 16, false)}
-     <div class="xs muted" style="margin-top:6px">${p.warn == null ? '' : `白點是你最近內容的尺度。越過<span style="color:var(--warn)">黃線</span>可能下架、限流${p.ban ? `；越過<span style="color:var(--danger)">紅線</span>可能封號，粉絲一起沒` : ''}。`}</div></div>
-   <div class="box"><h5><span>本月收入</span><span>¥${num(p.fans * 0.19)}</span></h5><div class="xs muted">${p.cut}・下次可提現：週五</div></div>
+   <div class="box"><h5><span>平台規範</span><span class="xs" style="color:var(--good)">帳號狀態：${standing(S.pf)}</span></h5>${gauge(S.pf, 1, false)}
+     <div class="xs muted" style="margin-top:6px">${p.warn == null ? gaugeSay(S.pf, 1) : `亮框是最近內容的檔次。到<span style="color:var(--warn)">黃線</span>記一次警告，三次限流七天${p.ban ? `；到<span style="color:var(--danger)">紅線</span>先給最後警告，再犯停用七天` : ''}。${WARNS[S.pf] ? `目前 ${WARNS[S.pf]} 次，30 天後自己消掉。` : ''}`}</div></div>
+   <div class="box"><h5><span>本月收入</span><span>¥${num(p.fans * 0.08)}</span></h5><div class="xs muted">${p.cut}${p.cut.includes("沒有打賞") ? "" : "・打賞當場入帳"}</div></div>
    ${p.feats.includes('live') ? `<div class="box"><h5><span>常來的人</span><span class="xs muted">直播時會出現</span></h5>${[[5, '陸遲', '幾乎每場都在・打賞很多'], [0, '晚晚不睡', '同行・會來串場'], [9, '青山', '最近兩週常來・出手大方']].map(([i, n, t]) => `<div class="cmt">${av(n, PEOPLE[i][1])}<div class="grow"><div class="small">${n}</div><div class="n">${t}</div></div><button class="small ghost" data-dm="${i}" aria-label="私訊">${ic('mail', 16)}</button></div>`).join('')}</div>` : ''}
-   ${p.feats.includes('post') ? `<div class="grid3">${(S.posted ? [[S.posted.s, '剛剛']] : []).concat([['studio', '8,214'], ['night', '3,092'], ['window', '1.2萬'], ['rain', '977'], ['cafe', '2,410'], ['room', '1,586']]).map(([s, v]) => `<div>${photo(s)}<span class="v">${ic('play', 10)} ${v}</span></div>`).join('')}</div>` : '<div class="sysline">這個平台只有直播與私訊</div>'}</div>${botbar('me')}`);
+   ${p.feats.includes('post') ? `<div class="grid3">${(S.posted ? [[S.posted.s, '剛剛']] : []).concat([['studio', '8,214'], ['night', '3,092'], ['window', '1.2萬'], ['rain', '977'], ['cafe', '2,410'], ['room', '1,586']]).map(([s, v]) => `<div>${photo(s)}<span class="v">${ic('play', 10)} ${v}</span></div>`).join('')}</div>` : '<div class="sysline">這個平台只有直播與私訊</div>'}</div>${botbar('me')}`, { name: 'me' });
   bindBar(el);
-  $('.pfrow .on', el).scrollIntoView({ inline: 'center', block: 'nearest' });
-  $$('[data-pf]', el).forEach((b) => (b.onclick = () => { S.pf = b.dataset.pf; me(); }));
-  $('[data-link]', el).onclick = () => { S.pf = linkTo; me(); toast($('.phone'), `跳到你的 ${PLATFORMS[linkTo].name} 帳號`); };
+  $('[data-back]', el).onclick = () => popRoot();
+  $('[data-link]', el).onclick = () => {
+    if (!installed(linkTo)) return toast(el, `手機上還沒有裝 ${PLATFORMS[linkTo].name}，到應用商店下載`);
+    openApp(linkTo);
+    popRoot();
+    me();
+  };
   $$('[data-dm]', el).forEach((b) => (b.onclick = () => dm(el, +b.dataset.dm)));
   $('[data-edit]', el).onclick = () => {
     const s = sheet(el, '編輯資料', `<div class="lbl">簡介</div><input style="width:100%" aria-label="簡介" value="${$('[data-bio]', el).textContent}"><div class="lbl" style="margin-top:10px">簡介裡的連結（導到你的另一個帳號）</div><div class="opt">${['x', 'of', 'yedie', 'tg'].map((id) => `<button class="${id === linkTo ? 'on' : ''}">${PLATFORMS[id].name}</button>`).join('')}<button>不放</button></div>`, '<form><button class="primary grow">儲存</button></form>');
@@ -368,36 +391,41 @@ function me() {
 }
 
 /* ---------- 開播設定 ---------- */
-const SET = { pf: 'douyin', type: '唱歌', quick: false, rounds: 3, entry: '手機', wear: '居家針織' };
+const SET = { pf: 'douyin', type: '唱歌', quick: false, rounds: 3, entry: null, wear: '現在這身' };
 function setup() {
-  if (PLATFORMS[S.pf].feats.includes('live')) SET.pf = S.pf;
+  SET.pf = S.pf;
+  SET.entry = G.hasPC ? SET.picked ?? '電腦播' : '手機播';
   const p = PLATFORMS[SET.pf];
   const opt = (key, list) => `<div class="opt" data-k="${key}">${list.map((v) => `<button class="${SET[key] === v ? 'on' : ''}">${v}</button>`).join('')}</div>`;
-  const el = phone(`<div class="apphead"><h4 style="margin:0;padding:8px 14px;display:flex;justify-content:space-between"><button class="ghost" data-back aria-label="返回">‹</button><span>開播</span><span style="width:30px"></span></h4></div>
-    <div class="body pad"><div class="lbl">平台</div><div class="opt" data-pfs>${Object.entries(PLATFORMS).filter(([, x]) => x.feats.includes('live')).map(([id, x]) => `<button data-id="${id}" class="${id === SET.pf ? 'on' : ''}">${x.name}</button>`).join('')}</div>
-    <div class="xs muted" style="margin:-4px 0 8px">${p.handle}・粉絲 ${num(p.fans)}・${p.cut}</div>
-    <div class="box" style="margin:0 0 12px">${gauge(SET.pf, 14, false)}<div class="xs muted">${p.warn == null ? '' : '播的時候白點會跟著你做的事移動'}</div></div>
+  const el = phone(`${subhead('<span>開播</span>')}
+    <div class="body pad">
+    <div class="xs muted" style="margin:0 0 8px">${p.handle}・粉絲 ${num(p.fans)}・${p.cut}</div>
+    <div class="box" style="margin:0 0 12px">${gauge(SET.pf, 1, true)}</div>
     <div class="lbl">播什麼</div>${opt('type', ['聊天', '唱歌', '跳舞', '遊戲', '助眠'])}
-    <div class="lbl">在哪播</div>${opt('entry', ['手機', '住處直播角', '工作室直播間'])}
-    <div class="lbl">穿什麼</div>${opt('wear', ['居家針織', '通勤襯衫', '吊帶小裙'])}
+    <div class="lbl">用什麼播</div><div class="opt" data-k="entry"><button class="${!G.hasPC || SET.entry === '手機播' ? 'on' : ''}" data-v="手機播">手機播</button>${G.hasPC ? `<button class="${SET.entry === '電腦播' ? 'on' : ''}" data-v="電腦播">用電腦播<span class="better">觀眾與收入多兩成</span></button>` : ''}</div>
+    <div class="xs muted" style="margin:-4px 0 10px">${G.hasPC ? '現在在住處・次臥，桌上有電腦' : '這裡沒有電腦。買一台放在住處，觀眾與收入會多一些'}</div>
+    <div class="lbl">穿什麼</div>${opt('wear', ['現在這身', '居家針織', '通勤套裝', '吊帶小裙'])}
     <div class="lbl">怎麼播</div><div class="seg2"><button data-q="0" class="${SET.quick ? '' : 'on'}"><b>進場播</b><span class="xs muted">一段一段自己玩</span></button><button data-q="1" class="${SET.quick ? 'on' : ''}"><b>快速播</b><span class="xs muted">直接看結果，有事才停</span></button></div>
     <div class="lbl">播多久（一段 30 分鐘）</div><div class="stepper"><button data-d="-1" aria-label="少一段">−</button><b data-len>${SET.rounds} 段・${SET.rounds * 30} 分鐘</b><button data-d="1" aria-label="多一段">＋</button><span class="xs muted">${SET.quick ? '' : '隨時可以下播'}</span></div></div>
-    <div class="cbar"><button class="primary grow" data-start>${ic('play', 14)}開始直播</button></div>`, { pf: SET.pf });
-  $('[data-back]', el).onclick = () => go('feed');
-  const redo = () => { const y = $('.body', el).scrollTop; S.pf = SET.pf; setup(); $('.phone .body').scrollTop = y; };
-  $$('[data-pfs] button', el).forEach((b) => (b.onclick = () => { SET.pf = S.pf = b.dataset.id; redo(); }));
-  $$('[data-k] button', el).forEach((b) => (b.onclick = () => { SET[b.parentElement.dataset.k] = b.textContent; redo(); }));
+    <div class="cbar"><button class="primary grow" data-start ${SUSPEND[SET.pf] ? 'disabled' : ''}>${ic('play', 14)}${SUSPEND[SET.pf] ? '帳號停用中' : '開始直播'}</button></div>`, { name: 'setup' });
+  $('[data-back]', el).onclick = () => pop();
+  const redo = () => { const y = $('.body', el).scrollTop; $('.body', setup()).scrollTop = y; };
+  $$('[data-k] button', el).forEach((b) => (b.onclick = () => { const k = b.parentElement.dataset.k; SET[k] = b.dataset.v ?? b.textContent; if (k === 'entry') SET.picked = SET[k]; redo(); }));
   $$('[data-q]', el).forEach((b) => (b.onclick = () => { SET.quick = b.dataset.q === '1'; redo(); }));
   $$('[data-d]', el).forEach((b) => (b.onclick = () => { SET.rounds = Math.min(8, Math.max(1, SET.rounds + +b.dataset.d)); redo(); }));
-  $('[data-start]', el).onclick = () => go(SET.quick ? 'quick' : 'live');
+  $('[data-start]', el).onclick = () => { pop(); SET.quick ? quick() : live(); };
+  return el;
 }
 
 /* ---------- 直播畫面（主播與觀眾共用） ---------- */
 function liveShell({ watch = false }) {
-  const p = PLATFORMS[watch ? 'douyin' : SET.pf];
-  stage.innerHTML = `<div class="live" style="--pf:${p.color}">
+  const p = PLATFORMS[watch ? S.pf : SET.pf];
+  stopLive();
+  const layer = $('#live');
+  layer.hidden = false;
+  layer.innerHTML = `<div class="live" style="--pf:${p.color}">
    <header class="ltop">
-     <span class="onair" style="position:static"><i></i>${watch ? '觀看中' : '直播中'}</span><span class="small ltname">${p.name}・${watch ? '晚晚不睡' : p.handle}</span>
+     <span class="onair" style="position:static"><i></i>${watch ? '觀看中' : '直播中'}</span><span class="small ltname">${p.name}・${watch ? watch : `${p.handle}・${G.hasPC && SET.entry === '電腦播' ? '電腦' : '手機'}`}</span>
      <span class="kv" title="觀眾">${ic('eye', 16)}<b data-v>0</b></span>
      ${watch ? '<button class="small follow on" data-fo>已追蹤</button><button class="small" data-dm>私訊主播</button>' : `<span class="kv" title="本場收入">${ic('coins', 16)}<b data-inc>¥0</b></span>
      <span class="segs" data-segs></span><div class="gwrap" data-g></div>`}
@@ -418,8 +446,9 @@ function liveShell({ watch = false }) {
 }
 
 function chatLine(m) {
+  if (m[0] === 'captain') return h(`<div class="m gift hot">${ic('crown', 14)}<span><b>${m[1]}</b> 開通了艦長</span></div>`);
   if (m[0] === 'gift') {
-    const big = +m[3].slice(1) >= 120;
+    const big = +m[3].slice(1) >= 15;
     return h(`<div class="m gift ${big ? 'hot' : ''}">${ic('gift', 14)}<span><b>${m[1]}</b> 送出 ${m[2]}</span><em>${m[3]}</em></div>`);
   }
   const n = h(`<div class="m ${m[2] || ''}"><span class="u">${esc(m[0])}</span>${esc(m[1])}</div>`);
@@ -447,32 +476,31 @@ function type(el, paras, done) {
     col.append(node);
     const text = paras[i++];
     let n = 0;
-    const id = every(() => {
+    const id = levery(() => {
       n += 3;
       node.textContent = text.slice(0, n);
       story.scrollTop = story.scrollHeight;
       if (n >= text.length) { clearInterval(id); next(); }
     }, 24);
   };
-  later(() => { w.remove(); next(); }, 500);
+  llater(() => { w.remove(); next(); }, 500);
 }
 
 function live() {
   const pid = SET.pf;
   const el = liveShell({});
-  const st = { i: -1, income: 0, viewers: 86, fans: 0, queue: [], busy: false, timer: 0, asked: false };
-  S.level = 14;
+  const st = { i: -1, income: 0, viewers: 86, fans: 0, queue: [], busy: false, timer: 0, warned: false, last: false, tier: 1 };
+  S.level = 1;
   const segs = Math.max(SET.rounds, 3);
-  const paintG = () => ($('[data-g]', el).innerHTML = `<div style="margin-top:-2px">${gauge(pid, S.level, false)}</div><div class="gauge-say">${gaugeSay(pid, S.level) || '這裡沒有線'}</div>`);
+  const paintG = () => ($('[data-g]', el).innerHTML = `<div style="margin-top:-2px">${gauge(pid, S.level, false)}</div><div class="gauge-say">${gaugeSay(pid, S.level)}</div>`);
   const moveG = (v) => {
     S.level = v;
-    const dot = $('[data-g] .me', el);
-    if (dot) { dot.style.left = v + '%'; $('[data-g] .gauge-say', el).textContent = gaugeSay(pid, v); } else paintG();
+    paintG();
   };
   const paintSegs = () => ($('[data-segs]', el).innerHTML = `第 ${st.i + 1} 段 ` + Array.from({ length: Math.max(segs, st.i + 1) }, (_, k) => `<i><b style="width:${k < st.i ? 100 : 0}%"></b></i>`).join(''));
   const roll = (sel, from, to, fmt) => {
     let k = 0;
-    const id = every(() => { k++; const n = $(sel, el); if (n) n.textContent = fmt(from + ((to - from) * k) / 12); if (k >= 12) clearInterval(id); }, 60);
+    const id = levery(() => { k++; const n = $(sel, el); if (n) n.textContent = fmt(from + ((to - from) * k) / 12); if (k >= 12) clearInterval(id); }, 60);
   };
   const release = (m) => {
     if (m[0] === 'gift') { const v = +m[3].slice(1); roll('[data-inc]', st.income, st.income + v, (n) => '¥' + num(n)); st.income += v; }
@@ -487,7 +515,7 @@ function live() {
     const m = st.queue.shift();
     release(m);
     const next = st.queue[0];
-    st.timer = later(pump, !next ? 0 : next[0] === 'gift' || next[2] === 'warn' ? 350 : pick([450, 700, 900, 1500, 2300]));
+    st.timer = llater(pump, !next ? 0 : next[0] === 'gift' || next[2] === 'warn' ? 350 : pick([450, 700, 900, 1500, 2300]));
   };
   const flush = () => { clearTimeout(st.timer); while (st.queue.length) release(st.queue.shift()); };
 
@@ -502,22 +530,47 @@ function live() {
     if (input) col.append(h(`<p class="input">${ic('right', 12)} ${esc(input)}</p>`));
     paintSegs();
     $('[data-pend]', el).textContent = '正文寫完後開始跳訊息';
-    moveG(Math.max(base.heat, st.i ? S.level : base.heat));
+    moveG(st.tier);
     type(el, base.story, () => {
       if (base.event) col.append(h(`<div class="event"><b>${ic('warning', 14)} 突發：${base.event.title}</b><span class="small">${base.event.body} 要怎麼回應，寫在下一段。</span></div>`));
       roll('[data-v]', st.viewers, base.viewers[1], num);
       st.viewers = base.viewers[1];
       st.fans += base.fans;
       st.queue = [...base.chat];
+      if (pid === 'bili' && st.i === 0) st.queue.splice(3, 0, ['captain', '夜航船']);
       st.total = st.queue.length;
       st.busy = false;
+      judge();
       $('.story', el).scrollTop = $('.story', el).scrollHeight;
       pump();
     });
   };
 
+  const card = (title, body) => $('.story .col', el).append(h(`<div class="event"><b>${ic('warning', 14)} ${title}</b><span class="small">${body}</span></div>`));
+  // 過線的後果只看檔次與次數（總覽 §5.3）
+  const judge = () => {
+    const p = PLATFORMS[pid], t = st.tier;
+    if (p.warn == null || t < p.warn) return;
+    if (p.ban && t >= p.ban && st.last) {
+      SUSPEND[pid] = true;
+      card('直播中斷・帳號停用七天', '粉絲留著。三十天內再被斷播一次，帳號永久封掉。');
+      flush();
+      return llater(() => end('斷播'), 1800);
+    }
+    if (!st.warned) {
+      st.warned = true;
+      WARNS[pid] = (WARNS[pid] || 0) + 1;
+      card(`平台警告（第 ${WARNS[pid]} 次）`, WARNS[pid] >= 3 ? '三次了：限流七天，觀眾與觸及減半。' : '滿三次會限流七天。三十天後自己消掉。');
+    }
+    if (p.ban && t >= p.ban) {
+      st.last = true;
+      card('最後警告', '同一場再一次到封禁線，當場斷播、帳號停用七天。');
+    }
+    moveG(t);
+  };
+
   const chips = $('.chips', el);
-  const CHIPS = [['回陸遲', '（回 陸遲）好啦，再唱一首就下'], ['唱上週那首', '把上週沒唱完的那首唱完'], ['聊聊天', '放下麥，跟大家聊聊今天的事'], ['換件清涼點的', '起身去換一件清涼點的上衣']];
+  const CHIPS = [['回陸遲', '（回 陸遲）好啦，再唱一首就下'], ['唱上週那首', '把上週沒唱完的那首唱完'], ['聊聊天', '放下麥，跟大家聊聊今天的事'], ['換件貼身的', '起身去換一件貼身的上衣'], ['布料再少一點', '換件布料更少的，坐近鏡頭'], ['照起鬨的玩更大', '照聊天室起鬨的尺度玩更大']];
   CHIPS.forEach(([label, text]) => {
     const b = h(`<button type="button">${label}</button>`);
     b.onclick = () => ($('.linput input', el).value = text);
@@ -529,33 +582,27 @@ function live() {
     const v = input.value.trim() || '繼續播';
     if (st.busy) return;
     input.value = '';
-    // 越線要玩家親口確認
-    if (/清涼|脫|露/.test(v) && !st.asked) {
-      flush();
-      const col = $('.story .col', el);
-      const card = h(`<div class="confirm"><b>這一步比你以前播過的都大膽</b><div class="small muted">${PLATFORMS[pid].warn == null ? '這個平台沒有審核線。' : `做了會超過${PLATFORMS[pid].name}的警告線。`}要不要做由你決定。</div><div class="r"><button class="primary" data-y>就這麼做</button><button data-n>算了</button></div></div>`);
-      col.append(card);
-      $('.story', el).scrollTop = $('.story', el).scrollHeight;
-      $('[data-y]', card).onclick = () => {
-        st.asked = true; card.remove();
-        moveG((PLATFORMS[pid].warn ?? 60) + 7);
-        round(v);
-      };
-      $('[data-n]', card).onclick = () => card.remove();
-      return;
-    }
+    st.tier = /更大|內衣/.test(v) ? 4 : /布料|擦邊/.test(v) ? 3 : /貼身|清涼/.test(v) ? 2 : 1;
     round(v);
   };
-  $('[data-end]', el).onclick = () => {
+  const end = (why) => {
+    if ($('.modal', el)) return;
     flush();
     const cut = ['douyin', 'bili', 'yedie'].includes(pid) ? 0.5 : pid === 'of' ? 0.2 : 0;
-    const m = h(`<div class="modal"><div class="dlg"><h3>下播了</h3><div class="small muted">播了 ${st.i + 1} 段・${(st.i + 1) * 30} 分鐘</div>
-      <div class="sum"><span>打賞合計</span><span>¥${num(st.income)}</span><span>平台抽成</span><span>${cut ? '−¥' + num(st.income * cut) : '不抽'}</span><span><b>到手</b></span><span><b>¥${num(st.income * (1 - cut))}</b></span><span>新粉絲</span><span>+${st.fans}</span><span>最高觀眾</span><span>231</span><span>精力</span><span>有點累了</span><span>帳號狀態</span><span>${PLATFORMS[pid].warn != null && S.level >= PLATFORMS[pid].warn ? '收到一次提醒' : '正常'}</span></div>
-      <div class="small muted">打賞最多：陸遲、青山</div><div style="display:flex;gap:8px;margin-top:12px"><button data-again>看直播回顧</button><button class="primary grow" data-ok>回到故事</button></div></div></div>`);
+    const m = h(`<div class="modal"><div class="dlg"><h3>${why === '斷播' ? '直播被中斷' : '下播了'}</h3><div class="small muted">播了 ${st.i + 1} 段・${(st.i + 1) * 30} 分鐘</div>
+      <div class="sum"><span>打賞合計</span><span>¥${num(st.income)}</span><span>平台抽成</span><span>${cut ? '−¥' + num(st.income * cut) : '不抽'}</span><span><b>到手</b></span><span><b>¥${num(st.income * (1 - cut))}</b></span><span>新粉絲</span><span>+${st.fans}</span><span>最高觀眾</span><span>231</span><span>精力</span><span>有點累了</span><span>帳號狀態</span><span>${standing(pid)}</span></div>
+      <div class="small muted">打賞最多：陸遲、青山</div><div style="display:flex;gap:8px;margin-top:12px"><button data-again>看直播回顧</button><button class="primary grow" data-ok>回到${PLATFORMS[pid].name}</button></div></div></div>`);
     el.append(m);
-    $('[data-ok]', m).onclick = () => go('me');
+    $('[data-ok]', m).onclick = () => {
+      closeLive();
+      liveRecord(PLATFORMS[pid].name, st.i + 1, st.income);
+      openApp(pid);
+      popRoot();
+      me();
+    };
     $('[data-again]', m).onclick = () => m.remove();
   };
+  $('[data-end]', el).onclick = () => end();
   paintG();
   $('[data-v]', el).textContent = '86';
   round();
@@ -564,14 +611,15 @@ function live() {
 /* ---------- 快速播 ---------- */
 function quick() {
   const n = SET.rounds, pid = SET.pf;
-  const el = phone(`<div class="apphead"><h4 style="margin:0;padding:8px 14px;text-align:center">快速播・${PLATFORMS[pid].name}</h4></div>
+  const el = phone(`${subhead(`快速播・${PLATFORMS[pid].name}`)}
     <div class="body pad"><div class="xs muted">${SET.type}・預計 ${n} 段（${n * 30} 分鐘）</div>
     <div class="big"><div><b data-t="inc">¥0</b><span>本場打賞</span></div><div><b data-t="v">86</b><span>觀眾</span></div><div><b data-t="f">+0</b><span>新粉絲</span></div></div>
-    <div data-rows></div></div><div class="cbar" data-foot><button class="grow" data-stop>中途下播</button></div>`, { pf: pid });
-  const rows = [['21:40', '開場唱了兩首，陸遲準時到。', 268, 142, 41], ['22:10', '青山刷了跑車，人氣往上走。', 486, 231, 77], ['22:40', '有人說出你住的那一帶，聊天室開始跟著問。', 190, 204, 23], ['23:10', '後半場改成聊天，人少了但很黏。', 214, 168, 19], ['23:40', '快收尾時又熱了一下。', 305, 190, 30], ['00:10', '夜深了，留下的都是常客。', 152, 121, 12], ['00:40', '有人點歌點到你嗓子啞。', 120, 98, 8], ['01:10', '最後一段，收麥道晚安。', 96, 74, 6]].slice(0, n);
+    <div data-rows></div></div><div class="cbar" data-foot><button class="grow" data-stop>中途下播</button></div>`, { name: 'quick' });
+  $('[data-back]', el).onclick = () => { stopped = true; pop(); };
+  const rows = [['21:40', '開場唱了兩首，陸遲準時到。', 16, 142, 41], ['22:10', '青山送了星燈，人氣往上走。', 46, 231, 77], ['22:40', '有人說出你住的那一帶，聊天室開始跟著問。', 14, 204, 23], ['23:10', '後半場改成聊天，人少了但很黏。', 18, 168, 19], ['23:40', '快收尾時又熱了一下。', 27, 190, 30], ['00:10', '夜深了，留下的都是常客。', 12, 121, 12], ['00:40', '有人點歌點到你嗓子啞。', 9, 98, 8], ['01:10', '最後一段，收麥道晚安。', 6, 74, 6]].slice(0, n);
   let i = 0, inc = 0, f = 0, stopped = false;
   const box = $('[data-rows]', el);
-  const finish = (html) => { $('[data-foot]', el).innerHTML = html; $('[data-ok]', el).onclick = () => go('me'); };
+  const finish = (html) => { $('[data-foot]', el).innerHTML = html; $('[data-ok]', el).onclick = () => { liveRecord(PLATFORMS[pid].name, i, inc); popRoot(); me(); }; };
   const step = () => {
     if (stopped) return;
     if (i >= rows.length) return finish('<button class="primary grow" data-ok>結算完成・回到故事</button>');
@@ -587,7 +635,7 @@ function quick() {
     if (ev) {
       box.append(h(`<div class="event" style="margin-top:10px"><b>${ic('warning', 14)} 停下來了：需要你決定</b><span class="small">新帳號說認得你窗外那棟樓。要進場自己處理，還是當沒看見？</span></div>`));
       $('[data-foot]', el).innerHTML = '<button data-go>當沒看見，繼續快播</button><button class="primary grow" data-in>進場處理</button>';
-      $('[data-in]', el).onclick = () => go('live');
+      $('[data-in]', el).onclick = () => { pop(); live(); };
       $('[data-go]', el).onclick = () => { $('[data-foot]', el).innerHTML = '<button class="grow" data-stop>中途下播</button>'; bindStop(); later(step, 600); };
       $('.body', el).scrollTop = 9999;
       return;
@@ -605,21 +653,21 @@ function quick() {
 }
 
 /* ---------- 看別人直播 ---------- */
-function watchLive() {
-  const el = liveShell({ watch: true });
+function watchLive(a = 0) {
+  const el = liveShell({ watch: PEOPLE[a][0] });
   let v = 318, i = 0;
   $('[data-v]', el).textContent = v;
-  every(() => { v += Math.floor(Math.random() * 9) - 3; $('[data-v]', el).textContent = v; }, 2000);
+  levery(() => { v += Math.floor(Math.random() * 9) - 3; $('[data-v]', el).textContent = v; }, 2000);
   const loop = () => {
     push(el, i < WATCH_CHAT.length ? WATCH_CHAT[i] : [pick(['小王子', '西柚', '_momo', '不加糖', '橙子汽水']), pick(EXTRA_CHAT)]);
     i++;
-    later(loop, pick([600, 900, 1400, 2200]));
+    llater(loop, pick([600, 900, 1400, 2200]));
   };
   type(el, STORY_WATCH, loop);
   const chips = $('.chips', el);
-  [['啤酒', '¥66'], ['告白氣球', '¥132'], ['跑車', '¥188']].forEach(([g, y]) => {
+  [['熱可可', '¥5'], ['熱氣球', '¥52'], ['煙火', '¥99']].forEach(([g, y]) => {
     const b = h(`<button type="button">${ic('gift', 12)} ${g} ${y}</button>`);
-    b.onclick = () => { push(el, ['gift', '阿梨', g, y]); later(() => push(el, ['晚晚不睡', '阿梨破費啦！抱一下', 'host']), 1100); };
+    b.onclick = () => { push(el, ['gift', '阿梨', g, y]); llater(() => push(el, ['晚晚不睡', '阿梨破費啦！抱一下', 'host']), 1100); };
     chips.append(b);
   });
   $('.linput form', el).onsubmit = (e) => {
@@ -628,26 +676,10 @@ function watchLive() {
     if (!t) return;
     input.value = '';
     push(el, ['我', t, 'me']);
-    later(() => push(el, ['晚晚不睡', '看到阿梨說話了～', 'host']), 1500);
+    llater(() => push(el, ['晚晚不睡', '看到阿梨說話了～', 'host']), 1500);
   };
   $('[data-fo]', el).onclick = (e) => { e.target.classList.toggle('on'); e.target.textContent = e.target.classList.contains('on') ? '已追蹤' : '追蹤'; };
-  $('[data-dm]', el).onclick = () => dm(el, 0);
-  $('[data-end]', el).onclick = () => { S.tab = 'live'; go('feed'); };
+  $('[data-dm]', el).onclick = () => { closeLive(); dm(topPage(), a); };
+  $('[data-end]', el).onclick = () => closeLive();
 }
 
-/* ---------- 導覽 ---------- */
-const SCREENS = { feed, compose: () => compose(), me, setup, live, quick, watch: watchLive };
-function go(name) {
-  if (location.hash.slice(1) === name) show(name);
-  else location.hash = name;
-}
-function show(name) {
-  clearAll();
-  const fn = SCREENS[name] || feed;
-  $$('#mocknav button').forEach((b) => b.classList.toggle('on', b.dataset.go === (SCREENS[name] ? name : 'feed')));
-  $('#mocknav .on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
-  fn();
-}
-$$('#mocknav button').forEach((b) => (b.onclick = () => go(b.dataset.go)));
-window.onhashchange = () => show(location.hash.slice(1));
-show(location.hash.slice(1) || 'feed');
