@@ -113,6 +113,8 @@ export interface Extraction extends ExtractionData {
   warnings: string[]
   /** 除錯紀錄：失敗的請求的錯誤原文 */
   errors: ErrorNote[]
+  /** 沒有記到的段：請求失敗的錯誤，或讀不出 JSON（一個字都沒寫）的那一句。一輪照樣完成；「再記一次」有一段沒記到就整個不算（ADR 0060） */
+  failures: unknown[]
   /** 這一輪送出的萃取請求（合成一個請求時只有一個） */
   requests: ExtractionRequest[]
   /** 第一個請求的 prompt（除錯用；合成一個請求時就是全部） */
@@ -517,11 +519,12 @@ function liftStray(s: Session, j: Record<string, unknown>, segments: ExtractionS
 }
 
 /** 解析一個請求的回應：交給這個請求包含的每一段 */
-function parseInto(s: Session, data: ExtractionData, segments: ExtractionSegment[], text: string, warnings: string[]): void {
+function parseInto(s: Session, data: ExtractionData, segments: ExtractionSegment[], text: string, warnings: string[], failures: unknown[]): void {
   const raw = parseJsonLoose<Record<string, unknown>>(text)
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     const which = segments.length === EXTRACTION_SEGMENTS.length ? '' : `（${segments.map((x) => x.title).join('、')}）`
     warnings.push(withWords(`萃取${which}的輸出不是 JSON，${which ? '這一段沒有記錄' : '本輪紀要只含引擎事實'}`, text))
+    failures.push(new Error(withWords(`萃取${which}的輸出不是 JSON`, text)))
     return
   }
   const j = liftStray(s, raw, segments, warnings)
@@ -531,6 +534,7 @@ function parseInto(s: Session, data: ExtractionData, segments: ExtractionSegment
 export async function extract(s: Session, x: ExtractionInput, signal?: AbortSignal, mode: ExtractionMode = s.ai.config.extractionSplit ? 'split' : 'combined'): Promise<Extraction> {
   const warnings: string[] = []
   const errors: ErrorNote[] = []
+  const failures: unknown[] = []
   const data = emptyData()
   const groups = mode === 'split' ? EXTRACTION_SEGMENTS.map((seg) => [seg]) : [EXTRACTION_SEGMENTS]
   const prompts = groups.map((g) => extractionPrompt(s, x, g))
@@ -544,10 +548,13 @@ export async function extract(s: Session, x: ExtractionInput, signal?: AbortSign
       const where = `萃取（${segs.map((x) => x.title).join('、')}）`
       warnings.push(`${where}失敗：${errorBrief(r.reason)}`)
       errors.push({ where, detail: errorDetail(r.reason) })
+      failures.push(r.reason)
       return
     }
     requests.push({ segments: segs.map((x) => x.id), prompt: prompts[i]!, raw: r.value.text })
-    parseInto(s, data, segs, r.value.text, warnings)
+    parseInto(s, data, segs, r.value.text, warnings, failures)
   })
-  return { ...data, warnings, errors, requests, prompt: requests[0]?.prompt ?? prompts[0]!, raw: requests.map((r) => r.raw).join('\n') }
+  // 三段都是空的：一句話摘要一定要寫，所以不是「這一輪沒有要記的」，是沒有記到
+  if (!failures.length && !Object.values(data).some((v) => (Array.isArray(v) ? v.length : v))) failures.push(new Error('萃取什麼都沒有寫'))
+  return { ...data, warnings, errors, failures, requests, prompt: requests[0]?.prompt ?? prompts[0]!, raw: requests.map((r) => r.raw).join('\n') }
 }

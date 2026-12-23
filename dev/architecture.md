@@ -229,7 +229,7 @@ turn_started { turn, input, commands }      ← 重新判定、回到這一輪�
 intent_parsed { commands, summary }
 （判定的事件：指令、環境時間、tick、確認請求、被拒絕的嘗試）
 turn_resolved { brief }                     ← 重生成正文從這之後分出
-narration_written { entry }
+narration_written { entry }                 ← 再記一次從這之後分出（§36）
 extraction_parsed { … }
 （萃取的事件）
 record_written { record }
@@ -244,7 +244,8 @@ record_written { record }
 | `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷（最新一輪、AI 提出的變化），連同它引起的後續 | 0003、0050 |
 | `runInstant(s, { type, params })` → `{ ok, reason? }` | `pipeline/changes.ts` | 玩家直接改資料：立刻生效、不花一輪、不退回（§30） | 0046 |
 | `regenerateTurn(s)`、`rejudgeTurn(s)`、`swipeState(s)` | `pipeline/turn.ts` | 重生成正文（判定不變）、重新判定（重跑整輪） | 0004 |
-| `turnVersions(s, turn)`、`switchVersion(s, versionId)` | `pipeline/turn.ts` | Swipe 的版本與切換 | 0004 |
+| `reextractTurn(s)`、`reextractState(s)` | `pipeline/turn.ts` | 再記一次：正文不變，只重跑萃取、記帳、整理記憶（§36） | 0060 |
+| `turnVersions(s, turn)`、`switchVersion(s, versionId)` | `pipeline/turn.ts` | Swipe 的版本與切換；再記過的那一版用最新那一份記錄 | 0004、0060 |
 | `rewindTurn(s)` → `Branch`、`canRewind(s)` → `string \| null` | `pipeline/turn.ts` | 回到這一輪之前：在最新一輪開始前分出 `reason: 'rewind'` 的新分支、不重跑（不呼叫 AI）；原本那一輪在 `branch.parentId`，`switchBranch` 切回去；倒回後重玩的同一輪在 `turnVersions` 裡是 `rewind` 版本。`canRewind` 是灰掉的理由（INV-60） | 0040 |
 | `saveGame(s)` → `createSession({ state, timeline })` | `pipeline/timeline.ts` | 存讀檔要帶分支樹 | 0004 |
 | `maintainMemory(s, signal?)`、`TurnStage` 的 `memory`、`TurnResult.memoryPrompts` | `pipeline/maintain.ts`、`pipeline/turn.ts` | 整理記憶：一輪記帳完（`record_written` 之後）有到期的工作（章節、已知事實、主角的部位、人物筆記）時才跑（`onStage('memory')`）；失敗只有警告，下一輪再試；一輪之外也能單獨呼叫（沒有到期時什麼都不做） | 0010、0023 |
@@ -1259,7 +1260,7 @@ pipeline/device.ts：deviceViews（桌面）、deviceTab／appView（打開一�
 | 呼叫 | 結果 |
 |---|---|
 | 正文、意圖解析 | 這一輪不成立，狀態還原；已經串流出來的半段不留；玩家打的字還在輸入框 |
-| 萃取 | 正文照留，警告「萃取失敗：〈原文〉」 |
+| 萃取 | 正文照留，警告「萃取失敗：〈原文〉」；玩家可以「再記一次」（§36），又失敗時丟出原文、原狀不變 |
 | 整理記憶、模組請 AI 開的清單 | 警告「〈工作〉失敗：〈原文〉（N 輪後再試）」，照樣退避 |
 | 旁人的聲音 | `CrowdResult.reason` 是原文；有 `fallback` 的（判斷類）用引擎的數字，`reason` 照樣給 |
 
@@ -1267,3 +1268,35 @@ pipeline/device.ts：deviceViews（桌面）、deviceTab／appView（打開一�
 - `AiRouter.chat` 有一道保險：自己注入的服務只回 `stopReason` 是 `refusal`、`content_filter` 時也丟 `AiRefusal`。`ChatResult` 不會帶著拒答回來。
 - 測試需要避開拒答時，那一段提示詞只存在測試腳本（`dev/test-harness.md` §4.1）。
 - 不變式：INV-121。測試：`tests/ai-refusal.test.ts`。
+
+## 36. 再記一次：正文不變，只重跑萃取（ADR 0060）
+
+最新一輪沒記到（萃取失敗、拒答、讀不出來），或記得不對時，玩家按「再記一次」。
+
+```
+narration_written { entry }   ← forkAt(…, 'reextract')；branch.versionId ＝ 這一版正文
+（玩家在這一輪之後手動改過的：每個分支都有，INV-79）
+extraction_parsed { … }、萃取的事件、record_written、整理記憶      ← 重新跑的
+（restates 的事件：新的記錄動到玩家改過的地方，照玩家改的再寫一次）
+```
+
+- 判定、擲骰、正文、`versionId` 是同一批事件；原本那份記錄造成的一切（錢、關係、事實、紀要、人物、確認請求、整理記憶、撤銷過的）都不在新的分支上，所以不會記兩次。它們留在日誌裡，介面回不去。
+- `recordTurn`（`pipeline/turn.ts`）是一輪與再記一次共用的後半段，沒有另一套。萃取的提示詞和第一次相同（玩家改過的資料除外）。
+- **沒記到就整個不算**：請求失敗、拒答、不是 JSON、整份都是空的，拆成幾個請求時任何一個沒記到。丟出原本的錯誤，狀態與分支和按之前一樣（§35：不加工）。按停止也是。
+- `reextractState(s)` → `{ can, reason?, missed }`：`reason` 是灰掉的理由；`missed` 是最新一輪沒有記到（從事件日誌看，讀檔後還在），介面在那一輪底下多一顆按鈕。只有最新一輪可以。
+- 不是新的版本：`turnVersions` 不多一列，`branchId` 指到那一版最新的一份記錄，`switchVersion` 切回來也是它。
+- `TurnResult.prompts.narration` 是空的（沒有送正文）；`onStage` 只有 `extraction`、`bookkeeping`、`memory`（到期時）。
+- 萃取之後引擎才判定的事（時間推進之後的 `tick`）會重跑，和重生成相同。
+
+玩家在這一輪之後做過的事（`pipeline/restate.ts`，不認得任何模組，只比「套用之後狀態有沒有變」）：
+
+| 做過的事 | 結果 |
+|---|---|
+| 直接改過、刪過的資料 | 都在。新的記錄又動到同一處時，照玩家改的再寫一次（事件標 `restates`、非 `manual`、只屬於這個分支、不引起訂閱），警告「你改過的照你改的留著：…」；沒動到就不提。變化面板照樣標「你改的」，不重複列 |
+| 改在原本那份記錄新增的東西上 | 模組用 payload 的整條補回來（`CommandHandler.instant` 的規則），不會不見，也不會變成兩個；模組沒有補的，警告「你改在原本那份記錄上的，重新記之後對不上，要的話再改一次：…」 |
+| App 裡的小動作、寫好的字 | 都在，花掉的錢不會多扣 |
+| 撤銷過的變化 | 跟著原本那份記錄退回；新的又記了一模一樣的，警告「你撤銷過的又記了一次，不要的話可以再撤銷：…」 |
+
+- 重生成正文不走這一段：正文換了，後面的發展蓋過先前改的，照舊。
+- 模組的規則（`CommandHandler.instant` 的說明）：先找 id、再找改之前的名字；刪除也帶名字；補上時不帶「已經付過」的記號；事件要有 `summary`。萃取會建檔、玩家又能改的東西都要照這樣寫，範例 `treatment_edited`、`treatment_deleted`。
+- 不變式：INV-122。測試：`tests/M9-reextract.test.ts`。

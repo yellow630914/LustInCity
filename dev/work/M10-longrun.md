@@ -6,7 +6,7 @@
 - 目標：從介面用真 AI 玩一局 60–80 輪，看長局站不站得住，順便驗 M10 的新東西。
 - 設計書出處：`M10-overview.md` §10、§15；`dev/test-harness.md` §4；`M8-whitebox.md` 的寫法
 - 層：測試（真 AI）
-- 前置：engine 全套與完整 e2e 先過；**開跑前先請使用者同意花費**（約 3–4M 輸入、0.4M 輸出）
+- 前置：`M10-whitebox` 過；engine 全套與完整 e2e 先過；**開跑前先請使用者同意花費**（約 3–4M 輸入、0.4M 輸出）
 - 可以改的路徑：`ui/tests/e2e/longrun-ai.spec.ts`（新，`@ai`）、`ui/tests/e2e/fixtures.ts`（只有還沒有「測試用的那一段」的開關時，預設關）、`dev/reviews/whitebox-<日期>-M10.md`、`dev/bugs/`
 - 不可以做的事：不改 `engine/`、`ui/src/`；金鑰只從環境變數讀；報告不節錄貼身的描寫；不 commit。
 

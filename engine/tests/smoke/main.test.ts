@@ -18,7 +18,7 @@ import { createSession, newGameFromWorld } from '../../src/pipeline/session'
 import { answerCommand, runInstant, turnChanges, undoChange } from '../../src/pipeline/changes'
 import { runCrowd } from '../../src/pipeline/crowd'
 import { saveGame } from '../../src/pipeline/timeline'
-import { regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
+import { reextractTurn, regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
 import { rngUnit } from '../../src/core/rng'
 import { CALENDAR_ID, MEMORY_ID, type CalendarState, type MemoryState } from '../../src/modules/core'
 import { moduleCtx, personAliases, sceneOf } from '../../src/pipeline/session'
@@ -107,6 +107,10 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       expect(turnVersions(s2).map((v) => v.kind)).toEqual(['original', 'regenerate', 'rejudge'])
       switchVersion(s2, turnVersions(s2)[0]!.versionId)
       expect(s2.state.narrative.at(-1)!.body).toContain('第二版正文')
+      // 再記一次：只多叫一次萃取，正文與版本不變（ADR 0060）
+      const told = [structuredClone(s2.state.narrative), turnVersions(s2).map((v) => v.versionId), fake.calls.length]
+      await reextractTurn(s2)
+      expect([s2.state.narrative, turnVersions(s2).map((v) => v.versionId), fake.calls.length - 1]).toEqual(told)
       // 9. 目前分支的事件日誌重播一致
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
     })

@@ -5,7 +5,7 @@
 // - 根（root）是重建任何分支的起點：新局＝開局狀態；沒有分支資訊的舊存檔＝讀進來時的狀態。
 // - 快照：每一輪開始前把狀態存進 Session.snapshots（記憶體，最多 SNAPSHOT_KEEP 份）；
 //   回到某個時間點時，從最近的有效快照（沒有就從根）重播之後的事件。
-// - 分出新分支：Swipe（重生成正文、重新判定）與倒回（回到這一輪之前，ADR 0040）在一輪的某個點分出；
+// - 分出新分支：Swipe（重生成正文、重新判定）、再記一次（ADR 0060）與倒回（回到這一輪之前，ADR 0040）在一輪的某個點分出；
 //   原分支保留，可以切回去（不刪除）。
 // - 玩家手動改資料的事件（GameEvent.manual；ADR 0046 §2）不屬於某一個分支：每個分支的歷史都包含它，依 seq 排在玩家實際改的那個時間點。
 //   所以任何一個非 manual 的事件產生時，序號比它小的手動修改都已經套用在那個分支上，重播一致。
@@ -24,8 +24,13 @@ export interface Branch {
   forkedAtSeq?: number
   /** 為了哪一輪分出 */
   turn?: number
-  /** regenerate：重生成正文；rejudge：重新判定；rewind：回到這一輪之前（不重跑，ADR 0040） */
-  reason?: 'regenerate' | 'rejudge' | 'rewind'
+  /**
+   * regenerate：重生成正文；rejudge：重新判定；rewind：回到這一輪之前（不重跑，ADR 0040）；
+   * reextract：再記一次（正文不變，只重跑萃取，ADR 0060）
+   */
+  reason?: 'regenerate' | 'rejudge' | 'rewind' | 'reextract'
+  /** reextract：記的是哪一版正文。那一版的記錄以最新的這種分支為準（switchVersion） */
+  versionId?: string
   /** 玩家取的名字（存檔名稱，Q07 之後用） */
   label?: string
 }

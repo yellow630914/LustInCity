@@ -1,15 +1,15 @@
 # M10-intimacy
 
-> 草稿，等使用者同意開工與 `M10-prompt` T3–T5。
+> 已決定，試寫過（2026-12-23）。文字照 `M10-prompt.md` §2 的 P1–P6、E1、E2 抄，不要改字。
 > 用語：只寫規則，不寫範例段落；測試的文字也是（例：「我靠過去。」）。
 
 - 交給：lic-feature
 - 目標：`intimacy` 模組：每次問玩家怎麼寫；一段一段來時每輪由引擎結算主導、興奮、滿意；結束時一次記帳與小費。
 - 設計書出處：17 章（以 ADR 0056 為準）；16 章 §1、§2；01 章 §3.6；`M10-overview.md` §4
 - 層：題材模組
-- 前置：`M10-prompt`、`M10-choice`
-- 可以改的路徑：`engine/src/modules/common/intimacy/`（新）、`modules/common/index.ts`、`worlds/lustincity/index.ts`、`modules/common/economy/index.ts`（只加 §5 的兩處）、`engine/tests/M10-intimacy.test.ts`、`engine/tests/economy*.test.ts`
-- 可以用的介面：`CommandHandler.choose`（`M10-choice`）、`GameModule.scenes`（`SceneModeDef` 的 `turn`、`prompt`、`length`；範例 `modules/common/phone`）、`ctx.scene.enter／exit／blocked`、kernel 的 `end_scene`、訂閱 `scene_ended`、`ctx.dispatch`、`ctx.entities.find('npc', …)`、`core.people.active`、`core.people.profile`、`ctx.query('skills.bonus', 'intimacy')`、`StatusGroup` 的 `meter`、`extractionHints`
+- 前置：`M10-choice`（`choose` 與 `early`）、`M9-income`（同樣改 `economy`）
+- 可以改的路徑：`engine/src/modules/common/intimacy/`（新）、`modules/common/index.ts`、`worlds/lustincity/index.ts`、`modules/common/economy/`（只加 §5.1 的三處）、`modules/common/body/index.ts`（只加 §5.1 的一處）、`engine/tests/M10-intimacy.test.ts`、既有的 economy、body 測試
+- 可以用的介面：`CommandHandler.choose`、`CommandHandler.early`（`M10-choice`）、`ctx.gather`（貢獻點）、`GameModule.scenes`（`SceneModeDef` 的 `turn`、`prompt`、`length`；範例 `modules/common/phone`）、`ctx.scene.enter／exit／blocked`、kernel 的 `end_scene`、訂閱 `scene_ended`、`ctx.dispatch`、`ctx.entities.find('npc', …)`、`core.people.active`、`core.people.profile`、`ctx.query('skills.bonus', 'intimacy')`、`StatusGroup` 的 `meter`、`extractionHints`
 - 不可以做的事：
   - 不動 kernel、pipeline、`core/validate.ts`。不 import 別的模組；沒有載入 `economy`、`body`、`skills` 時略過那一段。
   - **任何檢查都不讀三條數值**：能不能開始、能不能繼續、對方答不答應，都和數值無關。
@@ -26,7 +26,7 @@
 | `start_intimate { with, price?, style?, initiative?, intensity?, fit?, mine? }` | `ui`、`intent` | 先問怎麼寫（§2），再照挑的進行 |
 | `intimate_step { initiative, intensity, fit, mine }` | `intent`；`scenes: ['intimate']`；`unlisted`（用法寫在模式的片段） | 記下這一輪的等級，給 `turn` 用 |
 | `intimate_stopped` | `extraction`；`scenes: ['intimate']` | 正文寫了對方停下、離開、不願意繼續 → 記 `stopped`，下一輪離開模式 |
-| `intimate_done` | `extraction`；只在同一輪有 `due` 時有效 | 一次寫完、只帶過的那一輪：正文真的寫成了 → 記帳 |
+| `intimate_done` | `extraction`，`early`；只在同一輪有 `due` 時有效 | 一次寫完、只帶過的那一輪：正文真的寫成了 → 記帳 |
 
 `start_intimate` 的檢查，任何一項不過就整筆拒絕，理由寫給人看：
 
@@ -44,13 +44,13 @@
 - 標題「和{名字}，這一段怎麼寫？」
 - 選項：`steps` 一段一段來（你說一步寫一步，隨時能停）／`once` 一次寫完（一篇寫到結束，結果一次記）／`fade` 只帶過（不寫過程，直接接到之後）
 - `preset`：意圖解析從玩家的話看出的 `style`，沒有就不標
-- `field`：`price`，「談好的價錢（沒有就留空）」，值是意圖解析從前文看到的
+- `field`：`price`，「談好的價錢（沒有就留空）」，值是意圖解析從前文看到的。這個人先前給過錢（§5 的「已收」大於 0）時，`hint` 寫「這一天已經收過他 ¥500，會從裡面扣；那是別的錢的話，把價錢加上去」
 - 「先不要」：`主角沒有往下走，停在這裡`
 
 ## 3. 一段一段來：模式 `intimate`
 
 - `enter: 'player'`、`length: { min: 400, max: 900 }`、不設 `commands`。
-- 狀態：`now: { with, price?, lead, me: { heat, joy }, them: { heat, joy }, peaks, rounds, stopped?, step? }`。多人時 `them` 合成一份。
+- 狀態：`now: { with, price?, lead, me: { heat, joy }, them: { heat, joy }, peaks, rounds, stopped?, step? }`。多人時 `them` 合成一份。另外存 `booked: { turn, from: string[], body: boolean } | null`（最近一次結算，§5.1 用）與 `settledAt: Record<人物 id, GameTime>`（上一次和這個人結算的時間）。
 - 起始：`lead` 50（有 `price` 時 40）、`heat` 10、`joy` 40。進入的那一輪不結算。
 - `turn`：`stopped` → `ctx.scene.exit('對方停下來了')`，不結算。否則照這一輪的 `step`（沒送就用中性值）算：
 
@@ -82,9 +82,10 @@
 
 共用一個 `settle(ctx, result, out)`：
 
-- 錢（有 `price`、有 `economy`）：小費 = `price` × 檔次，四捨五入到 10 元。對方滿意 <50 → 0、50–64 → 10%、65–79 → 20%、≥80 → 30%（世界資料 `world.modules.intimacy.tips` 可以改）。送一次 `earn`，金額是價錢加小費，`what` 寫「和{名字}（含小費 ¥n）」。24 小時內已經收過同樣金額的一筆（`economy.earnedRecently`）＝先付過了，只送小費。
+- 錢（有 `price`、有 `economy`）：小費 = `price` × 檔次，四捨五入到 10 元。對方滿意 <50 → 0、50–64 → 10%、65–79 → 20%、≥80 → 30%（世界資料 `world.modules.intimacy.tips` 可以改）。送一次 `earn { amount, what, from }`，金額是 **`max(0, price − 已收) + 小費`**，大於 0 才送；`what` 寫「和{名字}（含小費 ¥n）」，`from` 寫他的 id。
+  **已收**＝這些人先前付給主角、還沒算進任何一次結算的錢：`economy.receivedFrom(with, 起點)`，起點是「24 小時前」與 `settledAt` 較晚的那個。訂金、分兩次付、先付清都用同一條算式，不比對金額。
 - 壓力（有 `body`）：主角滿意 ≥70 → −8；50–69 → −4；其餘不動。
-- 判定結果寫一句：「{名字}{很滿足}；付了談好的 ¥2,000，另外給 ¥400（已經記帳）」。
+- 判定結果寫一句：「{名字}{很滿足}；付了談好的 ¥2,000，另外給 ¥400（已經記帳）」。先付清：「談好的 ¥2,000 先前付過了，另外給 ¥400（已經記帳）」；先付一部分：「付了剩下的 ¥1,500，另外給 ¥400（已經記帳）」。
 
 | 怎麼結束 | 錢 |
 |---|---|
@@ -97,9 +98,41 @@
 
 **一次寫完、只帶過**：不進模式。`start_intimate` 判定時用同一組公式，拿同一份等級連算四輪，得出結果，存成 `due: { turn, … }`，不記帳。正文多一段 P5／P6（附結果的文字與金額）；萃取多一段 E2。畫面不顯示數值條。萃取送 `intimate_done` → `settle`，再扣精力 `intensity × 2 × 4`；沒送就什麼都不記，下一輪 `due` 作廢。
 
-**economy 加兩處**（約 25 行）：
-1. 查詢 `earnedRecently(amount, minutes)`（`economy.received` 已被 `M9-income` 用掉）：這段時間內帳本有沒有一筆同金額的收入（撤銷掉的不算）。
-2. 萃取送的 `earn`，金額等於這一輪系統記過的某一筆收入，或那幾筆的合計 → 略過，和 `spend` 現在的做法相同。上班的薪水一起受惠。
+## 5.1 同一筆錢、精力、壓力不記第二次
+
+試寫時，寫完的那一輪大約四成會再送一次 `earn`，改提示詞沒有用；金額也對不上：把 ¥2,400 拆成 2,000 和 200 兩筆，或 2,000 之外只多寫 400，名目每次不同（諮詢費、陪伴費、打車錢）。**但是「誰付的」（`from`）十二筆全部寫對。所以看人，不看金額。**
+
+貢獻點 **`settledThisTurn(ctx)`** → `{ from?: string[]; body?: true } | null`：「這一輪引擎已經替這些事記好帳了，萃取不要再記」。題材裡任何模組都可以貢獻，`economy` 與 `body` 各收集自己看得懂的欄位，互不 import。`intimacy` 貢獻：
+
+| 這一輪 | `from`（這些人付給主角的錢） | `body`（精力與壓力） |
+|---|---|---|
+| 一段一段來，進行中（`turn` 結算過） | — | 有 |
+| 玩家結束，`settle` 過 | 有 `price` 才有（應記是 0 也算：先付清了） | 有 |
+| `intimate_done` | 同上 | 有 |
+| 沒送 `intimate_done`、對方停下、被打斷、沒結算過就結束 | —（正文寫付了多少就照 `earn`） | — |
+
+`intimate_done` 標 `early`，所以不管萃取把它寫在哪裡，都比同一批的 `earn`、`modify_stress` 先執行。
+
+**`economy`**（約 45 行）：
+1. 查詢 `receivedFrom(ids: string[], since: GameTime): number`：這些人付給主角、**不是系統記的**收入合計。看目前分支的 `money_earned` 事件：`source` 不是 `system`、`tx.party` 在 `ids` 裡、`tx.at` 不早於 `since`、那一筆還在帳本裡（撤銷掉的不算）。
+2. 來源是 `extraction` 或 `intent` 的 `earn`，照順序看：
+   - `from` 認得出是 `settledThisTurn` 的人（id、名字、別名）→ 不記，**不管金額**。理由帶金額：「{名字}這一輪付的錢已經一起記了，¥500 沒有另外記」（kernel 會在前面加上指令的名稱）。
+   - `from` 是別人 → 照記，**金額一樣也照記**。
+   - 沒寫 `from`：`what` 裡有那個人的名字或別名 → 不記；沒有就看第 3 點。
+3. 只剩金額可以比的（上班、直播、發薪這些系統記的收入）：萃取的金額等於這一輪系統記過的某一筆，或那幾筆的合計 → 不記，和 `spend` 現在的做法相同。兩邊都寫了是誰付的而且不同人，就不算同一筆。
+
+**`body`**（約 6 行）：來源是 `extraction` 的 `modify_stamina`、`modify_stress`，有人貢獻 `body` 時不記，理由「這一輪的精力和壓力已經算好了」。睡覺（`record_sleep`）、狀態標籤照記。
+
+**同一輪真的有另一筆不相干的收入時**：
+
+| 情形 | 結果 |
+|---|---|
+| 別人付的（同一輪有人還錢、朋友包紅包） | 照記 |
+| 同一個人，但這一段沒有談價錢 | 引擎沒有記錢，照記（所以 E2 沒有談價錢時不寫「錢、小費」） |
+| 同一個人，以後每個月固定給 | 走 `add_income`，不受影響；給東西、送禮物也是 |
+| 同一個人、談了價錢，又付了一筆不相干的（還他借的錢） | **不記，但是看得到**：「本輪變化」多一行「……許曼青這一輪付的錢已經一起記了，¥500 沒有另外記」。真的是另一筆，玩家下一輪說一句「他還我的五百我收好了」就會記上 |
+
+最後一種選擇「少記、看得到」而不是「多記」：試寫裡重複送很常見，真的另有一筆很少見；少記的玩家補得回來，多記的會悄悄變成憑空的錢。
 
 ## 6. 畫面資料
 
@@ -117,6 +150,11 @@
 - 對方停下（`intimate_stopped`）：滿意 100 時下一輪一樣離開；沒有小費（INV-113）。玩家任何一輪都能 `end_scene`，不扣任何東西（INV-109）。
 - 三種提示詞裡沒有數值；離開後片段一字不剩。
 - 小費：四個檔次的邊界、沒有價錢、價錢亂寫、先付過、沒有結算過、被打斷；沒有 `economy`、`body`、`skills`。
-- 同一筆錢只記一次（INV-115）：引擎記過，萃取再送 `earn`（價錢、小費、合計）都略過；萃取先送 `earn` 再送 `intimate_done` 也只有一筆；撤銷 `intimate_done` 連錢一起退回（ADR 0050）。
+- 同一筆錢只記一次（INV-115）：照試寫的六種寫法各一條——2,000 一筆；2,000＋200；2,000＋400；2,400 一筆；2,200 一筆；`intimate_done` 寫在 `earn` 前面與後面——帳本都只有引擎那一筆。`from` 寫 id、名字、別名、沒寫但名目有名字。撤銷 `intimate_done` 連錢一起退回（ADR 0050）。
+- 不相干的收入（§5.1 的表每一列一條）：同一輪別人付同樣的金額照記；沒談價錢時照記；同一個人的另一筆不記而且變化裡看得到；下一輪玩家自己說的照記。
+- 先前已收：先付清、只付訂金、分兩次付、隔天才開始（超過 24 小時）、一天內第二段（上一次結算前收的不重複扣）、撤銷過的。
+- 精力與壓力：進行中、結束、`intimate_done` 的那一輪都不重複記；反悔的那一輪照記；睡覺照記。沒有人貢獻 `settledThisTurn` 時，`economy`、`body` 的行為和現在一樣（只多第 3 點）。
+- 上班那一輪萃取又送同金額的 `earn`：不記；不同金額照記。
+- 再記一次（ADR 0060）：`once` 那一輪沒記到 → 再記一次才入帳；記過的再記一次還是一筆；一段一段來結束那一輪再記一次，錢不變、關係與經歷各一次。
 - `once`、`fade`：沒有進模式；沒送 `intimate_done` 什麼都沒記；下一輪再送無效；結果和一段一段來用同樣等級跑四輪相同。
 - 重播、重生成、重新判定、倒回、存讀檔、舊存檔。

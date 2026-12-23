@@ -79,7 +79,8 @@ export const treatmentEvents: Record<string, EventDef> = {
     reduce(state, e) {
       const target = locate(state, e.payload.id, e.payload.was)
       if (!target) {
-        const item = itemOf(e)
+        // 付掉的錢是另外記的事，這個版本沒有扣過：不跟著補（不然再記到付款時會以為付過了）
+        const { paid: _paid, billed: _billed, paidMark: _mark, ...item } = itemOf(e)
         upsert(state, { ...item, at: Math.min(item.at, state.time) })
         return
       }

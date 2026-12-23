@@ -100,11 +100,11 @@ export interface SideLine {
 // TurnCallbacks 加 onSide?: (line: SideLine) => void；TurnStage 不加新的
 ```
 
-1. 判定後還在那個場景模式（或這一輪剛離開它）、不是安靜的一輪、設定沒有關掉時，`finishTurn` 在 `narration_written` 之後同時跑 `extract` 與側欄，兩個都結束才往下；事件順序固定：`extraction_parsed`、`side_written`、萃取的記帳。
+1. 判定後還在那個場景模式（或這一輪剛離開它）、不是安靜的一輪、設定沒有關掉時，`finishTurn` 在 `narration_written` 之後同時跑 `extract` 與側欄，兩個都結束才往下；事件順序固定：`side_written`、`extraction_parsed`、萃取的記帳（萃取沒記到時也有 `side_written`）。
 2. `build` 的參數多 `{ brief, body }`。`side_written { versionId, lines, pace, source, reason? }` 由 `core.turn` 的 reducer 寫進那一筆 `NarrativeEntry`。
 3. 失敗（含拒寫）：`lines` 只有 `build` 給的 `fixed`（禮物、系統訊息照常），`source: 'none'`、`reason`（同 §2 第 4 點，存進事件時最多 500 字），不補通用的句子；不變成這一輪的警告、不還原這一輪。
    **再試一次**：`rerunSide(s, cb?)`（`pipeline/side.ts`）：最近一輪的 `source` 是 `none` 時，用同一批素材再要一次。成功才寫 `side_written`（標 `manual`、帶 `versionId`；那一版不在時略過，所以重生成、切換版本不會錯放），失敗就維持原樣。一輪進行中、或 `source` 不是 `none` 時丟錯。
-4. 重生成重跑、重新判定重跑；切換版本、存讀檔不跑。
+4. 重生成重跑、重新判定重跑；切換版本、存讀檔不跑。**再記一次**（`reextractTurn`，ADR 0060）也不跑：`reextract` 分出的位置從 `narration_written` 改成這一輪的 `side_written`（`rerunSide` 補的那一筆是 `manual`，不算；沒有就照舊），側欄就是同一份；`marksOf` 多找一個事件即可。
 5. 上一輪的側欄怎麼給下一輪的正文看，由模組自己的提示詞片段讀 `state.narrative.at(-1)?.side`；最近正文區塊不變。
 6. `releaseOffsets(lines, pace, seed): number[]`（純函式，`pipeline/side.ts`）：每一則相對第一則的毫秒。基本間隔 `lerp(2400, 500, pace)` 乘 0.5–1.5；`gift`、`event`、`hot` 的前後兩則間隔乘 0.4；全部不超過 45 秒。介面用它排，玩家先送出就全部顯示。
 7. `SessionOptions.side?: false`：不呼叫 AI，一律用 `fallback`（介面的設定「聊天室由 AI 寫」關掉時）。通用的句子只在這時候出現。
@@ -174,7 +174,7 @@ export interface SwitchDef { id: string; label: string; hint?: string; default: 
 3. 存回之後：重生成、重新判定、切換版本、倒回、存讀檔，寫好的字都在，重播一致。
 4. 一輪進行中呼叫會丟錯；同參數不送第二次。
 5. `app`：立刻生效；花錢的錢夠與不夠；每個分支都有那一筆帳；「記下來」的事實每個分支都有；送沒有標 `afterApp` 的後續指令、推進時間都是寫錯程式。
-6. 側欄：和萃取同時送出（假服務記錄時間交錯）；事件順序固定；失敗、逾時、拒寫時只有 `fixed`，`reason` 是原文、存讀檔後還在，這一輪照樣完成；關掉設定時用 `fallback`；`rerunSide` 成功、又失敗、切換版本之後、倒回之後；重生成換新的、切換版本換回來、倒回消失；安靜的一輪沒有。
+6. 側欄：和萃取同時送出（假服務記錄時間交錯）；事件順序固定；失敗、逾時、拒寫時只有 `fixed`，`reason` 是原文、存讀檔後還在，這一輪照樣完成；關掉設定時用 `fallback`；`rerunSide` 成功、又失敗、切換版本之後、倒回之後；重生成換新的、切換版本換回來、倒回消失；再記一次不重寫（多叫的只有萃取）、內容一字不差；安靜的一輪沒有。
 7. `releaseOffsets`：同一個種子結果相同、遞增、有上限；0 則、1 則。
 8. `sceneView` 不能擲骰、不改狀態；`disabled` 和送出時的理由相同；`leave` 問那個分頁的每個面板，沒有打開過的也問；`keep` 的卡片按鈕不試算，存過之後照常。
 9. `switches`：預設、改、存讀檔、切換版本；沒有登記的 id。

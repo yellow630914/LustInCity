@@ -167,7 +167,8 @@ export const courseEvents: Record<string, EventDef> = {
       // 新加的只認 id：已經有同名的（例：結束的那一張）也照樣加
       const card = e.payload.added ? find(state, e.payload.id) : locate(state, e.payload.id, e.payload.was)
       if (!card) {
-        const item = itemOf(e)
+        // 付過的記號不跟著補：這個版本沒有扣過錢
+        const { paidMark: _mark, ...item } = itemOf(e)
         upsert(state, { ...item, at: Math.min(item.at, state.time), from: Math.min(item.from, state.time) })
         return
       }

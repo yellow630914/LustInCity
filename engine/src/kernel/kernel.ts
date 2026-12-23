@@ -489,13 +489,15 @@ export class Kernel {
   /**
    * 產生一個事件並套用。summary 與 visibility 由擁有者的定義在套用後算好存進事件；
    * causedBy / source 取自目前的 cause（指令執行中、萃取寫入中、撤銷中）。
+   * restates：照玩家改過的再寫一次（GameEvent.restates）；不執行訂閱。
    */
-  emit(s: Scope, type: string, payload: Record<string, unknown> = {}, meta: { turn?: number } = {}): GameEvent {
+  emit(s: Scope, type: string, payload: Record<string, unknown> = {}, meta: { turn?: number; restates?: string } = {}): GameEvent {
     const st = s.state
     const e: GameEvent = { id: `ev${st.nextSeq}`, seq: st.nextSeq, turn: meta.turn ?? st.turn, type, payload, at: st.time, branchId: st.branchId ?? MAIN_BRANCH }
     if (this.cause?.commandId) e.causedBy = this.cause.commandId
     if (this.cause?.source) e.source = this.cause.source
     if (this.cause?.manual) e.manual = true
+    if (meta.restates) e.restates = meta.restates
     if (this.origin) e.origin = this.origin
     if (this.cause?.decision) e.decision = this.cause.decision
     st.nextSeq += 1
@@ -507,7 +509,7 @@ export class Kernel {
       if (typeof def.hidden === 'function' ? def.hidden(e) : def.hidden) e.visibility = 'hidden'
     }
     // 有人訂閱：排進佇列（ADR 0012）。不在任何判定步驟裡（管線直接寫入）時立刻執行
-    if (this.subs.has(type)) {
+    if (this.subs.has(type) && !e.restates) {
       this.enqueue({ kind: 'event', e }, e.source, e.causedBy ?? e.id)
       if (this.units === 0) this.drain(this.ctx(s), emptyResolution())
     }
@@ -1512,7 +1514,7 @@ export class Kernel {
 
   /**
    * 把一段事件整理成面板的項目：有摘要且不隱藏的變化、沒有發生或沒有記錄的事、等玩家回答的請求、未記錄的重大決定；
-   * 撤銷產生的事件不列出。文字是給人看的完整句子（ADR 0007）。
+   * 撤銷產生的事件不列出；玩家改過、再記一次之後又照著寫一次的，只列後面那一行。文字是給人看的完整句子（ADR 0007）。
    */
   changeLines(ctx: ModuleContext, events: GameEvent[]): ChangeLine[] {
     const undone = new Set(ctx.state.events.filter((e) => e.type === 'undone').map((e) => String(e.payload.eventId)))
@@ -1522,9 +1524,10 @@ export class Kernel {
       const word = e.type === 'confirmed' ? '已確認' : e.type === 'declined' ? '已拒絕' : e.type === 'confirmation_expired' ? '沒有回答' : null
       if (word) outcome.set(String(e.payload.requestId), word)
     }
+    const again = new Set(events.map((e) => e.restates))
     const out: ChangeLine[] = []
     for (const e of events) {
-      if (!e.summary || e.visibility === 'hidden' || e.causedBy?.startsWith(UNDO_PREFIX)) continue
+      if (!e.summary || e.visibility === 'hidden' || e.causedBy?.startsWith(UNDO_PREFIX) || again.has(e.id)) continue
       const def = this.eventDef(e.type)
       const line: ChangeLine = {
         eventId: e.id,
@@ -1534,7 +1537,7 @@ export class Kernel {
         ...(e.source ? { source: e.source } : {}),
         undoable: false,
         undone: undone.has(e.id),
-        ...(e.manual ? { manual: true as const } : {}),
+        ...(e.manual || e.restates ? { manual: true as const } : {}),
       }
       if (e.type === 'command_rejected') {
         line.kind = 'rejected'

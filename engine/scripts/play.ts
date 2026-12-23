@@ -10,7 +10,7 @@
 //
 // 指令：/state 狀態、/prompt intent|narration|extraction|summarization 看上一輪送出的 prompt、/quit 離開
 //       /changes 本輪變化、/undo <事件 id> 撤銷、/pending 等待確認、/yes <id> 確認、/no <id> 拒絕
-//       /regen 重生成正文、/rejudge 重新判定、/versions 這一輪的版本、/switch <版本 id> 切換版本
+//       /regen 重生成正文、/rejudge 重新判定、/again 再記一次（正文不變）、/versions 這一輪的版本、/switch <版本 id> 切換版本
 
 import { readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
@@ -23,7 +23,7 @@ import { formatGameTime } from '../src/core/types'
 import { loadPromptSet } from '../src/prompts/promptset'
 import { createSession, locationName } from '../src/pipeline/session'
 import { WORLDS } from '../src/worlds'
-import { regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions, type TurnOptions, type TurnResult } from '../src/pipeline/turn'
+import { reextractTurn, regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions, type TurnOptions, type TurnResult } from '../src/pipeline/turn'
 import { answerCommand, turnChanges, undoChange } from '../src/pipeline/changes'
 import { loadWorld } from '../src/world/load'
 
@@ -114,6 +114,7 @@ async function handle(line: string): Promise<void> {
     process.stdout.write('\n')
     if (cmd === '/regen') last = await regenerateTurn(session, cb)
     else if (cmd === '/rejudge') last = await rejudgeTurn(session, cb)
+    else if (cmd === '/again') last = await reextractTurn(session, cb)
     else if (cmd === '/yes' || cmd === '/no') last = await runTurn(session, '', { ...cb, commands: [answerCommand(arg, cmd === '/yes' ? 'confirm' : 'decline')] })
     else last = await runTurn(session, line, cb)
     console.log(`\n\n${status()}\n紀要：${last.record.text}`)

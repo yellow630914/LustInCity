@@ -12,6 +12,8 @@
 //   上面每一種重來都會保留，新的正文與萃取看到的是改過的資料。
 // 回到這一輪之前（ADR 0040，rewindTurn）：在最新一輪開始前（重新判定分出的同一個位置）分出新分支，不重跑、不呼叫 AI；
 //   狀態回到這一輪開始前。任何一輪都適用（玩家輸入、介面動作、地圖移動、安靜的一輪）；原本那一輪留在原分支。
+// 再記一次（ADR 0060，reextractTurn）：在最新一輪的 narration_written 之後分出新分支，正文與版本 id 不變，只重跑萃取、記帳、整理記憶。
+//   沒記到就整個退回原狀。同一版正文的記錄以最新的那一份為準（switchVersion）。
 // 地點動作的按鈕（ADR 0013，pipeline/actions.ts 的 runAction）：intent: false，不做意圖解析，只判定按鈕的 L1 指令；
 //   turn_started 記下 intent: false，重新判定時照樣跳過。
 // 玩家沒有打字、只用介面送了指令（確認卡的「確認／拒絕」等；ADR 0043、M5-WB-02）：同樣不做意圖解析，turn_started 記下 intent: false。
@@ -39,12 +41,13 @@ import type { ComposedPrompt } from '../prompts/compose'
 import { bookkeep } from './bookkeep'
 import { turnChanges } from './changes'
 import { presentNpcIds, remoteNpcIds, scanTextFor } from './context'
-import { whilePlaying } from './crowd'
+import { inTurn, whilePlaying } from './crowd'
 import { extract, type Extraction } from './extract'
 import { parseIntent } from './intent'
 import { maintainMemory, memoryDue } from './maintain'
 import { narrate } from './narrate'
 import { resolveCommands } from './resolve'
+import { lostEdits, restateEdits, standingEdits, undoneAgain, undoneIn } from './restate'
 import type { Session } from './session'
 import { emit, locationName, moduleCtx } from './session'
 import { allEvents, checkpoint, forkAt, lineageOf, rememberSnapshot, rollback, switchBranch, syncTimeline, type Branch } from './timeline'
@@ -127,7 +130,7 @@ export interface TurnResult {
   quiet?: boolean
   /**
    * 除錯用：這一輪送出的 prompt（重生成正文時沒有意圖解析）。萃取拆成多個請求時 extraction 是第一個。
-   * 安靜的一輪沒有送正文：narration 是空的（system、user 都是空字串），沒有 extraction
+   * 安靜的一輪沒有送正文：narration 是空的（system、user 都是空字串），沒有 extraction。再記一次也沒有送正文，narration 是空的
    */
   prompts: { intent?: ComposedPrompt; narration: ComposedPrompt; extraction?: ComposedPrompt }
   /** 萃取拆成多個請求時（AiConfig.extractionSplit），每個請求的 prompt（ADR 0007） */
@@ -145,14 +148,16 @@ export interface TurnResult {
 /** Swipe 版本（01 章 §5.2）：同一輪、同一個起點的各版正文 */
 export interface TurnVersion {
   versionId: string
+  /** 這一版的記錄所在的分支（再記過的話是最新那一份的） */
   branchId: string
   /** 第幾版（1 起，依產生順序） */
   index: number
   /**
    * original：原本那一版；regenerate：重生成正文；rejudge：重新判定；
-   * rewind：倒回（rewindTurn）之後在新分支重新玩的這一輪（輸入可能和原本那一版不同，ADR 0040）
+   * rewind：倒回（rewindTurn）之後在新分支重新玩的這一輪（輸入可能和原本那一版不同，ADR 0040）。
+   * 再記一次不是新的版本（正文沒有變），不另外列
    */
-  kind: 'original' | NonNullable<Branch['reason']>
+  kind: 'original' | Exclude<NonNullable<Branch['reason']>, 'reextract'>
   current: boolean
 }
 
@@ -176,6 +181,7 @@ interface TurnMarks {
   turn: number
   started: GameEvent
   resolved?: GameEvent
+  written?: GameEvent
   /**
    * 這一輪開始前最後一個事件的序號（重新判定從這裡分出；turnVersions 用它認同一輪的不同版本）。
    * 跳過玩家手動改資料的事件：它們每個分支都有，算進去的話改過資料之後，舊的版本會從清單裡消失（ADR 0046 §2）
@@ -206,6 +212,7 @@ function marksOf(s: Session, events: GameEvent[], turn: number): TurnMarks | nul
     turn,
     started: events[i]!,
     resolved: after.find((e) => e.type === 'turn_resolved'),
+    written: after.find((e) => e.type === 'narration_written'),
     beforeSeq: events.slice(0, i).filter((e) => !e.manual).at(-1)?.seq ?? s.timeline.root.seq,
   }
 }
@@ -358,7 +365,7 @@ interface Resolved {
  * 安靜的一輪（brief.quiet）：不呼叫正文與萃取，正文是判定摘要的事實（quietBody），onText 一次送完；記帳沒有萃取（ADR 0038 §5）
  */
 async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<TurnResult> {
-  const { turn, input, brief, warnings } = r
+  const { turn, input, brief } = r
   const quiet = brief.quiet === true
   cb.onStage?.('narration')
   let body: string
@@ -371,7 +378,7 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
     cb.onText?.(body)
   } else {
     const nar = await narrate(s, input, brief, scanTextFor(s, input), { onText: cb.onText, signal: cb.signal })
-    if (nar.stopReason === 'max_tokens') warnings.push('正文達到輸出上限而中斷')
+    if (nar.stopReason === 'max_tokens') r.warnings.push('正文達到輸出上限而中斷')
     if (!nar.body) throw new Error(`正文是空的（stop: ${nar.stopReason}）`)
     body = nar.body
     model = nar.model
@@ -382,18 +389,37 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
   const versionId = `t${turn}v${allEvents(s).filter((e) => e.type === 'narration_written' && e.turn === turn).length + 1}`
   const entry: NarrativeEntry = { turn, versionId, playerInput: input, body, recordId: `rec${turn}`, ...(quiet ? { quiet: true } : {}) }
   emit(s, 'narration_written', { entry, model, stopReason })
+  return recordTurn(s, r, { entry, stopReason, prompt: narrationPrompt }, cb)
+}
 
+/** 寫好的正文 */
+interface Written {
+  entry: NarrativeEntry
+  stopReason: string
+  prompt: ComposedPrompt
+}
+
+/**
+ * 正文之後：萃取 → 記帳 → 整理記憶（再記一次只跑這一段）。
+ * again：再記一次（ADR 0060）。沒記到就丟錯（呼叫端退回原狀）；edits：記完之後照玩家改的再寫一次的
+ */
+async function recordTurn(s: Session, r: Resolved, w: Written, cb: TurnCallbacks, again?: { edits: GameEvent[] }): Promise<TurnResult> {
+  const { turn, input, brief, warnings } = r
+  const { versionId, body } = w.entry
+  const quiet = brief.quiet === true
   const errors: ErrorNote[] = []
   let ex: Extraction | null = null
   if (!quiet) {
     cb.onStage?.('extraction')
     try {
       ex = await extract(s, { brief, body, input }, cb.signal)
+      if (again && ex.failures.length) throw ex.failures[0]
       warnings.push(...ex.warnings)
       errors.push(...ex.errors)
-      const { prompt: _p, raw: _r, warnings: _w, errors: _e, requests: _q, ...parsed } = ex
+      const { prompt: _p, raw: _r, warnings: _w, errors: _e, failures: _f, requests: _q, ...parsed } = ex
       emit(s, 'extraction_parsed', parsed)
     } catch (e) {
+      if (again) throw e
       // 萃取失敗不影響正文：紀要只用引擎事實。警告只寫簡短中文，原文在除錯紀錄（M2-WB-08）
       warnings.push(`萃取失敗：${errorBrief(e)}`)
       errors.push({ where: '萃取', detail: errorDetail(e) })
@@ -405,6 +431,10 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
   warnings.push(...kept)
   // carry：萃取階段的判定留給下一輪的判定摘要（ADR 0018）；沒有就不寫
   emit(s, 'record_written', { record, ...(carry.facts.length || carry.hooks.length ? { carry } : {}) })
+
+  // 再記一次：新的記錄動到玩家改過的地方，以玩家改的為準（ADR 0060）
+  const stated = again ? restateEdits(s, again.edits) : []
+  if (stated.length) warnings.push(`你改過的照你改的留著：${linesOf(stated)}`)
 
   // 整理記憶（02 章 §2.3、§2.4）：到期才有這個階段；失敗只有警告，這一輪照樣完成
   let memoryPrompts: ComposedPrompt[] = []
@@ -428,13 +458,16 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
     pending: [...r.pending, ...pending],
     changes: turnChanges(s, turn),
     ...(quiet ? { quiet: true } : {}),
-    prompts: { ...(r.intentPrompt ? { intent: r.intentPrompt } : {}), narration: narrationPrompt, ...(ex ? { extraction: ex.prompt } : {}) },
+    prompts: { ...(r.intentPrompt ? { intent: r.intentPrompt } : {}), narration: w.prompt, ...(ex ? { extraction: ex.prompt } : {}) },
     ...(ex && ex.requests.length > 1 ? { extractionPrompts: ex.requests.map((q) => q.prompt) } : {}),
     ...(memoryPrompts.length ? { memoryPrompts } : {}),
     ...(errors.length ? { errors } : {}),
-    stopReason,
+    stopReason: w.stopReason,
   }
 }
+
+/** 幾個變化寫成一行 */
+const linesOf = (events: GameEvent[]) => [...new Set(events.flatMap((e) => (e.summary ? [e.summary] : [])))].join('、')
 
 // ---- Swipe（01 章 §5） ----
 
@@ -512,6 +545,76 @@ async function rejudge(s: Session, cb: TurnCallbacks): Promise<TurnResult> {
   }
 }
 
+// ---- 再記一次（ADR 0060） ----
+
+export interface ReextractState {
+  /** 最新一輪能不能再記一次；不能時附原因（給介面灰掉按鈕） */
+  can: boolean
+  reason?: string
+  /** 最新一輪沒有記到（萃取失敗、讀不出來）：介面在那一輪底下顯示一句話與「再記一次」。從事件日誌看，讀檔之後還在 */
+  missed: boolean
+}
+
+export function reextractState(s: Session): ReextractState {
+  const no = (reason: string): ReextractState => ({ can: false, reason, missed: false })
+  if (inTurn(s)) return no('這一輪還在進行')
+  if (s.state.turn <= 0) return no('還沒有可以記的一輪')
+  const m = marksOf(s, s.state.events, s.state.turn)
+  if (!m?.resolved || !m.written || m.written.seq <= s.timeline.root.seq) return no('這一輪是在舊版本存的，不能再記一次')
+  if ((m.written.payload.entry as NarrativeEntry).quiet) return no('這一輪是系統紀錄，沒有正文可以記')
+  // 一句話摘要一定要寫：沒有萃取的結果，或少了這一句，就是沒記到
+  const parsed = s.state.events.find((e) => e.seq > m.written!.seq && e.type === 'extraction_parsed')
+  return { can: true, missed: !parsed?.payload.narrativeLine }
+}
+
+/**
+ * 再記一次：正文不變，只重跑萃取、記帳與整理記憶（ADR 0060）。用在那一輪沒記到，或記得不對。
+ * 在最新一輪的 narration_written 之後分出新分支：原本那份記錄造成的改動（錢、關係、紀要、確認請求、整理記憶……）都不在新分支上，
+ * 判定、擲骰、正文與版本 id 是同一批事件。玩家之後改過的資料照樣在，新的記錄動到的以玩家改的為準（restate.ts）。
+ * 沒記到（請求失敗、拒答、讀不出來、停止）時丟出那個錯誤，狀態與分支和按之前一樣
+ */
+export async function reextractTurn(s: Session, cb: TurnCallbacks = {}): Promise<TurnResult> {
+  const { can, reason } = reextractState(s)
+  if (!can) throw new Error(reason)
+  return whilePlaying(s, () => reextract(s, cb))
+}
+
+async function reextract(s: Session, cb: TurnCallbacks): Promise<TurnResult> {
+  syncTimeline(s)
+  const { turn, started, resolved, written } = marksOf(s, s.state.events, s.state.turn)!
+  const entry = written!.payload.entry as NarrativeEntry
+  const saved = checkpoint(s)
+  try {
+    const undone = undoneIn(s, turn)
+    const before = s.state
+    forkAt(s, written!.seq, 'reextract', turn).versionId = entry.versionId
+    const lost = lostEdits(s, before, written!.seq)
+    const edits = standingEdits(s, written!.seq)
+    const { remote: _remote, ...judged } = structuredClone(resolved!.payload.brief as NarrativeBrief)
+    const brief: NarrativeBrief = { ...judged, ...stageOf(s) }
+    const start = s.state.nextSeq
+    const r = await recordTurn(
+      s,
+      { turn, input: String(started.payload.input ?? ''), brief, rejected: [...(brief.rejected ?? [])], pending: s.state.pending.filter((p) => p.turn === turn), warnings: lost.length ? [`你改在原本那份記錄上的，重新記之後對不上，要的話再改一次：${linesOf(lost)}`] : [] },
+      { entry, stopReason: String(written!.payload.stopReason ?? ''), prompt: emptyPrompt() },
+      cb,
+      { edits },
+    )
+    const twice = undoneAgain(s, undone, start - 1)
+    if (twice.length) r.warnings.push(`你撤銷過的又記了一次，不要的話可以再撤銷：${twice.join('、')}`)
+    return r
+  } catch (err) {
+    rollback(s, saved)
+    throw err
+  }
+}
+
+/** 某一版正文的記錄所在的分支：再記過就是最新那一份的，沒有就是寫那段正文的分支 */
+function branchOf(s: Session, written: GameEvent): string {
+  const { versionId } = written.payload.entry as NarrativeEntry
+  return s.timeline.branches.filter((b) => b.reason === 'reextract' && b.versionId === versionId).at(-1)?.id ?? written.branchId
+}
+
 // ---- 回到這一輪之前（ADR 0040） ----
 
 /** 倒回的理由（給介面灰掉按鈕）：可以倒回時 null */
@@ -559,9 +662,9 @@ export function turnVersions(s: Session, turn = s.state.turn): TurnVersion[] {
     const branch = s.timeline.branches.find((b) => b.id === n.branchId)
     out.push({
       versionId: (n.payload.entry as NarrativeEntry).versionId,
-      branchId: n.branchId,
+      branchId: branchOf(s, n),
       index: out.length + 1,
-      kind: branch?.turn === turn && branch.reason ? branch.reason : 'original',
+      kind: branch?.turn === turn && branch.reason && branch.reason !== 'reextract' ? branch.reason : 'original',
       current: onCurrent.has(n.id),
     })
   }
@@ -573,5 +676,5 @@ export function switchVersion(s: Session, versionId: string): void {
   const n = allEvents(s).find((e) => e.type === 'narration_written' && (e.payload.entry as NarrativeEntry).versionId === versionId)
   if (!n) throw new Error(`沒有版本「${versionId}」`)
   if (s.state.events.includes(n)) return
-  switchBranch(s, n.branchId)
+  switchBranch(s, branchOf(s, n))
 }
