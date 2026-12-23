@@ -3,10 +3,13 @@
 // - 世界資料 world.modules.occupation：職業（時薪、流水、分成、小費、一班幾小時扣多少精力）與類別的預設班長（data.ts）。
 //   數值可以是範圍 [a, b]，每份工作的落點依存檔種子固定（stableUnit，INV-67）。沒有資料時沒有職業，什麼工作都上不了。
 // - 主角有哪些工作、會被什麼打斷、分成多少，這個模組不認得組織與合約，由別的模組用貢獻點告訴它：
-//   jobs（JobView[]）、shiftRisks（參數 job；{ id, chance, text, hook? }[]）、shiftTerms（參數 job；{ share?, factor?, why? }）。
+//   jobs（JobView[]）、shiftRisks（參數 job；{ id, chance, text, hook? }[]）、shiftTerms（參數 job；{ revenue?, share?, factor?, why? }）。
+//   JobView.verb：有動詞的工作紀錄寫「在〈地點〉〈動詞〉了 30 分鐘」，「上班」按鈕不挑它。
+// - 加成（ADR 0053）：職業或類別寫了 bonus（技能的代號）時，收入再乘 1 + skills.bonus(代號)。
 // - 指令 work_shift（L1，ui 與意圖解析；判定類：萃取不能記，INV-64）：一次批次——逐小時模擬，每小時對每個中斷候選擲一次，
 //   第一個中的就停（那一小時算做完；一班最多一個中斷）；收入 ＝ （時薪 × 時數 ＋ 流水 × 分成 ＋ 小費）× 倍率，精力依做了的比例扣，時間前進。
 //   收入與精力用後續指令 earn、modify_stamina（有 economy、body 才送）。
+// - work_shift 的 minutes（30 的倍數，只收 system 送的）：半小時一步，流水、小費、中斷的機率都是每小時的一半；shift_worked 多 steps。
 // - 按鈕 occupation.work 是安靜的一輪（ActionDef.quiet，INV-59）：中斷時寫鉤子交棒給正文。
 // - 事件 shift_worked（一班一個）、shift_interrupted；payload 是和 contract、organization 的約定（見工單 §4）。
 // - 狀態：today、month（各工作的分鐘與收入）。查詢：jobs、get、rates、shift、today、month。
@@ -47,7 +50,7 @@ function parseJob(ctx: ModuleContext, raw: unknown): JobView | null {
   if (!ctx.query('core.space.find', workplace)) return null
   const pay = isObj(raw.pay) ? parsePay(raw.pay) : undefined
   const opt = (k: string) => (str(raw[k]) ? { [k]: str(raw[k]) } : {})
-  return { key, title, occupation, workplace, ...opt('org'), ...opt('orgName'), ...opt('position'), ...opt('contract'), ...(pay && Object.keys(pay).length ? { pay } : {}) }
+  return { key, title, occupation, workplace, ...opt('org'), ...opt('orgName'), ...opt('position'), ...opt('contract'), ...(pay && Object.keys(pay).length ? { pay } : {}), ...opt('verb') }
 }
 
 /** 收集、檢查形狀（四個必填欄位是非空字串；職業與地點要認得）；同一個 key 取第一個，形狀不對的略過 */
@@ -64,11 +67,11 @@ function jobsOf(ctx: ModuleContext): JobView[] {
 
 const jobOf = (ctx: ModuleContext, key: unknown): JobView | undefined => jobsOf(ctx).find((j) => j.key === key)
 
-/** 工資的落點（INV-67）：每個欄位取 job.pay 的、再取職業的；範圍依存檔種子與工作的 key 固定 */
-function ratesOf(ctx: ModuleContext, job: JobView): JobRates {
+/** 工資的落點（INV-67）：每個欄位取 job.pay 的、再取職業的；範圍依存檔種子與工作的 key 固定。流水有模組給時用它的 */
+function ratesOf(ctx: ModuleContext, job: JobView, terms: Terms = termsOf(ctx, job)): JobRates {
   const def = defOf(ctx, job.occupation)
   const at = (f: (typeof PAY_FIELDS)[number]) => resolveAmount(ctx.state.seed, `occupation:${job.key}:${f}`, job.pay?.[f] ?? def?.pay[f])
-  return { hourly: at('hourly'), revenue: at('revenue'), commission: at('commission'), tips: at('tips') }
+  return { hourly: at('hourly'), revenue: terms.revenue ?? at('revenue'), commission: at('commission'), tips: at('tips') }
 }
 
 /** 底薪記進待發薪水嗎（職位的 when 優先，其次職業的）；沒有 economy 時照舊當場給 */
@@ -103,19 +106,31 @@ function risksOf(ctx: ModuleContext, job: JobView): Risk[] {
 }
 
 interface Terms {
+  /** 沒有人給流水時是 undefined（用職位、職業的） */
+  revenue?: number
   /** 沒有人給分成時是 undefined（用職業的 commission） */
   share?: number
   factor: number
   whys: string[]
 }
 
+/** 這份工作吃的技能加成（職業的優先，其次類別的）；沒寫、查不到、不是 0–1 的數當 0 */
+function bonusOf(ctx: ModuleContext, job: JobView): number {
+  const def = defOf(ctx, job.occupation)
+  const code = def?.bonus ?? dataOf(ctx.world).categoryBonus[def?.category ?? '']
+  const v = code ? ctx.query<unknown>('skills.bonus', code) : undefined
+  return typeof v === 'number' && v > 0 && v <= 1 ? v : 0
+}
+
 function termsOf(ctx: ModuleContext, job: JobView): Terms {
   const shares: number[] = []
+  let revenue: number | undefined
   let factor = 1
   const whys: string[] = []
   for (const c of ctx.gather<ShiftTerms>('shiftTerms', job)) {
     const v = c.value
     if (!isObj(v)) continue
+    if (revenue === undefined && typeof v.revenue === 'number' && Number.isFinite(v.revenue) && v.revenue >= 0) revenue = v.revenue
     let used = false
     if (typeof v.share === 'number' && Number.isFinite(v.share) && v.share >= 0 && v.share <= 1) {
       shares.push(v.share)
@@ -127,7 +142,12 @@ function termsOf(ctx: ModuleContext, job: JobView): Terms {
     }
     if (used && str(v.why)) whys.push(str(v.why))
   }
-  return { ...(shares.length ? { share: Math.min(...shares) } : {}), factor, whys }
+  const bonus = bonusOf(ctx, job)
+  if (bonus) {
+    factor *= 1 + bonus
+    whys.push('技能')
+  }
+  return { ...(revenue !== undefined ? { revenue } : {}), ...(shares.length ? { share: Math.min(...shares) } : {}), factor, whys }
 }
 
 // ---- 今天與本月 ----
@@ -145,7 +165,8 @@ const monthOf = (ctx: ModuleContext, key: string): { minutes: number; pay: numbe
 /** 今天還能上幾分鐘（一班 × 60 − 今天已上的；不會小於 0） */
 const remainMinutes = (ctx: ModuleContext, job: JobView): number => Math.max(0, shiftOf(ctx, job).hours * 60 - todayMinutes(ctx, job.key))
 
-const jobHere = (ctx: ModuleContext): JobView | undefined => jobsOf(ctx).find((j) => atPlace(ctx, j.workplace))
+/** 「上班」按鈕挑的那一份：在這裡、沒有另外寫動詞的 */
+const jobHere = (ctx: ModuleContext): JobView | undefined => jobsOf(ctx).find((j) => !j.verb && atPlace(ctx, j.workplace))
 
 // ---- 上班的試算（合理性與判定共用） ----
 
@@ -154,9 +175,11 @@ const WORK_LABEL = '上班'
 interface Plan {
   job: JobView
   shift: ShiftSpec
-  /** 這一次要上的小時數（已經夾在今天剩下的以內） */
-  hours: number
-  /** 這一班的精力（依 hours 算） */
+  /** 這一次要上的分鐘（已經夾在今天剩下的以內） */
+  minutes: number
+  /** 一步幾分鐘：照小時上班是 60，給了 minutes 的是 30 */
+  step: 30 | 60
+  /** 這一班的精力（依 minutes 算） */
   stamina: number
 }
 
@@ -179,7 +202,16 @@ function hoursArg(params: Record<string, unknown>): number | undefined | null {
   return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : null
 }
 
-function planOf(ctx: ModuleContext, params: Record<string, unknown>): Plan | { reason: string } {
+/** 要做的分鐘（只收系統送的）：30 的正倍數；沒寫是 undefined */
+function minutesArg(cmd: { source: string; params: Record<string, unknown> }): number | undefined | null {
+  const m = cmd.source === 'system' ? cmd.params.minutes : undefined
+  if (m === undefined || m === null || m === '') return undefined
+  const n = typeof m === 'string' ? Number(m.trim()) : m
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 && n % 30 === 0 ? n : null
+}
+
+function planOf(ctx: ModuleContext, cmd: { source: string; params: Record<string, unknown> }): Plan | { reason: string } {
+  const params = cmd.params
   const jobs = jobsOf(ctx)
   if (!jobs.length) return { reason: '主角現在沒有工作' }
   const ref = str(params.job)
@@ -190,59 +222,74 @@ function planOf(ctx: ModuleContext, params: Record<string, unknown>): Plan | { r
     job = found[0]!
     if (!atPlace(ctx, job.workplace)) return { reason: `${job.title}的工作在${placeName(ctx, job.workplace)}` }
   } else {
-    job = jobs.find((j) => atPlace(ctx, j.workplace))
+    job = jobHere(ctx) ?? jobs.find((j) => atPlace(ctx, j.workplace))
     if (!job) return { reason: '這裡沒有主角的工作' }
   }
   const shift = shiftOf(ctx, job)
   const remain = remainMinutes(ctx, job)
-  if (remain < 60) return { reason: '今天的班已經上完了' }
+  const given = minutesArg(cmd)
+  const step = given ? 30 : 60
+  if (remain < step) return { reason: '今天的班已經上完了' }
   const asked = hoursArg(params)
-  const hours = Math.min(asked ?? Infinity, Math.floor(remain / 60))
-  const stamina = staminaFor(shift, hours)
+  const minutes = Math.min(given ?? (asked ? asked * 60 : Infinity), Math.floor(remain / step) * step)
+  const stamina = staminaFor(shift, minutes / 60)
   if (ctx.has('body')) {
     const have = ctx.query<{ value: number }>('body.stamina')?.value
     if (typeof have === 'number' && stamina > have) return { reason: `精力不夠（要 ${stamina}，現在 ${have}）` }
   }
-  return { job, shift, hours, stamina }
+  return { job, shift, minutes, step, stamina }
 }
 
 // ---- 事件的文字 ----
 
-const workedText = (ctx: ModuleContext, p: Record<string, unknown>) => `在${placeName(ctx, String(p.workplace))}上了 ${hoursText(Number(p.minutes))} 小時的班（${String(p.title)}）`
+function workedText(ctx: ModuleContext, p: Record<string, unknown>): string {
+  const place = placeName(ctx, String(p.workplace))
+  const minutes = Number(p.minutes)
+  const verb = str(p.verb)
+  if (!verb) return `在${place}上了 ${hoursText(minutes)} 小時的班（${String(p.title)}）`
+  return `在${place}${verb}了 ${minutes % 60 ? `${minutes} 分鐘` : `${minutes / 60} 小時`}（${String(p.title)}）`
+}
 
 // ---- 指令：work_shift ----
 
-function workShift(ctx: ModuleContext, params: Record<string, unknown>, out: Resolution): void {
-  const plan = planOf(ctx, params)
+function workShift(ctx: ModuleContext, cmd: { source: string; params: Record<string, unknown> }, out: Resolution): void {
+  const plan = planOf(ctx, cmd)
   if ('reason' in plan) {
     out.rejected.push(plan.reason)
     return
   }
-  const { job, shift } = plan
-  const rates = ratesOf(ctx, job)
-  const risks = risksOf(ctx, job)
+  const { job, shift, step } = plan
   const terms = termsOf(ctx, job)
+  const rates = ratesOf(ctx, job, terms)
+  const risks = risksOf(ctx, job)
   const startTime = ctx.state.time
   const day = dayNumberOf(startTime)
   const period = periodIndex(ctx.world.calendar, startTime, 'month')
 
-  // 逐小時：流水與小費各擲一次，再依序對每個中斷候選擲一次，第一個中的就停（這一小時算做完）
+  // 一步一步（一小時，或半小時）：流水與小費各擲一次，再依序對每個中斷候選擲一次，第一個中的就停（這一步算做完）。
+  // 半小時一步的，每步的量與中斷的機率都是每小時的一半
+  const scale = step / 60
+  const share = terms.share ?? rates.commission
   let revenue = 0
   let tips = 0
   let worked = 0
   let hit: Risk | undefined
-  for (let h = 1; h <= plan.hours; h++) {
-    worked = h
-    if (rates.revenue) revenue += rates.revenue * (0.5 + ctx.rng.next())
-    if (rates.tips) tips += rates.tips * (0.5 + ctx.rng.next())
-    hit = risks.find((r) => ctx.rng.chance(r.chance))
+  // 每一步的流水與收入取累計的差，加起來才等於整段的
+  const steps: { revenue: number; pay: number }[] = []
+  const payAt = (minutes: number) => Math.round((rates.hourly * (minutes / 60) + revenue * share + tips) * terms.factor)
+  while (worked < plan.minutes) {
+    const before = { revenue: Math.round(revenue), pay: payAt(worked) }
+    worked += step
+    if (rates.revenue) revenue += rates.revenue * (0.5 + ctx.rng.next()) * scale
+    if (rates.tips) tips += rates.tips * (0.5 + ctx.rng.next()) * scale
+    steps.push({ revenue: Math.round(revenue) - before.revenue, pay: payAt(worked) - before.pay })
+    hit = risks.find((r) => ctx.rng.chance(r.chance * scale))
     if (hit) break
   }
-  const share = terms.share ?? rates.commission
-  const pay = Math.round((rates.hourly * worked + revenue * share + tips) * terms.factor)
-  const stamina = Math.round((shift.stamina * worked) / shift.hours)
+  const pay = payAt(worked)
+  const stamina = staminaFor(shift, worked / 60)
   // 每月發薪的：底薪那一份記進待發，其餘當場給
-  const owed = paidMonthly(ctx, job) ? Math.min(pay, Math.round(rates.hourly * worked * terms.factor)) : 0
+  const owed = paidMonthly(ctx, job) ? Math.min(pay, Math.round(rates.hourly * (worked / 60) * terms.factor)) : 0
 
   const who = { job: job.key, ...(job.org ? { org: job.org } : {}), ...(job.position ? { position: job.position } : {}), ...(job.contract ? { contract: job.contract } : {}) }
   const payload: Record<string, unknown> = {
@@ -250,7 +297,8 @@ function workShift(ctx: ModuleContext, params: Record<string, unknown>, out: Res
     occupation: job.occupation,
     title: job.title,
     workplace: job.workplace,
-    minutes: worked * 60,
+    ...(job.verb ? { verb: job.verb } : {}),
+    minutes: worked,
     pay,
     ...(owed > 0 ? { owed } : {}),
     revenue: Math.round(revenue),
@@ -260,15 +308,16 @@ function workShift(ctx: ModuleContext, params: Record<string, unknown>, out: Res
     day,
     period,
     ...(hit ? { interrupted: { module: hit.module, entry: hit.id } } : {}),
+    ...(step === 30 ? { steps } : {}),
   }
-  ctx.emit('time_advanced', { minutes: worked * 60 })
+  ctx.emit('time_advanced', { minutes: worked })
   ctx.emit('shift_worked', payload)
   out.facts.push(workedText(ctx, payload))
-  if (pay - owed > 0 && ctx.has('economy')) ctx.dispatch('earn', { amount: pay - owed, what: `${job.title}，${worked} 小時`, category: '工作' })
+  if (pay - owed > 0 && ctx.has('economy')) ctx.dispatch('earn', { amount: pay - owed, what: `${job.title}，${hoursText(worked)} 小時`, category: '工作' })
   if (owed > 0) ctx.dispatch('accrue_wage', { ref: job.key, name: job.title, amount: owed, from: startTime })
-  if (stamina > 0 && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: `上班（${job.title}）` })
+  if (stamina > 0 && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: job.verb ? job.title : `上班（${job.title}）` })
   if (hit) {
-    ctx.emit('shift_interrupted', { ...who, title: job.title, workplace: job.workplace, module: hit.module, entry: hit.id, text: hit.text, hour: worked })
+    ctx.emit('shift_interrupted', { ...who, title: job.title, workplace: job.workplace, module: hit.module, entry: hit.id, text: hit.text, hour: worked / 60 })
     out.facts.push(hit.text)
     out.hooks.push(hit.hook ?? hit.text)
   }
@@ -371,21 +420,23 @@ export const occupationModule: GameModule<OccupationState> = {
       tier: 1,
       label: WORK_LABEL,
       description: '主角去上班（在工作的地方做一段時間；收入、精力、時間由引擎算）',
-      sources: ['ui', 'intent'],
+      sources: ['ui', 'intent', 'system'],
       // 收入、中斷、精力、花多久由引擎決定：萃取不能記（INV-64）
       judged: true,
+      // minutes（半小時一步）不列在 params：只收系統送的，AI 看不到
       params: {
         job: '哪一份工作（職位或組織的名稱；省略：這裡的工作）',
         hours: '上幾小時（正整數；省略：今天剩下的）',
       },
       validate(_ctx, cmd) {
+        if (minutesArg(cmd) === null) return { ok: false, severity: 'reject', reason: '時間要是 30 分鐘的倍數' }
         return hoursArg(cmd.params) === null ? { ok: false, severity: 'reject', reason: '時數要是正整數' } : { ok: true }
       },
       plausibility(ctx, cmd) {
-        const plan = planOf(ctx, cmd.params)
+        const plan = planOf(ctx, cmd)
         return 'reason' in plan ? { ok: false, severity: 'reject', reason: plan.reason } : { ok: true }
       },
-      resolve: (ctx, cmd, out) => workShift(ctx, cmd.params, out),
+      resolve: (ctx, cmd, out) => workShift(ctx, cmd, out),
     },
   ],
   queries: {

@@ -38,6 +38,8 @@ export interface OccupationDef {
   shift?: ShiftSpec
   /** 給 AI：工作內容、常見情況、行話（≤ 300 字） */
   description: string
+  /** 收入吃哪一項技能加成（skills.bonus 的代號）；省略時用類別的 */
+  bonus?: string
 }
 
 /** world.modules.occupation */
@@ -45,6 +47,8 @@ export interface OccupationData {
   occupations: OccupationDef[]
   /** 類別 → 一班的預設；沒有的類別用 DEFAULT_SHIFT */
   categories: Record<string, ShiftSpec>
+  /** 類別 → 收入吃哪一項技能加成（類別的 bonus） */
+  categoryBonus: Record<string, string>
 }
 
 /** 貢獻點 jobs（這個模組收集；沒有參數）的值：JobView[] */
@@ -64,6 +68,8 @@ export interface JobView {
   contract?: string
   /** 覆寫職業的薪資（職位的資料） */
   pay?: OccupationPay
+  /** 做這份工作的動詞：有寫時紀錄寫「在〈地點〉〈動詞〉了 30 分鐘」，「上班」按鈕不挑它 */
+  verb?: string
 }
 
 /** 落點之後的工資（沒有的欄位是 0） */
@@ -85,6 +91,8 @@ export interface ShiftRisk {
 
 /** 貢獻點 shiftTerms（參數 job: JobView）的值 */
 export interface ShiftTerms {
+  /** 每小時流水（≥ 0）：蓋過職位、職業的；幾個都給時取第一個 */
+  revenue?: number
   /** 主角拿流水的比例（0–1） */
   share?: number
   /** 收入倍率（≥ 0） */

@@ -57,6 +57,7 @@ function parseOccupation(raw: unknown): OccupationDef | null {
   if (!id || !name) return null
   const aliases = Array.isArray(raw.aliases) ? [...new Set(raw.aliases.map(str).filter(Boolean))] : []
   const shift = parseShift(raw.shift)
+  const bonus = str(raw.bonus)
   return {
     id,
     name,
@@ -65,6 +66,7 @@ function parseOccupation(raw: unknown): OccupationDef | null {
     pay: parsePay(raw.pay),
     ...(shift ? { shift } : {}),
     description: typeof raw.description === 'string' ? raw.description : '',
+    ...(bonus ? { bonus } : {}),
   }
 }
 
@@ -78,8 +80,14 @@ export function parseOccupationData(raw: unknown): OccupationData {
       if (def && !occupations.some((x) => x.id === def.id)) occupations.push(def)
     }
   const categories: Record<string, ShiftSpec> = {}
-  if (isObj(r.categories)) for (const [k, v] of Object.entries(r.categories)) if (k.trim() && parseShift(v)) categories[k.trim()] = parseShift(v)!
-  return { occupations, categories }
+  const categoryBonus: Record<string, string> = {}
+  for (const [k, v] of Object.entries(isObj(r.categories) ? r.categories : {})) {
+    const name = k.trim()
+    const shift = parseShift(v)
+    if (name && shift) categories[name] = shift
+    if (name && isObj(v) && str(v.bonus)) categoryBonus[name] = str(v.bonus)
+  }
+  return { occupations, categories, categoryBonus }
 }
 
 const cache = new WeakMap<World, OccupationData>()
@@ -136,6 +144,7 @@ export function occupationDataProblems(world: World): string[] {
     if (when !== undefined && !PAY_WHEN.includes(when as PayWhen)) out.push(`${label}的 pay.when 要是 ${PAY_WHEN.join('、')} 之一`)
     const sp = shiftProblem(label, o.shift)
     if (sp) out.push(sp)
+    if (o.bonus !== undefined && !str(o.bonus)) out.push(`${label}的 bonus 要是文字（加成的代號）`)
     if (o.description !== undefined && typeof o.description !== 'string') out.push(`${label}的 description 要是文字`)
     else if (typeof o.description === 'string' && [...o.description].length > DESCRIPTION_MAX) out.push(`${label}的 description 超過 ${DESCRIPTION_MAX} 字`)
   }
@@ -144,6 +153,7 @@ export function occupationDataProblems(world: World): string[] {
     for (const [k, v] of Object.entries(raw.categories ?? {})) {
       const sp = v === undefined ? `類別 ${k}沒有內容` : shiftProblem(`類別 ${k}`, v)
       if (sp) out.push(sp)
+      if (isObj(v) && v.bonus !== undefined && !str(v.bonus)) out.push(`類別 ${k}的 bonus 要是文字（加成的代號）`)
     }
   return out
 }

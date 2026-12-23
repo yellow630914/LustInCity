@@ -1,22 +1,21 @@
 // M9-support 的驗收測試（dev/work/M9-support.md；INV-102、INV-103）：半小時一段的工作、動詞、別的模組給的流水、技能的加成。
-// 已用拋棄式的參考實作跑通過。做完後搬到 engine/tests/。
 // 工作、流水、中斷、技能由替身模組給；body 用替身，economy、shop、organization 用真的。程式不認得「直播」，那兩個字只在替身裡。
 
 import { describe, expect, it } from 'vitest'
-import type { Command, CommandSource } from '../../src/core/types'
-import type { GameModule } from '../../src/kernel/types'
-import { economyModule } from '../../src/modules/common/economy'
-import { occupationModule } from '../../src/modules/common/occupation'
-import { organizationModule } from '../../src/modules/common/organization'
-import { shopModule } from '../../src/modules/common/shop'
-import { inventoryModule } from '../../src/modules/common/inventory'
-import { availableActions } from '../../src/pipeline/actions'
-import { availablePanels } from '../../src/pipeline/panels'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { Command, CommandSource } from '../src/core/types'
+import type { GameModule } from '../src/kernel/types'
+import { economyModule } from '../src/modules/common/economy'
+import { occupationModule } from '../src/modules/common/occupation'
+import { organizationModule } from '../src/modules/common/organization'
+import { shopModule } from '../src/modules/common/shop'
+import { inventoryModule } from '../src/modules/common/inventory'
+import { availableActions } from '../src/pipeline/actions'
+import { availablePanels } from '../src/pipeline/panels'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const PLACES = [

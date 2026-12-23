@@ -257,7 +257,10 @@ const haggle: CommandHandler = {
     const h = dataOf(ctx.world).haggle
     const now = ctx.state.time
     const affinity = shop.owner && ctx.has('relations') ? (ctx.query<{ affinity?: number }>('relations.get', shop.owner)?.affinity ?? 0) : 0
-    const p = Math.min(1, Math.max(0, h.chance + affinity / 200))
+    // 技能的加成（ADR 0053）：沒有 skills、不是 0–1 的數當 0
+    const skill = ctx.query<unknown>('skills.bonus', 'haggle')
+    const bonus = typeof skill === 'number' && skill > 0 && skill <= 1 ? skill : 0
+    const p = Math.min(1, Math.max(0, h.chance + affinity / 200 + bonus))
     if (ctx.rng.chance(p)) {
       const multiplier = Math.max(h.min, h.multiplier)
       const until = now + h.cooldownHours * 60

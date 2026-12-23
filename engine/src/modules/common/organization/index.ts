@@ -534,7 +534,10 @@ const subscribe: GameModule<OrganizationState>['subscribe'] = [
       const protection = cultureFor(ctx, org).protection
       const backing = protection >= 60 ? '有人會出面處理' : protection < 30 ? '沒有人會替主角出頭' : '看情況'
       out.hooks.push(`嚴重程度：${SEVERITY_TEXT[severity]}；${backing}`)
-      const stress = dataOf(ctx.world).incident[severity]
+      // 技能的加成（ADR 0053）：應對越好，壓力越少；沒有 skills、不是 0–1 的數當 0
+      const skill = ctx.query<unknown>('skills.bonus', 'poise')
+      const poise = typeof skill === 'number' && skill > 0 && skill <= 1 ? skill : 0
+      const stress = Math.round(dataOf(ctx.world).incident[severity] * (1 - poise))
       if (stress > 0 && ctx.has('body')) ctx.dispatch('modify_stress', { delta: stress, reason: ev.text })
     },
   },
