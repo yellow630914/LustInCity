@@ -35,8 +35,8 @@ export const deskActions: ActionDef[] = Array.from({ length: DESK_SLOTS }, (_, i
   hint: () => '只拿到邀約，看過再決定簽不簽',
 }))
 
-/** 意圖解析要知道 ask_contract 的 template 寫什麼：只在有櫃台可以要的地方出現 */
+/** ask_contract 不列在指令清單：用法與 template 寫什麼在這裡說，只在有櫃台可以要的地方出現 */
 export function deskLine(ctx: ModuleContext): string | null {
   const open = openDesks(ctx)
-  return open.length ? `這裡可以要的合約（ask_contract 的 template）：${open.map((d) => `[${d.template}] ${d.label}`).join('、')}` : null
+  return open.length ? `這裡可以要的合約（主角要一份來看時用 ask_contract，params 寫 {"template": 方括號裡的 id}；只拿到邀約，不會簽字）：${open.map((d) => `[${d.template}] ${d.label}`).join('、')}` : null
 }

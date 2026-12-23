@@ -155,6 +155,8 @@ const askContract: CommandHandler = {
   label: '要合約',
   description: '主角在櫃台要一份合約看看（只拿到邀約，不會簽字；只有可以要合約的地點能用）',
   sources: ['ui', 'intent'],
+  // 只有櫃台能用：用法跟著櫃台清單出現（desks.ts 的 deskLine）
+  unlisted: ['intent'],
   params: { template: '合約範本 id' },
   validate(ctx, cmd) {
     const d = deskFor(ctx, cmd.params.template)

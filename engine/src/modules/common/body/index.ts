@@ -198,7 +198,8 @@ const events: Record<string, EventDef> = {
     icon: 'heart',
     undo: (ctx, e) => void ctx.emit('stress_changed', { delta: -deltaOf(e) }),
   },
-  // { minutes, delta, recorded?, nights?, perNight? }：睡覺（引擎判定的不能撤銷；萃取記錄的可以）。
+  // { minutes, delta, recorded?, woke?, nights?, perNight? }：睡覺（引擎判定的不能撤銷；萃取記錄的可以）。
+  // woke：萃取記的這一覺讓哪個精疲力盡標籤消掉了（撤銷時放回去；舊事件沒有）。
   // nights：等待跨過整夜的睡眠（ADR 0043；minutes = nights × perNight）：引擎判定，不能撤銷（判錯時重新判定或回到這一輪之前）
   slept: {
     reduce(state, e) {
@@ -211,7 +212,11 @@ const events: Record<string, EventDef> = {
     },
     icon: 'bed',
     canUndo: (_ctx, e) => e.payload.recorded === true,
-    undo: (ctx, e) => void ctx.emit('stamina_changed', { delta: -deltaOf(e) }),
+    undo(ctx, e) {
+      ctx.emit('stamina_changed', { delta: -deltaOf(e) })
+      const woke = e.payload.woke as StatusTag | undefined
+      if (woke && !findTag(bodyOf(ctx), woke.name)) ctx.emit('status_added', { tag: clone(woke), ...planAdd(bodyOf(ctx), woke) })
+    },
   },
   // { tag, replaced?, staminaCut }
   status_added: {
@@ -411,7 +416,8 @@ const commands: GameModule<BodyState>['commands'] = [
     resolve(ctx, cmd, out) {
       const minutes = Math.round(Number(cmd.params.hours) * 60)
       const delta = sleepDelta(ctx, minutes)
-      ctx.emit('slept', { minutes, delta, recorded: true })
+      const woke = findTag(bodyOf(ctx), dataOf(ctx.world).exhausted.tag)
+      ctx.emit('slept', { minutes, delta, recorded: true, ...(woke ? { woke: clone(woke) } : {}) })
       wakeUp(ctx)
       out.facts.push(sleptText(minutes, delta))
     },
@@ -521,7 +527,7 @@ function stateText(ctx: ModuleContext, withIds: boolean): string {
     const items = b.statuses.map((t) => `${withIds ? `[${t.id}] ` : ''}${t.name}（${remain(t, ctx.state.time)}）${t.description ? `：${t.description}` : ''}`)
     lines.push(`狀態：${items.join('；')}`)
   }
-  if (findTag(b, data.slump.tag)) lines.push('今天是擺爛日：她什麼都提不起勁')
+  if (findTag(b, data.slump.tag)) lines.push('今天是擺爛日：主角什麼都提不起勁')
   return lines.join('\n')
 }
 
@@ -531,7 +537,7 @@ const EXTRACTION_TEXT =
   '主角明顯變累或恢復精神時用 modify_stamina；緊張、被騷擾、帳單逾期、放鬆時用 modify_stress（幅度照參數說明）。' +
   '正文寫到身體的新狀況（宿醉、扭到腳、感冒）用 add_status_tag，名稱短、寫期限與一句描述；好了用 remove_status_tag。' +
   '過一陣子會自己消失的打理（妝、美甲、一次性的髮色）也用 add_status_tag：look 寫看起來的樣子，hours 寫多久退掉（妝當天、美甲約兩週），visible 寫 true。剪短、染髮、疤、刺青這種會一直留著的不用它。' +
-  '主角第一次做某類事時用 record_experience（同一類事用同一個 key）。正文寫她睡了一覺時用 record_sleep（寫 hours）；' +
+  '主角第一次做某類事時用 record_experience（同一類事用同一個 key）。正文寫主角睡了一覺時用 record_sleep（寫 hours）；' +
   '判定摘要已經有「睡了 N 小時」「睡了一覺」「睡了 N 晚」時，這一覺遊戲已經記過了，不要再送 record_sleep，也不要為這一覺另外用 modify_stamina 補記恢復的精力。'
 
 // ---- 介面 ----
@@ -590,15 +596,17 @@ export const bodyModule: GameModule<BodyState> = {
     },
     {
       id: 'body.exhausted',
-      events: ['stamina_changed', 'slept'],
-      run(ctx, _e, out) {
+      events: ['stamina_changed', 'slept', 'status_added'],
+      run(ctx, e, out) {
+        // 加標籤只在它把上限降到讓精力歸零時算
+        if (e.type === 'status_added' && !num(e.payload.staminaCut)) return
         const b = bodyOf(ctx)
         const name = dataOf(ctx.world).exhausted.tag
         if (b.stamina !== 0 || findTag(b, name)) return
         const tag: StatusTag = { id: `st${ctx.state.nextSeq}`, name, description: '累到撐不下去', since: ctx.state.time, until: null, visible: true }
         ctx.emit('exhausted', { tag })
         out.facts.push(`${ctx.state.protagonist.name}的精力耗盡了，撐不下去`)
-        out.hooks.push('她累垮了：正文寫她撐不住、需要休息；要不要停下由玩家決定')
+        out.hooks.push('主角累垮了：正文寫主角撐不住、需要休息；要不要停下由玩家決定')
       },
     },
     {
@@ -619,7 +627,7 @@ export const bodyModule: GameModule<BodyState> = {
         }
         ctx.emit('slump_started', { resetTo: slump.resetTo, tag })
         out.facts.push(`壓力到了極限，${ctx.state.protagonist.name}今天什麼都不想做（擺爛日）`)
-        out.hooks.push('擺爛日：正文寫她提不起勁；原本的行程去不去由玩家決定')
+        out.hooks.push('擺爛日：正文寫主角提不起勁；原本的行程去不去由玩家決定')
       },
     },
   ],

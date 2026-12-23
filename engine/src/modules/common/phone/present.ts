@@ -91,7 +91,7 @@ export const chatPrompts: PromptFragment[] = [
 ]
 
 export const extractionHints: ExtractionHint[] = [
-  { id: 'phone.contact', segment: 'events', text: '正文寫主角和某人交換了聯絡方式 → add_contact（person）。' },
+  { id: 'phone.contact', segment: 'events', text: '正文寫主角和某人交換了聯絡方式 → add_contact（person）。店家為了開票、送貨、會員問號碼不算。' },
   { id: 'phone.incoming', segment: 'events', text: '正文寫某人傳訊息或打電話來、主角還沒看 → npc_message（from、reason 用一句話寫他想說什麼）。正文只提到手機震動、沒寫明是誰傳來的，不要送 npc_message。判定摘要已經寫了某人傳來訊息（還沒看）的，是遊戲記的，不要再送 npc_message。' },
 ]
 

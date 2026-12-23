@@ -35,11 +35,12 @@ export interface Income {
   since: GameTime
   touched: GameTime                // 上一次有在經營（新增、改、萃取說有動）
 }
-/** 待發薪水：一份工作一筆 */
-export interface Wage { id: string; ref: string; name: string; amount: number }
+/** 待發薪水：一份工作一筆。amount 是合計；parts 是各發薪日各有多少（沒記到的部分下一次就發） */
+export interface Wage { id: string; ref: string; name: string; amount: number; parts?: { payAt: GameTime; amount: number }[] }
 
 // EconomyState 加兩個可省略的欄位；舊存檔與新局都沒有，第一次寫入才出現，讀的時候當空的
 //   incomes?: Income[]; wages?: Wage[]
+//   endedIncomes?: { id: string; name: string; at: GameTime }[]   // 這個分支自己結束掉的（停、太久沒往來、退到 0 人、玩家結束）
 // Transaction 加 ref?: string（固定收入與薪水的來源；只有這兩種寫）
 
 // EconomyData 加
@@ -76,7 +77,7 @@ when?: 'shift' | 'month'           // 底薪什麼時候給；省略＝shift。�
 `dailyRun` 的迴圈裡，每個日界 T 先做這兩件，再照現在的順序（生活費 → 到期支出 → 債務）：
 
 1. **收入**：這一天到期的自訂收入；T 是一週或一個月的開始時 `gather('incomes', { from: 上一期的開始, to: T })`，照 `every` 取。有任何一筆要入帳時，先 `flush()` 前幾天的生活費。
-2. **發薪**：T 是發薪日 → 待發的全部發出去。跨過那天 0:00 的班算在前一天，一起發（班先記完，才跑每日結算；不用另外處理）。
+2. **發薪**：T 是發薪日 → **到期的**待發（`payAt <= T`，以及沒記發薪日的）發出去；同一輪跨過發薪日之後又上的班留到下一次，結果和分幾輪做相同。跨過那天 0:00 的班算在前一天，一起發（班先記完，才跑每日結算；不用另外處理）。
 
 先入帳再扣款：同一天發薪又扣房租，房租扣得到。每一筆一個事件 `income_paid { ref, name, count?, tx, after? }` 或 `wage_paid { ref, name, amount, tx, why }`，不和別的收入合併。`tx.category`：自訂「固定收入」、貢獻的「訂閱」（用貢獻者給的字）、薪水「工作」。自訂的入它的 `account`；其他的入第一個銀行帳戶（房租從那裡扣），沒有就第一個帳戶。月報照流水算，不用改。
 
@@ -104,16 +105,18 @@ when?: 'shift' | 'month'           // 底薪什麼時候給；省略＝shift。�
 
 | 指令 | 來源 | 規則 |
 |---|---|---|
-| `add_income { name, price?, count?, amount?, every, dueDay?, account?, where?, note? }` | `extraction`、`system`、`director` | 有 `amount`，或 `price` 與 `count` 都有。**萃取送的只收一人一份的**；整筆的拒絕，理由「每個月一整筆的，要你按過才記」。同名的已經有＝當作 `set_income`。每月的省略 `dueDay` 時用今天幾號。**第一次入帳是下一個到期日**，開的當下不入帳 |
-| `set_income { income, price?, count?, amount?, name?, where?, note? }` | `extraction`、`system` | `income` 收 id 或名稱。更新 `touched`；只寫 `income` 也收（這一輪有在經營，數字沒變），這時不留紀錄行 |
+| `add_income { name, price?, count?, amount?, every, dueDay?, account?, where?, note? }` | `extraction`、`system`、`director` | 有 `amount`，或 `price` 與 `count` 都有。**萃取與導演新記的只收一人一份的**；整筆的拒絕，理由「每個月一整筆的，要你按過才記」。同名的已經有＝當作 `set_income`（含下一列的限制）。每月的省略 `dueDay` 時用今天幾號。**第一次入帳是下一個到期日**，開的當下不入帳 |
+| `set_income { income, price?, count?, amount?, name?, where?, note? }` | `extraction`、`system` | `income` 收 id 或名稱。更新 `touched`；只寫 `income` 也收（這一輪有在經營，數字沒變），這時不留紀錄行。**整筆的那幾筆，萃取與導演不能改金額、也不能轉成一人一份**（指令的 `confirm`）：萃取送的不執行，本輪變化多一行，照 §6.1 按了才改；導演送的拒絕；只給人數或單價的直接拒絕。一人一份的人數、單價照舊能改；轉成整筆照舊拒絕 |
 | `end_income { income }` | `extraction`、`system` | |
 | `edit_income`、`delete_income` | `ui`、`instant` | 面板上的「改人數」「改單價」（或「改金額」）「改平台」（`where`）「結束」；照 `instant` 的規則寫改完的值 |
 | `note_income { text?, name?, amount?, every?, dueDay?, from? }` | `ui`、`instant` | 記一筆談好整筆的（§6.1）。沒填的欄位從 `text` 認；最後還是沒有金額 → 拒絕「沒有寫多少錢」；沒有名稱 → 「固定贊助」；沒有週期 → 每月。同名的已經有＝改那一筆 |
-| `accrue_wage { ref, name, amount }` | `system` | 加進那一筆；摘要一句「底薪 ¥180 記進薪水，9 月 28 日發」 |
+| `accrue_wage { ref, name, amount }` | `system` | 加進那一筆（照發薪日分開記）；摘要一句「底薪 ¥180 記進薪水，9 月 28 日發」 |
 | `settle_wage { ref }` | `system` | 有待發就全部付清，沒有就什麼都不做（不是錯） |
-| `advance_wage { wage?, amount }` | `extraction` | 預支：從待發裡先領；只有一份工作時可以省略 `wage`。超過已累積的，給到已累積的為止，摘要寫實際給了多少；沒有待發就拒絕 |
+| `advance_wage { wage?, amount }` | `extraction` | 預支：從待發裡先領（先拿最早要發的；撤銷照原來的發薪日補回去）；只有一份工作時可以省略 `wage`。超過已累積的，給到已累積的為止，摘要寫實際給了多少；沒有待發就拒絕 |
 
-`add_income`、`set_income`、`end_income`、`advance_wage` 的事件要能撤銷（撤銷預支：錢扣回去、待發補回來）。入帳、累積、發薪是系統的，不能單獨撤銷；倒回與重生成照事件退。
+`add_income`、`set_income`、`end_income`、`advance_wage` 的事件要能撤銷（撤銷預支：錢扣回去、待發補回來）。撤銷「結束」或「改名」會變成兩筆同名時不能撤銷。入帳、累積、發薪是系統的，不能單獨撤銷；倒回與重生成照事件退。
+
+玩家直接改的（`edit_income`、改名下那一筆的 `note_income`）套到別的版本時：那個版本沒有這一筆就整條補上（ADR 0046）；**那個版本自己結束過這一筆就略過**（同一個 id，或同名而且在這一筆開始之後才結束）。
 
 ## 5. 上班（`occupation`）
 
@@ -136,21 +139,28 @@ when?: 'shift' | 'month'           // 底薪什麼時候給；省略＝shift。�
   - 貢獻的：「B站大航海｜¥168 × 18 人」，第二行「每月・抽 5 成・下次入帳 1 月 1 日」；`skip` 有值時寫理由。沒有按鈕。
   - 薪水：「工作室助理｜已累積 ¥2,310」，第二行「10 月 28 日發」。
 - **側欄**：有待發薪水時「經濟」群組多一列「待發薪水｜¥2,310，10 月 28 日」（好幾份工作時是合計）。
-- **行事曆**：`scheduleBills` 多排發薪日「發薪日（工作室助理）」，`ref: pay:<第幾天>`，同樣提前 `billLookaheadDays`，`remind: 0`；待發都沒有了就取消那一筆。
+- **行事曆**：`scheduleBills` 多排發薪日「發薪日（工作室助理）」，`ref: pay:<第幾天>`，同樣提前 `billLookaheadDays`，`remind: 0`、`routine: true`（排入、換標題重排、取消都不寫進判定摘要、鉤子與本輪變化）；待發都沒有了就取消那一筆。
+- **餘額不夠的通知**（`M9-phone` §3）：扣款之前先到的薪水算進去。
 - **日期**寫「〈月〉月〈日〉日」（`calendarDate` 的 `monthName` 或 `month`、`day`；沒有月份的曆法用 `formatDay`）。既有的「第 N 天」不改。
 - **狀態區**（三種任務；萃取與意圖解析帶 id）：
   - 「待發薪水：[wage3] 工作室助理 ¥2,310，10 月 28 日發（到那天自動入帳）」
   - 「固定收入：[inc12] Telegram 收費群 每月 ¥30 × 40 人（每晚一張照片）」（名稱裡沒有 `where` 時前面加上，例「微信・老粉小群」）。貢獻的不寫在這裡，由平台自己的狀態行寫。
+- **萃取說明另外加的句子**（未試寫；沒有那件事的輪次一個字都不加）：
+  - 有整筆的固定收入：「已經記著的整筆固定收入（沒有人數的），金額不能用指令改：雙方說好改金額時，寫進 majorDecisions（寫明誰、改成多少、多久一次）。金額沒變、只是有往來，照樣 set_income，只寫 income。」
+  - 有待發薪水：「預支用 advance_wage 記了，那筆錢就已經入帳，不要再用 earn 記一次。」
+  - 這一輪有固定收入、薪水、預支入帳（含上一輪記帳時才入帳、判定摘要帶到這一輪的）：「系統已經把這些錢記進帳戶：〈事件摘要〉。正文寫到這些錢（發薪、工資到帳、固定收入進帳、預支拿到的錢）時，不要再用 earn 記一次。」只有這件事成立時，只送這一句。
 - **萃取說明**：一個提示詞片段 `economy.income`（`tasks: ['extraction']`、`placement: 'state'`，做法照 `treatment.extraction`；內容是 `M9-prompt.md` 的 P4）。只在下面任一成立時送：已經有自訂收入或待發薪水；`core.turn.mentions` 認得「訂閱、收費、會員、月費、包月、贊助、每個月、每月、每週、薪、預支」。說明的最後一行「用這些指令記了的，不要再寫進 facts」。
 
 ### 6.1 談好每月一整筆的：按了才記
+
+改金額也走這裡（使用者 2026-12-23 的「按過才記」比照）：萃取寫進 `majorDecisions`，或送了改金額的指令（引擎轉成同一種行）。這句話說到改（改、漲、加到、提高、降、調），又寫了某一筆整筆收入的名稱、或寫了名稱裡有的那個人時，表的名稱填那一筆、按了是改它；沒寫哪一天時保留原來的每月幾號。
 
 對方說「每個月給你三千」、主角答應了，萃取會寫進 `majorDecisions`，「本輪變化」那一行寫著「正文提到…（沒有記錄）」。這裡讓那一行多一顆「記成固定收入」：
 
 - 貢獻 `decisionForms(ctx, { id, text })`（`M9-core` A）：文字裡認得出**每隔一段時間**與**給錢**才回傳，其他一律 null。
   - 週期：每個月、每月、按月、月付 → `month`；每週、每個禮拜、每星期 → `week`。沒有週期的不給表。
-  - 給錢的方向：有「給、付、轉、匯、贊助、資助、養」其中一個；文字裡有「房租、月費、會員費、還」而沒有「給主角、給她」時不給（那是主角付出去的）。
-  - 金額：阿拉伯數字（含逗號、「3k」「1.5 萬」）、中文數字（三千、一萬二、兩千五）。認不出來就讓那一欄空著，表照樣給。
+  - 給錢的方向：有「給、付、轉、匯、贊助、資助、養」其中一個；文字裡有「房租、月費、會員費」或還錢的說法（還錢、還款、還給、還他、歸還、還 500……）而沒有「給主角、給她」時不給（那是主角付出去的）。句子以主角起頭（不是接受、讓別人給），說到錢的那一小句寫「給／付給／轉給／匯給〈別人〉」的也不給。
+  - 金額：阿拉伯數字（含逗號、「3k」「1.5 萬」「1萬5」「3千5百」）、中文數字（三千、一萬二、兩千五）；後面接日子、人數、東西數量詞的不是錢。認不出來就讓那一欄空著，表照樣給。
   - 每月幾號：「1 號」「15 日」，有就填。
   - `id` 已經是某一筆的 `from` → null。
 - 表：名稱（文字裡第一個認識的人 ＋「的贊助」，沒有就「固定贊助」）、金額、多久一次、每月幾號（空著＝今天幾號）。都可以改。指令 `note_income { from: id }`。

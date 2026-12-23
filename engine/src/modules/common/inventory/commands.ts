@@ -212,13 +212,14 @@ const discardItem: CommandHandler = {
   },
 }
 
-/** 送給誰：人物 id 或名字；主角自己、不認得的人拒絕 */
+/** 送給誰：人物 id 或名字；主角自己、不認得的人、同名好幾個都拒絕 */
 function recipient(ctx: ModuleContext, ref: unknown): { id: string } | { reason: string } {
   const s = str(ref)
   if (!s) return { reason: '沒有說送給誰' }
   if (s === ctx.state.protagonist.id || ctx.query<boolean>('core.people.isProtagonist', s)) return { reason: '不能送給自己' }
-  const hit = ctx.entities.find('npc', s)[0]
-  return hit ? { id: hit.id } : { reason: `沒有「${echo(s)}」這個人` }
+  const [hit, ...others] = ctx.entities.find('npc', s)
+  if (!hit) return { reason: `沒有「${echo(s)}」這個人` }
+  return others.length ? { reason: `有好幾個「${echo(s)}」，請用 id` } : { id: hit.id }
 }
 
 const giveItem: CommandHandler = {

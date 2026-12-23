@@ -12,7 +12,7 @@ import { dataOf } from './data'
 import { isIncomeDeal, readDeal } from './deal'
 import { isDue, newTx, nextDue, stateOf, type Schedule } from './rules'
 import { accountArg, book, EVERY_WORD, everyOf, has, money, NAME_MAX, NOTE_MAX, parseAmount, reject, revertable, slice, str, txOf, unbook } from './shared'
-import { ECONOMY_ID, type Account, type EconomyData, type EconomyState, type ExpenseEvery, type Income, type IncomeCare, type IncomeTerms, type Wage } from './types'
+import { ECONOMY_ID, type Account, type EconomyData, type EconomyState, type ExpenseEvery, type Income, type IncomeCare, type IncomeTerms, type Wage, type WagePart } from './types'
 
 /** 流水與月報的類別 */
 const INCOME_CATEGORY = '固定收入'
@@ -21,24 +21,52 @@ const WAGE_CATEGORY = '工作'
 /** 談好整筆、沒有寫名稱的 */
 const DEFAULT_NAME = '固定贊助'
 const WHERE_MAX = 20
-/** 萃取不能自己記整筆的：玩家按過才記 */
+/** 整筆的不能由 AI 記、改、轉：玩家按過才記 */
 const LUMP_REFUSED = '每個月一整筆的，要你按過才記'
+const byAi = (source: string) => source === 'extraction' || source === 'director'
+/** 說到「改成多少」的字：重大決定的那張表靠它認出要改的是哪一筆 */
+const CHANGE_WORDS = /改|漲|加到|加成|提高|降|調/
 /** 這一輪提到這些字才把記法送給萃取 */
 const MENTION_WORDS = ['訂閱', '收費', '會員', '月費', '包月', '贊助', '每個月', '每月', '每週', '薪', '預支']
 
 const EXTRACTION_GUIDE = `很多人定期付錢給主角的（收費群、會員），用固定收入記：add_income。name 短名稱（例「Telegram 收費群」）；price 每人每期多少、count 現在幾個人；every 寫 week 或 month；note 一句話寫他們付錢是為了什麼；where 寫在哪裡（例 Telegram、微信），正文沒有寫就省略。
 - 正文裡真的開始了才記：群開了、有人付了。只是想開、別人建議、還在談、說以後再說，都不記。
 - 對方要每個月給一整筆、主角答應了的，寫進 majorDecisions（寫明誰、多少、多久一次），不用 add_income。
-- 人數照正文；正文沒有寫數字時，照她的粉絲與認識的人估，剛開始通常是個位數到二十人。
-- 狀態區「固定收入」已經有的不要再新增：人數、價錢變了用 set_income（income 寫 id，只寫變的那一項）；這一輪她有在經營（發東西給他們、回他們的話）而數字沒變，也送一次 set_income，只寫 income。不做了、對方不付了用 end_income。
+- 人數照正文；正文沒有寫數字時，照主角的粉絲與認識的人估，剛開始通常是個位數到二十人。
+- 狀態區「固定收入」已經有的不要再新增：人數、價錢變了用 set_income（income 寫 id，只寫變的那一項）；這一輪主角有在經營（發東西給他們、回他們的話）而數字沒變，也送一次 set_income，只寫 income。不做了、對方不付了用 end_income。
 - 到了日子由系統入帳，判定摘要會寫。正文寫到固定收入進帳、發薪水、領薪水時，不要再用 earn。開始的這一輪當場收到的第一期，和只付一次的錢，照常用 earn。
 - 主角定期付出去的（月費、會員、租金）是 add_expense，不是 add_income。
 薪水（狀態區「待發薪水」）到了日子自動入帳。主角談成先領一部分時用 advance_wage，amount 寫先領多少；老闆還沒答應、說下次再說，不用。
 用這些指令記了的，不要再寫進 facts。`
+/** 有整筆的固定收入時加的一句（未試寫） */
+const LUMP_GUIDE = `已經記著的整筆固定收入（沒有人數的），金額不能用指令改：雙方說好改金額時，寫進 majorDecisions（寫明誰、改成多少、多久一次）。金額沒變、只是有往來，照樣 set_income，只寫 income。`
+/** 有待發薪水時加的一句（未試寫） */
+const ADVANCE_GUIDE = `預支用 advance_wage 記了，那筆錢就已經入帳，不要再用 earn 記一次。`
+/** 這一輪有入帳時送的一句（未試寫） */
+const bookedGuide = (list: string[]) => `系統已經把這些錢記進帳戶：${list.join('；')}。正文寫到這些錢（發薪、工資到帳、固定收入進帳、預支拿到的錢）時，不要再用 earn 記一次。`
 
 export const incomesOf = (st: EconomyState): Income[] => st.incomes ?? []
 export const wagesOf = (st: EconomyState): Wage[] => st.wages ?? []
 const owedTotal = (st: EconomyState) => wagesOf(st).reduce((n, w) => n + w.amount, 0)
+
+/** 這一份在 T 那天發多少：還沒到發薪日的那幾份不算 */
+const dueWage = (w: Wage, T: GameTime) => Math.max(0, w.amount - (w.parts ?? []).reduce((n, p) => (p.payAt > T ? n + p.amount : n), 0))
+
+/** 從待發裡拿走 amount：先拿沒記發薪日的，再從最早的發薪日拿起 */
+function splitWage(w: Wage, amount: number): { taken: WagePart[]; left: WagePart[] } {
+  const parts = [...(w.parts ?? [])].sort((a, b) => a.payAt - b.payAt)
+  const free = Math.max(0, w.amount - parts.reduce((n, p) => n + p.amount, 0))
+  let rest = Math.max(0, Math.min(amount, w.amount) - free)
+  const taken: WagePart[] = []
+  const left: WagePart[] = []
+  for (const p of parts) {
+    const t = Math.min(p.amount, rest)
+    rest -= t
+    if (t > 0) taken.push({ payAt: p.payAt, amount: t })
+    if (p.amount > t) left.push({ payAt: p.payAt, amount: p.amount - t })
+  }
+  return { taken, left }
+}
 
 // ---- 日期與金額的寫法 ----
 
@@ -155,7 +183,7 @@ function payIncome(ctx: ModuleContext, i: Income, T: GameTime, out: Resolution) 
   const from = prevDue(ctx, i, T)
   const { touched, more } = careOf(ctx, i, from, T)
   if (!perHead(i) && T - touched > data.idle.days * MINUTES_PER_DAY) {
-    ctx.emit('income_ended', { income: structuredClone(i), reason: 'idle' })
+    ctx.emit('income_ended', { income: structuredClone(i), reason: 'idle', mark: true })
     out.hooks.push(`${i.name}這一期沒有匯進來：對方很久沒有和主角往來了`)
     return
   }
@@ -168,7 +196,7 @@ function payIncome(ctx: ModuleContext, i: Income, T: GameTime, out: Resolution) 
     if (touched < from) after = i.count - Math.min(i.count, Math.max(1, Math.floor(i.count * data.idle[i.every])))
     else if (more > 0) after = Math.min(i.count + more, Number.MAX_SAFE_INTEGER)
   }
-  const e = ctx.emit('income_paid', { ref: i.id, name: i.name, ...(perHead(i) ? { count: i.count } : {}), tx, ...(after !== undefined ? { after } : {}) })
+  const e = ctx.emit('income_paid', { ref: i.id, name: i.name, ...(perHead(i) ? { count: i.count } : {}), tx, ...(after !== undefined ? { after } : {}), ...(after === 0 ? { mark: true } : {}) })
   if (e.summary) out.facts.push(e.summary)
 }
 
@@ -179,7 +207,11 @@ export function runIncomeDay(ctx: ModuleContext, T: GameTime, out: Resolution, b
   const terms = PERIODS.filter((p) => periodIndex(cal, T, p) > periodIndex(cal, T - 1, p))
     .flatMap((p) => termsOf(ctx, p, { from: periodStart(ctx, T - 1, p), to: T }))
     .filter((t) => termAmount(t) > 0)
-  const wages = isDue(cal, paydayRule(dataOf(ctx.world)), T) ? wagesOf(stateOf(ctx)).filter((w) => w.amount > 0) : []
+  const wages = isDue(cal, paydayRule(dataOf(ctx.world)), T)
+    ? wagesOf(stateOf(ctx))
+        .map((w) => ({ ...w, amount: dueWage(w, T) }))
+        .filter((w) => w.amount > 0)
+    : []
   if (!due.length && !terms.length && !wages.length) return
   before()
   for (const i of due) payIncome(ctx, structuredClone(i), T, out)
@@ -189,7 +221,14 @@ export function runIncomeDay(ctx: ModuleContext, T: GameTime, out: Resolution, b
     const e = ctx.emit('income_paid', { ref: t.ref, name: t.name, count: t.count, ...(t.unit ? { unit: t.unit } : {}), tx })
     if (e.summary) out.facts.push(e.summary)
   }
-  for (const w of structuredClone(wages)) payWage(ctx, w, T, 'payday', out)
+  for (const w of wages) payWage(ctx, w, T, 'payday', out)
+}
+
+/** T 那天會先入帳的薪水（餘額不夠的通知要算進去）；不是發薪日或沒有到期的是 null */
+export function wagesArriving(ctx: ModuleContext, T: GameTime): { account: string; amount: number } | null {
+  if (!isDue(ctx.world.calendar, paydayRule(dataOf(ctx.world)), T)) return null
+  const amount = wagesOf(stateOf(ctx)).reduce((n, w) => n + dueWage(w, T), 0)
+  return amount > 0 ? { account: mainAccount(stateOf(ctx)).id, amount } : null
 }
 
 function payWage(ctx: ModuleContext, w: Wage, at: GameTime, why: 'payday' | 'settle', out: Resolution) {
@@ -218,7 +257,8 @@ export function syncPayday(ctx: ModuleContext, now = ctx.state.time) {
     if (!isDue(ctx.world.calendar, rule, T) || !isGameTime(T + 1)) continue
     const ref = `pay:${dayNumberOf(T)}`
     if (entries.some((x) => x.ref === ref && !stale.includes(x))) continue
-    ctx.dispatch('add_calendar_entry', { title, day: dayNumberOf(T), time: '00:00', minutes: 1, remind: 0, ref })
+    // 例行的行程：排入、換標題重排、取消都不寫進判定摘要，到那天也不提醒
+    ctx.dispatch('add_calendar_entry', { title, day: dayNumberOf(T), time: '00:00', minutes: 1, remind: 0, ref, routine: true })
   }
 }
 
@@ -253,18 +293,46 @@ const drop = (st: EconomyState, id: string) => {
   if (st.incomes) st.incomes = st.incomes.filter((x) => x.id !== id)
 }
 
+/** 記下這個分支結束了哪一筆（同一筆只記一次） */
+function markEnded(st: EconomyState, i: { id: string; name: string }, at: GameTime) {
+  const list = (st.endedIncomes ??= [])
+  if (i.id && !list.some((x) => x.id === i.id)) list.push({ id: i.id, name: i.name, at })
+}
+const unmarkEnded = (st: EconomyState, id: string) => {
+  if (st.endedIncomes) st.endedIncomes = st.endedIncomes.filter((x) => x.id !== id)
+}
+/**
+ * 這個分支結束掉的就是要改的這一筆嗎：同一個 id，或同名而且是在這一筆開始之後才結束的
+ *（結束之後才另外開的同名收入不算，別的版本沒有它時照樣整條補上）
+ */
+const endedHere = (st: EconomyState, income: Income, name: string) => !!st.endedIncomes?.some((x) => x.id === income.id || (x.name === name && x.at > income.since))
+
+/** 沒有別筆叫這個名字（同名只有一筆） */
+const nameFree = (ctx: ModuleContext, income: Income) => !incomesOf(stateOf(ctx)).some((x) => x.id !== income.id && x.name === income.name)
+
 /** 改過的欄位一樣嗎（撤銷前確認之後沒有再被改過） */
 const sameTerms = (a: Income, b: Income) => (['name', 'price', 'count', 'amount', 'every', 'dueDay', 'account', 'where', 'note'] as const).every((k) => a[k] === b[k])
 
 function addWage(st: EconomyState, w: Wage) {
   const list = (st.wages ??= [])
-  const found = list.find((x) => x.ref === w.ref)
+  let found = list.find((x) => x.ref === w.ref)
   if (found) found.amount = Math.min(found.amount + w.amount, Number.MAX_SAFE_INTEGER)
-  else list.push({ ...w })
+  else list.push((found = { id: w.id, ref: w.ref, name: w.name, amount: w.amount }))
+  for (const p of w.parts ?? []) {
+    const parts = (found.parts ??= [])
+    const same = parts.find((x) => x.payAt === p.payAt)
+    if (same) same.amount = Math.min(same.amount + p.amount, Number.MAX_SAFE_INTEGER)
+    else parts.push({ payAt: p.payAt, amount: p.amount })
+  }
 }
 function takeWage(st: EconomyState, ref: string, amount: number) {
   const found = st.wages?.find((x) => x.ref === ref)
-  if (found) found.amount = Math.max(0, found.amount - amount)
+  if (found) {
+    const { left } = splitWage(found, amount)
+    found.amount = Math.max(0, found.amount - amount)
+    if (left.length) found.parts = left
+    else delete found.parts
+  }
   if (st.wages) st.wages = st.wages.filter((x) => x.amount > 0)
 }
 
@@ -285,10 +353,17 @@ export const incomeEvents: Record<string, EventDef> = {
     summary: (e, ctx) => `固定收入改成：${incomeText(ctx, incomeIn(e))}`,
     icon: 'wallet',
     undo: (ctx, e) => void ctx.emit('income_restored', { income: e.payload.before }),
-    canUndo: (ctx, e) => incomesOf(stateOf(ctx)).some((x) => x.id === incomeIn(e).id && sameTerms(x, incomeIn(e))),
+    // 改回原來的名稱時，那個名稱已經給了別筆就不能撤銷
+    canUndo: (ctx, e) => incomesOf(stateOf(ctx)).some((x) => x.id === incomeIn(e).id && sameTerms(x, incomeIn(e))) && nameFree(ctx, e.payload.before as Income),
   },
   /** { income }：撤銷改與停 */
-  income_restored: { reduce: (state, e) => upsert(slice(state), incomeIn(e)) },
+  income_restored: {
+    reduce(state, e) {
+      const st = slice(state)
+      unmarkEnded(st, incomeIn(e).id)
+      upsert(st, incomeIn(e))
+    },
+  },
   /** { id, at }：這一輪有在經營，數字沒變 */
   income_touched: {
     reduce(state, e) {
@@ -299,15 +374,20 @@ export const incomeEvents: Record<string, EventDef> = {
   },
   /** { income, reason }：停了（end：不做了；idle：太久沒有往來） */
   income_ended: {
-    reduce: (state, e) => drop(slice(state), incomeIn(e).id),
+    reduce(state, e) {
+      const st = slice(state)
+      drop(st, incomeIn(e).id)
+      if (e.payload.mark) markEnded(st, incomeIn(e), state.time)
+    },
     summary: (e) => (e.payload.reason === 'idle' ? `固定收入結束：${incomeIn(e).name}（很久沒有往來）` : `固定收入結束：${incomeIn(e).name}`),
     icon: 'wallet',
     undo: (ctx, e) => void ctx.emit('income_restored', { income: e.payload.income }),
-    canUndo: (ctx, e) => e.payload.reason === 'end' && !incomesOf(stateOf(ctx)).some((x) => x.id === incomeIn(e).id),
+    // 之後又有了同名的（關掉重開）就不能撤銷：撤銷會變成兩筆
+    canUndo: (ctx, e) => e.payload.reason === 'end' && !incomesOf(stateOf(ctx)).some((x) => x.id === incomeIn(e).id) && nameFree(ctx, incomeIn(e)),
   },
   /**
-   * { income, keys, before? }：玩家直接記的、改的（套到每個分支：對象在就只改 keys 那幾欄，不在就整條補上）。
-   * before 是改之前的名稱；沒有 before＝新記的
+   * { income, keys, before? }：玩家直接記的、改的（套到每個分支：對象在就只改 keys 那幾欄，不在就整條補上；
+   * 但改的那一筆在這個分支已經結束了就略過）。before 是改之前的名稱；沒有 before＝新記的
    */
   income_edited: {
     reduce(state, e) {
@@ -315,6 +395,7 @@ export const incomeEvents: Record<string, EventDef> = {
       const income = incomeIn(e)
       const found = st.incomes?.find((x) => x.id === income.id) ?? st.incomes?.find((x) => x.name === (e.payload.before ?? income.name))
       if (!found) {
+        if (e.payload.before !== undefined && endedHere(st, income, String(e.payload.before))) return
         upsert(st, { ...income, since: Math.min(income.since, state.time), touched: Math.min(income.touched, state.time) })
         return
       }
@@ -332,7 +413,12 @@ export const incomeEvents: Record<string, EventDef> = {
   income_deleted: {
     reduce(state, e) {
       const st = slice(state)
-      drop(st, st.incomes?.find((x) => x.id === e.payload.id)?.id ?? st.incomes?.find((x) => x.name === e.payload.name)?.id ?? '')
+      const found = st.incomes?.find((x) => x.id === e.payload.id) ?? st.incomes?.find((x) => x.name === e.payload.name)
+      if (e.payload.mark) {
+        if (found) markEnded(st, found, state.time)
+        markEnded(st, { id: String(e.payload.id), name: String(e.payload.name) }, state.time)
+      }
+      if (found) drop(st, found.id)
     },
     summary: (e) => `固定收入結束：${String(e.payload.name)}`,
     icon: 'wallet',
@@ -347,16 +433,25 @@ export const incomeEvents: Record<string, EventDef> = {
       const i = st.incomes?.find((x) => x.id === e.payload.ref)
       if (!i) return
       if (after > 0) i.count = after
-      else drop(st, i.id)
+      else {
+        if (e.payload.mark) markEnded(st, i, txOf(e).at)
+        drop(st, i.id)
+      }
     },
     summary: (e, ctx) => paidText(ctx, e.payload),
     icon: 'wallet',
   },
-  /** { id, ref, name, amount, payAt? }：底薪記進待發 */
+  /**
+   * { id, ref, name, amount, payAt?, byDay? }：底薪記進待發。byDay：照 payAt 分開記；
+   * 沒有的（沒有發薪日、舊存檔的事件）併在一個數字裡，下一次就發。
+   * 這幾個事件的新記法都只認事件自己帶的旗標（income_* 的 mark 同樣）：舊事件重播出來和舊存檔的狀態一模一樣
+   */
   wage_accrued: {
     reduce(state, e) {
       const p = e.payload
-      addWage(slice(state), { id: String(p.id), ref: String(p.ref), name: String(p.name), amount: Number(p.amount) })
+      const amount = Number(p.amount)
+      const parts = p.byDay ? [{ payAt: Number(p.payAt), amount }] : undefined
+      addWage(slice(state), { id: String(p.id), ref: String(p.ref), name: String(p.name), amount, ...(parts ? { parts } : {}) })
     },
     summary: (e, ctx) => `底薪 ${money(ctx, Number(e.payload.amount))} 記進薪水${e.payload.payAt === undefined ? '' : `，${dayText(ctx, Number(e.payload.payAt))}發`}`,
     icon: 'wallet',
@@ -371,7 +466,7 @@ export const incomeEvents: Record<string, EventDef> = {
     summary: (e, ctx) => `發薪：${String(e.payload.name)} ${money(ctx, Number(e.payload.amount))}`,
     icon: 'wallet',
   },
-  /** { id, ref, name, amount, tx }：預支 */
+  /** { id, ref, name, amount, tx, parts? }：預支；parts 是從哪幾個發薪日拿的（撤銷時照著補回去） */
   wage_advanced: {
     reduce(state, e) {
       const st = slice(state)
@@ -389,7 +484,7 @@ export const incomeEvents: Record<string, EventDef> = {
       const st = slice(state)
       const p = e.payload
       unbook(st, txOf(e))
-      addWage(st, { id: String(p.id), ref: String(p.ref), name: String(p.name), amount: Number(p.amount) })
+      addWage(st, { id: String(p.id), ref: String(p.ref), name: String(p.name), amount: Number(p.amount), ...(p.parts ? { parts: p.parts as WagePart[] } : {}) })
     },
   },
 }
@@ -454,13 +549,13 @@ function changed(ctx: ModuleContext, old: Income, p: Record<string, unknown>): {
   return { next, keys: [...keys] }
 }
 
-/** 改得成嗎；回傳理由 */
-function changeProblem(ctx: ModuleContext, old: Income, p: Record<string, unknown>, extraction: boolean): string | null {
+/** 改得成嗎；回傳理由。ai：萃取或導演送的 */
+function changeProblem(ctx: ModuleContext, old: Income, p: Record<string, unknown>, ai: boolean): string | null {
   const bad = numberProblem(p)
   if (bad) return bad
   const heads = has(p.price) || has(p.count)
-  if (heads && !perHead(old) && !(has(p.price) && has(p.count))) return '這一筆是每月一整筆的，改金額寫 amount'
-  if (extraction && !heads && has(p.amount) && perHead(old)) return LUMP_REFUSED
+  if (heads && !perHead(old) && !(has(p.price) && has(p.count))) return ai ? LUMP_REFUSED : '這一筆是每月一整筆的，改金額寫 amount'
+  if (ai && !heads && has(p.amount) && perHead(old)) return LUMP_REFUSED
   const name = str(p.name, NAME_MAX)
   if (name && incomesOf(stateOf(ctx)).some((i) => i.id !== old.id && i.name === name)) return `已經有「${name}」這筆固定收入`
   if (heads) {
@@ -469,6 +564,20 @@ function changeProblem(ctx: ModuleContext, old: Income, p: Record<string, unknow
     if (!Number.isSafeInteger(price * count)) return '金額太大，超出能記錄的範圍'
   }
   return null
+}
+
+/**
+ * AI 要改整筆的金額、或把整筆轉成一人一份：那是重大決定（CommandHandler.confirm）。
+ * 萃取送的不執行，本輪變化多一行，玩家按了才記（decisionForms）；導演送的拒絕
+ */
+function lumpChange(ctx: ModuleContext, old: Income | undefined, p: Record<string, unknown>, source: string) {
+  if (!old || perHead(old) || !byAi(source)) return null
+  const { next } = changed(ctx, old, p)
+  if (!perHead(next) && next.amount === old.amount) return null
+  const heads = perHead(next) ? `（一人一份 ${money(ctx, next.price)} × ${next.count} 人）` : ''
+  // 寫成認得出週期、金額、給錢方向的一句（deal.ts），那一行才有表
+  const title = `${old.name}改成${EVERY_WORD[old.every]}給她 ${money(ctx, cycleAmount(next))}${heads}`
+  return { title, summary: title }
 }
 
 function applySet(ctx: ModuleContext, old: Income, p: Record<string, unknown>, out: Resolution) {
@@ -494,13 +603,14 @@ function pickWage(ctx: ModuleContext, raw: unknown): Wage | string {
   return found ?? '沒有這份工作的待發薪水'
 }
 
-/** 直接記一筆整筆的：沒填的欄位從那一句話認 */
+/** 直接記一筆整筆的：沒填的欄位從那一句話認；改已經有的那一筆時，沒寫哪一天就照原來的 */
 function noteArgs(ctx: ModuleContext, p: Record<string, unknown>) {
   const deal = readDeal(str(p.text))
+  const old = incomesOf(stateOf(ctx)).find((i) => i.name === noteName(ctx, p))
   return {
     amount: has(p.amount) ? parseAmount(p.amount) : deal.amount,
     every: has(p.every) ? everyOf(p.every) : (deal.every ?? 'month'),
-    dueDay: has(p.dueDay) ? dueDayArg(p.dueDay) : (deal.dueDay ?? todayDay(ctx)),
+    dueDay: has(p.dueDay) ? dueDayArg(p.dueDay) : (deal.dueDay ?? old?.dueDay ?? todayDay(ctx)),
   }
 }
 
@@ -521,6 +631,18 @@ const sponsorName = (ctx: ModuleContext, text: string) => {
   const who = firstPerson(ctx, text)
   return who ? `${who}的贊助` : DEFAULT_NAME
 }
+const noteName = (ctx: ModuleContext, p: Record<string, unknown>) => str(p.name, NAME_MAX) || sponsorName(ctx, str(p.text))
+
+/** 說「改金額」的那一句指的是哪一筆整筆的：寫了它的名稱，或寫了名稱裡有的那個人；認不準就不猜 */
+function changedLump(ctx: ModuleContext, text: string): Income | undefined {
+  if (!CHANGE_WORDS.test(text)) return undefined
+  const lumps = incomesOf(stateOf(ctx)).filter((i) => !perHead(i))
+  const named = lumps.filter((i) => text.includes(i.name)).sort((a, b) => b.name.length - a.name.length)
+  if (named.length) return named[0]
+  const who = firstPerson(ctx, text)
+  const theirs = who ? lumps.filter((i) => i.name.includes(who)) : []
+  return theirs.length === 1 ? theirs[0] : undefined
+}
 
 // ---- 指令 ----
 
@@ -534,13 +656,14 @@ export const incomeCommands: CommandHandler[] = [
     // 記法由狀態片段 economy.income 說明（只在用得到的時候出現）
     unlisted: true,
     params: { name: '短名稱', price: '每人每期多少', count: '現在幾個人', amount: '整筆的金額', every: 'week 或 month', dueDay: '每月幾號', account: '入哪個帳戶', where: '在哪裡', note: '付錢是為了什麼' },
+    confirm: (ctx, cmd) => lumpChange(ctx, sameName(ctx, cmd.params), cmd.params, cmd.source),
     validate(ctx, cmd) {
       const p = cmd.params
-      const extraction = cmd.source === 'extraction'
+      const ai = byAi(cmd.source)
       if (!str(p.name)) return reject('缺少名稱')
       const old = sameName(ctx, p)
       if (old) {
-        const bad = changeProblem(ctx, old, p, extraction)
+        const bad = changeProblem(ctx, old, p, ai)
         return bad ? reject(bad) : { ok: true }
       }
       if (!everyOf(p.every)) return reject('要寫多久收一次（每週、每月）')
@@ -548,7 +671,7 @@ export const incomeCommands: CommandHandler[] = [
       if (bad) return reject(bad)
       const heads = has(p.price) && has(p.count)
       if (!heads && (has(p.price) || has(p.count) || !has(p.amount))) return reject('要寫每人多少與幾人，或一整筆的金額')
-      if (!heads && extraction) return reject(LUMP_REFUSED)
+      if (!heads && ai) return reject(LUMP_REFUSED)
       if (heads && !Number.isSafeInteger(parseAmount(p.price)! * countArg(p.count)!)) return reject('金額太大，超出能記錄的範圍')
       if (has(p.dueDay) && everyOf(p.every) === 'month' && dueDayArg(p.dueDay) === undefined) return reject('每月幾號要是 1 到 31（月底寫 -1）')
       const acc = accountArg(ctx, p.account, mainAccount)
@@ -588,10 +711,11 @@ export const incomeCommands: CommandHandler[] = [
     sources: ['extraction', 'system'],
     unlisted: true,
     params: { income: 'id 或名稱', price: '每人每期多少', count: '現在幾個人', amount: '整筆的金額', name: '新名稱', where: '在哪裡', note: '付錢是為了什麼' },
+    confirm: (ctx, cmd) => lumpChange(ctx, findIncome(ctx, cmd.params.income), cmd.params, cmd.source),
     validate(ctx, cmd) {
       const old = findIncome(ctx, cmd.params.income)
       if (!old) return reject('沒有這筆固定收入')
-      const bad = changeProblem(ctx, old, cmd.params, cmd.source === 'extraction')
+      const bad = changeProblem(ctx, old, cmd.params, byAi(cmd.source))
       return bad ? reject(bad) : { ok: true }
     },
     resolve: (ctx, cmd, out) => applySet(ctx, structuredClone(findIncome(ctx, cmd.params.income)!), cmd.params, out),
@@ -606,7 +730,7 @@ export const incomeCommands: CommandHandler[] = [
     params: { income: 'id 或名稱' },
     validate: (ctx, cmd) => (findIncome(ctx, cmd.params.income) ? { ok: true } : reject('沒有這筆固定收入')),
     resolve(ctx, cmd, out) {
-      const e = ctx.emit('income_ended', { income: structuredClone(findIncome(ctx, cmd.params.income)!), reason: 'end' })
+      const e = ctx.emit('income_ended', { income: structuredClone(findIncome(ctx, cmd.params.income)!), reason: 'end', mark: true })
       if (e.summary) out.facts.push(e.summary)
     },
   },
@@ -643,7 +767,7 @@ export const incomeCommands: CommandHandler[] = [
     validate: (ctx, cmd) => (findIncome(ctx, cmd.params.income) ? { ok: true } : reject('沒有這筆固定收入')),
     resolve(ctx, cmd) {
       const old = findIncome(ctx, cmd.params.income)!
-      ctx.emit('income_deleted', { id: old.id, name: old.name })
+      ctx.emit('income_deleted', { id: old.id, name: old.name, mark: true })
     },
   },
   {
@@ -666,7 +790,7 @@ export const incomeCommands: CommandHandler[] = [
     resolve(ctx, cmd) {
       const p = cmd.params
       const a = noteArgs(ctx, p)
-      const name = str(p.name, NAME_MAX) || sponsorName(ctx, str(p.text))
+      const name = noteName(ctx, p)
       const from = str(p.from)
       const old = incomesOf(stateOf(ctx)).find((i) => i.name === name)
       const now = ctx.state.time
@@ -697,7 +821,7 @@ export const incomeCommands: CommandHandler[] = [
       // 跨過發薪日那天 0:00 的班算在前一天：發薪日照開始上班的時間算
       const payAt = nextPayday(ctx, typeof p.from === 'number' && isGameTime(p.from) ? p.from : ctx.state.time)
       const id = wagesOf(stateOf(ctx)).find((w) => w.ref === ref)?.id ?? `wage${ctx.state.nextSeq}`
-      const e = ctx.emit('wage_accrued', { id, ref, name: str(p.name, NAME_MAX) || ref, amount: parseAmount(p.amount)!, ...(payAt !== null ? { payAt } : {}) })
+      const e = ctx.emit('wage_accrued', { id, ref, name: str(p.name, NAME_MAX) || ref, amount: parseAmount(p.amount)!, ...(payAt !== null ? { payAt, byDay: true } : {}) })
       if (e.summary) out.facts.push(e.summary)
     },
   },
@@ -732,7 +856,8 @@ export const incomeCommands: CommandHandler[] = [
       const w = pickWage(ctx, cmd.params.wage) as Wage
       const amount = Math.min(parseAmount(cmd.params.amount)!, w.amount)
       const tx = incomeTx(ctx, ctx.state.time, amount, WAGE_CATEGORY, `預支薪水（${w.name}）`, w.ref, mainAccount(stateOf(ctx)).id)
-      const e = ctx.emit('wage_advanced', { id: w.id, ref: w.ref, name: w.name, amount, tx })
+      const { taken } = splitWage(w, amount)
+      const e = ctx.emit('wage_advanced', { id: w.id, ref: w.ref, name: w.name, amount, tx, ...(taken.length ? { parts: taken } : {}) })
       if (e.summary) out.facts.push(e.summary)
       // 全部領完了：行事曆上的發薪日拿掉
       if (!wagesOwed(ctx).length) syncPayday(ctx)
@@ -748,7 +873,7 @@ export const incomeQueries = {
     const w = wagesOf(stateOf(ctx)).find((x) => x.ref === ref)
     if (!w) return null
     const at = nextPayday(ctx)
-    return { owed: w.amount, ...(at !== null ? { next: { at, amount: w.amount } } : {}) }
+    return { owed: w.amount, ...(at !== null ? { next: { at, amount: dueWage(w, at) } } : {}) }
   },
   /** () → { day, next }：每月幾號發薪、下一次 */
   payday: (ctx: ModuleContext) => ({ day: dataOf(ctx.world).payday, next: nextPayday(ctx) }),
@@ -850,25 +975,49 @@ export const incomePrompt: PromptFragment = {
   order: 26,
   render: (ctx) => {
     const st = stateOf(ctx)
-    return incomesOf(st).length || wagesOwed(ctx).length || ctx.query<boolean>('core.turn.mentions', MENTION_WORDS) === true ? EXTRACTION_GUIDE : null
+    const owed = wagesOwed(ctx).length > 0
+    const lines: string[] = []
+    if (incomesOf(st).length || owed || ctx.query<boolean>('core.turn.mentions', MENTION_WORDS) === true) lines.push(EXTRACTION_GUIDE)
+    if (incomesOf(st).some((i) => !perHead(i))) lines.push(LUMP_GUIDE)
+    if (owed) lines.push(ADVANCE_GUIDE)
+    const booked = bookedThisTurn(ctx)
+    if (booked.length) lines.push(bookedGuide(booked))
+    return lines.length ? lines.join('\n') : null
   },
+}
+
+const PAID_EVENTS = new Set(['income_paid', 'wage_paid', 'wage_advanced'])
+
+/**
+ * 這一輪已經入帳的固定收入、薪水、預支（事件摘要）。加上上一輪記帳時才入帳、判定摘要帶到這一輪的
+ *（紀要事件的 carry；正文這一輪才寫到它）
+ */
+function bookedThisTurn(ctx: ModuleContext): string[] {
+  const turn = ctx.state.turn
+  const events = ctx.state.events
+  const last = [...events].reverse().find((e) => e.type === 'record_written')
+  const carried = new Set(last && last.turn === turn - 1 ? ((last.payload.carry as { facts?: string[] } | undefined)?.facts ?? []) : [])
+  const paid = events.filter((e) => PAID_EVENTS.has(e.type) && !!e.summary && (e.turn === turn || (e.turn === turn - 1 && carried.has(e.summary))))
+  return paid.map((e) => e.summary!)
 }
 
 /** 貢獻點 decisionForms：正文談成「每隔一段時間給主角錢」的重大決定，填好一張表，按了才記 */
 export const incomeDecisionForm: ContributionFn = (ctx: ModuleContext, arg?: unknown): DecisionForm | null => {
   const { id, text } = (isObj(arg) ? arg : {}) as { id?: unknown; text?: unknown }
-  if (typeof id !== 'string' || typeof text !== 'string' || !isIncomeDeal(text)) return null
+  if (typeof id !== 'string' || typeof text !== 'string' || !isIncomeDeal(text, [ctx.state.protagonist.name])) return null
   if (incomesOf(stateOf(ctx)).some((i) => i.from === id)) return null
   const deal = readDeal(text)
+  const old = changedLump(ctx, text)
+  const dueDay = deal.dueDay ?? old?.dueDay
   return {
     label: '記成固定收入',
     command: 'note_income',
     params: { from: id },
     fields: [
-      { kind: 'text', key: 'name', label: '名稱', value: sponsorName(ctx, text) },
+      { kind: 'text', key: 'name', label: '名稱', value: old?.name ?? sponsorName(ctx, text) },
       { kind: 'number', key: 'amount', label: '金額', min: 1, max: Number.MAX_SAFE_INTEGER, unit: '元', ...(deal.amount !== undefined ? { value: deal.amount } : {}) },
       { kind: 'choice', key: 'every', label: '多久一次', options: [{ value: 'month', label: '每月' }, { value: 'week', label: '每週' }], value: deal.every as ExpenseEvery },
-      { kind: 'number', key: 'dueDay', label: '每月幾號（空著是今天幾號）', min: 1, max: 31, unit: '號', ...(deal.dueDay !== undefined ? { value: deal.dueDay } : {}) },
+      { kind: 'number', key: 'dueDay', label: old ? '每月幾號（空著照原來的）' : '每月幾號（空著是今天幾號）', min: 1, max: 31, unit: '號', ...(dueDay !== undefined && dueDay >= 1 ? { value: dueDay } : {}) },
     ],
   }
 }

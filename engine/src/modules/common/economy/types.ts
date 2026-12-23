@@ -98,6 +98,8 @@ export interface EconomyState {
   /** 自訂的固定收入、待發薪水：第一次寫入才出現，讀的時候當空的 */
   incomes?: Income[]
   wages?: Wage[]
+  /** 這個分支自己結束掉的固定收入：別的版本做的修改套過來時，不把它叫回來。第一次結束才出現 */
+  endedIncomes?: EndedIncome[]
 }
 
 // ---- 固定收入與每月發薪（工單 M9-income） ----
@@ -132,7 +134,21 @@ export interface Wage {
   id: string
   ref: string
   name: string
+  /** 待發的合計 */
   amount: number
+  /** 各發薪日各有多少（payAt：那一天 0:00 起可以發）；合計比 amount 少的部分沒有記發薪日，下一次就發 */
+  parts?: WagePart[]
+}
+
+export interface WagePart {
+  payAt: GameTime
+  amount: number
+}
+
+export interface EndedIncome {
+  id: string
+  name: string
+  at: GameTime
 }
 
 /** 貢獻點 incomes（參數 { from, to }：這一期的起訖）的一項 */

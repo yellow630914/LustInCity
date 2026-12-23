@@ -16,10 +16,10 @@ function shotTask(ctx: ModuleContext, p: Photo): string {
     ? [`主角剛拍了一段${clipWords(p.clip)}的影片。照下面的資料寫一行：`, '{"text":"影片裡在做什麼，一句話，三十字以內","pic":"畫面類型","level":1,"camera":3,"why":"上鏡的理由，十五字以內"}']
     : ['主角剛拍了一張照片。照下面的資料寫一行：', '{"text":"一句畫面描述，三十字以內","pic":"畫面類型","level":1,"camera":3,"why":"上鏡的理由，十五字以內"}']
   const scenes = dataOf(ctx.world).scenes.map((s) => `${s.id}（${s.name}）`)
-  return [...head, `pic 從這些選：${scenes.join('、')}。`, GRADES, `${CAMERA}照片裡沒有她時寫 3，text 也不要寫到她。`].join('\n')
+  return [...head, `pic 從這些選：${scenes.join('、')}。`, GRADES, `${CAMERA}照片裡沒有主角時寫 3，text 也不要寫到主角。`].join('\n')
 }
 
-const LOOK_TASK = ['主角準備開播，看她現在的樣子。照下面的資料寫一行：', '{"camera":3,"level":1,"why":"…"}', GRADES, CAMERA].join('\n')
+const LOOK_TASK = ['主角準備開播，看主角現在的樣子。照下面的資料寫一行：', '{"camera":3,"level":1,"why":"…"}', GRADES, CAMERA].join('\n')
 
 const str = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 

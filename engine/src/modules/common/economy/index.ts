@@ -15,7 +15,7 @@
 import type { GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
 import { calendarDate, clipText, dayNumberOf, dayStart, echo, formatDay, isGameTime, MINUTES_PER_DAY, parseDayRef, periodIndex } from '../../../kernel'
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
-import { incomeCommands, incomeDecisionForm, incomeEvents, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, runIncomeDay, syncPayday } from './income'
+import { incomeCommands, incomeDecisionForm, incomeEvents, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, runIncomeDay, syncPayday, wagesArriving } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, planPay, stateOf, totalBalance, wealthLabel } from './rules'
 import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, personName, reject, revertable, slice, str, txOf, unbook, type Arg } from './shared'
 import { ECONOMY_ID, REF_MAX, type Account, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
@@ -480,7 +480,7 @@ function financeSections(ctx: ModuleContext): PanelSection[] {
 const DUE_NOTICE_DAYS = 3
 
 /**
- * 逾期的帳單與快扣款又不夠錢的固定支出。快扣款的照每日結算的做法走一遍：同一帳戶照到期順序扣（同一天照清單順序），
+ * 逾期的帳單與快扣款又不夠錢的固定支出。快扣款的照每日結算的做法走一遍：先到的薪水先入帳，同一帳戶照到期順序扣（同一天照清單順序），
  * 輪到付不起的那一筆才通知。at 用逾期那天、扣款前幾天（不用現在的時間，不然每一輪都像新的）
  */
 function moneyNotices(ctx: ModuleContext): Notice[] {
@@ -493,6 +493,9 @@ function moneyNotices(ctx: ModuleContext): Notice[] {
   const first = Math.floor(now / MINUTES_PER_DAY) + 1
   for (let k = first; k < first + DUE_NOTICE_DAYS; k++) {
     const T = k * MINUTES_PER_DAY
+    // 那天發薪的話先入帳再扣款（和每日結算相同）
+    const pay = wagesArriving(ctx, T)
+    if (pay) left.set(pay.account, (left.get(pay.account) ?? 0) + pay.amount)
     for (const e of st.expenses) {
       if (!isDue(ctx.world.calendar, e, T)) continue
       const balance = left.get(e.account) ?? 0

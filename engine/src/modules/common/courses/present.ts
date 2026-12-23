@@ -8,7 +8,7 @@ import { STATUS_WORD } from './events'
 import { atPlace, between, courseTalk, heldNow, heldOf, itemsOf, lastClass, picked, placeName, sameName, slotsOf, spanOfTerm, stateOf, targetTerm, termNow } from './logic'
 import { COURSES_ID, DAY, ENDED_DAYS, type Course } from './types'
 
-const C1 = `到課的次數是遊戲在記的，只給你參考：正文不寫上了幾堂、一共幾堂、缺了幾堂，老師與同學的話、點名表、成績單、公告裡也不寫；只寫看得出來的樣子（很少來、幾乎每堂都在）。要不要去上課由玩家決定：不替主角出門上課，也不用每一段都提醒。老師與同學的反應照到課的情形寫；遊戲不會因為缺課就讓她不及格或退學，要不要走到那一步由故事決定。`
+const C1 = `到課的次數是遊戲在記的，只給你參考：正文不寫上了幾堂、一共幾堂、缺了幾堂，老師與同學的話、點名表、成績單、公告裡也不寫；只寫看得出來的樣子（很少來、幾乎每堂都在）。要不要去上課由玩家決定：不替主角出門上課，也不用每一段都提醒。老師與同學的反應照到課的情形寫；遊戲不會因為缺課就讓主角不及格或退學，要不要走到那一步由故事決定。`
 
 const C2 = `attend_class：玩家說去上課、把這堂課上完時用（人要在上課的地方；course 寫清單上的 id，只有一門時省略）。上課花的時間與精力由引擎算。說不想去、要翹課時什麼都不用送，也不要取消行事曆上的課。
 enroll_course：玩家說主角要報名、要選某一門課時用，course 寫清單上的 id 或課名。話裡有猶豫（「好像可以」「應該可以吧」）時標 "ask": true。【最近的正文】最後在等主角決定某一項，玩家回「好」「做」「就這個」，就是答應那一項，不標 ask。只是打聽、說再想想，不用。
@@ -24,7 +24,7 @@ const C3 = `課程（學校的課、進修班、培訓、教練課這類要去�
 - paid：這一輪正文裡主角當場為這門課付出去的錢（元），遊戲會從帳戶扣；同一筆不要再送 spend。之前付過、這一輪只是提到的（跟室友說、看收據、記帳）省略。還沒付清的用 owe 記。
 - 上課時間由遊戲排進行事曆，不要再用 add_calendar_entry 記。翹課、不想去也不要用 cancel_calendar_entry 取消（老師停課、這一堂取消了才取消）。`
 
-const C4 = `主角的學籍有變化時用 note_school 記：text 改成現在的一句話；正文寫學校已經讓她離校、或她畢業了，加上 "left": true。主角自己提出休學或退學、而玩家沒說過的，寫進 majorDecisions，不記。`
+const C4 = `主角的學籍有變化時用 note_school 記：text 改成現在的一句話；正文寫學校已經讓主角離校、或主角畢業了，加上 "left": true。主角自己提出休學或退學、而玩家沒說過的，寫進 majorDecisions，不記。`
 
 // ---- C0 ----
 
