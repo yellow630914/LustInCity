@@ -492,6 +492,9 @@ describe('播到不能播', () => {
     // 沒在直播時，自己的帳號不能用「上班」播：那樣沒有聊天室也不會漲粉
     const idle = stage()
     expect(refused(await idle.play('work_shift', { job: 'live:g', hours: 1 })).join()).toContain('開播')
+    // 沒指定哪一份（打字「去上班」）、這裡只有直播：理由一樣是這一句
+    expect(refused(await idle.say('去上班', cmd('work_shift'))).join()).toContain('直播要用「開播」')
+    expect(refused(await idle.play('work_shift')).join()).toContain('直播要用「開播」')
     expect(evs(idle.s, 'shift_worked')).toEqual([])
     const none = stage({ accounts: [{ ...A, platform: 'mute' }] })
     expect(refused(await none.go()).join()).toContain('沒有可以直播的帳號')

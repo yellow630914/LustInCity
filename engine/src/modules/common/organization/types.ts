@@ -60,6 +60,25 @@ export interface OrgDef {
   hire?: string
   /** 內規原文（給 AI 引用） */
   policies?: string[]
+  /** 風聲（13 章 §1；ADR 0054）；省略＝永遠沒有風聲 */
+  heat?: Heat
+}
+
+export type Heat = 'low' | 'medium' | 'high'
+export const HEATS: readonly Heat[] = ['low', 'medium', 'high']
+
+/** 查緝的資料：文字只寫看得見的場面與手續 */
+export interface RaidData {
+  /** weights：沒事、罰款、被帶走；chance 是每小時 */
+  levels: Record<Heat, { label: string; chance: number; weights: [number, number, number]; fine: [number, number] }>
+  text: string
+  /** {amount}、{days} 會換掉 */
+  hooks: { clear: string; fine: string; held: string }
+  /** 沒事、罰款、被帶走各加多少壓力 */
+  stress: [number, number, number]
+  held: { days: [number, number]; tag: string; description: string; blocks: string[]; experience: string }
+  /** 查過之後降到低幾天 */
+  calmDays: number
 }
 
 export type OrgEventKind = 'opportunity' | 'escalation' | 'incident'
@@ -110,6 +129,8 @@ export interface OrganizationData {
   revealAt: number
   /** 文化偏移的幅度 */
   cultureJitter: number
+  /** 沒有（或格式不對）時沒有查緝這回事 */
+  raid?: RaidData
 }
 
 // ---- 狀態 ----
@@ -154,7 +175,9 @@ export interface OrganizationState {
   views: Record<string, OrgView>
   /** 拒絕之後的冷處理 */
   cold: ColdEntry[]
-  /** 組織事件發生過的次數與最後一次（`org:entry`） */
+  /** 風聲的暫時改動（組織 id）；到期的當沒有 */
+  heat?: Record<string, { level: Heat; until: GameTime }>
+  /** 組織事件發生過的次數與最後一次（`org:entry`；查緝是 `org:!raid`、風聲調高是 `org:!heat`） */
   seen: Record<string, { count: number; last: GameTime }>
 }
 

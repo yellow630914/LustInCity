@@ -1,14 +1,16 @@
 // organization 的世界資料（world.modules.organization）：解析（不信任資料，格式不對的項目略過）、資料問題（checkData）、
 // 文化與工作人員的計算。預設不寫世界觀名詞；具體的組織、原型、事件都在世界包。工單 M5-organization §1、§2。
 
-import type { World } from '../../../kernel'
-import { stableUnit } from '../../../kernel'
+import type { ModuleContext, World } from '../../../kernel'
+import { nameKey, stableUnit } from '../../../kernel'
 import {
   CULTURE_FIELDS,
+  HEATS,
   ORG_FUNCTIONS,
   type Culture,
   type DeclineKey,
   type DeclineLevel,
+  type Heat,
   type OrgDef,
   type OrgEventDef,
   type OrgEventKind,
@@ -16,6 +18,7 @@ import {
   type OrganizationData,
   type PayOverride,
   type PositionDef,
+  type RaidData,
   type StaffGroup,
 } from './types'
 
@@ -112,6 +115,40 @@ function parseOrg(raw: unknown): OrgDef | null {
     positions,
     ...opt('hire'),
     ...(policies.length ? { policies } : {}),
+    ...(HEATS.includes(raw.heat as Heat) ? { heat: raw.heat as Heat } : {}),
+  }
+}
+
+/** 查緝用的組織事件 id：資料的事件不能叫這個 */
+export const RAID_ENTRY = 'raid'
+
+function parseRaid(raw: unknown): RaidData | undefined {
+  if (!isObj(raw) || !isObj(raw.levels) || !isObj(raw.hooks) || !isObj(raw.held)) return undefined
+  const pos = (v: unknown): v is number => num(v) && v >= 0
+  /** 兩個整數（低、高）；min 以上 */
+  const range = (v: unknown, min: number): [number, number] | undefined =>
+    Array.isArray(v) && v.length === 2 && v.every((n) => Number.isSafeInteger(n) && n >= min) && v[0] <= v[1] ? [v[0] as number, v[1] as number] : undefined
+  const triple = (v: unknown): [number, number, number] | undefined => (Array.isArray(v) && v.length === 3 && v.every(pos) ? (v.slice() as [number, number, number]) : undefined)
+  const levels = {} as RaidData['levels']
+  for (const h of HEATS) {
+    const l = raw.levels[h]
+    if (!isObj(l)) return undefined
+    const weights = triple(l.weights)
+    const fine = range(l.fine, 0)
+    if (!str(l.label) || !num(l.chance) || l.chance < 0 || l.chance > 1 || !weights || !weights.some((w) => w > 0) || !fine) return undefined
+    levels[h] = { label: str(l.label), chance: l.chance, weights, fine }
+  }
+  const { hooks, held } = raw as { hooks: Record<string, unknown>; held: Record<string, unknown> }
+  const days = range(held.days, 1)
+  const hookText = { clear: str(hooks.clear), fine: str(hooks.fine), held: str(hooks.held) }
+  if (!str(raw.text) || !hookText.clear || !hookText.fine || !hookText.held || !days || !str(held.tag)) return undefined
+  return {
+    levels,
+    text: str(raw.text),
+    hooks: hookText,
+    stress: triple(raw.stress) ?? [0, 0, 0],
+    held: { days, tag: str(held.tag), description: str(held.description), blocks: strList(held.blocks), experience: str(held.experience) },
+    calmDays: num(raw.calmDays) && raw.calmDays >= 1 ? Math.round(raw.calmDays) : 30,
   }
 }
 
@@ -119,7 +156,7 @@ function parseEvent(raw: unknown): OrgEventDef | null {
   if (!isObj(raw)) return null
   const id = str(raw.id)
   const kind = raw.kind as OrgEventKind
-  if (!id || !EVENT_KINDS.includes(kind) || !num(raw.chance) || !str(raw.text)) return null
+  if (!id || id === RAID_ENTRY || !EVENT_KINDS.includes(kind) || !num(raw.chance) || !str(raw.text)) return null
   const orgs = strList(raw.orgs)
   const positions = strList(raw.positions)
   const offerPos = isObj(raw.offer) ? str(raw.offer.position) : ''
@@ -178,6 +215,7 @@ export function parseOrganizationData(raw: unknown): OrganizationData {
     }
   const d = isObj(r.decline) ? r.decline : {}
   const decline = Object.fromEntries(LEVEL_KEYS.map((k) => [k, parseLevel(d[k], DEFAULT_DECLINE[k])])) as Record<DeclineKey, DeclineLevel>
+  const raid = parseRaid(r.raid)
   const inc = isObj(r.incident) ? r.incident : {}
   const incident = Object.fromEntries(LEVEL_KEYS.map((k) => [k, num(inc[k]) && inc[k] >= 0 ? (inc[k] as number) : DEFAULT_INCIDENT[k]])) as Record<DeclineKey, number>
   return {
@@ -187,6 +225,7 @@ export function parseOrganizationData(raw: unknown): OrganizationData {
     events,
     decline,
     incident,
+    ...(raid ? { raid } : {}),
     revealAt: num(r.revealAt) ? clamp(r.revealAt, 0, 100) : DEFAULT_REVEAL_AT,
     cultureJitter: num(r.cultureJitter) && r.cultureJitter >= 0 ? r.cultureJitter : DEFAULT_CULTURE_JITTER,
   }
@@ -245,6 +284,7 @@ export function organizationDataProblems(world: World): string[] {
     if (!str(o.name)) out.push(`${label}沒有名稱`)
     if (!str(o.location)) out.push(`${label}沒有地點`)
     else if (!world.locations?.[str(o.location)]) out.push(`${label}的地點 ${str(o.location)} 不在世界包裡`)
+    if (o.heat !== undefined && !HEATS.includes(o.heat as Heat)) out.push(`${label}的 heat 要是 low、medium 或 high`)
     if (o.culture !== undefined) out.push(...cultureProblems(label, o.culture))
     if (str(o.archetype) && isObj(raw.archetypes) && !(str(o.archetype) in raw.archetypes)) out.push(`${label}的原型 ${str(o.archetype)} 沒有定義`)
     const ids = new Set<string>()
@@ -273,6 +313,7 @@ export function organizationDataProblems(world: World): string[] {
     const label = id ? `組織事件 ${id}` : `第 ${i + 1} 個組織事件`
     if (!id) out.push(`${label}沒有 id`)
     else if (evSeen.has(id)) out.push(`${label}的 id 重複`)
+    else if (id === RAID_ENTRY) out.push(`${label}的 id 保留給查緝`)
     evSeen.add(id)
     if (!EVENT_KINDS.includes(e.kind as OrgEventKind)) out.push(`${label}的 kind 要是 opportunity、escalation 或 incident`)
     if (!num(e.chance) || e.chance < 0 || e.chance > 1) out.push(`${label}的 chance 要在 0 到 1 之間`)
@@ -287,6 +328,8 @@ export function organizationDataProblems(world: World): string[] {
     const v = isObj(raw.decline) ? raw.decline[k] : undefined
     if (v !== undefined && !isObj(v)) out.push(`decline 的 ${k} 格式不對`)
   }
+  if (raw.raid !== undefined && !parseRaid(raw.raid))
+    out.push('組織資料的 raid 格式不對（levels 要有 low、medium、high 的 label、chance、weights、fine；text、hooks 的 clear、fine、held；held 的 days、tag）')
   if (raw.revealAt !== undefined && !inRange(raw.revealAt)) out.push('revealAt 要在 0 到 100 之間')
   if (raw.cultureJitter !== undefined && !(num(raw.cultureJitter) && raw.cultureJitter >= 0)) out.push('cultureJitter 要是 ≥ 0 的數')
   return out
@@ -305,6 +348,15 @@ export function cultureOf(data: OrganizationData, seed: number, org: OrgDef): Cu
   const out = { ...base }
   for (const f of CULTURE_FIELDS) out[f] = clamp(base[f] + Math.round((stableUnit(seed, `org:${org.id}:${f}`) * 2 - 1) * data.cultureJitter), 0, 100)
   return out
+}
+
+/** id、名稱、別名（nameKey 比對）找組織 */
+export function findOrg(ctx: ModuleContext, ref: unknown): OrgDef | undefined {
+  const r = str(ref)
+  if (!r) return undefined
+  const orgs = dataOf(ctx.world).orgs
+  const k = nameKey(r)
+  return orgs.find((o) => o.id === r) ?? orgs.find((o) => [o.name, ...(o.aliases ?? [])].some((n) => nameKey(n) === k)) ?? orgs.find((o) => nameKey(o.id) === k)
 }
 
 /** 升級壓力（08 §4.5）：0.7 × 剝削 + 0.3 × (100 − 透明) */

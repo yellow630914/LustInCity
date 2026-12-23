@@ -65,6 +65,8 @@ export interface ModuleContext {
    * 點的名稱、參數與值的形狀由收集它的模組定義（寫在收集者的檔頭與 dev/architecture.md 的貢獻點表）；收集者對形狀不對的值要容忍（略過，不丟錯）
    */
   gather<T = unknown>(point: string, ...args: unknown[]): Contribution<T>[]
+  /** 「這一局」的開關現在開著嗎（GameModule.switches）；沒有登記的 id 是 false */
+  isOn(id: string): boolean
   /** 場景模式（01 章 §7、ADR 0014）：目前的模式、進入與結束 */
   readonly scene: SceneControl
 }
@@ -1085,7 +1087,20 @@ export interface KernelServices {
 
 export type QueryFn = (ctx: ModuleContext, ...args: unknown[]) => unknown
 
+/**
+ * 「這一局」的開關（M9-core §7）：跟著存檔，玩家隨時可以改（核心指令 set_switch）；改了只影響之後的判定。
+ * id 慣例「模組 id.名稱」，整個遊戲唯一
+ */
+export interface SwitchDef {
+  id: string
+  label: string
+  hint?: string
+  default: boolean
+}
+
 export interface GameModule<S = unknown> {
+  /** 這個模組的開關 */
+  switches?: SwitchDef[]
   /** 例：core.time、body、lustincity.building */
   id: string
   name: string

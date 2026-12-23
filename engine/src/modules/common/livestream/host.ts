@@ -524,6 +524,7 @@ export function jobs(ctx: ModuleContext) {
       workplace: home ?? (live?.account === a.id ? loc : (homes[0] ?? loc)),
       pay: { commission: 1 - (platformOf(ctx, a.platform)?.cut ?? 0.5) },
       verb: '直播',
+      refusal: live ? '正在直播' : '直播要用「開播」',
     }))
 }
 

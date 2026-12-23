@@ -99,6 +99,7 @@ import type {
   QueryFn,
   Resolution,
   SceneControl,
+  SwitchDef,
   SceneModeDef,
   EventSubscription,
   KernelServices,
@@ -164,6 +165,9 @@ const isTabDef = (d: unknown): d is TabDef => {
  * 模組可以拿它過濾（例：狀態標籤擋住的行動不列這幾個）。只讀；驗證規則的 appliesTo 列了它們時建立 kernel 就 KernelError
  */
 export const ALWAYS_COMMANDS: ReadonlySet<string> = new Set(['answer', 'undo', 'end_scene'])
+
+/** 開關存在 state.modules 的這一格（只存和預設不同的） */
+const SWITCHES_KEY = 'core.switches'
 
 /**
  * 現在在做什麼（決定能不能擲骰、送後續指令、進出場景模式）：
@@ -309,6 +313,8 @@ export class Kernel {
   private contribs = new Map<string, { module: string; fn: ContributionFn }[]>()
   /** 面板（ADR 0030），依登記順序 */
   private panelDefs: { module: string; def: PanelDef }[] = []
+  /** 「這一局」的開關（M9-core §7），依登記順序 */
+  private switchDefs = new Map<string, SwitchDef>()
   /** 旁人的聲音（ADR 0052） */
   private crowds = new Map<string, { module: string; def: CrowdDef }>()
   /** 分頁（ADR 0035）：模組宣告的，依載入順序；同 id 以先宣告的為準 */
@@ -404,6 +410,10 @@ export class Kernel {
         const prev = this.panelDefs.find((p) => p.def.id === def.id)
         if (prev) throw new KernelError(`面板「${def.id}」同時屬於「${prev.module}」與「${m.id}」`)
         this.panelDefs.push({ module: m.id, def })
+      }
+      for (const def of m.switches ?? []) {
+        if (this.switchDefs.has(def.id)) throw new KernelError(`開關「${def.id}」重複（${m.id}）`)
+        this.switchDefs.set(def.id, def)
       }
       for (const def of m.crowd ?? []) {
         const prev = this.crowds.get(def.id)
@@ -707,7 +717,21 @@ export class Kernel {
       },
       has: (id) => k.has(id),
       gather: <T>(point: string, ...args: unknown[]) => k.gather<T>(s, point, args),
+      isOn: (id) => k.isOn(s.state, id),
     }
+  }
+
+  // ---- 開關（M9-core §7） ----
+
+  private isOn(state: GameState, id: string): boolean {
+    const def = this.switchDefs.get(id)
+    if (!def) return false
+    return (state.modules[SWITCHES_KEY] as Record<string, boolean> | undefined)?.[id] ?? def.default
+  }
+
+  /** 所有開關與現在的值（介面的「這一局」） */
+  switches(state: GameState): { id: string; label: string; hint?: string; on: boolean }[] {
+    return [...this.switchDefs.values()].map((d) => ({ id: d.id, label: d.label, ...(d.hint ? { hint: d.hint } : {}), on: this.isOn(state, d.id) }))
   }
 
   /**
@@ -1857,8 +1881,41 @@ export class Kernel {
          * 不改狀態、不顯示；管線從事件日誌推算下一次什麼時候再試（退避，ADR 0026），所以存讀檔、分支、重播都一致
          */
         upkeep_failed: { reduce: () => {}, hidden: true },
+        /** 玩家改了開關：{ id, label, on, default }。只存和預設不同的 */
+        switch_set: {
+          reduce(state, e) {
+            const { id, on } = e.payload as { id: string; on: boolean }
+            const set = { ...(state.modules[SWITCHES_KEY] as Record<string, boolean> | undefined) }
+            if (on === e.payload.default) delete set[id]
+            else set[id] = on
+            if (Object.keys(set).length) state.modules[SWITCHES_KEY] = set
+            else delete state.modules[SWITCHES_KEY]
+          },
+          summary: (e) => `${String(e.payload.label)}：${e.payload.on ? '開' : '關'}`,
+          icon: 'sliders',
+        },
       },
       commands: [
+        {
+          type: 'set_switch',
+          tier: 1,
+          description: '打開或關掉這一局的開關',
+          label: '改開關',
+          params: { id: '開關的 id', on: 'true 或 false' },
+          sources: ['ui'],
+          instant: true,
+          unlisted: true,
+          validate(_ctx, cmd) {
+            if (!k.switchDefs.has(cmd.params.id as string)) return { ok: false, severity: 'reject', reason: '沒有這個開關' }
+            if (typeof cmd.params.on !== 'boolean') return { ok: false, severity: 'reject', reason: '開關只能開或關' }
+            return { ok: true }
+          },
+          resolve(ctx, cmd) {
+            const def = k.switchDefs.get(cmd.params.id as string)!
+            const on = cmd.params.on as boolean
+            if (ctx.isOn(def.id) !== on) ctx.emit('switch_set', { id: def.id, label: def.label, on, default: def.default })
+          },
+        },
         {
           type: 'answer',
           tier: 1,

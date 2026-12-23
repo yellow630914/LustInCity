@@ -50,7 +50,7 @@ function parseJob(ctx: ModuleContext, raw: unknown): JobView | null {
   if (!ctx.query('core.space.find', workplace)) return null
   const pay = isObj(raw.pay) ? parsePay(raw.pay) : undefined
   const opt = (k: string) => (str(raw[k]) ? { [k]: str(raw[k]) } : {})
-  return { key, title, occupation, workplace, ...opt('org'), ...opt('orgName'), ...opt('position'), ...opt('contract'), ...(pay && Object.keys(pay).length ? { pay } : {}), ...opt('verb') }
+  return { key, title, occupation, workplace, ...opt('org'), ...opt('orgName'), ...opt('position'), ...opt('contract'), ...(pay && Object.keys(pay).length ? { pay } : {}), ...opt('verb'), ...opt('refusal') }
 }
 
 /** 收集、檢查形狀（四個必填欄位是非空字串；職業與地點要認得）；同一個 key 取第一個，形狀不對的略過 */
@@ -226,7 +226,7 @@ function planOf(ctx: ModuleContext, cmd: { source: string; params: Record<string
   } else {
     // 沒指定哪一份時只挑沒有動詞的：有動詞的（直播）有自己的開始方式
     job = jobHere(ctx)
-    if (!job) return { reason: '這裡沒有主角的工作' }
+    if (!job) return { reason: jobs.find((j) => j.refusal && atPlace(ctx, j.workplace))?.refusal ?? '這裡沒有主角的工作' }
   }
   const shift = shiftOf(ctx, job)
   const remain = remainMinutes(ctx, job)

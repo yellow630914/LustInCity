@@ -9,16 +9,18 @@
 //   組織的要求（頂班、升級）由 org_ask（L2、系統、重大決定）提出：在玩家操作引起的連鎖裡變成確認請求，確認＝答應、拒絕＝有後果、沒回答＝周旋。
 // - 其他貢獻：hoursPass（hours：員工的營業時段例外，INV-68）、contractInsight（contract：你見過這條）、placeNote（core.space：地圖註記）、
 //   feedNews（feed 收集：組織事件傳出去的一句）。
+// - 風聲與查緝（13 章 §1；ADR 0054）在 raid.ts。
 // - 限制靠提示詞，程式只做結構檢查；系統可以施壓，不能替主角做決定。
 // 不 import 其他模組：合約只用 offer_contract、contract_signed、contract_ended 與查詢 contract.get（都可選）；壓力用 modify_stress（可選）。
 
 import type { ActionDef, GameEvent, GameModule, ModuleContext, PanelRow, PanelSection, Resolution } from '../../../kernel'
 import { clipText, MINUTES_PER_DAY, nameKey } from '../../../kernel'
-import { cultureOf, dataOf, declineKeyOf, FUNCTION_NAMES, ORGANIZATION_ID, organizationDataProblems, pressureOf, staffOf, termsOf } from './data'
+import { cultureOf, dataOf, declineKeyOf, findOrg, FUNCTION_NAMES, ORGANIZATION_ID, organizationDataProblems, pressureOf, RAID_ENTRY, staffOf, termsOf } from './data'
+import { heatLabel, poiseOf, raided, raidEvents, raidNews, raidPrompt, raidRisk, raidSwitch, releaseAction, setHeat } from './raid'
 import type { Culture, DeclineKey, Member, OrgDef, OrgEventDef, OrganizationState, PositionDef, StaffGroup } from './types'
 
 export { ORGANIZATION_ID, parseOrganizationData } from './data'
-export type { Culture, Member, OrgDef, OrgEventDef, OrganizationData, OrganizationState, PositionDef, StaffGroup } from './types'
+export type { Culture, Heat, Member, OrgDef, OrgEventDef, OrganizationData, OrganizationState, PositionDef, RaidData, StaffGroup } from './types'
 
 // ---- 小工具 ----
 
@@ -44,15 +46,6 @@ const termsFor = (ctx: ModuleContext, org: OrgDef) => termsOf(cultureFor(ctx, or
 const viewOf = (ctx: ModuleContext, org: string) => stateOf(ctx).views[org] ?? { revealed: 0 }
 const seenThrough = (ctx: ModuleContext, org: string) => viewOf(ctx, org).revealed >= dataOf(ctx.world).revealAt
 const hireOf = (org: OrgDef): PositionDef | undefined => positionOf(org, org.hire)
-
-/** id、名稱、別名（nameKey 比對）找組織 */
-function findOrg(ctx: ModuleContext, ref: unknown): OrgDef | undefined {
-  const r = str(ref)
-  if (!r) return undefined
-  const orgs = dataOf(ctx.world).orgs
-  const k = nameKey(r)
-  return orgs.find((o) => o.id === r) ?? orgs.find((o) => [o.name, ...(o.aliases ?? [])].some((n) => nameKey(n) === k)) ?? orgs.find((o) => nameKey(o.id) === k)
-}
 
 /** 職位的 id 或名稱 */
 function findPosition(org: OrgDef, ref: unknown): PositionDef | undefined {
@@ -237,6 +230,7 @@ const events: GameModule<OrganizationState>['events'] = {
     undo: (ctx, e) => void ctx.emit('insight_gained', { org: e.payload.org, amount: -Number(e.payload.amount), reason: 'undo' }),
     canUndo: (_ctx, e) => e.payload.reason === 'narrative' && Number(e.payload.amount) > 0,
   },
+  ...raidEvents,
 }
 
 // ---- 指令 ----
@@ -476,6 +470,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
       ctx.emit('insight_gained', { org: org.id, amount, reason: 'narrative', ...(note ? { note } : {}) })
     },
   },
+  setHeat,
 ]
 
 // ---- 訂閱 ----
@@ -532,6 +527,11 @@ const subscribe: GameModule<OrganizationState>['subscribe'] = [
     run(ctx, e, out) {
       if (e.payload.module !== 'organization') return
       const org = orgById(ctx, str(e.payload.org))
+      if (e.payload.entry === RAID_ENTRY) {
+        const m = org && memberOf(ctx, org.id)
+        if (org && m) raided(ctx, org, m, out)
+        return
+      }
       const ev = dataOf(ctx.world).events.find((x) => x.id === e.payload.entry)
       if (!org || !ev || !memberOf(ctx, org.id)) return
       if (ev.kind !== 'incident') {
@@ -548,10 +548,8 @@ const subscribe: GameModule<OrganizationState>['subscribe'] = [
       const protection = cultureFor(ctx, org).protection
       const backing = protection >= 60 ? '有人會出面處理' : protection < 30 ? '沒有人會替主角出頭' : '看情況'
       out.hooks.push(`嚴重程度：${SEVERITY_TEXT[severity]}；${backing}`)
-      // 技能的加成（ADR 0053）：應對越好，壓力越少；沒有 skills、不是 0–1 的數當 0
-      const skill = ctx.query<unknown>('skills.bonus', 'poise')
-      const poise = typeof skill === 'number' && skill > 0 && skill <= 1 ? skill : 0
-      const stress = Math.round(dataOf(ctx.world).incident[severity] * (1 - poise))
+      // 技能的加成：應對越好，壓力越少
+      const stress = Math.round(dataOf(ctx.world).incident[severity] * (1 - poiseOf(ctx)))
       if (stress > 0 && ctx.has('body')) ctx.dispatch('modify_stress', { delta: stress, reason: ev.text })
     },
   },
@@ -564,12 +562,13 @@ const contributes: GameModule<OrganizationState>['contributes'] = {
   feedNews(ctx, arg: unknown) {
     const since = Number((arg as { since?: number } | undefined)?.since ?? 0)
     const { seen } = stateOf(ctx)
-    return dataOf(ctx.world).orgs.flatMap((org) =>
+    const happened = dataOf(ctx.world).orgs.flatMap((org) =>
       dataOf(ctx.world).events.flatMap((ev) => {
         const s = seen[`${org.id}:${ev.id}`]
         return s && s.last >= since ? [{ id: `org:${org.id}:${ev.id}:${s.last}`, text: NEWS_TEXT[ev.kind](org.name) }] : []
       }),
     )
+    return [...happened, ...raidNews(ctx, since)]
   },
   jobs(ctx) {
     return stateOf(ctx).members.flatMap((m) => {
@@ -583,9 +582,11 @@ const contributes: GameModule<OrganizationState>['contributes'] = {
     const org = isObj(job) ? orgById(ctx, str(job.org)) : undefined
     const m = org && memberOf(ctx, org.id)
     if (!org || !m) return null
-    return dataOf(ctx.world)
+    const risks = dataOf(ctx.world)
       .events.filter((ev) => eligible(ctx, org, m, ev))
       .map((ev) => ({ id: ev.id, chance: chanceOf(ctx, org, ev), text: ev.text, hook: ev.hook ?? ev.text }))
+    // 查緝排在組織事件之後：沒有風聲時擲骰的順序和以前一樣
+    return [...risks, ...raidRisk(ctx, org)]
   },
   shiftTerms(ctx, job: unknown) {
     const org = isObj(job) ? str(job.org) : ''
@@ -614,6 +615,8 @@ const contributes: GameModule<OrganizationState>['contributes'] = {
       const m = memberOf(ctx, org.id)
       if (m) notes.push(`你在這裡當${m.title}`)
       else if (hireOf(org)) notes.push(`在招人：${hireOf(org)!.title}`)
+      const heat = heatLabel(ctx, org)
+      if (heat) notes.push(`風聲：${heat}`)
     }
     return notes.length ? { text: notes.join('；'), icon: 'briefcase' } : null
   },
@@ -653,6 +656,8 @@ function jobsSections(ctx: ModuleContext): PanelSection[] | null {
     ]
     const staff = staffOf(data, org)
     if (staff.length) rows.push({ id: 'staff', label: '工作人員', text: staffText(staff) })
+    const heat = heatLabel(ctx, org)
+    if (heat) rows.push({ id: 'heat', label: '風聲', text: heat })
     out.push({ id: `org:${org.id}`, title: org.name, note: placeName(ctx, org.location), rows })
   }
   return out.length ? out : null
@@ -683,6 +688,8 @@ function orgBlock(ctx: ModuleContext, org: OrgDef, ids: boolean): string {
   if (impression) lines.push(`主角的印象：${impression}`)
   if (ids) lines.push(`職位：${org.positions.map((p) => `${p.title}（${p.id}）`).join('、')}`)
   for (const p of org.policies ?? []) lines.push(`內規：${p}`)
+  const heat = heatLabel(ctx, org)
+  if (heat) lines.push(`這裡的風聲：${heat}`)
   return lines.join('\n')
 }
 
@@ -714,13 +721,15 @@ export const organizationModule: GameModule<OrganizationState> = {
   commands,
   subscribe,
   contributes,
-  actions,
+  actions: [...actions, releaseAction],
+  switches: [raidSwitch],
   tabs: [{ id: 'work', title: '工作', icon: 'briefcase', order: 25 }],
   panels: [{ id: 'organization.jobs', title: '組織', icon: 'briefcase', order: 10, tab: 'work', when: (ctx) => stateOf(ctx).members.length > 0, render: jobsSections }],
   prompt: [
     { id: 'organization.state', title: '組織', placement: 'state', tasks: ['narration'], order: 41, render: stateText(false) },
     { id: 'organization.state.ids', title: '組織', placement: 'state', tasks: ['intent', 'extraction'], order: 41, render: stateText(true) },
     { id: 'organization.intent', title: '組織', placement: 'setting', tasks: ['intent'], order: 41, render: (ctx) => (dataOf(ctx.world).orgs.length ? INTENT_TEXT : null) },
+    ...raidPrompt(relevantOrgs),
   ],
   extraction: [{ id: 'organization', segment: 'events', text: EXTRACTION_TEXT }],
   queries: {

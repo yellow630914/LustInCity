@@ -70,6 +70,8 @@ export interface JobView {
   pay?: OccupationPay
   /** 做這份工作的動詞：有寫時紀錄寫「在〈地點〉〈動詞〉了 30 分鐘」，「上班」按鈕不挑它 */
   verb?: string
+  /** 沒指定哪一份時，主角在這裡只有這種工作：拒絕的理由用它（例：要用別的指令開始） */
+  refusal?: string
 }
 
 /** 落點之後的工資（沒有的欄位是 0） */
