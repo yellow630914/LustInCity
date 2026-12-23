@@ -751,9 +751,8 @@ export const bodyModule: GameModule<BodyState> = {
       return parts.length ? { text: parts.join('；') } : null
     },
     /** 照常過一天（管線收集）：夜裡回住處睡一覺，睡醒這一天就結束。已經是半夜時，睡到起床時間為止那麼久 */
-    routine(ctx) {
+    routine(ctx, { time: now, place: here }: { time: number; place: string }) {
       const { nightHours, wakeMinute } = dataOf(ctx.world).sleep
-      const { time: now, locationId: here } = ctx.state
       const end = nextClock(now, wakeMinute)
       const start = Math.max(now, end - Math.round(nightHours * 60))
       const home = ctx.query<boolean>('housing.isHome', here) ? here : ctx.query<string[]>('housing.homes')?.[0]

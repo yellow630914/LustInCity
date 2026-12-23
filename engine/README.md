@@ -72,7 +72,7 @@ npm run play
 - **主角的重大決定**（01 §3.6）：玩家自己的話（意圖解析）與介面按鈕直接執行；玩家的話有歧義時意圖解析標 `ask`，存成 `state.pending` 的請求，只活一輪。介面用 `runTurn(s, 輸入, { commands: [answerCommand(id, 'confirm')] })` 回答，玩家也可以直接打字回答。正文替主角做的重大決定不記錄，標在本輪變化。
 - **地點動作**（ADR 0013）：`availableActions(s)` 是畫面上的按鈕（灰掉的附理由）；`runAction(s, id)` 送那個 L1 指令跑一整輪，不經意圖解析。
 - **地圖與安靜的一輪**（ADR 0038）：`mapView(s)` 是地圖的節點（層級、標籤、各模組的註記、路程，灰掉的附理由）；`runTravel(s, 地點 id)` 送移動跑一整輪，預設是安靜的一輪（`TurnOptions.quiet`：不呼叫正文與萃取，正文是判定摘要的系統紀錄，`NarrativeEntry.quiet`），`describe: true` 寫一般的正文。
-- **照常過幾天**（architecture §39）：`runRoutine(s, { days, onDay })` 一天一輪安靜的回合，該上班、上課、睡覺都照算；有事就停下來，回傳理由、沒去成的事與這幾天的變化。模組用貢獻點 `routine` 說主角照常會做什麼。
+- **照常過幾天**（architecture §39）：`runRoutine(s, { days, first?, onDay })` 一天一輪安靜的回合，該上班、上課、睡覺都照算；有事就停下來，回傳理由、沒去成的事與這幾天的變化。不同類的事撞在一起時讓玩家選哪一類優先（`first`；開始前用 `routineClashes(s, days)` 查會不會撞）。模組用貢獻點 `routine` 說主角照常會做什麼。
 - **場景模式**（ADR 0014）：`sceneOf(s)` 是進行中的模式（一般正文時 `null`）；判定摘要帶 `sceneMode`；模式中常駐「結束〈模式〉」按鈕。
 - **本輪狀態變化**（01 §4.4）：`TurnResult.changes` / `turnChanges(s)`；`undoChange(s, eventId)` 撤銷最新一輪由 AI 提出的變化。
 - **玩家直接改資料**（ADR 0046）：`runInstant(s, { type, params })` 改已知事實、人物、筆記，移除與恢復人物；立刻生效、不花一輪，重生成與倒回都不退回。改過什麼由 `pipeline/corrections.ts` 寫進提示詞。

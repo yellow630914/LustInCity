@@ -468,12 +468,14 @@ export const occupationModule: GameModule<OccupationState> = {
   contributes: {
     /**
      * 照常過一天（管線收集）：每份工作一天一班，時段是工作地點開門起（最早 WORK_FROM）一班那麼長、最晚到關門；
-     * 已經過了一部分的上剩下的整點。做不了的不給：精力不夠、狀態標籤擋著。有自己動詞的工作（例：開播）要玩家自己開始
+     * 已經過了一部分、或要讓開別的事時（shorten）上剩下的整點。做不了的不給：精力不夠、狀態標籤擋著（往後看時不管）。
+     * 有自己動詞的工作（例：開播）要玩家自己開始
      */
-    routine(ctx) {
-      const { time: now, locationId: here } = ctx.state
-      if (ctx.query<{ blocks?: string[] }[]>('body.statuses')?.some((t) => t.blocks?.includes('work_shift'))) return null
+    routine(ctx, { time: now, place: here }: { time: number; place: string }) {
+      const ahead = now > ctx.state.time
+      if (!ahead && ctx.query<{ blocks?: string[] }[]>('body.statuses')?.some((t) => t.blocks?.includes('work_shift'))) return null
       const day = dayStart(dayNumberOf(now))
+      const today = day === dayStart(dayNumberOf(ctx.state.time))
       return jobsOf(ctx).flatMap((job) => {
         if (job.verb) return []
         const open = (t: number) => ctx.query<boolean>('hours.isOpen', job.workplace, t) !== false
@@ -482,11 +484,15 @@ export const occupationModule: GameModule<OccupationState> = {
         while (from < day + MINUTES_PER_DAY && !open(from)) from += 30
         let to = from
         while (to < from + shift.hours * 60 && open(to)) to += 30
-        const place = atPlace(ctx, job.workplace) ? here : job.workplace
-        const start = Math.max(from, now + (ctx.query<{ minutes: number } | null>('core.space.route', here, place)?.minutes ?? 0))
-        const hours = Math.floor(Math.min(to - start, remainMinutes(ctx, job)) / 60)
-        if (hours < 1 || staminaFor(shift, hours) > (ctx.query<{ value: number }>('body.stamina')?.value ?? Infinity)) return []
-        return [{ start, end: start + hours * 60, label: `上班（${job.title}）`, place, commands: [{ type: 'work_shift', params: { job: job.key, hours } }] }]
+        const place = ctx.query<boolean>('core.space.within', here, job.workplace) ? here : job.workplace
+        const left = today ? remainMinutes(ctx, job) : shift.hours * 60
+        const shorten = (a: number, b: number) => {
+          const hours = Math.floor(Math.min(b - a, left) / 60)
+          return hours < 1 ? null : { start: a, end: a + hours * 60, commands: [{ type: 'work_shift', params: { job: job.key, hours } }] }
+        }
+        const whole = shorten(Math.max(from, now + (ctx.query<{ minutes: number } | null>('core.space.route', here, place)?.minutes ?? 0)), to)
+        if (!whole || (!ahead && staminaFor(shift, (whole.end - whole.start) / 60) > (ctx.query<{ value: number }>('body.stamina')?.value ?? Infinity))) return []
+        return [{ ...whole, label: `上班（${job.title}）`, kind: { id: OCCUPATION_ID, name: '上班' }, place, shorten }]
       })
     },
   },

@@ -7,7 +7,7 @@ import type { GameModule } from '../src/kernel/types'
 import { runAction } from '../src/pipeline/actions'
 import { runTravel } from '../src/pipeline/map'
 import { resolveCommands } from '../src/pipeline/resolve'
-import { planDay, ROUTINE_LABEL, ROUTINE_STOPPED, runRoutine, type RoutineStep } from '../src/pipeline/routine'
+import { planDay, ROUTINE_LABEL, ROUTINE_STOPPED, routineClashes, runRoutine, type RoutineStep } from '../src/pipeline/routine'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { allEvents, saveGame, stateAt } from '../src/pipeline/timeline'
 import { regenerateTurn, rejudgeTurn, rewindTurn, runTurn } from '../src/pipeline/turn'
@@ -286,6 +286,126 @@ describe('一天怎麼排', () => {
     expect(planDay(session)).toMatchObject({ missed: ['練琴'] })
     const labels = planDay(session).commands.map((c) => any(c.params).activity ?? any(c.params).minutes)
     expect(labels).toEqual([3 * 60, '打掃', 60, '澆花', 6 * 60, '睡覺'])
+  })
+})
+
+describe('撞在一起時讓玩家選', () => {
+  // 攝影史（週二 19–21）、剪輯（週四 19–21）、品牌（週一、週三 10–12）；助理的班是 18–24，學校到工作室 45 分鐘
+  const both = async (o: Opt = {}) => {
+    const x = stage({ take: ['el_photo', 'el_edit', 'el_brand'], time: at(1, 8), ...o })
+    await hire(x.s)
+    return x
+  }
+  const shifts = (s: Session) => evs(s, 'shift_worked').map((e) => Number(e.payload.minutes) / 60)
+  const kindOf = (s: Session, name: string) => routineClashes(s, 14).kinds.find((k) => k.name === name)!.id
+
+  it('開始前查得到：哪一天、哪兩件、有哪幾類可以選；只讀、不擲骰；和真的過一遍沒去成的相同', async () => {
+    const { s } = await both()
+    const before = structuredClone(any(s.state))
+    const { kinds, clashes } = routineClashes(s, 14)
+    expect(s.state).toEqual(before)
+    expect(kinds.map((k) => k.name)).toEqual(['上班', '上課'])
+    expect(clashes.map((c) => c.day)).toEqual([2, 4, 9, 11])
+    expect(clashes[0]!.steps.map((x) => [x.kind!.name, x.start, x.end])).toEqual([['上班', at(2, 18), at(3, 0)], ['上課', at(2, 19), at(2, 21)]])
+    const r = await runRoutine(s, { days: 11 })
+    expect([r.days, r.missed]).toEqual([11, clashes.map((c) => c.steps[1].label)])
+  })
+
+  it('沒有撞：兩個都是空的，不必問；同一類自己撞在一起的也不問', async () => {
+    const { s } = await both()
+    expect(routineClashes(s, 1)).toEqual({ kinds: [], clashes: [] })
+    expect(routineClashes(stage({ take: ['el_photo', 'el_edit'] }).s, 14).clashes).toEqual([])
+    const worker = stage()
+    await hire(worker.s)
+    expect(routineClashes(worker.s, 14).clashes).toEqual([])
+    const doubled = stage({
+      patch: (w) => {
+        w.modules.courses.catalog.push(...['a', 'b'].map((id) => ({ id, name: `測試課${id}`, place: 'university', time: '週一 10:00-12:00', note: 'x' })))
+        w.start.modules.courses = { take: ['a', 'b'] }
+      },
+    })
+    expect(routineClashes(doubled.s, 14)).toEqual({ kinds: [], clashes: [] })
+    expect(() => routineClashes(s, 15)).toThrow('1 到 14 天')
+  })
+
+  it('先上課：每一堂都去，那天的班縮成課後剩下的整點，薪水照實際的時數', async () => {
+    const { s } = await both()
+    const r = await runRoutine(s, { days: 4, first: kindOf(s, '上課') })
+    expect([r.days, r.stopped, r.missed]).toEqual([4, undefined, []])
+    expect(evs(s, 'class_attended').map((e) => e.payload.start)).toEqual([at(1, 10), at(2, 19), at(3, 10), at(4, 19)])
+    // 21:00 下課，21:45 到，到 24:00 還有兩個整點
+    expect(shifts(s)).toEqual([6, 2, 6, 2])
+    expect(evs(s, 'shift_worked')[1]!.at).toBe(at(2, 23, 45))
+    const pay = evs(s, 'shift_worked').map((e) => Number(e.payload.pay))
+    expect(pay[1]).toBeGreaterThan(0)
+    expect(pay[1]! / pay[0]!).toBeCloseTo(2 / 6, 1)
+  })
+
+  it('先上班：每天上滿，課列出來；沒選、或沒有那一類：照開始時間', async () => {
+    const x = await both()
+    const r = await runRoutine(x.s, { days: 4, first: kindOf(x.s, '上班') })
+    expect(shifts(x.s)).toEqual([6, 6, 6, 6])
+    expect(r.missed).toEqual(['上課（攝影史）', '上課（短影音剪輯）'])
+
+    // 比班早開始的課（17–19）：沒選時班整個不去；先上課時上剩下的；先上班時不去上課
+    const early = { take: undefined, patch: (w: any) => {
+      w.modules.courses.catalog.push({ id: 'a', name: '測試課', place: 'university', time: '週一 17:00-19:00', note: 'x' })
+      w.start.modules.courses = { take: ['a'] }
+    } }
+    for (const [pick, hours, missed] of [[undefined, [], ['上班（助理）']], ['沒有這一類', [], ['上班（助理）']], ['上課', [4], []], ['上班', [6], ['上課（測試課）']]] as const) {
+      const { s } = await both(early)
+      const first = pick === '上課' || pick === '上班' ? kindOf(s, pick) : pick
+      const one = await runRoutine(s, { days: 1, ...(first ? { first } : {}) })
+      expect([shifts(s), one.missed]).toEqual([hours, missed])
+    }
+  })
+
+  it('先上課、班剩不到一小時：不去，列出來', async () => {
+    const { s } = await both({ take: undefined, patch: (w) => {
+      w.modules.courses.catalog.push({ id: 'a', name: '測試課', place: 'university', time: '週一 19:00-22:30', note: 'x' })
+      w.start.modules.courses = { take: ['a'] }
+    } })
+    // 18:00 開門，18:15 就要出門；22:30 下課，23:15 才到
+    const r = await runRoutine(s, { days: 1, first: kindOf(s, '上課') })
+    expect([shifts(s), r.missed, evs(s, 'class_attended').length]).toEqual([[], ['上班（助理）'], 1])
+  })
+
+  it('讓開的規則不認得是什麼事：縮到最長的空檔；不能縮的、沒寫類別的整件不做；同一類自己撞的留先開始的', () => {
+    const kinds = { shop: { id: 'shop', name: '顧店' }, music: { id: 'music', name: '練琴' } }
+    const step = (h: number, to: number, label: string, more: object = {}): RoutineStep => ({ start: at(1, h), end: at(1, to), label, commands: [{ type: 'wait', params: { minutes: (to - h) * 60, activity: label } }], ...more })
+    const shorten = (a: number, b: number) => (b - a < 60 ? null : { start: a, end: b, commands: [{ type: 'wait', params: { minutes: b - a, activity: '顧店' } }] })
+    const plan = (first: string | undefined, ...steps: unknown[]) => {
+      const { session } = testSession({}, [any({ id: 'x.chores', name: '測試', tier: 'common', contributes: { routine: () => steps } })])
+      const p = planDay(session, first)
+      return { missed: p.missed, did: p.commands.filter((c) => any(c.params).activity).map((c) => `${any(c.params).activity}${any(c.params).minutes / 60}`) }
+    }
+    const shop = step(9, 18, '顧店', { kind: kinds.shop, shorten })
+    const music = (h: number, to: number) => step(h, to, '練琴', { kind: kinds.music })
+    expect(plan('music', shop, music(12, 13))).toEqual({ did: ['練琴1', '顧店5'], missed: [] })
+    expect(plan('music', shop, music(15, 16))).toEqual({ did: ['顧店6', '練琴1'], missed: [] })
+    // 兩段之間最長；一樣長時取早的
+    expect(plan('music', shop, music(10, 11), music(16, 17))).toEqual({ did: ['練琴1', '顧店5', '練琴1'], missed: [] })
+    expect(plan('music', shop, music(13, 14))).toEqual({ did: ['顧店4', '練琴1'], missed: [] })
+    expect(plan('music', shop, music(9, 18))).toEqual({ did: ['練琴9'], missed: ['顧店'] })
+    expect(plan('music', { ...shop, shorten: undefined }, music(12, 13), step(12, 14, '澆花'))).toEqual({ did: ['練琴1'], missed: ['顧店', '澆花'] })
+    expect(plan('music', shop, music(12, 14), music(13, 17))).toEqual({ did: ['練琴2', '顧店4'], missed: ['練琴'] })
+    // 選了優先的那天沒有這一類、或沒有撞：原樣
+    expect(plan('music', shop, step(20, 21, '練琴', { kind: kinds.music }))).toEqual({ did: ['顧店9', '練琴1'], missed: [] })
+    expect(plan('music', shop, step(10, 11, '澆花'))).toEqual({ did: ['顧店9'], missed: ['澆花'] })
+    expect(plan('shop', shop, music(9, 10))).toEqual({ did: ['顧店9'], missed: ['練琴'] })
+    // 類別的形狀不對：略過
+    expect(plan('music', step(9, 10, '練琴', { kind: 'music' }))).toEqual({ did: [], missed: [] })
+  })
+
+  it('選了之後重新判定、存讀檔、重播都一致；選的不進存檔', async () => {
+    const { s } = await both({ time: at(2, 8) })
+    await runRoutine(s, { days: 1, first: kindOf(s, '上課') })
+    expect(shifts(s)).toEqual([2])
+    expect(JSON.stringify(saveGame(s))).not.toContain('"first"')
+    eachBranchReplays(s)
+    expect(coreOf(saveAndLoad(s).state)).toEqual(coreOf(s.state))
+    await rejudgeTurn(s)
+    expect([shifts(s), evs(s, 'class_attended').length]).toEqual([[2], 1])
   })
 })
 
