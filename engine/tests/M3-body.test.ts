@@ -197,6 +197,16 @@ describe('睡覺', () => {
     expect(b.s.state.time).toBe(DAY + 7 * 60)
   })
 
+  it('意圖解析送的一次睡超過 30 天先問；八小時不問', async () => {
+    const { s, play } = bodySession({ stamina: 30, stress: 0 })
+    await play([cmd('sleep', { hours: 900 })], [], '睡一下')
+    expect(s.state.time - START).toBeLessThan(60)
+    expect(s.state.pending.map((p) => p.title)).toEqual(['一次睡過 37 天'])
+    await play([cmd('sleep', { hours: 8 })], [], '先睡八小時')
+    expect(s.state.time - START).toBeGreaterThanOrEqual(8 * 60)
+    expect(s.state.pending).toEqual([])
+  })
+
   it('萃取送來的 sleep 改成 record_sleep：恢復精力、不推進時間、可以撤銷', async () => {
     const { s, play } = bodySession({ stamina: 20, stress: 0 })
     const r = await play([], [cmd('sleep', { hours: 6 })], '回房間睡覺')

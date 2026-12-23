@@ -328,7 +328,32 @@ describe('第六個劇本「被收號的主播」（15 章 §3 ⑥；開局資�
     for (const id of option('revoked_streamer').npcIds) expect(person(id).age, id).toBeGreaterThanOrEqual(18)
   })
 
-  it('照現有最低的助理上班、每月付一期違約金，9 月與 10 月不逾期', () => {
+  it('租約剩一個月：第 31 天到期，押金退回、房租停、搬出；之後可以重新看房簽約，先付一個月租金與押金', async () => {
+    const { s } = open(['revoked_streamer'])
+    const [lease] = q(s, 'contract.contracts') as any[]
+    expect(lease.endsAt).toBe(30 * DAY)
+    await runTurn(s, '', { commands: [{ type: 'wait', params: { minutes: 29 * DAY } }], intent: false, quiet: true })
+    expect(q(s, 'contract.get', 'lease_home').status).toBe('active')
+    await runTurn(s, '', { commands: [{ type: 'wait', params: { minutes: DAY } }], intent: false, quiet: true })
+    expect(q(s, 'contract.get', 'lease_home').status).toBe('ended')
+    expect(q(s, 'housing.homes')).toEqual([])
+    const e = () => any(s.state.modules.economy)
+    expect(e().expenses.filter((x: any) => x.ref === 'lease_home')).toEqual([])
+    expect(e().ledger.filter((t: any) => t.what.includes('押金退回')).map((t: any) => t.amount)).toEqual([3500])
+    expect(q(s, 'contract.preview', 'lease_2209').upfront).toBe(7000)
+    await runTurn(s, '', { commands: [{ type: 'ask_lease', params: { place: 'fsic_2209' } }], intent: false, quiet: true })
+    expect(q(s, 'contract.offers')).toHaveLength(1)
+    eachBranchReplays(s)
+  })
+
+  it('全域別名只有專屬稱呼：一般開局查通稱是空的', () => {
+    const { s } = open([])
+    for (const word of ['學姐', '弟弟', '輔導員', '糖糖', '魏哥', '老魏', '錢哥', '夏姐']) expect(q(s, 'core.people.find', word), word).toEqual([])
+    expect(q(s, 'core.people.find', '佳穎學姐').map((x: any) => x.id)).toEqual(['senior_cheng'])
+    expect(q(s, 'core.people.find', '韓老師').map((x: any) => x.id)).toEqual(['counselor_han'])
+  })
+
+  it('照現有最低的助理上班、每月付一期違約金，9 月的房租與兩期違約金不逾期（10 月 1 日租約到期、押金退回）', () => {
     const { s } = open(['revoked_streamer'])
     const e = any(s.state.modules.economy)
     const job = mod('occupation').occupations.find((o: any) => o.id === 'studio_assistant')
@@ -345,7 +370,9 @@ describe('第六個劇本「被收號的主播」（15 章 §3 ⑥；開局資�
       if (d === 28) [money, owed] = [money + owed, 0]
       money = Math.max(0, money - q(s, 'economy.dailyLiving'))
       if (d === 14) pay(1000, `分期 ${m}/${d}`)
-      for (const x of e.expenses) if (d === (x.dueDay === -1 ? (m === 9 ? 30 : 31) : x.dueDay)) pay(x.amount, `${x.id} ${m}/${d}`)
+      // 第 31 天租約到期：退押金，原來的房租不再扣
+      if (day === 31) money += 3500
+      for (const x of e.expenses) if (day <= 30 && d === (x.dueDay === -1 ? 30 : x.dueDay)) pay(x.amount, `${x.id} ${m}/${d}`)
     }
     expect(out).toEqual([])
   })

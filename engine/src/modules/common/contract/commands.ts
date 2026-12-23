@@ -63,7 +63,7 @@ function endEffects(ctx: ModuleContext, c: Contract, reason: 'replaced' | 'playe
 }
 
 /** 發 contract_ended（完整的 Contract 複本）並做結束的連動 */
-function endContract(ctx: ModuleContext, c: Contract, reason: 'replaced' | 'player' | 'party', note?: string) {
+export function endContract(ctx: ModuleContext, c: Contract, reason: 'replaced' | 'player' | 'party', note?: string) {
   // c 是狀態裡的物件，事件一發出 reducer 就改它（owed 歸零）：先複製，連動用結束前的樣子
   const before: Contract = structuredClone(c)
   const copy: Contract = structuredClone(c)

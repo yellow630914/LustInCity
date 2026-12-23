@@ -411,6 +411,8 @@ describe('一則貼文', () => {
     expect(r.items.length).toBeLessThanOrEqual(8)
     expect(r.items.map((x: any) => x.who)).not.toEqual(expect.arrayContaining(['周以寧']))
     expect(user(fake, 'crowd')).toContain(card.text)
+    expect(user(fake, 'crowd')).toMatch(/who 是網友隨手取的暱稱，不可以寫這些名字：[^\n]*（主角認識的人，沒有來留言）。$/)
+    expect(user(fake, 'crowd')).not.toMatch(/(^|\n)認識的人：/)
     expect(more(read())).toBeUndefined()
     const reply = block(read(), 'post').reply
     ok(s, reply.command, { ...reply.params, [reply.ask.param]: '好看' })

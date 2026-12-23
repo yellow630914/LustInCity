@@ -478,16 +478,26 @@ export function groupRows<T extends object>(ctx: ModuleContext, arg: unknown, pa
 
 // ---- 群裡的回覆（便宜的呼叫） ----
 
-/** 她認識的人（聯絡人與故事裡見過、沒被移除的）；收入的備註寫到名字的算在群裡 */
-function peopleOf(ctx: ModuleContext, note: string | undefined) {
-  const ids = [...new Set([...(ctx.query<string[]>('phone.contacts') ?? []), ...Object.keys(ctx.state.npcs)])]
-  const people = ids.flatMap((id) => {
+/**
+ * 認識的人（聯絡人與故事裡見過、沒被移除的）：inside＝收入的備註寫到名字的熟人；outside＝不在這個群的，回覆不能用他們的名字。
+ * 從這個群建檔的人物是群友，兩邊都不算：人物資料提到群名、建群那一輪新建的（不是聯絡人）、或本來就用那個名字在群裡回過話
+ */
+function peopleOf(ctx: ModuleContext, g: PerHead) {
+  const born = new Set(ctx.state.events.flatMap((e) => (e.type === 'income_added' && (e.payload.income as { id?: string }).id === g.id ? [e.turn] : [])))
+  const created = new Set(ctx.state.events.flatMap((e) => (e.type === 'npc_created' && born.has(e.turn) ? [(e.payload.npc as { id: string }).id] : [])))
+  const replied = new Set(sentOf(ctx, g.id).flatMap((s) => s.replies.map((r) => nameKey(r.who))))
+  const contacts = ctx.query<string[]>('phone.contacts') ?? []
+  const people = [...new Set([...contacts, ...Object.keys(ctx.state.npcs)])].flatMap((id) => {
     const name = ctx.query<boolean>('core.people.active', id) === false ? undefined : ctx.query<string>('core.people.label', id)
     if (!name) return []
     const names = ctx.query<string[]>('core.people.names', id) ?? [name]
-    return [{ name, names, inGroup: !!note && names.some((n) => hasWord(note, n)) }]
+    const npc = ctx.state.npcs[id]
+    const about = [npc?.description ?? '', ...(npc?.facts.map((x) => x.text) ?? [])].join('\n')
+    const inGroup = !!g.note && names.some((n) => hasWord(g.note!, n))
+    const member = inGroup || about.includes(g.name) || (created.has(id) && !contacts.includes(id)) || names.some((n) => replied.has(nameKey(n)))
+    return [{ name, names, inGroup, member }]
   })
-  return { inside: people.filter((x) => x.inGroup), outside: people.filter((x) => !x.inGroup) }
+  return { inside: people.filter((x) => x.inGroup), outside: people.filter((x) => !x.member) }
 }
 
 /** 最近在群裡說過話的暱稱（新的在前） */
@@ -501,11 +511,11 @@ function regulars(ctx: ModuleContext, income: string): string[] {
 
 function sentLine(ctx: ModuleContext, s: Sent): string {
   const kind = mediaName(ctx, s)
-  if (!kind) return `她剛傳了一段話：${s.text}`
+  if (!kind) return `主角剛傳了一段話：${s.text}`
   const shot = shotOf(ctx, s.photo)
   const desc = (shot?.text ?? s.text).replace(/。+$/, '')
   const what = kind === '影片' ? `一段影片${shot?.clip ? `（${shot.clip} 秒）` : ''}` : '一張照片'
-  return `她剛傳了${what}：${desc}。她寫：${(shot ? s.text : '') || '沒有寫字'}`
+  return `主角剛傳了${what}：${desc}。主角寫：${(shot ? s.text : '') || '沒有寫字'}`
 }
 
 export const groupCrowd: CrowdDef = {
@@ -519,21 +529,26 @@ export const groupCrowd: CrowdDef = {
     const n = Math.min(REPLIES_MAX, Math.max(1, Math.round(Math.sqrt(g.count))))
     const who = ctx.state.protagonist
     const account = accountFor(ctx, g)
-    const { inside, outside } = peopleOf(ctx, g.note)
+    const often = regulars(ctx, found.income)
+    const { inside, outside } = peopleOf(ctx, g)
     const names = (list: { name: string }[]) => list.map((x) => x.name).join('、')
     const note = g.note?.replace(/。+$/, '')
     return {
       context: [
         `主角：${who.name}，${who.age} 歲${account ? `（帳號「${account.name}」）` : ''}。`,
-        ...(outside.length ? [`她認識的人：${names(outside)}。這些人不在群裡，也不知道群裡說了什麼。`] : []),
         ...(inside.length ? [`在群裡的熟人：${names(inside)}`] : []),
-        `主角在${g.platform?.name ?? g.where ?? '網上'}開了一個收費群「${g.name}」，現在 ${g.count} 個人，每人${EVERY[g.every]} ${money(ctx, g.price)}。${note ? `她說好給他們的：${note}` : ''}`,
+        `主角在${g.platform?.name ?? g.where ?? '網上'}開了一個收費群「${g.name}」，現在 ${g.count} 個人，每人${EVERY[g.every]} ${money(ctx, g.price)}。${note ? `主角說好給他們的：${note}` : ''}`,
         sentLine(ctx, found.sent),
       ].join('\n'),
       task: [
         `寫群裡 ${n} 則回覆，一行一則：{"who":"暱稱","text":"回覆"}`,
-        '他們是付了錢、待了一陣子的人，照她傳的東西反應；也有人問別的、抱怨太少太晚、講自己的事、接別人的話。不要每個人都在誇。不替主角回話，不寫誰又付了多少錢。',
-        `常說話的人：${regulars(ctx, found.income).join('、') || '還沒有'}。至少一則是他們說的。暱稱像網路上隨手取的 ID，不用一般人的姓名。`,
+        '他們是付了錢、待了一陣子的人，照主角傳的東西反應；也有人問別的、抱怨太少太晚、講自己的事、接別人的話。不要每個人都在誇。不替主角回話，不寫誰又付了多少錢。',
+        ...(often.length
+          ? [`常說話的人：${often.join('、')}。至少一則是他們說的。暱稱像網路上隨手取的 ID，不用一般人的姓名。`]
+          : [
+              '常說話的人：還沒有，這次自己取。暱稱像網路上隨手取的 ID，不用一般人的姓名。',
+              ...(outside.length ? [`主角另外認識這些人：${names(outside)}。他們不在群裡，也不知道群裡說了什麼，who 不可以寫他們的名字。`] : []),
+            ]),
       ].join('\n'),
       max: n,
     }
@@ -543,10 +558,10 @@ export const groupCrowd: CrowdDef = {
     const who = str(x.who, WHO_MAX)
     const text = str(x.text, COMMENT_MAX)
     if (!who || !text || ctx.query<boolean>('core.people.isProtagonist', who)) return null
-    const found = findSent(ctx, params.sent)
-    const note = found && perHeadIncomes(ctx).find((g) => g.id === found.income)?.note
+    const g = findSent(ctx, params.sent)
+    const group = g && perHeadIncomes(ctx).find((x) => x.id === g.income)
     const key = nameKey(who)
-    const banned = [...peopleOf(ctx, note).outside.flatMap((p) => p.names), ...stateOf(ctx).accounts.map((a) => a.name)]
+    const banned = [...(group ? peopleOf(ctx, group).outside.flatMap((p) => p.names) : []), ...stateOf(ctx).accounts.map((a) => a.name)]
     return banned.some((n) => nameKey(n) === key) ? null : { who, text }
   },
   card(_ctx, item) {
@@ -571,7 +586,7 @@ function justSent(ctx: ModuleContext): string | null {
 }
 
 const EXTRACTION = [
-  '主角把照片、影片或一段話傳進她的收費群時，用 sent_to_group：group 寫固定收入的 id（這一輪剛開的還沒有 id，寫名稱），text 一句話寫傳了什麼，media 寫 photo 或 video（只傳文字就省略）。這就算有在經營，不用再為同一件事送 set_income。',
+  '主角把照片、影片或一段話傳進自己的收費群時，用 sent_to_group：group 寫固定收入的 id（這一輪剛開的還沒有 id，寫名稱），text 一句話寫傳了什麼，media 寫 photo 或 video（只傳文字就省略）。這就算有在經營，不用再為同一件事送 set_income。',
   '傳的是這一輪剛拍的，照樣也用 record_photo 記進相簿；是以前拍的（昨天錄的、從相簿翻出來的），只送 sent_to_group，不用 record_photo。「最近傳過」裡已經有的不要再記；只是拍了、想傳、還沒傳出去的，不用。',
 ]
 

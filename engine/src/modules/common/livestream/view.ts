@@ -6,7 +6,7 @@ import { dataOf } from './data'
 import {
   LEVEL_NAMES, accountsOf, canLive, clockOf, commas, hosting, money, onAir, placeName, platformOf, rigHere, standingOf, stateOf, stopped, str, watching, type Platform,
 } from './logic'
-import { HOST_MODE, QUICK_MAX, WATCH_MODE, type Live, type LiveSegment } from './types'
+import { HOST_MODE, QUICK_MAX, WATCH_MODE, type Live, type LiveSegment, type LiveSummary } from './types'
 import { freshGifts, giftLabel } from './watch'
 
 const gaugeLines = (p: Platform | undefined) => [
@@ -21,27 +21,42 @@ function gauge(p: Platform | undefined, at: number | undefined): Extract<AppBloc
   return { kind: 'gauge', steps: LEVEL_NAMES.length, ...(at ? { at } : {}), lines, text }
 }
 
-const title = (i: number, s: LiveSegment, ctx: ModuleContext) => `第 ${i + 1} 段 · ${clockOf(ctx, s.at)}`
+const title = (i: number, s: LiveSegment, ctx: ModuleContext) => `第 ${i + 1} 段 · ${clockOf(ctx, s.at)} · ${LEVEL_NAMES[s.level - 1]}`
 const gifts = (ctx: ModuleContext, s: LiveSegment): SideLine[] =>
   s.tips.map((t) => ({ who: t.who, text: t.gift ? `送了${t.gift}` : '打賞了', kind: 'gift' as const, amount: money(ctx, t.amount), value: t.amount, ...(t.regular ? { regular: true as const } : {}) }))
 
-/** 剛下播的那一輪：一段一行的結算 */
+/** 這一場送最多的前三名與金額 */
+function topGivers(ctx: ModuleContext, last: LiveSummary): string {
+  const given = (who: string) => last.segments.flatMap((s) => s.tips).reduce((n, t) => (t.who === who ? n + t.amount : n), 0)
+  return last.top.map((who) => `${who} ${money(ctx, given(who))}`).join('、')
+}
+
+/** 剛下播的那一輪：整場的數字（打賞是平台上的金額，實拿是抽成之後入帳的），再一段一行 */
 function settlement(ctx: ModuleContext): SceneScreen | null {
   const last = stateOf(ctx).last
   if (!last || last.turn !== ctx.state.turn) return null
+  const warns = last.segments.flatMap((s) => s.notes ?? [])
+  const cards: NonNullable<SceneScreen['cards']> = [
+    ...(last.top.length ? [{ id: 'top', title: '送最多的', text: topGivers(ctx, last), tone: 'info' as const }] : []),
+    ...(warns.length ? [{ id: 'warns', title: '這一場的警告', text: warns.join('；'), tone: 'warn' as const }] : []),
+  ]
   return {
     title: '直播結束',
     stats: [
+      { label: '時長', value: `${last.minutes} 分鐘` },
       { label: '本場打賞', value: last.tips },
-      { label: '最高觀眾', value: last.viewers },
-      { label: '新增粉絲', value: last.fans },
+      { label: '平台抽成', value: last.cut },
       { label: '實拿', value: last.pay },
+      { label: '新增粉絲', value: last.fans },
+      ...(last.joins.length ? [{ label: '新訂閱（每月入帳）', value: last.joins.length }] : []),
+      { label: '最高觀眾', value: last.viewers },
     ],
+    ...(cards.length ? { cards } : {}),
     rows: last.segments.map((s, i) => ({
       id: String(i),
       label: title(i, s, ctx),
       text: `觀眾約 ${commas(s.viewers[1])} 人${s.line ? `；${s.line}` : ''}`,
-      side: money(ctx, s.revenue),
+      side: `打賞 ${money(ctx, s.revenue)}`,
       lines: gifts(ctx, s),
     })),
   }
@@ -135,6 +150,7 @@ export function platformPages(ctx: ModuleContext, arg: unknown) {
     },
     { kind: 'choice', key: 'outfit', label: '穿什麼', options: [{ value: '', label: '現在這身' }, ...presets.map((x) => ({ value: x.id, label: clipText(x.name, 12) }))], value: '' },
     { kind: 'choice', key: 'quick', label: '怎麼播', options: [{ value: '', label: '進場播' }, { value: 'quick', label: '快速播' }], value: '' },
+    { kind: 'choice', key: 'level', label: '尺度', options: LEVEL_NAMES.map((label, i) => ({ value: String(i + 1), label })), value: '1' },
     { kind: 'number', key: 'segments', label: '幾段', min: 1, max: QUICK_MAX, value: 2, unit: '段' },
   ]
   const bar = gauge(p, undefined)
@@ -153,6 +169,7 @@ export function platformPages(ctx: ModuleContext, arg: unknown) {
             ...(ctx.has('photos') ? { preview: { crowd: 'photos.look', label: '照一下鏡子' } } : {}),
             submit: { label: '開始直播', run: 'quiet' as const, command: 'go_live', params: { account: a.id }, tone: 'primary' as const },
           },
+          ...(rig ? [] : [{ kind: 'text' as const, text: '這裡沒有直播用的電腦，只能用手機播。住處有電腦，或在有設備的工作室，才會多這個選項。' }]),
         ]),
   ]
   return { title: `開播 · ${a.name}`, blocks }

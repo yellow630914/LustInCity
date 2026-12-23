@@ -180,6 +180,17 @@ const goLive: CommandHandler = {
   },
 }
 
+/**
+ * 同一句「開播，然後……」：stream_act 排在 go_live 後面，而第一段在開播時就算好了，所以這一段直接照它的尺度與投入。
+ * 從這一輪的 intent_parsed 讀（指令和它們的參數都記在那裡）
+ */
+function actAsked(ctx: ModuleContext): Record<string, unknown> | undefined {
+  const parsed = [...ctx.state.events].reverse().find((e) => e.turn === ctx.state.turn && e.type === 'intent_parsed')
+  const commands = parsed?.payload.commands
+  const found = Array.isArray(commands) ? commands.find((c) => isObj(c) && c.type === 'stream_act') : undefined
+  return found ? (isObj(found.params) ? found.params : {}) : undefined
+}
+
 const liveBegin: CommandHandler = {
   type: 'live_begin',
   tier: 1,
@@ -199,8 +210,9 @@ const liveBegin: CommandHandler = {
     const quick = p.quick === true
     const want = Number(p.segments)
     const n = quick ? affordable(ctx, job.key, Math.max(1, want)) : 1
-    const level = quick ? quickLevel(ctx, platformOf(ctx, a.platform)) : Number(p.level)
-    const effort = quick ? 1 : Number(p.effort)
+    const asked = quick ? undefined : actAsked(ctx)
+    const level = quick ? quickLevel(platformOf(ctx, a.platform), Number(p.level)) : asked ? inRange(asked.level, 1, 5, 1) : Number(p.level)
+    const effort = quick ? 1 : asked ? inRange(asked.effort, 0, 2, 1) : Number(p.effort)
     const live: Live = {
       role: 'host',
       account: a.id,
@@ -265,7 +277,8 @@ const quickRest: CommandHandler = {
   resolve(ctx) {
     const live = hosting(ctx)!
     const n = affordable(ctx, live.job, restOf(ctx, live))
-    const level = quickLevel(ctx, platformOf(ctx, live.platform))
+    // 沿用上一段的尺度（一樣不超過警告線的前一檔）
+    const level = quickLevel(platformOf(ctx, live.platform), live.segments.at(-1)?.level ?? 1)
     ctx.emit('live_acted', { turn: ctx.state.turn, level, effort: 1, quick: true, left: n })
     ctx.dispatch('work_shift', { job: live.job, minutes: n * SEGMENT_MINUTES })
   },

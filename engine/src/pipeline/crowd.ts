@@ -45,6 +45,8 @@ export interface CrowdCallbacks {
 
 const STOPPED = '已停止'
 const UNREADABLE = 'AI 沒有照格式回答'
+/** 讀得出 JSON、但模組一則都不收 */
+const ALL_DROPPED = 'AI 寫的內容一則都用不上'
 
 // ---- 讀一行一個 JSON ----
 
@@ -332,7 +334,9 @@ export async function ask(s: Session, def: CrowdDef, brief: CrowdBrief, params: 
   const reader = new LineReader(max === 1 && (def.single === true || def.kind === 'judge'))
   const enough = new AbortController()
   const ids = new Set<string>()
+  let parsed = 0
   const read = (raws: unknown[]) => {
+    parsed += raws.length
     for (const raw of raws) {
       // 夠了還在寫：不要了，叫它停
       if (written >= max) return enough.abort()
@@ -391,8 +395,8 @@ export async function ask(s: Session, def: CrowdDef, brief: CrowdBrief, params: 
   if (broken) throw (broken as { error: unknown }).error
   if (signal.aborted) reason = STOPPED
   if (prompt && !written && !reason) {
-    // 一則都讀不出來：AI 說了什麼就照原文給玩家看（多半是在文字裡拒絕）
-    reason = text.trim() || UNREADABLE
+    // 一則都讀不出來：AI 說了什麼就照原文給玩家看（多半是在文字裡拒絕）；讀得出 JSON 但全部不收的，不把 JSON 印給玩家
+    reason = parsed ? ALL_DROPPED : text.trim() || UNREADABLE
     errors.push({ where: def.id, detail: `讀不出任何一則：${text}` })
   }
   const extra = { ...(reason ? { reason } : {}), ...(errors.length ? { errors } : {}), ...(prompt ? { prompt } : {}) }

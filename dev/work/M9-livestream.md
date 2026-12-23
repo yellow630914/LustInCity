@@ -77,7 +77,7 @@ interface LivestreamState { live: Live | null; last: LiveSummary | null }
   2. 物品裡名稱符合 `rigs`、拿得到（`inventory.accessible`）、放在有地點的容器裡的（容器的 `location`；沒有就是隨身）；人在自己的住處時，隨身帶著的也算。取 `boost` 最高的。
   3. 兩邊都有取高的。帶著電腦在外面、放在別的地方、已經離職，都不算。
 - 物品與地點就是全部的資料：沒有設備欄、安裝、耐用度。搬家時電腦跟著住處的東西走（現有規則）。
-- 指令 `go_live { account?, kind?, with?: 'phone' | 'rig', outfit?, level?, effort?, quick?, segments? }`（`ui`、`intent`）：拒絕的理由：沒有可以直播的帳號、停用到幾日、工作室的帳號要在工作室播、今天播滿了、精力不夠；`with: 'rig'` 而這裡沒有電腦時「這裡沒有直播用的電腦」。`with` 省略時有電腦就用電腦。執行：進場景 → 換套裝 → 建立 `live`（鏡頭、電腦在這時候定下來，整場不變）→ 送第一段 `work_shift { job, minutes: 30 }`。`quick` 收 `true`、`'true'`、`'quick'`（表單送的是字串）；`outfit` 是空字串當作沒寫。理由的字：「沒有可以直播的帳號」「這個帳號要在工作室播」「今天播滿了」「精力不夠了」，停用用 `platform.standing` 的 `text`。
+- 指令 `go_live { account?, kind?, with?: 'phone' | 'rig', outfit?, level?, effort?, quick?, segments? }`（`ui`、`intent`）：拒絕的理由：沒有可以直播的帳號、停用到幾日、工作室的帳號要在工作室播、今天播滿了、精力不夠；`with: 'rig'` 而這裡沒有電腦時「這裡沒有直播用的電腦」。`with` 省略時有電腦就用電腦。`level`（1–5）意圖解析也可以送：提示詞寫明「玩家自己說了要播到什麼程度才寫，沒說就省略」，不另外加確認（到封禁線照「最後警告」走）；同一輪又送了 `stream_act` 時第一段照 `stream_act`。狀態擋開播只看標籤的 `blocks` 有沒有寫 `go_live`（拘留這類寫明擋開播的）；只擋上班（`work_shift`）的狀態不擋開播。執行：進場景 → 換套裝 → 建立 `live`（鏡頭、電腦在這時候定下來，整場不變）→ 送第一段 `work_shift { job, minutes: 30 }`。`quick` 收 `true`、`'true'`、`'quick'`（表單送的是字串）；`outfit` 是空字串當作沒寫。理由的字：「沒有可以直播的帳號」「這個帳號要在工作室播」「今天播滿了」「精力不夠了」，停用用 `platform.standing` 的 `text`。
 - 場景 `livestream`（`enter: 'player'`、篇幅 700–1200、`side: 'livestream.chat'`）。
 - `stream_act { level, effort, minutes? }`（`intent`，`scenes: ['livestream']`）：排在這一段前面。**沒有送時當作日常檔（`level` 1、`effort` 1），不沿用上一段**：沿用的話，上一段擦邊、這一段打電話，會再算一次擦邊。`minutes`：玩家說還要再播多久才有，寫進 `until`；`go_live` 有 `segments` 而不是 `quick` 時也寫。
 - **「再播兩個小時」**：這一輪照播一段，不自動連播。`until` 還沒到時，畫面顯示「打算播到 23:30」，並多一顆「快速播完剩下的」（`quick_rest`，段數從 `until` 算，最多 8）。過了時間就不顯示，直播不會自己停。
@@ -94,12 +94,12 @@ interface LivestreamState { live: Live | null; last: LiveSummary | null }
   - **訂閱**：用加了這一段漲粉之後的粉絲問 `platform.paid(帳號, 粉絲)`，`count` 比帳號的 `members` 多的，這一段最多報 2 人（其餘下一段再報，所以發文帶來的也會在下次開播時看到），名字和打賞用同一種抽法，存進 `joins`；報過的數跟著 `add_fans` 寫回 `members`；事實多一句「不加糖開通了艦長（每月入帳，不算在打賞裡）」。人數變少時 `members` 跟著降，不寫。沒有 `paid` 的平台沒有這一步。
 - **線**：`level >= warn` 而且這一場還沒警告過 → `add_warn`，事實寫「平台跳出警告（第 2 次，再 1 次會限流）」，滿三次寫「（第 3 次，限流）」；同一句存進這一段的 `notes`。`level >= ban`：第一次設 `last`，事實寫「最後警告：再有一次就會切斷直播」；第二次 → `stop_account`、離開場景，事實寫「平台切斷了直播，」加 `platform.crossed(帳號, level, { when: 'live' }).text`（「帳號停用 7 天」；三十天內再犯是永久）。這一段的錢照算。
 - **中斷**（`shift_interrupted`）：`event` 記進這一段，場景留著，鉤子交給正文。
-- **快速播**：`go_live { quick: true, segments: N }` 是安靜的一輪（App 按鈕 `run: 'quiet'`）：送 `work_shift { minutes: 30 × N }`，用 `steps` 拆成 N 段；尺度 `min(外觀的 level, warn − 1)`，投入 1；`line` 從 `lines` 挑：這一段的流水是每小時流水的六成以上用 `good`、三成五以上 `normal`、其他 `low`（一段本來就在兩成五到七成五之間）。沒有中斷就離開場景；有中斷就停在場景裡，`quick.left` 記剩幾段。`quick_rest`（`ui`，`scenes: ['livestream']`）播完剩下的，同樣是安靜的一輪。
+- **快速播**：`go_live { quick: true, segments: N }` 是安靜的一輪（App 按鈕 `run: 'quiet'`）：送 `work_shift { minutes: 30 × N }`，用 `steps` 拆成 N 段；尺度是玩家在開播頁選的（`level`，沒有寫就是 1，打字沒說也是 1），超過警告線的前一檔照舊壓下來（沒有線的平台選幾就是幾），投入 1；外觀檔次只影響鏡頭分數與提示；`line` 從 `lines` 挑：這一段的流水是每小時流水的六成以上用 `good`、三成五以上 `normal`、其他 `low`（一段本來就在兩成五到七成五之間）。沒有中斷就離開場景；有中斷就停在場景裡，`quick.left` 記剩幾段。`quick_rest`（`ui`，`scenes: ['livestream']`）播完剩下的，沿用上一段的尺度（一樣不超過警告線的前一檔），同樣是安靜的一輪。
 - 合理性規則：在 `livestream`、`watch_live` 裡，介面與意圖解析的 `work_shift`、`wait` 拒絕「正在直播」。不在直播中時，對自己帳號的工作（`live:…`）送 `work_shift` 拒絕「直播要用「開播」」：那樣只有錢，沒有聊天室也不會漲粉。工作室的職位照舊可以「上班」（流水看帳號，不記成一段、不漲粉）。
 
 ## 4. 下播
 
-訂閱 `scene_ended`：算出 `LiveSummary { segments, minutes, tips, cut, pay, fans, joins, viewers（最高）, top: string[], warns }`，寫一句合計的事實（「直播結束：播了 90 分鐘，打賞 ¥46，粉絲 +31」），存進 `last`，清掉 `live`；`note_regulars`：這一場送過禮、訂閱過的名字各送一次（留幾個由 `platform` 管）。介面用 `last` 畫結算（`sceneView` 在剛下播的那一輪回傳結算卡片）。
+訂閱 `scene_ended`：算出 `LiveSummary { segments, minutes, tips, cut, pay, fans, joins, viewers（最高）, top: string[], warns }`，寫一句合計的事實（「直播結束：播了 90 分鐘，打賞 ¥46，粉絲 +31」），存進 `last`，清掉 `live`；`note_regulars`：這一場送過禮、訂閱過的名字各送一次（留幾個由 `platform` 管）。介面用 `last` 畫結算（`sceneView` 在剛下播的那一輪回傳結算卡片）：`stats` 依序是時長、本場打賞（平台上的金額）、平台抽成、實拿、新增粉絲、新訂閱（有才列，寫「每月入帳」）、最高觀眾；`cards` 是送最多的前三名（附金額）與這一場的警告（有才列）；`rows` 右邊寫「打賞 ¥46」。
 
 ## 5. 聊天室 `livestream.chat`
 
@@ -128,8 +128,8 @@ interface LivestreamState { live: Live | null; last: LiveSummary | null }
 
 - L0–L4、CL、C5、W1、C6：用定稿。
 - **指令的說明不寫在指令上**：`go_live`、`watch_live`、`tip_host` 都標 `unlisted`，L2 的字放提示詞片段（`tasks: ['intent']`），不然沒有帳號的一局也會多這幾行（INV-99）。`go_live` 那一段在有可以直播的帳號、而且不在直播中時送（附帳號的 id 與名字）；`watch_live` 在這一輪提到「直播」或現在正在播的人的名字時送（`core.turn.mentions`，附 id）；`tip_host` 只在 `watch_live` 裡送。`stream_act`、`quick_rest` 有 `scenes`，核心本來就只在直播中列（`quick_rest` 只有 `ui`）。
-- `platformPages`：`live`（開播頁：播什麼、用什麼播（「手機」；這裡有電腦時多「電腦：〈label〉，觀眾與收入多兩成」，預設選它）、穿什麼、怎麼播、幾段；上方一句「在〈地點〉播・鏡頭：出片」；尺度條；警告次數；按鈕「開始直播」）。表單的 `key` 就是 `go_live` 的參數：`kind`、`with`、`outfit`（第一個選項是空字串「現在這身」）、`quick`（空字串「進場播」／`quick`「快速播」）、`segments`（1–8）。送出一律 `run: 'quiet'`：進場播時場景還在，引擎會照一般的一輪寫正文；只有快速播、又沒出事時才是安靜的一輪。`preview: { crowd: 'photos.look', label: '照一下鏡子' }`：按了才花 AI；沒按時鏡頭與尺度用 `photos.camera` 的預設。
-- `view`：回傳 `SceneScreen`：`stats` 是觀眾（`from` 是上一段的）、本場打賞（`by: 'lines'`，`from` 是上一段為止的合計）；`segments` 一段一條（`turn`、「第 2 段 · 21:30」）、尺度條與一句話、事件卡、最後警告卡、按鈕「下播」（`buttons`）；看直播的送禮放 `tools`；快捷句：「回〈最近打賞的人〉」「謝謝大家送的禮物」「聊聊今天的事」與 `kind` 對應的一句；`quick.left` 大於 0 時按鈕「當沒看見，把剩下的播完」；`until` 還沒到時 `progress` 寫「打算播到 23:30」與按鈕「快速播完剩下的」。剛下播的那一輪 `ctx.scene.current` 已經不是直播：照 `last` 回結算（`rows` 一段一行；快速播也用它），再下一輪核心不會再問。
+- `platformPages`：`live`（開播頁：播什麼、用什麼播（「手機」；這裡有電腦時多「電腦：〈label〉，觀眾與收入多兩成」，預設選它）、穿什麼、尺度（日常、養眼、擦邊、大膽、露骨，預設日常）、怎麼播、幾段；上方一句「在〈地點〉播・鏡頭：出片」；尺度條；警告次數；按鈕「開始直播」；這裡沒有電腦時表單下面一句提示）。表單的 `key` 就是 `go_live` 的參數：`kind`、`with`、`outfit`（第一個選項是空字串「現在這身」）、`level`、`quick`（空字串「進場播」／`quick`「快速播」）、`segments`（1–8）。送出一律 `run: 'quiet'`：進場播時場景還在，引擎會照一般的一輪寫正文；只有快速播、又沒出事時才是安靜的一輪。`preview: { crowd: 'photos.look', label: '照一下鏡子' }`：按了才花 AI；沒按時鏡頭與尺度用 `photos.camera` 的預設。
+- `view`：回傳 `SceneScreen`：`stats` 是觀眾（`from` 是上一段的）、本場打賞（`by: 'lines'`，`from` 是上一段為止的合計）；`segments` 一段一條（`turn`、「第 2 段 · 21:30 · 擦邊」，看得到這一段被判成哪一檔）、尺度條與一句話、事件卡、最後警告卡、按鈕「下播」（`buttons`）；看直播的送禮放 `tools`；快捷句：「回〈最近打賞的人〉」「謝謝大家送的禮物」「聊聊今天的事」與 `kind` 對應的一句；`quick.left` 大於 0 時按鈕「當沒看見，把剩下的播完」；`until` 還沒到時 `progress` 寫「打算播到 23:30」與按鈕「快速播完剩下的」。剛下播的那一輪 `ctx.scene.current` 已經不是直播：照 `last` 回結算（`rows` 一段一行；快速播也用它），再下一輪核心不會再問。
 - 沒有在直播時，正文與萃取的提示詞裡什麼都沒有；意圖解析只有上面兩段（都不成立時一個字都沒有）。
 
 ## 8. 要測的
@@ -140,7 +140,7 @@ interface LivestreamState { live: Live | null; last: LiveSummary | null }
 3. 打賞名單加總等於總額；總額 ¥5 時一筆小禮物；同一個種子相同。
 4. 線：到警告線兩段只記一次；封禁線第一次、第二次；停用後不能再開；工作室的帳號停用時「上班」照舊（流水回到職業的）；沒有線的平台。
 5. 播到精力不夠、滿六小時自己下播，沒有多一筆被拒絕的行動。
-6. 快速播三段沒事：安靜的一輪、不呼叫 AI、場景結束、錢與三段相符；第二段出事：停下、正文、`quick_rest` 播完；尺度不超過警告線的前一檔。
+6. 快速播三段沒事：安靜的一輪、不呼叫 AI、場景結束、錢與三段相符；第二段出事：停下、正文、`quick_rest` 播完；尺度照玩家選的、不超過警告線的前一檔，`quick_rest` 沿用上一段。
 7. 聊天室：每一筆打賞、訂閱、警告剛好出現一次（AI 寫得少、寫得多、失敗時都是）；正文引用零則、三則、七則、主角自己的；重複上一段的；替主角發言；整批是拒絕的說明（沒有 AI 留言、沒有通用留言，再試一次之後才有）；設定關掉時用通用留言。
    訂閱：第一次到門檻、一次多好幾人分段報、人數變少；沒有動到帳戶的錢，本場打賞不含它。
 8. 離開：用手機走到別處照播；用電腦離開住處就下播並結算、在同一戶裡走動不算；工作室的帳號離開工作室。說再播兩小時：這一輪只播一段，`until` 對，快速播完剩下的段數對，過了時間按鈕消失。沒送 `stream_act` 時是日常檔。

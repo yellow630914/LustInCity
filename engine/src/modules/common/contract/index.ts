@@ -13,6 +13,7 @@
 // - 貢獻：shiftTerms（occupation 收集）；收集：contractInsight（參數 party；值 { why }）。
 
 import type { GameModule } from '../../../kernel'
+import { MINUTES_PER_DAY } from '../../../kernel'
 import { contractCommands } from './commands'
 import { contractDataProblems, startOf, templateOf } from './data'
 import { deskActions, deskLine } from './desks'
@@ -46,6 +47,8 @@ function initState(world: Parameters<NonNullable<GameModule['initState']>>[0], s
       ...(s.positionTitle ? { positionTitle: s.positionTitle } : {}),
       signedAt: state.time,
       status: 'active',
+      // 「剩 N 天」：第 N+1 天的開頭到期（開局那一天算第 1 天）
+      ...(s.termDays ? { endsAt: (Math.floor(state.time / MINUTES_PER_DAY) + s.termDays) * MINUTES_PER_DAY } : {}),
       clauses,
       owed: clauses.reduce((n, c) => (c.type === 'debt_offset' ? n + Math.max(0, Math.round(c.params.total ?? 0)) : n), 0),
       breaches: [],

@@ -25,6 +25,8 @@ const NAME_MAP: Record<string, string> = {
 const DIRECTIVE = new Set([0, 12, 26])
 const RULE_DISABLED = new Set([1, 2, 3, 4, 5, 10])
 const SUPERSEDED = new Set([19])
+/** 和遊戲的 App 衝突（叫正文自己生成貼文、扣精力），預設停用。 */
+const REPLACED_BY_APP = new Set([14])
 /** 02 §2.5、附錄 B：28 塞壬在主角發現前只給敘事（audience: narrator）。 */
 const NARRATOR_ONLY = new Set([28])
 
@@ -167,6 +169,9 @@ const pack = importSillyTavern(JSON.parse(readFileSync(src, 'utf8')), {
       category = 'directive'
       enabled = false
       note = '附錄 B：輸出格式已由 D12 取代（AI 只輸出正文）'
+    } else if (REPLACED_BY_APP.has(n)) {
+      enabled = false
+      note = '小紅書由手機的 App 呈現（10 章 §6）：本條目叫正文自己生成筆記、扣精力，和 App 衝突'
     } else if (RULE_DISABLED.has(n)) {
       category = 'rule'
       enabled = false

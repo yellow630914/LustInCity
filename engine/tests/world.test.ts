@@ -87,6 +87,8 @@ describe('SillyTavern 匯入', () => {
     const byEntry = (n: number) => wb.lore.find((e: { sourceEntry: number }) => e.sourceEntry === n)
     expect(byEntry(0).constant).toBe(true)
     expect(byEntry(19).enabled).toBe(false)
+    // 小紅書由手機的 App 呈現：原本叫正文自己生成筆記的條目停用
+    expect(byEntry(14).enabled).toBe(false)
     expect(byEntry(17).constant).toBe(false)
     expect(byEntry(27).constant).toBe(false)
   })

@@ -51,6 +51,8 @@ export interface RoutineStep {
   commands: CommandInput[]
   /** 在哪裡做（地點 id）；省略＝當時在哪就在哪 */
   place?: string
+  /** 已經知道做不了（例：狀態擋著）：不送指令、不去那裡，列在沒去成的 */
+  blocked?: true
   /** 一天在這一步結束（睡到隔天）：先到那個地方，再等到 start；前面的事做晚了就跟著晚。在它的 start 之後才開始的事不算這一天的 */
   last?: true
   /** 省略＝玩家不能選它優先，別類優先時它讓開 */
@@ -121,10 +123,11 @@ export function planDay(s: Session, first?: string, from: RoutineFrom = { time: 
     .filter(isStep)
   const night = steps.find((x) => x.last)
   const bed = night?.start ?? from.time + MINUTES_PER_DAY
-  const day = steps.filter((x) => !x.last && x.start < bed).sort(byStart)
+  const today = steps.filter((x) => !x.last && x.start < bed).sort(byStart)
+  const day = today.filter((x) => !x.blocked)
   const between = (a: string | undefined, b: string | undefined) => (a && b && a !== b ? (routeBetween(ctx, a, b)?.minutes ?? 0) : 0)
 
-  const missed: RoutineStep[] = []
+  const missed: RoutineStep[] = today.filter((x) => x.blocked)
   const doing = giveWay(day, first, between, missed)
   // at：做到這裡是幾點（遲到的算晚一點結束，可能比實際晚幾分鐘）；busy：前一件事原定做到幾點
   let at = from.time

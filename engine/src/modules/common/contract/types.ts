@@ -76,7 +76,8 @@ export interface ContractData {
 
 /** world.start.modules.contract：開局就有的合約（例：老小區的租約）。不扣錢、不加支出（開局資料自己寫好） */
 export interface ContractStart {
-  contracts: { id: string; template: string; party: string; partyName?: string; subject?: string; position?: string; positionTitle?: string }[]
+  /** termDays：開局起算過幾天到期（省略＝沒有期限） */
+  contracts: { id: string; template: string; party: string; partyName?: string; subject?: string; position?: string; positionTitle?: string; termDays?: number }[]
 }
 
 export interface Clause {
@@ -127,6 +128,8 @@ export interface Contract extends Parties {
   title: string
   signedAt: GameTime
   status: 'active' | 'ended'
+  /** 到期的時刻（那一天的開頭）：過了就由每天的 tick 照對方終止的流程結束 */
+  endsAt?: GameTime
   endedAt?: GameTime
   endReason?: 'replaced' | 'player' | 'party'
   clauses: Clause[]

@@ -9,8 +9,8 @@ import { COMMENT_MAX, POST_TEXT_MAX, WHO_MAX, type Post } from './types'
 export const GRADES =
   '尺度分五檔：1 日常（平常的穿著與話題，好好打扮也算）；2 養眼（貼身、偏短，看得出刻意展現身材；健身房的運動服、泳池的泳裝這種場合本來就這樣穿的，姿勢平常時也算這一檔）；3 擦邊（布料很少，姿勢或話裡有暗示）；4 大膽（只穿內衣、幾乎沒穿，或話說得很白）；5 露骨（直接的性內容）。只看穿了什麼、做了什麼，不看人好不好看；介於兩檔之間取低的。'
 
-const FIT = 'fit 照她寫的原文與照片評：0 不搭（平台上的人會直接滑走，或和她平常的內容完全兩回事）、1 普通、2 很搭（題材、長短、口氣都像這裡會紅的）。'
-const DRAFT = '她沒有寫文案，替她寫一則 draft：用她的口氣，一兩句，四十字以內；只說照片裡看得到的，不加照片裡沒有的東西、時間、天氣、原因。'
+const FIT = 'fit 照主角寫的原文與照片評：0 不搭（平台上的人會直接滑走，或和主角平常的內容完全兩回事）、1 普通、2 很搭（題材、長短、口氣都像這裡會紅的）。'
+const DRAFT = '主角沒有寫文案，替主角寫一則 draft：用主角的口氣，一兩句，四十字以內；只說照片裡看得到的，不加照片裡沒有的東西、時間、天氣、原因。'
 
 interface Shot {
   text: string
@@ -44,13 +44,13 @@ const preview: CrowdDef = {
     const who = ctx.state.protagonist
     return {
       task: [
-        `主角要在${p.name}發一則貼文。這個平台：${p.description}她平常發的：${recentLine(stateOf(ctx).posts.filter((x) => x.account === a.id))}`,
-        `寫一行：{"level":1,"fit":1,"tags":["兩到四個標籤，不帶 #"]${text ? '' : ',"draft":"替她寫的文案"'}}`,
+        `主角要在${p.name}發一則貼文。這個平台：${p.description}主角平常發的：${recentLine(stateOf(ctx).posts.filter((x) => x.account === a.id))}`,
+        `寫一行：{"level":1,"fit":1,"tags":["兩到四個標籤，不帶 #"]${text ? '' : ',"draft":"替主角寫的文案"'}}`,
         `${GRADES}照片（或影片）與文案一起看，取高的。`,
         FIT,
         ...(text ? [] : [DRAFT]),
       ].join('\n'),
-      context: [`主角：${who.name}，${who.age} 歲。`, `她寫的：${text || '（沒有寫）'}`, photoLine(shotOf(ctx, params.photo))].join('\n'),
+      context: [`主角：${who.name}，${who.age} 歲。`, `主角寫的：${text || '（沒有寫）'}`, photoLine(shotOf(ctx, params.photo))].join('\n'),
       max: 1,
     }
   },
@@ -73,6 +73,16 @@ const postFor = (ctx: ModuleContext, id: unknown) => stateOf(ctx).posts.find((p)
 const taken = (ctx: ModuleContext, name: string) =>
   !!ctx.query<boolean>('core.people.isProtagonist', name) || stateOf(ctx).accounts.some((a) => a.name === name) || !!ctx.query<unknown[]>('core.people.find', name)?.length
 
+/** 不能當暱稱的名字放在任務最後：認識的人（聯絡人與在場過的）和主角自己的帳號 */
+function notCommenting(ctx: ModuleContext): string[] {
+  const seen = Object.values(ctx.state.npcs).filter((n) => n.lastSeenTurn !== undefined).map((n) => n.id)
+  const known = [...new Set([...(ctx.query<string[]>('phone.contacts') ?? []), ...seen])]
+    .filter((id) => id !== 'pc' && ctx.query<boolean>('core.people.active', id) !== false)
+    .map((id) => ctx.query<string>('core.people.label', id) ?? id)
+  const names = [...new Set([...known, ...stateOf(ctx).accounts.map((a) => a.name)])]
+  return names.length ? [`who 是網友隨手取的暱稱，不可以寫這些名字：${names.join('、')}（主角認識的人，沒有來留言）。`] : []
+}
+
 const comments: CrowdDef = {
   id: 'platform.comments',
   save: 'comments_written',
@@ -90,9 +100,11 @@ const comments: CrowdDef = {
       ].join('\n'),
       context: [
         `主角：${ctx.state.protagonist.name}（帳號「${a.name}」）。`,
-        `她在${p.name}發的貼文：${post.text || '（沒有寫字）'}`,
+        `主角在${p.name}發的貼文：${post.text || '（沒有寫字）'}`,
         ...(post.tags.length ? [`標籤：${post.tags.join('、')}`] : []),
         ...(shot ? [photoLine(shot)] : []),
+        // 放在整份要求的最後（資料接在任務後面）
+        ...notCommenting(ctx),
       ].join('\n'),
       max: n,
     }

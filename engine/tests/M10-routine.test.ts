@@ -289,6 +289,18 @@ describe('一天怎麼排', () => {
   })
 })
 
+describe('做不了的課', () => {
+  it('狀態擋著上課：那堂不送指令、不去教室，列在沒去成的，照常往下過', async () => {
+    const { s } = stage({ take: ['el_brand'], time: at(1, 8) })
+    resolveCommands(s, [any({ id: 'sys.hurt', type: 'add_status_tag', params: { name: '腳踝扭傷', hours: 200, blocks: ['attend_class'] }, source: 'system', tier: 2 })], { ambient: false })
+    expect(planDay(s).commands.map((c) => c.type)).not.toContain('attend_class')
+    const r = await runRoutine(s, { days: 3 })
+    expect([r.days, r.stopped]).toEqual([3, undefined])
+    expect(r.missed).toEqual([expect.stringMatching(/^上課（/), expect.stringMatching(/^上課（/)])
+    expect(evs(s, 'class_attended')).toEqual([])
+  })
+})
+
 describe('撞在一起時讓玩家選', () => {
   // 攝影史（週二 19–21）、剪輯（週四 19–21）、品牌（週一、週三 10–12）；助理的班是 18–24，學校到工作室 45 分鐘
   const both = async (o: Opt = {}) => {

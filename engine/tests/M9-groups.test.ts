@@ -349,6 +349,39 @@ describe('群裡的回覆（便宜的呼叫 platform.group）', () => {
     expect(user(fake, 'crowd')).toContain('阿貓')
   })
 
+  it('還沒有常說話的人：群外的熟人列在任務最後，不用「她認識的人」開頭；有常說話的人之後不列', async () => {
+    const { s, fake, open } = stage({ crowd: () => replies('阿貓') })
+    s.state.npcs['n1'] = any({ id: 'n1', name: '蔡小芬', description: '', facts: [] })
+    const id = await open()
+    give(s, id, { text: '今晚早點睡' })
+    await runCrowd(s, 'platform.group', { sent: sent(s, id)[0].id })
+    expect(user(fake, 'crowd')).toMatch(/常說話的人：還沒有，這次自己取。暱稱像網路上隨手取的 ID，不用一般人的姓名。\n主角另外認識這些人：[^\n]*蔡小芬[^\n]*。他們不在群裡，也不知道群裡說了什麼，who 不可以寫他們的名字。/)
+    expect(user(fake, 'crowd')).not.toContain('她認識的人')
+    give(s, id, { text: '明天補' })
+    await runCrowd(s, 'platform.group', { sent: sent(s, id)[1].id })
+    expect(user(fake, 'crowd')).toContain('常說話的人：阿貓。至少一則是他們說的。')
+    expect(user(fake, 'crowd')).not.toContain('主角另外認識這些人')
+  })
+
+  it('從這個群建檔的人物是群友：建群那一輪建的、資料提到群名的都能回話；一則都不收時給一句理由，不印 JSON', async () => {
+    let reply = replies('阿凱', '老王')
+    const { s, open } = stage({ crowd: () => reply })
+    s.state.npcs['n2'] = any({ id: 'n2', name: '老王', description: '夜貓群的老粉', facts: [] })
+    s.state.npcs['n1'] = any({ id: 'n1', name: '周以寧', description: '', facts: [] })
+    const id = await open()
+    // 建群那一輪記下的群友（沒有提到群名）
+    const turn = s.state.events.find((e) => e.type === 'income_added')!.turn
+    s.state.npcs['n3'] = any({ id: 'n3', name: '阿凱', description: '付費的粉絲', facts: [] })
+    s.state.events.push(any({ id: 'e.fan', seq: s.state.nextSeq, turn, type: 'npc_created', payload: { npc: { id: 'n3' } } }))
+    give(s, id, { text: '晚安' })
+    const r = await runCrowd(s, 'platform.group', { sent: sent(s, id)[0].id })
+    expect(r.items.map((x: any) => x.who)).toEqual(['阿凱', '老王'])
+    reply = replies('周以寧')
+    give(s, id, { text: '再一則' })
+    const dropped = await runCrowd(s, 'platform.group', { sent: sent(s, id)[1].id })
+    expect(dropped).toMatchObject({ items: [], source: 'none', reason: 'AI 寫的內容一則都用不上' })
+  })
+
   it('人少的群一則；拒寫、連不上：什麼都不存、原文給玩家、還能再要；傳過照樣算有經營', async () => {
     let reply = '我不能替這段影片寫回覆。'
     const { s, open } = stage({ crowd: () => reply })

@@ -127,8 +127,8 @@ export function cameraHere(ctx: ModuleContext): { score: number; level: number }
 
 export const lensOf = (camera: number) => 0.7 + (camera / 100) * 0.6
 
-/** 快速播的尺度：照外觀，但不超過警告線的前一檔 */
-export const quickLevel = (ctx: ModuleContext, p: Platform | undefined) => Math.max(1, Math.min(cameraHere(ctx).level, p?.warn ? p.warn - 1 : 5))
+/** 快速播的尺度：玩家選的（沒選是 1），不超過警告線的前一檔。外觀的尺度只算鏡頭分與提示，不決定播到哪 */
+export const quickLevel = (p: Platform | undefined, level: number) => Math.max(1, Math.min(level, p?.warn ? p.warn - 1 : 5))
 
 // ---- 時段與流水 ----
 

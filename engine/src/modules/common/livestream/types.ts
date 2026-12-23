@@ -97,6 +97,8 @@ export interface WatchGift {
   gift: string
   amount: number
   typed?: true
+  /** 送給哪個直播間（舊存檔沒有） */
+  account?: string
 }
 
 export interface LiveAct {
@@ -156,4 +158,6 @@ export interface LiveSummary {
 export interface LivestreamState {
   live: Live | null
   last: LiveSummary | null
+  /** 送了、但這個分支上還沒進那個直播間的禮物（重新判定時按鈕送的先套用）：進同一輪的那個直播間時併進去 */
+  loose?: WatchGift[]
 }

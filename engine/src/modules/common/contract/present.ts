@@ -58,6 +58,9 @@ export function previewOf(ctx: ModuleContext, template: unknown, terms?: unknown
 
 const joinClauses = (c: ClauseView[], folded: number) => [...c.map((x) => (x.triggered !== undefined ? `${x.text}（已生效）` : x.text)), ...(folded ? [`還有 ${folded} 條附件沒細讀`] : [])].join('；')
 
+/** 有期限的合約寫到期日 */
+const endsPart = (ctx: ModuleContext, c: Contract) => (c.endsAt === undefined ? '' : `，${formatDay(ctx.world.calendar, c.endsAt)}到期`)
+
 /** 狀態區的合約與邀約（只有看得到的條款）。ids：意圖解析與萃取要看到 id */
 export function stateLines(ctx: ModuleContext, ids: boolean): string[] {
   const s = stateOf(ctx)
@@ -66,7 +69,7 @@ export function stateLines(ctx: ModuleContext, ids: boolean): string[] {
   for (const c of s.contracts.filter((x) => x.status === 'active')) {
     const v = clauseViews(ctx, c)
     const body = joinClauses(v.clauses, v.folded)
-    lines.push(`合約：${c.title}（和${nameOfParty(c)}${idPart(c.id)}）${body ? `：${body}` : ''}`)
+    lines.push(`合約：${c.title}（和${nameOfParty(c)}${idPart(c.id)}${endsPart(ctx, c)}）${body ? `：${body}` : ''}`)
   }
   for (const o of s.offers) {
     const v = clauseViews(ctx, o)
@@ -90,7 +93,7 @@ export function statusItems(ctx: ModuleContext): StatusItem[] | null {
   const s = stateOf(ctx)
   const items: StatusItem[] = []
   for (const o of s.offers) items.push({ label: '邀約', text: `${o.title}（${nameOfParty(o)}，到${formatDay(ctx.world.calendar, o.expires)}）` })
-  for (const c of s.contracts.filter((x) => x.status === 'active')) items.push({ label: '合約', text: `${c.title}（${nameOfParty(c)}）` })
+  for (const c of s.contracts.filter((x) => x.status === 'active')) items.push({ label: '合約', text: `${c.title}（${nameOfParty(c)}${endsPart(ctx, c)}）` })
   return items.length ? items : null
 }
 
@@ -137,7 +140,7 @@ export function panelSections(ctx: ModuleContext): PanelSection[] | null {
   for (const c of s.contracts.filter((x) => x.status === 'active')) {
     // 解約也是玩家在正文裡的決定（使用者決定 5）：面板只讀，沒有「解約」
     const buttons = readButton(c.id, visibleOf(ctx, c.clauses, c.party).folded.length)
-    sections.push({ id: `contract:${c.id}`, title: c.title, note: nameOfParty(c), rows: [{ id: 'act', text: c.positionTitle ? `職位：${c.positionTitle}` : '生效中', ...(buttons.length ? { buttons } : {}) }, ...clauseRows(ctx, c, 'c')] })
+    sections.push({ id: `contract:${c.id}`, title: c.title, note: `${nameOfParty(c)}${endsPart(ctx, c)}`, rows: [{ id: 'act', text: c.positionTitle ? `職位：${c.positionTitle}` : '生效中', ...(buttons.length ? { buttons } : {}) }, ...clauseRows(ctx, c, 'c')] })
   }
   return sections.length ? sections : null
 }

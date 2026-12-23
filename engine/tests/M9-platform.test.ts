@@ -515,11 +515,13 @@ describe('看看效果、留言（便宜的呼叫）', () => {
     expect(posts(s)[0]).toMatchObject({ comments: [], wrote: 0 })
     const pc = s.state.protagonist.name
     reply = [['路過看風景', '這光'], ['小夏還沒睡', '謝謝大家'], [pc, '嗨'], ['周以寧', '下班了？'], ...'甲乙丙丁戊'.split('').map((x) => [x, '好看'])].map(([who, text]) => JSON.stringify({ who, text })).join('\n')
-    s.state.npcs.n1 = any({ id: 'n1', name: '周以寧', description: '', facts: [] })
+    s.state.npcs.n1 = any({ id: 'n1', name: '周以寧', description: '', facts: [], lastSeenTurn: 1 })
     const detail = () => block(page(s, 'gram', { page: 'mine', id: post.id }), 'post')
     expect(detail().more).toEqual({ crowd: 'platform.comments', params: { post: post.id } })
     const r = await runCrowd(s, 'platform.comments', { post: post.id })
     // 16 個讚：4 則；主角、她的帳號、認識的人不要
+    expect(user(fake, 'crowd')).toMatch(/who 是網友隨手取的暱稱，不可以寫這些名字：[^\n]*周以寧[^\n]*（主角認識的人，沒有來留言）。$/)
+    expect(user(fake, 'crowd')).not.toContain('認識的人：周以寧')
     expect(r.items.map((x: any) => x.who)).toEqual(['路過看風景', '甲', '乙', '丙'])
     expect(crowdCard(s, 'platform.comments', r.items[0], { post: post.id })).toMatchObject({ who: '路過看風景', text: '這光' })
     expect(posts(s)[0].comments).toHaveLength(4)

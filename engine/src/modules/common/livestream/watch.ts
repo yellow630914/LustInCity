@@ -15,17 +15,24 @@ const watched = (state: { modules: Record<string, unknown> }) => {
 
 export const watchEvents: Record<string, EventDef | ((state: any, e: GameEvent) => void)> = {
   watch_started: {
-    reduce: (state, e) => void (slice(state).live = structuredClone(e.payload.live) as Live),
+    reduce(state, e) {
+      const s = slice(state)
+      const live = structuredClone(e.payload.live) as Live
+      const mine = (s.loose ?? []).filter((g) => g.account === live.account && g.turn === live.since)
+      if (mine.length) live.sent = [...(live.sent ?? []), ...mine]
+      delete s.loose
+      s.live = live
+    },
     summary: (e) => `進了「${(e.payload.live as Live).name}」的直播間`,
     icon: 'video',
   },
-  /** { gift: WatchGift }：按鈕送的每個分支都有；沒有在看直播的分支略過 */
+  /** { gift: WatchGift }：按鈕送的每個分支都有（錢也是）。重新判定時它比進直播間先套用：先放著，進去時併進去 */
   gift_sent: {
     reduce(state, e) {
       const live = watched(state)
-      const gift = e.payload.gift as WatchGift
-      if (!live) return
-      ;(live.sent ??= []).push(structuredClone(gift))
+      const gift = structuredClone(e.payload.gift) as WatchGift
+      if (live && (gift.account === undefined || gift.account === live.account)) (live.sent ??= []).push(gift)
+      else (slice(state).loose ??= []).push(gift)
     },
     hidden: true,
   },
@@ -96,7 +103,7 @@ export const watchCommands: CommandHandler[] = [
       const live = watching(ctx)!
       const gift = giftFor(ctx, cmd.params) as Gift
       if (ctx.has('economy')) ctx.dispatch('spend', { amount: gift.price, what: `打賞「${live.name}」（${gift.name}）`, category: '娛樂' })
-      const sent: WatchGift = { turn: ctx.state.turn, gift: gift.name, amount: gift.price, ...(cmd.source === 'intent' ? { typed: true as const } : {}) }
+      const sent: WatchGift = { turn: ctx.state.turn, account: live.account, gift: gift.name, amount: gift.price, ...(cmd.source === 'intent' ? { typed: true as const } : {}) }
       ctx.emit('gift_sent', { gift: sent })
     },
   },

@@ -4,7 +4,7 @@
 import type { ModuleContext, PromptFragment } from '../../../kernel'
 import { previousLines, spoken } from './chat'
 import { dataOf } from './data'
-import { accountOf, accountsOf, canLive, commas, hosting, money, onAir, platformOf, stateOf, stopped, watching } from './logic'
+import { LEVEL_NAMES, accountOf, accountsOf, canLive, commas, hosting, money, onAir, platformOf, stateOf, stopped, watching } from './logic'
 import { giftLabel } from './watch'
 
 const SCALE =
@@ -13,10 +13,19 @@ const SCALE =
 const NARRATION = [
   '正在直播，這一輪大約三十分鐘：挑其中一兩段，寫鏡頭前與房間裡看得到的事，不必從頭寫到尾。',
   '聊天室另外顯示在旁邊：正文引用的留言最多三則，只挑主角會去回應的，每一則自己一行，寫成「> 暱稱：留言」；其他的一句帶過，不引用原話。觀眾人數、誰送了什麼照判定摘要，不另外加；人少就寫人少的樣子。分成與實拿多少是給你知道的，不用寫進正文。唱歌只寫是什麼樣的歌，不寫真實的歌名、歌手與地名。',
-  '觀眾可以起鬨、挑剔、要求更大的尺度、約她見面。做不做由玩家決定：玩家沒有說的，不替主角答應、露臉、脫衣、說出住處或給聯絡方式；正文停在她還沒回應的地方。玩家說了不要的，就是不要：對方可以不高興、可以再問，主角的態度不會軟下來。不替主角下播。',
+  '觀眾可以起鬨、挑剔、要求更大的尺度、約主角見面。做不做由玩家決定：玩家沒有說的，不替主角答應、露臉、脫衣、說出住處或給聯絡方式；正文停在主角還沒回應的地方。玩家說了不要的，就是不要：對方可以不高興、可以再問，主角的態度不會軟下來。不替主角下播。',
 ].join('\n')
 
 const EXTRACTION = '只在聊天室出現一次的網友不記成人物；和主角有來有往、之後還會再出現的才記。'
+
+/** 主角自己開播（含剛下播的那一輪）：錢已經由引擎算好 */
+const PAID = '判定摘要裡的打賞與訂閱是平台上的金額，主角實拿的收入已經入帳，不要再用 earn 記。'
+
+function extractionText(ctx: ModuleContext): string | null {
+  const { live, last } = stateOf(ctx)
+  if (live?.role === 'host' || last?.turn === ctx.state.turn) return `${EXTRACTION}${PAID}`
+  return live ? EXTRACTION : null
+}
 
 const ACTING = [
   `stream_act：正在直播時，照玩家這一輪讓主角做的事寫 level 與 effort。${SCALE}effort：0 掛著、沒怎麼理人；1 正常；2 賣力（唱歌跳舞、認真回應每個人、準備了節目）。每一輪都送一個，看他說的事放在哪一檔（慢慢喝水、不想講話是 0；打電話、聊天是 1）；只有「繼續播」「再播一會兒」這種沒說要做什麼的才不用送。直播的時間與打賞由引擎算，直播中不要用 work_shift、wait。`,
@@ -32,7 +41,9 @@ function status(ctx: ModuleContext): string | null {
   const segs = live.segments
   const n = segs.at(-1)?.turn === ctx.state.turn ? segs.length : segs.length + 1
   const tips = segs.filter((s) => s.turn < ctx.state.turn).reduce((t, s) => t + s.revenue, 0)
-  return `正在直播：${platformOf(ctx, a.platform)?.name ?? a.platform}，帳號「${a.name}」，粉絲 ${commas(a.fans)}，用${live.rig ? '電腦' : '手機'}播，第 ${n} 段，這場到上一段為止打賞 ${money(ctx, tips)}。`
+  // 這一輪的尺度定好之後（寫正文時），正文照著寫
+  const level = live.act?.turn === ctx.state.turn && live.act.level > 1 ? `這一段的尺度是${LEVEL_NAMES[live.act.level - 1]}。` : ''
+  return `正在直播：${platformOf(ctx, a.platform)?.name ?? a.platform}，帳號「${a.name}」，粉絲 ${commas(a.fans)}，用${live.rig ? '電腦' : '手機'}播，第 ${n} 段，這場到上一段為止打賞 ${money(ctx, tips)}。${level}`
 }
 
 /** 寫正文時：上一段最後聊天室裡說了什麼（這一輪的正文還沒寫，最後一筆是上一輪） */
@@ -50,7 +61,7 @@ function watchText(ctx: ModuleContext): string | null {
   if (!live) return null
   const attitude = live.npc && ctx.has('relations') ? ctx.query<{ attitude?: string } | null>('relations.get', live.npc)?.attitude : undefined
   return [
-    `主角在看「${live.name}」直播，大約十五分鐘。寫畫面裡主播在做什麼、主角這邊的樣子；玩家打的字是她送出的留言，主播可以看到也可以沒看到。聊天室另外顯示。不替主角送禮、追蹤。`,
+    `主角在看「${live.name}」直播，大約十五分鐘。寫畫面裡主播在做什麼、主角這邊的樣子；玩家打的字是主角送出的留言，主播可以看到也可以沒看到。聊天室另外顯示。不替主角送禮、追蹤。`,
     ...(attitude ? [`「${live.name}」是主角認識的人，對主角的態度：${attitude}`] : []),
   ].join('\n')
 }
@@ -60,7 +71,7 @@ function goLiveHint(ctx: ModuleContext): string | null {
   const able = accountsOf(ctx).filter((a) => canLive(ctx, a) && !stopped(ctx, a.id))
   if (!able.length) return null
   return [
-    'go_live：玩家說主角要開播、上播時用；有說帳號就寫 account 的 id，說用電腦或手機就寫 with（rig／phone）；玩家說不寫過程、直接播完時寫 quick true 與 segments（播幾段，每段三十分鐘）。',
+    'go_live：玩家說主角要開播、上播時用；有說帳號就寫 account 的 id，說用電腦或手機就寫 with（rig／phone）；玩家說不寫過程、直接播完時寫 quick true 與 segments（播幾段，每段三十分鐘）。level（1 日常、2 養眼、3 擦邊、4 大膽、5 露骨）：玩家自己說了要播到什麼程度才寫，沒說就省略。',
     `可以開播的帳號：${able.map((a) => `${a.id}（${platformOf(ctx, a.platform)?.name ?? a.platform}「${a.name}」）`).join('、')}`,
   ].join('\n')
 }
@@ -85,7 +96,7 @@ export const livestreamPrompts: PromptFragment[] = [
   { id: 'livestream.narration', title: '直播的寫法', placement: 'setting', tasks: ['narration'], render: (ctx) => (hosting(ctx) ? NARRATION : null) },
   { id: 'livestream.chat_last', title: '聊天室', placement: 'state', tasks: ['narration'], render: lastChat },
   { id: 'livestream.watching', title: '看直播', placement: 'state', tasks: ['narration'], render: watchText },
-  { id: 'livestream.extraction', title: '直播的網友', placement: 'setting', tasks: ['extraction'], render: (ctx) => (stateOf(ctx).live ? EXTRACTION : null) },
+  { id: 'livestream.extraction', title: '直播的網友', placement: 'setting', tasks: ['extraction'], render: extractionText },
   { id: 'livestream.go', title: '開直播', placement: 'state', tasks: ['intent'], render: goLiveHint },
   { id: 'livestream.acting', title: '直播中', placement: 'state', tasks: ['intent'], render: (ctx) => (hosting(ctx) ? ACTING : null) },
   { id: 'livestream.watch', title: '看別人直播', placement: 'state', tasks: ['intent'], render: (ctx) => watchHint(ctx) ?? tipHint(ctx) },

@@ -4,6 +4,7 @@
 
 import type { EventSubscription, ModuleContext, Resolution, TickHandler, TimeSpan } from '../../../kernel'
 import { MINUTES_PER_DAY, periodIndex } from '../../../kernel'
+import { endContract } from './commands'
 import { activeContracts, monthOf, ofType, param, stateOf } from './rules'
 import type { Contract } from './types'
 
@@ -20,6 +21,13 @@ function dailyRun(ctx: ModuleContext, span: TimeSpan, out: Resolution) {
     out.facts.push(`${offer.title}的邀約過期了`)
   }
   for (const c of activeContracts(ctx).map((x) => structuredClone(x))) {
+    // 到期：照對方終止的流程結束（房租停、押金退、搬出），之後要續住得重新簽
+    if (c.endsAt !== undefined && c.endsAt <= now) {
+      endContract(ctx, c, 'party', '到期')
+      out.facts.push(`${c.title}到期了`)
+      out.hooks.push(`${c.title}今天到期了`)
+      continue
+    }
     for (const k of c.clauses) {
       if (!k.trigger || k.triggered !== undefined || k.trigger.at > now) continue
       const t = k.trigger

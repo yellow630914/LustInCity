@@ -55,8 +55,9 @@ export interface ContractData { templates: ContractTemplate[] }
 
 /** world.start.modules.contract：開局就有的合約（例：老小區的租約）。不扣錢、不加支出（開局資料自己寫好） */
 export interface ContractStart {
-  contracts: { id: string; template: string; party: string; partyName?: string; subject?: string; position?: string; positionTitle?: string }[]
+  contracts: { id: string; template: string; party: string; partyName?: string; subject?: string; position?: string; positionTitle?: string; termDays?: number }[]
 }
+// termDays（可省略，≥ 1）：開局起幾天後到期；到期那天的日結照既有的結束流程（押金退回、停扣、撤門卡、搬出）
 ```
 
 `checkData`：範本 id 唯一；`kind`、`title` 非空；條款編號在同一個範本裡唯一；`text` 裡的每個 `{名稱}`／`{名稱%}` 都有參數；§3 的類型有它要的參數；`hidden` 是布林或 0–100；`trigger.afterDays` 是 ≥ 1 的整數或範圍；開局合約的 id 唯一、範本存在。沒有資料時沒有範本（什麼邀約都送不出去）。

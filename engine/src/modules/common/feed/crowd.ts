@@ -36,10 +36,18 @@ import { COMMENT_MAX, PIC_TEXT_MAX, WANT_MAX, WHO_MAX, type Mood, type Other, ty
 
 const obj = (raw: unknown) => (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
 
+const self = (account: string | undefined) => `主角：${account ? `帳號「${account}」` : '（還沒有帳號的人）'}。`
+
 /** 每一批開頭的那一行：主角只寫帳號名 */
 function header(ctx: ModuleContext, account: string | undefined): string {
   const known = acquaintances(ctx).map((id) => personName(ctx, id))
-  return `主角：${account ? `帳號「${account}」` : '（還沒有帳號的人）'}。${known.length ? `認識的人：${known.join('、')}。` : ''}`
+  return `${self(account)}${known.length ? `認識的人：${known.join('、')}。` : ''}`
+}
+
+/** 貼文底下的留言：不能當暱稱的名字放在任務最後（放在開頭時便宜的模型反而拿來用） */
+function notCommenting(ctx: ModuleContext): string[] {
+  const names = [...new Set([...acquaintances(ctx).map((id) => personName(ctx, id)), ...myAccounts(ctx).map((a) => a.name)])]
+  return names.length ? [`who 是網友隨手取的暱稱，不可以寫這些名字：${names.join('、')}（主角認識的人，沒有來留言）。`] : []
 }
 
 /** 帳號背後的人：一行簡介與最近三條筆記 */
@@ -163,11 +171,13 @@ const feedComments: CrowdDef = {
     const author = authorOf(ctx, s)
     const n = 4 + Math.floor(unit(ctx, `comments:${s.id}`) * 5)
     const task = [
-      header(ctx, account),
+      self(account),
       `下面這則貼文底下的留言，寫 ${n} 則，一行一則：{"who":"暱稱","text":"留言"}`,
       '照貼文的內容回：有人誇、有人問東西、有人抬槓、有人沒看懂、有人只是路過。不要每個人都很有禮貌，也不要替發文的人回覆。',
     ].join('\n')
-    return { task: mask(ctx, task, account), context: mask(ctx, postLines(ctx, s, author.name, author.npc).join('\n'), account), max: n }
+    // 不可以寫的名字放在整份要求的最後（真 AI 試過的位置；資料接在任務後面）
+    const context = [...postLines(ctx, s, author.name, author.npc), ...notCommenting(ctx)].join('\n')
+    return { task: mask(ctx, task, account), context: mask(ctx, context, account), max: n }
   },
   parse(ctx, raw) {
     const { who, text } = commentOf(raw)
@@ -193,7 +203,7 @@ const feedReply: CrowdDef = {
     ].join('\n')
     const task = [
       circle ? `主角：${account}。` : header(ctx, account),
-      circle ? '主角在下面這則動態底下留了言。發的人接她一句，寫一行：{"text":"留言"}' : '主角在下面這則貼文底下留了言。寫一到兩則接她的話，一行一則：{"who":"暱稱","text":"留言"}',
+      circle ? '主角在下面這則動態底下留了言。發的人接主角一句，寫一行：{"text":"留言"}' : '主角在下面這則貼文底下留了言。寫一到兩則接主角的話，一行一則：{"who":"暱稱","text":"留言"}',
     ].join('\n')
     return circle ? { task, context, max: 1 } : { task: mask(ctx, task, account), context: mask(ctx, context, account), max: 2 }
   },
@@ -234,7 +244,7 @@ const feedDm: CrowdDef = {
       `有人私訊主角。種類：${hint}`,
       `他看過主角的這些東西：${seen.join('；') || '還沒發過東西'}`,
       '寫一行：{"who":"暱稱","text":"第一句話，四十字以內"}',
-      '像真的陌生人打的第一句，只是開個頭：不提邀約、價錢、要她做什麼。只能提上面有的東西，不要自己編她發過什麼。',
+      '像真的陌生人打的第一句，只是開個頭：不提邀約、價錢、要主角做什麼。只能提上面有的東西，不要自己編主角發過什麼。',
     ].join('\n')
     return { task: mask(ctx, task, account), context: '', max: 1 }
   },

@@ -20,7 +20,7 @@
 // 之後的性經歷、服務紀錄也放這一頁。
 
 import type { CalendarDef, EventDef, GameModule, GameState, GameTime, MemoryItem, ModuleContext, PanelRow, PanelSection, StatusItem } from '../../../kernel'
-import { dayNumberOf, dayStart, echo, formatDay, formatDuration, isGameTime, MINUTES_PER_DAY, nameKey, parseClock, periodIndex } from '../../../kernel'
+import { calendarDate, dayNumberOf, dayStart, echo, formatDay, formatDuration, formatWorldTime, isGameTime, MINUTES_PER_DAY, nameKey, parseClock, periodIndex } from '../../../kernel'
 import {
   BODY_ID,
   bandLabel,
@@ -372,6 +372,9 @@ function statusRef(b: BodyState, ref: unknown): StatusTag | undefined {
   return b.statuses.find((t) => t.id === s) ?? b.statuses.find((t) => sameNameTag(t, s))
 }
 
+/** 意圖解析送的睡覺超過這麼多天要先問（和 core.time 的 wait 同一個界線） */
+const LONG_SLEEP_DAYS = 30
+
 const commands: GameModule<BodyState>['commands'] = [
   {
     type: 'sleep',
@@ -389,6 +392,20 @@ const commands: GameModule<BodyState>['commands'] = [
     validate(ctx, cmd) {
       const r = sleepSpan(ctx, cmd.params)
       return r.ok ? { ok: true } : { ok: false, severity: 'reject', reason: r.reason }
+    },
+    // 一次睡超過三十天多半是讀錯一句話：和 wait 一樣先問（ADR 0061）；按鈕送的不問
+    confirm(ctx, cmd) {
+      const r = sleepSpan(ctx, cmd.params)
+      if (cmd.source !== 'intent' || !r.ok || !(r.minutes > LONG_SLEEP_DAYS * MINUTES_PER_DAY)) return null
+      const cal = ctx.world.calendar
+      const at = ctx.state.time + r.minutes
+      const to = calendarDate(cal, at)
+      return {
+        title: `一次睡過 ${Math.floor(r.minutes / MINUTES_PER_DAY)} 天`,
+        summary: `時間會直接跳到 ${to.month} 月 ${to.day} 日（${formatWorldTime(cal, at)}）。`,
+        consequences: ['這段時間的房租、帳單、合約照常到期'],
+        always: true,
+      }
     },
     resolve(ctx, cmd, out) {
       const r = sleepSpan(ctx, cmd.params)

@@ -505,10 +505,9 @@ describe('快速播', () => {
   const quick = (s: Session, params: object = {}) => runQuiet(s, { label: '開播', command: cmd('go_live', { with: 'phone', quick: true, segments: 3, ...params }) })
 
   it('三段沒事：安靜的一輪，不呼叫 AI，場景結束；一段一句話；結算一段一行', async () => {
-    const { s, fake, is } = stage()
-    is.camera.level = 4
+    const { s, fake } = stage()
     const [had, fans, t0] = [cash(s), account(s).fans, s.state.time]
-    await quick(s)
+    await quick(s, { level: 4 })
     expect(fake.calls).toEqual([])
     expect(s.state.narrative.at(-1)).toMatchObject({ quiet: true })
     expect(s.state.scene).toBeUndefined()
@@ -520,7 +519,7 @@ describe('快速播', () => {
     expect(cash(s) - had).toBe(x.pay)
     expect(pay).toBe(x.pay)
     expect(account(s).fans - fans).toBe(sum(segments.map((y: any) => y.fans)))
-    // 尺度：照外觀，但不超過警告線的前一檔
+    // 尺度：玩家選的，但不超過警告線的前一檔
     for (const y of segments) {
       expect(y).toMatchObject({ level: 2, effort: 1 })
       expect(y.line).toMatch(/熱鬧|聊了一會兒|沒什麼人/)
@@ -536,11 +535,40 @@ describe('快速播', () => {
     expect(sceneView(s)).toBeNull()
   })
 
-  it('沒有線的平台照外觀的尺度', async () => {
+  it('尺度照玩家選的，不看外觀；沒說是 1；沒有線的平台選到幾就是幾', async () => {
     const { s, is } = stage({ accounts: [OPEN] })
-    is.camera.level = 4
+    is.camera.level = 5
+    const levels = () => st(s).last.segments.map((x: any) => x.level)
     await quick(s)
-    expect(st(s).last.segments.map((x: any) => x.level)).toEqual([4, 4, 4])
+    expect(levels()).toEqual([1, 1, 1])
+    // 表單送的是字串
+    await quick(s, { level: '4' })
+    expect(levels()).toEqual([4, 4, 4])
+  })
+
+  it('播完剩下的沿用上一段的尺度，一樣不超過警告線的前一檔', async () => {
+    for (const [accounts, level, rest] of [[[OPEN], 4, 4], [[A], 2, 2], [[A], 3, 2]] as const) {
+      const { s, go, act } = stage({ accounts: [...accounts] })
+      await go()
+      await act(level, 1, { minutes: 90 })
+      await runQuiet(s, { label: '快速播完剩下的', command: cmd('quick_rest') })
+      expect(st(s).last.segments.map((x: any) => x.level)).toEqual([1, level, rest, rest, rest].slice(0, st(s).last.segments.length))
+      expect(st(s).last.segments.length).toBeGreaterThan(2)
+    }
+  })
+
+  it('同一句開播又說了做什麼：第一段照那一輪的 stream_act', async () => {
+    const { s, say } = stage({ accounts: [OPEN] })
+    await say('開播，然後跳舞', cmd('go_live', { with: 'phone' }), cmd('stream_act', { level: 4, effort: 2 }))
+    expect(live(s).segments.map((x: any) => [x.level, x.effort])).toEqual([[4, 2]])
+    expect(any(sceneView(s)).segments[0].text).toContain('大膽')
+    eachBranchReplays(s)
+  })
+
+  it('意圖解析的開播說明：玩家自己說了要播到什麼程度才寫 level', async () => {
+    const { s, say, fake } = stage()
+    await say('開播')
+    expect(task(fake, 'intent')).toContain('玩家自己說了要播到什麼程度才寫，沒說就省略')
   })
 
   it('中途出事：停在那一段，寫正文，事件記在那一段；播完剩下的，總段數不多不少', async () => {
@@ -705,6 +733,39 @@ describe('聊天室（INV-100）', () => {
 
 describe('訂閱（錢由帳務每期入帳）', () => {
   const SHIP = { id: 'b', platform: 'bay', name: '小夏上船', fans: 10_500 }
+
+  it('下播結算：時長、打賞、抽成、實拿、漲粉、新訂閱（有才列）、最高觀眾；前三名與警告各一張卡', async () => {
+    const { s, go, play } = stage({ accounts: [SHIP] })
+    await go({ level: 3 })
+    await play('end_scene')
+    const last = st(s).last
+    const v = any(sceneView(s))
+    expect(v.over).toBe(true)
+    expect(v.stats.map((x: any) => [x.label, x.value])).toEqual([
+      ['時長', '30 分鐘'],
+      ['本場打賞', last.tips],
+      ['平台抽成', last.tips - last.pay],
+      ['實拿', last.pay],
+      ['新增粉絲', last.fans],
+      ['新訂閱（每月入帳）', last.joins.length],
+      ['最高觀眾', last.viewers],
+    ])
+    const card = (id: string) => v.cards?.find((c: any) => c.id === id)
+    expect(card('top')).toMatchObject({ title: '送最多的', tone: 'info' })
+    for (const who of last.top) expect(card('top').text).toContain(`${who} ¥`)
+    expect(v.rows[0].side).toBe(`打賞 ¥${last.tips.toLocaleString('en-US')}`)
+    // 沒有訂閱、沒有警告的一場不列
+    const plain = stage()
+    await plain.go()
+    await plain.play('end_scene')
+    const w = any(sceneView(plain.s))
+    expect(w.stats.map((x: any) => x.label)).not.toContain('新訂閱（每月入帳）')
+    expect(w.cards?.find((c: any) => c.id === 'warns')).toBeUndefined()
+    const warned = stage()
+    await warned.go({ level: 3 })
+    await warned.play('end_scene')
+    expect(any(sceneView(warned.s)).cards.find((c: any) => c.id === 'warns')).toMatchObject({ title: '這一場的警告', tone: 'warn', text: expect.stringContaining('警告（第 1 次') })
+  })
 
   it('一次多好幾個：一段最多報兩個；聊天室各一列、沒有金額；不算進本場打賞，也沒有多的錢', async () => {
     const { s, go, say } = stage({ accounts: [SHIP] })
@@ -911,6 +972,17 @@ describe('看別人直播', () => {
     expect(mine()).toHaveLength(0)
   })
 
+  it('送禮之後重新判定：錢只扣一次，禮物還在直播間裡', async () => {
+    const { s } = await watch()
+    const had = cash(s)
+    expect(runInstant(s, { type: 'tip_host', params: { gift: '禮物30' } })).toEqual({ ok: true })
+    await rejudgeTurn(s)
+    expect(cash(s)).toBe(had - 30)
+    expect(live(s).sent.map((g: any) => g.gift)).toEqual(['禮物30'])
+    expect(st(s).loose).toBeUndefined()
+    eachBranchReplays(s)
+  })
+
   it('打字送禮：這一輪扣一次，聊天室這一輪就有；只寫金額時挑買得起最貴的；錢不夠、沒在看直播時不行', async () => {
     const { s, say } = await watch({ money: 200 })
     await say('送她一個小禮物', cmd('tip_host', { gift: '', amount: 40 }))
@@ -937,11 +1009,16 @@ describe('畫面與提示詞', () => {
     const field = (key: string) => form().fields.find((f: any) => f.key === key)
     expect(field('kind').options.map((o: any) => o.value)).toEqual(['talk', 'sing'])
     expect(field('with').options.map((o: any) => o.value)).toEqual(['phone'])
+    const hint = () => page().blocks.filter((b: any) => b.kind === 'text' && b.text.includes('沒有直播用的電腦'))
+    expect(hint()).toHaveLength(1)
     expect(field('outfit').options.some((o: any) => o.value === 'w1')).toBe(true)
+    expect(field('level')).toMatchObject({ value: '1' })
+    expect(field('level').options.map((o: any) => o.label)).toEqual(['日常', '養眼', '擦邊', '大膽', '露骨'])
     expect(page().blocks.find((b: any) => b.kind === 'gauge').lines.map((l: any) => l.at)).toEqual([3, 4])
     g.is.items = [{ id: 'i1', name: '直播電腦', container: 'c1' }]
     g.is.containers = [{ id: 'c1', name: '桌上', location: 't_home' }]
     expect(field('with')).toMatchObject({ value: 'rig' })
+    expect(hint()).toEqual([])
     const { submit } = form()
     expect(submit).toMatchObject({ run: 'quiet', command: 'go_live' })
     const press = (params: object) => runQuiet(g.s, { label: submit.label, command: { type: submit.command, params: { ...submit.params, ...params } } })

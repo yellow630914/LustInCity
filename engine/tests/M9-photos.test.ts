@@ -531,6 +531,16 @@ describe('審查 2026-12-23（M9a-director）', () => {
     expect(turnChanges(s)[0]).not.toHaveProperty('manual')
   })
 
+  it('「誰拍的」寫的是人物 id 時顯示名字；萃取說明講明自己拍的不寫 by', async () => {
+    const { s, next, fake } = stage()
+    s.state.npcs.fan_7 = any({ id: 'fan_7', name: '阿哲', description: '', facts: [] })
+    next.narration = '阿哲舉起手機拍了她一張。'
+    next.extraction = { commands: [{ type: 'record_photo', params: { text: '她在吧台邊笑', by: 'fan_7拍的，在他手機裡' } }] }
+    await runTurn(s, '喝酒')
+    expect(block(s, 'text', { page: 'photo', id: photos(s)[0].id }).text).toContain('誰拍的：阿哲拍的，在他手機裡')
+    expect(user(fake, 'extraction')).toContain('別人拍的才寫 by（誰拍的、在誰手上）；主角自己拍的不寫 by。')
+  })
+
   it('詳情的地點、誰拍的、影片長度另寫一行，不放標籤', async () => {
     const { s, next } = stage()
     next.extraction = { commands: [{ type: 'record_photo', params: { text: '她在吧台邊笑', by: '阿Ken', video: true } }] }

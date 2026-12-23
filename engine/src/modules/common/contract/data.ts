@@ -114,6 +114,8 @@ export function parseContractData(raw: unknown): ContractData {
   return { templates, ...(desks.length ? { desks } : {}) }
 }
 
+const isTermDays = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1
+
 /** 開局的合約（格式不對、範本不存在、id 重複的略過） */
 export function parseContractStart(raw: unknown, templates: ContractTemplate[]): ContractStart {
   const out: ContractStart['contracts'] = []
@@ -124,7 +126,8 @@ export function parseContractStart(raw: unknown, templates: ContractTemplate[]):
     const party = str(x.party)
     if (!id || !party || !templates.some((t) => t.id === template) || out.some((c) => c.id === id)) continue
     const opt = (k: string) => (str(x[k]) ? { [k]: clipText(str(x[k]), NAME_MAX) } : {})
-    out.push({ id, template, party: clipText(party, NAME_MAX), ...opt('partyName'), ...opt('subject'), ...opt('position'), ...opt('positionTitle') })
+    const term = isTermDays(x.termDays) ? { termDays: x.termDays } : {}
+    out.push({ id, template, party: clipText(party, NAME_MAX), ...opt('partyName'), ...opt('subject'), ...opt('position'), ...opt('positionTitle'), ...term })
   }
   return { contracts: out }
 }
@@ -228,6 +231,7 @@ export function contractDataProblems(world: World): string[] {
         have.add(id)
         if (!ids.has(str(c.template))) out.push(`開局合約 ${id || i + 1} 的範本 ${str(c.template) || '（沒寫）'} 不存在`)
         if (!str(c.party)) out.push(`開局合約 ${id || i + 1} 沒有 party`)
+        if (c.termDays !== undefined && !isTermDays(c.termDays)) out.push(`開局合約 ${id || i + 1} 的 termDays 要是 ≥ 1 的整數`)
       })
     }
   }

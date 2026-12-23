@@ -538,8 +538,7 @@
       "id": "dorm_song",
       "name": "宋知夏",
       "aliases": [
-        "知夏",
-        "夏姐"
+        "知夏"
       ],
       "age": 21,
       "description": "同寢室的金融系同學，作息規律、記帳很細，早上七點就坐在桌前。嘴上嫌吵，耳塞卻多備了一副給室友。",
@@ -553,8 +552,7 @@
       "name": "韓靜宜",
       "aliases": [
         "靜宜",
-        "韓老師",
-        "輔導員"
+        "韓老師"
       ],
       "age": 32,
       "description": "滬海城市大學廣告系的輔導員，住在校外。說話溫和，出勤表卻一格一格看得很細。",
@@ -567,8 +565,7 @@
       "name": "程佳穎",
       "aliases": [
         "佳穎",
-        "佳穎學姐",
-        "學姐"
+        "佳穎學姐"
       ],
       "age": 23,
       "description": "廣告系的學姐，課少之後大半時間都在外面打工，住在校外的合租房。出手比一般學生寬，問到收入只說兼職做得久。",
@@ -580,8 +577,7 @@
       "id": "friend_tang",
       "name": "唐婉婷",
       "aliases": [
-        "婉婷",
-        "糖糖"
+        "婉婷"
       ],
       "age": 23,
       "description": "大學時最要好的朋友，畢業後在濱江一家公司做人事，住得離公司很近。愛操心，也愛問後續。",
@@ -620,9 +616,7 @@
       "id": "creditor_wei",
       "name": "魏德昌",
       "aliases": [
-        "德昌",
-        "魏哥",
-        "老魏"
+        "德昌"
       ],
       "age": 46,
       "description": "放款的人，住在西區。說話客氣，約好的日子記得很清楚，總說自己認識不少有門路的朋友。",
@@ -634,8 +628,7 @@
       "id": "brother_chuan",
       "name": "阿川",
       "aliases": [
-        "小川",
-        "弟弟"
+        "小川"
       ],
       "age": 20,
       "description": "主角的弟弟，在老家附近打工。家裡出事之後訊息比以前多，話卻變少了。",
@@ -645,7 +638,7 @@
     },
     {"id": "lead_luo", "name": "羅佩珊", "aliases": ["佩珊", "珊姐"], "age": 31, "description": "霓虹唱享 KTV 的帶班，嗓門大、手腳快，對講機不離手；排班和分房歸她管，新來的人也是她帶。", "locationId": "fsic_15f_ktv", "tags": ["娛樂"]},
     {"id": "manager_qin", "name": "秦慕雲", "aliases": ["秦經理", "慕雲"], "age": 38, "description": "雲上會所的經理，說話輕而客氣，訂位本從不離手；記得每一位熟客的習慣，也記得誰遲到過。", "locationId": "fsic_15f_club", "tags": ["娛樂"]},
-    {"id": "ex_ops_qian", "name": "錢立峰", "aliases": ["立峰", "錢哥"], "age": 34, "description": "晴嵐傳媒的運營，說話永遠先叫一聲「寶」，手裡管著好幾個帳號；解約的手續是他經手的，之後還負責盯違約金。"},
+    {"id": "ex_ops_qian", "name": "錢立峰", "aliases": ["立峰"], "age": 34, "description": "晴嵐傳媒的運營，說話永遠先叫一聲「寶」，手裡管著好幾個帳號；解約的手續是他經手的，之後還負責盯違約金。"},
     {"id": "ex_mate_bai", "name": "白若彤", "aliases": ["若彤", "彤彤"], "age": 26, "description": "在晴嵐傳媒和主角同期開播的主播，還留在公司；嘴上抱怨排班，私下會傳公司裡的消息過來。"},
     {"id": "old_fan_tao", "name": "陶一鳴", "aliases": ["一鳴"], "age": 29, "description": "看了兩年直播的老觀眾，在直播間叫「深海路燈」；帳號沒了以後還一直發私訊，話不多，很有耐心。"}
   ],
@@ -1464,7 +1457,7 @@
           }
         }
       },
-      {"id": "revoked_streamer", "label": "被收號的主播", "hint": "老手開局，重新選一家", "scenario": {"pitch": "前公司解約，帳號歸公司，三十萬粉絲一夜歸零，還欠了一筆違約金。唯一剩下的，是直播的手感。"}, "description": "主角在晴嵐傳媒播了兩年，解約後帳號留在公司，三十萬粉絲帶不走，還要分期還違約金。租住在四季國際中心 22F 的小開間，租約只剩一個月。看得懂合約裡的彎彎繞繞。", "opening": "下午的 2209，補光燈還架在桌邊沒有拆。手機裡的舊帳號登不進去了，聊天列表最上面是一條老觀眾的私訊。", "locationId": "fsic_2209", "npcIds": ["ex_ops_qian", "ex_mate_bai", "old_fan_tao"], "modules": {"contract": {"contracts": [{"id": "lease_home", "template": "lease_2209", "party": "房東", "partyName": "房東", "subject": "fsic_2209"}]}, "housing": {"homes": ["fsic_2209"]}, "economy": {"accounts": [{"id": "cash", "name": "現金", "kind": "cash", "balance": 300}, {"id": "wechat", "name": "微信錢包", "kind": "wallet", "balance": 700}, {"id": "bank", "name": "銀行卡", "kind": "bank", "balance": 5000}], "expenses": [{"id": "rent", "name": "房租", "amount": 3500, "every": "month", "dueDay": -1, "account": "bank", "category": "住房", "locked": true, "ref": "lease_home"}], "debts": [{"creditor": "晴嵐傳媒", "amount": 12000, "note": "解約違約金，分十二期，每月 ¥1,000"}]}, "inventory": {"containers": [{"id": "home_closet", "name": "2209 的衣櫃", "kind": "wardrobe", "location": "fsic_2209"}, {"id": "home_room", "name": "2209 的房間", "kind": "storage", "location": "fsic_2209"}], "items": [{"id": "it_card_resident", "def": "card_resident", "container": "carried"}]}, "platform": {"accounts": [{"platform": "douyin", "name": "梔子晚安", "fans": 300000, "stopped": {"until": null, "why": "合約結束，帳號歸公司"}, "regulars": [{"name": "深海路燈", "last": 0, "times": 40, "npc": "old_fan_tao"}, {"name": "橘皮不苦", "last": 0, "times": 18}, {"name": "阿豆在加班", "last": 0, "times": 9}]}]}, "skills": {"items": [{"name": "鏡頭前的手感", "note": "開播就進得了狀態，接話、帶氣氛、冷場救得回來", "bonus": [{"to": "stream", "level": 3}]}]}, "phone": {"contacts": ["ex_ops_qian", "ex_mate_bai", "old_fan_tao"]}, "relations": {"roommate_zhou": null, "ex_ops_qian": {"affinity": 0, "trust": 0, "attitude": "客氣得很，記帳也記得清楚"}, "ex_mate_bai": {"affinity": 25, "trust": 15, "attitude": "同期的交情還在，但不敢讓公司知道走得近"}, "old_fan_tao": {"affinity": 30, "trust": 10, "attitude": "惦記主角還播不播"}}, "director": {"seeds": [{"day": 2, "text": "星橋直播工作室的方若瑜發訊息，約主角到 15F 坐坐，聊聊簽約。"}, {"day": 4, "text": "棉花糖直播間的邵芷安託人帶話，想請主角吃頓飯，聊聊要不要來。"}, {"day": 7, "text": "老觀眾陶一鳴又發來私訊，問主角什麼時候再開播。"}, {"day": 14, "text": "錢立峰發訊息，提醒違約金這一期該付了。"}, {"day": 23, "text": "房東發訊息，說 2209 的租約快到期了，問續不續。"}]}}}
+      {"id": "revoked_streamer", "label": "被收號的主播", "hint": "老手開局，重新選一家", "scenario": {"pitch": "前公司解約，帳號歸公司，三十萬粉絲一夜歸零，還欠了一筆違約金。唯一剩下的，是直播的手感。"}, "description": "主角在晴嵐傳媒播了兩年，解約後帳號留在公司，三十萬粉絲帶不走，還要分期還違約金。租住在四季國際中心 22F 的小開間，租約只剩一個月。看得懂合約裡的彎彎繞繞。", "opening": "下午的 2209，補光燈還架在桌邊沒有拆。手機裡的舊帳號登不進去了，聊天列表最上面是一條老觀眾的私訊。", "locationId": "fsic_2209", "npcIds": ["ex_ops_qian", "ex_mate_bai", "old_fan_tao"], "modules": {"contract": {"contracts": [{"id": "lease_home", "template": "lease_2209", "party": "房東", "partyName": "房東", "subject": "fsic_2209", "termDays": 30}]}, "housing": {"homes": ["fsic_2209"]}, "economy": {"accounts": [{"id": "cash", "name": "現金", "kind": "cash", "balance": 300}, {"id": "wechat", "name": "微信錢包", "kind": "wallet", "balance": 700}, {"id": "bank", "name": "銀行卡", "kind": "bank", "balance": 5000}], "expenses": [{"id": "rent", "name": "房租", "amount": 3500, "every": "month", "dueDay": -1, "account": "bank", "category": "住房", "locked": true, "ref": "lease_home"}], "debts": [{"creditor": "晴嵐傳媒", "amount": 12000, "note": "解約違約金，分十二期，每月 ¥1,000"}]}, "inventory": {"containers": [{"id": "home_closet", "name": "2209 的衣櫃", "kind": "wardrobe", "location": "fsic_2209"}, {"id": "home_room", "name": "2209 的房間", "kind": "storage", "location": "fsic_2209"}], "items": [{"id": "it_card_resident", "def": "card_resident", "container": "carried"}]}, "platform": {"accounts": [{"platform": "douyin", "name": "梔子晚安", "fans": 300000, "stopped": {"until": null, "why": "合約結束，帳號歸公司"}, "regulars": [{"name": "深海路燈", "last": 0, "times": 40, "npc": "old_fan_tao"}, {"name": "橘皮不苦", "last": 0, "times": 18}, {"name": "阿豆在加班", "last": 0, "times": 9}]}]}, "skills": {"items": [{"name": "鏡頭前的手感", "note": "開播就進得了狀態，接話、帶氣氛、冷場救得回來", "bonus": [{"to": "stream", "level": 3}]}]}, "phone": {"contacts": ["ex_ops_qian", "ex_mate_bai", "old_fan_tao"]}, "relations": {"roommate_zhou": null, "ex_ops_qian": {"affinity": 0, "trust": 0, "attitude": "客氣得很，記帳也記得清楚"}, "ex_mate_bai": {"affinity": 25, "trust": 15, "attitude": "同期的交情還在，但不敢讓公司知道走得近"}, "old_fan_tao": {"affinity": 30, "trust": 10, "attitude": "惦記主角還播不播"}}, "director": {"seeds": [{"day": 2, "text": "星橋直播工作室的方若瑜發訊息，約主角到 15F 坐坐，聊聊簽約。"}, {"day": 4, "text": "棉花糖直播間的邵芷安託人帶話，想請主角吃頓飯，聊聊要不要來。"}, {"day": 7, "text": "老觀眾陶一鳴又發來私訊，問主角什麼時候再開播。"}, {"day": 14, "text": "錢立峰發訊息，提醒違約金這一期該付了。"}, {"day": 23, "text": "房東發訊息，說 2209 的租約快到期了，問續不續。"}]}}}
     ],
     "numbers": [
       { "id": "bank", "label": "銀行卡裡的錢", "module": "economy", "list": "accounts", "item": "bank", "key": "balance", "min": 0, "max": 1000000 }
@@ -3139,7 +3132,7 @@
             }
           ]
         },
-        {"id": "lease_2209", "kind": "lease", "title": "2209 小開間租約", "readMinutes": 10, "days": 3, "clauses": [{"number": "1.1", "type": "rent", "text": "月租 ¥{amount}，每月月底前支付；簽約時先付 {prepay} 個月的租金。", "params": {"amount": 3500, "prepay": 3}, "hidden": false}, {"number": "1.2", "type": "deposit", "text": "押金 ¥{amount}，由出租方保管；出租方終止租約時全額退還，承租人自行提前退租則不退。", "params": {"amount": 3500}, "hidden": false}, {"number": "2.1", "text": "水電、網路與物業費另計，依物業帳單繳付；室內禁止養寵物與明火。"}, {"number": "3.1", "text": "租約附門禁卡一張，用於居住層電梯；遺失請向物業補辦，退租時須交還。"}]}
+        {"id": "lease_2209", "kind": "lease", "title": "2209 小開間租約", "readMinutes": 10, "days": 3, "clauses": [{"number": "1.1", "type": "rent", "text": "月租 ¥{amount}，每月月底前支付；簽約時先付 {prepay} 個月的租金。", "params": {"amount": 3500, "prepay": 1}, "hidden": false}, {"number": "1.2", "type": "deposit", "text": "押金 ¥{amount}，由出租方保管；出租方終止租約時全額退還，承租人自行提前退租則不退。", "params": {"amount": 3500}, "hidden": false}, {"number": "2.1", "text": "水電、網路與物業費另計，依物業帳單繳付；室內禁止養寵物與明火。"}, {"number": "3.1", "text": "租約附門禁卡一張，用於居住層電梯；遺失請向物業補辦，退租時須交還。"}]}
       ],
       "desks": [
         {
