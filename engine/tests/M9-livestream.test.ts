@@ -2,28 +2,27 @@
 // 平台、帳號、直播資料是測試自己的（名稱是編的）。平台、上班、帳務用真的模組；身體、住處、物品、組織、衣櫃、技能、相簿、別人的帳號用替身，
 // 替身的資料放在 `is`，測試直接改。金額都和公式比，不和某一次擲骰的結果比；同一個種子比倍率的，照工單 §3 的擲骰順序。
 //
-// 這個檔案在 pending/，主套件不會跑；做工單的人跑：npx vitest run tests/pending/M9-livestream.test.ts
-// 已用拋棄式的參考實作跑通過。做完移到 engine/tests/。如果是測試自己寫錯，照工單改測試並在回報寫明，不要反過來改模組。
 
 import { readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { AiRefusal } from '../../src/ai/errors'
-import type { SideLine } from '../../src/core/types'
-import type { GameModule } from '../../src/kernel/types'
-import { economyModule } from '../../src/modules/common/economy'
-// @ts-ignore 工單完成前還不存在（整個檔案載入不了是正常的）
-import { livestreamModule } from '../../src/modules/common/livestream'
-import { occupationModule } from '../../src/modules/common/occupation'
-import { platformModule } from '../../src/modules/common/platform'
-import { runInstant } from '../../src/pipeline/changes'
-import { appView, sceneView } from '../../src/pipeline/device'
-import { runQuiet, runStaged } from '../../src/pipeline/panels'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { rerunSide } from '../../src/pipeline/side'
-import { regenerateTurn, rejudgeTurn, rewindTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import { AiRefusal } from '../src/ai/errors'
+import type { SideLine } from '../src/core/types'
+import type { GameModule } from '../src/kernel/types'
+import { economyModule } from '../src/modules/common/economy'
+import { feedModule } from '../src/modules/common/feed'
+import { livestreamModule } from '../src/modules/common/livestream'
+import { occupationModule } from '../src/modules/common/occupation'
+import { photosModule } from '../src/modules/common/photos'
+import { platformModule } from '../src/modules/common/platform'
+import { runInstant } from '../src/pipeline/changes'
+import { appView, sceneView } from '../src/pipeline/device'
+import { runQuiet, runStaged } from '../src/pipeline/panels'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { rerunSide } from '../src/pipeline/side'
+import { regenerateTurn, rejudgeTurn, rewindTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const PLACES = [
@@ -238,7 +237,7 @@ describe('一條收入（INV-95）', () => {
   })
 
   it('程式裡沒有送錢、扣精力、推進時間的指令', () => {
-    const dir = resolve(import.meta.dirname, '../../src/modules/common/livestream')
+    const dir = resolve(import.meta.dirname, '../src/modules/common/livestream')
     const code = readdirSync(dir, { recursive: true }).map(String).filter((f) => f.endsWith('.ts')).map((f) => readFileSync(resolve(dir, f), 'utf8')).join('\n')
     expect(code.length).toBeGreaterThan(1000)
     expect(code).not.toMatch(/['"`](earn|modify_stamina|time_advanced|accrue_wage|income_started)['"`]/)
@@ -1011,5 +1010,33 @@ describe('沒有載入別的模組時照跑', () => {
     expect(st(s).last.segments).toHaveLength(2)
     expect(q(s, 'livestream.on')).toEqual([])
     expect(any(appView(s, 'platform.app', { key: 'glow', page: 'live' })).blocks.some((b: any) => b.kind === 'form')).toBe(true)
+  })
+})
+
+describe('給直播用的兩個查詢（真的模組）', () => {
+  it('feed.others 帶世界資料的開播時段：追蹤過、存進存檔的那一筆也帶', () => {
+    const slots = [{ days: [], from: 9, hours: 2, kind: '試衣服' }]
+    const joan = { id: 'joan', platform: 'glow', name: '喬安的衣櫃', text: '平價穿搭', fans: 9000, perDay: 0, topics: [], live: slots }
+    const { session: s } = testSession({ intent: '{"commands":[]}' }, [platformModule as GameModule, feedModule as GameModule], {
+      world: (w: World) =>
+        any({
+          ...w,
+          modules: { ...w.modules, platform: { platforms: PLATFORMS }, feed: { accounts: [joan, { ...joan, id: 'quiet', name: '不開播的', live: undefined }] } },
+          start: { ...w.start, modules: { feed: { followed: ['joan'] } } },
+        }),
+    })
+    expect(any(s.state.modules.feed).others).toMatchObject([{ id: 'joan', followed: true }])
+    const [a, b] = q(s, 'feed.others')
+    expect(a).toMatchObject({ id: 'joan', followed: true, live: slots })
+    expect(b.live).toBeUndefined()
+  })
+
+  it('photos.camera 多回傳現在這身的尺度：沒看過時照暴露度', () => {
+    let exposure = 20
+    const wardrobe = any({ id: 'wardrobe', name: '衣櫃替身', tier: 'common', queries: { appearance: () => ({ outfit: '白襯衫', hidden: '', extras: [], looks: [], hiddenLooks: [], styleTags: [], exposure }) } })
+    const { session: s } = testSession({ intent: '{"commands":[]}' }, [wardrobe, photosModule as GameModule])
+    expect(q(s, 'photos.camera', { skill: 'stream' }).level).toBe(1)
+    exposure = 60
+    expect(q(s, 'photos.camera', { skill: 'stream' }).level).toBe(2)
   })
 })

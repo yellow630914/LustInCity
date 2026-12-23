@@ -98,6 +98,13 @@ export const feedModule: GameModule<FeedState> = {
   commands: [...feedCommands, ...circleCommands],
   ticks: [feedTick],
   subscribe: subscriptions,
+  queries: {
+    /** () → 別人的帳號；有開播時段的帶 live（世界資料；追蹤過、存進存檔的那一筆也帶） */
+    others: (ctx) => {
+      const slots = new Map(dataOf(ctx.world).accounts.map((a) => [a.id, a.live]))
+      return others(ctx).map((o) => structuredClone(slots.get(o.id) ? { ...o, live: slots.get(o.id) } : o))
+    },
+  },
   crowd: [...feedCrowds, ...circleCrowds],
   prompt: [justFragment, recordFragment],
   memory: [circleMemory],

@@ -12,7 +12,7 @@ import { photoCommands } from './commands'
 import { photoCrowds } from './crowd'
 import { dataOf, dataProblems } from './data'
 import { photoEvents } from './events'
-import { cameraNow, factorOf, lightNow, lookKey, newestFirst, photoOf, scoreOf, skillBonus, wordOf } from './logic'
+import { cameraNow, factorOf, levelNow, lightNow, lookKey, newestFirst, photoOf, scoreOf, skillBonus, wordOf } from './logic'
 import { photoPanels, photoPrompt, picOf } from './present'
 import { PHOTOS_ID, type Photo, type PhotosState } from './types'
 
@@ -59,13 +59,13 @@ export const photosModule: GameModule<PhotosState> = {
       const p = photoOf(ctx, id)
       return p && wordOf(p.score)
     },
-    /** ({ skill?, light? }) → 現在開播的鏡頭分 { score, camera, light }：器材用基本值、沒有運氣（直播的設備由直播另外乘） */
+    /** ({ skill?, light? }) → 現在開播的鏡頭分與尺度 { score, camera, light, level }：器材用基本值、沒有運氣（直播的設備由直播另外乘） */
     camera: (ctx, arg) => {
       const o = (arg ?? {}) as { skill?: string; light?: number }
       const now = typeof o.light === 'number' ? { label: '現場的燈', score: o.light } : lightNow(ctx)
       const camera = cameraNow(ctx)
       const score = scoreOf({ gear: dataOf(ctx.world).base.camera, light: now.score, camera, bonus: skillBonus(ctx, o.skill ?? 'stream'), luck: 0 })
-      return { score, camera, light: now.label }
+      return { score, camera, light: now.label, level: levelNow(ctx) }
     },
     lookKey: (ctx) => lookKey(ctx),
     /** () → 資料裡的畫面類型 { id, name }[] */

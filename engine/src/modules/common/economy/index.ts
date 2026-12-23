@@ -202,8 +202,13 @@ function unmatched(ctx: ModuleContext, amount: number, debt: Debt | undefined): 
   )
 }
 
-/** 拒絕的理由帶金額：抵掉了幾筆就靠數這一句（command_rejected） */
 const duplicate = (ctx: ModuleContext, amount: number) => `這一筆已經記過了（${money(ctx, amount)}）`
+const ALREADY = 'already_charged'
+/** 拒絕事件帶代號與金額：抵掉了幾筆就靠數它（command_rejected） */
+const alreadyRecorded = (ctx: ModuleContext, amount: number): ValidationResult => ({ ok: false, severity: 'reject', reason: duplicate(ctx, amount), data: { code: ALREADY, amount } })
+/** 是不是「這個金額已經記過」的拒絕；沒有代號的舊事件照文字比對 */
+const saidAlready = (ctx: ModuleContext, e: GameEvent, amount: number) =>
+  e.payload.code === undefined ? String(e.payload.text).includes(duplicate(ctx, amount)) : e.payload.code === ALREADY && e.payload.amount === amount
 
 /**
  * 反方向：once 扣款先到（或已經抵掉另一種）時，這次的 spend / repay 是不是同一筆錢。
@@ -222,7 +227,7 @@ function alreadyCharged(ctx: ModuleContext, kind: 'spend' | 'repay', amount: num
   const used = (k: 'spend' | 'repay') =>
     // 記號抵掉的是哪一種：不記帳的 debt_repaid 抵的是 spend
     charges.filter((e) => e.payload.matched !== undefined && (e.type === 'debt_repaid' ? 'spend' : e.payload.kind) === k).length +
-    events.filter((e) => e.type === 'command_rejected' && e.payload.type === k && String(e.payload.text).includes(duplicate(ctx, amount))).length
+    events.filter((e) => e.type === 'command_rejected' && e.payload.type === k && saidAlready(ctx, e, amount)).length
   return used(kind) < charges.length && (used('spend') + used('repay') < charges.length || used(kind) < linked)
 }
 
@@ -790,7 +795,7 @@ export const economyModule: GameModule<EconomyState> = {
         const amount = parseAmount(cmd.params.amount)
         if (amount === undefined) return reject('金額要是正整數（元）')
         // 這一輪跟著別的事（charge 的 once）已經扣過同金額的錢
-        if (cmd.source === 'extraction' && alreadyCharged(ctx, 'spend', amount)) return reject(duplicate(ctx, amount))
+        if (cmd.source === 'extraction' && alreadyCharged(ctx, 'spend', amount)) return alreadyRecorded(ctx, amount)
         const r = payCheck(ctx, amount, cmd.params.account)
         return r.ok ? { ok: true } : reject(r.reason)
       },
@@ -1097,7 +1102,7 @@ export const economyModule: GameModule<EconomyState> = {
         const debt = findDebt(ctx, cmd.params.debt)
         // 和 spend 一樣：這一輪 charge 的 once 先扣了同金額的錢，萃取的還錢不再記（欠款可能已經被那次扣款清掉，所以排在找欠款前面）
         const paid = has(cmd.params.amount) ? parseAmount(cmd.params.amount) : undefined
-        if (cmd.source === 'extraction' && paid !== undefined && alreadyCharged(ctx, 'repay', paid, debt)) return reject(duplicate(ctx, paid))
+        if (cmd.source === 'extraction' && paid !== undefined && alreadyCharged(ctx, 'repay', paid, debt)) return alreadyRecorded(ctx, paid)
         if (!debt) return reject('沒有這筆欠款')
         const amount = has(cmd.params.amount) ? parseAmount(cmd.params.amount) : debt.amount
         if (amount === undefined) return reject('金額要是正整數（元）')

@@ -86,6 +86,12 @@ export function cameraNow(ctx: ModuleContext): Grade {
   return look && look.key === lookKey(ctx) ? look.camera : 3
 }
 
+/** 現在這身的尺度：看過而且外觀沒變用那一次的，沒有就看暴露度 */
+export function levelNow(ctx: ModuleContext): Grade {
+  const look = stateOf(ctx).look
+  return look && look.key === lookKey(ctx) ? look.level : fallbackLevel(exposureOf(ctx))
+}
+
 export const wordOf = (score: number): string => (score < 40 ? '糊' : score < 60 ? '普通' : score < 80 ? '出片' : '神圖')
 export const factorOf = (score: number): number => 0.7 + (score / 100) * 0.6
 

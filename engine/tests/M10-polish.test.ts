@@ -1,4 +1,4 @@
-// M10-polish（dev/work/M10-polish.md；總覽 M10-overview §9.2）：每件小修一個 it。第 10 件要 kernel 先給介面，還沒做。
+// M10-polish（dev/work/M10-polish.md；總覽 M10-overview §9.2）：每件小修一個 it。
 // 測試自己帶資料，不依賴魔都迷途世界包的數字。
 
 import { describe, expect, it } from 'vitest'
@@ -240,5 +240,21 @@ describe('M10-polish', () => {
     // 要過了就不再列
     await here.play()
     expect(here.last('intent')).not.toContain('ask_contract')
+  })
+
+  it('10. 同一筆錢只記一次的拒絕事件帶代號與金額，不靠比對中文', async () => {
+    const enrol: GameModule = any({
+      id: 'x_enrol', name: '報名（測試）', tier: 'common',
+      commands: [{ type: 'x_enrol', tier: 1, description: 'x', sources: ['intent'], params: {}, resolve: (ctx: any) => ctx.dispatch('charge', { amount: 1200, what: '學費', once: true }) }],
+    })
+    const { s, play } = stage([economyModule as GameModule, enrol])
+    const spend = c('spend', { amount: 1200, what: '學費' })
+    const r = await play({ intent: [c('x_enrol')], extraction: [spend, c('spend', { amount: 1200, what: '材料費' })] })
+    // 一筆扣款只抵一筆：第二筆照記
+    expect(r.rejected).toHaveLength(1)
+    const refused = s.state.events.filter((e) => e.type === 'command_rejected')
+    expect(refused.map((e) => e.payload)).toMatchObject([{ type: 'spend', code: 'already_charged', amount: 1200 }])
+    expect(any(s.state.modules.economy).accounts[0].balance).toBe(100000 - 2400)
+    eachBranchReplays(s)
   })
 })
