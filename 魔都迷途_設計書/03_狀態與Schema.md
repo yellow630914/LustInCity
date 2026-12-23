@@ -139,13 +139,6 @@ groups:
     fields:
       - { id: relations, type: entity_map, label: 關係, entity_type: npc, value_type: object, promptExposure: conditional }
 
-  - id: intimate_scene
-    label: 親密場景
-    module: intimate
-    visibleWhen: [ "scene.mode == 'intimate' && scene.intimate.mode == 'interactive'" ]
-    fields:
-      - { id: meters, type: scene_meters, label: 場景數值, source: scene.intimate.meters, promptExposure: never,
-          description: "主導天秤、興奮度、滿意度、精力；版面見 17 章 §7" }
   - id: inner_thought
     label: 內心想法
     module: narrative
@@ -153,6 +146,8 @@ groups:
       - { id: inner_thought, type: narrative, label: 內心想法, generatedBy: extraction, maxLength: 40,
           playerEditable: true, promptExposure: never }
 ```
+
+親密場景的數值不寫在這份 Schema：它是模組自己的狀態欄群組，只在場景中出現（17 章 §7）。
 
 > 注意：`time` 與 `location` 為 `locked`，只能經由 `move` / `advance_time` 指令改變（01 章 §4.2），AI 的 L2 `modify_stat` 不能直接寫入。
 
