@@ -23,6 +23,19 @@
       "order": 101,
       "tasks": ["intent", "narration", "extraction"],
       "note": "M4-stage-data：04 章 §4、§6.4；世界書條目 27（st27）；ADR 0019、0021"
+    },
+    {
+      "id": "siren_training",
+      "name": "塞壬的形象與職能培訓",
+      "category": "knowledge",
+      "keys": ["培訓", "學員", "形象課", "B3 會員區"],
+      "content": "對外叫「形象與職能培訓」；裡面實際在教怎麼拿身體和應對留住客人、賣上價錢，細節看塞壬生命美學中心的資料。\n課程模板：儀態與形體、妝容與鏡頭、說話與應對、情境練習、遇到麻煩怎麼脫身。一天大概是上午練形體、上妝，下午分組做情境，收課前老師逐一點評。\n氛圍：同班有來「升級配置」的熟手，有被會所或按摩店送來的，也有衝著高薪名目來的外地女孩；老師客氣，講話像企業內訓，什麼都叫「自我投資」。整面牆的鏡子，燈打得又勻又亮；大家不太問彼此的本名。\n上課時手機統一收在門口的櫃子裡，下課或要走時自己拿。\n上多久、幾堂、收多少錢照正文發展決定；學員隨時可以走，沒有人攔。\n結業時會有人來看、來開條件，要不要答應由玩家決定。\n學到什麼照實寫在正文裡就好，不寫成數值。",
+      "constant": false,
+      "enabled": true,
+      "order": 102,
+      "audience": "narrator",
+      "tasks": ["narration"],
+      "note": "M8-stage-data：07 章 §4.2、§4.4；世界書條目 28（st28）；dev/work/M8-overview.md §5；ADR 0048 §5"
     }
   ],
   "locations": [
@@ -64,7 +77,8 @@
         { "to": "fsic_1f", "minutes": 3, "via": "手扶梯" },
         { "to": "fsic_b1_market", "minutes": 2 },
         { "to": "fsic_b1_cvs", "minutes": 1 },
-        { "to": "fsic_b1_drugstore", "minutes": 2 }
+        { "to": "fsic_b1_drugstore", "minutes": 2 },
+        { "to": "fsic_b3", "minutes": 2, "via": "電梯" }
       ],
       "parentId": "fsic",
       "level": -1
@@ -110,7 +124,8 @@
     {
       "id": "university",
       "name": "大學",
-      "description": "滬海的一所綜合大學，學籍、課表與社團（09 章）。",
+      "aliases": ["滬海城市大學"],
+      "description": "滬海城市大學，滬海的一所綜合大學，有學籍、課表與社團。",
       "tags": ["城市"],
       "links": [
         { "to": "fsic_1f", "minutes": 40, "via": "地鐵" },
@@ -329,6 +344,29 @@
       "links": [{ "to": "fsic_1f", "minutes": 1 }],
       "parentId": "fsic_1f",
       "level": 1
+    },
+    {
+      "id": "fsic_b3",
+      "name": "塞壬生命美學中心 前廳",
+      "aliases": ["B3 前廳", "塞壬前廳"],
+      "description": "四季國際中心 B3 層的醫療美容門診：前台、導醫、消毒間與休息區一應俱全，接預約做皮膚管理、水光光電、注射微整、口腔美容與體檢諮詢。診間與治療室都在前廳這一側；會員區是走廊盡頭另一道要刷卡的門。",
+      "tags": ["大樓", "公共"],
+      "links": [
+        { "to": "fsic_b1", "minutes": 2, "via": "電梯" },
+        { "to": "fsic_b3_inner", "minutes": 1 }
+      ],
+      "parentId": "fsic",
+      "level": -3
+    },
+    {
+      "id": "fsic_b3_inner",
+      "name": "B3 會員區",
+      "aliases": ["會員區"],
+      "description": "B3 走廊盡頭那道要刷卡的門裡面，只接待會員：要有會員卡，或由會員帶進去。",
+      "tags": ["大樓"],
+      "links": [{ "to": "fsic_b3", "minutes": 1 }],
+      "parentId": "fsic_b3",
+      "level": -3
     }
   ],
   "characters": [
@@ -412,6 +450,15 @@
       "description": "1F 的夜班保全，話少、不惹事；夜裡誰跟誰一起上樓他都看在眼裡，從不主動說，問了也只說一半。",
       "locationId": "fsic_1f",
       "tags": ["物業"]
+    },
+    {
+      "id": "consultant_ye",
+      "name": "葉映真",
+      "aliases": ["映真", "葉小姐"],
+      "age": 32,
+      "description": "塞壬生命美學中心前廳的諮詢師，說話輕聲細語，先問清楚想調哪裡，再把價目表翻到貴一點的那一頁。",
+      "locationId": "fsic_b3",
+      "tags": ["醫美"]
     }
   ],
   "calendar": { "system": "gregorian", "start": "2025-09-01" },
@@ -1348,6 +1395,17 @@
               "grants": ["high_zone", "resident"]
             }
           }
+        },
+        {
+          "id": "card_b3",
+          "name": "B3 會員卡",
+          "aliases": ["塞壬會員卡"],
+          "description": "塞壬生命美學中心的會員卡，刷了才能進 B3 會員區。",
+          "components": {
+            "access": {
+              "grants": ["b3_member"]
+            }
+          }
         }
       ]
     },
@@ -1480,6 +1538,20 @@
         "residence": ["住處"]
       }
     },
+    "treatment": {
+      "clinics": {
+        "fsic_b3": {
+          "prices": [3000, 30000]
+        },
+        "fsic_b3_inner": {
+          "prices": [20000, 300000],
+          "note": "這裡的多半要定期回來保養"
+        },
+        "hospital": {
+          "prices": [3000, 30000]
+        }
+      }
+    },
     "access": {
       "levels": [
         {
@@ -1499,15 +1571,22 @@
           "name": "高區",
           "order": 3,
           "denied": "電梯不會停在 41 樓以上：要高區住戶卡"
+        },
+        {
+          "id": "b3_member",
+          "name": "B3 會員",
+          "order": 4,
+          "denied": "裡面只接待會員：要會員卡，或由會員帶進去"
         }
       ],
       "places": {
         "fsic_hotel": "hotel_guest",
         "fsic_res": "resident",
-        "fsic_top": "high_zone"
+        "fsic_top": "high_zone",
+        "fsic_b3_inner": "b3_member"
       },
       "holders": {
-        "resident_xu": ["resident"],
+        "resident_xu": ["resident", "b3_member"],
         "manager_gu": ["hotel_guest", "resident"]
       },
       "escort": { "minAffinity": 0 }
@@ -1525,6 +1604,14 @@
         },
         "fsic_b1_drugstore": {
           "open": ["day", "evening"]
+        },
+        "fsic_b3": {
+          "open": ["morning", "day", "evening"],
+          "ambiance": {
+            "morning": "前台剛開燈，消毒水和香氛混在一起，第一批預約的客人低頭滑手機等叫號。",
+            "day": "沙發上坐著敷麻藥等皮膚管理的客人，導醫端著溫水走來走去，一切看起來就是一間體面的診所。",
+            "evening": "下班後的預約排得很滿，諮詢室的門開開關關，偶爾有人不在前台停，逕自往走廊盡頭走。"
+          }
         },
         "fsic_1f_boutique": {
           "open": ["day", "evening"]
@@ -2026,6 +2113,35 @@
               "text": "水電與網路按戶均攤，由二房東月初統一收取。"
             }
           ]
+        },
+        {
+          "id": "b3_membership",
+          "kind": "membership",
+          "title": "塞壬生命美學中心會籍合約",
+          "grants": ["card_b3"],
+          "clauses": [
+            {
+              "number": "1.1",
+              "type": "fee",
+              "text": "會員費 ¥{amount}，簽約時付清。",
+              "params": {
+                "amount": 50000
+              },
+              "hidden": false
+            },
+            {
+              "number": "2.1",
+              "text": "入會須由一名在冊會員擔保。"
+            }
+          ]
+        }
+      ],
+      "desks": [
+        {
+          "place": "fsic_b3_inner",
+          "template": "b3_membership",
+          "label": "要一份會籍合約",
+          "party": "塞壬生命美學中心"
         }
       ]
     },

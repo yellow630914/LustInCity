@@ -117,6 +117,38 @@ function overrideKeys(n: number, keys: string[]): string[] {
   return [...new Set([...kept, ...(o.add ?? [])])]
 }
 
+/**
+ * 條目 28 拆成兩條（M8；07 章 §4.2；dev/work/M8-stage-data.md）。整行搬、不改字：
+ * - st28（照舊的關鍵詞）：第一行說明、institution_name、facade、「一、掩護與門檻」整段、分區的 B3-01。
+ * - st28_inner（只有「B3 會員區」）：第二行說明當開頭，接 location、true_business、affiliation、B3-02 之後的分區、三、四。
+ * 在套完 overrideKeys 之後才拆（拆出來的那一條沒有舊關鍵詞）。找不到分界行時匯入直接失敗。
+ */
+function splitSiren(lore: LoreEntry[]): void {
+  const at = lore.findIndex((e) => e.id === 'st28')
+  const entry = lore[at]
+  if (!entry) throw new Error('找不到條目 28')
+  const lines = entry.content.split('\n')
+  const find = (start: string) => {
+    const i = lines.findIndex((l) => l.trimStart().startsWith(start))
+    if (i < 0) throw new Error(`條目 28 找不到分界行：${start}`)
+    return i
+  }
+  const [tagline, name, location, facade, access, zones, front, second] = [
+    '# 表面是', 'institution_name:', 'location:', 'facade:', '# 一、', '# 二、', '- zone: B3-01', '- zone: B3-02',
+  ].map(find) as [number, number, number, number, number, number, number, number]
+  const zoneHead = lines.slice(zones, front) // 「# 二」與 zones: 兩條都有
+  const trimEnd = (l: string[]) => l.join('\n').trimEnd()
+  const outer = trimEnd([...lines.slice(0, tagline), lines[name]!, lines[facade]!, '', ...lines.slice(access, second)])
+  const inner = trimEnd([lines[tagline]!, lines[location]!, ...lines.slice(facade + 1, access), ...zoneHead, ...lines.slice(second)])
+  const note = '世界書條目 28 拆成兩條（M8-stage-data；07 章 §4.2）'
+  lore.splice(
+    at,
+    1,
+    { ...entry, content: outer, note },
+    { ...entry, id: 'st28_inner', name: `${entry.name}（會員區）`, keys: ['B3 會員區'], content: inner, note },
+  )
+}
+
 const pack = importSillyTavern(JSON.parse(readFileSync(src, 'utf8')), {
   id: 'worldbook-v2',
   name: '四季國際中心世界書（v2）',
@@ -158,6 +190,7 @@ const pack = importSillyTavern(JSON.parse(readFileSync(src, 'utf8')), {
 })
 
 for (const e of pack.lore) e.keys = overrideKeys(Number(e.sourceEntry), e.keys)
+splitSiren(pack.lore)
 
 writeFileSync(out, exportWorldPack(pack) + '\n')
 const count = (f: (e: LoreEntry) => boolean) => pack.lore.filter(f).length

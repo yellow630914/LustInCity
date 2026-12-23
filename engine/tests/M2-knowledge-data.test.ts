@@ -34,7 +34,9 @@ describe('M2-knowledge-data：魔都迷途的知識條目', () => {
 
   it('st28（塞壬）只給敘事；st27（四季國際中心）與其他條目不是', () => {
     expect(any(entry('st28')).audience).toBe('narrator')
-    for (const e of world.lore.filter((x) => x.id !== 'st28')) expect(any(e).audience ?? 'all', e.id).toBe('all')
+    // M8：st28 拆出 st28_inner（會員區），另加培訓班的氛圍條目 siren_training，兩條都是主角不知道的內情
+    const narratorOnly = ['st28', 'st28_inner', 'siren_training']
+    for (const e of world.lore.filter((x) => !narratorOnly.includes(x.id))) expect(any(e).audience ?? 'all', e.id).toBe('all')
   })
 
   it('每一條會被觸發的條目都切得出片段：每段不超過上限、內容不遺失', () => {

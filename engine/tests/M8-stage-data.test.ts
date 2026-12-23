@@ -1,7 +1,7 @@
 // M8-stage-data 的驗收測試（dev/work/M8-stage-data.md；04 章 §4、§12；07 章 §4.2、§4.4；世界書 v2 條目 28；ADR 0048 §5）：
 // B3 前廳與會員區、會籍、可以談療程的地點、條目 28 拆成兩條、培訓班的氛圍條目、前廳的諮詢師。
 // 工單完成前會失敗（資料還不存在）；型別上用 any 存取，讓 typecheck 照樣通過。
-// 移到 engine/tests/ 時把 '../../' 改成 '../'、'../helpers' 改成 './helpers'、ROOT 少一層。
+// 跑法（engine/）：npx vitest run tests/M8-stage-data.test.ts
 
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -9,15 +9,15 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { checkAge } from '../../src/core/validate'
-import { moduleCtx } from '../../src/pipeline/session'
-import { runTurn } from '../../src/pipeline/turn'
-import { importSillyTavern } from '../../src/world/st'
-import type { World } from '../../src/world/types'
-import { lustincity } from '../../src/worlds/lustincity'
-import { dataPath, readJson, testSession } from '../helpers'
+import { checkAge } from '../src/core/validate'
+import { moduleCtx } from '../src/pipeline/session'
+import { runTurn } from '../src/pipeline/turn'
+import { importSillyTavern } from '../src/world/st'
+import type { World } from '../src/world/types'
+import { lustincity } from '../src/worlds/lustincity'
+import { dataPath, readJson, testSession } from './helpers'
 
-const ROOT = resolve(import.meta.dirname, '../..')
+const ROOT = resolve(import.meta.dirname, '..')
 const any = (x: unknown) => x as any
 const base = () => any(readJson(dataPath('base.json')))
 const book = () => any(readJson(dataPath('worldbook.json')))
