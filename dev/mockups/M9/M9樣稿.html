@@ -1,0 +1,1024 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:,">
+<title>魔都迷途｜M9 社群與直播樣稿</title>
+<style>/* 變數抄自 ui/src/style.css（夜色都市） */
+:root{
+  --bg:#0d0a12;--bg-2:#15101d;--panel:#1a1424;--panel-2:#231a31;--border:#3a2d4d;--text:#ece4f2;--muted:#9a8cad;
+  --accent:#ff5fa2;--accent-2:#4fd6e0;--danger:#ff6b6b;--good:#6fdc9a;--warn:#ffc24d;--radius:6px;--title:#ffd2e6;--input-bg:#0a0710;
+  --fs-xs:.75rem;--fs-sm:.85rem;--fs-md:.95rem;--fs-lg:1.1rem;
+  --font-body:'Noto Serif TC','Noto Serif CJK TC','PMingLiU','Microsoft JhengHei',serif;
+  --font-story:'LXGW WenKai TC','Noto Serif TC','Noto Serif CJK TC',serif;
+  --pf:var(--accent);color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--text);font-family:var(--font-body);font-size:var(--fs-md);line-height:1.55;display:flex;flex-direction:column;height:100dvh}
+button,input,textarea,select{font:inherit;color:inherit}
+button{background:var(--panel-2);border:1px solid var(--border);border-radius:var(--radius);padding:5px 12px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+button:hover{border-color:var(--accent)}
+button.primary{background:linear-gradient(180deg,#ff6fae,#d6377e);border-color:#ff9cc8;color:#1a0610;font-weight:700}
+button.ghost{background:transparent;border-color:transparent}
+input,textarea{background:var(--input-bg);border:1px solid var(--border);border-radius:var(--radius);padding:6px 10px;min-width:0}
+input:focus,textarea:focus{outline:none;border-color:var(--accent)}
+.ic{fill:currentColor;flex:none;shape-rendering:crispEdges;vertical-align:-.15em}
+.muted{color:var(--muted)} .small{font-size:var(--fs-sm)} .xs{font-size:var(--fs-xs)} .grow{flex:1;min-width:0}
+::-webkit-scrollbar{width:7px;height:7px}::-webkit-scrollbar-thumb{background:#3a2d4d;border-radius:9px}
+
+#mocknav{flex:none;display:flex;gap:4px;align-items:center;padding:5px 10px;border-bottom:1px dashed var(--border);background:#08060c;overflow-x:auto;scrollbar-width:none}
+#mocknav b{color:var(--muted);font-size:var(--fs-xs);margin-right:6px;white-space:nowrap}
+#mocknav button{font-size:var(--fs-sm);padding:2px 10px;background:transparent}
+#mocknav button.on{border-color:var(--accent);color:var(--accent);background:#ff5fa214}
+#stage{flex:1;min-height:0;position:relative}
+
+/* ---- 手機外殼（桌機：浮在正文上；手機：整頁） ---- */
+.behind{position:absolute;inset:0;padding:30px 0;overflow:hidden;background:radial-gradient(ellipse at 30% -20%,#ff5fa214,transparent 50%),var(--bg)}
+.behind div{max-width:760px;margin:0 auto;font-family:var(--font-story);font-size:17px;line-height:1.95;opacity:.28;text-indent:2em;padding:0 20px}
+.scrim{position:absolute;inset:0;background:#06040a80;display:grid;place-items:center}
+.phone{position:relative;width:404px;height:min(820px,calc(100% - 24px));background:var(--bg);border:1px solid #57446f;border-radius:34px;overflow:hidden;box-shadow:0 30px 80px #000c,0 0 0 6px #17111f,0 0 30px #ff5fa222;display:flex;flex-direction:column}
+.statusbar{flex:none;display:flex;justify-content:space-between;padding:6px 22px 2px;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums}
+.apphead{flex:none;border-bottom:1px solid #ffffff12}
+.pfrow{display:flex;gap:6px;overflow-x:auto;padding:4px 10px 6px;scrollbar-width:none}
+.pfrow button{border-radius:999px;font-size:var(--fs-sm);padding:2px 11px;background:#ffffff08;border-color:#ffffff14}
+.pfrow button.on{background:color-mix(in srgb,var(--pf) 18%,transparent);border-color:var(--pf);color:var(--pf)}
+.tabrow{display:flex;justify-content:center;gap:2px}
+.tabrow button{background:none;border:0;border-radius:0;border-bottom:2px solid transparent;color:var(--muted);padding:5px 11px}
+.tabrow button.on{color:var(--text);border-bottom-color:var(--pf);font-weight:700}
+.body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;position:relative}
+.botbar{flex:none;display:flex;justify-content:space-around;align-items:center;border-top:1px solid #ffffff12;padding:4px 0 8px;background:var(--bg-2)}
+.botbar button{background:none;border:0;flex-direction:column;gap:1px;font-size:11px;color:var(--muted);padding:2px 10px}
+.botbar button.on{color:var(--text)}
+.botbar .plus{background:var(--pf);color:#14060e;border-radius:12px;padding:5px 16px;flex-direction:row}
+
+/* ---- 照片框 ---- */
+.ph{position:relative;width:100%;aspect-ratio:4/5;overflow:hidden;background:#221733}
+.ph svg.sc{position:absolute;inset:0;width:100%;height:100%}
+.ph .cap{position:absolute;left:0;right:0;bottom:0;padding:26px 10px 8px;background:linear-gradient(transparent,#07040cd9);font-family:var(--font-story);font-size:var(--fs-sm);line-height:1.45;color:#f6eefa}
+.ph.q-糊 svg.sc{filter:blur(4px) saturate(.6) brightness(.75);transform:scale(1.06)}
+.ph.q-普通 svg.sc{filter:saturate(.75) brightness(.9)}
+.ph.q-神圖{box-shadow:inset 0 0 0 1px #ffd98a}
+.ph.q-神圖::after{content:'';position:absolute;inset:0;pointer-events:none;background:linear-gradient(115deg,transparent 35%,#ffffff33 48%,transparent 60%);background-size:260% 100%;animation:sheen 3.5s infinite}
+@keyframes sheen{from{background-position:120% 0}to{background-position:-60% 0}}
+.qtag{position:absolute;top:6px;left:6px;z-index:1;font-size:11px;padding:0 7px;border-radius:999px;background:#000a;border:1px solid #fff3}
+.qtag.神圖{color:#ffd98a;border-color:#ffd98a}.qtag.出片{color:var(--accent-2)}.qtag.糊{color:var(--muted)}
+
+.av{display:inline-grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;color:var(--title);font-weight:700;border:1px solid #ffffff2a;font-size:15px}
+.who{display:flex;align-items:center;gap:8px;min-width:0}
+.who .n{line-height:1.25;min-width:0}.who b{display:block;font-size:var(--fs-sm);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.follow{font-size:var(--fs-xs);padding:1px 10px;border-radius:999px;border-color:var(--pf);color:var(--pf);background:transparent}
+.follow.on{border-color:var(--border);color:var(--muted)}
+.tags{color:var(--accent-2);font-size:var(--fs-sm)}
+.acts{display:flex;align-items:center;justify-content:space-between;color:var(--muted)}
+.acts button{background:none;border:0;padding:4px 6px;font-size:var(--fs-sm);font-variant-numeric:tabular-nums}
+.acts button.liked{color:var(--accent)}
+.liked .ic{animation:pop .35s}
+@keyframes pop{40%{transform:scale(1.5)}}
+
+/* X 文字流 / B站 / OnlyFans */
+.tw{display:grid;grid-template-columns:34px minmax(0,1fr);gap:10px;padding:12px 12px 6px;border-bottom:1px solid #ffffff12}
+.tw p{margin:2px 0 6px}.tw .ph{aspect-ratio:16/11;border-radius:12px;margin-bottom:4px}
+.post{border-bottom:6px solid #ffffff0a;padding:10px 12px 4px}
+.post p{margin:8px 0}.post .ph{aspect-ratio:16/10;border-radius:10px}
+.post .stats{position:absolute;top:6px;right:8px;z-index:1;font-size:11px;background:#000a;padding:0 7px;border-radius:4px}
+.post.of .ph{aspect-ratio:4/5}
+.locked{position:relative}.locked .ph svg.sc{filter:blur(16px) brightness(.6)}.locked .ph .cap{display:none}
+.lockbox{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;gap:8px;z-index:2;text-align:center}
+.lockbox button{background:#3fc4ff;border-color:#3fc4ff;color:#04121b;font-weight:700}
+
+/* 小紅書雙欄 */
+.masonry{display:flex;gap:6px;padding:6px;align-items:flex-start}
+.masonry>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.card{background:var(--panel);border-radius:10px;overflow:hidden;cursor:pointer;flex:none}
+.card .ph .cap{font-size:12px}
+.card .t{padding:5px 8px 0;font-size:var(--fs-sm);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;line-height:1.4}
+.card .f{display:flex;align-items:center;gap:5px;padding:5px 8px 7px;font-size:var(--fs-xs);color:var(--muted)}
+.card .f .av{width:18px;height:18px;font-size:10px}
+.card .f .grow{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .f button{background:none;border:0;padding:0;font-size:var(--fs-xs)}.card .f button.liked{color:var(--accent)}
+.textcard{padding:14px 10px 10px;font-family:var(--font-story);min-height:90px;background:linear-gradient(150deg,#33213f,#1d1430)}
+
+/* 抖音整頁 */
+.body.snap{scroll-snap-type:y mandatory;background:#000}
+.reel{position:relative;height:100%;scroll-snap-align:start;scroll-snap-stop:always;overflow:hidden}
+.reel .ph{position:absolute;inset:0;aspect-ratio:auto;height:100%}
+.reel .ph .cap{display:none}
+.reel .scene{position:absolute;left:12px;right:70px;top:14px;z-index:1;font-family:var(--font-story);font-size:var(--fs-sm);color:#fff;text-shadow:0 1px 6px #000;opacity:.85}
+.reel .info{position:absolute;left:0;right:0;bottom:0;padding:60px 70px 14px 12px;background:linear-gradient(transparent,#000c);z-index:1}
+.reel .info p{margin:4px 0}
+.reel .side{position:absolute;right:6px;bottom:18px;z-index:2;display:flex;flex-direction:column;align-items:center;gap:10px}
+.reel .side button{background:none;border:0;flex-direction:column;gap:0;font-size:var(--fs-xs);text-shadow:0 1px 4px #000;padding:2px}
+.reel .side button .ic{filter:drop-shadow(0 1px 3px #000)}
+.reel .side button.liked{color:#fe2c55}
+
+/* 直播中列表 */
+.rooms{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:6px}
+.rooms .card .ph{aspect-ratio:3/4}
+.onair{position:absolute;top:6px;left:6px;z-index:1;font-size:11px;background:#e0355f;color:#fff;border-radius:4px;padding:0 6px;display:inline-flex;gap:4px;align-items:center}
+.onair i{width:6px;height:6px;border-radius:50%;background:#fff;animation:blink 1.2s infinite}
+@keyframes blink{50%{opacity:.2}}
+.vcount{position:absolute;top:6px;right:6px;z-index:1;font-size:11px;background:#000a;border-radius:4px;padding:0 6px}
+
+/* 骨架 */
+.sk{background:linear-gradient(100deg,#ffffff08 30%,#ffffff1c 50%,#ffffff08 70%);background-size:300% 100%;animation:sk 1.1s infinite linear;border-radius:8px}
+@keyframes sk{from{background-position:100% 0}to{background-position:-50% 0}}
+.skwrap{padding:8px;display:grid;gap:8px}
+.sentinel{height:2px}
+
+/* 浮層 */
+.sheet-mask{position:absolute;inset:0;background:#0007;z-index:20}
+.sheet{position:absolute;left:0;right:0;bottom:0;max-height:76%;background:var(--panel);border-radius:18px 18px 0 0;border-top:1px solid var(--border);z-index:21;display:flex;flex-direction:column;animation:up .22s ease-out}
+.sheet.tall{height:88%;max-height:none}
+@keyframes up{from{transform:translateY(100%)}}
+.sheet h4{margin:0;padding:10px 14px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid #ffffff12;font-size:var(--fs-sm)}
+.sheet .list{overflow-y:auto;padding:6px 14px;flex:1;min-height:60px}
+.sheet form,.cbar{display:flex;gap:6px;padding:8px 10px 12px;border-top:1px solid #ffffff12}
+.sheet form input,.cbar input{flex:1;border-radius:999px}
+.cmt{display:flex;gap:8px;padding:7px 0;animation:fadein .3s}
+.cmt .av{width:28px;height:28px;font-size:12px}
+.cmt .n{font-size:var(--fs-xs);color:var(--muted)}
+@keyframes fadein{from{opacity:0;transform:translateY(6px)}}
+.toast{position:absolute;left:12px;right:12px;bottom:66px;z-index:15;background:#2a2038f2;border:1px solid var(--border);border-left:3px solid var(--accent-2);border-radius:8px;padding:6px 10px;font-size:var(--fs-sm);animation:fadein .3s;pointer-events:none}
+.bubble{max-width:80%;padding:6px 11px;border-radius:14px;background:var(--panel-2);margin:5px 0;width:fit-content}
+.bubble.me{margin-left:auto;background:#5a2445}
+.sysline{text-align:center;color:var(--muted);font-size:var(--fs-xs);margin:8px 0}
+
+/* 發文 */
+.pad{padding:12px 14px}
+.album{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.album .cell{position:relative;padding:0;border:2px solid transparent;border-radius:6px;overflow:hidden;display:block}
+.album .cell.on{border-color:var(--accent)}
+.album .ph{aspect-ratio:1}
+.album .ph .cap{display:none}
+.shoot{aspect-ratio:1;flex-direction:column;border-style:dashed}
+.steps{display:flex;gap:6px;font-size:var(--fs-xs);color:var(--muted);margin-bottom:8px}
+.steps span.on{color:var(--accent)}
+.compose textarea{width:100%;resize:none;margin:10px 0 6px}
+.big{display:grid;grid-template-columns:repeat(3,1fr);text-align:center;margin:8px 0}
+.big b{display:block;font-size:1.5rem;font-variant-numeric:tabular-nums;color:var(--title)}
+.big span{font-size:var(--fs-xs);color:var(--muted)}
+.trend{display:flex;justify-content:space-between;align-items:center;font-size:var(--fs-xs);color:var(--muted);gap:8px}
+
+/* 帳號 */
+.cover{height:84px;background:linear-gradient(120deg,#53224a,#1d2448 60%,#12323c)}
+.prof{padding:0 14px 8px}
+.prof .av{width:66px;height:66px;font-size:26px;margin-top:-30px;border:3px solid var(--bg)}
+.counts{display:flex;gap:18px;margin:6px 0;font-size:var(--fs-sm)}.counts b{font-size:var(--fs-lg);margin-right:3px}
+.linkline{display:inline-flex;align-items:center;gap:5px;color:var(--accent-2);cursor:pointer;background:#4fd6e012;border:1px solid #4fd6e040;border-radius:999px;padding:1px 10px;font-size:var(--fs-sm)}
+.box{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin:8px 10px}
+.box h5{margin:0 0 6px;font-size:var(--fs-sm);color:var(--title);display:flex;justify-content:space-between;align-items:center}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:2px}
+.grid3 .ph{aspect-ratio:3/4}.grid3 .ph .cap{display:none}
+.grid3>div{position:relative}.grid3 .v{position:absolute;left:5px;bottom:3px;z-index:1;font-size:11px;text-shadow:0 1px 3px #000}
+
+/* 尺度線 */
+.gauge{position:relative;margin:4px 0 2px;padding-top:16px}
+.gauge .track{height:8px;border-radius:5px;display:flex;overflow:hidden;background:#ffffff14}
+.gauge .z1{background:#3d8a66}.gauge .z2{background:#a8792a}.gauge .z3{background:#9c3444}
+.gauge .lab{position:absolute;top:0;font-size:10px;transform:translateX(-50%);white-space:nowrap;line-height:14px}
+.gauge .lab::after{content:'';position:absolute;left:50%;top:13px;height:13px;border-left:2px solid currentColor}
+.gauge .lab.w{color:var(--warn)}.gauge .lab.b{color:var(--danger)}
+.gauge .me{position:absolute;top:13px;width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid var(--accent);transform:translateX(-50%);transition:left .9s cubic-bezier(.3,1.3,.5,1);box-shadow:0 0 8px var(--accent)}
+.gauge-say{font-size:var(--fs-xs);color:var(--muted)}
+
+/* 開播設定 */
+.opt{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px}
+.opt button{font-size:var(--fs-sm);border-radius:999px;padding:3px 12px}
+.opt button.on{border-color:var(--accent);color:var(--accent);background:#ff5fa214}
+.lbl{font-size:var(--fs-xs);color:var(--muted);margin:2px 0 4px}
+.seg2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.seg2 button{flex-direction:column;gap:0;padding:8px;white-space:normal}
+.seg2 button.on{border-color:var(--accent);background:#ff5fa214}
+.stepper{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+
+/* ---- 直播畫面 ---- */
+.live{position:absolute;inset:0;display:grid;grid-template-rows:auto minmax(0,1fr) auto;grid-template-columns:minmax(0,1fr) 340px;grid-template-areas:'top top' 'story chat' 'input chat';background:var(--bg)}
+.ltop{grid-area:top;display:flex;align-items:center;gap:16px;padding:6px 16px;border-bottom:1px solid var(--border);background:var(--bg-2);flex-wrap:wrap}
+.ltop .kv{display:flex;align-items:center;gap:5px;font-variant-numeric:tabular-nums}
+.ltop .gwrap{width:240px}
+.segs{display:flex;align-items:center;gap:3px;font-size:var(--fs-xs);color:var(--muted)}
+.segs i{width:30px;height:5px;border-radius:3px;background:#ffffff1a;overflow:hidden}
+.segs i b{display:block;height:100%;background:var(--accent);width:0;transition:width .6s linear}
+.story{grid-area:story;overflow-y:auto;padding:0 24px}
+.story .col{max-width:720px;margin:0 auto;padding:6px 0 16px}
+.story p{font-family:var(--font-story);font-size:17px;line-height:1.95;text-indent:2em;margin:0 0 .85em}
+.story .input{font-family:var(--font-body);font-size:var(--fs-sm);color:var(--accent-2);text-indent:0}
+.story .segmark{display:flex;align-items:center;gap:10px;color:var(--muted);font-size:var(--fs-xs);margin:14px 0 10px}
+.story .segmark::before,.story .segmark::after{content:'';flex:1;border-top:1px dashed #ffffff22}
+.writing{color:var(--accent);font-size:var(--fs-sm)}
+.event{border:1px solid #ffc24d66;background:#ffc24d10;border-radius:8px;padding:8px 12px;margin:6px 0 14px}
+.event b{color:var(--warn);display:block;font-size:var(--fs-sm)}
+.confirm{border:1px solid var(--accent);background:#ff5fa214;border-radius:8px;padding:10px 12px;margin:6px 0 14px}
+.confirm .r{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+.chat{grid-area:chat;border-left:1px solid var(--border);background:#0f0b16;display:flex;flex-direction:column;min-height:0;position:relative}
+.cam{flex:none;position:relative;border-bottom:1px solid var(--border)}
+.cam .ph{aspect-ratio:16/9}
+.cam .ph .cap{font-size:12px}
+.chead{display:flex;justify-content:space-between;padding:4px 12px;font-size:var(--fs-xs);color:var(--muted);border-bottom:1px solid #ffffff0d}
+.msgs{flex:1;overflow-y:auto;padding:6px 12px;display:flex;flex-direction:column;gap:3px;font-size:var(--fs-sm);min-height:0}
+.msgs>:first-child{margin-top:auto}
+.m{animation:fadein .25s;line-height:1.5;flex:none}
+.m .u{color:#8fb7ff;margin-right:6px;cursor:pointer}
+.m.reg .u{color:var(--accent-2)}
+.m.reg .u::after{content:'常來';font-size:10px;border:1px solid currentColor;border-radius:3px;padding:0 3px;margin-left:4px;opacity:.8}
+.m.host .u{color:var(--accent)}
+.m.warn{color:#ffd9a0}
+.m.gift{display:flex;gap:6px;align-items:center;color:var(--title);background:linear-gradient(90deg,#ff5fa226,transparent);border-radius:5px;padding:2px 6px;margin:0 -6px}
+.m.gift em{font-style:normal;margin-left:auto;color:var(--warn);font-variant-numeric:tabular-nums}
+.m.gift.hot{box-shadow:inset 2px 0 0 var(--warn);background:linear-gradient(90deg,#ffc24d33,transparent)}
+.m.me{color:var(--accent)}
+.m.sys{color:var(--muted);font-size:var(--fs-xs)}
+.linput{grid-area:input;border-top:1px solid var(--border);padding:8px 16px 12px}
+.linput .chips{display:flex;gap:6px;margin-bottom:6px;overflow-x:auto;scrollbar-width:none}
+.linput .chips button{font-size:var(--fs-sm);border-radius:999px;padding:1px 10px;background:transparent}
+.linput .r{display:flex;gap:8px}
+.linput input{flex:1}
+.viewsw{display:none}
+
+.modal{position:absolute;inset:0;background:#000a;z-index:30;display:grid;place-items:center;padding:14px}
+.dlg{width:min(460px,100%);max-height:100%;overflow-y:auto;background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px 18px;animation:fadein .25s}
+.dlg h3{margin:0 0 6px;color:var(--title)}
+.sum{display:grid;grid-template-columns:1fr auto;gap:3px 12px;margin:8px 0;font-variant-numeric:tabular-nums}
+.sum span:nth-child(even){text-align:right}
+.qrow{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:10px;padding:8px 0;border-bottom:1px solid #ffffff12;animation:fadein .35s;font-size:var(--fs-sm)}
+.qrow b{font-variant-numeric:tabular-nums}
+.qrow.stop{color:var(--warn)}
+
+@media (max-width:900px){
+  .behind,.scrim{background:var(--bg)}
+  .behind{display:none}
+  .phone{width:100%;height:100%;border:0;border-radius:0;box-shadow:none}
+  .live{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1.15fr) minmax(0,1fr) auto;grid-template-areas:'top' 'sw' 'story' 'chat' 'input'}
+  .ltop{gap:4px 10px;padding:5px 10px;font-size:var(--fs-sm)}
+  .ltop .ltname{display:none}
+  .ltop [data-end]{padding:1px 10px}
+  .ltop .gwrap{width:100%;order:9}
+  .ltop .segs i{width:14px}
+  .viewsw{grid-area:sw;display:flex;justify-content:center;gap:4px;padding:3px;border-bottom:1px solid #ffffff10}
+  .viewsw button{font-size:var(--fs-xs);padding:0 12px;background:transparent}
+  .viewsw button.on{border-color:var(--accent);color:var(--accent)}
+  .story{padding:0 14px}.story p{font-size:16px;line-height:1.85}
+  .chat{border-left:0;border-top:1px solid var(--border)}
+  .cam{display:none}
+  .live.v-story{grid-template-rows:auto auto minmax(0,1fr) 0 auto}.live.v-story .chat{display:none}
+  .live.v-chat{grid-template-rows:auto auto 0 minmax(0,1fr) auto}.live.v-chat .story{display:none}.live.v-chat .cam{display:block}
+  .linput{padding:6px 10px 10px}
+}
+</style>
+</head>
+<body>
+<nav id="mocknav">
+  <b>M9 樣稿</b>
+  <button data-go="feed">滑社群</button>
+  <button data-go="compose">發文</button>
+  <button data-go="me">我的帳號</button>
+  <button data-go="setup">開播</button>
+  <button data-go="live">直播中</button>
+  <button data-go="quick">快速播結果</button>
+  <button data-go="watch">看別人直播</button>
+</nav>
+<div id="stage"></div>
+<script>// Pixelarticons (MIT, (c) 2019 Gerrit Halfmann)，抄自 ui/src/components/ui/iconPaths.ts
+const ICONS = {"heart":"M13 22h-2v-2h2v2Zm-2-2H9v-2h2v2Zm4 0h-2v-2h2v2Zm-6-2H7v-2h2v2Zm8 0h-2v-2h2v2ZM7 16H5v-2h2v2Zm12 0h-2v-2h2v2ZM5 14H3v-2h2v2Zm16 0h-2v-2h2v2ZM3 12H1V6h2v6Zm20 0h-2V6h2v6ZM13 8h-2V6h2v2ZM5 6H3V4h2v2Zm6 0H9V4h2v2Zm4 0h-2V4h2v2Zm6 0h-2V4h2v2ZM9 4H5V2h4v2Zm10 0h-4V2h4v2Z","message":"M20 2H4v2h16zm0 14H6v2h14zm2-12h-2v12h2zM4 4H2v18h2zm2 14H4v2h2z","redo":"M20 8H6v2h14zM4 10h2v8H4zm2 8h6v2H6z M18 6h-2v6h2zm-2-2h-2v8h2zm0 8h-2v2h2z","user":"M9 2h6v2H9zm0 8h6v2H9zm6-6h2v6h-2zM7 4h2v6H7zM4 18h2v4H4zm14 0h2v4h-2zM8 14h8v2H8zm-2 2h2v2H6zm10 0h2v2h-2z","users":"M5 2h6v2H5zm10 0h4v2h-4zM5 10h6v2H5zm10 0h4v2h-4zm4-6h2v6h-2zm-8 0h2v6h-2zM3 4h2v6H3zM0 18h2v4H0zm14 0h2v4h-2zm8 0h2v4h-2zM4 14h8v2H4zm12 0h4v2h-4zM2 16h2v2H2zm10 0h2v2h-2zm8 0h2v2h-2z","userPlus":"M9 2h6v2H9zm0 8h6v2H9zm6-6h2v6h-2zM7 4h2v6H7zM4 18h2v4H4zm14 0h2v4h-2zM8 14h8v2H8zm-2 2h2v2H6z M18 16h2v6h-2z M16 18h6v2h-6z","search":"M22 22h-2v-2h2v2Zm-2-2h-2v-2h2v2Zm-6-2H6v-2h8v2Zm4 0h-2v-2h2v2ZM6 16H4v-2h2v2Zm10 0h-2v-2h2v2ZM4 14H2V6h2v8Zm14 0h-2V6h2v8ZM6 6H4V4h2v2Zm10 0h-2V4h2v2Zm-2-2H6V2h8v2Z","bookmark":"M6 2h12v2H6zM4 4h2v18H4zm14 0h2v18h-2zm-2 16h2v2h-2zm-2-2h2v2h-2zm-8 2h2v2H6zm2-2h2v2H8zm2-2h4v2h-4z","image":"M4 2h16v2H4zm0 18h16v2H4zM2 4h2v16H2zm18 0h2v16h-2zm-4 8h2v2h-2zm-2 2h2v2h-2zm4 0h2v2h-2zm-8 0h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2z M20 16h2v2h-2zM8 16h2v2H8zm-2 2h2v2H6zM8 6h2v2H8zM6 8h2v2H6zm2 2h2v2H8zm2-2h2v2h-2z","arrowRight":"M4 11v2h16v-2zm12 2v2h2v-2zm-2 2v2h2v-2zm-2 2v2h2v-2zm4-6V9h2v2z M14 15V7h2v8zm-2 2V5h2v12z","plus":"M13 11h7v2h-7v7h-2v-7H4v-2h7V4h2v7Z","home":"M4 20h16v2H4zm16-10h2v10h-2zM2 10h2v10H2zm2-2h2v2H4zm2-2h2v2H6zm2-2h2v2H8zm2-2h4v2h-4zm4 2h2v2h-2zm2 2h2v2h-2zm2 2h2v2h-2zM8 14h2v6H8zm2-2h4v2h-4zm4 2h2v6h-2z","bell":"M9 2h6v2H9zM7 4h2v2H7zm8 0h2v2h-2zM5 6h2v7H5zm12 0h2v7h-2zM3 13h2v4H3zm16 0h2v4h-2z M3 15h18v2H3zm5 3h2v2H8zm6 0h2v2h-2zm-4 2h4v2h-4z","close":"M7 19H5V17H7V19ZM19 19H17V17H19V19ZM9 15V17H7V15H9ZM17 17H15V15H17V17ZM11 15H9V13H11V15ZM15 15H13V13H15V15ZM13 13H11V11H13V13ZM11 11H9V9H11V11ZM15 11H13V9H15V11ZM9 9H7V7H9V9ZM17 9H15V7H17V9ZM7 7H5V5H7V7ZM19 7H17V5H19V7Z","right":"M16 13v-2h-2v2h2Zm-2-2V9h-2v2h2Zm0 4v-2h-2v2h2Zm-2-6V7h-2v2h2Zm0 8v-2h-2v2h2ZM10 7V5H8v2h2Zm0 12v-2H8v2h2Z","down":"M13 16h-2v-2h2v2Zm-2-2H9v-2h2v2Zm4 0h-2v-2h2v2Zm-6-2H7v-2h2v2Zm8 0h-2v-2h2v2ZM7 10H5V8h2v2Zm12 0h-2V8h2v2Z","up":"M13 8h-2v2h2V8Zm-2 2H9v2h2v-2Zm4 0h-2v2h2v-2Zm-6 2H7v2h2v-2Zm8 0h-2v2h2v-2ZM7 14H5v2h2v-2Zm12 0h-2v2h2v-2Z","gift":"M4 6h16v2H4zM2 8h2v4H2zm2 4h16v2H4zm16-4h2v4h-2zM6 4h2v2H6zm2-2h3v2H8zm3 2h2v2h-2zm2-2h3v2h-3zm3 2h2v2h-2zM4 14h2v6H4zm2 6h12v2H6zm12-6h2v6h-2zm-7-6h2v4h-2zm0 6h2v6h-2z","eye":"M16 20H8v-2h8v2Zm-8-2H4v-2h4v2Zm12 0h-4v-2h4v2ZM4 16H2v-2h2v2Zm10-6h-2v2h2v-2h2v4h-2v2h-4v-2H8v-4h2V8h4v2Zm8 6h-2v-2h2v2ZM2 14H0v-4h2v4Zm22 0h-2v-4h2v4ZM4 10H2V8h2v2Zm18 0h-2V8h2v2ZM8 8H4V6h4v2Zm12 0h-4V6h4v2Zm-4-2H8V4h8v2Z","link":"M4 6h7v2H4zm0 10h7v2H4zM2 8h2v8H2zm18-2h-7v2h7zm0 10h-7v2h7zm2-8h-2v8h2zM7 11h10v2H7z","pause":"M10 20H4V4h6v16Zm8-16v16h-6V4h6Zm-4 2v12h2V6h-2ZM6 18h2V6H6v12Z","play":"M15 11h-2V9h2zm0 4h-2v-2h2zm-2 2h-2v-2h2zm0-8h-2V7h2zm-2-2H9V5h2zM9 21H7V3h2zm6-8h2v-2h-2zm-6 4h2v2H9z","lock":"M5 8h14v2H5zm0 12h14v2H5zM3 10h2v10H3zm16 0h2v10h-2zM7 4h2v4H7zm2-2h6v2H9zm6 2h2v4h-2z","warning":"M2 10h2v2H2zm0 4h2v-2H2zm20-4h-2v2h2zm0 4h-2v-2h2zM4 8h2v2H4zm0 8h2v-2H4zm16-8h-2v2h2zm0 8h-2v-2h2zM6 6h2v2H6zm0 12h2v-2H6zM18 6h-2v2h2zm0 12h-2v-2h2zM8 4h2v2H8zm0 16h2v-2H8zm8-16h-2v2h2zm0 16h-2v-2h2zM10 2h2v2h-2zm0 20h2v-2h-2zm4-20h-2v2h2zm0 20h-2v-2h2zm-3-5h2v-2h-2zm0-4h2V7h-2z","sliders":"M8 14H7v6H5v-6H2v-2h6v2Zm5 6h-2V10h2v10Zm9-2h-3v2h-2v-2h-1v-2h6v2Zm-3-4h-2V4h2v10ZM7 10H5V4h2v6Zm6-4h2v2H9V6h2V4h2v2Z","thumbUp":"M2 12h2v8H2zm2 8h14v2H4zm14-4h2v4h-2zm2-4h2v4h-2zm-6-2h6v2h-6zm0-2h2v2h-2zm2-4h2v4h-2zm-2-2h2v2h-2zm-2 2h2v2h-2zm-2 2h2v2h-2zM8 8h2v2H8zm-4 2h4v2H4zm2 2h2v8H6z","map":"M4 20h2v2H2V6h2v14Zm12 0h2v2h-4v-2h-2v-2h2V8h-2V6h4v14Zm-8 0H6v-2h2v2Zm12 0h-2v-2h2v2ZM10 4h2v2h-2v10h2v2H8V4H6V2h4v2Zm12 14h-2V4h-2V2h4v16ZM6 6H4V4h2v2Zm12 0h-2V4h2v2Z","fire":"M9 2h2v4H9zM7 6h2v2H7zM5 8h2v2H5zm8 2h2v2h-2zm2-2h2v2h-2zm2 2h2v2h-2zm2 2h2v6h-2zM3 10h2v8H3zm8-4h2v4h-2zm6 12h2v2h-2zM7 20h10v2H7zm-2-2h2v2H5zm4-2h6v4H9z M11 14h2v3h-2z","sparkles":"M11 1h2v4h-2zm0 22h2v-4h-2zM9 5h2v4H9zm0 14h2v-4H9zm4-14h2v4h-2zm0 14h2v-4h-2zM5 9h4v2H5zm14 0h-4v2h4zM1 11h4v2H1zm22 0h-4v2h4zM5 13h4v2H5zm14 0h-4v2h4zm0-12h2v6h-2z M17 3h6v2h-6zM3 17h2v2H3zm-2 2h2v2H1zm2 2h2v2H3zm2-2h2v2H5z","check":"M10 18H8v-2h2v2Zm-2-2H6v-2h2v2Zm4-2v2h-2v-2h2Zm-6 0H4v-2h2v2Zm8 0h-2v-2h2v2Zm2-2h-2v-2h2v2Zm2-2h-2V8h2v2Zm2-2h-2V6h2v2Z","phone":"M7 2h10v2H7zM5 4h2v16H5zm12 0h2v16h-2zM7 20h10v2H7zm3-3h4v2h-4zM7 4h10v2H7zm0 10h10v2H7z","grid":"M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h7v7h-7z","mail":"M6 8h2v2H6zm2 2h2v2H8zm10-2h-2v2h2zm-2 2h-2v2h2zm-6 2h4v2h-4zM2 6h2v12H2zm18 0h2v12h-2zM4 4h16v2H4zm0 14h16v2H4z","crown":"M3 3h2v12H3zm16 0h2v12h-2zm-8 0h2v2h-2zM9 5h2v2H9zM5 5h2v2H5z M3 3h2v2H3zm4 4h2v2H7zm6-2h2v2h-2zm2 2h2v2h-2zm2-2h2v2h-2zM5 15h14v2H5zm-2 4h18v2H3z","clock":"M6 2h12v2H6zM2 6h2v12H2zm18 0h2v12h-2zm-2-2h2v2h-2zM4 4h2v2H4zm2 18h12v-2H6zm12-2h2v-2h-2zM4 20h2v-2H4zm7-14h2v7h-2zm2 7h2v2h-2zm2 2h2v2h-2z","coins":"M6 2h6v2H6zM4 4h2v2H4zm8 0h2v2h-2zm-8 8h2v2H4zm8 0h2v2h-2zm-6 2h6v2H6zM2 6h2v6H2zm12 0h2v6h-2z M14 8h4v2h-4zm-4 10h2v2h-2zm8-8h2v2h-2zm-6 10h2v2h-2zm6-2h2v2h-2z M12 20h6v2h-6zm-4-6h2v4H8zm12-2h2v6h-2zM7 6h4v2H7z M9 6h2v6H9zm6 8h2v4h-2zm-1-2h3v2h-3z","wallet":"M18 5h2v2h-2zM4 3h14v2H4zM2 5h2v14H2zm2 14h16v2H4zm12-4h6v2h-6zm0-4h6v2h-6zm-2 0h2v6h-2z M20 7h2v12h-2zM4 7h16v2H4z","music":"M4 12h4v2H4zm-2 2h2v4H2zm2 4h4v2H4zM8 6h2v12H8zm10 0h2v12h-2zm-6 8h2v4h-2zm2-2h4v2h-4zm0 6h4v2h-4zM10 4h8v2h-8z","edit":"M4 16H6V18H8V20H10V22H2V14H4V16ZM12 20H10V18H12V20ZM14 18H12V16H14V18ZM10 16H8V14H10V16ZM16 16H14V14H16V16ZM6 14H4V12H6V14ZM12 14H10V12H12V14ZM18 14H16V12H18V14ZM8 12H6V10H8V12ZM14 12H12V10H14V12ZM20 12H18V10H20V12ZM10 10H8V8H10V10ZM18 10H16V8H18V10ZM22 10H20V8H22V10ZM12 8H10V6H12V8ZM16 8H14V6H16V8ZM20 8H18V6H20V8ZM14 6H12V4H14V6ZM18 6H16V4H18V6ZM16 4H14V2H16V4Z","star":"M5 20H8V22H3V16H5V20ZM21 22H16V20H19V16H21V22ZM10 20H8V18H10V20ZM16 20H14V18H16V20ZM14 18H10V16H14V18ZM7 16H5V13H7V16ZM19 16H17V13H19V16ZM5 13H3V11H5V13ZM21 13H19V11H21V13ZM9 9H3V11H1V7H9V9ZM23 11H21V9H15V7H23V11ZM11 7H9V3H11V7ZM15 7H13V3H15V7ZM13 3H11V1H13V3Z","more":"M3 9h2v2H3zm8 0h2v2h-2zm8 0h2v2h-2zM1 11h2v2H1zm8 0h2v2H9zm8 0h2v2h-2zM3 13h2v2H3zm8 0h2v2h-2zm8 0h2v2h-2zM5 11h2v2H5zm8 0h2v2h-2zm8 0h2v2h-2z","save":"M2 2h16v1h-16zM2 3h16v1h-16zM2 4h2v1h-2zM6 4h2v1h-2zM11 4h2v1h-2zM14 4h2v1h-2zM18 4h2v1h-2zM2 5h2v1h-2zM6 5h2v1h-2zM14 5h2v1h-2zM18 5h2v1h-2zM2 6h2v1h-2zM6 6h10v1h-10zM20 6h2v1h-2zM2 7h2v1h-2zM6 7h10v1h-10zM20 7h2v1h-2zM2 8h2v1h-2zM20 8h2v1h-2zM2 9h2v1h-2zM20 9h2v1h-2zM2 10h2v1h-2zM6 10h12v1h-12zM20 10h2v1h-2zM2 11h2v1h-2zM6 11h12v1h-12zM20 11h2v1h-2zM2 12h2v1h-2zM6 12h2v1h-2zM16 12h2v1h-2zM20 12h2v1h-2zM2 13h2v1h-2zM6 13h2v1h-2zM11 13h2v1h-2zM16 13h2v1h-2zM20 13h2v1h-2zM2 14h2v1h-2zM6 14h2v1h-2zM11 14h2v1h-2zM16 14h2v1h-2zM20 14h2v1h-2zM2 15h2v1h-2zM6 15h2v1h-2zM11 15h2v1h-2zM16 15h2v1h-2zM20 15h2v1h-2zM2 16h2v1h-2zM6 16h2v1h-2zM9 16h6v1h-6zM16 16h2v1h-2zM20 16h2v1h-2zM2 17h2v1h-2zM6 17h2v1h-2zM10 17h4v1h-4zM16 17h2v1h-2zM20 17h2v1h-2zM2 18h2v1h-2zM6 18h2v1h-2zM11 18h2v1h-2zM16 18h2v1h-2zM20 18h2v1h-2zM2 19h2v1h-2zM6 19h2v1h-2zM16 19h2v1h-2zM20 19h2v1h-2zM2 20h20v1h-20zM2 21h20v1h-20z","globe":"M6 2h12v2H6zm0 18h12v2H6zM4 4h2v2H4zm5 0h2v2H9zm0 14h2v2H9zm4 0h2v2h-2zM7 6h2v12H7zm8 0h2v12h-2zm-2-2h2v2h-2zm7 0h-2v2h2zM2 6h2v12H2zm20 0h-2v12h2zM4 18h2v2H4zm16 0h-2v2h2z M3 11h18v2H3z","shuffle":"M10 19H2v-2h8v2Zm12 0h-8v-2h8v2Zm-10-2h-2v-6h2v6Zm6-10h2v2h2v2h-2v2h-2v2h-2v-4h-4V9h4V5h2v2ZM8 11H2V9h6v2Z","smile":"M6 20h12v2H6zM6 2h12v2H6zm12 2h2v2h-2zM4 4h2v2H4zm0 14h2v2H4zm14 0h2v2h-2zM2 6h2v12H2zm18 0h2v12h-2zM7 13h2v2H7zm2 2h6v2H9zm6-2h2v2h-2zM8 8h2v2H8zm6 0h2v2h-2z"};
+</script>
+<script>/* 全部是假資料。人物皆為成年人、虛構名字。 */
+
+// warn / ban：警告線與封禁線在尺度條上的位置（0-100）；null 表示沒有這條線
+const PLATFORMS = {
+  xhs:   { name: '小紅書', color: '#ff5470', feats: ['post','live','dm'], warn: 22, ban: 42, cut: '平台不抽打賞', handle: '阿梨的閣樓', fans: 3260 },
+  douyin:{ name: '抖音',   color: '#35e0da', feats: ['post','live','dm'], warn: 28, ban: 48, cut: '打賞平台抽五成', handle: '阿梨唱片行', fans: 12800 },
+  bili:  { name: 'B站',    color: '#fb7299', feats: ['post','live','dm'], warn: 33, ban: 58, cut: '打賞平台抽五成', handle: '阿梨_夜班', fans: 2140 },
+  x:     { name: 'X',      color: '#d7dde4', feats: ['post','dm'],        warn: 88, ban: null, cut: '沒有打賞，用來導流', handle: '@ali_after12', fans: 5410 },
+  of:    { name: 'OnlyFans', color: '#3fc4ff', feats: ['post','live','dm'], warn: null, ban: null, cut: '平台抽兩成', handle: 'aliroom', fans: 187 },
+  yedie: { name: '夜蝶',   color: '#b794ff', feats: ['live','dm'],        warn: null, ban: null, cut: '平台與家族抽五成', handle: '梨子', fans: 620, note: '平台不審核，但隨時可能被端掉' },
+  tg:    { name: 'Telegram', color: '#5aa9e6', feats: ['dm'],             warn: null, ban: null, cut: '私下交易', handle: 'ali_0412', fans: 0 },
+};
+const TABS = [['follow','關注'],['rec','推薦'],['city','同城動態'],['live','直播中']];
+
+const PEOPLE = [
+  ['晚晚不睡', '#8a4b7a'], ['周以寧', '#3d6a8a'], ['沈知微', '#8a5a3d'], ['阿K跳舞中', '#3d7a5c'], ['橙子汽水', '#a2632f'],
+  ['陸遲', '#4a4f8f'], ['B座小喇叭', '#7a3d3d'], ['鹿鳴', '#56733b'], ['喬安的衣櫃', '#8f3f63'], ['滬漂第三年', '#5d5266'], ['白桃烏龍', '#96566a'], ['老趙很忙', '#4c6b73'],
+];
+
+// scene：畫面類型；desc：沒有生圖時顯示的畫面描述
+const PHOTOS = {
+  window:  '逆光的窗邊，她側坐著把頭髮撥到耳後',
+  night:   '高樓陽台，身後是整片滬海的燈',
+  cafe:    '靠窗的小圓桌，一杯拿鐵剛拉好花',
+  mirror:  '試衣間鏡子裡，手機擋住半張臉',
+  studio:  '環形燈下，麥克風貼著唇邊',
+  rain:    '雨天的斑馬線，透明傘上掛滿水珠',
+  sunset:  '天台的晚霞，外套被風吹得鼓起來',
+  room:    '出租屋的暖燈，抱枕堆了半張床',
+  food:    '深夜的關東煮，熱氣糊了鏡頭',
+  dance:   '練舞室的木地板，定格在轉身的一瞬',
+};
+
+// 種子：kind 決定卡片角落的小標；effect 是讀到時的效果
+const POSTS = [
+  { a:1, k:'follow', s:'food', t:'加班到現在，樓下便利店的關東煮救我一命。阿梨你睡了嗎，牛奶快過期了。', tag:['滬漂日常'], ago:'12 分鐘前' },
+  { a:0, k:'follow', s:'studio', t:'今晚九點老地方，新麥到了，來幫我聽聽有沒有底噪。', tag:['直播預告','唱歌'], ago:'34 分鐘前' },
+  { a:6, k:'city', s:'rain', t:'B 座 32 樓今天下午又有穿制服的上去了，有沒有住那層的說一下？', tag:['四季國際中心','同城'], ago:'1 小時前', effect:['clue','記下了：有人在傳 B 座 32 樓有警察上門'] },
+  { a:8, k:'rec', s:'mirror', t:'通勤穿搭第 47 天。這條裙子坐下不會皺，姐妹們衝！！連結我掛了', tag:['穿搭','平價好物'], ago:'2 小時前', effect:['buy','有點想買那條裙子……（消費衝動：忍住了）'] },
+  { a:3, k:'rec', s:'dance', t:'練了三個禮拜的轉身終於不暈了，膝蓋青的不要問。', tag:['舞蹈','打卡'], ago:'3 小時前' },
+  { a:2, k:'follow', s:'sunset', t:'解約了。押金沒退，但覺得天特別寬。想接拍攝的可以找我。', tag:['重新開始'], ago:'4 小時前' },
+  { a:9, k:'city', s:'night', t:'星河傳媒招主播，底薪寫八千，面試完才說要播滿一百二十小時。大家避一避。', tag:['避雷','滬海求職'], ago:'5 小時前', effect:['clue','記下了：星河傳媒的底薪有條件'] },
+  { a:4, k:'rec', s:'cafe', t:'環球港這家的海鹽拿鐵，好喝到想跟老闆結婚。', tag:['探店'], ago:'6 小時前' },
+  { a:10, k:'rec', s:'room', t:'獨居女生的房間改造，全部加起來不到六百。燈是靈魂。', tag:['出租屋改造'], ago:'8 小時前' },
+  { a:5, k:'rec', s:'window', t:'約拍返圖。今天的光很給面子。', tag:['人像','約拍'], ago:'昨天', effect:['stress','滑到好看的照片，心情鬆了一點'] },
+  { a:11, k:'city', s:'food', t:'西區專項檢查這週好像又開始了，做夜場的朋友自己小心。', tag:['同城'], ago:'昨天', effect:['clue','記下了：西區這週在查'] },
+  { a:7, k:'rec', s:'rain', t:'下雨天就該請假。可惜我沒有假。', tag:['碎碎念'], ago:'昨天' },
+];
+
+const COMMENTS = ['好美……這光絕了','姐姐出教程','第一！','在哪拍的呀','每天就等你更新','這件外套求連結','狀態好好','有被治癒到','收藏了','本人更好看吧','抱抱，早點睡','蹲一個後續','同城誒','這濾鏡什麼名字','笑死，我也是'];
+
+const ALBUM = [
+  { s:'window', q:'神圖', when:'今天 16:20・住處' },
+  { s:'mirror', q:'出片', when:'今天 13:05・環球港' },
+  { s:'room',   q:'普通', when:'昨晚 23:41・住處' },
+  { s:'night',  q:'糊',   when:'昨晚 22:10・C 座天台' },
+  { s:'cafe',   q:'出片', when:'週日・咖啡店' },
+  { s:'dance',  q:'普通', when:'週六・練舞室' },
+];
+
+// 直播每一段（30 分鐘）：正文、聊天、打賞（金額由引擎給）
+// chat：[暱稱, 內容, 類型?]；類型 reg=常來的人, gift=打賞, sys=系統
+const ROUNDS = [
+  { heat: 14, viewers: [86, 142], fans: 41, income: 268,
+    story: ['你把環形燈往左挪了一點，臉上的陰影總算柔和下來。畫面右上角的數字從八十幾慢慢往上爬，你清了清嗓子，對著鏡頭笑了一下：「聽得到嗎？今天換了新麥。」',
+      '彈幕裡有人喊清楚，有人催你唱上週沒唱完的那首。你拖過椅子坐好，膝蓋併著，手指在桌面上敲了兩拍，先哼了半段副歌試音。'],
+    chat: [['陸遲','來了','reg'],['橙子汽水','晚上好～'],['路過的鹹魚','聲音好清楚'],['陸遲','上週那首呢','reg'],['_momo','第一次來 好看'],['gift','老K','小心心 ×10','¥10'],['晚晚不睡','新麥不錯誒，沒底噪','reg'],['西柚','唱唱唱'],['gift','陸遲','啤酒','¥66'],['不加糖','燈光好溫柔'],['橙子汽水','副歌好聽！'],['gift','青山','跑車','¥188'],['路過的鹹魚','哇 大氣'],['_momo','關注了']] },
+  { heat: 18, viewers: [142, 231], fans: 77, income: 486, event: { title: '有人提到你住的那一帶', body: '一個新帳號連發兩次：「主播是不是住四季國際中心那邊，窗外那棟樓我認得。」聊天室有人跟著問。' },
+    story: ['唱到一半，青山又刷了一輛跑車。你停下來道謝，順手把外套脫下搭在椅背上，房間裡開著暖氣，悶得有點熱。',
+      '然後那條留言滑了上來。窗簾沒拉嚴，對面樓的燈牌剛好露出半截。你笑著接話，起身把簾子合上，手指在布料上停了半秒才鬆開。'],
+    chat: [['青山','這首是我大學聽的'],['gift','青山','跑車','¥188'],['陸遲','好聽','reg'],['新用戶8831','主播是不是住四季國際中心那邊','warn'],['橙子汽水','？'],['新用戶8831','窗外那棟樓我認得','warn'],['晚晚不睡','別問人家住哪，沒禮貌','reg'],['西柚','拉黑吧'],['不加糖','簾子拉上了哈哈'],['gift','老K','啤酒','¥66'],['_momo','沒事沒事 繼續唱'],['陸遲','不用理他','reg'],['gift','陸遲','告白氣球','¥132'],['路過的鹹魚','舉報了']] },
+  { heat: 21, viewers: [231, 204], fans: 35, income: 312,
+    story: ['氣氛被攪了一下，觀眾掉了一些，留下來的話反而多了。有人問你平常幾點睡，有人說自己剛下夜班。',
+      '你把下巴擱在手背上，挑著幾條慢慢回。這半小時沒唱歌，只是聊天。陸遲一直沒怎麼說話，只在你打哈欠的時候打了一行：早點下吧。'],
+    chat: [['夜班的阿哲','剛下班 來陪你'],['不加糖','主播幾點睡呀'],['橙子汽水','今天好放鬆'],['gift','夜班的阿哲','奶茶','¥30'],['西柚','聊天也好看'],['晚晚不睡','我下了 明天記得來我這','reg'],['_momo','晚安'],['gift','青山','啤酒','¥66'],['陸遲','早點下吧','reg'],['路過的鹹魚','再播十分鐘！'],['不加糖','+1']] },
+];
+
+const EXTRA_CHAT = ['哈哈哈','主播看我','好聽','再來一首','來晚了','燈好好看','今天幾點下','愛了','這麼晚還在','聲音絕了'];
+
+const STORY_WATCH = ['晚晚的房間亮著粉紫色的燈。她戴著耳麥，正對著新麥克風小聲哼歌，看到你的名字跳出來，眼睛彎了一下：「阿梨來啦。」',
+  '她把椅子拉近鏡頭，問大家底噪還有沒有。聊天室刷了一串「沒有」，她滿意地拍了拍麥。'];
+const WATCH_CHAT = [['小王子','今晚狀態好好'],['橙子汽水','新麥乾淨'],['gift','夜航船','跑車','¥188'],['晚晚不睡','謝謝夜航船！','host'],['西柚','唱晴天'],['陸遲','阿梨也在','reg'],['不加糖','麥好貴吧'],['晚晚不睡','分期的 別問','host'],['路過的鹹魚','哈哈哈哈'],['gift','小王子','啤酒','¥66'],['_momo','第一次來']];
+</script>
+<script>/* 樣稿用的畫面邏輯。這裡的數字與節奏都是假的；正式版由引擎決定。 */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const stage = $('#stage');
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ic = (n, s = 18) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`;
+const num = (n) => (n >= 10000 ? (n / 10000).toFixed(1) + '萬' : Math.round(n).toLocaleString('en-US'));
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const h = (html) => { const t = document.createElement('template'); t.innerHTML = html.trim(); return t.content.firstChild; };
+
+let timers = [];
+const later = (f, ms) => { const id = setTimeout(f, ms); timers.push(id); return id; };
+const every = (f, ms) => { const id = setInterval(f, ms); timers.push(id); return id; };
+const clearAll = () => { timers.forEach((t) => { clearTimeout(t); clearInterval(t); }); timers = []; };
+
+/* ---------- 畫面描述框：沒有生圖時的呈現 ---------- */
+const PALETTE = {
+  window: ['#f3b27a', '#6d3b63'], night: ['#141b45', '#4a2463'], cafe: ['#8a5a44', '#2c1b22'], mirror: ['#7b5a8c', '#241a35'],
+  studio: ['#b14a86', '#1e1440'], rain: ['#456a86', '#171c2e'], sunset: ['#f08a5d', '#3a2350'], room: ['#c97a55', '#2b1830'],
+  food: ['#a4552f', '#22121a'], dance: ['#5a8a86', '#1c1d33'],
+};
+function art(s) {
+  const dots = (n, c, o) => Array.from({ length: n }, (_, i) => `<circle cx="${(i * 67 + 23) % 200}" cy="${(i * 41 + 17) % 150}" r="${3 + (i % 4) * 3}" fill="${c}" opacity="${o}"/>`).join('');
+  // 人影：頭、頭髮、肩
+  const who = (x, y, k = 1) => `<g transform="translate(${x} ${y}) scale(${k})" fill="#160d1f"><path d="M-27 4C-30-34 30-34 27 4C25 28 34 44 30 52L-30 52C-34 44-25 28-27 4Z" opacity=".92"/><ellipse cx="0" cy="4" rx="15" ry="19" fill="#3a2234"/><path d="M-52 120C-50 64-28 48-8 44L-6 24H6L8 44C28 48 50 64 52 120Z"/><path d="M-17-4C-8-6 4-10 9-18C12-8 16-4 18 2C20-30-22-30-17-4Z"/></g>`;
+  const sc = {
+    window: `<rect x="24" y="22" width="152" height="150" fill="#ffe3bd" opacity=".55"/><path d="M100 22V172M24 90H176" stroke="#7a4560" stroke-width="5"/>${who(118, 118, 1.1)}<path d="M24 22L-20 250H90L96 22Z" fill="#fff" opacity=".09"/>`,
+    night: `${dots(22, '#ffd27a', .28)}<g fill="#0c0e24"><path d="M0 250V140H30V110H52V160H80V90H104V150H132V120H158V70H176V130H200V250Z"/></g><g fill="#ffd27a" opacity=".8">${Array.from({ length: 34 }, (_, i) => `<rect x="${(i * 29 + 7) % 196}" y="${150 + (i * 13) % 60}" width="3" height="4"/>`).join('')}</g>${who(70, 140, 1.05)}<path d="M0 214H200" stroke="#8b7ac0" stroke-width="4"/>`,
+    cafe: `<rect x="0" y="0" width="200" height="120" fill="#ffd9a8" opacity=".25"/><ellipse cx="100" cy="185" rx="95" ry="32" fill="#5b3526"/><ellipse cx="100" cy="174" rx="48" ry="17" fill="#e9dcd0"/><path d="M54 174C58 214 142 214 146 174" fill="#e9dcd0"/><ellipse cx="100" cy="174" rx="38" ry="12" fill="#a8714c"/><path d="M100 182C82 170 90 164 100 170C110 164 118 170 100 182Z" fill="#f3e3d0"/><path d="M85 150C75 132 98 128 88 110M112 150C102 132 125 128 115 110" stroke="#fff" opacity=".35" stroke-width="3" fill="none"/>${dots(8, '#ffe2b0', .2)}`,
+    mirror: `<rect x="34" y="18" width="132" height="220" rx="66" fill="#d9c3ee" opacity=".22" stroke="#e8d6ff" stroke-width="4"/>${who(100, 92, 1.15)}<rect x="90" y="86" width="24" height="40" rx="4" fill="#0e0a14" stroke="#b9a5d6" stroke-width="2"/><circle cx="96" cy="94" r="3" fill="#b9a5d6"/>`,
+    studio: `<circle cx="100" cy="92" r="70" fill="none" stroke="#ffe9f6" stroke-width="10" opacity=".85"/><circle cx="100" cy="92" r="70" fill="none" stroke="#ff7fc0" stroke-width="22" opacity=".18"/>${who(100, 100, 1.15)}<rect x="126" y="130" width="20" height="34" rx="10" fill="#cfc3df"/><path d="M136 164L170 230" stroke="#7d6f94" stroke-width="5"/>${dots(9, '#7ee6f0', .18)}`,
+    rain: `${dots(10, '#9fe0ff', .14)}<g stroke="#cfe6ff" opacity=".35">${Array.from({ length: 44 }, (_, i) => `<path d="M${(i * 37) % 210} ${(i * 53) % 220}l-5 16"/>`).join('')}</g>${who(100, 128)}<path d="M36 112C46 46 154 46 164 112Q148 100 132 112Q116 100 100 112Q84 100 68 112Q52 100 36 112Z" fill="#dff3ff" opacity=".32" stroke="#eaf8ff"/><g fill="#e8eef8" opacity=".45">${[0, 1, 2, 3, 4].map((i) => `<path d="M${i * 46 - 10} 250l12-30h22l-10 30z"/>`).join('')}</g>`,
+    sunset: `<circle cx="140" cy="100" r="34" fill="#ffd98a"/><g fill="#2a1736"><path d="M0 250V165H45V150H70V178H130V142H150V170H200V250Z"/></g>${who(78, 118, 1.1)}<path d="M40 160Q10 180 4 214L45 200Z" fill="#160d1f"/>`,
+    room: `<circle cx="158" cy="60" r="44" fill="#ffd59a" opacity=".3"/><path d="M140 62L150 36H168L178 62Z" fill="#ffe2b8"/><path d="M159 62V130" stroke="#6d4658" stroke-width="3"/><rect x="0" y="160" width="200" height="90" fill="#5d2f4c"/><g fill="#d98a9e"><rect x="12" y="135" width="52" height="40" rx="14"/><rect x="128" y="140" width="56" height="36" rx="14" opacity=".7"/></g>${who(92, 114)}<rect x="0" y="190" width="200" height="60" fill="#7a3d5e"/>`,
+    food: `${dots(12, '#ffcf8a', .18)}<path d="M40 150H160L146 215Q100 232 54 215Z" fill="#e8ddcf"/><ellipse cx="100" cy="150" rx="60" ry="14" fill="#8a4a24"/><g fill="#e8b56a"><circle cx="78" cy="138" r="15"/><rect x="92" y="124" width="28" height="24" rx="6" fill="#f0e2c4"/><circle cx="130" cy="140" r="12" fill="#c98a4a"/></g><path d="M78 138L60 80M108 130L118 70" stroke="#c9a57a" stroke-width="3"/><path d="M80 110C66 90 96 80 82 56M126 116C112 96 142 86 128 62" stroke="#fff" opacity=".35" stroke-width="5" fill="none"/>`,
+    dance: `<g stroke="#e8d9c0" opacity=".25">${[180, 196, 214, 234].map((y) => `<path d="M0 ${y}H200"/>`).join('')}</g><rect x="14" y="30" width="172" height="140" fill="#bfeee6" opacity=".12"/><g fill="#160d1f" stroke="#160d1f" stroke-linecap="round"><circle cx="108" cy="66" r="15"/><path d="M106 84Q96 120 100 140" stroke-width="24" fill="none"/><path d="M104 90L56 70M106 94L150 118L168 96" stroke-width="9" fill="none"/><path d="M100 138L72 172L78 212M102 138L140 160L172 152" stroke-width="12" fill="none"/><path d="M110 58Q140 50 150 74Q128 66 116 74Z"/></g>`,
+  }[s];
+  const [a, b] = PALETTE[s];
+  return `<svg class="sc" viewBox="0 0 200 250" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="g-${s}" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="200" height="250" fill="url(#g-${s})"/>${sc}</svg>`;
+}
+const photo = (s, o = {}) => `<div class="ph ${o.q ? 'q-' + o.q : ''}" style="${o.ratio ? `aspect-ratio:${o.ratio}` : ''}" role="img" aria-label="${PHOTOS[s]}">${o.q && o.tag ? `<span class="qtag ${o.q}">${o.q}</span>` : ''}${art(s)}<div class="cap">${PHOTOS[s]}</div></div>`;
+const av = (name, color) => `<span class="av" style="background:linear-gradient(135deg,${color || '#5a2a55'},#1d1430)">${esc(name.replace(/[@_]/g, '').slice(0, 1))}</span>`;
+
+/* ---------- 尺度線 ---------- */
+function gauge(pid, level, say = true) {
+  const p = PLATFORMS[pid];
+  if (p.warn == null) return `<div class="gauge-say">${p.name}沒有警告線和封禁線。${p.note || ''}</div>`;
+  const w = p.warn, b = p.ban ?? 100;
+  return `<div class="gauge"><span class="lab w" style="left:${w}%">警告線</span>${p.ban ? `<span class="lab b" style="left:${b}%">封禁線</span>` : ''}
+    <div class="track"><i class="z1" style="width:${w}%"></i><i class="z2" style="width:${b - w}%"></i><i class="z3" style="width:${100 - b}%"></i></div>
+    <span class="me" style="left:${level}%"></span></div>${say ? `<div class="gauge-say">${gaugeSay(pid, level)}</div>` : ''}`;
+}
+function gaugeSay(pid, lv) {
+  const p = PLATFORMS[pid];
+  if (p.warn == null) return '';
+  if (p.ban && lv >= p.ban) return '過了封禁線：隨時可能整個帳號沒掉';
+  if (lv >= p.warn) return '過了警告線：可能被下架、限流';
+  return p.warn - lv < 8 ? '離警告線很近了' : '離警告線還有一段';
+}
+
+/* ---------- 外殼 ---------- */
+const BEHIND = '<div class="behind"><div><p>晚上九點多，出租屋只開了一盞床頭燈。周以寧在隔壁房間講電話，聲音隔著牆悶悶的。你靠在床頭，拇指無意識地劃開手機。</p><p>窗外的燈一格一格亮著，四季國際中心的招牌在雨後的空氣裡暈開一圈。明天沒有排班，你可以晚點睡。</p></div></div>';
+const S = { pf: 'xhs', tab: 'rec', level: 14, liked: new Set(), followed: new Set([0, 1, 2]), posted: null, standing: '正常' };
+
+function phone(inner, { pf = S.pf } = {}) {
+  stage.innerHTML = `${BEHIND}<div class="scrim"><div class="phone" style="--pf:${PLATFORMS[pf].color}">
+    <div class="statusbar"><span>21:40</span><span>滬海・68%</span></div>${inner}</div></div>`;
+  return $('.phone');
+}
+const botbar = (on) => `<div class="botbar">
+  <button data-b="feed" class="${on === 'feed' ? 'on' : ''}">${ic('home', 20)}首頁</button>
+  <button data-b="dm" class="${on === 'dm' ? 'on' : ''}">${ic('mail', 20)}私訊</button>
+  ${PLATFORMS[S.pf].feats.includes('post') ? `<button class="plus" data-b="compose" aria-label="發布">${ic('plus', 20)}</button>` : ''}
+  ${PLATFORMS[S.pf].feats.includes('live') ? `<button data-b="setup">${ic('play', 20)}開播</button>` : ''}
+  <button data-b="me" class="${on === 'me' ? 'on' : ''}">${ic('user', 20)}我</button></div>`;
+function bindBar(el) {
+  $$('[data-b]', el).forEach((b) => (b.onclick = () => (b.dataset.b === 'dm' ? inbox(el) : go(b.dataset.b))));
+}
+function toast(el, text, ms = 2800) {
+  $('.toast', el)?.remove();
+  const t = h(`<div class="toast">${esc(text)}</div>`);
+  el.append(t);
+  later(() => t.remove(), ms);
+}
+function sheet(el, title, listHtml, foot = '', tall = false) {
+  closeSheet(el);
+  const m = h('<div class="sheet-mask"></div>');
+  const s = h(`<div class="sheet ${tall ? 'tall' : ''}"><h4><span>${title}</span><button class="ghost" aria-label="關閉">${ic('close', 16)}</button></h4><div class="list">${listHtml}</div>${foot}</div>`);
+  m.onclick = () => closeSheet(el);
+  $('h4 button', s).onclick = () => closeSheet(el);
+  el.append(m, s);
+  return s;
+}
+const closeSheet = (el) => $$('.sheet,.sheet-mask', el).forEach((x) => x.remove());
+
+/* ---------- 私訊 ---------- */
+function inbox(el) {
+  const rows = [[1, '你晚上回不回來吃飯', '1 則未讀'], [0, '明天來我直播間當嘉賓嗎', '昨天'], [5, '上次的返圖收到了嗎', '週日']];
+  const s = sheet(el, `${PLATFORMS[S.pf].name}・私訊`, rows.map(([i, t, w]) => `<div class="cmt" data-i="${i}" style="cursor:pointer">${av(...PEOPLE[i])}<div class="grow"><b class="small">${PEOPLE[i][0]}</b><div class="n">${t}</div></div><span class="n">${w}</span></div>`).join(''), '', true);
+  $$('[data-i]', s).forEach((r) => (r.onclick = () => dm(el, +r.dataset.i)));
+}
+function dm(el, i) {
+  const s = sheet(el, `和 ${PEOPLE[i][0]} 的私訊`, '<div class="sysline">對方的回覆會寫在正文那一輪裡</div>', '<form><input placeholder="傳訊息…" aria-label="訊息"><button class="primary">傳送</button></form>', true);
+  $('form', s).onsubmit = (e) => {
+    e.preventDefault();
+    const v = $('input', s).value.trim();
+    if (!v) return;
+    const list = $('.list', s);
+    list.append(h(`<div class="bubble me">${esc(v)}</div>`));
+    $('input', s).value = '';
+    later(() => list.append(h('<div class="sysline">已傳出・關掉手機後，這一輪的正文寫她的回覆</div>')), 700);
+  };
+}
+
+/* ---------- 留言 ---------- */
+function comments(el, post) {
+  const cm = (who, text) => `<div class="cmt">${av(who, pick(PEOPLE)[1])}<div class="grow"><div class="n">${esc(who)}</div>${esc(text)}</div><button class="ghost small muted" aria-label="讚">${ic('heart', 12)}</button></div>`;
+  const s = sheet(el, `留言 ${num(post.cm)}`, [0, 1, 2, 3, 4, 5].map(() => cm(pick(PEOPLE)[0], pick(COMMENTS))).join(''), '<form><input placeholder="說點什麼…" aria-label="留言"><button class="primary">留言</button></form>');
+  $('form', s).onsubmit = (e) => {
+    e.preventDefault();
+    const v = $('input', s).value.trim();
+    if (!v) return;
+    $('.list', s).prepend(h(cm('我（' + PLATFORMS[S.pf].handle + '）', v)));
+    $('.list', s).scrollTop = 0;
+    $('input', s).value = '';
+    post.cm++;
+  };
+}
+
+/* ---------- 資訊流 ---------- */
+let serial = 0;
+function makePosts(tab, n) {
+  const pool = POSTS.filter((p) => (tab === 'follow' ? p.k === 'follow' || S.followed.has(p.a) : tab === 'city' ? p.k === 'city' : p.k !== 'follow'));
+  return Array.from({ length: n }, () => {
+    const k = serial++;
+    const base = pool[k % pool.length];
+    const round = Math.floor(k / pool.length);
+    return { ...base, id: k, likes: 40 + ((k * 937) % 8800), cm: 3 + ((k * 53) % 240), sh: (k * 17) % 90, ago: round ? `${round + 1} 天前` : base.ago };
+  });
+}
+function actBtns(p) {
+  const liked = S.liked.has(p.id);
+  return `<button data-a="like" class="${liked ? 'liked' : ''}" aria-label="讚">${ic('heart')}<span>${num(p.likes + (liked ? 1 : 0))}</span></button>
+    <button data-a="cm" aria-label="留言">${ic('message')}<span>${num(p.cm)}</span></button>
+    <button data-a="share" aria-label="轉發">${ic('redo')}<span>${num(p.sh)}</span></button>
+    <button data-a="dm" aria-label="私訊">${ic('mail')}</button>`;
+}
+function bindPost(el, node, p) {
+  node.querySelectorAll('[data-a]').forEach((b) => (b.onclick = (e) => {
+    e.stopPropagation();
+    const a = b.dataset.a;
+    if (a === 'like') {
+      S.liked.has(p.id) ? S.liked.delete(p.id) : S.liked.add(p.id);
+      b.classList.toggle('liked');
+      b.querySelector('span').textContent = num(p.likes + (S.liked.has(p.id) ? 1 : 0));
+    } else if (a === 'cm') comments(el, p);
+    else if (a === 'share') { p.sh++; b.querySelector('span').textContent = num(p.sh); toast(el, '已轉發到你的動態'); }
+    else if (a === 'dm') dm(el, p.a);
+    else if (a === 'fo') {
+      S.followed.has(p.a) ? S.followed.delete(p.a) : S.followed.add(p.a);
+      b.classList.toggle('on');
+      b.textContent = S.followed.has(p.a) ? '已追蹤' : '追蹤';
+    }
+  }));
+  if (p.effect) node.dataset.effect = p.effect[1];
+}
+const followBtn = (p) => `<button class="follow ${S.followed.has(p.a) ? 'on' : ''}" data-a="fo">${S.followed.has(p.a) ? '已追蹤' : '追蹤'}</button>`;
+const tagline = (p) => `<span class="tags">${p.tag.map((t) => '#' + t).join(' ')}</span>`;
+
+const RENDER = {
+  xhs(p, el) {
+    const [name, col] = PEOPLE[p.a];
+    const ratio = ['3/4', '1/1', '4/5', '3/4', '5/4'][p.id % 5];
+    const node = h(`<div class="card">${p.id % 7 === 5 ? `<div class="textcard">${p.t}</div>` : photo(p.s, { ratio })}<div class="t">${p.t}</div>
+      <div class="f">${av(name, col)}<span class="grow">${name}</span><button data-a="like" class="${S.liked.has(p.id) ? 'liked' : ''}" aria-label="讚">${ic('heart', 13)}<span>${num(p.likes)}</span></button></div></div>`);
+    bindPost(el, node, p);
+    node.onclick = () => {
+      const s = sheet(el, `<span class="who">${av(name, col)}<span class="n"><b>${name}</b><span class="xs muted">${p.ago}</span></span></span>`, `${photo(p.s)}<p>${p.t}</p>${tagline(p)}<div class="acts">${actBtns(p)}</div><p>${followBtn(p)}</p>`, '', true);
+      bindPost(el, s.querySelector('.list'), p);
+    };
+    return node;
+  },
+  douyin(p, el) {
+    const [name, col] = PEOPLE[p.a];
+    const node = h(`<section class="reel">${photo(p.s)}<div class="scene">${PHOTOS[p.s]}</div>
+      <div class="info"><b>@${name}</b> <span class="xs muted">${p.ago}</span><p>${p.t}</p>${tagline(p)}<div class="xs muted">${ic('music', 12)} 原聲 - ${name}</div></div>
+      <div class="side"><span style="position:relative">${av(name, col)}</span>${followBtn(p)}${actBtns(p)}</div></section>`);
+    bindPost(el, node, p);
+    return node;
+  },
+  x(p, el) {
+    const [name, col] = PEOPLE[p.a];
+    const node = h(`<article class="tw">${av(name, col)}<div><div class="who"><b class="small">${name}</b><span class="xs muted">@${['wanwan', 'yining', 'zhiwei', 'ak_move', 'cz_soda', 'luchi', 'bzuo', 'luming', 'joan', 'hupiao3', 'peach', 'zhao'][p.a]}・${p.ago}</span><span class="grow"></span>${followBtn(p)}</div>
+      <p>${p.t} ${tagline(p)}</p>${p.id % 3 === 0 ? photo(p.s) : ''}<div class="acts">${actBtns(p)}</div></div></article>`);
+    bindPost(el, node, p);
+    return node;
+  },
+  bili(p, el) {
+    const [name, col] = PEOPLE[p.a];
+    const node = h(`<article class="post"><div class="who">${av(name, col)}<span class="n grow"><b>${name}</b><span class="xs muted">${p.ago}・投稿了影片</span></span>${followBtn(p)}</div>
+      <p>${p.t}</p><div style="position:relative"><span class="stats">${ic('play', 11)} ${num(p.likes * 9)}　彈幕 ${num(p.cm * 3)}</span>${photo(p.s)}</div><div class="acts">${actBtns(p)}</div></article>`);
+    bindPost(el, node, p);
+    return node;
+  },
+  of(p, el) {
+    const [name, col] = PEOPLE[p.a];
+    const lock = p.id % 2 === 0;
+    const node = h(`<article class="post of"><div class="who">${av(name, col)}<span class="n grow"><b>${name}</b><span class="xs muted">${p.ago}</span></span>${followBtn(p)}</div>
+      <p>${p.t}</p><div class="${lock ? 'locked' : ''}" style="position:relative">${photo(p.s)}${lock ? `<div class="lockbox">${ic('lock', 30)}<span class="small">付費內容</span><button>¥${38 + (p.id % 3) * 30} 解鎖</button></div>` : ''}</div><div class="acts">${actBtns(p)}</div></article>`);
+    bindPost(el, node, p);
+    $('.lockbox button', node)?.addEventListener('click', () => { $('.lockbox', node).remove(); node.querySelector('.locked').classList.remove('locked'); toast(el, '已解鎖，從錢包扣款'); });
+    return node;
+  },
+};
+
+function liveList(el, body) {
+  const hosts = [[0, 'studio', '新麥試音中', 318], [3, 'dance', '扒舞到能跳為止', 1240], [5, 'window', '修圖閒聊房', 76], [8, 'mirror', '今晚試穿十套', 2860]];
+  body.innerHTML = `<div class="rooms">${hosts.map(([a, s, t, v]) => `<div class="card" data-room="${a}" style="position:relative"><span class="onair"><i></i>直播中</span><span class="vcount">${ic('eye', 11)} ${num(v)}</span>${photo(s)}<div class="t">${t}</div><div class="f">${av(...PEOPLE[a])}<span class="grow">${PEOPLE[a][0]}</span></div></div>`).join('')}</div>`;
+  $$('[data-room]', body).forEach((r) => (r.onclick = () => go('watch')));
+}
+
+function telegram(el, body) {
+  body.innerHTML = [['滬海夜市場（頻道）', '【置頂】先付定金的一律當騙子', '22'], ['姐妹互助群', '白桃：今天那個客人你們接過嗎', '5'], ['未知聯絡人', '妹妹在嗎，有個高薪的工作', '1'], ['代收小助理', '匯率今天 7.1，要換的排隊', '']]
+    .map(([n, t, u], i) => `<div class="tw">${av(n, PEOPLE[i + 3][1])}<div><div class="who"><b class="small grow">${n}</b>${u ? `<span class="chipn xs" style="color:var(--pf)">${u} 則</span>` : ''}</div><p class="small muted">${t}</p></div></div>`).join('') + '<div class="sysline">Telegram 只有私訊與群組</div>';
+}
+
+function feed() {
+  const p = PLATFORMS[S.pf];
+  const tabs = TABS.filter(([id]) => (id === 'live' ? p.feats.includes('live') : p.feats.includes('post')));
+  if (!tabs.some(([id]) => id === S.tab)) S.tab = tabs.find(([id]) => id === 'rec')?.[0] ?? tabs[0]?.[0];
+  const el = phone(`<div class="apphead"><div class="pfrow">${Object.entries(PLATFORMS).map(([id, x]) => `<button data-pf="${id}" class="${id === S.pf ? 'on' : ''}" style="--pf:${x.color}">${x.name}</button>`).join('')}</div>
+    ${tabs.length ? `<div class="tabrow">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === S.tab ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}</div>
+    <div class="body ${S.pf === 'douyin' && S.tab !== 'live' ? 'snap' : ''}"></div>${botbar('feed')}`);
+  bindBar(el);
+  $$('[data-pf]', el).forEach((b) => (b.onclick = () => { S.pf = b.dataset.pf; clearAll(); feed(); }));
+  $$('[data-tab]', el).forEach((b) => (b.onclick = () => { S.tab = b.dataset.tab; clearAll(); feed(); }));
+  $('.pfrow .on', el).scrollIntoView({ inline: 'center', block: 'nearest' });
+  const body = $('.body', el);
+  if (S.pf === 'tg') return telegram(el, body);
+  if (S.tab === 'live') return liveList(el, body);
+
+  serial = 0;
+  const kind = RENDER[S.pf] ? S.pf : 'x';
+  let cols = [];
+  if (kind === 'xhs') {
+    const m = h('<div class="masonry"><div></div><div></div></div>');
+    body.append(m);
+    cols = [...m.children];
+  }
+  const sentinel = h('<div class="sentinel"></div>');
+  const seen = new IntersectionObserver((es) => es.forEach((e) => {
+    if (!e.isIntersecting || !e.target.dataset.effect) return;
+    toast(el, e.target.dataset.effect);
+    seen.unobserve(e.target);
+  }), { root: body, threshold: 0.9 });
+  const add = (n) => makePosts(S.tab, n).forEach((post) => {
+    const node = RENDER[kind](post, el);
+    if (cols.length) cols.reduce((a, b) => (a.offsetHeight <= b.offsetHeight ? a : b)).append(node);
+    else body.insertBefore(node, sentinel.isConnected ? sentinel : null);
+    if (node.dataset.effect) seen.observe(node);
+  });
+  body.append(sentinel);
+  add(kind === 'douyin' ? 3 : 8);
+  let loading = false, pages = 0;
+  new IntersectionObserver((es) => {
+    if (!es[0].isIntersecting || loading) return;
+    loading = true;
+    const sk = h(kind === 'xhs'
+      ? '<div class="skwrap" style="grid-template-columns:1fr 1fr"><div class="sk" style="height:200px"></div><div class="sk" style="height:160px"></div></div>'
+      : kind === 'douyin' ? '<section class="reel"><div class="sk" style="height:100%;border-radius:0"></div></section>'
+      : '<div class="skwrap"><div class="sk" style="height:36px;width:55%"></div><div class="sk" style="height:14px"></div><div class="sk" style="height:150px"></div></div>');
+    body.insertBefore(sk, sentinel);
+    later(() => {
+      sk.remove();
+      add(kind === 'douyin' ? 3 : 6);
+      loading = false;
+      if (++pages === 2) toast(el, '滑了一陣子・時間過了 15 分鐘');
+    }, 850);
+  }, { root: body, rootMargin: '0px 0px 120px 0px' }).observe(sentinel);
+}
+
+/* ---------- 發文 ---------- */
+function compose(step = 1, sel = 0) {
+  if (!PLATFORMS[S.pf].feats.includes('post')) S.pf = 'xhs';
+  const p = PLATFORMS[S.pf];
+  const head = `<div class="apphead"><h4 style="margin:0;padding:8px 14px;display:flex;justify-content:space-between;align-items:center"><button class="ghost" data-back aria-label="返回">‹</button><span class="small">發到${p.name}・${p.handle}</span><span style="width:30px"></span></h4></div>`;
+  const steps = `<div class="steps"><span class="${step === 1 ? 'on' : ''}">1 選照片</span>›<span class="${step === 2 ? 'on' : ''}">2 寫文案</span>›<span>3 發布</span></div>`;
+  const a = ALBUM[sel];
+  const el = phone(step === 1
+    ? `${head}<div class="body pad">${steps}${photo(a.s, { q: a.q, tag: true, ratio: '5/4' })}<div class="xs muted" style="margin:4px 0 8px">${a.when}</div>
+       <div class="album"><button class="cell shoot" data-shoot>${ic('image', 26)}<span class="small">拍一張</span></button>${ALBUM.map((x, i) => `<button class="cell ${i === sel ? 'on' : ''}" data-i="${i}">${photo(x.s, { q: x.q, tag: true })}</button>`).join('')}</div></div>
+       <div class="cbar"><button class="primary grow" data-next>下一步</button></div>`
+    : `${head}<div class="body pad compose">${steps}<div style="display:flex;gap:10px;align-items:flex-start"><div style="width:110px;flex:none">${photo(a.s, { q: a.q, tag: true })}</div><div class="small muted">${a.when}<br>${PHOTOS[a.s]}</div></div>
+       <textarea rows="4" aria-label="文案" placeholder="寫點什麼…"></textarea><button class="small" data-ai>${ic('sparkles', 14)}幫我起個草稿</button>
+       <div class="lbl" style="margin-top:14px">話題</div><div class="opt"><button class="on">#滬漂日常</button><button>#今日份好看</button><button>#直播預告</button></div></div>
+       <div class="cbar"><button data-prev>上一步</button><button class="primary grow" data-pub>發布</button></div>`);
+  $('[data-back]', el).onclick = () => go('feed');
+  if (step === 1) {
+    $$('[data-i]', el).forEach((b) => (b.onclick = () => compose(1, +b.dataset.i)));
+    $('[data-next]', el).onclick = () => compose(2, sel);
+    $('[data-shoot]', el).onclick = () => {
+      const q = pick(['糊', '普通', '普通', '出片', '出片', '神圖']);
+      ALBUM.unshift({ s: pick(['window', 'room', 'mirror']), q, when: '剛剛・住處' });
+      compose(1, 0);
+      toast($('.phone'), `拍好了：${q}。拍照花了 10 分鐘`);
+    };
+  } else {
+    $('[data-prev]', el).onclick = () => compose(1, sel);
+    $('[data-ai]', el).onclick = () => ($('textarea', el).value = '下午的光太好了，忍不住多拍了幾張。你們今天過得怎麼樣？');
+    $$('.opt button', el).forEach((b) => (b.onclick = () => b.classList.toggle('on')));
+    $('[data-pub]', el).onclick = () => { S.posted = { ...a, text: $('textarea', el).value.trim() || '下午的光剛剛好。' }; clearAll(); published(); };
+  }
+}
+
+function published() {
+  const p = PLATFORMS[S.pf], a = S.posted;
+  const k = { 糊: 0.25, 普通: 0.6, 出片: 1.1, 神圖: 2.4 }[a.q];
+  const target = { views: p.fans * 1.6 * k, likes: p.fans * 0.11 * k, fans: Math.round(p.fans * 0.006 * k * k) };
+  const el = phone(`<div class="apphead"><h4 style="margin:0;padding:8px 14px;display:flex;justify-content:space-between"><button class="ghost" data-back aria-label="返回">‹</button><span class="small">已發布</span><span style="width:30px"></span></h4></div>
+    <div class="body"><div class="pad">${photo(a.s, { q: a.q, ratio: '5/4' })}<p>${esc(a.text)}</p><div class="xs muted">剛剛・晚上 21:40 是大家都在滑手機的時候</div>
+    <div class="big"><div><b data-n="views">0</b><span>瀏覽</span></div><div><b data-n="likes">0</b><span>讚</span></div><div><b data-n="fans">+0</b><span>新粉絲</span></div></div>
+    <div class="trend"><span data-say>剛發出去…</span><button class="small" data-skip>${ic('clock', 14)}過兩個小時再看</button></div></div>
+    <div class="pad" style="padding-top:0"><div class="lbl">留言</div><div data-cm></div></div></div>${botbar('me')}`);
+  bindBar(el);
+  $('[data-back]', el).onclick = () => go('me');
+  let t = 0, cap = 1;
+  const paint = () => {
+    const f = cap * (1 - Math.exp(-t / 14));
+    for (const key of ['views', 'likes', 'fans']) $(`[data-n="${key}"]`, el).textContent = (key === 'fans' ? '+' : '') + num(target[key] * f);
+    $('[data-say]', el).textContent = cap > 1 ? '兩小時後：熱度慢慢退了' : t < 6 ? '剛發出去…' : k > 2 ? '漲得很快，有人在轉發' : k < 0.5 ? '沒什麼人看' : '陸續有人看到';
+  };
+  const addCm = () => {
+    const [name, col] = pick(PEOPLE);
+    const text = a.q === '糊' ? pick(['有點糊欸', '手機該擦擦了', '這是什麼']) : pick(COMMENTS);
+    $('[data-cm]', el).prepend(h(`<div class="cmt">${av(name, col)}<div><div class="n">${name}</div>${text}</div></div>`));
+  };
+  every(() => { t++; paint(); }, 350);
+  const total = { 糊: 2, 普通: 5, 出片: 8, 神圖: 14 }[a.q];
+  for (let i = 0; i < total; i++) later(addCm, 1400 + i * (700 + ((i * 337) % 900)));
+  $('[data-skip]', el).onclick = () => { cap = 1.7; t += 40; paint(); addCm(); addCm(); $('[data-skip]', el).remove(); };
+}
+
+/* ---------- 我的帳號 ---------- */
+function me() {
+  if (S.pf === 'tg') S.pf = 'xhs';
+  const p = PLATFORMS[S.pf];
+  const linkTo = S.pf === 'x' ? 'of' : 'x';
+  const el = phone(`<div class="apphead"><div class="pfrow">${Object.entries(PLATFORMS).filter(([id]) => id !== 'tg').map(([id, x]) => `<button data-pf="${id}" class="${id === S.pf ? 'on' : ''}" style="--pf:${x.color}">${x.name}</button>`).join('')}</div></div>
+   <div class="body"><div class="cover"></div><div class="prof">${av('梨', '#8f2f68')}<div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><b style="font-size:var(--fs-lg)">${p.handle}</b><button class="small" data-edit>${ic('edit', 13)}編輯資料</button></div>
+     <div class="counts"><span><b>${num(p.fans)}</b>粉絲</span><span><b>86</b>追蹤</span><span><b>${num(p.fans * 7)}</b>獲讚</span></div>
+     <div class="small" data-bio>唱歌給下夜班的人聽。週二、四、六晚上九點。</div>
+     <div style="margin-top:6px"><span class="linkline" data-link>${ic('link', 13)}${PLATFORMS[linkTo].name}：${PLATFORMS[linkTo].handle}</span></div></div>
+   <div class="box"><h5><span>平台規範</span><span class="xs" style="color:var(--good)">帳號狀態：${S.standing}</span></h5>${gauge(S.pf, 16, false)}
+     <div class="xs muted" style="margin-top:6px">${p.warn == null ? '' : `白點是你最近內容的尺度。越過<span style="color:var(--warn)">黃線</span>可能下架、限流${p.ban ? `；越過<span style="color:var(--danger)">紅線</span>可能封號，粉絲一起沒` : ''}。`}</div></div>
+   <div class="box"><h5><span>本月收入</span><span>¥${num(p.fans * 0.19)}</span></h5><div class="xs muted">${p.cut}・下次可提現：週五</div></div>
+   ${p.feats.includes('live') ? `<div class="box"><h5><span>常來的人</span><span class="xs muted">直播時會出現</span></h5>${[[5, '陸遲', '幾乎每場都在・打賞很多'], [0, '晚晚不睡', '同行・會來串場'], [9, '青山', '最近兩週常來・出手大方']].map(([i, n, t]) => `<div class="cmt">${av(n, PEOPLE[i][1])}<div class="grow"><div class="small">${n}</div><div class="n">${t}</div></div><button class="small ghost" data-dm="${i}" aria-label="私訊">${ic('mail', 16)}</button></div>`).join('')}</div>` : ''}
+   ${p.feats.includes('post') ? `<div class="grid3">${(S.posted ? [[S.posted.s, '剛剛']] : []).concat([['studio', '8,214'], ['night', '3,092'], ['window', '1.2萬'], ['rain', '977'], ['cafe', '2,410'], ['room', '1,586']]).map(([s, v]) => `<div>${photo(s)}<span class="v">${ic('play', 10)} ${v}</span></div>`).join('')}</div>` : '<div class="sysline">這個平台只有直播與私訊</div>'}</div>${botbar('me')}`);
+  bindBar(el);
+  $('.pfrow .on', el).scrollIntoView({ inline: 'center', block: 'nearest' });
+  $$('[data-pf]', el).forEach((b) => (b.onclick = () => { S.pf = b.dataset.pf; me(); }));
+  $('[data-link]', el).onclick = () => { S.pf = linkTo; me(); toast($('.phone'), `跳到你的 ${PLATFORMS[linkTo].name} 帳號`); };
+  $$('[data-dm]', el).forEach((b) => (b.onclick = () => dm(el, +b.dataset.dm)));
+  $('[data-edit]', el).onclick = () => {
+    const s = sheet(el, '編輯資料', `<div class="lbl">簡介</div><input style="width:100%" aria-label="簡介" value="${$('[data-bio]', el).textContent}"><div class="lbl" style="margin-top:10px">簡介裡的連結（導到你的另一個帳號）</div><div class="opt">${['x', 'of', 'yedie', 'tg'].map((id) => `<button class="${id === linkTo ? 'on' : ''}">${PLATFORMS[id].name}</button>`).join('')}<button>不放</button></div>`, '<form><button class="primary grow">儲存</button></form>');
+    $$('.opt button', s).forEach((b) => (b.onclick = () => $$('.opt button', s).forEach((x) => x.classList.toggle('on', x === b))));
+    $('form', s).onsubmit = (e) => { e.preventDefault(); $('[data-bio]', el).textContent = $('input', s).value; closeSheet(el); toast(el, '已更新'); };
+  };
+}
+
+/* ---------- 開播設定 ---------- */
+const SET = { pf: 'douyin', type: '唱歌', quick: false, rounds: 3, entry: '手機', wear: '居家針織' };
+function setup() {
+  if (PLATFORMS[S.pf].feats.includes('live')) SET.pf = S.pf;
+  const p = PLATFORMS[SET.pf];
+  const opt = (key, list) => `<div class="opt" data-k="${key}">${list.map((v) => `<button class="${SET[key] === v ? 'on' : ''}">${v}</button>`).join('')}</div>`;
+  const el = phone(`<div class="apphead"><h4 style="margin:0;padding:8px 14px;display:flex;justify-content:space-between"><button class="ghost" data-back aria-label="返回">‹</button><span>開播</span><span style="width:30px"></span></h4></div>
+    <div class="body pad"><div class="lbl">平台</div><div class="opt" data-pfs>${Object.entries(PLATFORMS).filter(([, x]) => x.feats.includes('live')).map(([id, x]) => `<button data-id="${id}" class="${id === SET.pf ? 'on' : ''}">${x.name}</button>`).join('')}</div>
+    <div class="xs muted" style="margin:-4px 0 8px">${p.handle}・粉絲 ${num(p.fans)}・${p.cut}</div>
+    <div class="box" style="margin:0 0 12px">${gauge(SET.pf, 14, false)}<div class="xs muted">${p.warn == null ? '' : '播的時候白點會跟著你做的事移動'}</div></div>
+    <div class="lbl">播什麼</div>${opt('type', ['聊天', '唱歌', '跳舞', '遊戲', '助眠'])}
+    <div class="lbl">在哪播</div>${opt('entry', ['手機', '住處直播角', '工作室直播間'])}
+    <div class="lbl">穿什麼</div>${opt('wear', ['居家針織', '通勤襯衫', '吊帶小裙'])}
+    <div class="lbl">怎麼播</div><div class="seg2"><button data-q="0" class="${SET.quick ? '' : 'on'}"><b>進場播</b><span class="xs muted">一段一段自己玩</span></button><button data-q="1" class="${SET.quick ? 'on' : ''}"><b>快速播</b><span class="xs muted">直接看結果，有事才停</span></button></div>
+    <div class="lbl">播多久（一段 30 分鐘）</div><div class="stepper"><button data-d="-1" aria-label="少一段">−</button><b data-len>${SET.rounds} 段・${SET.rounds * 30} 分鐘</b><button data-d="1" aria-label="多一段">＋</button><span class="xs muted">${SET.quick ? '' : '隨時可以下播'}</span></div></div>
+    <div class="cbar"><button class="primary grow" data-start>${ic('play', 14)}開始直播</button></div>`, { pf: SET.pf });
+  $('[data-back]', el).onclick = () => go('feed');
+  const redo = () => { const y = $('.body', el).scrollTop; S.pf = SET.pf; setup(); $('.phone .body').scrollTop = y; };
+  $$('[data-pfs] button', el).forEach((b) => (b.onclick = () => { SET.pf = S.pf = b.dataset.id; redo(); }));
+  $$('[data-k] button', el).forEach((b) => (b.onclick = () => { SET[b.parentElement.dataset.k] = b.textContent; redo(); }));
+  $$('[data-q]', el).forEach((b) => (b.onclick = () => { SET.quick = b.dataset.q === '1'; redo(); }));
+  $$('[data-d]', el).forEach((b) => (b.onclick = () => { SET.rounds = Math.min(8, Math.max(1, SET.rounds + +b.dataset.d)); redo(); }));
+  $('[data-start]', el).onclick = () => go(SET.quick ? 'quick' : 'live');
+}
+
+/* ---------- 直播畫面（主播與觀眾共用） ---------- */
+function liveShell({ watch = false }) {
+  const p = PLATFORMS[watch ? 'douyin' : SET.pf];
+  stage.innerHTML = `<div class="live" style="--pf:${p.color}">
+   <header class="ltop">
+     <span class="onair" style="position:static"><i></i>${watch ? '觀看中' : '直播中'}</span><span class="small ltname">${p.name}・${watch ? '晚晚不睡' : p.handle}</span>
+     <span class="kv" title="觀眾">${ic('eye', 16)}<b data-v>0</b></span>
+     ${watch ? '<button class="small follow on" data-fo>已追蹤</button><button class="small" data-dm>私訊主播</button>' : `<span class="kv" title="本場收入">${ic('coins', 16)}<b data-inc>¥0</b></span>
+     <span class="segs" data-segs></span><div class="gwrap" data-g></div>`}
+     <span class="grow"></span><button class="small" data-end style="color:var(--danger)">${watch ? '離開' : '下播'}</button>
+   </header>
+   <div class="viewsw"><button data-view="" class="on">正文＋聊天</button><button data-view="v-story">只看正文</button><button data-view="v-chat">畫面＋聊天</button></div>
+   <main class="story"><div class="col"></div></main>
+   <aside class="chat"><div class="cam">${photo('studio', { ratio: '16/9' })}</div><div class="chead"><span>聊天室</span><span data-pend></span></div><div class="msgs"></div></aside>
+   <footer class="linput"><div class="chips"></div><form class="r"><input aria-label="輸入" placeholder="${watch ? '發一條留言…' : '你想做什麼、想回誰？（送出就是下一段 30 分鐘）'}"><button class="primary">送出</button></form></footer></div>`;
+  const el = $('.live');
+  $$('[data-view]', el).forEach((b) => (b.onclick = () => {
+    el.classList.remove('v-story', 'v-chat');
+    if (b.dataset.view) el.classList.add(b.dataset.view);
+    $$('[data-view]', el).forEach((x) => x.classList.toggle('on', x === b));
+    const m = $('.msgs', el); m.scrollTop = m.scrollHeight;
+  }));
+  return el;
+}
+
+function chatLine(m) {
+  if (m[0] === 'gift') {
+    const big = +m[3].slice(1) >= 120;
+    return h(`<div class="m gift ${big ? 'hot' : ''}">${ic('gift', 14)}<span><b>${m[1]}</b> 送出 ${m[2]}</span><em>${m[3]}</em></div>`);
+  }
+  const n = h(`<div class="m ${m[2] || ''}"><span class="u">${esc(m[0])}</span>${esc(m[1])}</div>`);
+  return n;
+}
+function push(el, m) {
+  const box = $('.msgs', el);
+  if (!box) return;
+  const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  const node = chatLine(m);
+  box.append(node);
+  const u = $('.u', node);
+  if (u) u.onclick = () => { const i = $('.linput input', el); i.value = `（回 ${u.textContent}）`; i.focus(); };
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+function type(el, paras, done) {
+  const col = $('.story .col', el), story = $('.story', el);
+  const w = h('<div class="writing">寫正文中…</div>');
+  col.append(w);
+  story.scrollTop = story.scrollHeight;
+  let i = 0;
+  const next = () => {
+    if (i >= paras.length) return done();
+    const node = h('<p></p>');
+    col.append(node);
+    const text = paras[i++];
+    let n = 0;
+    const id = every(() => {
+      n += 3;
+      node.textContent = text.slice(0, n);
+      story.scrollTop = story.scrollHeight;
+      if (n >= text.length) { clearInterval(id); next(); }
+    }, 24);
+  };
+  later(() => { w.remove(); next(); }, 500);
+}
+
+function live() {
+  const pid = SET.pf;
+  const el = liveShell({});
+  const st = { i: -1, income: 0, viewers: 86, fans: 0, queue: [], busy: false, timer: 0, asked: false };
+  S.level = 14;
+  const segs = Math.max(SET.rounds, 3);
+  const paintG = () => ($('[data-g]', el).innerHTML = `<div style="margin-top:-2px">${gauge(pid, S.level, false)}</div><div class="gauge-say">${gaugeSay(pid, S.level) || '這裡沒有線'}</div>`);
+  const moveG = (v) => {
+    S.level = v;
+    const dot = $('[data-g] .me', el);
+    if (dot) { dot.style.left = v + '%'; $('[data-g] .gauge-say', el).textContent = gaugeSay(pid, v); } else paintG();
+  };
+  const paintSegs = () => ($('[data-segs]', el).innerHTML = `第 ${st.i + 1} 段 ` + Array.from({ length: Math.max(segs, st.i + 1) }, (_, k) => `<i><b style="width:${k < st.i ? 100 : 0}%"></b></i>`).join(''));
+  const roll = (sel, from, to, fmt) => {
+    let k = 0;
+    const id = every(() => { k++; const n = $(sel, el); if (n) n.textContent = fmt(from + ((to - from) * k) / 12); if (k >= 12) clearInterval(id); }, 60);
+  };
+  const release = (m) => {
+    if (m[0] === 'gift') { const v = +m[3].slice(1); roll('[data-inc]', st.income, st.income + v, (n) => '¥' + num(n)); st.income += v; }
+    push(el, m);
+    const bar = $$('[data-segs] i b', el)[st.i];
+    if (bar) bar.style.width = 100 - (st.queue.length / st.total) * 100 + '%';
+    $('[data-pend]', el).textContent = st.queue.length ? '' : '這一段的訊息放完了';
+  };
+  // 依「爆發」節奏釋放：先稀疏，打賞與事件前後密集
+  const pump = () => {
+    if (!st.queue.length) return;
+    const m = st.queue.shift();
+    release(m);
+    const next = st.queue[0];
+    st.timer = later(pump, !next ? 0 : next[0] === 'gift' || next[2] === 'warn' ? 350 : pick([450, 700, 900, 1500, 2300]));
+  };
+  const flush = () => { clearTimeout(st.timer); while (st.queue.length) release(st.queue.shift()); };
+
+  const round = (input) => {
+    if (st.busy) return;
+    flush();
+    st.busy = true;
+    st.i++;
+    const base = ROUNDS[st.i % ROUNDS.length];
+    const col = $('.story .col', el);
+    col.append(h(`<div class="segmark">第 ${st.i + 1} 段・${String(21 + Math.floor((st.i * 30 + 40) / 60)).padStart(2, '0')}:${String((40 + st.i * 30) % 60).padStart(2, '0')} 起的 30 分鐘</div>`));
+    if (input) col.append(h(`<p class="input">${ic('right', 12)} ${esc(input)}</p>`));
+    paintSegs();
+    $('[data-pend]', el).textContent = '正文寫完後開始跳訊息';
+    moveG(Math.max(base.heat, st.i ? S.level : base.heat));
+    type(el, base.story, () => {
+      if (base.event) col.append(h(`<div class="event"><b>${ic('warning', 14)} 突發：${base.event.title}</b><span class="small">${base.event.body} 要怎麼回應，寫在下一段。</span></div>`));
+      roll('[data-v]', st.viewers, base.viewers[1], num);
+      st.viewers = base.viewers[1];
+      st.fans += base.fans;
+      st.queue = [...base.chat];
+      st.total = st.queue.length;
+      st.busy = false;
+      $('.story', el).scrollTop = $('.story', el).scrollHeight;
+      pump();
+    });
+  };
+
+  const chips = $('.chips', el);
+  const CHIPS = [['回陸遲', '（回 陸遲）好啦，再唱一首就下'], ['唱上週那首', '把上週沒唱完的那首唱完'], ['聊聊天', '放下麥，跟大家聊聊今天的事'], ['換件清涼點的', '起身去換一件清涼點的上衣']];
+  CHIPS.forEach(([label, text]) => {
+    const b = h(`<button type="button">${label}</button>`);
+    b.onclick = () => ($('.linput input', el).value = text);
+    chips.append(b);
+  });
+  $('.linput form', el).onsubmit = (e) => {
+    e.preventDefault();
+    const input = $('.linput input', el);
+    const v = input.value.trim() || '繼續播';
+    if (st.busy) return;
+    input.value = '';
+    // 越線要玩家親口確認
+    if (/清涼|脫|露/.test(v) && !st.asked) {
+      flush();
+      const col = $('.story .col', el);
+      const card = h(`<div class="confirm"><b>這一步比你以前播過的都大膽</b><div class="small muted">${PLATFORMS[pid].warn == null ? '這個平台沒有審核線。' : `做了會超過${PLATFORMS[pid].name}的警告線。`}要不要做由你決定。</div><div class="r"><button class="primary" data-y>就這麼做</button><button data-n>算了</button></div></div>`);
+      col.append(card);
+      $('.story', el).scrollTop = $('.story', el).scrollHeight;
+      $('[data-y]', card).onclick = () => {
+        st.asked = true; card.remove();
+        moveG((PLATFORMS[pid].warn ?? 60) + 7);
+        round(v);
+      };
+      $('[data-n]', card).onclick = () => card.remove();
+      return;
+    }
+    round(v);
+  };
+  $('[data-end]', el).onclick = () => {
+    flush();
+    const cut = ['douyin', 'bili', 'yedie'].includes(pid) ? 0.5 : pid === 'of' ? 0.2 : 0;
+    const m = h(`<div class="modal"><div class="dlg"><h3>下播了</h3><div class="small muted">播了 ${st.i + 1} 段・${(st.i + 1) * 30} 分鐘</div>
+      <div class="sum"><span>打賞合計</span><span>¥${num(st.income)}</span><span>平台抽成</span><span>${cut ? '−¥' + num(st.income * cut) : '不抽'}</span><span><b>到手</b></span><span><b>¥${num(st.income * (1 - cut))}</b></span><span>新粉絲</span><span>+${st.fans}</span><span>最高觀眾</span><span>231</span><span>精力</span><span>有點累了</span><span>帳號狀態</span><span>${PLATFORMS[pid].warn != null && S.level >= PLATFORMS[pid].warn ? '收到一次提醒' : '正常'}</span></div>
+      <div class="small muted">打賞最多：陸遲、青山</div><div style="display:flex;gap:8px;margin-top:12px"><button data-again>看直播回顧</button><button class="primary grow" data-ok>回到故事</button></div></div></div>`);
+    el.append(m);
+    $('[data-ok]', m).onclick = () => go('me');
+    $('[data-again]', m).onclick = () => m.remove();
+  };
+  paintG();
+  $('[data-v]', el).textContent = '86';
+  round();
+}
+
+/* ---------- 快速播 ---------- */
+function quick() {
+  const n = SET.rounds, pid = SET.pf;
+  const el = phone(`<div class="apphead"><h4 style="margin:0;padding:8px 14px;text-align:center">快速播・${PLATFORMS[pid].name}</h4></div>
+    <div class="body pad"><div class="xs muted">${SET.type}・預計 ${n} 段（${n * 30} 分鐘）</div>
+    <div class="big"><div><b data-t="inc">¥0</b><span>本場打賞</span></div><div><b data-t="v">86</b><span>觀眾</span></div><div><b data-t="f">+0</b><span>新粉絲</span></div></div>
+    <div data-rows></div></div><div class="cbar" data-foot><button class="grow" data-stop>中途下播</button></div>`, { pf: pid });
+  const rows = [['21:40', '開場唱了兩首，陸遲準時到。', 268, 142, 41], ['22:10', '青山刷了跑車，人氣往上走。', 486, 231, 77], ['22:40', '有人說出你住的那一帶，聊天室開始跟著問。', 190, 204, 23], ['23:10', '後半場改成聊天，人少了但很黏。', 214, 168, 19], ['23:40', '快收尾時又熱了一下。', 305, 190, 30], ['00:10', '夜深了，留下的都是常客。', 152, 121, 12], ['00:40', '有人點歌點到你嗓子啞。', 120, 98, 8], ['01:10', '最後一段，收麥道晚安。', 96, 74, 6]].slice(0, n);
+  let i = 0, inc = 0, f = 0, stopped = false;
+  const box = $('[data-rows]', el);
+  const finish = (html) => { $('[data-foot]', el).innerHTML = html; $('[data-ok]', el).onclick = () => go('me'); };
+  const step = () => {
+    if (stopped) return;
+    if (i >= rows.length) return finish('<button class="primary grow" data-ok>結算完成・回到故事</button>');
+    const [at, text, money, v, fans] = rows[i];
+    inc += money; f += fans;
+    $('[data-t="inc"]', el).textContent = '¥' + num(inc);
+    $('[data-t="v"]', el).textContent = v;
+    $('[data-t="f"]', el).textContent = '+' + f;
+    const ev = i === Math.min(2, n - 1);
+    box.append(h(`<div class="qrow ${ev ? 'stop' : ''}"><span class="muted">第 ${i + 1} 段<br>${at}</span><span>${text}</span><b>+¥${money}</b></div>`));
+    $('.body', el).scrollTop = 9999;
+    i++;
+    if (ev) {
+      box.append(h(`<div class="event" style="margin-top:10px"><b>${ic('warning', 14)} 停下來了：需要你決定</b><span class="small">新帳號說認得你窗外那棟樓。要進場自己處理，還是當沒看見？</span></div>`));
+      $('[data-foot]', el).innerHTML = '<button data-go>當沒看見，繼續快播</button><button class="primary grow" data-in>進場處理</button>';
+      $('[data-in]', el).onclick = () => go('live');
+      $('[data-go]', el).onclick = () => { $('[data-foot]', el).innerHTML = '<button class="grow" data-stop>中途下播</button>'; bindStop(); later(step, 600); };
+      $('.body', el).scrollTop = 9999;
+      return;
+    }
+    if (i >= rows.length) return later(() => finish('<button class="primary grow" data-ok>結算完成・回到故事</button>'), 500);
+    later(step, 950);
+  };
+  const bindStop = () => ($('[data-stop]', el).onclick = () => {
+    stopped = true;
+    box.append(h('<div class="sysline">在這裡下播，已播的段落照算</div>'));
+    finish('<button class="primary grow" data-ok>回到故事</button>');
+  });
+  bindStop();
+  later(step, 700);
+}
+
+/* ---------- 看別人直播 ---------- */
+function watchLive() {
+  const el = liveShell({ watch: true });
+  let v = 318, i = 0;
+  $('[data-v]', el).textContent = v;
+  every(() => { v += Math.floor(Math.random() * 9) - 3; $('[data-v]', el).textContent = v; }, 2000);
+  const loop = () => {
+    push(el, i < WATCH_CHAT.length ? WATCH_CHAT[i] : [pick(['小王子', '西柚', '_momo', '不加糖', '橙子汽水']), pick(EXTRA_CHAT)]);
+    i++;
+    later(loop, pick([600, 900, 1400, 2200]));
+  };
+  type(el, STORY_WATCH, loop);
+  const chips = $('.chips', el);
+  [['啤酒', '¥66'], ['告白氣球', '¥132'], ['跑車', '¥188']].forEach(([g, y]) => {
+    const b = h(`<button type="button">${ic('gift', 12)} ${g} ${y}</button>`);
+    b.onclick = () => { push(el, ['gift', '阿梨', g, y]); later(() => push(el, ['晚晚不睡', '阿梨破費啦！抱一下', 'host']), 1100); };
+    chips.append(b);
+  });
+  $('.linput form', el).onsubmit = (e) => {
+    e.preventDefault();
+    const input = $('.linput input', el), t = input.value.trim();
+    if (!t) return;
+    input.value = '';
+    push(el, ['我', t, 'me']);
+    later(() => push(el, ['晚晚不睡', '看到阿梨說話了～', 'host']), 1500);
+  };
+  $('[data-fo]', el).onclick = (e) => { e.target.classList.toggle('on'); e.target.textContent = e.target.classList.contains('on') ? '已追蹤' : '追蹤'; };
+  $('[data-dm]', el).onclick = () => dm(el, 0);
+  $('[data-end]', el).onclick = () => { S.tab = 'live'; go('feed'); };
+}
+
+/* ---------- 導覽 ---------- */
+const SCREENS = { feed, compose: () => compose(), me, setup, live, quick, watch: watchLive };
+function go(name) {
+  if (location.hash.slice(1) === name) show(name);
+  else location.hash = name;
+}
+function show(name) {
+  clearAll();
+  const fn = SCREENS[name] || feed;
+  $$('#mocknav button').forEach((b) => b.classList.toggle('on', b.dataset.go === (SCREENS[name] ? name : 'feed')));
+  $('#mocknav .on')?.scrollIntoView({ inline: 'nearest', block: 'nearest' });
+  fn();
+}
+$$('#mocknav button').forEach((b) => (b.onclick = () => go(b.dataset.go)));
+window.onhashchange = () => show(location.hash.slice(1));
+show(location.hash.slice(1) || 'feed');
+</script>
+</body>
+</html>
