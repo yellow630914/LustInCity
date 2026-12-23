@@ -354,23 +354,27 @@ housing:
   old_compound: { lease: lease_old_compound, quality: 0.9 }
 
 # ─────────────────────────────────────────────
-# 九、場所風聲與掃黃事件表（詳見 13 章）
-# 每次在灰色場所上班時擲一次
+# 九、場所風聲與查緝、技能加成（詳見 13 章）
+# 組織資料寫 heat（low / medium / high）的才有風聲；chance 是每小時的機率
 # ─────────────────────────────────────────────
-venue_heat_raid_table:
-  low:
-    trigger_chance: 0.01
-    outcomes: { close_call: 0.70, fine: 0.25, detention: 0.05 }
-  medium:
-    trigger_chance: 0.04
-    outcomes: { close_call: 0.50, fine: 0.35, detention: 0.15 }
-  high:
-    trigger_chance: 0.10
-    outcomes: { close_call: 0.30, fine: 0.40, detention: 0.30 }
-raid_outcomes:
-  close_call: { label: 有驚無險, effect: 產生一段敘事 }
-  fine: { label: 罰款, effect: 直接扣款 }
-  detention: { label: 拘留, effect: "時間跳躍 10–15 天；行事曆約定作廢；取得案底旗標" }
+organization_raid:                 # world.modules.organization.raid
+  levels:
+    low:    { label: 低, chance: 0.0015, weights: [70, 25, 5],  fine: [500, 1500] }    # weights：沒事、罰款、被帶走
+    medium: { label: 中, chance: 0.004,  weights: [50, 35, 15], fine: [1000, 3000] }
+    high:   { label: 高, chance: 0.01,   weights: [30, 40, 30], fine: [2000, 5000] }
+  text: 有人來查場子
+  stress: [5, 12, 25]
+  held: { days: [10, 15], tag: 拘留中, blocks: [move, work_shift, attend_class, go_live, send_message, post_said], experience: 被拘留過 }
+  calmDays: 30                     # 查過之後降到低幾天
+
+skills:                            # world.modules.skills
+  kinds:                           # 加成清單；每級 10%、上限 30%
+    - { id: stream, name: 直播, hint: 鏡頭表現、帶氣氛、唱歌跳舞 }
+    - { id: post, name: 貼文, hint: 拍照、剪輯、文案 }
+    - { id: service, name: 服務, hint: 按摩、採耳、待客、酒量 }
+    - { id: haggle, name: 議價, hint: 殺價、談判 }
+    - { id: poise, name: 應對, hint: 察言觀色、打圓場、嚇阻 }
+    - { id: intimacy, name: 性愛, hint: 床上的技巧、懂得對方要什麼, waits: true }   # 有模組讀它才列出
 
 # ─────────────────────────────────────────────
 # 十、四季國際中心樓層與門禁（詳見 04 章；世界書條目 27、28）
@@ -400,119 +404,35 @@ building:
     - { id: f41_50, location: "41–50F", rent: negotiated_by_patron, notes: 需被某人「放在樓上」 }
 
 # ─────────────────────────────────────────────
-# 十一、開局劇本摘要（詳見 15 章）
+# 十一、開局（詳見 15 章）
+# world.start：劇本與勾選項目是同一種資料（options）；scenario 一次最多一個
 # ─────────────────────────────────────────────
-start_scenarios:
-  - id: poor_student
-    name: 窮學生
-    difficulty: 3
-    residence: dorm
-    cash: 800
-    debts: [助學貸款]              # M10；學生與宿舍已有（見下面的 start_options）
-    relations: [室友, 室友, 輔導員]
-    hook: 學姐介紹了一份「在四季中心的兼職，時薪很高」
-    building_entry: 兼職面試地點在 15F
-  - id: fresh_graduate
-    name: 應屆生
-    difficulty: 2
-    residence: shared_old
-    cash: 5000
-    debts: []
-    relations: [合租室友, 大學好友]
-    hook: 三份 offer：正規公司、直播工作室助理、某會所前台
-    building_entry: 面試地點
-  - id: fallen_white_collar
-    name: 墜落的白領
-    difficulty: 3
-    residence: studio
-    cash: 12000
-    debts: [信用卡分期]
-    relations: [前同事, 不知情的父母]
-    hook: 前同事轉行做直播，住在 33F，過得很好
-    building_entry: 拜訪前同事
-  - id: hometown_refuge
-    name: 來滬投奔
-    difficulty: 4
-    residence: 借住老鄉沙發（23F）
-    cash: 2000
-    debts: [人情]
-    relations: [老鄉姐姐（職業隨機）, 老家家人]
-    hook: 你遲早會知道老鄉姐姐是做什麼的
-    building_entry: 開局即在樓內
-  - id: debt_bearer
-    name: 背債者
-    difficulty: 5
-    residence: shared_old
-    cash: 1500
-    debts: [家族大額債務（有期限）]
-    relations: [債主, 家人]
-    hook: 債主「好心」給了一個賺錢門路的聯絡方式
-    building_entry: 債主介紹的地址
-  - id: deplatformed_streamer
-    name: 被收號的主播
-    difficulty: 3
-    residence: 22F 小開間（剩一個月租約）
-    cash: 6000
-    debts: [違約金分期]
-    relations: [前公司運營, 前同事, 還在私訊的老粉]
-    hook: 好幾間工作室來挖角，文化各不相同
-    building_entry: 開局即在樓內
-
-# 開局的勾選項目（world.start.options；15 章 §4.8）
-start_options:
-  - id: student
-    label: 學生
-    hint: 在滬海城市大學念書，可以挑這學期的選修
-    description: 在滬海城市大學念書，廣告系大三，從外地來到滬海的年輕女性。……
-    modules: { courses: { school: { id: huhai, note: 廣告系大三 } } }
-    picks: { module: courses, from: catalog, where: elective, to: take, title: 這學期的選修, default: [el_photo, el_edit] }
-  - id: dorm
-    label: 住宿舍
-    hint: 住進四人間，住宿費比合租便宜得多
-    needs: student
-    locationId: university_dorm
-    npcIds: [dorm_lu, dorm_song]
-    modules:                       # 節錄：另有宿舍的租約、住宿費、衣櫃與書桌、聯絡人
-      housing: { homes: [university_dorm] }
-      relations: { roommate_zhou: null }   # null：拿掉一般開局的這一筆
-
-# ─────────────────────────────────────────────
-# 十二、自訂建角：背景模組與特質（詳見 15 章）
-# ─────────────────────────────────────────────
-character_creation:
-  starting_points: 10
-  free_mode_available: true
-  min_age: 18            # 驗證器硬性約束
-  # 模組只是常見組合的捷徑；玩家也可直接寫背景描述（15 章）
-  background_modules:
-    origin:
-      - { id: metro_local, name: 滬海本地, effect: 有本地人脈，家裡可能有房 }
-      - { id: small_town, name: 小鎮出身, effect: 涉世未深，家庭期望壓力 }
-      - { id: rural, name: 農村出身, effect: 吃苦耐勞，家庭經濟負擔重 }
-    education:
-      - { id: enrolled_uni, name: 在讀大學 }    # 就是上面的「學生」
-      - { id: graduate, name: 大學畢業 }
-      - { id: dropout, name: 輟學 }
-      - { id: vocational, name: 職校 }
-    family:
-      - { id: supportive, name: 家庭和睦 }
-      - { id: burden, name: 家庭需要接濟 }
-      - { id: estranged, name: 與家裡斷聯 }
-      - { id: debt, name: 家族債務 }
-    past_job:
-      - { id: none, name: 無工作經驗 }
-      - { id: office, name: 辦公室職員 }
-      - { id: service, name: 服務業 }
-      - { id: streamer, name: 前主播 }
-      - { id: model, name: 模特／平面拍攝 }
-  traits:
-    - { id: sweet_talker, name: 嘴甜, effect: 話術檢定 +2, cost: 2 }
-    - { id: iron_liver, name: 千杯不醉, effect: 飲酒不易獲得醉酒狀態, cost: 2 }
-    - { id: face_saver, name: 好面子, effect: "消費衝動 +，但在體面場合魅力 +1", cost: 0 }
-    - { id: penny_pincher, name: 精打細算, effect: "日常開銷 -10%，但社交活動壓力 +", cost: 1 }
-    - { id: social_anxiety, name: 社恐, effect: "面對面話術 -2，但直播時不受影響", cost: -2 }
-    - { id: romantic, name: 戀愛腦, effect: "好感度上升快，但更容易被情感綁定", cost: -1 }
-    - { id: stubborn, name: 倔強, effect: "抵抗施壓的檢定 +，但對權威的關係值下降快", cost: 0 }
+start:
+  numbers:                         # 開局時玩家可以改的數字
+    - { id: bank, label: 銀行卡裡的錢, module: economy, list: accounts, item: bank, key: balance, min: 0, max: 1000000 }
+  options:
+    - id: student
+      label: 學生
+      hint: 在滬海城市大學念書，可以挑這學期的選修
+      description: 在滬海城市大學念書，廣告系大三，從外地來到滬海的年輕女性。……
+      modules: { courses: { school: { id: huhai, note: 廣告系大三 } } }
+      picks: { module: courses, from: catalog, where: elective, to: take, title: 這學期的選修, default: [el_photo, el_edit] }
+    - id: dorm
+      label: 住宿舍
+      hint: 住進四人間，住宿費比合租便宜得多
+      needs: student
+      locationId: university_dorm
+      npcIds: [dorm_lu, dorm_song]
+      modules:                     # 節錄：另有宿舍的租約、住宿費、衣櫃與書桌、聯絡人
+        housing: { homes: [university_dorm] }
+        relations: { roommate_zhou: null }   # null：拿掉一般開局的這一筆
+    - id: poor_student             # 劇本（節錄）
+      label: 窮學生
+      scenario: { pitch: 大二，助學貸款只夠付學費，家裡幫不上忙，還在等你寄錢回去。 }
+      includes: [student, dorm]
+      modules:
+        director: { seeds: [ { day: 2, text: 學姐介紹 15F 的兼職 }, { day: 6, text: 輔導員問起 } ] }
+    # 另有 fresh_graduate、laid_off、newcomer、in_debt、revoked_streamer（15 章 §3）
 
 # ─────────────────────────────────────────────
 # 十三、身體狀態標籤範例（詳見 07 章）
@@ -556,17 +476,16 @@ courses:                           # world.modules.courses
     - { id: classmate, chance: 0.04, text: 旁邊的同學搭話, hook: 旁邊的同學湊過來，壓低聲音跟主角搭話。 }
 
 # ─────────────────────────────────────────────
-# 十五、場所設備與隨身器材（詳見 05 章 §3.3；直播入口見 10 章 §5.2）
-# provides 為開放清單；只有被動作或檢定引用的標籤才有機械效果
+# 十五、拍照與直播器材（詳見 05 章 §3.3、10 章 §4.3、§5.2）
+# 器材就是物品，依名稱比對；沒有場所設備欄
 # ─────────────────────────────────────────────
-fixtures_and_devices:
-  - { id: phone_basic, name: 國產入門手機, device: { provides: [phone_camera], quality: 30 } }
-  - { id: phone_flagship, name: 旗艦手機, device: { provides: [phone_camera], quality: 60 } }
-  - { id: dslr, name: 單眼相機, device: { provides: [camera], quality: 80 } }
-  - { id: portable_light, name: 攜帶式補光燈, device: { provides: [portable_light], quality: 40 } }
-  - { id: streaming_rig_basic, name: 入門直播電腦套組, fixture: { provides: [streaming_rig], quality: 50 } }
-  - { id: streaming_rig_pro, name: 專業直播套組, fixture: { provides: [streaming_rig], quality: 85 } }
-  - { id: ring_light, name: 環形燈, fixture: { provides: [ring_light], quality: 50 } }
-  - { id: softbox, name: 柔光箱組, fixture: { provides: [ring_light], quality: 80 } }
-  - { id: foam_panels, name: 隔音棉, fixture: { provides: [soundproof], quality: 50 } }
-  - { id: backdrop_set, name: 綠幕與佈景, fixture: { provides: [backdrop], quality: 60 } }
+photos:                            # world.modules.photos
+  base: { camera: 50, light: [60, 50, 40] }      # 沒有器材時；光線依時段
+  gear:
+    - { kind: camera, match: [二手相機], score: 65 }
+    - { kind: camera, match: [微單, 相機], score: 80 }
+    - { kind: light, match: [補光燈, 環形燈], score: 85 }
+livestream:                        # world.modules.livestream
+  rigs:                            # 直播收入的倍率
+    - { match: [直播主機], label: 高階直播主機, boost: 1.35 }
+    - { match: [直播電腦, 電腦主機, 桌上型電腦], label: 直播電腦, boost: 1.2 }
