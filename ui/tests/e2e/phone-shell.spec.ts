@@ -6,7 +6,7 @@ const NONE = '{"commands":[]}'
 const MSG = '{"commands":[{"type":"npc_message","params":{"from":"roommate_zhou","reason":"問你晚上回不回來吃飯"}}]}'
 const BORROW = '{"commands":[{"type":"borrow","params":{"from":"roommate_zhou","amount":1500,"note":"先應急"}}]}'
 const LATE = '{"commands":[{"type":"wait","params":{"minutes":41220}}]}'
-const REPLY = '周以寧：好啊，幾點？\n周以寧：我七點下班'
+const REPLY = '{"text":"好啊，幾點？"}\n{"text":"我七點下班"}'
 const MESSAGES = 'phone.messages:main'
 const zhou = (page: Page) => devicePage(page).locator('[data-testid="device-row"]', { hasText: '周以寧' })
 const app = (page: Page, id: string) => page.locator(`[data-testid="device-app"][data-id="${id}"]`)
@@ -50,40 +50,33 @@ test('桌面：分組、底列、日期；每個 App 打得開、有「‹」與
   await expect(device(page)).toHaveCount(0)
 })
 
-test('傳訊息：氣泡、故事裡也有；重生成換掉、倒回消失、存讀檔後還在', async ({ page }) => {
+test('傳訊息：氣泡；寫進故事後倒回，訊息變回還沒寫；存讀檔後還在', async ({ page }) => {
   const proj = test.info().project.name
-  await useScript(page, { intent: [NONE], narration: [REPLY, '周以寧：換一句', REPLY], extraction: ['{}'] }, undefined, { fixtures: false })
+  await useScript(page, { intent: [NONE], narration: ['（正文）'], extraction: ['{}'], crowd: [REPLY] }, undefined, { fixtures: false })
   await startGame(page)
   await openChat(page)
   await say(page, '晚上一起吃飯？')
   const them = devicePage(page).getByTestId('bubble-them')
   await expect(them).toHaveCount(2)
-  await idle(page)
   await expect(devicePage(page).getByTestId('bubble-me')).toHaveText('晚上一起吃飯？')
-  await expect(page.locator('article.entry').last()).toContainText('我七點下班')
   await shot(page, `shell-chat-${proj}`)
-
-  await devicePage(page).getByTestId('chat-regenerate').click()
+  await page.getByTestId('chat-end').click()
   await idle(page)
-  await expect(them).toHaveText(['換一句'])
-  await expect(devicePage(page).getByTestId('bubble-me')).toHaveCount(1)
-  await devicePage(page).getByTestId('chat-prev').click()
-  await expect(them).toHaveCount(2)
+  await expect(page.locator('article.entry').last()).toContainText('晚上一起吃飯？')
 
-  await closePanel(page)
   await saveAndReload(page)
   await openChat(page)
   await expect(them).toHaveCount(2)
   await closePanel(page)
   await page.getByTestId('rewind').click()
-  await openApp(page, MESSAGES)
-  await zhou(page).locator('.main').click()
-  await expect(devicePage(page).getByTestId('bubble-them')).toHaveCount(0)
+  await openChat(page)
+  await expect(them).toHaveCount(2)
+  await expect(page.getByTestId('chat-end')).toBeVisible()
 })
 
 test('通知：收到訊息跳橫幅、點了到那個對話；讀檔不跳', async ({ page }) => {
   const proj = test.info().project.name
-  await useScript(page, { intent: [NONE], narration: [REPLY], extraction: [MSG, '{}'] }, undefined, { fixtures: false })
+  await useScript(page, { intent: [NONE], narration: ['（正文）'], extraction: [MSG, '{}'], crowd: [REPLY] }, undefined, { fixtures: false })
   await startGame(page)
   await sendTurn(page, '在家看電視')
   const banner = page.getByTestId('device-banner')
@@ -98,8 +91,8 @@ test('通知：收到訊息跳橫幅、點了到那個對話；讀檔不跳', as
   await page.getByTestId('device-shade-toggle').click()
   await page.getByTestId('device-notice').filter({ hasText: '周以寧' }).click()
   await expect(devicePage(page).getByTestId('device-title')).toHaveText('周以寧')
-  await expect(devicePage(page).getByTestId('bubble-them')).toHaveCount(2)
-  await idle(page)
+  // 只有一則未讀、主角沒有傳：只寫那一則
+  await expect(devicePage(page).getByTestId('bubble-them')).toHaveCount(1)
   await expect(page.getByTestId('device-tool-badge')).toHaveCount(0)
 })
 
@@ -123,7 +116,6 @@ test('停在對話頁收起：再打開回到訊息列表，不自動看訊息',
   await page.getByTestId('device-tool').first().click()
   await expect(zhou(page).getByTestId('device-row-badge')).toHaveText('1')
   await expect(page.getByTestId('device-chat')).toHaveCount(0)
-  await idle(page)
   await expect(page.locator('article.entry')).toHaveCount(entries)
   await expect(page.getByTestId('device-tool-badge')).toHaveText('1')
 
@@ -175,30 +167,26 @@ test('通訊錄：點人名開人物頁、按鈕直達對話；桌機開著手�
   await expect(devicePage(page).getByTestId('device-chat')).toBeVisible()
 })
 
-test('一輪正在跑：不能送、可以看、可以停止', async ({ page }) => {
+test('一輪正在跑：不能傳、可以看、可以停止', async ({ page }) => {
   const proj = test.info().project.name
-  await page.addInitScript(() => {
-    localStorage.setItem('lustincity.settings', JSON.stringify({ sources: [{ name: '來源 1', provider: 'anthropic', configs: { anthropic: { apiKey: 'test-key', model: 'claude-test' } } }], routes: { narration: 0, intent: 0, extraction: 0, summarization: 0, tags: 0 }, fontSize: 17 }))
-  })
-  // 服務一直不回：這一輪停在進行中
-  await page.route(/api\.anthropic\.com/, () => {})
+  await useScript(page, { intent: [NONE], narration: ['（正文）'], extraction: ['{}'] }, undefined, { fixtures: false })
   await startGame(page)
+  await page.evaluate(() => void (window.__LIC_E2E__!.hold = ['narration']))
+  await page.locator('footer.inputbar textarea').fill('發呆')
+  await page.getByRole('button', { name: '送出' }).click()
   await openChat(page)
-  await say(page, '在嗎')
-  await expect(devicePage(page).getByTestId('typing')).toBeVisible()
-  await expect(devicePage(page).getByTestId('bubble-me')).toHaveText('在嗎')
-  await devicePage(page).locator('form input').fill('第二句')
+  await devicePage(page).locator('form input').fill('在嗎')
   await devicePage(page).locator('form input').press('Enter')
-  await expect(devicePage(page).getByTestId('bubble-me')).toHaveCount(1)
+  await expect(devicePage(page).getByTestId('bubble-me')).toHaveCount(0)
+  await expect(devicePage(page).locator('form input')).toHaveValue('在嗎')
   await shot(page, `shell-busy-${proj}`)
   // 退得出去，那一輪繼續
   await page.getByTestId('device-back').click()
   await expect(zhou(page)).toBeVisible()
   await zhou(page).locator('.main').click()
-  await expect(devicePage(page).getByTestId('typing')).toBeVisible()
   await devicePage(page).getByRole('button', { name: '停止' }).click()
-  await expect(devicePage(page).getByTestId('typing')).toHaveCount(0)
-  await expect(devicePage(page).getByTestId('chat-error')).toContainText('已停止')
+  await expect(devicePage(page).getByRole('button', { name: '傳送' })).toBeVisible()
+  await expect(page.getByTestId('turn-error')).toContainText('已停止')
 })
 
 const ways = [

@@ -1,4 +1,4 @@
-// 再記一次（dev/work/M9-reextract.md §3、§4），與手機的幾個小問題（排好的不清掉、錯誤只顯示在自己的對話、草稿不被蓋、跨 App 返回）。假的 AI。
+// 再記一次（dev/work/M9-reextract.md §3、§4），與手機的幾個小問題（排好的不清掉、草稿不被蓋、跨 App 返回）。假的 AI。
 import { test, expect, startGame, useScript, saveAndReload, statusPanel, openApp, devicePage, closePanel, shot } from './fixtures'
 import type { Page } from '@playwright/test'
 
@@ -83,37 +83,6 @@ test('安靜的一輪：灰掉、有理由', async ({ page }) => {
   await expect(story(page)).toHaveAttribute('data-quiet', '1')
   await expect(again(page)).toBeDisabled()
   await expect(again(page)).toHaveAttribute('title', /系統紀錄/)
-})
-
-test('手機對話裡也有；失敗只顯示在送出的那個對話', async ({ page }) => {
-  const proj = test.info().project.name
-  await useScript(page, { intent: [NONE], narration: ['周以寧：好啊'], extraction: [note('約吃飯', '約了晚飯'), BAD, note('約了晚上吃飯', '約了晚飯')] }, undefined, { fixtures: false })
-  await startGame(page)
-  // 主輸入框那一輪停掉：對話裡不顯示這句錯誤
-  await openApp(page, 'phone.messages:main')
-  await closePanel(page)
-  await hold(page, ['narration'])
-  await say(page, '發呆')
-  await page.locator('footer.inputbar').getByRole('button', { name: '停止' }).click()
-  await expect(page.getByTestId('turn-error')).toContainText('已停止')
-  await hold(page, [])
-  await openApp(page, 'phone.messages:main')
-  await devicePage(page).locator('[data-testid="device-row"]', { hasText: '周以寧' }).locator('.main').click()
-  await expect(devicePage(page).getByTestId('device-chat')).toBeVisible()
-  await expect(devicePage(page).getByTestId('chat-error')).toHaveCount(0)
-
-  await devicePage(page).locator('form input').fill('晚上一起吃飯？')
-  await devicePage(page).locator('form input').press('Enter')
-  await expect(devicePage(page).getByTestId('bubble-them')).toHaveCount(1)
-  await idle(page)
-  await devicePage(page).getByTestId('reextract').click()
-  await expect(devicePage(page).getByTestId('chat-error')).toContainText('沒有重新記錄')
-  await shot(page, `reextract-chat-${proj}`)
-  await devicePage(page).getByTestId('reextract').click()
-  await idle(page)
-  await expect(devicePage(page).getByTestId('chat-error')).toHaveCount(0)
-  await expect(devicePage(page).getByTestId('bubble-them')).toHaveText('好啊')
-  expect(await noOverflow(page)).toBe(true)
 })
 
 test('一輪跑到一半排進下一輪的，成功後還在', async ({ page }) => {

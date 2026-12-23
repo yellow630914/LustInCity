@@ -89,7 +89,7 @@ test('真的動態走一遍', async ({ page }) => {
   await expect(d(page).getByTestId('comment')).toHaveCount(written + 3)
   await shot(page, `real-post-${proj}`)
 
-  // 陌生私訊：打開才寫第一句，回一句跑一輪
+  // 陌生私訊：打開才寫第一句，回一句直接到對話
   await d(page).getByTestId('device-up').click()
   await nav(page, 'dm').click()
   await button(page, /有人私訊你/).first().click()
@@ -99,9 +99,11 @@ test('真的動態走一遍', async ({ page }) => {
   await shot(page, `real-dm-${proj}`)
   await d(page).locator('.chat input').fill('你好呀')
   await button(page, '傳送').click()
-  // 回了之後那一封變成聊天對象：列在私訊裡，點了到「訊息」的對話
-  await button(page, /網友1號/).click({ timeout: 30_000 })
+  // 回了之後不跑一輪：落在「訊息」的那個對話，看得到他的開場白與自己剛傳的
   await expect(d(page).locator('.bubble.me').filter({ hasText: '你好呀' })).toBeVisible({ timeout: 30_000 })
+  await expect(d(page).getByTestId('device-title')).toHaveText('網友1號')
+  await expect(d(page).getByTestId('bubble-them').first()).toBeVisible()
+  await expect(page.getByTestId('first-command')).toContainText('網友1號')
   await shot(page, `real-dm-reply-${proj}`)
 
   // 抖音：一屏一則，兩頁

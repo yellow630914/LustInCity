@@ -1,78 +1,205 @@
-// 手機的訊息（遠端場景）：對話頁打字送出、聊天中的輸入框與橫幅、角標。
-// 劇本模式、真模組（fixtures: false）、魔都迷途的世界；文字照引擎給的比對。App 用 id 找（名稱由世界資料給）。
-import { test, expect, startGame, sendTurn, useScript, openApp, devicePage, deviceHome, closePanel, shot } from './fixtures'
+// 手機的訊息（ADR 0062）：傳訊息不跑一輪、回覆一則一則出現；「結束」或下一次行動才寫進故事。
+// 劇本模式、真模組（fixtures: false）、魔都迷途的世界；對方的回覆是劇本的 crowd。
+import { test, expect, startGame, sendTurn, useScript, saveAndReload, openApp, devicePage, deviceHome, closePanel, scriptCalls, shot } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
-const BODY = '周以寧：好啊，幾點？\n（已讀）\n'.repeat(2)
+const MSG = '{"commands":[{"type":"npc_message","params":{"from":"roommate_zhou","reason":"問你晚上回不回來吃飯"}}]}'
 const MESSAGES = 'phone.messages:main'
-const done = async (page: Page) => {
-  await expect(page.getByRole('button', { name: '停止' })).toHaveCount(0, { timeout: 30_000 })
-  await expect(page.getByText(/這一輪失敗|已停止，這一輪沒有寫入/)).toHaveCount(0)
-}
-const intentUsers = (page: Page) => page.evaluate(() => window.__LIC_E2E__!.calls!.filter((c) => c.task === 'intent').map((c) => c.user))
+const line = (text: string) => JSON.stringify({ text })
+const TWO = `${line('好啊，幾點？')}\n${line('我七點下班')}`
 const zhou = (page: Page) => devicePage(page).locator('[data-testid="device-row"]', { hasText: '周以寧' })
-const icon = (page: Page) => page.locator(`[data-testid="device-app"][data-id="${MESSAGES}"]`)
-
-test('從訊息 App 問一句話、聊天中打字、結束', async ({ page }) => {
-  const proj = test.info().project.name
-  await useScript(page, { intent: [NONE], narration: [BODY], extraction: ['{}'] }, undefined, { fixtures: false })
-  await startGame(page)
-
-  await deviceHome(page)
-  await expect(icon(page)).toHaveCount(1)
-  await expect(page.locator('[data-testid="device-app"][data-id="shop.online"]')).toHaveCount(1)
-  await shot(page, `phone-apps-${proj}`)
-
+const input = (page: Page) => devicePage(page).locator('form input')
+const them = (page: Page) => devicePage(page).getByTestId('bubble-them')
+const me = (page: Page) => devicePage(page).getByTestId('bubble-me')
+const end = (page: Page) => page.getByTestId('chat-end')
+const entries = (page: Page) => page.locator('article.entry')
+const chip = (page: Page) => page.getByTestId('first-command')
+const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
+const idle = (page: Page) => expect(page.getByRole('button', { name: '停止' })).toHaveCount(0, { timeout: 30_000 })
+const crowdCalls = async (page: Page) => (await scriptCalls(page).catch(() => [])).filter((t) => t === 'crowd').length
+const openChat = async (page: Page) => {
   await openApp(page, MESSAGES)
   await zhou(page).locator('.main').click()
-  const input = devicePage(page).locator('form input')
-  await input.fill('週六晚上一起吃火鍋？')
-  await input.press('Enter')
-  await expect(devicePage(page).getByTestId('bubble-them')).toHaveCount(2)
-  await done(page)
-  await expect(devicePage(page).getByTestId('bubble-me')).toHaveText('週六晚上一起吃火鍋？')
-  await expect(input).toHaveValue('')
+}
+const say = async (page: Page, text: string) => {
+  await input(page).fill(text)
+  await input(page).press('Enter')
+  await expect(input(page)).toHaveValue('')
+}
+const start = async (page: Page, replies: Parameters<typeof useScript>[1], crowdDelay?: number) => {
+  await useScript(page, { intent: [NONE], narration: ['（正文）'], extraction: ['{}'], ...replies }, 1, { fixtures: false })
+  if (crowdDelay) await page.addInitScript((d) => void (window.__LIC_E2E__!.crowdDelay = d), crowdDelay)
+  await startGame(page)
+}
+
+test('傳三則：不跑一輪；按地點之後故事多一輪、列出三句', async ({ page }) => {
+  const proj = test.info().project.name
+  await start(page, { crowd: [TWO, line('收到'), line('路上小心')] })
+  const before = await entries(page).count()
+  await openChat(page)
+  await say(page, '晚上一起吃飯？')
+  await expect(them(page)).toHaveText(['好啊，幾點？', '我七點下班'])
+  await say(page, '那七點半')
+  await expect(them(page)).toHaveCount(3)
+  await say(page, '我先出門')
+  await expect(them(page)).toHaveCount(4)
+  await expect(me(page)).toHaveText(['晚上一起吃飯？', '那七點半', '我先出門'])
+  await expect(page.getByTestId('chat-note')).toHaveText('下一次行動時寫進故事')
+  await expect(end(page)).toBeVisible()
+  await expect(page.locator('article.entry')).toHaveCount(before)
+  expect(await noOverflow(page)).toBe(true)
   await shot(page, `phone-chat-${proj}`)
+
+  await closePanel(page)
+  // 收起不做事
+  await expect(entries(page)).toHaveCount(before)
+  await expect(chip(page)).toHaveText('會先寫進故事：和周以寧傳訊息')
+  await shot(page, `phone-first-${proj}`)
+  // 點標籤回到那個對話
+  await chip(page).click()
+  await expect(devicePage(page).getByTestId('device-title')).toHaveText('周以寧')
   await closePanel(page)
 
-  expect((await intentUsers(page)).some((u) => u.includes('週六晚上一起吃火鍋？'))).toBe(true)
-  await expect(page.getByTestId('scene-banner')).toHaveText(/手機訊息中・周以寧/)
-  await expect(page.getByTestId('scene-banner')).not.toContainText('和')
-  await expect(page.locator('footer.inputbar textarea')).toHaveAttribute('placeholder', /傳訊息給周以寧/)
-  await expect(page.getByTestId('entry-scene').last()).toHaveText('手機訊息・周以寧')
+  await page.getByTestId('map-open').click()
+  await page.locator('dialog').getByTestId('map-go').first().click()
+  await idle(page)
+  await expect(entries(page)).toHaveCount(before + 1)
+  for (const t of ['晚上一起吃飯？', '那七點半', '我先出門']) await expect(entries(page).last().locator('.input')).toContainText(t)
+  await expect(chip(page)).toHaveCount(0)
+  await shot(page, `phone-told-${proj}`)
 
-  // 聊天中在主輸入框打一句
-  await sendTurn(page, '那我帶啤酒')
-  const users = await intentUsers(page)
-  expect(users.at(-1)).toContain('傳訊息')
-  expect(users.at(-1)).toContain('那我帶啤酒')
-  await expect(page.getByTestId('entry-scene').last()).toHaveText('手機訊息・周以寧')
-
-  // 結束
-  await page.locator('[data-testid="action-bar"]').getByRole('button', { name: /結束/ }).first().click()
-  await done(page)
-  await expect(page.getByTestId('scene-banner')).toHaveCount(0)
+  await openChat(page)
+  await expect(them(page)).toHaveCount(4)
+  await expect(end(page)).toHaveCount(0)
 })
 
-test('NPC 主動傳訊息：手機與訊息 App 出現角標，打開對話就看、角標消失', async ({ page }) => {
-  const proj = test.info().project.name
-  const MSG = '{"commands":[{"type":"npc_message","params":{"from":"roommate_zhou","reason":"問你晚上回不回來吃飯"}}]}'
-  await useScript(page, { intent: [NONE], narration: [BODY], extraction: [MSG, '{}'] }, undefined, { fixtures: false })
+test('結束：收起手機、只把對話寫進故事；讀檔後往來還在', async ({ page }) => {
+  await start(page, { crowd: [TWO] })
+  const before = await entries(page).count()
+  await openChat(page)
+  await say(page, '在嗎')
+  await expect(them(page)).toHaveCount(2)
+  await end(page).click()
+  await expect(page.getByTestId('device')).toHaveCount(0)
+  await idle(page)
+  await expect(entries(page)).toHaveCount(before + 1)
+  await expect(entries(page).last().locator('.input')).toContainText('在嗎')
+  await saveAndReload(page)
+  await openChat(page)
+  await expect(them(page)).toHaveCount(2)
+  await expect(end(page)).toHaveCount(0)
+})
+
+test('收回把字放回輸入框；換個回覆只換對方的', async ({ page }) => {
+  await start(page, { crowd: [line('第一版'), line('第二版'), line('第三版')] })
+  await openChat(page)
+  await say(page, '週末有空嗎')
+  await expect(them(page)).toHaveText(['第一版'])
+  await devicePage(page).getByRole('button', { name: '換個回覆' }).click()
+  await expect(them(page)).toHaveText(['第二版'])
+  await expect(me(page)).toHaveText(['週末有空嗎'])
+  await devicePage(page).getByRole('button', { name: '收回' }).click()
+  await expect(me(page)).toHaveCount(0)
+  await expect(them(page)).toHaveCount(0)
+  await expect(input(page)).toHaveValue('週末有空嗎')
+  await expect(end(page)).toHaveCount(0)
+})
+
+test('回覆在寫：可以打字、不能送；停止之後不自動再要，按「再試一次」才要', async ({ page }) => {
+  await start(page, { crowd: [`${line('一')}\n${line('二')}\n${line('三')}`] }, 1500)
+  await openChat(page)
+  await say(page, '說話')
+  await expect(devicePage(page).getByTestId('placeholder')).toBeVisible()
+  await input(page).fill('第二句')
+  await expect(devicePage(page).getByRole('button', { name: '傳送' })).toHaveCount(0)
+  await input(page).press('Enter')
+  await expect(me(page)).toHaveCount(1)
+  await devicePage(page).getByRole('button', { name: '停止' }).click()
+  await expect(devicePage(page).getByTestId('crowd-reason')).toHaveText('已停止')
+  await expect(devicePage(page).getByRole('button', { name: '傳送' })).toBeVisible()
+  await page.waitForTimeout(500)
+  expect(await crowdCalls(page)).toBe(1)
+  // 返回再打開也不自動要
+  await devicePage(page).getByTestId('device-up').click()
+  await zhou(page).locator('.main').click()
+  await expect(devicePage(page).getByTestId('crowd-reason')).toHaveText('已停止')
+  expect(await crowdCalls(page)).toBe(1)
+  await devicePage(page).getByTestId('crowd-retry').click()
+  await expect(them(page)).toHaveCount(3, { timeout: 15_000 })
+  expect(await crowdCalls(page)).toBe(2)
+})
+
+test('有兩則未讀時按停止：寫好的那一則存著，剩下的不自動再要', async ({ page }) => {
+  const two = JSON.stringify({ commands: ['回不回來吃飯', '鑰匙放哪'].map((reason) => ({ type: 'npc_message', params: { from: 'roommate_zhou', reason } })) })
+  await start(page, { extraction: [two, '{}'], crowd: [`${line('一')}\n${line('二')}`] }, 1500)
+  await sendTurn(page, '在家看電視')
+  await openChat(page)
+  await expect(them(page)).toHaveCount(1)
+  await devicePage(page).getByRole('button', { name: '停止' }).click()
+  await expect(devicePage(page).getByTestId('crowd-reason')).toHaveText('已停止')
+  await expect(them(page)).toHaveCount(1)
+  await page.waitForTimeout(2000)
+  expect(await crowdCalls(page)).toBe(1)
+})
+
+test('AI 拒答照原文顯示', async ({ page }) => {
+  await start(page, { crowd: ['這一段我寫不了。', line('好')] })
+  await openChat(page)
+  await say(page, '在嗎')
+  await expect(devicePage(page).getByTestId('crowd-reason')).toHaveText('這一段我寫不了。')
+  await expect(devicePage(page).getByTestId('crowd-detail')).toHaveCount(0)
+  await devicePage(page).getByTestId('crowd-retry').click()
+  await expect(them(page)).toHaveText(['好'])
+})
+
+test('服務錯誤：附上原始錯誤', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('lustincity.settings', JSON.stringify({ sources: [{ name: '來源 1', provider: 'anthropic', configs: { anthropic: { apiKey: 'test-key', model: 'claude-test' } } }], routes: { narration: 0, intent: 0, extraction: 0, summarization: 0, tags: 0 }, fontSize: 17 }))
+  })
+  await page.route(/api\.anthropic\.com/, (r) => r.fulfill({ status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{"type":"error","error":{"type":"invalid_request_error","message":"raw-upstream-message"}}' }))
   await startGame(page)
+  await openChat(page)
+  await say(page, '在嗎')
+  await expect(devicePage(page).getByTestId('crowd-detail')).toContainText('raw-upstream-message')
+  await expect(me(page)).toHaveText(['在嗎'])
+  await shot(page, `phone-error-${test.info().project.name}`)
+})
+
+test('重新判定：有還沒寫進故事的訊息時先問', async ({ page }) => {
+  await start(page, { crowd: [line('嗯')] })
+  await sendTurn(page, '在家看電視')
+  await openChat(page)
+  await say(page, '在嗎')
+  await expect(them(page)).toHaveCount(1)
+  await closePanel(page)
+  const rejudge = page.getByRole('button', { name: '重新判定' })
+  let asked = ''
+  page.once('dialog', (d) => { asked = d.message(); void d.dismiss() })
+  await rejudge.click()
+  expect(asked).toContain('還沒寫進故事的 2 則訊息')
+  await expect(chip(page)).toBeVisible()
+  page.once('dialog', (d) => void d.accept())
+  await rejudge.click()
+  await idle(page)
+  await expect(chip(page)).toHaveCount(0)
+})
+
+test('NPC 主動傳訊息：出現角標，打開對話才寫、角標消失', async ({ page }) => {
+  const proj = test.info().project.name
+  await start(page, { extraction: [MSG, '{}'], crowd: [line('晚上回來吃嗎？')] })
   await sendTurn(page, '在家看電視')
 
   await expect(page.getByTestId('device-tool-badge')).toHaveText('1')
   await deviceHome(page)
-  await expect(icon(page).getByTestId('device-badge')).toHaveText('1')
+  const icon = page.locator(`[data-testid="device-app"][data-id="${MESSAGES}"]`)
+  await expect(icon.getByTestId('device-badge')).toHaveText('1')
   await shot(page, `phone-badge-${proj}`)
 
   await openApp(page, MESSAGES)
   await expect(zhou(page).getByTestId('device-row-badge')).toHaveText('1')
+  expect(await crowdCalls(page)).toBe(0)
   await zhou(page).locator('.main').click()
-  await expect(devicePage(page).getByTestId('bubble-them')).toHaveCount(2)
-  await done(page)
+  await expect(them(page)).toHaveText(['晚上回來吃嗎？'])
   await expect(page.getByTestId('device-tool-badge')).toHaveCount(0)
-  await page.getByTestId('device-home').click()
-  await expect(icon(page).getByTestId('device-badge')).toHaveCount(0)
 })

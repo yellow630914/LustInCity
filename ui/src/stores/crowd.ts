@@ -24,8 +24,14 @@ export interface Feed {
   loading: boolean
   /** 沒有照平常寫完的理由（原文） */
   reason: string
+  /** 錯誤的原文（除錯紀錄的那一份） */
+  detail?: string
   /** 沒寫出來的那一份要法（JSON.stringify(more)）：同一份不自動再要，玩家按「再試一次」才要 */
   failed?: string
+  /** 玩家按了停止 */
+  halted?: boolean
+  /** 停下或失敗前寫出的那幾則存回去了：存回引起的下一份要法也不自動要 */
+  held?: boolean
   /** 要過幾次了 */
   asked: number
   /** 這一批開始前清單的高度（算「這一頁的六成」用） */
@@ -39,7 +45,9 @@ export const useCrowd = defineStore('crowd', () => {
   const feeds = reactive(new Map<string, Feed>())
   /** 表單打到一半的值 */
   const forms = reactive(new Map<string, Record<string, unknown>>())
-  const running = new Set<AbortController>()
+  const running = new Map<AbortController, { key: string; asked: string }>()
+  /** 每一份最近一批收尾了沒（存回也做完） */
+  const settled = new Map<string, Promise<void>>()
 
   function feed(key: string): Feed {
     if (!feeds.has(key)) feeds.set(key, { entries: [], loading: false, reason: '', asked: 0, pageStart: 0, scroll: 0 })
@@ -88,12 +96,16 @@ export const useCrowd = defineStore('crowd', () => {
     if (!s || f.loading || game.busy) return
     if (auto && f.failed === JSON.stringify(more)) return
     f.reason = ''
+    f.detail = ''
+    f.halted = f.held = false
     if (!game.aiReady) return void (f.reason = '目前連不上')
     const control = new AbortController()
-    running.add(control)
+    const asked = JSON.stringify(more)
+    running.set(control, { key, asked })
+    let end = () => {}
+    settled.set(key, new Promise<void>((r) => (end = r)))
     f.loading = true
     f.asked++
-    const asked = JSON.stringify(more)
     const gameId = game.gameId
     const params = JSON.parse(JSON.stringify(more.params)) as Record<string, unknown>
     let n = 0
@@ -109,9 +121,10 @@ export const useCrowd = defineStore('crowd', () => {
       })
       if (game.session !== s) return
       if (r.source !== 'none') game.saved()
+      f.held = !!r.items.length && (control.signal.aborted ? !!f.halted : !!r.reason)
       if (control.signal.aborted) return
       f.failed = r.reason ? asked : undefined
-      if (r.reason) f.reason = r.reason
+      if (r.reason) Object.assign(f, { reason: r.reason, detail: r.errors?.map((e) => e.detail).join('\n') })
     } catch (e) {
       if (control.signal.aborted) return
       f.reason = e instanceof Error ? e.message : String(e)
@@ -119,10 +132,24 @@ export const useCrowd = defineStore('crowd', () => {
     } finally {
       f.loading = false
       running.delete(control)
+      end()
     }
   }
 
-  const stop = () => running.forEach((c) => c.abort())
+  const stop = () => running.forEach((_, c) => c.abort())
+  /** 停下這一份、等寫好的存完（之後要改它寫的東西時） */
+  async function settle(key: string) {
+    for (const [c, job] of running) if (job.key === key) c.abort()
+    await settled.get(key)
+  }
+  /** 玩家按停止：停下這一批（寫好的留著），同一份不自動再要 */
+  function halt(key: string) {
+    for (const [c, job] of running) {
+      if (job.key !== key) continue
+      Object.assign(feed(key), { failed: job.asked, halted: true })
+      c.abort()
+    }
+  }
   // 切頁、收起裝置、開始一輪：停下還在寫的（收到的留著）。
   // 要在改的當下就停（sync）：晚一步會把新那一頁剛開始的請求一起停掉
   watch([() => device.isOpen, () => device.appId, () => JSON.stringify(device.at), () => game.busy], stop, { flush: 'sync' })
@@ -132,5 +159,5 @@ export const useCrowd = defineStore('crowd', () => {
     forms.clear()
   })
 
-  return { feed, merge, load, forms }
+  return { feed, merge, load, halt, settle, forms }
 })

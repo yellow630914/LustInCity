@@ -91,6 +91,8 @@ const icon = (name: string) => (name in ICON_PATHS ? (name as IconName) : 'more'
           <button class="ghost up" aria-label="上一頁" data-testid="device-up" @click="device.back()">‹</button>
           <h3 data-testid="device-title">{{ pageTitle(i) }}</h3>
           <EditToggle v-if="!layer && editable" v-model="editing" class="edit" />
+          <!-- 這一頁自己要放在標題列右邊的東西（對話的頭像、結束） -->
+          <span v-if="!layer" class="headend" />
         </header>
         <div v-if="!layer && device.view?.tabs?.length" class="tabs" role="tablist">
           <button v-for="t in device.view.tabs" :key="t.id" role="tab" class="ghost" :aria-selected="t.id === device.view.at.page" data-testid="app-tab" @click="switchTab(t.id)">{{ t.label }}</button>
@@ -151,7 +153,9 @@ const icon = (name: string) => (name in ICON_PATHS ? (name as IconName) : 'more'
 .page { position: absolute; inset: 0; isolation: isolate; display: flex; flex-direction: column; background: var(--bg); }
 .page.under { visibility: hidden; }
 .apphead { display: flex; align-items: center; gap: 4px; flex: none; padding: 2px 8px 4px; border-bottom: 1px solid #ffffff12; }
-.apphead h3 { margin: 0; flex: 1; text-align: center; padding-right: 36px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.apphead h3 { margin: 0; flex: 1; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.headend { display: flex; flex: none; justify-content: flex-end; align-items: center; gap: 4px; min-width: 36px; }
+.headend :deep(.who) { border: none; padding: 2px; min-width: 0; }
 .up { border: none; width: 36px; justify-content: center; font-size: 1.4rem; line-height: 1; padding: 2px 0; }
 .edit { position: absolute; right: 8px; }
 .apphead { position: relative; }

@@ -1,7 +1,7 @@
 // M6 白箱找到的 bug 的重現（假 AI，不花錢）。修好之前標 test.fail（預期失敗）；修好後這個測試會「意外通過」而變紅，
 // 那時拿掉 test.fail 轉成一般的回歸測試。
 // M6-WB-01（已修，回歸測試）：dev/bugs/2026-12-21-M6-WB-01.md（意圖解析把地點 id 填進 buy／haggle 的 shop，引擎不認得）
-// M6-WB-02（已修，回歸測試）：dev/bugs/2026-12-21-M6-WB-02.md（按鈕傳的第一則訊息，意圖解析的提示沒有「手機訊息」的說明，約定沒記進行事曆）
+// M6-WB-02（已修，回歸測試）：dev/bugs/2026-12-21-M6-WB-02.md（按鈕傳的訊息裡約好的事沒記進行事曆）
 // 另附一個一般測試：意圖解析標 ask 的大額購買（≥ majorAmount ¥3,000）出確認卡（D9；白箱的真 AI 沒走到這條路，用假 AI 補驗）。
 import fs from 'node:fs'
 import path from 'node:path'
@@ -89,41 +89,28 @@ test.describe('大額購買（D9）', () => {
 })
 
 // ---- M6-WB-02 ----
-const CHAT_NOTE = '訊息裡約好的事記進行事曆'
 const intentUsers = (page: Page) => page.evaluate(() => window.__LIC_E2E__!.calls!.filter((c) => c.task === 'intent').map((c) => c.user))
-/** 手機的訊息 App → 周以寧 → 打字送出（立刻跑一輪） */
+/** 手機的訊息 App → 周以寧 → 打字傳出（不跑一輪） → 收起 */
 async function sendByButton(page: Page, text: string) {
   await openApp(page, 'phone.messages:main')
   await devicePage(page).locator('[data-testid="device-row"]', { hasText: '周以寧' }).locator('.main').click()
   await devicePage(page).locator('form input').fill(text)
   await devicePage(page).locator('form input').press('Enter')
-  await expect(devicePage(page).getByTestId('bubble-them')).toHaveCount(1, { timeout: 30_000 })
-  await expect(page.getByRole('button', { name: '停止' })).toHaveCount(0)
+  await expect(devicePage(page).getByTestId('bubble-me')).toHaveText(text)
   await closePanel(page)
 }
 
-// 修法（框架，pipeline/intent.ts 的 STAGED_WORDS_NOTE）：介面指令帶了玩家的話時，「已經排好、不要再產生指令」的說明多一句
-// 「話裡提到的約定、轉帳等照常產生指令」。手機模組自己的說明另由 engine 的 M6-phone 測試管
-const WORDS_NOTE = '話裡提到的約定、轉帳等照常產生指令'
-test.describe('M6-WB-02 按鈕傳的第一則訊息的意圖說明（已修，回歸測試）', () => {
-  test('從訊息 App 傳的第一則：意圖解析的提示有那則訊息，「已經排好」的說明多「話裡提到的約定、轉帳等照常產生指令」', async ({ page }) => {
-    await useScript(page, { intent: ['{"commands":[]}'], narration: ['周以寧：好啊'], extraction: ['{}'] }, 1, { fixtures: false })
-    await startGame(page)
-    await sendByButton(page, '週六晚上一起去商圈吃火鍋？')
-    const users = await intentUsers(page)
-    expect(users.at(-1)).toContain('週六晚上一起去商圈吃火鍋？')
-    expect(users.at(-1)).toContain(WORDS_NOTE)
-  })
-})
-
-test('對照：聊天中打的第二則，意圖解析的提示有「訊息裡約好的事記進行事曆」', async ({ page }) => {
-  await useScript(page, { intent: ['{"commands":[]}'], narration: ['周以寧：好啊'], extraction: ['{}'] }, 1, { fixtures: false })
+// 傳訊息不跑一輪（ADR 0062）：約定從寫進故事那一輪的意圖解析來
+test('M6-WB-02 從訊息 App 傳的話，寫進故事那一輪的意圖解析看得到，並說明約好的事照常記', async ({ page }) => {
+  await useScript(page, { intent: ['{"commands":[]}'], narration: ['（正文）'], extraction: ['{}'], crowd: ['{"text":"好啊"}'] }, 1, { fixtures: false })
   await startGame(page)
   await sendByButton(page, '週六晚上一起去商圈吃火鍋？')
   await sendTurn(page, '那我七點在商圈等你')
   const users = await intentUsers(page)
-  expect(users.at(-1)).toContain('七點在商圈等你')
-  expect(users.at(-1)).toContain(CHAT_NOTE)
+  expect(users).toHaveLength(1)
+  expect(users[0]).toContain('週六晚上一起去商圈吃火鍋？')
+  expect(users[0]).toContain('七點在商圈等你')
+  expect(users[0]).toContain('add_calendar_entry')
 })
 
 // 白箱的真 AI 卡在 M6-WB-01，議價成功之後的路用假 AI 補驗（shop 省略：這裡唯一的店）

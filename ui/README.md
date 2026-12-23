@@ -31,7 +31,6 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 - 「工作」「合約」等分頁、面板與確認卡都是通用元件畫引擎給的資料（`Kernel.tabs`／`panels`、`state.pending`）；介面不為特定模組寫元件，條款可見與否、按鈕灰不灰都由引擎判斷。
 - App 格（`game/AppGrid.vue`）：`TabView.layout === 'apps'` 的側欄分頁把面板畫成圖示格，點一格看那個面板、上方「‹ 分頁名稱」回到格子。手機改成裝置外殼後目前只有測試世界這類還用得到。
 - 角標：頁籤、面板入口、裝置與 App 圖示只照引擎給的 `badge` 數字畫（99 以上寫「99+」）。
-- 場景模式：`SceneView.input` 有值時輸入框提示寫成「〈input〉給〈參與者〉」；`SceneView.remote` 時橫幅不寫「和」；紀要有 `role: 'remote'` 的人物標籤時，正文下方的場景標籤寫「場景名稱・名字」。
 
 ## 裝置（手機外殼）
 
@@ -41,7 +40,9 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 - 旁人的聲音（`stores/crowd.ts`）：`runCrowd` 收到一則畫一則；下一頁滑到這一頁六成時要；沒寫出來照原樣顯示理由加「再試一次」；切頁、收起、開始一輪時中止，收到的留著。清單只在介面記憶體（每份最多 200 則），換局、讀檔清掉；存檔裡的以引擎給的為準（照 id 對）。
 - `src/e2e/feedDemo.ts`：把每種區塊擺出來的假資料 App，只有 `window.__LIC_E2E__.fixtures === 'feed'` 時載入（`tests/e2e/feed.spec.ts`）。
 - 返回一次退一層（`stores/device.ts` 的 `back`）：彈出的東西 → 人物頁或點進去的節 → App 的上一層 → 桌面 → 收起。畫面上的兩個返回、Esc、瀏覽器返回都走同一個函式；返回不送指令，打到一半的字留著。從一個 App 跳到另一個（例：聯絡人頁的「傳訊息」）後，在跳到的那一頁返回會回到原來那一頁。裝置裡新加的彈出框用 `composables/usePopup` 登記。
-- 對話頁送出用 `game.runNow` 立刻跑一輪；其他按鈕照舊排進下一輪，底部顯示已排幾件。
+- 對話頁（ADR 0062）：傳出去是立刻生效的指令（`send.run: 'app'`），不跑一輪；對方的回覆走 `more`（旁人的聲音），寫的時候送出鈕換成「停止」，停下的同一份不自動再要。`end`（放在標題列右邊）收起裝置，由 `game.runFirst` 只把還沒寫的寫進故事。`send.to`：送出後換到那一頁。
+- 下一輪會先寫進故事的事（`firstCommands` → `game.first`）：輸入框上方的標籤（不能拿掉，點了回到那個對話）；「重新判定」會丟掉它們，先 `confirm`。
+- 其他按鈕照舊排進下一輪，底部顯示已排幾件。
 - e2e 找面板一律用 `tests/e2e/fixtures.ts` 的 `openPanel(page, 面板 id)`／`closePanel`，不管它在側欄、工具列還是裝置裡。
 
 ## 場景畫面（直播）
@@ -65,7 +66,7 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 
 ## 再記一次（ADR 0060）
 
-最新一輪的動作列、手機對話的那一列，以及沒記到時正文底下，都有「再記一次」（`ReextractButton`）；能不能按、有沒有沒記到照 `reextractState`。進行中正文留在原地、只顯示階段與停止；不重畫插圖。
+最新一輪的動作列，以及沒記到時正文底下，都有「再記一次」（`ReextractButton`）；能不能按、有沒有沒記到照 `reextractState`。進行中正文留在原地、只顯示階段與停止；不重畫插圖。
 
 ## 直接改資料（ADR 0046）
 

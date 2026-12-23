@@ -60,7 +60,9 @@ export function e2eRouter(contextBudget: number): AiRouter {
   // 旁人的聲音：有設 crowdDelay 時一行一行慢慢給（停下時不再給）
   const slow: Provider = {
     id: provider.id,
-    async chat(req) {
+    async chat(asked) {
+      // 認識的人的訊息用正文的模型寫（CrowdDef.by）：劇本裡仍算旁人的聲音
+      const req = asked.task === 'narration' && asked.system.includes('用手機傳給主角的訊息') ? { ...asked, task: 'crowd' as const } : asked
       while (window.__LIC_E2E__?.hold?.includes(req.task)) {
         if (req.signal?.aborted) throw new DOMException('已停止', 'AbortError')
         await new Promise((r) => setTimeout(r, 50))

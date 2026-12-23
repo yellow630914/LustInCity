@@ -22,12 +22,6 @@ const key = computed(() => sceneKey(game.gameId, props.entry.versionId))
 watchEffect(() => void gallery.load(key.value))
 const url = computed(() => gallery.urls[key.value])
 const job = computed(() => gallery.jobs[key.value])
-// 遠端場景（紀要有 remote 的人物標籤）寫「場景名稱・名字」
-function sceneTag(r: TurnRecord) {
-  const label = game.sceneLabelOf(r.sceneMode!)
-  const remote = r.characters.filter((c) => c.role === 'remote').map((c) => game.personName(c.id))
-  return remote.length ? `${label}・${remote.join('、')}` : label
-}
 const canDraw = computed(() => image.ready(image.sceneService(false)))
 </script>
 
@@ -53,7 +47,7 @@ const canDraw = computed(() => image.ready(image.sceneService(false)))
       <span v-if="record" class="record" :title="record.text">
         <GameIcon name="bookmark" :size="13" />{{ formatWorldTime(game.view?.world.calendar, record.time) }} · {{ location }}
         <span v-for="c in record.characters" :key="c.id" class="chip tag" :title="game.personName(c.id)" @click="ui.open('character', { id: c.id })">#{{ c.name }}</span>
-        <span v-if="record.sceneMode && record.sceneMode !== 'narrative'" class="chip scene-tag" data-testid="entry-scene">{{ sceneTag(record) }}</span>
+        <span v-if="record.sceneMode && record.sceneMode !== 'narrative'" class="chip scene-tag" data-testid="entry-scene">{{ game.sceneLabelOf(record.sceneMode) }}</span>
         <span v-if="record.narrativeLine" class="line">{{ record.narrativeLine }}</span>
       </span>
       <span class="actions">

@@ -7,11 +7,12 @@ import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef, watch } from 'vue'
 import { createSession, moduleCtx, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
 import { answerCommand, runInstant, turnChanges, undoChange } from '@engine/pipeline/changes'
+import { settleCrowds } from '@engine/pipeline/crowd'
 import { rerunSide } from '@engine/pipeline/side'
 import { gameSwitches } from '@engine/pipeline/switches'
 import { ROUTINE_LABEL, routineClashes, runRoutine, type RoutineResult } from '@engine/pipeline/routine'
 import type { SideLine } from '@engine/core/types'
-import { canRewind, reextractState, reextractTurn, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
+import { canRewind, reextractState, reextractTurn, firstCommands, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { availableActions, runAction } from '@engine/pipeline/actions'
 import { mapView, runTravel, travelLabel, type MapNodeView } from '@engine/pipeline/map'
 import { availablePanels, runStaged, STAGED_JOINER, type StagedCommand, runQuiet } from '@engine/pipeline/panels'
@@ -435,6 +436,21 @@ export const useGame = defineStore('game', () => {
     const ok = await play(shown, (s, cb) => runStaged(s, '', list, cb))
     if (ok) staged.value = staged.value.filter((x) => !list.includes(x))
     return ok
+  }
+
+  /** 下一輪開始時會先寫進故事的事（引擎給） */
+  const first = computed(() => {
+    void tick.value
+    const s = session.value
+    return s ? firstCommands(s) : []
+  })
+  /** 只做那件事的一輪；先讓寫到一半的回覆存好，一起寫進去 */
+  async function runFirst(type: string) {
+    const s = session.value
+    if (!s || pending.value) return
+    await settleCrowds(s)
+    const c = firstCommands(s).find((x) => x.type === type)
+    if (c && session.value === s) await runNow(c.label ?? '', { type, params: c.params ?? {} })
   }
 
   /** 安靜的一輪：只有這一個指令（裝置裡 run: 'quiet' 的按鈕） */
@@ -958,7 +974,7 @@ export const useGame = defineStore('game', () => {
   return {
     side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes, moneyLines, choice, choose, storyPrefs, setStoryPrefs,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
-    session, gameId, epoch, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
+    session, gameId, epoch, first, runFirst, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
     staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })

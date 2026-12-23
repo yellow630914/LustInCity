@@ -27,13 +27,10 @@ export const useDevice = defineStore('device', () => {
   const popups: (() => void)[] = []
   /** 各對話打到一半的字（收起再打開還在） */
   const drafts = ref<Record<string, string>>({})
-  /** 哪一個對話送出的那一輪失敗了（錯誤的原文） */
-  const failed = ref<{ chat: string; text: string } | null>(null)
+  /** 最近一個有東西還沒寫進故事的位置 */
+  let kept: { device: string; appId: string; at: AppAt } | null = null
   /** 從一個 App 跳到另一個：返回時回到原來那一頁。landed＝跳到哪裡 */
   const trail: { appId: string; at: AppAt; layers: Layer[]; landed: { appId: string; at: string } }[] = []
-  /** 從裝置送出、還在跑的那一輪 */
-  const sending = ref<{ chat: string; text: string; turn: number } | null>(null)
-
   const devices = computed(() => {
     void game.view
     return game.session ? deviceViews(game.session) : []
@@ -88,7 +85,7 @@ export const useDevice = defineStore('device', () => {
     leaveChat()
     dropEntry()
   }
-  /** 停在對話頁收起的話退回上一層：再打開時不會直接把新訊息看掉（打開對話頁就送出） */
+  /** 停在對話頁收起的話退回上一層：再打開時不會直接把新訊息看掉（打開對話頁就寫出未讀的） */
   function leaveChat() {
     if (!view.value?.blocks.some((b) => b.kind === 'chat')) return
     if (!view.value.back) return home()
@@ -116,6 +113,14 @@ export const useDevice = defineStore('device', () => {
     shade.value = false
     if (from) trail.push({ ...from, landed: { appId: a.id, at: JSON.stringify({ ...keyOf(), ...view.value?.at }) } })
     open()
+  }
+  function keepPlace() {
+    if (current.value && appId.value !== null) kept = { device: current.value.tab.id, appId: appId.value, at: { ...at.value } }
+  }
+  /** 回到那個位置；不記得（讀檔之後）就打開裝置 */
+  function openKept() {
+    if (kept) openApp(kept.appId, kept.at, kept.device)
+    else open()
   }
   /** 某個面板、分頁、群組在裝置裡就打開它，回傳 true；不在裝置裡回 false */
   function openPanel(id: string): boolean {
@@ -204,8 +209,7 @@ export const useDevice = defineStore('device', () => {
   watch(() => game.gameId, () => {
     home()
     drafts.value = {}
-    sending.value = null
-    failed.value = null
+    kept = null
   })
 
   // ---- 通知橫幅：介面記住看過的 id，一輪結束後新出現的才跳 ----
@@ -239,7 +243,7 @@ export const useDevice = defineStore('device', () => {
   }
 
   return {
-    isOpen, tabId, appId, at, layers, shade, drafts, sending, failed, banners, devices, current, app, view, page,
+    isOpen, tabId, appId, at, layers, shade, drafts, keepPlace, openKept, banners, devices, current, app, view, page,
     contact, open, close, home, openApp, openPanel, openContact, openSection, addPopup, back, openNotice,
   }
 })
