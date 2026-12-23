@@ -15,11 +15,16 @@ export interface NarrationResult {
 }
 
 export function narrationPrompt(s: Session, input: string, brief: NarrativeBrief, scanText: string): ComposedPrompt {
+  // 開場（ADR 0057；INV-112）：只在還沒有任何紀要時送，也算進掃描文字（開場寫到的地方要帶得出世界書條目）
+  const opening = s.state.records.length ? undefined : s.state.opening
   return buildPrompt(s, {
     task: 'narration',
     brief,
-    scanText,
-    input: [{ id: 'input', title: '玩家這一輪的行動', text: input || '（玩家沒有輸入，讓場景自然推進）' }],
+    scanText: opening ? `${opening}\n${scanText}` : scanText,
+    input: [
+      ...(opening ? [{ id: 'opening', title: '開場', text: `故事從這裡開始：${opening}` }] : []),
+      { id: 'input', title: '玩家這一輪的行動', text: input || '（玩家沒有輸入，讓場景自然推進）' },
+    ],
   })
 }
 

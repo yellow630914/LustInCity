@@ -19,6 +19,7 @@ import {
   type LoreCategory,
   type LoreEntry,
   type ModuleData,
+  type StartNumber,
   type StartOption,
   type StartPicks,
   type TabApp,
@@ -297,7 +298,8 @@ export function pickable(modules: ModuleData | undefined, p: StartPicks): ({ id:
 
 /**
  * 開局的勾選項目（ADR 0049 §6）：id、名稱必填，id 不重複，needs 要是排在前面的項目；不合格的略過並記問題。
- * picks 的欄位不全時拿掉 picks；清單不在這個包裡（可能在別的包）或預設的 id 不在清單上時只記問題，開局時略過
+ * picks 的欄位不全時拿掉 picks；清單不在這個包裡（可能在別的包）或預設的 id 不在清單上時只記問題，開局時略過。
+ * scenario 沒有 pitch 時拿掉 scenario（當成一般的勾選項目）；includes 只留排在前面、不是劇本的（ADR 0057）
  */
 function sanitizeStartOptions(v: unknown, modules: ModuleData | undefined, problems: PackProblem[]): StartOption[] | undefined {
   if (v === undefined || v === null) return undefined
@@ -334,9 +336,53 @@ function sanitizeStartOptions(v: unknown, modules: ModuleData | undefined, probl
         def.picks = picks
       }
     }
+    if (o.scenario !== undefined && o.scenario !== null) {
+      const pitch = isRecord(o.scenario) ? str(o.scenario.pitch).trim() : ''
+      if (pitch) def.scenario = { pitch }
+      else problems.push({ where: `${where}.scenario`, message: '劇本要有 pitch（卡片上的話），已略過這個欄位' })
+    }
+    if (o.includes !== undefined && o.includes !== null) {
+      const wanted = strArr(o.includes)
+      if (!Array.isArray(o.includes) || wanted.length < o.includes.length) problems.push({ where: `${where}.includes`, message: '連帶勾選的要是項目 id 的清單，不是的已略過' })
+      const includes = [...new Set(wanted)].filter((x) => {
+        if (out.some((y) => y.id === x && !y.scenario)) return true
+        problems.push({ where: `${where}.includes`, message: `連帶勾選的「${echo(x)}」不是排在前面的勾選項目，已略過` })
+        return false
+      })
+      if (includes.length) def.includes = includes
+    }
+    if (str(o.opening).trim()) def.opening = str(o.opening).trim()
     out.push(def)
   })
   return out.length ? out : undefined
+}
+
+/** 開局可以改的數字（ADR 0057）：欄位齊全、id 不重複、範圍是有限數字而且 min ≤ max，不合格的略過並記問題；一般開局裡沒有那一筆時只記問題（項目疊上去之後可能有） */
+function sanitizeStartNumbers(v: unknown, modules: ModuleData | undefined, problems: PackProblem[]): StartNumber[] | undefined {
+  if (v === undefined || v === null) return undefined
+  if (!Array.isArray(v)) {
+    problems.push({ where: 'start.numbers', message: '開局的數字要是陣列，已略過' })
+    return undefined
+  }
+  const out: StartNumber[] = []
+  v.forEach((n, i) => {
+    const where = `start.numbers[${i}]`
+    const r = isRecord(n) ? n : {}
+    const [id, label, module, list, item, key] = [r.id, r.label, r.module, r.list, r.item, r.key].map((x) => str(x).trim()) as [string, string, string, string, string, string]
+    const [min, max] = [num(r.min, NaN), num(r.max, NaN)]
+    if (!id || !label || !module || !list || !item || !key || !(min <= max)) return void problems.push({ where, message: '要有 id、label、module、list、item、key 與範圍（min、max），已略過' })
+    if (out.some((x) => x.id === id)) return void problems.push({ where, message: `id「${echo(id)}」重複，已略過` })
+    const def: StartNumber = { id, label, module, list, item, key, min, max }
+    if (!startEntry(modules, def)) problems.push({ where, message: `一般開局裡沒有「${echo(`${module}.${list}`)}」的「${echo(item)}」（仍保留）` })
+    out.push(def)
+  })
+  return out.length ? out : undefined
+}
+
+/** StartNumber 指的那一筆；沒有時 undefined */
+export function startEntry(modules: ModuleData | undefined, n: StartNumber): Record<string, unknown> | undefined {
+  const list = modules?.[n.module]?.[n.list]
+  return Array.isArray(list) ? list.find((x): x is Record<string, unknown> => isRecord(x) && x.id === n.item) : undefined
 }
 
 /** 把任意 JSON 清成世界包。回傳清過的包與問題清單（給世界編輯器顯示）。 */
@@ -407,6 +453,9 @@ export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: Pa
       if (startModules) pack.start.modules = startModules
       const options = sanitizeStartOptions(r.start.options, pack.modules, problems)
       if (options) pack.start.options = options
+      if (str(r.start.opening).trim()) pack.start.opening = str(r.start.opening).trim()
+      const numbers = sanitizeStartNumbers(r.start.numbers, startModules, problems)
+      if (numbers) pack.start.numbers = numbers
     }
   }
   return { pack, problems }

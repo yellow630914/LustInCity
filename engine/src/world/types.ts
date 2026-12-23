@@ -105,6 +105,22 @@ export interface StartDef {
   modules?: ModuleData
   /** 開新遊戲時可以勾的項目（world/start.ts 的 applyStart；ADR 0049 §6）。都不勾＝上面的開局，一字不差 */
   options?: StartOption[]
+  /** 開場：給第一段正文的一兩句，從哪個場面開始（ADR 0057）。存進 GameState.opening，還沒有任何紀要時才送 */
+  opening?: string
+  /** 開局時玩家可以改的數字（ADR 0057）：核心不知道它是錢還是別的 */
+  numbers?: StartNumber[]
+}
+
+/** 開局可以改的一個數字：寫到 start.modules[module][list] 裡 id 是 item 的那一筆的 key */
+export interface StartNumber {
+  id: string
+  label: string
+  module: string
+  list: string
+  item: string
+  key: string
+  min: number
+  max: number
 }
 
 /** 開局的一個勾選項目：勾了就把自己的資料疊在開局上 */
@@ -124,6 +140,12 @@ export interface StartOption {
   modules?: ModuleData
   /** 勾了之後，再從世界資料的一份清單挑幾個 */
   picks?: StartPicks
+  /** 這一項是劇本（ADR 0057）：介面畫成卡片，一次最多一個；pitch 是卡片上的一兩句話 */
+  scenario?: { pitch: string }
+  /** 選了它就等於也勾了這些（id；要排在它前面，不能是另一個劇本）：先疊它們，自己的資料疊在後面 */
+  includes?: string[]
+  /** 取代 StartDef.opening */
+  opening?: string
 }
 
 export interface StartPicks {

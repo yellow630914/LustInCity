@@ -219,6 +219,11 @@ export interface GameState {
    * 舊存檔沒有，照一般正文處理。
    */
   scene?: ActiveScene
+  /**
+   * 開場（ADR 0057）：故事從哪個場面開始，開局時寫好，之後不變。還沒有任何紀要時送給正文（pipeline/narrate.ts），之後不送。
+   * 沒有寫開場的開局與舊存檔沒有這個欄位
+   */
+  opening?: string
   /** 各模組的狀態：key 是模組 id。核心以外的系統只把資料放在這裡。 */
   modules: Record<string, unknown>
 }
@@ -230,6 +235,8 @@ export function newGameState(init: {
   npcs?: NpcState[]
   /** 存檔種子；省略時隨機產生（測試與重現問題時指定） */
   seed?: number
+  /** 開場；空白視為沒寫 */
+  opening?: string
 }): GameState {
   const npcs: Record<EntityId, NpcState> = {}
   for (const n of init.npcs ?? []) npcs[n.id] = n
@@ -248,6 +255,7 @@ export function newGameState(init: {
     branchId: MAIN_BRANCH,
     pending: [],
     seed: (init.seed ?? newSeed()) >>> 0,
+    ...(init.opening?.trim() ? { opening: init.opening.trim() } : {}),
     modules: {},
   }
 }

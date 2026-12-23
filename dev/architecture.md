@@ -1122,19 +1122,31 @@ partsDue(state, bodyChanges(ctx))：只看上一輪以前的
 
 都不知道「學生」「課程」，換一套世界觀照樣用。
 
-### 開局的勾選項目（`world/start.ts`；INV-92）
+### 開局的勾選項目（`world/start.ts`；INV-92、110、111）
 
 世界資料 `start.options: StartOption[]`，一個項目疊一份開局資料，也可以從世界資料的一份清單挑幾個（`picks`）。
 
 ```typescript
-applyStart(world, [{ id: 'student', picks: ['e1', 'e3'] }, { id: 'dorm' }]): StartDef   // 純函式；都沒套用時就是 world.start
-pickList(world, option)                                                                  // 給介面列可以挑的
+applyStart(world, [{ id: 'student', picks: ['e1', 'e3'] }, { id: 'dorm' }], extra?): StartDef   // 純函式；都沒套用時就是 world.start
+pickList(world, option)                                                                          // 給介面列可以挑的
+startNumbers(start)                                                                              // 給介面列可以改的數字與目前的值
 ```
 
 - 開新遊戲時把世界換成 `{ ...world, start: applyStart(world, 勾的) }`，**`newGameFromWorld` 與 `createSession` 都用這一份**（模組的初始值是建立 session 時從 `world.start` 讀的）。讀檔不需要。
 - 依 `options` 的順序疊；`needs` 沒勾（或被略過）的略過；`picks` 省略時用資料的 `default`，只收清單上的。
-- 描述、地點、人物是取代；`modules` 用 `mergeModuleData` 的規則，多一條「值是 `null` 就拿掉那個鍵」。
+- 描述、地點、人物是取代；`modules` 用 `mergeModuleData` 的規則，多一條「值是 `null` 就拿掉那個鍵」；拿到一個鍵都不剩，那個模組就當作沒有開局資料。
 - 世界包的檢查（`world/pack.ts`）：沒有 `id`、`label`、`id` 重複、`needs` 不是排在前面的項目 → 略過那一項；`picks` 欄位不全 → 拿掉 `picks`。都列在世界包的問題裡。
+
+**劇本、開場、可以改的數字**（M10-start；ADR 0057；INV-110～112）：劇本也是勾選項目，不另做一套資料。
+
+| 欄位 | 說明 |
+|---|---|
+| `StartOption.scenario: { pitch }` | 介面畫成卡片。一次最多一個：勾了兩個以上只算 `options` 裡排在前面的，其餘連同它帶的一起略過。沒有 `pitch` 就當成一般的項目 |
+| `StartOption.includes: string[]` | 連帶勾選：先展開（一層一層），再照 `options` 的順序疊，所以劇本自己的資料疊在最後；`needs` 照舊。要排在它前面、不能是另一個劇本，寫錯的那幾個拿掉。連帶的項目要挑的，照樣可以在 `chosen` 裡寫它的 `picks` |
+| `StartDef.opening`、`StartOption.opening` | 給第一段正文的一兩句。玩家寫的（`extra.opening`）> 項目的 > 一般開局的；空白視為沒寫。存進 `GameState.opening`，之後不變 |
+| `StartDef.numbers: { id, label, module, list, item, key, min, max }[]` | 玩家可以改的數字（`extra.numbers`：id → 數字）：寫到 `start.modules[module][list]` 裡 id 是 `item` 的那一筆的 `key`。疊完項目才寫；不是有限數字、超出範圍、對不到那一筆的略過，不丟錯 |
+
+開場只在還沒有任何紀要時送給正文（`pipeline/narrate.ts`：「開場」一段，在「玩家這一輪的行動」前面），也算進掃描文字（寫到的地方帶得出世界書條目）。意圖解析、萃取、整理記憶不送。第一輪重生成、重新判定、倒回到第一輪之前都還在。
 
 ### 開新局的補齊（`GameModule.onNewGame(ctx)`；INV-94）
 

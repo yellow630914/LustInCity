@@ -35,6 +35,10 @@
 - 「自己來」：現在的勾選項目、`start.numbers` 的數字欄、一行「故事從哪裡開始（可以不寫）」。
 - 地點、第幾天、幾點收進「更多」。故事偏好收著放最後。
 - 不做步驟式頁面；手機上一頁捲到底就能開始。
+- 用的介面（`engine/src/world/start.ts`；`M10-start` 已完成）：
+  - 劇本卡：`world.start.options` 裡有 `scenario` 的，名稱 `label`、那一句 `scenario.pitch`。選了就送 `[{ id: 劇本 }, { id: 連帶的項目, picks }]`：連帶的項目看 `includes`，只有它有 `picks` 時才要另外送（送挑好的 id）。
+  - 數字欄：`startNumbers(applyStart(world, 勾的))` 每筆有 `id`、`label`、`min`、`max`、目前的 `value`。
+  - 開始：`applyStart(world, 勾的, { opening, numbers: { [id]: 數字 } })`。`stores/game.ts` 的 `newGame` 現在只在有 `options` 時呼叫，把第三個參數帶進去就好；開場會跟著 `start` 存進狀態，不用另外處理。
 
 ## C. 照常過幾天、手機版（M10c）
 

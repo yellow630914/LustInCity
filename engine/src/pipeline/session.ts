@@ -108,6 +108,7 @@ export function newGameFromWorld(world: World, opts: { seed?: number } = {}): Ga
     time: start.time,
     npcs,
     ...(opts.seed !== undefined ? { seed: opts.seed } : {}),
+    ...(start.opening ? { opening: start.opening } : {}),
   })
 }
 
