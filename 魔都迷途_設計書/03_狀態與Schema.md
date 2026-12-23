@@ -75,11 +75,6 @@ interface NarrativeField extends BaseField {
   generatedBy: "extraction";       // 與回合紀要同一次萃取呼叫產生
   maxLength: number;
 }
-interface BodyPartField extends BaseField {
-  type: "body_part";                  // 顯示一個身體部位的形態 · 修飾 · 暫時狀態（07 章 §2.7）
-  part: BodyPartId;
-  intimate?: boolean;
-}
 interface TurnLogField extends BaseField {
   type: "turn_log";                   // 讀取回合紀要（02 章 §2.2.1），不持有資料
   showLatest: number;                 // 預設展開幾筆
@@ -189,50 +184,29 @@ groups:
 | 當前狀態 | 服裝 | 由衣櫃穿著衍生 | derived | 05 |
 | 當前狀態 | 氣質 | 由外觀 styleTags 衍生 | derived | 05 |
 | 當前狀態 | 姿態 | 屬於當下場景描寫，不作為狀態保存 | （移除，交給正文） | — |
-| 當前狀態 | 特殊狀態 | 狀態標籤（醉酒、被騷擾、術後恢復…） | tag_list | 07 |
-| 身體細節 | 口腔、胸部、腰臀、私處、後庭 | 擴充為十四個文字欄：身高、體型、膚色、特徵、頭髮、表情、口唇（對應 v1 口腔）、胸部、腰肢、臀部、性器、後庭、手部、足部；預設摺疊，受內容設定控制 | 群組 `body_detail`（§3.1） | 07、15、16 |
+| 當前狀態 | 特殊狀態 | 狀態標籤（醉酒、被騷擾、術後恢復、妝與美甲…） | tag_list | 07 |
+| 身體細節 | 口腔、胸部、腰臀、私處、後庭 | 擴充為十四個文字欄：身高、體型、膚色、特徵、頭髮、五官、口唇（對應 v1 口腔）、胸部、腰肢、臀部、性器、後庭、手部、足部；私密的預設摺疊 | 主角的人物框（§3.1），不是狀態欄的群組 | 07、15、16 |
 | 服務紀錄 | 各類次數、其他、最近對象 | 職業統計計數器 | counter_map + entity_ref | 08 |
 | 評價 | 一句文藝短句 | 改為「內心想法」：主角此刻的一句心聲 | narrative | — |
 
-### 3.1 身體細節群組
+### 3.1 身體細節：主角的人物框
 
-部位的完整定義見 07 章 §2.7。狀態欄依部位清單逐列顯示：
+十四個部位不是狀態欄的群組，放在**主角的人物框**裡，和背景描述在一起（完整定義見 07 章 §2.7）：
 
-```yaml
-  - id: body_detail
-    label: 身體細節
-    module: body
-    collapsedByDefault: true
-    visibleWhen: [ "content_settings.show_body_detail == true" ]   # 預設 true（16 章 §3.1）
-    fields:
-      - { id: height,     type: body_part, label: 身高, part: height,     promptExposure: always }
-      - { id: build,      type: body_part, label: 體型, part: build,      promptExposure: always }
-      - { id: skin,       type: body_part, label: 膚色, part: skin,       promptExposure: conditional }
-      - { id: marks,      type: body_part, label: 特徵, part: marks,      promptExposure: conditional }
-      - { id: hair,       type: body_part, label: 頭髮, part: hair,       promptExposure: always }
-      - { id: expression, type: body_part, label: 表情, part: expression, promptExposure: always }
-      - { id: lips,       type: body_part, label: 口唇, part: lips,       promptExposure: conditional }
-      - { id: chest,      type: body_part, label: 胸部, part: chest,      promptExposure: conditional }
-      - { id: waist,      type: body_part, label: 腰肢, part: waist,      promptExposure: conditional }
-      - { id: hips,       type: body_part, label: 臀部, part: hips,       promptExposure: conditional }
-      - { id: genitals,   type: body_part, label: 性器, part: genitals,   promptExposure: conditional, intimate: true }
-      - { id: anus,       type: body_part, label: 後庭, part: anus,       promptExposure: conditional, intimate: true }
-      - { id: hands,      type: body_part, label: 手部, part: hands,      promptExposure: conditional }
-      - { id: feet,       type: body_part, label: 足部, part: feet,       promptExposure: conditional }
-```
-
-每一列顯示為「形態 · 修飾 · 暫時狀態」三段，例如：
-
-```
-頭髮：及肩黑色直髮 · 昨天剛修的空氣瀏海 · 被雨打濕
-手部：手指細長 · 裸粉色美甲（剩 9 天）· —
-```
-
-- `conditional` 的部位依 07 章 §2.7 的 `promptWhen` 條件注入 prompt
-- `intimate: true` 的部位另受內容設定控制：可設為隱藏、只顯示形態、或完整顯示（16 章）
-- 永久形態只能由開局設定（15 章）、外貌投資與經玩家確認的改造（07 章）改變
-- 正文萃取只能寫入**暫時狀態**
+- 平常只列有寫的欄，分「整體」「部位」兩組；胸部、臀部、性器、後庭收在預設摺疊的「私密」裡
+- 一欄就是一段文字，寫現在的樣子，沒有三段、剩餘天數或數值；會自己消失的樣子在狀態標籤那裡看
+- 按「編輯」後十四欄都能改，立刻生效（01 章 §4.5）
+- 改寫之後，本輪變化列一行「外貌更新：頭髮」
 - 世界書 v1 中「角色不會輕易動情」之類的描寫指示屬於文風，不進 schema
+
+```
+整體
+  身高：一百六十二公分，在人群裡不太顯眼
+  特徵：左鎖骨下有一顆小痣
+部位
+  頭髮：黑色齊耳短髮，髮尾有點翹
+▸ 私密（寫了 1 欄）
+```
 
 ### 3.2 服務紀錄群組
 
@@ -380,7 +354,6 @@ interface FormulaContext {
 │ 🎀 左手腕紅緞帶、工作證       │
 ├───────────────────────────┤
 │ ▸ 人際                      │
-│ ▸ 身體細節                  │
 │ ▸ 服務紀錄                  │
 ├───────────────────────────┤
 │ 📜 最近紀要                  │
@@ -463,13 +436,13 @@ interface WorldPack {
 
 | 分頁 id | 名稱 | 內容 |
 |---|---|---|
-| `condition` | 角色狀態 | 精力、壓力、狀態標籤；主角人物頁的「身體」 |
+| `condition` | 角色狀態 | 精力、壓力、狀態標籤；療程面板（M8，07 章 §4.3） |
 | `money` | 經濟 | 錢與帳戶、帳務面板 |
 | `clothing` | 衣著 | 形象（穿著、配飾）、衣櫃面板 |
 | `items` | 物品 | 物品面板（隨身、容器、消耗品） |
 | `history` | 經歷 | 主角的經歷時間軸（§6）；之後的性經歷、服務紀錄 |
 | `social` | 人際 | 關係、人物頁的「關係」 |
-| `work` | 工作 | 職業、組織（M5） |
+| `work` | 工作 | 職業、組織（M5）；課程面板（M8，09 章 §4） |
 | `contracts` | 合約 | 合約、租約與住處（M5） |
 | `phone` | 手機 | App 格（`layout: 'apps'`）：訊息、網購；狀態欄「手機」（未讀）（M6，11 章 §2） |
 | `shopping` | 購物 | 這裡的店（M6，05 章 §6.5）；網購由魔都迷途的世界包改放到「手機」 |

@@ -73,28 +73,14 @@ status_schema:
         - { id: time, type: datetime, label: 時間 }
         - { id: weather, type: enum, label: 天氣, options: [晴, 陰, 雨, 霧] }
         - { id: location, type: entity_ref, entity_type: location, label: 地點 }
-    - id: body_detail
-      label: 身體細節（詳見 07 章 §2.7）
-      collapsed_by_default: true
-      fields:
-        - { id: height, type: body_part, label: 身高 }
-        - { id: build, type: body_part, label: 體型 }
-        - { id: skin, type: body_part, label: 膚色 }
-        - { id: marks, type: body_part, label: 特徵 }
-        - { id: hair, type: body_part, label: 頭髮 }
-        - { id: expression, type: body_part, label: 表情 }
-        - { id: lips, type: body_part, label: 口唇 }
-        - { id: chest, type: body_part, label: 胸部 }
-        - { id: waist, type: body_part, label: 腰肢 }
-        - { id: hips, type: body_part, label: 臀部 }
-        - { id: genitals, type: body_part, label: 性器, intimate: true }
-        - { id: anus, type: body_part, label: 後庭, intimate: true }
-        - { id: hands, type: body_part, label: 手部 }
-        - { id: feet, type: body_part, label: 足部 }
     - id: inner_thought
       label: 內心想法
       fields:
         - { id: line, type: ai_text, label: 心聲, generated_by: extraction, player_editable: true }
+
+# 十四個身體部位不在狀態欄：核心固定的清單，顯示在主角的人物框，在那裡直接改（03 章 §3.1、07 章 §2.7）
+# height 身高、build 體型、skin 膚色、marks 特徵、hair 頭髮、expression 五官、lips 口唇、chest 胸部、
+# waist 腰肢、hips 臀部、genitals 性器、anus 後庭、hands 手部、feet 足部（genitals、anus 是私密部位）
 
 # ─────────────────────────────────────────────
 # 三、服裝規範（詳見 05 章）
@@ -300,6 +286,7 @@ events:
 # 八、合約範本（詳見 06 章 §6.2、§6.7）
 # world.modules.contract.templates
 # 參數的範圍照對方的剝削度內插；hidden: true 或數字（透明度低於它時隱藏）的條款摺疊在附件
+# grants：簽約發的物品，合約結束或換約時收回
 # 引擎執行的 type：revenue_share、min_hours、guarantee、debt_offset、penalty、fee、rent、deposit；其他都是敘事條款
 # ─────────────────────────────────────────────
 contract_templates:
@@ -340,6 +327,26 @@ contract_templates:
       - { number: "1.2", type: deposit, params: { amount: 4500 }, text: "押金 ¥{amount}；出租方終止租約時全額退還，承租人自行提前退租則不退。" }
       - { number: "3.1", text: "租約附門禁卡一張，用於居住層電梯；退租時須交還。" }
 
+  - id: b3_membership              # 塞壬的會籍（07 章 §4.2）
+    kind: membership
+    title: 塞壬生命美學中心會籍合約
+    grants: [card_b3]
+    clauses:
+      - { number: "1.1", type: fee, params: { amount: 50000 }, text: "會員費 ¥{amount}，簽約時付清。" }
+      - { number: "2.1", text: "入會須由一名在冊會員擔保。" }
+  - id: lease_dorm                 # 大學宿舍（09 章 §6）
+    kind: lease
+    title: 滬海城市大學住宿約
+    readMinutes: 5
+    clauses:
+      - { number: "1.1", type: rent, params: { amount: 200 }, text: "住宿費每月 ¥{amount}，月底前繳清。" }
+      - { number: "2.1", text: "宿舍限在校學生入住，離校即須退宿。" }
+      - { number: "3.1", text: "晚上十一點關大門，晚歸須叫醒宿管開門；寢室內禁止使用大功率電器與明火。" }
+
+# 櫃台（world.modules.contract.desks；06 章 §6.4）：在這個地點可以主動要哪一份合約
+contract_desks:
+  - { place: fsic_b3_inner, template: b3_membership, label: 要一份會籍合約, party: 塞壬生命美學中心 }
+
 # 住處（world.modules.housing.places；04 章 §9）
 housing:
   fsic_2307: { lease: lease_2307, landlord: manager_gu, quality: 1.1, card: card_resident,
@@ -373,7 +380,7 @@ building:
   name: 四季國際中心
   zones:
     - { range: [B5, B4], name: 車庫設備層, access: public, notes: 監控盲區、直通貨梯與消防通道 }
-    - { range: [B3, B3], name: 塞壬生命美學中心, access: b3_member, notes: 前廳 B3-01 對預約客開放 }
+    - { range: [B3, B3], name: 塞壬生命美學中心, access: b3_member, notes: 前廳（fsic_b3）公開；會員區（fsic_b3_inner）要會員卡或由會員帶進去 }
     - { range: [B2, B1], name: 生活機能層, access: public }
     - { range: ["1F", "1F"], name: 酒店大堂, access: public }
     - { range: ["2F", "10F"], name: 酒店層, access: hotel_guest }
@@ -386,7 +393,7 @@ building:
       day: { ambiance: 冷清的辦公走廊, venues_open: [新創公司, 貿易公司] }
       night: { ambiance: 霓虹與低音從門縫滲出, venues_open: [KTV, 會所, 直播工作室] }
   residence_options:
-    - { id: dorm, location: 樓外, rent: low, notes: 門禁、室友、隱私極低 }
+    - { id: dorm, location: 樓外（大學）, rent: 200, notes: 四人間、兩位室友、隱私極低；限在校學生 }
     - { id: shared_old, location: 樓外, rent: 2500, notes: 通勤遠 }
     - { id: f21_28, location: "21–28F", rent: entry, notes: 人力蓄水池，鄰居多為同行 }
     - { id: f29_40, location: "29–40F", rent: high, notes: 明星技師、頭部網紅的鄰居 }
@@ -401,7 +408,7 @@ start_scenarios:
     difficulty: 3
     residence: dorm
     cash: 800
-    debts: [助學貸款]
+    debts: [助學貸款]              # M10；學生與宿舍已有（見下面的 start_options）
     relations: [室友, 室友, 輔導員]
     hook: 學姐介紹了一份「在四季中心的兼職，時薪很高」
     building_entry: 兼職面試地點在 15F
@@ -451,6 +458,24 @@ start_scenarios:
     hook: 好幾間工作室來挖角，文化各不相同
     building_entry: 開局即在樓內
 
+# 開局的勾選項目（world.start.options；15 章 §4.8）
+start_options:
+  - id: student
+    label: 學生
+    hint: 在滬海城市大學念書，可以挑這學期的選修
+    description: 在滬海城市大學念書，廣告系大三，從外地來到滬海的年輕女性。……
+    modules: { courses: { school: { id: huhai, note: 廣告系大三 } } }
+    picks: { module: courses, from: catalog, where: elective, to: take, title: 這學期的選修, default: [el_photo, el_edit] }
+  - id: dorm
+    label: 住宿舍
+    hint: 住進四人間，住宿費比合租便宜得多
+    needs: student
+    locationId: university_dorm
+    npcIds: [dorm_lu, dorm_song]
+    modules:                       # 節錄：另有宿舍的租約、住宿費、衣櫃與書桌、聯絡人
+      housing: { homes: [university_dorm] }
+      relations: { roommate_zhou: null }   # null：拿掉一般開局的這一筆
+
 # ─────────────────────────────────────────────
 # 十二、自訂建角：背景模組與特質（詳見 15 章）
 # ─────────────────────────────────────────────
@@ -465,7 +490,7 @@ character_creation:
       - { id: small_town, name: 小鎮出身, effect: 涉世未深，家庭期望壓力 }
       - { id: rural, name: 農村出身, effect: 吃苦耐勞，家庭經濟負擔重 }
     education:
-      - { id: enrolled_uni, name: 在讀大學 }
+      - { id: enrolled_uni, name: 在讀大學 }    # 就是上面的「學生」
       - { id: graduate, name: 大學畢業 }
       - { id: dropout, name: 輟學 }
       - { id: vocational, name: 職校 }
@@ -497,7 +522,8 @@ status_tags:
   - { id: hangover, name: 宿醉, duration_hours: 12, effects: ["精力上限 -20"] }
   - { id: cold, name: 感冒, duration_days: 4, effects: ["精力恢復 -30%"], treatment: { location: B1_pharmacy, cost: 60, days: 2 } }
   - { id: injured, name: 輕傷, duration_days: 5, effects: ["體力類動作不可用"] }
-  - { id: post_op, name: 術後恢復, duration_days: 14, effects: ["不可上鏡", "不可上班"] }
+  - { id: post_op, name: 術後恢復, duration: until_treated, effects: ["精力上限 -40"] }    # 不擋上班
+  - { id: manicure, name: 美甲, duration_days: 14, effects: [] }    # 會自己消失的打理也是標籤（07 章 §2.7.1）
   - { id: std_generic, name: 性病（泛稱）, duration: until_treated, effects: ["部分工作不可用", "壓力 +"], treatment: { location: hospital, cost: 2000, days: 21 } }
 
 stress_rules:
@@ -506,13 +532,28 @@ stress_rules:
   relief: [休息, 娛樂花費, 與信任的 NPC 相處]
 
 # ─────────────────────────────────────────────
-# 十四、塞壬發現階段（詳見 07 章；世界書條目 28）
+# 十四、療程與課程（詳見 07 章 §4、09 章；世界書條目 28）
+# 都由正文驅動：價錢與課程只是給正文的參考，實際的內容記在卡片上
 # ─────────────────────────────────────────────
-siren_discovery:
-  - { stage: 0, unlock: "B3-01 前廳（公開預約醫美）", requirement: none }
-  - { stage: 1, unlock: 傳聞, requirement: "經歷旗標 heard_of_siren" }
-  - { stage: 2, unlock: "B3 深處（會員卡）", requirement: "介紹人 NPC 主動提出" }
-  - { stage: 3, unlock: "B3-03 特殊療程區", requirement: 二次授權 }
+treatment:                         # world.modules.treatment
+  clinics:                         # 地點 → 價錢的範圍、一句說明
+    fsic_b3: { prices: [3000, 30000] }
+    fsic_b3_inner: { prices: [20000, 300000], note: 這裡的多半要定期回來保養 }
+    hospital: { prices: [3000, 30000] }
+
+courses:                           # world.modules.courses
+  terms: { weeks: 8, break: 1 }    # 學期 8 週、休息 1 週
+  schools:
+    huhai: { name: 滬海城市大學, place: university, note: 校風務實，社團熱鬧，老師大多不管你課外在忙什麼。 }
+  places: [university, fsic_b3_inner]     # 在這些地方，正文談到課程時才提醒
+  catalog:                         # 節錄；選修共八門（elective: true）
+    - { id: el_brand, name: 品牌企劃實務, place: university, time: "週一、週三 10:00-12:00", elective: true,
+        note: 廣告系的重頭課，分組做提案；老師要求上台，班上多是想進公司的人。 }
+    - { id: night_class, name: 夜間進修班, place: university, time: "週二、週四 19:00-21:00", weeks: 6, fee: 3600,
+        note: 給校外人士開的職場技能班，簡報、文書與表達；同學多是下班趕來的上班族。 }
+  interruptions:                   # 上課途中的小事：每小時各擲一次
+    - { id: called_on, chance: 0.04, text: 老師點到主角回答, hook: 老師忽然點到主角回答問題，全班都轉頭看過來。 }
+    - { id: classmate, chance: 0.04, text: 旁邊的同學搭話, hook: 旁邊的同學湊過來，壓低聲音跟主角搭話。 }
 
 # ─────────────────────────────────────────────
 # 十五、場所設備與隨身器材（詳見 05 章 §3.3；直播入口見 10 章 §5.2）
