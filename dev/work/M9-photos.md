@@ -1,0 +1,91 @@
+# M9-photos
+
+> 草稿，等使用者決定。提示詞以試寫後的定稿為準。
+
+- 交給：lic-feature
+- 目標：題材模組 `photos`：相簿、拍照、鏡頭分、上鏡。別的模組用查詢拿照片與鏡頭分。
+- 設計書出處：10 章 §4.3（以 ADR 0052 為準）；`dev/work/M9-overview.md` §4
+- 層：題材（`engine/src/modules/common/photos/`，新）
+- 前置：`M9-core`
+- 可以改的路徑：`engine/src/modules/common/photos/**`、`engine/tests/`
+- 可以用的查詢（都要能沒有）：`wardrobe.appearance`、`body.statuses`、`inventory.items`、`inventory.accessible`、`skills.bonus`；主角部位文字用 `core.people` 的 `partsOf`；地點名稱 `core.space.find`
+- 不可以做的事：不 import 其他模組；不改 `modules/common/index.ts`；程式不寫平台的名稱；不記任何永久的外貌數值；不判定「被認出來」；不 commit。
+- 驗收測試：`engine/tests/pending/M9-photos.test.ts`
+
+## 1. 資料
+
+```typescript
+// world.modules.photos
+interface PhotosData {
+  gear: { kind: 'camera' | 'light'; match: string[]; score: number }[]   // 物品名稱包含 match 任何一個字就算；一件物品取第一個符合的
+  base: { camera: number; light: [day: number, evening: number, night: number] }  // 預設 50、[60, 50, 40]
+  scenes: { id: string; name: string }[]     // 畫面類型：window、night、cafe、mirror、studio、rain、sunset、room、food、dance、street、other
+  subjects: { id: string; label: string; self: boolean }[]   // 拍什麼：自拍、全身、風景、食物、其他
+}
+// 存檔
+interface Photo {
+  id: string; at: GameTime; place: string        // 地點 id
+  subject: string; self: boolean                 // 主角有沒有入鏡
+  text: string                                   // 一句畫面描述
+  pic: string                                    // 畫面類型的 id
+  who: string[]                                  // 有誰（人物 id；主角不列）
+  score: number                                  // 鏡頭分 0–100
+  level: 1 | 2 | 3 | 4 | 5                       // 尺度檔
+  by?: string                                    // 別人拍的：誰拍的、在誰手上（文字）
+  pending?: true                                 // 描述還沒寫好
+}
+interface PhotosState { photos: Photo[]; look: { key: string; camera: 1 | 2 | 3 | 4 | 5; why: string } | null }
+```
+
+最多 200 張，超過時刪最舊、沒有被貼文用到的（問貢獻點 `photosInUse`）。
+
+## 2. 指令
+
+| 指令 | 來源與種類 | 規則 |
+|---|---|---|
+| `take_photo { subject, note? }` | `ui`，`app` | 立刻進相簿，`pending`；`text` 先用 `note` 或「在〈地點〉拍的〈主題〉」；分數先用 `look` 或 3 算 |
+| `photo_written { id, items }` | `app`、`unlisted` | `photos.shot` 的存回：`text`、`pic`、`level`、`camera`、`why`；重算分數；更新 `look`；拿掉 `pending` |
+| `record_photo { text, by, who?, level?, self? }` | `extraction` | 正文裡別人拍的，或正文寫她拍了一張。分數：自己拍的照公式（上鏡 3），別人拍的固定 50。可撤銷 |
+| `edit_photo { id, text? }`、`delete_photo { id }` | `ui`、`instant` | |
+
+意圖解析不收拍照：玩家打字說要拍照時，由正文寫、萃取記。
+
+## 3. 鏡頭分
+
+`score = 器材×0.35 + 光線×0.2 + 上鏡×20×0.3 + (40 + skills.bonus('post')×200)×0.15 + 運氣`，夾在 0–100，四捨五入。
+
+- 器材：`inventory.items` 裡拿得到的（`inventory.accessible`），名稱符合 `gear`（`camera`）的最高分；沒有就 `base.camera`。
+- 光線：同上找 `light`；和時段的基本值取高的。6–17 點白天、17–21 點傍晚、其他晚上。
+- 上鏡：沒有入鏡時用 3。
+- 運氣：`(stableUnit(種子, 'photo:' + id) − 0.5) × 24`。
+- 文字：40 以下「糊」、60 以下「普通」、80 以下「出片」、其他「神圖」。倍率 `0.7 + 分 ÷ 100 × 0.6`。
+
+查詢（給別的模組）：`photos.get(id)`、`photos.list()`、`photos.factor(id)`（倍率，沒有照片時 0.85）、`photos.word(id)`、`photos.camera({ skill: 'stream', light? })`（現在開播的鏡頭分：器材固定用 `base.camera`，直播的設備由 `livestream` 另外乘；沒有運氣；`light` 有給就用它；`{ score, camera, light: string }`）、`photos.lookKey()`。
+
+## 4. 便宜的呼叫
+
+| id | 什麼時候 | 輸出（一行一個 JSON，只有一行） |
+|---|---|---|
+| `photos.shot` | 拍照之後 | `{"text":"逆光的窗邊，她側坐著把頭髮撥到耳後","pic":"window","level":1,"camera":4,"why":"眼妝完整，肩線俐落"}` |
+| `photos.look` | 打開開播頁、外觀變了 | `{"camera":4,"level":2,"why":"…"}`；存回指令 `look_written`（`app`、`unlisted`） |
+
+- `lookKey`：部位文字、穿著的物品 id 與狀態、妝髮、狀態標籤名稱接起來的雜湊。一樣時 `photos.look.build` 回 null。
+- `parse`：`level`、`camera` 夾在 1–5 的整數，不是數字就整行不要；`pic` 不在清單就 `other`；`text` 最多 60 字。
+- 退路：`text` 不動、`camera` 3、`level` 取 `wardrobe.appearance` 的 exposure：40 以下 1、70 以下 2、其他 3。
+- 提示詞用定稿 C1、C2。材料：部位文字（只送有寫的）、穿著一句話、狀態標籤、地點、時間、主題與玩家寫的備註。
+
+## 5. 畫面與提示詞
+
+- 面板 `photos.album`（分頁 `phone`，`online`，`group: 'dock'`，圖示 `image`，名稱「相簿」）：`app` 是一頁 `grid`；點開一張看描述、時間地點、有誰、是誰拍的；按鈕「拍一張」（表單：拍什麼、備註）、「發到〈平台〉」（貢獻點 `photoActions`，由 `platform` 給，打開它的發文頁）、「出圖」（介面用照片 id 接現有的生圖）、編輯時「改」「刪」。
+- 給發文頁的選項由 `platform` 用 `photos.list` 組。
+- 給正文的：平常不送。只有最近 24 小時內別人拍的、或這一輪提到「照片」時（`core.turn.said`），送最近三張各一句。萃取的說明 E1 只在同樣的條件或正文有「拍」字時送。
+
+## 6. 要測的
+
+- 四檔的邊界（39、40、59、60、79、80）；沒有任何物品、有二手相機、有補光燈但放在別的地方拿不到。
+- 上鏡 1 與 5 的差距是 24 分；沒有入鏡時和外貌無關。
+- 部位文字改了、換了衣服、多了狀態標籤，`lookKey` 就變；時間過了不變。
+- 呼叫失敗、輸出壞掉、中止：照片還在，用退路。
+- 重生成、切換版本、倒回、存讀檔後照片都在，分數一樣。
+- 滿 200 張時刪哪一張。
+- 沒有照片、沒提到時，三種提示詞和沒載入時一字不差。

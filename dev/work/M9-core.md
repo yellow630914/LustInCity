@@ -1,0 +1,143 @@
+# M9-core
+
+> 草稿，等使用者決定。提示詞以試寫後的定稿為準。
+
+- 交給：lic-architect
+- 目標：核心再多五個掛點，讓題材模組做得出「邊滑邊寫」的 App、直播的聊天室側欄，與這一局的開關。**分三段交付**：A＝§1–§3、§5（社群）；B＝§4、§6（直播）；C＝§7（查緝的開關）。
+- 設計書出處：01 章 §4、§6、§7、§9；`dev/work/M9-overview.md` §3.3、§3.4、§6.3、§9、§10；ADR 0051、0052
+- 層：core、infra（ai、prompts）、kernel、pipeline；設定的一列在 ui
+- 前置：`M9-core-device`；A 段要 `M9-prompt` A 的結論，B 段要 `M9-prompt` B
+- 可以改的路徑：`engine/src/{core,ai,prompts,kernel,pipeline,testing}/**`、`engine/src/modules/core/**`、`engine/tests/`、`ui/src/stores/settings.ts`、`ui/src/services/ai/`、`dev/architecture.md`、`dev/invariants.md`、`dev/test-harness.md`
+- 不可以做的事：核心不出現平台、貼文、直播、粉絲這些詞（用「旁人的聲音」「App」「側欄」）；不改既有掛點的行為；沒有模組用到新掛點時，三種提示詞、事件、存檔格式和現在一字不差；不 commit。
+- 驗收測試：`engine/tests/pending/M9-core-a.test.ts`、`-b`、`-c`
+
+## 1. 任務 `crowd`
+
+- `TASK_IDS` 加 `crowd`；`LIGHT_TASK_EFFORT.crowd = 'low'`；`ROUTE_FALLBACK.crowd = 'extraction'`；預設路由 `maxTokens` 4000。
+- 預設提示詞組加一個任務前言（C0，見 `M9-prompt.md`），舊的提示詞組讀進來時補上，做法照 `summarization`。
+- 世界書條目的 `tasks` 可以選 `crowd`；預設不送。世界知識的檢索照現有規則，預算 600 token。
+- ui：`AiFeature` 多一項「社群與聊天室」，說明「寫貼文、留言、聊天室（JSON），可以用便宜的模型」；舊設定沒有時沿用萃取。提示詞頁、世界書頁的任務名稱補上。假的 AI 服務與 e2e 服務補上 `crowd`。
+
+## 2. 一輪之外寫一批字：`GameModule.crowd` 與 `runCrowd`
+
+```typescript
+export interface CrowdDef {
+  /** 全遊戲唯一，慣例「模組 id.名稱」 */
+  id: string
+  /** 組材料（唯讀）。null＝不用呼叫（都寫過了） */
+  build(ctx: ModuleContext, params: Record<string, unknown>): { task: string; context: string; max: number } | null
+  /** 一行 JSON → 一則；不合格回 null（略過）。只查結構 */
+  parse(ctx: ModuleContext, raw: unknown, params: Record<string, unknown>, index: number): unknown | null
+  /** 寫好之後存回：自己模組的指令 type（要是 instant 或 app，而且 unlisted）。參數是 { ...params, items }。省略＝不存 */
+  save?: string
+  /** 呼叫失敗、一則都沒有時用的（引擎寫的，不呼叫 AI） */
+  fallback?(ctx: ModuleContext, params: Record<string, unknown>): unknown[]
+}
+
+// pipeline/crowd.ts
+export interface CrowdResult { items: unknown[]; source: 'ai' | 'fallback' | 'none'; reason?: string }
+export function runCrowd(s: Session, id: string, params: Record<string, unknown>, cb?: { onItem?: (item: unknown, index: number) => void; signal?: AbortSignal }): Promise<CrowdResult>
+```
+
+規則：
+
+1. AI 的輸出是一行一個 JSON 物件。`runCrowd` 用 `onText` 累積，遇到換行就試著讀那一行、`parse`、`onItem`。每行前後的 ``` 與逗號容忍；讀不懂的行略過。寫在同一行的好幾個物件要分得開。超過 `max` 則就中止。
+2. 全部讀完後有 `save` 才用 `runInstant` 送那個指令（所以是 `manual`、每個分支都有）。
+3. 中止（玩家離開、換頁）：已經讀到的完整幾則照存；沒有寫到的不存。
+4. 失敗：不丟錯，回傳 `source`、簡短中文 `reason`（`errorBrief`）；原文進除錯紀錄。不自動重試。
+5. 一輪進行中呼叫丟 `Error`（介面會先中止）。同時最多兩個（目前這一個加預先拿的下一頁）；同一個 `id` 與相同參數的不送第二次。
+6. 不改輪次、時間、地點、場景、紀要、正文；不寫判定摘要。`runCrowd` 前後狀態的差別只有 `save` 指令的事件（INV-98）。
+
+## 3. App 動作：`CommandHandler.app`
+
+`app: true` 的指令和 `instant` 走同一條路（`runInstant`：立刻執行、不花一輪、事件標 `manual`），差別只有：
+
+| | `instant` | `app` |
+|---|---|---|
+| 意思 | 玩家改資料 | 主角在 App 裡做的小動作 |
+| 按鈕 | 打開「編輯」才顯示 | 平常就顯示（`PanelButtonView.app`） |
+| 後續指令 | 不行 | 只有 `spend`（在核心登記成允許清單 `APP_FOLLOW_UPS`）；錢不夠就整個退回，回傳理由 |
+| 擲骰 | 不行 | 不行；要運氣用 `stableUnit(種子, 物件 id)` |
+| 判定摘要 | 不寫 | 不寫；要讓正文知道的由模組自己留著，下一輪再寫 |
+
+`instant` 與 `app` 不能同時標。`app` 的來源要含 `ui`，其他限制照 `instant`。寫的事件要遵守 `instant` 註解裡「套到每個分支」的四條規則；增量事件（花錢）照原樣重播。
+
+## 4. 場景的側欄：`SceneModeDef.side`
+
+```typescript
+/** 正文之後、和萃取同時請便宜的 AI 寫的側欄（CrowdDef 的 id，不能有 save）；結果屬於這一版正文 */
+side?: string
+
+export interface SideLine {
+  who: string
+  text: string
+  /** gift：送東西；event：系統訊息；host：這個場合的主人；me：主角 */
+  kind?: 'gift' | 'event' | 'host' | 'me'
+  /** 給人看的數字，例「¥30」；由模組填，不由 AI */
+  amount?: string
+  regular?: true
+  hot?: true
+}
+// NarrativeEntry 加 side?: { lines: SideLine[]; pace: number; source: 'ai' | 'fallback' }
+// TurnCallbacks 加 onSide?: (line: SideLine) => void；TurnStage 不加新的
+```
+
+1. 判定後還在那個場景模式（或這一輪剛離開它）、不是安靜的一輪、設定沒有關掉時，`finishTurn` 在 `narration_written` 之後同時跑 `extract` 與側欄，兩個都結束才往下；事件順序固定：`extraction_parsed`、`side_written`、萃取的記帳。
+2. `build` 的參數多 `{ brief, body }`。`side_written { versionId, lines, pace, source }` 由 `core.turn` 的 reducer 寫進那一筆 `NarrativeEntry`。
+3. 失敗用 `fallback`；側欄的任何錯誤只有除錯紀錄，不變成這一輪的警告、不還原這一輪。
+4. 重生成重跑、重新判定重跑；切換版本、存讀檔不跑。
+5. 上一輪的側欄怎麼給下一輪的正文看，由模組自己的提示詞片段讀 `state.narrative.at(-1)?.side`；最近正文區塊不變。
+6. `releaseOffsets(lines, pace, seed): number[]`（純函式，`pipeline/side.ts`）：每一則相對第一則的毫秒。基本間隔 `lerp(2400, 500, pace)` 乘 0.5–1.5；`gift`、`event`、`hot` 的前後兩則間隔乘 0.4；全部不超過 45 秒。介面用它排，玩家先送出就全部顯示。
+7. `SessionOptions.side?: false`：不呼叫 AI，一律用 `fallback`（介面的設定「聊天室由 AI 寫」）。
+
+## 5. App 畫面接上 `crowd` 與 `app`
+
+`M9-core-device` §4 已經有型別，這裡接上行為：
+
+- `AppButton.run`：`app` 走 `runInstant`；`quiet` 立刻跑安靜的一輪（`runStaged`，只有這一個指令）。
+- `CrowdDef.card?(ctx, item, params): AppCard | AppComment`：`cards.more`、`post.more` 收到一則就能畫。`form.preview` 收到的那一行照欄位的 `key` 填回表單。
+- 收起裝置：`PanelDef.leave?(ctx): StagedCommand | null`；介面收起裝置時對每個打開過的面板問一次，有就排進下一輪的小標籤（同一個面板只留最新一個，可以拿掉）。
+
+## 6. 場景自己的畫面：`SceneModeDef.view`
+
+```typescript
+export interface SceneView {
+  title: string
+  stats: { icon: string; label: string; value: number | string; from?: number }[]
+  gauge?: Extract<AppBlock, { kind: 'gauge' }>
+  progress?: { label: string; done: number; total?: number }
+  segment?: string                                          // 這一輪正文上面的分隔線
+  pic?: AppCard['pic']
+  cards?: { id: string; title: string; text: string; tone: 'warn' | 'info' }[]
+  chips: { label: string; text: string }[]                  // 按了放進輸入框
+  buttons: AppButton[]                                      // 上方（下播）與輸入框旁（送禮）
+  placeholder?: string
+}
+// SceneModeDef.view?(ctx): SceneView | null；入口 sceneView(s)（pipeline/device.ts）
+```
+
+唯讀，不能擲骰。沒有 `view` 的場景畫面照舊。
+
+## 7. 這一局的開關：`GameModule.switches`
+
+```typescript
+export interface SwitchDef { id: string; label: string; hint?: string; default: boolean }   // id 慣例「模組 id.名稱」
+```
+
+- 存在 `state.modules['core.switches']`，只存和預設不同的。`ctx.isOn(id)`；沒有登記的 id 是 `false`。
+- 核心指令 `set_switch { id, on }`（`instant`、不列給 AI）。
+- 入口 `gameSwitches(s): { id, label, hint?, on }[]`。
+- 關掉或打開只影響之後的判定；重播照事件。
+
+## 要測的
+
+1. 沒有模組用到新掛點：三種提示詞、事件、存檔和現在一字不差；舊的提示詞組、舊設定讀得進來。
+2. `runCrowd`：逐行、一行被切成好幾段送來、``` 圍欄、尾端逗號、壞掉的一行、一行兩個物件、超過 `max`、空的回應、丟錯、中止；`onItem` 的順序；存回一次；前後狀態只差那個指令。
+3. 存回之後：重生成、重新判定、切換版本、倒回、存讀檔，寫好的字都在，重播一致。
+4. 一輪進行中呼叫會丟錯；同參數不送第二次。
+5. `app`：立刻生效；花錢的錢夠與不夠；每個分支都有那一筆帳；送其他後續指令、推進時間、寫事實都是寫錯程式。
+6. 側欄：和萃取同時送出（假服務記錄時間交錯）；事件順序固定；失敗、逾時、關掉設定時用 `fallback`，這一輪照樣完成；重生成換新的、切換版本換回來、倒回消失；安靜的一輪沒有。
+7. `releaseOffsets`：同一個種子結果相同、遞增、有上限；0 則、1 則。
+8. `sceneView` 不能擲骰、不改狀態；`disabled` 和送出時的理由相同；`leave` 只問打開過的面板。
+9. `switches`：預設、改、存讀檔、切換版本；沒有登記的 id。
+10. 測試模組：`engine/src/testing/fixtures.ts` 加一個「布告欄」（`boardFixture`）用到全部掛點，放進 `ALL_FIXTURE_MODULES`；冒煙多一步。
