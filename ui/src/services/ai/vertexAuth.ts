@@ -91,9 +91,9 @@ export function clearVertexTokens() {
 
 /** Gemini 回應的一段（REST 的 JSON，和 SDK 的形狀相同） */
 export interface GeminiChunk {
-  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[]
+  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string; finishMessage?: string }[]
   usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; cachedContentTokenCount?: number }
-  promptFeedback?: { blockReason?: string }
+  promptFeedback?: { blockReason?: string; blockReasonMessage?: string }
 }
 
 /** 請求的內容：和 SDK 送出的相同（system 放 systemInstruction） */

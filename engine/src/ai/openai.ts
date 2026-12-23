@@ -1,7 +1,7 @@
 // OpenAI 相容的 Chat Completions 介面（OpenRouter、本機 LLM 伺服器等）。以 fetch 與 SSE 實作，不依賴 SDK。
 
 import { cacheBlocks, USER_CACHE_MARKS_MAX } from './cache'
-import { AiHttpError } from './errors'
+import { AiHttpError, AiRefusal, REFUSAL_STOPS } from './errors'
 import type { ChatRequest, ChatResult, ModelSource, Provider } from './types'
 
 /** OpenAI 相容格式的 text 內容區塊；cache_control 是 OpenRouter（Claude、Gemini）與百煉顯式快取的擴充 */
@@ -57,6 +57,8 @@ export function createOpenAICompatibleProvider(src: ModelSource, fetchImpl: type
       if (!res.ok || !res.body) throw new AiHttpError(`${src.name}: HTTP ${res.status} ${await res.text().catch(() => '')}`, res.status)
       let text = ''
       let stopReason = 'unknown'
+      // 拒絕的話放在自己的欄位（delta.refusal）的服務
+      let refusal = ''
       let model = req.model
       const reader = res.body.getReader()
       const decoder = new TextDecoder()
@@ -81,12 +83,14 @@ export function createOpenAICompatibleProvider(src: ModelSource, fetchImpl: type
               text += delta
               req.onText?.(delta)
             }
+            if (typeof choice?.delta?.refusal === 'string') refusal += choice.delta.refusal
             if (choice?.finish_reason) stopReason = String(choice.finish_reason)
           } catch {
             // 不完整或非 JSON 的行：略過
           }
         }
       }
+      if (refusal || REFUSAL_STOPS.has(stopReason)) throw new AiRefusal({ finish_reason: stopReason, refusal })
       return { text, stopReason, model, usage: {} }
     },
   }

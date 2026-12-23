@@ -49,6 +49,10 @@
 // 裝置（ADR 0052、kernel/device.ts）：TabDef.layout 'device' 的分頁是一支裝置，TabDef.app 把整個分頁放進去（放不進去時當成沒寫）。
 // Kernel.panelIcons（桌面的圖示）、appView（App 的畫面，按鈕灰掉的理由在這裡填）、panelJumps（聯絡人頁的按鈕）、tabOf（放在哪一頁）；
 // 桌面、角標、通知由 pipeline/device.ts 組。
+//
+// 旁人的聲音與 App 動作（ADR 0052）：GameModule.crowd 登記一批請便宜的 AI 寫的字（Kernel.crowdDef；流程在 pipeline/crowd.ts）；
+// CommandHandler.app 是主角在 App 裡的小動作，介面送的和 instant 走同一條路，只多了可以花錢、記一條已知事實（後續指令只能送標了 afterApp 的，
+// 沒有發生時丟 AppRefused，由 pipeline/changes.ts 整個退回）。
 
 import type { GameState } from '../core/state'
 import { makeRng, rngUnit, seedFromText, type Rng } from '../core/rng'
@@ -59,17 +63,19 @@ import type { TaskId } from '../prompts/types'
 import { formatDuration, periodIndex } from '../world/calendar'
 import { tabAppOf } from '../world/pack'
 import type { LocationDef, TabDef, World } from '../world/types'
-import { cleanAt, isAccent, type AppAt, type AppButton, type AppJump, type AppView } from './device'
+import { cleanAt, isAccent, type AppAt, type AppButton, type AppCard, type AppComment, type AppJump, type AppView, type ChatLine } from './device'
 import { entityRegistry } from './entities'
 import { savepoint } from './savepoint'
 import type {
   ActionDef,
   ActionView,
+  AppLeave,
   ChangeLine,
   CommandHandler,
   ConfirmationDraft,
   Contribution,
   ContributionFn,
+  CrowdDef,
   EntityKind,
   EntityRef,
   EventDef,
@@ -104,6 +110,9 @@ export class KernelError extends Error {}
 
 /** 在不能擲骰的地方擲骰（ADR 0005）。萃取的指令擲骰時，kernel 把那個指令改成「沒有記錄」（ADR 0007） */
 export class RollError extends KernelError {}
+
+/** App 動作（CommandHandler.app）的後續指令被拒絕（例：錢不夠）：整個動作不算發生。message 是給人看的理由（不含行動名稱） */
+export class AppRefused extends KernelError {}
 
 /** 不能進入或結束場景模式（ADR 0014）：message 是給人看的理由。指令的 resolve 裡丟出時，kernel 把那個指令改成被拒絕的一行 */
 export class SceneError extends KernelError {}
@@ -167,6 +176,8 @@ type Queued = ({ kind: 'event'; e: GameEvent } | { kind: 'command'; cmd: Command
   root?: CommandSource
   /** 起點是萃取的記錄時：那個指令的 id（GameEvent.origin） */
   origin?: string
+  /** 介面送的 App 動作引起的（Cause.app） */
+  app?: true
 }
 
 /** kernel 操作的對象：狀態 + 世界（Session 就符合） */
@@ -181,8 +192,12 @@ export interface Cause {
   source?: CommandSource
   /** 玩家手動改資料（介面送的 instant 指令；ADR 0046 §2）：期間產生的事件標 manual */
   manual?: boolean
+  /** 介面送的 App 動作（ADR 0052；一定也是 manual）：期間送的後續指令只能是 afterApp 的，事件照樣標 manual */
+  app?: true
   /** 玩家自己的重大決定（標題）：期間產生的事件記在 GameEvent.decision */
   decision?: string
+  /** 後續指令，但是玩家的指令自己接著做的（Command.byPlayer）：進入、結束場景模式照玩家的算 */
+  byPlayer?: true
 }
 
 /** 預設的來源（ADR 0007：萃取可以用所有指令記錄正文的結果；judged 的行動除外，見 sourcesOf） */
@@ -287,6 +302,8 @@ export class Kernel {
   private contribs = new Map<string, { module: string; fn: ContributionFn }[]>()
   /** 面板（ADR 0030），依登記順序 */
   private panelDefs: { module: string; def: PanelDef }[] = []
+  /** 旁人的聲音（ADR 0052） */
+  private crowds = new Map<string, { module: string; def: CrowdDef }>()
   /** 分頁（ADR 0035）：模組宣告的，依載入順序；同 id 以先宣告的為準 */
   private tabDefs: TabDef[] = []
   private cause: Cause | null = null
@@ -325,11 +342,13 @@ export class Kernel {
           if (typeof def.input !== 'string' || !Object.hasOwn(def.params ?? {}, def.input)) throw new KernelError(`指令「${def.type}」的 input「${String(def.input)}」不是它的參數`)
           if (!this.sourcesOf(def).includes('ui')) throw new KernelError(`指令「${def.type}」的 input「${def.input}」：指令不開放給介面`)
         }
-        // 立刻生效的指令（ADR 0046）：玩家直接改資料，不是主角的行動——沒有擲骰、確認、玩家說的話、限定的場景
-        if (def.instant) {
-          if (!this.sourcesOf(def).includes('ui')) throw new KernelError(`指令「${def.type}」立刻生效（instant），要開放給介面`)
-          const clash = (['judged', 'confirm', 'input', 'scenes'] as const).filter((k) => def[k])
-          if (clash.length) throw new KernelError(`指令「${def.type}」立刻生效（instant），不能同時有 ${clash.join('、')}`)
+        // 立刻生效的指令：玩家直接改資料（instant；ADR 0046）、主角在 App 裡的小動作（app；ADR 0052）——
+        // 沒有擲骰、確認、玩家說的話、限定的場景
+        const now = def.instant ? 'instant' : def.app ? 'app' : null
+        if (now) {
+          if (!this.sourcesOf(def).includes('ui')) throw new KernelError(`指令「${def.type}」立刻生效（${now}），要開放給介面`)
+          const clash = [...(def.instant && def.app ? ['app'] : []), ...(['judged', 'confirm', 'input', 'scenes'] as const).filter((k) => def[k])]
+          if (clash.length) throw new KernelError(`指令「${def.type}」立刻生效（${now}），不能同時有 ${clash.join('、')}`)
         }
         this.handlers.set(def.type, { module: m.id, def })
       }
@@ -377,6 +396,15 @@ export class Kernel {
         const prev = this.panelDefs.find((p) => p.def.id === def.id)
         if (prev) throw new KernelError(`面板「${def.id}」同時屬於「${prev.module}」與「${m.id}」`)
         this.panelDefs.push({ module: m.id, def })
+      }
+      for (const def of m.crowd ?? []) {
+        const prev = this.crowds.get(def.id)
+        if (prev) throw new KernelError(`旁人的聲音「${def.id}」同時屬於「${prev.module}」與「${m.id}」`)
+        this.crowds.set(def.id, { module: m.id, def })
+        // 存回只能用自己模組的指令：立刻生效、不列給 AI
+        const save = def.save === undefined ? undefined : m.commands?.find((c) => c.type === def.save)
+        if (def.save !== undefined && !(save && (save.instant || save.app) && save.unlisted === true))
+          throw new KernelError(`旁人的聲音「${def.id}」的 save「${def.save}」要是自己模組的、立刻生效（instant 或 app）、不列給 AI（unlisted）的指令`)
       }
       for (const def of m.tabs ?? []) {
         if (!isTabDef(def)) throw new KernelError(`模組「${m.id}」宣告的分頁要有 id 與名稱`)
@@ -527,7 +555,7 @@ export class Kernel {
         const gen = item.gen + 1
         if (item.kind === 'command') {
           if (gen > SUBSCRIPTION_DEPTH_MAX) this.halt(ctx, { command: item.cmd.type, by: item.cmd.by, gen })
-          else this.inChain(gen, item, item.cmd.by, () => this.runOne(ctx, item.cmd, out, null))
+          else this.inChain(gen, item, item.cmd.by, () => (item.app ? this.runAfterApp(ctx, item.cmd) : this.runOne(ctx, item.cmd, out, null)))
           continue
         }
         for (const { module, sub } of this.subs.get(item.e.type) ?? []) {
@@ -538,7 +566,7 @@ export class Kernel {
           // 訂閱產生的事件：引擎判定（system），causedBy 沿用觸發的事件（撤銷產生的反應也跟著不顯示）；
           // 玩家手動修改引起的也屬於每個分支（manual；ADR 0046 §2）
           this.inChain(gen, item, module, () =>
-            this.withCause({ commandId: item.e.causedBy ?? item.e.id, source: 'system', ...(item.e.manual ? { manual: true } : {}) }, () => this.scoped('judge', () => sub.run(ctx, item.e, out))),
+            this.withCause({ commandId: item.e.causedBy ?? item.e.id, source: 'system', ...(item.e.manual ? { manual: true } : {}), ...(item.app ? { app: true as const } : {}) }, () => this.scoped('judge', () => sub.run(ctx, item.e, out))),
           )
         }
       }
@@ -548,6 +576,19 @@ export class Kernel {
     } finally {
       this.units -= 1
     }
+  }
+
+  /**
+   * App 動作的後續指令（ADR 0052）：沒有發生（錢不夠）時丟 AppRefused，整個動作退回；它寫的事實與鉤子不要——
+   * 這不是主角在正文裡的行動，正文要知道的由模組自己留著
+   */
+  private runAfterApp(ctx: ModuleContext, cmd: Command): void {
+    const out = emptyResolution()
+    this.runOne(ctx, cmd, out, null, true)
+    if (!out.rejected.length) return
+    const head = `${labelOf(this.command(cmd.type))}：`
+    const why = out.rejected[0]!
+    throw new AppRefused(why.startsWith(head) ? why.slice(head.length) : why)
   }
 
   private inChain(gen: number, from: Pick<Queued, 'root' | 'origin'>, actor: string | undefined, fn: () => void): void {
@@ -623,7 +664,7 @@ export class Kernel {
         return s.state.scene ?? null
       },
       def: (mode) => k.modes.get(mode)?.def,
-      blocked: (mode, source) => k.sceneBlocked(s.state, mode, source ?? k.cause?.source),
+      blocked: (mode, source) => k.sceneBlocked(s.state, mode, source ?? k.sceneSource()),
       commandBlocked: (type, source) => {
         const h = k.handlers.get(type)
         return h ? k.sceneBlock(h.def, source ?? k.cause?.source ?? 'intent', s.state.scene ?? undefined) : '遊戲裡沒有對應的規則'
@@ -635,7 +676,7 @@ export class Kernel {
       rng,
       entities,
       scene,
-      dispatch: (type, params) => k.dispatch(s, type, params ?? {}),
+      dispatch: (type, params, opts) => k.dispatch(s, type, params ?? {}, opts?.byPlayer),
       get state() {
         return s.state
       },
@@ -723,7 +764,8 @@ export class Kernel {
     for (const incoming of cmds) this.judge(ctx, out, () => this.runOne(ctx, incoming, out, confirmed))
   }
 
-  private runOne(ctx: ModuleContext, incoming: Command, out: Resolution, confirmed: { cmd: Command; source: CommandSource } | null): void {
+  /** afterApp：App 動作的後續指令（玩家按下按鈕就是決定，不再問；事件標 manual） */
+  private runOne(ctx: ModuleContext, incoming: Command, out: Resolution, confirmed: { cmd: Command; source: CommandSource } | null, afterApp = false): void {
     let raw = incoming
     let def = this.command(raw.type)
     if (!def) {
@@ -768,7 +810,7 @@ export class Kernel {
       if (draft) major = draft
       decision = draft?.title
     }
-    if (major && !isConfirmed) {
+    if (major && !isConfirmed && !afterApp) {
       // 玩家自主權（ADR 0008）
       if (cmd.source === 'extraction') {
         // 玩家這一輪自己做過同一個決定（例：同樣的一筆錢）：不是正文替主角決定的，只是萃取又寫了一次
@@ -795,12 +837,16 @@ export class Kernel {
       if (asked) this.withCause({ commandId: cmd.id, source: cmd.source }, () => ctx.emit('confirmed', { requestId: asked.id, title: asked.title }))
     }
     const source = isConfirmed ? confirmed!.source : cmd.source
+    // 介面送的、立刻生效的指令：改資料（instant）、App 動作（app）與它的後續
+    const app = afterApp || (!!d.app && source === 'ui')
+    const manual = app || (!!d.instant && source === 'ui')
     // resolve 進行到一半才被拒絕時退回這個指令已經造成的一切（ADR 0016）
     const restore = this.savepoint(ctx, out)
     try {
       this.withActor(this.handlers.get(d.type)?.module, () =>
-        this.withCause({ commandId: cmd.id, source, ...(d.instant && source === 'ui' ? { manual: true } : {}), ...(decision && (source === 'ui' || source === 'intent') ? { decision } : {}) }, () =>
-          this.scoped(recording ? 'record' : 'judge', () => d.resolve(ctx, cmd, out)),
+        this.withCause({ commandId: cmd.id, source, ...(manual ? { manual: true } : {}), ...(app ? { app: true as const } : {}), ...(cmd.byPlayer ? { byPlayer: true as const } : {}), ...(decision && (source === 'ui' || source === 'intent') ? { decision } : {}) }, () =>
+          // App 動作不能擲骰（結果每個分支都有，不能靠重來換）
+          this.scoped(recording || app ? 'record' : 'judge', () => d.resolve(ctx, cmd, out)),
         ),
       )
     } catch (err) {
@@ -887,8 +933,10 @@ export class Kernel {
   }
 
   /** 送後續指令（ModuleContext.dispatch，ADR 0012）：排進佇列，這一步判定完之後執行 */
-  private dispatch(s: Scope, type: string, params: Record<string, unknown>): void {
+  private dispatch(s: Scope, type: string, params: Record<string, unknown>, byPlayer?: true): void {
     if (this.phase === 'read') throw new KernelError('後續指令只能在判定裡送出：指令的 resolve、declined、tick 的 run、事件訂閱、場景模式的 turn')
+    if (this.cause?.app && !this.command(type)?.afterApp) throw new KernelError(`App 動作的後續指令要標 afterApp（花錢、記事實），不能送「${type}」`)
+    if (byPlayer && this.cause?.source !== 'ui' && this.cause?.source !== 'intent') throw new KernelError(`後續指令「${type}」：byPlayer 只能在玩家的指令裡寫`)
     const st = s.state
     const f = this.follows
     if (f.state !== st || f.seq !== st.nextSeq) this.follows = { state: st, seq: st.nextSeq, n: 0 }
@@ -900,6 +948,7 @@ export class Kernel {
       source: 'system',
       tier: this.command(type)?.tier ?? 1,
       parentCommandId: this.cause?.commandId ?? '',
+      ...(byPlayer ? { byPlayer } : {}),
       ...(this.actor ? { by: this.actor } : {}),
     }
     this.enqueue({ kind: 'command', cmd }, this.cause?.source, this.cause?.commandId)
@@ -909,7 +958,7 @@ export class Kernel {
   private enqueue(item: { kind: 'event'; e: GameEvent } | { kind: 'command'; cmd: Command }, source?: CommandSource, id?: string): void {
     const root = this.chain ?? source
     const origin = this.chain ? this.origin : source === 'extraction' ? id : undefined
-    this.queue.push({ ...item, gen: this.gen, ...(root ? { root } : {}), ...(origin ? { origin } : {}) })
+    this.queue.push({ ...item, gen: this.gen, ...(root ? { root } : {}), ...(origin ? { origin } : {}), ...(this.cause?.app ? { app: true as const } : {}) })
   }
 
   // ---- 場景模式（01 章 §7、ADR 0014） ----
@@ -933,18 +982,23 @@ export class Kernel {
   /**
    * 這個指令在目前的場景模式下能不能用；不能時回傳理由（不含行動名稱）。
    * 只在模式中可用的指令（scenes）所有來源都看；模式的指令清單（SceneModeDef.commands）不限制系統的後續指令、kernel 內建的指令、
-   * 萃取照正文同步時空的指令（sync）與玩家直接改資料的指令（介面送的 instant；ADR 0046）
+   * 萃取照正文同步時空的指令（sync）與立刻生效的指令（介面送的 instant、app；ADR 0046、0051）
    */
   private sceneBlock(d: CommandHandler, source: CommandSource, scene: ActiveScene | undefined): string | null {
     if (d.scenes) {
       if (!scene) return '現在沒有進行中的場景'
       if (Array.isArray(d.scenes) && !d.scenes.includes(scene.mode)) return `現在不在${d.scenes.map((m) => this.sceneLabel(m)).join('或')}裡`
     }
-    if (d.instant && source === 'ui') return null
+    if ((d.instant || d.app) && source === 'ui') return null
     const allowed = scene ? this.modes.get(scene.mode)?.def.commands : undefined
     // 萃取照正文同步時空的指令（sync）不是 AI 選的行動，模式的指令清單不限制它（P-1）
     if (allowed && source !== 'system' && !ALWAYS_COMMANDS.has(d.type) && !d.sync && !allowed.includes(d.type)) return `${this.sceneLabel(scene!.mode)}中不能這樣做`
     return null
+  }
+
+  /** 現在執行的指令算誰開口的：玩家的指令自己接著做的後續（byPlayer）照玩家的算 */
+  private sceneSource(): CommandSource | undefined {
+    return this.cause?.byPlayer ? 'ui' : this.cause?.source
   }
 
   /** 能不能進入 mode（省略：能不能結束進行中的模式）；不能時回傳給人看的理由 */
@@ -961,7 +1015,7 @@ export class Kernel {
 
   private enterScene(s: Scope, mode: string, participants: string[]): void {
     if (this.phase === 'read') throw new KernelError('場景模式只能在判定裡進入或結束')
-    const why = this.sceneBlocked(s.state, mode, this.cause?.source)
+    const why = this.sceneBlocked(s.state, mode, this.sceneSource())
     if (why) throw new SceneError(why)
     const def = this.modes.get(mode)!.def
     if (s.state.scene) this.exitScene(s, `換成${def.label}`)
@@ -973,7 +1027,7 @@ export class Kernel {
     if (this.phase === 'read') throw new KernelError('場景模式只能在判定裡進入或結束')
     const cur = s.state.scene
     if (!cur) return
-    const why = this.sceneBlocked(s.state, undefined, this.cause?.source)
+    const why = this.sceneBlocked(s.state, undefined, this.sceneSource())
     if (why) throw new SceneError(why)
     const text = String(reason ?? '').trim()
     this.emit(s, 'scene_ended', { scene: cur, label: this.sceneLabel(cur.mode), ...(text ? { reason: text } : {}) })
@@ -1116,6 +1170,7 @@ export class Kernel {
           ...(b.ask ? { ask: { ...b.ask } } : {}),
           ...(b.hint ? { hint: b.hint } : {}),
           ...(h.instant ? { instant: true as const } : {}),
+          ...(h.app ? { app: true as const } : {}),
           ...(disabled ? { disabled } : {}),
         }
       })
@@ -1179,17 +1234,20 @@ export class Kernel {
       if (!made) return null
       const view: AppView = { ...structuredClone(made), at: cleanAt(made.at) }
       if (!isAccent(view.accent)) delete view.accent
-      // 按鈕散在各種區塊裡：走一遍，看到按鈕就填。表單的送出要玩家先填，不試算
-      const walk = (x: unknown, form = false): void => {
-        if (Array.isArray(x)) return x.forEach((y) => walk(y))
-        if (!x || typeof x !== 'object') return
-        const o = x as Record<string, unknown>
-        if (typeof o.run === 'string') return this.appButton(ctx, `面板「${def.id}」（${module}）`, o as unknown as AppButton, form || 'param' in o)
-        for (const [k, v] of Object.entries(o)) walk(v, o.kind === 'form' && k === 'submit')
-      }
-      walk([view.blocks, view.bar])
+      this.appButtons(ctx, `面板「${def.id}」（${module}）`, [view.blocks, view.bar])
       return view
     })
+  }
+
+  /** 按鈕散在各種區塊裡：走一遍，看到按鈕就填（appButton）。later：表單的送出要玩家先填、還沒存的卡片（keep）上的，都不試算 */
+  private appButtons(ctx: ModuleContext, where: string, x: unknown, later = false): void {
+    if (Array.isArray(x)) return x.forEach((y) => this.appButtons(ctx, where, y, later))
+    if (!x || typeof x !== 'object') return
+    const o = x as Record<string, unknown>
+    if (typeof o.run === 'string') return this.appButton(ctx, where, o as unknown as AppButton, later || 'param' in o)
+    const keep = o.keep as AppCard['keep']
+    if (keep && !this.panelCommand(where, '先存起來', keep.command).app) throw new KernelError(`${where}的卡片：keep 的指令「${keep.command}」要標 app`)
+    for (const [k, v] of Object.entries(o)) if (k !== 'keep') this.appButtons(ctx, where, v, later || !!keep || (o.kind === 'form' && k === 'submit'))
   }
 
   /** App 的一顆按鈕：檢查寫錯的（KernelError），送指令的填上灰掉的理由（模組自己寫的留著；later：要玩家先填，只看場景模式） */
@@ -1199,7 +1257,8 @@ export class Kernel {
       return
     }
     const h = this.panelCommand(where, b.label, b.command)
-    if (h.instant) throw new KernelError(`${where}的按鈕「${b.label}」：立刻改資料的指令「${h.type}」不能這樣送`)
+    if ((b.run === 'edit') !== !!h.instant) throw new KernelError(`${where}的按鈕「${b.label}」：${h.instant ? `「${h.type}」是改資料的指令，run 要寫 edit` : `「${h.type}」不是改資料的指令（要標 instant）`}`)
+    if ((b.run === 'app') !== !!h.app) throw new KernelError(`${where}的按鈕「${b.label}」：${h.app ? `「${h.type}」是 App 動作，run 要寫 app` : `「${h.type}」不是 App 動作（指令要標 app）`}`)
     if (b.disabled) return
     const why = later || b.ask ? this.sceneBlock(h, 'ui', ctx.state.scene ?? undefined) : this.preview(ctx, { type: h.type, params: b.params ?? {} }, 'ui')
     if (why) b.disabled = why
@@ -1224,6 +1283,45 @@ export class Kernel {
           return jump ? [{ panel: def.id, label: jump.label ?? titleOf(def, ctx, subject), ...(def.icon ? { icon: def.icon } : {}), jump: { ...jump, to: cleanAt(jump.to) } }] : []
         }),
     )
+  }
+
+  /**
+   * 收起一個裝置時要排的事（放在這個分頁的面板的 leave；ADR 0052）：when 不成立、沒有事、現在做不了（試算被拒絕）的不列。
+   * 指令要開放給介面、不能是立刻生效的，否則 KernelError。只讀
+   */
+  panelLeaves(ctx: ModuleContext, tab: string): ({ panel: string } & AppLeave)[] {
+    const layout = this.tabLayout(ctx.world)
+    return this.scoped('read', () =>
+      this.panelDefs.flatMap(({ module, def }) => {
+        if (!def.leave || (def.scope ?? 'game') !== 'game' || this.tabIn(layout, def.id, def.tab) !== tab || (def.when && !def.when(ctx))) return []
+        const made = def.leave(ctx)
+        if (!made) return []
+        const h = this.panelCommand(`面板「${def.id}」（${module}）收起時`, made.label, made.command.type)
+        if (h.instant || h.app) throw new KernelError(`面板「${def.id}」（${module}）收起時排的指令「${h.type}」不能是立刻生效的`)
+        const params = structuredClone(made.command.params ?? {})
+        return this.preview(ctx, { type: h.type, params }, 'ui') === null ? [{ panel: def.id, label: made.label, command: { type: h.type, params } }] : []
+      }),
+    )
+  }
+
+  // ---- 旁人的聲音（ADR 0052；流程在 pipeline/crowd.ts） ----
+
+  /** 登記的一批字；不認得的 id 是 undefined */
+  crowdDef(id: string): CrowdDef | undefined {
+    return this.crowds.get(id)?.def
+  }
+
+  /** 一則變成畫面上的卡片、留言或氣泡（CrowdDef.card）；沒有 card 時 null。按鈕照 App 的規則檢查與試算。回傳複本，只讀 */
+  crowdCard(ctx: ModuleContext, id: string, item: unknown, params: Record<string, unknown>): AppCard | AppComment | ChatLine | null {
+    const c = this.crowds.get(id)
+    if (!c?.def.card) return null
+    return this.scoped('read', () => {
+      const made = c.def.card!(ctx, item, params)
+      if (!made) return null
+      const card = structuredClone(made)
+      this.appButtons(ctx, `旁人的聲音「${id}」（${c.module}）`, card)
+      return card
+    })
   }
 
   // ---- 世界資料（ADR 0030） ----

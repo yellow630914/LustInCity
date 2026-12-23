@@ -242,7 +242,7 @@ describe('分段萃取：時空、角色、事件與狀態', () => {
     expect(find(s, '巷口的舊書店')).toBeDefined()
     expect(Object.values(s.state.npcs).map((n) => n.name)).not.toContain('書店老闆')
     expect(s.state.facts).not.toContain('舊書店週一公休')
-    expect(r.warnings).toEqual(expect.arrayContaining(['萃取（角色）失敗：連線中斷', '萃取（事件與狀態）的輸出不是 JSON，這一段沒有記錄']))
+    expect(r.warnings).toEqual(expect.arrayContaining(['萃取（角色）失敗：連線中斷', '萃取（事件與狀態）的輸出不是 JSON，這一段沒有記錄：這不是 JSON']))
   })
 })
 

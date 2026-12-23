@@ -1,11 +1,11 @@
 // 模組可以 import 的 kernel 公開介面。模組只從這裡與 core 取型別與工具。
 
 export * from './types'
-export { Kernel, KernelError, RollError, SceneError, emptyResolution, ALWAYS_COMMANDS, DEFAULT_TAB_ID, KERNEL_MODULE_ID, NARRATIVE_LABEL, SUBSCRIPTION_DEPTH_MAX, UNDO_PREFIX } from './kernel'
+export { AppRefused, Kernel, KernelError, RollError, SceneError, emptyResolution, ALWAYS_COMMANDS, DEFAULT_TAB_ID, KERNEL_MODULE_ID, NARRATIVE_LABEL, SUBSCRIPTION_DEPTH_MAX, UNDO_PREFIX } from './kernel'
 export type { Scope, Cause } from './kernel'
 export { ALIAS_MIN, byRank, tidyAliases } from './entities'
 export * from './device'
-export { cleanName, foldText, looksLikeId, mentions, nameKey, sameName, spellingIn } from '../world/names'
+export { cleanName, foldText, hasWord, looksLikeId, mentions, nameKey, sameName, spellingIn } from '../world/names'
 export { clipText, echo, ECHO_MAX, REASON_MAX, spaceAfter } from '../core/text'
 export type { BodyNote, BodyPartDef, BodyPartId, BodyPartWork, GameState, NpcFact, NpcState, Protagonist } from '../core/state'
 export { BODY_PART_LABELS, BODY_PARTS, bodyPartId, migrateNpc, PART_TEXT_MAX } from '../core/state'

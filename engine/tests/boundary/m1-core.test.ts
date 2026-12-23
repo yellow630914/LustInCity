@@ -598,25 +598,27 @@ describe('C 對抗性的 AI 回應', () => {
     }
   })
 
-  it('拒絕（stop reason refusal）：正文有字 → 警告、這一輪照樣進行；正文是空的 → 這一輪失敗並還原', async () => {
-    const s1 = withProvider(scripted({ intent: NONE, narration: NAR, extraction: '{}' }, { narration: 'refusal' }))
-    const r1 = await runTurn(s1, '看看')
-    expect(r1.warnings).toContain('模型服務拒絕了這一輪的生成；可以重試或在設定中更換模型')
-    expect(r1.stopReason).toBe('refusal')
-    expect(s1.state.turn).toBe(1)
-
-    const s2 = withProvider(scripted({ intent: NONE, narration: '', extraction: '{}' }, { narration: 'refusal' }))
-    const before = structuredClone(s2.state)
-    await expect(runTurn(s2, '看看')).rejects.toThrow(/正文是空的/)
-    expect(coreOf(s2.state)).toEqual(coreOf(before))
+  it('服務回傳的拒答是錯誤：正文、意圖解析被拒 → 這一輪不成立並還原（有沒有寫了一半都一樣）', async () => {
+    for (const [task, text] of [['narration', NAR], ['narration', ''], ['intent', ''], ['intent', NONE]] as const) {
+      const s = withProvider(scripted({ intent: NONE, narration: NAR, extraction: '{}', [task]: text }, { [task]: 'refusal' }))
+      const before = structuredClone(s.state)
+      await expect(runTurn(s, '看看'), task).rejects.toThrow('stop_reason: refusal')
+      expect(coreOf(s.state)).toEqual(coreOf(before))
+      expect(s.state.events).toHaveLength(before.events.length)
+    }
   })
 
-  it('拒絕：意圖解析與萃取被拒絕（回應不是 JSON）→ 警告，這一輪照樣完成', async () => {
-    const s = withProvider(scripted({ intent: 'I cannot help with that.', narration: NAR, extraction: '' }, { intent: 'refusal', extraction: 'refusal' }))
+  it('寫在文字裡的拒答：意圖解析與萃取說了一段話 → 警告附那段原文，這一輪照樣完成；萃取被服務拒絕 → 警告是服務的原文', async () => {
+    const s = withProvider(scripted({ intent: 'I cannot help with that.', narration: NAR, extraction: '抱歉，這段我不能整理。' }))
     const r = await runTurn(s, '看看')
-    expect(r.warnings).toContain('意圖解析的輸出不是 JSON，本輪不執行指令')
-    expect(r.warnings.some((w) => w.startsWith('萃取的輸出不是 JSON'))).toBe(true)
+    expect(r.warnings).toContain('意圖解析的輸出不是 JSON，本輪不執行指令：I cannot help with that.')
+    expect(r.warnings).toContain('萃取的輸出不是 JSON，本輪紀要只含引擎事實：抱歉，這段我不能整理。')
     expect(s.state.turn).toBe(1)
+    const s2 = withProvider(scripted({ intent: NONE, narration: NAR, extraction: '{}' }, { extraction: 'refusal' }))
+    const r2 = await runTurn(s2, '看看')
+    expect(r2.warnings).toContain('萃取失敗：stop_reason: refusal')
+    expect(r2.body).toBe(NAR.trim())
+    expect(s2.state.turn).toBe(1)
   })
 
   it('萃取拆成多個請求：其中一段不是 JSON → 只有那一段沒有記錄；其中一段丟錯 → 其他段照記', async () => {

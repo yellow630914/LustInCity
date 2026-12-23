@@ -18,7 +18,7 @@
 //   什麼時候送（MERGE_AT、MERGE_PER_TURN、FACT_TIDY_AT、FACT_TIDY_TURNS、UPKEEP_PER_TURN、UPKEEP_BACKOFF）是引擎決定的時機，留在程式。
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
-import { parseJsonLoose } from '../ai/json'
+import { parseJsonLoose, withWords } from '../ai/json'
 import { BODY_PARTS, bodyPartId, PART_TEXT_MAX, type BodyNote, type BodyPartId, type GameState, type NpcFact } from '../core/state'
 import type { ChapterSummary, Command, GameEvent, TurnRecord } from '../core/types'
 import {
@@ -600,7 +600,7 @@ interface Job {
 /** finish 回傳了理由：讓 kernel.atomic 退回已經寫的 */
 class Refused extends Error {}
 
-/** upkeep_failed 的 detail（錯誤原文）存進事件時的長度安全網：事件跟著存檔走 */
+/** upkeep_failed 的 reason、detail（可能是服務或模型的原文）存進事件時的長度安全網：事件跟著存檔走 */
 const DETAIL_MAX = 500
 
 /** 章節摘要：記成 chapter_summarized */
@@ -734,7 +734,7 @@ export async function maintainMemory(s: Session, signal?: AbortSignal): Promise<
   const jobs: Job[] = []
   /**
    * 記下一個工作的失敗：警告，並記 upkeep_failed（退避）。玩家按停止的不算失敗。
-   * reason 是給玩家看的簡短中文；error 是丟出的例外（有的話）：原文記在除錯紀錄與 upkeep_failed 的 detail（M2-WB-08）
+   * reason 是給玩家看的簡短中文（拒答照原文）；error 是丟出的例外（有的話）：原文記在除錯紀錄與 upkeep_failed 的 detail（M2-WB-08）
    */
   const fail = ({ job, label, once }: Pick<Job, 'job' | 'label' | 'once'>, reason: string, error?: unknown) => {
     const detail = error === undefined ? undefined : errorDetail(error)
@@ -742,7 +742,7 @@ export async function maintainMemory(s: Session, signal?: AbortSignal): Promise<
     if (signal?.aborted) return void warnings.push(`${label}失敗：已停止（下一輪再試）`)
     const fails = (lastUpkeepFailure(s.state, job)?.fails ?? 0) + 1
     s.kernel.withCause({ source: 'system' }, () =>
-      emit(s, 'upkeep_failed', { job, reason, fails, ...(detail !== undefined ? { detail: clip(detail, DETAIL_MAX) } : {}) }),
+      emit(s, 'upkeep_failed', { job, reason: clip(reason, DETAIL_MAX), fails, ...(detail !== undefined ? { detail: clip(detail, DETAIL_MAX) } : {}) }),
     )
     warnings.push(`${label}失敗：${reason}（${once ? '不再試' : `${upkeepWait(fails)} 輪後再試`}）`)
   }
@@ -779,7 +779,7 @@ export async function maintainMemory(s: Session, signal?: AbortSignal): Promise<
     try {
       s.kernel.atomic(s, () => {
         const reason = j.finish(r.value.text, extra)
-        if (reason !== null) throw new Refused(reason)
+        if (reason !== null) throw new Refused(parseJsonLoose(r.value.text) === null ? withWords(reason, r.value.text) : reason)
       })
       warnings.push(...extra)
     } catch (e) {

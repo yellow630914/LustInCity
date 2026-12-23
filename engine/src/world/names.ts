@@ -92,6 +92,21 @@ export function mentions(foldedText: string, name: string): boolean {
 }
 
 /**
+ * 一段文字裡有沒有這個字詞（全形、大小寫、簡繁不分；空的不算）。英數字開頭或結尾的詞要是完整的一個詞：
+ * 「X」不會在「XL」「max」裡認到，「X上」「用X」認得到。中文照字面找
+ */
+export function hasWord(text: string, word: string): boolean {
+  const w = foldText(word.trim())
+  if (!w) return false
+  const t = foldText(text)
+  const latin = (c: string | undefined) => c !== undefined && /[a-z0-9]/i.test(c)
+  for (let i = t.indexOf(w); i >= 0; i = t.indexOf(w, i + 1)) {
+    if (!(latin(w[0]) && latin(t[i - 1])) && !(latin(w.at(-1)) && latin(t[i + w.length]))) return true
+  }
+  return false
+}
+
+/**
  * 寫法像程式用的 id（英數字，以底線連接，例：loc_n99、fsic_1f）：萃取寫了名單上沒有的這種字串時，
  * 看成寫錯的 id，不當成新地點的名稱（BND-5；正文裡的地名不會這樣寫）
  */

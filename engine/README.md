@@ -41,7 +41,7 @@ npm run play
 | `src/kernel/` | 模組系統：`GameModule` 介面、`Kernel`（指令匯流排、驗證、玩家確認、事件定義（reducer、摘要、撤銷）、重播、tick、事件訂閱與後續指令、地點動作、場景模式、prompt 片段、萃取提示、狀態欄、查詢、本輪狀態變化、被拒絕的指令的還原點、kernel 要用的模組能力）；內建模組 `kernel`（確認請求、被拒絕的嘗試、撤銷、場景模式的進出與結束） | 01 §3、§4.4、§5、§6、§7；03 |
 | `src/world/` | 世界包（`lic-world`）：世界概述、世界書條目、地點、角色、開局、曆法；消毒、疊加、匯出；曆法計算（`calendar.ts`）；世界書觸發；SillyTavern 匯入 | 04、06 §7、附錄 B、D14 |
 | `src/prompts/` | 提示詞組（`lic-promptset`）：任務規則（可開關，locked 不可關）、文風、自訂區塊、正規表示式與標籤清理、巨集；prompt 組裝；Context 預算分配器 | 01 §10、14、16 |
-| `src/ai/` | Provider 介面；Anthropic（官方 SDK，prompt 快取、服務端 fallback）、OpenAI 相容（fetch + SSE）、假服務；模型來源與任務路由 | 01 §11 |
+| `src/ai/` | Provider 介面；Anthropic（官方 SDK，prompt 快取）、OpenAI 相容（fetch + SSE）、假服務；模型來源與任務路由 | 01 §11 |
 | `src/pipeline/` | 一輪的流程：意圖解析 → 判定 → 檢索 → 敘事 → 萃取 → 記帳；`Session`；分支與快照（`timeline.ts`）；Swipe（重生成正文、重新判定、版本切換）；本輪狀態變化、撤銷、回答確認、玩家直接改資料（`changes.ts`）；地點動作的按鈕（`actions.ts`）；地圖與點地圖前往（`map.ts`） | 01 §4、§5 |
 | `src/modules/core/` | 核心模組（任何世界觀都載入）：回合紀錄、時間、行事曆、空間、人物、事實 | 01、02、04、06 §7 |
 | `src/testing/` | 測試用模組（`FIXTURE_MODULES`；`ALL_FIXTURE_MODULES` 另有事件訂閱與場景模式的範例）：用到每一個掛點的範例；engine 的測試與介面的 e2e 測試模式共用，正式遊戲不載入 | — |

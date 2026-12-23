@@ -266,7 +266,9 @@ export const factsModule: GameModule<FactsState> = {
       label: '改已知事實',
       description: '補上或改寫一條已知事實',
       params: { factId: '事實的 id（省略：補一條新的）', text: '改完的內容' },
-      sources: ['ui'],
+      // system、afterApp：主角在 App 裡「記下來」一句話，也是補一條（ADR 0052）
+      sources: ['ui', 'system'],
+      afterApp: true,
       instant: true,
       validate: checkEdit,
       resolve(ctx, cmd) {

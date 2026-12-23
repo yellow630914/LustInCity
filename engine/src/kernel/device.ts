@@ -17,11 +17,20 @@ export interface AppAt {
 }
 
 /**
+ * 要去哪裡：不寫 app 是同一個 App 裡的另一頁；寫了是另一個 App（面板、面板:鍵、分頁或群組的 id，和 Notice.app 相同；
+ * 例：相簿的「發到……」）。pipeline 的 appView 換成桌面上那個 App 的 id；那個 App 打不開時按鈕灰掉、列與卡片點不下去
+ */
+export interface AppTo extends AppAt {
+  app?: string
+}
+
+/**
  * App 裡的一顆按鈕。run：
  * - turn：立刻跑一輪（runStaged(s, '', [...已經排好的, 這一個])）；stage：排進下一輪（和面板的按鈕相同）；
- * - say：把 text 放進輸入框；go：換到 to 那一頁（同一個 App 裡）；
- * - A：app＝立刻生效、不算一輪；quiet＝安靜的一輪。
- * turn、stage、app、quiet 要寫 command（開放給介面的指令；不是時 Kernel.appView 丟 KernelError）。
+ * - say：把 text 放進輸入框；go：換到 to 那一頁（to 寫了 app 是打開另一個 App）；
+ * - app：立刻生效、不算一輪（runInstant；指令要標 app，ADR 0052）；quiet：立刻跑安靜的一輪（runQuiet，只有這一個指令）。
+ * - edit：玩家直接改資料（runInstant；指令要標 instant，ADR 0046）：改、刪。和面板上改資料的按鈕一樣，介面打開「編輯」才顯示。
+ * turn、stage、app、quiet、edit 要寫 command（開放給介面的指令；不是時 Kernel.appView 丟 KernelError）。
  */
 export interface AppButton {
   label: string
@@ -33,7 +42,7 @@ export interface AppButton {
    */
   disabled?: string
   tone?: 'primary' | 'danger'
-  run: 'turn' | 'stage' | 'say' | 'go' | 'app' | 'quiet'
+  run: 'turn' | 'stage' | 'say' | 'go' | 'app' | 'quiet' | 'edit'
   command?: string
   params?: Record<string, unknown>
   /** 按下去先問玩家一個值，填進 params[param]（和 PanelButtonDef.ask 相同） */
@@ -41,19 +50,24 @@ export interface AppButton {
   /** say 要放進輸入框的字 */
   text?: string
   /** go 要去的那一頁 */
-  to?: AppAt
+  to?: AppTo
 }
 
 /** 對話的一輪：主角的一句（me）與對方的幾行 */
 export interface ChatRound {
-  turn: number
+  /** 哪一輪寫的（介面放重生成、切版本）；不是一輪的對話不寫 */
+  turn?: number
   /** 給人看的時間 */
   at: string
   me?: string
+  /** 主角這一句附的圖 */
+  pic?: AppCard['pic']
   lines: ChatLine[]
+  /** 這一輪自己的按鈕（例：編輯時的「刪除」） */
+  buttons?: AppButton[]
 }
 
-/** 卡片（A）：一則內容。pic.scene＝底圖的種類、pic.photo＝可以出圖的照片 id */
+/** 卡片（A）：一則內容。pic.scene＝底圖的種類、pic.photo＝可以出圖的照片 id、pic.clip＝這是一段影片，寫長度（「0:15」） */
 export interface AppCard {
   id: string
   who?: { name: string; text?: string }
@@ -61,14 +75,19 @@ export interface AppCard {
   at?: string
   text?: string
   tags?: string[]
-  pic?: { scene: string; text: string; badge?: string; photo?: string }
+  pic?: { scene: string; text: string; badge?: string; photo?: string; clip?: string }
   counts?: { like?: number; comment?: number; share?: number; view?: number }
   liked?: true
   /** 直播中：觀眾數 */
   live?: string
   /** 要付費才看得到 */
   locked?: AppButton
-  open?: AppAt
+  /**
+   * 這張卡還沒存進這一局（旁人的聲音剛寫的，沒有動作就不留）：對它做任何事之前——按它的按鈕、打開它——介面先用 runInstant 送這個指令
+   * （要標 app），成功了再做。它的按鈕不試算。存過的卡片沒有這一欄
+   */
+  keep?: { command: string; params?: Record<string, unknown> }
+  open?: AppTo
   buttons?: AppButton[]
 }
 
@@ -80,11 +99,11 @@ export interface AppComment {
   reply?: AppButton
 }
 
-/** 表單的一欄（A） */
+/** 表單的一欄（A）。text、number 省略 value：空著；沒有填就不送那個參數 */
 export type AppField =
   | { kind: 'text'; key: string; label?: string; placeholder?: string; long?: true; value?: string }
   | { kind: 'choice'; key: string; label?: string; options: { value: string; label: string; hint?: string; pic?: AppCard['pic'] }[]; value?: string; many?: true }
-  | { kind: 'number'; key: string; label?: string; min: number; max: number; value: number; unit: string }
+  | { kind: 'number'; key: string; label?: string; min: number; max: number; value?: number; unit: string }
 
 /** 清單的一列；face：畫誰的頭像（人物 id） */
 export interface AppRow {
@@ -94,14 +113,17 @@ export interface AppRow {
   side?: string
   badge?: number
   face?: string
-  open?: AppAt
+  open?: AppTo
   button?: AppButton
   muted?: true
 }
 
 export type AppBlock =
-  /** 對話：with＝對方（人物 id 或名稱）；open＝有還沒看的，打開這一頁就送；send＝輸入框（打的字填進 params[param]） */
-  | { kind: 'chat'; with: string; rounds: ChatRound[]; open?: AppButton; send?: AppButton & { param: string; placeholder?: string }; note?: string }
+  /**
+   * 對話：with＝對方（人物 id 或名稱）；open＝有還沒看的，打開這一頁就送；send＝輸入框（打的字填進 params[param]）；
+   * more＝打開這一頁就請 AI 寫（和 post.more 相同，收到一則長出一個氣泡）；attach＝輸入框旁的附件鍵
+   */
+  | { kind: 'chat'; with: string; rounds: ChatRound[]; open?: AppButton; send?: AppButton & { param: string; placeholder?: string }; more?: { crowd: string; params: Record<string, unknown> }; attach?: AppButton; note?: string }
   | { kind: 'rows'; title?: string; note?: string; rows: AppRow[] }
   | { kind: 'text'; text: string; tone?: 'warn' | 'good' }
   /** 把一個遊戲面板的節畫在這裡（availablePanels 裡找；沒有就不畫） */
@@ -186,6 +208,8 @@ export function cleanAt(v: unknown): AppAt {
 export interface ChatLine {
   who: 'them' | 'note'
   text: string
+  /** 一個以上的人說話時寫是誰 */
+  name?: string
 }
 
 const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')

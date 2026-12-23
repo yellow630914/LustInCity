@@ -208,7 +208,7 @@ describe('模組請 AI 開一份清單（貢獻點 upkeepJobs；INV-91）', () =
     let key = 'k1'
     const { s, sent } = game((ctx) => until(1, { ...JOB, key, once: true })(ctx), '壞的')
     const r = await runTurn(s, '走進書店')
-    expect(r.warnings).toEqual(['開一份清單失敗：輸出不是 JSON（不再試）'])
+    expect(r.warnings).toEqual(['開一份清單失敗：輸出不是 JSON：壞的（不再試）'])
     for (let i = 0; i < 12; i++) await runTurn(s, '繼續走')
     expect(sent()).toHaveLength(1)
     key = 'k2'

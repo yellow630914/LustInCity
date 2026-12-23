@@ -7,6 +7,7 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import { cacheBlocks } from './cache'
+import { AiRefusal } from './errors'
 import type { ChatRequest, ChatResult, ModelSource, Provider } from './types'
 
 type TextBlock = { type: 'text'; text: string; cache_control?: { type: 'ephemeral' } }
@@ -21,6 +22,25 @@ export function anthropicUserContent(req: Pick<ChatRequest, 'user' | 'userBlocks
   return blocks.map((b) => (b.mark ? { type: 'text', text: b.text, cache_control: { type: 'ephemeral' } } : { type: 'text', text: b.text }))
 }
 
+/** 不能關閉思考的模型（thinking: disabled 一律 400）：關閉時改用最低的強度 */
+const ALWAYS_THINKS = /claude-(opus-5-5|fable|mythos)/
+/** 關閉思考要送 between_tools 的模型（disabled 會 400） */
+const OFF_BETWEEN_TOOLS = /claude-sonnet-5-5/
+/** 可以送 disabled 的模型（4.6 之後）；更舊的不設就不思考 */
+const CAN_DISABLE = /claude-(opus|sonnet|haiku)-(5|4-[6-9])/
+
+/**
+ * 思考深度換成請求的參數：low 以上是 output_config.effort；off 依模型（和 ui 的 anthropicThinking 相同，Claude API 文件 2026-12 查證）。
+ * 沒有指定時不送
+ */
+export function anthropicEffort(model: string, effort: ChatRequest['effort']): { output_config?: { effort: Exclude<ChatRequest['effort'], 'off' | undefined> }; thinking?: { type: 'disabled' | 'between_tools' } } {
+  if (!effort) return {}
+  if (effort !== 'off') return { output_config: { effort } }
+  if (ALWAYS_THINKS.test(model)) return { output_config: { effort: 'low' } }
+  if (OFF_BETWEEN_TOOLS.test(model)) return { thinking: { type: 'between_tools' } }
+  return CAN_DISABLE.test(model) ? { thinking: { type: 'disabled' } } : {}
+}
+
 export function createAnthropicProvider(src: ModelSource): Provider {
   const client = new Anthropic({
     apiKey: src.apiKey,
@@ -31,19 +51,19 @@ export function createAnthropicProvider(src: ModelSource): Provider {
   return {
     id: src.id,
     async chat(req: ChatRequest): Promise<ChatResult> {
-      const stream = client.beta.messages.stream(
+      const stream = client.messages.stream(
         {
           model: req.model,
           max_tokens: req.maxTokens,
           system: [{ type: 'text', text: req.system, cache_control: { type: 'ephemeral' } }],
           messages: [{ role: 'user', content: anthropicUserContent(req) }],
-          ...(req.effort ? { output_config: { effort: req.effort } } : {}),
-          ...(src.fallback !== false ? { betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' as const } : {}),
+          ...anthropicEffort(req.model, req.effort),
         },
         { signal: req.signal },
       )
       if (req.onText) stream.on('text', (delta) => req.onText!(delta))
       const msg = await stream.finalMessage()
+      if (msg.stop_reason === 'refusal') throw new AiRefusal({ stop_reason: msg.stop_reason, category: msg.stop_details?.category, explanation: msg.stop_details?.explanation })
       const text = msg.content
         .filter((b): b is Extract<typeof b, { type: 'text' }> => b.type === 'text')
         .map((b) => b.text)

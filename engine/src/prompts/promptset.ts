@@ -93,8 +93,10 @@ function mergeRules(base: RuleEntry[], raw: unknown, old: Record<string, string[
 function mergeTask(task: TaskId, base: TaskPrompt, raw: unknown): TaskPrompt {
   const r = isRecord(raw) ? raw : {}
   const outputSpec = str(r.outputSpec, base.outputSpec)
+  const own = isRecord(r.preambles) ? r.preambles : {}
   return {
     preamble: str(r.preamble, base.preamble),
+    ...(base.preambles ? { preambles: Object.fromEntries(Object.entries(base.preambles).map(([k, v]) => [k, str(own[k], v)])) } : {}),
     rules: mergeRules(base.rules, r.rules, OLD_RULE_TEXTS[task]),
     outputSpec: OLD_OUTPUT_SPECS[task]?.includes(outputSpec) ? base.outputSpec : outputSpec,
   }

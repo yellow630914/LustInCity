@@ -99,6 +99,26 @@ describe('進入場景模式：玩家開口才進得去', () => {
     expect(s.state.scene).toBeUndefined()
   })
 
+  it('玩家的指令自己接著做的後續（byPlayer）可以；同一個指令由系統送、在訂閱裡寫都不行', async () => {
+    const mod: GameModule = {
+      id: 'x.reply',
+      name: '回信',
+      tier: 'common',
+      commands: [{ type: 'x_reply', tier: 1, description: 'x', sources: ['ui', 'intent', 'system'], params: { plain: '' }, resolve: (ctx, c) => ctx.dispatch('start_date', { with: Object.keys(ctx.state.npcs)[0] }, c.params.plain ? undefined : { byPlayer: true }) }],
+    }
+    const start = (params: object, ...more: GameModule[]) => runTurn(testSession({ intent: NONE, narration: BODY, extraction: '{}' }, [energyFixture, sceneFixture, mod, ...more]).session, '', { commands: [{ type: 'x_reply', params: params as Record<string, unknown> }] })
+    const s = testSession({ intent: NONE, narration: BODY, extraction: '{}' }, [energyFixture, sceneFixture, mod]).session
+    await runTurn(s, '', { commands: [{ type: 'x_reply', params: {} }] })
+    expect(s.state.scene).toMatchObject({ mode: 'test_date' })
+    // 事件照舊記在系統帳上
+    expect(ofType(s, 'scene_started')[0]!.source).toBe('system')
+    expect((await start({ plain: true })).rejected).toContain('約會：進入約會要等玩家開口')
+    const t = testSession({}, [energyFixture, sceneFixture, mod]).session
+    expect(() => resolveCommands(t, [cmd('x_reply', {}, 'system')])).toThrow(KernelError)
+    const pushy: GameModule = { id: 'x.pushy', name: 'x', tier: 'common', subscribe: [{ id: 'x.on', events: ['turn_started'], run: (ctx) => ctx.dispatch('start_date', {}, { byPlayer: true }) }] }
+    await expect(start({}, pushy)).rejects.toThrow(KernelError)
+  })
+
   it('ctx.scene.blocked 先問得到理由；判定以外（查詢、狀態欄、算按鈕）不能進入或結束', () => {
     const { session: s } = testSession({}, [energyFixture, sceneFixture])
     const ctx = moduleCtx(s)

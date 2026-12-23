@@ -53,6 +53,8 @@ export interface ComposeInput {
   budget: number
   /** 這個請求含哪些段（萃取）：有 RuleEntry.segments 的規則只在有交集時放進來；省略時規則一律放 */
   segments?: readonly string[]
+  /** 用任務的哪一種角色說明（TaskPrompt.preambles 的鍵）；省略或沒有那一種時用 preamble */
+  preamble?: string
 }
 
 /** 記憶檢索的各項分數（0–1；02 章 §3.2、ADR 0010）：關鍵詞相關度、重要度、新近度、人物與地點 */
@@ -116,7 +118,8 @@ export interface ComposedPrompt {
   recall?: RecallTrace
 }
 
-const heading = (title: string, text: string) => `【${title}】\n${text.trim()}`
+/** 沒有標題的段（title 是空字串）只有內容 */
+const heading = (title: string, text: string) => (title ? `【${title}】\n${text.trim()}` : text.trim())
 /** user 裡各部分之間、記憶段之間、最近正文之間的分隔 */
 const PART_SEP = '\n\n'
 const MEMORY_SEP = '\n\n'
@@ -144,7 +147,7 @@ export function composePrompt(c: ComposeInput): ComposedPrompt {
     set.blocks.filter((b) => b.on && b.position === pos && b.tasks.includes(task) && b.text.trim()).map((b) => r(b.text))
 
   // ---- system（directive + setting）----
-  const sys: string[] = [r(tp.preamble)]
+  const sys: string[] = [r((c.preamble !== undefined && tp.preambles?.[c.preamble]) || tp.preamble)]
   const forThis = (x: { segments?: string[] }) => !x.segments || !c.segments || x.segments.some((g) => c.segments!.includes(g))
   const rules = tp.rules.filter((x) => x.on && x.text.trim() && forThis(x))
   if (rules.length) sys.push(heading('規則', rules.map((x, i) => `${i + 1}. ${r(x.text)}`).join('\n')))

@@ -6,6 +6,7 @@ import { explainConnection } from './connectionHint'
 import { anthropicUserContent } from '@engine/ai/anthropic'
 import { openAIUserContent } from '@engine/ai/openai'
 import { USER_CACHE_MARKS_MAX } from '@engine/ai/cache'
+import { AiRefusal } from '@engine/ai/errors'
 import type { Prompt } from './prompt'
 import { PROXY_HEADER, proxiedURL } from './localProxy'
 import { listVertexModels, parseServiceAccount, streamVertexService, vertexBody } from './vertexAuth'
@@ -16,14 +17,9 @@ export type UsageCallback = (usage: TokenUsage) => void
 /** 模型的思考過程（服務有回傳時，逐段呼叫） */
 export type ThinkingCallback = (text: string) => void
 
-export class NarrationRefusedError extends Error {
-  constructor(detail?: string) {
-    super(`模型拒絕了這次請求${detail ? `（${detail}）` : ''}`)
-  }
-}
-
-// 支援伺服器端拒絕備援（fallbacks: "default"）的 Claude 模型
-const CLAUDE_FALLBACK_MODELS = new Set(['claude-opus-5-5', 'claude-opus-5', 'claude-fable-5-1', 'claude-sonnet-5-5'])
+// 服務回傳的拒答當成錯誤（引擎的 AiRefusal）：訊息是服務給的欄位原文，不翻譯、不自動換模型（使用者 2026-12-23）
+/** Gemini 寫到一半被擋下來的結束原因 */
+const GEMINI_REFUSALS = new Set(['SAFETY', 'RECITATION', 'BLOCKLIST', 'PROHIBITED_CONTENT', 'SPII'])
 const CLAUDE_DEFAULT_MAX_TOKENS = 64000
 
 /** 以串流方式產生敘事，逐段回傳文字。服務回報 token 用量時呼叫 onUsage，回傳思考過程時呼叫 onThinking。 */
@@ -81,15 +77,9 @@ async function* streamAnthropic(config: ProviderConfig, prompt: Prompt, signal?:
     system: [{ type: 'text' as const, text: prompt.system, cache_control: { type: 'ephemeral' as const } }],
     messages: [{ role: 'user' as const, content: anthropicUserContent(prompt) }],
   }
-  // 支援的模型開啟伺服器端備援：被安全分類器拒絕時，自動改由建議的備援模型完成
   // 思考參數（display、output_config）依模型而定，SDK 的型別不一定跟得上，交給服務檢查
   type Params = Parameters<typeof client.messages.stream>[0]
-  const stream = CLAUDE_FALLBACK_MODELS.has(config.model)
-    ? client.beta.messages.stream(
-        { ...(params as Params), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' } as Parameters<typeof client.beta.messages.stream>[0],
-        { signal },
-      )
-    : client.messages.stream(params as Params, { signal })
+  const stream = client.messages.stream(params as Params, { signal })
   for await (const event of stream) {
     if (event.type !== 'content_block_delta') continue
     if (event.delta.type === 'text_delta') yield event.delta.text
@@ -102,9 +92,7 @@ async function* streamAnthropic(config: ProviderConfig, prompt: Prompt, signal?:
     output: u.output_tokens,
     cached: u.cache_read_input_tokens ?? 0,
   })
-  if (final.stop_reason === 'refusal') {
-    throw new NarrationRefusedError(final.stop_details?.category ?? undefined)
-  }
+  if (final.stop_reason === 'refusal') throw new AiRefusal({ stop_reason: final.stop_reason, category: final.stop_details?.category, explanation: final.stop_details?.explanation })
 }
 
 async function openAIClient(provider: ProviderId, config: ProviderConfig) {
@@ -142,12 +130,11 @@ async function* streamOpenAI(provider: ProviderId, config: ProviderConfig, promp
     const res = await client.chat.completions.create({ ...body, stream: false }, { signal })
     if (res.usage) onUsage?.({ input: res.usage.prompt_tokens, output: res.usage.completion_tokens, cached: res.usage.prompt_tokens_details?.cached_tokens ?? 0 })
     const choice = res.choices[0]
-    const msg = choice?.message as { content?: string | null; reasoning_content?: string; reasoning?: string } | undefined
+    const msg = choice?.message as { content?: string | null; refusal?: string | null; reasoning_content?: string; reasoning?: string } | undefined
     const thought = msg?.reasoning_content ?? msg?.reasoning
     if (thought) onThinking?.(thought)
-    if (choice?.finish_reason === 'content_filter' && !msg?.content) throw new NarrationRefusedError('content_filter')
+    if (choice?.finish_reason === 'content_filter' || msg?.refusal) throw new AiRefusal({ finish_reason: choice?.finish_reason, refusal: msg?.refusal })
     if (msg?.content) yield msg.content
-    if (choice?.finish_reason === 'content_filter') throw new NarrationRefusedError('content_filter')
     return
   }
   const stream = await client.chat.completions.create(
@@ -159,6 +146,8 @@ async function* streamOpenAI(provider: ProviderId, config: ProviderConfig, promp
     },
     { signal },
   )
+  // 拒絕的話放在自己的欄位（delta.refusal）的服務
+  let refusal = ''
   for await (const chunk of stream) {
     if (chunk.usage) {
       onUsage?.({
@@ -167,13 +156,15 @@ async function* streamOpenAI(provider: ProviderId, config: ProviderConfig, promp
         cached: chunk.usage.prompt_tokens_details?.cached_tokens ?? 0,
       })
     }
-    const delta = chunk.choices[0]?.delta as { content?: string | null; reasoning_content?: string; reasoning?: string } | undefined
+    const delta = chunk.choices[0]?.delta as { content?: string | null; refusal?: string | null; reasoning_content?: string; reasoning?: string } | undefined
     // 思考過程：DeepSeek、GLM、千問是 reasoning_content，OpenRouter 是 reasoning
     const thought = delta?.reasoning_content ?? delta?.reasoning
     if (thought) onThinking?.(thought)
     const text = delta?.content
     if (text) yield text
-    if (chunk.choices[0]?.finish_reason === 'content_filter') throw new NarrationRefusedError('content_filter')
+    refusal += delta?.refusal ?? ''
+    const end = chunk.choices[0]?.finish_reason
+    if (end === 'content_filter' || (end && refusal)) throw new AiRefusal({ finish_reason: end, refusal })
   }
 }
 
@@ -223,7 +214,10 @@ async function* streamGemini(provider: 'gemini' | 'vertex', config: ProviderConf
       if (part.thought) onThinking?.(part.text)
       else yield part.text
     }
-    if (chunk.promptFeedback?.blockReason) throw new NarrationRefusedError(String(chunk.promptFeedback.blockReason))
+    const blocked = chunk.promptFeedback
+    if (blocked?.blockReason) throw new AiRefusal({ blockReason: blocked.blockReason, blockReasonMessage: blocked.blockReasonMessage })
+    const end = chunk.candidates?.[0]
+    if (end?.finishReason && GEMINI_REFUSALS.has(end.finishReason)) throw new AiRefusal({ finishReason: end.finishReason, finishMessage: end.finishMessage })
   }
   if (usage) onUsage?.(usage)
 }

@@ -1,7 +1,7 @@
 // 意圖解析（01 章 §4 第一步）：玩家輸入 → 指令。
 // 玩家自己的話就是確認（ADR 0008）：從玩家的話解析出的重大行動直接執行；話有歧義時指令加上 ask，先問玩家。
 
-import { parseJsonLoose } from '../ai/json'
+import { parseJsonLoose, withWords } from '../ai/json'
 import type { Command } from '../core/types'
 import type { ComposedPrompt, PromptSection } from '../prompts/compose'
 import { buildPrompt } from './context'
@@ -134,7 +134,7 @@ export async function parseIntent(
   const res = await s.ai.chat('intent', prompt, { signal })
   const warnings: string[] = []
   const j = parseJsonLoose<{ commands?: unknown; summary?: unknown; recall?: unknown }>(res.text)
-  if (!j) warnings.push('意圖解析的輸出不是 JSON，本輪不執行指令')
+  if (!j) warnings.push(withWords('意圖解析的輸出不是 JSON，本輪不執行指令', res.text))
   const list = Array.isArray(j?.commands) ? j.commands : []
   const decided = new Set(s.state.pending.filter((p) => answered.includes(p.id)).map((p) => p.command.type))
   const commands: Command[] = []

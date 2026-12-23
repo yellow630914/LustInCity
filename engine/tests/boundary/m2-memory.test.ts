@@ -505,18 +505,18 @@ describe('邊界 M2：意圖解析的回想線索（對抗性）', () => {
     }
   })
 
-  it('意圖解析壞掉的 JSON、空白、拒絕：回想線索是空的，正文照常檢索、這一輪照樣完成', async () => {
+  it('意圖解析壞掉的 JSON、空白、只說了一段話：回想線索是空的，正文照常檢索、這一輪照樣完成', async () => {
     for (const intent of ['{"commands": [', '', '   ', '抱歉，我無法處理。']) {
       const { session: s } = story({ intent })
       const [r] = await play(s, 1)
       expect(r!.brief.recall ?? [], intent).toEqual([])
       expect(r!.prompts.narration.recall).toBeDefined()
     }
+    // 服務回傳的拒答是錯誤：這一輪不成立（使用者 2026-12-23）
     const { session: s, fake } = story()
     overrideWith(s, fake, { intent: { refusal: '' } })
-    const [r] = await play(s, 1)
-    expect(r!.brief.recall ?? []).toEqual([])
-    expect(r!.body).toContain('正文')
+    await expect(play(s, 1)).rejects.toThrow('stop_reason: refusal')
+    expect(s.state.turn).toBe(0)
   })
 
   it('不限個數：1000 個線索全部進判定摘要與檢索紀錄；超長的每個截到 100 字', async () => {

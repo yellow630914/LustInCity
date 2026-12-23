@@ -5,7 +5,7 @@
 // 這些事件都沒有 summary：它們是流程的紀錄，不是「本輪狀態變化」。
 
 import type { GameModule, MemoryItem, ModuleContext, NarrativeEntry, TurnRecord } from '../../kernel'
-import { foldText } from '../../kernel'
+import { foldText, hasWord } from '../../kernel'
 
 /** 比對用：全形、大小寫、簡繁摺疊，去掉空白、標點與符號 */
 const bare = (t: unknown) => (typeof t === 'string' ? foldText(t).replace(/[\s\p{P}\p{S}\p{Cf}]/gu, '') : '')
@@ -27,6 +27,18 @@ export function saidThisTurn(ctx: ModuleContext, words: unknown): boolean {
       return [...w].length > SHORT_WORDS ? input.includes(w) : input === w
     }
   return false
+}
+
+/**
+ * 這一輪提到這些字詞的任何一個嗎（ADR 0052）：玩家的話，加上這一輪已經寫好的正文（萃取時有，意圖解析與寫正文時還沒有）。
+ * 模組的提示詞片段用它決定要不要送：平常不提就一個字都不加。全形、大小寫、簡繁不分，英數字要是完整的一個詞（hasWord）；空的字詞不算
+ */
+export function mentionedThisTurn(ctx: ModuleContext, words: unknown): boolean {
+  const { events, turn, narrative } = ctx.state
+  const last = narrative.at(-1)
+  let text = last?.turn === turn ? last.body : ''
+  for (let i = events.length - 1; i >= 0 && events[i]!.turn >= turn; i--) if (events[i]!.type === 'turn_started') text += `\n${String(events[i]!.payload.input ?? '')}`
+  return (Array.isArray(words) ? words : [words]).some((w) => typeof w === 'string' && hasWord(text, w))
 }
 
 /**
@@ -100,6 +112,8 @@ export const turnModule: GameModule = {
   queries: {
     /** 玩家這一輪說過這句話嗎（saidThisTurn） */
     said: (ctx, words) => saidThisTurn(ctx, words),
+    /** 這一輪（玩家的話、已經寫好的正文）提到這些字詞的任何一個嗎（mentionedThisTurn） */
+    mentions: (ctx, words) => mentionedThisTurn(ctx, words),
   },
   memory: [{ id: 'records', collect: (ctx) => ctx.state.records.map((r) => chapterCovered(ctx, r, recordMemory(r))) }],
 }

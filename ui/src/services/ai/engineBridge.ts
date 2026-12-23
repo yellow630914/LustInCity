@@ -1,5 +1,5 @@
 // 把設定裡的模型來源接到引擎的 AI 管線：引擎只認得 Provider 介面（engine/src/ai/types.ts），
-// 實際的呼叫用照抄 ElondiaRPG 的 providers.ts（各家服務的 SDK、思考參數、快取標記、備援、本機轉送）。
+// 實際的呼叫用照抄 ElondiaRPG 的 providers.ts（各家服務的 SDK、思考參數、快取標記、本機轉送）。
 
 import { AiRouter, LIGHT_TASK_EFFORT } from '@engine/ai/router'
 import type { AiConfig, ChatRequest, ChatResult, Provider } from '@engine/ai/types'

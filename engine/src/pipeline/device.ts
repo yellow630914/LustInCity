@@ -3,15 +3,16 @@
 // - deviceViews：有哪些裝置，桌面上的 App、角標、通知、不在手上的理由。App 有兩種來源：
 //   直接放在裝置分頁的面板（一個面板一個圖示，或 PanelDef.apps 的好幾個），和整個放進去的分頁（TabDef.app）。
 // - deviceTab、appView：打開一個 App 要畫的東西；contactView：聯絡人頁；whereIs：某個面板、分頁、群組在哪一個 App。
+// - leaveDevice：收起裝置時，有沒有要排一件事進下一輪的面板（PanelDef.leave；ADR 0052）。
 // - 換位置而已：指令、存檔、提示詞和沒放進去時一字不差；裝置沒有載入時那些分頁留在狀態欄（INV-104）。
 
 import { clipText } from '../core/text'
 import type { GameTime } from '../core/types'
-import type { AppAt, AppView, Notice } from '../kernel/device'
+import type { AppAt, AppTo, AppView, Notice } from '../kernel/device'
 import { cleanAt } from '../kernel/device'
 import type { PanelView, TabView } from '../kernel/types'
 import { personActive, PROTAGONIST_ID } from '../modules/core'
-import { availablePanels, tabContents, type StatusTab } from './panels'
+import { availablePanels, tabContents, type StagedCommand, type StatusTab } from './panels'
 import { moduleCtx, personName, type Session } from './session'
 
 /** 一支裝置最多列幾則通知（新的在前） */
@@ -156,7 +157,40 @@ export function deviceTab(s: Session, tab: string): StatusTab | null {
  */
 export function appView(s: Session, panel: string, at: AppAt = {}): AppView | null {
   if (desks(s).some((d) => d.apps.some((a) => a.off && 'panel' in a.open && a.open.panel === panel))) return null
-  return s.kernel.appView(moduleCtx(s), panel, at)
+  const view = s.kernel.appView(moduleCtx(s), panel, at)
+  if (view) linkApps(s, view)
+  return view
+}
+
+/**
+ * 畫面裡指到另一個 App 的（AppTo.app）換成桌面上那個 App 的 id（就地改）：沒有那個 App、或現在打不開時，按鈕灰掉、
+ * 列與卡片拿掉 open。沒有這種東西的畫面不動
+ */
+export function linkApps(s: Session, view: unknown): void {
+  let all: Desk[] | undefined
+  const walk = (x: unknown): void => {
+    if (Array.isArray(x)) return x.forEach(walk)
+    if (!x || typeof x !== 'object') return
+    const o = x as { to?: AppTo; open?: AppTo; disabled?: string }
+    for (const k of ['to', 'open'] as const) {
+      const to = o[k]
+      if (typeof to?.app !== 'string') continue
+      const app = find(s, (all ??= desks(s)), to.app, to.key)?.app
+      if (app && !app.off) o[k] = { ...cleanAt(to), app: app.id }
+      else if (k === 'open') delete o.open
+      else o.disabled ??= app?.off ?? '現在打不開'
+    }
+    Object.values(o).forEach(walk)
+  }
+  walk(view)
+}
+
+/**
+ * 收起裝置（tab：那個分頁的 id）時：放在裡面的面板有沒有要排進下一輪的事（例：「滑手機 25 分鐘」），變成小標籤。
+ * 介面用 panel 認同一個面板：之後再收起時換成新的，不疊。沒有的、現在做不了的不列。只讀
+ */
+export function leaveDevice(s: Session, tab: string): (StagedCommand & { panel: string })[] {
+  return s.kernel.panelLeaves(moduleCtx(s), tab)
 }
 
 /** 聯絡人頁：名字、一行簡介、放在裝置裡的人物面板、直達的按鈕。主角、不認得的、玩家移除過的人 → null */

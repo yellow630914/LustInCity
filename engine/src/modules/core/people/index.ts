@@ -24,10 +24,10 @@
 // - 正文建檔的人物 id 由名字決定（narrativeId）：同一個人在不同版本裡是同一個 id，手動修改才套得到他身上。
 
 import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState, World } from '../../../kernel'
-import { formatDay, migrateNpc, nameKey, sameName, spaceAfter, stableUnit } from '../../../kernel'
+import { BODY_PARTS, formatDay, migrateNpc, nameKey, sameName, spaceAfter, stableUnit } from '../../../kernel'
 import { activeFacts, DEFAULT_FACT_IMPORTANCE, everyName, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
 import { personCommands, personEvents } from './edit'
-import { partCommands, partEvents } from './parts'
+import { partCommands, partEvents, partsOf } from './parts'
 
 export { activeFacts, DEFAULT_FACT_IMPORTANCE, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
 export { PLAYER_NOTE_IMPORTANCE } from './edit'
@@ -417,6 +417,11 @@ export const peopleModule: GameModule = {
     isProtagonist: (ctx, name) => isProtagonist(ctx, name),
     /** 人物檔案（給 AI 看的寫法）：(id, { ids?: boolean }) → 字串 */
     profile: (ctx, id, opts) => personProfile(ctx, String(id), (opts as { ids?: boolean } | undefined) ?? {}),
+    /** 主角身體各部位的文字（有寫的才有；依固定順序）：[{ id, name, text }]。別的模組要描述她的樣子時用 */
+    parts: (ctx) => {
+      const texts = partsOf(ctx.state.protagonist)
+      return BODY_PARTS.flatMap((p) => (texts[p.id] ? [{ id: p.id, name: p.name, text: texts[p.id]! }] : []))
+    },
     /** 有效的事實（複本，依產生的順序） */
     facts: (ctx, id) => activeFacts(ctx.state.npcs[String(id)]).map((f) => structuredClone(f)),
   },

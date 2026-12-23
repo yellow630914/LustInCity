@@ -6,9 +6,10 @@
 // 判定類的行動（judged：擲骰，萃取不能用）、亂數（擲骰的結果寫進事件 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢、
 // 地點動作的按鈕（actions，ADR 0013）、記憶掛點與事件的重要度下限（memory、EventDef.importance，ADR 0010）。
 // 另外幾個不在 FIXTURE_MODULES 的範例：事件訂閱與後續指令（scheduleFixture，ADR 0012）、場景模式（sceneFixture，ADR 0014）、
-// 面板與狀態欄的面板入口、摺疊、檔位字、分頁（panelFixture，ADR 0030、0035），以及裝置（mailboxFixture，ADR 0052）。
+// 面板與狀態欄的面板入口、摺疊、檔位字、分頁（panelFixture，ADR 0030、0035）、裝置（mailboxFixture，ADR 0052），
+// 以及旁人的聲音與 App 動作（boardFixture，ADR 0052）。
 
-import type { AppRow, GameModule, GameTime, ModuleContext, Notice } from '../kernel'
+import type { AppBlock, AppCard, AppRow, ChatLine, GameModule, GameTime, ModuleContext, Notice } from '../kernel'
 import { chatLines, dayNumberOf, dayStart, formatWorldTime } from '../kernel'
 
 export interface EnergyFixtureState {
@@ -479,6 +480,8 @@ export const panelFixture: GameModule<PanelFixtureState> = {
       label: '花硬幣',
       description: '花掉幾枚測試用的硬幣',
       params: { amount: '幾枚（正整數）' },
+      // 可以當 App 動作的後續（ADR 0052）：布告欄的「打賞」
+      afterApp: true,
       // 硬幣不會是負的：欄位的值域，所有來源都檢查（結構）。按鈕灰掉的理由也是這一句
       validate(ctx, cmd) {
         const n = Number(cmd.params.amount)
@@ -769,8 +772,238 @@ export const mailboxFixture: GameModule<MailboxFixtureState> = {
   ],
 }
 
-/** 全部的測試模組（介面的測試模式要測按鈕、場景模式、訂閱、面板、裝置時載入） */
-export const ALL_FIXTURE_MODULES: GameModule[] = [energyFixture, scheduleFixture, sceneFixture, panelFixture, mailboxFixture]
+// ---- 旁人的聲音、App 動作（ADR 0052）：社群、聊天室照這個寫；酒館的閒話也是 ----
+
+/** 布告欄上的一張字條；office：引擎排的告示（不是 AI 寫的） */
+export interface BoardNote {
+  id: string
+  who: string
+  text: string
+  office?: true
+}
+
+export interface BoardFixtureState {
+  /** 看過的每一頁：寫好就不再變 */
+  pages: Record<string, BoardNote[]>
+  liked: string[]
+  tipped: string[]
+  mine: string[]
+  /** 看了幾分鐘，還沒算進時間 */
+  minutes: number
+}
+
+export const BOARD_FIXTURE_ID = 'test.board'
+/** 一頁幾張（不含告示）、看一頁幾分鐘 */
+export const BOARD_PAGE = 4
+export const BOARD_MINUTES = 5
+
+const boardOf = (state: { modules: Record<string, unknown> }) => state.modules[BOARD_FIXTURE_ID] as BoardFixtureState
+const board = (ctx: ModuleContext) => ctx.slice<BoardFixtureState>(BOARD_FIXTURE_ID)!
+const noteOf = (ctx: ModuleContext, id: unknown) => Object.values(board(ctx).pages).flat().find((n) => n.id === id)
+const written = (v: unknown): v is { who: string; text: string } => {
+  const x = v as { who?: unknown; text?: unknown } | null
+  return typeof x?.who === 'string' && !!x.who.trim() && typeof x.text === 'string' && !!x.text.trim()
+}
+const noNote = { ok: false, severity: 'reject', reason: '沒有這張字條' } as const
+
+/**
+ * 測試用的「布告欄」（介面的 e2e 用 fixtures: 'all' 載入；裝進信匣）。示範：
+ * - 旁人的聲音（crowd）：一頁字條（voice：排好的告示、存回、引擎寫的退路、收到一張就畫）、看一眼給幾分（judge）、大家在聊（chat）；
+ * - App 動作（app）：按讚；打賞＝花錢的後續指令（afterApp），硬幣不夠時整個退回；
+ * - 安靜的一輪（貼一張）、收起裝置時排一件事（leave）。
+ */
+export const boardFixture: GameModule<BoardFixtureState> = {
+  id: BOARD_FIXTURE_ID,
+  name: '布告欄（測試）',
+  tier: 'common',
+  dependencies: [PANEL_FIXTURE_ID, MAILBOX_FIXTURE_ID],
+  initState: () => ({ pages: {}, liked: [], tipped: [], mine: [], minutes: 0 }),
+  events: {
+    /** { page, notes }：一頁寫好了 */
+    board_page_kept(state, e) {
+      const b = boardOf(state)
+      const page = String(e.payload.page)
+      if (!b.pages[page]) b.minutes += BOARD_MINUTES
+      b.pages[page] = structuredClone(e.payload.notes as BoardNote[])
+    },
+    /** { id, on } */
+    board_liked(state, e) {
+      const b = boardOf(state)
+      b.liked = b.liked.filter((x) => x !== e.payload.id)
+      if (e.payload.on) b.liked.push(String(e.payload.id))
+    },
+    /** { id } */
+    board_tipped: { reduce: (state, e) => void boardOf(state).tipped.push(String(e.payload.id)), summary: () => '打賞了一張字條', icon: 'clipboard' },
+    /** { text } */
+    board_posted: { reduce: (state, e) => void boardOf(state).mine.push(String(e.payload.text)), summary: () => '在布告欄貼了一張字條', icon: 'clipboard' },
+    board_read: (state) => void (boardOf(state).minutes = 0),
+  },
+  commands: [
+    {
+      // 存回：立刻生效、不列給 AI；只由 runCrowd 送
+      type: 'test_board_keep',
+      tier: 1,
+      label: '布告欄',
+      description: '存下看過的一頁',
+      sources: ['ui'],
+      instant: true,
+      unlisted: true,
+      params: { page: '第幾頁', items: '字條' },
+      resolve: (ctx, cmd) => void ctx.emit('board_page_kept', { page: cmd.params.page, notes: cmd.params.items }),
+    },
+    {
+      type: 'test_board_like',
+      tier: 1,
+      label: '按讚',
+      description: '按讚或收回',
+      sources: ['ui'],
+      app: true,
+      params: { id: '哪一張' },
+      validate: (ctx, cmd) => (noteOf(ctx, cmd.params.id) ? { ok: true } : noNote),
+      resolve: (ctx, cmd) => void ctx.emit('board_liked', { id: cmd.params.id, on: !board(ctx).liked.includes(String(cmd.params.id)) }),
+    },
+    {
+      type: 'test_board_tip',
+      tier: 1,
+      label: '打賞',
+      description: '打賞幾枚硬幣',
+      sources: ['ui'],
+      app: true,
+      params: { id: '哪一張', amount: '幾枚' },
+      validate: (ctx, cmd) => (noteOf(ctx, cmd.params.id) ? { ok: true } : noNote),
+      resolve(ctx, cmd) {
+        ctx.emit('board_tipped', { id: cmd.params.id })
+        ctx.dispatch('test_spend', { amount: cmd.params.amount })
+      },
+    },
+    {
+      type: 'test_board_post',
+      tier: 1,
+      label: '貼字條',
+      description: '貼一張字條',
+      sources: ['ui'],
+      params: { text: '寫什麼' },
+      validate: (_ctx, cmd) => (typeof cmd.params.text === 'string' && cmd.params.text.trim() ? { ok: true } : { ok: false, severity: 'reject', reason: '沒有內容' }),
+      resolve(ctx, cmd, out) {
+        ctx.emit('board_posted', { text: String(cmd.params.text).trim() })
+        out.facts.push('在布告欄貼了一張字條')
+      },
+    },
+    {
+      type: 'test_board_read',
+      tier: 1,
+      label: '看布告欄',
+      description: '看布告欄花掉的時間',
+      sources: ['ui'],
+      params: { minutes: '幾分鐘' },
+      validate: (ctx) => (board(ctx).minutes ? { ok: true } : { ok: false, severity: 'reject', reason: '沒有看過' }),
+      resolve(ctx, cmd, out) {
+        ctx.emit('board_read', {})
+        ctx.emit('time_advanced', { minutes: Number(cmd.params.minutes) })
+        out.facts.push(`看了 ${Number(cmd.params.minutes)} 分鐘的布告欄`)
+      },
+    },
+  ],
+  crowd: [
+    {
+      id: `${BOARD_FIXTURE_ID}.page`,
+      build(ctx, params) {
+        if (board(ctx).pages[String(params.page)]) return null
+        return {
+          task: `替布告欄寫 ${BOARD_PAGE} 張字條，一張一行：{"who":"署名","text":"內容"}`,
+          context: `第 ${Number(params.page)} 頁。主角：${ctx.state.protagonist.name}。`,
+          max: BOARD_PAGE,
+          fixed: [
+            { after: 2, item: { id: `${Number(params.page)}-office`, who: '布告欄管理員', text: '張貼滿七天的字條會收走。', office: true } satisfies BoardNote },
+          ],
+        }
+      },
+      parse: (_ctx, raw, params, index): BoardNote | null => (written(raw) ? { id: `${Number(params.page)}-${index}`, who: raw.who.trim(), text: raw.text.trim() } : null),
+      save: 'test_board_keep',
+      fallback: (_ctx, params): BoardNote[] => [{ id: `${Number(params.page)}-blank`, who: '（看不清楚）', text: '字條被雨淋濕了。' }],
+      card: (ctx, item) => boardCard(ctx, item as BoardNote),
+    },
+    {
+      id: `${BOARD_FIXTURE_ID}.grade`,
+      kind: 'judge',
+      build(ctx, params) {
+        const note = noteOf(ctx, params.id)
+        return note ? { task: '照下面的資料寫一行：{"level":1}，1 到 5，越大越像在說謊。', context: `${note.who}：${note.text}`, max: 1 } : null
+      },
+      parse(_ctx, raw) {
+        const level = (raw as { level?: unknown } | null)?.level
+        return typeof level === 'number' && level >= 1 && level <= 5 ? { level: Math.round(level) } : null
+      },
+    },
+    {
+      id: `${BOARD_FIXTURE_ID}.talk`,
+      kind: 'chat',
+      build: (ctx, params) => {
+        const note = noteOf(ctx, params.id)
+        return note ? { context: `大家圍著看的字條——${note.who}：${note.text}`, task: '照上面的資料，寫圍觀的人說的話，三則，一行一則：{"who":"誰","text":"說什麼"}', max: 3 } : null
+      },
+      parse: (_ctx, raw) => (written(raw) ? { who: raw.who.trim(), text: raw.text.trim() } : null),
+      card: (_ctx, item): ChatLine => ({ who: 'them', name: (item as BoardNote).who, text: (item as BoardNote).text }),
+    },
+  ],
+  // 和信匣模組宣告同一頁：名稱以先載入的為準
+  tabs: [{ id: 'mailbox', title: '信匣', icon: 'mail', order: 910, layout: 'device' }],
+  panels: [
+    {
+      id: `${BOARD_FIXTURE_ID}.wall`,
+      title: '布告欄',
+      icon: 'clipboard',
+      order: 40,
+      tab: 'mailbox',
+      group: '委託',
+      render: () => null,
+      app(ctx, at) {
+        const b = board(ctx)
+        const note = at.page === 'talk' ? noteOf(ctx, at.id) : undefined
+        if (note) {
+          const params = { id: note.id }
+          return {
+            at,
+            title: note.who,
+            back: {},
+            blocks: [
+              { kind: 'chat', with: note.who, rounds: [{ at: '剛剛', me: note.text, lines: [] }], more: { crowd: `${BOARD_FIXTURE_ID}.talk`, params }, attach: { label: '附上封印', run: 'say', text: '我附上一枚封印' } },
+            ],
+          }
+        }
+        const pages = Object.values(b.pages)
+        const wall: AppBlock = {
+          kind: 'cards',
+          layout: 'masonry',
+          cards: pages.flat().map((n) => boardCard(ctx, n)),
+          more: { crowd: `${BOARD_FIXTURE_ID}.page`, params: { page: pages.length + 1 }, ahead: true },
+        }
+        return { at: {}, title: '布告欄', blocks: [wall], bar: [{ label: '貼一張', run: 'quiet', command: 'test_board_post', ask: { param: 'text', label: '寫什麼', kind: 'text' } }] }
+      },
+      leave(ctx) {
+        const { minutes } = board(ctx)
+        return minutes ? { label: `看布告欄 ${minutes} 分鐘`, command: { type: 'test_board_read', params: { minutes } } } : null
+      },
+    },
+  ],
+}
+
+function boardCard(ctx: ModuleContext, n: BoardNote): AppCard {
+  const b = board(ctx)
+  return {
+    id: n.id,
+    who: { name: n.who },
+    text: n.text,
+    ...(b.liked.includes(n.id) ? { liked: true } : {}),
+    open: { page: 'talk', id: n.id },
+    ...(n.office
+      ? {}
+      : { buttons: [{ label: b.liked.includes(n.id) ? '收回讚' : '讚', run: 'app', command: 'test_board_like', params: { id: n.id } }, ...(b.tipped.includes(n.id) ? [] : [{ label: '打賞 2 枚', run: 'app' as const, command: 'test_board_tip', params: { id: n.id, amount: 2 } }])] }),
+  }
+}
+
+/** 全部的測試模組（介面的測試模式要測按鈕、場景模式、訂閱、面板、裝置、旁人的聲音時載入） */
+export const ALL_FIXTURE_MODULES: GameModule[] = [energyFixture, scheduleFixture, sceneFixture, panelFixture, mailboxFixture, boardFixture]
 
 // ---- L3 實體（ADR 0009）：之後的店家、組織……照這個寫 ----
 

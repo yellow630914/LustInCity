@@ -39,6 +39,7 @@ import type { ComposedPrompt } from '../prompts/compose'
 import { bookkeep } from './bookkeep'
 import { turnChanges } from './changes'
 import { presentNpcIds, remoteNpcIds, scanTextFor } from './context'
+import { whilePlaying } from './crowd'
 import { extract, type Extraction } from './extract'
 import { parseIntent } from './intent'
 import { maintainMemory, memoryDue } from './maintain'
@@ -155,7 +156,11 @@ export interface TurnVersion {
   current: boolean
 }
 
-export async function runTurn(s: Session, input: string, opts: TurnOptions = {}): Promise<TurnResult> {
+export function runTurn(s: Session, input: string, opts: TurnOptions = {}): Promise<TurnResult> {
+  return whilePlaying(s, () => fullTurn(s, input, opts))
+}
+
+async function fullTurn(s: Session, input: string, opts: TurnOptions): Promise<TurnResult> {
   syncTimeline(s)
   const saved = checkpoint(s)
   try {
@@ -241,9 +246,9 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   const turn = s.state.turn + 1
   // 場景模式的輸入（ADR 0044 §3）：模式中打的字變成那個介面指令（意圖解析照做）
   const commands = replay ? (opts.commands ?? []) : withSceneInput(s, typed, opts)
-  // 玩家直接改資料的指令不是這一輪的行動（ADR 0046 §1）：介面用 runInstant 立刻執行
-  const edit = commands.find((c) => s.kernel.command(c.type)?.instant)
-  if (edit) throw new Error(`指令「${edit.type}」立刻生效（instant），不能排進一輪；用 runInstant`)
+  // 玩家直接改資料、App 裡的小動作不是這一輪的行動（ADR 0046 §1、0051）：介面用 runInstant 立刻執行
+  const edit = commands.map((c) => s.kernel.command(c.type)).find((d) => d?.instant || d?.app)
+  if (edit) throw new Error(`指令「${edit.type}」立刻生效（${edit.instant ? 'instant' : 'app'}），不能排進一輪；用 runInstant`)
   // 這一輪的輸入（ADR 0044 §2、INV-73）：介面指令帶的玩家的話在前、玩家打的字在後，用換行接起來（只有一樣時就是那一樣），
   // 照常做意圖解析：排了帶話的指令又打了字時，意圖解析也看得到帶的話（M6 審查建議-1）。帶的話只算排程本來的指令——
   // 場景模式包好的那一個帶的就是打的字，不重複。不做意圖解析的一輪（intent: false）照舊：有打字（按鈕上的字）就是打的字。
@@ -366,7 +371,6 @@ async function finishTurn(s: Session, r: Resolved, cb: TurnCallbacks): Promise<T
     cb.onText?.(body)
   } else {
     const nar = await narrate(s, input, brief, scanTextFor(s, input), { onText: cb.onText, signal: cb.signal })
-    if (nar.stopReason === 'refusal') warnings.push('模型服務拒絕了這一輪的生成；可以重試或在設定中更換模型')
     if (nar.stopReason === 'max_tokens') warnings.push('正文達到輸出上限而中斷')
     if (!nar.body) throw new Error(`正文是空的（stop: ${nar.stopReason}）`)
     body = nar.body
@@ -446,7 +450,11 @@ export function swipeState(s: Session): { canRegenerate: boolean; canRejudge: bo
  * 重生成正文：判定不變、不重擲骰，只重跑敘事、萃取與記帳（01 章 §3.5、§5.2）。
  * 在最新一輪的 turn_resolved 之後分出新分支；原本的版本保留在原分支。
  */
-export async function regenerateTurn(s: Session, cb: TurnCallbacks = {}): Promise<TurnResult> {
+export function regenerateTurn(s: Session, cb: TurnCallbacks = {}): Promise<TurnResult> {
+  return whilePlaying(s, () => regenerate(s, cb))
+}
+
+async function regenerate(s: Session, cb: TurnCallbacks): Promise<TurnResult> {
   syncTimeline(s)
   const m = marksOf(s, s.state.events, s.state.turn)
   if (!m?.resolved || !rebuildable(s, m)) throw new Error(swipeState(s).reason ?? '這一輪不能重生成')
@@ -467,7 +475,11 @@ export async function regenerateTurn(s: Session, cb: TurnCallbacks = {}): Promis
 }
 
 /** 重新判定：回到最新一輪開始前（快照），用同樣的輸入與介面指令重跑整輪（01 章 §5.2） */
-export async function rejudgeTurn(s: Session, cb: TurnCallbacks = {}): Promise<TurnResult> {
+export function rejudgeTurn(s: Session, cb: TurnCallbacks = {}): Promise<TurnResult> {
+  return whilePlaying(s, () => rejudge(s, cb))
+}
+
+async function rejudge(s: Session, cb: TurnCallbacks): Promise<TurnResult> {
   syncTimeline(s)
   const m = marksOf(s, s.state.events, s.state.turn)
   if (!m || !rebuildable(s, m)) throw new Error(swipeState(s).reason ?? '這一輪不能重新判定')

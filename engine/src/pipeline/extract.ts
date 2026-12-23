@@ -16,7 +16,7 @@
 // 兩種方式用同一套提示片段與解析，要換只改送出方式。
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
-import { parseJsonLoose } from '../ai/json'
+import { parseJsonLoose, withWords } from '../ai/json'
 import { echo } from '../core/text'
 import type { CharacterTag, Command, NarrativeBrief } from '../core/types'
 import type { EntityKind, ExtractionSegmentId } from '../kernel/types'
@@ -521,7 +521,7 @@ function parseInto(s: Session, data: ExtractionData, segments: ExtractionSegment
   const raw = parseJsonLoose<Record<string, unknown>>(text)
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     const which = segments.length === EXTRACTION_SEGMENTS.length ? '' : `（${segments.map((x) => x.title).join('、')}）`
-    warnings.push(`萃取${which}的輸出不是 JSON，${which ? '這一段沒有記錄' : '本輪紀要只含引擎事實'}`)
+    warnings.push(withWords(`萃取${which}的輸出不是 JSON，${which ? '這一段沒有記錄' : '本輪紀要只含引擎事實'}`, text))
     return
   }
   const j = liftStray(s, raw, segments, warnings)

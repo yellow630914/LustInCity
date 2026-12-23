@@ -824,6 +824,8 @@ export const economyModule: GameModule<EconomyState> = {
       type: 'spend',
       tier: 2,
       label: '花錢',
+      // App 裡的付款（訂閱、付費內容、送禮）也用它：錢不夠時那個動作整個不算
+      afterApp: true,
       description: '主角花了錢（買東西、付費、請客、打車；付尾款、還欠款用 repay，不用 spend；判定摘要已經寫「花了……」的不要再送）',
       sources: ['intent', 'extraction', 'system', 'director'],
       params: {

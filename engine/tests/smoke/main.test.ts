@@ -8,13 +8,15 @@
 // → 新人物缺年齡照 18 歲建立（可撤銷）、同名另建檔並提示（不能撤銷）（ADR 0015）
 // → 整理記憶：章節摘要（M2-chapter，ADR 0010、0023）；M2 記憶：知識關鍵字、人物筆記整理、回想線索（ADR 0010、0022、0024）。
 // → M3 掛點（ADR 0030）：模組的世界資料沒有問題（checkData）；面板的按鈕在場景模式中灰掉、排進下一輪（runStaged）。
+// → 裝置（ADR 0052）與旁人的聲音、App 動作（ADR 0052）：在一輪之外寫一頁、按讚、收起時排一件事進下一輪。
 
 import { describe, expect, it } from 'vitest'
 import { AiRouter, defaultAiConfig } from '../../src/ai/router'
 import { createFakeProvider, inSequence } from '../../src/ai/fake'
 import { defaultPromptSet } from '../../src/prompts/defaults'
 import { createSession, newGameFromWorld } from '../../src/pipeline/session'
-import { answerCommand, turnChanges, undoChange } from '../../src/pipeline/changes'
+import { answerCommand, runInstant, turnChanges, undoChange } from '../../src/pipeline/changes'
+import { runCrowd } from '../../src/pipeline/crowd'
 import { saveGame } from '../../src/pipeline/timeline'
 import { regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
 import { rngUnit } from '../../src/core/rng'
@@ -24,9 +26,9 @@ import type { LocationDef } from '../../src/world/types'
 import { loadWorld } from '../../src/world/load'
 import { WORLDS } from '../../src/worlds'
 import { COMMON_MODULES } from '../../src/modules/common'
-import { ALL_FIXTURE_MODULES, ENERGY_FIXTURE_ID, FIXTURE_MODULES, MAILBOX_FIXTURE_ID, MAILBOX_OFFICE, SCHEDULE_FIXTURE_ID, type EnergyFixtureState } from '../../src/testing/fixtures'
+import { ALL_FIXTURE_MODULES, BOARD_FIXTURE_ID, ENERGY_FIXTURE_ID, FIXTURE_MODULES, MAILBOX_FIXTURE_ID, MAILBOX_OFFICE, SCHEDULE_FIXTURE_ID, type EnergyFixtureState } from '../../src/testing/fixtures'
 import { availableActions, runAction } from '../../src/pipeline/actions'
-import { appView, deviceTab, deviceViews } from '../../src/pipeline/device'
+import { appView, deviceTab, deviceViews, leaveDevice } from '../../src/pipeline/device'
 import type { AppBlock } from '../../src/kernel/device'
 import { availablePanels, runStaged } from '../../src/pipeline/panels'
 import type { GameState } from '../../src/core/state'
@@ -217,12 +219,13 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
     })
 
-    it(`${def.name}（${def.id}）：事件訂閱、地點動作的按鈕、場景模式、面板、裝置`, async () => {
+    it(`${def.name}（${def.id}）：事件訂閱、地點動作的按鈕、場景模式、面板、裝置、旁人的聲音`, async () => {
       const { world } = loadWorld(def.packs)
       const fake = createFakeProvider({
         intent: '{"commands":[]}',
         narration: '你推開門，屋裡的燈有點暗。'.repeat(6),
         extraction: inSequence(JSON.stringify({ narrativeLine: '遇見蘇曼', characters: [{ new: true, name: '蘇曼', age: 31, description: '穿套裝的女人', role: 'present' }] }), '{}'),
+        crowd: '{"who":"路人","text":"有人撿到貓嗎"}\n{"who":"阿姨","text":"在三樓"}',
       }, 'anthropic')
       const modules = [...def.modules, ...ALL_FIXTURE_MODULES]
       const s = createSession({ world, prompts: defaultPromptSet(), ai: new AiRouter(defaultAiConfig(), [fake]), modules, state: newGameFromWorld(world) })
@@ -263,6 +266,17 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       const r4 = await runStaged(s, '', [{ label: send!.label, command: { type: send!.command!, params: { ...send!.params, [send!.param]: '請問還收委託嗎' } } }])
       expect(r4.brief.facts).toContain('寄信給委託所')
       expect(letter().rounds).toMatchObject([{ turn: s.state.turn, me: '請問還收委託嗎', lines: [{ who: 'them' }] }])
+      // 旁人的聲音與 App 動作（ADR 0052）：在一輪之外請便宜的 AI 寫一頁、存回；按讚立刻生效；收起時排一件事進下一輪
+      const wall = () => appView(s, `${BOARD_FIXTURE_ID}.wall`)!.blocks[0] as Extract<AppBlock, { kind: 'cards' }>
+      const turn = s.state.turn
+      const { crowd, params } = wall().more!
+      expect(await runCrowd(s, crowd, params)).toMatchObject({ source: 'ai' })
+      const like = wall().cards[0]!.buttons![0]!
+      expect(runInstant(s, { type: like.command!, params: like.params })).toEqual({ ok: true })
+      expect(wall().cards[0]!.liked).toBe(true)
+      expect(s.state.turn).toBe(turn)
+      const r5 = await runStaged(s, '', leaveDevice(s, 'mailbox'))
+      expect(r5.brief.facts).toContain('看了 5 分鐘的布告欄')
       // 22. 存讀檔後重播一致（訂閱不重跑、模式只經由事件改變）
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules, ...roundTrip(saveGame(s)) })
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))

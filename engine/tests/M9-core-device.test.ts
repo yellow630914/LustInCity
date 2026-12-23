@@ -14,7 +14,7 @@ import { availablePanels, personTabs, runStaged, statusTabs } from '../src/pipel
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { saveGame } from '../src/pipeline/timeline'
 import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
-import { ALL_FIXTURE_MODULES, MAILBOX_FIXTURE_ID, mailboxFixture, type MailboxFixtureState } from '../src/testing/fixtures'
+import { ALL_FIXTURE_MODULES, boardFixture, MAILBOX_FIXTURE_ID, mailboxFixture, type MailboxFixtureState } from '../src/testing/fixtures'
 import { sanitizeWorldPack } from '../src/world/pack'
 import type { TabLayout, World } from '../src/world/types'
 import { WORLDS } from '../src/worlds'
@@ -52,7 +52,7 @@ const INTO: TabLayout = { defs: [{ id: 'cash', title: '錢', app: { on: 'dev', t
 describe('沒有用到新欄位', () => {
   it('所有測試模組＋魔都迷途的模組：分頁沒有 device、沒有 app；三個函式和分頁自己組出來的相同', () => {
     const def = Object.values(WORLDS)[0]!
-    const s = testSession(REPLIES, [...def.modules, ...ALL_FIXTURE_MODULES.filter((m) => m !== mailboxFixture)], { world: (w) => ({ ...w, tabs: { defs: [], assign: { 'shop.online': 'phone' } } }) }).session
+    const s = testSession(REPLIES, [...def.modules, ...ALL_FIXTURE_MODULES.filter((m) => m !== mailboxFixture && m !== boardFixture)], { world: (w) => ({ ...w, tabs: { defs: [], assign: { 'shop.online': 'phone' } } }) }).session
     const ctx = moduleCtx(s)
     const tabs = s.kernel.tabs(s.world).filter((t) => t.layout !== 'device')
     expect(tabs.every((t) => !('app' in t))).toBe(true)
@@ -446,10 +446,10 @@ describe('測試模組「信匣」（mailboxFixture）', () => {
   const letters = `${MAILBOX_FIXTURE_ID}.letters`
   const chat = (s: Session, id = 'office') => (appView(s, letters, { page: 'letter', id })!.blocks[0] as Extract<AppView['blocks'][number], { kind: 'chat' }>)
 
-  it('桌面：信、兩個封印、委託板；側欄沒有這兩頁；一則通知指到那封信', () => {
+  it('桌面：信、兩個封印、委託板、布告欄；側欄沒有這兩頁；一則通知指到那封信', () => {
     const { session: s } = start()
     expect(ALL_FIXTURE_MODULES).toContain(mailboxFixture)
-    expect(mail(s).apps.map((a) => a.id)).toEqual([letters, 'tab:board', `${MAILBOX_FIXTURE_ID}.seals:red`, `${MAILBOX_FIXTURE_ID}.seals:blue`])
+    expect(mail(s).apps.map((a) => a.id)).toEqual([letters, 'tab:board', `${MAILBOX_FIXTURE_ID}.seals:red`, `${MAILBOX_FIXTURE_ID}.seals:blue`, 'test.board.wall'])
     expect(statusTabs(s).map((t) => t.tab.id)).not.toEqual(expect.arrayContaining(['mailbox']))
     expect(statusTabs(s).map((t) => t.tab.id)).not.toContain('board')
     expect(mail(s).notices).toMatchObject([{ app: letters, title: '委託所', to: { page: 'letter', id: 'office' } }])

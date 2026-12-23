@@ -3,9 +3,10 @@
 // 規則條目可個別開關、文風條目可選擇套用的任務、自訂區塊可插入 system 尾端或 user 前後、
 // 正規表示式清理與標籤清理只作用在 AI 輸出。
 
-export const TASK_IDS = ['intent', 'narration', 'extraction', 'summarization'] as const
+export const TASK_IDS = ['intent', 'narration', 'extraction', 'summarization', 'crowd'] as const
 /**
  * 管線中會呼叫 AI 的任務（01 章 §4、§9）。summarization：一輪最後「整理記憶」的章節摘要（02 章 §2.3）與人物筆記的整理。
+ * crowd：旁人的聲音（ADR 0052）：一輪之外請便宜的 AI 寫一批短的字（別人寫的東西、大家的反應），pipeline/crowd.ts。
  * 舊的使用者提示詞組沒有新任務時，loadPromptSet 用預設補上（不必升版本）。
  */
 export type TaskId = (typeof TASK_IDS)[number]
@@ -35,6 +36,8 @@ export interface RuleEntry {
 export interface TaskPrompt {
   /** 任務的角色說明，放在 system 最前面 */
   preamble: string
+  /** 同一個任務的另外幾種角色說明（只有 crowd：judge 判斷、chat 側欄；CrowdDef.kind 選哪一種）。沒有的用 preamble */
+  preambles?: Record<string, string>
   rules: RuleEntry[]
   /** 任務的輸出格式說明，放在 user 最後（緊鄰生成位置） */
   outputSpec: string

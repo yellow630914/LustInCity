@@ -201,7 +201,7 @@ export const bodyModule: GameModule<BodyState> = {
 11. **新的一種 L3 實體**（店家、組織、職業……；ADR 0009）：在 `GameModule.entities` 登記 `EntityKind`（名稱、名字長度、欄位 schema、`sameName`、萃取名單放哪一段、`list`），新建的指令（tier 3）在 `validate` 裡呼叫 `ctx.entities.check(kind, params)` 做結構檢查，`same` 不是空的就照 `sameName` 合併或拒絕；辨識一律用 `ctx.entities.find`，不要自己比字串。範例：`engine/src/testing/fixtures.ts` 的 `shopFixture`。
 12. **聽別的模組、叫別的模組做事**（ADR 0012）：`subscribe: [{ id, events: ['別的模組的事件'], run(ctx, e, out) }]`；要改別的模組的狀態就 `ctx.dispatch('它的指令', params)`，不直接改。訂閱與後續指令在判定的每一步之後執行，記在 system 帳上（不能單獨撤銷；起點是萃取的記錄時跟著那一行一起撤，`GameEvent.origin`，ADR 0050），連鎖超過 4 代就停；重播不執行。後續指令做主角的重大決定時，連鎖的起點是玩家才會問玩家，否則拒絕。範例：`scheduleFixture`。
 13. **地點動作的按鈕**（ADR 0013）：`actions: [{ id, label, command, params?, hint?, icon?, order?, at?, when?, blocked?, quiet? }]`，只能送開放給介面的 L1 指令。規則寫在指令裡（`validate`、`plausibility`），按鈕灰掉的理由由引擎試算；地點專屬的按鈕用 `at: 'listed'`，由世界包在 `LocationDef.actions` 列出。重複的機械動作（上班）寫 `quiet: true`：按下去是安靜的一輪，要交棒給正文時（中斷）在 `out.hooks` 寫鉤子（ADR 0041 §1、§27）。範例：`energyFixture` 的 `test.work`。
-14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
+14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入（玩家的指令接著做的同一件事用 `ctx.dispatch(type, params, { byPlayer: true })`）；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
 15. **kernel 要用的能力**（ADR 0017）：kernel 與管線自己要用的東西（目前有地點的定義 `locationDef`、人物的名稱 `personLabel`、地圖的節點 `mapNodes`）由模組在 `services` 提供，kernel 不寫死模組名稱。一項能力最多一個提供者；目前由核心模組 `core.space`、`core.people` 提供。題材與世界觀模組通常用不到；模組之間仍用查詢、訂閱、後續指令。
 16. **記憶掛點與重要度**（ADR 0010、0022）：`memory: [{ id, tasks?, query?, collect?, filter? }]`。`collect` 回傳 `MemoryItem`（id 穩定、文字寫入後不變、大小在寫入時控制好；`importance` 1–5、`time`、`entities`、`location`、`covers` / `coveredBy`、模組自己的 `reasons`）；`query` 補充回想線索（例：行事曆把快到的行程標題加進 `focus`）；`filter` 在載入前過濾或改寫任何模組的候選，不分任務（現在沒有模組用；知情不靠過濾，ADR 0047）。三個都只讀（不能擲骰、送後續指令）。打分、排序、裝填由核心做，模組不自己排。涉及合約、改造、首次經歷、身分曝光的事件在 `EventDef` 寫 `importance: 4`（紀要重要度的下限，02 §2.2.1）。範例：`energyFixture` 的 `memory` 與 `test_contract_signed`。
 17. **世界包的模組資料**（ADR 0030）：題材模組的資料表（物品目錄、衣櫃部位、生活檔次、狀態標籤範本……）放在世界包的 `modules.<模組 id>`，開局的值（開局的錢、衣服、關係）放在 `start.modules.<模組 id>`；模組從 `ctx.world.modules?.[id]`、`initState(world)` 的 `world.start?.modules?.[id]` 讀，格式自己定、自己解析（框架只確認值是 JSON 物件）。資料缺的欄位用模組的預設，**預設不寫世界觀名詞**（第 8 點）；讀進來的值做結構檢查與夾值（不信任資料）。`checkData(world)` 回傳資料的問題（給人看的句子），`Kernel.dataProblems(world, catalog?)` 收集（冒煙測試要求每一套世界觀都是空的；`catalog` 見「分頁（ADR 0035）」一節）。世界包是共用的、模組可以選載：沒載入的模組的 `modules.<id>` 沒人讀、不檢查，`tabs.assign` 同樣略過沒載入的模組的條目。`World` 載入後不變，可以用 `WeakMap<World, 解析好的資料>` 快取。模組的測試自己帶資料（`testSession(..., { world: (w) => ({ ...w, modules: {...}, start: { ...w.start, modules: {...} } }) })`），不依賴魔都迷途的資料。合併規則見 §24。
@@ -209,6 +209,7 @@ export const bodyModule: GameModule<BodyState> = {
 19. **面板**（ADR 0030）：模組自己的畫面（帳務、衣櫃、關係頁、經歷時間軸；之後的手機 App）寫 `panels: [{ id, title, icon?, order?, scope?, toolbar?, when?, render }]`，`render` 回傳分節、列（文字、數值條、標籤、淡色、強調）與按鈕；介面用一個通用元件畫，不為模組寫元件。`scope: 'person'` 是人物對話框裡的一頁（`subject` 是 `'pc'` 或人物 id）。按鈕只能送開放給介面的指令（否則 `Kernel.panels` 丟 `KernelError`）；規則寫在指令（`validate`、`plausibility`），灰掉的理由由引擎試算（和地點動作同一個，INV-26、INV-44）；要先問玩家一個值的按鈕寫 `ask`（不試算）。**按鈕不立刻跑一輪，排進下一輪**（`runStaged`；介面的小標籤，可以取消）。狀態欄的群組可以寫 `panel`（點標題打開，要是 game 的面板）、`collapsed`（預設摺疊），數值條可以寫 `note`（檔位字）。範例：`engine/src/testing/fixtures.ts` 的 `panelFixture`。
 20. **分頁**（ADR 0035）：狀態欄群組與面板（game、person）寫 `tab: '分頁 id'`，放在哪一頁由「類別」決定（錢、身體、衣著、經歷……），不是由模組決定；用到的分頁在 `tabs: [{ id, title, icon?, order? }]` 自己宣告一份（別的模組也宣告同一個 id 時以先載入的為準；沒有模組宣告的分頁，建立 kernel 時 `KernelError`）。分頁 id 用類別的英文小寫，不用模組 id。沒寫 `tab` 的放預設分頁（`DEFAULT_TAB_ID`，「其他」）。一個面板只在一頁，內容要分在兩頁就拆成兩個面板（例：`body.person` 與 `body.experiences`）。世界包的 `tabs` 可以改名、改順序、加分頁、改放（§24）。介面用 `statusTabs`、`personTabs`（`pipeline/panels.ts`）畫，不寫死分頁或模組 id。
 21. **地點的功能**（ADR 0038 §4，04 §6.5）：會建立資料、AI 掌控不了的功能（商品清單、住處、診所的療程……）是 L1 指令 `sources: ['ui']`，由地點動作或面板的按鈕開（規則寫在指令，灰掉的理由由引擎試算）；開了之後模組貢獻 `placeFeatures`（`(ctx, 地點 id) => string[]`，功能 id），由世界包的 `modules['core.space'].featureTags` 對照成地點標籤（只影響描述與顯示）。功能不檢查地點的上下層、不檢查標籤（要提示寫在按鈕的 `hint`，不擋）。AI 只能用 `tag_location` 加描述用的標籤，不能開功能。地圖上的一行附註（門禁、營業）貢獻 `placeNote`（§24、§26）。
+22. **App 裡的小動作與旁人寫的字**（ADR 0052，§34）：主角在 App 裡按讚、發一則這種**不花一輪**的事寫成 `app: true` 的指令（玩家改資料仍用 `instant`）；最多只能花錢、把一句話記進事實（後續指令要標 `afterApp`），不推進時間、不寫判定摘要，要正文知道的自己留著、下一輪寫進提示詞片段。別人寫的東西、別人的反應用 `crowd: [CrowdDef]` 請便宜的 AI 寫：數字、誰在場、發生了什麼由 `build` 決定，AI 只寫字；名字盡量由引擎填；寫好用自己的 `unlisted` 指令存回，之後不再寫。**素材照送，不因為模型可能拒寫就少給或多加限制**；沒寫出來就留空，介面照原樣顯示 `reason`，給「再試一次」。
 
 ## 5. 換一套世界觀
 
@@ -317,7 +318,7 @@ record_written { record }
 | 東西 | 檔案 | 說明 | ADR |
 |---|---|---|---|
 | `EventSubscription`、`GameModule.subscribe` | `kernel/types.ts` | `{ id, events, run(ctx, e, out) }`：聽別的模組的事件 | 0012 |
-| `ModuleContext.dispatch(type, params)` | `kernel/kernel.ts` | 後續指令：排進佇列，這一步判定完之後走同一條匯流排；來源 `system`、`parentCommandId`、`by`（送出的模組） | 0012 |
+| `ModuleContext.dispatch(type, params)` | `kernel/kernel.ts` | 後續指令：排進佇列，這一步判定完之後走同一條匯流排；來源 `system`、`parentCommandId`、`by`（送出的模組）。第三個參數 `{ byPlayer: true }`：玩家的指令自己接著做的同一件事（例：回私訊＝建人物、加聯絡人、傳訊息），可以進入要玩家開口的場景模式；只能寫在玩家的指令的 `resolve` 裡 | 0012 |
 | `Kernel.judge(ctx, out, fn)`、`SUBSCRIPTION_DEPTH_MAX`、`subscription_halted` | `kernel/kernel.ts` | 判定的一步；最外層結束時依序執行訂閱與後續指令（廣度優先，一代一代），超過 4 代停下並記隱藏事件。重播（`apply`）不執行 | 0012 |
 | 階段（judge / record / read） | `kernel/kernel.ts` | 擲骰只在判定；萃取記錄擲骰丟 RollError；只讀的地方（查詢、狀態欄、prompt、按鈕清單）擲骰、送後續指令、進出模式丟 KernelError | 0005、0012 |
 | `CalendarEntry.owner`、`ref` | `modules/core/calendar.ts` | 後續指令排入的項目記下排入的模組與它自己的鍵；`calendar_reminded`、`calendar_entry_ended` 帶著它們 | 0006、0012 |
@@ -574,7 +575,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 | 規則 I6、意圖解析輸出格式的 recall、`OLD_RULE_TEXTS`、`OLD_OUTPUT_SPECS` | `prompts/defaults.ts`、`prompts/promptset.ts` | 線索寫要想起的那件事，不要只寫人名（WB-02）。存檔裡還是舊預設文字（沒改過）的規則與輸出格式，載入時換成新預設；改過的照留 |
 | 規則 E7、S4（用語）；萃取事件段的 facts 說明、`NPC_NOTES_SPEC` | `prompts/defaults.ts`、`pipeline/extract.ts` | 記下的文字用 `{{language}}`，專有名詞照原文；瑣碎、一次性的小事不寫進 facts，一輪通常 0–2 條；筆記不記一時的狀態與當天的行程（WB-06） |
 | `FACT_TIDY_TARGET`（15）、`factTidyCount`、`FACT_TIDY_SPEC` | `pipeline/maintain.ts` | 只用在提示詞：整理後 15 條以下，依序列出過期、瑣碎、合併、還超過時繼續合併（WB-05）。程式不砍條數 |
-| `AiHttpError`、`errorBrief`、`errorDetail`、`ErrorNote` | `ai/errors.ts`（`index.ts` 匯出） | 給玩家看的簡短中文原因：停止、HTTP 狀態碼（額度不足另外判斷）、以中日文開頭的訊息照原文第一行（最多 60 字）、逾時、連不上，其餘「發生了預期之外的錯誤」。`errorDetail` 是原始錯誤（WB-08）。`openai.ts` 的 HTTP 錯誤改丟 `AiHttpError` |
+| `AiHttpError`、`errorBrief`、`errorDetail`、`ErrorNote` | `ai/errors.ts`（`index.ts` 匯出） | 給玩家看的簡短中文原因：停止、HTTP 狀態碼（額度不足另外判斷）、以中日文開頭的訊息照原文第一行（最多 60 字）、逾時、連不上，其餘「發生了預期之外的錯誤」；服務回傳的拒答例外，照原文（§35）。`errorDetail` 是原始錯誤（WB-08）。`openai.ts` 的 HTTP 錯誤改丟 `AiHttpError` |
 | `TurnResult.errors`、`MaintainResult.errors`、`Extraction.errors`、`upkeep_failed.detail` | `pipeline/turn.ts`、`pipeline/maintain.ts`、`pipeline/extract.ts` | 除錯紀錄 `{ where, detail }`：萃取與整理記憶的原始錯誤；`detail` 最多 500 字（`DETAIL_MAX`），解析失敗沒有。警告只放 `errorBrief` |
 | `UserBlock`、`ChatRequest.userBlocks`、`ComposedPrompt.userBlocks`、`ComposeInput.recentTotal` | `ai/types.ts`、`ai/router.ts`、`prompts/compose.ts`、`pipeline/context.ts` | user 切成「開頭區塊＋第一輪正文」「第二輪正文」…「其餘」，最後一個穩定塊標 `cache`；只在最近的正文全部載入時給（`recentTotal`＝正文的輪數；意圖解析只帶 2 輪，超過後不給）。接起來一定等於 `user`（INV-41） |
 | `anthropicUserContent` | `ai/anthropic.ts` | `userBlocks` 接起來等於 `user`、每塊都有非空白的字時送 text 區塊，標 cache 的最後一塊加 `cache_control`（system 一個、user 一個）；否則送字串 |
@@ -1201,3 +1202,68 @@ pipeline/device.ts：deviceViews（桌面）、deviceTab／appView（打開一�
 
 - 立刻跑一輪不需要新的入口：`runStaged(s, '', [...已經排好的, 這一個], cb)`；指令有 `CommandHandler.input` 時，那句話就是這一輪的輸入（INV-73）。
 - 不變式：INV-104。測試：`tests/M9-core-device.test.ts`、`tests/smoke/main.test.ts`。
+
+## 34. M9 的掛點（社群那一批）：旁人的聲音、App 動作、收起裝置、替玩家填好的表（ADR 0052、0059，M9-core A）
+
+一輪之外多了兩件可以做的事：請便宜的 AI 寫一批短的字，與主角在 App 裡的小動作。兩件都**不改輪次、時間、地點、場景、紀要、正文**（INV-98）；沒有模組用到時，提示詞、事件、存檔一字不差。`testing/fixtures.ts` 的 `boardFixture`（布告欄）用到全部。
+
+```
+玩家打開一頁 ──→ runCrowd(s, id, 參數, { onItem, signal })
+  CrowdDef.build（唯讀）：要寫什麼、資料、最多幾則、引擎自己排的 ──→ null＝都寫過了，不呼叫
+  AI 任務 crowd（不思考），一行一個 JSON ──→ 收到一行 → parse → onItem（crowdCard 變成一張卡、一則留言、一個氣泡）
+  寫完 ──→ CrowdDef.save：自己模組的 unlisted 指令，走 runInstant（manual，每個分支都有）
+  失敗、服務拒答、一則都讀不懂 ──→ 有 fallback 就用；沒有就 source 'none'、什麼都不存：介面顯示 reason，同樣的參數再叫一次就是「再試一次」
+玩家按 App 的按鈕（指令標 app）──→ runInstant：立刻生效；後續指令只能是 afterApp 的（花錢、記事實），錢不夠整個退回
+收起裝置 ──→ leaveDevice(s, 那個分頁)：放在裡面的面板（PanelDef.leave）要不要排一件事進下一輪
+一輪開始（runTurn、regenerateTurn、rejudgeTurn）──→ 還在寫的先停下，寫完整的幾則照存，再開始
+```
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| 任務 `crowd` | `prompts/types.ts`、`prompts/defaults.ts`、`ai/router.ts` | 沒有設定路由時用萃取的；預設 `effort: 'off'`（不思考：照 `low` 時第一則要 9.5 秒，關掉 1.3 秒）、`maxTokens` 4000。世界書條目要自己選 `crowd` 才送，最多 `CROWD_LORE_TOKENS` |
+| `effort: 'off'` | `ai/types.ts`、`ai/anthropic.ts`；ui `providerInfo.ts` | 只有 Claude 認得：Haiku 5.5 送 `thinking: disabled`，關不掉的送 `low`。其他服務照來源原本的設定 |
+| `TaskPrompt.preambles` | `prompts/types.ts`、`promptset.ts`、`compose.ts` | 同一個任務的另外幾種角色說明；`crowd` 有 `judge`、`chat`。舊的提示詞組讀進來時補上 |
+| `CrowdDef` | `kernel/types.ts` | `kind`：`voice` 旁人寫的東西（說明在前、資料在後）、`judge` 看資料給一行判斷、`chat` 你一言我一語（資料在前、說明在後）。`judge` 與 `single`：第一個非空白行不是 JSON 就整個不要（拒絕的說明後面常附一行改寫過的假答案）。`fixed`：引擎自己排的，AI 寫得少、失敗時也一定都在 |
+| `runCrowd`、`crowdCard`、`LineReader` | `pipeline/crowd.ts` | 不丟 AI 的錯、不自動重試；`reason` 平常是簡短中文，服務拒答時是服務回傳的原文，模型沒照格式、只說了一段話時就是那段話（§35）。結尾多寫逗號或引號的一行修好再讀。同時最多 `CROWD_MAX`（2）批，多的排隊；同一個 id、相同參數的接著收同一批。模組給的一則有 `id` 時，同一批裡重複的不收。一輪進行中呼叫丟 `Error`；模組的 `parse` 丟的錯照樣往外丟 |
+| `CommandHandler.app`、`afterApp` | `kernel/types.ts`、`kernel/kernel.ts`、`pipeline/changes.ts` | 限制同 `instant`（來源要含 `ui`；沒有 `judged`、`confirm`、`input`、`scenes`；事件遵守套到每個分支的四條）；擲骰丟錯，要運氣用 `stableUnit`。介面送的才立刻生效，意圖解析、萃取送的照一般指令。現在標 `afterApp` 的：`economy.spend`、`core.facts` 的 `edit_fact`（主角看到一則消息按「記下來」） |
+| `AppTo { app?, …AppAt }`、`linkApps` | `kernel/device.ts`、`pipeline/device.ts` | 按鈕的 `to`、列與卡片的 `open` 可以指到**另一個** App（面板、面板:鍵、分頁的 id）；換成桌面上的 id。那裡沒有或打不開時：按鈕灰掉並寫理由，列與卡片拿掉 `open` |
+| `PanelDef.leave`、`leaveDevice` | `kernel/types.ts`、`pipeline/device.ts` | 介面把它當成排好的小標籤，同一個面板只留最新的，可以拿掉。問的是放在那個裝置的每個面板，不管有沒有打開：花了多少時間由模組自己記 |
+| `AppCard.keep` | `kernel/device.ts` | 還沒存進這一局的卡片：介面對它做任何事之前先送這個指令（要標 `app`），成功了再做；它的按鈕不試算。存過的沒有這一欄 |
+| 按鈕 `run: 'edit'`、`ChatRound.buttons` | `kernel/device.ts` | App 裡玩家直接改資料的按鈕（指令標 `instant`，例：改名、刪除）：和面板上的一樣，介面打開「編輯」才顯示、`runInstant` 立刻生效；其他 `run` 不能送 `instant` 的指令 |
+| `runQuiet` | `pipeline/panels.ts` | 按鈕 `run: 'quiet'`：立刻跑安靜的一輪，只有這一個指令 |
+| 查詢 `core.people.parts` | `modules/core/people` | 主角身體各部位的文字（`{ id, name, text }[]`，有寫的才有、依固定順序）。別的模組要描述她的樣子時用（模組之間不能直接 import `partsOf`） |
+| 查詢 `core.turn.mentions(字詞[])` | `modules/core/turn.ts` | 這一輪提到任何一個嗎：玩家的話，加上這一輪已經寫好的正文（萃取時才有）。提示詞片段用它決定送不送，平常不提就一個字都不加；英數字的詞要是完整的一個詞（kernel 的 `hasWord(文字, 字詞)`：「X」不會在「XL」裡認到）；給萃取的指令同時要標 `unlisted`，用法寫在那個片段裡，不然它會一直列在「可用指令」 |
+| `ChangeLine.form`、`DecisionForm` | `kernel/types.ts`、`pipeline/changes.ts` | 正文替主角做的重大決定沒有記錄；認得那句話的模組給一張填好的表（貢獻點），玩家改一改、按了才記 |
+
+貢獻點：
+
+| 點 | 值 | 收集者 | 說明 |
+|---|---|---|---|
+| `decisionForms(ctx, { id, text })` | `DecisionForm { label, fields, command, params? }` 或 null | `turnChanges` | 第一個有給的就用。`id` 是那一行的事件 id：記過的就不要再給。指令一定要是 `instant`、開放給介面，不是時丟 `Error` |
+
+- **素材原則**（使用者 2026-12-23）：給 AI 的東西不因為可能被拒答而縮減，也不放繞過拒答的提示詞。說明用途、附上年齡是多給資料。真的被拒答時照 §35。
+- 不變式：INV-98。測試：`tests/M9-core-a.test.ts`、`tests/smoke/main.test.ts`。
+
+## 35. 拒答：原樣呈現，不換模型（使用者 2026-12-23）
+
+使用者：「如果模型正文拒答，那我們直接呈現在日誌上就好，如果模型回傳錯誤拒答，那我們就判別為錯誤，直接呈現錯誤內容，不用加工，不用自動切模型。」
+
+| 情形 | 做法 |
+|---|---|
+| 服務回傳的拒答：Anthropic 的 `stop_reason: refusal`、OpenAI 相容的 `finish_reason: content_filter` 或放在 `refusal` 欄位的話、Gemini 的 `blockReason` 與被擋下來的 `finishReason`、訊息裡寫明內容過濾的 HTTP 錯誤 | 各服務的實作丟 `AiRefusal`（`ai/errors.ts`），訊息是服務給的欄位，有什麼寫什麼：`stop_reason: refusal · category: … · explanation: …`。`errorBrief` 原樣回傳，不翻譯、不包裝、不建議 |
+| 模型寫在正文裡的拒答 | 就是正文：照原文進日誌，不偵測、不改寫、不加警告 |
+| 該回 JSON 的任務只說了一段話 | `withWords`（`ai/json.ts`）：原本的警告後面接那段話的原文 |
+
+被拒答的是哪一種呼叫，決定影響多大（和其他 AI 錯誤走同一條路）：
+
+| 呼叫 | 結果 |
+|---|---|
+| 正文、意圖解析 | 這一輪不成立，狀態還原；已經串流出來的半段不留；玩家打的字還在輸入框 |
+| 萃取 | 正文照留，警告「萃取失敗：〈原文〉」 |
+| 整理記憶、模組請 AI 開的清單 | 警告「〈工作〉失敗：〈原文〉（N 輪後再試）」，照樣退避 |
+| 旁人的聲音 | `CrowdResult.reason` 是原文；有 `fallback` 的（判斷類）用引擎的數字，`reason` 照樣給 |
+
+- 沒有自動換模型：`ModelSource.fallback` 與服務端備援的標頭都拿掉了；舊設定檔裡有那個欄位時略過。`ROUTE_FALLBACK` 是另一回事（沒有設定的任務沿用哪一個任務的設定）。
+- `AiRouter.chat` 有一道保險：自己注入的服務只回 `stopReason` 是 `refusal`、`content_filter` 時也丟 `AiRefusal`。`ChatResult` 不會帶著拒答回來。
+- 測試需要避開拒答時，那一段提示詞只存在測試腳本（`dev/test-harness.md` §4.1）。
+- 不變式：INV-121。測試：`tests/ai-refusal.test.ts`。

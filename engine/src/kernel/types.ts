@@ -14,7 +14,7 @@ import type { Rng } from '../core/rng'
 import type { ActiveScene, Command, CommandSource, ConfirmationRequest, GameEvent, GameTime } from '../core/types'
 import type { TaskId } from '../prompts/types'
 import type { LocationDef, TabApp, TabDef, World } from '../world/types'
-import type { AppAt, AppJump, AppView, PanelApp } from './device'
+import type { AppAt, AppCard, AppComment, AppField, AppJump, AppView, ChatLine, PanelApp } from './device'
 
 export type ModuleTier = 'core' | 'common' | 'world'
 
@@ -54,8 +54,11 @@ export interface ModuleContext {
    * - 萃取記錄引起的後續指令也是記錄：這一串的起點是萃取時，後續指令略過合理性（指令的 plausibility 與 plausibility: true 的驗證規則），
    *   和萃取自己的指令一樣只做結構檢查（ADR 0030）。例：萃取記「她穿上了留在家裡的風衣」→ 衣櫃送「搬到隨身」→ 物品的「不在身邊」不擋。
    *   來源檢查、validate、其他驗證規則、擲骰的規則、重大決定的處理照舊；介面、意圖解析、tick、導演引起的後續指令照舊檢查合理性。
+   * - opts.byPlayer：這個後續就是玩家按的那一下本身（例：回一則私訊＝記下這個人，再傳訊息給他）——可以進入要玩家開口的場景模式。
+   *   只在玩家的指令（介面、意圖解析）自己的 resolve 裡有用；訂閱、tick、萃取裡寫了丟 KernelError（系統不能替玩家開口）。
+   *   主角的重大決定照舊要確認
    */
-  dispatch(type: string, params?: Record<string, unknown>): void
+  dispatch(type: string, params?: Record<string, unknown>, opts?: { byPlayer?: true }): void
   /**
    * 收集一個貢獻點的值（ADR 0030）：依模組的載入順序呼叫每個模組的 contributes[point](ctx, ...args)，
    * 回傳 null / undefined 的不列。在唯讀範圍執行（不能擲骰、送後續指令、進出場景，和狀態欄、prompt 片段一樣）；判定中呼叫也一樣，結束後回到原本的狀態。
@@ -186,6 +189,17 @@ export interface CommandHandler {
    *   補上時輪次與時間取事件的與狀態現在的較早者；不丟錯。
    */
   instant?: boolean
+  /**
+   * 主角在 App 裡做的小動作（ADR 0052：按讚、發一則、付一筆小錢）：和 instant 走同一條路（介面用 runInstant 立刻執行、不花一輪、
+   * 事件標 manual、每個分支都有），按鈕平常就顯示。限制也相同（來源要含 ui；沒有 judged、confirm、input、scenes；不推進時間、
+   * 不寫事實與鉤子；事件遵守上面套到每個分支的四條），只有兩點不同：
+   * - 可以送後續指令，但只能送標了 afterApp 的（花錢、記一條已知事實）；那個指令被拒絕（錢不夠）時整個退回，理由回給介面；它寫的事實不進判定摘要；
+   * - 擲骰會丟錯：要運氣用 stableUnit(種子, 物件 id)（結果不隨重來改變）。
+   * 正文要知道的由模組自己留著，下一輪再寫。不能和 instant 同時標。其他來源（意圖解析、萃取）送的照一般的指令處理
+   */
+  app?: boolean
+  /** 可以當 App 動作（app）的後續指令：花主角的錢、記一條已知事實。這種後續不再問玩家（按下按鈕就是決定） */
+  afterApp?: boolean
   /** 執行：發事件、寫事實到 out.facts */
   resolve(ctx: ModuleContext, cmd: Command, out: Resolution): void
 }
@@ -570,7 +584,8 @@ export interface Contribution<T = unknown> {
 /**
  * 面板上的一個按鈕：送一個開放給介面的指令（L1、sources 含 ui）。按下去不立刻跑一輪，排進下一輪（介面的小標籤，可以取消；
  * pipeline/panels.ts 的 runStaged）。規則寫在指令（validate、plausibility），灰掉的理由由引擎試算（和地點動作同一套，INV-26）。
- * 例外：指令標了 instant 的是「改資料」的按鈕，按下去立刻生效（ADR 0046）；介面平常收起來，打開「編輯」才顯示
+ * 例外：指令標了 instant 的是「改資料」的按鈕，按下去立刻生效（ADR 0046），介面平常收起來，打開「編輯」才顯示；
+ * 標了 app 的是 App 裡的小動作，按下去也立刻生效，平常就顯示（ADR 0052）
  */
 export interface PanelButtonDef {
   /** 按鈕上的字；排進下一輪時也是小標籤的字（有 ask 時介面寫成「〈按鈕〉：〈值〉」） */
@@ -674,6 +689,54 @@ export interface PanelDef {
   app?(ctx: ModuleContext, at: AppAt): AppView | null
   /** person 面板：在裝置的聯絡人頁改成一顆按鈕，點了開到哪裡（唯讀）；回傳 null 時照舊畫面板 */
   jump?(ctx: ModuleContext, subject: string): AppJump | null
+  /**
+   * 收起裝置時（唯讀；ADR 0052）：要不要排一件事進下一輪（例：「滑手機 25 分鐘」），變成一個可以拿掉的小標籤。null＝沒有。
+   * 放在那個裝置的每個面板都會問到，不管這次有沒有打開它；只管這件事的面板 render 回傳 null 就好（沒有圖示）。介面用 pipeline 的 leaveDevice
+   */
+  leave?(ctx: ModuleContext): AppLeave | null
+}
+
+/** PanelDef.leave 給的一件事：和排進下一輪的按鈕相同（pipeline 的 StagedCommand） */
+export interface AppLeave {
+  label: string
+  command: { type: string; params: Record<string, unknown> }
+}
+
+// ---- 旁人的聲音（ADR 0052） ----
+
+/** CrowdDef.build 給的材料 */
+export interface CrowdBrief {
+  /** 要寫什麼、格式、幾則 */
+  task: string
+  /** 資料。voice、judge 接在 task 後面（「照下面的資料」），chat 放在 task 前面（「照上面的資料」） */
+  context: string
+  /** 最多收幾則；多寫的不要 */
+  max: number
+  /** 引擎自己排進去的，不由 AI 寫：在 AI 的第 after 則後面出現（0＝最前面）；AI 寫得比較少時排在最後，一定全部出現 */
+  fixed?: { after: number; item: unknown }[]
+}
+
+/**
+ * 請便宜的 AI 寫一批短的字（AI 任務 crowd）：別人寫的東西、別人的反應、看一眼給一行判斷。在一輪之外、邊寫邊給，寫完由模組自己的指令存回。
+ * 介面用 pipeline 的 runCrowd。AI 只管文字：數字、誰在場、發生了什麼由模組在 build 決定
+ */
+export interface CrowdDef {
+  /** 全遊戲唯一，慣例「模組 id.名稱」 */
+  id: string
+  /** 用哪一種角色說明：voice（預設）旁人寫的東西；judge 看資料給一行判斷；chat 場景側欄裡你一言我一語。判斷類不要用 voice */
+  kind?: 'voice' | 'judge' | 'chat'
+  /** 只要一行：第一個非空白行不是 JSON 物件就整個不要，走 fallback（模型拒寫時，說明後面常附一行改寫過的假答案）。judge 一律當作 true */
+  single?: true
+  /** 組材料（唯讀）。null＝不用呼叫（都寫過了） */
+  build(ctx: ModuleContext, params: Record<string, unknown>): CrowdBrief | null
+  /** 一行 JSON → 一則；不合格回 null（略過，不算則數）。只查結構。index：這一則會是第幾則（0 起，只算 AI 寫的）。有 id 的，同一批裡重複的不收 */
+  parse(ctx: ModuleContext, raw: unknown, params: Record<string, unknown>, index: number): unknown | null
+  /** 寫好之後存回：自己模組的指令 type（要是 instant 或 app、而且 unlisted）。參數是 { ...params, items }。省略＝不存 */
+  save?: string
+  /** 呼叫失敗、一則都沒有時用的（引擎寫的，不呼叫 AI；唯讀） */
+  fallback?(ctx: ModuleContext, params: Record<string, unknown>): unknown[]
+  /** 收到一則就能畫：變成畫面上的一張卡、一則留言或一個氣泡（唯讀；AppBlock 的 more）。用 pipeline 的 crowdCard */
+  card?(ctx: ModuleContext, item: unknown, params: Record<string, unknown>): AppCard | AppComment | ChatLine | null
 }
 
 /** 介面拿到的按鈕（Kernel.panels 整理好） */
@@ -685,6 +748,8 @@ export interface PanelButtonView {
   hint?: string
   /** 改資料的按鈕（指令標了 instant；ADR 0046）：按下去用 runInstant 立刻執行，不排進下一輪；介面打開「編輯」才顯示 */
   instant?: true
+  /** App 動作的按鈕（指令標了 app；ADR 0052）：按下去用 runInstant 立刻執行；平常就顯示 */
+  app?: true
   /**
    * 有值時灰掉，這是理由（不含行動名稱）。和真的送出這個指令時被拒絕的理由相同；
    * 被拒絕的那一行是 Kernel.rejectionText(command.type, disabled)（「指令的名稱：理由」，INV-26）。有 ask 的按鈕不試算
@@ -801,6 +866,21 @@ export interface ChangeLine {
   requestId?: string
   /** 玩家手動改的（GameEvent.manual；ADR 0046）：介面標「你改的」，不能撤銷（再改一次就好） */
   manual?: true
+  /** kind 為 decision 時：某個模組認得這件事，替玩家填好一張表，按了才記 */
+  form?: DecisionForm
+}
+
+/**
+ * 正文替主角做的重大決定沒有記錄；模組認得的，可以給一張填好的表（貢獻點 decisionForms(ctx, { id, text }) → DecisionForm | null，
+ * 第一個有給的就用它），玩家改一改、按了才記（ADR 0059：「每個月給三千」）。id 是那一行的事件 id，記過的就不要再給。
+ * command 是立刻生效的指令（instant，不是時 KernelError）；欄位的值照 key 填進 params
+ */
+export interface DecisionForm {
+  /** 那一行旁邊的按鈕：「記成固定收入」 */
+  label: string
+  fields: AppField[]
+  command: string
+  params?: Record<string, unknown>
 }
 
 // ---- L3 實體（01 章 §3.3、03 章 §4.1；ADR 0009） ----
@@ -1000,11 +1080,14 @@ export interface GameModule<S = unknown> {
   /**
    * 貢獻點（ADR 0030）：點的名稱 → 這個模組的貢獻。點由收集它的模組定義（名稱、參數、值的形狀；ctx.gather）；唯讀。
    * 例：relations 貢獻 personProfile（core.people 收集）、economy 貢獻 leverage（relations 收集）。
-   * 核心收集的：upkeepJobs、notices（ctx → Notice[]）、deviceOff（(ctx, 裝置的分頁 id) → 不在手上的理由或 null）
+   * 核心收集的：upkeepJobs、notices（ctx → Notice[]）、deviceOff（(ctx, 裝置的分頁 id) → 不在手上的理由或 null）、
+   * decisionForms（(ctx, { id, text }) → DecisionForm | null）
    */
   contributes?: Record<string, ContributionFn>
   /** 模組自己的畫面（ADR 0030）；面板 id 全遊戲唯一 */
   panels?: PanelDef[]
+  /** 一輪之外請便宜的 AI 寫的一批字（ADR 0052）；id 全遊戲唯一 */
+  crowd?: CrowdDef[]
   /**
    * 這個模組用到的分頁（ADR 0035）：StatusGroup.tab、PanelDef.tab 指到的分頁要有模組宣告。依「類別」命名，不依模組；
    * 好幾個模組可以宣告同一個 id（例：之後的服務紀錄也放「經歷」），名稱、圖示、順序以先載入的為準——用到的分頁自己宣告一份，

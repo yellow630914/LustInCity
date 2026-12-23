@@ -114,3 +114,11 @@ export async function runStaged(s: Session, input: string, staged: readonly Stag
   if (!text) return runTurn(s, staged.map((x) => x.label.trim()).filter(Boolean).join(STAGED_JOINER), { ...cb, commands, intent: false })
   return runTurn(s, input, { ...cb, commands })
 }
+
+/**
+ * 立刻跑安靜的一輪，只有這一個指令（AppButton 的 run: 'quiet'；ADR 0052）：不做意圖解析，判定完沒有別的事時不呼叫 AI，
+ * 正文由引擎照判定摘要寫成系統紀錄（TurnOptions.quiet）。例：在 App 裡發一則，花十分鐘
+ */
+export function runQuiet(s: Session, staged: StagedCommand, cb: TurnCallbacks = {}): Promise<TurnResult> {
+  return runTurn(s, staged.label.trim(), { ...cb, commands: [{ type: staged.command.type, params: structuredClone(staged.command.params ?? {}), label: staged.label }], intent: false, quiet: true })
+}

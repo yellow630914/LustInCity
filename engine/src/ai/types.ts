@@ -17,8 +17,8 @@ export interface ChatRequest {
    */
   userBlocks?: UserBlock[]
   maxTokens: number
-  /** 思考深度（Anthropic 的 effort）；不支援的服務忽略 */
-  effort?: 'low' | 'medium' | 'high' | 'xhigh' | 'max'
+  /** 思考深度（Anthropic 的 effort）；off：不思考（關不掉的模型用最低的）。不支援的服務忽略 */
+  effort?: 'off' | 'low' | 'medium' | 'high' | 'xhigh' | 'max'
   signal?: AbortSignal
   /** 串流：每收到一段文字就呼叫 */
   onText?: (delta: string) => void
@@ -40,9 +40,9 @@ export interface ChatUsage {
 
 export interface ChatResult {
   text: string
-  /** end_turn / max_tokens / refusal …，原樣保留服務回傳的值 */
+  /** end_turn / max_tokens …，原樣保留服務回傳的值。拒答不會回傳：丟 AiRefusal（ai/errors.ts） */
   stopReason: string
-  /** 實際服務的模型（可能因服務端 fallback 而與請求不同） */
+  /** 實際服務的模型 */
   model: string
   usage: ChatUsage
 }
@@ -62,8 +62,6 @@ export interface ModelSource {
   /** 省略時用服務預設網址；OpenAI 相容服務必填 */
   baseUrl?: string
   apiKey?: string
-  /** 只對 Anthropic：服務端拒答時自動改由其他模型接手 */
-  fallback?: boolean
 }
 
 export interface TaskRoute {

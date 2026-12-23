@@ -75,6 +75,8 @@ export interface Command {
    * 只由 kernel 的 ModuleContext.dispatch 設定；後續指令的來源一律是 system。
    */
   parentCommandId?: string
+  /** 後續指令：玩家的指令自己接著做的同一件事（ctx.dispatch 的 byPlayer）：可以進入要玩家開口的場景模式。只由 kernel 設定 */
+  byPlayer?: true
   /** 後續指令：送出它的模組 id（例：行事曆用它記下項目屬於哪個模組）。只由 kernel 設定，AI 與介面送來的指令沒有 */
   by?: string
 }

@@ -30,7 +30,7 @@ const CATEGORIES: { id: LoreCategory; name: string }[] = [
   { id: 'rule', name: '規則' },
 ]
 const catName = (c: LoreCategory) => CATEGORIES.find((x) => x.id === c)?.name ?? c
-const TASK_NAMES: Record<TaskId, string> = { intent: '意圖', narration: '正文', extraction: '萃取', summarization: '摘要' }
+const TASK_NAMES: Record<TaskId, string> = { intent: '意圖', narration: '正文', extraction: '萃取', summarization: '摘要', crowd: '社群' }
 
 // ---- 世界包 ----
 function toggle(id: string, on: boolean) {

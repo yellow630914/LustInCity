@@ -336,7 +336,7 @@ describe('WB-08：失敗的警告只寫簡短中文，原始錯誤在除錯紀�
     expect(String(failed[0]!.payload.detail)).toContain('req_011CTestRequestId')
   })
 
-  it('解析失敗（不是 JSON）：照舊是簡短的理由，沒有除錯紀錄、upkeep_failed 沒有 detail', async () => {
+  it('解析失敗（不是 JSON）：簡短的理由；AI 只說了一段話時接原文；沒有除錯紀錄、upkeep_failed 沒有 detail', async () => {
     let s!: Session
     const { session } = testSession(
       any({
@@ -349,7 +349,7 @@ describe('WB-08：失敗的警告只寫簡短中文，原始錯誤在除錯紀�
     s = session
     await runTurn(s, '聊天')
     const r = await runTurn(s, '聊天')
-    expect(r.warnings).toContain('整理已知事實失敗：輸出不是 JSON（2 輪後再試）')
+    expect(r.warnings).toContain('整理已知事實失敗：輸出不是 JSON：這不是 JSON（2 輪後再試）')
     expect(r.errors).toBeUndefined()
     const failed = s.state.events.find((e) => e.type === 'upkeep_failed')!
     expect('detail' in failed.payload).toBe(false)
