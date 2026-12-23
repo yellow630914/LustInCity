@@ -1,5 +1,6 @@
 // M8 審查（dev/reviews/review-2026-12-23-M8.md）屬於核心的修正：
 // 必修 1（玩家改過的部位不被同一格蓋掉；INV-85）、必修 3（跟著萃取的記錄扣的錢能一起撤銷；INV-93）、
+// 白箱 M8（dev/reviews/whitebox-2026-12-23-M8.md）的 WB-05（欠款跟著卡一起撤銷）、WB-06（未記錄的誤報）與「剛改過的部位」、
 // 建議 6（majorDecisions 不和專門的說明打架）、狀態欄的「一週內還有」、開新局時模組補齊開局狀態（onNewGame；INV-94）。
 
 import { describe, expect, it } from 'vitest'
@@ -12,8 +13,10 @@ import { economyModule } from '../src/modules/common/economy'
 import { treatmentModule } from '../src/modules/common/treatment'
 import { partsOf, type BodyChange } from '../src/modules/core'
 import { STATUS_ROUTINE_MAX } from '../src/modules/core/calendar'
-import { runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
+import { answerCommand, runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
+import { LOOKS_RECORD_NOTE } from '../src/pipeline/corrections'
 import { eventsSegment } from '../src/pipeline/extract'
+import { PARTS_SPEC } from '../src/pipeline/maintain'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
@@ -161,6 +164,8 @@ const cards: GameModule = {
       summary: (e) => `卡「${String(e.payload.name)}」`,
       undo: (ctx, e) => void ctx.emit('card_dropped', { name: e.payload.name }),
       canUndo: (ctx, e) => any(ctx.state.modules[CARDS]).list.includes(e.payload.name),
+      // 為這張卡記的欠款一起撤（故意多給一個不存在的 id）
+      undoWith: (ctx, e) => ['ev99999', ...ctx.state.events.filter((x) => x.type === 'debt_noted' && String(any(x.payload.debt).note).includes(String(e.payload.name))).map((x) => x.id)],
     },
     card_dropped: (st, e) => void (any(st.modules[CARDS]).list = any(st.modules[CARDS]).list.filter((x: string) => x !== e.payload.name)),
     card_tidied: { reduce: (st) => void (any(st.modules[CARDS]).quiet += 1), undo: () => { throw new Error('看不到的後續不由 kernel 撤銷') } },
@@ -273,6 +278,29 @@ describe('必修 3：萃取的記錄引起的後續一起撤銷', () => {
     expect(money(s)).toBe(48000)
   })
 
+  it('WB-05：擁有者說要一起撤的（undoWith）——這一輪為它記的欠款一起拿掉；別的欠款、以前欠的不動', async () => {
+    const { s, turn } = play([cards])
+    const owe = (what: string, amount: number) => ({ type: 'owe', params: { to: '櫃台', amount, what } })
+    await turn('先問問', [owe('會員卡的押金', 500)])
+    await turn('好', [owe('會員卡尾款', 9000), NOTE, owe('飲料錢', 60)])
+    expect([money(s), debts(s)]).toEqual([48000, [500, 9000, 60]])
+    expect(undoChange(s, lineOf(s, '卡「會員卡」').eventId).ok).toBe(true)
+    expect([money(s), debts(s)]).toEqual([50000, [500, 60]])
+    // 介面：那一行也標「已撤銷」，不用再按一次；飲料錢照舊自己撤
+    expect(turnChanges(s).filter((l) => l.undone).map((l) => l.text).some((x) => x.includes('9,000'))).toBe(true)
+    expect(turnChanges(s).filter((l) => l.undoable).map((l) => l.text)).toEqual([expect.stringContaining('60')])
+    eachBranchReplays(s)
+    // 反過來：只撤銷欠款，卡與錢不動
+    const b = play([cards])
+    await b.turn('好', [NOTE, owe('會員卡尾款', 9000)])
+    expect(undoChange(b.s, lineOf(b.s, '9,000').eventId).ok).toBe(true)
+    expect([money(b.s), debts(b.s), any(b.s.state.modules[CARDS]).list]).toEqual([48000, [], ['會員卡']])
+    // 已經自己撤過的不會再撤一次
+    expect(undoChange(b.s, lineOf(b.s, '卡「會員卡」').eventId).ok).toBe(true)
+    expect([money(b.s), debts(b.s)]).toEqual([50000, []])
+    eachBranchReplays(b.s)
+  })
+
   it('療程的回診：改約之後撤銷，行事曆回到原本那一筆', async () => {
     const { s, turn } = play([treatmentModule as GameModule])
     const SAID = '好，就做這個'
@@ -375,10 +403,78 @@ describe('開新局的補齊（onNewGame；INV-94）', () => {
 })
 
 describe('其他', () => {
-  it('majorDecisions 與規則 E4：另外說明了怎麼記的照那個說明', () => {
+  describe('WB-06：玩家自己說要做的，不列成「未記錄」', () => {
+    const play = () => {
+      const next: { intent: unknown[]; extraction: unknown[] } = { intent: [], extraction: [] }
+      const t = testSession(
+        { intent: () => JSON.stringify({ commands: next.intent.splice(0) }), narration: '她把錢付了。', extraction: () => JSON.stringify({ narrativeLine: '付了錢', facts: [], commands: next.extraction.splice(0) }), summarization: '{"parts":[]}' },
+        [economyModule as GameModule],
+        { world: withMoney },
+      )
+      return { s: t.session, next }
+    }
+    const spend = (amount: number, what: string) => ({ type: 'spend', params: { amount, what } })
+    const lines = (s: Session) => turnChanges(s).map((l) => [l.kind, l.text])
+
+    it('玩家這一輪自己付的大筆花費，萃取又送一次：不再扣、不寫成正文替她決定；重生成也一樣', async () => {
+      const { s, next } = play()
+      next.intent = [spend(10000, '療程首付')]
+      next.extraction = [spend(10000, '慢速療程首付')]
+      await runTurn(s, '就做這個，先付一萬')
+      expect(money(s)).toBe(40000)
+      expect(lines(s).filter(([k]) => k === 'decision')).toEqual([])
+      expect(lines(s).filter(([k]) => k === 'rejected')).toEqual([['rejected', '沒有記錄：花錢：這一輪已經決定過了']])
+      next.extraction = [spend(10000, '慢速療程首付')]
+      await regenerateTurn(s)
+      expect([money(s), lines(s).filter(([k]) => k === 'decision')]).toEqual([40000, []])
+      eachBranchReplays(s)
+    })
+
+    it('回答確認卡之後也算；金額不同、上一輪決定的、玩家沒說的，照舊標出來', async () => {
+      const { s, next } = play()
+      next.intent = [{ ...spend(10000, '療程首付'), ask: true }]
+      await runTurn(s, '好像可以')
+      next.extraction = [spend(10000, '療程首付'), spend(20000, '加購')]
+      await runTurn(s, '', { commands: [answerCommand(s.state.pending[0]!.id, 'confirm')] })
+      expect(money(s)).toBe(40000)
+      expect(lines(s).filter(([k]) => k === 'decision')).toEqual([['decision', expect.stringContaining('20,000')]])
+      next.extraction = [spend(10000, '又付一次')]
+      await runTurn(s, '回家')
+      expect(lines(s).filter(([k]) => k === 'decision')).toEqual([['decision', expect.stringContaining('10,000')]])
+    })
+  })
+
+  describe('白箱：玩家剛改過的部位，照著寫的正文不是新的改變', () => {
+    const cut = { type: 'note_body_change', params: { part: '頭髮', text: '淺金色短鮑伯' } }
+    it('改完重生成：那個部位不記，別的部位照記；下一輪真的又變了照常記', async () => {
+      const next: unknown[] = []
+      const { session: s, fake } = testSession({ intent: '{"commands":[]}', narration: '鏡子裡是淺金色的短髮。', extraction: () => JSON.stringify({ narrativeLine: '照鏡子', facts: [], commands: next.splice(0) }), summarization: '{"parts":[]}' })
+      await runTurn(s, '照鏡子')
+      expect(runInstant(s, { type: 'edit_protagonist', params: { parts: { hair: '淺金色短鮑伯，髮尾內收' } } }).ok).toBe(true)
+      next.push(cut, { type: 'note_body_change', params: { part: '手部', text: '虎口多了一道疤' } })
+      await regenerateTurn(s)
+      expect(s.state.protagonist.partWork!.notes.map((n) => n.part)).toEqual(['hands'])
+      expect(turnChanges(s).filter((l) => l.kind === 'rejected').map((l) => l.text)).toEqual(['沒有記錄：身體的改變：頭髮玩家剛改過，照玩家寫的'])
+      await runTurn(s, '回家')
+      const last = (task: string) => fake.calls.filter((c) => c.task === task).at(-1)!.user
+      expect(last('extraction')).toContain(LOOKS_RECORD_NOTE)
+      expect(last('narration')).not.toContain(LOOKS_RECORD_NOTE)
+      next.push({ type: 'note_body_change', params: { part: 'hair', text: '染回黑色' } })
+      await runTurn(s, '染髮')
+      expect(s.state.protagonist.partWork!.notes.some((n) => n.part === 'hair' && n.text === '染回黑色')).toBe(true)
+      expect(partsOf(s.state.protagonist).hair).toBe('淺金色短鮑伯，髮尾內收')
+      eachBranchReplays(s)
+    })
+  })
+
+  it('WB-07：改寫部位的說明——剛開始只寫一點點，不加依據沒有的形狀，不寫和以前比的話', () => {
+    for (const x of ['剛開始只寫「略微」，到一半寫「看得出來」，四分之三寫「明顯」', '依據沒寫的形狀（挺、翹）不加', '不寫「近來」「比先前」「還在變化」']) expect(PARTS_SPEC).toContain(x)
+  })
+
+  it('majorDecisions 與規則 E4：另外說明了怎麼記的照那個說明；寫進去的不再記成事實、身體的改變；玩家自己說的不寫', () => {
     const { session: s } = testSession({})
     const spec = eventsSegment.spec(s).split('\n').find((l) => l.startsWith('"majorDecisions"'))!
-    expect(spec).toContain('另外說明了怎麼記的，照那個說明記')
+    for (const x of ['另外說明了怎麼記的，照那個說明記', '不要再寫進 facts，也不用 note_body_change 記', '玩家這一輪自己說要做的不寫']) expect(spec).toContain(x)
     expect(JSON.stringify(defaultPromptSet())).toContain('另外說明了怎麼記的，照那個說明')
   })
 

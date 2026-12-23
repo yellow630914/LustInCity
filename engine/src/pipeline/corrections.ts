@@ -25,6 +25,8 @@ export const GONE_NOTE = '（行程或提醒裡還寫著離開的人時，只略
 
 /** 玩家改了主角的外貌或背景（ADR 0048）：現在的樣子就在狀態區，不列舊的那一句 */
 export const LOOKS_LINE = '- 主角的外貌改過了，以現在寫的為準'
+/** 給萃取的再加一句：正文會照玩家改的樣子描寫，那不是新的改變（白箱 M8：改完頭髮重生成，同一個髮型又被記成一次改變） */
+export const LOOKS_RECORD_NOTE = '；正文照著寫到的樣子不是新的改變，不用 note_body_change 記'
 
 /** 改寫與刪除最多列幾條（最近的）；移除的人物另外算，也是這個數（最近移除的） */
 export const CORRECTIONS_MAX = 12
@@ -103,7 +105,7 @@ function collect(s: Session, since: number, ids: boolean): { lines: string[]; go
     const npc = state.npcs[id]
     if (npc && !npc.removed && npc.name !== from) lines.push(`- ${quote(from)}現在叫${quote(npc.name)}，是同一個人`)
   }
-  if (looks) lines.push(LOOKS_LINE)
+  if (looks) lines.push(ids ? `${LOOKS_LINE}${LOOKS_RECORD_NOTE}` : LOOKS_LINE)
   // 主角或名單上還有人叫這個名字（例：玩家移除的是重複建檔的那一位）：不列，不然會叫 AI 不要寫還在的那個人
   const gone = Object.values(state.npcs)
     .filter((n) => n.removed && !nameInUse(moduleCtx(s), n.name))

@@ -5,7 +5,7 @@ import type { Command, CommandHandler, ModuleContext, ValidationResult } from '.
 import { dayNumberOf, dayStart, isGameTime } from '../../../kernel'
 import { checkDebt, oldDebt, voidDebts } from './debts'
 import { acceptedText, declinedText } from './events'
-import { byId, byName, clinicAt, daysArg, done, findRef, itemsOf, money, moneyArg, nameArg, nameKeyOf, partsArg, stepOf, str } from './logic'
+import { byId, byName, clinicAt, daysArg, done, findRef, itemsOf, money, moneyArg, nameArg, nameKeyOf, ownVisit, partsArg, playerSaid, stepOf, str, type Visit } from './logic'
 import { DAY, DONE, NAME_MAX, TEXT_MAX, TREATMENT_ID, VISIT_MINUTE, type Treatment, type TreatmentStatus } from './types'
 
 const OK: ValidationResult = { ok: true }
@@ -116,10 +116,6 @@ function target(ctx: ModuleContext, params: Record<string, unknown>): { card?: T
   return { card: same ?? itemsOf(ctx).find((t) => t.status === 'accepted' && t.acceptedTurn === ctx.state.turn && !t.effect), name }
 }
 
-/** 萃取寫「已接受」要兩個條件都成立：沒有還在等玩家回答的接受，而且那句話真的是玩家這一輪說的 */
-const playerSaid = (ctx: ModuleContext, said: unknown) =>
-  !ctx.state.pending.some((p) => p.command.type === 'accept_treatment') && ctx.query<boolean>('core.turn.said', said) === true
-
 const STATUSES: TreatmentStatus[] = ['proposed', 'accepted', 'stopped']
 
 /** 照萃取寫的改卡（只動有寫、看得懂的欄位） */
@@ -159,18 +155,28 @@ function apply(ctx: ModuleContext, t: Treatment, params: Record<string, unknown>
   else if (t.status !== 'stopped') t.status = 'proposed'
 }
 
-/** 回診：next 是幾天後，那天 14:00；原本有一筆就換掉 */
+/** 回診：next 是幾天後，那天 14:00（那天已經記了回診就照那一筆）；原本有一筆就換掉 */
 function setNext(ctx: ModuleContext, t: Treatment, days: number): void {
   const start = dayStart(dayNumberOf(ctx.state.time) + days) + VISIT_MINUTE
   if (!isGameTime(start + DAY)) return
-  t.next = start
+  t.next = ownVisit(ctx, t, start)?.start ?? start
 }
 
 function syncVisit(ctx: ModuleContext, t: Treatment): void {
-  const old = (ctx.query<{ id: string; start: number; owner?: string; ref?: string }[]>('core.calendar.entries') ?? []).filter((e) => e.owner === TREATMENT_ID && e.ref === t.id)
-  if (old.length === 1 && old[0]!.start === t.next) return
+  const old = (ctx.query<Visit[]>('core.calendar.entries') ?? []).filter((e) => e.owner === TREATMENT_ID && e.ref === t.id)
+  const own = ownVisit(ctx, t, t.next!)
+  if (!own && old.length === 1 && old[0]!.start === t.next) return
   for (const e of old) ctx.dispatch('cancel_calendar_entry', { id: e.id })
-  ctx.dispatch('add_calendar_entry', { title: `回診：${t.name}`, start: t.next, ref: t.id })
+  if (!own) ctx.dispatch('add_calendar_entry', { title: `回診：${t.name}`, start: t.next, ref: t.id })
+}
+
+/** 把這一輪付的錢記到卡上：付得出來才算已付；付不出、記成帳單的另外記（核欠款時扣掉）；付不出的還款什麼都不記 */
+function notePaid(ctx: ModuleContext, t: Treatment, amount: number): void {
+  const debt = ctx.has('economy') ? oldDebt(ctx, t) : undefined
+  const ok = ctx.query<boolean>('economy.chargeable', amount, debt?.id) !== false
+  if (!ok && debt) return
+  const key = ok ? 'paid' : 'billed'
+  if (Number.isSafeInteger((t[key] ?? 0) + amount)) t[key] = (t[key] ?? 0) + amount
 }
 
 /** 這一輪付掉的錢：扣款只記一次；以前欠著的那一筆一起減少 */
@@ -200,8 +206,8 @@ const record: CommandHandler = {
     // 玩家沒接受過的不扣錢（不管萃取寫什麼狀態）；同一輪同金額送兩次只扣一次
     const mark = `${ctx.state.turn}:${moneyArg(p.paid)}`
     const paid = item.acceptedAt !== undefined && item.status !== 'proposed' && item.paidMark !== mark ? moneyArg(p.paid) : undefined
-    if (paid !== undefined && Number.isSafeInteger((item.paid ?? 0) + paid)) {
-      item.paid = (item.paid ?? 0) + paid
+    if (paid !== undefined) {
+      notePaid(ctx, item, paid)
       item.paidMark = mark
     }
     // 回診只排給已經接受的（還在等決定的沒有約）

@@ -730,6 +730,12 @@ export interface EventDef {
   /** 有 undo 但這一次不能撤銷時回傳 false（例：物品已經被用掉） */
   canUndo?(ctx: ModuleContext, e: GameEvent): boolean
   /**
+   * 撤銷這一行時，這一輪還有哪幾行要一起撤（事件 id；ADR 0050）：同一件事被 AI 用好幾個指令記下時用
+   * （例：撤銷「決定買車」，為它記的欠款也不成立）。系統替它做的後續由 kernel 自己找，不用列。
+   * 只認這一輪、AI 提出的；各自看 canUndo，撤不了的留著。只讀
+   */
+  undoWith?(ctx: ModuleContext, e: GameEvent): string[]
+  /**
    * 這種事件進回合紀要時，紀要重要度的下限（02 章 §2.2.1：涉及合約、改造、首次經歷、身分曝光的記憶至少為 4）。
    * 由擁有事件的模組自己寫；省略時不設下限。
    */

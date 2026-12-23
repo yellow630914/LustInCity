@@ -77,6 +77,8 @@ interface Opts {
   modules?: GameModule[]
   /** AI 開的選修清單 */
   offer?: FakeReply
+  /** 每一輪的正文 */
+  narration?: string
   /** 不載入 courses（和沒載入時比） */
   without?: boolean
 }
@@ -96,7 +98,7 @@ function stage(o: Opts = {}) {
   const { session: s, fake } = testSession(
     {
       intent: () => JSON.stringify({ commands: next.intent.splice(0) }),
-      narration: '她把筆記本收進包裡，看了一眼窗外。',
+      narration: o.narration ?? '她把筆記本收進包裡，看了一眼窗外。',
       extraction: () => JSON.stringify({ narrativeLine: '過了一會兒', facts: [], commands: next.extraction.splice(0) }),
       summarization: (r) => (r.user.includes(OFFER_ASK) ? (typeof o.offer === 'function' ? o.offer(r) : ((o.offer ?? '壞掉的') as string)) : '{"text":"摘要","keyFacts":[],"parts":[],"facts":[]}'),
     },
@@ -804,5 +806,26 @@ describe('M8 審查修正', () => {
     await x.play('過日子')
     for (const task of ['intent', 'extraction']) expect(x.last(task), task).not.toContain('record_course')
     expect(x.last('intent')).not.toContain('attend_class')
+  })
+})
+
+describe('M8 真 AI 白箱（M8-WB-01、02、03）', () => {
+  const JP = { name: '日語班', place: '樓下語言教室', time: '週二、週四 19:00-21:00', weeks: 6 }
+
+  it('不是學生、在別處：話裡提到報名才送課程說明，卡記得下來', async () => {
+    const x = stage()
+    await x.play('出去走走')
+    for (const task of ['intent', 'extraction']) expect(x.last(task), task).not.toContain('record_course')
+    expect(x.last('intent')).not.toContain('enroll_course')
+    await x.play('就報名這個日語班', { extraction: [rec({ ...JP, status: 'taking', said: '就報名這個日語班' })] })
+    expect(x.last('intent')).toContain('玩家回「好」「做」「就這個」，就是答應那一項，不標 ask')
+    expect(x.last('extraction')).toContain('之前付過、這一輪只是提到的（跟室友說、看收據、記帳）省略')
+    expect(only(x.s)).toMatchObject({ name: '日語班', status: 'taking' })
+  })
+
+  it('正文提到開課也送（簡體也算）', async () => {
+    const x = stage({ narration: '櫃台的人說，下週二开课。' })
+    await x.play('問問看')
+    expect(x.last('extraction')).toContain('record_course')
   })
 })

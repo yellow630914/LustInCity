@@ -256,13 +256,23 @@ export function voidDebts(ctx: ModuleContext): void {
   const fresh = ctx.state.events.flatMap((e) => (e.turn === ctx.state.turn && e.type === 'debt_noted' && !e.payload.before ? [(e.payload.debt as { id: string }).id] : []))
   if (!fresh.length) return
   const asking = ctx.state.pending.filter((p) => p.command.type === 'enroll_course').map((p) => enrollName(ctx, p.command.params.course))
+  // 同一批萃取裡還有一筆會把它記成在修（owe 寫在那一筆前面；M8-WB-05）：條件和真的報名時一樣
+  const agreeing = (c: Course) =>
+    ctx.state.events.some(
+      (e) =>
+        e.turn === ctx.state.turn &&
+        e.type === 'extraction_parsed' &&
+        (e.payload.commands as Command[]).some(
+          ({ type, params: p }) => type === 'record_course' && p.status === 'taking' && (str(p.id) === c.id || [c.name, ...(c.aliases ?? [])].some((n) => sameName(n, nameArg(p.name)))) && playerSaid(ctx, p.said),
+        ),
+    )
   for (const d of ctx.query<{ id: string; note?: string }[]>('economy.debts') ?? []) {
     if (!fresh.includes(d.id)) continue
     const note = nameKey(d.note ?? '')
     const hit = (name: string) => !!nameKey(name) && note.includes(nameKey(name))
     const cards = itemsOf(ctx).filter((c) => [c.name, ...(c.aliases ?? [])].some(hit))
     const unagreed = cards.some((c) => !c.joined) || asking.some(hit)
-    if (unagreed && !cards.some((c) => c.joined && c.status === 'taking')) ctx.dispatch('void_debt', { debt: d.id })
+    if (unagreed && !cards.some((c) => (c.joined && c.status === 'taking') || agreeing(c))) ctx.dispatch('void_debt', { debt: d.id })
   }
 }
 

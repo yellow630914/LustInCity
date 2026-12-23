@@ -104,6 +104,8 @@ export interface GameEvent {
    * 撤銷那個指令寫的變化時一起撤銷（kernel 的 followUps）。舊存檔沒有
    */
   origin?: string
+  /** 玩家自己做的重大決定（有 confirm 的指令）寫的事件：那個決定的標題。萃取又送來同一個決定時不算「未記錄」。舊存檔沒有 */
+  decision?: string
   /** 造成這個事件的來源：指令的 source；萃取直接寫入的為 extraction；玩家確認後執行的為 ui。決定能不能撤銷 */
   source?: CommandSource
   /** 給人看的一句話（01 章 §3.1）：由擁有者模組的 summary 在事件產生時算好存進來；沒有就不進「本輪狀態變化」面板 */

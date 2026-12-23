@@ -1,7 +1,7 @@
 // treatment 的事件。卡片一律整張寫進 payload（改完的值），撤銷帶改之前的整張卡。
 
 import type { EventDef, GameEvent, GameState } from '../../../kernel'
-import { money, nameKeyOf } from './logic'
+import { flat, keysOf, money, nameKeyOf } from './logic'
 import { TREATMENT_ID, type Treatment, type TreatmentState } from './types'
 
 const slice = (state: GameState) => state.modules[TREATMENT_ID] as TreatmentState
@@ -44,6 +44,12 @@ export const treatmentEvents: Record<string, EventDef> = {
     undo: (ctx, e) => void ctx.emit('treatment_reverted', { item: itemOf(e), ...(beforeOf(e) ? { before: beforeOf(e) } : {}) }),
     // 之後又改過（例：玩家直接改了）就不能退回，免得把那次修改一起蓋掉
     canUndo: (ctx, e) => JSON.stringify(ctx.slice<TreatmentState>(TREATMENT_ID)?.items.find((t) => t.id === itemOf(e).id)) === JSON.stringify(itemOf(e)),
+    // 這一輪才接受的：為它記的欠款一起撤（ADR 0050）
+    undoWith(ctx, e) {
+      if (itemOf(e).acceptedAt === undefined || beforeOf(e)?.acceptedAt !== undefined) return []
+      const keys = keysOf(itemOf(e))
+      return ctx.state.events.filter((x) => x.turn === e.turn && x.type === 'debt_noted' && keys.some((k) => flat((x.payload.debt as { note?: string }).note ?? '').includes(k))).map((x) => x.id)
+    },
   },
   /** { item, before? }：撤銷 treatment_recorded（新建的拿掉、改過的退回 before） */
   treatment_reverted: {

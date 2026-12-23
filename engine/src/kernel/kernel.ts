@@ -170,6 +170,8 @@ export interface Cause {
   source?: CommandSource
   /** 玩家手動改資料（介面送的 instant 指令；ADR 0046 §2）：期間產生的事件標 manual */
   manual?: boolean
+  /** 玩家自己的重大決定（標題）：期間產生的事件記在 GameEvent.decision */
+  decision?: string
 }
 
 /** 預設的來源（ADR 0007：萃取可以用所有指令記錄正文的結果；judged 的行動除外，見 sourcesOf） */
@@ -455,6 +457,7 @@ export class Kernel {
     if (this.cause?.source) e.source = this.cause.source
     if (this.cause?.manual) e.manual = true
     if (this.origin) e.origin = this.origin
+    if (this.cause?.decision) e.decision = this.cause.decision
     st.nextSeq += 1
     this.apply(st, e)
     const def = this.defs.get(type)?.def
@@ -747,14 +750,18 @@ export class Kernel {
     }
     const cmd = checked.cmd
     let major = checked.major
+    let decision: string | undefined
     if (!isConfirmed && d.confirm) {
       const draft = this.scoped('read', () => d.confirm!(ctx, cmd))
       if (draft) major = draft
+      decision = draft?.title
     }
     if (major && !isConfirmed) {
       // 玩家自主權（ADR 0008）
       if (cmd.source === 'extraction') {
-        this.holdDecision(ctx, major.title, cmd)
+        // 玩家這一輪自己做過同一個決定（例：同樣的一筆錢）：不是正文替主角決定的，只是萃取又寫了一次
+        if (decision && this.decidedNow(ctx, decision)) this.reject(ctx, cmd, rejection(d, '這一輪已經決定過了'), out)
+        else this.holdDecision(ctx, major.title, cmd)
         return
       }
       // 後續指令（ADR 0012）：玩家自己的操作或話引起的，先問玩家；其他（tick、萃取引起的）拒絕
@@ -780,7 +787,7 @@ export class Kernel {
     const restore = this.savepoint(ctx, out)
     try {
       this.withActor(this.handlers.get(d.type)?.module, () =>
-        this.withCause({ commandId: cmd.id, source, ...(d.instant && source === 'ui' ? { manual: true } : {}) }, () =>
+        this.withCause({ commandId: cmd.id, source, ...(d.instant && source === 'ui' ? { manual: true } : {}), ...(decision && (source === 'ui' || source === 'intent') ? { decision } : {}) }, () =>
           this.scoped(recording ? 'record' : 'judge', () => d.resolve(ctx, cmd, out)),
         ),
       )
@@ -1205,6 +1212,11 @@ export class Kernel {
     out.pending.push(req)
   }
 
+  /** 玩家這一輪自己做過這個決定（按鈕、自己的話，或回答確認請求） */
+  private decidedNow(ctx: ModuleContext, title: string): boolean {
+    return ctx.state.events.some((e) => e.turn === ctx.state.turn && (e.decision === title || (e.type === 'confirmed' && e.payload.title === title)))
+  }
+
   /**
    * 正文寫了主角的重大決定、但玩家沒有下令：不記錄，在本輪變化標出（玩家可以重生成這段正文，ADR 0008）。
    * 萃取提出的重大指令由 kernel 呼叫；萃取器自己回報的（majorDecisions）由記帳呼叫。
@@ -1260,12 +1272,25 @@ export class Kernel {
     return !!e.origin && !ctx.state.events.some((x) => !x.origin && x.source === 'extraction' && (x.causedBy ?? x.id) === e.origin && !!x.summary)
   }
 
-  /** 這個變化引起的、本輪變化看得到的、還沒撤銷的後續（新的在前面）。看不到的是模組自己的整理，由模組跟著改回來 */
+  /** 這個變化引起的、本輪變化看得到的、還沒撤銷的後續。看不到的是模組自己的整理，由模組跟著改回來 */
   private followUps(ctx: ModuleContext, e: GameEvent): GameEvent[] {
     if (e.origin || e.source !== 'extraction') return []
     const key = e.causedBy ?? e.id
     const undone = new Set(ctx.state.events.filter((x) => x.type === 'undone').map((x) => x.payload.eventId))
-    return ctx.state.events.filter((x) => x.origin === key && x.turn === e.turn && !!x.summary && x.visibility !== 'hidden' && !undone.has(x.id)).reverse()
+    return ctx.state.events.filter((x) => x.origin === key && x.turn === e.turn && !!x.summary && x.visibility !== 'hidden' && !undone.has(x.id))
+  }
+
+  /** 撤銷 e 時一起撤的（新的在前面）：它引起的後續、擁有者說要一起撤的（EventDef.undoWith），以及那些各自的後續 */
+  private undoGroup(ctx: ModuleContext, e: GameEvent): GameEvent[] {
+    const undone = new Set(ctx.state.events.filter((x) => x.type === 'undone').map((x) => x.payload.eventId))
+    const group = new Set<GameEvent>([e])
+    for (const x of group) {
+      const ids = this.scoped('read', () => this.eventDef(x.type)?.undoWith?.(ctx, x)) ?? []
+      const linked = ctx.state.events.filter((y) => ids.includes(y.id) && y.turn === e.turn && !y.origin && !!y.source && UNDOABLE_SOURCES.includes(y.source) && !undone.has(y.id))
+      for (const y of [...this.followUps(ctx, x), ...linked]) group.add(y)
+    }
+    group.delete(e)
+    return [...group].sort((a, b) => b.seq - a.seq)
   }
 
   // ---- 本輪狀態變化（01 章 §4.4） ----
@@ -1599,7 +1624,7 @@ export class Kernel {
             const e = ctx.state.events.find((x) => x.id === cmd.params.eventId)!
             k.withCause({ commandId: `${UNDO_PREFIX}${e.id}`, source: 'ui' }, () => {
               // 後來的先撤：每一個都看當下還能不能撤（canUndo），不能的留著
-              for (const x of [...k.followUps(ctx, e), e]) {
+              for (const x of [...k.undoGroup(ctx, e), e]) {
                 const def = k.eventDef(x.type)
                 if (!def?.undo || (x !== e && def.canUndo && !k.scoped('read', () => def.canUndo!(ctx, x)))) continue
                 def.undo(ctx, x)

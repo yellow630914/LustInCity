@@ -25,6 +25,8 @@ export interface Treatment {
   price?: number
   /** 累計付掉多少：只用來核對欠款，不顯示 */
   paid?: number
+  /** 付不出、記成逾期帳單的累計：不算已付，核欠款時一起扣掉 */
+  billed?: number
   /** 最近付的一筆「輪次:金額」：同一輪送兩次只扣一次 */
   paidMark?: string
   /** 慢慢變成要幾天；省略＝做完當天就是 */

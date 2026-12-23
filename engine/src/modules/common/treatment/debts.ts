@@ -1,9 +1,9 @@
-// 核欠款（工單 record_treatment 第 4 點）：療程的欠款＝總價－累計付掉。這一輪記下的欠款寫錯了，就送 owe 改成算出來的數字。
+// 核欠款（工單 record_treatment 第 4 點）：療程的欠款＝總價－累計付掉－付不出記成帳單的。這一輪記下的欠款寫錯了，就送 owe 改成算出來的數字。
 // 還沒答應的療程不記欠款：這一輪新記下的，送 void_debt 拿掉。
 // 只讀 economy 的查詢與這一輪的事件；沒有載入 economy 時什麼都不做。
 
-import type { ModuleContext } from '../../../kernel'
-import { findRef, flat, itemsOf, keysOf, nameArg, nameKeyOf } from './logic'
+import type { Command, ModuleContext } from '../../../kernel'
+import { findRef, flat, itemsOf, keysOf, nameArg, nameKeyOf, playerSaid, str } from './logic'
 import type { Treatment } from './types'
 
 /** economy.debts 回傳的一筆（只列用得到的欄位） */
@@ -35,7 +35,7 @@ export function oldDebt(ctx: ModuleContext, t: Treatment): DebtView | undefined 
 export function checkDebt(ctx: ModuleContext, t: Treatment): void {
   // 停掉的不核：之後欠多少是重新談的
   if (t.status === 'stopped' || t.price === undefined || t.paid === undefined) return
-  const expected = t.price - t.paid
+  const expected = t.price - t.paid - (t.billed ?? 0)
   if (expected <= 0) return
   // 寫到這個療程的欠款不只一筆（例：朋友另外墊了一部分）：分不出哪一筆該是多少，不動
   const mine = debtsOf(ctx, t)
@@ -61,6 +61,16 @@ export function checkNoted(ctx: ModuleContext, debt: DebtView): void {
 /** 可能真的欠著錢的卡：接受過、還沒付清（不知道價錢的也算） */
 const couldOwe = (t: Treatment) => t.acceptedAt !== undefined && (t.price === undefined || (t.paid ?? 0) < t.price)
 
+/** 同一批萃取裡還有一筆會把它記成已接受（owe 寫在那一筆前面；M8-WB-05）：條件和真的接受時一樣 */
+const agreeing = (ctx: ModuleContext, t: Treatment) =>
+  thisTurn(ctx).some(
+    (e) =>
+      e.type === 'extraction_parsed' &&
+      (e.payload.commands as Command[]).some(
+        ({ type, params: p }) => type === 'record_treatment' && p.status === 'accepted' && (str(p.id) === t.id || keysOf(t).includes(nameKeyOf(nameArg(p.name)))) && playerSaid(ctx, p.said),
+      ),
+  )
+
 /** 這一輪新記下、note 寫到一個玩家沒接受的療程的欠款，拿掉 */
 export function voidDebts(ctx: ModuleContext): void {
   const fresh = thisTurn(ctx).flatMap((e) => (e.type === 'debt_noted' && !e.payload.before ? [(e.payload.debt as DebtView).id] : []))
@@ -76,6 +86,6 @@ export function voidDebts(ctx: ModuleContext): void {
     const hit = (key: string) => note.includes(key)
     const cards = itemsOf(ctx).filter((t) => keysOf(t).some(hit))
     const unagreed = cards.some((t) => t.acceptedAt === undefined) || asking.some(hit)
-    if (unagreed && !cards.some(couldOwe)) ctx.dispatch('void_debt', { debt: d.id })
+    if (unagreed && !cards.some((t) => couldOwe(t) || agreeing(ctx, t))) ctx.dispatch('void_debt', { debt: d.id })
   }
 }

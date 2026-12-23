@@ -633,3 +633,68 @@ describe('M8 審查修正', () => {
     expect(items(s)).toHaveLength(1)
   })
 })
+
+describe('M8 真 AI 白箱（M8-WB-01、02、04 與小修）', () => {
+  const entries = (s: Session) => q(s, 'core.calendar.entries') as any[]
+  const bills = (s: Session) => q(s, 'economy.bills') as any[]
+  const taken = { ...PROPOSED, status: 'accepted', said: SAID }
+  const own = c('add_calendar_entry', { title: `${NOSE}術後複診`, day: 15, time: '10:00' })
+
+  it('提示詞：之前付過的不寫 paid；回「好」不標 ask；回診不要另外記', async () => {
+    const { play, last } = stage({ clinic: true })
+    await play('問問看')
+    expect(last('intent')).toContain('玩家回「好」「做」「就這個」，就是答應那一項，不標 ask')
+    expect(last('intent')).toContain('約好的回診由遊戲排')
+    expect(last('extraction')).toContain('之前付過、這一輪只是提到的省略')
+    expect(last('extraction')).toContain('不要再用 add_calendar_entry 另外記行程')
+  })
+
+  it('錢不夠：已付不加、記成帳單，欠款照萃取寫的；撤銷療程時帳單一起拿掉', async () => {
+    const { s, play } = stage({ money: 3000 })
+    await play(SAID, { extraction: [rec({ ...taken, paid: 5000 }), c('owe', { to: CLINIC, amount: 13000, what: `${NOSE}尾款` })] })
+    expect([total(s), items(s)[0].paid, items(s)[0].billed]).toEqual([3000, undefined, 5000])
+    expect(bills(s).map((b) => b.amount)).toEqual([5000])
+    expect(debts(s).map((d) => d.amount)).toEqual([13000])
+    undoChange(s, s.state.events.find((e) => e.type === 'treatment_recorded')!.id)
+    expect([items(s), bills(s), total(s)]).toEqual([[], [], 3000])
+    eachBranchReplays(s)
+  })
+
+  it('付過一部分之後付不出：欠款不把帳單的錢又加回去', async () => {
+    const { s, play } = stage({ money: 4000 })
+    await play(SAID, { extraction: [rec({ ...taken, paid: 3000 })] })
+    await play('再付一些', { extraction: [rec({ name: NOSE, paid: 5000 }), c('owe', { to: CLINIC, amount: 10000, what: `${NOSE}尾款` })] })
+    expect([items(s)[0].paid, items(s)[0].billed]).toEqual([3000, 5000])
+    expect(debts(s).map((d) => d.amount)).toEqual([10000])
+    eachBranchReplays(s)
+  })
+
+  it('這一輪已經用 spend 付掉的：算已付，不是帳單', async () => {
+    const { s, play } = stage({ money: 5000 })
+    await play(SAID, { extraction: [c('spend', { amount: 5000, what: NOSE }), rec({ ...taken, paid: 5000 })] })
+    expect([total(s), items(s)[0].paid, bills(s)]).toEqual([0, 5000, []])
+  })
+
+  it('同一天自己記過回診：不另外排，卡照它的時間；取消那一筆就清掉', async () => {
+    const { s, play } = stage()
+    await play(SAID, { intent: [own], extraction: [rec({ ...taken, next: 14 })] })
+    expect(entries(s)).toHaveLength(1)
+    expect([entries(s)[0].owner, items(s)[0].next]).toEqual([undefined, entries(s)[0].start])
+    await play('取消', { extraction: [c('cancel_calendar_entry', { id: entries(s)[0].id })] })
+    expect([entries(s), items(s)[0].next]).toEqual([[], undefined])
+    eachBranchReplays(s)
+  })
+
+  it('遊戲排完才記下的同一天回診：拿掉遊戲排的那一筆；別的事不動', async () => {
+    const { s, play } = stage()
+    await play(SAID, { extraction: [rec({ ...taken, next: 14 }), own] })
+    expect(entries(s).map((e) => e.owner)).toEqual([undefined])
+    expect(items(s)[0].next).toBe(entries(s)[0].start)
+    await play('約飯', { extraction: [c('add_calendar_entry', { title: '和朋友吃飯', day: 15, time: '18:00' }), rec({ name: NOSE, next: 14 })] })
+    expect(entries(s).map((e) => e.title)).toEqual([`${NOSE}術後複診`, '和朋友吃飯'])
+    const b = stage()
+    await b.play(SAID, { intent: [c('add_calendar_entry', { title: '和朋友吃飯', day: 15, time: '18:00' })], extraction: [rec({ ...taken, next: 14 })] })
+    expect(visits(b.s)).toHaveLength(1)
+    eachBranchReplays(s)
+  })
+})

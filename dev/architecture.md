@@ -185,8 +185,8 @@ export const bodyModule: GameModule<BodyState> = {
    - `reason` 是給人看的句子（會進正文的 prompt 與變化面板），不寫指令 id、來源名稱、英文欄位名。
    - 和年齡有關的理由只用正面寫法（「要 18 歲以上」），不寫反面字眼（16 章 §1.2、INV-9）。`checkAge(...).reason` 已經是正面寫法，可以直接當拒絕理由。
    - `resolve` 進行到一半才被拒絕（萃取的指令擲骰、`SceneError`）時，kernel 退回這個指令已經造成的一切，只留下被拒絕的一行（ADR 0016、INV-29）。
-4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪）；萃取寫到的不執行、標在變化面板；系統與導演提出的拒絕。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
-   - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。萃取的指令用後續指令叫別人做的事，撤銷時由 kernel 一起撤，不用自己寫（ADR 0050、INV-93）；看不到的整理（沒有摘要的）要自己聽反向事件改回來。流程性的事件不寫摘要（ADR 0003）。
+4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪）；萃取寫到的不執行、標在變化面板（玩家這一輪自己做過標題相同的決定時，只寫「這一輪已經決定過了」；`GameEvent.decision`）；系統與導演提出的拒絕。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
+   - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。萃取的指令用後續指令叫別人做的事，撤銷時由 kernel 一起撤，不用自己寫（ADR 0050、INV-93）；同一件事這一輪被 AI 用別的指令另外記下的，寫 `undoWith(ctx, e)` 回傳那幾個事件的 id，會一起撤；看不到的整理（沒有摘要的）要自己聽反向事件改回來。流程性的事件不寫摘要（ADR 0003）。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
    - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`），擲骰之前發的事件、寫的事實、送的後續指令一起退回（ADR 0016）。
    - **這一局固定、兩個不同的值**（ADR 0041 §2、INV-67）：組織文化的偏移、工資在範圍內的落點、條款幾天後發作，用 `stableUnit(ctx.state.seed, key)`（kernel 公開入口；`[0, 1)`，不消耗擲骰，查詢、貢獻、prompt、`initState` 也能用）。key 帶種類、東西的 id 與用途（例：`org:<組織 id>:<文化欄位>`）。**不得**用它決定「這一次會不會發生」（那是 `ctx.rng`）。見 §27。
@@ -874,6 +874,8 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 - 後果用**只限系統**的 L2 指令（`sources: ['system']`，沒有 `confirm`）：`economy` 的 `charge`、`end_expense`、`add_expense` 的 `locked`／`ref`／`start`；`inventory` 的 `grant_item`、`revoke_item`、`add_container`、`remove_container`（M5-support，INV-70）。AI（意圖解析、萃取、導演）與介面送不了，所以「繞過確認」只可能是模組自己的程式。
 - 送它們的模組只能在「玩家已經下令的事」的後果裡送（訂閱 `contract_signed`、`contract_ended`，或合約的條款在 tick 裡執行簽過的約定）。**審查時看這一點**。
+- 模組要知道 `charge` 真的付掉了沒有，先問 `economy.chargeable(amount, debtId?)`（M8）：現在送帶 `once` 的 `charge` 付不付得出，這一輪已經用 `spend`、`repay` 付過同一個金額的也算；否的時候會記成逾期帳單（指定了欠款的照舊欠著）。`economy.canPay` 是玩家自己花錢時的檢查（回傳理由），不看這一輪付過的。
+- 付不出時的 `bill_overdue` 跟著撤銷（§3 的 `undo`；ADR 0050）：發 `bill_removed { bill }`，把那張帳單拿掉；已經付掉的不能撤。固定支出的逾期是引擎判定，一樣不能撤銷。
 - 不用既有的 `spend` 付後果（大額的 `spend` 是重大決定，會在玩家簽約之後再問一次；從 tick 送會被拒絕）。
 - kernel 不加「同意繼承」（已確認的決定引起的重大後續指令自動通過）：規則留在 kernel 一處、不讓任何模組借別人的確認做大事。
 
@@ -1071,7 +1073,7 @@ BodyPartWork {
 |---|---|---|
 | 玩家直接改 | `edit_protagonist { description?, parts? }` → `protagonist_edited` | `ui`、`instant`（§30）。只寫有改的欄位、值是改完的整段；改到的部位還沒處理的依據一起丟掉；正在進行的改變走到第幾格寫進 payload 的 `seen`（每個分支都套得到），那一格不再改寫這個部位，之後新的一格照常。一筆改變的部位都是玩家寫的，就當成寫到那一格（`steps`） |
 | 維護任務 | `protagonist_parts_updated { parts, steps, notes, seeded? }` | 只改得到這次有依據的部位；沒有要改的也記（沒有摘要） |
-| 萃取（只能記依據） | `note_body_change { part, text }` → `body_change_noted` | 可撤銷，處理過就不行 |
+| 萃取（只能記依據） | `note_body_change { part, text }` → `body_change_noted` | 可撤銷，處理過就不行。玩家在這一輪之後改過的部位（改完重生成）不收，下一輪起照常 |
 
 ### 維護任務（`pipeline/maintain.ts` 的 `partsJob`；INV-85）
 
@@ -1106,7 +1108,7 @@ partsDue(state, bodyChanges(ctx))：只看上一輪以前的
 
 - 正文：`stateSections` 的主角那一段接 `partLines`（每輪送的、被提到的、正在變化的、有依據還沒改寫的）；還沒改寫的依據接在後面：「頭髮：及腰，黑。（剛改變：剪到耳下）」，改寫後消失，部位還空著時直接寫依據；有描述時前面加一句 `PARTS_FIRST_NOTE`。意圖解析沒有部位。
 - 萃取：一行 `partsStatusLine`（寫過的、空著的，不給內容）＋`NOTE_BODY_CHANGE_HINT`，在事件的說明裡。
-- 玩家改過外貌：「玩家更正過的資料」多一行 `LOOKS_LINE`，不列舊的那一句。
+- 玩家改過外貌：「玩家更正過的資料」多一行 `LOOKS_LINE`，不列舊的那一句；給萃取的再接 `LOOKS_RECORD_NOTE`（照著寫到的樣子不是新的改變）。
 
 ### 查詢 `core.turn.said(文字)`
 

@@ -768,6 +768,14 @@ export const economyModule: GameModule<EconomyState> = {
         return `${b.name}逾期：${accountName(ctx, String(e.payload.account))}的錢不夠（${money(ctx, b.amount)}）`
       },
       icon: 'alert',
+      // 只有跟著萃取記錄的系統扣款撤銷得到（固定支出的逾期是引擎判定）
+      undo: (ctx, e) => void ctx.emit('bill_removed', { bill: e.payload.bill }),
+      canUndo: (ctx, e) => stateOf(ctx).bills.some((b) => b.id === (e.payload.bill as Bill).id),
+    },
+    /** { bill }：撤銷 bill_overdue */
+    bill_removed: (state, e) => {
+      const st = slice(state)
+      st.bills = st.bills.filter((b) => b.id !== (e.payload.bill as Bill).id)
     },
     /** { report }：月報（引擎判定） */
     month_settled: {
@@ -1378,6 +1386,13 @@ export const economyModule: GameModule<EconomyState> = {
       if (n === undefined) return '金額要是正整數（元）'
       const r = payCheck(ctx, n, account)
       return r.ok ? null : r.reason
+    },
+    /** 現在送 once 的 charge 付不付得出（這一輪已經用 spend、repay 付過同金額的也算）。唯讀；false 時會記成帳單或照舊欠著 */
+    chargeable(ctx, amount, debtId) {
+      const n = parseAmount(amount)
+      if (n === undefined) return false
+      const debt = has(debtId) ? findDebt(ctx, debtId) : undefined
+      return unmatched(ctx, n, debt).length > 0 || planPay(stateOf(ctx), dataOf(ctx.world), n).short === 0
     },
     /** 大額門檻（元）：世界包的 majorAmount；沒有設定時 null（大額交易的確認見 01 章 §3.6） */
     majorAmount: (ctx) => dataOf(ctx.world).majorAmount,

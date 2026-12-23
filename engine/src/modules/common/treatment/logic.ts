@@ -35,6 +35,10 @@ export function partsArg(v: unknown): BodyPartId[] | undefined {
   return out.length ? out : undefined
 }
 
+/** 萃取寫「已接受」要兩個條件都成立：沒有還在等玩家回答的接受，而且那句話真的是玩家這一輪說的 */
+export const playerSaid = (ctx: ModuleContext, said: unknown) =>
+  !ctx.state.pending.some((p) => p.command.type === 'accept_treatment') && ctx.query<boolean>('core.turn.said', said) === true
+
 // ---- 找卡 ----
 
 /** 比對用：全形、簡繁摺疊，去掉空白、標點與符號 */
@@ -55,6 +59,31 @@ export function byName(ctx: ModuleContext, name: string): Treatment | undefined 
 
 /** accept_treatment、decline_treatment 的 treatment：卡的 id 或名稱 */
 export const findRef = (ctx: ModuleContext, ref: unknown) => byId(ctx, ref) ?? byName(ctx, str(ref))
+
+// ---- 回診 ----
+
+/** 行事曆的一筆（只列用得到的欄位） */
+export interface Visit {
+  id: string
+  title?: string
+  start: number
+  owner?: string
+  ref?: string
+}
+
+const VISIT_WORDS = ['回診', '複診', '復診'].map(flat)
+
+/** 這個標題是在記這張卡的回診：寫到療程名稱，或寫明回診 */
+export function isVisitOf(t: Treatment, title: string | undefined): boolean {
+  const text = flat(title ?? '')
+  return [...keysOf(t), ...VISIT_WORDS].some((w) => text.includes(w))
+}
+
+/** 那一天玩家自己（或照正文）已經記下的回診（M8-WB-04）：有的話不另外排，卡上照它的時間 */
+export function ownVisit(ctx: ModuleContext, t: Treatment, start: number): Visit | undefined {
+  const day = dayNumberOf(start)
+  return (ctx.query<Visit[]>('core.calendar.entries') ?? []).find((e) => !e.owner && dayNumberOf(e.start) === day && isVisitOf(t, e.title))
+}
 
 // ---- 進度 ----
 
