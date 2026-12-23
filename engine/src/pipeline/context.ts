@@ -253,6 +253,8 @@ export interface BuildOptions {
   extraState?: PromptSection[]
   /** 萃取這個請求含哪些段：規則依段挑（RuleEntry.segments；P-10 f） */
   segments?: readonly string[]
+  /** 自己寫的角色說明（ComposeInput.role） */
+  role?: string
 }
 
 export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
@@ -277,6 +279,7 @@ export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
     input: o.input,
     budget: s.ai.config.contextBudget,
     ...(o.segments ? { segments: o.segments } : {}),
+    ...(o.role !== undefined ? { role: o.role } : {}),
   })
   if (recall) prompt.recall = recallTrace(recall, prompt.pack)
   return prompt

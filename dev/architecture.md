@@ -99,7 +99,7 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 | 13 | 場所風聲三檔、掃黃事件表、案底旗標 | 世界觀 | `lustincity.venue_heat` | — |
 | 13 | 技能（開放清單） | 題材模組 | `skills` | 任何 |
 | 13 | 知識解鎖（黑話是資料） | 題材模組 + 世界包資料 | `knowledge` | 任何 |
-| 14 | AI 導演（張力、事件密度、節奏） | 核心模組 | `core.director`（M10） | — |
+| 14、16 | AI 導演（每隔幾輪給正文一句方向、劇本的鉤子）、故事偏好 | 題材模組 | `director`（M10；ADR 0055、0058） | 任何 |
 | 14 | 文風 | 核心框架 | 提示詞組（`prompts`） | — |
 | 14 | 結局軸線 | 世界觀 | `lustincity.endings`（待定 Q03） | — |
 | 15 | 開局（預設開局、自訂建角、勾選項目、引導期） | 核心框架 + 世界包資料 | `pipeline`、`world/start.ts`、世界包的 `start` | — |
@@ -665,7 +665,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `hoursPass` | `hours`（M5-support） | `locId` | `{ why }`：主角在這裡不受營業時段限制（INV-68） | `organization`（員工，M5） | — |
 | `contractInsight` | `contract`（M5） | `party` | `{ why }`：主角見過這一方的隱藏條款（INV-63） | `organization`（後台職位，M5） | — |
 | `bodyChanges` | `core.people`（`BODY_CHANGES_POINT`、`bodyChanges`；M8-core） | — | `BodyChange` 或它的清單：`{ key, parts, text, step, line, turn }`，主角身上正在進行的改變（形狀見 §31） | `treatment`（M8） | 訓練、藥物 |
-| `upkeepJobs` | 管線（`pipeline/maintain.ts` 的 `UPKEEP_JOBS_POINT`；M8-start） | — | `UpkeepJob` 或它的清單：`{ key, label, input, spec, command, params?, once? }`，請便宜的 AI 在一輪最後開一份清單（形狀見 §32） | `courses`（M8，選修清單） | 客人、貼文、排行榜 |
+| `upkeepJobs` | 管線（`pipeline/maintain.ts` 的 `UPKEEP_JOBS_POINT`；M8-start） | — | `UpkeepJob` 或它的清單：`{ key, label, input, spec, command, params?, role?, once? }`，請便宜的 AI 在一輪最後開一份清單（形狀見 §32） | `courses`（M8，選修清單） | 客人、貼文、排行榜 |
 
 `personProfile` 已經在 `core.people` 收集（M3-core）；其他四個點由收集者的工單實作。M5 的五個點（`jobs`、`shiftRisks`、`shiftTerms`、`hoursPass`、`contractInsight`）由收集者的工單定義與實作（`dev/work/M5-overview.md` §2），形狀以收集者的工單與檔頭為準。`placeNote`、`placeFeatures` 在 `core.space` 收集（M4-core，§26）。收集者對形狀不對的值略過、不丟錯。
 
@@ -1153,9 +1153,11 @@ pickList(world, option)                                                         
 | `label` | 警告裡給玩家看的名稱 |
 | `input` | 給 AI 看的 `{ title, text }[]`。只送這些：沒有正文、記憶、狀態 |
 | `spec` | 「要寫的」。一定要請它寫成一個 JSON 物件（最外層的鍵由這裡說明） |
+| `role` | 這個工作自己的角色說明，可以用 `{{city}}`、`{{world}}`、`{{language}}`。沒寫就和整理記憶同一份 |
 | `command`、`params` | 用 `{ ...params, result }` 送這個指令，來源 `system`；一定要是貢獻的模組自己登錄的，內容由它的 `validate` 檢查 |
 | `once` | 失敗就不再試（模組自己有預設）；沒寫照 2、4、8 輪退避 |
 
+- **什麼時候要寫 `role`**：整理記憶的那一份是記錄員（「只根據紀要」「過去式」「不預告」）。開清單、整理資料的工作不用寫；要想接下來的事、替別人出主意的工作要自己寫（例：`director`）。寫了就取代那一段前言，記錄員的四條規則（`RuleEntry.segments: ['records']` 的 S1、S2、S3、S5）也不放；用語的規則、玩家自己加的規則與文風、世界概述、輸出格式照舊。
 - **貢獻就代表要送**：收到結果之後就不要再貢獻，不然每一輪都會請一次。
 - 排在內建的工作之後，一樣算進 `UPKEEP_PER_TURN`，排不進的下一輪再送。
 - 不是 JSON 物件、指令被拒絕、丟例外都算失敗：這個工作寫的全部退回，這一輪照樣完成。按停止不算失敗。成功＝指令寫了事件（事件的 `causedBy` 認得出是哪個工作）。

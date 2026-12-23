@@ -29,4 +29,6 @@ export const LUSTINCITY_MODULES: GameModule[] = [
   // M8：療程（身體的改變由正文帶動）、課程（上課像另一種上班）。沒有療程、不是學生也沒有課時完全安靜
   COMMON_MODULES.treatment!,
   COMMON_MODULES.courses!,
+  // M10：AI 導演與故事偏好（放最後：方向的鉤子在別的模組的時間結算之後給）
+  COMMON_MODULES.director!,
 ]

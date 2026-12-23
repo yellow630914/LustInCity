@@ -6,6 +6,7 @@ import { accessModule } from './access'
 import { bodyModule } from './body'
 import { contractModule } from './contract'
 import { coursesModule } from './courses'
+import { directorModule } from './director'
 import { economyModule } from './economy'
 import { encountersModule } from './encounters'
 import { hoursModule } from './hours'
@@ -36,4 +37,5 @@ export const COMMON_MODULES: Record<string, GameModule> = {
   shop: shopModule,
   treatment: treatmentModule,
   courses: coursesModule,
+  director: directorModule,
 }

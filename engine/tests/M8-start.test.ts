@@ -8,11 +8,12 @@ import type { GameModule } from '../src/kernel/types'
 import type { CalendarEntry } from '../src/modules/core/calendar'
 import { runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
 import { stateSections } from '../src/pipeline/context'
-import { MERGE_AT, UPKEEP_PER_TURN, type UpkeepJob } from '../src/pipeline/maintain'
+import { mergePrompt, MERGE_AT, UPKEEP_PER_TURN, type UpkeepJob } from '../src/pipeline/maintain'
 import { runStaged } from '../src/pipeline/panels'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { emit, moduleCtx, newGameFromWorld, type Session } from '../src/pipeline/session'
 import { regenerateTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
+import { defaultPromptSet } from '../src/prompts/defaults'
 import { mergePacks, sanitizeWorldPack } from '../src/world/pack'
 import { applyStart, pickList } from '../src/world/start'
 import type { StartOption, World } from '../src/world/types'
@@ -165,6 +166,37 @@ describe('模組請 AI 開一份清單（貢獻點 upkeepJobs；INV-91）', () =
     const r = await runTurn(s, '走進書店')
     expect(sent()).toHaveLength(2)
     expect([names(s), r.warnings]).toEqual([['秋詩集', '詩集'], []])
+  })
+
+  it('自己帶角色說明：取代記錄員那一段，記錄員的規則也不放；用語的規則、玩家自己加的規則與世界概述照放；沒帶的一字不差', async () => {
+    const run = async (job: unknown, set = defaultPromptSet()) => {
+      const { s, sent } = game(until(1, job), '{"names":["詩集"]}')
+      s.prompts = set
+      const r = await runTurn(s, '走進書店')
+      expect([names(s), r.warnings]).toEqual([['秋詩集'], []])
+      return { ...sent()[0]!, city: s.world.meta.city, setting: s.world.setting }
+    }
+    const mine = defaultPromptSet()
+    mine.tasks.summarization.rules.push({ id: 'my1', name: '我的', text: '書名加書名號。', on: true })
+    const [, S2, S3, S4] = mine.tasks.summarization.rules.map((r) => r.text)
+    const plain = await run(JOB, mine)
+    const own = await run({ ...JOB, role: '你是{{city}}的書店老闆。用{{language}}。' }, mine)
+    expect(plain.system.startsWith(mine.tasks.summarization.preamble)).toBe(true)
+    for (const t of [S2!, S3!, '書名加書名號。', plain.setting]) expect(plain.system).toContain(t)
+    expect(own.system.startsWith(`你是${own.city}的書店老闆。用${mine.language}。\n\n【規則】\n1. ${S4!.replaceAll('{{language}}', mine.language)}\n2. 書名加書名號。\n\n`)).toBe(true)
+    expect(own.system).toContain(own.setting)
+    for (const t of ['記錄員', '不預告', '紀要']) expect(own.system).not.toContain(t)
+    // 要寫的、資料、輸出格式相同；沒帶的和內建的整理工作是同一份 system
+    expect(own.user).toBe(plain.user)
+    const { s } = game(() => null, '{}')
+    s.prompts = mine
+    expect(plain.system).toBe(mergePrompt(s, { npcId: 'x', facts: [] }).system)
+    // 寫錯的（空白、不是文字）：和其他寫錯的欄位一樣，這個工作略過
+    for (const role of ['  ', 3]) {
+      const bad = game(until(1, { ...JOB, role }), '{"names":["詩集"]}')
+      await runTurn(bad.s, '走進書店')
+      expect(bad.sent()).toEqual([])
+    }
   })
 
   it('壞掉的 JSON、不是物件、指令拒絕、AI 丟例外、寫入丟例外：都不影響這一輪，什麼都沒寫，照 2、4 輪退避；成功後歸零', async () => {

@@ -343,6 +343,11 @@ export interface UpkeepJob {
   input: { title: string; text: string }[]
   /** 「要寫的」：一定要請 AI 寫成一個 JSON 物件 */
   spec: string
+  /**
+   * 這個工作自己的角色說明（可以用 {{city}}、{{world}}、{{language}} 這些變數）：取代「你是文字遊戲的記錄員……」，記錄員的規則
+   * （只根據紀要、過去式、不預告……）也不放；用語的規則與玩家自己加的照放。沒寫就和整理記憶用同一份
+   */
+  role?: string
   /** 結果用這個指令交回去：{ ...params, result: 解析出來的物件 }，來源 system。要是貢獻的模組自己的；內容由它檢查，拒絕就算失敗 */
   command: string
   params?: Record<string, unknown>
@@ -358,7 +363,7 @@ function upkeepJobs(s: Session): (UpkeepJob & { job: string })[] {
   const out: (UpkeepJob & { job: string })[] = []
   for (const { module, value } of moduleCtx(s).gather<unknown>(UPKEEP_JOBS_POINT))
     for (const v of Array.isArray(value) ? (value as unknown[]) : [value]) {
-      if (!isObject(v) || ![v.key, v.label, v.spec, v.command].every(filled) || (v.params !== undefined && !isObject(v.params))) continue
+      if (!isObject(v) || ![v.key, v.label, v.spec, v.command].every(filled) || (v.params !== undefined && !isObject(v.params)) || (v.role !== undefined && !filled(v.role))) continue
       if (!Array.isArray(v.input) || !v.input.every((x) => isObject(x) && filled(x.title) && typeof x.text === 'string')) continue
       if (!s.kernel.modules.find((m) => m.id === module)?.commands?.some((c) => c.type === v.command)) continue
       const job = `mod:${module}:${String(v.key)}`
@@ -712,7 +717,7 @@ function moduleJob(s: Session, due: UpkeepJob & { job: string }, order: number):
     key: `3:${String(order).padStart(3, '0')}`,
     label: due.label,
     once: due.once === true,
-    prompt: buildPrompt(s, { task: 'summarization', scanText: '', withMemory: false, withRecent: false, withState: false, input }),
+    prompt: buildPrompt(s, { task: 'summarization', scanText: '', withMemory: false, withRecent: false, withState: false, input, ...(due.role !== undefined ? { role: due.role, segments: [] } : {}) }),
     finish(text) {
       const result = parseJsonLoose<unknown>(text)
       if (!isObject(result)) return '輸出不是 JSON'

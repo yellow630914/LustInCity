@@ -146,6 +146,18 @@ function namesModule(v: string, kinds: boolean): string | null {
   return null
 }
 
+/** 指令的來源（core/types.ts 的 CommandSource）：從型別讀，不另外抄一份 */
+const SOURCES = literalsOf(codeLines(join(SRC, 'core/types.ts')).find(({ line }) => line.startsWith('export type CommandSource ='))!.line)
+
+/**
+ * 這一行是來源的清單（型別的聯集、sources: […]）：兩個以上的字串，而且全部是來源。模組可以和某個來源同名（例：director），
+ * 這時清單裡的那個字串指的是來源。只要混了別的字串、或只有它自己（例：ctx.has('director')）就不算
+ */
+function listsSources(line: string): boolean {
+  const all = literalsOf(line)
+  return all.length > 1 && all.every((v) => SOURCES.includes(v))
+}
+
 describe('分層', () => {
   it('每一個 import 都符合分層規則', () => {
     const bad: string[] = []
@@ -217,6 +229,7 @@ describe('分層', () => {
         for (const v of literalsOf(line)) {
           // 提示詞段落的 id（{ id: 'body', title: … }）是管線自己的字串，和模組 id 同名（例：body 模組）不算點名模組
           if (line.includes(`id: '${v}', title:`)) continue
+          if (listsSources(line)) continue
           const hit = namesModule(v, kinds)
           if (hit) bad.push(`${rel(f)}:${no}「${v}」`)
         }
@@ -238,6 +251,13 @@ describe('分層', () => {
     expect(literalsOf('const k = `${m.id}.${name}`; const x = "core.time"')).toEqual(['', '.', '', 'core.time'])
     expect(namesModule('core.space.find', false)).toBe('core.space')
     expect(namesModule('core.spaces', false)).toBeNull()
+    // 和指令來源同名的模組：只放過來源的清單
+    expect(SOURCES).toEqual(expect.arrayContaining(['ui', 'intent', 'extraction', 'system']))
+    expect(listsSources("  sources: ['ui', 'intent', 'system', 'director'],")).toBe(true)
+    for (const line of ["if (ctx.has('director')) return", "const ids = ['director', 'economy']", "const level = ctx.query('director.prefs')", "sources: ['ui', 'director', 'director.prefs']"]) {
+      expect(listsSources(line), line).toBe(false)
+      expect(literalsOf(line).some((v) => namesModule(v, false) === 'director'), line).toBe(true)
+    }
     expect(namesModule('npc', true)).toBe('npc')
     expect(namesModule('npc', false)).toBeNull()
   })

@@ -154,13 +154,14 @@ export function defaultPromptSet(): PromptSet {
       summarization: {
         preamble:
           '你是文字遊戲的記錄員，負責把一段時間的回合紀要整理成章節摘要、找出已知事實裡已經不成立或說同一件事的，或把一個人物的筆記整理得更精簡。只根據提供的內容。',
+        // segments：記錄員的規則；模組的工作自己帶角色說明（UpkeepJob.role；例：想接下來的事）時不放，只留用語
         rules: [
-          { id: 'S1', name: '只根據提供的內容', text: '只根據提供的內容：不加入紀要與筆記裡沒有的事。', on: true, locked: true },
-          { id: 'S2', name: '保留可以追查的細節', text: '保留可以追查的細節：人名、地點、金額、約定與承諾、關係的變化、第一次發生的事。', on: true, locked: true },
-          { id: 'S3', name: '寫法', text: '第三人稱、過去式、按時間順序，不評論、不預告。', on: true },
+          { id: 'S1', name: '只根據提供的內容', text: '只根據提供的內容：不加入紀要與筆記裡沒有的事。', on: true, locked: true, segments: ['records'] },
+          { id: 'S2', name: '保留可以追查的細節', text: '保留可以追查的細節：人名、地點、金額、約定與承諾、關係的變化、第一次發生的事。', on: true, locked: true, segments: ['records'] },
+          { id: 'S3', name: '寫法', text: '第三人稱、過去式、按時間順序，不評論、不預告。', on: true, segments: ['records'] },
           { id: 'S4', name: '用語', text: LANGUAGE_RULE('寫出的每一段文字（摘要、事實、筆記）', '原文'), on: true, locked: true },
           // M2-WB-10：章節的重要事實寫出「紀要記載林夏直到下週日晚上才交出期末報告」
-          { id: 'S5', name: '故事裡的說法', text: '寫成故事裡的事：不寫「紀要」「第幾輪」「回合」「已知事實」「玩家」這類遊戲的記錄用語（寫「她週日晚上交出報告」，不寫「紀要記載她週日晚上交出報告」）。', on: true },
+          { id: 'S5', name: '故事裡的說法', text: '寫成故事裡的事：不寫「紀要」「第幾輪」「回合」「已知事實」「玩家」這類遊戲的記錄用語（寫「她週日晚上交出報告」，不寫「紀要記載她週日晚上交出報告」）。', on: true, segments: ['records'] },
         ],
         outputSpec: '只輸出一個 JSON 物件，不要其他文字。欄位照「要寫的」的說明。',
       },
