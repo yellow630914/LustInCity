@@ -5,9 +5,11 @@
 import { describe, expect, it } from 'vitest'
 import { MINUTES_PER_DAY } from '../src/kernel'
 import { availableActions, runAction } from '../src/pipeline/actions'
-import { answerCommand } from '../src/pipeline/changes'
-import { availablePanels, runStaged } from '../src/pipeline/panels'
-import { moduleCtx, sceneOf, type Session } from '../src/pipeline/session'
+import { answerCommand, runInstant } from '../src/pipeline/changes'
+import { runCrowd } from '../src/pipeline/crowd'
+import { appView } from '../src/pipeline/device'
+import { availablePanels } from '../src/pipeline/panels'
+import { moduleCtx, type Session } from '../src/pipeline/session'
 import { runTurn } from '../src/pipeline/turn'
 import { lustincity } from '../src/worlds/lustincity'
 import type { World } from '../src/world/types'
@@ -50,7 +52,7 @@ const haggleAlways: Patch = (w) => {
 }
 
 function stage(...patches: Patch[]) {
-  const next: { intent: unknown[]; narration: string; extraction: Record<string, unknown> } = { intent: [], narration: '周以寧：好啊，那週六見！我想吃火鍋。', extraction: {} }
+  const next: { intent: unknown[]; narration: string; reply: string; extraction: Record<string, unknown> } = { intent: [], narration: '過了一會兒。', reply: '{"text":"好啊，那週六見！我想吃火鍋。"}', extraction: {} }
   const world = (w: World): World => {
     const x = structuredClone(any(w))
     for (const p of [noEncounters, ...patches]) p(x)
@@ -59,7 +61,8 @@ function stage(...patches: Patch[]) {
   const { session: s, fake } = testSession(
     {
       intent: () => JSON.stringify({ commands: next.intent.splice(0) }),
-      narration: () => next.narration,
+      // 寫對方訊息的那一次呼叫也用正文的模型（ADR 0062），靠角色說明認得
+      narration: (req) => (req.system.includes('用手機傳給主角的訊息') ? next.reply : next.narration),
       extraction: () => JSON.stringify(next.extraction),
     },
     lustincity.modules,
@@ -71,14 +74,18 @@ function stage(...patches: Patch[]) {
   }
   /** 介面送的指令（按鈕、確認卡） */
   const ui = (...commands: { type: string; params?: Record<string, unknown> }[]) => runTurn(s, '', { commands })
-  /** 手機的「傳訊息」按鈕：問到的話在 text（沒有打字） */
-  const send = (text: string, who = ZHOU) => runStaged(s, '', [{ label: `傳訊息：${text}`, command: { type: 'send_message', params: { with: who, text } } }])
+  /** 對話頁送出一句（App 動作）、打開對話頁請對方說話 */
+  const send = (text: string, who = ZHOU) => runInstant(s, { type: 'send_message', params: { with: who, text } })
+  const reply = async (who = ZHOU) => {
+    const { more } = any(appView(s, 'phone.messages', { page: 'chat', id: who })).blocks[0]
+    await runCrowd(s, more.crowd, more.params)
+  }
   /** 正文這一輪送出的 prompt（system ＋ user） */
   const narrationPrompt = () => {
     const c = fake.calls.filter((x) => x.task === 'narration').at(-1)!
     return `${c.system}\n${c.user}`
   }
-  return { s, next, play, ui, send, narrationPrompt }
+  return { s, next, play, ui, send, reply, narrationPrompt }
 }
 
 const q = (s: Session, name: string, ...args: unknown[]) => any(moduleCtx(s)).query(name, ...args)
@@ -100,32 +107,33 @@ describe('M6 舞台（魔都迷途）', () => {
     expect(panel(s, 'shop.online')?.tab).toBe('phone')
   })
 
-  it('附錄 C 驗證一：訊息說「週六見」→ 行事曆；遠端的手機訊息；紀要標 remote', async () => {
+  it('附錄 C 驗證一：訊息說「週六見」→ 下一輪記進行事曆；紀要標隔空的人', async () => {
     const x = stage(startAt('fsic_1f', at(20)), proactive(0))
-    x.next.intent = [{ type: 'add_calendar_entry', params: { title: '和周以寧吃火鍋', day: '週六', time: '19:00' } }]
-    const r = await x.send('週六晚上一起吃火鍋？')
+    x.send('週六晚上一起吃火鍋？')
+    await x.reply()
+    const r = await x.play([{ type: 'add_calendar_entry', params: { title: '和周以寧吃火鍋', day: '週六', time: '19:00' } }])
     expect(r.rejected).toEqual([])
     const entry = q(x.s, 'core.calendar.entries').find((e: any) => e.title === '和周以寧吃火鍋')
     expect(entry).toBeDefined()
     expect(q(x.s, 'core.calendar.date', entry.start).weekdayName).toContain('六')
-    expect(any(sceneOf(x.s))).toMatchObject({ label: '手機訊息', remote: true })
-    expect(r.record.characters).toContainEqual(expect.objectContaining({ id: ZHOU, role: 'remote' }))
+    expect(x.s.state.scene).toBeUndefined()
+    expect(r.record.characters).toContainEqual(expect.objectContaining({ id: ZHOU, role: 'remote', apart: true }))
     expect(x.narrationPrompt()).toContain('週六晚上一起吃火鍋？')
   })
 
   it('附錄 C 驗證二：隔天回到老小區和周以寧見面，正文的 prompt 有昨天訊息的內容', async () => {
     const x = stage(startAt('fsic_1f', at(20)), proactive(0))
-    await x.send('週六晚上一起吃火鍋？')
-    // 放下手機、睡一覺：介面的等待（沒有傳訊息的一輪自動結束聊天）
+    x.send('週六晚上一起吃火鍋？')
+    await x.reply()
+    // 睡一覺：按鈕的行動，對話在它之前寫進故事
     x.next.narration = '一夜過去了。'
     await x.ui({ type: 'wait', params: { minutes: untilTomorrow(x.s, at(10)) } })
-    expect(x.s.state.scene).toBeUndefined()
     x.next.narration = '周以寧從房間探出頭來。'
     // 人物標籤（在場）由萃取標；假的萃取預設回 {}，這裡讓它標周以寧在場（引擎只負責帶進 prompt 與記憶）
     x.next.extraction = { characters: [{ id: ZHOU, role: 'present' }] }
     const r = await x.play([{ type: 'move', params: { to: 'old_compound' } }], '回家')
     expect(x.s.state.locationId).toBe('old_compound')
-    // 紀要的 present 標籤是假萃取的回覆，只確認它記下了；引擎依 D15 算出的在場（前一晚的遠端標籤不算、她回到常駐地點）看 brief.participants
+    // 紀要的 present 標籤是假萃取的回覆，只確認它記下了；引擎依 D15 算出的在場（前一晚的隔空標籤不算、她回到常駐地點）看 brief.participants
     expect(r.record.characters).toContainEqual(expect.objectContaining({ id: ZHOU, role: 'present' }))
     expect(r.brief.participants).toContain(ZHOU)
     const prompt = x.narrationPrompt()
@@ -133,15 +141,14 @@ describe('M6 舞台（魔都迷途）', () => {
     expect(prompt).toContain('那週六見')
   })
 
-  it('主動傳訊息：一定會傳時，等一小時就有周以寧的未讀（角標）；讀的那一輪照理由寫', async () => {
+  it('主動傳訊息：一定會傳時，等一小時就有周以寧的未讀（角標）；打開對話時照理由寫', async () => {
     const x = stage(startAt('university', at(10)), proactive(24))
     await x.ui({ type: 'wait', params: { minutes: 60 } })
     expect(q(x.s, 'phone.unread', ZHOU)).toBeGreaterThanOrEqual(1)
     expect(panel(x.s, 'phone.messages').badge).toBeGreaterThanOrEqual(1)
     const reasons: string[] = [...(any(x.s.world.modules)?.phone.people?.[ZHOU]?.reasons ?? []), ...any(x.s.world.modules)?.phone.proactive.reasons]
-    x.next.narration = '周以寧：晚上回來吃飯嗎？'
-    const r = await x.ui({ type: 'read_messages', params: { with: ZHOU } })
-    expect(r.rejected).toEqual([])
+    x.next.reply = '{"text":"晚上回來吃飯嗎？"}'
+    await x.reply()
     expect(q(x.s, 'phone.unread', ZHOU)).toBe(0)
     expect(reasons.some((t) => x.narrationPrompt().includes(t))).toBe(true)
   })
@@ -210,7 +217,8 @@ describe('M6 舞台（魔都迷途）', () => {
     const x = stage(startAt('fsic_b1_cvs', at(20)), proactive(0))
     await x.ui({ type: 'buy', params: { shop: 'shop_cvs', item: '便利店飯糰' } })
     await x.ui({ type: 'buy', params: { shop: 'shop_online', item: q(x.s, 'shop.get', 'shop_online').goods[0].name } })
-    await x.send('我在樓下便利店，要帶什麼回去嗎？')
+    x.send('我在樓下便利店，要帶什麼回去嗎？')
+    await x.reply()
     await x.ui({ type: 'wait', params: { minutes: DAY } })
     const loaded = saveAndLoad(x.s)
     expect(loaded.state.modules.phone).toEqual(x.s.state.modules.phone)

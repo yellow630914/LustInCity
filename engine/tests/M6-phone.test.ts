@@ -1,4 +1,4 @@
-// M6-phone 的驗收測試（dev/work/M6-phone.md；11 章；02 章 §2.1、§2.2；ADR 0044、0045 §1–§4；INV-73、INV-75）。
+// M6-phone 的驗收測試（dev/work/M6-phone.md；11 章；02 章 §2.1、§2.2；ADR 0045 §4、0062；INV-73、INV-75）。
 // 用魔都迷途的世界包（周以寧 roommate_zhou 住老小區、好感 20；阿Ken bartender_ken 在 1F、沒有關係資料＝好感 0；
 // 許曼青 resident_xu 不是聯絡人）。測試自己帶 phone 的資料與開局聯絡人；主角在大學（那裡沒有世界包的人物）。
 // 型別上用 any 存取模組狀態與測試模組。
@@ -8,11 +8,13 @@ import { formatWorldTime } from '../src/kernel'
 import type { GameModule } from '../src/kernel/types'
 import { relationsModule } from '../src/modules/common/relations'
 import { phoneModule } from '../src/modules/common/phone'
-import { undoChange } from '../src/pipeline/changes'
+import { runInstant, undoChange } from '../src/pipeline/changes'
+import { runCrowd } from '../src/pipeline/crowd'
+import { appView } from '../src/pipeline/device'
 import { collectMemory, memoryQuery } from '../src/pipeline/memory'
-import { availablePanels, runStaged } from '../src/pipeline/panels'
+import { availablePanels } from '../src/pipeline/panels'
 import { resolveCommands } from '../src/pipeline/resolve'
-import { moduleCtx, sceneOf, type Session } from '../src/pipeline/session'
+import { moduleCtx, type Session } from '../src/pipeline/session'
 import { runTurn } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
 import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
@@ -52,7 +54,7 @@ interface StageOpts {
 }
 
 function stage(o: StageOpts = {}) {
-  const next = { intent: [] as unknown[], narration: '周以寧：好啊。', extraction: {} as Record<string, unknown> }
+  const next = { intent: [] as unknown[], narration: '周以寧：好啊。', reply: '{"text":"好啊。"}', extraction: {} as Record<string, unknown> }
   const world = (w: World): World =>
     any({
       ...w,
@@ -67,7 +69,8 @@ function stage(o: StageOpts = {}) {
   const { session: s, fake } = testSession(
     {
       intent: () => JSON.stringify({ commands: next.intent.splice(0) }),
-      narration: () => next.narration,
+      // 寫對方訊息的那一次呼叫也用正文的模型（ADR 0062），靠角色說明認得
+      narration: (req) => (req.system.includes('用手機傳給主角的訊息') ? next.reply : next.narration),
       extraction: () => JSON.stringify(next.extraction),
     },
     [relationsModule, phoneModule as GameModule, ...(o.extra ?? [])],
@@ -81,21 +84,22 @@ const cmd = (source: string, type: string, params: Record<string, unknown>) => a
 const run = (s: Session, ...cmds: unknown[]) => resolveCommands(s, cmds as any, { ambient: false })
 const q = (s: Session, name: string, ...args: unknown[]) => any(moduleCtx(s)).query(name, ...args)
 const evs = (s: Session, type: string) => s.state.events.filter((e) => e.type === type)
-const log = (s: Session) => any(s.state.modules.phone).log as { with: string; turn: number; at: number; text?: string }[]
-const started = (s: Session) => evs(s, 'turn_started').at(-1)!.payload as any
+const chat = (s: Session) => (any(s.state.modules.phone).chat ?? []) as { with: string; me?: true; text: string; at: number }[]
 const lastNarration = (fake: { calls: { task: string; user: string }[] }) => fake.calls.filter((c) => c.task === 'narration').at(-1)!.user
 const panel = (s: Session, id: string, scope: 'game' | 'person' = 'game', subject?: string) => any(availablePanels(s, scope, subject).find((p) => p.id === id))
 const waitSys = (s: Session, minutes: number) => run(s, cmd('system', 'wait', { minutes }))
 
-/** 手機的「傳訊息」按鈕：問到的話放在 text（介面排進下一輪，沒有打字） */
-const sendButton = (s: Session, text: string, who = ZHOU) => runStaged(s, '', [{ label: `傳訊息：${text}`, command: { type: 'send_message', params: { with: who, text } } }])
+/** 對話頁送出一句（App 動作）、打開對話頁請對方說話 */
+const send = (s: Session, text: string, who = ZHOU) => runInstant(s, { type: 'send_message', params: { with: who, text } })
+const reply = async (s: Session, who = ZHOU) => {
+  const { more } = any(appView(s, 'phone.messages', { page: 'chat', id: who })).blocks[0]
+  if (more) await runCrowd(s, more.crowd, more.params)
+}
 
 describe('開局與資料', () => {
   it('開局聯絡人是世界包的人物（不存在的拿掉）；資料的問題寫出 id', () => {
     const { s } = stage()
     expect(q(s, 'phone.contacts')).toEqual([ZHOU, KEN])
-    expect(q(s, 'phone.isContact', ZHOU)).toBe(true)
-    expect(q(s, 'phone.isContact', XU)).toBe(false)
     expect(JSON.stringify(s.kernel.dataProblems(s.world))).toContain('nobody_here')
   })
 
@@ -114,114 +118,86 @@ describe('開局與資料', () => {
 })
 
 describe('傳訊息（附錄 C 驗證一；INV-73）', () => {
-  it('按鈕問一句話：意圖解析看到那句話、約定記進行事曆；進入遠端的手機訊息；紀要標 remote', async () => {
+  it('傳一則不跑一輪；下一輪開始時寫進故事：意圖解析看到那句話、約定記進行事曆；紀要標隔空的人', async () => {
     const { s, fake, next } = stage()
+    expect(send(s, '週六晚上一起吃飯？')).toEqual({ ok: true })
+    expect(s.state.turn).toBe(0)
+    expect(fake.calls).toEqual([])
     const day = q(s, 'core.calendar.date').dayNumber + 2
     next.intent = [{ type: 'add_calendar_entry', params: { title: '和周以寧吃火鍋', day, time: '19:00' } }]
-    next.narration = '周以寧：好啊，那週六見！我想吃火鍋。'
-    const r = await sendButton(s, '週六晚上一起吃飯？')
+    const r = await runTurn(s, '去圖書館')
     expect(r.rejected).toEqual([])
     expect(JSON.stringify(fake.calls.filter((c) => c.task === 'intent').at(-1))).toContain('週六晚上一起吃飯？')
     expect(q(s, 'core.calendar.entries').map((e: any) => e.title)).toContain('和周以寧吃火鍋')
-    expect(s.state.scene).toMatchObject({ mode: 'phone_chat', participants: [ZHOU] })
-    expect(any(sceneOf(s))).toMatchObject({ label: '手機訊息', remote: true, input: '傳訊息' })
-    expect(q(s, 'phone.chatting')).toBe(ZHOU)
-    expect(log(s)).toEqual([{ with: ZHOU, turn: r.turn, at: expect.any(Number), text: '週六晚上一起吃飯？' }])
+    expect(s.state.scene).toBeUndefined()
     const user = lastNarration(fake)
-    expect(user).toContain('這一段是手機訊息')
+    expect(user).toContain('週六晚上一起吃飯？')
     expect(user).toContain('遠端的人物')
-    expect(r.record.sceneMode).toBe('phone_chat')
-    expect(r.record.characters).toContainEqual({ id: ZHOU, name: '周以寧', role: 'remote' })
-    expect(r.brief.facts).toContain('傳訊息給周以寧')
+    expect(r.record.characters).toContainEqual({ id: ZHOU, name: '周以寧', role: 'remote', apart: true })
+    expect(r.brief.facts).toContain('和周以寧傳了 1 則訊息')
   })
 
-  it('聊天中打字＝下一則；沒有傳訊息的一輪自動結束聊天', async () => {
-    const { s, fake, next } = stage()
-    await sendButton(s, '在嗎？')
-    next.narration = '周以寧：在啊，怎麼了？'
-    const before = fake.calls.filter((c) => c.task === 'intent').length
-    const r = await runTurn(s, '晚上要不要一起吃飯')
-    expect(started(s).commands[0]).toMatchObject({ type: 'send_message', params: { text: '晚上要不要一起吃飯' } })
-    expect(fake.calls.filter((c) => c.task === 'intent').length).toBe(before + 1)
-    // 意圖解析看得到聊天的提示詞
-    expect(JSON.stringify(fake.calls.filter((c) => c.task === 'intent').at(-1))).toContain('傳訊息給周以寧')
-    expect(log(s).at(-1)).toMatchObject({ with: ZHOU, turn: r.turn, text: '晚上要不要一起吃飯' })
-    expect(s.state.scene?.mode).toBe('phone_chat')
-    // 介面的等待（沒有傳訊息）→ 放下手機
-    await runTurn(s, '', { commands: [{ type: 'wait', params: { minutes: 10 } }] })
-    expect(s.state.scene).toBeUndefined()
-    expect(log(s)).toHaveLength(2)
-  })
-
-  it('按「結束」也可以', async () => {
-    const { s } = stage()
-    await sendButton(s, '在嗎？')
-    await runTurn(s, '', { commands: [{ type: 'end_scene', params: {} }] })
-    expect(s.state.scene).toBeUndefined()
-  })
-
-  it('不是聯絡人、空的訊息、別的場景模式中、意圖解析送的 → 被拒絕', () => {
+  it('不是聯絡人、空的訊息、沒寫給誰、別的場景模式中 → 被拒絕；意圖解析送的可以', () => {
     const { s } = stage({ extra: [meet] })
-    expect(run(s, cmd('ui', 'send_message', { with: XU, text: '你好' })).rejected[0]).toContain('還沒有')
-    expect(run(s, cmd('ui', 'send_message', { with: ZHOU, text: '   ' })).rejected[0]).toContain('訊息是空的')
-    expect(run(s, cmd('ui', 'send_message', { text: '沒寫給誰' })).rejected[0]).toContain('傳給誰')
-    expect(run(s, cmd('intent', 'send_message', { with: ZHOU, text: '在嗎' })).rejected).toHaveLength(1)
+    const why = (params: Record<string, unknown>) => runInstant(s, { type: 'send_message', params }).reason
+    expect(why({ with: XU, text: '你好' })).toContain('還沒有')
+    expect(why({ with: ZHOU, text: '   ' })).toContain('訊息是空的')
+    expect(why({ text: '沒寫給誰' })).toContain('傳給誰')
+    expect(chat(s)).toEqual([])
+    expect(run(s, cmd('intent', 'send_message', { with: ZHOU, text: '在嗎' })).rejected).toEqual([])
     run(s, cmd('ui', 'x_meet_start', {}))
-    expect(run(s, cmd('ui', 'send_message', { with: ZHOU, text: '在嗎' })).rejected[0]).toContain('現在不方便看手機')
-    expect(log(s)).toEqual([])
+    expect(why({ with: ZHOU, text: '在嗎' })).toContain('現在不方便看手機')
+    expect(chat(s)).toHaveLength(1)
   })
 
-  it('名字也認得；傳給別人時換到和那個人的聊天', async () => {
+  it('名字也認得；傳給別人是另一個對話', () => {
     const { s } = stage()
-    await sendButton(s, '在嗎？', '周以寧')
-    expect(s.state.scene).toMatchObject({ mode: 'phone_chat', participants: [ZHOU] })
-    await sendButton(s, '今晚有開嗎？', KEN)
-    expect(s.state.scene).toMatchObject({ mode: 'phone_chat', participants: [KEN] })
-    expect(log(s).map((x) => x.with)).toEqual([ZHOU, KEN])
+    expect(send(s, '在嗎？', '周以寧').ok).toBe(true)
+    expect(send(s, '今晚有開嗎？', KEN).ok).toBe(true)
+    expect(chat(s).map((b) => b.with)).toEqual([ZHOU, KEN])
   })
 
-  it('對話紀錄的面板：遊戲的訊息 App 與人物對話框；對方的話是那一輪的正文', async () => {
+  it('對話紀錄的面板：遊戲的訊息 App 與人物對話框，一則一列、沒有按鈕', async () => {
     const { s, next } = stage()
-    next.narration = '周以寧：好啊，週六見！'
-    await sendButton(s, '週六一起吃飯？')
-    const p = panel(s, 'phone.messages')
-    const sec = p.sections.find((x: any) => x.title === '周以寧')
-    const text = JSON.stringify(sec.rows)
-    expect(text).toContain('週六一起吃飯？')
-    expect(text).toContain('週六見')
-    const buttons = sec.rows.flatMap((r: any) => r.buttons ?? [])
-    expect(buttons.find((b: any) => b.label === '傳訊息')).toMatchObject({ command: { type: 'send_message', params: { with: ZHOU } }, ask: { param: 'text' } })
+    next.reply = '{"text":"好啊，週六見！"}'
+    send(s, '週六一起吃飯？')
+    await reply(s)
+    const sec = panel(s, 'phone.messages').sections.find((x: any) => x.title === '周以寧')
+    expect(sec.rows.map((r: any) => r.text)).toEqual(['你：週六一起吃飯？', '周以寧：好啊，週六見！'])
+    expect(sec.rows.flatMap((r: any) => r.buttons ?? [])).toEqual([])
     const thread = panel(s, 'phone.thread', 'person', ZHOU)
     expect(JSON.stringify(thread.sections)).toContain('週六一起吃飯？')
     expect(panel(s, 'phone.thread', 'person', 'pc')).toBeUndefined()
   })
 })
 
-describe('未讀與讀訊息（INV-75）', () => {
-  it('npc_message（系統）→ 未讀、角標、狀態欄；read_messages → 進入聊天、鉤子有理由、未讀清空', async () => {
-    const { s, fake } = stage()
+describe('未讀（INV-75）', () => {
+  it('npc_message（系統）→ 未讀、角標、狀態欄；打開對話才寫內容（照理由）；看過就沒有角標、不花一輪', async () => {
+    const { s, fake, next } = stage()
     expect(run(s, cmd('system', 'npc_message', { from: ZHOU, reason: '問你今晚回不回來吃飯' })).rejected).toEqual([])
     expect(q(s, 'phone.unread', ZHOU)).toBe(1)
     expect(q(s, 'phone.unread')).toBe(1)
     expect(panel(s, 'phone.messages').badge).toBe(1)
     const group = s.kernel.status(moduleCtx(s)).find((g) => g.id === 'phone.unread')!
     expect(JSON.stringify(group.items)).toContain('1 則未讀')
-    const r = await runStaged(s, '', [{ label: '看訊息', command: { type: 'read_messages', params: { with: ZHOU } } }])
-    expect((r.brief.hooks ?? []).join('\n')).toContain('問你今晚回不回來吃飯')
-    expect(lastNarration(fake)).toContain('問你今晚回不回來吃飯')
+    expect(chat(s)).toEqual([])
+    next.reply = '{"text":"今晚回來吃飯嗎？"}'
+    await reply(s)
+    expect(fake.calls.at(-1)!.user).toContain('問你今晚回不回來吃飯')
+    expect(chat(s)).toMatchObject([{ with: ZHOU, text: '今晚回來吃飯嗎？' }])
     expect(q(s, 'phone.unread')).toBe(0)
     expect(panel(s, 'phone.messages').badge).toBeUndefined()
-    expect(s.state.scene?.mode).toBe('phone_chat')
-    expect(log(s).at(-1)).toEqual({ with: ZHOU, turn: r.turn, at: expect.any(Number) })
+    expect(s.state.turn).toBe(0)
   })
 
-  it('傳訊息給有未讀的人：一起讀掉', async () => {
-    const { s } = stage()
+  it('傳訊息給有未讀的人：打開時未讀的和回覆一次寫完', async () => {
+    const { s, fake } = stage()
     run(s, cmd('system', 'npc_message', { from: ZHOU, reason: '分享好笑的影片' }))
-    const r = await sendButton(s, '哈哈哈')
-    expect((r.brief.hooks ?? []).join('\n')).toContain('分享好笑的影片')
+    send(s, '哈哈哈')
+    expect(q(s, 'phone.unread', ZHOU)).toBe(1)
+    await reply(s)
+    expect(fake.calls.at(-1)!.user).toContain('分享好笑的影片')
     expect(q(s, 'phone.unread', ZHOU)).toBe(0)
-    expect(log(s)).toHaveLength(1)
   })
 
   it('上限 3 則；不是聯絡人被拒絕；萃取可以送、意圖解析不行', () => {
@@ -234,15 +210,10 @@ describe('未讀與讀訊息（INV-75）', () => {
     expect(q(s, 'phone.unread')).toBe(4)
   })
 
-  it('read_messages：沒有未讀被拒絕；意圖解析可以送，省略 with 時讀最早的', () => {
-    const { s } = stage()
-    expect(run(s, cmd('ui', 'read_messages', {})).rejected[0]).toContain('沒有未讀的訊息')
-    run(s, cmd('system', 'npc_message', { from: KEN, reason: '問你今晚來不來' }))
-    run(s, cmd('system', 'npc_message', { from: ZHOU, reason: '問你回不回來' }))
-    expect(run(s, cmd('ui', 'read_messages', { with: XU })).rejected).toHaveLength(1)
-    expect(run(s, cmd('intent', 'read_messages', {})).rejected).toEqual([])
-    expect(q(s, 'phone.chatting')).toBe(KEN)
-    expect(q(s, 'phone.unread', ZHOU)).toBe(1)
+  it('沒有未讀、主角也沒傳：打開對話不請對方說話', async () => {
+    const { s, fake } = stage()
+    await reply(s)
+    expect(fake.calls).toEqual([])
   })
 })
 
@@ -269,13 +240,6 @@ describe('主動傳訊息（tick；INV-75）', () => {
     expect(queued).toHaveLength(2)
     expect(new Set(queued.map((x) => x.from))).toEqual(new Set([ZHOU, KEN]))
     expect(queued.find((x) => x.from === KEN).reason).toBe('問你今晚來不來')
-  })
-
-  it('正在聊的人不傳', async () => {
-    const { s } = stage({ proactive: { ...P, minAffinity: -100 } })
-    await sendButton(s, '在嗎？')
-    waitSys(s, 60)
-    expect(evs(s, 'message_queued').map((e) => (e.payload as any).from)).toEqual([KEN])
   })
 
   it('沒有 proactive、perDay 0、清醒時段外：不傳', () => {
@@ -326,15 +290,22 @@ describe('聯絡人（add_contact）', () => {
 })
 
 describe('提示詞（必修-2、白箱建議 4）', () => {
-  it('不在聊天中按鈕送出第一則：意圖解析的 prompt 就有手機訊息的通則（約定記行事曆、說要去做的事不是現在做）', async () => {
+  it('寫進故事那一輪的意圖解析：約定記行事曆、說要去做的事不是現在做、對方的話不能當成主角答應', async () => {
     const { s, fake } = stage()
-    expect(q(s, 'phone.chatting')).toBeFalsy()
-    await sendButton(s, '那我現在過去找妳')
+    send(s, '那我現在過去找妳')
+    await runTurn(s, '去圖書館')
     const intent = JSON.stringify(fake.calls.filter((c) => c.task === 'intent')[0])
     expect(intent).toContain('那我現在過去找妳')
     expect(intent).toContain('add_calendar_entry')
     expect(intent).toContain('不是現在做')
-    expect(intent).toContain('主角不在對方身邊')
+    expect(intent).toContain('對方說的話不能當成主角答應')
+  })
+
+  it('寫進故事那一輪的萃取：對方說的話、給的錢，主角沒有答應、沒有收下就不記', async () => {
+    const { s, fake } = stage()
+    send(s, '我再想想')
+    await runTurn(s, '去圖書館')
+    expect(fake.calls.filter((c) => c.task === 'extraction').at(-1)!.user).toContain('對方說的話不能當成主角答應；對方說要給錢、已經轉了，主角沒有收下就不記。')
   })
 
   it('沒有聯絡人時沒有這一段', async () => {
@@ -383,37 +354,41 @@ describe('提示詞（必修-2、白箱建議 4）', () => {
 })
 
 describe('記憶掛點（附錄 C 驗證二）', () => {
-  it('提到周以寧時有「和周以寧的手機訊息」：主角的話與她的回覆；最後一輪被最近正文蓋掉', async () => {
+  const memory = (s: Session) => collectMemory(s, memoryQuery(s, 'narration', { text: '周以寧' })).items.find((x) => x.id.startsWith(`phone:${ZHOU}:`))
+
+  it('提到周以寧時有「和周以寧的手機訊息」：主角的話與她的回覆；寫進故事的那一輪不列', async () => {
     const { s, next } = stage()
-    next.narration = '周以寧：好啊，週六去吃火鍋！'
-    const r = await sendButton(s, '週六一起吃飯？')
-    await runTurn(s, '', { commands: [{ type: 'end_scene', params: {} }] })
-    const items = collectMemory(s, memoryQuery(s, 'narration', { text: '周以寧' })).items
-    const m = items.find((x) => x.id.startsWith(`phone:${ZHOU}:`))!
-    expect(m).toBeDefined()
+    next.reply = '{"text":"好啊，週六去吃火鍋！"}'
+    send(s, '週六一起吃飯？')
+    await reply(s)
+    await runTurn(s, '去圖書館')
+    expect(memory(s)).toBeUndefined()
+    await runTurn(s, '再逛一圈')
+    const m = memory(s)!
     expect(m.text).toContain('週六一起吃飯？')
     expect(m.text).toContain('火鍋')
     expect(m.entities).toEqual([ZHOU])
-    expect(m.coveredBy).toEqual([`turn:${r.turn}`])
   })
 
-  it('標題的時間是內容裡第一輪的時間（往來超過 3 輪時不是整段往來的第一筆）', async () => {
+  it('只帶最後 12 則；標題的時間是內容裡第一則的時間', async () => {
     const { s } = stage()
-    for (let i = 1; i <= 5; i++) {
-      await sendButton(s, `第 ${i} 則`)
-      await runTurn(s, '', { commands: [{ type: 'end_scene', params: {} }] })
+    for (let i = 1; i <= 7; i++) {
+      send(s, `第 ${i} 次`)
+      await reply(s)
+      await runTurn(s, '去圖書館')
       waitSys(s, 24 * 60)
     }
-    const l = log(s)
-    expect(l.length).toBeGreaterThanOrEqual(5)
+    await runTurn(s, '再逛一圈')
+    const all = chat(s)
+    expect(all).toHaveLength(14)
     const time = (at: number) => formatWorldTime(s.world.calendar, at)
-    const m = collectMemory(s, memoryQuery(s, 'narration', { text: '周以寧' })).items.find((x) => x.id.startsWith(`phone:${ZHOU}:`))!
+    const m = memory(s)!
     const head = m.text.split('\n')[0]!
-    expect(head).toContain(`（${time(l.at(-3)!.at)}起）`)
-    expect(time(l[0]!.at)).not.toBe(time(l.at(-3)!.at))
-    expect(head).not.toContain(time(l[0]!.at))
-    expect(m.text).not.toContain('第 1 則')
-    expect(m.text).toContain('第 3 則')
+    expect(head).toContain(`（${time(all.at(-12)!.at)}起）`)
+    expect(time(all[0]!.at)).not.toBe(time(all.at(-12)!.at))
+    expect(head).not.toContain(time(all[0]!.at))
+    expect(m.text).not.toContain('第 1 次')
+    expect(m.text).toContain('第 2 次')
   })
 
   it('沒有往來的人沒有這一段', () => {
@@ -426,7 +401,8 @@ describe('記憶掛點（附錄 C 驗證二）', () => {
 describe('存讀檔與重播', () => {
   it('手機的狀態存讀檔一致；每個分支都能重播', async () => {
     const { s } = stage({ proactive: { perDay: 24, hours: [0, 24], minAffinity: -100 } })
-    await sendButton(s, '在嗎？')
+    send(s, '在嗎？')
+    await reply(s)
     await runTurn(s, '晚點聊')
     run(s, cmd('system', 'npc_message', { from: KEN, reason: '問你今晚來不來' }))
     waitSys(s, 60)

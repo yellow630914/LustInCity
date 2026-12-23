@@ -77,8 +77,6 @@ export interface Command {
    * 只由 kernel 的 ModuleContext.dispatch 設定；後續指令的來源一律是 system。
    */
   parentCommandId?: string
-  /** 後續指令：玩家的指令自己接著做的同一件事（ctx.dispatch 的 byPlayer）：可以進入要玩家開口的場景模式。只由 kernel 設定 */
-  byPlayer?: true
   /** 後續指令：送出它的模組 id（例：行事曆用它記下項目屬於哪個模組）。只由 kernel 設定，AI 與介面送來的指令沒有 */
   by?: string
 }
@@ -159,7 +157,7 @@ export interface NarrativeBrief {
   start?: GameTime
   participants: EntityId[]
   /**
-   * 遠端場景的參與者（ADR 0044 §1；pipeline 的 remoteNpcIds）：不在主角身邊、隔空互動的人。「場景」那一行寫出他們的名字；
+   * 這一輪隔空往來、不在主角身邊的人（ADR 0062；pipeline 的 remoteNpcIds）。
    * 記帳時萃取沒有標的人補 role remote 的人物標籤。沒有時不寫
    */
   remote?: EntityId[]
@@ -192,6 +190,8 @@ export interface CharacterTag {
   id: EntityId
   name: string
   role: 'present' | 'mentioned' | 'remote'
+  /** 只有隔空往來（NarrativeBrief.remote）：這個標籤不說明他人在哪裡（presentNpcIds 第 3 條略過；INV-74） */
+  apart?: true
 }
 
 /** 回合紀要（02 章 §2.2.1）：引擎事實 + 萃取的 narrativeLine，寫入事件記憶並顯示於狀態欄。 */

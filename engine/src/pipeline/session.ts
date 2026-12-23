@@ -166,27 +166,17 @@ export interface SceneView {
   turn: number
   since: number
   participants: { id: string; name: string }[]
-  /** 遠端的模式（SceneModeDef.remote；ADR 0044 §1）：參與者不在主角身邊。只有遠端時才寫 */
-  remote?: true
-  /**
-   * 模式的輸入（SceneModeDef.input；ADR 0044 §3）：輸入框打的字會變成這個行動（那個指令的名稱）。介面拿來寫輸入框的提示。
-   * 模式沒有 input 時不寫
-   */
-  input?: string
 }
 
 export function sceneOf(s: Session): SceneView | null {
   const sc = s.state.scene
   if (!sc) return null
-  const input = s.kernel.sceneMode(sc.mode)?.input
   return {
     mode: sc.mode,
     label: sceneLabel(s, sc.mode),
     turn: sc.turn,
     since: sc.since,
     participants: sc.participants.map((id) => ({ id, name: personName(s, id) })),
-    ...(s.kernel.sceneRemote(sc.mode) ? { remote: true as const } : {}),
-    ...(input !== undefined ? { input: s.kernel.commandLabel(input) } : {}),
   }
 }
 

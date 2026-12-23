@@ -2,10 +2,12 @@
 
 import type { GameModule } from '../../../kernel'
 import { DEFAULT_REASON, personData, proactiveOf } from './data'
-import { canQueue, chattingWith, contactsOf, nameOf, unreadOf } from './logic'
+import { canQueue, chatOf, contactsOf, nameOf, toldNow, unreadOf } from './logic'
 import { REASON_MAX, type PhoneState } from './types'
 
 const HOUR = 60
+/** 上次看了沒回的人，之後傳來的理由 */
+const LATE_REASON = '回主角上次傳的那一則'
 /** 一次推進最多算幾個整點（安全網） */
 const SPAN_MAX = 24 * 366
 
@@ -31,16 +33,17 @@ export const phoneTicks: NonNullable<GameModule<PhoneState>['ticks']> = [
       const [start, end] = base.hours
       const h = awakeHours(span.from, span.to, start, end)
       if (h <= 0) return
-      const chatting = chattingWith(ctx)
+      // 剛聊完的不挑
+      const chatting = new Set(toldNow(ctx).map((b) => b.with))
       const hits: { id: string; reasons: string[] }[] = []
       for (const id of contactsOf(ctx)) {
         const own = personData(ctx.world, id)
         const perDay = own.perDay ?? base.perDay
         if (perDay <= 0) continue
-        if (id === chatting || unreadOf(ctx, id) > 0 || !canQueue(ctx, id)) continue
+        if (chatting.has(id) || unreadOf(ctx, id) > 0 || !canQueue(ctx, id)) continue
         const affinity = ctx.has('relations') ? (ctx.query<{ affinity: number }>('relations.get', id)?.affinity ?? 0) : 0
         if (affinity < base.minAffinity) continue
-        if (ctx.rng.chance(Math.min(1, (perDay * h) / (end - start)))) hits.push({ id, reasons: own.reasons ?? base.reasons })
+        if (ctx.rng.chance(Math.min(1, (perDay * h) / (end - start)))) hits.push({ id, reasons: chatOf(ctx, id).at(-1)?.read ? [LATE_REASON] : (own.reasons ?? base.reasons) })
       }
       const who = ctx.rng.pick(hits)
       if (!who) return

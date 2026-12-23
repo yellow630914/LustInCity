@@ -204,8 +204,6 @@ export interface Cause {
   app?: true
   /** 玩家自己的重大決定（標題）：期間產生的事件記在 GameEvent.decision */
   decision?: string
-  /** 後續指令，但是玩家的指令自己接著做的（Command.byPlayer）：進入、結束場景模式照玩家的算 */
-  byPlayer?: true
 }
 
 /** 預設的來源（ADR 0007：萃取可以用所有指令記錄正文的結果；judged 的行動除外，見 sourcesOf） */
@@ -447,17 +445,6 @@ export class Kernel {
       if (!h) throw new KernelError(`動作「${def.id}」（${module}）送的指令「${def.command}」沒有載入`)
       if (!this.sourcesOf(h).includes('ui')) throw new KernelError(`動作「${def.id}」（${module}）送的指令「${def.command}」不開放給介面`)
     }
-    // 場景模式的輸入（ADR 0044 §3）：指的指令要存在、帶玩家的話（CommandHandler.input）、開放給介面、在這個模式裡能用
-    for (const { module, def } of this.modes.values()) {
-      if (def.input === undefined) continue
-      const h = typeof def.input === 'string' ? this.command(def.input) : undefined
-      const where = `場景模式「${def.id}」（${module}）的 input「${String(def.input)}」`
-      if (!h) throw new KernelError(`${where}沒有載入`)
-      if (h.input === undefined) throw new KernelError(`${where}沒有 input（玩家的話放在哪個參數）`)
-      if (!this.sourcesOf(h).includes('ui')) throw new KernelError(`${where}不開放給介面`)
-      if (Array.isArray(h.scenes) && !h.scenes.includes(def.id)) throw new KernelError(`${where}不能在這個模式裡用（scenes）`)
-      if (def.commands && !def.commands.includes(h.type)) throw new KernelError(`${where}不在這個模式的指令清單（commands）`)
-    }
     // 場景模式的側欄（ADR 0051）：屬於那一版正文，不另外存回
     for (const { module, def } of this.modes.values()) {
       if (def.side === undefined) continue
@@ -691,7 +678,7 @@ export class Kernel {
         return s.state.scene ?? null
       },
       def: (mode) => k.modes.get(mode)?.def,
-      blocked: (mode, source) => k.sceneBlocked(s.state, mode, source ?? k.sceneSource()),
+      blocked: (mode, source) => k.sceneBlocked(s.state, mode, source ?? k.cause?.source),
       commandBlocked: (type, source) => {
         const h = k.handlers.get(type)
         return h ? k.sceneBlock(h.def, source ?? k.cause?.source ?? 'intent', s.state.scene ?? undefined) : '遊戲裡沒有對應的規則'
@@ -703,7 +690,7 @@ export class Kernel {
       rng,
       entities,
       scene,
-      dispatch: (type, params, opts) => k.dispatch(s, type, params ?? {}, opts?.byPlayer),
+      dispatch: (type, params) => k.dispatch(s, type, params ?? {}),
       get state() {
         return s.state
       },
@@ -890,7 +877,7 @@ export class Kernel {
     const restore = this.savepoint(ctx, out)
     try {
       this.withActor(this.handlers.get(d.type)?.module, () =>
-        this.withCause({ commandId: cmd.id, source, ...(manual ? { manual: true } : {}), ...(app ? { app: true as const } : {}), ...(cmd.byPlayer ? { byPlayer: true as const } : {}), ...(decision && (source === 'ui' || source === 'intent') ? { decision } : {}) }, () =>
+        this.withCause({ commandId: cmd.id, source, ...(manual ? { manual: true } : {}), ...(app ? { app: true as const } : {}), ...(decision && (source === 'ui' || source === 'intent') ? { decision } : {}) }, () =>
           // App 動作不能擲骰（結果每個分支都有，不能靠重來換）
           this.scoped(recording || app ? 'record' : 'judge', () => d.resolve(ctx, cmd, out)),
         ),
@@ -979,10 +966,9 @@ export class Kernel {
   }
 
   /** 送後續指令（ModuleContext.dispatch，ADR 0012）：排進佇列，這一步判定完之後執行 */
-  private dispatch(s: Scope, type: string, params: Record<string, unknown>, byPlayer?: true): void {
+  private dispatch(s: Scope, type: string, params: Record<string, unknown>): void {
     if (this.phase === 'read') throw new KernelError('後續指令只能在判定裡送出：指令的 resolve、declined、tick 的 run、事件訂閱、場景模式的 turn')
     if (this.cause?.app && !this.command(type)?.afterApp) throw new KernelError(`App 動作的後續指令要標 afterApp（花錢、記事實），不能送「${type}」`)
-    if (byPlayer && this.cause?.source !== 'ui' && this.cause?.source !== 'intent') throw new KernelError(`後續指令「${type}」：byPlayer 只能在玩家的指令裡寫`)
     const st = s.state
     const f = this.follows
     if (f.state !== st || f.seq !== st.nextSeq) this.follows = { state: st, seq: st.nextSeq, n: 0 }
@@ -994,7 +980,6 @@ export class Kernel {
       source: 'system',
       tier: this.command(type)?.tier ?? 1,
       parentCommandId: this.cause?.commandId ?? '',
-      ...(byPlayer ? { byPlayer } : {}),
       ...(this.actor ? { by: this.actor } : {}),
     }
     this.enqueue({ kind: 'command', cmd }, this.cause?.source, this.cause?.commandId)
@@ -1020,11 +1005,6 @@ export class Kernel {
     return this.modes.get(mode)?.def.label ?? mode
   }
 
-  /** 這個場景模式的參與者是不是遠端的（SceneModeDef.remote；ADR 0044 §1）。一般正文、沒有登錄的模式是 false */
-  sceneRemote(mode: string | undefined): boolean {
-    return !!mode && this.modes.get(mode)?.def.remote === true
-  }
-
   /**
    * 這個指令在目前的場景模式下能不能用；不能時回傳理由（不含行動名稱）。
    * 只在模式中可用的指令（scenes）所有來源都看；模式的指令清單（SceneModeDef.commands）不限制系統的後續指令、kernel 內建的指令、
@@ -1042,11 +1022,6 @@ export class Kernel {
     return null
   }
 
-  /** 現在執行的指令算誰開口的：玩家的指令自己接著做的後續（byPlayer）照玩家的算 */
-  private sceneSource(): CommandSource | undefined {
-    return this.cause?.byPlayer ? 'ui' : this.cause?.source
-  }
-
   /** 能不能進入 mode（省略：能不能結束進行中的模式）；不能時回傳給人看的理由 */
   sceneBlocked(state: GameState, mode: string | undefined, source: CommandSource | undefined): string | null {
     if (source === 'extraction') return '場景的開始與結束要在寫正文之前決定，正文寫的不算'
@@ -1061,7 +1036,7 @@ export class Kernel {
 
   private enterScene(s: Scope, mode: string, participants: string[]): void {
     if (this.phase === 'read') throw new KernelError('場景模式只能在判定裡進入或結束')
-    const why = this.sceneBlocked(s.state, mode, this.sceneSource())
+    const why = this.sceneBlocked(s.state, mode, this.cause?.source)
     if (why) throw new SceneError(why)
     const def = this.modes.get(mode)!.def
     if (s.state.scene) this.exitScene(s, `換成${def.label}`)
@@ -1073,7 +1048,7 @@ export class Kernel {
     if (this.phase === 'read') throw new KernelError('場景模式只能在判定裡進入或結束')
     const cur = s.state.scene
     if (!cur) return
-    const why = this.sceneBlocked(s.state, undefined, this.sceneSource())
+    const why = this.sceneBlocked(s.state, undefined, this.cause?.source)
     if (why) throw new SceneError(why)
     const text = String(reason ?? '').trim()
     this.emit(s, 'scene_ended', { scene: cur, label: this.sceneLabel(cur.mode), ...(text ? { reason: text } : {}) })
@@ -2012,8 +1987,7 @@ export class Kernel {
             const who = sc.participants.map((id) => k.personLabel(ctx, id))
             return [
               { label: '模式', text: k.sceneLabel(sc.mode), hint: `從第 ${sc.turn} 輪開始，已經 ${formatDuration(Math.max(0, ctx.state.time - sc.since))}` },
-              // 遠端的場景（ADR 0044 §1）：參與者不在身邊
-              ...(who.length ? [{ label: k.sceneRemote(sc.mode) ? '遠端' : '參與', text: who.join('、') }] : []),
+              ...(who.length ? [{ label: '參與', text: who.join('、') }] : []),
             ]
           },
         },

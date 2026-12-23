@@ -143,7 +143,7 @@ export class LineReader {
  */
 export function crowdPrompt(s: Session, def: CrowdDef, brief: CrowdBrief): ComposedPrompt {
   const kind = def.kind ?? 'voice'
-  const parts = kind === 'chat' ? [brief.context, brief.task] : [brief.task, brief.context]
+  const parts = kind === 'chat' || kind === 'person' ? [brief.context, brief.task] : [brief.task, brief.context]
   const lore: PackUnit[] = []
   let room = CROWD_LORE_TOKENS
   for (const r of recallMemory(s, 'crowd', { text: parts.join('\n') }).ranked) {
@@ -296,7 +296,7 @@ async function write(s: Session, def: CrowdDef, params: Record<string, unknown>,
   })
   // 一則都沒有（AI 失敗、也沒有準備）：排好的照樣給，但不存，下次打開再寫
   if (source !== 'none' && def.save) {
-    const kept = runInstant(s, { type: def.save, params: { ...params, items: [...items] } })
+    const kept = runInstant(s, { type: def.save, params: { ...params, items: [...items], ...(signal.aborted ? { stopped: true } : {}) } })
     if (!kept.ok) (extra.errors ??= []).push({ where: def.id, detail: `沒有存回：${kept.reason ?? ''}` })
   }
   return { items, source, ...extra }
@@ -369,8 +369,9 @@ export async function ask(s: Session, def: CrowdDef, brief: CrowdBrief, params: 
   if (prompt)
     try {
       const either = anySignal(signal, enough.signal)
-      const chat = s.ai.chat('crowd', prompt, {
+      const chat = s.ai.chat(def.by ?? 'crowd', prompt, {
         signal: either,
+        ...(def.by ? { effort: 'off' as const } : {}),
         onText: (d) => {
           text += d
           guard(() => read(reader.push(d)))

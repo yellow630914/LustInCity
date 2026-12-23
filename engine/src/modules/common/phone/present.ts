@@ -1,12 +1,12 @@
-// phone 給人與 AI 看的東西：prompt、萃取提示、狀態欄、面板、App 畫面、通知、記憶掛點（工單 M6-phone §7–§9、M9-phone §1、§3）。
+// phone 給人與 AI 看的東西：prompt、萃取提示、狀態欄、面板、App 畫面、通知、記憶掛點（工單 M6-phone §7–§9、M9-phone §1、§3；ADR 0062）。
 // prompt 寫「手機」「訊息」，不寫死通訊軟體的名稱（世界包取了名字就換成它：world.modules.phone.app）；年齡只由驗證器把關。
-// 訊息 App 的氣泡不另存：主角的話在 log，對方的話是那一輪正文切出來的（kernel 的 chatLines）。
 
-import type { AppAt, AppBlock, AppRow, AppView, ExtractionHint, GameTime, MemoryItem, ModuleContext, Notice, PanelDef, PanelRow, PanelSection, PromptFragment, StatusGroup } from '../../../kernel'
-import { chatLines, clipText, formatWorldTime } from '../../../kernel'
+import type { AppAt, AppBlock, AppButton, AppRow, AppView, ChatLine, ExtractionHint, GameTime, MemoryItem, ModuleContext, Notice, PanelDef, PanelRow, PanelSection, PromptFragment, StatusGroup } from '../../../kernel'
+import { clipText, formatWorldTime } from '../../../kernel'
 import { appLook } from './data'
-import { bodyOf, chattingWith, contactsOf, inboxAll, inboxOf, nameOf, oneLine, roundsOf, stateOf, unreadOf } from './logic'
-import { PHONE_ID, type MessagePage } from './types'
+import { awaiting, busy, chatOf, contactsOf, cursorOf, findContact, inboxAll, inboxOf, nameOf, oneLine, roundsOf, toldNow, unreadOf, untold } from './logic'
+import { REPLY } from './reply'
+import { PHONE_ID, TELL_CHATS, type Bubble, type MessagePage } from './types'
 
 const CONTACTS_MAX = 20
 
@@ -22,21 +22,22 @@ const unreadFrom = (ctx: ModuleContext): string[] => [...new Set(inboxAll(ctx).m
 
 const unreadLine = (ctx: ModuleContext, id: string): string => `${nameOf(ctx, id)}傳來 ${unreadOf(ctx, id)} 則訊息還沒看`
 
-/** 還沒看的訊息：「周以寧傳來 2 則訊息還沒看」 */
-const unreadLines = (ctx: ModuleContext): string[] => unreadFrom(ctx).map((id) => unreadLine(ctx, id))
+/** 還沒看的訊息（「周以寧傳來 2 則訊息還沒看」）；正文另外交代內容怎麼辦 */
+const unreadPrompt = (id: string, task: 'intent' | 'narration', note: string[] = []): PromptFragment => ({
+  id,
+  title: '手機',
+  placement: 'state',
+  tasks: [task],
+  order: 44,
+  render(ctx) {
+    const lines = unreadFrom(ctx).map((from) => `${channel(ctx)}：${unreadLine(ctx, from)}`)
+    return lines.length ? [...lines, ...note].join('\n') : null
+  },
+})
 
 export const statePrompts: PromptFragment[] = [
-  {
-    id: 'phone.state',
-    title: '手機',
-    placement: 'state',
-    tasks: ['narration', 'intent'],
-    order: 44,
-    render(ctx) {
-      const lines = unreadLines(ctx)
-      return lines.length ? lines.map((l) => `${channel(ctx)}：${l}`).join('\n') : null
-    },
-  },
+  unreadPrompt('phone.state', 'intent'),
+  unreadPrompt('phone.state.narration', 'narration', ['這些訊息的內容玩家在手機上看時才寫：正文不寫內容，也不替主角回。']),
   // 萃取看得到已經記下的未讀（誰、理由），正文再提到時不重記（M6-WB-05：只靠提示詞，程式不擋）。
   // 理由只給 AI 對照：主角還沒看，介面不顯示
   {
@@ -65,30 +66,56 @@ export const statePrompts: PromptFragment[] = [
     render(ctx) {
       const names = contactsOf(ctx).slice(0, CONTACTS_MAX).map((id) => nameOf(ctx, id))
       if (!names.length) return null
-      // 通則：不論是不是已經在聊天中（按鈕送出的第一則訊息，意圖解析還看不到 phone.chat.intent）都適用
-      return `${channel(ctx)}的聯絡人：${names.join('、')}\n「玩家這一輪已經用介面做的事」裡的「傳訊息：……」是主角用${channel(ctx)}傳給對方的話：傳訊息本身已經記下；訊息裡約好的事（時間、地點）照常記進行事曆（add_calendar_entry）；訊息裡說要去做的事（例：我現在過去）不是現在做，不送移動或其他行動；主角不在對方身邊。`
+      return `${channel(ctx)}的聯絡人：${names.join('、')}\n主角說要傳訊息給聯絡人 → send_message（text 寫主角要傳的話）。對方的回覆玩家在手機上看：不要替對方回，也不要為了看訊息產生指令。`
     },
   },
 ]
 
-/** phone_chat 的三段（對象的名字用 core.people.label） */
-const chatPrompt = (task: 'intent' | 'narration' | 'extraction', text: (name: string, via: string) => string): PromptFragment => ({
-  id: `phone.chat.${task}`,
+// ---- 寫進故事的對話（ADR 0062 §2） ----
+
+/** 一次最多寫幾則：沒給 AI 看的不能算寫過，多的留到下一次 */
+const TOLD_MAX = 80
+const nextTell = (ctx: ModuleContext): Bubble[] => untold(ctx).slice(0, TOLD_MAX)
+
+/** 原文：一行一則。不回的理由只給 AI */
+const transcript = (ctx: ModuleContext, list: Bubble[]): string =>
+  list
+    .map((b) => {
+      const name = nameOf(ctx, b.with)
+      if (b.read) return `（${name}看了，沒有回${b.why ? `：${b.why}；主角不知道為什麼` : ''}）`
+      return b.me ? `主角→${name}：${oneLine(b.text)}` : `${name}→主角：${oneLine(b.text)}`
+    })
+    .join('\n')
+
+const told = (task: 'intent' | 'narration' | 'extraction', which: (ctx: ModuleContext) => Bubble[], text: (via: string, lines: string) => string): PromptFragment => ({
+  id: `phone.told.${task}`,
   title: '手機訊息',
   placement: 'state',
   tasks: [task],
   order: 46,
   render(ctx) {
-    const who = chattingWith(ctx)
-    return who ? text(nameOf(ctx, who), channel(ctx)) : null
+    const list = which(ctx)
+    return list.length ? text(channel(ctx), transcript(ctx, list)) : null
   },
 })
 
-export const chatPrompts: PromptFragment[] = [
-  chatPrompt('intent', (n, via) => `現在在用${via}傳訊息給${n}：玩家的話是傳給${n}的訊息，不是當面說的話；主角不在${n}身邊。訊息裡約好的事記進行事曆（add_calendar_entry，title 寫和${n}做什麼）；說要轉給${n}的錢用 spend（to 寫${n}）；訊息裡說要去做的事（例：我現在過去）不是現在做，不送移動或其他行動。傳訊息這件事已經記下，不要再送。`),
-  chatPrompt('narration', (n, via) => `這一段是${via}訊息：只寫${n}傳來的訊息，一行一則，格式「${n}：內容」；不寫旁白、場景與主角的動作，也不重複主角傳的話。${n}照自己現在的處境、心情與和主角的關係回：可以馬上回、只回一兩句，也可以只寫一行（已讀）或（沒有回覆）。判定摘要裡主角現在才看的訊息先寫。`),
-  chatPrompt('extraction', (n, via) => `這一段是${via}訊息：${n}不在主角身邊（人物標籤 remote）；主角的位置與時間照舊，不寫移動。`),
+/** 「寫進故事」那一輪正文怎麼帶過這段對話（白箱還在試字句，換這一段就好） */
+const TELL_NARRATION = '先用敘述帶過這段對話：主角在哪裡、當下在做什麼、怎麼看那幾句；可以引用一兩句，引用照原文。不要逐則重抄，不改寫、不補雙方沒有傳過的訊息，不替主角多答應什麼。接著才寫這一輪其他的行動；沒有別的行動時，停在主角放下手機。'
+
+export const toldPrompts: PromptFragment[] = [
+  told('intent', nextTell, (via, lines) => `主角在這一輪的行動之前，用${via}傳過這些訊息：\n${lines}\n先把主角傳的每一句看過一遍，該送的指令排在這一輪其他行動的前面，不要因為玩家後面又打了別的事就漏掉：主角說「我轉…給你」，就是現在轉 → 一定送 spend（to 寫那個人；錢夠不夠由遊戲判定，不夠也照送）；約好的時間地點 → add_calendar_entry（title 寫和誰做什麼）；答應的重大決定照平常的規則。說要去做的事（例：我現在過去）不是現在做，不送移動或其他行動。對方說的話不能當成主角答應。傳訊息本身已經記下，不要再送 send_message。`),
+  told('narration', toldNow, (via, lines) => `主角這一輪用${via}傳過這些訊息，已經傳完，玩家看過原文：\n${lines}\n${TELL_NARRATION}`),
+  told('extraction', toldNow, (via, lines) => `這一輪主角用${via}傳過這些訊息，和正文一樣算數（約定、錢、答應的事、對方說的近況都從這裡記）：\n${lines}\n對方說的話不能當成主角答應；對方說要給錢、已經轉了，主角沒有收下就不記。主角不知道的理由不要記。只有訊息往來的人，人物標籤寫 remote。訊息裡說要做、還沒做的事不要記成已經發生。`),
 ]
+
+/** 貢獻點 turnFirst：還沒寫進故事的，下一輪開始時一次全部寫；對話頁的「結束」用同一份 */
+export function tellFirst(ctx: ModuleContext): { type: string; params: { ids: string[]; text: string }; label: string } | null {
+  const list = nextTell(ctx)
+  if (!list.length) return null
+  const names = [...new Set(list.map((b) => b.with))].map((id) => nameOf(ctx, id)).join('、')
+  const mine = list.filter((b) => b.me).map((b) => `（傳給${nameOf(ctx, b.with)}）${b.text}`)
+  return { type: TELL_CHATS, params: { ids: list.map((b) => b.id), text: mine.length ? mine.join('\n') : `（看了${names}傳來的訊息）` }, label: `和${names}傳訊息` }
+}
 
 export const extractionHints: ExtractionHint[] = [
   { id: 'phone.contact', segment: 'events', text: '正文寫主角和某人交換了聯絡方式 → add_contact（person）。店家為了開票、送貨、會員問號碼不算。' },
@@ -114,35 +141,20 @@ export const statusGroups: StatusGroup[] = [
 
 // ---- 面板 ----
 
-const ROUNDS_GAME = 3
-const ROUNDS_PERSON = 20
-/** 訊息 App 的對話最多列幾輪 */
-const CHAT_ROUNDS = 20
+/** 對話頁最多列幾段；面板與列表看最後幾則 */
+const SHOWN = 20
 
-/** 最後 n 輪往來，每輪一列 */
-function roundRows(ctx: ModuleContext, id: string, n: number): PanelRow[] {
-  return roundsOf(ctx, id, n).map((l, i) => {
-    const sub = clipText(oneLine(bodyOf(ctx, l.turn)), 80)
-    return {
-      id: `r${i}`,
-      label: formatWorldTime(ctx.world.calendar, l.at),
-      text: l.text ? `你：${clipText(oneLine(l.text), 60)}` : '（讀了訊息）',
-      ...(sub ? { sub } : {}),
-    }
-  })
-}
+/** 和這個人的往來拆成一則一則（舊的在前） */
+const messagesOf = (ctx: ModuleContext, id: string): ((ChatLine | { who: 'me'; text: string }) & { at: GameTime })[] =>
+  roundsOf(ctx, id, SHOWN).flatMap((r) => [...(r.me ? [{ who: 'me' as const, text: r.me, at: r.at }] : []), ...r.lines.map((l) => ({ ...l, at: r.at }))])
 
-/** 最後一列：傳訊息、看訊息的按鈕 */
-function buttonRow(ctx: ModuleContext, id: string): PanelRow {
-  const name = nameOf(ctx, id)
-  return {
-    id: 'act',
-    buttons: [
-      { label: '傳訊息', command: 'send_message', params: { with: id }, ask: { param: 'text', label: `傳給${name}的訊息`, kind: 'text' } },
-      ...(unreadOf(ctx, id) ? [{ label: '看訊息', command: 'read_messages', params: { with: id } }] : []),
-    ],
-  }
-}
+const messageRows = (ctx: ModuleContext, id: string): PanelRow[] =>
+  messagesOf(ctx, id)
+    .slice(-SHOWN)
+    .map((m, i) => {
+      const who = m.who === 'me' ? '你：' : m.who === 'them' ? `${nameOf(ctx, id)}：` : ''
+      return { id: `r${i}`, label: formatWorldTime(ctx.world.calendar, m.at), text: who + clipText(oneLine(m.text), 80) }
+    })
 
 const lastAt = (ctx: ModuleContext, id: string) => roundsOf(ctx, id, 1)[0]?.at
 
@@ -168,7 +180,7 @@ function messageSections(ctx: ModuleContext): PanelSection[] {
     title: nameOf(ctx, o.id),
     note: o.unread ? `${o.unread} 則未讀` : o.last !== undefined ? formatWorldTime(ctx.world.calendar, o.last) : undefined,
     ...(o.unread ? {} : { collapsed: true }),
-    rows: [...roundRows(ctx, o.id, ROUNDS_GAME), buttonRow(ctx, o.id)],
+    rows: messageRows(ctx, o.id),
   }))
 }
 
@@ -176,19 +188,10 @@ function messageSections(ctx: ModuleContext): PanelSection[] {
 
 const MESSAGES = 'phone.messages'
 
-/** 對話裡對方的話：那一輪的正文照這個人的名字與稱呼切開 */
-const linesOf = (ctx: ModuleContext, id: string, turn: number) => chatLines(bodyOf(ctx, turn), ctx.query<string[]>('core.people.names', id) ?? [])
-
-/** 列表上的最後一句：對方最後一個氣泡，沒有就是主角傳的話；那一輪兩個都沒有就往前找 */
+/** 列表上的最後一句：最後一則有話的（自己的前面加「你：」） */
 function lastLine(ctx: ModuleContext, id: string): string | undefined {
-  const rounds = roundsOf(ctx, id, CHAT_ROUNDS)
-  for (let i = rounds.length - 1; i >= 0; i--) {
-    const l = rounds[i]!
-    const them = linesOf(ctx, id, l.turn).filter((x) => x.who === 'them').at(-1)
-    if (them) return them.text
-    if (l.text) return `你：${oneLine(l.text)}`
-  }
-  return undefined
+  const m = messagesOf(ctx, id).filter((x) => x.who !== 'note').at(-1)
+  return m && (m.who === 'me' ? `你：${oneLine(m.text)}` : m.text)
 }
 
 /** 對話列表的每一列與它的時間（沒往來過的沒有時間） */
@@ -232,23 +235,45 @@ function listView(ctx: ModuleContext, extra: MessagePage[]): AppView {
 }
 
 /** 這個人的對話打得開嗎：聯絡人或有過往來，而且沒有被玩家移除 */
-const threadExists = (ctx: ModuleContext, id: string) => contactsOf(ctx).includes(id) || (stateOf(ctx).log.some((l) => l.with === id) && ctx.query<boolean>('core.people.active', id) !== false)
+const threadExists = (ctx: ModuleContext, id: string) => contactsOf(ctx).includes(id) || (lastAt(ctx, id) !== undefined && ctx.query<boolean>('core.people.active', id) !== false)
 
 function chatView(ctx: ModuleContext, id: string): AppView {
   const name = nameOf(ctx, id)
   const contact = contactsOf(ctx).includes(id)
+  const rounds = roundsOf(ctx, id, SHOWN)
+  const time = (t: GameTime) => formatWorldTime(ctx.world.calendar, t)
+  const open = untold(ctx, id)
+  // 最後一則主角傳的還沒寫進故事：可以收回，或請對方換個回覆
+  const mine = open.filter((b) => b.me).at(-1)
+  const buttons: AppButton[] = mine
+    ? [
+        { label: '收回', run: 'app', command: 'unsend_message', params: { id: mine.id } },
+        ...(chatOf(ctx, id).at(-1) !== mine ? [{ label: '換個回覆', run: 'app' as const, command: 'unsend_message', params: { id: mine.id, keep: true } }] : []),
+      ]
+    : []
+  const end = tellFirst(ctx)
   const chat: AppBlock = {
     kind: 'chat',
     with: id,
-    rounds: roundsOf(ctx, id, CHAT_ROUNDS).map((l) => ({ turn: l.turn, at: formatWorldTime(ctx.world.calendar, l.at), ...(l.text ? { me: l.text } : {}), lines: linesOf(ctx, id, l.turn) })),
-    ...(unreadOf(ctx, id) ? { open: { label: '看訊息', run: 'turn', command: 'read_messages', params: { with: id } } } : {}),
-    ...(contact ? { send: { label: '傳訊息', run: 'turn', command: 'send_message', params: { with: id }, param: 'text', placeholder: `傳給${name}的訊息` } } : { note: '沒有聯絡方式' }),
+    rounds: rounds.map((r, i) => ({
+      // 同一個時間只寫一次
+      at: rounds[i - 1]?.at === r.at ? '' : time(r.at),
+      ...(r.me ? { me: r.me } : {}),
+      lines: r.lines,
+      ...(mine && r.id === mine.id ? { buttons } : {}),
+    })),
+    ...(contact && awaiting(ctx, id) && !busy(ctx) ? { more: { crowd: REPLY, params: { with: id, from: cursorOf(ctx, id) } } } : {}),
+    ...(open.length && end ? { end: { label: '結束', run: 'turn' as const, command: end.type, params: end.params } } : {}),
+    ...(contact ? { send: { label: '傳訊息', run: 'app' as const, command: 'send_message', params: { with: id }, param: 'text', placeholder: `傳給${name}的訊息` } } : {}),
+    ...(!contact ? { note: '沒有聯絡方式' } : open.length ? { note: '下一次行動時寫進故事' } : {}),
   }
   return { at: { page: 'chat', id }, title: name, back: {}, blocks: [chat] }
 }
 
 function messagesApp(ctx: ModuleContext, at: AppAt): AppView {
-  const view = at.page === 'chat' && at.id && threadExists(ctx, at.id) ? chatView(ctx, at.id) : otherView(ctx, at)
+  // 別的 App 指過來的可能是名字（那個人是按下去才建立的，按鈕上還沒有 id）
+  const id = at.page === 'chat' && at.id ? (threadExists(ctx, at.id) ? at.id : findContact(ctx, at.id).id) : null
+  const view = id ? chatView(ctx, id) : otherView(ctx, at)
   const { accent } = appLook(ctx.world)
   return accent ? { ...view, accent } : view
 }
@@ -300,13 +325,12 @@ export const phonePanels: PanelDef[] = [
     tab: 'phone',
     when(ctx, subject) {
       if (!subject || subject === 'pc') return false
-      return contactsOf(ctx).includes(subject) || stateOf(ctx).log.some((l) => l.with === subject)
+      return contactsOf(ctx).includes(subject) || lastAt(ctx, subject) !== undefined
     },
     render(ctx, subject) {
       if (!subject) return null
       const contact = contactsOf(ctx).includes(subject)
-      const rows = roundRows(ctx, subject, ROUNDS_PERSON)
-      return [{ id: 'thread', ...(contact ? {} : { note: '沒有聯絡方式' }), rows: contact ? [...rows, buttonRow(ctx, subject)] : rows }]
+      return [{ id: 'thread', ...(contact ? {} : { note: '沒有聯絡方式' }), rows: messageRows(ctx, subject) }]
     },
     badge: (ctx, subject) => (subject ? unreadOf(ctx, subject) || null : null),
     // 裝置的聯絡人頁上是一顆按鈕，開到訊息 App 的對話
@@ -316,30 +340,29 @@ export const phonePanels: PanelDef[] = [
 
 // ---- 記憶掛點（02 §2.1「最近訊息」、§3.1） ----
 
-const MEMORY_ROUNDS = 3
+const MEMORY_BUBBLES = 12
 const MEMORY_BODY = 200
 const MEMORY_MAX = 600
 
+/** 寫進故事的最後幾則（這一輪的原文已經整段給了） */
 export function recentMessages(ctx: ModuleContext, present: string[], mentioned: string[]): MemoryItem[] {
   const out: MemoryItem[] = []
   for (const id of [...new Set([...present, ...mentioned])]) {
-    const mine = stateOf(ctx).log.filter((l) => l.with === id)
-    if (!mine.length) continue
-    const last = mine[mine.length - 1]!
-    const rounds = roundsOf(ctx, id, MEMORY_ROUNDS)
-    const lines = rounds.flatMap((l) => {
-      const body = oneLine(bodyOf(ctx, l.turn))
-      return [...(l.text ? [`主角：${oneLine(l.text)}`] : []), ...(body ? [clipText(body, MEMORY_BODY)] : [])]
-    })
+    let list = chatOf(ctx, id).filter((b) => b.told !== undefined && b.told !== ctx.state.turn && !b.read).slice(-MEMORY_BUBBLES)
+    const last = list.at(-1)
+    if (!last) continue
+    const name = nameOf(ctx, id)
+    const text = () => `和${name}的${channel(ctx)}訊息（${formatWorldTime(ctx.world.calendar, list[0]!.at)}起）：\n${list.map((b) => `${b.me ? '主角' : name}：${clipText(oneLine(b.text), MEMORY_BODY)}`).join('\n')}`
+    // 超過上限時從最舊的丟
+    while (list.length > 1 && [...text()].length > MEMORY_MAX) list = list.slice(1)
     out.push({
-      id: `${PHONE_ID}:${id}:${last.turn}`,
+      id: `${PHONE_ID}:${id}:${last.id}`,
       kind: 'message',
-      text: clipText(`和${nameOf(ctx, id)}的${channel(ctx)}訊息（${formatWorldTime(ctx.world.calendar, (rounds[0] ?? last).at)}起）：\n${lines.join('\n')}`, MEMORY_MAX),
+      text: text(),
       importance: 3,
       time: last.at,
       entities: [id],
       reasons: [`${channel(ctx)}訊息`],
-      coveredBy: [`turn:${last.turn}`],
     })
   }
   return out

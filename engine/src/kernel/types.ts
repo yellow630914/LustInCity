@@ -54,11 +54,8 @@ export interface ModuleContext {
    * - 萃取記錄引起的後續指令也是記錄：這一串的起點是萃取時，後續指令略過合理性（指令的 plausibility 與 plausibility: true 的驗證規則），
    *   和萃取自己的指令一樣只做結構檢查（ADR 0030）。例：萃取記「她穿上了留在家裡的風衣」→ 衣櫃送「搬到隨身」→ 物品的「不在身邊」不擋。
    *   來源檢查、validate、其他驗證規則、擲骰的規則、重大決定的處理照舊；介面、意圖解析、tick、導演引起的後續指令照舊檢查合理性。
-   * - opts.byPlayer：這個後續就是玩家按的那一下本身（例：回一則私訊＝記下這個人，再傳訊息給他）——可以進入要玩家開口的場景模式。
-   *   只在玩家的指令（介面、意圖解析）自己的 resolve 裡有用；訂閱、tick、萃取裡寫了丟 KernelError（系統不能替玩家開口）。
-   *   主角的重大決定照舊要確認
    */
-  dispatch(type: string, params?: Record<string, unknown>, opts?: { byPlayer?: true }): void
+  dispatch(type: string, params?: Record<string, unknown>): void
   /**
    * 收集一個貢獻點的值（ADR 0030）：依模組的載入順序呼叫每個模組的 contributes[point](ctx, ...args)，
    * 回傳 null / undefined 的不列。在唯讀範圍執行（不能擲骰、送後續指令、進出場景，和狀態欄、prompt 片段一樣）；判定中呼叫也一樣，結束後回到原本的狀態。
@@ -356,6 +353,8 @@ export interface SceneModeDef {
    * 萃取（正文寫的）一律不能進入或結束模式。結束：玩家隨時可以（kernel 的 end_scene），引擎的中斷也可以。
    */
   enter?: 'player' | 'engine'
+  /** 參與者不在主角身邊，不算在場（只有舊存檔的手機訊息用） */
+  away?: true
   /**
    * 這個模式中玩家與 AI 可以用的指令（01 章 §7 availableCommands）；省略時不限制。
    * 限制介面、意圖解析、萃取與導演的指令（系統的後續指令不受限）；kernel 的回答確認、撤銷、結束場景一律可用；
@@ -374,18 +373,6 @@ export interface SceneModeDef {
    * 例：親密場景一回合 10 分鐘、結算數值、中斷檢定；電梯短場景一輪後結束）。之後才補環境時間與跑 tick
    */
   turn?(ctx: ModuleContext, out: Resolution): void
-  /**
-   * 參與者不在主角身邊、遠端互動（ADR 0044 §1；例：隔空的通訊、書信）。參與者不算在場（pipeline 的 presentNpcIds 不含，
-   * remoteNpcIds 回傳）；狀態區另列「遠端的人物」；判定摘要帶 remote；紀要補 role remote 的人物標籤；記憶檢索照在場打分。
-   * 這個模式那一輪的 remote 標籤不決定那個人在哪裡（presentNpcIds 第 3 條略過；INV-74）
-   */
-  remote?: boolean
-  /**
-   * 這個模式裡玩家打的字變成這個介面指令（ADR 0044 §3）。那個指令要有 CommandHandler.input、來源要含 ui、
-   * 這個模式與指令的 scenes 都允許它（建立 kernel 時檢查）。只在這一輪開始時已經在這個模式裡、會做意圖解析、玩家有打字、
-   * 介面指令裡沒有同一個指令也沒有 end_scene 時包裝（排在介面指令的最前面）；重新判定照 turn_started 重跑，不再包一次
-   */
-  input?: string
   /**
    * 側欄（ADR 0051）：正文寫好之後、和萃取同時請便宜的 AI 寫的一批短句（群眾、聊天室），屬於那一版正文（NarrativeEntry.side）。
    * 值是 CrowdDef 的 id（不能有 save）。判定後還在這個模式、或這一輪剛離開它時寫；安靜的一輪、再記一次不寫；build 回 null 時沒有。
@@ -528,7 +515,7 @@ export interface RecallQuery {
   time: GameTime
   /** 目前地點 id */
   location: string
-  /** 在場人物 id（presentNpcIds）＋遠端場景的參與者（remoteNpcIds；打分照在場，人物檔案已經在狀態區；ADR 0044 §1） */
+  /** 在場人物 id（presentNpcIds）＋這一輪隔空往來的人（remoteNpcIds；打分照在場，人物檔案已經在狀態區；ADR 0062） */
   present: string[]
   /** 名字或別名出現在 text 或 focus 裡、但不在場的人物 id */
   mentioned: string[]
@@ -759,7 +746,7 @@ export interface AppLeave {
 export interface CrowdBrief {
   /** 要寫什麼、格式、幾則 */
   task: string
-  /** 資料。voice、judge 接在 task 後面（「照下面的資料」），chat 放在 task 前面（「照上面的資料」） */
+  /** 資料。voice、judge 接在 task 後面（「照下面的資料」），chat、person 放在 task 前面（「照上面的資料」） */
   context: string
   /** 最多收幾則；多寫的不要 */
   max: number
@@ -776,15 +763,20 @@ export interface CrowdBrief {
 export interface CrowdDef {
   /** 全遊戲唯一，慣例「模組 id.名稱」 */
   id: string
-  /** 用哪一種角色說明：voice（預設）旁人寫的東西；judge 看資料給一行判斷；chat 場景側欄裡你一言我一語。判斷類不要用 voice */
-  kind?: 'voice' | 'judge' | 'chat'
+  /**
+   * 用哪一種角色說明：voice（預設）旁人寫的東西；judge 看資料給一行判斷；chat 場景側欄裡你一言我一語；person 某一個認識的人自己的話。
+   * 判斷類不要用 voice
+   */
+  kind?: 'voice' | 'judge' | 'chat' | 'person'
+  /** 用正文的模型寫（一律不思考；ADR 0062）：認識的人要寫得像本人。省略＝用 crowd 的 */
+  by?: 'narration'
   /** 只要一行：第一個非空白行不是 JSON 物件就整個不要，走 fallback（模型拒寫時，說明後面常附一行改寫過的假答案）。judge 一律當作 true */
   single?: true
   /** 組材料（唯讀）。null＝不用呼叫（都寫過了） */
   build(ctx: ModuleContext, params: Record<string, unknown>): CrowdBrief | null
   /** 一行 JSON → 一則；不合格回 null（略過，不算則數）。只查結構。index：這一則會是第幾則（0 起，只算 AI 寫的）。有 id 的，同一批裡重複的不收 */
   parse(ctx: ModuleContext, raw: unknown, params: Record<string, unknown>, index: number): unknown | null
-  /** 寫好之後存回：自己模組的指令 type（要是 instant 或 app、而且 unlisted）。參數是 { ...params, items }。省略＝不存 */
+  /** 寫好之後存回：自己模組的指令 type（要是 instant 或 app、而且 unlisted）。參數是 { ...params, items }，寫到一半被停下時多一個 stopped: true。省略＝不存 */
   save?: string
   /** 呼叫失敗、一則都沒有時用的（引擎寫的，不呼叫 AI；唯讀） */
   fallback?(ctx: ModuleContext, params: Record<string, unknown>): unknown[]

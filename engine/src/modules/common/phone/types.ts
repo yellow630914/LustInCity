@@ -3,8 +3,10 @@
 import type { AppRow, AppView, GameTime } from '../../../kernel'
 
 export const PHONE_ID = 'phone'
-/** 場景模式：手機訊息（遠端；01 章 §7） */
+/** 舊存檔的場景模式：手機訊息（ADR 0062 之後不再進入） */
 export const PHONE_CHAT = 'phone_chat'
+/** 把對話寫進故事的指令 */
+export const TELL_CHATS = 'tell_chats'
 
 /** 一個人最多幾則沒讀的訊息 */
 export const UNREAD_MAX = 3
@@ -12,8 +14,10 @@ export const UNREAD_MAX = 3
 export const TEXT_MAX = 500
 /** 主動傳訊息的理由的長度安全網（字） */
 export const REASON_MAX = 60
-/** 每個人的往來最多保留幾筆（結構的安全網） */
-export const LOG_KEEP = 100
+/** 每個人的訊息最多保留幾則（結構的安全網） */
+export const CHAT_KEEP = 200
+/** 對方一次最多回幾則 */
+export const REPLY_MAX = 5
 
 /** world.modules.phone */
 export interface PhoneData {
@@ -45,7 +49,7 @@ export interface PhoneStart {
   contacts: string[]
 }
 
-/** 往來的一筆：一輪一筆（那一輪的正文就是對方的訊息，ADR 0045 §1） */
+/** 舊存檔的往來：一輪一筆，那一輪的正文就是對方的訊息（ADR 0045 §1；ADR 0062 之後不再增加） */
 export interface PhoneLogEntry {
   with: string
   turn: number
@@ -54,7 +58,27 @@ export interface PhoneLogEntry {
   text?: string
 }
 
-/** 還沒讀的訊息：誰、理由、時間（內容在讀的那一輪由正文寫，ADR 0045 §4） */
+/** 一則訊息（ADR 0062） */
+export interface Bubble {
+  /** m〈事件序號〉；同一次寫的接 .1、.2…… */
+  id: string
+  with: string
+  /** 主角傳的 */
+  me?: true
+  /** 已讀不回的那一則是空字串 */
+  text: string
+  /** 對方看了、沒有回 */
+  read?: true
+  /** 不回的理由（主角不知道，介面不顯示） */
+  why?: string
+  at: GameTime
+  /** 第幾輪寫進故事；沒有＝還沒 */
+  told?: number
+  /** 寫這一批時清掉的未讀（只記在那一批的第一則）：拿掉那一批時放回去，內容才不會不見 */
+  was?: PhoneInboxEntry[]
+}
+
+/** 還沒讀的訊息：誰、理由、時間（內容在打開對話時才寫，ADR 0045 §4、0062） */
 export interface PhoneInboxEntry {
   from: string
   reason: string
@@ -65,6 +89,8 @@ export interface PhoneState {
   contacts: string[]
   log: PhoneLogEntry[]
   inbox: PhoneInboxEntry[]
+  /** 第一次傳才出現 */
+  chat?: Bubble[]
 }
 
 /** 貢獻點 messagePages（參數 AppAt）：別的模組併進訊息 App 的頁。首頁傳 {}，拿 rows 與 nav；別的頁拿 view */

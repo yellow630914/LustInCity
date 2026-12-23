@@ -247,13 +247,14 @@ it('4. 陌生私訊 → 回覆 → 變成人物與聯絡人，對話在訊息裡
   expect((await open(s, v())).source).toBe('ai')
   const { send } = block(page(s, '小紅書', to), 'chat')
   const n = Object.keys(s.state.npcs).length
-  const r = await runStaged(s, '', [{ label: '回覆', command: { type: send.command, params: { ...send.params, [send.param]: '你好，是什麼合作？' } } }])
-  expect(r.rejected).toEqual([])
+  ok(s, send.command, { ...send.params, [send.param]: '你好，是什麼合作？' })
   const who = Object.values(s.state.npcs).find((y) => y.name === '阿拍')!
   expect(who.age).toBeGreaterThanOrEqual(18)
   expect(Object.keys(s.state.npcs)).toHaveLength(n + 1)
-  expect(q(s, 'phone.isContact', who.id)).toBe(true)
+  expect(q(s, 'phone.contacts')).toContain(who.id)
   expect(block(message(s, { page: 'chat', id: who.id }), 'chat').rounds.at(-1).me).toBe('你好，是什麼合作？')
+  // 下一輪把對話寫進故事；重生成那一輪
+  await x.wait(60)
   await regenerateTurn(s)
   expect(Object.values(s.state.npcs).filter((y) => y.name === '阿拍')).toHaveLength(1)
   consistent(s)

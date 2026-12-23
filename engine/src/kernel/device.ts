@@ -49,7 +49,7 @@ export interface AppButton {
   ask?: { param: string; label: string; kind?: 'text' | 'number'; placeholder?: string; value?: string }
   /** say 要放進輸入框的字 */
   text?: string
-  /** go 要去的那一頁 */
+  /** go 要去的那一頁；表單的 submit、對話的 send 是送出成功之後要去的那一頁（例：在別的 App 回了人，接著到那個對話） */
   to?: AppTo
 }
 
@@ -120,10 +120,11 @@ export interface AppRow {
 
 export type AppBlock =
   /**
-   * 對話：with＝對方（人物 id 或名稱）；open＝有還沒看的，打開這一頁就送；send＝輸入框（打的字填進 params[param]）；
-   * more＝打開這一頁就請 AI 寫（和 post.more 相同，收到一則長出一個氣泡）；attach＝輸入框旁的附件鍵
+   * 對話：with＝對方（人物 id 或名稱）；send＝輸入框（打的字填進 params[param]）；
+   * more＝打開這一頁就請 AI 寫（和 post.more 相同，收到一則長出一個氣泡）；attach＝輸入框旁的附件鍵；
+   * end＝把這段對話寫進故事（跑一輪；ADR 0062）
    */
-  | { kind: 'chat'; with: string; rounds: ChatRound[]; open?: AppButton; send?: AppButton & { param: string; placeholder?: string }; more?: { crowd: string; params: Record<string, unknown> }; attach?: AppButton; note?: string }
+  | { kind: 'chat'; with: string; rounds: ChatRound[]; send?: AppButton & { param: string; placeholder?: string }; more?: { crowd: string; params: Record<string, unknown> }; attach?: AppButton; end?: AppButton; note?: string }
   | { kind: 'rows'; title?: string; note?: string; rows: AppRow[] }
   | { kind: 'text'; text: string; tone?: 'warn' | 'good' }
   /** 把一個遊戲面板的節畫在這裡（availablePanels 裡找；沒有就不畫） */

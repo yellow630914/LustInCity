@@ -380,6 +380,8 @@ export const peopleModule: GameModule = {
       params: { name: '名字', age: '年齡', description: '外貌與身分', aliases: '其他稱呼（清單）' },
       // 用法寫在萃取的「角色」一段；意圖解析不必建人物
       unlisted: true,
+      // 在 App 裡認識了新的人（ADR 0062）
+      afterApp: true,
       validate(ctx, cmd) {
         // 結構檢查：名字、別名、描述的長度，年齡（16 章 §1：缺少、看不懂或未滿 18 時照 18 歲，ADR 0015）
         const r = ctx.entities.check('npc', cmd.params)

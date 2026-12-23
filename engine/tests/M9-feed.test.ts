@@ -526,7 +526,7 @@ describe('陌生私訊', () => {
     expect(dms(s).length).toBeLessThanOrEqual(8)
   })
 
-  it('打開才寫；材料有她發過的；回了就變成認識的人，對話在訊息裡；重生成不會多一個人', async () => {
+  it('打開才寫；材料有她發過的；回了不跑一輪、變成認識的人，落在訊息裡的那個對話；寫進故事那一輪重生成不會多一個人', async () => {
     const { s, fake, wait } = stage(many)
     ok(s, 'publish_post', { account: 'g', text: '今天的光很好', photo: 'p1' })
     await wait(DAY)
@@ -540,17 +540,19 @@ describe('陌生私訊', () => {
     expect(chat()).not.toHaveProperty('more')
     const n = Object.keys(s.state.npcs).length
     const send = chat().send
-    expect(send).toMatchObject({ run: 'turn', param: 'text' })
-    await runStaged(s, '', [{ label: '回覆', command: { type: send.command, params: { ...send.params, text: '你好，是什麼合作？' } } }])
+    expect(send).toMatchObject({ run: 'app', param: 'text', to: { app: expect.stringContaining('phone.messages'), page: 'chat', id: '阿拍' } })
+    ok(s, send.command, { ...send.params, text: '你好，是什麼合作？' })
+    expect(s.state.turn).toBe(1)
     const who = Object.values(s.state.npcs).find((x) => x.name === '阿拍')!
     expect(who.age).toBeGreaterThanOrEqual(18)
     expect(who.description).toContain('合作')
     expect(Object.keys(s.state.npcs)).toHaveLength(n + 1)
-    expect(q(s, 'phone.isContact', who.id)).toBe(true)
-    expect(q(s, 'phone.chatting')).toBe(who.id)
-    expect(block(message(s, { page: 'chat', id: who.id }), 'chat').rounds[0].me).toBe('你好，是什麼合作？')
+    expect(q(s, 'phone.contacts')).toContain(who.id)
+    expect(block(message(s, { page: 'chat', id: who.id }), 'chat').rounds.flatMap((x: any) => [x.me, ...x.lines.map((l: any) => l.text)]).filter(Boolean))
+      .toEqual(['你好，看到你的照片很喜歡', '你好，是什麼合作？'])
     // 私訊頁那一列改成開到訊息
     expect(row().find((r: any) => r.title === '阿拍')).toMatchObject({ open: { app: expect.stringContaining('phone.messages'), page: 'chat', id: who.id } })
+    await runTurn(s, '走走')
     await regenerateTurn(s)
     expect(Object.values(s.state.npcs).filter((x) => x.name === '阿拍')).toHaveLength(1)
     expect(page(s, first.open).at.page).toBe('dm')

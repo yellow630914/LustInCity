@@ -15,7 +15,7 @@ import type { ChangeLine } from '../kernel/types'
 import { routeBetween } from '../modules/core'
 import { turnChanges } from './changes'
 import { moduleCtx, sceneLabel, type Session } from './session'
-import { runTurn, type CommandInput, type TurnCallbacks, type TurnResult } from './turn'
+import { firstCommands, runTurn, type CommandInput, type TurnCallbacks, type TurnResult } from './turn'
 
 /**
  * 貢獻點 routine（參數：RoutineFrom）：主角從那時起照常會做的事，一次只看接下來的一天。值是 RoutineStep、RoutineStep[] 或 null。
@@ -100,7 +100,7 @@ export interface RoutineResult {
   missed: string[]
   /** 這幾天的變化（收支、精力……），依時間；和每一輪的變化清單同一份 */
   changes: ChangeLine[]
-  /** 最後一輪（停下來的那一輪有正文）；一天都沒過時沒有 */
+  /** 最後一輪（停下來的那一輪有正文）；一輪都沒跑時沒有 */
   last?: TurnResult
 }
 
@@ -260,21 +260,33 @@ export async function runRoutine(s: Session, opts: RoutineOptions): Promise<Rout
   checkDays(days)
   const out: RoutineResult = { days: 0, missed: [], changes: [] }
   if (s.state.scene) return { ...out, stopped: `${sceneLabel(s)}還沒結束` }
+  /** 按停止時是 null（那一輪還原）；其他錯誤照樣丟 */
+  const turn = async (input: string, more: Partial<Parameters<typeof runTurn>[2]> = {}): Promise<TurnResult | null> => {
+    try {
+      const r = await runTurn(s, input, { ...cb, ...more })
+      out.last = r
+      out.changes.push(...turnChanges(s, r.turn))
+      return r
+    } catch (e) {
+      if (cb.signal?.aborted) return null
+      throw e
+    }
+  }
+  // 有要先做的事（貢獻點 turnFirst，ADR 0062）：先跑一輪做完，不算天數；留下要玩家回答的、進了場景就停
+  if (firstCommands(s).length) {
+    const r = await turn('')
+    if (!r) return { ...out, stopped: ROUTINE_STOPPED }
+    const ask = s.state.pending[0]
+    if (ask || s.state.scene) return { ...out, stopped: ask ? ask.title : sceneLabel(s) }
+  }
   for (let n = 1; n <= days; n++) {
     await onDay?.(n)
     if (cb.signal?.aborted) return { ...out, stopped: ROUTINE_STOPPED }
     const { commands, missed } = planDay(s, first)
-    let r: TurnResult
-    try {
-      r = await runTurn(s, ROUTINE_LABEL, { ...cb, commands, intent: false, quiet: true })
-    } catch (e) {
-      if (cb.signal?.aborted) return { ...out, stopped: ROUTINE_STOPPED }
-      throw e
-    }
+    const r = await turn(ROUTINE_LABEL, { commands, intent: false, quiet: true })
+    if (!r) return { ...out, stopped: ROUTINE_STOPPED }
     out.days = n
-    out.last = r
     out.missed.push(...missed)
-    out.changes.push(...turnChanges(s, r.turn))
     if (!r.quiet) return { ...out, stopped: whyStopped(s, r) }
   }
   return out

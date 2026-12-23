@@ -150,7 +150,7 @@ function dmPage(ctx: ModuleContext, p: Platform, id?: string): PageValue {
       ...(!talk
         ? { more: { crowd: 'feed.dm', params: { id: one.id } } }
         : ctx.has('phone')
-          ? { send: { label: '回覆', run: 'turn' as const, command: 'answer_dm', params: { id: one.id }, param: 'text', placeholder: '回他一句' } }
+          ? { send: { label: '回覆', run: 'app' as const, command: 'answer_dm', params: { id: one.id }, param: 'text', placeholder: '回他一句', to: { app: 'phone.messages', page: 'chat', id: one.who! } } }
           : { note: '回不了訊息' }),
     }
     return { title: one.who ?? '私訊', back: { key: p.id, page: 'dm' }, blocks: [chat], badge }

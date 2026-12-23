@@ -3,24 +3,23 @@
 // 型別上用 any 存取面板與模組狀態。
 
 import { describe, expect, it } from 'vitest'
-import type { ChatRequest } from '../../src/ai/types'
-import { MINUTES_PER_DAY } from '../../src/kernel'
-import type { AppAt } from '../../src/kernel/device'
-import type { GameModule } from '../../src/kernel/types'
-import { runInstant } from '../../src/pipeline/changes'
-import { runCrowd } from '../../src/pipeline/crowd'
-import { appView, deviceViews } from '../../src/pipeline/device'
-import { collectMemory, memoryQuery } from '../../src/pipeline/memory'
-import { availablePanels, runStaged } from '../../src/pipeline/panels'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { createSession, moduleCtx, sceneOf, type Session } from '../../src/pipeline/session'
-import { allEvents, saveGame } from '../../src/pipeline/timeline'
-import { presentNpcIds } from '../../src/pipeline/context'
-// @ts-ignore firstCommands 在 A 段合併前還不存在
-import { firstCommands, reextractTurn, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { lustincity } from '../../src/worlds/lustincity'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { ChatRequest } from '../src/ai/types'
+import { MINUTES_PER_DAY } from '../src/kernel'
+import type { AppAt } from '../src/kernel/device'
+import type { GameModule } from '../src/kernel/types'
+import { runInstant } from '../src/pipeline/changes'
+import { runCrowd } from '../src/pipeline/crowd'
+import { appView, deviceViews } from '../src/pipeline/device'
+import { collectMemory, memoryQuery } from '../src/pipeline/memory'
+import { availablePanels, runStaged } from '../src/pipeline/panels'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { createSession, moduleCtx, sceneOf, type Session } from '../src/pipeline/session'
+import { allEvents, saveGame } from '../src/pipeline/timeline'
+import { presentNpcIds } from '../src/pipeline/context'
+import { firstCommands, reextractTurn, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { lustincity } from '../src/worlds/lustincity'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = MINUTES_PER_DAY
@@ -221,9 +220,9 @@ describe('對方的回覆', () => {
     // 他不在場的事不給
     for (const t of ['在天台想著', '沒告訴任何人的錢', '阿Ken 在存錢']) expect(c.user, t).not.toContain(t)
     // 還沒收到、還沒答應的事
-    for (const t of ['不要說已經收到', '等主角自己答應', '"read":true']) expect(c.user, t).toContain(t)
+    for (const t of ['不要說收到了', '等主角自己答應', '"read":true']) expect(c.user, t).toContain(t)
     // 資料在前、說明在後
-    expect(c.user.indexOf('主角：在忙嗎')).toBeLessThan(c.user.indexOf('不要說已經收到'))
+    expect(c.user.indexOf('主角：在忙嗎')).toBeLessThan(c.user.indexOf('不要說收到了'))
   })
 
   it('看了不回：一行（已讀），理由不露出來；之後不再請對方說話；又寫了話的時候只留話', async () => {
@@ -548,7 +547,7 @@ describe('重來的時候：不重複、不遺失（INV-124）', () => {
     next.extraction = { commands: [{ type: 'add_contact', params: { person: XU } }] }
     await reextractTurn(s)
     expect(last('extraction').user).toContain('主角→周以寧：週六一起吃飯？')
-    expect(q(s, 'phone.isContact', XU)).toBe(true)
+    expect(q(s, 'phone.contacts')).toContain(XU)
     fine(s, said)
   })
 
@@ -668,7 +667,7 @@ describe('陌生私訊的第一句', () => {
     expect(s.state.turn).toBe(0)
     const who = Object.values(s.state.npcs).find((x) => x.name === '阿拍')!
     expect(who.age).toBeGreaterThanOrEqual(18)
-    expect(q(s, 'phone.isContact', who.id)).toBe(true)
+    expect(q(s, 'phone.contacts')).toContain(who.id)
     // 按鈕上寫的是名字：頁面認得，位置換成人物 id
     const { app: _app, ...to } = b.to
     expect(page(s, to)).toMatchObject({ at: { page: 'chat', id: who.id }, title: '阿拍' })

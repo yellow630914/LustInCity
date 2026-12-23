@@ -496,12 +496,13 @@ describe('再記一次與其他機制', () => {
     expect(r2.changes.some((c) => c.kind === 'decision')).toBe(false)
   })
 
-  it('場景模式與遠端的人：紀要的標籤和第一次一樣，還在那個場景裡', async () => {
+  it('場景模式與隔空往來的人：紀要的標籤和第一次一樣，還在那個場景裡', async () => {
     const remote: GameModule = {
       id: 'test.call',
       name: '通話（測試）',
       tier: 'common',
-      scenes: [{ id: 'test_call', label: '通話', enter: 'player', remote: true, length: { min: 100, max: 300 } }],
+      scenes: [{ id: 'test_call', label: '通話', enter: 'player', length: { min: 100, max: 300 } }],
+      contributes: { remotePeople: (ctx) => ctx.state.events.filter((e) => e.type === 'test_called' && e.turn === ctx.state.turn).map((e) => e.payload.to) },
       events: { test_called: () => {} },
       commands: [
         {
@@ -511,8 +512,8 @@ describe('再記一次與其他機制', () => {
           description: '打電話給某人',
           params: { to: '誰' },
           resolve(ctx, cmd, out) {
-            ctx.scene.enter('test_call', { participants: [String(cmd.params.to)] })
-            ctx.emit('test_called', {})
+            ctx.scene.enter('test_call')
+            ctx.emit('test_called', { to: String(cmd.params.to) })
             out.facts.push('撥出電話')
           },
         },
@@ -521,10 +522,12 @@ describe('再記一次與其他機制', () => {
     const { s, play, again } = stage([energyFixture, sceneFixture, remote])
     await play({ characters: [NPC] })
     const id = Object.values(s.state.npcs).find((n) => n.name === '林小滿')!.id
+    // 她沒有在身邊了（在身邊的不算隔空）
+    await play()
     await play(new Error('fetch failed'), '打給她', [{ type: 'test_call', params: { to: id } }])
     const tags = s.state.records.at(-1)!.characters
     expect(tags).toContainEqual(expect.objectContaining({ id, role: 'remote' }))
-    await again({ characters: [{ id, role: 'present' }] })
+    await again({ characters: [{ id, role: 'remote' }] })
     expect(s.state.records.at(-1)!.characters).toEqual(tags)
     expect(s.state.scene?.mode).toBe('test_call')
     eachBranchReplays(s)

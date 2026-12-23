@@ -6,10 +6,11 @@ import { describe, expect, it } from 'vitest'
 import type { GameModule } from '../src/kernel/types'
 import { phoneModule } from '../src/modules/common/phone'
 import { runInstant } from '../src/pipeline/changes'
-import { availablePanels, runStaged, statusTabs } from '../src/pipeline/panels'
+import { runCrowd } from '../src/pipeline/crowd'
+import { availablePanels, statusTabs } from '../src/pipeline/panels'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { moduleCtx, type Session } from '../src/pipeline/session'
-import { runTurn } from '../src/pipeline/turn'
+import { firstCommands, runTurn } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
 import { eachBranchReplays, testSession } from './helpers'
 
@@ -39,7 +40,6 @@ describe('手機：移除過的人', () => {
     const { s, fake } = stage()
     remove(s)
     expect(q(s, 'phone.contacts')).toEqual([KEN])
-    expect(q(s, 'phone.isContact', ZHOU)).toBe(false)
     expect(messages(s).sections.map((x: any) => x.id)).toEqual([KEN])
     await runTurn(s, '看看手機')
     const intent = fake.calls.filter((c) => c.task === 'intent').at(-1)!.user
@@ -70,23 +70,18 @@ describe('手機：移除過的人', () => {
     expect(q(s, 'phone.unread')).toBe(2)
   })
 
-  it('不能傳訊息給他、看他的訊息；省略對象的「看訊息」略過他；他也不再傳來', () => {
-    const { s } = stage()
+  it('不能傳訊息給他、打開對話也不請他說話；他也不再傳來', async () => {
+    const { s, fake } = stage()
     run(s, 'system', 'npc_message', { from: ZHOU, reason: '問你吃飯沒' })
-    run(s, 'system', 'npc_message', { from: KEN, reason: '酒吧有活動' })
     remove(s)
-    for (const [source, type, params] of [
-      ['ui', 'send_message', { with: ZHOU, text: '在嗎' }],
-      ['ui', 'read_messages', { with: ZHOU }],
-      ['extraction', 'npc_message', { from: ZHOU, reason: '又來了' }],
-    ] as const) {
-      const r = run(s, source, type, params)
-      expect(r.rejected, type).toHaveLength(1)
-      expect(r.rejected[0], type).not.toContain(ZHOU)
-    }
-    const r = run(s, 'intent', 'read_messages', {})
-    expect(r.rejected).toEqual([])
-    expect(r.facts.join()).toContain('阿Ken')
+    const sent = runInstant(s, { type: 'send_message', params: { with: ZHOU, text: '在嗎' } })
+    expect(sent.ok).toBe(false)
+    expect(sent.reason).not.toContain(ZHOU)
+    const queued = run(s, 'extraction', 'npc_message', { from: ZHOU, reason: '又來了' })
+    expect(queued.rejected).toHaveLength(1)
+    expect(queued.rejected[0]).not.toContain(ZHOU)
+    await runCrowd(s, 'phone.reply', { with: ZHOU })
+    expect(fake.calls).toEqual([])
   })
 
   it('主動傳訊息不會挑到他', () => {
@@ -97,12 +92,16 @@ describe('手機：移除過的人', () => {
     expect(any(s.state.modules.phone).inbox.map((m: any) => m.from)).toEqual([KEN])
   })
 
-  it('排進下一輪的傳訊息，按下之後才移除他：那一輪照常跑，只是沒有傳成', async () => {
+  it('傳了還沒寫進故事就移除他：下一輪照常跑，不寫那幾句；恢復後照樣排著', async () => {
     const { s } = stage()
+    expect(runInstant(s, { type: 'send_message', params: { with: ZHOU, text: '在嗎' } })).toEqual({ ok: true })
     remove(s)
-    const r = await runStaged(s, '', [{ label: '傳訊息', command: { type: 'send_message', params: { with: ZHOU, text: '在嗎' } } }])
-    expect(r.rejected).toHaveLength(1)
-    expect(s.state.scene).toBeUndefined()
-    expect(any(s.state.modules.phone).log).toEqual([])
+    expect(firstCommands(s)).toEqual([])
+    const r = await runTurn(s, '繼續')
+    expect(r.rejected).toEqual([])
+    expect(s.state.events.filter((e) => e.type === 'chat_told')).toEqual([])
+    restore(s)
+    expect(firstCommands(s).map((c) => c.type)).toEqual(['tell_chats'])
+    eachBranchReplays(s)
   })
 })

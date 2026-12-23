@@ -6,13 +6,11 @@ import { describe, expect, it } from 'vitest'
 import type { ChatRequest } from '../src/ai/types'
 import { checkAge, typedAge } from '../src/core/validate'
 import type { GameModule } from '../src/kernel/types'
-import { phoneModule } from '../src/modules/common/phone'
 import { relationsModule } from '../src/modules/common/relations'
 import { activeFactRecords, factsStateOf } from '../src/modules/core'
 import { runInstant, turnChanges } from '../src/pipeline/changes'
 import { CORRECTIONS_IDS_NOTE, CORRECTIONS_MAX, CORRECTIONS_NOTE, CORRECTIONS_TITLE, CORRECTION_TEXT_MAX, correctionLines, GONE_NOTE } from '../src/pipeline/corrections'
 import { tidyPrompt } from '../src/pipeline/maintain'
-import { runStaged } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { switchBranch } from '../src/pipeline/timeline'
 import { regenerateTurn, rewindTurn, runTurn, switchVersion } from '../src/pipeline/turn'
@@ -166,64 +164,79 @@ describe('還有人叫同一個名字時，照常寫那個人（必修 2）', ()
 })
 
 describe('倒回、切換版本回到和他進行中的場景（必修 3、INV-80）', () => {
-  const stage = () => game([], [phoneModule as GameModule], (w) => any({ ...w, modules: { phone: {} }, start: { ...w.start, locationId: 'university', time: 10 * 60, modules: { phone: { contacts: [ZHOU, KEN] } } } }))
-  const chat = (s: Session, to = ZHOU) => runStaged(s, '', [{ label: '傳訊息', command: { type: 'send_message', params: { with: to, text: '在嗎' } } }])
-  const endChat = (s: Session) => runTurn(s, '', { commands: [{ type: 'end_scene' }] })
-  const sent = (s: Session) => any(s.state.modules.phone).log.length
+  /** 一個和某人進行中的場景 */
+  const meet: GameModule = any({
+    id: 'x.meet',
+    name: '見面（測試）',
+    tier: 'common',
+    scenes: [{ id: 'x_meet', label: '約會' }],
+    commands: [
+      {
+        type: 'x_meet_start',
+        tier: 1,
+        label: '見面',
+        description: '見面',
+        sources: ['ui'],
+        params: { with: '誰' },
+        resolve(ctx: any, c: any, out: any) {
+          ctx.scene.enter('x_meet', { participants: [c.params.with] })
+          out.facts.push(`和${ctx.query('core.people.label', c.params.with)}見面`)
+        },
+      },
+    ],
+  })
+  const stage = () => game([], [meet], (w) => any({ ...w, start: { ...w.start, locationId: 'university', time: 10 * 60 } }))
+  const start = (s: Session, to = ZHOU) => runTurn(s, '', { commands: [{ type: 'x_meet_start', params: { with: to } }] })
+  const end = (s: Session) => runTurn(s, '', { commands: [{ type: 'end_scene' }] })
 
-  it('聊完、移除、倒回到聊天中：場景已經結束，打字是一般的一輪；恢復後可以再聊；重播一致', async () => {
+  it('結束、移除、倒回到場景中：場景已經結束，打字是一般的一輪；恢復後可以再見；重播一致', async () => {
     const { s, last } = stage()
-    await chat(s)
-    await endChat(s)
+    await start(s)
+    await end(s)
     remove(s, ZHOU)
     rewindTurn(s)
     expect(s.state.turn).toBe(1)
     expect(s.state.scene).toBeUndefined()
     eachBranchReplays(s)
     expect(saveAndLoad(s).state.scene).toBeUndefined()
-    const before = sent(s)
     const r = await runTurn(s, '你到了嗎')
     expect(r.brief.sceneMode).toBe('narrative')
     expect(r.rejected).toEqual([])
-    expect(sent(s)).toBe(before)
-    expect(last('narration').user).not.toContain('傳訊息給周以寧')
     expect(last('narration').user).toContain('周以寧（又叫')
     ok(s, 'restore_person', { npcId: ZHOU })
-    await chat(s)
+    await start(s)
     expect(s.state.scene?.participants).toEqual([ZHOU])
     eachBranchReplays(s)
   })
 
-  it('另一條路：聊天那一輪倒回 → 移除 → 切回原本的分支', async () => {
+  it('另一條路：進場那一輪倒回 → 移除 → 切回原本的分支', async () => {
     const { s } = stage()
-    await chat(s)
+    await start(s)
     const origin = s.state.branchId
     rewindTurn(s)
     remove(s, ZHOU)
     switchBranch(s, origin)
     expect(s.state.turn).toBe(1)
     expect(s.state.scene).toBeUndefined()
-    expect(sent(s)).toBe(1)
     eachBranchReplays(s)
   })
 
-  it('倒回到聊天那一輪再重生成：判定照舊，場景與遠端的人不再有他', async () => {
-    const { s, last } = stage()
-    await chat(s)
-    await endChat(s)
+  it('倒回到進場那一輪再重生成：判定照舊，場景與在場的人不再有他', async () => {
+    const { s } = stage()
+    await start(s)
+    await end(s)
     remove(s, ZHOU)
     rewindTurn(s)
     const r = await regenerateTurn(s)
-    expect(r.brief).toMatchObject({ sceneMode: 'narrative', facts: ['傳訊息給周以寧', '開始：手機訊息'] })
-    expect(r.brief.remote).toBeUndefined()
-    expect(last('narration').user).not.toContain('遠端：周以寧')
+    expect(r.brief).toMatchObject({ sceneMode: 'narrative', facts: ['和周以寧見面', '開始：約會'] })
+    expect(r.brief.participants).not.toContain(ZHOU)
     expect(s.state.records.at(-1)!.characters).toEqual([])
     eachBranchReplays(s)
   })
 
   it('場景裡是別人時不受影響', async () => {
     const { s } = stage()
-    await chat(s, KEN)
+    await start(s, KEN)
     remove(s, ZHOU)
     expect(s.state.scene?.participants).toEqual([KEN])
     eachBranchReplays(s)

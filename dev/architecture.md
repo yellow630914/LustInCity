@@ -93,7 +93,7 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 | 10 | 平台、貼文與演算法、引流 | 題材模組 | `platform` | 現代 |
 | 10 | 直播（快速 / 互動、聊天室、打賞） | 題材模組 | `livestream` | 現代 |
 | 10 | 夜蝶等具體平台 | 世界包資料 | `worlds/lustincity/data` | — |
-| 11 | 手機殼與 App、訊息、通訊錄 | 題材模組 | `phone`（M6；App＝面板＋角標、手機分頁 `layout: 'apps'`、訊息是遠端的場景模式，§29） | 現代 |
+| 11 | 手機殼與 App、訊息、通訊錄 | 題材模組 | `phone`（M6；App＝面板＋角標、手機分頁 `layout: 'apps'`、訊息在一輪之外傳、下一輪一次寫進故事，§40） | 現代 |
 | 12 | 關係三數值 + attitude | 題材模組 | `relations` | 任何 |
 | 12 | 秘密與知情、傳播、謠言、證據、身分與曝光 | 不做成系統（ADR 0047）：誰知道什麼寫在已知事實與人物筆記，玩家可以直接改（§30） | — | — |
 | 13 | 場所風聲三檔、掃黃事件表、案底旗標 | 世界觀 | `lustincity.venue_heat` | — |
@@ -201,7 +201,7 @@ export const bodyModule: GameModule<BodyState> = {
 11. **新的一種 L3 實體**（店家、組織、職業……；ADR 0009）：在 `GameModule.entities` 登記 `EntityKind`（名稱、名字長度、欄位 schema、`sameName`、萃取名單放哪一段、`list`），新建的指令（tier 3）在 `validate` 裡呼叫 `ctx.entities.check(kind, params)` 做結構檢查，`same` 不是空的就照 `sameName` 合併或拒絕；辨識一律用 `ctx.entities.find`，不要自己比字串。範例：`engine/src/testing/fixtures.ts` 的 `shopFixture`。
 12. **聽別的模組、叫別的模組做事**（ADR 0012）：`subscribe: [{ id, events: ['別的模組的事件'], run(ctx, e, out) }]`；要改別的模組的狀態就 `ctx.dispatch('它的指令', params)`，不直接改。訂閱與後續指令在判定的每一步之後執行，記在 system 帳上（不能單獨撤銷；起點是萃取的記錄時跟著那一行一起撤，`GameEvent.origin`，ADR 0050），連鎖超過 4 代就停；重播不執行。後續指令做主角的重大決定時，連鎖的起點是玩家才會問玩家，否則拒絕。範例：`scheduleFixture`。
 13. **地點動作的按鈕**（ADR 0013）：`actions: [{ id, label, command, params?, hint?, icon?, order?, at?, when?, blocked?, quiet? }]`，只能送開放給介面的 L1 指令。規則寫在指令裡（`validate`、`plausibility`），按鈕灰掉的理由由引擎試算；地點專屬的按鈕用 `at: 'listed'`，由世界包在 `LocationDef.actions` 列出。重複的機械動作（上班）寫 `quiet: true`：按下去是安靜的一輪，要交棒給正文時（中斷）在 `out.hooks` 寫鉤子（ADR 0041 §1、§27）。範例：`energyFixture` 的 `test.work`。
-14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入（玩家的指令接著做的同一件事用 `ctx.dispatch(type, params, { byPlayer: true })`）；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
+14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
 15. **kernel 要用的能力**（ADR 0017）：kernel 與管線自己要用的東西（目前有地點的定義 `locationDef`、人物的名稱 `personLabel`、地圖的節點 `mapNodes`）由模組在 `services` 提供，kernel 不寫死模組名稱。一項能力最多一個提供者；目前由核心模組 `core.space`、`core.people` 提供。題材與世界觀模組通常用不到；模組之間仍用查詢、訂閱、後續指令。
 16. **記憶掛點與重要度**（ADR 0010、0022）：`memory: [{ id, tasks?, query?, collect?, filter? }]`。`collect` 回傳 `MemoryItem`（id 穩定、文字寫入後不變、大小在寫入時控制好；`importance` 1–5、`time`、`entities`、`location`、`covers` / `coveredBy`、模組自己的 `reasons`）；`query` 補充回想線索（例：行事曆把快到的行程標題加進 `focus`）；`filter` 在載入前過濾或改寫任何模組的候選，不分任務（現在沒有模組用；知情不靠過濾，ADR 0047）。三個都只讀（不能擲骰、送後續指令）。打分、排序、裝填由核心做，模組不自己排。涉及合約、改造、首次經歷、身分曝光的事件在 `EventDef` 寫 `importance: 4`（紀要重要度的下限，02 §2.2.1）。範例：`energyFixture` 的 `memory` 與 `test_contract_signed`。
 17. **世界包的模組資料**（ADR 0030）：題材模組的資料表（物品目錄、衣櫃部位、生活檔次、狀態標籤範本……）放在世界包的 `modules.<模組 id>`，開局的值（開局的錢、衣服、關係）放在 `start.modules.<模組 id>`；模組從 `ctx.world.modules?.[id]`、`initState(world)` 的 `world.start?.modules?.[id]` 讀，格式自己定、自己解析（框架只確認值是 JSON 物件）。資料缺的欄位用模組的預設，**預設不寫世界觀名詞**（第 8 點）；讀進來的值做結構檢查與夾值（不信任資料）。`checkData(world)` 回傳資料的問題（給人看的句子），`Kernel.dataProblems(world, catalog?)` 收集（冒煙測試要求每一套世界觀都是空的；`catalog` 見「分頁（ADR 0035）」一節）。世界包是共用的、模組可以選載：沒載入的模組的 `modules.<id>` 沒人讀、不檢查，`tabs.assign` 同樣略過沒載入的模組的條目。`World` 載入後不變，可以用 `WeakMap<World, 解析好的資料>` 快取。模組的測試自己帶資料（`testSession(..., { world: (w) => ({ ...w, modules: {...}, start: { ...w.start, modules: {...} } }) })`），不依賴魔都迷途的資料。合併規則見 §24。
@@ -321,7 +321,7 @@ record_written { record }
 | 東西 | 檔案 | 說明 | ADR |
 |---|---|---|---|
 | `EventSubscription`、`GameModule.subscribe` | `kernel/types.ts` | `{ id, events, run(ctx, e, out) }`：聽別的模組的事件 | 0012 |
-| `ModuleContext.dispatch(type, params)` | `kernel/kernel.ts` | 後續指令：排進佇列，這一步判定完之後走同一條匯流排；來源 `system`、`parentCommandId`、`by`（送出的模組）。第三個參數 `{ byPlayer: true }`：玩家的指令自己接著做的同一件事（例：回私訊＝建人物、加聯絡人、傳訊息），可以進入要玩家開口的場景模式；只能寫在玩家的指令的 `resolve` 裡 | 0012 |
+| `ModuleContext.dispatch(type, params)` | `kernel/kernel.ts` | 後續指令：排進佇列，這一步判定完之後走同一條匯流排；來源 `system`、`parentCommandId`、`by`（送出的模組） | 0012 |
 | `Kernel.judge(ctx, out, fn)`、`SUBSCRIPTION_DEPTH_MAX`、`subscription_halted` | `kernel/kernel.ts` | 判定的一步；最外層結束時依序執行訂閱與後續指令（廣度優先，一代一代），超過 4 代停下並記隱藏事件。重播（`apply`）不執行 | 0012 |
 | 階段（judge / record / read） | `kernel/kernel.ts` | 擲骰只在判定；萃取記錄擲骰丟 RollError；只讀的地方（查詢、狀態欄、prompt、按鈕清單）擲骰、送後續指令、進出模式丟 KernelError | 0005、0012 |
 | `CalendarEntry.owner`、`ref` | `modules/core/calendar.ts` | 後續指令排入的項目記下排入的模組與它自己的鍵；`calendar_reminded`、`calendar_entry_ended` 帶著它們 | 0006、0012 |
@@ -916,48 +916,19 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 - 測試：`tests/M5-wb-core.test.ts`（M5-WB-02 的六種情況、I3／I4 的升級、跨夜睡眠的邊界：剛好包含、只包含一部分、`nightHours`、加減每晚都算、睡覺與萃取的時間不算、魔都迷途的 46 天）；介面 `ui/tests/e2e/wb-m5-bugs.spec.ts` 的 M5-WB-02 已是回歸測試。
 
-## 29. M6 的掛點：遠端場景、玩家的話在參數裡、場景的輸入、角標與 App 版面、最近正文的場景標記（ADR 0044，M6-core）
+## 29. M6 的掛點：玩家的話在參數裡、角標與 App 版面、最近正文的場景標記（ADR 0044，M6-core）
 
-使用者決定（2026-12-21）：`dev/work/M6-overview.md` §8 的 D1–D15 全部照建議（D15：遠端場景那一輪的 `remote` 標籤不算不在場）。五個新欄位都是可選的；介面不改也能編譯。
+使用者決定（2026-12-21）：`dev/work/M6-overview.md` §8 的 D1–D15 全部照建議（D15：隔空往來那一輪的 `remote` 標籤不算不在場）。新欄位都是可選的；介面不改也能編譯。
 
-**場景的參與者在場或遠端，看 `presentNpcIds`／`remoteNpcIds`**：框架與介面讀 `state.scene.participants` 的地方要分清楚（介面的「在場」用 `presentNpcIds`）。模組讀參與者時用 `ctx.scene.def(mode)?.remote` 分辨。
-
-### 遠端場景（`SceneModeDef.remote`；INV-74）
-
-```
-場景模式 remote: true ──參與者──→ remoteNpcIds(s)（不認得的 id 濾掉）
-  presentNpcIds：不放這些人（模式進行中時三條規則都不算：同一個人不會同時在場又遠端）
-  狀態區（正文、意圖解析、萃取）：「在場人物」之後一段「遠端的人物」：（〈場景名稱〉：不在主角身邊）＋人物檔案（同在場人物的寫法）
-  判定摘要：remote（人物 id）；「場景：〈名稱〉（遠端：〈名字〉、〈名字〉）」
-  記帳：remote 裡萃取沒有標的人補 { role: 'remote' }（萃取失敗也補）；萃取標了的照萃取的名字與稱呼，role 一律是 remote（不記 npc_seen）
-        這一輪判定摘要的 participants 裡萃取沒有標的人補 { role: 'present' }（比照安靜的一輪；萃取照正文把主角移到別處時不補）
-  記憶檢索：RecallQuery.present ＝ presentNpcIds ＋ remoteNpcIds（打分照在場；core.people 不重複放他們的檔案）
-  ADR 0020 第 3 條（常駐地點）：紀要的 sceneMode 是遠端的模式、而且 role 是 remote 的標籤略過（決定 D15）
-```
-
-| 東西 | 檔案 | 說明 |
-|---|---|---|
-| `SceneModeDef.remote`、`Kernel.sceneRemote(mode)` | `kernel/types.ts`、`kernel/kernel.ts` | 一般正文、沒有登錄的模式是 false。內建的「場景」狀態欄群組在遠端的模式寫「遠端」（不是「參與」） |
-| `remoteNpcIds`、`presentNpcIds`、`stateSections`（`REMOTE_TITLE`、`REMOTE_NOTE`）、`renderBrief` | `pipeline/context.ts` | 見上 |
-| `NarrativeBrief.remote` | `core/types.ts`、`pipeline/turn.ts` | 判定完之後算（和 `participants` 同時）；沒有時不寫 |
-| 記帳補標籤 | `pipeline/bookkeep.ts` | 名字照 `participants` 那一行（人物的名字、世界包角色的名字、id）。遠端的 role 在 `recordPeople` 改（傳入判定摘要的 `remote`）；在場的補在萃取的指令執行之後（比較執行前後的地點）。M6 審查必修-1、建議-2 |
-| `memoryQuery` | `pipeline/memory.ts` | 去重 |
-| `SceneView.remote` | `pipeline/session.ts`（`sceneOf`） | 只有遠端時寫 `true` |
+遠端的場景（`SceneModeDef.remote`）與場景的輸入（`SceneModeDef.input`）在 2026-12-23 拿掉（ADR 0062）：現在是貢獻點 `remotePeople` 與 `turnFirst`，見 §40。
 
 ### 玩家的話在參數裡（`CommandHandler.input`；INV-73 的機制、INV-71 的例外）
 
 - 建立 kernel 時：`input` 要是 `params` 的鍵、指令的來源要含 `ui`，否則 `KernelError`。
 - `commandWords(s, commands)`（`pipeline/turn.ts`）：依順序，帶了 `input` 的指令、那個參數去頭尾空白後是非空字串的，用 `\n` 接起來。
-- `playTurn`：`input = [commandWords(排程本來的指令), 打的字]` 去掉空的、用 `\n` 接起來（在算 `skip`、發 `turn_started` 之前；M6 審查建議-1）。場景模式包好的那一個不算（它帶的就是打的字）。有話就不跳過意圖解析；`intent: false` 照舊跳過，輸入照舊是「打的字，沒有就帶的話」。`turn_started.input` 就是接好的那一句，重新判定原樣用（不再接）。
-- 意圖解析的「已經排好」說明：排程的指令（含場景模式包好的那一個）帶了話時多一句 `STAGED_WORDS_NOTE`（`pipeline/intent.ts`：話裡提到的約定、轉帳等照常產生指令；M6-WB-02）。重新判定照 `turn_started.commands` 算，結果相同。
+- `playTurn`：`input = [commandWords(介面指令), 打的字]` 去掉空的、用 `\n` 接起來（在算 `skip`、發 `turn_started` 之前；M6 審查建議-1）。有話就不跳過意圖解析；`intent: false` 照舊跳過，輸入照舊是「打的字，沒有就帶的話」。`turn_started.input` 就是接好的那一句，重新判定原樣用（不再接）。
+- 意圖解析的「已經排好」說明：排程的指令帶了話時多一句 `STAGED_WORDS_NOTE`（`pipeline/intent.ts`：話裡提到的約定、轉帳等照常產生指令；M6-WB-02）。重新判定照 `turn_started.commands` 算，結果相同。
 - `runStaged`（`pipeline/panels.ts`）：沒有打字、排程裡有帶話的指令 → `runTurn(s, '', { commands })`（不傳 `intent: false`）；沒有帶話的照舊（標籤用「；」接起來、`intent: false`）。
-
-### 場景的輸入（`SceneModeDef.input`）
-
-- 建立 kernel 時（所有模組登記完之後）：指的指令要存在、有 `CommandHandler.input`、來源含 `ui`、指令的 `scenes`（陣列時）含這個模式、模式的 `commands`（有寫時）含這個指令，否則 `KernelError`。
-- `playTurn`（`withSceneInput`）：這一輪開始時 `state.scene` 的模式有 `input`、`opts.intent !== false`、玩家有打字、介面指令裡沒有同一個指令也沒有 `end_scene` → 介面指令最前面插 `{ type, params: { [指令的 input]: 打的字 }, label: 指令的名稱 }`。記進 `turn_started.commands`（`labels` 照算）；意圖解析照做（同一句話，看得到那個小標籤）。
-- 重新判定（`rejudgeTurn`）照 `turn_started` 的介面指令原樣重跑，`playTurn` 的 `replay` 參數讓它不再包一次。
-- `SceneView.input`：模式有 `input` 時是那個指令的名稱（`commandLabel`），介面寫在輸入框的提示。
 
 ### 面板角標與 App 版面（`PanelDef.badge`、`TabDef.layout`）
 
@@ -969,12 +940,12 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 ### 最近正文的場景標記
 
-`recentUnits`（`pipeline/context.ts`）：這一輪的紀要（同一輪的最後一筆）的 `sceneMode` 不是一般正文時，第一行是 `SCENE_MARK(名稱, 名字)`：「〔名稱〕」；紀要有 `role: 'remote'` 的人物標籤時「〔名稱：名字、名字〕」（名字用紀要裡的）。安靜的一輪照舊（「（系統紀錄）」）；其餘（「> 玩家的輸入」、正文）不變。意圖解析、正文、萃取的最近正文都是這個函式。
+`recentUnits`（`pipeline/context.ts`）：這一輪的紀要（同一輪的最後一筆）的 `sceneMode` 不是一般正文時，第一行是 `SCENE_MARK(名稱, 名字)`：「〔名稱〕」；紀要有 `role: 'remote'`、沒有 `apart` 的人物標籤時「〔名稱：名字、名字〕」（舊存檔的隔空對話）。安靜的一輪照舊（「（系統紀錄）」）；其餘（「> 玩家的輸入」、正文）不變。意圖解析、正文、萃取的最近正文都是這個函式。
 
 - 正文規則 N1（`prompts/defaults.ts`；M6 白箱重跑，2026-12-22）：判定摘要的「沒有發生的行動」（`renderBrief` 的標題，改標題要一起改 N1）寫成沒做成，原因照那一行給的理由，不另外編。N1 鎖定，`mergeRules` 一律還原成現在的預設，舊提示詞組自動升級，所以不列進 `OLD_RULE_TEXTS`。只用提示詞，沒有程式檢查。測試：`tests/prompts.test.ts`。
 - 不加的（ADR 0044 §6）：回覆排程器、通知中心、場景模式的結構化輸出、紀要的 open → final。
-- 不變式：INV-74（完成）；INV-73 的機制部分（整條等 M6-phone）；INV-71 加了例外。
-- 測試：`tests/M6-core.test.ts`（遠端場景、`CommandHandler.input`、`SceneModeDef.input`、角標、版面、最近正文）、`tests/M6-core-edges.test.ts`（邊界與 M6 修正批：遠端場景那一輪的人物標籤、帶的話與打的字、萃取的人物標籤說明）。
+- 不變式：INV-73 的機制部分；INV-71 加了例外。
+- 測試：`tests/M6-core.test.ts`（`CommandHandler.input`、角標、版面、最近正文）、`tests/M6-core-edges.test.ts`（帶的話與打的字、萃取的人物標籤說明）。
 
 ## 30. M7 的掛點：玩家直接改資料、移除人物、更正提示、停用人物與資料警告（ADR 0046，M7-core）
 
@@ -1241,10 +1212,10 @@ pipeline/device.ts：deviceViews（桌面）、deviceTab／appView（打開一�
 |---|---|---|
 | 任務 `crowd` | `prompts/types.ts`、`prompts/defaults.ts`、`ai/router.ts` | 沒有設定路由時用萃取的；預設 `effort: 'off'`（不思考：照 `low` 時第一則要 9.5 秒，關掉 1.3 秒）、`maxTokens` 4000。世界書條目要自己選 `crowd` 才送，最多 `CROWD_LORE_TOKENS` |
 | `effort: 'off'` | `ai/types.ts`、`ai/anthropic.ts`；ui `providerInfo.ts` | 只有 Claude 認得：Haiku 5.5 送 `thinking: disabled`，關不掉的送 `low`。其他服務照來源原本的設定 |
-| `TaskPrompt.preambles` | `prompts/types.ts`、`promptset.ts`、`compose.ts` | 同一個任務的另外幾種角色說明；`crowd` 有 `judge`、`chat`。舊的提示詞組讀進來時補上 |
-| `CrowdDef` | `kernel/types.ts` | `kind`：`voice` 旁人寫的東西（說明在前、資料在後）、`judge` 看資料給一行判斷、`chat` 你一言我一語（資料在前、說明在後）。`judge` 與 `single`：第一個非空白行不是 JSON 就整個不要（拒絕的說明後面常附一行改寫過的假答案）。`fixed`：引擎自己排的，AI 寫得少、失敗時也一定都在 |
+| `TaskPrompt.preambles` | `prompts/types.ts`、`promptset.ts`、`compose.ts` | 同一個任務的另外幾種角色說明；`crowd` 有 `judge`、`chat`、`person`。舊的提示詞組讀進來時補上 |
+| `CrowdDef` | `kernel/types.ts` | `kind`：`voice` 旁人寫的東西（說明在前、資料在後）、`judge` 看資料給一行判斷、`chat` 你一言我一語、`person` 某一個認識的人自己的話（都是資料在前、說明在後）。`by: 'narration'`：用正文的模型寫，一律不思考（認識的人要像本人；ADR 0062 §11）；省略用 `crowd` 的。`judge` 與 `single`：第一個非空白行不是 JSON 就整個不要（拒絕的說明後面常附一行改寫過的假答案）。`fixed`：引擎自己排的，AI 寫得少、失敗時也一定都在 |
 | `runCrowd`、`crowdCard`、`LineReader` | `pipeline/crowd.ts` | 不丟 AI 的錯、不自動重試；`reason` 平常是簡短中文，服務拒答時是服務回傳的原文，模型沒照格式、只說了一段話時就是那段話（§35）。結尾多寫逗號或引號的一行修好再讀。同時最多 `CROWD_MAX`（2）批，多的排隊；同一個 id、相同參數的接著收同一批。模組給的一則有 `id` 時，同一批裡重複的不收。一輪進行中呼叫丟 `Error`；模組的 `parse` 丟的錯照樣往外丟 |
-| `CommandHandler.app`、`afterApp` | `kernel/types.ts`、`kernel/kernel.ts`、`pipeline/changes.ts` | 限制同 `instant`（來源要含 `ui`；沒有 `judged`、`confirm`、`input`、`scenes`；事件遵守套到每個分支的四條）；擲骰丟錯，要運氣用 `stableUnit`。介面送的才立刻生效，意圖解析、萃取送的照一般指令。現在標 `afterApp` 的：`economy.spend`、`core.facts` 的 `edit_fact`（主角看到一則消息按「記下來」） |
+| `CommandHandler.app`、`afterApp` | `kernel/types.ts`、`kernel/kernel.ts`、`pipeline/changes.ts` | 限制同 `instant`（來源要含 `ui`；沒有 `judged`、`confirm`、`input`、`scenes`；事件遵守套到每個分支的四條）；擲骰丟錯，要運氣用 `stableUnit`。介面送的才立刻生效，意圖解析、萃取送的照一般指令。現在標 `afterApp` 的：`economy.spend`、`core.facts` 的 `edit_fact`（主角看到一則消息按「記下來」）、`core.people` 的 `create_npc`、`phone` 的 `add_contact` 與 `send_message`（回一封陌生人的信） |
 | `AppTo { app?, …AppAt }`、`linkApps` | `kernel/device.ts`、`pipeline/device.ts` | 按鈕的 `to`、列與卡片的 `open` 可以指到**另一個** App（面板、面板:鍵、分頁的 id）；換成桌面上的 id。那裡沒有或打不開時：按鈕灰掉並寫理由，列與卡片拿掉 `open` |
 | `PanelDef.leave`、`leaveDevice` | `kernel/types.ts`、`pipeline/device.ts` | 介面把它當成排好的小標籤，同一個面板只留最新的，可以拿掉。問的是放在那個裝置的每個面板，不管有沒有打開：花了多少時間由模組自己記 |
 | `AppCard.keep` | `kernel/device.ts` | 還沒存進這一局的卡片：介面對它做任何事之前先送這個指令（要標 `app`），成功了再做；它的按鈕不試算。存過的沒有這一欄 |
@@ -1443,9 +1414,11 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 | `stopped?` | 為什麼停（給人看）：要玩家回答的那件事 → 被拒絕的那一行 → 場景的名稱 → 發生的事；按停止是「已停止」。過完天數時沒有 |
 | `missed` | 沒去的事：撞在一起的、那天被狀態擋住的；縮短了還是有去的不算 |
 | `changes` | 這幾天的變化清單，和每一輪的同一份；進出的錢是 `icon` 為 `wallet` 的那幾行 |
-| `last?` | 最後一輪的 `TurnResult` |
+| `last?` | 最後一輪的 `TurnResult`；一輪都沒跑時沒有 |
 
-- 正在場景裡：一天都不過，`stopped` 是理由。按停止：停在上一天結束的地方；正寫到一半的那一天還原。
+- 正在場景裡：一天都不過，`stopped` 是理由。
+- 有要先做的事（貢獻點 `turnFirst`，§40：還沒寫進故事的手機對話）：第一天之前先跑一輪做完，不算天數，變化一起列；那一輪留下要玩家回答的事、或進了場景，就停在那裡（`days` 是 0、有 `last`）。
+- 按停止：停在上一天結束的地方；正寫到一半的那一天還原。
 - 停下來的那一天寫正文失敗（連不上、拒答）：錯誤照樣丟出來，那一天還原，前面幾天都在。
 - 每一天就是一般的一輪：有紀要、可以倒回、照常觸發章節摘要；存檔裡沒有新的事件與欄位。
 - `onDay` 回傳 Promise 時等它做完：安靜的一輪不等網路，介面要在這裡讓出一次，畫面才會更新、停止才按得到。
@@ -1457,3 +1430,28 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 - 存檔一天約 9 KB（一般的一輪該有的事件與紀要），比自己一個一個按小；一天約 30 毫秒。
 
 不變式：INV-123。測試：`tests/M10-routine.test.ts`。
+
+## 40. 一輪之外說的話，下一輪一次寫進故事（ADR 0062，M9-phone-chat）
+
+玩家在一輪之外說過話、還沒寫進故事時（手機訊息；換一套世界觀是信、傳音符），下一輪開始先寫進去，再做這一輪的行動。核心只多兩個貢獻點，不認得手機。沒有模組給東西時，提示詞、事件、存檔一字不差（INV-125）。
+
+```
+玩家在 App 裡傳一則（App 動作，不跑一輪）→ 對方的話由旁人的聲音寫（CrowdDef by: 'narration'）→ 存在模組的狀態
+下一輪開始（打字、按鈕、地圖、安靜的一輪、照常過幾天、「結束」）
+  playTurn：firstCommands(s) ＝ 貢獻點 turnFirst → 排在介面指令最前面，記進 turn_started.commands
+            有它就一定做意圖解析（帶著玩家說過的話），所以也不是安靜的一輪
+  判定：turnFirst 的指令 → 介面指令 → 意圖解析的指令
+  正文、萃取：模組自己的提示詞片段給原文；隔空往來的人由貢獻點 remotePeople 給
+```
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| 貢獻點 `turnFirst`、`firstCommands(s)` | `pipeline/turn.ts` | 沒有參數、唯讀。值是 `CommandInput { type, params, label? }` 或 null；形狀不對的略過。指令是一般的介面指令（App 動作丟 `Error`），帶 `input` 時那些話就是這一輪輸入的前半。玩家按的就是同一種指令時不重複。重新判定照 `turn_started.commands` 重跑，不再問。介面用 `firstCommands` 告訴玩家下一輪會先寫什麼 |
+| 貢獻點 `remotePeople`、`remoteNpcIds(s)` | `pipeline/context.ts` | 沒有參數。值是人物 id 的清單：這一輪和主角隔空往來的人。不認得的、就在身邊的（`presentNpcIds`）濾掉 |
+| 「遠端的人物」 | `pipeline/context.ts`（`stateSections`） | 正文、意圖解析、萃取的狀態區另列一段：「（不在主角身邊）」＋人物檔案（同在場人物的寫法） |
+| `NarrativeBrief.remote`、`CharacterTag.apart` | `core/types.ts`、`pipeline/bookkeep.ts` | 萃取沒有標的人補 `{ role: 'remote' }`（萃取失敗也補），標了什麼就照萃取的（可能聊完就去見他了）。標成 `remote` 的都加 `apart: true`：只有隔空往來，不說明他人在哪裡，`presentNpcIds` 第 3 條（常駐地點）略過；一般正文的 `remote` 沒有它，照舊算不在（ADR 0020） |
+| 記憶檢索 | `pipeline/memory.ts` | `RecallQuery.present` ＝ `presentNpcIds` ＋ `remoteNpcIds`，打分照在場 |
+
+- **App 動作的事件每個分支都有**（§30），「寫過沒」只屬於那個分支。兩個要對得起來：寫進故事的指令帶**編號清單**；傳、回、收回的事件記「發生的時候最近一次 `turn_started` 的序號」，reducer 套用時，這條歷史裡前面最近的一輪不是它，就是發生在別條時間線上的，不算（INV-124；`modules/common/phone/events.ts` 的 `sameLine`）。別的模組做同樣的事時照抄這個做法。
+- `turnFirst` 的指令要能在那一刻做成：被拒絕時照一般的規則進「沒有發生的行動」，不會擋下玩家的行動。
+- 測試：`tests/M9-phone-core.test.ts`（兩個貢獻點、`person`、`create_npc` 的 `afterApp`）、`tests/M9-phone-chat.test.ts`（手機）。

@@ -327,7 +327,7 @@ export const feedCommands: CommandHandler[] = [
     label: '回私訊',
     description: '回一封陌生私訊',
     sources: ['ui'],
-    input: 'text',
+    app: true,
     unlisted: true,
     params: { id: '哪一封', text: '主角打的話' },
     validate(ctx, cmd) {
@@ -336,20 +336,17 @@ export const feedCommands: CommandHandler[] = [
       if (!ctx.has('phone')) return reject('回不了訊息')
       return str(cmd.params.text, TEXT_MAX) ? OK : reject('訊息是空的')
     },
-    resolve(ctx, cmd, out) {
+    resolve(ctx, cmd) {
       const d = stateOf(ctx).dms.find((x) => x.id === cmd.params.id)!
       const name = d.who!
       const hint = dataOf(ctx.world).dms.find((k) => k.kind === d.kind)?.hint ?? d.kind
-      const platform = platformName(ctx, d.platform)
       ctx.emit('feed_dm_answered', { id: d.id, answered: name })
       ctx.dispatch('create_npc', { name, age: 22 + Math.floor(unit(ctx, `age:${d.id}`) * 24), description: hint })
       ctx.dispatch('add_contact', { person: name })
-      // 這一下就是玩家自己開口：可以進入手機訊息的場景
-      ctx.dispatch('send_message', { with: name, text: str(cmd.params.text, TEXT_MAX) }, { byPlayer: true })
+      ctx.dispatch('send_message', { with: name, text: str(cmd.params.text, TEXT_MAX), before: d.text })
       // 寫好第一句之後、回覆之前，同名的人可能已經建過檔：那時沒有 npc_created 可以接
       const person = findPeople(ctx, name)[0]?.id
       if (person && stateOf(ctx).dms.find((x) => x.id === d.id)?.answered !== person) ctx.emit('feed_dm_answered', { id: d.id, answered: person })
-      out.facts.push(`回了${platform}上${name}的私訊`)
     },
   },
   {

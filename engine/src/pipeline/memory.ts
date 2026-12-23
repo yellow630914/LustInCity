@@ -244,7 +244,7 @@ const cleanCues = (xs: readonly unknown[], into: string[] = []) => {
  */
 export function memoryQuery(s: Session, task: TaskId, input: { text: string; focus?: readonly string[] }): RecallQuery {
   const ctx = moduleCtx(s)
-  // 遠端場景的參與者照在場打分（ADR 0044 §1）：他們的檔案已經在狀態區，人物的記憶掛點不重複放
+  // 這一輪隔空往來的人照在場打分（ADR 0062）：他們的檔案已經在狀態區，人物的記憶掛點不重複放
   const present = [...new Set([...presentNpcIds(s), ...remoteNpcIds(s)])]
   const mentionedIn = (focus: string[]) =>
     s.kernel

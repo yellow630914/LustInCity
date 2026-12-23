@@ -25,9 +25,9 @@
 //   帶的話與打的字都有時，用換行接起來（帶的話在前）當這一輪的輸入（M6 審查建議-1）；意圖解析的「已經排好」說明多一句：
 //   話裡提到的其他行動照常產生指令（M6-WB-02）。
 // 場景模式（ADR 0014）：判定摘要帶目前的模式（brief.sceneMode）；模式中的每一輪由 resolveCommands 跑模式的 turn。
-//   遠端的模式（SceneModeDef.remote，ADR 0044 §1）：判定摘要另外帶 remote（不在身邊的參與者）。
-//   模式的輸入（SceneModeDef.input，ADR 0044 §3）：這一輪開始時已經在模式裡、會做意圖解析、玩家有打字時，打的字包成那個介面指令
-//   排在最前面（介面指令裡已經有同一個指令或 end_scene 時不包）；記進 turn_started.commands，重新判定照它重跑、不再包一次。
+// 一輪開始前先做的事（貢獻點 turnFirst，ADR 0062）：模組給的介面指令排在最前面，記進 turn_started.commands（重新判定照它重跑，不再問一次）。
+//   有這種事的一輪一定做意圖解析（那件事帶著玩家說過的話），所以也不是安靜的一輪。
+// 隔空往來的人（貢獻點 remotePeople，ADR 0062）：判定摘要另外帶 remote（不在身邊）。
 // 場景的側欄（SceneModeDef.side，ADR 0051；pipeline/side.ts）：正文寫好之後和萃取同時送，兩個都結束才往下；沒寫出來不影響這一輪。
 // 安靜的一輪（ADR 0038 §5、INV-59；pipeline/map.ts 的 runTravel）：intent: false 時才有效。判定照舊；判定完之後沒有進行中的
 //   場景模式、沒有被拒絕的行動、沒有等玩家確認的事、沒有劇情鉤子（含上一輪帶過來的）時，不呼叫正文與萃取，
@@ -80,7 +80,7 @@ export interface CommandInput {
 
 export interface TurnOptions extends TurnCallbacks {
   /**
-   * 這一輪先執行的介面指令（在意圖解析的指令之前判定）。場景模式的輸入（SceneModeDef.input）包好的指令排在最前面（ADR 0044 §3）
+   * 這一輪先執行的介面指令（在意圖解析的指令之前判定）。模組要先做的事（firstCommands）排在最前面（ADR 0062）
    */
   commands?: CommandInput[]
   /**
@@ -241,36 +241,37 @@ export function commandWords(s: Session, commands: readonly CommandInput[]): str
     .join('\n')
 }
 
-/**
- * 場景模式的輸入（SceneModeDef.input；ADR 0044 §3）：這一輪開始時在那個模式裡、會做意圖解析、玩家有打字、
- * 介面指令裡沒有同一個指令也沒有 end_scene 時，打的字包成那個介面指令（參數是它的 CommandHandler.input，標籤是指令的名稱），
- * 排在介面指令的最前面。其他情況原樣回傳
- */
-function withSceneInput(s: Session, input: string, opts: TurnOptions): CommandInput[] {
-  const commands = opts.commands ?? []
-  const sc = s.state.scene
-  const type = sc ? s.kernel.sceneMode(sc.mode)?.input : undefined
-  const key = type ? s.kernel.command(type)?.input : undefined
-  if (!type || key === undefined || opts.intent === false || !input || commands.some((c) => c.type === type || c.type === 'end_scene')) return commands
-  return [{ type, params: { [key]: input }, label: s.kernel.commandLabel(type) }, ...commands]
+/** 貢獻點（ADR 0062；沒有參數、唯讀）：下一輪開始時要先做的一件事（CommandInput），或 null。例：把玩家在一輪之外說過的話寫進故事 */
+export const TURN_FIRST_POINT = 'turnFirst'
+
+/** 下一輪開始時會先做的事（貢獻點 turnFirst）：排在介面指令的最前面。介面用它告訴玩家。只讀 */
+export function firstCommands(s: Session): CommandInput[] {
+  return moduleCtx(s)
+    .gather<unknown>(TURN_FIRST_POINT)
+    .map((c) => c.value as CommandInput | null)
+    .filter((c): c is CommandInput => !!c && typeof c.type === 'string')
+    .map((c) => structuredClone(c))
 }
 
-/** replay：重新判定（照 turn_started 的介面指令重跑，不再包場景模式的輸入） */
+/** replay：重新判定（照 turn_started 的介面指令重跑，不再問要先做什麼） */
 async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = false): Promise<TurnResult> {
   const warnings: string[] = []
   // 每一輪開始前保存快照（01 章 §5.2）
   rememberSnapshot(s)
   const turn = s.state.turn + 1
-  // 場景模式的輸入（ADR 0044 §3）：模式中打的字變成那個介面指令（意圖解析照做）
-  const commands = replay ? (opts.commands ?? []) : withSceneInput(s, typed, opts)
+  // 要先做的事（ADR 0062）：排在最前面；玩家按的就是那一個時不重複
+  const own = opts.commands ?? []
+  const first = replay ? [] : firstCommands(s).filter((f) => !own.some((c) => c.type === f.type))
+  const commands = [...first, ...own]
+  // 有要先做的事時一定做意圖解析：按鈕的一輪也是
+  const noIntent = opts.intent === false && !first.length
   // 玩家直接改資料、App 裡的小動作不是這一輪的行動（ADR 0046 §1、0051）：介面用 runInstant 立刻執行
   const edit = commands.map((c) => s.kernel.command(c.type)).find((d) => d?.instant || d?.app)
   if (edit) throw new Error(`指令「${edit.type}」立刻生效（${edit.instant ? 'instant' : 'app'}），不能排進一輪；用 runInstant`)
   // 這一輪的輸入（ADR 0044 §2、INV-73）：介面指令帶的玩家的話在前、玩家打的字在後，用換行接起來（只有一樣時就是那一樣），
-  // 照常做意圖解析：排了帶話的指令又打了字時，意圖解析也看得到帶的話（M6 審查建議-1）。帶的話只算排程本來的指令——
-  // 場景模式包好的那一個帶的就是打的字，不重複。不做意圖解析的一輪（intent: false）照舊：有打字（按鈕上的字）就是打的字。
+  // 照常做意圖解析：排了帶話的指令又打了字時，意圖解析也看得到帶的話（M6 審查建議-1）。不做意圖解析的一輪（intent: false）照舊：有打字（按鈕上的字）就是打的字。
   // 重新判定：typed 是 turn_started 的輸入（已經接好），原樣用，不再接一次
-  const input = replay ? typed : opts.intent === false ? typed || commandWords(s, commands) : [commandWords(s, opts.commands ?? []), typed].filter(Boolean).join('\n')
+  const input = replay ? typed : noIntent ? typed || commandWords(s, commands) : [commandWords(s, commands), typed].filter(Boolean).join('\n')
   const sent: Command[] = commands.map((c, i) => ({
     id: `t${turn}.u${i + 1}`,
     type: c.type,
@@ -283,7 +284,7 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   const asking = () => opts.onStage?.('choice')
   const uiCommands = await askChoices(s, sent, choice, opts, asking)
   const kept = commands.filter((_, i) => uiCommands.some((c) => c.id === sent[i]!.id))
-  // 介面指令帶了玩家的話（含場景模式包好的那一個；重新判定照 turn_started 的指令算，結果相同）：意圖解析的「已經排好」說明
+  // 介面指令帶了玩家的話（重新判定照 turn_started 的指令算，結果相同）：意圖解析的「已經排好」說明
   // 多一句「話裡提到的其他行動照常產生指令」（M6-WB-02）
   const spoken = commandWords(s, kept) !== ''
   // 介面指令的標籤（ADR 0030）：有任何一個帶 label 時記進 turn_started（和 commands（有 sent 時是 sent）同順序；沒有 label 的用指令的名稱），重新判定時照樣帶
@@ -291,7 +292,7 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   // 不做意圖解析：地點動作與面板的按鈕（intent: false，ADR 0013、0030）；玩家沒有打字、只用介面送了指令時也不做
   // （確認卡的按鈕，ADR 0043、M5-WB-02）——介面指令就是這一輪的全部行動，沒有話可以解析。記進 turn_started，重新判定時照樣不做。
   // 介面指令帶了玩家的話時 input 已經是那句話（上面），照常解析
-  const skip = opts.intent === false || (!input && sent.length > 0)
+  const skip = noIntent || (!input && sent.length > 0)
   // 上一輪萃取階段的判定（推進時間後的 tick、提醒的鉤子）：正文還不知道，這一輪的判定摘要帶入（ADR 0012、0018）
   const carry = carriedFrom(s)
   // 安靜的一輪只在不做意圖解析時有效（ADR 0038 §5）；記進 turn_started，重新判定時照樣帶
@@ -499,6 +500,13 @@ export function swipeState(s: Session): { canRegenerate: boolean; canRejudge: bo
   const m = s.state.turn > 0 ? marksOf(s, s.state.events, s.state.turn) : null
   // 舊存檔：沒有回合事件，或這一輪在時間線的根之前（重建不出這一輪開始前、判定之後的狀態）
   if (!m || !rebuildable(s, m)) return { canRegenerate: false, canRejudge: false, reason: s.state.turn > 0 ? '這一輪是在舊版本存的，不能重來' : '還沒有可以重來的一輪' }
+  // 舊存檔：那一輪排的指令現在不能排進一輪了（例：以前的傳訊息），沒辦法照原樣重跑
+  const sent = (m.started.payload.sent ?? m.started.payload.commands ?? []) as Command[]
+  const gone = sent.some((c) => {
+    const d = s.kernel.command(c.type)
+    return !d || d.instant || d.app
+  })
+  if (gone) return { canRegenerate: !!m.resolved, canRejudge: false, reason: '這一輪是在舊版本存的，不能重新判定' }
   return { canRegenerate: !!m.resolved, canRejudge: true, ...(m.resolved ? {} : { reason: '這一輪沒有判定紀錄' }) }
 }
 
@@ -538,7 +546,8 @@ export function rejudgeTurn(s: Session, cb: TurnCallbacks = {}): Promise<TurnRes
 async function rejudge(s: Session, cb: TurnCallbacks): Promise<TurnResult> {
   syncTimeline(s)
   const m = marksOf(s, s.state.events, s.state.turn)
-  if (!m || !rebuildable(s, m)) throw new Error(swipeState(s).reason ?? '這一輪不能重新判定')
+  const can = swipeState(s)
+  if (!m || !can.canRejudge) throw new Error(can.reason ?? '這一輪不能重新判定')
   const saved = checkpoint(s)
   try {
     forkAt(s, m.beforeSeq, 'rejudge', m.turn)
@@ -550,7 +559,7 @@ async function rejudge(s: Session, cb: TurnCallbacks): Promise<TurnResult> {
       ...(typeof labels?.[i] === 'string' ? { label: labels[i] } : {}),
     }))
     // 不做意圖解析、安靜的一輪（ADR 0013、0038）照樣帶：安靜與否照新的判定結果再決定一次。
-    // 介面指令照 turn_started 原樣重跑：場景模式的輸入已經包在裡面，不再包一次（ADR 0044 §3）
+    // 介面指令照 turn_started 原樣重跑：要先做的事已經在裡面，不再問一次（ADR 0062）
     return await playTurn(
       s,
       String(m.started.payload.input ?? ''),

@@ -10,9 +10,11 @@ import { Kernel, KernelError, NARRATIVE_LABEL } from '../src/kernel/kernel'
 import type { GameModule } from '../src/kernel/types'
 import { CORE_MODULES } from '../src/modules/core'
 import { availableActions, runAction } from '../src/pipeline/actions'
+import { answerCommand } from '../src/pipeline/changes'
 import { presentNpcIds, renderBrief } from '../src/pipeline/context'
 import { resolveCommands } from '../src/pipeline/resolve'
-import { moduleCtx, sceneLabel, sceneOf, type Session } from '../src/pipeline/session'
+import { createSession, moduleCtx, sceneLabel, sceneOf, type Session } from '../src/pipeline/session'
+import { saveGame } from '../src/pipeline/timeline'
 import { regenerateTurn, rejudgeTurn, runTurn } from '../src/pipeline/turn'
 import {
   DATE_ROUND_MINUTES,
@@ -99,24 +101,22 @@ describe('進入場景模式：玩家開口才進得去', () => {
     expect(s.state.scene).toBeUndefined()
   })
 
-  it('玩家的指令自己接著做的後續（byPlayer）可以；同一個指令由系統送、在訂閱裡寫都不行', async () => {
-    const mod: GameModule = {
-      id: 'x.reply',
-      name: '回信',
+  it('舊存檔：後續指令帶過的 byPlayer 欄位（已拿掉）照樣讀得進來、確認得了、重播一致', async () => {
+    const relay: GameModule = {
+      id: 'x.relay',
+      name: '轉交',
       tier: 'common',
-      commands: [{ type: 'x_reply', tier: 1, description: 'x', sources: ['ui', 'intent', 'system'], params: { plain: '' }, resolve: (ctx, c) => ctx.dispatch('start_date', { with: Object.keys(ctx.state.npcs)[0] }, c.params.plain ? undefined : { byPlayer: true }) }],
+      commands: [{ type: 'x_relay', tier: 1, description: 'x', sources: ['ui'], params: {}, resolve: (ctx) => ctx.dispatch('test_sign_contract') }],
     }
-    const start = (params: object, ...more: GameModule[]) => runTurn(testSession({ intent: NONE, narration: BODY, extraction: '{}' }, [energyFixture, sceneFixture, mod, ...more]).session, '', { commands: [{ type: 'x_reply', params: params as Record<string, unknown> }] })
-    const s = testSession({ intent: NONE, narration: BODY, extraction: '{}' }, [energyFixture, sceneFixture, mod]).session
-    await runTurn(s, '', { commands: [{ type: 'x_reply', params: {} }] })
-    expect(s.state.scene).toMatchObject({ mode: 'test_date' })
-    // 事件照舊記在系統帳上
-    expect(ofType(s, 'scene_started')[0]!.source).toBe('system')
-    expect((await start({ plain: true })).rejected).toContain('約會：進入約會要等玩家開口')
-    const t = testSession({}, [energyFixture, sceneFixture, mod]).session
-    expect(() => resolveCommands(t, [cmd('x_reply', {}, 'system')])).toThrow(KernelError)
-    const pushy: GameModule = { id: 'x.pushy', name: 'x', tier: 'common', subscribe: [{ id: 'x.on', events: ['turn_started'], run: (ctx) => ctx.dispatch('start_date', {}, { byPlayer: true }) }] }
-    await expect(start({}, pushy)).rejects.toThrow(KernelError)
+    const { session: s } = testSession({ intent: NONE, narration: BODY, extraction: '{}' }, [energyFixture, relay])
+    await runTurn(s, '', { commands: [{ type: 'x_relay' }] })
+    // 存檔裡每一個存著那個指令的地方（事件、待確認、快照）都補上舊欄位
+    const old = JSON.parse(JSON.stringify(saveGame(s)).replaceAll('"parentCommandId":', '"byPlayer":true,"parentCommandId":')) as ReturnType<typeof saveGame>
+    expect(old.state.pending[0]!.command).toHaveProperty('byPlayer', true)
+    const loaded = createSession({ world: s.world, prompts: s.prompts, ai: s.ai, modules: [energyFixture, relay], state: old.state, timeline: old.timeline })
+    await runTurn(loaded, '', { commands: [answerCommand(loaded.state.pending[0]!.id, 'confirm')] })
+    expect((loaded.state.modules[ENERGY_FIXTURE_ID] as EnergyFixtureState).signed).toBe(true)
+    eachBranchReplays(loaded)
   })
 
   it('ctx.scene.blocked 先問得到理由；判定以外（查詢、狀態欄、算按鈕）不能進入或結束', () => {

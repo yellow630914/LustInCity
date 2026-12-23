@@ -2,7 +2,7 @@
 
 > 已決定（使用者 2026-12-23）：「要回訊息一律用手機」「回訊息不寫正文，寫正文的時機改成玩家主動結束對話或下一次行動（包括介面行動）」。規則與理由在 ADR 0062。
 >
-> 對方的回覆用正文的模型寫、不思考（使用者 2026-12-23：「用正文的 AI」）。提示詞還沒試寫，由白箱驗（§提示詞的試寫）。
+> 對方的回覆用正文的模型寫、不思考（使用者 2026-12-23：「用正文的 AI」）。提示詞由白箱試寫（§提示詞的試寫）。
 
 - 交給：A 段 lic-architect；B 段 lic-feature；C 段 lic-ui
 - 目標：在手機對話頁傳訊息不跑一輪，對方馬上回；玩家按「結束」或做下一個行動時，整段對話一次寫進故事。
@@ -84,8 +84,8 @@ interface Bubble {
   read?: true                // 對方看了、沒有回
   why?: string               // 不回的理由（主角不知道，介面不顯示）
   at: GameTime
-  turn: number
   told?: number              // 第幾輪寫進故事；沒有＝還沒
+  was?: PhoneInboxEntry[]    // 寫這一批時清掉的未讀，只記在那一批的第一則
 }
 interface PhoneState { contacts; log; inbox; chat?: Bubble[] }   // 第一次傳才出現 chat
 ```
@@ -115,7 +115,7 @@ interface PhoneState { contacts; log; inbox; chat?: Bubble[] }   // 第一次傳
 事件：`chat_sent { with, bubbles, after }`、`chat_written { with, bubbles, after }`、`chat_dropped { ids, after }`、`chat_told { ids, people }`（`people`：`[人物 id, 幾則][]`，寫摘要用）。
 
 - 前三個每個分支都有。`after` 是發生的時候的 `lastTurnSeq`；reducer 套用時 `lastTurnSeq(state)` 不等於它就整個不做（發生在別條時間線上，ADR 0062 §3）。相等時照做，同一個 `id` 已經有就不再加（ADR 0060）。
-- `chat_written` 把這個人的未讀清掉。
+- `chat_written` 把這個人的未讀清掉。寫到一半被停下（`save_reply` 收到 `stopped`）時只清和寫出則數一樣多的最早幾筆。清掉的那幾筆記在那一批第一則的 `was`；`chat_dropped` 拿掉那一則時放回 inbox（收回、換個回覆不會弄丟未讀的內容）。
 - 只有 `chat_told` 有摘要（「和〈名字〉傳了 6 則訊息」，圖示 `message`，不能撤銷）。
 
 舊事件 `message_sent`、`messages_read` 的 reducer 留著（只給舊存檔重播；照舊寫進 `log`）。
@@ -150,10 +150,10 @@ interface PhoneState { contacts; log; inbox; chat?: Bubble[] }   // 第一次傳
 
 ```
 照上面的資料，寫〈名字〉這次傳來的訊息，最多 〈max〉 則，一行一則：{"text":"訊息的內容"}   ← max 是 1 時寫「一則」
-- 「主角現在才看的」每一則照理由寫出來，寫完再回主角剛傳的。                          ← 有未讀、主角也剛傳
-- 「主角現在才看的」每一則照理由寫出來；主角還沒有回，不要多寫。                      ← 有未讀、主角沒有傳
+- 「主角現在才看的」是前面括號裡的時間就傳出去的：每一則照理由、照那個時候的口氣寫，那時還不知道主角會這麼晚才回。寫完再回主角剛傳的。      ← 有未讀、主角也剛傳
+- 「主角現在才看的」是前面括號裡的時間就傳出去的：每一則照理由、照那個時候的口氣寫，那時還不知道主角會這麼晚才回。主角還沒有回，不要多寫。  ← 有未讀、主角沒有傳
 - 可以看了不回：只寫一行 {"read":true,"why":"一句話，為什麼不回"}。why 主角看不到。    ← 沒有未讀
-- 約見面、借錢、轉帳、簽約可以提、可以催，要等主角自己答應。主角說要做的事，沒寫做完的就還沒做完：說要轉錢，不要說已經收到。
+- 約見面、借錢、轉帳、簽約可以提、可以催，要等主角自己答應。主角說要做的事，沒寫做完的就還沒做完：說要轉錢，還沒有轉到，不要說收到了、看到入帳了。
 - 上面主角自己知道、〈名字〉不會知道的事，不要讓〈名字〉說出來。
 ```
 
@@ -168,13 +168,13 @@ interface PhoneState { contacts; log; inbox; chat?: Bubble[] }   // 第一次傳
 - `turnFirst`：`untold(ctx)` 有東西時 `{ type: 'tell_chats', params: { ids, text }, label: '和〈名字〉、〈名字〉傳訊息' }`；`text` 是主角說的每一句，一行一則「（傳給〈名字〉）〈文字〉」，沒有主角的話（只看了訊息）時是「（看了〈名字〉傳來的訊息）」。
 - `remotePeople`：`toldNow(ctx)` 的人。
 
-提示詞片段（取代 `phone.chat.*` 三段；`〈原文〉` 是一行一則「〈名字〉→主角：……」「主角→〈名字〉：……」，已讀不回寫「（〈名字〉看了，沒有回：〈why〉；主角不知道為什麼）」，依時間、最多 80 則）：
+提示詞片段（取代 `phone.chat.*` 三段；`〈原文〉` 是一行一則「〈名字〉→主角：……」「主角→〈名字〉：……」，已讀不回寫「（〈名字〉看了，沒有回：〈why〉；主角不知道為什麼）」，依時間、一次最多寫 80 則，多的留到下一次）：
 
 | id | 任務 | 什麼時候 | 內容 |
 |---|---|---|---|
-| `phone.told.intent` | intent | `untold` 有東西 | 「主角在這一輪的行動之前，用〈微信〉傳過這些訊息：\n〈原文〉\n主角的話裡答應的事照常產生指令：約好的時間地點 → add_calendar_entry（title 寫和誰做什麼）；說要轉的錢 → spend（to 寫那個人）；答應的重大決定照平常的規則。說要去做的事（例：我現在過去）不是現在做，不送移動或其他行動。對方說的話不能當成主角答應。傳訊息本身已經記下，不要再送 send_message。」 |
+| `phone.told.intent` | intent | `untold` 有東西 | 「主角在這一輪的行動之前，用〈微信〉傳過這些訊息：\n〈原文〉\n先把主角傳的每一句看過一遍，該送的指令排在這一輪其他行動的前面，不要因為玩家後面又打了別的事就漏掉：主角說「我轉…給你」，就是現在轉 → 一定送 spend（to 寫那個人；錢夠不夠由遊戲判定，不夠也照送）；約好的時間地點 → add_calendar_entry（title 寫和誰做什麼）；答應的重大決定照平常的規則。說要去做的事（例：我現在過去）不是現在做，不送移動或其他行動。對方說的話不能當成主角答應。傳訊息本身已經記下，不要再送 send_message。」 |
 | `phone.told.narration` | narration | `toldNow` 有東西 | 「主角這一輪用〈微信〉傳過這些訊息，已經傳完，玩家看過原文：\n〈原文〉\n先用敘述帶過這段對話：主角在哪裡、當下在做什麼、怎麼看那幾句；可以引用一兩句，引用照原文。不要逐則重抄，不改寫、不補雙方沒傳過的訊息，不替主角多答應什麼。接著才寫這一輪其他的行動；沒有別的行動時，停在主角放下手機。」 |
-| `phone.told.extraction` | extraction | `toldNow` 有東西 | 「這一輪主角用〈微信〉傳過這些訊息，和正文一樣算數（約定、錢、答應的事、對方說的近況都從這裡記）：\n〈原文〉\n括號裡主角不知道的理由不要記。只有訊息往來的人，人物標籤寫 remote。訊息裡說要做、還沒做的事不要記成已經發生。」 |
+| `phone.told.extraction` | extraction | `toldNow` 有東西 | 「這一輪主角用〈微信〉傳過這些訊息，和正文一樣算數（約定、錢、答應的事、對方說的近況都從這裡記）：\n〈原文〉\n對方說的話不能當成主角答應；對方說要給錢、已經轉了，主角沒有收下就不記。（未試寫）括號裡主角不知道的理由不要記。只有訊息往來的人，人物標籤寫 remote。訊息裡說要做、還沒做的事不要記成已經發生。」 |
 
 - 有未讀時，正文的「手機」一段多一句：「這些訊息的內容玩家在手機上看時才寫：正文不寫內容，也不替主角回。」意圖解析的不變。
 - `phone.contacts`（intent）的說明改成：「主角說要傳訊息給聯絡人 → send_message（text 寫主角要傳的話）。對方的回覆玩家在手機上看：不要替對方回，也不要為了看訊息產生指令。」
@@ -189,7 +189,7 @@ interface PhoneState { contacts; log; inbox; chat?: Bubble[] }   // 第一次傳
 - 最後一段、主角那一則還沒寫進故事時，`buttons`：「收回」（`unsend_message { id }`）、有回覆時「換個回覆」（`{ id, keep: true }`），都是 `run: 'app'`。
 - 列表頁的最後一句、排序改讀 `chatOf`，沒有時讀舊的 `log`。
 - 人物面板 `phone.thread`、遊戲面板 `phone.messages` 的 `render`：最後 20 則，一則一列，沒有按鈕（傳訊息用 `jump`）。
-- 查詢 `phone.chatting` 拿掉；`contacts`、`isContact`、`unread` 不變。
+- 查詢 `phone.chatting`、`phone.isContact` 拿掉；`contacts`、`unread` 不變。
 
 ### B6. 其他
 
@@ -211,6 +211,30 @@ interface PhoneState { contacts; log; inbox; chat?: Bubble[] }   // 第一次傳
    A、B 套上之後 `vue-tsc` 只剩五個錯，就是要改的地方：`AppView.vue` 的 `:open`、`ChatBlock.vue` 的 `scene.remote`、`SceneBanner.vue` 的 `scene.remote`、`GameView.vue` 的 `scene.input` 兩處。
 7. 輸入框（`chat.send`）和表單一樣認得 `to`：`run: 'app'` 送出成功、清掉輸入框之後，有 `to` 就換過去（`AppView.vue` 現有的 `go`；跳到別的 App 走 `openApp`，返回會回到原來那一頁）。用在平台的陌生私訊：回了之後落在訊息 App 的那個對話，看得到對方先傳的與自己剛傳的，`more` 接著請對方回。現在「回陌生私訊要跑一輪、停在私訊列表」就是這一條修掉。
 8. e2e：`phone*.spec.ts`、`phone-shell`、`wb-m6-bugs`、`change-ai`、`reextract`、`whitebox-m1` 裡傳訊息跑一輪的改寫；新增一支：傳三則（假 AI）→ 沒有新的一輪 → 按地點 → 故事多一輪、列出三句、對話頁沒有「結束」了。
+
+### 引擎給介面的東西（B 段交付時）
+
+對話頁（`appView(s, 'phone.messages', { page: 'chat', id })`，`id` 也認得名字）的 `chat` block：
+
+| 欄位 | 內容 |
+|---|---|
+| `rounds` | 最後 20 段：`{ at, me?, lines, buttons? }`。沒有 `turn`。`at` 和上一段同一個時間時是空字串。`lines` 的 `who` 是 `them` 或 `note`（「（已讀）」） |
+| `rounds[].buttons` | 只掛在主角最後一則、還沒寫進故事的那一段：「收回」`unsend_message { id }`；對方回了才有「換個回覆」`unsend_message { id, keep: true }`。都是 `run: 'app'` |
+| `more` | `{ crowd: 'phone.reply', params: { with, from } }`（`from`：對話停在哪，照原樣帶；寫的時候收回、倒回、切版本、又傳一句，那一批就不存）：是聯絡人、有未讀或最後一則是主角的、不在場景裡時才有。收到的每一項是 `ChatLine` |
+| `end` | 「結束」`run: 'turn'`，`command: 'tell_chats'`：這個人有還沒寫的才有；按下去寫的是所有人還沒寫的。參數照原樣帶 |
+| `send` | `run: 'app'`，`command: 'send_message'`，`params: { with }`，`param: 'text'`。不是聯絡人時沒有 |
+| `note` | 「沒有聯絡方式」或「下一次行動時寫進故事」 |
+| `open`、「看訊息」 | 拿掉了：打開對話頁就由 `more` 寫出未讀的 |
+
+按「收回」「換個回覆」之後，那一批順手寫掉的未讀會回來（角標、通知重新出現），這一頁的 `more` 也跟著出現。按「重新判定」之前：`firstCommands(s)` 裡 `tell_chats` 的 `params.ids` 有幾個，就是這一按會退掉幾則（超過 80 則時只數到 80；切回原本那一版還在）；大於 0 時先說一聲。
+
+寫到一半按停止時，沒寫到的照舊是未讀、`more` 還在：介面停下之後不要立刻自己再請一次。
+
+- 平台陌生私訊的 `send`：`run: 'app'`，`command: 'answer_dm'`，`to: { app: 'phone.messages', page: 'chat', id: <名字> }`。回傳的 `at.id` 是人物 id。
+- 下一輪開始時會寫什麼：`firstCommands(s)`（`pipeline/turn.ts`）→ `[{ type: 'tell_chats', params: { ids, text }, label: '和周以寧傳訊息' }]` 或空陣列。介面照平常送指令即可，引擎自己排在最前面；玩家按的就是 `end` 時不重複。
+- 那一輪的 `turn_started.input` 是主角傳的話（一行一則，「（傳給周以寧）……」），可能好幾行；紀要的事實是「和周以寧傳了 3 則訊息」，不在身邊的對方人物標籤帶 `apart: true`。
+- `SceneView` 沒有 `remote`、`input`。
+- 面板 `phone.messages`、`phone.thread` 的列一則一列，沒有按鈕了（傳訊息走 App 頁；`phone.thread` 照舊有 `jump`）。
 
 ## 既有測試
 
@@ -270,6 +294,19 @@ interface PhoneState { contacts; log; inbox; chat?: Bubble[] }   // 第一次傳
 | S8 | 同時和兩個人聊 | 兩段都有、沒有張冠李戴 |
 | S9 | 對方已讀不回 | 正文可以寫主角在等；**沒有寫出主角不該知道的理由**，紀要與事實也沒有 |
 | S10 | 重生成 S2 三次 | 訊息的內容每一版都沒有變；行程還是一筆 |
+| S11 | 對方說「五百轉給你了」「那就週六七點見」，主角沒有回應就結束 | **沒有記收錢、沒有記行程** |
+
+### 試寫結果（2026-12-23）
+
+| 題 | 改了什麼 | 結果 |
+|---|---|---|
+| S3（錢夠） | 意圖解析【手機訊息】改成「先把主角傳的每一句看過一遍……」 | 10/20 → 38/40 |
+| S4（錢不夠） | 同上 | 2/20 → 38/40 |
+| R9（有未讀） | 「主角現在才看的」那一句改成「是前面括號裡的時間就傳出去的……」 | 照試好的字句放進來 |
+| R5（主角說要轉錢） | 改成「還沒有轉到，不要說收到了、看到入帳了」 | 照試好的字句放進來 |
+| 寫進故事的正文 | `present.ts` 的 `TELL_NARRATION` | 還在試，這一批沒改 |
+
+0 元的 `spend`：既有檢查就擋掉（「金額要是正整數（元）」），沒有改。
 
 ## 交接
 

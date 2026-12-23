@@ -85,7 +85,7 @@ export class AiRouter {
   async chat(
     task: TaskId,
     prompt: { system: string; user: string; userBlocks?: UserBlock[] },
-    opts: { onText?: (d: string) => void; signal?: AbortSignal } = {},
+    opts: { onText?: (d: string) => void; signal?: AbortSignal; effort?: TaskRoute['effort'] } = {},
   ): Promise<ChatResult> {
     const { provider, route } = this.route(task)
     // 沿用別的任務的路由時，一律不思考的任務（crowd）照樣不思考
