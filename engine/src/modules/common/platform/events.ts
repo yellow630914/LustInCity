@@ -9,7 +9,7 @@ const GONE_MAX = 50
 
 export const emptyState = (): PlatformState => ({ installed: [], heard: [], invited: [], accounts: [], posts: [] })
 
-const slice = (state: GameState) => (state.modules[PLATFORM_ID] ??= emptyState()) as PlatformState
+export const slice = (state: GameState) => (state.modules[PLATFORM_ID] ??= emptyState()) as PlatformState
 
 const clone = <T>(x: T): T => structuredClone(x)
 const addOnce = (list: string[], id: string) => void (list.includes(id) || list.push(id))
@@ -27,7 +27,7 @@ function postAt(state: GameState, p: Record<string, unknown>): Post | undefined 
   return list.find((x) => x.id === p.id) ?? list.find((x) => x.account === p.account && x.text === p.was)
 }
 
-function patch(a: Account, s: StandingPatch) {
+export function patch(a: Account, s: StandingPatch) {
   a.warns = clone(s.warns)
   if (s.limitedUntil !== undefined) a.limitedUntil = s.limitedUntil
   if (s.stopped) a.stopped = clone(s.stopped)

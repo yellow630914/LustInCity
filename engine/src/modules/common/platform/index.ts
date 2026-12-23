@@ -6,14 +6,15 @@
 // - 不送任何收支指令：訂閱的錢貢獻給帳務（貢獻點 incomes），由它入帳（INV-95）。
 // - 不 import 其他模組：只用查詢（photos.*、skills.bonus、occupation.month、economy.received／format、core.turn、core.people），
 //   每一個都可以沒有載入；訂閱 contract_signed、contract_ended。
-// - 收集 platformPages（參數 { platform, page, id }，值 PageValue）：首頁、私訊、開播、群這些頁由別的模組畫。
-// - 收費群是同一個模組裡的另一張工單（M9-groups）。
+// - 收集 platformPages（參數 { platform, page, id }，值 PageValue）：首頁、私訊、開播這些頁由別的模組畫；群的三頁是 groups.ts 貢獻的。
+// - 收費群（groups.ts；M9-groups、ADR 0059）：群就是帳務的那一筆固定收入，這裡只存傳過什麼；貢獻 incomeCare。
 
 import type { GameModule, World } from '../../../kernel'
 import { platformCommands } from './commands'
 import { platformCrowds } from './crowd'
 import { dataProblems } from './data'
 import { emptyState, platformEvents } from './events'
+import { groupCare, groupCommands, groupCrowd, groupEvents, groupGives, groupPages, groupPhotos, groupPrompt, groupRows } from './groups'
 import { accountOf, accountsOn, crossed, findPlatform, growthOf, installedIds, paidOf, platforms, standingOf, stateOf } from './logic'
 import { incomes, messagePages, photoActions, photoField, photosInUse, platformNotices, platformPanels } from './present'
 import { platformPrompt } from './prompts'
@@ -42,12 +43,12 @@ export const platformModule: GameModule<PlatformState> = {
 
   initState,
   checkData: dataProblems,
-  events: platformEvents,
-  commands: platformCommands,
+  events: { ...platformEvents, ...groupEvents },
+  commands: [...platformCommands, ...groupCommands],
   ticks: [numbersTick],
   subscribe: platformSubscriptions,
-  crowd: platformCrowds,
-  prompt: platformPrompt,
+  crowd: [...platformCrowds, groupCrowd],
+  prompt: [...platformPrompt, ...groupPrompt],
 
   queries: {
     /** () → 全部的平台（含清單外的、住在訊息 App 裡的），沒寫的係數補上預設 */
@@ -87,10 +88,15 @@ export const platformModule: GameModule<PlatformState> = {
 
   contributes: {
     notices: platformNotices,
-    photoActions,
-    photosInUse,
+    photoActions: (ctx, arg) => [...photoActions(ctx, arg), ...groupGives(ctx, arg)],
+    photosInUse: (ctx) => [...photosInUse(ctx), ...groupPhotos(ctx)],
     incomes,
-    messagePages,
+    incomeCare: groupCare,
+    messagePages: (ctx, arg) => {
+      const page = messagePages(ctx, arg)
+      return page && groupRows(ctx, arg, page)
+    },
+    platformPages: groupPages,
   },
 
   // 和 phone 模組宣告同一個分頁：沒有載入 phone 時也建得起來

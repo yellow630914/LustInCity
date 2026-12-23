@@ -58,6 +58,8 @@ const INTENT = ['open_account_said：玩家說要開帳號時用，platform、na
 const EXTRACTION = [
   '貼文與直播的粉絲、讚、收入都由遊戲算，不要用 earn 再記一次，也不要寫進 facts。',
   '帳號的處境變了才用 record_account（id、now 一句話寫現在的處境）：被警告或停用、改名、換方向、有人找她談合作……。讚、留言、粉絲多了不算，判定摘要已經寫的警告也不用記；fans 只在正文寫出新的粉絲總數、而且判定摘要沒有寫時才寫。',
+  // 這一句未試寫
+  '還沒有 id 的新帳號要寫 platform 與 name。',
   '正文裡出現一個新的平台、或主角拿到某個平台的邀請碼、安裝連結時用 know_platform（name、description 一句話、invited）。只是聊到清單上已經有的平台不用。',
   '上面這些用指令記了的，不要再寫進 facts。',
 ].join('\n')
@@ -76,5 +78,13 @@ export const platformPrompt: PromptFragment[] = [
   },
   { id: 'platform.justPosted', title: '剛發的貼文', tasks: ['narration'], placement: 'state', order: 74, render: justPosted },
   { id: 'platform.intent', title: '開帳號與發文', tasks: ['intent'], placement: 'state', order: 74, render: (ctx) => (relevant(ctx) ? INTENT : null) },
-  { id: 'platform.extraction', title: '帳號怎麼記', tasks: ['extraction'], placement: 'state', order: 74, render: (ctx) => (relevant(ctx) ? EXTRACTION : null) },
+  {
+    id: 'platform.extraction',
+    title: '帳號怎麼記',
+    tasks: ['extraction'],
+    placement: 'state',
+    order: 74,
+    // 第一次出現的平台認不出名字：「邀請碼」這類字也算（世界資料的 newWords，未試寫）
+    render: (ctx) => (relevant(ctx) || ctx.query<boolean>('core.turn.mentions', dataOf(ctx.world).newWords) ? EXTRACTION : null),
+  },
 ]

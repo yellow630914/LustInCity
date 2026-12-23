@@ -1,6 +1,6 @@
 // 唯讀的查表與公式：平台、帳號、處境、兩條線、漲粉曲線、引流、訂閱人數、一則貼文的目標。程式不寫平台的名稱，差別全在資料。
 
-import { formatWorldTime, MINUTES_PER_DAY, nameKey, stableUnit, type GameTime, type ModuleContext } from '../../../kernel'
+import { formatWorldTime, hasWord, MINUTES_PER_DAY, nameKey, stableUnit, type GameTime, type ModuleContext } from '../../../kernel'
 import { dataOf } from './data'
 import { PLATFORM_ID, type Account, type Crossed, type Fit, type Numbers, type PlatformDef, type PlatformState, type Post, type StandingPatch } from './types'
 
@@ -34,12 +34,12 @@ export function platforms(ctx: ModuleContext): Platform[] {
 
 export const platformOf = (ctx: ModuleContext, id: unknown): Platform | undefined => platforms(ctx).find((p) => p.id === id)
 
-/** id、名稱或別名 */
+/** id、名稱或別名（不分大小寫、前後空白） */
 export function findPlatform(ctx: ModuleContext, ref: unknown): Platform | undefined {
   if (typeof ref !== 'string' || !ref.trim()) return undefined
   const all = platforms(ctx)
   const key = nameKey(ref)
-  return all.find((p) => p.id === ref.trim()) ?? all.find((p) => [p.name, ...(p.aliases ?? [])].some((n) => nameKey(n) === key))
+  return all.find((p) => p.id === ref.trim()) ?? all.find((p) => [p.name, ...(p.aliases ?? [])].some((n) => nameKey(n) === key)) ?? all.find((p) => nameKey(p.id) === key)
 }
 
 export const platformName = (ctx: ModuleContext, id: string) => platformOf(ctx, id)?.name ?? id
@@ -47,15 +47,56 @@ export const platformName = (ctx: ModuleContext, id: string) => platformOf(ctx, 
 /** 住在訊息 App 裡的那一個 */
 export const messagesPlatform = (ctx: ModuleContext): Platform | undefined => platforms(ctx).find((p) => p.in === 'messages')
 
-/** 裝好的：開局就有的、下載的、已經有帳號的 */
+/** 裝好的：開局就有的、下載的、已經有帳號的、主角在上面有收費群的 */
 export function installedIds(ctx: ModuleContext): string[] {
   const st = stateOf(ctx)
+  const grouped = new Set(groupsOf(ctx).map((g) => g.platform.id))
   return platforms(ctx)
-    .filter((p) => !p.in && (!p.get || st.installed.includes(p.id) || st.accounts.some((a) => a.platform === p.id)))
+    .filter((p) => !p.in && (!p.get || st.installed.includes(p.id) || st.accounts.some((a) => a.platform === p.id) || grouped.has(p.id)))
     .map((p) => p.id)
 }
 
 export const invitedTo = (ctx: ModuleContext, p: Platform) => p.get !== 'invite' || stateOf(ctx).invited.includes(p.id) || installedIds(ctx).includes(p.id)
+
+// ---- 收費群（M9-groups §1） ----
+
+/** economy.incomes 的一筆 */
+interface IncomeView {
+  id: string
+  name: string
+  where?: string
+  price?: number
+  count?: number
+  every: 'day' | 'week' | 'month'
+  note?: string
+  /** 這一期從什麼時候算起 */
+  from: GameTime
+  next?: { at: GameTime; amount: number }
+}
+
+/** 一人一份的固定收入；platform：它在哪個有收費群功能的平台（對不到就沒有） */
+export type PerHead = IncomeView & { price: number; count: number; platform?: Platform }
+export type Group = PerHead & { platform: Platform }
+
+/** 寫了 where 就照 where 找（和記帳號同一個函式）；沒寫看收入的名稱裡有沒有平台的名稱或別名 */
+function groupPlatform(ctx: ModuleContext, i: IncomeView): Platform | undefined {
+  if (i.where) {
+    const p = findPlatform(ctx, i.where)
+    return p?.group ? p : undefined
+  }
+  return platforms(ctx).find((p) => p.group && [p.name, ...(p.aliases ?? [])].some((w) => hasWord(i.name, w)))
+}
+
+export function perHeadIncomes(ctx: ModuleContext): PerHead[] {
+  return (ctx.query<IncomeView[]>('economy.incomes') ?? []).flatMap((i) => {
+    if (i.price === undefined || i.count === undefined) return []
+    const platform = groupPlatform(ctx, i)
+    return [{ ...i, price: i.price, count: i.count, ...(platform ? { platform } : {}) }]
+  })
+}
+
+/** 哪些固定收入是「群」 */
+export const groupsOf = (ctx: ModuleContext, platform?: string): Group[] => perHeadIncomes(ctx).filter((g): g is Group => !!g.platform && (platform === undefined || g.platform.id === platform))
 
 // ---- 帳號與處境 ----
 

@@ -180,8 +180,8 @@ function recorded(ctx: ModuleContext, params: Record<string, unknown>): Account 
 
 // ---- 指令 ----
 
-const app = (c: Omit<CommandHandler, 'tier' | 'sources' | 'app' | 'unlisted'>): CommandHandler => ({ tier: 1, sources: ['ui'], app: true, unlisted: true, ...c })
-const instant = (c: Omit<CommandHandler, 'tier' | 'sources' | 'instant' | 'unlisted'>): CommandHandler => ({ tier: 1, sources: ['ui'], instant: true, unlisted: true, ...c })
+export const app = (c: Omit<CommandHandler, 'tier' | 'sources' | 'app' | 'unlisted'>): CommandHandler => ({ tier: 1, sources: ['ui'], app: true, unlisted: true, ...c })
+export const instant = (c: Omit<CommandHandler, 'tier' | 'sources' | 'instant' | 'unlisted'>): CommandHandler => ({ tier: 1, sources: ['ui'], instant: true, unlisted: true, ...c })
 const system = (c: Omit<CommandHandler, 'tier' | 'sources' | 'unlisted'>): CommandHandler => ({ tier: 1, sources: ['system'], unlisted: true, ...c })
 
 const OPEN_PARAMS = { platform: '平台名稱', name: '帳號名', bio: '簡介（可省略）' }

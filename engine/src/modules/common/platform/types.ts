@@ -68,6 +68,34 @@ export interface PlatformData {
   rules: { warnKeepDays: number; limitDays: number; stopDays: number; relapseDays: number }
   curve: { rise: number; fall: number; gain: number }
   studio?: { platform: string; fans: [number, number] }
+  /** 收費群（M9-groups §4）：每天補差額的幾成、一則照片或影片撐幾天、每人每月多少以上上限打折 */
+  groups: { perDay: number; keep: number; price: number }
+  /** 正文出現這些字時，也把帳號與平台的記法送給萃取（清單上還沒有的平台認不出名字） */
+  newWords: string[]
+}
+
+export interface Reply {
+  who: string
+  text: string
+}
+
+/** 傳到收費群的一則（群本身是帳務的那一筆固定收入，這裡只記傳過什麼） */
+export interface Sent {
+  id: string
+  at: GameTime
+  /** 在哪一輪傳的 */
+  turn: number
+  /** 她寫的一句話；有照片時可以是空的 */
+  text: string
+  /** 相簿的 id，照片或影片 */
+  photo?: string
+  /** 正文寫有傳、相簿裡對不到時：畫面用 text 當描述 */
+  media?: 'photo' | 'video'
+  /** 照片的尺度檔；只有字是 1 */
+  level: number
+  replies: Reply[]
+  /** 從畫面傳的（正文還不知道） */
+  app?: true
 }
 
 export interface Account {
@@ -172,6 +200,10 @@ export interface PlatformState {
   preview?: Preview
   /** 玩家刪掉的正文帳號（哪一輪、哪個平台、原本的名字）：那一輪的正文再記一次時不再出現 */
   gone?: { turn: number; platform: string; name: string }[]
+  /** 固定收入 id → 傳到那個群的東西，舊的在前；第一次傳才出現 */
+  sent?: Record<string, Sent[]>
+  /** 玩家刪掉的正文記的那幾則：那一輪的正文再記一次時不再出現 */
+  sentGone?: { turn: number; income: string; text: string }[]
 }
 
 /** 帳號的處境改了什麼（警告、限流、停用的最後值） */

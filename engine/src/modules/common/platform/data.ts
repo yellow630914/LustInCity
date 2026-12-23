@@ -5,6 +5,9 @@ import type { PlatformData, PlatformDef } from './types'
 
 const RULES = { warnKeepDays: 30, limitDays: 7, stopDays: 7, relapseDays: 30 }
 const CURVE = { rise: 1500, fall: 12000, gain: 1.25 }
+const GROUPS = { perDay: 0.003, keep: 7, price: 50 }
+/** 未試寫 */
+const NEW_WORDS = ['邀請碼', '安裝連結', '平台']
 
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
 
@@ -17,6 +20,8 @@ export function dataOf(world: World): PlatformData {
     perFan: raw.perFan ?? 0.35,
     rules: { ...RULES, ...raw.rules },
     curve: { ...CURVE, ...raw.curve },
+    groups: { ...GROUPS, ...raw.groups },
+    newWords: Array.isArray(raw.newWords) ? raw.newWords : NEW_WORDS,
     ...(raw.studio ? { studio: raw.studio } : {}),
   }
 }

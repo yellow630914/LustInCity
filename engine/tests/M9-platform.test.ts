@@ -684,6 +684,20 @@ describe('提示詞', () => {
     expect(await run([platformModule as GameModule], [])).toEqual(await run([], []))
   })
 
+  it('第一次出現的平台認不出名字：提到邀請碼、平台這類字時，萃取照樣收到記法（字由世界資料覆蓋）', async () => {
+    const sent = async (narration: string, data?: object) => {
+      const { s, next, fake } = stage(data ? { data } : {})
+      next.narration = narration
+      await runTurn(s, '聊天')
+      return user(fake, 'extraction').includes('know_platform')
+    }
+    expect(await sent('朋友塞給她一組邀請碼。')).toBe(true)
+    expect(await sent('聽說有個新平台。')).toBe(true)
+    expect(await sent('她喝了一杯水。')).toBe(false)
+    expect(await sent('朋友塞給她一組邀請碼。', { newWords: ['暗號'] })).toBe(false)
+    expect(await sent('朋友告訴她一個暗號。', { newWords: ['暗號'] })).toBe(true)
+  })
+
   it('有帳號但沒提到：一樣不送；提到平台、帳號名，或剛發過文時才送', async () => {
     expect(await run([platformModule as GameModule], [{ ...GRAM, fans: 8020 }])).toEqual(await run([], []))
     const { s, fake, wait } = stage({ accounts: [{ ...GRAM, fans: 8020, link: 't' }, { ...TUBE, fans: 24_000 }] })

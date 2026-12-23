@@ -26,7 +26,7 @@ import type { Account, PageValue, Post } from './types'
 
 export const APP = 'platform.app'
 export const STORE = 'platform.store'
-const APP_ID = (platform: string) => `${APP}:${platform}`
+export const APP_ID = (platform: string) => `${APP}:${platform}`
 
 // ---- 共用的小塊 ----
 
@@ -40,7 +40,7 @@ export function photoField(ctx: ModuleContext, value?: string): AppField | null 
 
 const picOf = (ctx: ModuleContext, p: Post) => (p.photo ? ctx.query<AppCard['pic']>('photos.pic', p.photo) : undefined)
 
-const lines = (p: Platform) => [
+export const lines = (p: Platform) => [
   ...(p.warn ? [{ at: p.warn, label: '警告', tone: 'warn' as const }] : []),
   ...(p.ban ? [{ at: p.ban, label: '停用', tone: 'danger' as const }] : []),
 ]
@@ -276,7 +276,8 @@ function platformApp(ctx: ModuleContext, at: AppAt): AppView | null {
   let page = at.page
   let got = page && listed(page) ? pageOf(ctx, p, page, at.id) : null
   if (!got) {
-    page = nav[0]?.page
+    // 能發文的平台不從「群」那一頁開始
+    page = (nav.find((n) => n.page !== 'groups' || !p.post) ?? nav[0])?.page
     got = page ? pageOf(ctx, p, page) : null
   }
   const view = got ?? { blocks: [{ kind: 'text' as const, text: '這裡還沒有東西。' }] }

@@ -1,23 +1,19 @@
 // M9-groups 的驗收測試（dev/work/M9-groups.md；ADR 0059；INV-117、INV-120）。
 // 平台是測試自己的四個（名稱是編的），相簿用替身；帳務、訊息用真的模組。型別上用 any 存取狀態。
 // 第 1 天是 2025-09-01（週一），9 月 20 日是第 20 天，10 月 1 日是第 31 天。
-//
-// 這個檔案在 pending/，主套件不會跑；做工單的人跑：npx vitest run tests/pending/M9-groups.test.ts
-// 已用拋棄式的參考實作跑通過。做完移到 engine/tests/。如果是測試自己寫錯，照工單改測試並在回報寫明，不要反過來改模組。
 
 import { describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { economyModule } from '../../src/modules/common/economy'
-import { phoneModule } from '../../src/modules/common/phone'
-// @ts-ignore 工單完成前還不存在（整個檔案載入不了是正常的）
-import { platformModule } from '../../src/modules/common/platform'
-import { runInstant, undoChange } from '../../src/pipeline/changes'
-import { crowdCard, runCrowd } from '../../src/pipeline/crowd'
-import { appView, deviceViews } from '../../src/pipeline/device'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { economyModule } from '../src/modules/common/economy'
+import { phoneModule } from '../src/modules/common/phone'
+import { platformModule } from '../src/modules/common/platform'
+import { runInstant, undoChange } from '../src/pipeline/changes'
+import { crowdCard, runCrowd } from '../src/pipeline/crowd'
+import { appView, deviceViews } from '../src/pipeline/device'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { reextractTurn, regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions, type TurnResult } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60
@@ -74,7 +70,7 @@ function stage(o: Opt = {}) {
     return runTurn(s, input)
   }
   const wait = (minutes: number) => runTurn(s, '過日子', { commands: [cmd('wait', { minutes, activity: '過日子' })] })
-  return { s, fake, told, wait, album, until: (day: number) => wait((day - 1) * DAY + 60 - s.state.time), open: async (more: object = {}) => { await told([cmd('add_income', { ...GROUP, ...more })]); return incomes(s).at(-1).id as string } }
+  return { s, fake, next, told, wait, album, until: (day: number) => wait((day - 1) * DAY + 60 - s.state.time), open: async (more: object = {}) => { await told([cmd('add_income', { ...GROUP, ...more })]); return incomes(s).at(-1).id as string } }
 }
 const replies = (...who: string[]) => who.map((w) => JSON.stringify({ who: w, text: `${w}說的` })).join('\n')
 const q = (s: Session, name: string, ...args: unknown[]) => any(moduleCtx(s)).query(name, ...args)
@@ -437,5 +433,30 @@ describe('提示詞、版本與存檔', () => {
     const inside = stage({ noPhone: true })
     await inside.open({ where: '綠泡泡' })
     await inside.until(3)
+  })
+})
+
+describe('清單外的平台與再記一次', () => {
+  it('正文認識的平台（custom）有收費群：當作裝好了，看得到', async () => {
+    const { s, told, open } = stage()
+    await told([cmd('know_platform', { name: '回聲' })])
+    const id = await open({ where: '回聲' })
+    const custom = q(s, 'platform.find', '回聲').id
+    expect(icons(s)).toContain(`platform.app:${custom}`)
+    give(s, id, { text: '晚安' })
+    expect(block(app(s, custom, { page: 'group', id }), 'chat').rounds).toHaveLength(1)
+  })
+
+  it('再記一次正文：只有一則；玩家刪掉的不再出現；存讀檔、重播一致', async () => {
+    for (const deleted of [false, true]) {
+      const { s, next, open, told } = stage()
+      const id = await open()
+      await told([cmd('sent_to_group', { group: id, text: '正文裡傳的' })], '傳到群裡')
+      if (deleted) expect(now(s, 'delete_sent', { sent: sent(s, id)[0].id })).toEqual({ ok: true })
+      next.extraction = { commands: [cmd('sent_to_group', { group: id, text: '正文裡傳的' })] }
+      await reextractTurn(s)
+      expect(sent(s, id).map((x) => x.text), String(deleted)).toEqual(deleted ? [] : ['正文裡傳的'])
+      eachBranchReplays(s)
+    }
   })
 })
