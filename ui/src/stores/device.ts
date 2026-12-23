@@ -11,8 +11,7 @@ import { useUi } from './ui'
 /** 介面自己疊在 App 上的一層 */
 export type Layer = { kind: 'contact'; id: string } | { kind: 'section'; panel: string; section: string }
 
-const BANNER_MS = 5000
-const BANNERS_MAX = 2
+const BANNER_MS = 3000
 const HISTORY_KEY = 'licDevice'
 
 export const useDevice = defineStore('device', () => {
@@ -215,6 +214,8 @@ export const useDevice = defineStore('device', () => {
   const banners = ref<{ device: string; notice: NoticeView }[]>([])
   const dismiss = (id: string) => void (banners.value = banners.value.filter((b) => b.notice.id !== id))
   let lastEpoch = -1
+  const inApp = (n: NoticeView) => isOpen.value && appId.value === n.app
+  watch([isOpen, appId], () => (banners.value = banners.value.filter((b) => !inApp(b.notice))))
   watch([() => game.epoch, devices], ([epoch, list]) => {
     const all = list.flatMap((d) => d.notices.map((notice) => ({ device: d.tab.id, notice })))
     if (epoch !== lastEpoch) {
@@ -224,10 +225,11 @@ export const useDevice = defineStore('device', () => {
       banners.value = []
       return
     }
-    const fresh = all.filter((x) => !seen.has(x.notice.id)).slice(0, BANNERS_MAX)
+    // 一次只跳一則（其餘看角標與通知列）；人正在那個 App 裡時不跳它自己的
+    const fresh = all.filter((x) => !seen.has(x.notice.id) && !inApp(x.notice)).slice(0, 1)
     for (const x of all) seen.add(x.notice.id)
     // 不成立了的（看過了、付清了）拿掉
-    banners.value = [...banners.value.filter((b) => all.some((x) => x.notice.id === b.notice.id)), ...fresh].slice(-BANNERS_MAX)
+    banners.value = fresh.length ? fresh : banners.value.filter((b) => all.some((x) => x.notice.id === b.notice.id))
     for (const x of fresh) setTimeout(() => dismiss(x.notice.id), BANNER_MS)
   }, { immediate: true })
 

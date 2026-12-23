@@ -59,6 +59,12 @@ export const useCrowd = defineStore('crowd', () => {
   function merge(key: string, given: readonly { id: string; keep?: unknown }[], atEnd = false) {
     const f = feed(key)
     const next = new Map(given.map((x) => [x.id, x]))
+    // 邊寫邊出時用的是暫時的 id（new:誰:內容）；存回之後換了 id，同一則原地換過去，不留兩份
+    for (const x of given as readonly { id: string; who?: unknown; text?: unknown }[]) {
+      if (f.entries.some((e) => e.id === x.id)) continue
+      const temp = f.entries.find((e) => !next.has(e.id) && e.id.startsWith('new:') && e.item.who === x.who && e.item.text === x.text)
+      if (temp) temp.id = x.id
+    }
     const had = new Set(f.entries.map((e) => e.id))
     const first = !f.entries.length
     f.entries = f.entries.filter((e) => !e.kept || next.has(e.id))

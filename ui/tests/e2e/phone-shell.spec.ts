@@ -276,3 +276,28 @@ test('用按鈕收起手機不留多餘的瀏覽紀錄', async ({ page }) => {
   await expect(device(page)).toHaveCount(0)
   await expect(page.locator('footer.inputbar textarea')).toBeVisible()
 })
+
+test('橫幅：一次一則；手機裡不蓋標題與返回；人在那個 App 裡不跳它的', async ({ page }) => {
+  const proj = test.info().project.name
+  await useScript(page, { intent: [NONE], narration: [REPLY], extraction: [MSG] }, undefined, { fixtures: false })
+  await startGame(page)
+  await sendTurn(page, '在家看電視')
+  await openApp(page, 'tab:calendar')
+  const banner = page.getByTestId('device-banner')
+  await expect(banner).toHaveCount(1)
+  const head = (await devicePage(page).getByTestId('device-title').boundingBox())!
+  const box = (await banner.boundingBox())!
+  expect(box.y).toBeGreaterThanOrEqual(head.y + head.height)
+  await shot(page, `shell-banner-open-${proj}`)
+  await expect(banner).toHaveCount(0, { timeout: 6_000 })
+})
+
+test('橫幅：打開那個 App 時，它自己的橫幅收掉', async ({ page }) => {
+  await useScript(page, { intent: [NONE], narration: [REPLY], extraction: [MSG] }, undefined, { fixtures: false })
+  await startGame(page)
+  await sendTurn(page, '在家看電視')
+  await expect(page.getByTestId('device-banner')).toHaveCount(1)
+  await openApp(page, MESSAGES)
+  // 比自己收起（3 秒）快
+  await expect(page.getByTestId('device-banner')).toHaveCount(0, { timeout: 1_000 })
+})

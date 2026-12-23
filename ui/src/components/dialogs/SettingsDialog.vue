@@ -112,6 +112,9 @@ function removeSource() {
       <h3 class="head"><GameIcon name="map" :size="18" />地圖</h3>
       <label class="row small"><input v-model="settings.travelNarration" type="checkbox" data-testid="travel-narration" />移動時寫抵達描寫</label>
       <p class="small muted">點地圖移動時寫一段抵達的正文（會呼叫 AI）。關掉時由系統直接記錄抵達，遇到需要描寫的偶遇仍會寫。</p>
+      <h3 class="head"><GameIcon name="play" :size="18" />直播</h3>
+      <label class="row small"><input v-model="settings.liveChatAi" type="checkbox" data-testid="live-chat-ai" />聊天室由 AI 寫</label>
+      <p class="small muted">關掉時觀眾的留言用通用的句子，不呼叫 AI。打賞與平台訊息照樣出現。下一段生效。</p>
       <h3 class="head"><GameIcon name="briefcase" :size="18" />工作</h3>
       <label class="row small"><input v-model="settings.workNarration" type="checkbox" data-testid="work-narration" />上班、上課時寫正文</label>
       <p class="small muted">按「上班」「上課」這類按鈕時寫一段正文（會呼叫 AI）。關掉時由系統直接記錄上了幾個小時的班與收入、到課幾次；被打斷、要回答時仍會寫正文。</p>

@@ -95,6 +95,8 @@ const icon = (name: string) => (name in ICON_PATHS ? (name as IconName) : 'more'
         <div v-if="!layer && device.view?.tabs?.length" class="tabs" role="tablist">
           <button v-for="t in device.view.tabs" :key="t.id" role="tab" class="ghost" :aria-selected="t.id === device.view.at.page" data-testid="app-tab" @click="switchTab(t.id)">{{ t.label }}</button>
         </div>
+        <!-- 橫幅：標題列與分頁下面，不蓋住它們 -->
+        <div v-if="i === pages.length - 1" class="noticeslot"><DeviceNotices class="in" /></div>
         <div :ref="(e) => setBody(e, i)" data-scroll class="body" :class="{ flush: !layer && flush }">
           <ContactPage v-if="layer?.kind === 'contact'" :id="layer.id" />
           <PanelPage v-else-if="layer?.kind === 'section'" :panel="layer.panel" :sections="sectionsOf(layer.panel)" :only="layer.section" />
@@ -115,7 +117,7 @@ const icon = (name: string) => (name in ICON_PATHS ? (name as IconName) : 'more'
           <b>{{ n.title }}</b><span class="small muted">{{ n.text }}</span>
         </button>
       </div>
-      <DeviceNotices class="in" />
+      <DeviceNotices v-if="!device.app" class="in" />
     </div>
 
     <div v-if="game.staged.length" class="qbar" data-testid="device-staged">
@@ -168,6 +170,7 @@ const icon = (name: string) => (name in ICON_PATHS ? (name as IconName) : 'more'
 .shade p { margin: 0; text-align: center; }
 .nrow { display: grid; justify-items: start; text-align: left; white-space: normal; gap: 0; }
 .in { position: absolute; top: 4px; left: 8px; right: 8px; z-index: 4; }
+.noticeslot { position: relative; flex: none; height: 0; z-index: 4; }
 .qbar { flex: none; border-top: 1px solid var(--border); background: var(--panel); padding: 6px 10px; margin: 0; }
 .qbar ul { list-style: none; margin: 0 0 4px; padding: 0; max-height: 30vh; overflow-y: auto; }
 .qbar li { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { useRunButton } from '@/composables/useRunButton'
 import { computed, ref, watch } from 'vue'
 import type { AppCard, AppButton, AppTo, AppView } from '@engine/kernel/device'
 import type { PanelButtonView } from '@engine/kernel/types'
@@ -12,7 +13,6 @@ import ProfileBlock from './blocks/ProfileBlock.vue'
 import RowsBlock from './blocks/RowsBlock.vue'
 import PanelPage from './PanelPage.vue'
 import { usePopup } from '@/composables/usePopup'
-import { useSubmit } from '@/composables/useSubmit'
 import { useDevice } from '@/stores/device'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
@@ -22,7 +22,6 @@ const props = defineProps<{ view: AppView; editing?: boolean }>()
 const game = useGame()
 const device = useDevice()
 const ui = useUi()
-const { ready } = useSubmit()
 
 const panel = (id: string) => game.panels('game').find((p) => p.id === id)
 /** 自己佔滿整個畫面、自己捲動的區塊 */
@@ -51,26 +50,11 @@ const askText = ref('')
 usePopup(() => !!asking.value, () => (asking.value = null))
 watch(() => JSON.stringify(props.view.at), () => (asking.value = null))
 
+const run = useRunButton()
 async function fire(b: AppButton, value?: string): Promise<boolean> {
-  const params: Record<string, unknown> = { ...b.params }
-  if (b.ask && value !== undefined) params[b.ask.param] = b.ask.kind === 'number' ? Number(value) : value
-  if (b.run === 'app' || b.run === 'edit') {
-    const why = game.instant({ type: b.command!, params })
-    if (why) ui.notify(why)
-    return !why
-  }
-  if (b.run === 'quiet') {
-    if (game.busy) return false
-    return game.quiet(value === undefined ? b.label : `${b.label}：${value}`, { type: b.command!, params })
-  }
-  if (b.run === 'turn') {
-    if (game.busy || !ready()) return false
-    return game.runNow(value === undefined ? b.label : `${b.label}：${value}`, { type: b.command!, params })
-  }
-  if (b.run === 'stage') {
-    const staged = { label: b.label, command: { type: b.command!, params: b.params ?? {} }, ...(b.ask ? { ask: b.ask } : {}) } as PanelButtonView
-    if (!game.stage(staged, value)) ui.notify('這件事已經排進下一輪了')
-  }
+  if (b.run !== 'stage') return run(b, value)
+  const staged = { label: b.label, command: { type: b.command!, params: b.params ?? {} }, ...(b.ask ? { ask: b.ask } : {}) } as PanelButtonView
+  if (!game.stage(staged, value)) ui.notify('這件事已經排進下一輪了')
   return true
 }
 /** 按鈕；card：在哪一張卡片上按的；value：已經打好的字 */

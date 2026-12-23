@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue'
 
 // 沒寫出來：照原樣顯示（可能是服務的錯誤、也可能是模型說的一段話），不翻譯不改寫；超過十行收起來
-const props = defineProps<{ reason: string }>()
+const props = defineProps<{ reason: string; disabled?: boolean }>()
 defineEmits<{ retry: [] }>()
 const open = ref(false)
 const long = computed(() => props.reason.split('\n').length > 10 || props.reason.length > 260)
@@ -13,7 +13,7 @@ const long = computed(() => props.reason.split('\n').length > 10 || props.reason
     <p class="text" :class="{ clamp: long && !open }" data-testid="crowd-reason">{{ reason }}</p>
     <p class="acts">
       <button v-if="long" class="ghost small" :aria-expanded="open" @click="open = !open">{{ open ? '收起' : '展開' }}</button>
-      <button class="small" data-testid="crowd-retry" @click="$emit('retry')">再試一次</button>
+      <button class="small" data-testid="crowd-retry" :disabled="disabled" @click="$emit('retry')">再試一次</button>
     </p>
   </div>
 </template>

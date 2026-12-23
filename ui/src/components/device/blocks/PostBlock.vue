@@ -13,8 +13,19 @@ const game = useGame()
 const crowd = useCrowd()
 const feed = computed(() => crowd.feed(props.id))
 watch(() => props.block.comments, (c) => crowd.merge(props.id, c, true), { immediate: true, deep: true })
-const request = () => { if (props.block.more) void crowd.load(props.id, props.block.more) }
+/** 這次打開之後最後一次要的是哪一份 */
+let asked = ''
+function request() {
+  const more = props.block.more
+  if (!more || game.busy || feed.value.loading) return
+  asked = JSON.stringify(more)
+  void crowd.load(props.id, more)
+}
 onMounted(request)
+// 要的東西換了（例：自己留言之後要人回）、或剛剛在忙：再要一次。沒寫出來的那一份不自動重要
+watch([() => JSON.stringify(props.block.more), () => feed.value.loading, () => game.busy], ([key]) => {
+  if (key && key !== asked && key !== feed.value.failed) request()
+})
 
 /** 要打字的回覆就地打；不用打字的直接按 */
 const text = ref('')

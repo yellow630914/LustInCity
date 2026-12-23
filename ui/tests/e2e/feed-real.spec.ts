@@ -70,9 +70,23 @@ test('真的動態走一遍', async ({ page }) => {
   await expect(cards(page).filter({ hasText: '樓下咖啡店' }).first().getByRole('button', { name: /已讚|收回讚/ })).toBeVisible()
   await cards(page).filter({ hasText: '樓下咖啡店' }).first().click()
   await expect(d(page).getByTestId('comment').first()).toBeVisible({ timeout: 15_000 })
+  // 寫出來的留言存回之後不會列兩遍
+  const comments = () => d(page).getByTestId('comment').allInnerTexts()
+  await expect.poll(async () => (await comments()).length).toBeGreaterThan(1)
+  const unique = async () => {
+    const all = await comments()
+    return all.length === new Set(all).size
+  }
+  expect(await unique()).toBe(true)
+  const before = await asked(page)
+  const written = (await comments()).length
   await d(page).getByRole('textbox', { name: '留言' }).fill('下次帶我去')
   await button(page, '留言').click()
   await expect(d(page)).toContainText('下次帶我去')
+  // 自己留言之後有要人回
+  await expect.poll(() => asked(page)).toBeGreaterThan(before)
+  // 回的兩則也只各出現一次（假 AI 回的字和前面的留言一樣，所以照則數看）
+  await expect(d(page).getByTestId('comment')).toHaveCount(written + 3)
   await shot(page, `real-post-${proj}`)
 
   // 陌生私訊：打開才寫第一句，回一句跑一輪

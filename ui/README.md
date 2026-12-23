@@ -44,6 +44,13 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 - 對話頁送出用 `game.runNow` 立刻跑一輪；其他按鈕照舊排進下一輪，底部顯示已排幾件。
 - e2e 找面板一律用 `tests/e2e/fixtures.ts` 的 `openPanel(page, 面板 id)`／`closePanel`，不管它在側欄、工具列還是裝置裡。
 
+## 場景畫面（直播）
+
+- 引擎的 `sceneView` 有畫面時，`components/stage/SceneStage` 蓋住正文與狀態欄：左邊正文（分隔線照 `segments`）、右邊聊天室（`SideFeed`）、下面是輸入框上的快速回覆與小按鈕（`SceneBar`）。標題、數字、按鈕、卡片、結算的列全照引擎，介面不認得是哪一種場景。
+- 聊天室的節奏在 `stores/stage`：`releaseOffsets` 算每一則什麼時候出現，只管計時；讀檔、切版本、倒回時整段直接顯示。
+- 設定 → 顯示 →「聊天室由 AI 寫」寫進 `session.options.side`，下一段生效。
+- 正文裡的「> 暱稱：留言」畫成引文框（`components/game/Prose`）。
+
 ## 再記一次（ADR 0060）
 
 最新一輪的動作列、手機對話的那一列，以及沒記到時正文底下，都有「再記一次」（`ReextractButton`）；能不能按、有沒有沒記到照 `reextractState`。進行中正文留在原地、只顯示階段與停止；不重畫插圖。

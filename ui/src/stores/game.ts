@@ -7,6 +7,8 @@ import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef, watch } from 'vue'
 import { createSession, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
 import { answerCommand, runInstant, turnChanges, undoChange } from '@engine/pipeline/changes'
+import { rerunSide } from '@engine/pipeline/side'
+import type { SideLine } from '@engine/core/types'
 import { canRewind, reextractState, reextractTurn, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { availableActions, runAction } from '@engine/pipeline/actions'
 import { mapView, runTravel, travelLabel, type MapNodeView } from '@engine/pipeline/map'
@@ -110,6 +112,27 @@ export const useGame = defineStore('game', () => {
   const saves = ref<SaveMeta[]>([])
   const savesReady = ref(false)
   let controller: AbortController | null = null
+  const ui = useUi()
+
+  /** 場景側欄（直播聊天室）邊寫邊收到的字；出現的時機由 stores/stage 決定 */
+  const side = shallowRef<{ versionId: string; lines: SideLine[] } | null>(null)
+  /** 一輪之中畫面要重取場景畫面的時機（正文開始寫時） */
+  const mid = ref(0)
+  /** 剛跑完的是安靜的一輪（快速播）：結算的每一段一行一行跳 */
+  const quietRun = ref('')
+  const sideRetrying = ref(false)
+  // 讀檔、切版本、倒回、新遊戲：整段直接顯示，不重跳
+  watch(epoch, () => { side.value = null; quietRun.value = '' }, { flush: 'sync' })
+  /** 第一則到了：清掉那一版舊的，照新的順序重收 */
+  function collect(s: Session, fresh: { done: boolean }) {
+    return (line: SideLine) => {
+      const versionId = s.state.narrative.at(-1)?.versionId
+      if (!versionId) return
+      const before = fresh.done && side.value?.versionId === versionId ? side.value.lines : []
+      fresh.done = true
+      side.value = { versionId, lines: [...before, line] }
+    }
+  }
 
   /** 畫面讀這個：tick 變了就重新取（每次都是新物件，下游的 computed 才會更新） */
   const view = computed(() => {
@@ -185,12 +208,18 @@ export const useGame = defineStore('game', () => {
     rewound.value = []
     // 每一輪都用最新的提示詞組（設定畫面改了立刻生效）
     s.prompts = usePrompts().snapshot()
+    s.options.side = useSettings().liveChatAi
+    quietRun.value = ''
     pending.value = { input, stage: reextract ? 'extraction' : replace ? 'narration' : 'intent', text: '', thinking: '', replace, reextract }
     controller = new AbortController()
     try {
       const r = await run(s, {
         signal: controller.signal,
-        onStage: (stage) => { if (pending.value) pending.value.stage = stage },
+        onStage: (stage) => {
+          if (pending.value) pending.value.stage = stage
+          if (stage === 'narration' || stage === 'extraction') mid.value++
+        },
+        onSide: collect(s, { done: false }),
         onText: (d) => { if (pending.value) pending.value.text += d },
       })
       // 再記一次沒有送意圖解析與正文：檢視對話框那兩頁沿用上一次的
@@ -204,6 +233,7 @@ export const useGame = defineStore('game', () => {
       }
       last.value = r
       warnings.value = r.warnings
+      if (r.quiet) quietRun.value = r.versionId
       touch()
       autoSave()
       // 再記一次的正文與版本沒變：不重畫插圖
@@ -246,6 +276,22 @@ export const useGame = defineStore('game', () => {
 
   /** 安靜的一輪：只有這一個指令（裝置裡 run: 'quiet' 的按鈕） */
   const quiet = (label: string, command: { type: string; params: Record<string, unknown> }) => play(label, (s, cb) => runQuiet(s, { label, command }, cb))
+
+  /** 聊天室沒寫出來時再要一次：寫出第一則才清掉舊的 */
+  async function retrySide() {
+    const s = session.value
+    if (!s || pending.value || sideRetrying.value) return
+    sideRetrying.value = true
+    s.options.side = useSettings().liveChatAi
+    try {
+      await rerunSide(s, { onSide: collect(s, { done: false }) })
+    } catch (e) {
+      ui.notify(e instanceof Error ? e.message : String(e))
+    } finally {
+      sideRetrying.value = false
+      if (session.value === s) saved()
+    }
+  }
 
   /** 引擎在一輪之外改了狀態（旁人的聲音寫完存回）：重畫、自動存檔 */
   function saved() {
@@ -724,6 +770,7 @@ export const useGame = defineStore('game', () => {
   void loadSaves(true)
 
   return {
+    side, mid, quietRun, sideRetrying, retrySide,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
     staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,

@@ -42,6 +42,8 @@ interface SavedSettings {
   travelNarration: boolean
   /** 按「上班」等安靜的按鈕時也寫一段正文（呼叫 AI）；預設關：由系統直接記錄 */
   workNarration: boolean
+  /** 聊天室由 AI 寫；關掉時用通用的句子 */
+  liveChatAi: boolean
 }
 
 function defaultConfigs(): Record<ProviderId, ProviderConfig> {
@@ -67,6 +69,7 @@ function defaults(): SavedSettings {
     scanDepth: null,
     travelNarration: false,
     workNarration: false,
+    liveChatAi: true,
   }
 }
 
@@ -88,7 +91,7 @@ function load(): SavedSettings {
     if (saved.routes?.crowd === undefined) routes.crowd = routes.extraction
     for (const k of Object.keys(routes) as AiFeature[]) if (!(routes[k] >= 0 && routes[k] < sources.length)) routes[k] = 0
     const scanDepth = typeof saved.scanDepth === 'number' ? clampScanDepth(saved.scanDepth) : null
-    return { ...base, ...saved, sources, routes, scanDepth, travelNarration: saved.travelNarration === true, workNarration: saved.workNarration === true }
+    return { ...base, ...saved, sources, routes, scanDepth, travelNarration: saved.travelNarration === true, workNarration: saved.workNarration === true, liveChatAi: saved.liveChatAi !== false }
   } catch {
     return base
   }
@@ -102,15 +105,16 @@ export const useSettings = defineStore('settings', () => {
   const scanDepth = ref<number | null>(initial.scanDepth)
   const travelNarration = ref(initial.travelNarration)
   const workNarration = ref(initial.workNarration)
+  const liveChatAi = ref(initial.liveChatAi)
   function setScanDepth(v: number | null) {
     scanDepth.value = v === null ? null : clampScanDepth(v)
   }
 
   watch(
-    [sources, routes, fontSize, scanDepth, travelNarration, workNarration],
+    [sources, routes, fontSize, scanDepth, travelNarration, workNarration, liveChatAi],
     () => {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ sources: sources.value, routes: routes.value, fontSize: fontSize.value, scanDepth: scanDepth.value, travelNarration: travelNarration.value, workNarration: workNarration.value }))
+        localStorage.setItem(KEY, JSON.stringify({ sources: sources.value, routes: routes.value, fontSize: fontSize.value, scanDepth: scanDepth.value, travelNarration: travelNarration.value, workNarration: workNarration.value, liveChatAi: liveChatAi.value }))
       } catch {
         // 無痕模式等情況下寫不進去，設定只在本次有效
       }
@@ -166,5 +170,5 @@ export const useSettings = defineStore('settings', () => {
     sources.value[to] = cloneSource(src, sources.value[to]!.name)
   }
 
-  return { sources, routes, fontSize, scanDepth, travelNarration, workNarration, setScanDepth, sourceReady, sourceIndex, sourceFor, ready, addSource, removeSource, copySource }
+  return { sources, routes, fontSize, scanDepth, travelNarration, workNarration, liveChatAi, setScanDepth, sourceReady, sourceIndex, sourceFor, ready, addSource, removeSource, copySource }
 })
