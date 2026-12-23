@@ -241,7 +241,7 @@ function feed() {
   const tabs = TABS.filter(([id]) => (id === 'live' ? p.feats.includes('live') : p.feats.includes('post')));
   if (!tabs.some(([id]) => id === app.tab)) app.tab = tabs.find(([id]) => id === 'rec')?.[0] ?? tabs[0]?.[0];
   const tab = app.tab;
-  const el = phone(`<div class="apphead"><div class="appname">${p.name}</div>
+  const el = phone(`<div class="apphead"><div class="apptop"><button class="ghost" data-up aria-label="返回">‹</button><div class="appname">${p.name}</div><i></i></div>
     ${tabs.length ? `<div class="tabrow">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}</div>
     <div class="body ${pid === 'douyin' && tab !== 'live' ? 'snap' : ''}"></div>${botbar('feed')}`, { name: 'feed' });
   bindBar(el);

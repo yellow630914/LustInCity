@@ -78,7 +78,10 @@ input:focus,textarea:focus{outline:none;border-color:var(--accent)}
 .statusbar{flex:none;display:flex;justify-content:space-between;align-items:center;padding:4px 20px 0;font-size:var(--fs-xs);color:var(--muted);font-variant-numeric:tabular-nums}
 .put{background:#ffffff0d;border:0;border-radius:999px;padding:1px 12px;font-size:11px;color:var(--muted)}
 .screen{flex:1;position:relative;overflow:hidden;min-height:0}
-.homebar{flex:none;background:var(--bg);border:0;border-radius:0;padding:5px 0 8px;width:100%}
+.navbar{flex:none;display:grid;grid-template-columns:76px 1fr 76px;align-items:center;background:var(--bg)}
+.navbar [data-up]{background:none;border:0;color:var(--muted);font-size:var(--fs-sm);min-height:32px;padding:0 0 0 12px;justify-content:flex-start}
+.apptop{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;text-align:center}.apptop>button{font-size:18px}
+.homebar{background:var(--bg);border:0;border-radius:0;padding:5px 0 8px;width:100%}
 .homebar i{display:block;width:120px;height:5px;border-radius:3px;background:#cdbfdc}
 .home{position:absolute;inset:0;display:flex;flex-direction:column;padding:6px 14px 6px;background:radial-gradient(circle at 80% 8%,#ff5fa244,transparent 45%),radial-gradient(circle at 0 70%,#4fd6e033,transparent 50%),#140e1f}
 .home.under{visibility:hidden}
@@ -710,7 +713,7 @@ function feed() {
   const tabs = TABS.filter(([id]) => (id === 'live' ? p.feats.includes('live') : p.feats.includes('post')));
   if (!tabs.some(([id]) => id === app.tab)) app.tab = tabs.find(([id]) => id === 'rec')?.[0] ?? tabs[0]?.[0];
   const tab = app.tab;
-  const el = phone(`<div class="apphead"><div class="appname">${p.name}</div>
+  const el = phone(`<div class="apphead"><div class="apptop"><button class="ghost" data-up aria-label="返回">‹</button><div class="appname">${p.name}</div><i></i></div>
     ${tabs.length ? `<div class="tabrow">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${n}</button>`).join('')}</div>` : ''}</div>
     <div class="body ${pid === 'douyin' && tab !== 'live' ? 'snap' : ''}"></div>${botbar('feed')}`, { name: 'feed' });
   bindBar(el);
@@ -1420,6 +1423,15 @@ function goHome() {
   $('.home').classList.remove('under');
   paintHome();
 }
+// 返回：先關底部彈出的面板，再退一頁，最外層就回桌面
+function goBack() {
+  if (!G.cur) return closePhone();
+  const top = topPage();
+  if ($('.sheet', top)) return closeSheet(top);
+  const b = $('[data-back]', top);
+  if (b) return b.click();
+  goHome();
+}
 function openPhone() {
   if (G.open) return;
   G.open = true;
@@ -1468,7 +1480,7 @@ function setAway(v) {
 }
 
 /* ---------- 系統 App ---------- */
-const head = (title, right = '<i></i>', back = false) => `<div class="apphead"><div class="subhead">${back ? '<button class="ghost" data-back aria-label="返回">‹</button>' : '<i></i>'}<span>${title}</span>${right}</div></div>`;
+const head = (title, right = '<i></i>', back = false) => `<div class="apphead"><div class="subhead">${back ? '<button class="ghost" data-back aria-label="返回">‹</button>' : '<button class="ghost" data-up aria-label="返回">‹</button>'}<span>${title}</span>${right}</div></div>`;
 // 一層清單、點進去一層細節
 const listPage = (id, title, body) => page(id, `${head(title)}<div class="body">${body}</div>`, 'feed');
 function detailPage(id, title, body) {
@@ -1673,7 +1685,8 @@ function buildGame() {
     </aside>
     <footer class="inputbar"><div class="column"><div id="chips"></div><form id="sayform"><textarea id="say" rows="2" aria-label="輸入"></textarea><button class="primary">${ic('arrowRight', 16)}送出</button></form></div></footer>
   </div>`));
-  document.body.append(h(`<div class="phone" aria-label="手機"><div class="statusbar"><span data-time>${timeStr()}</span><button class="put" data-put aria-label="收起手機">${ic('down', 14)} 收起</button><span>5G・68%</span></div><div class="screen"><div class="home"></div></div><div class="qbar" hidden></div><button class="homebar" aria-label="回桌面"><i></i></button></div>`));
+  document.body.append(h(`<div class="phone" aria-label="手機"><div class="statusbar"><span data-time>${timeStr()}</span><button class="put" data-put aria-label="收起手機">${ic('down', 14)} 收起</button><span>5G・68%</span></div><div class="screen"><div class="home"></div></div><div class="qbar" hidden></div><div class="navbar"><button data-up aria-label="返回">‹ 返回</button><button class="homebar" aria-label="回桌面"><i></i></button><span></span></div></div>`));
+  phoneEl().addEventListener('click', (e) => { if (e.target.closest('[data-up]')) goBack(); });
   document.body.append(h('<div id="live" hidden></div>'));
   $$('[data-phone]').forEach((b) => (b.onclick = () => (G.open ? closePhone() : openPhone())));
   $('[data-put]').onclick = closePhone;

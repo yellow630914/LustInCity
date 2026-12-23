@@ -264,6 +264,15 @@ function goHome() {
   $('.home').classList.remove('under');
   paintHome();
 }
+// 返回：先關底部彈出的面板，再退一頁，最外層就回桌面
+function goBack() {
+  if (!G.cur) return closePhone();
+  const top = topPage();
+  if ($('.sheet', top)) return closeSheet(top);
+  const b = $('[data-back]', top);
+  if (b) return b.click();
+  goHome();
+}
 function openPhone() {
   if (G.open) return;
   G.open = true;
@@ -312,7 +321,7 @@ function setAway(v) {
 }
 
 /* ---------- 系統 App ---------- */
-const head = (title, right = '<i></i>', back = false) => `<div class="apphead"><div class="subhead">${back ? '<button class="ghost" data-back aria-label="返回">‹</button>' : '<i></i>'}<span>${title}</span>${right}</div></div>`;
+const head = (title, right = '<i></i>', back = false) => `<div class="apphead"><div class="subhead">${back ? '<button class="ghost" data-back aria-label="返回">‹</button>' : '<button class="ghost" data-up aria-label="返回">‹</button>'}<span>${title}</span>${right}</div></div>`;
 // 一層清單、點進去一層細節
 const listPage = (id, title, body) => page(id, `${head(title)}<div class="body">${body}</div>`, 'feed');
 function detailPage(id, title, body) {
@@ -517,7 +526,8 @@ function buildGame() {
     </aside>
     <footer class="inputbar"><div class="column"><div id="chips"></div><form id="sayform"><textarea id="say" rows="2" aria-label="輸入"></textarea><button class="primary">${ic('arrowRight', 16)}送出</button></form></div></footer>
   </div>`));
-  document.body.append(h(`<div class="phone" aria-label="手機"><div class="statusbar"><span data-time>${timeStr()}</span><button class="put" data-put aria-label="收起手機">${ic('down', 14)} 收起</button><span>5G・68%</span></div><div class="screen"><div class="home"></div></div><div class="qbar" hidden></div><button class="homebar" aria-label="回桌面"><i></i></button></div>`));
+  document.body.append(h(`<div class="phone" aria-label="手機"><div class="statusbar"><span data-time>${timeStr()}</span><button class="put" data-put aria-label="收起手機">${ic('down', 14)} 收起</button><span>5G・68%</span></div><div class="screen"><div class="home"></div></div><div class="qbar" hidden></div><div class="navbar"><button data-up aria-label="返回">‹ 返回</button><button class="homebar" aria-label="回桌面"><i></i></button><span></span></div></div>`));
+  phoneEl().addEventListener('click', (e) => { if (e.target.closest('[data-up]')) goBack(); });
   document.body.append(h('<div id="live" hidden></div>'));
   $$('[data-phone]').forEach((b) => (b.onclick = () => (G.open ? closePhone() : openPhone())));
   $('[data-put]').onclick = closePhone;
