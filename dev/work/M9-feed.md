@@ -83,7 +83,7 @@ interface FeedState { others: Other[]; seeds: Seed[]; dms: Dm[]; used: { minutes
 | `page_seen { platform, tab, minutes, mood, ids }` | 介面每顯示一頁送一次：分鐘 5，`mood` 是那頁的加總（夾 ±3）；看到人物的種子記一句「看到〈誰〉發了：…」 |
 | `write_dm`（存回） | 陌生私訊的內容 |
 
-- 發文與拍照的分鐘（10、5）訂閱 `platform` 與 `photos` 的事件加進 `used`。
+- 發文（10）、拍照（5，影片 10–30）、傳到群裡（5）的分鐘：訂閱 `platform` 與 `photos` 的事件，照事件寫的 `minutes` 加進 `used`。
 - 收起手機（`leave`）：`used.minutes` 大於 0 時回傳「滑手機 N 分鐘」與指令 `use_phone`；`use_phone`（`ui`）推進時間、`modify_stress { delta: clamp(−mood × 1, −5, 5) }`、把 `notes` 寫進判定摘要（最多三句）、清空 `used`。玩家把小標籤拿掉時，下一輪開始就清空，不補算。
 - 「記下來」只在 `clue` 的種子上出現，用現有的 `edit_fact`，內容是種子的 `fact`；「想買」是 `say`，內容「想買〈want〉」。
 

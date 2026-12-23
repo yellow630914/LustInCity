@@ -111,8 +111,13 @@ export interface SideLine {
 
 `M9-core-device` §4 已經有型別，這裡接上行為：
 
+- 三個可省略的新欄位（不寫時和現在相同；`M9-ui-feed` 畫）：
+  - `AppCard.pic.clip?: string`：這張圖是一段影片，寫長度（「0:15」），介面加播放標記。
+  - `ChatLine.name?: string`（一個以上的人說話時寫是誰）、`ChatRound.pic?`（主角這一句附的圖）；`ChatRound.turn` 改成可省略（不是一輪的對話沒有輪次，介面就不放重生成、切版本）。
+  - `chat` 區塊加 `more?: { crowd, params }`（和 `post.more` 相同：畫面打開就要，收到一則長出一個氣泡）與 `attach?: AppButton`（輸入框旁的附件鍵）。
+
 - `AppButton.run`：`app` 走 `runInstant`；`quiet` 立刻跑安靜的一輪（`runStaged`，只有這一個指令）。
-- `CrowdDef.card?(ctx, item, params): AppCard | AppComment`：`cards.more`、`post.more` 收到一則就能畫。`form.preview` 收到的那一行照欄位的 `key` 填回表單。
+- `CrowdDef.card?(ctx, item, params): AppCard | AppComment | ChatLine`：`cards.more`、`post.more`、`chat.more` 收到一則就能畫。`form.preview` 收到的那一行照欄位的 `key` 填回表單。
 - 收起裝置：`PanelDef.leave?(ctx): StagedCommand | null`；介面收起裝置時對每個打開過的面板問一次，有就排進下一輪的小標籤（同一個面板只留最新一個，可以拿掉）。
 
 ## 6. 場景自己的畫面：`SceneModeDef.view`
