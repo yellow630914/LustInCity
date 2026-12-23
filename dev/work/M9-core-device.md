@@ -1,6 +1,6 @@
 # M9-core-device
 
-> 草稿，等使用者決定。
+> 已決定（使用者 2026-12-23）。**完成 2026-12-23**；實作和這份工單不同的地方見 §6，最後的型別以 `engine/src/kernel/device.ts`、`engine/src/pipeline/device.ts` 為準，掛點的說明在 `dev/architecture.md` §33。
 
 - 交給：lic-architect
 - 目標：核心多一支「裝置」：分頁或面板可以變成它的 App，有桌面、角標、通知與通用的 App 畫面資料。
@@ -9,7 +9,7 @@
 - 前置：無（不用試寫）
 - 可以改的路徑：`engine/src/{kernel,pipeline,world,testing}/**`、`engine/tests/`、`dev/architecture.md`、`dev/invariants.md`
 - 不可以做的事：核心不出現手機、訊息、平台這些詞（用「裝置」「App」「對話」）；不改存檔格式；提示詞一字不變；沒有用到新欄位時 `statusTabs`、`personTabs`、`availablePanels` 的結果和現在相同；不 commit。
-- 驗收測試：`engine/tests/pending/M9-core-device.test.ts`
+- 驗收測試：`engine/tests/M9-core-device.test.ts`（51 條）
 
 ## 1. 宣告
 
@@ -160,3 +160,15 @@ export interface AppButton {
 6. `deviceOff`：`online` 的灰掉、其他照常；總角標不含灰掉的。
 7. `chatLines`：全形、半形、粗體、名字的別稱、沒寫名字、只有「（已讀）」、中間夾一行旁白、內容裡有冒號、空字串、串流到一半的最後一行。
 8. 測試模組：`engine/src/testing/fixtures.ts` 加一個「信匣」（`mailboxFixture`，`device` 版面、一個 `app` 面板、一個放進去的分頁、一則通知），放進 `ALL_FIXTURE_MODULES`；冒煙多一步。
+
+## 6. 實作和工單的差異
+
+1. `chatLines(body, names, live?)` 多一個參數：串流時（`live`）最後一行還看不出是誰說的先不列。整行在括號裡的一律是說明；「沒有任何一行寫名字時全部當對方」只算不在括號裡的行。
+2. `AppButton` 多 `ask`（按下先問一句，和現有面板按鈕相同）；`jump` 回傳的多 `label`（按鈕上的字，省略時用面板名稱）。
+3. 沒有 `app` 的面板，`appView` 給一塊 `sections`：介面打開一個面板的 App 只有一條路。
+4. 不在手上時，打不開的 App 的通知不列（工單只寫角標不算）；拿回來就出現。
+5. `online` 只看直接放在裝置分頁的面板；放進去的分頁一律打得開。
+6. `dataProblems` 多三種訊息：要放進的裝置不存在、要放進的不是裝置、裝置放進裝置。
+7. 型別放在 `kernel/device.ts`（模組寫 `app`、介面畫都用得到）。`contactView` 的按鈕在 App 打不開時帶 `disabled`。
+8. 核心加一個查詢 `core.people.names`（id → 現在的名字、稱呼、世界包寫的名字、玩家改名之前的名字），給 `chatLines` 用。
+9. A、B 批才用的區塊（`cards`、`post`、`form`…）只有型別，引擎已經會替它們填 `disabled`。

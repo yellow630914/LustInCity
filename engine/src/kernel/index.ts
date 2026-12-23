@@ -4,6 +4,7 @@ export * from './types'
 export { Kernel, KernelError, RollError, SceneError, emptyResolution, ALWAYS_COMMANDS, DEFAULT_TAB_ID, KERNEL_MODULE_ID, NARRATIVE_LABEL, SUBSCRIPTION_DEPTH_MAX, UNDO_PREFIX } from './kernel'
 export type { Scope, Cause } from './kernel'
 export { ALIAS_MIN, byRank, tidyAliases } from './entities'
+export * from './device'
 export { cleanName, foldText, looksLikeId, mentions, nameKey, sameName, spellingIn } from '../world/names'
 export { clipText, echo, ECHO_MAX, REASON_MAX, spaceAfter } from '../core/text'
 export type { BodyNote, BodyPartDef, BodyPartId, BodyPartWork, GameState, NpcFact, NpcState, Protagonist } from '../core/state'
@@ -26,7 +27,7 @@ export { GAME_TIME_MAX, MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE, earlier, f
 export { adultAge, checkAge, typedAge } from '../core/validate'
 export type { Rng } from '../core/rng'
 export { stableUnit } from '../core/rng'
-export type { World, LocationDef, LocationLink, CharacterDef, CalendarDef, DayPartDef, TabDef, TabLayout } from '../world/types'
+export type { World, LocationDef, LocationLink, CharacterDef, CalendarDef, DayPartDef, TabApp, TabDef, TabLayout } from '../world/types'
 export type { CalendarDate, CalendarPeriod, DateTimeRef } from '../world/calendar'
 export {
   calendarDate,

@@ -13,7 +13,8 @@ import type { GameState } from '../core/state'
 import type { Rng } from '../core/rng'
 import type { ActiveScene, Command, CommandSource, ConfirmationRequest, GameEvent, GameTime } from '../core/types'
 import type { TaskId } from '../prompts/types'
-import type { LocationDef, TabDef, World } from '../world/types'
+import type { LocationDef, TabApp, TabDef, World } from '../world/types'
+import type { AppAt, AppJump, AppView, PanelApp } from './device'
 
 export type ModuleTier = 'core' | 'common' | 'world'
 
@@ -605,6 +606,8 @@ export interface PanelRow {
   muted?: boolean
   /** 強調（warn：逾期、不夠；good：剛好、達標） */
   emphasis?: 'warn' | 'good'
+  /** 點這一列看那個人（人物 id；ADR 0052）：在裝置裡開聯絡人頁（pipeline 的 contactView），其他地方開人物對話框 */
+  person?: string
   buttons?: PanelButtonDef[]
 }
 
@@ -652,6 +655,25 @@ export interface PanelDef {
    * 回傳正整數才顯示，其他（0、負數、小數、null）不顯示
    */
   badge?(ctx: ModuleContext, subject?: string): number | null
+
+  // 放在裝置裡時（ADR 0052）。分頁不是裝置版面時沒有作用，面板照舊畫在狀態欄與對話框
+
+  /** 桌面上的分組標題；'dock'＝底列 */
+  group?: string
+  /**
+   * 裝置不在手上時（貢獻點 deviceOff）不能打開。省略＝自己的資料，隨時看得到。
+   * 只看直接放在裝置分頁的面板；放進去的整個分頁一律隨時看得到
+   */
+  online?: true
+  /** 這個面板在桌面上有好幾個圖示（唯讀）；有寫時面板自己不是圖示，回傳空的就沒有。點哪一個，app 的 at.key 就是哪一個 */
+  apps?(ctx: ModuleContext): PanelApp[]
+  /**
+   * App 的畫面（唯讀）；at 是介面記著的位置，不認得的頁換成第一頁、寫進回傳的 at。回傳 null 時不能打開。
+   * 沒有 app 的面板照舊用 render 畫在裝置的框裡。有 app 時 render 可以回傳 null（圖示照樣有）；留著 render 給沒有裝置的世界
+   */
+  app?(ctx: ModuleContext, at: AppAt): AppView | null
+  /** person 面板：在裝置的聯絡人頁改成一顆按鈕，點了開到哪裡（唯讀）；回傳 null 時照舊畫面板 */
+  jump?(ctx: ModuleContext, subject: string): AppJump | null
 }
 
 /** 介面拿到的按鈕（Kernel.panels 整理好） */
@@ -703,8 +725,25 @@ export interface TabView {
   title: string
   icon?: string
   order: number
-  /** 版面（TabDef.layout；ADR 0044 §4）：apps＝這一頁的遊戲面板畫成圖示格。只有 'apps' 才寫 */
-  layout?: 'apps'
+  /** 版面（TabDef.layout；ADR 0044 §4、0052）：apps＝這一頁的遊戲面板畫成圖示格；device＝一支裝置。只有這兩種才寫 */
+  layout?: 'apps' | 'device'
+  /** 這一頁現在是哪支裝置裡的 App（TabDef.app）：只有真的放得進去（on 是載入的裝置分頁、自己不是裝置）才寫 */
+  app?: TabApp
+}
+
+/** 裝置桌面上，直接放在那個分頁的面板的一個圖示（Kernel.panelIcons；介面用 pipeline 的 deviceViews） */
+export interface PanelIcon {
+  panel: string
+  /** PanelDef.apps 的哪一個 */
+  key?: string
+  title: string
+  icon?: string
+  glyph?: string
+  accent?: string
+  order: number
+  group?: string
+  badge?: number
+  online?: true
 }
 
 // ---- 事件 ----
@@ -960,7 +999,8 @@ export interface GameModule<S = unknown> {
   memory?: MemoryHook[]
   /**
    * 貢獻點（ADR 0030）：點的名稱 → 這個模組的貢獻。點由收集它的模組定義（名稱、參數、值的形狀；ctx.gather）；唯讀。
-   * 例：relations 貢獻 personProfile（core.people 收集）、economy 貢獻 leverage（relations 收集）
+   * 例：relations 貢獻 personProfile（core.people 收集）、economy 貢獻 leverage（relations 收集）。
+   * 核心收集的：upkeepJobs、notices（ctx → Notice[]）、deviceOff（(ctx, 裝置的分頁 id) → 不在手上的理由或 null）
    */
   contributes?: Record<string, ContributionFn>
   /** 模組自己的畫面（ADR 0030）；面板 id 全遊戲唯一 */

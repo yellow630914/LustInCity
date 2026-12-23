@@ -1,15 +1,15 @@
 # M9-platform
 
-> 草稿，等使用者決定。提示詞以試寫後的定稿為準。
+> 已決定（使用者 2026-12-23）。提示詞用 `M9-prompt.md` 的定稿（試寫已完成）。
 
 - 交給：lic-feature
-- 目標：題材模組 `platform`：平台資料、主角的帳號、發文與反應、兩條線、引流、訂閱、工作室的帳號；每個平台一個 App，加上應用商店。
+- 目標：題材模組 `platform`：平台資料、主角的帳號、發文與反應、兩條線、引流、訂閱的人數、工作室的帳號；每個平台一個 App，加上應用商店。
 - 設計書出處：10 章 §2–§4（以 ADR 0052 為準）；`dev/work/M9-overview.md` §2.6、§5、§9、§10
 - 層：題材（`engine/src/modules/common/platform/`，新）
-- 前置：`M9-core`、`M9-photos` 的查詢（介面先定，可以並行）
+- 前置：`M9-core` A、`M9-income`（貢獻點 `incomes`）、`M9-photos` 的查詢（介面先定，可以並行）
 - 可以改的路徑：`engine/src/modules/common/platform/**`、`engine/tests/`
-- 可以用的介面：查詢 `photos.*`、`skills.bonus`、`occupation.month`、`housing.homes`、`core.turn.said`；訂閱 `contract_signed`、`contract_ended`、`shift_worked`；後續指令 `earn`（只給訂閱用）
-- 不可以做的事：不 import 其他模組；程式不寫平台的名稱；不為直播送任何收支（INV-95）；過線不擲骰；不改 `modules/common/index.ts`；不 commit。
+- 可以用的介面：查詢 `photos.*`、`skills.bonus`、`occupation.month`、`housing.homes`、`core.turn.said`；`economy.received`；訂閱 `contract_signed`、`contract_ended`、`shift_worked`；貢獻 `incomes`
+- 不可以做的事：不 import 其他模組；程式不寫平台的名稱；不送任何收支指令（INV-95；訂閱的錢由帳務入帳）；過線不擲骰；不改 `modules/common/index.ts`；不 commit。
 - 驗收測試：`engine/tests/pending/M9-platform.test.ts`
 
 ## 1. 世界資料
@@ -35,7 +35,16 @@ interface PlatformDef {
   warn?: 2 | 3 | 4 | 5; ban?: 3 | 4 | 5                // 省略＝沒有那條線
   reach: number; tip: number; grow: number; cut: number
   hot: [number, number][]                              // 熱門時段 [從幾點, 到幾點)；跨夜寫 [21, 26]
-  paid?: { perFan: number; every: 7 }                  // 訂閱：每週每個粉絲多少
+  paid?: {                                             // 訂閱。每個平台同一個設定，差別只在資料
+    name: string                                       // 銀行裡的名稱：「B站大航海」
+    unit: string                                       // 付錢的人叫什麼：「艦長」
+    joined: string                                     // 直播間的一句：「開通了艦長」
+    every: 'week' | 'month'                            // 每週一、每月 1 日，結上一期的
+    price: number                                      // 每人每期；平台照 cut 抽
+    perRoot: number                                    // 人數 ＝ ⌊√粉絲 × perRoot⌋
+    minFans: number                                    // 粉絲到這個數才開放
+    needs: 'post' | 'live'                             // 這一期要發過文，或開過播
+  }
 }
 // world.start.modules.platform：{ accounts?: Partial<Account>[]; installed?: string[] }
 // 存檔：installed: string[]（多裝的）、heard: string[]（正文提過的）、invited: string[]
@@ -56,6 +65,8 @@ interface Account {
   lastStop?: GameTime
   level?: number                         // 最近內容的尺度檔，給尺度條的白點
   regulars: { name: string; last: GameTime; times: number; npc?: string }[]   // livestream 寫入，最多 8
+  lastLive?: GameTime                    // 最近一次開播（livestream 寫入）
+  members?: number                       // 直播間已經報過的訂閱人數（livestream 寫入，§4）
   contract?: string; org?: string
   now?: string                           // 目前的情形，一句話（萃取記）
   at: GameTime
@@ -111,19 +122,21 @@ interface Post {
 | `set_link`、`edit_account`、`delete_account`、`edit_post`、`delete_post` | `ui`、`instant` | 粉絲、狀態都可以改 |
 | `comment_own { post, text, to? }` | `ui`，`app` | 主角在自己貼文下留言或回覆 |
 | `comments_written { post, items }`、`preview_written` | `app`、`unlisted` | 存回 |
-| `record_account { id?, platform?, name?, now?, fans?, stopped? }` | `extraction` | `fans` 只在這一輪引擎沒有改過那個帳號時收。可撤銷 |
-| `add_fans`、`note_regulars`、`add_warn`、`stop_account` | `system` | 給 `livestream` 用 |
+| `record_account { id?, platform?, name?, now?, fans?, stopped? }` | `extraction` | `account` 也收，當作 `id`（試寫時模型會寫錯）。`fans` 只在這一輪引擎沒有改過那個帳號時收。可撤銷 |
+| `add_fans { account, n, live?, members? }`、`note_regulars`、`add_warn`、`stop_account` | `system` | 給 `livestream` 用。`live` 有寫時同時記 `lastLive` 是現在、`members` 是這個數 |
 | `know_platform { name, description?, invited? }` | `extraction` | 清單外的平台、要邀請碼的平台出現在應用商店；`invited`：正文裡拿到邀請碼、安裝連結或有人帶她加入 |
 | `install_app { platform }` | `ui`，`app` | 立刻裝好。`invite` 的沒有邀請碼時拒絕「需要邀請碼」 |
 
-- 訂閱：`paid` 的平台，帳號建立後每七天一次，那七天內有發文 → `earn { amount: 粉絲 × perFan × (1 − cut) }`，用後續指令；金額不到 1 不送。
+- **訂閱**：不自己入帳。貢獻 `incomes`（`M9-income` §1）：每個有 `paid` 的帳號一筆，`ref: paid:<帳號 id>`、`count` 用現在的粉絲算、`cut` 用平台的。粉絲不到 `minFans` 不貢獻。`skip`：這一期 `[from, to)` 沒有發文（看 `Post.at`）或沒有開播（看 `lastLive`）→「這一期還沒有發文」「這一期還沒有開播」；停用中 →「帳號停用中」。貼文只留 30 則，最近一則在這一期內就算有。
+- 查詢 `platform.paid(帳號 id, 粉絲?)`（省略用現在的）→ `{ name, unit, joined, count, price, every } | null`，給「我」那一頁與 `livestream`。
+- 正文裡主角自己開的收費群不在這裡：那是帳務的自訂固定收入，由萃取記。
 - 工作室帳號：訂閱 `contract_signed`（有 `account_ownership` 條款）→ 同一個組織有舊的就接回，沒有就開一個（粉絲用 `stableUnit` 定）；`contract_ended`（`reason` 不是 `replaced`）→ `stopped { until: null, why: '合約結束，帳號歸〈對方〉' }`。
 
 ## 5. 便宜的呼叫
 
 | id | 時機 | 輸出 |
 |---|---|---|
-| `platform.preview` | 發文頁按「看看效果」 | 一行 `{"level":1,"fit":2,"tags":["…"],"draft":"…"}`；`draft` 只在文案是空的時候要 |
+| `platform.preview`（`judge`） | 發文頁按「看看效果」 | 一行 `{"level":1,"fit":2,"tags":["…"],"draft":"…"}`；`draft` 只在文案是空的時候才寫進格式裡，有寫文案卻回了 `draft` 就丟掉；標籤去掉開頭的 `#`。退路：`level` 用照片的、`fit` 1、沒有標籤 |
 | `platform.comments` | 打開自己的貼文，讚數是 `wrote` 的三倍以上或還沒寫過 | 一行一則 `{"who":"…","text":"…"}`，則數 `clamp(round(√now.likes), 1, 12)`；讚不到 5 就不呼叫 |
 
 暱稱避開主角與認識的人；`text` 最多 60 字。提示詞用定稿 C3、C4。
@@ -135,7 +148,7 @@ interface Post {
 - `apps`：裝好的平台各一個圖示（`key` 是平台 id），角標是那個平台沒看過的事：陌生私訊、貼文第一次破百讚、警告或停用。順序照世界資料。
 - `app(ctx, at)`：`at.key` 是平台。`nav`：首頁、私訊、＋、開播、我（平台沒有的功能不列）。頁面由這個模組與貢獻點 `platformPages`（參數 `{ platform, page, id }`，值 `{ tabs?, blocks, back?, bar?, title?, badge? }`）組成；`feed` 貢獻首頁與私訊，`livestream` 貢獻開播與直播中。沒有人貢獻的頁不列。
 - 自己做的頁：**發文**（兩步：選照片、寫文案；看效果後出現尺度條與一句結果，例「會記 1 次警告」「會被下架，帳號停用 7 天」）、**發布後**（`numbers`，`from: 0`；按鈕「過兩個小時再看」排 `wait`）、**我**（名片、數字、連結、尺度條、狀態、本月收入、常來的人、貼文格子）。
-- 本月收入：`occupation.month('live:' + 帳號 id)` 加這個月的訂閱。
+- 本月收入：`occupation.month('live:' + 帳號 id)` 加 `economy.received`（`paid:<帳號 id>`，這個月）。有 `paid` 而且到門檻的多一個數字：「艦長 18」。
 - 沒有帳號時「我」「＋」顯示開帳號的表單。
 
 面板 `platform.store`（名稱「應用商店」，`online`，`group: 'dock'`，圖示 `store`）：`app` 一頁 `rows`：所有平台與正文提過的，一列一個：名稱、一句描述、按鈕「下載」「打開」或灰掉的「需要邀請碼」。`invite` 的在 `heard` 之前不列。
@@ -144,10 +157,10 @@ interface Post {
 
 ## 7. 提示詞
 
-- P0 狀態（正文、意圖解析、萃取）：有帳號時一個帳號一行（平台、名字、粉絲、狀態、目前的情形；有 `link` 時「簡介放了〈平台〉帳號的連結」）。只在這一輪提到平台名稱或別名、提到帳號名、這 24 小時內發過文，或有還沒看過的狀態變化時送；其他時候一個字都不送。
+- P0 狀態（正文、意圖解析、萃取）：有帳號時一個帳號一行（平台、名字、粉絲、狀態、目前的情形；有訂閱時「艦長 18 人，每月入帳」；有 `link` 時「簡介放了〈平台〉帳號的連結」）。只在這一輪提到平台名稱或別名、提到帳號名、這 24 小時內發過文，或有還沒看過的狀態變化時送；其他時候一個字都不送。
 - P1 正文：這一輪之前剛發的貼文，一句話：發了什麼、反應大小。
 - P2 意圖解析：`open_account_said`、`post_said` 的用法，條件同 P0。
-- P3 萃取：`record_account`、`know_platform`，條件同 P0。
+- P3 萃取：`record_account`、`know_platform`，條件同 P0。寫明讚、留言、粉絲變多不算處境變了，判定摘要已經寫的警告不用記。
 
 ## 8. 要測的
 
@@ -155,7 +168,7 @@ interface Post {
 2. 長的過程：0、2、8、24、72 小時；跨好幾天一次跳；事件一段時間只有一個；粉絲總和等於 `goal.fans`。
 3. 兩條線：警告一到三次、三十天後消掉、限流到期；沒看效果就發到封禁線只記警告；看過就停用；三十天內再停用是永久；沒有線的平台永遠沒事。
 4. 引流：連到停用的帳號、互相連、連到自己。
-5. 訂閱：有發文、沒發文、剛滿七天、一次跳三週。
+5. 訂閱：人數在門檻前後；有發文、沒發文、要開播的平台只發文；停用中；抽成；一次跳三週只有有發文的那一週入帳；粉絲 0、100 萬；沒有送任何收支指令。
 6. 工作室帳號：簽約、換約、解約、同一家再簽。
 7. 萃取寫粉絲：引擎改過就不收；負數、小數、文字。
 8. App 動作之後重生成、切換版本、倒回、存讀檔：貼文都在；倒回到發文之前時，數字照倒回後的時間算。

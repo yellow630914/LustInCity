@@ -22,6 +22,14 @@ export function personActive(s: { state: Pick<GameState, 'npcs'>; world: Pick<Wo
   return n ? !n.removed : !!s.world.characters[id]
 }
 
+/** 他被叫過的每一個名字（不重複）：現在的名字與其他稱呼、世界包寫的、玩家改名之前的（edit.ts 的 npc_edited）。不認得的人是空的 */
+export function everyName(ctx: ModuleContext, id: string): string[] {
+  const [npc, def] = [ctx.state.npcs[id], ctx.world.characters[id]]
+  const before = ctx.state.events.filter((e) => e.type === 'npc_edited' && e.payload.npcId === id).map((e) => e.payload.before)
+  const all = [npc?.name, ...(npc?.aliases ?? []), def?.name, ...(def?.aliases ?? []), ...before]
+  return [...new Set(all.filter((n): n is string => typeof n === 'string' && !!n.trim()))]
+}
+
 /** 有效的事實（沒有被取代或整理掉的），依產生的順序 */
 export function activeFacts(npc: Pick<NpcState, 'facts'> | undefined): NpcFact[] {
   return (npc?.facts ?? []).filter((f) => !f.supersededBy)

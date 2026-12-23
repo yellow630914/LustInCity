@@ -5,11 +5,11 @@
 // 寫新模組時可以照抄：事件定義（摘要、圖示、撤銷）、L1 / L2 指令、驗證與值域的夾值、主角的重大決定（confirm）與拒絕的後果、
 // 判定類的行動（judged：擲骰，萃取不能用）、亂數（擲骰的結果寫進事件 payload）、tick、prompt 片段、萃取提示、狀態欄、查詢、
 // 地點動作的按鈕（actions，ADR 0013）、記憶掛點與事件的重要度下限（memory、EventDef.importance，ADR 0010）。
-// 另外三個不在 FIXTURE_MODULES 的範例：事件訂閱與後續指令（scheduleFixture，ADR 0012）、場景模式（sceneFixture，ADR 0014）、
-// 面板與狀態欄的面板入口、摺疊、檔位字、分頁（panelFixture，ADR 0030、0035）。
+// 另外幾個不在 FIXTURE_MODULES 的範例：事件訂閱與後續指令（scheduleFixture，ADR 0012）、場景模式（sceneFixture，ADR 0014）、
+// 面板與狀態欄的面板入口、摺疊、檔位字、分頁（panelFixture，ADR 0030、0035），以及裝置（mailboxFixture，ADR 0052）。
 
-import type { GameModule, ModuleContext } from '../kernel'
-import { dayNumberOf, dayStart } from '../kernel'
+import type { AppRow, GameModule, GameTime, ModuleContext, Notice } from '../kernel'
+import { chatLines, dayNumberOf, dayStart, formatWorldTime } from '../kernel'
 
 export interface EnergyFixtureState {
   energy: number
@@ -575,8 +575,202 @@ export const panelFixture: GameModule<PanelFixtureState> = {
   ],
 }
 
-/** 全部的測試模組（介面的測試模式要測按鈕、場景模式、訂閱、面板時載入） */
-export const ALL_FIXTURE_MODULES: GameModule[] = [energyFixture, scheduleFixture, sceneFixture, panelFixture]
+// ---- 裝置（ADR 0052）：手機照這個寫；奇幻世界的信匣也是 ----
+
+export interface MailboxFixtureState {
+  /** 主角寄出的信；對方的回信就是那一輪的正文，不另外存 */
+  sent: { to: string; text: string; turn: number; at: GameTime }[]
+  /** 還沒看的來信 */
+  unread: { from: string; at: GameTime }[]
+  taken: string[]
+  /** 信匣不在身上 */
+  away: boolean
+}
+
+export const MAILBOX_FIXTURE_ID = 'test.mailbox'
+/** 開局就有來信的那一位（不是人物） */
+export const MAILBOX_OFFICE = 'office'
+
+const mailOf = (state: { modules: Record<string, unknown> }) => state.modules[MAILBOX_FIXTURE_ID] as MailboxFixtureState
+const mail = (ctx: ModuleContext) => ctx.slice<MailboxFixtureState>(MAILBOX_FIXTURE_ID)!
+const senderOf = (ctx: ModuleContext, id: string) => (id === MAILBOX_OFFICE ? '委託所' : (ctx.query<string>('core.people.label', id) ?? id))
+const LETTERS = `${MAILBOX_FIXTURE_ID}.letters`
+const JOBS = [{ id: 'cat', title: '找一隻走丟的貓' }]
+const SEALS = [{ key: 'red', title: '紅封印', glyph: '紅', accent: '#b23a48' }, { key: 'blue', title: '藍封印', glyph: '藍', accent: '#3a6eb2' }]
+
+/**
+ * 測試用的裝置「信匣」（ADR 0052；介面的 e2e 用 fixtures: 'all' 載入）。示範：
+ * - 裝置分頁（layout: 'device'）、整個放進去的分頁（委託板：TabDef.app）、一個面板好幾個圖示（apps）；
+ * - App 的畫面（app）：清單頁與對話頁；寄信＝立刻跑一輪，帶的話是這一輪的輸入（CommandHandler.input），回信由那一輪的正文算出來（chatLines）；
+ * - 通知（notices）、不在手上（deviceOff、online）、聯絡人頁的按鈕（jump）。
+ */
+export const mailboxFixture: GameModule<MailboxFixtureState> = {
+  id: MAILBOX_FIXTURE_ID,
+  name: '信匣（測試）',
+  tier: 'common',
+  initState: (_world, state) => ({ sent: [], unread: [{ from: MAILBOX_OFFICE, at: state.time }], taken: [], away: false }),
+  events: {
+    /** { to, text, at }：寄出，那個人的來信也看過了 */
+    letter_sent: {
+      reduce(state, e) {
+        const m = mailOf(state)
+        const to = String(e.payload.to)
+        m.sent.push({ to, text: String(e.payload.text), turn: e.turn, at: Number(e.payload.at) })
+        m.unread = m.unread.filter((x) => x.from !== to)
+      },
+    },
+    /** { id } */
+    job_taken: { reduce: (state, e) => void mailOf(state).taken.push(String(e.payload.id)), summary: () => '接下一件委託', icon: 'clipboard' },
+    /** { away } */
+    mailbox_moved: { reduce: (state, e) => void (mailOf(state).away = !!e.payload.away), summary: (e) => (e.payload.away ? '把信匣留在家裡' : '帶上信匣'), icon: 'mail' },
+  },
+  commands: [
+    {
+      type: 'test_send_letter',
+      tier: 1,
+      label: '寄信',
+      description: '寄一封信',
+      sources: ['ui'],
+      input: 'text',
+      params: { to: '寄給誰', text: '信的內容' },
+      validate(ctx, cmd) {
+        if (mail(ctx).away) return { ok: false, severity: 'reject', reason: '信匣不在身上' }
+        return typeof cmd.params.text === 'string' && cmd.params.text.trim() ? { ok: true } : { ok: false, severity: 'reject', reason: '信是空的' }
+      },
+      resolve(ctx, cmd, out) {
+        const to = String(cmd.params.to)
+        ctx.emit('letter_sent', { to, text: String(cmd.params.text).trim(), at: ctx.state.time })
+        out.facts.push(`寄信給${senderOf(ctx, to)}`)
+      },
+    },
+    {
+      type: 'test_take_job',
+      tier: 1,
+      label: '接委託',
+      description: '接下委託板上的一件事',
+      sources: ['ui'],
+      params: { id: '哪一件' },
+      validate: (ctx, cmd) => (mail(ctx).taken.includes(String(cmd.params.id)) ? { ok: false, severity: 'reject', reason: '已經接下了' } : { ok: true }),
+      resolve(ctx, cmd, out) {
+        ctx.emit('job_taken', { id: String(cmd.params.id) })
+        out.facts.push('接下一件委託')
+      },
+    },
+    {
+      type: 'test_move_mailbox',
+      tier: 1,
+      label: '信匣',
+      description: '把信匣留在家裡或帶上',
+      sources: ['ui'],
+      params: { away: 'true 或 false' },
+      validate: (ctx, cmd) => (mail(ctx).away === !!cmd.params.away ? { ok: false, severity: 'reject', reason: mail(ctx).away ? '已經留在家裡了' : '就在身上' } : { ok: true }),
+      resolve(ctx, cmd, out) {
+        ctx.emit('mailbox_moved', { away: !!cmd.params.away })
+        out.facts.push(cmd.params.away ? '把信匣留在家裡' : '帶上信匣')
+      },
+    },
+  ],
+  tabs: [
+    { id: 'mailbox', title: '信匣', icon: 'mail', order: 910, layout: 'device' },
+    { id: 'board', title: '委託板', icon: 'clipboard', order: 920, app: { on: 'mailbox', group: '委託', order: 20 } },
+  ],
+  contributes: {
+    deviceOff: (ctx, tab) => (tab === 'mailbox' && mail(ctx).away ? '信匣留在家裡' : null),
+    notices: (ctx): Notice[] =>
+      mail(ctx).unread.map((m) => ({ id: `test:letter:${m.from}:${m.at}`, app: LETTERS, title: senderOf(ctx, m.from), text: '寄來一封信', at: m.at, to: { page: 'letter', id: m.from } })),
+  },
+  panels: [
+    {
+      id: LETTERS,
+      title: '信',
+      icon: 'mail',
+      order: 10,
+      tab: 'mailbox',
+      group: 'dock',
+      online: true,
+      badge: (ctx) => mail(ctx).unread.length,
+      render: () => null,
+      app(ctx, at) {
+        const m = mail(ctx)
+        if (at.page === 'letter' && at.id) {
+          const id = at.id
+          const name = senderOf(ctx, id)
+          const body = (turn: number) => ctx.state.narrative.filter((n) => n.turn === turn).at(-1)?.body ?? ''
+          return {
+            at,
+            title: name,
+            back: {},
+            blocks: [
+              {
+                kind: 'chat',
+                with: id,
+                rounds: m.sent.filter((x) => x.to === id).map((x) => ({ turn: x.turn, at: formatWorldTime(ctx.world.calendar, x.at), me: x.text, lines: chatLines(body(x.turn), [name]) })),
+                send: { label: `寄給${name}`, run: 'turn', command: 'test_send_letter', params: { to: id }, param: 'text', placeholder: '寫一封信' },
+              },
+            ],
+          }
+        }
+        const people = [...new Set([...m.unread.map((x) => x.from), ...m.sent.map((x) => x.to).reverse()])]
+        return {
+          at: {},
+          title: '信',
+          blocks: [
+            {
+              kind: 'rows',
+              rows: people.map((id): AppRow => {
+                const unread = m.unread.filter((x) => x.from === id).length
+                return { id, title: senderOf(ctx, id), text: unread ? '寄來一封信' : `你：${m.sent.filter((x) => x.to === id).at(-1)!.text}`, ...(unread ? { badge: unread } : {}), ...(id === MAILBOX_OFFICE ? {} : { face: id }), open: { page: 'letter', id } }
+              }),
+            },
+          ],
+        }
+      },
+    },
+    {
+      id: `${MAILBOX_FIXTURE_ID}.seals`,
+      title: '封印',
+      icon: 'key',
+      order: 30,
+      tab: 'mailbox',
+      group: '封印',
+      render: () => null,
+      apps: () => SEALS,
+      app(_ctx, at) {
+        const seal = SEALS.find((x) => x.key === at.key)
+        return seal ? { at: { key: seal.key }, title: seal.title, accent: seal.accent, blocks: [{ kind: 'text', text: `${seal.title}還沒打開。` }], bar: [{ label: '問問信匣', run: 'say', text: `我想打開${seal.title}` }] } : null
+      },
+    },
+    {
+      id: `${MAILBOX_FIXTURE_ID}.jobs`,
+      title: '委託',
+      icon: 'clipboard',
+      order: 10,
+      tab: 'board',
+      render: () => [
+        { id: 'jobs', title: '委託', rows: JOBS.map((j) => ({ id: j.id, text: j.title, buttons: [{ label: '接下', command: 'test_take_job', params: { id: j.id } }] })) },
+        {
+          id: 'mailbox',
+          title: '信匣',
+          rows: [{ id: 'move', buttons: [{ label: '留在家裡', command: 'test_move_mailbox', params: { away: true } }, { label: '拿回來', command: 'test_move_mailbox', params: { away: false } }] }],
+        },
+      ],
+    },
+    {
+      // 人物面板：在裝置的聯絡人頁是一顆按鈕，在人物對話框裡照舊是一頁
+      id: `${MAILBOX_FIXTURE_ID}.person`,
+      title: '書信',
+      icon: 'mail',
+      scope: 'person',
+      tab: 'mailbox',
+      when: (_ctx, subject) => !!subject && subject !== 'pc',
+      render: (ctx, subject) => [{ id: 'letters', rows: [{ id: 'n', text: `寄過 ${mail(ctx).sent.filter((x) => x.to === subject).length} 封信` }] }],
+      jump: (_ctx, subject) => ({ app: LETTERS, to: { page: 'letter', id: subject }, label: '寫信' }),
+    },
+  ],
+}
+
+/** 全部的測試模組（介面的測試模式要測按鈕、場景模式、訂閱、面板、裝置時載入） */
+export const ALL_FIXTURE_MODULES: GameModule[] = [energyFixture, scheduleFixture, sceneFixture, panelFixture, mailboxFixture]
 
 // ---- L3 實體（ADR 0009）：之後的店家、組織……照這個寫 ----
 

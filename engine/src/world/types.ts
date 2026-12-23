@@ -210,8 +210,26 @@ export interface TabDef {
   icon?: string
   /** 小的在前；預設 100 */
   order?: number
-  /** 版面（ADR 0044 §4）：apps＝這一頁的遊戲面板畫成圖示格（圖示、名稱、角標）。省略：一般的清單。其他值當成沒寫 */
-  layout?: 'apps'
+  /**
+   * 版面（ADR 0044 §4）：apps＝這一頁的遊戲面板畫成圖示格（圖示、名稱、角標）；device＝這一頁是一支裝置（ADR 0052）：
+   * 有自己的桌面，直接放在這一頁的面板與寫了 app 的分頁各是裡面的一個 App，狀態欄不列這一頁。省略：一般的清單。其他值當成沒寫
+   */
+  layout?: 'apps' | 'device'
+  /** 這一整頁（群組、面板、按鈕）改成某支裝置裡的一個 App（ADR 0052） */
+  app?: TabApp
+}
+
+/**
+ * 整個分頁放進裝置（ADR 0052）。on 指到的分頁沒有載入、不是裝置版面、或這一頁自己就是裝置時，當成沒寫：留在狀態欄。
+ * 沒寫的 title、icon、order 照分頁的；group＝桌面上的分組標題（'dock'＝底列）；accent＝#rrggbb。世界包寫了 app 時整個取代
+ */
+export interface TabApp {
+  on: string
+  title?: string
+  icon?: string
+  accent?: string
+  order?: number
+  group?: string
 }
 
 /** 世界包對分頁的設定（ADR 0035）。所有包依序合併：defs 依 id（同 id 逐欄覆蓋、新的接在後面），assign 逐鍵取代 */

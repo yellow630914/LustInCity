@@ -21,6 +21,7 @@ import {
   type ModuleData,
   type StartOption,
   type StartPicks,
+  type TabApp,
   type TabDef,
   type TabLayout,
   type World,
@@ -222,9 +223,20 @@ function sanitizeModuleData(v: unknown, where: string, problems: PackProblem[]):
   return out
 }
 
+/** 分頁的「放進裝置」（TabDef.app；ADR 0052）：要有 on；其他欄位型別不對的拿掉。不合格時 undefined。kernel 也用它（World 字面值沒經過清理） */
+export function tabAppOf(v: unknown): TabApp | undefined {
+  const on = isRecord(v) ? str(v.on).trim() : ''
+  if (!isRecord(v) || !on) return undefined
+  const out: TabApp = { on }
+  for (const k of ['title', 'icon', 'group'] as const) if (str(v[k]).trim()) out[k] = str(v[k]).trim()
+  if (typeof v.accent === 'string' && /^#[0-9a-f]{6}$/i.test(v.accent)) out.accent = v.accent
+  if (typeof v.order === 'number' && Number.isFinite(v.order)) out.order = v.order
+  return out
+}
+
 /**
- * 分頁設定（ADR 0035）：defs 每筆要有非空白的字串 id 與 title（icon 是字串、order 是有限數字、layout 是 'apps' 才留），assign 的值要是非空白字串；
- * 不合格的丟掉並記問題（where：tabs、tabs.defs、tabs.defs[i]、tabs.assign、tabs.assign.<鍵>）。同一個包裡同 id 的定義逐欄合併（後面有寫的欄位取代前面的，位置照第一次出現；和合併一樣）。
+ * 分頁設定（ADR 0035）：defs 每筆要有非空白的字串 id 與 title（icon 是字串、order 是有限數字、layout 是 'apps' 或 'device'、app 有 on 才留），assign 的值要是非空白字串；
+ * 不合格的丟掉並記問題（where：tabs、tabs.defs、tabs.defs[i]、tabs.defs[i].app、tabs.assign、tabs.assign.<鍵>）。同一個包裡同 id 的定義逐欄合併（後面有寫的欄位取代前面的，位置照第一次出現；和合併一樣）。
  * 指到的分頁、群組、面板存不存在要等模組載入才知道（Kernel.dataProblems；指到沒載入的模組的略過）
  */
 function sanitizeTabs(v: unknown, problems: PackProblem[]): TabLayout | undefined {
@@ -248,8 +260,13 @@ function sanitizeTabs(v: unknown, problems: PackProblem[]): TabLayout | undefine
         const def: TabDef = { id, title }
         if (typeof d.icon === 'string' && d.icon.trim()) def.icon = d.icon.trim()
         if (typeof d.order === 'number' && Number.isFinite(d.order)) def.order = d.order
-        // 版面（ADR 0044 §4）：只認 apps，其他值拿掉（不記問題：當成沒寫）
-        if (d.layout === 'apps') def.layout = 'apps'
+        // 版面（ADR 0044 §4、ADR 0052）：只認 apps 與 device，其他值拿掉（不記問題：當成沒寫）
+        if (d.layout === 'apps' || d.layout === 'device') def.layout = d.layout
+        if (d.app !== undefined) {
+          const app = tabAppOf(d.app)
+          if (app) def.app = app
+          else problems.push({ where: `tabs.defs[${i}].app`, message: '放進裝置的設定要有 on（裝置的分頁 id），已略過' })
+        }
         const at = defs.findIndex((x) => x.id === id)
         if (at >= 0) defs[at] = { ...defs[at]!, ...def }
         else defs.push(def)

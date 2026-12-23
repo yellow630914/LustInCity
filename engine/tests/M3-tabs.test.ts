@@ -37,7 +37,10 @@ const modB = mod({
   panels: [panel('p.beta', 'beta')],
 })
 
-const session = (modules: GameModule[], tabs?: TabLayout) => testSession(REPLIES, modules, tabs ? { world: (w: World) => ({ ...w, tabs }) } : {}).session
+/** 預設沒有世界包的分頁設定：測的是模組自己的宣告 */
+const session = (modules: GameModule[], tabs: TabLayout = { defs: [], assign: {} }) => testSession(REPLIES, modules, { world: (w: World) => ({ ...w, tabs }) }).session
+/** 照魔都迷途世界包的分頁設定 */
+const lustincity = (modules: GameModule[]) => testSession(REPLIES, modules).session
 const tabOfGroup = (s: Session, id: string) => s.kernel.status(moduleCtx(s)).find((g) => g.id === id)?.tab
 const tabOfPanel = (s: Session, id: string, scope: 'game' | 'person' = 'game', subject?: string) => availablePanels(s, scope, subject).find((p) => p.id === id)?.tab
 
@@ -175,16 +178,16 @@ describe('世界包共用、模組選載：tabs.assign 指到沒載入的模組�
 
   it('魔都迷途的世界包（shop.online → phone）：只載入 shop 時網購照模組的放「購物」，沒有問題；載入 phone 時放進手機', () => {
     const catalog = Object.values(COMMON_MODULES)
-    const s = session([COMMON_MODULES.economy!, COMMON_MODULES.inventory!, COMMON_MODULES.shop!])
+    const s = lustincity([COMMON_MODULES.economy!, COMMON_MODULES.inventory!, COMMON_MODULES.shop!])
     expect(s.world.tabs?.assign).toMatchObject({ 'shop.online': 'phone' })
     expect(tabOfPanel(s, 'shop.online')).toBe('shopping')
     expect(s.kernel.dataProblems(s.world)).toEqual([])
     expect(s.kernel.dataProblems(s.world, catalog)).toEqual([])
-    const withPhone = session([COMMON_MODULES.economy!, COMMON_MODULES.inventory!, COMMON_MODULES.shop!, COMMON_MODULES.phone!])
+    const withPhone = lustincity([COMMON_MODULES.economy!, COMMON_MODULES.inventory!, COMMON_MODULES.shop!, COMMON_MODULES.phone!])
     expect(tabOfPanel(withPhone, 'shop.online')).toBe('phone')
     expect(withPhone.kernel.dataProblems(withPhone.world, catalog)).toEqual([])
     // 只載入 M3 的模組：網購的條目整條略過
-    const life = session(['body', 'economy', 'inventory', 'wardrobe', 'relations'].map((id) => COMMON_MODULES[id]!))
+    const life = lustincity(['body', 'economy', 'inventory', 'wardrobe', 'relations'].map((id) => COMMON_MODULES[id]!))
     expect(life.kernel.dataProblems(life.world, catalog)).toEqual([])
   })
 
@@ -235,7 +238,7 @@ describe('pipeline：statusTabs、personTabs', () => {
   })
 })
 
-describe('M3 的五個題材模組（魔都迷途的世界包）', () => {
+describe('M3 的五個題材模組（模組自己的分類）', () => {
   const LIFE = ['body', 'economy', 'inventory', 'wardrobe', 'relations'].map((id) => COMMON_MODULES[id]!)
 
   it('分類：經濟、角色狀態、衣著、物品、經歷、人際；沒有分類的核心群組在「其他」', () => {

@@ -8,6 +8,7 @@
 // - 面板的角標（PanelDef.badge；ADR 0044 §4）：PanelView.badge；分頁的 badge 是這一頁面板的角標加總。
 // - statusTabs、personTabs（ADR 0035）：狀態欄與人物對話框依「類別」分頁。分頁的名稱、順序、誰放哪一頁都由引擎給
 //   （模組宣告、世界包覆蓋）；介面只照著畫，不寫死模組或分頁 id。
+// - 裝置與放進裝置的分頁（ADR 0052）不在 statusTabs 裡，看 pipeline/device.ts；personTabs 不受影響。
 
 import type { PanelView, StatusGroupView, TabView } from '../kernel/types'
 import type { Session } from './session'
@@ -46,11 +47,8 @@ function badgeSum(panels: readonly PanelView[]): { badge?: number } {
   return n > 0 ? { badge: n } : {}
 }
 
-/**
- * 狀態欄的分頁（ADR 0035）：狀態欄群組、遊戲面板、主角的人物頁面板依分頁整理；依分頁的 order，三樣都沒有的分頁不列。
- * 每一項的分頁是 Kernel.status / Kernel.panels 給的 tab（已套用世界包的改放）。只讀
- */
-export function statusTabs(s: Session): StatusTab[] {
+/** 每一個分頁的內容（含裝置與放進裝置的）；三樣都沒有的不列。只讀 */
+export function tabContents(s: Session): StatusTab[] {
   const ctx = moduleCtx(s)
   const groups = s.kernel.status(ctx)
   const panels = s.kernel.panels(ctx, 'game')
@@ -64,12 +62,22 @@ export function statusTabs(s: Session): StatusTab[] {
     .filter((t) => t.groups.length || t.panels.length || t.person.length)
 }
 
+/**
+ * 狀態欄的分頁（ADR 0035）：狀態欄群組、遊戲面板、主角的人物頁面板依分頁整理；依分頁的 order，三樣都沒有的分頁不列。
+ * 每一項的分頁是 Kernel.status / Kernel.panels 給的 tab（已套用世界包的改放）。
+ * 裝置與放進裝置的分頁不列（ADR 0052；看 deviceViews、deviceTab）。只讀
+ */
+export function statusTabs(s: Session): StatusTab[] {
+  return tabContents(s).filter((t) => t.tab.layout !== 'device' && !t.tab.app)
+}
+
 /** 人物對話框的分頁（ADR 0035）：subject（'pc' 或人物 id）的人物頁面板依分頁整理；依分頁的 order，沒有面板的分頁不列。只讀 */
 export function personTabs(s: Session, subject: string): PersonTab[] {
   const panels = s.kernel.panels(moduleCtx(s), 'person', subject)
   return s.kernel
     .tabs(s.world)
-    .map((tab): PersonTab => {
+    // 放不放進裝置和人物對話框無關
+    .map(({ app: _app, ...tab }): PersonTab => {
       const mine = panels.filter((p) => p.tab === tab.id)
       return { tab, panels: mine, ...badgeSum(mine) }
     })

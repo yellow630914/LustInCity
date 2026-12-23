@@ -88,6 +88,8 @@ function stage(o: Opts = {}) {
   const next: { intent: unknown[]; extraction: unknown[] } = { intent: [], extraction: [] }
   const world = (w: World): World => {
     const x = structuredClone(any(w))
+    // 測模組自己宣告的分頁，不看世界包放哪裡
+    delete x.tabs
     x.modules = { ...x.modules, economy: ECONOMY, courses: { ...COURSES, ...o.data } }
     x.start = { ...x.start, locationId: o.place ?? HOME, time: o.time ?? day(0, 8) }
     x.start.modules = { ...x.start.modules, economy: { accounts: [{ id: 'bank', name: '銀行卡', kind: 'bank', balance: 100000 }], expenses: [], lifestyle: { food: 'free' } } }

@@ -131,7 +131,8 @@ describe('INV-44：面板按鈕灰掉的理由和真的送出時被拒絕的相�
       ],
     })
     const { session: s } = testSession(REPLIES, [m])
-    expect(availablePanels(s).map((p) => p.id)).toEqual(['x.p.a', 'x.p.b', 'x.p.c', 'x.p.late'])
+    // 只看這個模組的（核心模組也可能有面板）
+    expect(availablePanels(s).filter((p) => p.module === 'x.p').map((p) => p.id)).toEqual(['x.p.a', 'x.p.b', 'x.p.c', 'x.p.late'])
     const who = availablePanels(s, 'person', 'roommate_zhou')
     expect(who).toEqual([expect.objectContaining({ id: 'x.p.who', title: '人物頁：roommate_zhou', toolbar: false, scope: 'person', module: 'x.p' })])
   })

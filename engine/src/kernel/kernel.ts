@@ -45,6 +45,10 @@
 // M4 的掛點（ADR 0038）：
 // - Kernel.preview：公開的試算（原本私有的 dryRun），地點動作、面板的按鈕、地圖灰掉的理由都用它（INV-26、INV-44、INV-54）。
 // - Kernel.mapNodes：地圖的資料，問提供 KernelServices.mapNodes 的模組（core.space），沒有時退回世界包的地點。
+//
+// 裝置（ADR 0052、kernel/device.ts）：TabDef.layout 'device' 的分頁是一支裝置，TabDef.app 把整個分頁放進去（放不進去時當成沒寫）。
+// Kernel.panelIcons（桌面的圖示）、appView（App 的畫面，按鈕灰掉的理由在這裡填）、panelJumps（聯絡人頁的按鈕）、tabOf（放在哪一頁）；
+// 桌面、角標、通知由 pipeline/device.ts 組。
 
 import type { GameState } from '../core/state'
 import { makeRng, rngUnit, seedFromText, type Rng } from '../core/rng'
@@ -53,7 +57,9 @@ import type { ActiveScene, Command, CommandSource, ConfirmationRequest, GameEven
 import { MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE } from '../core/types'
 import type { TaskId } from '../prompts/types'
 import { formatDuration, periodIndex } from '../world/calendar'
+import { tabAppOf } from '../world/pack'
 import type { LocationDef, TabDef, World } from '../world/types'
+import { cleanAt, isAccent, type AppAt, type AppButton, type AppJump, type AppView } from './device'
 import { entityRegistry } from './entities'
 import { savepoint } from './savepoint'
 import type {
@@ -73,6 +79,7 @@ import type {
   MemoryHook,
   ModuleContext,
   PanelButtonView,
+  PanelIcon,
   PanelDef,
   PanelRow,
   PanelRowView,
@@ -125,6 +132,10 @@ interface TabLayoutResolved {
 
 /** 面板的角標（PanelDef.badge）：正整數才寫 */
 const badgeOf = (n: unknown): { badge?: number } => (typeof n === 'number' && Number.isInteger(n) && n > 0 ? { badge: n } : {})
+
+const isLayout = (v: unknown): v is 'apps' | 'device' => v === 'apps' || v === 'device'
+
+const titleOf = (def: PanelDef, ctx: ModuleContext, subject?: string): string => (typeof def.title === 'function' ? def.title(ctx, subject) : def.title)
 
 const isTabDef = (d: unknown): d is TabDef => {
   const x = d as TabDef | null
@@ -369,6 +380,7 @@ export class Kernel {
       }
       for (const def of m.tabs ?? []) {
         if (!isTabDef(def)) throw new KernelError(`模組「${m.id}」宣告的分頁要有 id 與名稱`)
+        if (def.app !== undefined && !tabAppOf(def.app)) throw new KernelError(`模組「${m.id}」的分頁「${def.id}」要寫放進哪支裝置（app.on）`)
         if (!this.tabDefs.some((t) => t.id === def.id)) this.tabDefs.push({ ...def })
       }
       this.hints.push(...(m.extraction ?? []))
@@ -1052,10 +1064,12 @@ export class Kernel {
    * 目前要顯示的面板：篩 scope（預設 game）與 when，render 回傳空的不列；依 order、再依登記順序排。只讀。
    * 每個按鈕：指令不存在或不開放給介面 → KernelError（寫錯程式）；場景模式不開放這個指令 → 灰掉，理由和送出時相同；
    * 沒有 ask 的用和地點動作同一個試算（dryRun）填 disabled（INV-26）；有 ask 的不試算（參數還沒有）。
-   * 角標（PanelDef.badge，ADR 0044 §4）在同一個唯讀範圍呼叫，正整數才寫
+   * 角標（PanelDef.badge，ADR 0044 §4）在同一個唯讀範圍呼叫，正整數才寫。
+   * 已經放在裝置裡的（分頁是裝置、或整頁放進裝置；ADR 0052）不再放工具列（toolbar 是 false）
    */
   panels(ctx: ModuleContext, scope: 'game' | 'person' = 'game', subject?: string): PanelView[] {
     const layout = this.tabLayout(ctx.world)
+    const inDevice = new Set(layout.tabs.filter((t) => t.layout === 'device' || t.app).map((t) => t.id))
     return this.scoped('read', () => {
       const out: PanelView[] = []
       for (const { module, def } of this.panelDefs) {
@@ -1063,7 +1077,8 @@ export class Kernel {
         if (def.when && !def.when(ctx, subject)) continue
         const sections = def.render(ctx, subject)
         if (!sections?.length) continue
-        const title = typeof def.title === 'function' ? def.title(ctx, subject) : def.title
+        const title = titleOf(def, ctx, subject)
+        const tab = this.tabIn(layout, def.id, def.tab)
         out.push({
           id: def.id,
           module,
@@ -1071,8 +1086,8 @@ export class Kernel {
           ...(def.icon ? { icon: def.icon } : {}),
           order: def.order ?? 100,
           scope,
-          toolbar: scope === 'game' && !!def.toolbar,
-          tab: this.tabIn(layout, def.id, def.tab),
+          toolbar: scope === 'game' && !!def.toolbar && !inDevice.has(tab),
+          tab,
           sections: sections.map((sec): PanelSectionView => {
             const { rows, ...rest } = sec
             return { ...structuredClone(rest), rows: rows.map((row) => this.panelRow(ctx, def.id, module, row)) }
@@ -1090,9 +1105,7 @@ export class Kernel {
     const view: PanelRowView = structuredClone(rest)
     if (buttons?.length)
       view.buttons = buttons.map((b): PanelButtonView => {
-        const h = this.command(b.command)
-        if (!h) throw new KernelError(`面板「${panelId}」（${module}）的按鈕「${b.label}」送的指令「${b.command}」沒有載入`)
-        if (!this.sourcesOf(h).includes('ui')) throw new KernelError(`面板「${panelId}」（${module}）的按鈕「${b.label}」送的指令「${b.command}」不開放給介面`)
+        const h = this.panelCommand(`面板「${panelId}」（${module}）`, b.label, b.command)
         const params = structuredClone(b.params ?? {})
         // 送出時的順序：場景模式的限制 → 驗證（runOne）；灰掉的理由照同樣的順序（preview），和送出時被拒絕的理由相同。
         // 有 ask 的只看場景模式（參數還沒有）
@@ -1107,6 +1120,110 @@ export class Kernel {
         }
       })
     return view
+  }
+
+  // ---- 裝置（ADR 0052；桌面、角標、通知由 pipeline/device.ts 組） ----
+
+  /** 群組或面板放在哪一頁（已經套用世界包的改放）；沒有這個 id 時 undefined。同 id 時看面板。不管現在有沒有內容。只讀 */
+  tabOf(world: World, id: string): string | undefined {
+    const def = this.panelDefs.find((p) => p.def.id === id)?.def ?? this.groups.find((g) => g.id === id)
+    return def ? this.tabIn(this.tabLayout(world), def.id, def.tab) : undefined
+  }
+
+  /** 狀態欄群組點標題打開的面板 */
+  groupPanel(id: string): string | undefined {
+    return this.groups.find((g) => g.id === id)?.panel
+  }
+
+  /**
+   * 直接放在這個分頁的遊戲面板的圖示：一個面板一個；有 apps 的照它給的（鍵重複、沒有鍵或名稱的略過）。
+   * when 不成立、沒有內容（又沒有 app）的沒有圖示。依 order，同 order 照登記順序。只讀
+   */
+  panelIcons(ctx: ModuleContext, tab: string): PanelIcon[] {
+    const layout = this.tabLayout(ctx.world)
+    return this.scoped('read', () => {
+      const out: PanelIcon[] = []
+      for (const { def } of this.panelDefs) {
+        if ((def.scope ?? 'game') !== 'game' || this.tabIn(layout, def.id, def.tab) !== tab) continue
+        if (def.when && !def.when(ctx)) continue
+        const own = { panel: def.id, ...(def.online ? { online: true as const } : {}) }
+        if (!def.apps) {
+          if (!def.app && !def.render(ctx)?.length) continue
+          out.push({ ...own, title: titleOf(def, ctx), ...(def.icon ? { icon: def.icon } : {}), order: def.order ?? 100, ...(def.group ? { group: def.group } : {}), ...badgeOf(def.badge?.(ctx)) })
+          continue
+        }
+        const keys = new Set<string>()
+        for (const a of def.apps(ctx) ?? []) {
+          if (!a || typeof a.key !== 'string' || !a.key || typeof a.title !== 'string' || !a.title.trim() || keys.has(a.key)) continue
+          keys.add(a.key)
+          const [icon, group] = [a.icon ?? def.icon, a.group ?? def.group]
+          out.push({ ...own, key: a.key, title: a.title, ...(icon ? { icon } : {}), ...(a.glyph ? { glyph: a.glyph } : {}), ...(isAccent(a.accent) ? { accent: a.accent } : {}), order: a.order ?? def.order ?? 100, ...(group ? { group } : {}), ...badgeOf(a.badge) })
+        }
+      }
+      return out.sort((a, b) => a.order - b.order)
+    })
+  }
+
+  /**
+   * 一個遊戲面板的 App 畫面。沒有 app 的面板：一塊「把這個面板的節畫在這裡」。不認得、when 不成立、沒有內容 → null。
+   * 回傳複本；每顆按鈕照面板的規則檢查與試算（appButton）。只讀
+   */
+  appView(ctx: ModuleContext, panelId: string, at: AppAt): AppView | null {
+    const p = this.panelDefs.find((x) => x.def.id === panelId && (x.def.scope ?? 'game') === 'game')
+    if (!p) return null
+    const { module, def } = p
+    return this.scoped('read', () => {
+      if (def.when && !def.when(ctx)) return null
+      if (!def.app) return def.render(ctx)?.length ? { at: {}, title: titleOf(def, ctx), blocks: [{ kind: 'sections', panel: def.id }] } : null
+      const made = def.app(ctx, cleanAt(at))
+      if (!made) return null
+      const view: AppView = { ...structuredClone(made), at: cleanAt(made.at) }
+      if (!isAccent(view.accent)) delete view.accent
+      // 按鈕散在各種區塊裡：走一遍，看到按鈕就填。表單的送出要玩家先填，不試算
+      const walk = (x: unknown, form = false): void => {
+        if (Array.isArray(x)) return x.forEach((y) => walk(y))
+        if (!x || typeof x !== 'object') return
+        const o = x as Record<string, unknown>
+        if (typeof o.run === 'string') return this.appButton(ctx, `面板「${def.id}」（${module}）`, o as unknown as AppButton, form || 'param' in o)
+        for (const [k, v] of Object.entries(o)) walk(v, o.kind === 'form' && k === 'submit')
+      }
+      walk([view.blocks, view.bar])
+      return view
+    })
+  }
+
+  /** App 的一顆按鈕：檢查寫錯的（KernelError），送指令的填上灰掉的理由（模組自己寫的留著；later：要玩家先填，只看場景模式） */
+  private appButton(ctx: ModuleContext, where: string, b: AppButton, later: boolean): void {
+    if (b.run === 'go' || b.run === 'say') {
+      if (b.run === 'go' ? !b.to : !b.text) throw new KernelError(`${where}的按鈕「${b.label}」沒有寫${b.run === 'go' ? '要去哪一頁（to）' : '要說什麼（text）'}`)
+      return
+    }
+    const h = this.panelCommand(where, b.label, b.command)
+    if (h.instant) throw new KernelError(`${where}的按鈕「${b.label}」：立刻改資料的指令「${h.type}」不能這樣送`)
+    if (b.disabled) return
+    const why = later || b.ask ? this.sceneBlock(h, 'ui', ctx.state.scene ?? undefined) : this.preview(ctx, { type: h.type, params: b.params ?? {} }, 'ui')
+    if (why) b.disabled = why
+  }
+
+  /** 按鈕送的指令：要載入、開放給介面，否則 KernelError（寫錯程式）；面板與 App 的按鈕共用 */
+  private panelCommand(where: string, label: string, type: string | undefined): CommandHandler {
+    const h = this.command(type ?? '')
+    if (!h) throw new KernelError(`${where}的按鈕「${label}」送的指令「${type ?? ''}」沒有載入`)
+    if (!this.sourcesOf(h).includes('ui')) throw new KernelError(`${where}的按鈕「${label}」送的指令「${type}」不開放給介面`)
+    return h
+  }
+
+  /** 這個人的人物面板裡，現在能直達某個 App 的（PanelDef.jump）：不看面板放在哪一頁。只讀 */
+  panelJumps(ctx: ModuleContext, subject: string): { panel: string; label: string; icon?: string; jump: AppJump }[] {
+    return this.scoped('read', () =>
+      this.panelDefs
+        .filter(({ def }) => def.scope === 'person' && def.jump && (!def.when || def.when(ctx, subject)))
+        .sort((a, b) => (a.def.order ?? 100) - (b.def.order ?? 100))
+        .flatMap(({ def }) => {
+          const jump = def.jump!(ctx, subject)
+          return jump ? [{ panel: def.id, label: jump.label ?? titleOf(def, ctx, subject), ...(def.icon ? { icon: def.icon } : {}), jump: { ...jump, to: cleanAt(jump.to) } }] : []
+        }),
+    )
   }
 
   // ---- 世界資料（ADR 0030） ----
@@ -1444,7 +1561,7 @@ export class Kernel {
    * 哪些頁有內容看 Kernel.status / Kernel.panels 每一項的 tab（pipeline 的 statusTabs、personTabs 整理好）。回傳複本
    */
   tabs(world: World): TabView[] {
-    return this.tabLayout(world).tabs.map((t) => ({ ...t }))
+    return this.tabLayout(world).tabs.map((t) => ({ ...t, ...(t.app ? { app: { ...t.app } } : {}) }))
   }
 
   /**
@@ -1454,6 +1571,7 @@ export class Kernel {
    *   是已載入的模組 → 打錯字；其他：給了目錄時是打錯字（目錄就是全部可能的模組），沒給時當成沒載入的模組的、略過。
    * - 分頁（值）：認得的（已載入的模組宣告、世界包的 defs）→ 沒問題；目錄裡沒載入的模組宣告的 → 略過；其他：給了目錄時不存在，
    *   沒給時略過（分頁 id 是類別、不屬於某個模組，只看已載入的模組分不出打錯字）。值不是字串（World 字面值沒經過清理）一律是問題
+   * - 放進裝置（defs 的 app.on；ADR 0052）：同樣的規則；認得的但不是裝置版面、或自己就是裝置 → 問題（版面都當成沒寫）
    */
   private tabProblems(world: World, catalog?: readonly GameModule[]): string[] {
     const layout = this.tabLayout(world)
@@ -1472,6 +1590,14 @@ export class Kernel {
       if (typeof tab === 'string' && (layout.known.has(tab) || elsewhereTabs.has(tab) || catalog === undefined)) continue
       out.push(`分頁的指定：「${key}」要放的分頁「${String(tab)}」不存在`)
     }
+    for (const raw of world.tabs?.defs ?? []) {
+      const on = isTabDef(raw) ? tabAppOf(raw.app)?.on : undefined
+      if (on === undefined) continue
+      const to = layout.tabs.find((t) => t.id === on)
+      if (layout.tabs.find((t) => t.id === raw.id)?.layout === 'device') out.push(`分頁「${raw.id}」是裝置，不能再放進別的裝置`)
+      else if (to && to.layout !== 'device') out.push(`分頁「${raw.id}」要放進的「${on}」不是裝置的分頁`)
+      else if (!to && !elsewhereTabs.has(on) && catalog !== undefined) out.push(`分頁「${raw.id}」要放進的裝置「${on}」不存在`)
+    }
     return out
   }
 
@@ -1480,24 +1606,29 @@ export class Kernel {
     // 世界包的（World 字面值可能沒經過清理：不合格的略過）
     for (const raw of world.tabs?.defs ?? []) {
       if (!isTabDef(raw)) continue
-      // 版面只認 apps（和世界包的清理一樣）：其他值當成沒寫，不蓋掉模組宣告的
-      const { layout, ...d } = raw
-      const own = layout === 'apps' ? { layout } : {}
+      // 版面只認 apps 與 device、app 要有 on（和世界包的清理一樣）：其他值當成沒寫，不蓋掉模組宣告的
+      const { layout, app, ...d } = raw
+      const put = tabAppOf(app)
+      const own = { ...(isLayout(layout) ? { layout } : {}), ...(put ? { app: put } : {}) }
       const at = defs.findIndex((x) => x.id === d.id)
       if (at >= 0) defs[at] = { ...defs[at]!, ...d, ...own }
       else defs.push({ ...d, ...own })
     }
     // sort 是穩定的：同 order 照宣告順序
+    // 放得進裝置的才寫 app：on 是載入的裝置分頁、自己不是裝置（ADR 0052）
+    const devices = new Set(defs.filter((d) => d.layout === 'device').map((d) => d.id))
     const tabs = defs
-      .map(
-        (d): TabView => ({
+      .map((d): TabView => {
+        const app = d.layout === 'device' ? undefined : tabAppOf(d.app)
+        return {
           id: d.id,
           title: d.title,
           ...(d.icon ? { icon: d.icon } : {}),
           order: typeof d.order === 'number' && Number.isFinite(d.order) ? d.order : TAB_ORDER,
-          ...(d.layout === 'apps' ? { layout: 'apps' as const } : {}),
-        }),
-      )
+          ...(isLayout(d.layout) ? { layout: d.layout } : {}),
+          ...(app && devices.has(app.on) ? { app } : {}),
+        }
+      })
       .sort((a, b) => a.order - b.order)
     const known = new Set(tabs.map((t) => t.id))
     const assign: Record<string, string> = {}

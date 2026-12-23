@@ -24,8 +24,10 @@ import type { LocationDef } from '../../src/world/types'
 import { loadWorld } from '../../src/world/load'
 import { WORLDS } from '../../src/worlds'
 import { COMMON_MODULES } from '../../src/modules/common'
-import { ALL_FIXTURE_MODULES, ENERGY_FIXTURE_ID, FIXTURE_MODULES, SCHEDULE_FIXTURE_ID, type EnergyFixtureState } from '../../src/testing/fixtures'
+import { ALL_FIXTURE_MODULES, ENERGY_FIXTURE_ID, FIXTURE_MODULES, MAILBOX_FIXTURE_ID, MAILBOX_OFFICE, SCHEDULE_FIXTURE_ID, type EnergyFixtureState } from '../../src/testing/fixtures'
 import { availableActions, runAction } from '../../src/pipeline/actions'
+import { appView, deviceTab, deviceViews } from '../../src/pipeline/device'
+import type { AppBlock } from '../../src/kernel/device'
 import { availablePanels, runStaged } from '../../src/pipeline/panels'
 import type { GameState } from '../../src/core/state'
 
@@ -215,7 +217,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
     })
 
-    it(`${def.name}（${def.id}）：事件訂閱、地點動作的按鈕、場景模式、面板`, async () => {
+    it(`${def.name}（${def.id}）：事件訂閱、地點動作的按鈕、場景模式、面板、裝置`, async () => {
       const { world } = loadWorld(def.packs)
       const fake = createFakeProvider({
         intent: '{"commands":[]}',
@@ -254,6 +256,13 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       const r3 = await runStaged(s, '', [{ label: spend().label, command: spend().command }])
       expect(intents()).toBe(n1)
       expect(r3.brief.facts).toContain('花掉 1 枚硬幣')
+      // 裝置（ADR 0052）：桌面上的每一個 App 都打得開；在 App 裡送出一句話＝立刻跑一輪，對方的話是那一輪的正文
+      for (const d of deviceViews(s)) for (const a of d.apps) expect('tab' in a.open ? deviceTab(s, a.open.tab) : appView(s, a.open.panel, a.open.key === undefined ? {} : { key: a.open.key }), a.id).not.toBeNull()
+      const letter = () => appView(s, `${MAILBOX_FIXTURE_ID}.letters`, { page: 'letter', id: MAILBOX_OFFICE })!.blocks[0] as Extract<AppBlock, { kind: 'chat' }>
+      const { send } = letter()
+      const r4 = await runStaged(s, '', [{ label: send!.label, command: { type: send!.command!, params: { ...send!.params, [send!.param]: '請問還收委託嗎' } } }])
+      expect(r4.brief.facts).toContain('寄信給委託所')
+      expect(letter().rounds).toMatchObject([{ turn: s.state.turn, me: '請問還收委託嗎', lines: [{ who: 'them' }] }])
       // 22. 存讀檔後重播一致（訂閱不重跑、模式只經由事件改變）
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules, ...roundTrip(saveGame(s)) })
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))

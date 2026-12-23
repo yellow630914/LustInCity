@@ -1,0 +1,239 @@
+// 裝置（ADR 0052、dev/architecture.md §33）：一種分頁的版面（TabDef.layout: 'device'）。
+// 裡面是一個一個 App：直接放在這個分頁的面板、面板宣告的好幾個圖示（PanelDef.apps），或整個分頁（TabDef.app）。
+// 奇幻世界的信匣、現代的手機都用同一套；核心不認得它是哪一種。
+//
+// App 的畫面（PanelDef.app）只是資料：引擎給區塊，介面用通用元件畫，沒有任何一種區塊是為某個模組做的。
+// 標「A」的區塊與按鈕的種類由 M9a 起才用到（介面可以先不畫）。這個檔案只有型別與純函式，模組與介面都用它。
+
+import type { GameTime } from '../core/types'
+
+// ---- App 的畫面 ----
+
+/** App 現在停在哪裡：key＝同一個面板的哪一個圖示、page＝哪一頁、id＝哪一個東西。介面記著，引擎不存 */
+export interface AppAt {
+  key?: string
+  page?: string
+  id?: string
+}
+
+/**
+ * App 裡的一顆按鈕。run：
+ * - turn：立刻跑一輪（runStaged(s, '', [...已經排好的, 這一個])）；stage：排進下一輪（和面板的按鈕相同）；
+ * - say：把 text 放進輸入框；go：換到 to 那一頁（同一個 App 裡）；
+ * - A：app＝立刻生效、不算一輪；quiet＝安靜的一輪。
+ * turn、stage、app、quiet 要寫 command（開放給介面的指令；不是時 Kernel.appView 丟 KernelError）。
+ */
+export interface AppButton {
+  label: string
+  icon?: string
+  hint?: string
+  /**
+   * 有值時灰掉，這是理由。模組不用寫：引擎用現有的試算填（和面板按鈕、送出時的理由相同；INV-26）；
+   * 模組自己寫了就照寫。要玩家先填東西的（ask、send 的 param、表單的 submit）只看場景模式擋不擋
+   */
+  disabled?: string
+  tone?: 'primary' | 'danger'
+  run: 'turn' | 'stage' | 'say' | 'go' | 'app' | 'quiet'
+  command?: string
+  params?: Record<string, unknown>
+  /** 按下去先問玩家一個值，填進 params[param]（和 PanelButtonDef.ask 相同） */
+  ask?: { param: string; label: string; kind?: 'text' | 'number'; placeholder?: string; value?: string }
+  /** say 要放進輸入框的字 */
+  text?: string
+  /** go 要去的那一頁 */
+  to?: AppAt
+}
+
+/** 對話的一輪：主角的一句（me）與對方的幾行 */
+export interface ChatRound {
+  turn: number
+  /** 給人看的時間 */
+  at: string
+  me?: string
+  lines: ChatLine[]
+}
+
+/** 卡片（A）：一則內容。pic.scene＝底圖的種類、pic.photo＝可以出圖的照片 id */
+export interface AppCard {
+  id: string
+  who?: { name: string; text?: string }
+  /** 「12 分鐘前」，引擎算好 */
+  at?: string
+  text?: string
+  tags?: string[]
+  pic?: { scene: string; text: string; badge?: string; photo?: string }
+  counts?: { like?: number; comment?: number; share?: number; view?: number }
+  liked?: true
+  /** 直播中：觀眾數 */
+  live?: string
+  /** 要付費才看得到 */
+  locked?: AppButton
+  open?: AppAt
+  buttons?: AppButton[]
+}
+
+export interface AppComment {
+  id: string
+  who: string
+  text: string
+  me?: true
+  reply?: AppButton
+}
+
+/** 表單的一欄（A） */
+export type AppField =
+  | { kind: 'text'; key: string; label?: string; placeholder?: string; long?: true; value?: string }
+  | { kind: 'choice'; key: string; label?: string; options: { value: string; label: string; hint?: string; pic?: AppCard['pic'] }[]; value?: string; many?: true }
+  | { kind: 'number'; key: string; label?: string; min: number; max: number; value: number; unit: string }
+
+/** 清單的一列；face：畫誰的頭像（人物 id） */
+export interface AppRow {
+  id: string
+  title: string
+  text?: string
+  side?: string
+  badge?: number
+  face?: string
+  open?: AppAt
+  button?: AppButton
+  muted?: true
+}
+
+export type AppBlock =
+  /** 對話：with＝對方（人物 id 或名稱）；open＝有還沒看的，打開這一頁就送；send＝輸入框（打的字填進 params[param]） */
+  | { kind: 'chat'; with: string; rounds: ChatRound[]; open?: AppButton; send?: AppButton & { param: string; placeholder?: string }; note?: string }
+  | { kind: 'rows'; title?: string; note?: string; rows: AppRow[] }
+  | { kind: 'text'; text: string; tone?: 'warn' | 'good' }
+  /** 把一個遊戲面板的節畫在這裡（availablePanels 裡找；沒有就不畫） */
+  | { kind: 'sections'; panel: string }
+  // 以下 A
+  | { kind: 'cards'; layout: 'masonry' | 'reel' | 'list' | 'rooms' | 'grid'; cards: AppCard[]; more?: { crowd: string; params: Record<string, unknown>; ahead?: true }; end?: string }
+  | { kind: 'post'; card: AppCard; comments: AppComment[]; more?: { crowd: string; params: Record<string, unknown> }; reply?: AppButton }
+  | { kind: 'profile'; name: string; text?: string; link?: AppButton; counts: { label: string; value: string }[]; buttons?: AppButton[] }
+  | { kind: 'gauge'; steps: number; at?: number; lines: { at: number; label: string; tone: 'warn' | 'danger' }[]; text: string }
+  /** from：從多少跳上來 */
+  | { kind: 'numbers'; items: { label: string; value: number; from?: number; prefix?: string }[]; text?: string }
+  | { kind: 'form'; id: string; fields: AppField[]; preview?: { crowd: string; label: string }; submit: AppButton }
+
+export interface AppView {
+  /** 引擎修正過的位置（例：沒有那一頁時換成第一頁） */
+  at: AppAt
+  title: string
+  /** #rrggbb；其他寫法拿掉 */
+  accent?: string
+  /** 上方分頁：id 是 page 的值 */
+  tabs?: { id: string; label: string }[]
+  /** 底列 */
+  nav?: { page: string; label: string; icon: string; badge?: number; main?: true; disabled?: string }[]
+  back?: AppAt
+  blocks: AppBlock[]
+  /** 底部固定的按鈕 */
+  bar?: AppButton[]
+  /** 頂端一句話 */
+  notice?: string
+}
+
+// ---- 模組的宣告 ----
+
+/** PanelDef.apps 的一個圖示。沒寫的 icon、order、group 照面板的；glyph：畫一個字代替圖示；accent：#rrggbb */
+export interface PanelApp {
+  /** 面板內唯一；重複的略過 */
+  key: string
+  title: string
+  icon?: string
+  glyph?: string
+  accent?: string
+  order?: number
+  group?: string
+  /** 正整數才顯示 */
+  badge?: number
+}
+
+/** PanelDef.jump：人物面板在裝置裡改成一顆按鈕，點了開到哪個 App 的哪裡（app：面板、面板:鍵或分頁的 id）；label 省略時用面板的名稱 */
+export interface AppJump {
+  app: string
+  to: AppAt
+  label?: string
+}
+
+/**
+ * 一則通知（貢獻點 notices(ctx) → Notice[]）。**即時算出來的**：還成立就在，不成立就沒了；不存檔、沒有已讀。
+ * id 由內容決定（例：「誰:什麼時候」），同一件事重算要一樣——介面靠它知道哪些已經跳過橫幅。
+ * app：點了開哪裡（面板、面板:鍵、分頁或群組的 id；一個面板有好幾個圖示時看 to.key）；不在任何裝置裡的略過
+ */
+export interface Notice {
+  id: string
+  app: string
+  title: string
+  text: string
+  at: GameTime
+  to?: AppAt
+}
+
+export const isAccent = (v: unknown): v is string => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)
+
+/** 只收文字的 key、page、id */
+export function cleanAt(v: unknown): AppAt {
+  const x = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const out: AppAt = {}
+  for (const k of ['key', 'page', 'id'] as const) if (typeof x[k] === 'string' && x[k]) out[k] = x[k]
+  return out
+}
+
+// ---- 對話的一行一行 ----
+
+/** 對話的一行：them＝對方說的（已經去掉名字）；note＝旁白或「（已讀）」 */
+export interface ChatLine {
+  who: 'them' | 'note'
+  text: string
+}
+
+const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+/** 強調符號（粗體、斜體） */
+const MARK = '(\\*{1,3}|_{1,3})?'
+const NOTE_LINE = /^[*_]*[（(].*[)）][*_]*$/
+
+/**
+ * 把一段正文切成對話的一行一行（純函式；引擎整理過去的對話、介面在串流時都用它，兩邊的結果一樣）：
+ * - 「〈names 任一個〉：內容」（全形或半形冒號，名字前後的粗體與空白容忍）→ them，去掉名字；沒有內容的不列
+ * - 整行在括號裡（例「（已讀）」）→ note
+ * - 其他 → note；但整段沒有任何一行寫了名字時當成 them
+ * - 空行略過
+ * live：正在串流。最後一行還沒寫完時，看不出是誰說的（只寫到名字的一部分）先不列，開了括號的先當 note
+ */
+export function chatLines(body: string, names: readonly string[], live = false): ChatLine[] {
+  const who = [...new Set(names.map((n) => n.trim()).filter(Boolean))].sort((a, b) => b.length - a.length)
+  const named = who.length ? new RegExp(`^${MARK}\\s*(?:${who.map(esc).join('|')})\\s*${MARK}\\s*[：:]\\s*(.*)$`) : null
+  const raw = body.split(/\r?\n/)
+  const lines = raw.map((t) => t.trim())
+  let open: string | null = null
+  if (live) {
+    // 最後一行（後面還沒有換行）：可能還沒寫完
+    const last = lines.pop() ?? ''
+    const bare = last.replace(/^[*_]+\s*/, '').replace(/\s*[*_]*$/, '')
+    if (/^[*_]*[（(]/.test(last) && !NOTE_LINE.test(last)) open = last
+    else if (last && !(named && bare !== '' ? who.some((n) => n.startsWith(bare)) : bare === '')) lines.push(last)
+  }
+  let spoken = false
+  const out: { line: ChatLine; loose?: true }[] = []
+  for (const t of lines) {
+    if (!t) continue
+    const m = named?.exec(t)
+    if (m) {
+      spoken = true
+      const text = unwrap(m[3]!, m[1], m[2])
+      if (text) out.push({ line: { who: 'them', text } })
+    } else if (NOTE_LINE.test(t)) out.push({ line: { who: 'note', text: t } })
+    else out.push({ line: { who: 'note', text: t }, loose: true })
+  }
+  if (!spoken) for (const x of out) if (x.loose) x.line.who = 'them'
+  return [...out.map((x) => x.line), ...(open ? [{ who: 'note' as const, text: open }] : [])]
+}
+
+/** 名字前面開了強調符號、名字後面沒有收的：收在冒號後面或整行的最後，一起拿掉。內容自己的強調符號不動 */
+function unwrap(text: string, opened: string | undefined, closed: string | undefined): string {
+  const t = text.trim()
+  if (!opened || closed) return t
+  if (t.startsWith(opened)) return t.slice(opened.length).trim()
+  return t.endsWith(opened) ? t.slice(0, -opened.length).trim() : t
+}

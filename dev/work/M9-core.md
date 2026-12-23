@@ -1,20 +1,28 @@
 # M9-core
 
-> 草稿，等使用者決定。提示詞以試寫後的定稿為準。
+> 已決定（使用者 2026-12-23）。A、B 段的提示詞用 `M9-prompt.md` 的定稿（兩段試寫都過了）。
 
 - 交給：lic-architect
 - 目標：核心再多五個掛點，讓題材模組做得出「邊滑邊寫」的 App、直播的聊天室側欄，與這一局的開關。**分三段交付**：A＝§1–§3、§5（社群）；B＝§4、§6（直播）；C＝§7（查緝的開關）。
 - 設計書出處：01 章 §4、§6、§7、§9；`dev/work/M9-overview.md` §3.3、§3.4、§6.3、§9、§10；ADR 0051、0052
 - 層：core、infra（ai、prompts）、kernel、pipeline；設定的一列在 ui
-- 前置：`M9-core-device`；A 段要 `M9-prompt` A 的結論，B 段要 `M9-prompt` B
+- 前置：`M9-core-device`（完成）；A、B 段的試寫都完成了
 - 可以改的路徑：`engine/src/{core,ai,prompts,kernel,pipeline,testing}/**`、`engine/src/modules/core/**`、`engine/tests/`、`ui/src/stores/settings.ts`、`ui/src/services/ai/`、`dev/architecture.md`、`dev/invariants.md`、`dev/test-harness.md`
 - 不可以做的事：核心不出現平台、貼文、直播、粉絲這些詞（用「旁人的聲音」「App」「側欄」）；不改既有掛點的行為；沒有模組用到新掛點時，三種提示詞、事件、存檔格式和現在一字不差；不 commit。
 - 驗收測試：`engine/tests/pending/M9-core-a.test.ts`、`-b`、`-c`
 
 ## 1. 任務 `crowd`
 
-- `TASK_IDS` 加 `crowd`；`LIGHT_TASK_EFFORT.crowd = 'low'`；`ROUTE_FALLBACK.crowd = 'extraction'`；預設路由 `maxTokens` 4000。
-- 預設提示詞組加一個任務前言（C0，見 `M9-prompt.md`），舊的提示詞組讀進來時補上，做法照 `summarization`。
+- `TASK_IDS` 加 `crowd`；`LIGHT_TASK_EFFORT.crowd = 'off'`；`ROUTE_FALLBACK.crowd = 'extraction'`；預設路由 `maxTokens` 4000。
+- **`crowd` 一律不思考。** 試寫量到：照 effort `low`，模型先想一千多個 token，第一則中位數 9.5 秒；關掉後 1.3 秒。`ChatRequest.effort` 與 `TaskRoute.effort` 多一個值 `'off'`：
+
+| 在哪裡 | `off` 怎麼送 |
+|---|---|
+| 引擎 `ai/anthropic.ts` | 照 ui `anthropicThinking` 的 `off` 那一支寫：Haiku 5.5 等送 `thinking: { type: 'disabled' }`、不送 effort；Sonnet 5.5 送 `between_tools`；關不掉的（Opus 5.5、Fable、Mythos）送 effort `low` |
+| 引擎的其他服務 | 沒有這個選項：不送任何思考的參數，照來源原本的設定 |
+| ui `taskReasoning` | `off` → `reasoning: 'off'`，**蓋過玩家在那個來源設的思考強度**（那是給正文與萃取用的）；只對 Anthropic。其他服務原樣回傳 |
+
+- 預設提示詞組加三個任務前言：`crowd`（C0，旁人的聲音）、`crowdJudge`（CJ，判斷類）、`crowdChat`（CL，場景的側欄）。城市名用世界資料的，不寫死。舊的提示詞組讀進來時補上，做法照 `summarization`。
 - 世界書條目的 `tasks` 可以選 `crowd`；預設不送。世界知識的檢索照現有規則，預算 600 token。
 - ui：`AiFeature` 多一項「社群與聊天室」，說明「寫貼文、留言、聊天室（JSON），可以用便宜的模型」；舊設定沒有時沿用萃取。提示詞頁、世界書頁的任務名稱補上。假的 AI 服務與 e2e 服務補上 `crowd`。
 
@@ -24,8 +32,16 @@
 export interface CrowdDef {
   /** 全遊戲唯一，慣例「模組 id.名稱」 */
   id: string
+  /** 用哪一個前言：voice（預設）旁人寫的東西；judge 看資料給一行判斷；chat 場景側欄裡你一言我一語。判斷類用 voice 時模型會以為自己在評論別人的身材而拒寫（試寫 A3） */
+  kind?: 'voice' | 'judge' | 'chat'
+  /** 只要一行：第一個非空白行不是 JSON 物件就整個不要，走 fallback。judge 一律當作 true */
+  single?: true
   /** 組材料（唯讀）。null＝不用呼叫（都寫過了） */
-  build(ctx: ModuleContext, params: Record<string, unknown>): { task: string; context: string; max: number } | null
+  build(ctx: ModuleContext, params: Record<string, unknown>): {
+    task: string; context: string; max: number
+    /** 引擎自己排進去的，不由 AI 寫：在 AI 的第 after 則後面出現（0＝最前面）；AI 寫得比較少時排在最後，一定全部出現 */
+    fixed?: { after: number; item: unknown }[]
+  } | null
   /** 一行 JSON → 一則；不合格回 null（略過）。只查結構 */
   parse(ctx: ModuleContext, raw: unknown, params: Record<string, unknown>, index: number): unknown | null
   /** 寫好之後存回：自己模組的指令 type（要是 instant 或 app，而且 unlisted）。參數是 { ...params, items }。省略＝不存 */
@@ -41,12 +57,13 @@ export function runCrowd(s: Session, id: string, params: Record<string, unknown>
 
 規則：
 
-1. AI 的輸出是一行一個 JSON 物件。`runCrowd` 用 `onText` 累積，遇到換行就試著讀那一行、`parse`、`onItem`。每行前後的 ``` 與逗號容忍；讀不懂的行略過。寫在同一行的好幾個物件要分得開。超過 `max` 則就中止。
+1. AI 的輸出是一行一個 JSON 物件。`runCrowd` 用 `onText` 累積，遇到換行就試著讀那一行、`parse`、`onItem`。每行前後的 ``` 與逗號容忍；讀不懂的行略過。寫在同一行的好幾個物件要分得開。超過 `max` 則就中止。**只要一行的（`single`）例外**：第一個非空白行（圍欄不算）不是 JSON 就整個不要。理由：模型拒絕時，說明後面會附一行改寫過的假答案，照單全收會把大膽的貼文判成日常。
 2. 全部讀完後有 `save` 才用 `runInstant` 送那個指令（所以是 `manual`、每個分支都有）。
 3. 中止（玩家離開、換頁）：已經讀到的完整幾則照存；沒有寫到的不存。
 4. 失敗：不丟錯，回傳 `source`、簡短中文 `reason`（`errorBrief`）；原文進除錯紀錄。不自動重試。
-5. 一輪進行中呼叫丟 `Error`（介面會先中止）。同時最多兩個（目前這一個加預先拿的下一頁）；同一個 `id` 與相同參數的不送第二次。
-6. 不改輪次、時間、地點、場景、紀要、正文；不寫判定摘要。`runCrowd` 前後狀態的差別只有 `save` 指令的事件（INV-98）。
+5. 一輪進行中呼叫丟 `Error`（介面會先中止）。同時最多兩個（目前這一個，加滑到六成時先要的下一頁）；同一個 `id` 與相同參數的不送第二次。
+6. `fixed`：AI 寫到第 `after` 則就接著 `onItem`，結果照排好的順序；不經過 `parse`，不算進 `max`。失敗時 `fallback` 的結果同樣插入。
+7. 不改輪次、時間、地點、場景、紀要、正文；不寫判定摘要。`runCrowd` 前後狀態的差別只有 `save` 指令的事件（INV-98）。
 
 ## 3. App 動作：`CommandHandler.app`
 
@@ -71,7 +88,7 @@ side?: string
 export interface SideLine {
   who: string
   text: string
-  /** gift：送東西；event：系統訊息；host：這個場合的主人；me：主角 */
+  /** gift：送東西；event：系統訊息；host：這個場合的主人；me：主角。gift 與 event 只來自 build 的 fixed */
   kind?: 'gift' | 'event' | 'host' | 'me'
   /** 給人看的數字，例「¥30」；由模組填，不由 AI */
   amount?: string
@@ -131,8 +148,8 @@ export interface SwitchDef { id: string; label: string; hint?: string; default: 
 
 ## 要測的
 
-1. 沒有模組用到新掛點：三種提示詞、事件、存檔和現在一字不差；舊的提示詞組、舊設定讀得進來。
-2. `runCrowd`：逐行、一行被切成好幾段送來、``` 圍欄、尾端逗號、壞掉的一行、一行兩個物件、超過 `max`、空的回應、丟錯、中止；`onItem` 的順序；存回一次；前後狀態只差那個指令。
+1. `off` 送出去的參數：引擎與 ui 各自對 Haiku 5.5、Sonnet 5.5、Opus 5.5、OpenAI 相容、Gemini；玩家在來源設了 `high` 時 `crowd` 仍是關的，其他任務照舊。沒有模組用到新掛點：三種提示詞、事件、存檔和現在一字不差；舊的提示詞組、舊設定讀得進來。
+2. `runCrowd`：逐行、一行被切成好幾段送來、``` 圍欄、尾端逗號、壞掉的一行、一行兩個物件、超過 `max`、空的回應、丟錯、中止；`single`：先寫一段說明再附 JSON、先圍欄再 JSON、第一行就是 JSON；`onItem` 的順序；`fixed` 在最前、中間、AI 寫得不夠時、AI 失敗時都全部出現；存回一次；前後狀態只差那個指令。
 3. 存回之後：重生成、重新判定、切換版本、倒回、存讀檔，寫好的字都在，重播一致。
 4. 一輪進行中呼叫會丟錯；同參數不送第二次。
 5. `app`：立刻生效；花錢的錢夠與不夠；每個分支都有那一筆帳；送其他後續指令、推進時間、寫事實都是寫錯程式。

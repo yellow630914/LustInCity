@@ -289,7 +289,7 @@ record_written { record }
 
 | 掛點 | 用途 | 設計書 |
 |---|---|---|
-| 手機 App（11 章） | 已有：面板＋`badge`、分頁 `layout: 'apps'`（M6，§29）。App 的畫面用面板（§24）描述，App 的顯示與否用面板的 `when` | 11 |
+| 手機 App（11 章） | 已有：面板＋`badge`、分頁 `layout: 'apps'`（M6，§29）；裝置 `layout: 'device'`、整頁放進裝置、App 的畫面、通知（M9p，§33） | 11 |
 
 已經做好的：L3 實體的建立與辨識（§10，M1-entities）；事件訂閱與後續指令、地點動作、場景模式（§11，M1-subscribe / actions / scene）；記憶掛點（§16，M2-retrieval）；世界包的模組資料、貢獻點、面板（§24，M3-core；01 §6 的 uiPanels）；最短路徑、地點的層級與標籤、同行的人、安靜的一輪、地圖（§26，M4-core）；安靜的地點動作、穩定雜湊（§27，M5-core）；遠端場景、玩家的話在參數裡、場景的輸入、面板角標與 App 版面、最近正文的場景標記（§29，M6-core）；玩家直接改資料、移除人物、停用內建人物（§30，M7-core）。店家、組織、職業由各自的模組登記實體種類。
 
@@ -959,7 +959,7 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 |---|---|---|
 | `PanelDef.badge` → `PanelView.badge` | `kernel/types.ts`、`kernel/kernel.ts`（`Kernel.panels`） | 和 `render` 同一個唯讀範圍、面板有顯示才呼叫；正整數才寫 |
 | `StatusTab.badge`、`PersonTab.badge` | `pipeline/panels.ts` | 這一頁遊戲面板（`StatusTab`）／那個人物的面板（`PersonTab`）的角標加總；0 時不寫 |
-| `TabDef.layout`、`TabView.layout` | `world/types.ts`、`kernel/types.ts`、`kernel/kernel.ts`（`tabLayout`）、`world/pack.ts`（清理） | 只認 `'apps'`：模組宣告的照抄，世界包的 `tabs.defs` 可以加上；其他值清理時拿掉、合併時當成沒寫（不蓋掉模組宣告的） |
+| `TabDef.layout`、`TabView.layout` | `world/types.ts`、`kernel/types.ts`、`kernel/kernel.ts`（`tabLayout`）、`world/pack.ts`（清理） | 只認 `'apps'`（M9p 起再加 `'device'`，§33）：模組宣告的照抄，世界包的 `tabs.defs` 可以加上；其他值清理時拿掉、合併時當成沒寫（不蓋掉模組宣告的） |
 
 ### 最近正文的場景標記
 
@@ -1168,3 +1168,36 @@ pickList(world, option)                                                         
 - 重複的判斷只看同一個模組、同一個 `ref`、同一個開始時間：AI 先記了名稱差不多的，不影響模組排入。
 - `start` 已經過了的照樣拒絕：一次跳到某一堂的中間時，那一堂要由模組自己算。
 - AI 或玩家送的 `routine`、`ref` 沒有作用。
+
+## 33. M9 的掛點（手機那一批）：裝置、App 的畫面、通知（ADR 0052，M9-core-device）
+
+使用者決定（2026-12-23）：手機當介面樞紐。核心只認得「裝置」「App」「通知」，不認得手機；奇幻世界可以拿同一套做信匣（`testing/fixtures.ts` 的 `mailboxFixture` 就是）。全部只讀：**不存檔、不進提示詞、不多一個指令**（INV-104）。
+
+```
+TabDef.layout 'device'（模組或世界包）──→ 一支裝置；狀態欄不列這一頁
+  直接放在這一頁的面板 ──→ 一個面板一個 App；有 PanelDef.apps 的照它給的，好幾個圖示
+  別的分頁寫 app: { on: 裝置的分頁 } ──→ 那一整頁（群組、面板、按鈕）變成一個 App；狀態欄不列、工具列不放
+  裝置沒有載入（或改回 'apps'）──→ app 當成沒寫，分頁自動留在狀態欄
+貢獻點 notices、deviceOff ──→ 通知、不在手上
+pipeline/device.ts：deviceViews（桌面）、deviceTab／appView（打開一個 App）、contactView（聯絡人頁）、whereIs（某個面板在哪）
+```
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `TabDef.app`（`TabApp { on, title?, icon?, accent?, order?, group? }`）、`TabView.app` | `world/types.ts`、`world/pack.ts`（`tabAppOf`、`sanitizeTabs`）、`kernel/kernel.ts`（`tabLayout`） | 世界包寫了就整個取代。`TabView.app` 只有真的放得進去才寫（`on` 是載入的裝置分頁、自己不是裝置）。模組自己宣告的沒有 `on` → `KernelError`；世界包的沒有 `on` → 清理時拿掉並記問題（`tabs.defs[i].app`）。`dataProblems`：`on` 在目錄裡都沒有 → 問題；沒載入的模組宣告的 → 略過；認得但不是裝置、或自己就是裝置 → 問題 |
+| `PanelDef.group`、`online`、`apps`、`app`、`jump`；`PanelRow.person` | `kernel/types.ts`、`kernel/device.ts` | 分頁不是裝置版面時都沒有作用。`group: 'dock'`＝底列；`online`＝不在手上時不能打開（只看直接放在裝置分頁的面板）；`apps`＝好幾個圖示（鍵重複的略過）；`app(ctx, at)`＝自己的畫面，有它時 `render` 可以回傳 null；`jump`＝人物面板在聯絡人頁變成一顆按鈕 |
+| `AppView`、`AppBlock`、`AppButton`、`AppAt`…… | `kernel/device.ts` | 畫面只是資料，沒有任何一種區塊為某個模組做。標 A 的（`cards`、`post`、`profile`、`gauge`、`numbers`、`form`；按鈕的 `app`、`quiet`）型別先定好，M9a 起才用 |
+| `Kernel.appView` | `kernel/kernel.ts` | 沒有 `app` 的面板回傳一塊 `sections`，所以介面打開 App 只有一條路。走一遍找按鈕：指令沒載入、不開放給介面、`go` 沒有 `to`、送 `instant` 的指令 → `KernelError`；灰掉的理由用 `preview` 填，和面板按鈕、送出時的理由相同（INV-26）；要玩家先填的（`ask`、`send`、表單的 `submit`）只看場景模式 |
+| `chatLines(body, names, live?)` | `kernel/device.ts` | 把正文切成對話的一行一行。模組整理過去的對話、介面在串流時（`live: true`）用同一個函式，寫完時兩邊一樣 |
+| `Kernel.panelIcons`、`panelJumps`、`tabOf`、`groupPanel` | `kernel/kernel.ts` | 給 `pipeline/device.ts` 用；介面不直接呼叫 |
+| `tabContents` | `pipeline/panels.ts` | 每一頁的內容（含裝置與放進去的）；`statusTabs` 拿掉裝置那些。`personTabs` 不受影響，也不寫 `app` |
+
+貢獻點：
+
+| 點 | 值 | 收集者 | 說明 |
+|---|---|---|---|
+| `notices(ctx)` | `Notice[]`：`{ id, app, title, text, at, to? }` | `deviceViews` | 即時算：還成立就在。`id` 由內容決定（介面靠它知道哪些跳過橫幅）。`app` 寫面板、面板:鍵、分頁或群組的 id。同 id 留第一則；找不到 App、那個 App 現在打不開的不列；一支裝置最多 20 則 |
+| `deviceOff(ctx, 裝置的分頁 id)` | 理由（文字）或 null | `deviceViews`、`appView` | 取第一個有字的。只擋 `online` 的 App：灰掉、打不開、角標不進總數、不跳通知；其他照常 |
+
+- 立刻跑一輪不需要新的入口：`runStaged(s, '', [...已經排好的, 這一個], cb)`；指令有 `CommandHandler.input` 時，那句話就是這一輪的輸入（INV-73）。
+- 不變式：INV-104。測試：`tests/M9-core-device.test.ts`、`tests/smoke/main.test.ts`。

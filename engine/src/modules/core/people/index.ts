@@ -25,7 +25,7 @@
 
 import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState, World } from '../../../kernel'
 import { formatDay, migrateNpc, nameKey, sameName, spaceAfter, stableUnit } from '../../../kernel'
-import { activeFacts, DEFAULT_FACT_IMPORTANCE, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
+import { activeFacts, DEFAULT_FACT_IMPORTANCE, everyName, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
 import { personCommands, personEvents } from './edit'
 import { partCommands, partEvents } from './parts'
 
@@ -411,6 +411,8 @@ export const peopleModule: GameModule = {
     label: (ctx, id) => (ctx.state.npcs[String(id)] || ctx.world.characters[String(id)] ? personLabel(ctx, String(id)) : undefined),
     /** 這個人還在嗎（認得、沒有被玩家移除；personActive）：要讓他出現、列他出來之前先問 */
     active: (ctx, id) => personActive(ctx, String(id)),
+    /** 他被叫過的每一個名字（不重複）：現在的名字與其他稱呼、世界包寫的、玩家改名之前的。認舊正文裡的名字用；不是給人看的（那個用 label） */
+    names: (ctx, id) => everyName(ctx, String(id)),
     /** 這個名字是不是主角 */
     isProtagonist: (ctx, name) => isProtagonist(ctx, name),
     /** 人物檔案（給 AI 看的寫法）：(id, { ids?: boolean }) → 字串 */
