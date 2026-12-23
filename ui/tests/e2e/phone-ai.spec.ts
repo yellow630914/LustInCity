@@ -623,6 +623,7 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
       // ===== 0 開局：1F、第 1 天 20:00 =====
       await page.goto('/')
       await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
+      await page.getByTestId('more-start').locator('summary').click()
       await page.getByLabel('開局地點').selectOption('fsic_1f')
       await page.getByLabel('幾點').fill('20')
       const auto = page.getByLabel('開局後直接寫出第一段')

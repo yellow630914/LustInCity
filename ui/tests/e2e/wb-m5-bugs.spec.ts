@@ -41,6 +41,7 @@ test('M5-WB-01 租下 2307 之後，經濟分頁的固定支出名稱不露出�
   await useScript(page, { intent: ['{"commands":[]}'], narration: ['（正文）'], extraction: ['{}'] }, 1, { fixtures: false })
   await page.goto('/')
   await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
+  await page.getByTestId('more-start').locator('summary').click()
   await page.getByLabel('開局地點').selectOption('fsic_2307')
   await page.getByLabel('幾點').fill('10')
   const auto = page.getByLabel('開局後直接寫出第一段')

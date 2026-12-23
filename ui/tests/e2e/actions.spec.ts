@@ -13,7 +13,8 @@ async function clickAction(page: Page, label: string) {
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
   await expect(page.getByText(/這一輪失敗|已停止，這一輪沒有寫入/)).toHaveCount(0)
 }
-const labels = (page: Page) => actionBar(page).getByRole('button').allInnerTexts().then((a) => a.map((t) => t.trim()))
+// 只算引擎給的地點動作（「照常過幾天」是介面固定的那一顆）
+const labels = (page: Page) => actionBar(page).locator('button[data-action-id]').allInnerTexts().then((a) => a.map((t) => t.trim()))
 const energy = (page: Page, v: string) => expect(statusPanel(page)).toContainText(v)
 
 test('A 按鈕列：順序、說明、按下去不經意圖解析', async ({ page }) => {

@@ -344,6 +344,7 @@ async function begin(page: Page, id: string, setup: Setup, o: Begin): Promise<Ru
     for (const [k, v] of Object.entries(o.parts)) await (OUTSIDE.includes(k) ? page : page.getByTestId('more-parts')).getByLabel(k, { exact: true }).fill(v)
   }
   if (o.blank) await page.getByLabel('背景與其他').fill('')
+  await page.getByTestId('more-start').locator('summary').click()
   if (o.location) await page.getByLabel('開局地點').selectOption(o.location)
   if (o.day) await page.getByLabel('第幾天').fill(String(o.day))
   await page.getByLabel('幾點').fill(String(o.hour ?? 10))

@@ -25,7 +25,7 @@ function press(id: string) {
 </script>
 
 <template>
-  <div v-if="game.actions.length" class="actionbar" data-testid="action-bar">
+  <div class="actionbar" data-testid="action-bar">
     <div class="column">
       <div class="buttons">
         <button
@@ -39,6 +39,7 @@ function press(id: string) {
         >
           <GameIcon v-if="hasIcon(a.icon)" :name="a.icon" :size="15" />{{ a.label }}
         </button>
+        <button class="ghost" data-testid="routine-open" :disabled="game.busy || !!game.scene" :title="game.scene ? '場景還沒結束' : '一天一天照常過，有事就停下來'" @click="ui.open('routine')"><GameIcon name="clock" :size="15" />照常過幾天</button>
       </div>
       <!-- 手機上看不到 title 也點不到灰掉的按鈕，理由全部列出 -->
       <p v-for="a in game.actions.filter((x) => x.disabled)" :key="a.id" class="reason small" data-testid="action-reason">{{ a.label }}：{{ a.disabled }}</p>

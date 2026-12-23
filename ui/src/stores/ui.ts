@@ -4,7 +4,7 @@ import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useDevice } from './device'
 
-export type DialogName = 'settings' | 'saves' | 'character' | 'inspect' | 'image' | 'records' | 'panel' | 'map'
+export type DialogName = 'settings' | 'saves' | 'character' | 'inspect' | 'image' | 'records' | 'panel' | 'map' | 'routine'
 
 const OPEN_KEY = 'lustincity.ui.openGroups'
 function readOpen(): string[] {

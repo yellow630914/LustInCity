@@ -36,6 +36,7 @@ async function startAt(page: Page, place: string, hour: string, intent: string[]
   await useScript(page, { intent, narration: ['（正文）'], extraction: ['{}'] }, 1, { fixtures: false })
   await page.goto('/')
   await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
+  await page.getByTestId('more-start').locator('summary').click()
   await page.getByLabel('開局地點').selectOption(place)
   await page.getByLabel('幾點').fill(hour)
   const auto = page.getByLabel('開局後直接寫出第一段')

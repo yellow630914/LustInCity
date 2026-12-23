@@ -51,6 +51,12 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 - 設定 → 顯示 →「聊天室由 AI 寫」寫進 `session.options.side`，下一段生效。
 - 正文裡的「> 暱稱：留言」畫成引文框（`components/game/Prose`）。
 
+## 開局、這一局、照常過幾天
+
+- `NewGameView`：上面一排劇本卡（`start.options` 裡有 `scenario` 的），「自己來」才有勾選項目、可改的數字（`startNumbers`）與開場一行；送 `applyStart` 的第三個參數。
+- 「這一局」開關（`components/ui/SwitchList`）：清單照 `gameSwitches`，改了用 `runInstant` 送 `set_switch`；開局畫面的「更多」裡也能先選。
+- `RoutineDialog`：`routineClashes` 有撞到才問先哪一類（上次選的記在設定），`runRoutine` 的 `onDay` 更新第幾天並讓出一次。
+
 ## 再記一次（ADR 0060）
 
 最新一輪的動作列、手機對話的那一列，以及沒記到時正文底下，都有「再記一次」（`ReextractButton`）；能不能按、有沒有沒記到照 `reextractState`。進行中正文留在原地、只顯示階段與停止；不重畫插圖。

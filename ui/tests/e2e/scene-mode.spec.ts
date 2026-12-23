@@ -6,7 +6,8 @@ const NONE = '{"commands":[]}'
 const BODY = '兩個人沿著河邊走，風有點涼。'.repeat(3)
 const lines = (page: Page) => page.getByTestId('change-line')
 const banner = (page: Page) => page.getByTestId('scene-banner')
-const labels = (page: Page) => actionBar(page).getByRole('button').allInnerTexts().then((a) => a.map((t) => t.trim()))
+// 只算引擎給的地點動作（「照常過幾天」是介面固定的那一顆）
+const labels = (page: Page) => actionBar(page).locator('button[data-action-id]').allInnerTexts().then((a) => a.map((t) => t.trim()))
 const script = (intent: string[] = [NONE]) => ({ intent, narration: [BODY], extraction: ['{}'] })
 
 async function clickAction(page: Page, label: string) {

@@ -12,7 +12,7 @@ export interface E2eScript {
   /** 新遊戲的存檔種子（固定擲骰的結果用）；省略時隨機 */
   seed?: number
   /** 是否載入引擎的測試模組（預設 true＝只載入精力模組；'all'＝全部的測試模組） */
-  fixtures?: boolean | 'all' | 'feed'
+  fixtures?: boolean | 'all' | 'feed' | 'clash'
   /** 旁人的聲音每一行之間隔幾毫秒（看邊寫邊出的樣子） */
   crowdDelay?: number
   /** 列在裡面的任務先卡著不回（測進行中、停止用）；拿掉之後照常回 */

@@ -10,6 +10,7 @@ import PromptsView from './views/PromptsView.vue'
 import TopBar from './components/TopBar.vue'
 import SettingsDialog from './components/dialogs/SettingsDialog.vue'
 import SavesDialog from './components/dialogs/SavesDialog.vue'
+import RoutineDialog from './components/dialogs/RoutineDialog.vue'
 import CharacterDialog from './components/dialogs/CharacterDialog.vue'
 import InspectDialog from './components/dialogs/InspectDialog.vue'
 import ImageDialog from './components/dialogs/ImageDialog.vue'
@@ -23,6 +24,7 @@ const settings = useSettings()
 const DIALOGS = {
   settings: SettingsDialog,
   saves: SavesDialog,
+  routine: RoutineDialog,
   character: CharacterDialog,
   inspect: InspectDialog,
   image: ImageDialog,

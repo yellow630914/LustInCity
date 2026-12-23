@@ -376,6 +376,7 @@ async function begin(page: Page, id: string, script: Script | null, opts: { loca
   const run = new Run(page, id)
   await page.goto('/')
   await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
+  await page.getByTestId('more-start').locator('summary').click()
   await page.getByLabel('開局地點').selectOption(opts.location)
   await page.getByLabel('幾點').fill(String(opts.hour))
   const auto = page.getByLabel('開局後直接寫出第一段')

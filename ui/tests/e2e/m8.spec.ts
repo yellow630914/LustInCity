@@ -10,6 +10,8 @@ const lines = (page: Page) => page.getByTestId('change-line')
 async function toNewGame(page: Page) {
   await page.goto('/')
   await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
+  // 開局地點與時間收在「更多」
+  await page.getByTestId('more-start').locator('summary').click()
 }
 const option = (page: Page, id: string) => page.locator(`[data-testid="start-option"][data-id="${id}"]`)
 const checkOption = (page: Page, id: string) => option(page, id).locator('label.check input')

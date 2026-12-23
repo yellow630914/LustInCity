@@ -8,6 +8,8 @@ import { computed, markRaw, ref, shallowRef, watch } from 'vue'
 import { createSession, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
 import { answerCommand, runInstant, turnChanges, undoChange } from '@engine/pipeline/changes'
 import { rerunSide } from '@engine/pipeline/side'
+import { gameSwitches } from '@engine/pipeline/switches'
+import { ROUTINE_LABEL, routineClashes, runRoutine, type RoutineResult } from '@engine/pipeline/routine'
 import type { SideLine } from '@engine/core/types'
 import { canRewind, reextractState, reextractTurn, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { availableActions, runAction } from '@engine/pipeline/actions'
@@ -20,6 +22,7 @@ import type { TaskId } from '@engine/prompts/types'
 import { createUiRouter, type UsageTotal } from '@/services/ai/engineBridge'
 import { e2eRouter, e2eScript } from '@/services/ai/e2e'
 import { feedDemoModule } from '@/e2e/feedDemo'
+import { clashDemoModule } from '@/e2e/clashDemo'
 import { ALL_FIXTURE_MODULES, FIXTURE_MODULES } from '@engine/testing/fixtures'
 import { deleteSave, listSaves, readSave, writeSave } from '@/services/saveStore'
 import { useGallery, portraitKey, sceneKey } from './gallery'
@@ -32,7 +35,7 @@ import { activeFacts } from '@engine/modules/core/people'
 import { formatGameTime } from '@engine/core/types'
 import type { ChangeLine, PanelButtonView, PanelView } from '@engine/kernel/types'
 import { protagonistAppearance, type PortraitSubject } from '@/services/image/imageInfo'
-import { applyStart, type StartChoice } from '@engine/world/start'
+import { applyStart, type StartChoice, type StartExtra } from '@engine/world/start'
 import type { World } from '@engine/world/types'
 import type { BodyPartId } from '@engine/core/state'
 
@@ -49,6 +52,10 @@ export interface Opening {
   parts?: Partial<Record<BodyPartId, string>>
   /** 開局勾的項目（世界資料的 start.options） */
   choices?: StartChoice[]
+  /** 玩家自己填的開場與數字（applyStart 的第三個參數） */
+  extra?: StartExtra
+  /** 開局時改過的「這一局」開關 */
+  switches?: Record<string, boolean>
   locationId: string
   time: number
 }
@@ -165,7 +172,7 @@ export const useGame = defineStore('game', () => {
         if (task === 'narration' && pending.value) pending.value.thinking += text
       },
     })
-    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures === 'feed' ? [...WORLD_DEF.modules, feedDemoModule] : e2e && e2e.fixtures === 'all' ? [...WORLD_DEF.modules, ...ALL_FIXTURE_MODULES] : e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, ...(state ? { state } : {}), ...(timeline ? { timeline } : {}), options: settingsScanDepth() }))
+    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures === 'clash' ? [...WORLD_DEF.modules, clashDemoModule] : e2e && e2e.fixtures === 'feed' ? [...WORLD_DEF.modules, feedDemoModule] : e2e && e2e.fixtures === 'all' ? [...WORLD_DEF.modules, ...ALL_FIXTURE_MODULES] : e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, ...(state ? { state } : {}), ...(timeline ? { timeline } : {}), options: settingsScanDepth() }))
   }
 
   /** 世界或提示詞改了：重建 session（狀態保留） */
@@ -180,7 +187,7 @@ export const useGame = defineStore('game', () => {
     if (!age.ok) return age.reason ?? '年齡不合格'
     const world = useWorld().world()
     if (!world.locations[o.locationId]) return '找不到開局地點'
-    const base = world.start?.options ? applyStart(world, o.choices ?? []) : (world.start ?? { npcIds: [] })
+    const base = world.start ? applyStart(world, o.choices ?? [], o.extra) : { npcIds: [] }
     const started: World = {
       ...world,
       start: { ...base, locationId: o.locationId, time: o.time, protagonist: { name: o.name, age: o.age, pronouns: o.pronouns, description: o.description, ...(o.parts ? { parts: o.parts } : {}) } },
@@ -195,10 +202,66 @@ export const useGame = defineStore('game', () => {
     warnings.value = []
     error.value = ''
     usage.value = {}
+    for (const [id, on] of Object.entries(o.switches ?? {})) runInstant(session.value, { type: 'set_switch', params: { id, on } })
     touch()
     autoSave()
     return null
   }
+
+  /** 開新遊戲前先列出「這一局」有哪些開關（開一局不存的來讀） */
+  const defaultSwitches = () => gameSwitches(makeSession(newGameFromWorld(useWorld().world())))
+  /** 進行中的這一局的開關 */
+  const switches = computed(() => {
+    void tick.value
+    return session.value ? gameSwitches(session.value) : []
+  })
+
+  // ---- 照常過幾天（pipeline/routine）：一天一輪，中間每天讓出一次，畫面才會動、停止才按得到 ----
+
+  async function routine(days: number, first: string | undefined, onDay: (n: number) => void): Promise<{ result?: RoutineResult; error?: string }> {
+    const s = session.value
+    if (!s || pending.value) return {}
+    error.value = ''
+    rewound.value = []
+    s.prompts = usePrompts().snapshot()
+    quietRun.value = ''
+    pending.value = { input: ROUTINE_LABEL, stage: 'resolve', text: '', thinking: '', replace: false, reextract: false }
+    controller = new AbortController()
+    let day = 0
+    try {
+      const result = await runRoutine(s, {
+        days,
+        ...(first ? { first } : {}),
+        signal: controller.signal,
+        onStage: (stage) => { if (pending.value) pending.value.stage = stage },
+        onText: (d) => { if (pending.value) pending.value.text += d },
+        onDay: async (n) => {
+          day = n
+          if (pending.value) pending.value.text = ''
+          touch()
+          onDay(n)
+          await new Promise((r) => setTimeout(r))
+        },
+      })
+      if (result.last) {
+        last.value = result.last
+        warnings.value = result.last.warnings
+        afterTurn(result.last)
+      }
+      return { result }
+    } catch (e) {
+      const why = `第 ${day} 天沒有寫成，前面的都在：${e instanceof Error ? e.message : String(e)}`
+      error.value = why
+      return { error: why }
+    } finally {
+      pending.value = null
+      controller = null
+      touch()
+      autoSave()
+    }
+  }
+  /** 會不會有兩類的事撞在一起（只讀） */
+  const clashes = (days: number) => (session.value ? routineClashes(session.value, days) : { kinds: [], clashes: [] })
 
   /** 跑一輪（一般、重生成、重新判定共用）：建 pending、可中止、存 last / warnings、自動存檔、錯誤訊息 */
   async function play(input: string, run: (s: Session, cb: TurnCallbacks) => Promise<TurnResult>, replace = false, reextract = false): Promise<boolean> {
@@ -770,7 +833,7 @@ export const useGame = defineStore('game', () => {
   void loadSaves(true)
 
   return {
-    side, mid, quietRun, sideRetrying, retrySide,
+    side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
     staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,

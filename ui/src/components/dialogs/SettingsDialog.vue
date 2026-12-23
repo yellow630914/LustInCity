@@ -5,8 +5,10 @@ import GameIcon from '../ui/GameIcon.vue'
 import Hint from '../ui/Hint.vue'
 import ModelSourceEditor from '../settings/ModelSourceEditor.vue'
 import ImageSettings from '../settings/ImageSettings.vue'
+import SwitchList from '../ui/SwitchList.vue'
 import { AI_FEATURES, SOURCE_MAX, useSettings } from '@/stores/settings'
 import { useGame } from '@/stores/game'
+import { useUi } from '@/stores/ui'
 import { useWorld } from '@/stores/world'
 import { DEFAULT_SCAN_DEPTH, SCAN_DEPTH_MAX } from '@engine/world/lore'
 
@@ -25,13 +27,18 @@ function onDepth(e: Event) {
   if (Number.isFinite(n)) settings.setScanDepth(n)
 }
 
-const PAGES = [
+const PAGES = computed(() => [
   { id: 'models', label: 'AI 服務', icon: 'settings' },
   { id: 'images', label: '插圖生成', icon: 'image' },
   { id: 'display', label: '顯示', icon: 'eye' },
-] as const
-type PageId = (typeof PAGES)[number]['id']
+  ...(game.switches.length ? [{ id: 'game', label: '這一局', icon: 'sliders' } as const] : []),
+] as const)
+type PageId = 'models' | 'images' | 'display' | 'game'
 const page = ref<PageId>('models')
+function setSwitch(id: string, on: boolean) {
+  const why = game.instant({ type: 'set_switch', params: { id, on } })
+  if (why) useUi().notify(why)
+}
 
 const source = ref(0)
 function addSource() {
@@ -102,6 +109,12 @@ function removeSource() {
     </template>
 
     <ImageSettings v-else-if="page === 'images'" />
+
+    <section v-else-if="page === 'game'" class="panel">
+      <h3 class="head"><GameIcon name="sliders" :size="18" />這一局</h3>
+      <p class="small muted">跟著這一局的存檔，改了立刻生效，只影響之後的判定。</p>
+      <SwitchList :items="game.switches" @set="setSwitch" />
+    </section>
 
     <section v-else class="panel">
       <h3 class="head"><GameIcon name="eye" :size="18" />顯示</h3>
