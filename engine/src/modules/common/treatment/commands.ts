@@ -1,0 +1,270 @@
+// treatment 的指令（工單「指令」）。接受只來自玩家（按鈕、自己的話）；不因為錢、地點、沒有卡而拒絕。
+// 付款與欠款用後續指令（charge、owe、行事曆）；這裡不扣錢、不改部位的文字。
+
+import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
+import { dayNumberOf, dayStart, isGameTime } from '../../../kernel'
+import { checkDebt, oldDebt } from './debts'
+import { acceptedText, declinedText } from './events'
+import { byId, byName, clinicAt, daysArg, findRef, itemsOf, money, moneyArg, nameArg, nameKeyOf, partsArg, stepOf, str } from './logic'
+import { DAY, DONE, NAME_MAX, TEXT_MAX, TREATMENT_ID, VISIT_MINUTE, type Treatment, type TreatmentStatus } from './types'
+
+const OK: ValidationResult = { ok: true }
+const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
+
+const newCard = (ctx: ModuleContext, name: string): Treatment => ({ id: `tr${ctx.state.nextSeq}`, name, status: 'proposed', place: ctx.state.locationId, at: ctx.state.time })
+
+/** 改成已接受：記時間與輪次 */
+function markAccepted(ctx: ModuleContext, t: Treatment): void {
+  t.status = 'accepted'
+  t.acceptedAt = ctx.state.time
+  t.acceptedTurn = ctx.state.turn
+  delete t.stoppedStep
+}
+
+// ---- accept_treatment、decline_treatment ----
+
+const refName = (ctx: ModuleContext, cmd: Command) => findRef(ctx, cmd.params.treatment)?.name ?? nameArg(cmd.params.treatment)
+
+const accept: CommandHandler = {
+  type: 'accept_treatment',
+  tier: 1,
+  label: '接受療程',
+  description: '主角決定做一個療程',
+  sources: ['ui', 'intent'],
+  unlisted: true,
+  params: { treatment: '療程卡的 id 或名稱' },
+  validate(ctx, cmd) {
+    const card = findRef(ctx, cmd.params.treatment)
+    if (card) return card.status === 'accepted' ? reject('已經接受了') : OK
+    const ref = nameArg(cmd.params.treatment)
+    if (!ref) return reject('沒有寫是哪一個療程')
+    // 寫的是卡的 id、但那張卡已經不在：不拿 id 當名稱建卡
+    return /^tr\d+$/.test(ref) ? reject('沒有這張療程卡') : OK
+  },
+  // 一定回傳內容（有沒有卡都一樣）：沒有的話 kernel 不理會意圖解析的 ask，猶豫的話會直接成立
+  confirm(ctx, cmd) {
+    const name = refName(ctx, cmd)
+    const price = findRef(ctx, cmd.params.treatment)?.price
+    return { title: `做「${name}」`, summary: `決定做「${name}」${price ? `（談好的價錢 ${money(ctx, price)}）` : ''}` }
+  },
+  resolve(ctx, cmd, out) {
+    const old = findRef(ctx, cmd.params.treatment)
+    const item: Treatment = old ? structuredClone(old) : { ...newCard(ctx, nameArg(cmd.params.treatment)), stub: true }
+    markAccepted(ctx, item)
+    item.changedTurn = ctx.state.turn
+    ctx.emit('treatment_accepted', { item })
+    out.facts.push(acceptedText(item, item.price ? money(ctx, item.price) : ''))
+  },
+}
+
+const proposal = (ctx: ModuleContext, ref: unknown) => {
+  const t = findRef(ctx, ref)
+  return t?.status === 'proposed' ? t : undefined
+}
+
+const decline: CommandHandler = {
+  type: 'decline_treatment',
+  tier: 1,
+  label: '不做療程',
+  description: '主角決定不做一個療程',
+  sources: ['ui', 'intent'],
+  unlisted: true,
+  params: { treatment: '療程卡的 id 或名稱' },
+  // 話裡有猶豫（ask）：什麼都不做，卡留著——不拿掉、不寫判定結果、也不提示
+  validate: (ctx, cmd) => (cmd.ask || proposal(ctx, cmd.params.treatment) ? OK : reject('沒有這張等決定的療程')),
+  resolve(ctx, cmd, out) {
+    if (cmd.ask) return
+    const t = proposal(ctx, cmd.params.treatment)!
+    ctx.emit('treatment_declined', { id: t.id, name: t.name })
+    out.facts.push(declinedText(t.name))
+  },
+}
+
+// ---- record_treatment ----
+
+/** 做完了或停掉了：同名的療程再被提出來是另一次 */
+const finished = (ctx: ModuleContext, t: Treatment) =>
+  t.status === 'stopped' || (t.status === 'accepted' && t.acceptedTurn !== ctx.state.turn && !!t.effect && stepOf(ctx, t) >= DONE)
+
+/** 「鼻型微調（第二次）」 */
+function againName(ctx: ModuleContext, name: string): string {
+  const key = nameKeyOf(name)
+  const n = itemsOf(ctx).filter((t) => nameKeyOf(t.name) === key).length + 1
+  const suffix = `（第${'一二三四五六七八九十'[n - 1] ?? n}次）`
+  const base = name.replace(/（第[^）]*次）$/, '')
+  return `${[...base].slice(0, NAME_MAX - suffix.length).join('')}${suffix}`
+}
+
+/**
+ * id → 名稱相同 → 這一輪剛接受、還沒有內容的那一張；都沒有就用 name 建新的。
+ * 只寫名稱又寫 proposed、對到做完或停掉的卡：另開一張（寫 id 的、付尾款的照舊併進去）
+ */
+function target(ctx: ModuleContext, params: Record<string, unknown>): { card?: Treatment; name: string } {
+  const name = nameArg(params.name)
+  const card = byId(ctx, params.id)
+  if (card || !name) return { card, name }
+  const same = byName(ctx, name)
+  if (same && params.status === 'proposed' && finished(ctx, same)) return { name: againName(ctx, name) }
+  return { card: same ?? itemsOf(ctx).find((t) => t.status === 'accepted' && t.acceptedTurn === ctx.state.turn && !t.effect), name }
+}
+
+/** 萃取寫「已接受」要兩個條件都成立：沒有還在等玩家回答的接受，而且那句話真的是玩家這一輪說的 */
+const playerSaid = (ctx: ModuleContext, said: unknown) =>
+  !ctx.state.pending.some((p) => p.command.type === 'accept_treatment') && ctx.query<boolean>('core.turn.said', said) === true
+
+const STATUSES: TreatmentStatus[] = ['proposed', 'accepted', 'stopped']
+
+/** 照萃取寫的改卡（只動有寫、看得懂的欄位） */
+function apply(ctx: ModuleContext, t: Treatment, params: Record<string, unknown>, isNew: boolean): void {
+  const effect = str(params.effect, TEXT_MAX)
+  const parts = partsArg(params.parts)
+  const upkeep = str(params.upkeep, TEXT_MAX)
+  const price = moneyArg(params.price)
+  const days = daysArg(params.days)
+  // 照短稱建的卡第一次補齊：可以改成全名，短稱留著比對
+  if (t.stub && (effect || parts || price !== undefined)) {
+    const name = nameArg(params.name)
+    if (name && nameKeyOf(name) !== nameKeyOf(t.name)) {
+      t.aliases = [...(t.aliases ?? []), t.name]
+      t.name = name
+    }
+    delete t.stub
+  }
+  if (effect) t.effect = effect
+  if (parts) t.parts = parts
+  if (upkeep) t.upkeep = upkeep
+  if (price !== undefined) t.price = price
+  if (days !== undefined && isGameTime(ctx.state.time + days * DAY)) t.days = days
+
+  const status = STATUSES.find((s) => s === params.status)
+  if (status === 'stopped') {
+    // 停在當時那一格。還在等決定的卡不照做：那等於替玩家說不做
+    if (t.status === 'accepted') {
+      t.stoppedStep = stepOf(ctx, t)
+      t.status = 'stopped'
+    } else if (isNew) t.status = 'stopped'
+    return
+  }
+  if (t.status === 'accepted' || !status) return
+  if (status === 'accepted' && playerSaid(ctx, params.said)) markAccepted(ctx, t)
+  // 停掉的卡沒有玩家的話就照舊停著（付尾款、寫了 id 的提案都不把它變回等決定）；再被提案的另開一張（target）
+  else if (t.status !== 'stopped') t.status = 'proposed'
+}
+
+/** 回診：next 是幾天後，那天 14:00；原本有一筆就換掉 */
+function setNext(ctx: ModuleContext, t: Treatment, days: number): void {
+  const start = dayStart(dayNumberOf(ctx.state.time) + days) + VISIT_MINUTE
+  if (!isGameTime(start + DAY)) return
+  t.next = start
+}
+
+function syncVisit(ctx: ModuleContext, t: Treatment): void {
+  const old = (ctx.query<{ id: string; start: number; owner?: string; ref?: string }[]>('core.calendar.entries') ?? []).filter((e) => e.owner === TREATMENT_ID && e.ref === t.id)
+  if (old.length === 1 && old[0]!.start === t.next) return
+  for (const e of old) ctx.dispatch('cancel_calendar_entry', { id: e.id })
+  ctx.dispatch('add_calendar_entry', { title: `回診：${t.name}`, start: t.next, ref: t.id })
+}
+
+/** 這一輪付掉的錢：扣款只記一次；以前欠著的那一筆一起減少 */
+function charge(ctx: ModuleContext, t: Treatment, amount: number): void {
+  if (!ctx.has('economy')) return
+  const debt = oldDebt(ctx, t)
+  const clinic = t.place ? clinicAt(ctx, t.place) : null
+  const to = !debt && clinic ? ctx.query<{ name: string }>('core.space.find', clinic.place)?.name : undefined
+  ctx.dispatch('charge', { amount, what: t.name, once: true, ...(to ? { to } : {}), ...(debt ? { debt: debt.id } : {}) })
+}
+
+const record: CommandHandler = {
+  type: 'record_treatment',
+  tier: 2,
+  label: '療程',
+  description: '照正文記下一個療程',
+  sources: ['extraction'],
+  // 用法由狀態片段 treatment.extraction 說明（只在用得到的時候出現）
+  unlisted: true,
+  params: { id: '清單上的 id', name: '短名稱', status: 'proposed／accepted／stopped', said: '玩家的原話', effect: '完成之後的樣子', parts: '部位 id', price: '總價', paid: '這一輪付掉的', days: '幾天', upkeep: '保養', next: '幾天後回診' },
+  validate: (ctx, cmd) => (nameArg(cmd.params.name) || byId(ctx, cmd.params.id) ? OK : reject('沒有寫是哪一個療程')),
+  resolve(ctx, cmd) {
+    const p = cmd.params
+    const { card: before, name } = target(ctx, p)
+    const item = before ? structuredClone(before) : newCard(ctx, name)
+    apply(ctx, item, p, !before)
+    // 還在等決定的卡（含被降回來的）不扣錢：玩家還沒接受
+    const paid = item.status === 'proposed' ? undefined : moneyArg(p.paid)
+    if (paid !== undefined && Number.isSafeInteger((item.paid ?? 0) + paid)) item.paid = (item.paid ?? 0) + paid
+    // 回診只排給已經接受的（還在等決定的沒有約）
+    const next = daysArg(p.next)
+    if (next !== undefined && item.status === 'accepted') setNext(ctx, item, next)
+    const changed = (k: 'status' | 'effect' | 'parts' | 'days') => JSON.stringify(before?.[k]) !== JSON.stringify(item[k])
+    if (changed('status') || changed('effect') || changed('parts') || changed('days')) item.changedTurn = ctx.state.turn
+    if (!before || JSON.stringify(before) !== JSON.stringify(item)) ctx.emit('treatment_recorded', { item, ...(before ? { before: structuredClone(before) } : {}) })
+
+    if (paid !== undefined) charge(ctx, item, paid)
+    if (next !== undefined && item.status === 'accepted' && item.next !== undefined) syncVisit(ctx, item)
+    checkDebt(ctx, item)
+  },
+}
+
+// ---- 玩家直接改（ADR 0046） ----
+
+/** 改到的欄位（null＝清掉）；沒有要改的或寫壞了回傳理由 */
+function editOf(ctx: ModuleContext, params: Record<string, unknown>): { ok: true; card: Treatment; set: Record<string, unknown> } | { ok: false; reason: string } {
+  const card = byId(ctx, params.id)
+  if (!card) return { ok: false, reason: '沒有要改的' }
+  const set: Record<string, unknown> = {}
+  const name = nameArg(params.name)
+  if (name && name !== card.name) set.name = name
+  for (const k of ['effect', 'upkeep'] as const) {
+    if (typeof params[k] !== 'string') continue
+    const v = str(params[k], TEXT_MAX)
+    if (v !== (card[k] ?? '')) set[k] = v || null
+  }
+  if (params.days !== undefined && params.days !== null) {
+    const clear = str(params.days) === '' || Number(params.days) === 0
+    const days = daysArg(params.days)
+    if (!clear && (days === undefined || !isGameTime(ctx.state.time + days * DAY))) return { ok: false, reason: '天數要是正整數' }
+    if (days !== card.days) set.days = days ?? null
+  }
+  return Object.keys(set).length ? { ok: true, card, set } : { ok: false, reason: '沒有要改的' }
+}
+
+const edit: CommandHandler = {
+  type: 'edit_treatment',
+  tier: 1,
+  label: '改療程',
+  description: '玩家直接改一張療程卡',
+  sources: ['ui'],
+  instant: true,
+  unlisted: true,
+  params: { id: '療程卡的 id', name: '名稱', effect: '效果', days: '幾天', upkeep: '保養' },
+  validate(ctx, cmd) {
+    const r = editOf(ctx, cmd.params)
+    return r.ok ? OK : reject(r.reason)
+  },
+  resolve(ctx, cmd) {
+    const r = editOf(ctx, cmd.params)
+    if (!r.ok) return
+    const item = { ...structuredClone(r.card), ...structuredClone(r.set) } as unknown as Record<string, unknown>
+    for (const [k, v] of Object.entries(r.set)) if (v === null) delete item[k]
+    if (r.set.name !== undefined) delete item.stub
+    ctx.emit('treatment_edited', { id: r.card.id, was: r.card.name, set: r.set, item })
+  },
+}
+
+const del: CommandHandler = {
+  type: 'delete_treatment',
+  tier: 1,
+  label: '刪療程',
+  description: '玩家直接刪掉一張療程卡',
+  sources: ['ui'],
+  instant: true,
+  unlisted: true,
+  params: { id: '療程卡的 id' },
+  validate: (ctx, cmd) => (byId(ctx, cmd.params.id) ? OK : reject('沒有要改的')),
+  resolve(ctx, cmd) {
+    const t = byId(ctx, cmd.params.id)!
+    ctx.emit('treatment_deleted', { id: t.id, name: t.name })
+  },
+}
+
+export const treatmentCommands: CommandHandler[] = [accept, decline, record, edit, del]

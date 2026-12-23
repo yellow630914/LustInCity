@@ -1,0 +1,58 @@
+// 核欠款（工單 record_treatment 第 4 點）：療程的欠款＝總價－累計付掉。這一輪記下的欠款寫錯了，就送 owe 改成算出來的數字。
+// 只讀 economy 的查詢與這一輪的事件；沒有載入 economy 時什麼都不做。
+
+import type { ModuleContext } from '../../../kernel'
+import { flat, itemsOf, keysOf } from './logic'
+import type { Treatment } from './types'
+
+/** economy.debts 回傳的一筆（只列用得到的欄位） */
+export interface DebtView {
+  id: string
+  amount: number
+  note?: string
+  /** owe 記的（借的錢不算） */
+  noted?: boolean
+}
+
+const thisTurn = (ctx: ModuleContext) => ctx.state.events.filter((e) => e.turn === ctx.state.turn)
+
+/** 這一輪記過（新增或更正）的欠款 id */
+const notedNow = (ctx: ModuleContext) => new Set(thisTurn(ctx).flatMap((e) => (e.type === 'debt_noted' ? [(e.payload.debt as DebtView).id] : [])))
+
+/** 用 owe 記的、note 寫到這個療程的欠款 */
+function debtsOf(ctx: ModuleContext, t: Treatment): DebtView[] {
+  const keys = keysOf(t)
+  return (ctx.query<DebtView[]>('economy.debts') ?? []).filter((d) => d.noted && keys.some((k) => flat(d.note ?? '').includes(k)))
+}
+
+/** 以前就欠著的（這一輪沒有記過它）：付錢時那筆欠款一起減少 */
+export function oldDebt(ctx: ModuleContext, t: Treatment): DebtView | undefined {
+  const now = notedNow(ctx)
+  return debtsOf(ctx, t).find((d) => !now.has(d.id))
+}
+
+export function checkDebt(ctx: ModuleContext, t: Treatment): void {
+  // 停掉的不核：之後欠多少是重新談的
+  if (t.status === 'stopped' || t.price === undefined || t.paid === undefined) return
+  const expected = t.price - t.paid
+  if (expected <= 0) return
+  // 寫到這個療程的欠款不只一筆（例：朋友另外墊了一部分）：分不出哪一筆該是多少，不動
+  const mine = debtsOf(ctx, t)
+  if (mine.length !== 1) return
+  const d = mine[0]!
+  if (d.amount === expected || !notedNow(ctx).has(d.id)) return
+  // 還過一部分的不核：卡上的 paid 不知道那些還款（例：玩家自己按「還錢」），照算會把還掉的又加回去
+  if (ctx.state.events.some((e) => e.type === 'debt_repaid' && e.payload.debtId === d.id)) return
+  ctx.dispatch('owe', { debt: d.id, amount: expected })
+}
+
+/** 聽到欠款：找名稱寫在 note 裡的卡（對得上的名稱最長的優先，一樣長取最新的一張）；能不能核由 checkDebt 決定 */
+export function checkNoted(ctx: ModuleContext, debt: DebtView): void {
+  const note = flat(debt.note ?? '')
+  const matched = (t: Treatment) => Math.max(0, ...keysOf(t).filter((k) => note.includes(k)).map((k) => k.length))
+  const hit = [...itemsOf(ctx)]
+    .reverse()
+    .filter((t) => matched(t) > 0)
+    .sort((a, b) => matched(b) - matched(a))[0]
+  if (hit) checkDebt(ctx, hit)
+}

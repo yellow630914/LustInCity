@@ -4,17 +4,17 @@
 // （做好、移到 engine/tests/ 時，把 PATH 改成 '../src/modules/common/treatment'，或直接改成一般的 import）。型別上用 any 存取。
 
 import { beforeAll, describe, expect, it } from 'vitest'
-import type { GameModule } from '../../src/kernel/types'
-import { economyModule } from '../../src/modules/common/economy'
-import { bodyChanges } from '../../src/modules/core'
-import { answerCommand, runInstant, undoChange } from '../../src/pipeline/changes'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { regenerateTurn, runTurn, switchVersion, turnVersions } from '../../src/pipeline/turn'
-import type { World } from '../../src/world/types'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { GameModule } from '../src/kernel/types'
+import { economyModule } from '../src/modules/common/economy'
+import { bodyChanges } from '../src/modules/core'
+import { answerCommand, runInstant, undoChange } from '../src/pipeline/changes'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { regenerateTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
+import type { World } from '../src/world/types'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
-const PATH = '../../src/modules/common/treatment'
+const PATH = '../src/modules/common/treatment'
 let treatment: GameModule[] = []
 beforeAll(async () => {
   try {
@@ -403,7 +403,7 @@ describe('畫面、撤銷、玩家直接改', () => {
     expect(JSON.stringify(p)).toContain('¥18,000')
     const yes = buttons(p).find((b) => b.label === '同意')
     expect(buttons(p).some((b) => b.label === '不做')).toBe(true)
-    await ui({ type: yes.command, params: yes.params })
+    await ui(yes.command)
     expect(items(s)[0].status).toBe('accepted')
     expect(buttons(panel(s)).some((b) => b.label === '同意')).toBe(false)
   })
@@ -451,5 +451,85 @@ describe('畫面、撤銷、玩家直接改', () => {
     direct(s, 'extraction', rec(PROPOSED))
     items(s)[0].name = '改掉'
     expect(items(s)[0].name).toBe(NOSE)
+  })
+})
+
+describe('補充：付款、短稱、缺欄、第二次、回診行程', () => {
+  it('被降回等決定的卡不扣錢、不記 paid', async () => {
+    const { s, play } = stage()
+    const money = total(s)
+    await play('她說聽起來不錯', { extraction: [rec({ ...PROPOSED, status: 'accepted', paid: 2000 })] })
+    expect([items(s)[0].status, items(s)[0].paid, total(s)]).toEqual(['proposed', undefined, money])
+  })
+
+  it('照短稱建的卡第一次補齊改成全名；短稱與全名都認得，欠款照核；之後不再改名', async () => {
+    const t = stage()
+    await t.play(SAID, { intent: [accept('調鼻子')] })
+    const id = items(t.s)[0].id
+    await t.play('繼續', { extraction: [rec({ id, ...PROPOSED, status: 'accepted', paid: 2000 }), c('owe', { to: CLINIC, amount: 17776, what: `${NOSE}尾款` })] })
+    expect(items(t.s)).toEqual([expect.objectContaining({ id, name: NOSE, aliases: ['調鼻子'] })])
+    expect(debts(t.s).map((d) => d.amount)).toEqual([16000])
+    await t.play('繼續', { extraction: [rec({ id, name: '山根精雕', price: 18000 }), rec({ name: '調鼻子', upkeep: '不用補' })] })
+    expect(items(t.s)).toEqual([expect.objectContaining({ name: NOSE, upkeep: '不用補' })])
+    eachBranchReplays(t.s)
+  })
+
+  it('清單在缺欄的卡後面標出來，寫齊了就沒有', async () => {
+    const { s, play, last } = stage()
+    await play(SAID, { intent: [accept(NOSE)] })
+    await play('繼續')
+    expect(last('extraction')).toContain('（還沒寫：effect、parts、price）')
+    await play('繼續', { extraction: [rec({ id: items(s)[0].id, ...PROPOSED, status: 'accepted', days: 60 })] })
+    await play('繼續')
+    expect(last('extraction')).not.toContain('（還沒寫：')
+  })
+
+  it('做完或停掉的同名療程再被提案：開新的一張；付尾款、寫 id 的照舊併進去', async () => {
+    for (const end of ['done', 'stopped'] as const) {
+      const { s, play } = stage()
+      await play(SAID, { extraction: [rec({ ...PROPOSED, status: 'accepted', said: SAID, ...(end === 'stopped' ? { days: 60 } : {}) })] })
+      const id = items(s)[0].id
+      if (end === 'stopped') await play('不做了', { extraction: [rec({ id, name: NOSE, status: 'stopped' })] })
+      await play('付尾款', { extraction: [rec({ name: NOSE, status: 'accepted' }), rec({ id, name: NOSE, status: 'proposed' })] })
+      expect(items(s), end).toHaveLength(1)
+      await play('又去問', { extraction: [rec({ name: NOSE, status: 'proposed', price: 9000 })] })
+      expect(items(s).map((x) => [x.name, x.status === 'proposed']), end).toEqual([[NOSE, false], [`${NOSE}（第二次）`, true]])
+      await play('再問一次價錢', { extraction: [rec({ name: NOSE, status: 'proposed', price: 8000 })] })
+      expect(items(s).map((x) => x.price)).toEqual([18000, 8000])
+      await play(SAID, { intent: [accept(NOSE)] })
+      expect(items(s)[1].status).toBe('accepted')
+    }
+  })
+
+  const booked = async () => {
+    const x = stage()
+    await x.play(SAID, { extraction: [rec({ ...PROPOSED, status: 'accepted', said: SAID, days: 60, next: 30 })] })
+    return { ...x, id: items(x.s)[0].id as string }
+  }
+
+  it('玩家取消回診：卡上的 next 清掉；撤銷取消又回來', async () => {
+    const { s, play } = await booked()
+    const next = items(s)[0].next
+    const r = await play('回診不去了', { extraction: [c('cancel_calendar_entry', { title: `回診：${NOSE}` })] })
+    expect([visits(s), items(s)[0].next]).toEqual([[], undefined])
+    const line = r.changes.find((x) => x.undoable && x.text.includes('取消行程'))!
+    expect(undoChange(s, line.eventId).ok).toBe(true)
+    expect([visits(s).length, items(s)[0].next]).toEqual([1, next])
+    eachBranchReplays(s)
+  })
+
+  it('刪卡或停掉之後留下的行程，下一輪取消', async () => {
+    const a = await booked()
+    expect(runInstant(a.s, { type: 'delete_treatment', params: { id: a.id } })).toEqual({ ok: true })
+    await a.play('照常過')
+    expect(visits(a.s)).toEqual([])
+    eachBranchReplays(a.s)
+
+    const b = await booked()
+    await b.play('不做了', { extraction: [rec({ id: b.id, name: NOSE, status: 'stopped' })] })
+    expect(visits(b.s)).toHaveLength(1)
+    await b.play('照常過')
+    expect([visits(b.s), items(b.s)[0].next]).toEqual([[], undefined])
+    eachBranchReplays(b.s)
   })
 })

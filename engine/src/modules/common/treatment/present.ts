@@ -1,0 +1,126 @@
+// treatment 給 AI 的提示詞（工單「提示詞」：P0、P1 照 dev/work/M8-prompt.md §2，P2、P3 是定稿，一字不改）與面板。
+// 都放狀態區；不成立時回傳 null，提示詞和沒載入時一字不差。
+
+import type { ModuleContext, PanelDef, PanelRow, PromptFragment } from '../../../kernel'
+import { formatDay } from '../../../kernel'
+import { clinicHere, elapsedDays, itemsOf, listed, money, overdueDays, progressText, stepOf } from './logic'
+import { STATUS_WORD } from './events'
+import { DONE, TREATMENT_ID, type Clinic, type Treatment } from './types'
+
+const CARDS_NOTE = '「等主角決定」的還沒有發生，不要寫成已經做了。「慢慢變化」的只到寫的程度，不要寫成已經完成。'
+
+const P1_BODY = `談到具體方案時，寫清楚做什麼、會變成什麼樣子、多少錢、要多久、之後要不要回來保養；過程與藥物一筆帶過。
+要不要做由玩家決定。判定摘要寫主角決定做了，才寫成談妥並做了。沒有寫的，正文停在主角還沒回答的地方：不替她答應、簽字、付錢或躺上去。猶豫、打聽、說「聽起來不錯」都不是答應。
+錢不夠不擋：怎麼付（先付一部分、分期、欠著、別人先墊）照情境寫，寫清楚付了多少、還欠多少、欠誰。`
+
+const P2 = `accept_treatment（療程）：玩家這一輪說主角要做某個療程時用，treatment 寫清單上的 id；清單上沒有時寫療程的短名稱（例：「鼻型微調」，不寫付款方式與說明）。話裡有猶豫（「好像可以」「應該可以吧」）時標 "ask": true。只是打聽、說聽起來不錯，不用。
+decline_treatment：玩家明確說不做清單上的某一項（「不用了」「不做了」）時用。說再想想、考慮一下、改天再說，不是不做：accept_treatment 與 decline_treatment 都不送，那一項會留著。`
+
+const P3 = `療程（醫美、整形、調理身體這類會改變身體的服務）用 record_treatment 記：對方這一輪向主角提出的方案（說了做什麼、多少錢），和主角這一輪接受、開始做的療程。
+- 只記主角自己的。同行的人在聽、在挑、在做的療程不記，主角幫忙挑也一樣；同行的人掃碼、刷卡付的錢不是主角花的，不送 spend。
+- 一種做法一筆：對方講了三種做法、三個價錢，就記三筆；不合成一筆，也不只挑一種。主角只是來打聽，對方報了做法與價錢，一樣要記（proposed）。
+- 清單上已經有的，寫它的 id，名稱不改。清單上那一項還沒寫的（effect、parts、price），這一輪一定要補齊；已經寫了、這一輪沒變的省略。
+- name：短名稱。effect：完成之後的樣子或感覺，一句話（寫最後的樣子，不寫「大兩號」這種和現在比的）。parts：會改變哪些部位的 id（見下面，感受類的省略）。price：談好的總價，一個數字（分期的手續費不算進去；報的是範圍時寫較低的）。days：要過幾天才會慢慢變成那樣，只寫數字；做完當天就有樣子、之後只是消腫或拆線的省略。upkeep：之後怎麼維持效果，一句話（多久回來補一次；術後的忌口與注意事項不寫在這裡；沒有就省略）。next：約了幾天後回診，只寫數字（一個月後寫 30；沒約就省略）。
+- status：正文寫主角接受了，而且玩家這一輪自己說了要做，寫 "accepted"，並把玩家的那句話照抄在 said。對方提了方案、主角還在想，或正文自己替主角答應的，寫 "proposed"。做到一半停掉的寫 "stopped"。
+- 主角這一輪說不要的不記。清潔、小氣泡、補水、敷臉這類護理不算療程，推薦給主角的也不記。
+- 療程做出來的樣子只寫在 effect，不要再用 note_body_change 記。
+- 錢：這一輪主角為療程付掉的寫在 paid（元），遊戲會從帳戶扣；同一筆不要再送 spend，也不要標成重大決定。還沒付清的，用 owe 記成欠款。金額照正文換成數字：「兩千九百八」是 2980，「一萬二」是 12000，「一萬六千二」是 16200。
+部位 id：height 身高、build 體型、skin 膚色膚質、marks 特徵、hair 頭髮、expression 五官（眉眼、鼻子、臉型）、lips 口唇、chest 胸部、waist 腰肢、hips 臀部、genitals 性器、anus 後庭、hands 手部、feet 足部。`
+
+/** P0 清單的一行 */
+function line(ctx: ModuleContext, t: Treatment): string {
+  const gradual = t.status === 'accepted' && !!t.days && stepOf(ctx, t) < DONE
+  const word =
+    t.status === 'proposed'
+      ? '等主角決定'
+      : gradual
+        ? `已經開始，慢慢變化，第 ${elapsedDays(ctx, t)} 天／約 ${t.days} 天`
+        : '主角決定做了'
+  // 還在變化的：寫明效果是完成之後的樣子
+  const effect = t.effect ? `${gradual && !t.effect.startsWith('完成') ? '完成之後' : ''}${t.effect.replace(/。+$/, '')}` : ''
+  const late = overdueDays(ctx, t)
+  const missing = [!t.effect && 'effect', !t.parts?.length && 'parts', t.price === undefined && 'price'].filter(Boolean)
+  return `- [${t.id}] ${t.name}（${word}）${effect ? `：${effect}` : ''}${t.price ? `。${money(ctx, t.price)}` : ''}${late ? `；過了回診 ${late} 天` : ''}${missing.length ? `（還沒寫：${missing.join('、')}）` : ''}`
+}
+
+/** 「¥3,000–30,000」：兩端同一個貨幣符號只寫一次 */
+function priceRange(ctx: ModuleContext, [lo, hi]: Clinic['prices']): string {
+  let a = money(ctx, lo)
+  let b = money(ctx, hi)
+  const pre = /^\D*/.exec(a)![0]
+  const suf = /\D*$/.exec(a)![0]
+  if (pre && b.startsWith(pre)) b = b.slice(pre.length)
+  else if (suf && b.endsWith(suf)) a = a.slice(0, -suf.length)
+  return `${a}–${b}`
+}
+
+function p1(ctx: ModuleContext): string | null {
+  const here = clinicHere(ctx)
+  if (!here) return listed(ctx).some((t) => t.status === 'proposed') ? P1_BODY : null
+  const note = here.clinic.note ? `${here.clinic.note.replace(/。+$/, '')}。` : ''
+  return `這裡可以談療程，價錢多半在 ${priceRange(ctx, here.clinic.prices)}。${note}${P1_BODY}`
+}
+
+const usable = (ctx: ModuleContext) => !!clinicHere(ctx) || listed(ctx).length > 0
+
+export const treatmentPrompt: PromptFragment[] = [
+  {
+    id: 'treatment.list',
+    title: '療程',
+    tasks: ['narration', 'intent', 'extraction'],
+    placement: 'state',
+    order: 70,
+    render(ctx) {
+      const list = listed(ctx)
+      return list.length ? [...list.map((t) => line(ctx, t)), CARDS_NOTE].join('\n') : null
+    },
+  },
+  { id: 'treatment.narration', title: '療程怎麼寫', placement: 'state', order: 71, render: p1 },
+  { id: 'treatment.intent', title: '療程的指令', tasks: ['intent'], placement: 'state', order: 71, render: (ctx) => (usable(ctx) ? P2 : null) },
+  { id: 'treatment.extraction', title: '療程怎麼記', tasks: ['extraction'], placement: 'state', order: 71, render: (ctx) => (usable(ctx) ? P3 : null) },
+]
+
+// ---- 面板 ----
+
+function rows(ctx: ModuleContext, t: Treatment): PanelRow[] {
+  const out: PanelRow[] = []
+  const editable = t.status !== 'proposed'
+  const change = (param: string, label: string, value: string, kind: 'text' | 'number' = 'text') => ({
+    buttons: [{ label: '改', command: 'edit_treatment', params: { id: t.id }, ask: { param, label, value, kind } }],
+  })
+  if (editable) out.push({ id: 'name', label: '名稱', text: t.name, ...change('name', '名稱', t.name) })
+  out.push({ id: 'effect', label: '效果', text: t.effect ?? '（還沒寫）', ...(editable ? change('effect', '完成之後的樣子或感覺', t.effect ?? '') : {}) })
+  if (t.price) out.push({ id: 'price', label: '價錢', text: money(ctx, t.price) })
+  if (!editable) {
+    if (t.upkeep) out.push({ id: 'upkeep', label: '保養', text: t.upkeep })
+    out.push({
+      id: 'decide',
+      buttons: [
+        { label: '同意', command: 'accept_treatment', params: { treatment: t.id } },
+        { label: '不做', command: 'decline_treatment', params: { treatment: t.id } },
+      ],
+    })
+    return out
+  }
+  const progress = t.days ? progressText(ctx, t) : t.status === 'stopped' ? STATUS_WORD.stopped : '完成'
+  out.push({ id: 'progress', label: '進度', text: progress, ...change('days', '要幾天', t.days ? String(t.days) : '', 'number') })
+  out.push({ id: 'upkeep', label: '保養', text: t.upkeep ?? '—', ...change('upkeep', '之後怎麼維持', t.upkeep ?? '') })
+  if (t.status === 'accepted' && t.next !== undefined) {
+    const late = overdueDays(ctx, t)
+    if (t.next >= ctx.state.time) out.push({ id: 'next', label: '下次回診', text: formatDay(ctx.world.calendar, t.next) })
+    else if (late) out.push({ id: 'next', label: '回診', text: `過了 ${late} 天` })
+  }
+  out.push({ id: 'manage', buttons: [{ label: '刪', command: 'delete_treatment', params: { id: t.id } }] })
+  return out
+}
+
+export const treatmentPanels: PanelDef[] = [
+  {
+    id: `${TREATMENT_ID}.cards`,
+    title: '療程',
+    icon: 'heart',
+    tab: 'condition',
+    order: 30,
+    render: (ctx) => itemsOf(ctx).map((t) => ({ id: t.id, title: t.name, note: STATUS_WORD[t.status], rows: rows(ctx, t) })),
+  },
+]

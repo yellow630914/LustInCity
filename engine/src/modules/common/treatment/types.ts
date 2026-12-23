@@ -1,0 +1,72 @@
+// treatment 的型別與常數（dev/work/M8-overview.md §4.1）。
+
+import type { BodyPartId, GameTime } from '../../../kernel'
+import { MINUTES_PER_DAY } from '../../../kernel'
+
+export const TREATMENT_ID = 'treatment'
+
+/** proposed：等你決定；accepted：已接受；stopped：中途停了 */
+export type TreatmentStatus = 'proposed' | 'accepted' | 'stopped'
+
+export interface Treatment {
+  /** tr + 建立時的事件序號 */
+  id: string
+  name: string
+  /** 改名前的短稱：找卡、核欠款時一起認 */
+  aliases?: string[]
+  /** 照玩家的短稱建的、萃取還沒補齊過：第一次補齊時可以改成全名 */
+  stub?: true
+  /** 完成之後的樣子或感覺，一句話 */
+  effect?: string
+  /** 會改變哪些部位；感受類的沒有 */
+  parts?: BodyPartId[]
+  status: TreatmentStatus
+  /** 談好的總價 */
+  price?: number
+  /** 累計付掉多少：只用來核對欠款，不顯示 */
+  paid?: number
+  /** 慢慢變成要幾天；省略＝做完當天就是 */
+  days?: number
+  /** 保養說明，一句話 */
+  upkeep?: string
+  /** 約好的回診 */
+  next?: GameTime
+  /** 建卡時的地點 id */
+  place?: string
+  at: GameTime
+  acceptedAt?: GameTime
+  acceptedTurn?: number
+  /** 中途停了：停在第幾格 */
+  stoppedStep?: number
+  /** 狀態、效果、部位或天數最後一次改的輪次：這一輪改的還可以撤銷，部位維護下一輪才處理 */
+  changedTurn?: number
+}
+
+export interface TreatmentState {
+  items: Treatment[]
+}
+
+export interface Clinic {
+  /** 價錢的範圍（只給 AI 參考） */
+  prices: [number, number]
+  note?: string
+}
+
+export interface TreatmentData {
+  /** 地點 id（含底下的地點）→ 可以談療程 */
+  clinics: Record<string, Clinic>
+}
+
+/** 進度的最後一格（和核心的 bodyChanges 同一套：0–4） */
+export const DONE = 4
+/** 等決定的卡不在可以談的地點時，列在清單上幾天 */
+export const PROPOSAL_DAYS = 14
+/** 過了回診之後提醒幾天 */
+export const OVERDUE_DAYS = 14
+/** 回診排在那天的幾點（分鐘） */
+export const VISIT_MINUTE = 14 * 60
+export const DAY = MINUTES_PER_DAY
+
+/** 文字欄位的長度安全網（要寫短寫在提示詞；ADR 0021） */
+export const NAME_MAX = 40
+export const TEXT_MAX = 200
