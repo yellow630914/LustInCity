@@ -15,7 +15,7 @@
 import type { GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
 import { calendarDate, clipText, dayNumberOf, dayStart, echo, formatDay, isGameTime, MINUTES_PER_DAY, parseDayRef, periodIndex } from '../../../kernel'
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
-import { incomeCommands, incomeDecisionForm, incomeEvents, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, runIncomeDay, syncPayday, wagesArriving } from './income'
+import { incomeCommands, incomeDecisionForm, incomeEvents, advancePrompt, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, runIncomeDay, syncPayday, wagesArriving } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, planPay, stateOf, totalBalance, wealthLabel } from './rules'
 import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, personName, reject, revertable, slice, str, txOf, unbook, type Arg } from './shared'
 import { ECONOMY_ID, REF_MAX, type Account, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
@@ -1241,6 +1241,7 @@ export const economyModule: GameModule<EconomyState> = {
   prompt: [
     { id: 'economy.state', title: '經濟', tasks: ['narration'], placement: 'state', order: 25, render: (ctx) => stateLines(ctx, false).join('\n') },
     { id: 'economy.state.ids', title: '經濟', tasks: ['intent', 'extraction'], placement: 'state', order: 25, render: (ctx) => stateLines(ctx, true).join('\n') },
+    advancePrompt,
     incomePrompt,
   ],
 

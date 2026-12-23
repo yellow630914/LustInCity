@@ -101,6 +101,11 @@ function stage(o: Opt = {}) {
       next.extraction = { commands, ...extra }
       return runTurn(s, input)
     },
+    /** 意圖解析送來的（玩家打的字） */
+    said: (commands: unknown[], input: string) => {
+      next.intent = commands
+      return runTurn(s, input)
+    },
     /** 等到第 n 天的 01:00 */
     until: (n: number) => ui([{ type: 'wait', params: { minutes: (n - 1) * DAY + 60 - s.state.time, activity: '過日子' } }]),
     /** 上一班（四小時） */
@@ -164,6 +169,21 @@ describe('待發薪水照發薪日分開（問題 1）', () => {
     expect(paid(s)).toEqual([80])
     await until(59)
     expect(paid(s)).toEqual([80, 80])
+    eachBranchReplays(s)
+  })
+
+  it('玩家的話裡已經談成預支：意圖解析送的從待發扣，發薪日不會再發一次', async () => {
+    const { s, work, said, fake, until } = stage({ jobs: [HELPER] })
+    await said([], '聊天')
+    expect(lastPrompt(fake, 'intent')).not.toContain('advance_wage')
+    await work()
+    const before = total(s)
+    await said([cmd('advance_wage', { amount: 30 })], '她答應讓我先領三十，錢轉來了')
+    expect(lastPrompt(fake, 'intent')).toContain('advance_wage')
+    expect(total(s)).toBe(before + 30)
+    expect(owed(s)).toBe(50)
+    await until(29)
+    expect(paid(s)).toEqual([50])
     eachBranchReplays(s)
   })
 

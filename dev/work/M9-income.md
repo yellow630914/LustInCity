@@ -112,7 +112,7 @@ when?: 'shift' | 'month'           // 底薪什麼時候給；省略＝shift。�
 | `note_income { text?, name?, amount?, every?, dueDay?, from? }` | `ui`、`instant` | 記一筆談好整筆的（§6.1）。沒填的欄位從 `text` 認；最後還是沒有金額 → 拒絕「沒有寫多少錢」；沒有名稱 → 「固定贊助」；沒有週期 → 每月。同名的已經有＝改那一筆 |
 | `accrue_wage { ref, name, amount }` | `system` | 加進那一筆（照發薪日分開記）；摘要一句「底薪 ¥180 記進薪水，9 月 28 日發」 |
 | `settle_wage { ref }` | `system` | 有待發就全部付清，沒有就什麼都不做（不是錯） |
-| `advance_wage { wage?, amount }` | `extraction` | 預支：從待發裡先領（先拿最早要發的；撤銷照原來的發薪日補回去）；只有一份工作時可以省略 `wage`。超過已累積的，給到已累積的為止，摘要寫實際給了多少；沒有待發就拒絕 |
+| `advance_wage { wage?, amount }` | `intent`、`extraction` | 預支：從待發裡先領（先拿最早要發的；撤銷照原來的發薪日補回去）；只有一份工作時可以省略 `wage`。超過已累積的，給到已累積的為止，摘要寫實際給了多少；沒有待發就拒絕 |
 
 `add_income`、`set_income`、`end_income`、`advance_wage` 的事件要能撤銷（撤銷預支：錢扣回去、待發補回來）。撤銷「結束」或「改名」會變成兩筆同名時不能撤銷。入帳、累積、發薪是系統的，不能單獨撤銷；倒回與重生成照事件退。
 

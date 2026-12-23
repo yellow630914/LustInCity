@@ -42,6 +42,8 @@ const EXTRACTION_GUIDE = `很多人定期付錢給主角的（收費群、會員
 const LUMP_GUIDE = `已經記著的整筆固定收入（沒有人數的），金額不能用指令改：雙方說好改金額時，寫進 majorDecisions（寫明誰、改成多少、多久一次）。金額沒變、只是有往來，照樣 set_income，只寫 income。`
 /** 有待發薪水時加的一句（未試寫） */
 const ADVANCE_GUIDE = `預支用 advance_wage 記了，那筆錢就已經入帳，不要再用 earn 記一次。`
+/** 意圖解析的同一件事（只有待發薪水時才送；未試寫） */
+const ADVANCE_INTENT = `玩家說對方已經答應讓主角先領一部分薪水、錢也給了：用 advance_wage（amount 寫先領多少；有好幾份工作時 wage 寫 id），不要用 earn。只是去問、去要求，還不知道對方答不答應時，都不送。`
 /** 這一輪有入帳時送的一句（未試寫） */
 const bookedGuide = (list: string[]) => `系統已經把這些錢記進帳戶：${list.join('；')}。正文寫到這些錢（發薪、工資到帳、固定收入進帳、預支拿到的錢）時，不要再用 earn 記一次。`
 
@@ -844,7 +846,8 @@ export const incomeCommands: CommandHandler[] = [
     tier: 2,
     label: '預支薪水',
     description: '主角談成先領一部分薪水',
-    sources: ['extraction'],
+    // 玩家的話裡已經談成、錢已經轉來時由意圖解析送：不然會被記成一般收入，待發沒有扣，發薪日又發一次
+    sources: ['intent', 'extraction'],
     unlisted: true,
     params: { wage: '哪一份（只有一份時省略）', amount: '先領多少（元）' },
     validate(ctx, cmd) {
@@ -984,6 +987,16 @@ export const incomePrompt: PromptFragment = {
     if (booked.length) lines.push(bookedGuide(booked))
     return lines.length ? lines.join('\n') : null
   },
+}
+
+/** 意圖解析：有待發薪水時，預支怎麼送 */
+export const advancePrompt: PromptFragment = {
+  id: 'economy.advance',
+  title: '預支薪水怎麼記',
+  tasks: ['intent'],
+  placement: 'state',
+  order: 26,
+  render: (ctx) => (wagesOwed(ctx).length ? ADVANCE_INTENT : null),
 }
 
 const PAID_EVENTS = new Set(['income_paid', 'wage_paid', 'wage_advanced'])
