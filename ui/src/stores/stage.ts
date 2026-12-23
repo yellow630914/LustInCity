@@ -85,11 +85,12 @@ export const useStage = defineStore('stage', () => {
     return entry.side?.lines ?? []
   }
 
-  /** 最新一段還沒出現的那幾則帶的數字（上方的數字跟著聊天室一則一則加） */
-  const unshown = computed(() => {
+  /** 最新一段的聊天室還在跳時，已經出現的那幾則帶的數字加起來（上方的數字從 from 起跟著加）；跳完是 null，照引擎給的 */
+  const revealed = computed(() => {
     const x = incoming.value
-    if (!x || x.versionId !== last()?.versionId) return 0
-    return x.lines.slice(shown.value).reduce((n, l) => n + (l.value ?? 0), 0)
+    if (!x || x.versionId !== last()?.versionId) return null
+    if (shown.value >= x.lines.length && !game.pending && !game.sideRetrying) return null
+    return x.lines.slice(0, shown.value).reduce((n, l) => n + (l.value ?? 0), 0)
   })
   /** 正文還在寫、這一段的聊天室還沒開始 */
   const beforeSide = computed(() => {
@@ -98,5 +99,5 @@ export const useStage = defineStore('stage', () => {
     return !!p && !p.replace && !p.reextract && game.side?.versionId !== last()?.versionId
   })
 
-  return { view, on, dismiss, shown, waiting, showAll, linesOf, unshown, beforeSide }
+  return { view, on, dismiss, shown, waiting, showAll, linesOf, revealed, beforeSide }
 })

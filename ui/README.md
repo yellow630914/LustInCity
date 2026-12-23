@@ -57,6 +57,12 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 - 「這一局」開關（`components/ui/SwitchList`）：清單照 `gameSwitches`，改了用 `runInstant` 送 `set_switch`；開局畫面的「更多」裡也能先選。
 - `RoutineDialog`：`routineClashes` 有撞到才問先哪一類（上次選的記在設定），`runRoutine` 的 `onDay` 更新第幾天並讓出一次。
 
+## 挑怎麼寫、場景的數值、故事偏好
+
+- `ChoiceCard`：引擎的 `onChoice`（`stores/game` 的 `choice`、`choose`）給什麼畫什麼，出現在正在寫的那一輪裡。
+- 場景模式自己的狀態欄群組（id 以「.模式」結尾，`composables/useSceneGroup`）放狀態欄最上面；手機版在場景標示那一列點開。
+- 故事偏好（`StoryPrefFields`）：設定的「這一局」與開局畫面；改了用 `set_story_pref` 立刻生效，上次用的記在設定。
+
 ## 再記一次（ADR 0060）
 
 最新一輪的動作列、手機對話的那一列，以及沒記到時正文底下，都有「再記一次」（`ReextractButton`）；能不能按、有沒有沒記到照 `reextractState`。進行中正文留在原地、只顯示階段與停止；不重畫插圖。

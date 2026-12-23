@@ -1,6 +1,7 @@
 // 模型來源與功能路由（照抄 ElondiaRPG 的 stores/settings.ts，只留 AI 服務的部分）。
 // API key 只存在這個瀏覽器的 localStorage，請求直接從瀏覽器送到各服務。
 
+import type { StoryPrefs } from '@/components/ui/StoryPrefFields.vue'
 import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import { clampScanDepth } from '@engine/world/lore'
@@ -46,6 +47,8 @@ interface SavedSettings {
   liveChatAi: boolean
   /** 照常過幾天：撞在一起時上次選的哪一類優先 */
   routineFirst: string
+  /** 故事偏好上次用的（開新局帶入）；沒改過是 null */
+  storyPrefs: StoryPrefs | null
 }
 
 function defaultConfigs(): Record<ProviderId, ProviderConfig> {
@@ -73,6 +76,7 @@ function defaults(): SavedSettings {
     workNarration: false,
     liveChatAi: true,
     routineFirst: '',
+    storyPrefs: null,
   }
 }
 
@@ -94,7 +98,7 @@ function load(): SavedSettings {
     if (saved.routes?.crowd === undefined) routes.crowd = routes.extraction
     for (const k of Object.keys(routes) as AiFeature[]) if (!(routes[k] >= 0 && routes[k] < sources.length)) routes[k] = 0
     const scanDepth = typeof saved.scanDepth === 'number' ? clampScanDepth(saved.scanDepth) : null
-    return { ...base, ...saved, sources, routes, scanDepth, travelNarration: saved.travelNarration === true, workNarration: saved.workNarration === true, liveChatAi: saved.liveChatAi !== false, routineFirst: typeof saved.routineFirst === 'string' ? saved.routineFirst : '' }
+    return { ...base, ...saved, sources, routes, scanDepth, travelNarration: saved.travelNarration === true, workNarration: saved.workNarration === true, liveChatAi: saved.liveChatAi !== false, routineFirst: typeof saved.routineFirst === 'string' ? saved.routineFirst : '', storyPrefs: saved.storyPrefs && typeof saved.storyPrefs.level === 'string' ? saved.storyPrefs : null }
   } catch {
     return base
   }
@@ -110,15 +114,16 @@ export const useSettings = defineStore('settings', () => {
   const workNarration = ref(initial.workNarration)
   const liveChatAi = ref(initial.liveChatAi)
   const routineFirst = ref(initial.routineFirst)
+  const storyPrefs = ref(initial.storyPrefs)
   function setScanDepth(v: number | null) {
     scanDepth.value = v === null ? null : clampScanDepth(v)
   }
 
   watch(
-    [sources, routes, fontSize, scanDepth, travelNarration, workNarration, liveChatAi, routineFirst],
+    [sources, routes, fontSize, scanDepth, travelNarration, workNarration, liveChatAi, routineFirst, storyPrefs],
     () => {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ sources: sources.value, routes: routes.value, fontSize: fontSize.value, scanDepth: scanDepth.value, travelNarration: travelNarration.value, workNarration: workNarration.value, liveChatAi: liveChatAi.value, routineFirst: routineFirst.value }))
+        localStorage.setItem(KEY, JSON.stringify({ sources: sources.value, routes: routes.value, fontSize: fontSize.value, scanDepth: scanDepth.value, travelNarration: travelNarration.value, workNarration: workNarration.value, liveChatAi: liveChatAi.value, routineFirst: routineFirst.value, storyPrefs: storyPrefs.value }))
       } catch {
         // 無痕模式等情況下寫不進去，設定只在本次有效
       }
@@ -174,5 +179,5 @@ export const useSettings = defineStore('settings', () => {
     sources.value[to] = cloneSource(src, sources.value[to]!.name)
   }
 
-  return { sources, routes, fontSize, scanDepth, travelNarration, workNarration, liveChatAi, routineFirst, setScanDepth, sourceReady, sourceIndex, sourceFor, ready, addSource, removeSource, copySource }
+  return { sources, routes, fontSize, scanDepth, travelNarration, workNarration, liveChatAi, routineFirst, storyPrefs, setScanDepth, sourceReady, sourceIndex, sourceFor, ready, addSource, removeSource, copySource }
 })

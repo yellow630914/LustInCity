@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ROUTINE_DAYS_MAX, type RoutineResult } from '@engine/pipeline/routine'
+import { ROUTINE_DAYS_MAX, ROUTINE_STOPPED, type RoutineResult } from '@engine/pipeline/routine'
 import Dialog from '@/components/ui/Dialog.vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { useGame } from '@/stores/game'
@@ -34,7 +34,7 @@ const running = ref(false)
 const day = ref(0)
 const result = ref<RoutineResult | null>(null)
 const failed = ref('')
-const money = computed(() => (result.value?.changes ?? []).filter((c) => c.icon === 'wallet'))
+const money = computed(() => game.moneyLines(result.value?.changes ?? []))
 /** 沒去成的：同名的合起來 */
 const missed = computed(() => {
   const n = new Map<string, number>()
@@ -67,14 +67,14 @@ async function start() {
         <p v-if="failed" class="warn-text" data-testid="routine-error">{{ failed }}</p>
         <template v-else-if="result">
           <p data-testid="routine-summary">過了 {{ result.days }} 天。</p>
-          <p v-if="result.stopped" class="stop" data-testid="routine-stopped">{{ result.stopped }}</p>
+          <p v-if="result.stopped" class="stop" data-testid="routine-stopped">{{ result.stopped === ROUTINE_STOPPED ? '你按了停止。' : result.stopped }}</p>
           <div v-if="missed.length" data-testid="routine-missed">
             <p class="small muted">沒去成的</p>
             <ul class="small"><li v-for="x in missed" :key="x">{{ x }}</li></ul>
           </div>
           <div v-if="money.length" data-testid="routine-money">
             <p class="small muted">錢的變化</p>
-            <ul class="small"><li v-for="c in money" :key="c.eventId">{{ c.text }}</li></ul>
+            <ul class="small"><li v-for="x in money" :key="x">{{ x }}</li></ul>
           </div>
         </template>
       </template>

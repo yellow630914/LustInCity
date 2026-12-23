@@ -35,10 +35,16 @@ const values = () =>
     return [[f.key, f.kind === 'number' ? Number(v) : v]]
   }))
 const button = (): AppButton => ({ ...props.block.submit, params: { ...props.block.submit.params, ...values() } })
-const submit = () => emit('submit', button(), () => crowd.forms.delete(props.id))
+const submit = () => {
+  stopLooking()
+  emit('submit', button(), () => crowd.forms.delete(props.id))
+}
 
 const looking = ref(false)
 const reason = ref('')
+let control: AbortController | null = null
+// 送出、換局、讀檔、倒回之後才收到的，不再填回表單
+const stopLooking = () => control?.abort()
 async function preview() {
   const p = props.block.preview
   const s = game.session
@@ -46,17 +52,26 @@ async function preview() {
   reason.value = game.aiReady ? '' : '目前連不上'
   if (reason.value) return
   looking.value = true
+  const mine = new AbortController()
+  control = mine
+  const epoch = game.epoch
+  const stale = () => mine.signal.aborted || game.session !== s || game.epoch !== epoch
   try {
     const r = await runCrowd(s, p.crowd, { ...props.block.submit.params, ...values() }, {
+      signal: mine.signal,
       onItem: (item) => {
+        if (stale()) return
         for (const f of props.block.fields) {
           const v = (item as Record<string, unknown>)[f.key]
           if (v !== undefined) set(f.key, v)
         }
       },
     })
-    if (r.reason) reason.value = r.reason
+    if (game.session !== s) return
     if (r.source !== 'none') game.saved()
+    if (!stale() && r.reason) reason.value = r.reason
+  } catch (e) {
+    if (!mine.signal.aborted) reason.value = e instanceof Error ? e.message : String(e)
   } finally {
     looking.value = false
   }

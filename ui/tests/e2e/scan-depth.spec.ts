@@ -6,7 +6,7 @@ const script: Script = {
   narration: ['周以寧窩在沙發上滑小紅書，笑得很開心。', '窗外下起了小雨。'],
   extraction: ['{}'],
 }
-const kn = async (page: Page) => (await inspectRecall(page)).items.filter((i) => i.id.startsWith('kn:st14#'))
+const kn = async (page: Page) => (await inspectRecall(page)).items.filter((i) => i.id.startsWith('kn:st13#'))
 const openSettings = async (page: Page) => {
   const bar = page.locator('header.topbar').getByRole('button', { name: '設定', exact: true })
   if (await bar.isVisible()) await bar.click()
@@ -40,7 +40,7 @@ test('掃描深度：設定、預設、玩家輸入、分數太低、存在設�
   await closeDlg(page)
   await sendTurn(page, '發呆')
   const a = await kn(page)
-  expect(a.find((i) => i.id === 'kn:st14#0')?.status).toBe('included')
+  expect(a.find((i) => i.id === 'kn:st13#0')?.status).toBe('included')
 
   dlg = await openSettings(page)
   await dlg.getByTestId('scan-depth').fill('0')
@@ -48,15 +48,15 @@ test('掃描深度：設定、預設、玩家輸入、分數太低、存在設�
   await closeDlg(page)
   await sendTurn(page, '發呆')
   expect(await kn(page)).toHaveLength(0)
-  await sendTurn(page, '我也打開小紅書看看')
+  await sendTurn(page, '我也打開小紅書分享生活')
   const b = await kn(page)
-  expect(b.find((i) => i.id === 'kn:st14#0')).toBeTruthy()
+  expect(b.find((i) => i.id === 'kn:st13#0')).toBeTruthy()
 
   // 分數太低
   await page.getByRole('button', { name: '檢視', exact: true }).click()
   const insp = page.locator('dialog')
   await insp.locator('nav.tabs button', { hasText: '敘事正文' }).click()
-  const low = insp.locator('[data-testid=recall-item][data-id="kn:st14#1"]')
+  const low = insp.locator('[data-testid=recall-item][data-id="kn:st13#1"]')
   await expect(low).toHaveAttribute('data-status', 'low')
   await expect(low).toContainText('分數太低')
   expect(Number(await low.evaluate((e) => getComputedStyle(e).opacity))).toBeLessThan(1)

@@ -6,6 +6,7 @@ import Hint from '../ui/Hint.vue'
 import ModelSourceEditor from '../settings/ModelSourceEditor.vue'
 import ImageSettings from '../settings/ImageSettings.vue'
 import SwitchList from '../ui/SwitchList.vue'
+import StoryPrefFields from '../ui/StoryPrefFields.vue'
 import { AI_FEATURES, SOURCE_MAX, useSettings } from '@/stores/settings'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
@@ -31,12 +32,17 @@ const PAGES = computed(() => [
   { id: 'models', label: 'AI 服務', icon: 'settings' },
   { id: 'images', label: '插圖生成', icon: 'image' },
   { id: 'display', label: '顯示', icon: 'eye' },
-  ...(game.switches.length ? [{ id: 'game', label: '這一局', icon: 'sliders' } as const] : []),
+  ...(game.switches.length || game.storyPrefs ? [{ id: 'game', label: '這一局', icon: 'sliders' } as const] : []),
 ] as const)
 type PageId = 'models' | 'images' | 'display' | 'game'
 const page = ref<PageId>('models')
 function setSwitch(id: string, on: boolean) {
   const why = game.instant({ type: 'set_switch', params: { id, on } })
+  if (why) useUi().notify(why)
+}
+
+function dropDirection() {
+  const why = game.instant({ type: 'drop_direction', params: {} })
   if (why) useUi().notify(why)
 }
 
@@ -114,6 +120,18 @@ function removeSource() {
       <h3 class="head"><GameIcon name="sliders" :size="18" />這一局</h3>
       <p class="small muted">跟著這一局的存檔，改了立刻生效，只影響之後的判定。</p>
       <SwitchList :items="game.switches" @set="setSwitch" />
+      <template v-if="game.storyPrefs">
+        <h3 class="head"><GameIcon name="sparkles" :size="18" />故事偏好</h3>
+        <StoryPrefFields :value="game.storyPrefs" @change="game.setStoryPrefs" />
+        <details class="direction small" data-testid="story-direction">
+          <summary>目前的方向（會劇透）</summary>
+          <template v-if="game.storyPrefs.direction">
+            <p>{{ game.storyPrefs.direction.text }}</p>
+            <button class="small" @click="dropDirection">拿掉</button>
+          </template>
+          <p v-else class="muted">現在沒有。</p>
+        </details>
+      </template>
     </section>
 
     <section v-else class="panel">
@@ -137,6 +155,8 @@ function removeSource() {
 
 <style scoped>
 .pages { margin-bottom: 12px; }
+.direction { margin-top: 10px; }
+.direction summary { cursor: pointer; color: var(--muted); }
 .panel { margin-bottom: 12px; }
 h3.head { margin: 0 0 10px; font-size: var(--fs-md, 1rem); }
 .routes { border-collapse: collapse; width: 100%; }

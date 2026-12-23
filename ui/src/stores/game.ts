@@ -5,7 +5,7 @@
 
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef, watch } from 'vue'
-import { createSession, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
+import { createSession, moduleCtx, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
 import { answerCommand, runInstant, turnChanges, undoChange } from '@engine/pipeline/changes'
 import { rerunSide } from '@engine/pipeline/side'
 import { gameSwitches } from '@engine/pipeline/switches'
@@ -29,6 +29,7 @@ import { useGallery, portraitKey, sceneKey } from './gallery'
 import { useImageSettings } from './image'
 import { usePrompts } from './prompts'
 import { useSettings } from './settings'
+import { useDevice } from './device'
 import { useUi } from './ui'
 import { useWorld, WORLD_DEF } from './world'
 import { activeFacts } from '@engine/modules/core/people'
@@ -38,6 +39,11 @@ import { protagonistAppearance, type PortraitSubject } from '@/services/image/im
 import { applyStart, type StartChoice, type StartExtra } from '@engine/world/start'
 import type { World } from '@engine/world/types'
 import type { BodyPartId } from '@engine/core/state'
+import type { StoryPrefs } from '@/components/ui/StoryPrefFields.vue'
+import type { ChoiceDraft } from '@engine/kernel/types'
+import type { ChoiceAnswer } from '@engine/pipeline/choice'
+
+type StoryState = StoryPrefs & { direction: { id: string; text: string } | null }
 
 export const AUTO_SLOT = 'auto'
 /** 送進 prompt 的 context 預算（token） */
@@ -56,6 +62,8 @@ export interface Opening {
   extra?: StartExtra
   /** 開局時改過的「這一局」開關 */
   switches?: Record<string, boolean>
+  /** 開局帶入的故事偏好 */
+  prefs?: StoryPrefs
   locationId: string
   time: number
 }
@@ -119,7 +127,39 @@ export const useGame = defineStore('game', () => {
   const saves = ref<SaveMeta[]>([])
   const savesReady = ref(false)
   let controller: AbortController | null = null
+  /** 進行中的那一輪做完（或停好）才會 resolve：讀檔、匯入前先等它 */
+  let settled: Promise<void> = Promise.resolve()
+  /** 聊天室「再試一次」的停止鈕 */
+  let sideControl: AbortController | null = null
   const ui = useUi()
+
+  /** 引擎停下來等玩家挑做法（onChoice）；回答或那一輪結束就收掉 */
+  const choice = shallowRef<{ draft: ChoiceDraft; resolve: (a: ChoiceAnswer | null) => void } | null>(null)
+  const onChoice = (draft: ChoiceDraft) => new Promise<ChoiceAnswer | null>((resolve) => {
+    // 手機版裝置蓋住整個畫面：收起來，挑的卡片在正文那裡
+    const device = useDevice()
+    if (device.isOpen) device.close()
+    choice.value = { draft, resolve }
+  })
+  function choose(a: ChoiceAnswer | null) {
+    const c = choice.value
+    choice.value = null
+    c?.resolve(a)
+  }
+
+  /** 故事偏好（導演模組的查詢；沒有那個模組時是 undefined） */
+  const storyPrefs = computed(() => {
+    void tick.value
+    const s = session.value
+    return s ? moduleCtx(s).query<StoryState>('director.prefs') : undefined
+  })
+  /** 改偏好（立刻生效），並記住「上次用的」給下一局 */
+  function setStoryPrefs(patch: Partial<StoryPrefs>) {
+    const why = instant({ type: 'set_story_pref', params: patch })
+    if (why) return ui.notify(why)
+    const p = storyPrefs.value
+    if (p) useSettings().storyPrefs = { level: p.level, wish: p.wish, avoid: p.avoid }
+  }
 
   /** 場景側欄（直播聊天室）邊寫邊收到的字；出現的時機由 stores/stage 決定 */
   const side = shallowRef<{ versionId: string; lines: SideLine[] } | null>(null)
@@ -129,7 +169,7 @@ export const useGame = defineStore('game', () => {
   const quietRun = ref('')
   const sideRetrying = ref(false)
   // 讀檔、切版本、倒回、新遊戲：整段直接顯示，不重跳
-  watch(epoch, () => { side.value = null; quietRun.value = '' }, { flush: 'sync' })
+  watch(epoch, () => { sideControl?.abort(); side.value = null; quietRun.value = '' }, { flush: 'sync' })
   /** 第一則到了：清掉那一版舊的，照新的順序重收 */
   function collect(s: Session, fresh: { done: boolean }) {
     return (line: SideLine) => {
@@ -187,6 +227,9 @@ export const useGame = defineStore('game', () => {
     if (!age.ok) return age.reason ?? '年齡不合格'
     const world = useWorld().world()
     if (!world.locations[o.locationId]) return '找不到開局地點'
+    stop()
+    idle()
+    sideControl?.abort()
     const base = world.start ? applyStart(world, o.choices ?? [], o.extra) : { npcIds: [] }
     const started: World = {
       ...world,
@@ -203,6 +246,11 @@ export const useGame = defineStore('game', () => {
     error.value = ''
     usage.value = {}
     for (const [id, on] of Object.entries(o.switches ?? {})) runInstant(session.value, { type: 'set_switch', params: { id, on } })
+    // 和新局的預設（一般、兩欄空白）一樣就不用送
+    if (o.prefs && (o.prefs.level !== 'normal' || o.prefs.wish || o.prefs.avoid)) {
+      useSettings().storyPrefs = o.prefs
+      runInstant(session.value, { type: 'set_story_pref', params: { ...o.prefs } })
+    }
     touch()
     autoSave()
     return null
@@ -226,7 +274,9 @@ export const useGame = defineStore('game', () => {
     s.prompts = usePrompts().snapshot()
     quietRun.value = ''
     pending.value = { input: ROUTINE_LABEL, stage: 'resolve', text: '', thinking: '', replace: false, reextract: false }
-    controller = new AbortController()
+    const mine = (controller = new AbortController())
+    let finish = () => {}
+    settled = new Promise((r) => (finish = r))
     let day = 0
     try {
       const result = await runRoutine(s, {
@@ -243,6 +293,7 @@ export const useGame = defineStore('game', () => {
           await new Promise((r) => setTimeout(r))
         },
       })
+      if (session.value !== s) return {}
       if (result.last) {
         last.value = result.last
         warnings.value = result.last.warnings
@@ -254,11 +305,41 @@ export const useGame = defineStore('game', () => {
       error.value = why
       return { error: why }
     } finally {
-      pending.value = null
-      controller = null
-      touch()
-      autoSave()
+      if (controller === mine) idle()
+      finish()
+      if (session.value === s) saved()
     }
+  }
+  /** 錢的變化：同一個方向、同一項的合成一行（金額與天數照帳目加總）；沒有金額的那幾行照引擎的句子 */
+  function moneyLines(changes: readonly ChangeLine[]): string[] {
+    const s = session.value
+    if (!s) return []
+    const byId = new Map(s.state.events.map((e) => [e.id, e]))
+    const format = (n: number) => moduleCtx(s).query<string>('economy.format', n) ?? String(n)
+    const sums = new Map<string, { dir: string; what: string; total: number; days: number; times: number; unpaid: number }>()
+    const rest = new Map<string, number>()
+    for (const c of changes) {
+      if (c.icon !== 'wallet' || c.undone) continue
+      const e = byId.get(c.eventId)
+      const tx = e?.payload.tx as { amount: number; what?: string; category?: string } | undefined
+      if (c.kind !== 'change' || !tx?.amount) {
+        rest.set(c.text, (rest.get(c.text) ?? 0) + 1)
+        continue
+      }
+      const dir = tx.amount < 0 ? '付出' : '收入'
+      const what = String(e!.payload.name ?? (tx.what || tx.category || ''))
+      const x = sums.get(`${dir}:${what}`) ?? { dir, what, total: 0, days: 0, times: 0, unpaid: 0 }
+      x.total += Math.abs(tx.amount)
+      x.days += Number(e!.payload.days) || 0
+      x.unpaid += Number(e!.payload.unpaid) || 0
+      x.times++
+      sums.set(`${dir}:${what}`, x)
+    }
+    const times = (n: number) => (n > 1 ? ` × ${n}` : '')
+    return [
+      ...[...sums.values()].map((x) => `${x.dir} ${format(x.total)}：${x.what}${x.days ? `（${x.days} 天）` : times(x.times)}${x.unpaid ? `，有 ${format(x.unpaid)} 付不出來` : ''}`),
+      ...[...rest].map(([text, n]) => `${text}${times(n)}`),
+    ]
   }
   /** 會不會有兩類的事撞在一起（只讀） */
   const clashes = (days: number) => (session.value ? routineClashes(session.value, days) : { kinds: [], clashes: [] })
@@ -274,10 +355,13 @@ export const useGame = defineStore('game', () => {
     s.options.side = useSettings().liveChatAi
     quietRun.value = ''
     pending.value = { input, stage: reextract ? 'extraction' : replace ? 'narration' : 'intent', text: '', thinking: '', replace, reextract }
-    controller = new AbortController()
+    const mine = (controller = new AbortController())
+    let finish = () => {}
+    settled = new Promise((r) => (finish = r))
     try {
       const r = await run(s, {
         signal: controller.signal,
+        onChoice,
         onStage: (stage) => {
           if (pending.value) pending.value.stage = stage
           if (stage === 'narration' || stage === 'extraction') mid.value++
@@ -285,6 +369,8 @@ export const useGame = defineStore('game', () => {
         onSide: collect(s, { done: false }),
         onText: (d) => { if (pending.value) pending.value.text += d },
       })
+      // 跑的時候離開、開了新局：這一輪的結果不套到現在這一局
+      if (session.value !== s) return false
       // 再記一次沒有送意圖解析與正文：檢視對話框那兩頁沿用上一次的
       if (reextract) {
         for (const k of ['intent', 'narration'] as const) {
@@ -303,6 +389,7 @@ export const useGame = defineStore('game', () => {
       afterTurn(r, !reextract)
       return true
     } catch (e) {
+      if (session.value !== s) return false
       const why = e instanceof Error ? e.message : String(e)
       error.value = reextract
         ? controller.signal.aborted ? '已停止，原本的記錄還在' : `沒有重新記錄，原本的留著：${why}`
@@ -310,9 +397,22 @@ export const useGame = defineStore('game', () => {
       touch()
       return false
     } finally {
-      pending.value = null
-      controller = null
+      if (controller === mine) idle()
+      finish()
     }
+  }
+
+  function idle() {
+    choice.value = null
+    pending.value = null
+    controller = null
+  }
+
+  /** 停下進行中的工作，等它收完尾 */
+  async function halt() {
+    stop()
+    sideControl?.abort()
+    await settled
   }
 
   async function send(input: string, opts: { commands?: { type: string; params?: Record<string, unknown> }[] } = {}) {
@@ -346,10 +446,22 @@ export const useGame = defineStore('game', () => {
     if (!s || pending.value || sideRetrying.value) return
     sideRetrying.value = true
     s.options.side = useSettings().liveChatAi
+    const control = new AbortController()
+    sideControl = control
+    // 要的是哪一版在開始時就定下來：途中切版本就停，新的字不會掛到別版底下
+    const versionId = s.state.narrative.at(-1)?.versionId
+    let got: SideLine[] = []
     try {
-      await rerunSide(s, { onSide: collect(s, { done: false }) })
+      await rerunSide(s, {
+        signal: control.signal,
+        onSide: (line) => {
+          if (control.signal.aborted || !versionId) return
+          got = [...got, line]
+          side.value = { versionId, lines: got }
+        },
+      })
     } catch (e) {
-      ui.notify(e instanceof Error ? e.message : String(e))
+      if (!control.signal.aborted) ui.notify(e instanceof Error ? e.message : String(e))
     } finally {
       sideRetrying.value = false
       if (session.value === s) saved()
@@ -497,6 +609,7 @@ export const useGame = defineStore('game', () => {
     if (pending.value) return '現在不能倒回'
     const why = canRewind(s)
     if (why) return why
+    sideControl?.abort()
     const turn = s.state.turn
     let from: string | undefined
     try {
@@ -519,6 +632,8 @@ export const useGame = defineStore('game', () => {
     const s = session.value
     const r = rewound.value.at(-1)
     if (!s || !r || pending.value) return
+    sideControl?.abort()
+    error.value = ''
     switchBranch(s, r.branchId)
     epoch.value++
     const rest = rewound.value.slice(0, -1)
@@ -540,6 +655,8 @@ export const useGame = defineStore('game', () => {
   function switchTo(versionId: string) {
     const s = session.value
     if (!s || pending.value) return
+    sideControl?.abort()
+    error.value = ''
     switchVersion(s, versionId)
     epoch.value++
     rewound.value = []
@@ -719,6 +836,7 @@ export const useGame = defineStore('game', () => {
   }
 
   async function load(slot: string): Promise<string | null> {
+    await halt()
     try {
       const raw = await readSave(slot)
       if (!raw) return '找不到這個存檔'
@@ -767,6 +885,7 @@ export const useGame = defineStore('game', () => {
     try {
       const data = JSON.parse(text) as SaveData
       if (!data?.state?.protagonist) return '這不是魔都迷途的存檔'
+      await halt()
       const s = makeSession(data.state, data.timeline)
       const gid = data.gameId || newGameId()
       // 先存檔，成功才換掉目前的遊戲；失敗就留在原地
@@ -784,6 +903,8 @@ export const useGame = defineStore('game', () => {
       staged.value = []
       last.value = null
       warnings.value = []
+      error.value = ''
+      rewound.value = []
       touch()
       return null
     } catch (e) {
@@ -793,6 +914,8 @@ export const useGame = defineStore('game', () => {
 
   function quit() {
     stop()
+    idle()
+    sideControl?.abort()
     staged.value = []
     session.value = null
     touch()
@@ -833,7 +956,7 @@ export const useGame = defineStore('game', () => {
   void loadSaves(true)
 
   return {
-    side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes,
+    side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes, moneyLines, choice, choose, storyPrefs, setStoryPrefs,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
     staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,

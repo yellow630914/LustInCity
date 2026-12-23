@@ -46,7 +46,8 @@ const failed = computed(() => {
 
 function statValue(s: SceneStat) {
   if (s.by !== 'lines' || typeof s.value !== 'number') return s.value
-  return stage.beforeSide ? (s.from ?? s.value) : s.value - stage.unshown
+  if (stage.beforeSide) return s.from ?? s.value
+  return stage.revealed === null || s.from === undefined ? s.value : s.from + stage.revealed
 }
 // 有進度時，安靜的那種按鈕（一次做完剩下的）放在進度旁邊
 const sideButtons = computed(() => (view.value.progress ? (view.value.buttons ?? []).filter((b) => b.run === 'quiet') : []))

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Prose from './Prose.vue'
+import ChoiceCard from './ChoiceCard.vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { useGame } from '@/stores/game'
 
@@ -7,6 +8,7 @@ import { useGame } from '@/stores/game'
 const game = useGame()
 const STAGE_TEXT: Record<string, string> = {
   intent: '理解你的行動…',
+  choice: '等你挑怎麼寫…',
   resolve: '判定結果…',
   narration: '寫正文…',
   extraction: '整理紀要…',
@@ -20,6 +22,7 @@ const STAGE_TEXT: Record<string, string> = {
     <p v-if="game.pending.input" class="input"><GameIcon name="right" :size="14" />{{ game.pending.input }}</p>
     <details v-if="game.pending.thinking" class="thinking small"><summary>思考過程</summary><pre>{{ game.pending.thinking }}</pre></details>
     <div class="body"><Prose :body="game.pending.text" /></div>
+    <ChoiceCard v-if="game.choice" :key="game.choice.draft.title" :draft="game.choice.draft" />
     <p class="stage small"><span class="spinner" />{{ STAGE_TEXT[game.pending.stage] }}</p>
   </article>
   <!-- 再記一次：正文留在原地，這裡只顯示做到哪裡 -->

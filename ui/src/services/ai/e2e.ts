@@ -65,6 +65,8 @@ export function e2eRouter(contextBudget: number): AiRouter {
         if (req.signal?.aborted) throw new DOMException('已停止', 'AbortError')
         await new Promise((r) => setTimeout(r, 50))
       }
+      // 卡著的時候被停掉、下一次輪詢前又放開：也不能吃掉劇本裡的回覆
+      if (req.signal?.aborted) throw new DOMException('已停止', 'AbortError')
       const wait = window.__LIC_E2E__?.crowdDelay
       if (req.task !== 'crowd' || !wait || !req.onText) return provider.chat(req)
       const res = await provider.chat({ ...req, onText: undefined })

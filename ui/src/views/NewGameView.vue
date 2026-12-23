@@ -10,6 +10,8 @@ import { BODY_PARTS, type BodyPartId } from '@engine/core/state'
 import { descriptionOf, partsOf } from '@engine/modules/core/people'
 import { applyStart, pickList, startNumbers } from '@engine/world/start'
 import SwitchList from '@/components/ui/SwitchList.vue'
+import StoryPrefFields, { type StoryPrefs } from '@/components/ui/StoryPrefFields.vue'
+import { useSettings } from '@/stores/settings'
 
 // 開新局：主角的名字、年齡、稱呼與外貌（分部位的文字欄，15 章），開局地點與時間
 const world = useWorld()
@@ -77,6 +79,7 @@ const extra = () => {
 /** 「這一局」的開關：改過的才記 */
 const switches = game.defaultSwitches()
 const switched = ref<Record<string, boolean>>({})
+const prefs = ref<StoryPrefs>({ ...(useSettings().storyPrefs ?? { level: 'normal', wish: '', avoid: '' }) })
 const backgroundOf = (s: typeof start) => (s ? descriptionOf(s.protagonist) : '')
 
 // 部位一欄一個輸入框；世界資料寫好的（含描述裡有標籤的行）先填進去
@@ -116,6 +119,7 @@ async function start_() {
     choices: choices.value,
     extra: extra(),
     switches: switched.value,
+    prefs: prefs.value,
     locationId: locationId.value,
     time: (Math.max(1, day.value) - 1) * MINUTES_PER_DAY + Math.min(23, Math.max(0, hour.value)) * 60,
   })
@@ -187,6 +191,10 @@ async function start_() {
           <SwitchList :items="switches.map((x) => ({ ...x, on: switched[x.id] ?? x.on }))" @set="(id, on) => (switched[id] = on)" />
         </div>
       </details>
+      <details class="more" data-testid="start-prefs">
+        <summary>故事偏好（可以不改）</summary>
+        <StoryPrefFields class="inner" :value="prefs" @change="(p: Partial<StoryPrefs>) => Object.assign(prefs, p)" />
+      </details>
       <label class="check small"><input v-model="autoStart" type="checkbox" :disabled="!game.aiReady" />開局後直接寫出第一段
         <Hint :text="game.aiReady ? '不勾的話，進入遊戲後自己輸入第一個行動。' : '還沒設定 AI 服務，進入遊戲後再設定。'" />
       </label>
@@ -202,6 +210,9 @@ async function start_() {
 <style scoped>
 .grid { gap: 10px; }
 .num { width: 80px; }
+/* 窄畫面：同一列的欄位可以縮，輸入框不超出自己的格子 */
+.row > .lab { min-width: 0; }
+.row .grow > input, .row .grow > select { width: 100%; min-width: 0; }
 textarea { width: 100%; resize: vertical; }
 .options { display: grid; gap: 6px; }
 .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }

@@ -80,6 +80,9 @@ test('照常過幾天：一天一輪，結果列出來；途中可以停', async
   await expect(page.getByTestId('routine-clash')).toHaveCount(0)
   await routine(page).getByRole('button', { name: '開始' }).click()
   await expect(page.getByTestId('routine-summary')).toContainText('過了 2 天')
+  // 錢照方向與項目合成一行
+  await expect(page.getByTestId('routine-money').locator('li').filter({ hasText: '生活費' })).toHaveCount(1)
+  await expect(page.getByTestId('routine-money')).toContainText(/付出 .+：生活費（2 天）/)
   await shot(page, `m10-routine-${proj}`)
   await page.locator('dialog').getByRole('button', { name: '好' }).click()
   await expect(page.locator('main.story .entry')).toHaveCount(2)
@@ -95,7 +98,7 @@ test('照常過幾天：一天一輪，結果列出來；途中可以停', async
     watch.observe(document.body, { childList: true, subtree: true })
   })
   await routine(page).getByRole('button', { name: '開始' }).click()
-  await expect(page.getByTestId('routine-stopped')).toBeVisible()
+  await expect(page.getByTestId('routine-stopped')).toHaveText('你按了停止。')
   expect(await page.locator('main.story .entry').count()).toBeLessThan(16)
 })
 

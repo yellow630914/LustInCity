@@ -15,16 +15,16 @@ const feed = computed(() => crowd.feed(props.id))
 watch(() => props.block.comments, (c) => crowd.merge(props.id, c, true), { immediate: true, deep: true })
 /** 這次打開之後最後一次要的是哪一份 */
 let asked = ''
-function request() {
+function request(auto = false) {
   const more = props.block.more
   if (!more || game.busy || feed.value.loading) return
   asked = JSON.stringify(more)
-  void crowd.load(props.id, more)
+  void crowd.load(props.id, more, auto)
 }
-onMounted(request)
+onMounted(() => request(true))
 // 要的東西換了（例：自己留言之後要人回）、或剛剛在忙：再要一次。沒寫出來的那一份不自動重要
 watch([() => JSON.stringify(props.block.more), () => feed.value.loading, () => game.busy], ([key]) => {
-  if (key && key !== asked && key !== feed.value.failed) request()
+  if (key && key !== asked) request(true)
 })
 
 /** 要打字的回覆就地打；不用打字的直接按 */
@@ -56,7 +56,7 @@ const root = ref<HTMLElement | null>(null)
       </li>
     </ul>
     <p v-if="feed.loading" class="small muted center" data-testid="placeholder">留言載入中…</p>
-    <CrowdFail v-if="feed.reason" :reason="feed.reason" @retry="request" />
+    <CrowdFail v-if="feed.reason" :reason="feed.reason" @retry="request()" />
     <p v-else-if="block.more && game.busy" class="small muted center">等這一輪結束</p>
     <form v-if="block.reply?.ask" class="reply" @submit.prevent="send">
       <input v-model="text" :placeholder="block.reply.ask.placeholder ?? block.reply.ask.label" :aria-label="block.reply.ask.label" />

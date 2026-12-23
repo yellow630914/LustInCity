@@ -16,6 +16,7 @@ import DeviceCard from '@/components/device/DeviceCard.vue'
 import AppGrid from './AppGrid.vue'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
+import { useSceneGroup } from '@/composables/useSceneGroup'
 import Avatar from './Avatar.vue'
 
 // 狀態欄（03 章 §7）：由介面渲染，不由 AI 輸出。目前只有引擎已經有的欄位：時間、地點、在場人物、最近紀要、已知事實
@@ -37,6 +38,8 @@ const tabs = computed(() => {
   void game.view
   return s ? statusTabs(s) : []
 })
+// 進行中場景自己的那一組放最上面，分頁裡不重複
+const sceneGroup = useSceneGroup()
 // 記住的頁不在目前的分頁裡（沒有內容了）時，顯示第一頁
 const current = computed(() => tabs.value.find((t) => t.tab.id === ui.statusTab) ?? tabs.value[0])
 // 這一頁的遊戲面板：被群組標題指到的不重複放按鈕
@@ -111,11 +114,13 @@ function jump(turn: number) {
       <p v-if="loc?.description" class="small muted desc">{{ loc.description }}</p>
     </section>
 
+    <GroupCard v-if="sceneGroup" :group="sceneGroup" />
+
     <DeviceCard />
 
     <TabBar v-if="tabs.length > 1" :tabs="tabs.map((t) => ({ ...t.tab, badge: t.badge }))" :model-value="current?.tab.id ?? ''" testid="status-tabs" @update:model-value="ui.setStatusTab" />
     <template v-if="current">
-    <GroupCard v-for="g in current.groups" :key="g.id" :group="g" />
+    <GroupCard v-for="g in current.groups.filter((x) => x.id !== sceneGroup?.id)" :key="g.id" :group="g" />
     <section v-for="p in personPanels" :key="p.id" class="card ppanel" data-testid="status-person-panel" :data-id="p.id">
       <h4><GameIcon :name="panelIcon(p.icon)" :size="14" />{{ p.title }}</h4>
       <PanelSections :sections="p.sections" />

@@ -25,24 +25,24 @@ const root = ref<HTMLElement | null>(null)
 let scroller: HTMLElement | null = null
 const short = ref(true)
 
-function request() {
+function request(auto = false) {
   const more = props.block.more
   if (!more || !root.value) return
   feed.value.pageStart = reel.value ? scroller!.scrollHeight : root.value.offsetHeight
-  void crowd.load(props.id, more)
+  void crowd.load(props.id, more, auto)
 }
 // 第一次打開就要；不預先拿的（沒寫過的種子）每次打開要一次
 onMounted(() => {
   scroller = reel.value ? root.value : (root.value?.closest('[data-scroll]') as HTMLElement | null)
   for (const e of ['scroll', 'wheel', 'touchmove']) scroller?.addEventListener(e, onScroll, { passive: true })
   if (scroller && reel.value) scroller.scrollTop = feed.value.scroll
-  if (props.block.more && (!props.block.more.ahead || !feed.value.asked)) request()
+  if (props.block.more && (!props.block.more.ahead || !feed.value.asked)) request(true)
 })
 onBeforeUnmount(() => {
   for (const e of ['scroll', 'wheel', 'touchmove']) scroller?.removeEventListener(e, onScroll)
 })
 // 一輪結束後接著要
-watch(() => game.busy, (busy) => { if (!busy && !feed.value.asked) request() })
+watch(() => game.busy, (busy) => { if (!busy && !feed.value.asked) request(true) })
 
 /** 看到目前這一頁高度的六成 */
 function onScroll() {
@@ -76,10 +76,10 @@ watch(() => [feed.value.entries.length, feed.value.loading], async () => {
       </template>
     </template>
     <div class="tail">
-      <CrowdFail v-if="feed.reason" :reason="feed.reason" @retry="request" />
+      <CrowdFail v-if="feed.reason" :reason="feed.reason" @retry="request()" />
       <p v-else-if="block.more && game.busy" class="small muted">等這一輪結束</p>
       <p v-else-if="!block.more && block.end" class="small muted" data-testid="cards-end">{{ block.end }}</p>
-      <p v-else-if="block.more?.ahead && !feed.loading && feed.asked && short && !reel"><button class="small ghost" data-testid="cards-more" @click="request">看更多</button></p>
+      <p v-else-if="block.more?.ahead && !feed.loading && feed.asked && short && !reel"><button class="small ghost" data-testid="cards-more" @click="request()">看更多</button></p>
     </div>
   </div>
 </template>

@@ -81,10 +81,12 @@ export const useCrowd = defineStore('crowd', () => {
     if (fresh.length) f.entries = atEnd ? [...f.entries, ...fresh].slice(-MAX) : [...fresh, ...f.entries].slice(0, MAX)
   }
 
-  async function load(key: string, more: { crowd: string; params: Record<string, unknown> }) {
+  /** auto：不是玩家按的（打開、換頁）；上次沒寫出來的同一份就不再要（INV-121） */
+  async function load(key: string, more: { crowd: string; params: Record<string, unknown> }, auto = false) {
     const f = feed(key)
     const s = game.session
     if (!s || f.loading || game.busy) return
+    if (auto && f.failed === JSON.stringify(more)) return
     f.reason = ''
     if (!game.aiReady) return void (f.reason = '目前連不上')
     const control = new AbortController()
