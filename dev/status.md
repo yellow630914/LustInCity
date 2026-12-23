@@ -45,7 +45,7 @@
 - 順序：core ‖ support → treatment ‖ stage-data ‖ start → courses ‖ campus-data → wiring → ui → 白箱 B 段與審查。
 
 - 實作、介面、設計書完成；審查 `review-2026-12-23-M8.md` 必修 5 條已修（ADR 0050 撤銷連帶後續、`onNewGame` 開局排課）。
-- 真 AI 白箱與兩次補測完成，可以收尾（`whitebox-2026-12-23-M8.md`）；WB-01–10 已修。等完整 e2e。
+- 真 AI 白箱與兩次補測完成，可以收尾（`whitebox-2026-12-23-M8.md`）；WB-01–10 已修。完整 e2e 通過。**M8 完成（2026-12-23）。**
 - 排進下一批小修：WB-11（付尾款送成 `pay_bill` 被擋，改當 `repay`）、WB-12（沒登記店家的櫃台買東西被擋）。
 - 收尾時：設計書 07 章 `expression` 改名「五官」；CLAUDE.md 表要使用者同意後更新（M7、M8）。
 
