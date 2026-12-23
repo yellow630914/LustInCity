@@ -522,7 +522,7 @@ status_tags:
   - { id: hangover, name: 宿醉, duration_hours: 12, effects: ["精力上限 -20"] }
   - { id: cold, name: 感冒, duration_days: 4, effects: ["精力恢復 -30%"], treatment: { location: B1_pharmacy, cost: 60, days: 2 } }
   - { id: injured, name: 輕傷, duration_days: 5, effects: ["體力類動作不可用"] }
-  - { id: post_op, name: 術後恢復, duration: until_treated, effects: ["精力上限 -40"] }    # 不擋上班
+  - { id: post_op, name: 術後恢復, duration_days: 7, effects: ["精力上限 -20"] }    # 不擋上班
   - { id: manicure, name: 美甲, duration_days: 14, effects: [] }    # 會自己消失的打理也是標籤（07 章 §2.7.1）
   - { id: std_generic, name: 性病（泛稱）, duration: until_treated, effects: ["部分工作不可用", "壓力 +"], treatment: { location: hospital, cost: 2000, days: 21 } }
 

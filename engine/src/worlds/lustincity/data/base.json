@@ -886,9 +886,9 @@
           "id": "post_op",
           "name": "術後恢復",
           "aliases": ["術後"],
-          "description": "手術後的恢復期，需要治療與回診才會好；體力明顯下降。",
-          "untilTreated": true,
-          "staminaMax": -40,
+          "description": "手術後的恢復期，體力下降，休息幾天會慢慢好。",
+          "hours": 168,
+          "staminaMax": -20,
           "look": "動作緩慢，臉色偏白",
           "visible": true
         },
