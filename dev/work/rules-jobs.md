@@ -116,7 +116,7 @@ interface OccupationState {   // 加兩欄，都可省略；第一次寫入才�
 
 還沒答應、已經過了 `offered` 的，讀的時候當不存在；下一次寫 `own` 時順手清掉。不加 tick。
 
-### B2. `note_job`（L2；來源 `extraction`、`system`；`unlisted: true`）
+### B2. `note_job`（L2；來源 `extraction`、`system`；`unlisted: true`；`early: true`：先結清，正文又記的同一筆 `earn` 才擋得掉）
 
 參數：`job?`、`place?`、`inside?`、`name?`、`title?`、`pay?`、`per?`、`when?`、`hours?`、`days?`、`from?`、`ended?`。
 
@@ -124,16 +124,16 @@ interface OccupationState {   // 加兩欄，都可省略；第一次寫入才�
 
 依序判斷是哪一種：
 
-1. **已經有的工作或邀約**：`job` 對得上 id、店名、職稱、組織名稱；沒寫 `job` 時，店名相同、同一個地點而且職稱相同，或店名、地點是主角已經加入的組織（`organization.get(name)`、`organization.at(place)`）。
+1. **已經有的工作或邀約**：`job` 對得上 id、店名、職稱、組織名稱；用名稱或職稱對到兩份以上時（故事工作和組織的職位一起算），再用寫了的店名、地點分，分不出來就拒絕並寫是哪幾家（`take_job`、`quit_job` 一樣）。沒寫 `job` 時，店名相同、同一個地點（職稱不同也是它：同一家店換職稱改原本那份，不多出一份），或店名、地點是主角已經加入的組織（`organization.get(name)`、`organization.at(place)`）。
    - 有 `ended`：只收故事工作。發 `job_ended { id, name, why }`，有待發薪水就送 `settle_wage { ref: id }`。組織的工作拒絕「那裡的工作要照離職或解約」。
-   - 故事工作：寫了的欄位和現在不同才發 `job_changed { id, before, after }`（薪水、時數、上班日）。已經入職的直接生效。還沒答應的，條件變了 → 期限重算，再送一次 `take_job`（重新出卡）。
+   - 故事工作：寫了的欄位和現在不同才發 `job_changed { id, before, after }`（職稱、薪水、時數、上班日；升職、換職位就是改職稱）。已經入職的直接生效。還沒答應的，條件變了 → 期限重算，再送一次 `take_job`（重新出卡）。
    - 組織的工作：只收 `days`、`from`、`hours`，寫進 `schedule`，發 `job_schedule_set { job, before, after }`；其他欄位不理。
    - 什麼都沒變：通過、不發事件、沒有事實、不再出卡。
 2. **資料裡的組織**：`organization.get(name)` 找得到，或 `organization.at(place)` 不是空的，而且主角還不是成員。不建故事工作。有 `days`、`from` 或 `hours` → 先記進 `schedule[組織 id]`（簽約加入後就有）；都沒有 → 拒絕「那裡的工作要先應徵」。
 3. **新的**：`name`、`title`、`pay`（大於 0 的數）、`per`、`hours` 都要有，缺的拒絕並寫缺什麼。地點省略＝目前地點；寫了而找不到 → 先 `dispatch('create_location', { name: place, parentId: inside? })`，再 `dispatch('note_job', 同樣的參數)`；第二次（來源是 `system`）還找不到就拒絕，不再試。
    - 發 `job_offered { job: StoryJob, schedule? }`（`offered` ＝ 現在＋7 天），事實「轉角咖啡答應用主角了（店員，時薪 ¥18，週三、週五、週六 17:00 起，一班 6 小時）」，接著 `dispatch('take_job', { job: id })`。
 
-撤銷（`undo`）：`job_changed`、`job_schedule_set` 可以，退回 `before`。`job_ended` 的 payload 帶整筆工作、上班日與有沒有待發：沒有待發的可以撤銷；結清過薪水的不行（`canUndo` 回「薪水已經結清了」，`wage_paid` 本來就不能退）。`job_offered` 不給撤銷，按「不去」就好。
+撤銷（`undo`）：`job_changed`、`job_schedule_set` 可以，只把那一次改到的欄位退回 `before`；同一欄後面又改過就不能撤銷，`canUndo` 寫理由（後一次先撤銷就可以）。`job_ended` 的 payload 帶整筆工作、上班日與有沒有待發：沒有待發的可以撤銷；結清過薪水的不行（`canUndo` 回「薪水已經結清了」，`wage_paid` 本來就不能退）。`job_offered` 不給撤銷，按「不去」就好。
 
 ### B3. `take_job { job }`（L1；來源 `ui`、`intent`、`system`）
 

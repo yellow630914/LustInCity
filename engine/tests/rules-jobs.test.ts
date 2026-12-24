@@ -644,3 +644,153 @@ describe('一致與相容', () => {
     expect(rejects(run(s, cmd('ui', 'apply_job', {})))).toContain('這裡沒有可以應徵的地方')
   })
 })
+
+describe('不改錯店、不多出一份、撤銷只退自己那一次（整合版審查）', () => {
+  const bal = (s: Session) => q(s, 'economy.balance') as number
+  const conds = (r: { changes: { kind: string; text: string; eventId: string; undoable: boolean; undoWhy?: string }[] }) => r.changes.filter((c) => c.text.includes('的工作條件改成') || c.text.includes('的上班時間'))
+  const twoShops = async () => {
+    const x = stage()
+    await hired(x.s, x.told)
+    await hired(x.s, x.told, { name: '便利店', place: HOME })
+    return x
+  }
+
+  it('店家不用主角了、同一輪又寫結清薪水：待發的只給一次（兩種順序）', async () => {
+    for (const earnFirst of [true, false]) {
+      const { s, told } = stage()
+      const key = await hired(s, told)
+      await go(s, SHOP)
+      await ui(s, 'work_shift', {})
+      const before = bal(s)
+      const earn = { type: 'earn', params: { amount: 108, what: '結清薪水', from: '老闆' } }
+      const end = { type: 'note_job', params: { job: key, ended: '店收了' } }
+      await told(...(earnFirst ? [earn, end] : [end, earn]))
+      expect(bal(s) - before, earnFirst ? '先 earn' : '先 note_job').toBe(108)
+      expect(jobs(s)).toEqual([])
+      eachBranchReplays(s)
+    }
+  })
+
+  it('用職稱找到兩家：拒絕並寫是哪兩家；寫了店名就照店名', async () => {
+    const { s, told } = await twoShops()
+    for (const params of [{ job: '店員', ended: '關門' }, { job: '店員', pay: 30, per: 'hour' }]) {
+      const r = await told({ type: 'note_job', params })
+      expect(rejects(r)).toContain('轉角咖啡')
+      expect(rejects(r)).toContain('便利店')
+    }
+    expect(own(s).map((j) => [j.name, j.pay.amount])).toEqual([['轉角咖啡', 18], ['便利店', 18]])
+
+    const quit = await run(s, cmd('ui', 'quit_job', { job: '店員' }))
+    expect(rejects(quit)).toContain('便利店')
+    expect(s.state.pending).toEqual([])
+    expect(own(s)).toHaveLength(2)
+
+    await told({ type: 'note_job', params: { job: '店員', name: '便利店', ended: '店收了' } })
+    expect(own(s).map((j) => j.name)).toEqual(['轉角咖啡'])
+    eachBranchReplays(s)
+  })
+
+  it('兩份邀約同一個職稱：用職稱答應或不去都被拒絕', async () => {
+    const { s, told } = stage()
+    await told(note())
+    await told(note({ name: '便利店', place: HOME }))
+    for (const type of ['take_job', 'quit_job']) {
+      const r = await run(s, cmd('ui', type, { job: '店員' }))
+      expect(rejects(r), type).toContain('轉角咖啡')
+      expect(rejects(r), type).toContain('便利店')
+    }
+    expect(own(s).every((j) => j.offered !== undefined)).toBe(true)
+    expect(own(s)).toHaveLength(2)
+  })
+
+  it('故事工作和組織的職位同名：用職稱記不改任何一份', async () => {
+    const { s, told } = stage()
+    await hireStudio(s)
+    await hired(s, told, { title: '助理' })
+    const before = structuredClone(schedules(s))
+    const r = await told({ type: 'note_job', params: { job: '助理', days: '週一' } })
+    expect(rejects(r)).toContain('星橋直播工作室')
+    expect(rejects(r)).toContain('轉角咖啡')
+    expect(schedules(s)).toEqual(before)
+  })
+
+  it('還沒答應時同一家店換了職稱：還是那一份邀約，卡換成新職稱', async () => {
+    const { s, told } = stage()
+    await told(note())
+    const id = jobId(s)
+    await told(note({ title: '咖啡師', pay: 25 }))
+    expect(own(s).map((j) => [j.id, j.title, j.pay.amount])).toEqual([[id, '咖啡師', 25]])
+    expect(s.state.pending.map((p) => p.title)).toEqual(['到轉角咖啡當咖啡師'])
+    eachBranchReplays(s)
+  })
+
+  it('入職後升職：帶 id 或只寫店名都改原本那份；同名的店在別的地方才是另一份', async () => {
+    for (const params of [(key: string) => ({ job: key, title: '店長', pay: 25 }), () => ({ ...CAFE, title: '店長', pay: 25 }), () => ({ ...CAFE, place: undefined, title: '店長', pay: 25 })]) {
+      const { s, told } = stage()
+      const key = await hired(s, told)
+      const r = await told({ type: 'note_job', params: params(key) })
+      expect(s.state.pending).toEqual([])
+      expect(own(s).map((j) => [j.id, j.title, j.pay.amount])).toEqual([[key, '店長', 25]])
+      expect(jobs(s).map((j) => j.title)).toEqual(['店長'])
+      const line = conds(r)[0]!
+      expect(line.text).toContain('店長')
+      expect(undoChange(s, line.eventId).ok).toBe(true)
+      expect(own(s).map((j) => [j.title, j.pay.amount])).toEqual([['店員', 18]])
+      eachBranchReplays(s)
+    }
+    const other = stage()
+    await hired(other.s, other.told)
+    await other.told(note({ place: HOME, title: '店長' }))
+    expect(own(other.s).map((j) => [j.title, j.place])).toEqual([['店員', SHOP], ['店長', HOME]])
+  })
+
+  it('萃取說明寫了升職、換職位怎麼記', async () => {
+    const { s, told } = stage()
+    await hired(s, told)
+    expect(prompt(s, 'extraction')).toMatch(/升職、換職位.*title 寫新職稱/)
+  })
+
+  it('同一輪改了兩個欄位：撤銷前一次不動後一次', async () => {
+    const { s, told } = stage()
+    const key = await hired(s, told)
+    const r = await told({ type: 'note_job', params: { job: key, pay: 20 } }, { type: 'note_job', params: { job: key, days: ['週一'] } })
+    const [first, second] = conds(r)
+    expect(undoChange(s, first!.eventId).ok).toBe(true)
+    expect(own(s)[0].pay.amount).toBe(18)
+    expect(schedules(s)[key]).toEqual({ days: [0], from: 17 * 60 })
+    expect(undoChange(s, second!.eventId).ok).toBe(true)
+    expect(schedules(s)[key]).toEqual({ days: [2, 4, 5], from: 17 * 60 })
+    eachBranchReplays(s)
+  })
+
+  it('同一欄後面又改過：前一次不能撤銷並寫理由；後一次撤銷之後就可以', async () => {
+    const { s, told } = stage()
+    const key = await hired(s, told)
+    const r = await told({ type: 'note_job', params: { job: key, pay: 20 } }, { type: 'note_job', params: { job: key, pay: 22 } })
+    const [first, second] = conds(r)
+    expect(first!.undoable).toBe(false)
+    expect(first!.undoWhy).toContain('薪水')
+    expect(second!.undoable).toBe(true)
+    expect(undoChange(s, first!.eventId).ok).toBe(false)
+    expect(own(s)[0].pay.amount).toBe(22)
+    expect(undoChange(s, second!.eventId).ok).toBe(true)
+    expect(undoChange(s, first!.eventId).ok).toBe(true)
+    expect(own(s)[0].pay.amount).toBe(18)
+    eachBranchReplays(s)
+  })
+
+  it('組織工作的上班日也一樣：撤銷只退那一次改的', async () => {
+    const { s, told } = stage()
+    await hireStudio(s)
+    const r = await told({ type: 'note_job', params: { job: XQ, days: '週一' } }, { type: 'note_job', params: { job: XQ, from: '19:00' } })
+    const [first] = conds(r)
+    expect(undoChange(s, first!.eventId).ok).toBe(true)
+    expect(schedules(s)[XQ]).toEqual({ from: 19 * 60 })
+    const x = stage()
+    await hireStudio(x.s)
+    const two = await x.told({ type: 'note_job', params: { job: XQ, days: '週一' } }, { type: 'note_job', params: { job: XQ, days: '週二' } })
+    expect(conds(two)[0]!.undoable).toBe(false)
+    expect(conds(two)[0]!.undoWhy).toContain('上班日')
+    eachBranchReplays(x.s)
+  })
+})

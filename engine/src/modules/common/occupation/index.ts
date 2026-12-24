@@ -26,7 +26,7 @@ import {
   invitationLine,
   invitations,
   jobsExtractionPrompt,
-  matchStory,
+  matchesOf,
   money,
   ownJobs,
   payTerms,
@@ -243,7 +243,7 @@ function minutesArg(cmd: { source: string; params: Record<string, unknown> }): n
 /** 談好了、主角還沒答應的那一份：有指名時照名字找，沒指名時找這裡的 */
 function pendingHere(ctx: ModuleContext, ref: string): string | null {
   const list = invitations(ctx)
-  const job = ref ? matchStory(list, ref) : list.find((j) => atPlace(ctx, j.place))
+  const job = ref ? matchesOf(list, ref)[0] : list.find((j) => atPlace(ctx, j.place))
   return job ? `還沒答應${job.name}的工作` : null
 }
 
