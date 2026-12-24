@@ -14,6 +14,10 @@ const crowd = useCrowd()
 
 const feed = computed(() => crowd.feed(props.id))
 watch(() => props.block.cards, (cards) => crowd.merge(props.id, cards), { immediate: true })
+// 時間順的清單（朋友圈）照引擎的順序；一頁一頁往下要的（推薦流）不重排
+watch([() => props.block.cards, () => feed.value.loading], ([cards, loading]) => {
+  if (!loading && props.block.layout === 'list' && !props.block.more?.ahead) crowd.order(props.id, cards)
+}, { immediate: true })
 const reel = computed(() => props.block.layout === 'reel')
 const columns = computed(() => {
   const all = feed.value.entries

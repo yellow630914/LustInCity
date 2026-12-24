@@ -63,7 +63,7 @@ p { margin: 0; overflow-wrap: anywhere; }
 .live.low { top: 30px; }
 .live.flat { position: static; }
 .live i { width: 6px; height: 6px; border-radius: 50%; background: var(--danger); }
-.meta { padding: 5px 8px 6px; display: grid; gap: 3px; }
+.meta { padding: 5px 8px 6px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px; }
 .text { font-size: var(--fs-sm); line-height: 1.45; white-space: pre-wrap; }
 .tile .text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .tags { color: var(--accent-2); }

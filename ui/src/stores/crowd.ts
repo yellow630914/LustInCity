@@ -92,6 +92,15 @@ export const useCrowd = defineStore('crowd', () => {
     if (fresh.length) f.entries = atEnd ? [...f.entries, ...fresh].slice(-MAX) : [...fresh, ...f.entries].slice(0, MAX)
   }
 
+  /** 清單照引擎給的順序排（打開時、一批寫完時）：邊寫邊出的接在後面，寫完歸位。引擎沒給的（只有介面記著的）留在原位 */
+  function order(key: string, given: readonly { id: string }[]) {
+    const f = feed(key)
+    const at = new Map(given.map((x, i) => [x.id, i]))
+    const sorted = f.entries.filter((e) => at.has(e.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!)
+    let n = 0
+    f.entries = f.entries.map((e) => (at.has(e.id) ? sorted[n++]! : e))
+  }
+
   /** auto：不是玩家按的（打開、換頁）；上次沒寫出來的同一份就不再要（INV-121） */
   async function load(key: string, more: { crowd: string; params: Record<string, unknown> }, auto = false) {
     const f = feed(key)
@@ -162,5 +171,5 @@ export const useCrowd = defineStore('crowd', () => {
     forms.clear()
   })
 
-  return { feed, merge, load, halt, settle, forms }
+  return { feed, merge, order, load, halt, settle, forms }
 })

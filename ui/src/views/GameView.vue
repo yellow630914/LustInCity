@@ -59,6 +59,8 @@ async function scrollToEnd() {
   if (el) el.scrollTop = el.scrollHeight
 }
 watch(() => [entries.value.length, game.pending?.text.length, game.view?.state.pending.length], scrollToEnd)
+// 正文區剛掛上（按繼續、從別頁回來、直播結束）或換了一局：停在最後一輪
+watch([story, () => game.gameId], scrollToEnd)
 
 watch(() => device.isOpen, (on) => { if (on) sideOpen.value = false })
 

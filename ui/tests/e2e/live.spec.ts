@@ -354,3 +354,16 @@ test('家裡有電腦才多一個選項；用電腦播到一半出門就結算�
   await page.getByRole('button', { name: '跳過' }).click()
   await expect(page.getByTestId('settle-row')).toHaveCount(3)
 })
+
+test('UI-01：下播結算的數字每一項都是一行', async ({ page }) => {
+  await start(page)
+  await goLive(page)
+  await allLines(page)
+  await stage(page).getByRole('button', { name: '下播' }).click()
+  await expect(page.getByTestId('settlement')).toBeVisible()
+  const stats = stage(page).getByTestId('stage-stat')
+  expect(await stats.count()).toBeGreaterThan(4)
+  for (const s of await stats.all()) expect((await s.boundingBox())!.height).toBeLessThan(36)
+  expect(await noOverflow(page)).toBe(true)
+  await shot(page, `b2-settle-${test.info().project.name}`)
+})

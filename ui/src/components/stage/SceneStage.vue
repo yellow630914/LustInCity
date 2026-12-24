@@ -203,8 +203,9 @@ watch(() => [entries.value.length, game.pending?.text.length, view.value.cards?.
 .toolrow { padding: 0 16px; }
 .top { display: flex; align-items: center; gap: 6px 16px; flex-wrap: wrap; padding: 6px 16px; border-bottom: 1px solid var(--border); background: var(--bg-2); }
 h2 { margin: 0; font-size: var(--fs-md); color: var(--title); }
-dl { display: flex; gap: 14px; margin: 0; }
-dl div { display: flex; gap: 5px; align-items: baseline; }
+/* 項目多（結算）時整組換行，不把每一項擠成一字一行 */
+dl { display: flex; flex-wrap: wrap; gap: 2px 14px; min-width: 0; margin: 0; }
+dl div { display: flex; gap: 5px; align-items: baseline; white-space: nowrap; }
 dd { margin: 0; font-variant-numeric: tabular-nums; }
 .gwrap { width: 250px; }
 .gwrap :deep(p) { margin-top: 2px; }
