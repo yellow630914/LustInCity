@@ -32,6 +32,73 @@ export interface ShopData {
   haggle?: { chance?: number; multiplier?: number; min?: number; cooldownHours?: number; failAffinity?: number }
   /** 網購：預設送達小時（1–720，預設 24）、送到哪個地點（省略：最新的住處，沒有住處時隨身）、容器名稱（預設「待收包裹」） */
   delivery?: { hours?: number; pickup?: string; container?: string }
+  /** 服裝庫（05 §6.6）：開店時挑一批給正文參考、網路商店定期換一批。沒有就照舊由正文自己想 */
+  catalog?: CatalogData
+}
+
+/** 一種店的風格 */
+export interface CatalogStyle {
+  id: string
+  name: string
+  /** 衣物的風格詞（照物品目錄用的） */
+  tags: string[]
+  /** 一句說明：給判斷店面風格的 AI 看 */
+  hint: string
+  /** 店名、描述裡出現這些字時算這種風格（AI 沒判斷出來時的退路） */
+  words: string[]
+}
+
+/** 一個檔次：價格＝款式的底價 × multiplier；brands：這個檔次的店會有品牌名 */
+export interface CatalogTier {
+  id: string
+  name: string
+  hint: string
+  multiplier: number
+  brands?: boolean
+}
+
+export interface CatalogItem {
+  name: string
+  /** 穿在哪裡（部位的 id 或名稱，照 create_item 的 wear） */
+  wear: string
+  /** 風格 id */
+  styles: string[]
+  /** 底價（元，正整數） */
+  price: number
+  exposure: number
+  formality: number
+  description: string
+}
+
+export interface CatalogBrand {
+  name: string
+  styles: string[]
+  note: string
+}
+
+export interface CatalogData {
+  styles: CatalogStyle[]
+  tiers: CatalogTier[]
+  brands: CatalogBrand[]
+  items: CatalogItem[]
+  /** 開店時挑幾款給正文參考（1–30，預設 15） */
+  pick?: number
+  /** 定期換一批上架的網路商店：店 id → 幾款、幾天換一次（預設 7）、哪個檔次的價錢；店裡固定的商品照舊都在 */
+  rotate?: Record<string, Rotate>
+}
+
+export interface Rotate {
+  count: number
+  days: number
+  tier: string
+}
+
+/** 這家店賣什麼風格的衣服、哪個檔次（AI 判斷或退路；styles 空的＝不賣衣服） */
+export interface ShopLook {
+  styles: string[]
+  tier: string
+  /** 退路猜的（AI 沒判斷出來）：下次開店再看一次 */
+  guess?: true
 }
 
 export interface ShopDef {
@@ -54,6 +121,9 @@ export interface Goods {
   /** 衣物：穿在哪裡、風格（照 create_item 的參數） */
   wear?: string
   style?: string[]
+  /** 衣物的暴露度、正式度（服裝庫的款式才有） */
+  exposure?: number
+  formality?: number
 }
 
 /** 解析後的資料（預設都補上） */
@@ -63,6 +133,7 @@ export interface ParsedShopData {
   maxGoods: number
   haggle: { chance: number; multiplier: number; min: number; cooldownHours: number; failAffinity: number }
   delivery: { hours: number; pickup?: string; container: string }
+  catalog?: CatalogData & { pick: number; rotate: Record<string, Rotate> }
 }
 
 export interface ShopState {
@@ -74,6 +145,8 @@ export interface ShopState {
   deals: Record<string, { multiplier?: number; until: GameTime; at: GameTime }>
   /** 最近一次有購買的那一輪結算了什麼（只給那一輪的萃取提示；M6-WB-06）。舊存檔與還沒買過東西時沒有 */
   bought?: { turn: number; lines: BoughtLine[] }
+  /** 判斷過的店面風格：地點 id → 風格與檔次。舊存檔沒有 */
+  looks?: Record<string, ShopLook>
 }
 
 export interface BoughtLine {
@@ -103,6 +176,8 @@ export interface ShopView {
   online: boolean
   owner?: string
   goods: Goods[]
+  /** goods 裡這一期從服裝庫上架的（網路商店的 rotate） */
+  fresh?: Goods[]
   deliveryHours?: number
   /** 按鈕開的清單（不是世界包的店） */
   opened: boolean

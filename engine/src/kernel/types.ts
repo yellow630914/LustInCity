@@ -313,6 +313,11 @@ export interface ActionDef {
    * 要交棒給正文時（中斷），指令在 out.hooks 寫鉤子。介面的設定可以改成寫正文（pipeline 的 runAction 的 describe）
    */
   quiet?: boolean
+  /**
+   * 按下去、這一輪開始之前，先請便宜的 AI 看一眼（CrowdDef 的 id，要有 save；參數用 params）：結果由它的 save 存進狀態，
+   * 指令的 resolve 再讀。看不出來、失敗時照樣開始這一輪；不用看時 build 回 null
+   */
+  prepare?: string
 }
 
 /** 介面拿到的一個按鈕（Kernel.actions 整理好；文字都是給人看的完整句子） */
@@ -332,6 +337,8 @@ export interface ActionView {
   disabled?: string
   /** 這個按鈕是安靜的一輪（ActionDef.quiet；ADR 0041 §1）。介面的設定可以改成寫正文：runAction 的 describe */
   quiet?: true
+  /** 這一輪開始前先看一眼的那一種（ActionDef.prepare）；runAction 會處理 */
+  prepare?: string
 }
 
 // ---- 場景模式（01 章 §7、ADR 0014） ----
@@ -765,9 +772,9 @@ export interface CrowdDef {
   id: string
   /**
    * 用哪一種角色說明：voice（預設）旁人寫的東西；judge 看資料給一行判斷；chat 場景側欄裡你一言我一語；person 某一個認識的人自己的話。
-   * 判斷類不要用 voice
+   * 判斷類不要用 voice；classify 讀一段資料、從清單裡選（judge 的角色說明是替照片與貼文分級用的），和 single 一起用
    */
-  kind?: 'voice' | 'judge' | 'chat' | 'person'
+  kind?: 'voice' | 'judge' | 'chat' | 'person' | 'classify'
   /** 用正文的模型寫（一律不思考；ADR 0062）：認識的人要寫得像本人。省略＝用 crowd 的 */
   by?: 'narration'
   /** 只要一行：第一個非空白行不是 JSON 物件就整個不要，走 fallback（模型拒寫時，說明後面常附一行改寫過的假答案）。judge 一律當作 true */

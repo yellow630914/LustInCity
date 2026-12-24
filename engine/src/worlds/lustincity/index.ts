@@ -4,12 +4,13 @@
 
 import type { WorldDefinition } from '../../kernel'
 import base from './data/base.json'
+import clothing from './data/clothing.json'
 import worldbook from './data/worldbook.json'
 import { LUSTINCITY_MODULES } from './modules'
 
 export const lustincity: WorldDefinition = {
   id: 'lustincity',
   name: '魔都迷途',
-  packs: [base, worldbook],
+  packs: [base, worldbook, clothing],
   modules: LUSTINCITY_MODULES,
 }

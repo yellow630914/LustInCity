@@ -3,7 +3,7 @@
 import type { GameModule } from '../../../kernel'
 import { nameKey } from '../../../kernel'
 import { discountText, money, placeName, shopById, slice, stateOf } from './logic'
-import type { BoughtLine, Goods, Order, ShopState } from './types'
+import type { BoughtLine, Goods, Order, ShopLook, ShopState } from './types'
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
@@ -15,6 +15,14 @@ export const shopEvents: NonNullable<GameModule<ShopState>['events']> = {
     },
     summary: (e, ctx) => `在${placeName(ctx, String(e.payload.place))}建立了商品清單`,
     icon: 'cart',
+  },
+  // 店面的風格（在這裡購物之前看一眼的結果）：之後再開同一個地方不用再看
+  shop_looked: {
+    reduce(state, e) {
+      const s = slice(state)
+      s.looks = { ...s.looks, [String(e.payload.place)]: structuredClone(e.payload.look) as ShopLook }
+    },
+    hidden: true,
   },
   goods_stocked: {
     reduce(state, e) {

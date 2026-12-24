@@ -3,6 +3,7 @@
 
 import type { World } from '../../../kernel'
 import { nameKey } from '../../../kernel'
+import { catalogProblems, parseCatalog } from './catalog'
 import { GOODS_KINDS, PLACE_PREFIX, PRICE_MAX, SHOP_ID, type Goods, type GoodsKind, type ParsedShopData, type ShopDef } from './types'
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -65,6 +66,7 @@ function parse(raw: unknown): ParsedShopData {
   const h = isObj(o.haggle) ? o.haggle : {}
   const d = isObj(o.delivery) ? o.delivery : {}
   const pickup = str(d.pickup)
+  const catalog = parseCatalog(o.catalog)
   return {
     shops,
     openTags: tags.length ? tags : [...DEFAULTS.openTags],
@@ -77,6 +79,7 @@ function parse(raw: unknown): ParsedShopData {
       failAffinity: Math.round(num(h.failAffinity, -20, 0, DEFAULTS.haggle.failAffinity)),
     },
     delivery: { hours: Math.round(num(d.hours, 1, 720, DEFAULTS.delivery.hours)), ...(pickup ? { pickup } : {}), container: str(d.container) || DEFAULTS.delivery.container },
+    ...(catalog ? { catalog } : {}),
   }
 }
 
@@ -127,6 +130,7 @@ export function shopDataProblems(world: World): string[] {
   }
   if (raw.openTags !== undefined && !(Array.isArray(raw.openTags) && raw.openTags.length > 0 && raw.openTags.every((t) => !!str(t)))) out.push('商店的 openTags 要是非空字串的清單')
   if (raw.maxGoods !== undefined && !(inRange(raw.maxGoods, 1, 30) && Number.isInteger(raw.maxGoods))) out.push('商店的 maxGoods 要是 1–30 的整數')
+  if (raw.catalog !== undefined) out.push(...catalogProblems(raw.catalog, isObj(raw.shops) ? raw.shops : {}))
   if (raw.haggle !== undefined) {
     const h = raw.haggle
     if (!isObj(h)) out.push('商店的 haggle 要是物件')

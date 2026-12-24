@@ -5,12 +5,15 @@
 // - 買東西：標價 × 議價倍率由引擎算；錢夠不夠先問 economy.canPay；付款一律用後續指令 charge；大額（≥ economy.majorAmount）是 buy 本身的確認。
 //   實體店當場拿到（create_item）；網路商店下單後固定時數送到「待收包裹」（tick）。
 // - 議價是判定的行動（只有意圖解析）：機率與倍率由引擎算，正文照判定寫。
+// - 服裝庫（world.modules.shop.catalog；05 §6.6）：按「在這裡購物」時先請便宜的 AI 看店面是哪種風格（shop.look），引擎依風格與檔次挑一批給正文參考；
+//   網路商店的 rotate 每一期換一批（種子與期數決定，不呼叫 AI）。
 // - 不做：庫存與補貨、收購、二手、試穿、尺寸落差、退貨、場景模式（ADR 0045 §5、§7）。
 // - 貢獻：placeFeatures（有清單的地點 → shop；世界包 featureTags.shop 換成「商店」標籤）。
 // 不 import 其他模組：只用查詢（economy、inventory、hours、housing、relations、core.space）與後續指令（charge、create_item、add_container、adjust_relation）。
 
 import type { GameModule } from '../../../kernel'
 import { shopCommands } from './commands'
+import { shopCrowds } from './crowd'
 import { shopDataProblems } from './data'
 import { shopEvents } from './events'
 import { allShops, copy, emptyState, hereShops, onlineShops, stateOf, unitOf, activeDeal } from './logic'
@@ -35,6 +38,7 @@ export const shopModule: GameModule<ShopState> = {
   ticks: shopTicks,
   actions: shopActions,
   prompt: shopPrompt,
+  crowd: shopCrowds,
 
   queries: {
     /** () → 這裡的店 id */
