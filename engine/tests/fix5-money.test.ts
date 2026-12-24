@@ -226,11 +226,13 @@ describe('簽約扣的押金、預付，和正文寫的付款只付一次', () =
     expect(total(g)).toBe(before - 11700)
   })
 
-  it('簽約那一輪另外買了同金額的別的東西照扣', async () => {
+  // 使用者決定 2026-12-24：同一輪同金額就是同一筆（真的另外買的按補記）
+  it('簽約那一輪另外寫了同金額的花費：當成同一筆，寫名目與金額、可以補記', async () => {
     const g = offer({ lease: [900, 900], bank: 30000 })
     const before = total(g)
-    await sign(g, [spend(900, '檯燈')])
-    expect(total(g)).toBe(before - 2700)
+    const r = await sign(g, [spend(900, '檯燈')])
+    expect(total(g)).toBe(before - 1800)
+    expect(r.changes).toContainEqual(expect.objectContaining({ kind: 'rejected', again: true, text: expect.stringContaining('檯燈 ¥900') }))
   })
 })
 

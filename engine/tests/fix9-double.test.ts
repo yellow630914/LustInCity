@@ -485,7 +485,7 @@ describe('複查「之後修」', () => {
     expect([debts(x), x.spent(), lines(x)]).toEqual([[5000], 5000, []])
     eachBranchReplays(x.s)
   })
-  it('③ 違約金換個說法、沒寫對象：照扣、留記號', async () => {
+  it('③ 違約金換個說法、沒寫對象：同一輪同金額就是同一筆（使用者決定 2026-12-24），寫一行可以補記', async () => {
     for (const flip of [false, true]) {
       const x = stage()
       x.setup('system', c('offer_contract', { template: 'streamer_standard', party: 'org_xingqiao', partyName: '星橋傳媒' }))
@@ -495,9 +495,10 @@ describe('複查「之後修」', () => {
       const had = x.spent()
       const told = [spend(penalty, '解約賠的錢'), c('terminate_contract', { contract: k.id })]
       await x.play([], flip ? told.reverse() : told)
-      // 兩種都扣了（合約的違約金與沒扣完的墊付、正文寫的那一筆），後一筆標「可能重複」
-      const paid = x.s.state.events.filter((e) => e.turn === x.s.state.turn && e.type === 'money_spent')
-      expect([x.spent() < had - penalty, paid.length >= 2, marks(x).length]).toEqual([true, true, 1])
+      // 只扣合約的違約金與沒扣完的墊付；正文寫的那一筆不扣
+      const written = x.s.state.events.filter((e) => e.turn === x.s.state.turn && e.type === 'money_spent' && e.payload.charge !== true)
+      expect([written.length, marks(x).length]).toEqual([0, 0])
+      expect(lines(x)).toContainEqual(expect.stringContaining('解約賠的錢 ¥'))
     }
   })
   it('⑤ 邀約還沒簽，跟同一個人買別的東西：照扣', async () => {

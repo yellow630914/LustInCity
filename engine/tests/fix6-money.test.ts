@@ -78,17 +78,18 @@ const course = (g: Stage, paid = 300) => c('record_course', { name: '素描入�
 /** 兩兩不同的排法 */
 const orders = <T>(x: T[]): T[][] => (x.length < 2 ? [x] : x.flatMap((head, i) => orders([...x.slice(0, i), ...x.slice(i + 1)]).map((tail) => [head, ...tail])))
 
-describe('AI-92 同價、名目有幾個字一樣，是兩件事就各扣各的', () => {
+// 使用者決定 2026-12-24：同一輪裡花費和決定扣的同金額就是同一筆，不看名目與付給誰（吃的與交通除外）；一筆扣款抵一筆
+describe('AI-92 同一輪同價：決定扣的抵掉一筆花費', () => {
   const kit = (to: string | undefined = '樓下美術社') => spend(300, '買素描畫具套組', '購物', to)
   const tuition = spend(300, '素描入門課學費', '教育', '溫老師')
 
-  it('課程：同一批只另外送了畫具，兩種順序都扣兩筆', async () => {
+  it('課程：同一批只另外送了畫具，兩種順序都只扣一次', async () => {
     for (const to of ['樓下美術社', undefined]) {
       for (const at of [0, 1]) {
         const g = stage()
         const x = [course(g), kit(to)]
         await g.play('我報名素描課，再去買畫具', { extraction: at ? x.reverse() : x })
-        expect(spent(g), `${to} ${at}`).toBe(600)
+        expect(spent(g), `${to} ${at}`).toBe(300)
       }
     }
   })
@@ -111,20 +112,20 @@ describe('AI-92 同價、名目有幾個字一樣，是兩件事就各扣各的'
     }
   })
 
-  it('療程：另外在別家買名目相近的東西照扣', async () => {
+  it('療程：在別家買同價的東西也抵掉（真的是兩件的按補記）', async () => {
     const g = stage()
     await g.play('就做這個，做完再去買貼片', {
       extraction: [c('record_treatment', { name: '鼻型微調', status: 'accepted', said: '就做這個', price: 2000, paid: 500 }), spend(500, '鼻型矯正貼', '購物', '藥妝店')],
     })
-    expect(spent(g)).toBe(1000)
+    expect(spent(g)).toBe(500)
   })
 
-  it('商店（系統扣款）：之後另付的名目相近的另一件事照扣', () => {
+  it('商店（系統扣款）：之後同一輪同金額的花費抵一次，再下一筆照扣', () => {
     const g = stage()
     const send = (source: string, id: string, type: string, params: Record<string, unknown>) => resolveCommands(g.s, [any({ id, source, tier: 2, type, params })], { ambient: false })
     send('system', 'buy', 'charge', { amount: 300, what: '素描本', category: '購物', to: '樓下美術社' })
     send('extraction', 'x1', 'spend', { amount: 300, what: '素描課學費', category: '教育', to: '溫老師' })
-    expect(spent(g)).toBe(600)
+    expect(spent(g)).toBe(300)
     send('extraction', 'x2', 'spend', { amount: 300, what: '買素描本', category: '購物' })
     expect(spent(g)).toBe(600)
   })
@@ -196,9 +197,10 @@ describe('AI-91 先給押金再簽約，總共只付一次', () => {
     expect(spent(g)).toBe(3400)
   })
 
-  it('簽約那一輪另外買了同價的東西照扣', async () => {
+  it('簽約那一輪另外寫了同價的花費：和押金當成同一筆', async () => {
     const g = offer()
-    await g.play('簽約，再去買家具。', { intent: [SIGN, spend(2900, '套房的書櫃', '購物', '家具行')] })
-    expect(spent(g)).toBe(8700)
+    const r = await g.play('簽約，再去買家具。', { intent: [SIGN, spend(2900, '套房的書櫃', '購物', '家具行')] })
+    expect(spent(g)).toBe(5800)
+    expect(r.changes).toContainEqual(expect.objectContaining({ again: true, text: expect.stringContaining('套房的書櫃 ¥2,900') }))
   })
 })

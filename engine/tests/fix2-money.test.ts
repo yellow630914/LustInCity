@@ -284,10 +284,11 @@ describe('AI-88 同金額去重不只比金額', () => {
   const OTHER: [string, Record<string, unknown>][] = [
     ['日常類別', { what: '咖啡', category: '餐飲' }],
     ['車資', { what: '計程車', category: '交通' }],
-    ['付給別人', { what: '畫具', to: '美術用品行' }],
-    ['同一個地方買的別的東西（日常類別）', { what: '畫板', category: '購物', to: '夜間進修學院' }],
   ]
   const SAME: [string, Record<string, unknown>][] = [
+    // 使用者決定 2026-12-24：同一輪同金額就是同一筆，不看付給誰、買在哪（真的是兩件的按補記）
+    ['付給別人', { what: '畫具', to: '美術用品行' }],
+    ['同一個地方買的別的東西（日常類別）', { what: '畫板', category: '購物', to: '夜間進修學院' }],
     ['寫課名', { what: '素描課報名', category: '娛樂' }],
     ['只寫學費', { what: '學費', category: '購物' }],
     ['寫付款', { what: '付款' }],

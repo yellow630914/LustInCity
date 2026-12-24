@@ -256,7 +256,10 @@ describe.each(Object.entries(DEALS))('%s', (name, d) => {
     await both.play([], list)
     expect(notices(both.s)).toHaveLength(2)
     if (name !== '借錢' && name !== '大額付款') return
-    for (const y of [x, both]) expect(d.count(y.s)).toBe(2)
+    // 玩家打字付過、正文又寫同金額的大額：當成同一筆（使用者決定 2026-12-24），可以補記
+    if (name === '大額付款') expect([d.count(x.s), sameLines(x.s).length > 0]).toEqual([1, true])
+    else expect(d.count(x.s)).toBe(2)
+    expect(d.count(both.s)).toBe(2)
   })
 
   it('重生成正文：正文決定的退掉，玩家做的留著', async () => {
