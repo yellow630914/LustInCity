@@ -36,7 +36,7 @@ async function goStudio(page: Page) {
 
 test('M5 工作：應徵、邀約、簽字、上班（安靜）、設定「上班時寫正文」', async ({ page }) => {
   const proj = test.info().project.name
-  await useScript(page, { intent: [WAIT, NONE], narration: ['（正文）'], extraction: ['{}'] }, 1, { fixtures: false })
+  await useScript(page, { intent: [WAIT, NONE, '{"commands":[{"type":"wait","params":{"until":"明天 12:00"}}]}'], narration: ['（正文）'], extraction: ['{}'] }, 1, { fixtures: false })
   await startGame(page)
 
   // 星橋晚上才開：等到晚上再去（地圖移動是安靜的一輪）
@@ -110,6 +110,8 @@ test('M5 工作：應徵、邀約、簽字、上班（安靜）、設定「上�
   expect((await scriptCalls(page)).filter((t) => t === 'narration').length).toBe(before + 1)
   await expect(page.locator('article.entry').last()).toContainText('（正文）')
 
+  // 上班會等到開門才開始（AI-56），所以先過到中午、工作室沒開的時候
+  await sendTurn(page, '等到明天中午')
   // 地圖：住處標「你的住處」；成員在營業時間外不灰掉，註記寫主角在那裡工作
   await page.getByTestId('map-open').click()
   const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
