@@ -11,6 +11,7 @@
 - `wardrobe`：部位的 `many`、`shownBy`；`outfit_changed` 多一個可省略的 `many`；脫下時依部位可以一次好幾件（05 章 §4.1、INV-48）。
 - `kernel/types.ts`、`kernel/kernel.ts`：`PanelButtonDef.then`（App 動作做完再跑一種 `CrowdDef`）；`ui/…/PanelSections.vue` 認得 `app` 的按鈕與 `then`；`wardrobe.slots` 查詢。
 - 顏色或細節：`inventory` 的 `ItemInstance.detail`、`create_item.detail`、`set_item_detail`；`buy` 多一個可省略的 `detail`；`wardrobe` 的 `markedName`；`PanelButtonDef.ask` 多 `options`、`optional`（可以不填的照樣試算）；`PanelSections.vue` 畫現成的答案。
+- 情趣用品（05 章 §3.4）：新模組 `modules/common/toys`、資料 `data/toys.json`、`base.json` 兩個部位；`inventory`：種類「情趣用品」、`use`、`power`、組件 `toy`、`bulky`（`create_item` 的落點、`move_item` 的檢查）；`shop`：商品的 `use`、`power`，搜尋只在有 `rotate` 的店出現，固定商品依用法分節。測試 `engine/tests/toys.test.ts`。
 
 ## 等真 AI 驗證的情境（額度用完，還沒跑）
 
@@ -21,3 +22,4 @@
 6. 飾品：正文寫多戴一條、換一條時，萃取有沒有分對（換的要另外記 `take_off`）；乳環、臍環被衣服遮住時，正文會不會讓旁人看到。
 7. 網購搜尋：AI 補的款式合不合搜尋的字（顏色、材質）、部位寫得對不對、價格合不合理；搜尋情趣款會不會拒寫；搜尋「耳機」這種不是穿戴的東西時有沒有照說明不寫。
 8. 顏色或細節：正文寫衣服時照不照括號裡的顏色；打字「買那件旗袍，要墨綠的」時意圖解析有沒有寫 detail；正文拿到新衣服時萃取有沒有寫 detail；逛店時 variants 記得對不對。
+9. 情趣用品：正文拿到時萃取有沒有寫種類、用法、開關與部位；開著時正文會不會寫、旁人會不會莫名其妙知道；遙控器在別人手上時那個人會不會自己按、按了有沒有記；打字「把跳蛋打開」「用砲機」的意圖解析；便宜的模型與正文模型會不會拒寫。

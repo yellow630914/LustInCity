@@ -62,7 +62,7 @@ export interface InventoryState {
  * 敘事（create_item）建立的物品只能有這些組件；目錄定義有別的組件（access、evidence、fixture、device……會改變規則判定的）
  * 時 create_item 拒絕，要由對應的系統取得（05 章 §2.3，結構；INV-50）。
  */
-export const SAFE_COMPONENTS: readonly string[] = ['wearable', 'consumable', 'stackable', 'giftable', 'perishable']
+export const SAFE_COMPONENTS: readonly string[] = ['wearable', 'consumable', 'stackable', 'giftable', 'perishable', 'toy', 'bulky']
 
 // ---- 世界資料（world.modules.inventory）與開局（world.start.modules.inventory） ----
 
@@ -128,6 +128,12 @@ export interface WearableComponent {
   exposure?: number
   formality?: number
   identifying?: string
+}
+
+/** 情趣用品（toy）：怎麼用、有沒有開關。大件另有 bulky: true（搬不走，不能隨身帶） */
+export interface ToyComponent {
+  use: 'worn' | 'held' | 'fixed'
+  power?: boolean
 }
 
 export interface ConsumableComponent {

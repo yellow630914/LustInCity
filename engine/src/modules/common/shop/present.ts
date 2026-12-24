@@ -63,7 +63,7 @@ function goodsRows(ctx: ModuleContext, shop: ShopView, button: string, goods = s
         command: 'buy',
         params: { shop: shop.id, item: g.name },
         // 衣物先問顏色或細節：點預設、自己寫，或不填
-        ...(g.wear ? { ask: { param: 'detail', label: '顏色或細節', placeholder: '自己寫顏色或細節（可以不填）', optional: true, ...(g.variants?.length ? { options: [...g.variants] } : {}) } } : {}),
+        ...(g.wear || g.variants?.length ? { ask: { param: 'detail', label: '顏色或細節', placeholder: '自己寫顏色或細節（可以不填）', optional: true, ...(g.variants?.length ? { options: [...g.variants] } : {}) } } : {}),
       },
     ],
   }))
@@ -82,6 +82,17 @@ function hereSections(ctx: ModuleContext): PanelSection[] {
 /** 只因為搜尋才出現的（不是固定商品、也不是這一期的） */
 const onlySearched = (shop: ShopView, g: Goods) => !!shop.search?.goods.includes(g)
 
+/** 固定的商品：有寫用法的（情趣用品）分開列、收合起來 */
+function steadySections(ctx: ModuleContext, shop: ShopView, steady: Goods[]): PanelSection[] {
+  const uses = [...new Set(steady.map((g) => g.use ?? ''))]
+  return uses.map((use) => ({
+    id: use ? `${shop.id}:${use}` : shop.id,
+    title: use ? `${shop.name}｜${use}` : shop.name,
+    ...(use ? { collapsed: true } : {}),
+    rows: goodsRows(ctx, shop, '下單', steady.filter((g) => (g.use ?? '') === use)),
+  }))
+}
+
 function onlineSections(ctx: ModuleContext): PanelSection[] {
   const out: PanelSection[] = onlineShops(ctx).flatMap((shop) => {
     const fresh = shop.fresh ?? []
@@ -96,9 +107,9 @@ function onlineSections(ctx: ModuleContext): PanelSection[] {
       buttons: [{ label: '搜尋', command: 'shop_search', params: { shop: shop.id }, then: SHOP_SEARCH, ask: { param: 'query', label: '找什麼', kind: 'text', placeholder: '例：紅色 旗袍、露背洋裝、銀色項鍊' } }],
     }
     return [
-      ...(dataOf(ctx.world).catalog ? [{ id: `${shop.id}:search`, title: `${shop.name}｜搜尋`, rows: [box, ...goodsRows(ctx, shop, '下單', found)] }] : []),
+      ...(dataOf(ctx.world).catalog?.rotate[shop.id] ? [{ id: `${shop.id}:search`, title: `${shop.name}｜搜尋`, rows: [box, ...goodsRows(ctx, shop, '下單', found)] }] : []),
       ...(fresh.length ? [{ id: `${shop.id}:fresh`, title: `${shop.name}｜本週推薦`, rows: goodsRows(ctx, shop, '下單', fresh) }] : []),
-      ...(steady.length ? [{ id: shop.id, title: shop.name, rows: goodsRows(ctx, shop, '下單', steady) }] : []),
+      ...steadySections(ctx, shop, steady),
     ]
   })
   const orders = stateOf(ctx).orders
@@ -242,7 +253,7 @@ export const shopPrompt: PromptFragment[] = [
       const here = ctx.state.locationId
       const open = stateOf(ctx).opened[here]
       if (!open || open.turn !== ctx.state.turn) return null
-      return `主角這一輪在${open.name}逛：正文寫到的每樣商品送一個 stock_goods（name、price 元、kind、一句 description；衣物另外寫 wear 穿在哪裡（照「穿著部位」）與 style 風格，有寫顏色或細節時寫 variants），最多 ${dataOf(ctx.world).maxGoods} 樣；price 寫整數元（正文有角、分的先四捨五入），每樣只寫一個價格`
+      return `主角這一輪在${open.name}逛：正文寫到的每樣商品送一個 stock_goods（name、price 元、kind、一句 description；衣物另外寫 wear 穿在哪裡（照「穿著部位」）與 style 風格，有寫顏色或細節時寫 variants；情趣用品另外寫 use 穿戴／手持／大件、power 有／沒有開關，穿戴的也寫 wear），最多 ${dataOf(ctx.world).maxGoods} 樣；price 寫整數元（正文有角、分的先四捨五入），每樣只寫一個價格`
     },
   },
 ]

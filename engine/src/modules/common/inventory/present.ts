@@ -24,7 +24,9 @@ export const itemKind: EntityKind = {
   fields: {
     description: { type: 'text', label: '描述', max: 300 },
     detail: { type: 'text', label: '顏色或細節', max: DETAIL_MAX },
-    kind: { type: 'enum', label: '種類', options: ['衣物', '消耗品', '其他'] },
+    kind: { type: 'enum', label: '種類', options: ['衣物', '消耗品', '情趣用品', '其他'] },
+    use: { type: 'enum', label: '用法', options: ['穿戴', '手持', '大件'] },
+    power: { type: 'enum', label: '開關', options: ['有', '沒有'] },
     wear: { type: 'text', label: '穿在哪裡', max: 20 },
     style: { type: 'list', label: '風格', itemMax: 20 },
     exposure: { type: 'number', label: '暴露度', min: -100, max: 100, integer: true },
@@ -156,7 +158,7 @@ export const inventoryPanel: PanelDef = {
         const buttons: NonNullable<PanelRow['buttons']> = []
         if (componentsOf(ctx, i).consumable) buttons.push({ label: '使用', command: 'use_item', params: { item: i.id } })
         if (!status.hideInCarried) buttons.push({ label: '丟掉', command: 'discard_item', params: { item: i.id } })
-        for (const c of here.slice(0, MOVE_BUTTONS)) buttons.push({ label: `放進${c.name}`, command: 'move_item', params: { item: i.id, to: c.id } })
+        if (!componentsOf(ctx, i).bulky) for (const c of here.slice(0, MOVE_BUTTONS)) buttons.push({ label: `放進${c.name}`, command: 'move_item', params: { item: i.id, to: c.id } })
         if (componentsOf(ctx, i).wearable) buttons.push(detailButton(i))
         return { id: i.id, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), ...(buttons.length ? { buttons } : {}) }
       })
@@ -167,7 +169,7 @@ export const inventoryPanel: PanelDef = {
         .filter((i) => i.container === c.id)
         .map((i): PanelRow => {
           const tags = tagsOf(ctx, i)
-          return { id: i.id, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), buttons: [{ label: '拿出來', command: 'move_item', params: { item: i.id, to: CARRIED } }, ...(componentsOf(ctx, i).wearable ? [detailButton(i)] : [])] }
+          return { id: i.id, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), buttons: [...(componentsOf(ctx, i).bulky ? [{ label: '丟掉', command: 'discard_item', params: { item: i.id } }] : [{ label: '拿出來', command: 'move_item', params: { item: i.id, to: CARRIED } }]), ...(componentsOf(ctx, i).wearable ? [detailButton(i)] : [])] }
         })
       if (rows.length) sections.push({ id: `box:${c.id}`, title: c.name, rows })
     }

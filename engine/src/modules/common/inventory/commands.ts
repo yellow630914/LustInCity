@@ -68,10 +68,12 @@ const createItem: CommandHandler = {
   description: '正文裡主角拿到、買到或身邊出現的新東西（門禁卡、證件、合約這類東西不要用；判定摘要已經寫「新物品」的不要再送）。買來當場吃掉、喝掉的東西：先 create_item，再 use_item',
   params: {
     name: '物品名稱（例：客人留下的打火機）。名稱有對應的「目錄裡的消耗品」時照目錄名稱寫（例：便利店飯糰，不要寫成肉鬆飯糰）',
-    kind: '衣物／消耗品／其他',
+    kind: '衣物／消耗品／情趣用品／其他',
+    use: '情趣用品才寫：穿戴／手持／大件（搬不走的）',
+    power: '情趣用品才寫：有沒有開關（有／沒有）',
     description: '一句描述',
     detail: '衣物、飾品才寫：顏色或細節（例：墨綠滾金邊），正文有寫到才填',
-    wear: '衣物才寫：穿在哪裡（照「穿著部位」）',
+    wear: '衣物、穿戴的情趣用品才寫：穿在哪裡（照「穿著部位」）',
     style: '衣物的風格（清單）',
     quantity: '數量（省略：1）',
     price: '大約值多少錢（元，照正文與主角的處境估，不要憑空出現名貴的東西）',
@@ -94,7 +96,10 @@ const createItem: CommandHandler = {
     const f = draft.fields
     const def = catalogMatch(ctx, [draft.name, ...draft.aliases])
     const to = str(cmd.params.to)
-    const target: ContainerRef = (to ? resolveContainer(ctx, to) : null) ?? { id: CARRIED }
+    const components = def ? {} : narrativeComponents(f)
+    let target: ContainerRef = (to ? resolveContainer(ctx, to) : null) ?? { id: CARRIED }
+    // 大件不能隨身帶：放在這裡
+    if (target.id === CARRIED && (def?.components ?? components.components)?.bulky) target = resolveContainer(ctx, '這裡') ?? target
     if (target.fresh) ctx.emit('container_created', { container: target.fresh })
     const taken = new Set(stateOf(ctx).items.map((i) => i.id))
     let n = ctx.state.nextSeq
@@ -116,7 +121,7 @@ const createItem: CommandHandler = {
       ...(price !== undefined ? { price } : {}),
       marks: [],
       // 目錄物品的組件用目錄的（不寫進實例）；敘事物品只能有安全的組件，由參數 kind 決定（效果由正文與萃取記）
-      ...(def ? {} : narrativeComponents(f)),
+      ...components,
     }
     ctx.emit('item_created', { item })
     say(cmd, out, `新物品：${item.name}${qtyText(item)}`)
@@ -129,6 +134,11 @@ function narrativeComponents(f: Record<string, unknown>): { components?: Record<
     // 暴露度、正式度只有商店照服裝庫送來時才有（不列在 params，AI 不用填）
     const grades = Object.fromEntries((['exposure', 'formality'] as const).flatMap((k) => (typeof f[k] === 'number' ? [[k, f[k]]] : [])))
     return { components: { wearable: { slot: typeof f.wear === 'string' ? f.wear : '', ...(style.length ? { style } : {}), ...grades } } }
+  }
+  if (f.kind === '情趣用品') {
+    const wear = typeof f.wear === 'string' ? f.wear : ''
+    const use = f.use === '大件' ? 'fixed' : f.use === '穿戴' || (!f.use && wear) ? 'worn' : 'held'
+    return { components: { toy: { use, ...(f.power === '有' ? { power: true } : {}) }, ...(use === 'worn' ? { wearable: { slot: wear } } : {}), ...(use === 'fixed' ? { bulky: true } : {}) } }
   }
   if (f.kind === '消耗品') return { components: { consumable: {} } }
   return {}
@@ -195,6 +205,7 @@ const moveItem: CommandHandler = {
     if (!it) return notFound()
     const to = resolveContainer(ctx, cmd.params.to)
     if (!to) return reject(`沒有「${echo(cmd.params.to)}」這個容器`)
+    if (to.id === CARRIED && componentsOf(ctx, it).bulky) return reject(`${spaceAfter(it.name)}太大，不能帶在身上`)
     return it.container === to.id ? reject('已經在那裡') : OK
   },
   plausibility(ctx, cmd) {

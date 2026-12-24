@@ -30,7 +30,7 @@ function parseGoods(raw: unknown): Goods | null {
   const wear = str(raw.wear)
   const style = (Array.isArray(raw.style) ? raw.style : []).map(str).filter(Boolean)
   const variants = (Array.isArray(raw.variants) ? raw.variants : []).map(str).filter(Boolean)
-  return { name, price: raw.price, ...(kind ? { kind } : {}), ...(description ? { description } : {}), ...(wear ? { wear } : {}), ...(style.length ? { style } : {}), ...(variants.length ? { variants } : {}) }
+  return { name, price: raw.price, ...(kind ? { kind } : {}), ...(description ? { description } : {}), ...(wear ? { wear } : {}), ...(style.length ? { style } : {}), ...(variants.length ? { variants } : {}), ...(str(raw.use) ? { use: str(raw.use) } : {}), ...(str(raw.power) ? { power: str(raw.power) } : {}) }
 }
 
 function parseShop(raw: unknown): ShopDef | null {

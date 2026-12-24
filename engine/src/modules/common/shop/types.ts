@@ -6,7 +6,7 @@ export const SHOP_ID = 'shop'
 /** 按鈕開的清單的店 id 前綴：`place:<地點 id>` */
 export const PLACE_PREFIX = 'place:'
 
-export const GOODS_KINDS = ['衣物', '消耗品', '其他'] as const
+export const GOODS_KINDS = ['衣物', '消耗品', '情趣用品', '其他'] as const
 export type GoodsKind = (typeof GOODS_KINDS)[number]
 
 /** 單價的上限（元）：結構安全網 */
@@ -126,6 +126,9 @@ export interface Goods {
   /** 衣物：穿在哪裡、風格（照 create_item 的參數） */
   wear?: string
   style?: string[]
+  /** 情趣用品：怎麼用（穿戴／手持／大件）、有沒有開關（有／沒有） */
+  use?: string
+  power?: string
   /** 衣物的暴露度、正式度（服裝庫的款式才有） */
   exposure?: number
   formality?: number

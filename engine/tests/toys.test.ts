@@ -1,0 +1,115 @@
+// 情趣用品（05 章 §3.4）：三種用法、開關、遙控器、大件搬不走、網購。
+
+import { describe, expect, it } from 'vitest'
+import { runStaged, availablePanels } from '../src/pipeline/panels'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { loadWorld } from '../src/world/load'
+import { lustincity } from '../src/worlds'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
+
+const any = (x: unknown) => x as any
+const loaded = loadWorld(lustincity.packs as any)
+const NPC = Object.keys(loaded.world.characters).find((id) => id !== 'pc')!
+
+function stage(commands: () => unknown[] = () => []) {
+  const world = structuredClone(any(loaded.world))
+  world.start.modules.economy = { ...world.start.modules.economy, accounts: [{ id: 'bank', name: '銀行卡', kind: 'bank', balance: 100000 }], expenses: [] }
+  const { session: s, fake } = testSession(
+    { intent: () => '{"commands":[]}', narration: () => '她把門關上，屋裡安靜下來。'.repeat(3), extraction: () => JSON.stringify({ commands: commands() }) },
+    lustincity.modules,
+    { world: () => world },
+  )
+  return { s, fake }
+}
+const q = (s: Session, name: string, ...a: unknown[]) => any(moduleCtx(s)).query(name, ...a)
+const items = (s: Session) => any(s.state.modules.inventory).items as any[]
+const item = (s: Session, name: string) => items(s).find((i) => i.name === name)
+const toys = (s: Session) => any(s.state.modules.toys)
+const act = async (s: Session, type: string, params: object, text = '') => runStaged(s, text, [{ label: type, command: { type, params: params as any } }])
+const prompt = (fake: any, task: string) => fake.calls.filter((c: any) => c.task === task).at(-1).user as string
+/** 正文裡拿到幾件東西 */
+async function given(list: object[], then: object[] = []) {
+  const queue: unknown[][] = [list.map((params) => ({ type: 'create_item', params })), then]
+  const { s, fake } = stage(() => queue.shift() ?? [])
+  await runStaged(s, '收下', [])
+  return { s, fake, queue }
+}
+const EGG = { name: '無線跳蛋', kind: '情趣用品', use: '穿戴', power: '有', wear: '體內' }
+const MACHINE = { name: '老舊砲機', kind: '情趣用品', use: '大件', power: '有', description: '推桿有點生鏽。' }
+
+describe('情趣用品', () => {
+  it('資料沒有問題；三種用法都有，穿戴的都對得到部位', () => {
+    expect(loaded.problems).toEqual([])
+    const goods = any(loaded.world).modules.shop.shops.shop_toys.goods
+    expect(goods.length).toBeGreaterThan(55)
+    expect(new Set(goods.map((g: any) => g.use))).toEqual(new Set(['穿戴', '手持', '大件']))
+  })
+
+  it('穿戴的和衣服一樣戴；旁人看不到；開關寫給正文；拿下就關', async () => {
+    const { s, fake } = await given([EGG])
+    const id = item(s, '無線跳蛋').id
+    await act(s, 'toy_power', { item: id, level: '弱' })
+    expect(toys(s).on).toEqual({})
+    await act(s, 'equip', { item: id })
+    expect(q(s, 'wardrobe.isWorn', id)).toBe(true)
+    expect(q(s, 'wardrobe.appearance').hidden).toContain('無線跳蛋')
+    await act(s, 'toy_power', { item: id, level: '強' }, '出門')
+    expect(toys(s).on).toEqual({ [id]: 2 })
+    expect(prompt(fake, 'narration')).toContain('戴在身上的無線跳蛋：開著：強')
+    await act(s, 'unequip', { item: id })
+    expect(toys(s).on).toEqual({})
+    eachBranchReplays(s)
+  })
+
+  it('遙控器交給別人：自己開不了，正文寫到他按了照記；拿得回來', async () => {
+    const { s, fake, queue } = await given([EGG])
+    const id = item(s, '無線跳蛋').id
+    await act(s, 'equip', { item: id })
+    await act(s, 'toy_remote', { item: id, to: NPC })
+    expect(toys(s).remote).toEqual({ [id]: NPC })
+    await act(s, 'toy_power', { item: id, level: '弱' })
+    expect(toys(s).on).toEqual({})
+    expect(prompt(fake, 'narration')).toContain('遙控器在')
+    queue.length = 0
+    queue.push([{ type: 'toy_power', params: { item: id, level: '強' } }])
+    await runStaged(s, '繼續走', [])
+    expect(toys(s).on).toEqual({ [id]: 2 })
+    expect(toys(saveAndLoad(s))).toEqual(toys(s))
+    await act(s, 'toy_remote', { item: id })
+    expect(toys(s).remote).toEqual({})
+    eachBranchReplays(s)
+  })
+
+  it('大件：放在這裡、帶不走；在這裡才用得到，用一次花時間', async () => {
+    const { s, fake } = await given([MACHINE])
+    const it0 = item(s, '老舊砲機')
+    expect(it0.container).toBe(`here:${s.state.locationId}`)
+    await act(s, 'move_item', { item: it0.id, to: '隨身' })
+    expect(item(s, '老舊砲機').container).toBe(it0.container)
+    const before = s.state.time
+    await act(s, 'use_toy', { item: it0.id }, '試試看')
+    expect(s.state.time - before).toBeGreaterThanOrEqual(20)
+    expect(prompt(fake, 'narration')).toContain('用了老舊砲機')
+    expect(any(availablePanels(s)).find((p: any) => p.id === 'toys.items').sections.map((x: any) => x.id)).toEqual(['fixed'])
+  })
+
+  it('網購：大件送到住處或待收包裹，不會跑到隨身；穿戴的買來就戴得上', async () => {
+    const { s } = stage()
+    for (const name of ['臥式砲機', '金屬寶石肛塞']) await act(s, 'buy', { shop: 'shop_toys', item: name })
+    expect(any(s.state.modules.shop).orders).toHaveLength(2)
+    await act(s, 'wait', { minutes: 1500 })
+    const comps = (n: string) => q(s, 'inventory.components', item(s, n).id)
+    expect(comps('臥式砲機')).toMatchObject({ toy: { use: 'fixed', power: true }, bulky: true })
+    expect(item(s, '臥式砲機').container).not.toBe('carried')
+    expect(comps('金屬寶石肛塞')).toMatchObject({ toy: { use: 'worn' }, wearable: { slot: '體內' } })
+    expect(item(s, '金屬寶石肛塞').detail).toBe('粉寶石')
+  })
+
+  it('沒有情趣用品時：沒有面板，正文與意圖解析的提示詞不提', async () => {
+    const { s, fake } = stage()
+    await runStaged(s, '坐一下', [])
+    expect(any(availablePanels(s)).some((p: any) => p.id === 'toys.items')).toBe(false)
+    expect(prompt(fake, 'intent')).not.toContain('toy_power')
+    expect(prompt(fake, 'narration')).not.toContain('情趣用品')
+  })
+})
