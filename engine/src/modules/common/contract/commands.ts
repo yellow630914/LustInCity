@@ -1,8 +1,8 @@
 // contract 的指令（工單 §4）。簽約與解約是主角的重大決定（INV-61）：介面、意圖解析（玩家自己的話）與萃取（正文寫主角做了，
-// ADR 0068）直接執行，意圖解析標 ask 的先問，系統與導演不在來源裡（被拒絕）。對方終止（end_contract）不是主角的決定。
+// ADR 0068）直接執行，意圖解析標 ask 的先問，系統與導演不能自己起頭（sign_contract 的 system 只給故事引起的後續；被拒絕）。對方終止（end_contract）不是主角的決定。
 // 錢的後果（付款、扣款、退款、房租）一律是系統送的後續指令，只在有 economy 時送。
 
-import type { CommandHandler, ConfirmationDraft, ModuleContext, Resolution, ValidationResult } from '../../../kernel'
+import type { Command, CommandHandler, ConfirmationDraft, ModuleContext, Resolution, ValidationResult } from '../../../kernel'
 import { MINUTES_PER_DAY, clipText, formatDay, sameName } from '../../../kernel'
 import { DEFAULT_OFFER_DAYS, DEFAULT_READ_MINUTES, NAME_MAX, OFFER_DAYS_MAX, templateOf } from './data'
 import { desksHere, takenReason } from './desks'
@@ -261,16 +261,43 @@ const renewConfirm = (ctx: ModuleContext, offer: Offer, c: Contract): Confirmati
   ],
 })
 
+/** 同一方、同一個範本、還沒簽的那一份（不含續約） */
+const openOffer = (ctx: ModuleContext, party: unknown, template: unknown): Offer | undefined =>
+  stateOf(ctx).offers.find((o) => o.party === party && o.template === template && !o.renews)
+
+/**
+ * 查詢 contract.signDraft：簽下某一方某個範本的合約時的草稿（和 sign_contract 同一個標題）。
+ * 給「正文寫主角簽了、還沒有邀約」的模組在送邀約之前用；已經有邀約就照那一份
+ */
+export function signDraft(ctx: ModuleContext, p: { template: string; party: string; partyName?: string; position?: string; positionTitle?: string; terms?: unknown }): ConfirmationDraft | null {
+  const open = openOffer(ctx, p.party, p.template)
+  if (open) return signConfirm(ctx, open)
+  const t = templateOf(ctx.world, p.template)
+  if (!t) return null
+  const parties = partiesOf({ party: p.party, ...optional('partyName', p.partyName ?? ''), ...optional('position', p.position ?? ''), ...optional('positionTitle', p.positionTitle ?? '') })
+  return signConfirm(ctx, { id: '', template: t.id, kind: t.kind, title: t.title, ...parties, at: ctx.state.time, expires: ctx.state.time, clauses: buildClauses(t, termsOf(p.terms)) })
+}
+
+/** 正文又送一次這一輪已經簽掉的那一份（例：另一個指令先簽了）：什麼都不做，不報錯 */
+const signedNow = (ctx: ModuleContext, cmd: Command) =>
+  cmd.source === 'extraction' && ctx.state.events.some((e) => e.turn === ctx.state.turn && e.type === 'contract_signed' && e.payload.offer === cmd.params.offer)
+
 const signContract: CommandHandler = {
   type: 'sign_contract',
   tier: 1,
   label: '簽約',
   description: '主角簽下一份合約邀約（玩家猶豫時標 ask）',
-  sources: [...SIGN_SOURCES],
+  // system：正文寫主角被錄用時，送邀約的模組接著送的（直接成立或出卡）。系統自己起頭的照重大決定拒絕
+  sources: [...SIGN_SOURCES, 'system'],
   params: { offer: '邀約的 id 或名稱（見狀態區的「邀約」）' },
   validate(ctx, cmd) {
+    // party、template：送邀約的模組接著要簽時用（那時還不知道邀約的 id）；換成 id，和玩家按的是同一個指令
+    if (cmd.params.party !== undefined) {
+      const o = openOffer(ctx, cmd.params.party, cmd.params.template)
+      return o ? { ok: false, severity: 'clamp', reason: '', fixed: { ...cmd, params: { offer: o.id } } } : reject('沒有這份邀約')
+    }
     const offer = findOffer(ctx, cmd.params.offer)
-    if (!offer) return reject('沒有這份邀約')
+    if (!offer) return signedNow(ctx, cmd) ? { ok: true } : reject('沒有這份邀約')
     // 玩家這一輪打字拒絕過：正文又寫成簽了（同一份，或同一件重新開出來的）不算
     const same = (o: Offer) => (o.subject || offer.subject ? o.subject === offer.subject : o.party === offer.party && o.template === offer.template)
     if (cmd.source === 'extraction' && declinedOffers(ctx).some((o) => o.id === offer.id || same(o))) return reject('主角這一輪決定不簽')
@@ -288,10 +315,13 @@ const signContract: CommandHandler = {
     const offer = findOffer(ctx, cmd.params.offer)
     if (!offer) return null
     const c = offer.renews ? renewing(ctx, offer.renews) : undefined
-    return c ? renewConfirm(ctx, offer, c) : signConfirm(ctx, offer)
+    const draft = c ? renewConfirm(ctx, offer, c) : signConfirm(ctx, offer)
+    // 故事引起、主角還沒簽的（後續指令）：出卡讓玩家簽（ADR 0063）
+    return cmd.parentCommandId === undefined ? draft : { ...draft, card: true, unanswered: `不回答也可以：${formatDay(ctx.world.calendar, offer.expires)}前都能在「合約」分頁簽` }
   },
   resolve(ctx, cmd, out) {
-    const offer = findOffer(ctx, cmd.params.offer)!
+    const offer = findOffer(ctx, cmd.params.offer)
+    if (!offer) return
     if (offer.renews) {
       const c = renewing(ctx, offer.renews)!
       const endsAt = renewedEnd(c)

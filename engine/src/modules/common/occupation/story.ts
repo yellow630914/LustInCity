@@ -298,7 +298,7 @@ type Decision =
   | { kind: 'reject'; reason: string }
   | { kind: 'none'; job?: StoryJob }
   | { kind: 'create'; place: string; inside?: string; job: StoryJob; schedule?: JobSchedule }
-  | { kind: 'apply'; org: string; draft: ConfirmationDraft; schedule: Decision }
+  | { kind: 'apply'; org: string; position: string; story: 'signed' | 'agreed' | 'hired'; draft: ConfirmationDraft | null; schedule: Decision }
   | { kind: 'offer'; job: StoryJob; schedule?: JobSchedule }
   | { kind: 'change'; before: Snapshot; after: Snapshot }
   | { kind: 'cancel'; job: StoryJob; why: string }
@@ -397,13 +397,21 @@ function decide(ctx: ModuleContext, params: Record<string, unknown>, source: str
   if (org) return n.ended !== null ? no('那裡的工作要照離職或解約') : decideSchedule(ctx, org, n)
   if (n.ended !== null) return no('沒有這份工作')
 
-  // 2. 資料裡的組織、主角還不是成員：不建故事工作。主角答應了、那裡不用簽約就是應徵上了；其他只把講定的班表先記著
-  const named = orgOf(ctx, n.name)?.id
-  const data = named ?? orgsAt(ctx, placeId)[0]
+  // 這一輪玩家說了不要的（不去邀約、辭掉），同一家再寫答應、再提條件都不記
+  if (matchJobs(refusedNow(ctx), n.name || n.job, named).length) return no('你這一輪說了不要')
+
+  // 2. 資料裡的組織、主角還不是成員：不建故事工作。錄用了：要簽約的出邀約（簽了就成立），不用簽約的主角答應了就入職；
+  // 其他只把講定的班表先記著
+  const shop = orgOf(ctx, n.name)?.id
+  const data = shop ?? orgsAt(ctx, placeId)[0]
   if (data) {
     // 寫了別的店名的不算這一家
-    const draft = agreedTo(params) && (named || !n.name) ? ctx.query<ConfirmationDraft | null>('organization.hiring', data) : null
-    if (draft) return { kind: 'apply', org: data, draft, schedule: decideSchedule(ctx, data, n) }
+    const signed = yes(params.signed)
+    const hiring = shop || !n.name ? ctx.query<Hiring | null>('organization.hiring', { org: data, title: n.title, signed }) : null
+    if (hiring && (hiring.contract || agreedTo(params))) {
+      const story = signed ? 'signed' : agreedTo(params) ? 'agreed' : 'hired'
+      return { kind: 'apply', org: data, position: hiring.position, story, draft: hiring.draft, schedule: decideSchedule(ctx, data, n) }
+    }
     return merged(undefined, n, true) ? decideSchedule(ctx, data, n) : no('那裡的工作要先應徵')
   }
 
@@ -447,11 +455,24 @@ function offerAfter(ctx: ModuleContext, d: Decision): Snapshot | null {
   return { job: d.job, ...(schedule ? { schedule } : {}) }
 }
 
-/** note_job 的 taken：主角已經答應去做 */
-const agreedTo = (p: Record<string, unknown>) => p.taken === true || str(p.taken) === 'true'
+const yes = (v: unknown) => v === true || str(v) === 'true'
+/** 主角已經答應去做（taken），或合約簽了（signed） */
+const agreedTo = (p: Record<string, unknown>) => yes(p.taken) || yes(p.signed)
+
+/** organization.hiring 的回答 */
+interface Hiring {
+  position: string
+  contract: boolean
+  draft: ConfirmationDraft | null
+}
 
 /** 故事工作：寫了、而且和現在不同的欄位才改 */
 function decideStory(ctx: ModuleContext, job: StoryJob, n: Noted): Decision {
+  // 玩家在辭職卡上還沒回答、或這一輪按了不要：正文寫成工作沒了也不記
+  if (n.ended !== null) {
+    if (ctx.state.pending.some((p) => p.title === quitTitle(job))) return no('還在等你回答')
+    if (thisTurn(ctx, ['declined']).some((e) => e.payload.title === quitTitle(job))) return no('你這一輪說了不要')
+  }
   if (n.ended !== null) return { kind: job.offered !== undefined ? 'cancel' : 'end', job, why: n.ended }
   const pay = typeof n.amount === 'number' ? { amount: n.amount, per: n.per ?? job.pay.per } : job.pay
   const title = n.title && nameKey(n.title) !== nameKey(job.title) ? n.title : job.title
@@ -489,6 +510,15 @@ const thisTurn = (ctx: ModuleContext, types: string[]) => ctx.state.events.filte
 /** 這一輪已經辭掉、不去或被收回的工作 */
 const removedNow = (ctx: ModuleContext): Done[] =>
   thisTurn(ctx, ['job_ended', 'job_dropped']).map((e) => ({ id: String(e.payload.id), name: String(e.payload.name), title: str((e.payload.job as StoryJob | undefined)?.title) }))
+
+/** 這一輪玩家（打字、按鈕，或正文替他）不去、辭掉的 */
+const refusedNow = (ctx: ModuleContext): Done[] => {
+  const by = new Set(thisTurn(ctx, ['job_ended', 'job_dropped']).filter((e) => e.payload.by === 'player').map((e) => String(e.payload.id)))
+  return removedNow(ctx).filter((j) => by.has(j.id))
+}
+
+/** 「辭掉這份工作」的標題（quit_job 的卡） */
+const quitTitle = (job: Pick<StoryJob, 'name'>) => `辭掉${job.name}的工作`
 
 /** 這一輪已經答應的工作 */
 const takenNow = (ctx: ModuleContext): Done[] => thisTurn(ctx, ['job_taken']).map((e) => ({ id: String(e.payload.id), name: String(e.payload.name), title: String(e.payload.title) }))
@@ -613,6 +643,7 @@ export const storyCommands: CommandHandler[] = [
       from: '幾點開始',
       ended: '不用主角了的原因',
       taken: '主角已經答應去做',
+      signed: '主角簽了合約',
     },
     validate(ctx, cmd) {
       const d = decide(ctx, cmd.params, cmd.source)
@@ -662,7 +693,7 @@ export const storyCommands: CommandHandler[] = [
           return
         case 'apply':
           setOrgSchedule(ctx, d.schedule, out)
-          ctx.dispatch('apply_job', { org: d.org })
+          ctx.dispatch('apply_job', { org: d.org, position: d.position, story: d.story })
           return
         case 'schedule':
           setOrgSchedule(ctx, d, out)
@@ -715,7 +746,7 @@ export const storyCommands: CommandHandler[] = [
       // 不去一份邀約不是重大決定
       if (!('job' in t) || t.job.offered !== undefined) return null
       const owed = ctx.query<{ owed: number } | null>('economy.wage', t.job.id)?.owed ?? 0
-      return { title: `辭掉${t.job.name}的工作`, summary: `主角辭掉${t.job.name}的${t.job.title}`, ...(owed > 0 ? { consequences: [`待發的薪水 ${money(ctx, owed)} 今天結清`] } : {}) }
+      return { title: quitTitle(t.job), summary: `主角辭掉${t.job.name}的${t.job.title}`, ...(owed > 0 ? { consequences: [`待發的薪水 ${money(ctx, owed)} 今天結清`] } : {}) }
     },
     resolve(ctx, cmd, out) {
       const t = quitTarget(ctx, cmd.params.job)
@@ -829,6 +860,11 @@ function changedText(ctx: ModuleContext, before: Snapshot, after: Snapshot): str
   return `${b.name}的工作條件改成：${parts.join('，')}`
 }
 
+const endedText = (e: { payload: Record<string, unknown> }) =>
+  e.payload.by === 'player'
+    ? `主角辭掉了${String(e.payload.name)}的工作`
+    : `主角不在${String(e.payload.name)}工作了${str(e.payload.why) ? `（${str(e.payload.why)}）` : ''}`
+
 export const storyEvents: Record<string, EventDef> = {
   job_offered: {
     reduce: (state, e) => put(state, e, e.payload as unknown as Snapshot),
@@ -866,10 +902,10 @@ export const storyEvents: Record<string, EventDef> = {
   },
   job_ended: {
     reduce: remove,
-    summary: (e) =>
-      e.payload.by === 'player'
-        ? `主角辭掉了${String(e.payload.name)}的工作`
-        : `主角不在${String(e.payload.name)}工作了${str(e.payload.why) ? `（${str(e.payload.why)}）` : ''}`,
+    summary: (e) => endedText(e),
+    // 正文寫店家不用主角了、或替主角辭了（ADR 0068）：要讓玩家知道
+    // 重大決定（told）用紀要那一句
+    notice: (e, _ctx, told) => (!told && e.source === 'extraction' ? `${endedText(e)}。` : null),
     icon: 'briefcase',
     canUndo(ctx, e) {
       if (Number(e.payload.owed) > 0) return '薪水已經結清了'
@@ -923,10 +959,10 @@ export const storyEvents: Record<string, EventDef> = {
 /** 提到這些字才說明怎麼記工作（還沒有故事工作、上班日時） */
 const MENTION_WORDS = ['打工', '兼職', '時薪', '日薪', '月薪', '底薪', '薪水', '上班', '排班', '班表', '輪班', '早班', '晚班', '夜班', '試用', '錄取', '錄用', '入職', '面試', '應徵', '招人', '辭退', '開除', '缺人', '缺不缺人', '缺工', '人手', '請人', '招工', '招聘', '招募', '徵人', '工讀', '工資', '工錢', '薪資', '僱', '雇', '當班', '值班', '顧店', '明天來', '明天過來', '試一天', '試幾天', '試做']
 
-const EXTRACTION_GUIDE = `談好的工作用 note_job 記，兩種情形：
-1. 店家、老闆真的答應用主角了（講好要來上班，試用也算），而且上面沒有這家店的工作：place 工作的地方（主角正在那裡就省略；不在那裡寫地點的 id 或名稱）、name 店名、title 職稱、pay 多少錢、per（hour 一小時、shift 一班或一天、month 一個月）、when（day 做完當天給、month 每月發薪；一週一結也寫 month）、hours 一班幾小時、days 一週哪幾天（例 ["週三","週五","週六"]）、from 幾點開始（例 "17:00"）。正文沒說的照這種工作常見的估（兼職三、四天，全職五天），每一欄都要寫。
-2. 上面已經有的工作，正文講定了上班日、上班時間、一班多久，或談好了新的薪水：job 寫 id，只寫講定的那幾項。同一家店升職、換職位（id 是 job 開頭的）也這樣記：job 寫 id，title 寫新職稱，有講新薪水一起寫，不要另外記一份。店家不用主角了、店收了（id 是 job 開頭的）：job 寫 id，ended 寫原因；沒領的薪水遊戲會結清，不要再用 earn。
-還在面試、等通知、只是問問、別人建議、只做一次的零工（拿到錢用 earn）都不記。主角答應去做了（說好、去報到、開始上班），多寫 "taken": true；還沒回答就不寫，遊戲會問玩家。辭職用 quit_job（job 寫 id 或店名）。用了 note_job，就不要再寫進 facts，也不要用 add_income。`
+const EXTRACTION_GUIDE = `談好的工作用 note_job：
+1. 店家、老闆真的答應用主角了（錄取就算，主角還沒回答也記；試用也算），而且上面沒有這家店的工作：place 工作的地方（主角在那裡就省略；否則寫地點 id 或名稱）、name 店名、title 職稱、pay 多少錢、per（hour 一小時、shift 一班或一天、month 一個月）、when（day 做完當天給、month 每月發薪；一週一結也寫 month）、hours 一班幾小時、days 一週哪幾天（例 ["週三","週五","週六"]）、from 幾點開始（例 "17:00"）。沒說的照常見的估（兼職三、四天，全職五天），每欄都寫。
+2. 上面已經有的工作，正文講定了上班日、上班時間、一班多久，或談好了新的薪水：job 寫 id，只寫講定的那幾項。同一家店升職、換職位（id 是 job 開頭的）也這樣記：job 寫 id，title 寫新職稱，有講新薪水一起寫，不要另外記一份。店家不用主角了、店收了（id 是 job 開頭的）：job 寫 id，ended 寫原因；薪水遊戲會結清，別再用 earn。
+還在面試、等通知、只是問問、別人建議、一次性零工（用 earn）都不記。主角答應去做了（說好、去報到、開始上班）寫 "taken": true，合約簽了寫 "signed": true；沒回答就不寫 taken，遊戲會問玩家。辭職用 quit_job（job 寫 id 或店名）。用了 note_job 就不要再寫 facts 或 add_income。`
 
 /** 意圖解析：有故事工作或邀約時接在上班的說明後面 */
 export const STORY_INTENT_TEXT =

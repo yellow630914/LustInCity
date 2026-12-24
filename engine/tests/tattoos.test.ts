@@ -117,7 +117,7 @@ describe('刺青與紋身', () => {
     eachBranchReplays(s)
   })
 
-  it('正文：寫主角刺了就記並通知（ADR 0068）；改圖、紋身照記不通知；可以撤銷', async () => {
+  it('正文：寫主角刺了、改了、除掉了就記並通知（ADR 0068）；紋身照記不通知；可以撤銷', async () => {
     const { s, next, prompt } = stage({ body: '朋友拿出刺青機，在燈下替你描圖。'.repeat(3) })
     const say = async (text: string, params: object) => { next.ext = [{ type: 'record_tattoo', params }]; await runTurn(s, text) }
     const notices = () => turnChanges(s).flatMap((l) => (l.notice ? [l.notice] : []))
@@ -125,15 +125,45 @@ describe('刺青與紋身', () => {
     expect(prompt('extraction')).toContain('record_tattoo { kind, spot, text }')
     expect(st(s).ink.waist.text).toBe('常春藤，墨綠')
     expect(notices()).toEqual(['主角在側腰刺了青：「常春藤，墨綠」。'])
+    // 下一輪換句話描述同一個決定：之前就記過，不改、不通知（真的改了可以補記）
+    await say('讓朋友看著辦', { kind: '刺青', spot: '側腰', text: '常春藤開了白花' })
+    expect(st(s).ink.waist.text).toBe('常春藤，墨綠')
+    expect(notices()).toEqual([])
+    expect(turnChanges(s).find((l) => l.again)?.text).toContain('之前就記過')
+    for (let i = 0; i < 3; i++) await runTurn(s, '嗯')
     await say('讓朋友看著辦', { kind: '刺青', spot: '側腰', text: '常春藤開了白花' })
     expect(st(s).ink.waist.text).toBe('常春藤開了白花')
-    expect(notices()).toEqual([])
+    expect(notices()).toEqual(['主角把側腰的刺青改成「常春藤開了白花」。'])
     await say('畫一個', { kind: '紋身', spot: '手背', text: '海娜花，棕色' })
     expect(st(s).temp.hand.text).toBe('海娜花，棕色')
     expect(notices()).toEqual([])
     await say('洗掉', { kind: '刺青', spot: '側腰', cleared: true })
     expect(st(s).ink).toEqual({})
+    expect(notices()).toEqual(['主角除掉了側腰的刺青。'])
     eachBranchReplays(s)
+  })
+
+  it('除掉、改圖和店裡是同一個決定：卡還在等或按了不要，正文寫成做了也不記（花錢那筆寫在前後都一樣）', async () => {
+    for (const [change, title] of [[{ cleared: true }, '除掉腳踝刺青'], [{ text: '大蛇' }, '腳踝刺青']] as const) {
+      for (const first of [true, false]) {
+        const { s, next } = stage({ at: 'tattoo_studio' })
+        s.state.time = Math.floor(s.state.time / 1440) * 1440 + 14 * 60
+        any(s.state.modules.tattoos).ink.ankle = { text: ROSE, at: 0 }
+        const told = { type: 'record_tattoo', params: { kind: '刺青', spot: '腳踝', ...change } }
+        const spend = { type: 'spend', params: { amount: 200, what: '手續費' } }
+        const batch = () => (first ? [told, spend] : [spend, told])
+        next.intent = [{ type: 'get_tattoo', params: { kind: '刺青', spot: '腳踝', ...change }, ask: true }]
+        next.ext = batch()
+        await runTurn(s, '要不要呢……')
+        expect(s.state.pending.map((p) => p.title)).toEqual([title])
+        expect(st(s).ink.ankle.text).toBe(ROSE)
+        next.ext = batch()
+        await runTurn(s, '', { commands: [answerCommand(s.state.pending[0]!.id, 'decline')] })
+        expect(st(s).ink.ankle.text).toBe(ROSE)
+        expect(turnChanges(s).flatMap((l) => (l.notice ? [l.notice] : []))).toEqual([])
+        eachBranchReplays(s)
+      }
+    }
   })
 
   it('店裡問了、玩家這一輪說不要：正文寫成刺好了也不記', async () => {

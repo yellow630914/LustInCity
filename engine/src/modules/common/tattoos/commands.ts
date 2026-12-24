@@ -1,7 +1,7 @@
 // 刺青與紋身的指令與事件。
 //
 // 店裡：玩家決定了才刺（按鈕、自己的話），扣錢、花時間。貼紙：貼上用掉一張。紋身隨時可以清空。
-// 正文寫到的由萃取記；身上原本沒有的刺青是重大決定，和店裡刺的用同一個標題（ADR 0068）。
+// 正文寫到的由萃取記；刺青（刺、改、除掉）是重大決定，和店裡做的用同一個標題（ADR 0068）。
 
 import type { CommandHandler, EventDef, GameState, ModuleContext, ValidationResult } from '../../../kernel'
 import { MINUTES_PER_DAY } from '../../../kernel'
@@ -44,8 +44,13 @@ export const tattooEvents: Record<string, EventDef> = {
   tattoo_recorded: {
     reduce,
     summary: (e) => summary(payload(e)),
-    // 只有正文替主角刺上去的會用到（ADR 0068）
-    notice: (e, _ctx, told) => (told && payload(e).item ? `主角在${payload(e).name}刺了青：「${payload(e).item!.text}」。` : null),
+    // 只有正文替主角刺、改、除掉刺青會用到（ADR 0068）
+    notice(e, _ctx, told) {
+      if (!told) return null
+      const { name, item, before } = payload(e)
+      if (!item) return `主角除掉了${name}的刺青。`
+      return before ? `主角把${name}的刺青改成「${item.text}」。` : `主角在${name}刺了青：「${item.text}」。`
+    },
     icon: 'heart',
     undo: (ctx, e) => {
       const { before, item: _item, ...p } = payload(e)
@@ -90,7 +95,7 @@ function jobOf(ctx: ModuleContext, p: Record<string, unknown>): { ok: true; job:
 /** 「哪一個決定」的標題：get_tattoo 與 record_tattoo 要一字不差（ADR 0068） */
 const tattooTitle = (spot: { name: string }, kind: Kind) => `${spot.name}${KINDS[kind]}`
 
-const jobText = (j: Job, replacing: boolean) => (!j.text ? `除掉${j.spot.name}的${KINDS[j.kind]}` : `在${j.spot.name}${j.kind === 'ink' ? (replacing ? '把刺青改成' : '刺') : '畫紋身：'}「${j.text}」`)
+const jobText = (j: Pick<Job, 'spot' | 'kind' | 'text'>, replacing: boolean) => (!j.text ? `除掉${j.spot.name}的${KINDS[j.kind]}` : `在${j.spot.name}${j.kind === 'ink' ? (replacing ? '把刺青改成' : '刺') : '畫紋身：'}「${j.text}」`)
 
 const getTattoo: CommandHandler = {
   type: 'get_tattoo',
@@ -199,12 +204,14 @@ const record: CommandHandler = {
     if (ctx.state.events.some((e) => e.turn === ctx.state.turn && e.type === 'tattoo_set' && payload(e).spot === spot.id && payload(e).kind === kind)) return reject('這一輪已經記過了')
     return OK
   },
-  // 身上原本沒有的刺青（不是紋身）才是重大決定：改圖、洗掉、畫的照記就好
+  // 刺青（刺、改圖、除掉）是重大決定，標題和 get_tattoo 一樣；紋身幾天就掉，照記就好
   confirm(ctx, cmd) {
     const p = cmd.params
+    if (kindOf(p.kind) !== 'ink') return null
     const spot = spotOf(ctx, p.spot)!
-    if (kindOf(p.kind) !== 'ink' || p.cleared === true || stateOf(ctx).ink[spot.id]) return null
-    return { title: tattooTitle(spot, 'ink'), summary: `在${spot.name}刺「${textArg(p.text)}」` }
+    const text = p.cleared === true ? '' : textArg(p.text)
+    const summary = jobText({ spot, kind: 'ink', text }, !!stateOf(ctx).ink[spot.id])
+    return { title: text ? tattooTitle(spot, 'ink') : `除掉${tattooTitle(spot, 'ink')}`, summary }
   },
   resolve(ctx, cmd) {
     const { params: p } = cmd

@@ -161,7 +161,12 @@ const events: GameModule<OrganizationState>['events'] = {
       s.members = [...s.members.filter((x) => x.org !== m.org), m]
     },
     summary: (e, ctx) => joinedText(ctx, e.payload),
-    notice: (e, ctx, told) => (told ? `主角${joinedText(ctx, e.payload)}。` : null),
+    notice(e, ctx, told) {
+      if (!told) return null
+      const org = orgById(ctx, String(e.payload.org))
+      const pos = org && positionOf(org, String(e.payload.position))
+      return `主角${joinedText(ctx, e.payload)}${pos ? paren(payOf(ctx, org!, pos)) : ''}。`
+    },
     icon: 'briefcase',
     importance: 4,
   },
@@ -252,6 +257,27 @@ function offerContract(ctx: ModuleContext, org: OrgDef, pos: PositionDef & { con
   ctx.dispatch('offer_contract', offerParams(ctx, org, pos, title))
 }
 
+/** 故事寫主角被錄用了（occupation 的 note_job 送的）：'signed' 簽了、'agreed' 答應了、'hired' 還沒回答 */
+const storyOf = (p: Record<string, unknown>) => (p.story === 'signed' || p.story === 'agreed' || p.story === 'hired' ? p.story : undefined)
+
+const signDraft = (ctx: ModuleContext, org: OrgDef, pos: PositionDef & { contract: string }) =>
+  ctx.query<ConfirmationDraft | null>('contract.signDraft', offerParams(ctx, org, pos, pos.title)) ?? null
+
+/**
+ * 要簽約的職位：還沒有邀約就送一份，再接 sign_contract。簽了的直接成立；沒提到簽的出卡讓玩家簽（條款還沒看過，不替他簽）。
+ * 只是錄取、邀約早就在的不再出卡
+ */
+function hiredByStory(ctx: ModuleContext, org: OrgDef, pos: PositionDef & { contract: string }, story: 'signed' | 'agreed' | 'hired', out: Resolution) {
+  // 玩家這一輪回絕了這一份：不要就是不要
+  const no = ctx.state.events.some((e) => e.turn === ctx.state.turn && e.type === 'offer_declined' && isObj(e.payload.offer) && e.payload.offer.party === org.id && e.payload.offer.template === pos.contract)
+  if (no) return
+  const open = (ctx.query<{ party: string; template: string; renews?: string }[]>('contract.offers') ?? []).some((o) => o.party === org.id && o.template === pos.contract && !o.renews)
+  if (!open) offerContract(ctx, org, pos, pos.title)
+  if (open && story === 'hired') return
+  if (story !== 'signed') out.facts.push(`${org.name}拿出了${pos.title}的合約，等你簽`)
+  ctx.dispatch('sign_contract', { party: org.id, template: pos.contract })
+}
+
 function applyJob(ctx: ModuleContext, params: Record<string, unknown>, out: Resolution) {
   const t = applyTarget(ctx, params)
   if ('reason' in t) throw new Error(t.reason)
@@ -260,8 +286,10 @@ function applyJob(ctx: ModuleContext, params: Record<string, unknown>, out: Reso
     return
   }
   const org = t.org
-  const pos = hireOf(org)!
+  const story = storyOf(params)
+  const pos = story ? storyPosition(org, params.position)! : hireOf(org)!
   if (needsContract(ctx, pos)) {
+    if (story) return hiredByStory(ctx, org, pos, story, out)
     offerContract(ctx, org, pos, pos.title)
     out.facts.push(`向${org.name}應徵${pos.title}`)
     return
@@ -270,9 +298,11 @@ function applyJob(ctx: ModuleContext, params: Record<string, unknown>, out: Reso
   out.facts.push(joinedText(ctx, { org: org.id, title: pos.title }))
 }
 
+/** 故事寫的職稱對得上的職位，不然是招人的那一個 */
+const storyPosition = (org: OrgDef, ref: unknown): PositionDef | undefined => findPosition(org, ref) ?? hireOf(org)
+
 /** 應徵上就直接加入時的那一張草稿（重大決定）；沒在招人、要簽約、已經在那裡的是 null */
-function joinDraft(ctx: ModuleContext, org: OrgDef): ConfirmationDraft | null {
-  const pos = hireOf(org)
+function joinDraft(ctx: ModuleContext, org: OrgDef, pos = hireOf(org)): ConfirmationDraft | null {
   if (!pos || memberOf(ctx, org.id) || needsContract(ctx, pos)) return null
   return { title: `到${org.name}當${pos.title}`, summary: `應徵${org.name}的${pos.title}，直接加入`, consequences: [`成為${org.name}的${pos.title}${paren(payOf(ctx, org, pos))}`] }
 }
@@ -341,7 +371,10 @@ const commands: GameModule<OrganizationState>['commands'] = [
     // 職位沒有合約範本時應徵就是加入：重大決定；有範本時只是拿到邀約（簽約才是決定）
     confirm(ctx, cmd) {
       const t = applyTarget(ctx, cmd.params)
-      return 'org' in t ? joinDraft(ctx, t.org) : null
+      if (!('org' in t)) return null
+      const pos = storyOf(cmd.params) ? storyPosition(t.org, cmd.params.position) : hireOf(t.org)
+      // 正文寫簽了：這個指令就是那個決定，接著的 sign_contract 不再問
+      return pos && needsContract(ctx, pos) && cmd.params.story === 'signed' ? signDraft(ctx, t.org, pos) : joinDraft(ctx, t.org, pos)
     },
     resolve: (ctx, cmd, out) => applyJob(ctx, cmd.params, out),
   },
@@ -384,6 +417,8 @@ const commands: GameModule<OrganizationState>['commands'] = [
     label: '離職',
     description: '主角離開一個組織（辭職）；有生效中的合約要先解約',
     sources: ['ui', 'intent', 'extraction'],
+    // 和 quit_job 一樣先執行：先結清，正文又記的那筆 earn 才擋得掉
+    early: true,
     params: { org: '組織的 id 或名稱' },
     validate(ctx, cmd) {
       const org = findOrg(ctx, cmd.params.org)
@@ -823,10 +858,17 @@ export const organizationModule: GameModule<OrganizationState> = {
       const org = findOrg(ctx, ref)
       return org ? { ...viewOf(ctx, org.id), seenThrough: seenThrough(ctx, org.id) } : null
     },
-    /** (組織) → 應徵上就直接加入的那一張草稿（和 apply_job 同一個標題）或 null */
-    hiring: (ctx, ref) => {
-      const org = findOrg(ctx, ref)
-      return org ? joinDraft(ctx, org) : null
+    /**
+     * ({ org, title, signed }) → 故事寫主角被錄用時那個職位要怎麼記，或 null（不招人、已經在那裡）：
+     * contract 要不要簽約；draft：直接入職（和 apply_job 同一個標題）或簽了約（和 sign_contract 同一個標題）的草稿
+     */
+    hiring: (ctx, arg) => {
+      const a = arg as { org: string; title?: string; signed?: boolean }
+      const org = findOrg(ctx, a.org)
+      const pos = org && storyPosition(org, a.title)
+      if (!org || !pos || memberOf(ctx, org.id)) return null
+      if (needsContract(ctx, pos)) return { position: pos.id, contract: true, draft: a.signed ? signDraft(ctx, org, pos) : null }
+      return { position: pos.id, contract: false, draft: joinDraft(ctx, org, pos) }
     },
     /** (地點) → 在那裡（含下層）的組織 id */
     at: (ctx, loc) => dataOf(ctx.world).orgs.filter((o) => within(ctx, String(loc), o.location)).map((o) => o.id),

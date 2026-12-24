@@ -14,7 +14,7 @@
 
 import type { Command, GameModule } from '../../../kernel'
 import { MINUTES_PER_DAY } from '../../../kernel'
-import { contractCommands, declinedOffers } from './commands'
+import { contractCommands, declinedOffers, signDraft } from './commands'
 import { contractDataProblems, startOf, templateOf } from './data'
 import { deskActions, deskLine } from './desks'
 import { contractEvents } from './events'
@@ -103,6 +103,8 @@ export const contractModule: GameModule<ContractState> = {
   },
 
   queries: {
+    /** ({ template, party, … }) → 簽下那一份的草稿（和 sign_contract 同一個標題）或 null */
+    signDraft: (ctx, p) => signDraft(ctx, p as Parameters<typeof signDraft>[1]),
     /** 生效中的合約（複本） */
     contracts: (ctx) => copy(activeContracts(ctx)),
     /** 任一份合約（含已結束；id 或名稱，名稱只找生效中的）；沒有時 null */

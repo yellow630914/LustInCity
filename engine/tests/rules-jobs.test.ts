@@ -379,12 +379,12 @@ describe('不重複、不越界', () => {
     eachBranchReplays(s)
   })
 
-  it('店名是資料裡的組織：不建故事工作；帶上班日的先記著，簽約加入就照著排', async () => {
+  it('店名是資料裡的組織：不建故事工作，出那裡的合約邀約讓玩家簽；帶上班日的先記著，簽約加入就照著排', async () => {
     const a = stage()
     const no = await a.told(note({ name: '星橋', place: STUDIO, days: undefined, from: undefined }, ['days', 'from', 'hours']))
-    expect(rejects(no)).toContain('那裡的工作要先應徵')
+    expect(rejects(no)).toBe('')
     expect(own(a.s)).toEqual([])
-    expect(a.s.state.pending).toEqual([])
+    expect(a.s.state.pending.map((p) => p.title)).toEqual(['簽下星橋直播工作室的助理勞務協議'])
 
     await a.told(note({ name: '星橋', place: undefined, days: '週二、週四', from: '19:00', hours: 5 }))
     expect(own(a.s)).toEqual([])
@@ -1095,7 +1095,7 @@ describe('沒有合約範本的職位：正文寫主角應徵上了照記（ADR 
     expect(own(s)).toEqual([])
     expect(schedules(s)[KTV]).toEqual({ days: [2], hours: 6 })
     expect(s.state.pending).toEqual([])
-    expect(notices(s)).toEqual(['主角成為霓虹唱享 KTV的包廂服務員。'])
+    expect(notices(s)).toEqual([expect.stringMatching(/^主角成為霓虹唱享 KTV的包廂服務員（.+）。$/)])
     eachBranchReplays(s)
     const again = await told(hiredAt())
     expect(rejects(again)).toBe('')
@@ -1134,5 +1134,220 @@ describe('沒有合約範本的職位：正文寫主角應徵上了照記（ADR 
     const c = atKtv()
     await c.told(hiredAt({ name: '轉角咖啡' }))
     expect(member(c.s)).toBeNull()
+  })
+})
+
+describe('要簽合約的職位：正文寫主角錄取了、簽了（ADR 0068）', () => {
+  const TITLE = '簽下星橋直播工作室的助理勞務協議'
+  const notices = (s: Session) => turnChanges(s).flatMap((l) => (l.notice ? [l.notice] : []))
+  const member = (s: Session) => q(s, 'organization.memberOf', XQ)
+  const contracts = (s: Session) => (q(s, 'contract.contracts') as any[]).filter((c) => c.party === XQ)
+  const offers = (s: Session) => (q(s, 'contract.offers') as any[]).filter((c) => c.party === XQ)
+  const hiredAt = (more: Record<string, unknown> = {}) => ({ type: 'note_job', params: { name: '星橋直播工作室', title: '助理', pay: 31, per: 'hour', hours: 8, ...more } })
+  const SIGNED = { taken: true, signed: true }
+  const atStudio = (o: Opt = {}) => {
+    const x = stage(o)
+    x.s.state.locationId = STUDIO
+    return x
+  }
+
+  it('正文寫簽了：邀約直接成立、入職、一則通知、班表記著；再提到不再記', async () => {
+    const { s, told } = atStudio()
+    const r = await told(hiredAt({ ...SIGNED, days: ['週三'] }), hiredAt(SIGNED))
+    expect(rejects(r)).toBe('')
+    expect(contracts(s)).toHaveLength(1)
+    expect(offers(s)).toEqual([])
+    expect(member(s)).toMatchObject({ position: 'assistant' })
+    expect(schedules(s)[XQ]).toMatchObject({ days: [2] })
+    expect(s.state.pending).toEqual([])
+    expect(notices(s)).toHaveLength(1)
+    expect(notices(s)[0]).toContain('主角和星橋直播工作室簽下助理勞務協議')
+    expect(notices(s)[0]).toContain('助理')
+    eachBranchReplays(s)
+    const again = await told(hiredAt(SIGNED))
+    expect(rejects(again)).toBe('')
+    expect(contracts(s)).toHaveLength(1)
+    expect(notices(s)).toEqual([])
+  })
+
+  it('寫的是另一個職位：照那個職位的合約', async () => {
+    const { s, told } = atStudio()
+    await told(hiredAt({ ...SIGNED, title: '主播' }))
+    expect(contracts(s)).toMatchObject([{ template: 'streamer_standard', position: 'streamer' }])
+    expect(member(s)).toMatchObject({ position: 'streamer' })
+  })
+
+  it('只寫錄取：出邀約、卡上簽；按了才入職', async () => {
+    const { s, told } = atStudio()
+    const r = await told(hiredAt())
+    expect(rejects(r)).toBe('')
+    expect(offers(s)).toHaveLength(1)
+    expect(contracts(s)).toEqual([])
+    expect(s.state.pending.map((p) => p.title)).toEqual([TITLE])
+    expect(s.state.pending[0]!.unanswered).toContain('「合約」')
+    expect(notices(s)).toEqual([])
+    await answer(s, 'confirm')
+    expect(member(s)).toMatchObject({ position: 'assistant' })
+    expect(contracts(s)).toHaveLength(1)
+  })
+
+  it('答應去做、沒提合約：一樣出卡，紀要寫等你簽（條款還沒看過）', async () => {
+    const { s, told } = atStudio()
+    await told(hiredAt({ taken: true }))
+    expect(contracts(s)).toEqual([])
+    expect(s.state.pending.map((p) => p.title)).toEqual([TITLE])
+    expect(s.state.records.at(-1)!.facts.join()).toContain('等你簽')
+    // 下一輪又提到：邀約已經在，不重出卡也不報錯
+    const again = await told(hiredAt())
+    expect(rejects(again)).toBe('')
+    expect(offers(s)).toHaveLength(1)
+    expect(s.state.pending).toEqual([])
+    // 後來簽了：直接成立
+    await told(hiredAt(SIGNED))
+    expect(member(s)).toMatchObject({ position: 'assistant' })
+    expect(contracts(s)).toHaveLength(1)
+  })
+
+  it('玩家先應徵拿到邀約、正文寫簽了（工作的記法）：簽那一份，不多一份', async () => {
+    const { s, told } = atStudio({ intent: [JSON.stringify({ commands: [{ type: 'apply_job', params: { org: XQ } }] })] })
+    const r = await told(hiredAt(SIGNED))
+    expect(rejects(r)).toBe('')
+    expect(contracts(s)).toHaveLength(1)
+    expect(offers(s)).toEqual([])
+    expect(notices(s)).toHaveLength(1)
+  })
+
+  it('和玩家簽約是同一個決定：卡上按了不要，正文寫簽了也不記', async () => {
+    const x = atStudio()
+    await x.told(hiredAt())
+    expect(x.s.state.pending.map((p) => p.title)).toEqual([TITLE])
+    x.next.commands = [hiredAt(SIGNED)]
+    const r = await answer(x.s, 'decline')
+    expect(rejects(r)).toContain('你這一輪說了不要')
+    expect(member(x.s)).toBeNull()
+  })
+
+  it('萃取同時送 sign_contract 和簽了的 note_job：簽一次、不報錯', async () => {
+    const x = atStudio()
+    await x.told(hiredAt())
+    const offer = offers(x.s)[0].id
+    const r = await x.told({ type: 'sign_contract', params: { offer } }, hiredAt(SIGNED))
+    expect(rejects(r)).toBe('')
+    expect(contracts(x.s)).toHaveLength(1)
+    expect(notices(x.s)).toHaveLength(1)
+  })
+
+  it('玩家這一輪回絕了邀約，正文寫簽了、答應了也不記、不重出', async () => {
+    for (const more of [SIGNED, { taken: true }]) {
+      const x = atStudio({ reply: () => (x.s.state.turn === 2 ? JSON.stringify({ commands: [{ type: 'decline_offer', params: { offer: offers(x.s)[0].id } }] }) : NONE) })
+      await x.told(hiredAt())
+      await x.told(hiredAt(more))
+      expect(contracts(x.s)).toEqual([])
+      expect(offers(x.s)).toEqual([])
+      expect(x.s.state.pending).toEqual([])
+      expect(member(x.s)).toBeNull()
+    }
+  })
+
+  it('沒在組織的店名、沒記錄的面試：什麼都沒有', async () => {
+    const { s, told } = atStudio()
+    await told(hiredAt({ ...SIGNED, name: '轉角咖啡' }))
+    expect(offers(s)).toEqual([])
+    expect(member(s)).toBeNull()
+  })
+
+  it('給萃取的說明寫明簽了怎麼記', async () => {
+    const x = atStudio()
+    await x.told()
+    expect(x.fake.calls.filter((c) => c.task === 'extraction').map((c) => c.system + c.user).join('')).not.toContain('"signed"')
+    await runTurn(x.s, '我來面試')
+    expect(x.fake.calls.filter((c) => c.task === 'extraction').map((c) => c.system + c.user).join('')).toContain('"signed": true')
+  })
+})
+
+describe('審查：玩家說不要的、結薪、通知（ADR 0068）', () => {
+  const notices = (s: Session) => turnChanges(s).flatMap((l) => (l.notice ? [l.notice] : []))
+  const bank = (s: Session) => q(s, 'economy.balance') as number
+  const taken = note({ taken: true })
+
+  it('打字說不去邀約：同一輪正文寫答應了、又提一次條件都不記', async () => {
+    for (const told of [[taken], [note()], [note({ pay: 22, taken: true })], [note({ name: '轉角咖啡店', taken: true })]]) {
+      const x = stage({ reply: () => (x.s.state.turn === 2 ? JSON.stringify({ commands: [{ type: 'quit_job', params: { job: '轉角咖啡' } }] }) : NONE) })
+      await x.told(note())
+      expect(x.s.state.pending.map((p) => p.title)).toEqual(['到轉角咖啡當店員'])
+      const r = await x.told(...told)
+      expect(rejects(r)).toContain('你這一輪說了不要')
+      expect(own(x.s)).toEqual([])
+      expect(x.s.state.pending).toEqual([])
+      eachBranchReplays(x.s)
+    }
+  })
+
+  it('正文同一批寫不去和答應了：兩種順序最後都沒有這份工作', async () => {
+    const quit = { type: 'quit_job', params: { job: '轉角咖啡' } }
+    for (const batch of [[quit, taken], [taken, quit]]) {
+      const { s, told } = stage()
+      await told(note())
+      await told(...batch)
+      expect(own(s).filter((j) => j.offered === undefined)).toEqual([])
+    }
+  })
+
+  it('辭職卡按了不要：正文寫店家不用了、辭了都不記', async () => {
+    const ended = () => ({ type: 'note_job', params: { job: '轉角咖啡', ended: '主角不做了' } })
+    const leave = { type: 'leave_job', params: { org: '轉角咖啡' } }
+    for (const batch of [() => [ended()], () => [ended(), leave], () => [leave, ended()]]) {
+      let quitting = false
+      const x = stage({ reply: () => (quitting ? JSON.stringify({ commands: [{ type: 'quit_job', params: { job: '轉角咖啡' }, ask: true }] }) : NONE) })
+      await hired(x.s, x.told)
+      // 還在問：不記
+      quitting = true
+      const asked = await x.told(ended())
+      quitting = false
+      expect(x.s.state.pending.map((p) => p.title)).toEqual(['辭掉轉角咖啡的工作'])
+      expect(rejects(asked)).toContain('還在等你回答')
+      expect(own(x.s)).toHaveLength(1)
+      x.next.commands = batch()
+      await answer(x.s, 'decline')
+      expect(own(x.s)).toHaveLength(1)
+      expect(own(x.s)[0].offered).toBeUndefined()
+      eachBranchReplays(x.s)
+    }
+  })
+
+  it('正文寫店家不用主角了：記並通知', async () => {
+    const { s, told } = stage()
+    await hired(s, told)
+    await told({ type: 'note_job', params: { job: jobId(s), ended: '生意不好' } })
+    expect(own(s)).toEqual([])
+    expect(notices(s)).toEqual(['主角不在轉角咖啡工作了（生意不好）。'])
+  })
+
+  it('組織入職的通知帶薪水', async () => {
+    const { s, told } = stage()
+    s.state.locationId = 'fsic_15f_ktv'
+    await told({ type: 'note_job', params: { name: '霓虹唱享 KTV', title: '服務員', taken: true } })
+    expect(notices(s)).toHaveLength(1)
+    expect(notices(s)[0]).toMatch(/^主角成為霓虹唱享 KTV的包廂服務員（.*¥.*）。$/)
+  })
+
+  it('辭職結薪只入一次：正文的 earn 寫在 leave_job 前後都一樣', async () => {
+    const earn = { type: 'earn', params: { amount: 1800, what: '結清的薪水', from: '霓虹唱享 KTV', account: 'bank' } }
+    const leave = { type: 'leave_job', params: { org: '霓虹唱享 KTV' } }
+    const story = { type: 'earn', params: { amount: 1800, what: '結清的薪水', from: '轉角咖啡', account: 'bank' } }
+    for (const [org, batch] of [[true, [earn, leave]], [true, [leave, earn]], [false, [story, { type: 'leave_job', params: { org: '轉角咖啡' } }]], [false, [{ type: 'leave_job', params: { org: '轉角咖啡' } }, story]]] as const) {
+      const x = stage()
+      if (org) {
+        x.s.state.locationId = 'fsic_15f_ktv'
+        await x.told({ type: 'note_job', params: { name: '霓虹唱享 KTV', title: '服務員', taken: true } })
+      } else await hired(x.s, x.told)
+      const key = jobs(x.s).find((j) => j.orgName === (org ? '霓虹唱享 KTV' : '轉角咖啡')).key
+      resolveCommands(x.s, [{ id: 'w1', tier: 1, source: 'system', type: 'accrue_wage', params: { ref: key, name: org ? '霓虹唱享 KTV' : '轉角咖啡', base: 1800, amount: 1800 } }], { ambient: false })
+      const before = bank(x.s)
+      await x.told(...batch.map((c) => structuredClone(c)))
+      expect(bank(x.s) - before, JSON.stringify(batch)).toBe(1800)
+      expect(jobs(x.s).find((j) => j.key === key)).toBeUndefined()
+      eachBranchReplays(x.s)
+    }
   })
 })
