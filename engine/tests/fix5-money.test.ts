@@ -1,4 +1,5 @@
-// 扣款漏洞第二批的審查發現（AI-87 付款卡）：沒付要收回哪幾樣、同一筆錢只付一次、正文知道沒付、東西脫手照價扣。
+// 扣款漏洞第二批的審查發現（AI-87）：沒付要收回哪幾樣、同一筆錢只付一次、正文知道沒付、東西脫手照價扣。
+// 正文寫的大額花費現在直接付（ADR 0068）：收回哪幾樣在錢不夠時決定；付款卡只剩舊存檔裡還在等回答的。
 
 import { describe, expect, it } from 'vitest'
 import type { GameModule } from '../src/kernel/types'
@@ -87,56 +88,64 @@ const item = (name: string, price: number, bought: unknown = true) => c('create_
 const spend = (amount: number, what: string, category = '購物') => c('spend', { amount, what, category })
 const BUY = () => [item('相機', 5000), spend(5000, '相機')]
 
+/** 舊存檔裡還在等回答的付款卡：買的東西已經記下，大額的花費或還款在卡上等著（story_pay） */
 async function card(extraction: unknown[], o: Parameters<typeof stage>[0] = {}) {
   const g = stage(o)
-  await g.play('做事', { extraction })
+  const cmds = extraction as { type: string; params: Record<string, any> }[]
+  const large = cmds.filter((x) => (x.type === 'spend' || x.type === 'repay') && x.params.amount >= ECONOMY.majorAmount)
+  await g.play('做事', { extraction: cmds.filter((x) => !large.includes(x)) })
+  const bought = cmds.flatMap((x) => (x.type === 'create_item' && x.params.bought ? [x.params.name as string] : []))
+  large.forEach((x, i) => {
+    const amount = x.params.amount as number
+    const repay = x.type === 'repay'
+    const debt = repay ? (q(g, 'economy.debts') as any[]).find((d) => d.creditor === x.params.debt || d.id === x.params.debt)! : undefined
+    const params = repay ? { kind: 'repay', debt: debt.id, amount, turn: g.s.state.turn } : { ...x.params, kind: 'spend', turn: g.s.state.turn, items: bought }
+    const command = { id: `old${i}`, type: 'story_pay', tier: 2, source: 'system', params }
+    const request = { id: `cfold${i}`, turn: g.s.state.turn, command, title: `付款 ¥${amount}`, summary: `要付 ¥${amount} 嗎？`, consequences: [] }
+    g.s.kernel.withCause({ commandId: command.id, source: 'system' }, () => g.s.kernel.emit(any(g.s), 'confirmation_requested', { request }))
+  })
   expect(g.s.state.pending).toHaveLength(1)
   return g
 }
 
-describe('沒付要收回哪幾樣：出卡時定好、列在卡上', () => {
+describe('沒付要收回哪幾樣：錢不夠時決定', () => {
+  /** 大額的付不起（共 ¥2,100）、小額的付得起 */
+  const POOR = { bank: 100 }
   const PAID_APART = () => [item('面膜', 100), spend(100, '面膜'), spend(5000, '美容護理套餐', '娛樂')]
+  const told = async (extraction: unknown[], o: Parameters<typeof stage>[0] = POOR) => {
+    const g = stage(o)
+    await g.play('做事', { extraction })
+    expect(g.s.state.pending).toEqual([])
+    eachBranchReplays(g.s)
+    return g
+  }
 
-  it('已經另外付過的東西不收（拒絕）', async () => {
-    const g = await card(PAID_APART())
-    expect(consequences(g)[1]).toBe('不付：不扣錢')
-    await g.answer('decline')
+  it('已經另外付過的東西不收', async () => {
+    const g = await told(PAID_APART())
     expect(items(g)).toEqual(['面膜'])
-    expect(total(g)).toBe(11900)
-  })
-
-  it('已經另外付過的東西不收（沒回答）', async () => {
-    const g = await card(PAID_APART())
-    await g.play('走走')
-    expect(items(g)).toEqual(['面膜'])
+    expect(total(g)).toBe(2000)
   })
 
   it('禮物與付過的不收；名目剛好含著它的名字也一樣', async () => {
-    const g = await card([item('手機', 3000, false), item('手機殼', 30), spend(30, '手機殼'), spend(4000, '新手機殼與筆電')])
-    await g.answer('decline')
+    const g = await told([item('手機', 3000, false), item('手機殼', 30), spend(30, '手機殼'), spend(4000, '新手機殼與筆電')])
     expect(items(g).sort()).toEqual(['手機', '手機殼'])
   })
 
-  it('幾樣加起來是卡上的金額：名目對不上也整批列出、收回；不相干的小錢不影響', async () => {
-    const g = await card([item('羊絨大衣', 5000), item('長靴', 3000), spend(8000, '商場購物'), spend(50, '打車', '交通')])
-    expect(consequences(g)[1]).toBe('不付：不扣錢，收回：羊絨大衣、長靴')
-    await g.answer('decline')
+  it('幾樣加起來是那一筆的金額：名目對不上也整批收回；不相干的小錢不影響', async () => {
+    const g = await told([item('羊絨大衣', 5000), item('長靴', 3000), spend(8000, '商場購物'), spend(50, '打車', '交通')])
     expect(items(g)).toEqual([])
-    expect(total(g)).toBe(11950)
-    eachBranchReplays(g.s)
+    expect(total(g)).toBe(2050)
   })
 
   it('bought 寫價錢：名目對不上時照價錢認', async () => {
-    const g = await card([item('微單', 5200, 5000), item('面膜', 100, 100), spend(100, '面膜'), spend(5000, '商場購物')])
-    expect(consequences(g)[1]).toBe('不付：不扣錢，收回：微單')
-    await g.answer('decline')
+    const g = await told([item('微單', 5200, 5000), item('面膜', 100, 100), spend(100, '面膜'), spend(5000, '商場購物')])
     expect(items(g)).toEqual(['面膜'])
   })
 
-  it('兩張同金額的卡各收各的', async () => {
-    const g = stage({ bank: 20000 })
-    await g.play('買', { extraction: [item('相機', 5000), item('鏡頭', 5000), spend(5000, '相機'), spend(5000, '鏡頭')] })
-    expect((g.s.state.pending as any[]).map((p) => p.consequences[1])).toEqual(['不付：不扣錢，收回：相機', '不付：不扣錢，收回：鏡頭'])
+  it('兩筆同金額的各收各的', async () => {
+    const g = await told([item('相機', 5000), item('鏡頭', 5000), spend(5000, '相機'), spend(5000, '鏡頭')])
+    expect(items(g)).toEqual([])
+    expect(total(g)).toBe(2100)
   })
 })
 

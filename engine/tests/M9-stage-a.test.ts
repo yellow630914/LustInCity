@@ -524,15 +524,12 @@ it('12. 朋友圈：聯絡人發了 → 打開寫成文字 → 按讚、留言�
   consistent(s)
 })
 
-it('13. 每月整筆：變化那一行有表 → 按了記下 → 下個月入帳；沒按就沒有；兩個月沒往來就停', async () => {
-  const deal = '主角答應老顧每個月 1 號收他給的 ¥3,000'
+it('13. 每月整筆：正文講定就記、通知 → 下個月入帳；沒講定就沒有；兩個月沒往來就停', async () => {
+  const deal = { commands: [{ type: 'add_income', params: { name: '老顧的贊助', amount: 3000, every: 'month', dueDay: 1 } }] }
   const x = stage()
   const { s } = x
-  await x.told({ majorDecisions: [deal] }, '答應他')
-  const line = () => turnChanges(s).find((l) => l.kind === 'decision')!
-  const form = any(line().form)
-  expect(form.label).toBe('記成固定收入')
-  ok(s, form.command, { ...form.params, ...Object.fromEntries(form.fields.map((f: any) => [f.key, f.value ?? ''])) })
+  await x.told(deal, '答應他')
+  expect(turnChanges(s).flatMap((l) => (l.notice ? [l.notice] : [])).join()).toContain('¥3,000')
   expect(q(s, 'economy.incomes')).toMatchObject([{ amount: 3000, every: 'month', next: { at: day(31) } }])
   const name = q(s, 'economy.incomes')[0].name
   const paid = (y: Session) => evs(y, 'income_paid').filter((e) => e.name === name)
@@ -543,7 +540,7 @@ it('13. 每月整筆：變化那一行有表 → 按了記下 → 下個月入�
   expect(paid(s)).toHaveLength(1)
   expect(q(s, 'economy.incomes')).toEqual([])
   const none = stage()
-  await none.told({ majorDecisions: [deal] }, '答應他')
+  await none.told({}, '再想想')
   await none.until(day(32))
   expect(q(none.s, 'economy.incomes')).toEqual([])
   expect(evs(none.s, 'income_paid')).toEqual([])

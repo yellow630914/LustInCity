@@ -101,17 +101,20 @@ const reduceWork: EventReducer = (state, e) => {
   for (const k of Object.keys(months).map(Number).sort((a, b) => b - a).slice(PROGRESS_MONTHS)) delete months[k]
 }
 
-// ---- 照玩家的話直接簽的，明顯通知（ADR 0065）：寫清楚和誰簽了什麼、付了多少。按鈕、確認卡是玩家自己按的，不通知 ----
+// ---- 照玩家的話直接簽的（ADR 0065）、正文替主角決定的（told；ADR 0068），明顯通知：寫清楚和誰簽了什麼、付了多少。按鈕、確認卡是玩家自己按的，不通知 ----
 
-function signedNotice(ctx: ModuleContext, e: GameEvent): string {
+/** 開頭：玩家自己說的「照你說的，」；正文替主角決定的「主角」 */
+const who = (told: boolean) => (told ? '主角' : '照你說的，')
+
+function signedNotice(ctx: ModuleContext, e: GameEvent, told: boolean): string {
   const c = obj<Contract>(e.payload.contract)
   const paid = ctx.has('economy') ? upfrontOf(c.clauses) : 0
   const old = ((e.payload.replaces as unknown[] | undefined) ?? []).map((id) => titleOf(ctx, id))
   const pay = payOf(ctx, c)
-  return `照你說的，和${nameOfParty(c)}簽下${c.title}${c.positionTitle ? `（職位：${c.positionTitle}${pay ? `，${pay}` : ''}）` : ''}${old.length ? `，取代${old.join('、')}` : ''}${paid > 0 ? `，付了 ${money(ctx, paid)}` : ''}`
+  return `${who(told)}和${nameOfParty(c)}簽下${c.title}${c.positionTitle ? `（職位：${c.positionTitle}${pay ? `，${pay}` : ''}）` : ''}${old.length ? `，取代${old.join('、')}` : ''}${paid > 0 ? `，付了 ${money(ctx, paid)}` : ''}`
 }
 
-const renewedNotice = (ctx: ModuleContext, e: GameEvent): string => `照你說的，續租了${titleOf(ctx, e.payload.id)}，租到${formatDay(ctx.world.calendar, Number(e.payload.endsAt))}`
+const renewedNotice = (ctx: ModuleContext, e: GameEvent, told: boolean): string => `${who(told)}續租了${titleOf(ctx, e.payload.id)}，租到${formatDay(ctx.world.calendar, Number(e.payload.endsAt))}`
 
 export const contractEvents: Record<string, EventReducer | EventDef> = {
   offer_made: {
@@ -122,9 +125,18 @@ export const contractEvents: Record<string, EventReducer | EventDef> = {
   offer_declined: { reduce: reduceOfferGone, summary: (e) => `拒絕了${obj<Offer>(e.payload.offer).title}`, icon: 'file' },
   offer_expired: { reduce: reduceOfferGone, summary: (e) => `${obj<Offer>(e.payload.offer).title}的邀約過期了`, icon: 'file' },
   contract_read: { reduce: reduceRead, summary: (e, ctx) => `細讀了${titleOf(ctx, e.payload.target)}`, icon: 'file' },
-  contract_signed: { reduce: reduceSigned, summary: (e) => `簽下${obj<Contract>(e.payload.contract).title}`, icon: 'file', importance: 4, notice: (e, ctx) => (e.source === 'intent' ? signedNotice(ctx, e) : null) },
-  contract_renewed: { reduce: reduceRenewed, summary: (e, ctx) => `續租了${titleOf(ctx, e.payload.id)}`, icon: 'file', importance: 4, notice: (e, ctx) => (e.source === 'intent' ? renewedNotice(ctx, e) : null) },
-  contract_ended: { reduce: reduceEnded, summary: (e) => `${obj<Contract>(e.payload.contract).title}終止`, icon: 'file' },
+  contract_signed: { reduce: reduceSigned, summary: (e) => `簽下${obj<Contract>(e.payload.contract).title}`, icon: 'file', importance: 4, notice: (e, ctx, told) => (told || e.source === 'intent' ? signedNotice(ctx, e, told) : null) },
+  contract_renewed: { reduce: reduceRenewed, summary: (e, ctx) => `續租了${titleOf(ctx, e.payload.id)}`, icon: 'file', importance: 4, notice: (e, ctx, told) => (told || e.source === 'intent' ? renewedNotice(ctx, e, told) : null) },
+  contract_ended: {
+    reduce: reduceEnded,
+    summary: (e) => `${obj<Contract>(e.payload.contract).title}終止`,
+    icon: 'file',
+    // 只有主角自己解約：換約時舊的先結束，通知要留給簽約那一則
+    notice: (e, _ctx, told) => {
+      const c = obj<Contract>(e.payload.contract)
+      return told && e.payload.reason === 'player' ? `主角解除了和${nameOfParty(c)}的${c.title}。` : null
+    },
+  },
   clause_triggered: { reduce: reduceTriggered, summary: (e, ctx) => `${titleOf(ctx, e.payload.contract)}第 ${e.payload.number} 條生效`, icon: 'file', importance: 4 },
   clause_breached: {
     reduce: reduceBreached,

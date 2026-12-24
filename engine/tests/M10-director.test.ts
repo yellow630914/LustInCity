@@ -463,7 +463,7 @@ describe('給導演的輸入', () => {
     resolveCommands(
       x.s,
       [
-        { id: 'a', type: 'add_income', params: { name: '讀者群', amount: 600, every: 'week' }, source: 'system', tier: 2 },
+        { id: 'a', type: 'add_income', params: { name: '讀者群', amount: 600, every: 'week' }, source: 'extraction', tier: 2 },
         { id: 'b', type: 'edit_fact', params: { text: '主角在老小區合租' }, source: 'system', tier: 2 },
         { id: 'c', type: 'npc_message', params: { from: npc, reason: '問你週末有沒有空' }, source: 'system', tier: 1 },
       ],

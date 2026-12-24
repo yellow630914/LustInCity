@@ -281,12 +281,15 @@ describe('簽約：重大決定（INV-61）', () => {
     expect(q(s, 'contract.active', 'org_x').length).toBe(1)
   })
 
-  it('系統、導演不能簽；萃取寫到的簽約不執行', () => {
+  it('系統、導演不能簽；萃取寫到的簽約直接簽（ADR 0068）', () => {
     const { s } = stage()
     const of = offer(s)
-    run(s, cmd('system', 'sign_contract', { offer: of.id }), cmd('director', 'sign_contract', { offer: of.id }), cmd('extraction', 'sign_contract', { offer: of.id }))
+    run(s, cmd('system', 'sign_contract', { offer: of.id }), cmd('director', 'sign_contract', { offer: of.id }))
     expect(evs(s, 'contract_signed').length).toBe(0)
     expect(q(s, 'contract.offers').length).toBe(1)
+    expect(run(s, cmd('extraction', 'sign_contract', { offer: of.id })).rejected).toEqual([])
+    expect(evs(s, 'contract_signed').length).toBe(1)
+    expect(q(s, 'contract.offers')).toEqual([])
   })
 
   it('意圖解析標 ask：確認卡只寫看得到的條款與「還有 2 條附件沒細讀」；確認後才簽', async () => {

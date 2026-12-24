@@ -242,11 +242,11 @@ describe('AI-105 帳上沒有欠款的「還錢」照樣扣，記成付款', () 
     expect(g.spent()).toBe(0)
   })
 
-  it('大額：萃取寫的照花費的規則出確認卡，不直接扣；玩家自己說的直接扣', async () => {
-    const card = stage()
-    await card.play('聊天', { extraction: [repay(5000)] })
-    expect(card.spent()).toBe(0)
-    expect(card.s.state.pending).toHaveLength(1)
+  it('大額：萃取寫的、玩家自己說的都直接扣，不出卡（ADR 0068）', async () => {
+    const told = stage()
+    await told.play('聊天', { extraction: [repay(5000)] })
+    expect(told.spent()).toBe(5000)
+    expect(told.s.state.pending).toHaveLength(0)
     const said = stage()
     await said.play('我把五千還給沈曼琳', { intent: [repay(5000)] })
     expect(said.spent()).toBe(5000)

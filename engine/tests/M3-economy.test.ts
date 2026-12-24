@@ -135,10 +135,12 @@ describe('花錢與收入', () => {
     expect(q(s, 'balance')).toBe(2700)
   })
 
-  it('大額（≥ majorAmount）：玩家自己說的直接執行；萃取寫到的不記錄', async () => {
+  it('大額（≥ majorAmount）：玩家自己說的直接執行；正文寫的直接記、通知（ADR 0068）', async () => {
     const a = econSession()
-    await a.play([], [cmd('spend', { amount: 3000, what: '名牌包' })], '逛街')
-    expect(q(a.s, 'balance')).toBe(3100)
+    const r = await a.play([], [cmd('spend', { amount: 3000, what: '名牌包' })], '逛街')
+    expect(q(a.s, 'balance')).toBe(100)
+    expect(r.pending).toEqual([])
+    expect(r.changes.flatMap((c) => (c.notice ? [c.notice] : [])).join()).toContain('¥3,000')
     const b = econSession()
     await b.play([cmd('spend', { amount: 3000, what: '名牌包' })], [], '我要買下那個包')
     expect(q(b.s, 'balance')).toBe(100)
@@ -240,11 +242,12 @@ describe('借錢與還錢', () => {
     expect(any(moduleCtx(s)).gather('leverage', 'roommate_zhou')).toEqual([])
   })
 
-  it('萃取寫到的借錢不記錄（要玩家自己開口）', async () => {
+  it('萃取寫到的借錢照記一次、通知（ADR 0068）', async () => {
     const { s, play } = econSession()
-    await play([], [cmd('borrow', { from: 'roommate_zhou', amount: 500 })], '和以寧聊天')
-    expect(econ(s).debts).toEqual([])
-    expect(q(s, 'balance')).toBe(3100)
+    const r = await play([], [cmd('borrow', { from: 'roommate_zhou', amount: 500 })], '和以寧聊天')
+    expect(econ(s).debts).toMatchObject([{ creditor: 'roommate_zhou', amount: 500 }])
+    expect(q(s, 'balance')).toBe(3600)
+    expect(r.changes.filter((c) => c.notice)).toHaveLength(1)
   })
 
   it('關係太差時不肯借（假的 relations 模組）', async () => {
@@ -262,6 +265,17 @@ describe('借錢與還錢', () => {
     const r2 = await play([cmd('borrow', { from: s.state.protagonist.name, amount: 500 })])
     expect(r2.rejected.length).toBeGreaterThan(0)
     expect(econ(s).debts).toEqual([])
+  })
+})
+
+describe('charge 的 seen（ADR 0068：送的模組認出是正文回頭提到、已經付過的）', () => {
+  it('seen 不扣、可以補記；補記（again）照扣', () => {
+    const { s } = econSession()
+    const send = (more: Record<string, unknown>) => s.kernel.resolve(moduleCtx(s), [any({ id: `ch${s.state.nextSeq}`, type: 'charge', params: { amount: 300, what: '鼻型微調', seen: true }, source: 'system', tier: 2, ...more })])
+    expect(send({}).rejected.join()).toContain('是之前就記過的那一筆，沒有再記')
+    expect(q(s, 'balance')).toBe(3100)
+    expect(send({ again: true }).rejected).toEqual([])
+    expect(q(s, 'balance')).toBe(2800)
   })
 })
 
@@ -371,8 +385,9 @@ describe('INV-46：錢不會是負的', () => {
     const r3 = await ui([cmd('transfer', { from: 'cash', to: 'bank', amount: 301 })])
     const r4 = await play([cmd('spend', { amount: 3101, what: '東西', account: 'cash' })], [], '買')
     for (const r of [r1, r3, r4]) expect(r.rejected.some((x) => x.includes('錢不夠'))).toBe(true)
-    // 萃取寫的大額花費（3101 超過大額門檻）先出確認卡，卡上寫付不成（AI-87）
-    expect(r2.pending.map((p) => p.consequences[0])).toEqual([expect.stringContaining('現在不夠')])
+    // 萃取寫的大額花費（3101 超過大額門檻）：記成沒有付成、通知（ADR 0068）
+    expect(r2.pending).toEqual([])
+    expect(r2.changes.flatMap((c) => (c.notice ? [c.notice] : [])).join()).toContain('沒有付成')
     expect(econ(s).accounts).toEqual(before)
     expect(econ(s).ledger).toEqual([])
   })
@@ -681,7 +696,7 @@ describe('資料與介面', () => {
     for (const task of ['intent', 'extraction'] as const) expect(JSON.stringify(r.prompts[task])).toContain(`[${debtId}] 周以寧 ¥500`)
     expect(JSON.stringify(r.prompts.intent)).toContain('[standard] 日常標準')
     expect(JSON.stringify(r.prompts.extraction)).toContain('借出（主角借錢給別人')
-    expect(JSON.stringify(r.prompts.extraction)).toContain('借入（主角向別人借錢）')
+    expect(JSON.stringify(r.prompts.extraction)).toContain('借入（對方答應、主角也借了）用 borrow')
   })
 
   it('記憶：欠款（帶債主）與月報', async () => {

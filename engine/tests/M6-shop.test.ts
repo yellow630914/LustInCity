@@ -379,7 +379,6 @@ describe('已經結算的購買不讓萃取重記（M6-WB-06）', () => {
   const TAIL = '正文裡另外又花的別的錢、拿到的別的東西照常記。'
   // 物品「已經記好的不要再記」只寫在規則裡一處（ADR 0068）
   const RECORDED_RULE = '判定摘要列著已經記好的事，正文再寫到、回頭提到，不要再記一次'
-  const ECONOMY_RULE = '判定摘要裡已經寫了的花費與收入（「花了……」「收入……」）不要再用 spend、earn 記一次'
   const prompts = (fake: ReturnType<typeof stage>['fake'], task: string) => {
     const c = fake.calls.filter((x) => x.task === task).at(-1)!
     return JSON.stringify(c)
@@ -395,7 +394,8 @@ describe('已經結算的購買不讓萃取重記（M6-WB-06）', () => {
     expect(all).toMatch(/- 在測試便利店買了礦泉水×2（[^）]*6[^）]*）：錢已扣，東西已經給主角/)
     expect(all).toContain(`正文寫到剛買的東西當場吃掉、喝掉時只送 use_item。${TAIL}`)
     expect(all).toContain(RECORDED_RULE)
-    expect(all).toContain(ECONOMY_RULE)
+    // economy 那一句拿掉了：已經記好的事由判定摘要列、重複的由程式擋（ADR 0068）
+    expect(all).not.toContain('判定摘要裡已經寫了的花費與收入')
     expect(ex).toContain('新物品：礦泉水')
     expect(prompts(fake, 'narration')).not.toContain(HEAD)
     expect(prompts(fake, 'intent')).not.toContain(HEAD)
@@ -403,7 +403,7 @@ describe('已經結算的購買不讓萃取重記（M6-WB-06）', () => {
     expect(prompts(fake, 'extraction')).not.toContain(HEAD)
     // 通則一直都在
     expect(prompts(fake, 'extraction')).toContain(RECORDED_RULE)
-    expect(prompts(fake, 'extraction')).toContain(ECONOMY_RULE)
+    expect(prompts(fake, 'extraction')).not.toContain('判定摘要裡已經寫了的花費與收入')
     expect(prompts(fake, 'narration')).not.toContain(HEAD)
   })
 
@@ -474,13 +474,13 @@ describe('已經結算的購買不讓萃取重記（M6-WB-06）', () => {
 })
 
 describe('指令說明不叫萃取重記（M6-WB-06）', () => {
-  it('create_item、spend 的說明寫明判定摘要已經有的不要再送；已結算那段寫明收下、提著是同一筆', async () => {
+  it('create_item、spend 的說明不再各寫一句不要再送（規則裡寫一次；ADR 0068）；已結算那段寫明收下、提著是同一筆', async () => {
     const { s, next, fake } = stage({ at: 'fsic_1f' })
     next.intent = [{ type: 'buy', params: { item: '名牌包' } }]
     await runTurn(s, '這個名牌包我要了')
     const p = JSON.stringify(fake.calls.filter((x) => x.task === 'extraction').at(-1))
     expect(p).toContain('判定摘要列著已經記好的事')
-    expect(p).toContain('判定摘要已經寫「花了……」的不要再送')
+    expect(p).not.toContain('判定摘要已經寫「花了……」的不要再送')
     expect(p).toContain('正文寫的付錢、包裝、遞過來、收下、提著，都是同一筆。')
   })
 })

@@ -423,25 +423,27 @@ describe('其他', () => {
       await runTurn(s, '就做這個，先付一萬')
       expect(money(s)).toBe(40000)
       expect(lines(s).filter(([k]) => k === 'decision')).toEqual([])
-      expect(lines(s).filter(([k]) => k === 'rejected')).toEqual([['rejected', expect.stringMatching(/^花 ¥10,000.*：看起來和剛才那筆相同，沒有再記$/)]])
+      expect(lines(s).filter(([k]) => k === 'rejected')).toEqual([['rejected', expect.stringMatching(/看起來和剛才那筆相同，沒有再記$/)]])
       next.extraction = [spend(10000, '慢速療程首付')]
       await regenerateTurn(s)
       expect([money(s), lines(s).filter(([k]) => k === 'decision')]).toEqual([40000, []])
       eachBranchReplays(s)
     })
 
-    it('回答確認卡之後也算；金額不同、上一輪決定的、玩家沒說的，照舊出卡問（AI-87）', async () => {
+    it('回答確認卡之後也算；金額不同的、名目不同的照記；下一輪回頭提到同一筆不再扣（ADR 0068）', async () => {
       const { s, next } = play()
       next.intent = [{ ...spend(10000, '療程首付'), ask: true }]
       await runTurn(s, '好像可以')
       next.extraction = [spend(10000, '療程首付'), spend(20000, '加購')]
       await runTurn(s, '', { commands: [answerCommand(s.state.pending[0]!.id, 'confirm')] })
-      expect(money(s)).toBe(40000)
-      expect(s.state.pending.map((p) => p.title)).toEqual([expect.stringContaining('20,000')])
-      next.extraction = [spend(10000, '又付一次')]
+      expect(money(s)).toBe(20000)
+      expect(s.state.pending).toEqual([])
+      next.extraction = [spend(10000, '療程首付')]
       await runTurn(s, '回家')
-      expect(s.state.pending.map((p) => p.title)).toEqual([expect.stringContaining('10,000')])
-      expect(money(s)).toBe(40000)
+      expect(money(s)).toBe(20000)
+      next.extraction = [spend(10000, '鋼琴')]
+      await runTurn(s, '逛街')
+      expect(money(s)).toBe(10000)
     })
   })
 

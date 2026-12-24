@@ -372,16 +372,20 @@ describe('ask_lease：還沒有邀約', () => {
   })
 })
 
-describe('簽不簽只有玩家能決定', () => {
-  it('萃取、系統、導演送 sign_contract 都不會簽', () => {
+describe('誰能簽', () => {
+  it('系統、導演送 sign_contract 不會簽；正文寫主角簽了就簽、扣一次錢（ADR 0068）', () => {
     const { s } = stage()
     note(s, H2107)
     const of = offers(s)[0]
     const before = total(s)
-    run(s, cmd('system', 'sign_contract', { offer: of.id }), cmd('director', 'sign_contract', { offer: of.id }), cmd('extraction', 'sign_contract', { offer: of.id }))
+    run(s, cmd('system', 'sign_contract', { offer: of.id }), cmd('director', 'sign_contract', { offer: of.id }))
     expect(q(s, 'contract.active', '仲介小王')).toEqual([])
     expect(total(s)).toBe(before)
     expect(offers(s)).toHaveLength(1)
+    expect(run(s, cmd('extraction', 'sign_contract', { offer: of.id })).rejected).toEqual([])
+    expect(q(s, 'contract.active', '仲介小王')).toHaveLength(1)
+    expect(total(s)).toBeLessThan(before)
+    expect(offers(s)).toEqual([])
   })
 })
 

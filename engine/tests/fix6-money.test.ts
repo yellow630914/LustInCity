@@ -129,16 +129,22 @@ describe('AI-92 同價、名目有幾個字一樣，是兩件事就各扣各的'
     expect(spent(g)).toBe(600)
   })
 
-  it('大額：同一批兩筆名目不同的，出兩張卡', async () => {
+  it('大額：同一批兩筆名目不同的各扣各的；有幾個字一樣、分不出來的只扣一次，標一行可以補記（ADR 0068）', async () => {
     const g = stage()
-    await g.play('做事', { extraction: [spend(5000, '素描課學費', '教育'), spend(5000, '素描畫具', '購物')] })
-    expect(g.s.state.pending).toHaveLength(2)
+    await g.play('做事', { extraction: [spend(5000, '素描課學費', '教育'), spend(5000, '鋼琴', '購物')] })
+    expect(g.s.state.pending).toHaveLength(0)
+    expect(spent(g)).toBe(10000)
+    const h = stage()
+    const r = await h.play('做事', { extraction: [spend(5000, '素描課學費', '教育'), spend(5000, '素描畫具', '購物')] })
+    expect(spent(h)).toBe(5000)
+    expect(r.changes.filter((x) => x.kind === 'rejected')).toMatchObject([{ again: true }])
   })
 
-  it('大額：同一批同一件寫兩次只問一次', async () => {
+  it('大額：同一批同一件寫兩次只扣一次', async () => {
     const g = stage()
     await g.play('做事', { extraction: [spend(5000, '相機', '購物'), spend(5000, '買相機', '購物')] })
-    expect(g.s.state.pending).toHaveLength(1)
+    expect(g.s.state.pending).toHaveLength(0)
+    expect(spent(g)).toBe(5000)
   })
 })
 

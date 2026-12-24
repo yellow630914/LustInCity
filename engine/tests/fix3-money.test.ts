@@ -123,24 +123,19 @@ describe('AI-90 療程與課程照正文寫的帳戶扣', () => {
   })
 })
 
-describe('AI-87 付款卡的字', () => {
-  it('買東西與還欠款的卡：按鈕是付、不付，寫明不回答會怎樣', async () => {
+describe('AI-87 大額花費與還款不出卡（ADR 0068）', () => {
+  it('付不起記成沒有付成、通知；錢不扣，欠款照舊', async () => {
     const { s, play } = stage()
-    await play('看看', [c('spend', { amount: 40000, what: '相機', category: '購物' })])
-    expect(s.state.pending).toHaveLength(1)
-    expect(s.state.pending[0]).toMatchObject({
-      confirmLabel: '付',
-      declineLabel: '不付',
-      unanswered: '不回答就是不付',
-      consequences: ['付：手上的錢少 ¥40,000（現在不夠，付不成）', '不付：不扣錢'],
-    })
+    const before = balances(s)
+    const r = await play('看看', [c('spend', { amount: 40000, what: '相機', category: '購物' })])
+    expect(s.state.pending).toHaveLength(0)
+    expect(balances(s)).toEqual(before)
+    expect(r.changes.flatMap((x) => (x.notice ? [x.notice] : [])).join()).toContain('沒有付成')
     await play('欠了阿明', [c('owe', { to: '阿明', amount: 40000, what: '周轉' })])
-    await play('還他', [c('repay', { debt: '阿明', amount: 40000 })])
-    expect(s.state.pending[0]).toMatchObject({
-      confirmLabel: '付',
-      declineLabel: '不付',
-      unanswered: '不回答就是不付，欠款照舊',
-      consequences: ['付：手上的錢少 ¥40,000', '不付：不扣錢，欠款照舊'],
-    })
+    const paid = await play('還他', [c('repay', { debt: '阿明', amount: 40000 })])
+    expect(s.state.pending).toHaveLength(0)
+    expect(balances(s)).toEqual(before)
+    expect((moduleCtx(s) as any).query('economy.debts')).toMatchObject([{ amount: 40000 }])
+    expect(paid.changes.flatMap((x) => (x.notice ? [x.notice] : [])).join()).toContain('沒有付成')
   })
 })

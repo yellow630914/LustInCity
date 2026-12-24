@@ -10,7 +10,7 @@
 // - 不認得組織、住處、職業：只認得 party、subject、position 這些字串，與 shift_worked 的 payload（contract、minutes、pay）。
 //   contract_signed.contract 與 contract_ended.contract 是完整的 Contract 複本，組織與住處模組訂閱它。
 // - 查詢：contract.contracts、contract.get、contract.offers、contract.offer、contract.view、contract.active、contract.preview。
-// - 貢獻：shiftTerms（occupation 收集）；收集：contractInsight（參數 party；值 { why }）。
+// - 貢獻：shiftTerms（occupation 收集）、standing（生效中的合約；ADR 0068）；收集：contractInsight（參數 party；值 { why }）。
 
 import type { GameModule } from '../../../kernel'
 import { MINUTES_PER_DAY } from '../../../kernel'
@@ -19,7 +19,7 @@ import { contractDataProblems, startOf, templateOf } from './data'
 import { deskActions, deskLine } from './desks'
 import { contractEvents } from './events'
 import { EXTRACTION_TEXT, INTENT_TEXT, panelSections, previewOf, stateLines, statusItems, viewOf } from './present'
-import { activeContracts, buildClauses, findContract, findOffer, renewableOf, signClauses, stateOf, ofType, param, prepayMonths, DEFAULT_TERMS } from './rules'
+import { activeContracts, buildClauses, findContract, findOffer, money, monthlyOf, nameOfParty, renewableOf, signClauses, stateOf, ofType, param, prepayMonths, DEFAULT_TERMS } from './rules'
 import { contractSubscriptions, contractTicks } from './ticks'
 import { CONTRACT_ID, SHIFT_TERMS_POINT, type Contract, type ContractState, type Offer } from './types'
 
@@ -72,6 +72,12 @@ export const contractModule: GameModule<ContractState> = {
   actions: deskActions,
 
   contributes: {
+    /** 生效中的合約（ADR 0068）：正文回頭提到時不再記一次 */
+    standing: (ctx) =>
+      activeContracts(ctx).map((c) => {
+        const rent = monthlyOf(c.clauses)
+        return { id: c.id, what: c.title, who: nameOfParty(c), ...(rent > 0 ? { amount: `每月 ${money(ctx, rent)}` } : {}) }
+      }),
     /** 分成：job.contract 是這份生效中的合約，且有 revenue_share 條款 */
     [SHIFT_TERMS_POINT](ctx, job) {
       const id = (job as { contract?: unknown } | null)?.contract

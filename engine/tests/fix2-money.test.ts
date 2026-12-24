@@ -78,46 +78,134 @@ const total = (s: Session) => q(s, 'economy.balance') as number
 const texts = (r: TurnResult) => r.changes.map((x) => x.text)
 const summaries = (s: Session, type: string) => s.state.events.filter((e) => e.type === type).map((e) => e.summary)
 
-// ---- AI-87：故事裡寫的大額花費，跳確認卡 ----
+// ---- AI-87：故事裡寫的大額花費，直接付、通知（ADR 0068）；舊存檔裡還在等回答的付款卡照舊 ----
 
 const BUY = () => [c('create_item', { name: '相機', price: 5000, bought: true }), c('spend', { amount: 5000, what: '相機', category: '購物' })]
 const items = (s: Session) => (any(s.state.modules.inventory).items as any[]).map((i) => i.name)
+const notices = (r: TurnResult) => r.changes.flatMap((x) => (x.notice ? [x.notice] : []))
 
-describe('AI-87 故事裡的大額花費問玩家', () => {
-  /** 出一張卡的那一輪 */
-  async function card(o: Parameters<typeof stage>[0] = {}, extraction: unknown[] = BUY()) {
+describe('AI-87 故事裡的大額花費直接付', () => {
+  const told = async (extraction: unknown[] = BUY(), o: Parameters<typeof stage>[0] = {}) => {
     const g = stage(o)
     const r = await g.play('看相機', { extraction })
+    return { ...g, r }
+  }
+
+  it('扣一次、東西在、沒有卡、通知一則', async () => {
+    const { s, r } = await told()
+    expect(total(s)).toBe(7000)
+    expect(items(s)).toEqual(['相機'])
+    expect(s.state.pending).toEqual([])
+    expect(notices(r)).toHaveLength(1)
+    expect(notices(r)[0]).toContain('¥5,000')
+    expect(texts(r)).toContain('花了 ¥5,000（相機），從微信、現金、銀行卡付')
+    eachBranchReplays(s)
+  })
+
+  it('同一批、下一輪又寫一次：不多扣', async () => {
+    const { s, play } = await told([...BUY(), c('spend', { amount: 5000, what: '相機機身', category: '購物' })])
+    expect(total(s)).toBe(7000)
+    await play('試拍', { extraction: [c('spend', { amount: 5000, what: '相機', category: '購物' })] })
+    expect(total(s)).toBe(7000)
+    eachBranchReplays(s)
+  })
+
+  it('兩件不同的同價東西：各扣各的', async () => {
+    const { s } = await told([c('spend', { amount: 5000, what: '相機', category: '購物' }), c('spend', { amount: 5000, what: '包廂', category: '娛樂' })], { bank: 20000 })
+    expect(total(s)).toBe(22000 - 10000)
+  })
+
+  it('錢不夠：不扣、東西收回、通知沒有付成', async () => {
+    const { s, r } = await told(BUY(), { bank: 100 })
+    expect(total(s)).toBe(2100)
+    expect(items(s)).toEqual([])
+    expect(s.state.pending).toEqual([])
+    expect(notices(r).join()).toContain('沒有付成')
+    eachBranchReplays(s)
+  })
+
+  it('大額還欠款直接還', async () => {
+    const { s } = await told([c('repay', { debt: '信用卡', amount: 4000 })], { debts: [{ creditor: '信用卡', amount: 5000, note: '信用卡' }] })
+    expect(balances(s)).toEqual({ cash: 1000, wallet: 1000, bank: 6000 })
+    expect((q(s, 'economy.debts') as any[]).map((d) => d.amount)).toEqual([1000])
+    eachBranchReplays(s)
+  })
+
+  it('再記一次、重生成、倒回：不會付兩次', async () => {
+    const { s, next } = await told()
+    next.extraction = BUY()
+    await reextractTurn(s)
+    expect([total(s), items(s).length]).toEqual([7000, 1])
+    next.extraction = BUY()
+    await regenerateTurn(s)
+    expect([total(s), items(s).length]).toEqual([7000, 1])
+    const [first] = turnVersions(s)
+    switchVersion(s, first!.versionId)
+    expect([total(s), items(s).length]).toEqual([7000, 1])
+    rewindTurn(s)
+    expect([total(s), items(s).length]).toEqual([12000, 0])
+    eachBranchReplays(s)
+  })
+
+  it('玩家自己說要買的只扣一次', async () => {
+    const { s, play } = stage()
+    await play('花五千買相機', { intent: [c('spend', { amount: 5000, what: '相機' })], extraction: BUY() })
+    expect(total(s)).toBe(7000)
+    expect(s.state.pending).toEqual([])
+    expect(items(s)).toEqual(['相機'])
+  })
+
+  it('療程訂金是大額：和 spend 同批，兩種順序都只扣一次、沒有付款卡', async () => {
+    const record = c('record_treatment', { name: '鼻型微調', status: 'accepted', said: '就做這個', price: 5000, paid: 5000 })
+    const spend = c('spend', { amount: 5000, what: '手術費' })
+    for (const extraction of [[record, spend], [spend, record]]) {
+      const { s, play } = stage()
+      await play('就做這個', { extraction })
+      expect(total(s)).toBe(7000)
+      expect(s.state.pending).toEqual([])
+    }
+  })
+
+})
+
+describe('舊存檔裡還在等回答的付款卡', () => {
+  /** 舊版出卡的那一輪：東西已經記下、錢還沒扣、卡在等回答 */
+  async function card(o: Parameters<typeof stage>[0] = {}, things: [string, number][] = [['相機', 5000]]) {
+    const g = stage(o)
+    await g.play('看東西', { extraction: things.map(([name, price]) => c('create_item', { name, price, bought: true })) })
+    // 舊版的卡：story_pay 指令放在確認請求裡
+    things.forEach(([name, amount], i) => {
+      const what = `付款 ¥${amount.toLocaleString('en-US')}（${name}）`
+      const command = { id: `old${i}`, type: 'story_pay', tier: 2, source: 'system', params: { amount, what: name, category: '購物', kind: 'spend', turn: g.s.state.turn, items: [name] } }
+      const short = amount > total(g.s)
+      const request = { id: `cfold${i}`, turn: g.s.state.turn, command, title: what, summary: `故事裡花了 ¥${amount.toLocaleString('en-US')}（${name}），要付嗎？`, consequences: [`付：手上的錢少 ¥${amount.toLocaleString('en-US')}${short ? '（現在不夠，付不成）' : ''}`], unanswered: `不回答就是不付，${name}會收回` }
+      g.s.kernel.withCause({ commandId: command.id, source: 'system' }, () => g.s.kernel.emit(any(g.s), 'confirmation_requested', { request }))
+    })
     const answer = (ans: 'confirm' | 'decline', p: { extraction?: unknown[] } = {}, s = g.s) => {
       g.next.extraction = [...(p.extraction ?? [])]
       return runTurn(s, '', { commands: [answerCommand(s.state.pending[0]!.id, ans)] })
     }
-    return { ...g, r, answer }
+    return { ...g, answer }
   }
+  const AGAIN = [c('spend', { amount: 5000, what: '相機', category: '購物' })]
 
-  it('出卡時錢沒少、東西在；本輪變化看得出在等回答', async () => {
-    const { s, r } = await card()
-    expect(total(s)).toBe(12000)
-    expect(items(s)).toEqual(['相機'])
-    expect(s.state.pending.map((p) => [p.title, p.summary])).toEqual([['付款 ¥5,000（相機）', '故事裡花了 ¥5,000（相機），要付嗎？']])
-    expect(r.changes.filter((x) => x.kind === 'pending').map((x) => x.text)).toEqual(['需要確認：付款 ¥5,000（相機）'])
-    expect(texts(r).join()).not.toContain('沒有記到付款')
-    eachBranchReplays(s)
-  })
-
-  it('按確認扣一次；那一輪萃取又寫一次不會再問', async () => {
+  it('按確認扣一次；那一輪萃取又寫一次不多扣', async () => {
     const { s, answer } = await card()
-    const r = await answer('confirm', { extraction: [c('spend', { amount: 5000, what: '相機', category: '購物' })] })
+    expect(total(s)).toBe(12000)
+    expect(s.state.pending.map((p) => p.title)).toEqual(['付款 ¥5,000（相機）'])
+    const r = await answer('confirm', { extraction: AGAIN })
     expect(balances(s)).toEqual({ cash: 0, wallet: 0, bank: 7000 })
     expect(items(s)).toEqual(['相機'])
     expect(s.state.pending).toEqual([])
     expect(texts(r)).toContain('花了 ¥5,000（相機），從微信、現金、銀行卡付')
     eachBranchReplays(s)
+    rewindTurn(s)
+    expect([total(s), s.state.pending.length]).toEqual([12000, 1])
   })
 
-  it('按拒絕不扣，東西收回；那一輪萃取又寫一次不會再問', async () => {
+  it('按拒絕不扣，東西收回；那一輪萃取又寫一次也不記', async () => {
     const { s, answer } = await card()
-    const r = await answer('decline', { extraction: [c('spend', { amount: 5000, what: '相機', category: '購物' })] })
+    const r = await answer('decline', { extraction: AGAIN })
     expect(total(s)).toBe(12000)
     expect(items(s)).toEqual([])
     expect(s.state.pending).toEqual([])
@@ -145,68 +233,13 @@ describe('AI-87 故事裡的大額花費問玩家', () => {
     eachBranchReplays(s)
   })
 
-  it('不是買東西的大額花費走同一張卡；收回時不動別的東西', async () => {
-    const { s, answer } = await card({}, [c('create_item', { name: '名片' }), c('spend', { amount: 5000, what: '包廂費', category: '娛樂' })])
-    expect(s.state.pending).toHaveLength(1)
-    await answer('decline')
-    expect(total(s)).toBe(12000)
-    expect(items(s)).toEqual(['名片'])
-  })
-
-  it('大額還欠款也先問', async () => {
-    const { s, answer } = await card({ debts: [{ creditor: '信用卡', amount: 5000, note: '信用卡' }] }, [c('repay', { debt: '信用卡', amount: 4000 })])
-    expect(total(s)).toBe(12000)
+  it('兩張卡只回答一張：另一張作廢當沒付', async () => {
+    const { s, answer } = await card({ bank: 20000 }, [['相機', 5000], ['手錶', 6000]])
+    expect(s.state.pending).toHaveLength(2)
     await answer('confirm')
-    expect(balances(s)).toEqual({ cash: 1000, wallet: 1000, bank: 6000 })
-    expect((q(s, 'economy.debts') as any[]).map((d) => d.amount)).toEqual([1000])
-    eachBranchReplays(s)
-  })
-
-  it('同一批把同一筆寫了兩種說法：只出一張卡', async () => {
-    const { s } = await card({}, [c('create_item', { name: '相機', bought: true }), c('spend', { amount: 5000, what: '相機', category: '購物' }), c('spend', { amount: 5000, what: '相機機身', category: '購物' })])
-    expect(s.state.pending.map((p) => p.title)).toEqual(['付款 ¥5,000（相機）'])
-    const two = await card({ bank: 20000 }, [c('spend', { amount: 5000, what: '相機', category: '購物' }), c('spend', { amount: 5000, what: '包廂', category: '娛樂' })])
-    expect(two.s.state.pending).toHaveLength(2)
-  })
-
-  it('兩張卡：同一輪一起回答，各照各的；只回答一張，另一張作廢當沒付', async () => {
-    const two = () => card({ bank: 20000 }, [c('create_item', { name: '相機', bought: true }), c('create_item', { name: '手錶', bought: true }), c('spend', { amount: 5000, what: '相機', category: '購物' }), c('spend', { amount: 6000, what: '手錶', category: '購物' })])
-    const a = await two()
-    await runTurn(a.s, '', { commands: a.s.state.pending.map((p) => answerCommand(p.id, 'confirm')) })
-    expect(total(a.s)).toBe(22000 - 11000)
-    expect(items(a.s)).toEqual(['相機', '手錶'])
-    const b = await two()
-    await b.answer('confirm')
-    expect(total(b.s)).toBe(22000 - 5000)
-    expect(items(b.s)).toEqual(['相機'])
-    eachBranchReplays(b.s)
-  })
-
-  it('玩家自己說要買的不再問', async () => {
-    const { s, play } = stage()
-    await play('花五千買相機', { intent: [c('spend', { amount: 5000, what: '相機' })], extraction: BUY() })
-    expect(total(s)).toBe(7000)
-    expect(s.state.pending).toEqual([])
-    expect(items(s)).toEqual(['相機'])
-  })
-
-  it('沒有按卡、自己打字付了：不重複扣，東西留著', async () => {
-    const { s, play } = await card()
-    await play('把相機的錢付了', { intent: [c('spend', { amount: 5000, what: '相機' })] })
-    expect(total(s)).toBe(7000)
+    expect(total(s)).toBe(22000 - 5000)
     expect(items(s)).toEqual(['相機'])
     eachBranchReplays(s)
-  })
-
-  it('療程訂金是大額：和 spend 同批，兩種順序都只扣一次、沒有付款卡', async () => {
-    const record = c('record_treatment', { name: '鼻型微調', status: 'accepted', said: '就做這個', price: 5000, paid: 5000 })
-    const spend = c('spend', { amount: 5000, what: '手術費' })
-    for (const extraction of [[record, spend], [spend, record]]) {
-      const { s, play } = stage()
-      await play('就做這個', { extraction })
-      expect(total(s)).toBe(7000)
-      expect(s.state.pending).toEqual([])
-    }
   })
 
   it('存讀檔後卡還在，按了只扣一次', async () => {
@@ -218,33 +251,11 @@ describe('AI-87 故事裡的大額花費問玩家', () => {
     eachBranchReplays(s)
   })
 
-  it('再記一次、重生成、倒回、切回舊版本：不會付兩次，也不留下沒主的卡', async () => {
-    const g = await card()
-    const s = g.s
-    const state = () => [total(s), s.state.pending.length, items(s).length]
-    g.next.extraction = BUY()
-    await reextractTurn(s)
-    expect(state()).toEqual([12000, 1, 1])
-    g.next.extraction = BUY()
-    await regenerateTurn(s)
-    expect(state()).toEqual([12000, 1, 1])
-    const [first, second] = turnVersions(s)
-    switchVersion(s, first!.versionId)
-    expect(state()).toEqual([12000, 1, 1])
-    switchVersion(s, second!.versionId)
-    await g.answer('confirm')
-    expect(state()).toEqual([7000, 0, 1])
-    // 確認那一輪再記一次、重生成：付款是判定的結果，還是只有一次
-    g.next.extraction = [c('spend', { amount: 5000, what: '相機', category: '購物' })]
-    await reextractTurn(s)
-    expect(state()).toEqual([7000, 0, 1])
-    g.next.extraction = [c('spend', { amount: 5000, what: '相機', category: '購物' })]
-    await regenerateTurn(s)
-    expect(state()).toEqual([7000, 0, 1])
-    rewindTurn(s)
-    expect(state()).toEqual([12000, 1, 1])
-    await g.answer('decline')
-    expect(state()).toEqual([12000, 0, 0])
+  it('沒有按卡、自己打字付了：不重複扣，東西留著', async () => {
+    const { s, play } = await card()
+    await play('把相機的錢付了', { intent: [c('spend', { amount: 5000, what: '相機' })] })
+    expect(total(s)).toBe(7000)
+    expect(items(s)).toEqual(['相機'])
     eachBranchReplays(s)
   })
 })

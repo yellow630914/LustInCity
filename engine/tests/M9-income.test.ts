@@ -136,7 +136,7 @@ describe('什麼都沒有的時候', () => {
     expect(eco(s)).not.toHaveProperty('incomes')
     expect(eco(s)).not.toHaveProperty('wages')
     expect([...evs(s, 'income_paid'), ...evs(s, 'wage_paid')]).toEqual([])
-    expect(section(s).rows).toMatchObject([{ id: 'add', buttons: [{ label: '加一筆固定收入', command: { type: 'note_income' }, instant: true, ask: { param: 'text' } }] }])
+    expect(section(s).rows).toMatchObject([{ id: 'add', buttons: [{ label: '加一筆固定收入', command: { type: 'note_income' }, instant: true, fields: [{ key: 'name' }, { key: 'amount' }, { key: 'every' }, { key: 'dueDay' }] }] }])
     expect(section(s).rows[0]).not.toHaveProperty('label')
     for (const task of ['intent', 'narration', 'extraction']) expect(lastPrompt(fake, task), task).not.toMatch(/固定收入|待發薪水|add_income/)
     expect(incomes(s)).toEqual([])
@@ -178,7 +178,7 @@ describe('自訂的固定收入', () => {
     expect(incomes(a.s).slice(1).map((x: any) => x.next.at)).toEqual([29 * DAY, 7 * DAY])
   })
 
-  it('同名再加一次是改那一筆；價錢或人數不是正整數、兩種都沒寫、整筆的，萃取送來都不記', async () => {
+  it('同名再加一次是改那一筆；價錢或人數不是正整數、兩種都沒寫的不記', async () => {
     const { s, told } = stage()
     await told([cmd('add_income', GROUP), cmd('add_income', { ...GROUP, count: 45 })])
     expect(incomes(s)).toHaveLength(1)
@@ -188,11 +188,9 @@ describe('自訂的固定收入', () => {
       cmd('add_income', { name: '負的', price: -5, count: 3, every: 'month' }),
       cmd('add_income', { name: '沒寫', every: 'month' }),
       cmd('add_income', { name: '多久', price: 30, count: 3, every: '偶爾' }),
-      cmd('add_income', { name: '老顧的贊助', amount: 3000, every: 'month' }),
     ])
     expect(incomes(s)).toHaveLength(1)
-    expect(r.rejected).toHaveLength(5)
-    expect(r.rejected.join('\n')).toContain('要你按過才記')
+    expect(r.rejected).toHaveLength(4)
   })
 
   it('改、停、撤銷', async () => {
@@ -326,55 +324,47 @@ describe('有沒有在經營（一人一份的）', () => {
   })
 })
 
-describe('談好每月一整筆的：按了才記（§6.1）', () => {
-  const decide = (text: string) => ({ majorDecisions: [text] })
-  const line = (s: Session) => turnChanges(s).find((l) => l.kind === 'decision')!
+describe('談好每月一整筆的：正文講定就記（§6.1；ADR 0068）', () => {
+  const LUMP = { name: '老顧的贊助', amount: 3000, every: 'month', dueDay: 1 }
+  const notices = (r: TurnResult) => r.changes.flatMap((c) => (c.notice ? [c.notice] : []))
 
-  it('變化那一行有一張填好的表；沒按就沒有；按了多一筆，同一行不再有表，重生成後還在', async () => {
-    const { s, told } = stage()
-    await told([], '吃飯', decide('主角答應老顧每個月 1 號收他給的 ¥3,000'))
-    const l = line(s)
-    expect(l.form).toMatchObject({ label: '記成固定收入', command: 'note_income' })
-    const value = Object.fromEntries(any(l.form).fields.map((f: any) => [f.key, f.value]))
-    expect(value).toMatchObject({ amount: 3000, every: 'month', dueDay: 1 })
-    expect(incomes(s)).toEqual([])
-    expect(runInstant(s, cmd('note_income', { ...l.form!.params, ...value, name: '老顧的贊助', amount: 3500 }))).toMatchObject({ ok: true })
-    expect(incomes(s)).toMatchObject([{ name: '老顧的贊助', amount: 3500, every: 'month', next: { at: 30 * DAY, amount: 3500 } }])
-    expect(line(s)).not.toHaveProperty('form')
+  it('直接記、通知一則、下個月入帳；再提到不多一筆；改金額照改、再通知；重生成後不重複', async () => {
+    const { s, told, until } = stage()
+    const r = await told([cmd('add_income', LUMP)], '吃飯')
+    expect(incomes(s)).toMatchObject([{ name: '老顧的贊助', amount: 3000, every: 'month', next: { at: 30 * DAY, amount: 3000 } }])
+    expect(notices(r)).toHaveLength(1)
+    for (const w of ['老顧', '¥3,000']) expect(notices(r)[0]).toContain(w)
+    const again = await told([cmd('add_income', LUMP)], '聊天')
+    expect(incomes(s)).toHaveLength(1)
+    expect(notices(again)).toEqual([])
+    const changed = await told([cmd('set_income', { income: '老顧的贊助', amount: 3500 })], '聊天')
+    expect(incomes(s)).toMatchObject([{ amount: 3500 }])
+    expect(notices(changed)).toHaveLength(1)
+    expect(notices(changed)[0]).toContain('¥3,500')
     await regenerateTurn(s)
     expect(incomes(s)).toHaveLength(1)
+    await until(31)
+    expect(evs(s, 'income_paid')).toHaveLength(1)
+    eachBranchReplays(s)
   })
 
-  it.each([
-    ['主角接受陳先生每月給她三千元', 3000, 'month'],
-    ['主角答應讓陳先生每週匯兩千五給她', 2500, 'week'],
-    ['主角同意對方按月贊助 1.5 萬', 15000, 'month'],
-    ['主角答應讓他每個月轉 3k 給她', 3000, 'month'],
-    ['主角接受對方每個月給她一萬二', 12000, 'month'],
-    ['主角接受林姐每個月資助她，數目再談', undefined, 'month'],
-  ])('認得「%s」', async (text, amount, every) => {
-    const { s, told } = stage()
-    await told([], '吃飯', decide(text))
-    const f = Object.fromEntries(any(line(s).form).fields.map((x: any) => [x.key, x.value]))
-    expect(f.every).toBe(every)
-    if (amount === undefined) expect(f.amount ?? null).toBeNull()
-    else expect(f.amount).toBe(amount)
+  it('系統、導演、意圖解析都不能記整筆的', async () => {
+    const { s } = stage()
+    for (const source of ['system', 'director', 'intent'] as const)
+      expect(s.kernel.resolve(moduleCtx(s), [{ id: `x${s.state.nextSeq}`, type: 'add_income', params: LUMP, source, tier: 2 }]).rejected, source).toHaveLength(1)
+    expect(incomes(s)).toEqual([])
   })
 
-  it.each(['主角決定搬去和周以寧住', '主角答應以後每週陪他吃飯', '主角答應付每月 2,500 的房租', '主角收下他給的三千元', '主角答應每個月還他 500 元'])('不是固定收入：「%s」', async (text) => {
-    const { s, told } = stage()
-    await told([], '吃飯', decide(text))
-    expect(line(s)).not.toHaveProperty('form')
-  })
-
-  it('從銀行加一筆：一句話認出誰、多少、多久；沒有寫多少錢時拒絕', () => {
+  it('從銀行加一筆：填一張表；沒寫幾號是今天幾號；沒有金額時拒絕', () => {
     const { s } = stage()
     const b = section(s).rows.at(-1).buttons[0]
-    expect(press(s, b, '老顧，每月 3000')).toMatchObject({ ok: true })
-    expect(incomes(s)).toMatchObject([{ amount: 3000, every: 'month' }])
-    const bad = press(s, b, '老顧說會給')
+    const fill = (params: Record<string, unknown>) => runInstant(s, { type: b.command.type, params })
+    expect(fill({ name: '老顧', amount: 3000, every: 'month' })).toMatchObject({ ok: true })
+    // 今天是 1 號：今天不入帳，下一次是下個月 1 號
+    expect(incomes(s)).toMatchObject([{ name: '老顧', amount: 3000, every: 'month', next: { at: 30 * DAY } }])
+    const bad = fill({ name: '林姐' })
     expect(bad.ok).toBe(false)
-    expect(bad.reason).toContain('沒有寫多少錢')
+    expect(bad.reason).toContain('金額')
     expect(incomes(s)).toHaveLength(1)
   })
 

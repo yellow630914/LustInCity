@@ -380,15 +380,15 @@ describe('6. 萃取的說明', () => {
   const OWE_TEXT =
     '已經買了、做了、成立的事，正文寫明還沒付、分期、先欠著或別人先墊的，用 owe 記：to 欠誰（人物 id，或店家、機構的名稱）、amount 還欠多少（總價減掉已經付的，一個數字；分期的手續費與每期多少寫在 what，不加進 amount）、what 為了什麼、due 說好什麼時候還（沒說就省略）。已經在「欠款」裡的同一筆不要再記。用 owe 記了的分期，不要再用 add_expense 記每期的扣款。'
 
-  it('整段都在（不只在有欠款時）；「錢不夠付的事不要記」拿掉；借入照舊不記', async () => {
+  it('整段都在（不只在有欠款時）；「錢不夠付的事不要記」拿掉；借入用 borrow', async () => {
     const { play, fake } = stage()
     await play()
     const text = lastPrompt(fake, 'extraction')
     expect(text).toContain('只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。')
     expect(text).toContain(OWE_TEXT)
     expect(text).not.toContain('錢不夠付的事不要記')
-    expect(text).toContain('萃取不要記，要玩家自己開口')
-    expect(text).toContain('借到現金才算借入。')
+    expect(text).toContain('借入（對方答應、主角也借了）用 borrow')
+    expect(text).not.toContain('萃取不要記，要玩家自己開口')
   })
 
   it('金額的換算例句在 spend、earn、owe 三處；add_expense 的說明沒有「分期」', () => {
@@ -400,13 +400,13 @@ describe('6. 萃取的說明', () => {
 })
 
 describe('7. 大額花費照舊', () => {
-  it('萃取送 ¥3,000 以上的 spend（這一輪沒有 once 的扣款）：出確認卡，錢沒少（AI-87）', async () => {
+  it('萃取送 ¥3,000 以上的 spend（這一輪沒有 once 的扣款）：直接付、通知（ADR 0068）', async () => {
     const { s, play } = stage()
     const before = total(s)
     const r = await play([], [c('spend', { amount: 3000, what: '一件大衣' })])
-    expect(total(s)).toBe(before)
-    expect(r.pending.map((p) => p.summary)).toEqual(['故事裡花了 ¥3,000（一件大衣），要付嗎？'])
-    expect(r.changes.some((x) => x.kind === 'pending')).toBe(true)
+    expect(total(s)).toBe(before - 3000)
+    expect(r.pending).toEqual([])
+    expect(r.changes.flatMap((x) => (x.notice ? [x.notice] : [])).join()).toContain('¥3,000')
   })
 })
 

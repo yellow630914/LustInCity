@@ -126,11 +126,13 @@ describe('AI-111 對方在故事裡答應的，直接借到', () => {
     expect(g.eco().debts).toEqual([expect.objectContaining({ amount: 20000 })])
   })
 
-  it('萃取寫的借錢照舊不記', async () => {
+  it('萃取寫的借錢照記一次（ADR 0068）；不看關係好壞', async () => {
     const g = stage()
-    await g.play('聊天', { extraction: [borrow({ agreed: true })] })
-    expect(g.eco().debts).toEqual([])
-    expect(g.balance('cash')).toBe(100)
+    const r = await g.play('聊天', { extraction: [borrow()] })
+    expect(g.eco().debts).toEqual([expect.objectContaining({ amount: 20000 })])
+    expect(r.changes.filter((x) => x.notice)).toHaveLength(1)
+    await g.play('再聊', { extraction: [borrow()] })
+    expect(g.eco().debts).toHaveLength(1)
   })
 
   it('意圖解析看得到 agreed 的說明', async () => {

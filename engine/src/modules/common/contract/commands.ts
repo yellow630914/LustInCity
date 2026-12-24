@@ -1,5 +1,5 @@
-// contract 的指令（工單 §4）。簽約與解約是主角的重大決定（INV-61）：只有介面與意圖解析（玩家自己的話）直接執行，
-// 意圖解析標 ask 的先問，萃取記成待決定，系統與導演不在來源裡（被拒絕）。對方終止（end_contract）不是主角的決定。
+// contract 的指令（工單 §4）。簽約與解約是主角的重大決定（INV-61）：介面、意圖解析（玩家自己的話）與萃取（正文寫主角做了，
+// ADR 0068）直接執行，意圖解析標 ask 的先問，系統與導演不在來源裡（被拒絕）。對方終止（end_contract）不是主角的決定。
 // 錢的後果（付款、扣款、退款、房租）一律是系統送的後續指令，只在有 economy 時送。
 
 import type { CommandHandler, ConfirmationDraft, ModuleContext, Resolution, ValidationResult } from '../../../kernel'
@@ -265,7 +265,7 @@ const signContract: CommandHandler = {
   type: 'sign_contract',
   tier: 1,
   label: '簽約',
-  description: '主角簽下一份合約邀約（重大決定：只有玩家自己決定；玩家猶豫時標 ask）',
+  description: '主角簽下一份合約邀約（玩家猶豫時標 ask）',
   sources: [...SIGN_SOURCES],
   params: { offer: '邀約的 id 或名稱（見狀態區的「邀約」）' },
   validate(ctx, cmd) {
@@ -356,7 +356,7 @@ const terminateContract: CommandHandler = {
   type: 'terminate_contract',
   tier: 1,
   label: '解約',
-  description: '主角自己解除一份生效中的合約（重大決定：只有玩家自己決定；玩家猶豫時標 ask）',
+  description: '主角自己解除一份生效中的合約（玩家猶豫時標 ask）',
   sources: [...SIGN_SOURCES],
   params: { contract: '合約的 id 或名稱（見狀態區的「合約」）' },
   validate: (ctx, cmd) => (findContract(ctx, cmd.params.contract) ? { ok: true } : reject('沒有這份合約')),

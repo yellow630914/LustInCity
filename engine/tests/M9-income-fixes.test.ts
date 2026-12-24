@@ -5,7 +5,6 @@
 import { describe, expect, it } from 'vitest'
 import type { GameModule } from '../src/kernel/types'
 import { economyModule } from '../src/modules/common/economy'
-import { isIncomeDeal, readDeal } from '../src/modules/common/economy/deal'
 import { occupationModule } from '../src/modules/common/occupation'
 import { runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
 import { availablePanels } from '../src/pipeline/panels'
@@ -276,50 +275,42 @@ describe('別的版本做的修改不把已經結束的收入叫回來（問題 
   })
 })
 
-describe('整筆的金額只有玩家能改（問題 4）', () => {
+describe('整筆的金額由正文改、直接記（問題 4；ADR 0068）', () => {
   const noted = () => {
     const x = stage()
     expect(runInstant(x.s, cmd('note_income', LUMP)).ok).toBe(true)
     return x
   }
-  const decision = (r: TurnResult) => any(r.changes.find((c) => c.kind === 'decision'))
+  const notices = (r: TurnResult) => r.changes.flatMap((c) => (c.notice ? [c.notice] : []))
 
   it.each([
-    ['set_income 改金額', cmd('set_income', { income: '老顧的贊助', amount: 30000 }), 30000],
-    ['同名的 add_income 改金額', cmd('add_income', { name: '老顧的贊助', amount: 30000, every: 'month' }), 30000],
-    ['轉成一人一份', cmd('add_income', { name: '老顧的贊助', price: 500, count: 100, every: 'month' }), 50000],
-    ['set_income 轉成一人一份', cmd('set_income', { income: '老顧的贊助', price: 500, count: 100 }), 50000],
-  ])('萃取%s：不執行，那一行有表，按了才改、每月幾號不變', async (_name, sent, total) => {
+    ['set_income 改金額', cmd('set_income', { income: '老顧的贊助', amount: 30000 }), 30000, { amount: 30000 }],
+    ['同名的 add_income 改金額', cmd('add_income', { name: '老顧的贊助', amount: 30000, every: 'month' }), 30000, { amount: 30000 }],
+    ['轉成一人一份', cmd('add_income', { name: '老顧的贊助', price: 500, count: 100, every: 'month' }), 50000, { price: 500, count: 100 }],
+    ['set_income 轉成一人一份', cmd('set_income', { income: '老顧的贊助', price: 500, count: 100 }), 50000, { price: 500, count: 100 }],
+  ])('萃取%s：直接改、通知一則、每月幾號不變', async (_name, sent, total, terms) => {
     const { s, told } = noted()
     const r = await told([sent])
-    expect(incomes(s)).toMatchObject([{ amount: 3000 }])
-    const line = decision(r)
-    const value = Object.fromEntries(line.form.fields.map((f: any) => [f.key, f.value]))
-    expect(value).toMatchObject({ name: '老顧的贊助', amount: total, every: 'month', dueDay: 5 })
-    expect(runInstant(s, cmd('note_income', { ...line.form.params, ...value })).ok).toBe(true)
-    expect(incomes(s)).toMatchObject([{ name: '老顧的贊助', amount: total, next: { at: 4 * DAY } }])
+    expect(r.rejected).toEqual([])
+    expect(incomes(s)).toMatchObject([{ name: '老顧的贊助', ...terms, next: { at: 4 * DAY } }])
     expect(incomes(s)).toHaveLength(1)
-    expect(decision({ changes: turnChanges(s) } as TurnResult)).not.toHaveProperty('form')
+    expect(notices(r)).toHaveLength(1)
+    // 整筆的寫金額；轉成一人一份的寫單價和人數
+    expect(notices(r)[0]).toContain('amount' in terms ? `¥${total.toLocaleString('en-US')}` : '¥500 × 100 人')
   })
 
-  it('萃取照提示寫進 majorDecisions：表指到原來那一筆，不會多一筆', async () => {
-    const { s, told } = noted()
-    const r = await told([], '聊天', { majorDecisions: ['老顧的贊助改成每個月給她五千元'] })
-    const form = decision(r).form
-    expect(Object.fromEntries(form.fields.map((f: any) => [f.key, f.value]))).toMatchObject({ name: '老顧的贊助', amount: 5000, dueDay: 5 })
-  })
-
-  it('金額沒變照收（有在往來）；只給人數的拒絕；導演改不了、也不能直接記整筆', async () => {
+  it('金額沒變照收（有在往來）、沒有通知；只給人數的拒絕；導演改不了、記不了，系統也不能記整筆', async () => {
     const { s, told } = noted()
     const same = await told([cmd('set_income', { income: '老顧的贊助', amount: 3000 })])
     expect(same.rejected).toEqual([])
-    expect(decision(same)).toBeUndefined()
+    expect(notices(same)).toEqual([])
     const heads = await told([cmd('set_income', { income: '老顧的贊助', count: 100 })])
-    expect(heads.rejected.join()).toContain('要你按過才記')
-    const director = (type: string, params: Record<string, unknown>) => s.kernel.resolve(moduleCtx(s), [{ id: `d${s.state.nextSeq}`, type, params, source: 'director', tier: 2 }]).rejected.join()
-    expect(director('add_income', { name: '老顧的贊助', amount: 30000, every: 'month' })).toContain('要等玩家開口')
-    expect(director('add_income', { name: '老顧的贊助', price: 500, count: 100, every: 'month' })).toContain('要等玩家開口')
-    expect(director('add_income', { name: '乾爹', amount: 50000, every: 'month' })).toContain('要你按過才記')
+    expect(heads.rejected.join()).toContain('改金額寫 amount')
+    const send = (source: 'director' | 'system', type: string, params: Record<string, unknown>) => s.kernel.resolve(moduleCtx(s), [{ id: `d${s.state.nextSeq}`, type, params, source, tier: 2 }]).rejected
+    expect(send('director', 'add_income', { name: '老顧的贊助', amount: 30000, every: 'month' })).toHaveLength(1)
+    expect(send('director', 'set_income', { income: '老顧的贊助', amount: 30000 })).toHaveLength(1)
+    expect(send('director', 'add_income', { name: '乾爹', amount: 50000, every: 'month' })).toHaveLength(1)
+    expect(send('system', 'add_income', { name: '乾爹', amount: 50000, every: 'month' })).toHaveLength(1)
     expect(incomes(s)).toMatchObject([{ name: '老顧的贊助', amount: 3000 }])
     expect(incomes(s)).toHaveLength(1)
   })
@@ -329,10 +320,10 @@ describe('整筆的金額只有玩家能改（問題 4）', () => {
     await told([cmd('add_income', GROUP)])
     await told([cmd('set_income', { income: GROUP.name, count: 45 })])
     expect(incomes(s)).toMatchObject([{ count: 45 }])
-    expect(lastPrompt(fake, 'extraction')).not.toContain('已經記著的整筆固定收入')
+    expect(lastPrompt(fake, 'extraction')).not.toContain('整筆的（沒有人數的）說好改金額')
     runInstant(s, cmd('note_income', LUMP))
     await told([])
-    expect(lastPrompt(fake, 'extraction')).toContain('已經記著的整筆固定收入')
+    expect(lastPrompt(fake, 'extraction')).toContain('整筆的（沒有人數的）說好改金額')
   })
 })
 
@@ -376,43 +367,6 @@ describe('入帳的那一輪告訴萃取不要再記一次（問題 6）', () =>
     expect(p).toContain('用這些指令記了的，不要再寫進 facts。')
     expect(p).not.toContain(ADVANCE)
     expect(p).not.toContain(BOOKED)
-  })
-})
-
-describe('認字（問題 7）', () => {
-  it.each([
-    '主角答應每個月給周以寧三千塊',
-    '主角答應每個月給媽媽三千塊',
-    '主角答應每個月付給顧先生五千元當利息',
-    '主角每個月轉三千給弟弟',
-    '小魚答應每週匯給房東兩千',
-  ])('主角給別人的不附表：「%s」', (text) => {
-    expect(isIncomeDeal(text, ['小魚'])).toBe(false)
-  })
-
-  it.each([
-    '老顧說每個月轉三千，還說不用回報',
-    '顧先生答應每個月給主角三千，還會幫忙付房租',
-    '主角答應顧先生每個月給她三千',
-    '主角答應給顧先生當女伴，他每個月給三萬',
-    '主角同意對方每個月匯三千到她帳戶',
-    '顧先生每月 15 號匯 8,000',
-  ])('別人給主角的附表：「%s」', (text) => {
-    expect(isIncomeDeal(text, ['小魚'])).toBe(true)
-  })
-
-  it.each([
-    ['每個月給主角 1萬5', 15000],
-    ['每個月給她 1萬5千', 15000],
-    ['每個月給她 1萬五千', 15000],
-    ['每個月給她 3千5百', 3500],
-    ['每個月給她 1萬5000', 15000],
-    ['每月 2萬，15 號給', 20000],
-    ['顧先生給主角 2 張卡，每月三千', 3000],
-    ['每月送她 3 件衣服再給 5000', 5000],
-    ['每個月給她 3000 台幣', 3000],
-  ])('金額讀對：「%s」', (text, amount) => {
-    expect(readDeal(text).amount).toBe(amount)
   })
 })
 

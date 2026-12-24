@@ -126,7 +126,7 @@ export interface Income {
   where?: string
   /** 他們付錢是為了什麼，一句話 */
   note?: string
-  /** 從哪一個重大決定記下來的（事件 id）；記過就不再給那張表 */
+  /** 舊存檔：從哪一個「未記錄」的重大決定按表記下來的（事件 id）；現在不寫了（ADR 0068） */
   from?: string
   since: GameTime
   /** 上一次有在經營（新增、改、萃取說有動） */

@@ -133,19 +133,27 @@ export function visibleOf<C extends Seeable>(ctx: ModuleContext, clauses: readon
 
 // ---- 查找（id 或名稱） ----
 
+/** 用標的找（寫的是哪一間房的 id 或名稱，例：同一輪先 note_lease 再 sign_contract，AI 還不知道邀約的 id）：剛好一份才算 */
+function bySubject<T extends { subject?: string }>(ctx: ModuleContext, list: T[], ref: string): T | undefined {
+  const id = ctx.query<{ id: string }>('core.space.find', ref)?.id
+  const found = id ? list.filter((x) => x.subject === id) : []
+  return found.length === 1 ? found[0] : undefined
+}
+
 export function findOffer(ctx: ModuleContext, ref: unknown): Offer | undefined {
   const s = typeof ref === 'string' ? ref.trim() : ''
   if (!s) return undefined
   const list = stateOf(ctx).offers
-  return list.find((o) => o.id === s) ?? list.find((o) => sameName(o.title, s))
+  return list.find((o) => o.id === s) ?? list.find((o) => sameName(o.title, s)) ?? bySubject(ctx, list, s)
 }
 
-/** id 或名稱；名稱只找生效中的，id 可以找已結束的（any） */
+/** id、名稱或標的；名稱與標的只找生效中的，id 可以找已結束的（any） */
 export function findContract(ctx: ModuleContext, ref: unknown, any = false): Contract | undefined {
   const s = typeof ref === 'string' ? ref.trim() : ''
   if (!s) return undefined
   const list = stateOf(ctx).contracts
-  return (any ? list.find((c) => c.id === s) : list.find((c) => c.id === s && c.status === 'active')) ?? list.find((c) => c.status === 'active' && sameName(c.title, s))
+  const active = list.filter((c) => c.status === 'active')
+  return (any ? list : active).find((c) => c.id === s) ?? active.find((c) => sameName(c.title, s)) ?? bySubject(ctx, active, s)
 }
 
 export const activeContracts = (ctx: ModuleContext) => stateOf(ctx).contracts.filter((c) => c.status === 'active')

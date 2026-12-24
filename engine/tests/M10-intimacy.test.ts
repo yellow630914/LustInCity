@@ -968,13 +968,14 @@ describe('INV-115：同一筆錢、精力、壓力只記一次', () => {
     expect(amounts(s)).toContain(500)
   })
 
-  it('同一個人答應以後每個月固定給：照固定收入的規矩問玩家，不受影響', async () => {
+  it('同一個人答應以後每個月固定給：照固定收入的規矩直接記、通知，不受影響', async () => {
     const { s, start, steps, end } = stage()
     await start('steps', 2000)
     await steps(4, { fit: 1 })
-    await end([E(2400)], { majorDecisions: ['賀安每月給主角 3000 元，每月 30 號'] })
+    await end([E(2400), c('add_income', { name: '賀安的贊助', amount: 3000, every: 'month', dueDay: 30 })])
     expect(amounts(s)).toEqual([2400])
-    expect(turnChanges(s).find((x) => x.kind === 'decision')).toMatchObject({ text: expect.stringContaining('3000'), form: { command: 'note_income' } })
+    expect((moduleCtx(s) as any).query('economy.incomes')).toMatchObject([{ name: '賀安的贊助', amount: 3000 }])
+    expect(turnChanges(s).flatMap((x) => (x.notice ? [x.notice] : [])).join()).toContain('¥3,000')
   })
 
   it('名目裡沒有名字、也沒寫是誰：只剩金額可以比，不一樣的照記', async () => {

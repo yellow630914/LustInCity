@@ -131,13 +131,16 @@ describe('一項一項不合規則', () => {
     for (const x of [a, b, c, d]) expect(broken(x.s, x.opening)).toEqual([])
   })
 
-  it('只有玩家能決定的事：萃取送開始親密場景、簽約、解約、開播、上班都不成立', async () => {
+  it('只有玩家能決定的事：萃取送開始親密場景、開播、上班都不成立；簽約、解約照記（ADR 0068）', async () => {
     const x = full({ bank: 100_000, accounts: [DOUYIN], patch: people })
     send(x.s, 'offer_contract', { template: 'lease_dorm', party: '學校', subject: 'university_dorm' })
     const [offer] = q(x.s, 'contract.offers')
     await x.say([], [cmd('start_intimate', { with: '賀安', style: 'fade', chosen: true }), cmd('sign_contract', { offer: offer.id }), cmd('terminate_contract', { contract: 'lease_home' }), cmd('go_live', { with: 'phone' }), cmd('work_shift', { hours: 3 }), cmd('live_begin', { account: 'dy' }), cmd('accrue_wage', { ref: 'x', amount: 99 })])
-    for (const type of ['intimate_started', 'intimate_planned', 'contract_signed', 'contract_ended', 'live_started', 'shift_worked', 'wage_accrued']) expect(evs(x.s, type), type).toEqual([])
+    for (const type of ['intimate_started', 'intimate_planned', 'live_started', 'shift_worked', 'wage_accrued']) expect(evs(x.s, type), type).toEqual([])
+    expect(evs(x.s, 'contract_signed')).toHaveLength(1)
+    expect(evs(x.s, 'contract_ended').filter((e) => e.reason === 'player')).toHaveLength(1)
     expect(x.s.state.scene ?? null).toBeNull()
+    expect(broken(x.s, x.opening)).toEqual([])
   })
 })
 const eco = (x: { s: any }) => any(x.s.state.modules.economy)
