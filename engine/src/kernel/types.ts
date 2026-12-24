@@ -748,7 +748,7 @@ export interface CrowdBrief {
   task: string
   /** 資料。voice、judge 接在 task 後面（「照下面的資料」），chat、person 放在 task 前面（「照上面的資料」） */
   context: string
-  /** 最多收幾則；多寫的不要 */
+  /** 最多收幾則；多寫的不要。0＝不呼叫 AI，直接用 fallback */
   max: number
   /** 引擎自己排進去的，不由 AI 寫：在 AI 的第 after 則後面出現（0＝最前面）；AI 寫得比較少時排在最後，一定全部出現 */
   fixed?: { after: number; item: unknown }[]

@@ -16,7 +16,7 @@ export function dataOf(world: World): FeedData {
     recipes: list(raw.recipes, (r) => texts(r.people) && texts(r.topics) && Array.isArray(r.tones) && r.tones.length > 0),
     city: list(raw.city, (c) => str(c.text)),
     starters: list(raw.starters, (s) => str(s.platform) && str(s.who) && str(s.text)),
-    dms: list(raw.dms, (d) => str(d.kind)),
+    dms: list<FeedData['dms'][number]>(raw.dms, (d) => str(d.kind)).map((d) => ({ ...d, lines: Object.values(isObj(d.lines) ? d.lines : {}).flat().filter(str) as string[] })),
     ...(isObj(circle) && texts(circle.topics) ? { circle: { perDay: circle.perDay ?? 0.2, max: circle.max ?? 4, topics: circle.topics! } } : {}),
     perPage: typeof raw.perPage === 'number' && raw.perPage >= 1 ? Math.floor(raw.perPage) : 8,
   }
@@ -39,6 +39,7 @@ export function dataProblems(world: World): string[] {
     if (a.perDay > 0 && !a.topics.length) out.push(`動態帳號「${a.name}」沒有話題`)
     if (a.npc && !world.characters[a.npc]) out.push(`動態帳號「${a.name}」接的人物 ${a.npc} 不存在`)
   }
+  for (const d of Array.isArray(raw.dms) ? raw.dms : []) if (isObj(d) && d.lines !== undefined && !data.dms.find((x) => x.kind === d.kind)?.lines?.length) out.push(`陌生私訊「${String(d.kind)}」的現成句子（lines）要寫成 { 類別: [句子] }`)
   if (raw.circle !== undefined && !data.circle) out.push('circle 沒有寫題目（topics）')
   return out
 }

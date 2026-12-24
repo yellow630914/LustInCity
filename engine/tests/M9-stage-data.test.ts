@@ -50,6 +50,12 @@ describe('M9 A 段世界資料', () => {
     expect(m.director.themes.length).toBeLessThanOrEqual(12)
   })
 
+  it('陌生私訊「騙子」有分類的現成第一句，三十句以上、不重複', () => {
+    const lines = Object.values(m.feed.dms.find((d: any) => d.kind === '騙子').lines as Record<string, string[]>).flat()
+    expect(lines.length).toBeGreaterThanOrEqual(30)
+    expect(new Set(lines).size).toBe(lines.length)
+  })
+
   it('助理每月發薪、發薪日 28 日；主播照舊當場；沒有反面年齡字眼', () => {
     expect(m.economy.payday).toBe(28)
     const occ = Object.fromEntries(m.occupation.occupations.map((o: any) => [o.id, o.pay.when]))

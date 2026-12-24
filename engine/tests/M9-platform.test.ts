@@ -499,6 +499,26 @@ describe('看看效果、留言（便宜的呼叫）', () => {
     expect(user(plain.fake, 'crowd')).toBe(bold)
   })
 
+  it('最高那一檔沒有留言可看（AI-12）：不向 AI 要，畫面拿得到標記；第四檔照舊；以前寫過的照樣顯示', async () => {
+    const { s, fake } = stage({ accounts: [{ ...GRAM, fans: 20_000 }], crowd: () => '{"who":"路過的","text":"好看"}' })
+    publish(s)
+    const post = () => posts(s)[0]
+    const detail = () => block(page(s, 'gram', { page: 'mine', id: post().id }), 'post')
+    post().now.likes = 100
+    post().level = 5
+    expect(detail()).toMatchObject({ noComments: true, comments: [] })
+    expect(detail().more).toBeUndefined()
+    expect(await runCrowd(s, 'platform.comments', { post: post().id })).toMatchObject({ source: 'none', items: [] })
+    expect(fake.calls.filter((c) => c.task === 'crowd')).toHaveLength(0)
+    post().level = 4
+    expect(detail().more).toBeDefined()
+    expect(detail()).not.toHaveProperty('noComments')
+    post().level = 5
+    post().comments = [{ id: 'old', who: '老粉', text: '舊留言', at: 0 }]
+    expect(detail()).not.toHaveProperty('noComments')
+    expect(detail().comments).toMatchObject([{ text: '舊留言' }])
+  })
+
   it('留言：讚不到 5 不要；則數照讚數；寫過之後讚變成三倍才再寫；失敗什麼都不存', async () => {
     let reply = ''
     const { s, fake, wait } = stage({ accounts: [{ ...GRAM, fans: 20_000 }], crowd: () => reply })

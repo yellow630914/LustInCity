@@ -241,8 +241,10 @@ it('4. 陌生私訊 → 回覆 → 變成人物與聯絡人，對話在訊息裡
   ok(s, 'edit_account', { account: a.id, fans: 40_000 })
   await x.wait(2 * DAY)
   const rows = () => block(page(s, '小紅書', { page: 'dm' }), 'rows').rows
-  const v = () => page(s, '小紅書', rows().at(-1).open)
-  const to = rows().at(-1).open
+  // 「騙子」那一種第一句用現成的（AI-11），這一條要看 AI 寫的
+  const row = rows().filter((r: any) => any(s.state.modules.feed).dms.find((d: any) => d.id === r.id).kind !== '騙子').at(-1)
+  const to = row.open
+  const v = () => page(s, '小紅書', to)
   x.next.crowd = '{"who":"阿拍","text":"你好，看到你的照片很喜歡"}'
   expect((await open(s, v())).source).toBe('ai')
   const { send } = block(page(s, '小紅書', to), 'chat')

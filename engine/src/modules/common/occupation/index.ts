@@ -112,6 +112,7 @@ interface Terms {
   share?: number
   factor: number
   whys: string[]
+  bank?: true
 }
 
 /** 這份工作吃的技能加成（職業的優先，其次類別的）；沒寫、查不到、不是 0–1 的數當 0 */
@@ -127,9 +128,11 @@ function termsOf(ctx: ModuleContext, job: JobView): Terms {
   let revenue: number | undefined
   let factor = 1
   const whys: string[] = []
+  let bank = false
   for (const c of ctx.gather<ShiftTerms>('shiftTerms', job)) {
     const v = c.value
     if (!isObj(v)) continue
+    if (v.bank === true) bank = true
     if (revenue === undefined && typeof v.revenue === 'number' && Number.isFinite(v.revenue) && v.revenue >= 0) revenue = v.revenue
     let used = false
     if (typeof v.share === 'number' && Number.isFinite(v.share) && v.share >= 0 && v.share <= 1) {
@@ -147,7 +150,7 @@ function termsOf(ctx: ModuleContext, job: JobView): Terms {
     factor *= 1 + bonus
     whys.push('技能')
   }
-  return { ...(revenue !== undefined ? { revenue } : {}), ...(shares.length ? { share: Math.min(...shares) } : {}), factor, whys }
+  return { ...(revenue !== undefined ? { revenue } : {}), ...(shares.length ? { share: Math.min(...shares) } : {}), factor, whys, ...(bank ? { bank: true as const } : {}) }
 }
 
 // ---- 今天與本月 ----
@@ -316,7 +319,8 @@ function workShift(ctx: ModuleContext, cmd: { source: string; params: Record<str
   ctx.emit('time_advanced', { minutes: worked })
   ctx.emit('shift_worked', payload)
   out.facts.push(workedText(ctx, payload))
-  if (pay - owed > 0 && ctx.has('economy')) ctx.dispatch('earn', { amount: pay - owed, what: `${job.title}，${hoursText(worked)} 小時`, category: '工作' })
+  const account = terms.bank ? ctx.query<{ id: string; kind: string }[]>('economy.accounts')?.find((a) => a.kind === 'bank')?.id : undefined
+  if (pay - owed > 0 && ctx.has('economy')) ctx.dispatch('earn', { amount: pay - owed, what: `${job.title}，${hoursText(worked)} 小時`, category: '工作', ...(account ? { account } : {}) })
   if (owed > 0) ctx.dispatch('accrue_wage', { ref: job.key, name: job.title, amount: owed, from: startTime })
   if (stamina > 0 && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: job.verb ? job.title : `上班（${job.title}）` })
   if (hit) {

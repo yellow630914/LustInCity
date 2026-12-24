@@ -3,6 +3,7 @@
 
 import { MINUTES_PER_DAY, type EventDef, type EventReducer, type GameTime, type ModuleContext } from '../../../kernel'
 import {
+  CANNED_KEEP,
   CIRCLE_KEEP,
   COMMENTS_KEEP,
   DM_DAYS,
@@ -197,7 +198,9 @@ export const feedEvents: Record<string, EventReducer | EventDef> = {
   feed_dm_written: {
     reduce(state, e) {
       const d = dmAt(state, e.payload)
-      if (d && d.text === undefined) Object.assign(d, { who: String(e.payload.who), text: String(e.payload.text) })
+      if (!d || d.text !== undefined) return
+      Object.assign(d, { who: String(e.payload.who), text: String(e.payload.text) })
+      if (e.payload.canned) slice(state).canned = [...(slice(state).canned ?? []), d.text!].slice(-CANNED_KEEP)
     },
     hidden: true,
   },

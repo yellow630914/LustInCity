@@ -332,13 +332,18 @@ function tipsFor(ctx: ModuleContext, total: number, regulars: string[], used: Se
   const weights = Array.from({ length: count }, () => 0.5 + ctx.rng.next())
   const sum = weights.reduce((t, w) => t + w, 0)
   let left = total
-  return weights.map((w, i) => {
-    const amount = i === count - 1 ? left : 1 + Math.floor(((total - count) * w) / sum)
-    left -= amount
+  // 同一種禮物一律照定價（使用者 2026-12-24）：湊不成禮物的零頭另外一筆「打賞」，加起來仍是這一段的流水
+  let odd = 0
+  const tips: Tip[] = weights.map((w, i) => {
+    const share = i === count - 1 ? left : 1 + Math.floor(((total - count) * w) / sum)
+    left -= share
     const { who, regular } = drawName(ctx, regulars, used)
-    const gift = dataOf(ctx.world).gifts.filter((g) => g.price <= amount).at(-1)?.name
-    return { who, ...(gift ? { gift } : {}), amount, ...(regular ? { regular } : {}) }
+    const gift = dataOf(ctx.world).gifts.filter((g) => g.price <= share).at(-1)
+    if (gift) odd += share - gift.price
+    return { who, ...(gift ? { gift: gift.name } : {}), amount: gift?.price ?? share, ...(regular ? { regular } : {}) }
   })
+  if (odd) tips.push({ ...drawName(ctx, regulars, used), amount: odd })
+  return tips
 }
 
 function tipText(ctx: ModuleContext, tips: Tip[]): string {
@@ -558,7 +563,7 @@ function accountForJob(ctx: ModuleContext, job: JobArg): Account | undefined {
 export function shiftTerms(ctx: ModuleContext, arg: unknown) {
   if (!isObj(arg)) return null
   const a = accountForJob(ctx, arg as unknown as JobArg)
-  return a && !stopped(ctx, a.id) ? { revenue: rateOf(ctx, a, setupFor(ctx, a.id)) } : null
+  return a && !stopped(ctx, a.id) ? { revenue: rateOf(ctx, a, setupFor(ctx, a.id)), bank: true as const } : null
 }
 
 /** 直播中的突發事件：照平台與尺度挑 */

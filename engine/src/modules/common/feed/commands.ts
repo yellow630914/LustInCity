@@ -318,7 +318,9 @@ export const feedCommands: CommandHandler[] = [
       const who = str(first?.who, WHO_MAX)
       const text = str(first?.text, COMMENT_MAX)
       const dm = stateOf(ctx).dms.find((d) => d.id === cmd.params.id)
-      if (who && text && dm) ctx.emit('feed_dm_written', { id: dm.id, who, text, dm: structuredClone(dm) })
+      if (!who || !text || !dm) return
+      const canned = dataOf(ctx.world).dms.find((k) => k.kind === dm.kind)?.lines?.includes(text)
+      ctx.emit('feed_dm_written', { id: dm.id, who, text, dm: structuredClone(dm), ...(canned ? { canned: true } : {}) })
     },
   }),
   {

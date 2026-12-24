@@ -289,6 +289,8 @@ async function write(s: Session, def: CrowdDef, params: Record<string, unknown>,
   const items: unknown[] = []
   const { source, ...extra } = await ask(s, def, brief, params, {
     signal,
+    // 一則都不用 AI 寫：不呼叫，直接用模組現成的（fallback）
+    ...(brief.max === 0 ? { spare: 'only' as const } : {}),
     send: (item) => {
       items.push(item)
       give(item)

@@ -131,7 +131,8 @@ export type AppBlock =
   | { kind: 'sections'; panel: string }
   // 以下 A
   | { kind: 'cards'; layout: 'masonry' | 'reel' | 'list' | 'rooms' | 'grid'; cards: AppCard[]; more?: { crowd: string; params: Record<string, unknown>; ahead?: true }; end?: string }
-  | { kind: 'post'; card: AppCard; comments: AppComment[]; more?: { crowd: string; params: Record<string, unknown> }; reply?: AppButton }
+  /** noComments：這一則本來就沒有留言可看（不是沒寫出來），畫面照實說 */
+  | { kind: 'post'; card: AppCard; comments: AppComment[]; more?: { crowd: string; params: Record<string, unknown> }; noComments?: true; reply?: AppButton }
   | { kind: 'profile'; name: string; text?: string; link?: AppButton; counts: { label: string; value: string }[]; buttons?: AppButton[] }
   | { kind: 'gauge'; steps: number; at?: number; lines: { at: number; label: string; tone: 'warn' | 'danger' }[]; text: string }
   /** from：從多少跳上來 */

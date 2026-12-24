@@ -64,8 +64,11 @@ const preview: CrowdDef = {
   fallback: (ctx, params) => (accountOf(ctx, params.account) ? [{ level: gradeOf(shotOf(ctx, params.photo)?.level), fit: 1, guess: true }] : []),
 }
 
-/** 打開這一則要不要寫（再寫一批）留言：讚不到 5 不寫；寫過之後讚變成三倍才再寫 */
-export const wantsComments = (p: Post) => !p.removed && p.now.likes >= 5 && (p.wrote === 0 || p.now.likes >= 3 * p.wrote)
+/** 最高那一檔的貼文沒有網友留言（使用者 2026-12-24：AI 幾乎都拒寫，不換模型、不繞） */
+export const silent = (p: Post) => p.level >= 5
+
+/** 打開這一則要不要寫（再寫一批）留言：最高檔不寫；讚不到 5 不寫；寫過之後讚變成三倍才再寫 */
+export const wantsComments = (p: Post) => !p.removed && !silent(p) && p.now.likes >= 5 && (p.wrote === 0 || p.now.likes >= 3 * p.wrote)
 
 const postFor = (ctx: ModuleContext, id: unknown) => stateOf(ctx).posts.find((p) => p.id === id)
 

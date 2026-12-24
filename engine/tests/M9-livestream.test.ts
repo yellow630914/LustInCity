@@ -70,7 +70,7 @@ const chatter = (user: string, n = asked(user), from = 1) => Array.from({ length
 
 type Opt = {
   accounts?: object[]; data?: object; seed?: number; time?: number; at?: string; stamina?: number; crowd?: (user: string) => string
-  others?: object[]; bare?: boolean; money?: number; drop?: boolean
+  others?: object[]; bare?: boolean; money?: number; drop?: boolean; bank?: boolean
 }
 function stage(o: Opt = {}) {
   /** 替身的資料：住處、物品與容器、在職、技能、鏡頭、衣櫃 */
@@ -118,7 +118,7 @@ function stage(o: Opt = {}) {
           ...w,
           locations: { ...w.locations, ...Object.fromEntries(PLACES.map((p) => [p.id, p])) },
           modules: { ...w.modules, platform: { platforms: PLATFORMS }, occupation: OCC, livestream: { ...LIVE, ...o.data } },
-          start: { ...w.start, locationId: o.at ?? 't_home', time: o.time ?? 600, modules: { economy: { accounts: [{ id: 'cash', name: '現金', kind: 'cash', balance: o.money ?? 5000 }] }, platform: { accounts: o.accounts ?? [A] } } },
+          start: { ...w.start, locationId: o.at ?? 't_home', time: o.time ?? 600, modules: { economy: { accounts: [{ id: 'cash', name: '現金', kind: 'cash', balance: o.money ?? 5000 }, ...(o.bank ? [{ id: 'bank', name: '銀行卡', kind: 'bank', balance: 0 }] : [])] }, platform: { accounts: o.accounts ?? [A] } } },
         }),
     },
   )
@@ -352,8 +352,24 @@ describe('直播電腦（工單 §3；查詢 livestream.rig）', () => {
   })
 })
 
+describe('直播收入進銀行卡', () => {
+  it('自己的帳號與工作室的帳號都入銀行帳戶，變化那一行寫得出來；沒有銀行帳戶照舊入現金', async () => {
+    for (const [name, o, into] of [
+      ['自己的帳號', { bank: true }, ['bank', '入銀行卡']],
+      ['工作室', { bank: true, at: 't_studio', accounts: [{ ...A, org: 'o1' }] }, ['bank', '入銀行卡']],
+      ['沒有銀行帳戶', {}, ['cash', '入現金']],
+    ] as const) {
+      const g = stage(any(o))
+      const r = await g.go()
+      const tx = evs(g.s, 'money_earned').at(-1).tx
+      expect(tx.parts, name).toEqual([{ account: into[0], amount: tx.amount }])
+      expect(r.changes.map((c) => c.text).join('\n'), name).toContain(into[1])
+    }
+  })
+})
+
 describe('打賞的名單', () => {
-  it('加總等於總額；每筆配上買得起的最貴禮物；一到四筆；同一個種子相同；總額很小時一筆', async () => {
+  it('加總等於總額；禮物一律照定價、零頭另外一筆打賞；同一個種子相同；總額很小時一筆', async () => {
     for (const fans of [0, 3000, 40_000, 900_000])
       for (const seed of [1, 2, 3]) {
         const run = async () => { const g = stage({ seed, accounts: [{ ...A, fans }] }); await g.go(); await g.say('繼續'); return live(g.s).segments }
@@ -361,10 +377,12 @@ describe('打賞的名單', () => {
         expect(await run()).toEqual(segs)
         for (const x of segs) {
           expect(sum(x.tips.map((t: any) => t.amount))).toBe(x.revenue)
-          expect(x.tips.length).toBe(x.revenue ? Math.min(4, Math.max(1, Math.round(Math.sqrt(x.revenue) / 3))) : 0)
+          const odd = x.tips.filter((t: any) => !t.gift)
+          expect(odd.length).toBeLessThanOrEqual(1)
+          expect(x.tips.length - odd.length).toBe(x.revenue ? Math.min(4, Math.max(1, Math.round(Math.sqrt(x.revenue) / 3))) : 0)
           for (const t of x.tips) {
             expect(Number.isInteger(t.amount) && t.amount > 0).toBe(true)
-            expect(t.gift).toBe([...GIFTS].reverse().find((g) => g.price <= t.amount)!.name)
+            if (t.gift) expect(t.amount, t.gift).toBe(GIFTS.find((g) => g.name === t.gift)!.price)
           }
           expect(new Set(x.tips.map((t: any) => t.who)).size).toBe(x.tips.length)
         }

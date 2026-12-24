@@ -2,7 +2,7 @@
 // 首頁、私訊、開播、群這些頁由貢獻點 platformPages 給；沒有人給的不列。
 
 import { clipText, MINUTES_PER_DAY, type AppAt, type AppBlock, type AppButton, type AppCard, type AppField, type AppRow, type AppView, type ModuleContext, type Notice, type PanelApp, type PanelDef } from '../../../kernel'
-import { wantsComments } from './crowd'
+import { silent, wantsComments } from './crowd'
 import { dataOf } from './data'
 import {
   accountsOn,
@@ -166,6 +166,7 @@ function minePage(ctx: ModuleContext, p: Platform, id?: string): Page | null {
         card,
         comments: post.comments.map((c) => ({ id: c.id, who: c.who, text: c.text, ...(c.me ? { me: true as const } : { reply: reply(c) }) })),
         ...(wantsComments(post) ? { more: { crowd: 'platform.comments', params: { post: post.id } } } : {}),
+        ...(silent(post) && !post.removed && !post.comments.some((c) => !c.me) ? { noComments: true as const } : {}),
         ...(post.removed ? {} : { reply: reply() }),
       },
     ],

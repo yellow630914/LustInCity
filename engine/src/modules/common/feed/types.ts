@@ -22,6 +22,8 @@ export const COMMENTS_KEEP = 30
 export const DM_MAX = 8
 export const DM_DAYS = 3
 export const OPENINGS_KEEP = 15
+/** 現成的第一句：最近用過的這幾句不重複 */
+export const CANNED_KEEP = 30
 export const OPENING_CHARS = 12
 export const NEWS_KEEP = 200
 /** 滑手機的摘要最多幾句 */
@@ -65,6 +67,8 @@ export interface DmKind {
   minFans: number
   hint: string
   platforms?: string[]
+  /** 有寫的這一種，第一句從這裡挑，不呼叫 AI（AI 常拒寫的那種）。資料裡分類寫：{ 類別: [句子] }，讀進來攤平 */
+  lines?: string[]
 }
 
 export interface CircleData {
@@ -166,6 +170,8 @@ export interface FeedState {
   used: Used
   /** 收過的新聞 id */
   news: string[]
+  /** 最近用過的現成第一句 */
+  canned?: string[]
   circle?: Moment[]
 }
 

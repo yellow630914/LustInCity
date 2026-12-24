@@ -100,6 +100,8 @@ export interface ShiftTerms {
   /** 收入倍率（≥ 0） */
   factor?: number
   why?: string
+  /** 這一班當場給的錢入銀行帳戶（直播；沒有銀行帳戶就照平常） */
+  bank?: true
 }
 
 export interface OccupationState {

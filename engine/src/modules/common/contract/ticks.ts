@@ -66,7 +66,10 @@ function settle(ctx: ModuleContext, c: Contract, period: number, out: Resolution
   if (!first && hoursMet && !breached && ctx.has('economy'))
     for (const k of ofType(c.clauses, 'guarantee')) {
       const gap = Math.round(param(k, 'amount') - income)
-      if (gap > 0) ctx.dispatch('earn', { amount: gap, what: `${c.title}第 ${k.number} 條保底補差額`, category: '工資' })
+      // 直播合約（這個組織有主角的帳號）的補差額也是直播收入：和其他直播收入一樣入銀行帳戶
+      const live = ctx.query<{ org?: string }[]>('platform.accounts')?.some((a) => a.org === c.party)
+      const account = live ? ctx.query<{ id: string; kind: string }[]>('economy.accounts')?.find((a) => a.kind === 'bank')?.id : undefined
+      if (gap > 0) ctx.dispatch('earn', { amount: gap, what: `${c.title}第 ${k.number} 條保底補差額`, category: '工資', ...(account ? { account } : {}) })
     }
   // 墊付：每月扣 min(monthly, owed)
   let owed = c.owed

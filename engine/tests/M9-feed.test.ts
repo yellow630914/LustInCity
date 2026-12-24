@@ -526,6 +526,28 @@ describe('陌生私訊', () => {
     expect(dms(s).length).toBeLessThanOrEqual(8)
   })
 
+  it('有現成第一句的那一種（AI-11）：打開不呼叫 AI；句子從資料挑，用過的不重複', async () => {
+    const lines = ['您好，帳號有一筆異常登入。', '恭喜您中獎了，看到請回覆。', '在嗎？我換號了。']
+    const { s, fake, wait } = stage({ ...many, data: { dms: [{ kind: '騙子', weight: 1, minFans: 0, hint: '想騙錢', lines: { 假客服: lines.slice(0, 1), 其他: lines.slice(1) } }] } })
+    await wait(2 * DAY)
+    expect(dms(s).length).toBeGreaterThanOrEqual(3)
+    const calls = () => fake.calls.filter((c) => c.task === 'crowd').length
+    const before = calls()
+    const got: string[] = []
+    for (const d of dms(s).slice(0, 3)) {
+      const at = { page: 'dm', id: d.id }
+      expect(more(page(s, at))).toEqual({ crowd: 'feed.dm', params: { id: d.id } })
+      const r = await runCrowd(s, 'feed.dm', { id: d.id })
+      expect(r.source).toBe('fallback')
+      got.push((r.items[0] as any).text)
+      expect(block(page(s, at), 'chat').rounds[0].lines).toEqual([{ who: 'them', text: got.at(-1) }])
+    }
+    expect([...got].sort()).toEqual([...lines].sort())
+    expect(calls()).toBe(before)
+    expect(dms(s)[0].who).toMatch(/^用戶\d{4}$/)
+    eachBranchReplays(s)
+  })
+
   it('打開才寫；材料有她發過的；回了不跑一輪、變成認識的人，落在訊息裡的那個對話；寫進故事那一輪重生成不會多一個人', async () => {
     const { s, fake, wait } = stage(many)
     ok(s, 'publish_post', { account: 'g', text: '今天的光很好', photo: 'p1' })

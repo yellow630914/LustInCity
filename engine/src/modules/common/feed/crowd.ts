@@ -19,6 +19,7 @@ import {
   notesOf,
   otherOf,
   personName,
+  pickBy,
   platformName,
   platformOf,
   seedOf,
@@ -223,6 +224,15 @@ const feedReply: CrowdDef = {
 
 const dmOf = (ctx: ModuleContext, id: unknown) => stateOf(ctx).dms.find((d) => d.id === id)
 
+/** 有現成第一句的那一種：挑一句最近沒用過的（用種子定，打開幾次都一樣），不呼叫 AI */
+function canned(ctx: ModuleContext, id: unknown): { who: string; text: string } | null {
+  const d = dmOf(ctx, id)
+  const lines = (d && d.text === undefined && dataOf(ctx.world).dms.find((k) => k.kind === d.kind)?.lines) || []
+  if (!d || !lines.length) return null
+  const unused = lines.filter((t) => !stateOf(ctx).canned?.includes(t))
+  return { who: walkName(ctx, d.id), text: pickBy(ctx, `dmLine:${d.id}`, unused.length ? unused : lines) }
+}
+
 const feedDm: CrowdDef = {
   id: 'feed.dm',
   save: 'dm_written',
@@ -230,6 +240,7 @@ const feedDm: CrowdDef = {
   build(ctx, params) {
     const d = dmOf(ctx, params.id)
     if (!d || d.text !== undefined || d.answered !== undefined) return null
+    if (canned(ctx, d.id)) return { task: '', context: '', max: 0 }
     const account = myAccounts(ctx, d.platform).find((a) => a.id === d.account)?.name
     const hint = dataOf(ctx.world).dms.find((k) => k.kind === d.kind)?.hint ?? d.kind
     const seen = (ctx.query<{ text: string; photo?: string; removed?: true }[]>('platform.posts', d.account) ?? [])
@@ -252,6 +263,10 @@ const feedDm: CrowdDef = {
     const d = dmOf(ctx, params.id)
     const { who, text } = commentOf(raw)
     return d && text ? { who: who && !taken(ctx, who) ? who : walkName(ctx, d.id), text } : null
+  },
+  fallback: (ctx, params) => {
+    const line = canned(ctx, params.id)
+    return line ? [line] : []
   },
   card: (_ctx, item) => ({ who: 'them', text: (item as { text: string }).text }),
 }

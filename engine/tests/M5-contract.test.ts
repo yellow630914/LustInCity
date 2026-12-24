@@ -105,12 +105,12 @@ const types = (r: { events: { type: string }[] }) => r.events.map((e) => e.type)
 const NONE = '{"commands":[]}'
 const JOB_OFFER = { template: 't_job', party: 'org_x', partyName: '測試公司', position: 'streamer', positionTitle: '主播', terms: { tilt: 0.5, transparency: 50 } }
 
-function stage(o: { money?: number; more?: GameModule[]; intent?: string } = {}) {
+function stage(o: { money?: number; more?: GameModule[]; intent?: string; cash?: boolean } = {}) {
   const world = (w: World): World =>
     any({
       ...w,
       modules: { ...(w.modules ?? {}), contract: { templates: [T_JOB, T_JOB2, T_LEASE, T_FEE] } },
-      start: { ...w.start, modules: { ...(w.start?.modules ?? {}), contract: START, economy: { accounts: [{ id: 'bank', name: '銀行卡', kind: 'bank', balance: o.money ?? 100000 }], expenses: [], lifestyle: {} } } },
+      start: { ...w.start, modules: { ...(w.start?.modules ?? {}), contract: START, economy: { accounts: [...(o.cash ? [{ id: 'cash', name: '現金', kind: 'cash', balance: 0 }] : []), { id: 'bank', name: '銀行卡', kind: 'bank', balance: o.money ?? 100000 }], expenses: [], lifestyle: {} } } },
     })
   const { session: s, fake } = testSession(
     { intent: o.intent ? inSequence(o.intent, NONE) : NONE, narration: '她把合約翻到最後一頁。'.repeat(3), extraction: '{}' },
@@ -450,6 +450,19 @@ describe('每月：時數、保底、墊付', () => {
     wait(s, 31 * DAY)
     expect(evs(s, 'offset_charged').map((e) => (e.payload as any).amount)).toEqual([1000, 1000, 1000])
     eachBranchReplays(s)
+  })
+
+  it('直播合約（這間公司有主角的帳號）的保底補差額入銀行帳戶；不是直播的照舊', () => {
+    for (const [org, into] of [['org_x', 'bank'], ['org_other', 'cash']] as const) {
+      const platform: GameModule = any({ id: 'platform', name: '平台替身', tier: 'common', queries: { accounts: () => [{ org }] } })
+      const { s } = stage({ cash: true, more: [platform] })
+      const c = sign(s, offer(s))
+      wait(s, 30 * DAY)
+      run(s, cmd('system', 'stub_shift', { contract: c.id, minutes: 720, pay: 0 }))
+      wait(s, 31 * DAY)
+      const tx = eco(s).ledger.find((t: any) => String(t.what).includes('4.3'))
+      expect(tx.parts, org).toEqual([{ account: into, amount: 3000 }])
+    }
   })
 
   it('那個月有違約紀錄：不發保底', () => {
