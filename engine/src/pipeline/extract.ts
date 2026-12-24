@@ -25,6 +25,7 @@ import type { ComposedPrompt, PromptSection } from '../prompts/compose'
 import { buildPrompt, renderBrief } from './context'
 import type { Session } from './session'
 import { moduleCtx } from './session'
+import { markSpokenNumbers } from './spoken-numbers'
 
 export type { ExtractionSegmentId }
 
@@ -479,7 +480,8 @@ export function extractionPrompt(s: Session, x: ExtractionInput, segments: Extra
     // 萃取的判定摘要不帶給正文的「重大決定停在選擇點」那一句（萃取有自己的規則 E4 與 majorDecisions 的說明；P-10）
     { id: 'brief', title: '判定摘要', text: renderBrief(s, x.brief, { decisionNote: false }) },
     { id: 'player', title: '玩家這一輪的輸入', text: x.input || '（沒有輸入）' },
-    { id: 'body', title: '本輪正文', text: x.body },
+    // 「一千四百五」這種省略尾位的數字，把 1450 標在旁邊（AI-93）。只有這一份；存檔、畫面與比對名字用的都是原文
+    { id: 'body', title: '本輪正文', text: markSpokenNumbers(x.body) },
     ...(known.length ? [{ id: 'known', title: KNOWN_TITLE, text: known.join('\n') }] : []),
   ]
   // 規則依段挑（P-10 f）：拆成三個請求時，每個請求只帶和它的段有關的規則；合成一個請求時三段都在，規則全帶
