@@ -2,8 +2,8 @@
 
 import { stableUnit, type CommandHandler, type ModuleContext, type ValidationResult } from '../../../kernel'
 import { dataOf } from './data'
-import { cameraNow, clampGrade, exposureOf, fallbackLevel, gearNow, lightNow, lookKey, luckOf, photoOf, placeName, scoreOf, seenNow, skillBonus, stateOf } from './logic'
-import { PHOTOS_MAX, TEXT_MAX, WHY_MAX, type Grade, type Look, type Photo } from './types'
+import { cameraNow, clampGrade, drawingNow, exposureOf, fallbackLevel, gearNow, lightNow, lookKey, luckOf, photoOf, placeName, scoreOf, seenNow, skillBonus, stateOf } from './logic'
+import { PHOTOS_MAX, TEXT_MAX, WHY_MAX, type Drawing, type Grade, type Look, type Photo } from './types'
 
 const OK: ValidationResult = { ok: true }
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
@@ -21,9 +21,12 @@ function clipOf(ctx: ModuleContext, v: unknown): { seconds: number; minutes: num
 
 const subjectOf = (ctx: ModuleContext, id: unknown) => dataOf(ctx.world).subjects.find((s) => s.id === id)
 
+const shotKey = (d: Drawing): string => Math.floor(stableUnit(0, `${d.appearance}\n${d.outfit}`) * 36 ** 8).toString(36)
+
 /** 進相簿；滿了就刪最舊、沒有被用到的（貢獻點 photosInUse） */
 function add(ctx: ModuleContext, photo: Photo, minutes: number): void {
-  ctx.emit('photo_taken', { photo, minutes })
+  const shot = photo.self ? drawingNow(ctx) : undefined
+  ctx.emit('photo_taken', { photo: shot ? { ...photo, shot: shotKey(shot) } : photo, minutes, ...(shot ? { shot } : {}) })
   const all = stateOf(ctx).photos
   if (all.length <= PHOTOS_MAX) return
   const used = new Set(ctx.gather<unknown>('photosInUse').flatMap((c) => (Array.isArray(c.value) ? c.value : [])))

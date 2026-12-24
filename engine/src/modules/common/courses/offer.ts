@@ -29,7 +29,7 @@ export function offerJob(ctx: ModuleContext) {
     label: '選修清單',
     input: [
       { title: '學校', text: [data.schools[school.id]?.name, `學籍：${school.note}`].filter(Boolean).join('\n') },
-      { title: '主角', text: [pc.name, pc.description].filter(Boolean).join('\n') },
+      { title: '主角', text: [pc.name, pc.pronouns ? `稱呼：${pc.pronouns}` : '', pc.description].filter(Boolean).join('\n') },
       { title: '修過的課', text: past.join('\n') || '（沒有）' },
       { title: '這個學期', text: `第 ${offer.term} 學期：${formatDay(cal, span.start)}到${formatDay(cal, span.end - DAY)}` },
       { title: '選修課的範例', text: samples.join('\n') || '（沒有）' },

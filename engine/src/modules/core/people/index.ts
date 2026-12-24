@@ -27,7 +27,7 @@ import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleCon
 import { BODY_PARTS, formatDay, migrateNpc, nameKey, sameName, spaceAfter, stableUnit } from '../../../kernel'
 import { activeFacts, DEFAULT_FACT_IMPORTANCE, everyName, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
 import { personCommands, personEvents } from './edit'
-import { partCommands, partEvents, partsOf } from './parts'
+import { descriptionOf, partCommands, partEvents, partsOf } from './parts'
 
 export { activeFacts, DEFAULT_FACT_IMPORTANCE, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
 export { PLAYER_NOTE_IMPORTANCE } from './edit'
@@ -424,6 +424,8 @@ export const peopleModule: GameModule = {
       const texts = partsOf(ctx.state.protagonist)
       return BODY_PARTS.flatMap((p) => (texts[p.id] ? [{ id: p.id, name: p.name, text: texts[p.id]! }] : []))
     },
+    /** 主角的「背景與其他」（分出部位之後剩下的） */
+    description: (ctx) => descriptionOf(ctx.state.protagonist),
     /** 有效的事實（複本，依產生的順序） */
     facts: (ctx, id) => activeFacts(ctx.state.npcs[String(id)]).map((f) => structuredClone(f)),
   },

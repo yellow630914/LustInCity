@@ -8,12 +8,16 @@
 //   讀部位與描述一律走這兩個函式。
 
 import type { BodyNote, BodyPartId, BodyPartWork, CommandHandler, EventDef, GameEvent, ModuleContext, Protagonist, ValidationResult } from '../../../kernel'
-import { BODY_PART_LABELS, BODY_PARTS, bodyPartId, PART_TEXT_MAX } from '../../../kernel'
+import { BODY_PART_LABELS, BODY_PARTS, bodyPartId, PART_TEXT_MAX, sameName } from '../../../kernel'
 
 export type BodyPartTexts = Partial<Record<BodyPartId, string>>
 
 /** 主角的描述最多幾個字：安全網（玩家自己寫的；開局畫面沒有上限） */
 export const PC_DESC_MAX = 5000
+/** 主角的名字、稱呼、「畫圖時的外表」最多幾個字 */
+export const PC_NAME_MAX = 40
+export const PC_PRONOUN_MAX = 8
+export const PC_DRAW_MAX = 100
 
 /** 貢獻點：主角身上正在進行的改變（這個模組收集；ADR 0048 §2）。值是 BodyChange 或它的清單 */
 export const BODY_CHANGES_POINT = 'bodyChanges'
@@ -192,6 +196,15 @@ export const partEvents: Record<string, EventDef> = {
   protagonist_edited: {
     reduce(state, e) {
       const pc = state.protagonist
+      const { name, before, pronouns, drawAs } = e.payload as PcEdit
+      if (name !== undefined) {
+        // 寫改完的值、補上舊名：套到別的分支也一樣
+        pc.aliases = [...new Set([...(pc.aliases ?? []), ...(before ? [before] : [])])].filter((a) => a !== name)
+        pc.name = name
+      }
+      if (pronouns !== undefined) pc.pronouns = pronouns
+      if (drawAs) pc.drawAs = drawAs
+      else if (drawAs === '') delete pc.drawAs
       const changed = setParts(pc, e.payload.parts)
       if (typeof e.payload.description === 'string') pc.description = e.payload.description
       const seen = Array.isArray(e.payload.seen) ? (e.payload.seen as SeenChange[]) : []
@@ -208,7 +221,12 @@ export const partEvents: Record<string, EventDef> = {
         delete work.cleared
       }
     },
-    summary: (e, ctx) => `改了${ctx.state.protagonist.name}的${[partNames(e.payload.parts), ...(typeof e.payload.description === 'string' ? ['背景與描述'] : [])].filter(Boolean).join('、')}`,
+    summary: (e, ctx) => {
+      const { name, before, pronouns, drawAs, description } = e.payload as PcEdit
+      const rest = [...(pronouns !== undefined ? ['稱呼'] : []), ...(drawAs !== undefined ? ['畫圖時的外表'] : []), partNames(e.payload.parts), ...(typeof description === 'string' ? ['背景與描述'] : [])].filter(Boolean).join('、')
+      if (name === undefined) return `改了${ctx.state.protagonist.name}的${rest}`
+      return `「${before}」改名叫「${name}」${rest ? `，也改了${rest}` : ''}`
+    },
     icon: 'users',
   },
   /** 正文寫到主角身體長久的改變：{ part, text }。只是依據，之後由整理工作改寫部位 */
@@ -257,10 +275,32 @@ export const partEvents: Record<string, EventDef> = {
 
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
 
+interface PcEdit {
+  name?: string
+  /** 改名前的名字：記成別名，正文與萃取才認得 */
+  before?: string
+  pronouns?: string
+  drawAs?: string
+  description?: string
+  parts?: BodyPartTexts
+}
+
 /** edit_protagonist 的參數 → 真的有變的欄位 */
-function editOf(ctx: ModuleContext, p: Record<string, unknown>): { ok: true; description?: string; parts?: BodyPartTexts } | { ok: false; reason: string } {
+function editOf(ctx: ModuleContext, p: Record<string, unknown>): ({ ok: true } & PcEdit) | { ok: false; reason: string } {
   const pc = ctx.state.protagonist
-  const out: { description?: string; parts?: BodyPartTexts } = {}
+  const out: PcEdit = {}
+  for (const [key, label, max] of [['name', '名字', PC_NAME_MAX], ['pronouns', '稱呼', PC_PRONOUN_MAX], ['drawAs', '畫圖時的外表', PC_DRAW_MAX]] as const) {
+    if (p[key] === undefined) continue
+    if (typeof p[key] !== 'string') return { ok: false, reason: `${label}要寫文字` }
+    const t = cut((p[key] as string).replace(/\s+/g, ' ').trim(), max)
+    if (t === (pc[key] ?? '')) continue
+    if (!t && key !== 'drawAs') return { ok: false, reason: `${label}不能空白` }
+    out[key] = t
+  }
+  if (out.name !== undefined) {
+    if (ctx.entities.find('npc', out.name).some((e) => sameName(e.name, out.name!))) return { ok: false, reason: `已經有叫${out.name}的人` }
+    out.before = pc.name
+  }
   if (p.description !== undefined) {
     if (typeof p.description !== 'string') return { ok: false, reason: '描述要寫文字' }
     const t = cut(p.description.trim(), PC_DESC_MAX)
@@ -298,8 +338,8 @@ export const partCommands: CommandHandler[] = [
     sources: ['ui'],
     instant: true,
     label: '改主角的外貌',
-    description: '改主角的背景描述與身體部位',
-    params: { description: '背景與其他（整段）', parts: '改到的部位：{ 部位 id: 改完的整段文字 }，空字串＝清空' },
+    description: '改主角的名字、稱呼、背景描述與身體部位',
+    params: { name: '名字', pronouns: '稱呼', drawAs: '畫圖時的外表，空字串＝清空', description: '背景與其他（整段）', parts: '改到的部位：{ 部位 id: 改完的整段文字 }，空字串＝清空' },
     validate(ctx, cmd) {
       const r = editOf(ctx, cmd.params)
       return r.ok ? { ok: true } : reject(r.reason)
@@ -311,7 +351,8 @@ export const partCommands: CommandHandler[] = [
       const seen = bodyChanges(ctx)
         .filter((c) => c.step > 0 && c.parts.some((p) => edited.includes(p)))
         .map((c): SeenChange => ({ key: c.key, step: c.step, parts: c.parts }))
-      ctx.emit('protagonist_edited', { ...(r.description !== undefined ? { description: r.description } : {}), ...(r.parts ? { parts: r.parts } : {}), ...(seen.length ? { seen } : {}) })
+      const { name, before, pronouns, drawAs } = r
+      ctx.emit('protagonist_edited', { ...(name !== undefined ? { name, before } : {}), ...(pronouns !== undefined ? { pronouns } : {}), ...(drawAs !== undefined ? { drawAs } : {}), ...(r.description !== undefined ? { description: r.description } : {}), ...(r.parts ? { parts: r.parts } : {}), ...(seen.length ? { seen } : {}) })
     },
   },
   {

@@ -292,7 +292,7 @@ const circleTalk: CrowdDef = {
     })
     return {
       task: [
-        `主角：${ctx.state.protagonist.name}。主角在「${name}」發了一則：${m.text || '（沒有寫字）'}${shot ? `（圖：${shot.text}）` : ''}`,
+        `主角：${ctx.state.protagonist.name}${ctx.state.protagonist.pronouns ? `（稱呼「${ctx.state.protagonist.pronouns}」）` : ''}。主角在「${name}」發了一則：${m.text || '（沒有寫字）'}${shot ? `（圖：${shot.text}）` : ''}`,
         '下面這些人會留言，一個人剛好一則、一行：{"n":1,"text":"留言"}，n 是那個人的編號，一個人的話不要拆成兩則。',
         ...lines,
         '像認識的人之間的留言，十五字以內居多；口氣照他和主角的關係。只能提他知道的事：他那一列沒寫的，就當作他不知道；不替主角回覆。',

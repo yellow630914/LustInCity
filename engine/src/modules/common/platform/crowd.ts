@@ -50,7 +50,7 @@ const preview: CrowdDef = {
         FIT,
         ...(text ? [] : [DRAFT]),
       ].join('\n'),
-      context: [`主角：${who.name}，${who.age} 歲。`, `主角寫的：${text || '（沒有寫）'}`, photoLine(shotOf(ctx, params.photo))].join('\n'),
+      context: [`主角：${who.name}，${who.age} 歲${who.pronouns ? `，稱呼「${who.pronouns}」` : ''}。`, `主角寫的：${text || '（沒有寫）'}`, photoLine(shotOf(ctx, params.photo))].join('\n'),
       max: 1,
     }
   },
@@ -102,7 +102,7 @@ const comments: CrowdDef = {
         '照貼文的內容回：有人誇、有人問東西、有人抬槓、有人沒看懂、有人只是路過。不要每個人都很有禮貌，也不要替發文的人回覆。',
       ].join('\n'),
       context: [
-        `主角：${ctx.state.protagonist.name}（帳號「${a.name}」）。`,
+        `主角：${ctx.state.protagonist.name}（帳號「${a.name}」）${ctx.state.protagonist.pronouns ? `，稱呼「${ctx.state.protagonist.pronouns}」` : ''}。`,
         `主角在${p.name}發的貼文：${post.text || '（沒有寫字）'}`,
         ...(post.tags.length ? [`標籤：${post.tags.join('、')}`] : []),
         ...(shot ? [photoLine(shot)] : []),

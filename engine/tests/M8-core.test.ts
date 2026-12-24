@@ -110,8 +110,8 @@ describe('玩家直接改（edit_protagonist）', () => {
     expect(edit(s, { parts: { nose: '挺' } })).toEqual({ ok: false, reason: '沒有這個部位' })
     expect(edit(s, { parts: { hair: 3 } }).ok).toBe(false)
     expect(edit(s, { parts: '短髮' }).ok).toBe(false)
-    // 名字、年齡這次不開放
-    expect(edit(s, { name: '別人', age: 30 })).toEqual({ ok: false, reason: '沒有要改的' })
+    // 年齡不開放（名字、稱呼可以改：tg-picture.test.ts）
+    expect(edit(s, { age: 30 })).toEqual({ ok: false, reason: '沒有要改的' })
     expect(s.state).toEqual(before)
     // 只有介面能用
     expect(s.kernel.sourcesOf(s.kernel.command('edit_protagonist')!)).toEqual(['ui'])

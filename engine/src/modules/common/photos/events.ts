@@ -1,7 +1,7 @@
 // 相簿的事件。在相簿裡拍、改、刪的事件會套到每個分支（指令的 instant／app），所以寫改完的值，找不到就照規矩辦。
 
 import type { EventDef, EventReducer, GameEvent, GameState, ModuleContext } from '../../../kernel'
-import { PHOTOS_ID, type Look, type Photo, type PhotosState } from './types'
+import { PHOTOS_ID, type Drawing, type Look, type Photo, type PhotosState } from './types'
 
 function slice(state: GameState): PhotosState {
   return (state.modules[PHOTOS_ID] ??= { photos: [], look: null }) as PhotosState
@@ -14,16 +14,20 @@ const locate = (state: GameState, id: unknown) => slice(state).photos.find((p) =
 const drop = (state: GameState, ids: unknown[]) => {
   const st = slice(state)
   st.photos = st.photos.filter((p) => !ids.includes(p.id))
+  for (const key of Object.keys(st.shots ?? {})) if (!st.photos.some((p) => p.shot === key)) delete st.shots![key]
 }
 
 const kind = (p: Photo) => (p.clip ? '影片' : '照片')
 
 export const photoEvents: Record<string, EventReducer | EventDef> = {
-  /** { photo, minutes }：minutes 是這次花幾分鐘（正文記的是 0，時間由那一輪過） */
+  /** { photo, minutes, shot? }（shot：photo.shot 那個鑰匙的內容）：minutes 是這次花幾分鐘（正文記的是 0，時間由那一輪過） */
   photo_taken: {
     // 已經在相簿裡就不動：再套一次（再記一次）不蓋掉後來的修改，也不換順序
     reduce(state, e) {
-      const list = slice(state).photos
+      const st = slice(state)
+      const list = st.photos
+      const { shot } = photoIn(e)
+      if (shot && e.payload.shot) (st.shots ??= {})[shot] = structuredClone(e.payload.shot as Drawing)
       if (!list.some((p) => p.id === photoIn(e).id)) list.push(structuredClone(photoIn(e)))
     },
     summary: (e) => `相簿多了一${photoIn(e).clip ? '段影片' : '張照片'}：${photoIn(e).text}`,

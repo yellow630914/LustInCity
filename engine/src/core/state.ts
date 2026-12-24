@@ -104,6 +104,8 @@ export interface Protagonist {
   name: string
   age: number
   pronouns: string
+  /** 玩家寫的「畫圖時的外表」（18 章）：稱呼不等於外表性別，畫圖時以這句為準。沒寫就沒有 */
+  drawAs?: string
   /** 背景與其他的自由描述（15 章），直接注入 prompt。沒有分欄的外貌也留在這裡：讀的時候用 core.people 的 descriptionOf */
   description: string
   /**

@@ -535,7 +535,7 @@ export const groupCrowd: CrowdDef = {
     const note = g.note?.replace(/。+$/, '')
     return {
       context: [
-        `主角：${who.name}，${who.age} 歲${account ? `（帳號「${account.name}」）` : ''}。`,
+        `主角：${who.name}，${who.age} 歲${who.pronouns ? `，稱呼「${who.pronouns}」` : ''}${account ? `（帳號「${account.name}」）` : ''}。`,
         ...(inside.length ? [`在群裡的熟人：${names(inside)}`] : []),
         `主角在${g.platform?.name ?? g.where ?? '網上'}開了一個收費群「${g.name}」，現在 ${g.count} 個人，每人${EVERY[g.every]} ${money(ctx, g.price)}。${note ? `主角說好給他們的：${note}` : ''}`,
         sentLine(ctx, found.sent),

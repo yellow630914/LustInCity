@@ -57,6 +57,14 @@ export interface Photo {
   /** 正文記下的（不是在相簿裡拍的）：玩家改、刪之後再記一次正文，id 對不上時用描述找 */
   told?: true
   seen?: Seen
+  /** 拍的當下主角的樣子（PhotosState.shots 的鑰匙）：之後出圖照當時的。主角沒入鏡、舊照片沒有 */
+  shot?: string
+}
+
+/** 畫圖用的主角的樣子：外貌（稱呼或畫圖時的外表、看得到的部位與刺青、描述）與穿著（遮住的不帶） */
+export interface Drawing {
+  appearance: string
+  outfit: string
 }
 
 /** 上一次看到的樣子；key 和現在一樣才算數 */
@@ -71,6 +79,8 @@ export interface Look {
 export interface PhotosState {
   photos: Photo[]
   look: Look | null
+  /** 照片當時的樣子；一樣的只存一份，沒有照片用到就丟 */
+  shots?: Record<string, Drawing>
 }
 
 export interface PhotosData {

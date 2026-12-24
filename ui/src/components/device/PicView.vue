@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, watch } from 'vue'
 import type { AppCard } from '@engine/kernel/device'
-import { protagonistAppearance } from '@/services/image/imageInfo'
-import { sceneSemantic } from '@/services/image/sceneInfo'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { useGallery } from '@/stores/gallery'
 import { useGame } from '@/stores/game'
@@ -26,10 +24,7 @@ watch(key, load)
 const canDraw = computed(() => !!key.value && !url.value && !job.value && image.ready(image.sceneService(false)))
 
 async function draw() {
-  const pc = game.view?.state.protagonist
-  if (!key.value || !pc) return
-  const cast = [{ name: pc.name, age: pc.age, appearance: protagonistAppearance(pc, game.tattooLines()) }]
-  await gallery.generateScene(key.value, { location: '', time: '', cast, body: props.pic.text })
+  if (key.value) await game.drawPhoto(key.value, props.pic.photo!, props.pic.text)
 }
 </script>
 

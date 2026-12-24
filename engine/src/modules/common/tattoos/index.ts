@@ -34,7 +34,7 @@ export const tattoosModule: GameModule<TattoosState> = {
   ],
   queries: {
     /** () → 一直留著、不在私密位置的刺青（「腳踝：細線玫瑰，黑灰」）；形象圖用 */
-    lines: (ctx) => tattoosOf(ctx).filter((t) => t.kind === 'ink' && !t.spot.intimate).map((t) => `刺青（${t.spot.name}）：${t.text}`),
+    lines: (ctx) => tattoosOf(ctx).filter((t) => t.kind === 'ink' && !t.spot.intimate && !t.covered).map((t) => `刺青（${t.spot.name}）：${t.text}`),
   },
   contributes: { appearance: (ctx) => looks(ctx) },
   prompt: tattooPrompt,

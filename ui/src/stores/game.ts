@@ -36,7 +36,9 @@ import { useWorld, WORLD_DEF } from './world'
 import { activeFacts } from '@engine/modules/core/people'
 import { formatGameTime } from '@engine/core/types'
 import type { ChangeLine, PanelButtonView, PanelView } from '@engine/kernel/types'
-import { protagonistAppearance, type PortraitSubject } from '@/services/image/imageInfo'
+import { descriptionOf } from '@engine/modules/core/people'
+import type { Drawing as PhotoDrawing } from '@engine/modules/common/photos'
+import type { PortraitSubject } from '@/services/image/imageInfo'
 import { applyStart, type StartChoice, type StartExtra } from '@engine/world/start'
 import type { World } from '@engine/world/types'
 import type { BodyPartId } from '@engine/core/state'
@@ -109,6 +111,8 @@ function loadUsage(): Record<string, UsageTotal> {
     return out
   } catch { return {} }
 }
+
+type Drawing = PhotoDrawing & { self: boolean; place?: string; at?: number }
 
 export const useGame = defineStore('game', () => {
   const session = shallowRef<Session | null>(null)
@@ -750,15 +754,20 @@ export const useGame = defineStore('game', () => {
 
   // ---- 插圖（18 章） ----
 
-  /** 主角的刺青（一直留著、不在私密位置的），畫圖時接在外貌後面 */
-  const tattooLines = () => (session.value ? (moduleCtx(session.value).query<string[]>('tattoos.lines') ?? []) : [])
+  /** 畫主角要帶的資料（引擎算的）：photo 是相簿裡那一張當時的樣子與地點時間，沒給就是現在 */
+  function drawingOf(photo?: string): Drawing {
+    const s = session.value!
+    const d = moduleCtx(s).query<Drawing>('photos.drawing', photo)
+    return d ?? { self: true, appearance: descriptionOf(s.state.protagonist), outfit: '' }
+  }
 
   function npcSubject(id: string): PortraitSubject | undefined {
     const s = session.value
     if (!s) return undefined
     if (id === 'pc') {
       const pc = s.state.protagonist
-      return { id, name: pc.name, age: pc.age, role: '主角', appearance: protagonistAppearance(pc, tattooLines()), outfit: '', personality: '', background: '' }
+      const { appearance, outfit } = drawingOf()
+      return { id, name: pc.name, age: pc.age, role: '主角', appearance, outfit, personality: '', background: '' }
     }
     const n = s.state.npcs[id]
     const def = s.world.characters[id]
@@ -773,6 +782,17 @@ export const useGame = defineStore('game', () => {
       personality: [...activeFacts(n)].sort((a, b) => b.importance - a.importance || b.turn - a.turn).slice(0, 3).map((f) => f.text).join('；'),
       background: '',
     }
+  }
+
+  const castOf = (pc: { name: string; age: number }, d: Drawing) => ({ name: pc.name, age: pc.age, appearance: [d.appearance, d.outfit && `穿著：${d.outfit}`].filter(Boolean).join('\n') })
+
+  /** 相簿出圖：照拍的當下的樣子、地點、時間；沒入鏡的不帶主角 */
+  async function drawPhoto(key: string, photo: string, text: string) {
+    const s = session.value
+    if (!s) return
+    const d = drawingOf(photo)
+    const cast = d.self ? [castOf(s.state.protagonist, d)] : []
+    await useGallery().generateScene(key, { location: d.place ?? '', time: d.at === undefined ? '' : formatGameTime(d.at), cast, body: text })
   }
 
   async function drawPortrait(id: string) {
@@ -793,7 +813,7 @@ export const useGame = defineStore('game', () => {
       .filter((x): x is PortraitSubject => !!x)
       .map((x) => ({ name: x.name, age: x.age, appearance: x.appearance }))
     const pc = s.state.protagonist
-    cast.unshift({ name: pc.name, age: pc.age, appearance: protagonistAppearance(pc, tattooLines()) })
+    cast.unshift(castOf(pc, drawingOf()))
     await useGallery().generateScene(sceneKey(gameId.value, versionId), {
       location: locationName(s, record?.location ?? ''),
       time: formatGameTime(record?.time ?? s.state.time),
@@ -1004,6 +1024,6 @@ export const useGame = defineStore('game', () => {
     side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes, moneyLines, choice, choose, storyPrefs, setStoryPrefs,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, first, runFirst, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, typedOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, tattooLines, touch,
+    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, typedOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, drawingOf, drawPhoto, touch,
   }
 })

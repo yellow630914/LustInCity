@@ -3,16 +3,6 @@
 
 import { isLayout, layoutText, parseLayout, portraitBox, type ShotSize } from './mossLayout'
 import type { Prompt } from '@/services/ai/prompt'
-import { BODY_PARTS } from '@engine/core/state'
-import type { Protagonist } from '@engine/core/state'
-import { descriptionOf, partsOf } from '@engine/modules/core/people'
-
-/** 主角給生圖用的外貌：有內容的部位（私密的不帶）加上背景與其他 */
-export function protagonistAppearance(pc: Pick<Protagonist, 'description' | 'parts'>, tattoos: readonly string[] = []): string {
-  const parts = partsOf(pc)
-  const lines = BODY_PARTS.filter((p) => !p.intimate && parts[p.id]).map((p) => `${p.name}：${parts[p.id]}`)
-  return [...lines, ...tattoos, descriptionOf(pc)].filter(Boolean).join('\n')
-}
 
 export type ImageServiceId = 'openai' | 'novelai' | 'comfyui'
 

@@ -1,8 +1,8 @@
 // 鏡頭分、外觀鑰匙、給 AI 的資料。全部唯讀；別的模組的資料一律用查詢拿，沒有載入時照樣算得出來。
 
-import { formatWorldTime, MINUTES_PER_DAY, stableUnit, type GameTime, type ModuleContext } from '../../../kernel'
+import { BODY_PARTS, formatWorldTime, MINUTES_PER_DAY, stableUnit, type GameTime, type ModuleContext } from '../../../kernel'
 import { dataOf } from './data'
-import { PHOTOS_ID, type Grade, type Photo, type PhotosState, type Seen } from './types'
+import { PHOTOS_ID, type Drawing, type Grade, type Photo, type PhotosState, type Seen } from './types'
 
 const EMPTY: PhotosState = { photos: [], look: null }
 export const stateOf = (ctx: ModuleContext): PhotosState => ctx.slice<PhotosState>(PHOTOS_ID) ?? EMPTY
@@ -24,7 +24,7 @@ interface Appearance {
 }
 
 const appearanceOf = (ctx: ModuleContext) => ctx.query<Appearance>('wardrobe.appearance')
-const partsOf = (ctx: ModuleContext) => ctx.query<{ name: string; text: string }[]>('core.people.parts') ?? []
+const partsOf = (ctx: ModuleContext) => ctx.query<{ id: string; name: string; text: string }[]>('core.people.parts') ?? []
 const statusNames = (ctx: ModuleContext) => (ctx.query<{ name: string }[]>('body.statuses') ?? []).map((s) => s.name)
 export const skillBonus = (ctx: ModuleContext, skill: string) => ctx.query<number>('skills.bonus', skill) ?? 0
 export const placeName = (ctx: ModuleContext, id: string) => ctx.query<{ name: string }>('core.space.find', id)?.name ?? id
@@ -42,6 +42,25 @@ export function lookKey(ctx: ModuleContext): string {
   let h = 0x811c9dc5
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193)
   return (h >>> 0).toString(36)
+}
+
+/** 現在畫主角要帶的資料。看不看得到照衣櫃與刺青自己算的；私密部位不帶 */
+export function drawingNow(ctx: ModuleContext): Drawing {
+  const pc = ctx.state.protagonist
+  const a = appearanceOf(ctx)
+  // 刺青另外拿（只有看得到、不在私密位置的）；其餘模組貢獻的外表（例：看得出來的身體狀態）照收
+  const looks = ctx.gather<{ text?: string; hidden?: boolean } | { text?: string; hidden?: boolean }[]>('appearance')
+    .filter((c) => c.module !== 'tattoos')
+    .flatMap((c) => c.value)
+    .flatMap((v) => (v?.text && !v.hidden ? [v.text] : []))
+  const appearance = [
+    pc.drawAs ? `外表（畫圖以這句為準）：${pc.drawAs}` : pc.pronouns ? `稱呼：${pc.pronouns}（稱呼不等於外表性別，以下面的身體與穿著為主）` : '',
+    ...partsOf(ctx).filter((p) => !BODY_PARTS.find((d) => d.id === p.id)?.intimate).map((p) => `${p.name}：${p.text}`),
+    ...(ctx.query<string[]>('tattoos.lines') ?? []),
+    ctx.query<string>('core.people.description') ?? '',
+  ].filter(Boolean)
+  const outfit = a ? [a.outfit, ...(a.extras?.length ? [`配戴：${a.extras.join('、')}`] : []), ...(a.disarray ? [a.disarray] : []), ...looks] : looks
+  return { appearance: appearance.join('\n'), outfit: outfit.filter(Boolean).join('；') }
 }
 
 // ---- 鏡頭分 ----
@@ -113,7 +132,7 @@ export function lookLines(ctx: ModuleContext): string[] {
   const parts = partsOf(ctx)
   const statuses = statusNames(ctx)
   return [
-    `主角：${pc.name}，${pc.age} 歲。`,
+    `主角：${pc.name}，${pc.age} 歲${pc.pronouns ? `，稱呼「${pc.pronouns}」` : ''}。`,
     ...parts.map((p) => `${p.name}：${p.text}`),
     ...(a?.outfit ? [`穿著：${a.outfit}`] : []),
     ...(a?.extras?.length ? [`配戴：${a.extras.join('、')}`] : []),

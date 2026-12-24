@@ -60,6 +60,7 @@ function collect(s: Session, since: number, ids: boolean): { lines: string[]; go
   const byObject = new Map<string, Correction>()
   const renamed = new Map<string, string>()
   let looks = false
+  let pcBefore: string | undefined
   /** 移除的先後（人物 id → 第幾個事件） */
   const dismissed = new Map<string, number>()
   for (const e of state.events) {
@@ -81,7 +82,10 @@ function collect(s: Session, since: number, ids: boolean): { lines: string[]; go
       if (cur && cur.from === undefined) byObject.delete(key)
       else byObject.set(key, { ...(who ? { who } : {}), from: cur?.from ?? String(p.text), turn })
     } else if (e.type === 'npc_edited' && who && (p.set as { name?: string }).name !== undefined && !renamed.has(who)) renamed.set(who, String(p.before))
-    else if (e.type === 'protagonist_edited') looks = true
+    else if (e.type === 'protagonist_edited') {
+      if (typeof p.before === 'string') pcBefore ??= p.before
+      if (p.parts !== undefined || p.description !== undefined) looks = true
+    }
   }
   const facts = activeFactRecords(factsStateOf(state))
   /** 這一句現在還成立的那一條（事實，或那個人的筆記） */
@@ -105,6 +109,7 @@ function collect(s: Session, since: number, ids: boolean): { lines: string[]; go
     const npc = state.npcs[id]
     if (npc && !npc.removed && npc.name !== from) lines.push(`- ${quote(from)}現在叫${quote(npc.name)}，是同一個人`)
   }
+  if (pcBefore !== undefined && pcBefore !== state.protagonist.name) lines.push(`- 主角${quote(pcBefore)}現在叫${quote(state.protagonist.name)}，是同一個人`)
   if (looks) lines.push(ids ? `${LOOKS_LINE}${LOOKS_RECORD_NOTE}` : LOOKS_LINE)
   // 主角或名單上還有人叫這個名字（例：玩家移除的是重複建檔的那一位）：不列，不然會叫 AI 不要寫還在的那個人
   const gone = Object.values(state.npcs)

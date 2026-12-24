@@ -7,7 +7,6 @@ import TabBar from '../ui/TabBar.vue'
 import EditableList from '../ui/EditableList.vue'
 import EditToggle from '../ui/EditToggle.vue'
 import ProtagonistBody from './ProtagonistBody.vue'
-import { protagonistAppearance } from '@/services/image/imageInfo'
 import { descriptionOf } from '@engine/modules/core/people'
 import { personTabs } from '@engine/pipeline/panels'
 import { portraitKey, useGallery } from '@/stores/gallery'
@@ -152,10 +151,12 @@ watchEffect(() => void gallery.load(key.value))
 const url = computed(() => gallery.urls[key.value])
 const job = computed(() => gallery.jobs[key.value])
 const canDraw = computed(() => image.ready())
+/** 舊的形象圖沒記稱呼那一行：其他都一樣就不算過時 */
+const sameLook = (drawn: string, now: string) => drawn === now || drawn === now.split('\n').filter((l) => !l.startsWith('稱呼：')).join('\n')
 // 主角的外貌在生成之後改過：只提示，不自動重畫
 const stale = computed(() => {
   const drawn = gallery.records[key.value]?.appearance
-  return sel.value === 'pc' && !!url.value && drawn !== undefined && !!st.value && drawn !== protagonistAppearance(st.value.protagonist, game.tattooLines())
+  return sel.value === 'pc' && !!url.value && drawn !== undefined && !!st.value && !sameLook(drawn, game.drawingOf().appearance)
 })
 
 function upload() {

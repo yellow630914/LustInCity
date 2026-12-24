@@ -12,15 +12,15 @@ import { photoCommands } from './commands'
 import { photoCrowds } from './crowd'
 import { dataOf, dataProblems } from './data'
 import { photoEvents } from './events'
-import { cameraNow, factorOf, levelNow, lightNow, lookKey, newestFirst, photoOf, scoreOf, skillBonus, wordOf } from './logic'
+import { cameraNow, drawingNow, factorOf, levelNow, lightNow, lookKey, newestFirst, photoOf, placeName, scoreOf, skillBonus, wordOf } from './logic'
 import { photoPanels, photoPrompt, picOf } from './present'
 import { PHOTOS_ID, type Photo, type PhotosState } from './types'
 
 export { PHOTOS_ID } from './types'
-export type { Look, Photo, PhotosData, PhotosState } from './types'
+export type { Drawing, Look, Photo, PhotosData, PhotosState } from './types'
 
 /** 給別的模組的一張（複本，不含拍的當下留的資料） */
-const copy = ({ seen: _seen, was: _was, turn: _turn, ...p }: Photo) => structuredClone(p)
+const copy = ({ seen: _seen, was: _was, turn: _turn, shot: _shot, ...p }: Photo) => structuredClone(p)
 
 export const photosModule: GameModule<PhotosState> = {
   id: PHOTOS_ID,
@@ -41,6 +41,15 @@ export const photosModule: GameModule<PhotosState> = {
     get: (ctx, id) => {
       const p = photoOf(ctx, id)
       return p && copy(p)
+    },
+    /**
+     * (id?) → 畫圖要帶的主角 { self, appearance, outfit, place?, at? }。有 id 的是那一張當時的樣子與地點時間；
+     * 舊照片沒留的用現在的。沒給 id＝現在
+     */
+    drawing: (ctx, id) => {
+      const p = id === undefined ? undefined : photoOf(ctx, id)
+      const then = p?.shot ? ctx.slice<PhotosState>(PHOTOS_ID)?.shots?.[p.shot] : undefined
+      return { self: p ? p.self : true, ...(then ?? drawingNow(ctx)), ...(p ? { place: placeName(ctx, p.place), at: p.at } : {}) }
     },
     /** () → 全部，新的在前 */
     list: (ctx) => newestFirst(ctx).map(copy),
