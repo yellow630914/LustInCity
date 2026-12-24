@@ -1,4 +1,4 @@
-// shop 的 tick（工單 §4）：每小時處理到期的網購訂單，送到「待收包裹」。
+// shop 的 tick（工單 §4）：時間一過訂單寫的送達時刻就送到「待收包裹」（畫面寫幾點就幾點）。
 
 import type { ModuleContext, TickHandler } from '../../../kernel'
 import { itemParams } from './commands'
@@ -17,7 +17,7 @@ function pickupOf(ctx: ModuleContext): string | null {
 export const shopTicks: TickHandler[] = [
   {
     id: 'shop.deliver',
-    interval: 'hour',
+    interval: 'on_time_advance',
     run(ctx, span, out) {
       const due = stateOf(ctx)
         .orders.filter((o) => o.due <= span.to)

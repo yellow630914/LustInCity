@@ -223,6 +223,7 @@ function agendaSections(ctx: ModuleContext): PanelSection[] {
     const time = e.end - e.start <= 1 ? clock(e.start) : range(ctx, e)
     const row: PanelRow = {
       id: e.id,
+      name: e.title,
       label: e.start <= now ? `進行中 ${time}` : time,
       text: e.title,
       ...(e.location ? { sub: placeName(ctx, e.location) } : {}),

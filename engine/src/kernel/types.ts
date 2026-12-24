@@ -639,7 +639,7 @@ export interface Contribution<T = unknown> {
  * 標了 app 的是 App 裡的小動作，按下去也立刻生效，平常就顯示（ADR 0052）
  */
 export interface PanelButtonDef {
-  /** 按鈕上的字；排進下一輪時也是小標籤的字（有 ask 時介面寫成「〈按鈕〉：〈值〉」） */
+  /** 按鈕上的字；排進下一輪時的小標籤是它加上那一列的 name 與玩家填的值（pipeline 的 stagedLabel） */
   label: string
   /** 開放給介面（sources 含 ui）的指令 type；不是時 Kernel.panels 丟 KernelError（寫錯程式） */
   command: string
@@ -660,6 +660,8 @@ export interface PanelButtonDef {
 export interface PanelRow {
   /** 節內唯一 */
   id: string
+  /** 這一列是什麼（商品、帳單、衣物……的名稱）：排進下一輪時接在按鈕的字後面（AI-98），畫面不畫。有帶參數、排進下一輪的按鈕的列要寫 */
+  name?: string
   label?: string
   text?: string
   /** 第二行小字 */
@@ -803,6 +805,8 @@ export interface CrowdDef {
 /** 介面拿到的按鈕（Kernel.panels 整理好） */
 export interface PanelButtonView {
   label: string
+  /** 那一列的 name（PanelRow.name） */
+  name?: string
   /** 按下去排進下一輪的指令（runStaged 的 StagedCommand.command）；params 是複本 */
   command: { type: string; params: Record<string, unknown> }
   ask?: PanelButtonDef['ask']

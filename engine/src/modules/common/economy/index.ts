@@ -726,7 +726,7 @@ function financeSections(ctx: ModuleContext): PanelSection[] {
     sections.push({
       id: 'bills',
       title: '逾期帳單',
-      rows: st.bills.map((b): PanelRow => ({ id: b.id, label: b.name, text: m(b.amount), sub: `${dueWord(ctx, b.due)}到期`, emphasis: 'warn', buttons: [{ label: '付清', command: 'pay_bill', params: { bill: b.id } }] })),
+      rows: st.bills.map((b): PanelRow => ({ id: b.id, name: b.name, label: b.name, text: m(b.amount), sub: `${dueWord(ctx, b.due)}到期`, emphasis: 'warn', buttons: [{ label: '付清', command: 'pay_bill', params: { bill: b.id } }] })),
     })
   sections.push(incomeSection(ctx))
   if (st.debts.length)
@@ -736,6 +736,7 @@ function financeSections(ctx: ModuleContext): PanelSection[] {
       rows: st.debts.map(
         (d): PanelRow => ({
           id: d.id,
+          name: personName(ctx, d.creditor),
           label: personName(ctx, d.creditor),
           text: m(d.amount),
           sub: `${d.noted ? `${d.note ? `${d.note}｜` : ''}${dueWord(ctx, d.since)}記下` : `${dueWord(ctx, d.since)}借的`}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`,
@@ -752,6 +753,7 @@ function financeSections(ctx: ModuleContext): PanelSection[] {
         const next = due !== undefined && leaseOver(ctx, e, due) ? undefined : due
         return {
           id: e.id,
+          name: e.name,
           label: e.name,
           text: `${m(e.amount)} ${EVERY_WORD[e.every]}${expenseWhen(e)}`,
           ...(next !== undefined ? { sub: `下一次扣款：${dueWord(ctx, next)}` } : {}),
@@ -768,6 +770,7 @@ function financeSections(ctx: ModuleContext): PanelSection[] {
         const cur = list.find((t) => t.id === st.lifestyle[cat])
         return {
           id: cat,
+          name: data.lifestyleNames[cat] ?? cat,
           label: data.lifestyleNames[cat] ?? cat,
           text: cur ? `${cur.name}（每月 ${m(cur.monthly)}）` : '還沒決定',
           buttons: list.filter((t) => t.id !== cur?.id).map((t) => ({ label: `改成${t.name}`, command: 'set_lifestyle', params: { category: cat, tier: t.id } })),

@@ -97,6 +97,7 @@ function rows(ctx: ModuleContext, t: Treatment): PanelRow[] {
     if (t.upkeep) out.push({ id: 'upkeep', label: '保養', text: t.upkeep })
     out.push({
       id: 'decide',
+      name: t.name,
       buttons: [
         { label: '同意', command: 'accept_treatment', params: { treatment: t.id } },
         { label: '不做', command: 'decline_treatment', params: { treatment: t.id } },

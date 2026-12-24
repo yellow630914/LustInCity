@@ -1218,6 +1218,7 @@ export class Kernel {
         const disabled = b.ask && !b.ask.optional ? this.sceneBlock(h, 'ui', ctx.state.scene ?? undefined) : this.preview(ctx, { type: b.command, params }, 'ui')
         return {
           label: b.label,
+          ...(row.name ? { name: row.name } : {}),
           command: { type: b.command, params: structuredClone(params) },
           ...(b.ask ? { ask: structuredClone(b.ask) } : {}),
           ...(b.then ? { then: b.then } : {}),

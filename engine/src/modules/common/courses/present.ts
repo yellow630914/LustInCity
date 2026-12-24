@@ -171,7 +171,7 @@ function cardSection(ctx: ModuleContext, c: Course): PanelSection {
       : c.status === 'taking'
         ? [{ label: '退掉', command: 'drop_course', params: { course: c.id } }]
         : []
-  rows.push({ id: 'actions', buttons: [...actions, { label: '刪', command: 'delete_course', params: { id: c.id } }] })
+  rows.push({ id: 'actions', name: c.name, buttons: [...actions, { label: '刪', command: 'delete_course', params: { id: c.id } }] })
   return { id: c.id, title: c.name, note: STATUS_WORD[c.status], ...(c.status === 'ended' ? { collapsed: true } : {}), rows }
 }
 
@@ -202,7 +202,7 @@ function sections(ctx: ModuleContext): PanelSection[] {
       title: started(ctx) ? '還可以加選' : '選修清單',
       note: `第 ${offer!.term} 學期`,
       ...(started(ctx) ? { collapsed: true } : {}),
-      rows: list.map((d) => ({ id: d.id, label: d.name, text: d.time ?? '沒有固定時段', ...(d.note ? { sub: d.note } : {}), buttons: [{ label: '選', command: 'enroll_course', params: { course: d.id } }] })),
+      rows: list.map((d) => ({ id: d.id, name: d.name, label: d.name, text: d.time ?? '沒有固定時段', ...(d.note ? { sub: d.note } : {}), buttons: [{ label: '選', command: 'enroll_course', params: { course: d.id } }] })),
     })
   }
   out.push(...by('ended'))

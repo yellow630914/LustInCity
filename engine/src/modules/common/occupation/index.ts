@@ -403,6 +403,7 @@ function invitationSections(ctx: ModuleContext): PanelSection[] {
     rows: [
       {
         id: 'terms',
+        name: j.name,
         label: '條件',
         text: `${j.title}（${placeName(ctx, j.place)}），${offerTerms(ctx, j)}，一班 ${j.hours} 小時`,
         buttons: [
@@ -428,7 +429,7 @@ function workSections(ctx: ModuleContext): PanelSection[] | null {
     // 故事工作：薪水寫談好的寫法（不寫換算後的時薪），第一列可以離職
     const story = own.find((x) => x.id === j.key)
     const rows: PanelRow[] = []
-    if (story) rows.push({ id: 'pay', label: '薪水', text: payTerms(ctx, story.pay), buttons: [{ label: '離職', command: 'quit_job', params: { job: j.key } }] })
+    if (story) rows.push({ id: 'pay', name: story.name, label: '薪水', text: payTerms(ctx, story.pay), buttons: [{ label: '離職', command: 'quit_job', params: { job: j.key } }] })
     else if (rates.hourly > 0) rows.push({ id: 'hourly', label: '時薪', text: money(ctx, rates.hourly) })
     if (rates.revenue > 0) rows.push({ id: 'share', label: '分成', text: `每小時流水約 ${money(ctx, rates.revenue)}，主角拿 ${percent(terms.share ?? rates.commission)}` })
     if (rates.tips > 0) rows.push({ id: 'tips', label: '小費', text: `每小時約 ${money(ctx, rates.tips)}` })

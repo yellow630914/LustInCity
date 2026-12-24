@@ -681,7 +681,7 @@ function jobsSections(ctx: ModuleContext): PanelSection[] | null {
     const org = orgById(ctx, m.org)
     if (!org) continue
     const rows: PanelRow[] = [
-      { id: 'position', label: '職位', text: m.title, buttons: [{ label: '離職', command: 'leave_job', params: { org: org.id } }] },
+      { id: 'position', name: org.name, label: '職位', text: m.title, buttons: [{ label: '離職', command: 'leave_job', params: { org: org.id } }] },
       { id: 'impression', label: '印象', text: viewOf(ctx, org.id).impression ?? org.presentedVibe },
     ]
     const staff = staffText(data, org)

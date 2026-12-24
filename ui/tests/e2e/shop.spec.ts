@@ -70,6 +70,11 @@ test('手機「網購」下單 → 配送中；等一天後在老小區的待收
   await devicePage(page).getByTestId('panel-ask').getByRole('button', { name: '確定' }).click()
   await expect(page.getByTestId('device-staged')).toContainText('已排 1 件')
   await closePanel(page)
+  // 小標籤帶商品名稱（AI-98），太長時截斷、不撐破畫面
+  const chip = page.getByTestId('staged-command')
+  await expect(chip).toContainText(/下單：.+/)
+  const box = (await chip.boundingBox())!
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width)
   await page.getByRole('button', { name: '送出' }).click()
   await done(page)
   await openApp(page, 'shop.online')
@@ -99,6 +104,8 @@ test('手機「網購」搜尋：先列出庫裡的，AI 再補一款，下單',
   await shot(page, `shop-detail-${test.info().project.name}`)
   await click(app.getByTestId('panel-option').nth(1))
   await expect(page.getByTestId('device-staged')).toContainText('已排 1 件')
+  await page.getByTestId('device-staged').getByRole('button', { name: '已排 1 件' }).click()
+  await expect(page.getByTestId('device-staged')).toContainText('下單：朱紅緞面旗袍（墨綠滾金邊）')
 })
 
 test('商圈：「在這裡購物」→ 記下兩樣商品、按鈕消失', async ({ page }) => {
