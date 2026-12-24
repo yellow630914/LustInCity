@@ -7,6 +7,8 @@ import { economyModule } from '../src/modules/common/economy'
 import { hoursModule } from '../src/modules/common/hours'
 import { inventoryModule } from '../src/modules/common/inventory'
 import { shopModule } from '../src/modules/common/shop'
+import { searchCatalog } from '../src/modules/common/shop/catalog'
+import { dataOf as shopData } from '../src/modules/common/shop/data'
 import { wardrobeModule } from '../src/modules/common/wardrobe'
 import { dataOf, resolveSlots } from '../src/modules/common/wardrobe/data'
 import { runAction } from '../src/pipeline/actions'
@@ -63,6 +65,15 @@ describe('資料', () => {
     expect(share('日常')).toBeCloseTo(0.5, 1)
     expect(share('特殊')).toBeCloseTo(0.25, 1)
     expect(share('情趣')).toBeCloseTo(0.25, 1)
+  })
+
+  it('可愛系的內衣褲三個大類都有，上下成套；搜尋「貓貓內衣」找得到', () => {
+    const kindOf = (i: any) => catalog.styles.find((x: any) => x.id === i.styles[0]).kind
+    const cats = catalog.items.filter((i: any) => i.name.includes('貓') && i.wear.startsWith('underwear_'))
+    for (const k of ['日常', '特殊', '情趣']) expect(new Set(cats.filter((i: any) => kindOf(i) === k).map((i: any) => i.wear)).size, k).toBe(2)
+    const { catalog: c } = shopData(stage().s.world)
+    const found = searchCatalog(c!, undefined, '貓貓內衣', () => '內衣', 5, () => 0).map((g) => g.name)
+    expect(found[0]).toContain('貓貓')
   })
 
   it('壞資料會回報', () => {
