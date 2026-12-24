@@ -640,10 +640,12 @@ describe('M8 真 AI 白箱（M8-WB-01、02、04 與小修）', () => {
   const taken = { ...PROPOSED, status: 'accepted', said: SAID }
   const own = c('add_calendar_entry', { title: `${NOSE}術後複診`, day: 15, time: '10:00' })
 
-  it('提示詞：之前付過的不寫 paid；回「好」不標 ask；回診不要另外記', async () => {
+  it('提示詞：之前付過的不寫 paid；看得出是哪一項的「好」不標 ask，看不出的先問；回診不要另外記', async () => {
     const { play, last } = stage({ clinic: true })
     await play('問問看')
-    expect(last('intent')).toContain('玩家回「好」「做」「就這個」，就是答應那一項，不標 ask')
+    // 等決定的有三項時只說「好，我做」，AI 先問是對的；說了哪一項、或只有一項，就直接做（AI-51 的真 AI 複測）
+    expect(last('intent')).toContain('而且看得出是哪一項（玩家說了名稱或做法，或等主角決定的只有一項，或【最近的正文】最後問的就是那一項），不標 ask')
+    expect(last('intent')).toContain('或等主角決定的不只一項、看不出玩家說的是哪一項：一樣送最可能的那一項，標 "ask": true')
     expect(last('intent')).toContain('約好的回診由遊戲排')
     expect(last('extraction')).toContain('之前付過、這一輪只是提到的省略')
     expect(last('extraction')).toContain('不要再用 add_calendar_entry 另外記行程')
