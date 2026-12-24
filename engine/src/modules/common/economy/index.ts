@@ -432,16 +432,22 @@ function liveIncome(ctx: ModuleContext, events: GameEvent[]): Transaction[] {
 }
 
 /**
- * 貢獻點 settledThisTurn：引擎這一輪已經替這個人付的錢記好帳了，他付的不再記（看人，不看金額）。
- * 回傳那個人的 id；'other' 是寫明由別人付的（照記，不再比金額）；null 是從人看不出來
+ * 貢獻點 settledThisTurn：引擎這一輪已經替這個人付的錢記好帳了（或要由引擎記），他付的不記（看人，不看金額）。
+ * reason（選填）：那一筆貢獻自己的理由，取代「已經一起記了」。回傳那個人的 id 與理由；'other' 是寫明由別人付的（照記，不再比金額）；null 是從人看不出來
  */
-function settledPayer(ctx: ModuleContext, from: string, what: string): { id: string } | 'other' | null {
-  const ids = ctx.gather<{ from?: unknown }>('settledThisTurn').flatMap((c) => (Array.isArray(c.value.from) ? c.value.from.map(String) : []))
+function settledPayer(ctx: ModuleContext, from: string, what: string): { id: string; reason?: string } | 'other' | null {
+  const entries = ctx.gather<{ from?: unknown; reason?: unknown }>('settledThisTurn').flatMap((c) =>
+    Array.isArray(c.value.from) ? c.value.from.map((x) => ({ id: String(x), reason: c.value.reason })) : [],
+  )
+  const ids = entries.map((e) => e.id)
   if (!ids.length) return null
   const names = (id: string) => ctx.query<string[]>('core.people.names', id) ?? []
   const found = from ? ctx.entities.find('npc', from) : []
   const id = ids.find((x) => (from ? x === from || names(x).includes(from) || found.some((f) => f.id === x) : names(x).some((n) => n && what.includes(n))))
-  if (id !== undefined) return { id }
+  if (id !== undefined) {
+    const reason = entries.find((e) => e.id === id)!.reason
+    return { id, ...(typeof reason === 'string' && reason ? { reason } : {}) }
+  }
   return from ? 'other' : null
 }
 
@@ -464,7 +470,7 @@ function earnedBefore(ctx: ModuleContext, cmd: { source: string; params: Record<
   const from = str(cmd.params.from)
   const payer = settledPayer(ctx, from, str(cmd.params.what))
   if (payer === 'other') return null
-  if (payer) return reject(`${personName(ctx, payer.id)}這一輪付的錢已經一起記了，${money(ctx, amount)} 沒有另外記`)
+  if (payer) return reject(`${payer.reason ?? `${personName(ctx, payer.id)}這一輪付的錢已經一起記了`}，${money(ctx, amount)} 沒有另外記`)
   if (cmd.source !== 'extraction') return null
   const used = alreadyEarned(ctx, amount, partyOf(ctx, from))
   return used ? { ok: false, severity: 'reject', reason: duplicate(ctx, amount), data: { code: EARNED, used } } : null

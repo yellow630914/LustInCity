@@ -112,6 +112,9 @@ function stopAsked(ctx: ModuleContext, from: 'intent_parsed' | 'extraction_parse
   return Array.isArray(commands) && commands.some((c) => (c as { type?: unknown } | null)?.type === 'intimate_stopped')
 }
 
+/** 一次寫完、只帶過還沒記的那一段擋下別處寫的錢、精力、壓力時給的理由 */
+const PENDING_REASON = '這一段記成做完時由遊戲一起算'
+
 // ---- 錢 ----
 
 /** 這些人先前付給主角、還沒算進任何一次結算的錢：start 的 24 小時前起，上一次結算（同一分鐘不算）之後 */
@@ -567,11 +570,12 @@ export const intimacyModule: GameModule<IntimacyState> = {
     /** economy、body 收集：這一輪引擎已經記好帳的事 */
     settledThisTurn(ctx) {
       const b = stateOf(ctx).booked
-      // 一次寫完、只帶過還沒記的：同一批的錢、精力、壓力照樣擋（回報做完時由引擎記；兩個都沒回報時這一輪不收也不扣）
+      // 一次寫完、只帶過還沒記的：同一批的錢、精力、壓力照樣擋（回報做完時由引擎記；兩個都沒回報時這一輪不收也不扣）。
+      // 這時還不能說「已經記了」，擋下的理由自己給（意圖解析那一步與最後沒記成都成立）
       const d = dueNow(ctx)
-      const pending = d && !d.done && !d.stopped ? { turn: d.turn, from: d.price !== undefined ? d.with : [], body: true } : null
-      const x = pending ?? (b && b.turn === ctx.state.turn ? b : null)
-      return x ? { ...(x.from.length ? { from: x.from } : {}), ...(x.body ? { body: true } : {}) } : null
+      const pending = d && !d.done && !d.stopped ? { from: d.price !== undefined ? d.with : [], body: true, reason: PENDING_REASON } : null
+      const x = pending ?? (b && b.turn === ctx.state.turn ? { from: b.from, body: b.body, reason: undefined } : null)
+      return x ? { ...(x.from.length ? { from: x.from } : {}), ...(x.body ? { body: true } : {}), ...(x.reason ? { reason: x.reason } : {}) } : null
     },
   },
 }

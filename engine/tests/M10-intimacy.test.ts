@@ -1436,6 +1436,21 @@ describe('AI-71：一次寫完、只帶過，回報「做完了」才記；兩�
     expect(all(x.s)).toEqual(NOTHING)
     expect(bodyMoves(x.s, 'stress_changed')).toEqual([])
     expect(lines(x.s)).toContain(MISSED)
+    // 擋下來的那幾行不能說已經記過了
+    expect(lines(x.s)).toContain('收入：這一段記成做完時由遊戲一起算，¥2,000 沒有另外記')
+    expect(lines(x.s)).toContain('壓力變化：這一段記成做完時由遊戲一起算')
+    expect(lines(x.s)).not.toContain('已經')
+  })
+
+  it('意圖解析在開始的同一輪寫收入：擋下的理由不說已經記過，做不做完都成立', async () => {
+    for (const [extraction, got] of [[[], []], [[c('intimate_done')], [2400]]] as [Cmd[], number[]][]) {
+      const x = stage()
+      x.choose({ option: 'once', field: 2000 })
+      await x.say('我靠過去。', [c('start_intimate', { with: HE, price: 2000, fit: 1, mine: 1 }), c('earn', { amount: 2000, what: '費用', from: HE })], extraction)
+      expect(amounts(x.s)).toEqual(got)
+      expect(lines(x.s)).toContain('這一段記成做完時由遊戲一起算，¥2,000 沒有另外記')
+      expect(lines(x.s)).not.toContain('已經一起記了')
+    }
   })
 
   it('沒有談價錢：那一行不提錢', async () => {

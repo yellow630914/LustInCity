@@ -366,9 +366,13 @@ function specOf(p: Record<string, unknown>): TagSpec | null {
 
 const reasonOf = (v: unknown) => text(v, REASON_TEXT_MAX)
 
-/** modify_stamina、modify_stress 的檢查：引擎這一輪已經算過的（貢獻點 settledThisTurn 的 body），萃取不再記一次 */
+/** modify_stamina、modify_stress 的檢查：引擎這一輪已經算過的（或要由引擎算的；貢獻點 settledThisTurn 的 body），萃取不再記一次。理由可由那一筆貢獻的 reason 換掉 */
 function checkChange(ctx: ModuleContext, cmd: { source: string; params: Record<string, unknown> }) {
-  if (cmd.source === 'extraction' && ctx.gather<{ body?: unknown }>('settledThisTurn').some((c) => c.value.body)) return { ok: false, severity: 'reject', reason: '這一輪的精力和壓力已經算好了' } as const
+  const settled = cmd.source === 'extraction' ? ctx.gather<{ body?: unknown; reason?: unknown }>('settledThisTurn').find((c) => c.value.body) : undefined
+  if (settled) {
+    const { reason } = settled.value
+    return { ok: false, severity: 'reject', reason: typeof reason === 'string' && reason ? reason : '這一輪的精力和壓力已經算好了' } as const
+  }
   return checkDelta(cmd)
 }
 
