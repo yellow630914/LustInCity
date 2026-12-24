@@ -344,7 +344,7 @@ contract_templates:
     title: 滬海城市大學住宿約
     readMinutes: 5
     clauses:
-      - { number: "1.1", type: rent, params: { amount: 200 }, text: "住宿費每月 ¥{amount}，月底前繳清。" }
+      - { number: "1.1", type: rent, params: { amount: 200 }, text: "住宿費每月 ¥{amount}，按月繳清。" }
       - { number: "2.1", text: "宿舍限在校學生入住，離校即須退宿。" }
       - { number: "3.1", text: "晚上十一點關大門，晚歸須叫醒宿管開門；寢室內禁止使用大功率電器與明火。" }
 

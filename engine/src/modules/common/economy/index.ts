@@ -12,7 +12,7 @@
 // - 資料（貨幣、檔次、門檻、開局的錢）在世界包的 modules.economy 與 start.modules.economy（INV-45）。
 // - 對別的模組：有 relations 時查 relations.get；有 body 時逾期送 modify_stress；貢獻 leverage（欠這個人的錢）與 staminaRecovery（飲食檔次的倍率）。
 
-import type { ConfirmationRequest, GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
+import type { Command, CommandHandler, ConfirmationRequest, GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
 import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDay, formatWorldTime, isGameTime, MINUTES_PER_DAY, parseDayRef, periodIndex } from '../../../kernel'
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { incomeCommands, incomeDecisionForm, incomeEvents, advancePrompt, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, runIncomeDay, syncPayday, wagesArriving } from './income'
@@ -829,6 +829,122 @@ function moneyNotices(ctx: ModuleContext): Notice[] {
   return out
 }
 
+// ---- 還錢寫成花費（AI-105） ----
+
+/** 還錢的說法：帳上沒有欠款的還錢，說明要 AI 用 spend、what 寫「還〈名字〉」 */
+const REPAY_WORDS = /^[償歸]?還/
+/** 「還〈名字〉的錢」「還給〈名字〉 500」裡的名字 */
+const payee = (what: string) => plain(what).replace(/^[償歸]?還(給|清)?/, '').replace(/的?(欠款|借款|錢|款)?[0-9元塊]*$/, '')
+
+/**
+ * 這一輪已經記過的同一筆還錢：同金額、同一個人（還欠款，或也是「還……」的花費）。
+ * 萃取常把玩家剛還的那一筆再寫成「還〈名字〉」的花費（欠款剛清掉，狀態區看不到了）。系統扣款走 alreadyCharged
+ */
+function repaidAlready(ctx: ModuleContext, amount: number, spend: Purpose): boolean {
+  const to = spend.party ? personName(ctx, spend.party) : undefined
+  return thisTurn(ctx).some((e) => {
+    if ((e.type !== 'money_spent' && e.type !== 'debt_repaid') || paidAmount(ctx, e) !== amount) return false
+    const p = purposeOf(e)
+    if (!REPAY_WORDS.test(p.what)) return false
+    const party = e.type === 'debt_repaid' ? debtOf(e).creditor : p.party
+    const name = party ? personName(ctx, party) : undefined
+    return within(spend.what, p.what) || within(payee(spend.what), payee(p.what)) || (!!name && (to === name || spend.what.includes(name)))
+  })
+}
+
+// ---- 花錢指令（repay 也借用） ----
+
+const spendCommand: CommandHandler = {
+  type: 'spend',
+  tier: 2,
+  label: '花錢',
+  // App 裡的付款（訂閱、付費內容、送禮）也用它：錢不夠時那個動作整個不算
+  afterApp: true,
+  description: '主角花了錢（買東西、付費、請客、打車；付尾款、還欠款用 repay，不用 spend；判定摘要已經寫「花了……」的不要再送）',
+  sources: ['intent', 'extraction', 'system', 'director'],
+  params: {
+    amount: AMOUNT_HINT,
+    what: '買了什麼、花在哪',
+    account: `${PAY_ACCOUNT_HINT}（房租、水電這類帳單沒說怎麼付的，填銀行卡的帳戶 id）`,
+    category: '類別（餐飲、交通、購物、娛樂……）',
+    to: '付給誰（可省略）',
+  },
+  validate(ctx, cmd) {
+    const amount = parseAmount(cmd.params.amount)
+    if (amount === undefined) return reject('金額要是正整數（元）')
+    // 玩家打字回答付款卡、同一批又送了這筆花費
+    const p = cmd.params
+    if (cmd.source === 'intent' && cardPaid(ctx, amount, (e) => e.type === 'money_spent' && sameMoney(ctx, storyPurpose(ctx, p), purposeOf(e)))) return reject(duplicate(ctx, amount))
+    // 押金、預付在簽約時扣：邀約還沒簽就付的（正文寫的、玩家說的都一樣）不另外扣。
+    // 玩家自己說的只認押金、預付的說法：說「房租」的可能是在付現在住處的房租
+    const words = cmd.source === 'extraction' ? LEASE_WORDS : cmd.source === 'intent' ? PREPAY_WORDS : null
+    if (words?.test(str(p.what)) && (ctx.query<number[]>('contract.signAmounts') ?? []).includes(amount))
+      return reject(`押金與預付簽約時一起付，${money(ctx, amount)} 這次沒有扣`)
+    // 這一輪跟著別的事（療程、課程、簽約、商店）已經扣過的同一筆錢；玩家自己說的只認同一輪簽約扣掉的押金、預付
+    const signed = cmd.source === 'intent' && LEASE_WORDS.test(str(p.what))
+    if (cmd.source === 'extraction' || signed) {
+      const purpose = { what: str(p.what, WHAT_MAX), party: partyOf(ctx, p.to), category: str(p.category, CATEGORY_MAX) }
+      const charged = alreadyCharged(ctx, 'spend', amount, undefined, purpose, signed)
+      if (charged) return alreadyRecorded(ctx, amount, charged)
+    }
+    // 玩家這一輪剛還掉的那一筆，萃取又寫成「還〈名字〉」的花費（AI-105）
+    const back = { what: str(p.what, WHAT_MAX), party: partyOf(ctx, p.to) }
+    if (cmd.source === 'extraction' && REPAY_WORDS.test(back.what) && repaidAlready(ctx, amount, back)) return reject(duplicate(ctx, amount))
+    // 要先問玩家的：錢夠不夠等按了付再看
+    if (asksFirst(ctx, cmd, spendDraft(ctx, cmd.params))) {
+      const purpose = storyPurpose(ctx, cmd.params)
+      const done = answered(ctx, amount, purpose)
+      if (done) return reject(done)
+      return asking(ctx, 'spend', amount, (q) => !purpose.what || within(purpose.what, str(q.what))) ? reject(duplicate(ctx, amount)) : { ok: true }
+    }
+    const r = payCheck(ctx, amount, cmd.params.account)
+    return r.ok ? { ok: true } : reject(r.reason)
+  },
+  // 大額交易是主角的重大決定（01 章 §3.6、決定 D7）：玩家自己說的直接執行，正文寫到的出確認卡
+  confirm(ctx, cmd) {
+    const draft = spendDraft(ctx, cmd.params)
+    return asksFirst(ctx, cmd, draft) ? null : draft
+  },
+  resolve(ctx, cmd, out) {
+    const p = cmd.params
+    if (asksFirst(ctx, cmd, spendDraft(ctx, p))) {
+      // 出卡時就定好沒付要收回哪幾樣，卡上列給玩家看
+      const items = ctx.query<string[]>('inventory.boughtFor', { id: cmd.id, what: str(p.what, WHAT_MAX), amount: parseAmount(p.amount) }) ?? []
+      return void ctx.dispatch('story_pay', { ...p, kind: 'spend', turn: ctx.state.turn, items })
+    }
+    const acc = payCheck(ctx, parseAmount(p.amount)!, p.account)
+    if (!acc.ok) throw new Error(acc.reason)
+    paySpend(ctx, p, acc.value.parts, out)
+  },
+}
+
+// ---- 帳上沒有欠款的「還錢」（AI-105） ----
+
+/** 欠款的 id（故事裡記的 debt12、開局的 debt_s1）：指名某一筆欠款而找不到的，不改記 */
+const DEBT_ID = /^debt(_s)?\d+$/
+
+/**
+ * 「還錢」但帳上沒有這筆欠款（故事裡借的錢沒有記到、欠的本來就沒寫進帳）：改成照花費記的 spend，大額確認卡、重複扣款都走花費那一套。
+ * 沒寫金額或對象、指名欠款 id、對得到待付帳單的不改。沒寫帳戶的照還欠款的順序（billOrder）先扣
+ */
+function repayAsSpend(ctx: ModuleContext, cmd: Command): { cmd: Command; repeated: boolean } | null {
+  const ref = str(cmd.params.debt, PARTY_MAX)
+  const amount = has(cmd.params.amount) ? parseAmount(cmd.params.amount) : undefined
+  if (!ref || amount === undefined || DEBT_ID.test(ref) || findDebt(ctx, ref) || findBill(ctx, ref)) return null
+  const party = partyOf(ctx, ref)!
+  const name = personName(ctx, party)
+  const same = (other: string | undefined) => !!other && personName(ctx, other) === name
+  // 這一輪已經還過這個人、或同樣的錢已經付給他了：剛還清又被寫一次
+  const repeated = thisTurn(ctx).some((e) => {
+    if (e.type === 'debt_repaid') return same(debtOf(e).creditor)
+    if (e.type !== 'money_spent' || paidAmount(ctx, e) === undefined) return false
+    const p = purposeOf(e)
+    return (same(p.party) || p.what.includes(name)) && (p.what.startsWith('還') || paidAmount(ctx, e) === amount)
+  })
+  const account = has(cmd.params.account) ? cmd.params.account : payableAccounts(stateOf(ctx), dataOf(ctx.world).billOrder)[0]?.id
+  return { cmd: { ...cmd, params: { amount, what: `還${name}的錢`, to: name, ...(account ? { account } : {}) } }, repeated }
+}
+
 // ---- 模組 ----
 
 export const economyModule: GameModule<EconomyState> = {
@@ -1102,66 +1218,7 @@ export const economyModule: GameModule<EconomyState> = {
 
   commands: [
     ...incomeCommands,
-    {
-      type: 'spend',
-      tier: 2,
-      label: '花錢',
-      // App 裡的付款（訂閱、付費內容、送禮）也用它：錢不夠時那個動作整個不算
-      afterApp: true,
-      description: '主角花了錢（買東西、付費、請客、打車；付尾款、還欠款用 repay，不用 spend；判定摘要已經寫「花了……」的不要再送）',
-      sources: ['intent', 'extraction', 'system', 'director'],
-      params: {
-        amount: AMOUNT_HINT,
-        what: '買了什麼、花在哪',
-        account: `${PAY_ACCOUNT_HINT}（房租、水電這類帳單沒說怎麼付的，填銀行卡的帳戶 id）`,
-        category: '類別（餐飲、交通、購物、娛樂……）',
-        to: '付給誰（可省略）',
-      },
-      validate(ctx, cmd) {
-        const amount = parseAmount(cmd.params.amount)
-        if (amount === undefined) return reject('金額要是正整數（元）')
-        // 玩家打字回答付款卡、同一批又送了這筆花費
-        const p = cmd.params
-        if (cmd.source === 'intent' && cardPaid(ctx, amount, (e) => e.type === 'money_spent' && sameMoney(ctx, storyPurpose(ctx, p), purposeOf(e)))) return reject(duplicate(ctx, amount))
-        // 押金、預付在簽約時扣：邀約還沒簽就付的（正文寫的、玩家說的都一樣）不另外扣。
-        // 玩家自己說的只認押金、預付的說法：說「房租」的可能是在付現在住處的房租
-        const words = cmd.source === 'extraction' ? LEASE_WORDS : cmd.source === 'intent' ? PREPAY_WORDS : null
-        if (words?.test(str(p.what)) && (ctx.query<number[]>('contract.signAmounts') ?? []).includes(amount))
-          return reject(`押金與預付簽約時一起付，${money(ctx, amount)} 這次沒有扣`)
-        // 這一輪跟著別的事（療程、課程、簽約、商店）已經扣過的同一筆錢；玩家自己說的只認同一輪簽約扣掉的押金、預付
-        const signed = cmd.source === 'intent' && LEASE_WORDS.test(str(p.what))
-        if (cmd.source === 'extraction' || signed) {
-          const purpose = { what: str(p.what, WHAT_MAX), party: partyOf(ctx, p.to), category: str(p.category, CATEGORY_MAX) }
-          const charged = alreadyCharged(ctx, 'spend', amount, undefined, purpose, signed)
-          if (charged) return alreadyRecorded(ctx, amount, charged)
-        }
-        // 要先問玩家的：錢夠不夠等按了付再看
-        if (asksFirst(ctx, cmd, spendDraft(ctx, cmd.params))) {
-          const purpose = storyPurpose(ctx, cmd.params)
-          const done = answered(ctx, amount, purpose)
-          if (done) return reject(done)
-          return asking(ctx, 'spend', amount, (q) => !purpose.what || within(purpose.what, str(q.what))) ? reject(duplicate(ctx, amount)) : { ok: true }
-        }
-        const r = payCheck(ctx, amount, cmd.params.account)
-        return r.ok ? { ok: true } : reject(r.reason)
-      },
-      // 大額交易是主角的重大決定（01 章 §3.6、決定 D7）：玩家自己說的直接執行，正文寫到的出確認卡
-      confirm(ctx, cmd) {
-        const draft = spendDraft(ctx, cmd.params)
-        return asksFirst(ctx, cmd, draft) ? null : draft
-      },
-      resolve(ctx, cmd, out) {
-        const p = cmd.params
-        if (asksFirst(ctx, cmd, spendDraft(ctx, p))) {
-          // 出卡時就定好沒付要收回哪幾樣，卡上列給玩家看
-          const items = ctx.query<string[]>('inventory.boughtFor', { id: cmd.id, what: str(p.what, WHAT_MAX), amount: parseAmount(p.amount) }) ?? []
-          return void ctx.dispatch('story_pay', { ...p, kind: 'spend', turn: ctx.state.turn, items })
-        }
-        const acc = payCheck(ctx, parseAmount(p.amount)!, p.account)
-        if (!acc.ok) throw new Error(acc.reason)
-        paySpend(ctx, p, acc.value.parts, out)
-      },
-    },
+    spendCommand,
     {
       type: 'story_pay',
       tier: 2,
@@ -1501,7 +1558,7 @@ export const economyModule: GameModule<EconomyState> = {
       type: 'repay',
       tier: 1,
       label: '還錢',
-      description: '還欠款、付尾款（欠人、欠店家的都算；還清或還一部分）',
+      description: '還狀態區「欠款」裡有的那筆、付尾款（欠人、欠店家的都算；還清或還一部分）；「欠款」裡沒有、玩家說要還的，照他說的金額用 spend，what 寫「還〈名字〉」',
       params: { debt: '欠款的 id 或債主的名字（見狀態區的「欠款」）', amount: '還多少（元，省略：全部還清）', account: PAY_ACCOUNT_HINT },
       validate(ctx, cmd) {
         const debt = findDebt(ctx, cmd.params.debt)
@@ -1509,7 +1566,11 @@ export const economyModule: GameModule<EconomyState> = {
         const paid = has(cmd.params.amount) ? parseAmount(cmd.params.amount) : undefined
         const charged = cmd.source === 'extraction' && paid !== undefined ? alreadyCharged(ctx, 'repay', paid, debt) : null
         if (charged) return alreadyRecorded(ctx, paid!, charged)
-        if (!debt) return reject('沒有這筆欠款')
+        if (!debt) {
+          const as = repayAsSpend(ctx, cmd)
+          if (!as) return reject('沒有這筆欠款')
+          return as.repeated ? reject(duplicate(ctx, paid!)) : spendCommand.validate!(ctx, as.cmd)
+        }
         // 玩家打字回答還款卡、同一批又送了這筆還款
         const again = Math.min(paid ?? debt.amount, debt.amount)
         if (cmd.source === 'intent' && cardPaid(ctx, again, (e) => e.type === 'debt_repaid' && debtOf(e).id === debt.id)) return reject(duplicate(ctx, again))
@@ -1528,10 +1589,14 @@ export const economyModule: GameModule<EconomyState> = {
         return { ok: true }
       },
       confirm(ctx, cmd) {
+        const as = repayAsSpend(ctx, cmd)
+        if (as) return spendCommand.confirm!(ctx, as.cmd)
         const draft = repayDraft(ctx, cmd.params)
         return asksFirst(ctx, cmd, draft) ? null : draft
       },
       resolve(ctx, cmd, out) {
+        const as = repayAsSpend(ctx, cmd)
+        if (as) return spendCommand.resolve(ctx, as.cmd, out)
         const debt = findDebt(ctx, cmd.params.debt)!
         const amount = Math.min(has(cmd.params.amount) ? (parseAmount(cmd.params.amount) ?? debt.amount) : debt.amount, debt.amount)
         if (asksFirst(ctx, cmd, repayDraft(ctx, cmd.params)))
@@ -1672,7 +1737,7 @@ export const economyModule: GameModule<EconomyState> = {
     {
       id: 'economy',
       segment: 'events',
-      text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；正文寫了怎麼付、怎麼收的，account 一定要填對應的帳戶 id（掃碼、手機支付是電子錢包，刷卡、轉帳是銀行卡，付現是現金）；付現金、收現金尤其要寫，沒寫帳戶的會先動別的帳戶。正文沒寫怎麼付才省略（房租、水電這類帳單沒寫怎麼付的，填銀行卡）；正文寫主角付了錢的，金額再小也記：車費、印費、早餐攤的豆漿這類），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人用 repay；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。借到現金才算借入。' +
+      text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；正文寫了怎麼付、怎麼收的，account 一定要填對應的帳戶 id（掃碼、手機支付是電子錢包，刷卡、轉帳是銀行卡，付現是現金）；付現金、收現金尤其要寫，沒寫帳戶的會先動別的帳戶。正文沒寫怎麼付才省略（房租、水電這類帳單沒寫怎麼付的，填銀行卡）；正文寫主角付了錢的，金額再小也記：車費、印費、早餐攤的豆漿這類），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人：狀態區「欠款」有這筆用 repay，沒有的用 spend，what 寫「還〈名字〉」；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。借到現金才算借入。' +
         '已經買了、做了、成立的事，正文寫明還沒付、分期、先欠著或別人先墊的，用 owe 記：to 欠誰（人物 id，或店家、機構的名稱）、amount 還欠多少（總價減掉已經付的，一個數字；分期的手續費與每期多少寫在 what，不加進 amount）、what 為了什麼、due 說好什麼時候還（沒說就省略）。已經在「欠款」裡的同一筆不要再記。用 owe 記了的分期，不要再用 add_expense 記每期的扣款。' +
         '錢的收支、借還都用指令記，不寫成已知事實。新的月費、訂閱用 add_expense。' +
         '金額再大的花費也照樣送 spend（大的遊戲會先問玩家要不要付）。' +

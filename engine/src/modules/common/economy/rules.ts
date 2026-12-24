@@ -1,7 +1,7 @@
 // economy 的規則：付款的規劃、生活費、固定支出的到期日（純函式，不改狀態）。
 
 import type { CalendarDef, GameTime, ModuleContext } from '../../../kernel'
-import { calendarDate, dayNumberOf, hasDates, MINUTES_PER_DAY, periodIndex } from '../../../kernel'
+import { calendarDate, dayNumberOf, dayStart, hasDates, MINUTES_PER_DAY, periodIndex } from '../../../kernel'
 import { ECONOMY_ID, type Account, type AccountKind, type EconomyData, type EconomyState, type Expense, type Tier, type Transaction } from './types'
 
 /** 沒有月份的曆法：每 30 天一輪 */
@@ -81,11 +81,17 @@ export const livingPerDay = (st: EconomyState, data: EconomyData) => Math.round(
 
 export type Schedule = Pick<Expense, 'every' | 'dueDay' | 'since' | 'start'>
 
+/**
+ * 月扣的 start 是簽約時刻加上預付月數 × 30 天，不會剛好落在扣款日的 0:00：30 天的月份晚幾個小時，跨 2 月最多晚 2 天。
+ * 所以比日期、再寬 2 天。前一期早了至少 28 天，不會扣到預付的月份
+ */
+const MONTH_START_SLACK = 2 * MINUTES_PER_DAY
+
 /** 到期日的 0:00（時刻 T）這筆固定支出要不要扣 */
 export function isDue(cal: CalendarDef | undefined, e: Schedule, T: GameTime): boolean {
   if (T <= e.since) return false
   // 預付的固定支出：start 之前不扣（也不記逾期）
-  if (e.start !== undefined && e.start > T) return false
+  if (e.start !== undefined && (e.every === 'month' ? dayStart(dayNumberOf(e.start)) - MONTH_START_SLACK : e.start) > T) return false
   if (e.every === 'day') return true
   if (e.every === 'week') return periodIndex(cal, T, 'week') > periodIndex(cal, T - 1, 'week')
   const dueDay = e.dueDay ?? -1

@@ -88,7 +88,7 @@ export function stateLines(ctx: ModuleContext, ids: boolean): string[] {
 export const INTENT_TEXT =
   '合約：簽約 sign_contract { offer }、細讀 read_contract { target }、拒絕 decline_offer { offer }、解約 terminate_contract { contract }。' +
   '玩家說要租、要簽，就是簽；說付這份邀約的押金、訂金、首月，也是要簽；付的是別的錢（仲介服務費、看房費、還錢……）就不是簽，照那筆錢自己的指令送。只有一份邀約、或看得出是哪一份時，直接寫 sign_contract，不標 ask（租房的押金簽約時一起付，不另外送 spend）。' +
-  '只是看房、問價、細讀、考慮、「我再想想」都不是簽，不要寫；話裡有猶豫（「好像也行」「要不要……」）時標 ask。' +
+  '狀態區「邀約」裡沒有的，不要送 sign_contract；正文裡談好的借錢，玩家說要簽、要借時照借錢的指令送。只是看房、問價、細讀、考慮、「我再想想」都不是簽，不要寫；話裡有猶豫（「好像也行」「要不要……」）時標 ask。' +
   '解約是主角自己的決定，只有玩家的話明確說了才寫，有猶豫時標 ask。' +
   '換約（新邀約會取代現有的合約）與解約都只能由玩家在話裡說，面板沒有按鈕。有多份同名的邀約時，看玩家最後細讀、提到的是哪一份，offer 寫那份的 id；分不出來就標 ask。'
 
