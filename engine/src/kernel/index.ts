@@ -7,6 +7,7 @@ export { ALIAS_MIN, byRank, tidyAliases } from './entities'
 export * from './device'
 export { cleanName, foldText, hasWord, looksLikeId, mentions, nameKey, sameName, spellingIn } from '../world/names'
 export { clipText, echo, ECHO_MAX, REASON_MAX, spaceAfter } from '../core/text'
+export { markSpokenNumbers, unmarkSpokenNumbers } from '../core/spoken-numbers'
 export type { BodyNote, BodyPartDef, BodyPartId, BodyPartWork, GameState, NpcFact, NpcState, Protagonist } from '../core/state'
 export { BODY_PART_LABELS, BODY_PARTS, bodyPartId, migrateNpc, PART_TEXT_MAX } from '../core/state'
 export type {

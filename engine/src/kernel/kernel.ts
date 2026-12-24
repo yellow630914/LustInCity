@@ -1622,6 +1622,8 @@ export class Kernel {
         line.undoable = no === null
         // 只帶擁有者寫的那一句：其他的（之前的輪次、引擎判定的、已經撤銷過的）介面本來就不放按鈕，不用解釋
         if (no?.owner) line.undoWhy = no.why
+        const notice = def?.notice && !line.undone ? this.scoped('read', () => def.notice!(e, ctx))?.trim() : ''
+        if (notice) line.notice = notice
       }
       out.push(line)
     }

@@ -4,6 +4,7 @@ import type { NarrativeEntry, TurnRecord } from '@engine/core/types'
 import { formatWorldTime } from '@engine/world/calendar'
 import ChangesPanel from './ChangesPanel.vue'
 import Prose from './Prose.vue'
+import SignNotice from './SignNotice.vue'
 import TurnActions from './TurnActions.vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { sceneKey, useGallery } from '@/stores/gallery'
@@ -40,6 +41,8 @@ const canDraw = computed(() => image.ready(image.sceneService(false)))
         <template v-else>{{ job.stage === 'tags' ? '整理提示詞中…' : '生成插圖中…' }} <button class="small ghost" @click="gallery.cancel(key)">取消</button></template>
       </figcaption>
     </figure>
+
+    <SignNotice v-if="last" :turn="entry.turn" />
 
     <ChangesPanel :turn="entry.turn" :last="last" />
 

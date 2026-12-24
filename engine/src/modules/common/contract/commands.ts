@@ -238,6 +238,9 @@ const readContract: CommandHandler = {
 const signConfirm = (ctx: ModuleContext, offer: Offer): ConfirmationDraft => {
   const { shown, folded } = visibleOf(ctx, offer.clauses, offer.party)
   const lines = shown.map((c) => describeClause(ctx, c, offer.clauses))
+  // 簽下去當場要付的合計（簽約費、預付、押金）
+  const upfront = upfrontOf(offer.clauses)
+  if (upfront > 0 && ctx.has('economy')) lines.unshift(`簽約時一起付 ${money(ctx, upfront)}`)
   const old = replacedBy(ctx, offer)
   for (const c of old) lines.push(`取代${c.title}`)
   // 舊合約沒扣完的墊付併進這份（06 §6.9）

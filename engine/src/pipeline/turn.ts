@@ -241,6 +241,19 @@ export function commandWords(s: Session, commands: readonly CommandInput[]): str
     .join('\n')
 }
 
+/**
+ * 某一輪（預設最新一輪）玩家自己打的字：不含介面指令帶的話（commandWords）、按鈕上的字。沒有打字、找不到那一輪時是空字串。
+ * 介面在「回到這一輪之前」之後放回輸入框用（倒回之前呼叫）
+ */
+export function typedInput(s: Session, turn = s.state.turn): string {
+  const p = s.state.events.filter((e) => e.type === 'turn_started' && e.turn === turn).at(-1)?.payload
+  if (!p || p.intent === false || p.pressed === true) return ''
+  const input = String(p.input ?? '')
+  const words = commandWords(s, ((p.sent ?? p.commands) as Command[] | undefined) ?? [])
+  if (!words) return input
+  return input === words ? '' : input.startsWith(`${words}\n`) ? input.slice(words.length + 1) : input
+}
+
 /** 貢獻點（ADR 0062；沒有參數、唯讀）：下一輪開始時要先做的一件事（CommandInput），或 null。例：把玩家在一輪之外說過的話寫進故事 */
 export const TURN_FIRST_POINT = 'turnFirst'
 
@@ -253,8 +266,8 @@ export function firstCommands(s: Session): CommandInput[] {
     .map((c) => structuredClone(c))
 }
 
-/** replay：重新判定（照 turn_started 的介面指令重跑，不再問要先做什麼） */
-async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = false): Promise<TurnResult> {
+/** replay：重新判定（照 turn_started 的介面指令重跑，不再問要先做什麼）；wasPressed：原本那一輪記了 pressed */
+async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = false, wasPressed = false): Promise<TurnResult> {
   const warnings: string[] = []
   // 每一輪開始前保存快照（01 章 §5.2）
   rememberSnapshot(s)
@@ -265,6 +278,8 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   const commands = [...first, ...own]
   // 有要先做的事時一定做意圖解析：按鈕的一輪也是
   const noIntent = opts.intent === false && !first.length
+  // 這時 input 裡接的是按鈕上的字，不是玩家打的：記下來，typedInput 才分得出來
+  const pressed = wasPressed || (opts.intent === false && first.length > 0)
   // 玩家直接改資料、App 裡的小動作不是這一輪的行動（ADR 0046 §1、0051）：介面用 runInstant 立刻執行
   const edit = commands.map((c) => s.kernel.command(c.type)).find((d) => d?.instant || d?.app)
   if (edit) throw new Error(`指令「${edit.type}」立刻生效（${edit.instant ? 'instant' : 'app'}），不能排進一輪；用 runInstant`)
@@ -297,7 +312,7 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   const carry = carriedFrom(s)
   // 安靜的一輪只在不做意圖解析時有效（ADR 0038 §5）；記進 turn_started，重新判定時照樣帶
   const quietAsked = skip && opts.quiet === true
-  emit(s, 'turn_started', { turn, input, commands: uiCommands, ...(uiCommands !== sent ? { sent } : {}), ...(labels ? { labels } : {}), ...(skip ? { intent: false } : {}), ...(quietAsked ? { quiet: true } : {}) }, { turn })
+  emit(s, 'turn_started', { turn, input, commands: uiCommands, ...(uiCommands !== sent ? { sent } : {}), ...(labels ? { labels } : {}), ...(skip ? { intent: false } : {}), ...(quietAsked ? { quiet: true } : {}), ...(pressed ? { pressed: true } : {}) }, { turn })
   const start = s.state.time
   const scanText = scanTextFor(s, input)
 
@@ -570,6 +585,7 @@ async function rejudge(s: Session, cb: TurnCallbacks): Promise<TurnResult> {
         ...(m.started.payload.quiet === true ? { quiet: true } : {}),
       },
       true,
+      m.started.payload.pressed === true,
     )
   } catch (err) {
     rollback(s, saved)
