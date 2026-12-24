@@ -385,6 +385,15 @@ describe('飾品與穿環', () => {
     expect(worn()).toContain('素面鈦鋼乳環')
   })
 
+  it('露腰的款式都看得到臍環；貞操籠和私處環可以一起戴，旁人看不到', async () => {
+    const { s, worn, put } = await dress(['單顆鋯石臍環', '圓珠私處環', '素面鋼製貞操籠', '高腰煙管褲'], ['短版露腰長袖T恤'])
+    await put('短版露腰長袖T恤')
+    const a = q(s, 'wardrobe.appearance')
+    expect(a.outfit).toContain('單顆鋯石臍環')
+    expect(a.hidden).toContain('素面鋼製貞操籠')
+    expect(worn()).toEqual(expect.arrayContaining(['圓珠私處環', '素面鋼製貞操籠']))
+  })
+
   it('依部位脫：那裡的每一件；換上套裝：多戴的拿下', async () => {
     const { s, worn, put } = await dress(['珍珠短項鍊', '圖章戒指'], ['鉚釘項圈'])
     await runStaged(s, '', [{ label: '記', command: { type: 'save_outfit_preset', params: { name: '簡單' } } }])
@@ -404,7 +413,7 @@ describe('飾品與穿環', () => {
   it('穿環的各種叫法都對得到部位，不會跑到耳飾或手飾', () => {
     const { s } = stage()
     const data = dataOf(s.world)
-    for (const [w, slot] of [['乳環', 'piercing_nipple'], ['鼻環', 'piercing_face'], ['舌環', 'piercing_face'], ['臍環', 'piercing_navel'], ['肚臍', 'piercing_navel'], ['私處環', 'piercing_intimate'], ['耳環', 'accessory_ear'], ['手環', 'accessory_hand'], ['頸環', 'accessory_neck'], ['腿環', 'accessory_ankle']]) expect(resolveSlots(data, w), w).toEqual([slot])
+    for (const [w, slot] of [['乳環', 'piercing_nipple'], ['鼻環', 'piercing_face'], ['舌環', 'piercing_face'], ['臍環', 'piercing_navel'], ['肚臍', 'piercing_navel'], ['私處環', 'piercing_intimate'], ['私處穿環', 'piercing_intimate'], ['私處飾品', 'piercing_intimate'], ['貞操籠', 'piercing_intimate'], ['耳環', 'accessory_ear'], ['手環', 'accessory_hand'], ['頸環', 'accessory_neck'], ['腿環', 'accessory_ankle']]) expect(resolveSlots(data, w), w).toEqual([slot])
   })
 })
 
