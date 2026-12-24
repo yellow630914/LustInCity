@@ -55,9 +55,10 @@ const root = ref<HTMLElement | null>(null)
         <button v-if="e.item.reply" class="ghost small" @click="emit('press', e.item.reply)">{{ e.item.reply.label }}</button>
       </li>
     </ul>
-    <p v-if="feed.loading" class="small muted center" data-testid="placeholder">留言載入中…</p>
-    <CrowdFail v-if="feed.reason" :reason="feed.reason" @retry="request()" />
-    <p v-else-if="block.more && game.busy" class="small muted center">等這一輪結束</p>
+    <p v-if="block.noComments" class="small muted center" data-testid="no-comments">這則沒有留言可看</p>
+    <p v-else-if="feed.loading" class="small muted center" data-testid="placeholder">留言載入中…</p>
+    <CrowdFail v-if="!block.noComments && feed.reason" :reason="feed.reason" @retry="request()" />
+    <p v-else-if="!block.noComments && block.more && game.busy" class="small muted center">等這一輪結束</p>
     <form v-if="block.reply?.ask" class="reply" @submit.prevent="send">
       <input v-model="text" :placeholder="block.reply.ask.placeholder ?? block.reply.ask.label" :aria-label="block.reply.ask.label" />
       <button type="submit" class="primary small" :class="{ off: block.reply.disabled }" :disabled="!text.trim()">{{ block.reply.label }}</button>
