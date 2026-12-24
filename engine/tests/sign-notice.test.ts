@@ -124,6 +124,20 @@ describe('通知：玩家的話簽的才有', () => {
     expect(x.q('contract.get', home.id).endsAt).toBeGreaterThan(5 * DAY)
   })
 
+  it('解約照舊：明說就解約（不是這種通知）；標 ask 先出卡，合約還在', async () => {
+    const x = stage('fsic_15f_studio', 19 * 60)
+    await runAction(x.s, 'organization.apply')
+    await x.say('好，我簽。', x.sign(x.q('contract.offers')[0].id))
+    const id = x.q('organization.memberOf', 'org_xingqiao').contract
+    const r = await x.say('要不然就做到這裡？', { type: 'terminate_contract', params: { contract: id }, ask: true })
+    expect(r.pending).toHaveLength(1)
+    expect(x.q('contract.get', id).status).toBe('active')
+    const done = await x.say('我要解約，今天就走。', { type: 'terminate_contract', params: { contract: id } })
+    expect(done.pending).toEqual([])
+    expect(x.q('contract.get', id).status).not.toBe('active')
+    expect(x.notices()).toEqual([])
+  })
+
   it('錢不夠：簽不了，沒有通知', async () => {
     const x = stage('fsic_2307', 10 * 60, (w) => {
       for (const a of w.start.modules.economy.accounts) a.balance = 100
@@ -230,7 +244,7 @@ describe('意圖解析的說明', () => {
     await x.say('看看')
     const c = x.fake.calls.filter((y) => y.task === 'intent').at(-1)!
     const prompt = `${c.system}\n${c.user}`
-    for (const part of ['玩家說要租、要簽，就是簽', '說付這份邀約的押金、訂金、首月，也是要簽', '直接寫 sign_contract，不標 ask（租房的押金簽約時一起付，不另外送 spend）', '「我再想想」都不是簽', '有猶豫（「好像也行」「要不要……」）時標 ask']) expect(prompt).toContain(part)
+    for (const part of ['玩家說要租、要簽，就是簽', '說付這份邀約的押金、訂金、首月，也是要簽；付的是別的錢（仲介服務費、看房費、還錢……）就不是簽', '直接寫 sign_contract，不標 ask（租房的押金簽約時一起付，不另外送 spend）', '「我再想想」都不是簽', '有猶豫（「好像也行」「要不要……」）時標 ask']) expect(prompt).toContain(part)
     // 解約照舊：明確說了才寫
     expect(prompt).toContain('解約是主角自己的決定，只有玩家的話明確說了才寫')
   })
