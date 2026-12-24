@@ -17,7 +17,7 @@
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
 import { parseJsonLoose, withWords } from '../ai/json'
-import { markSpokenNumbers } from '../core/spoken-numbers'
+import { markSpokenNumbers, unmarkSpokenNumbers } from '../core/spoken-numbers'
 import { echo } from '../core/text'
 import type { CharacterTag, Command, NarrativeBrief } from '../core/types'
 import type { EntityKind, ExtractionSegmentId } from '../kernel/types'
@@ -542,7 +542,8 @@ function liftStray(s: Session, j: Record<string, unknown>, segments: ExtractionS
 
 /** 解析一個請求的回應：交給這個請求包含的每一段 */
 function parseInto(s: Session, data: ExtractionData, segments: ExtractionSegment[], text: string, warnings: string[], failures: unknown[]): void {
-  const raw = parseJsonLoose<Record<string, unknown>>(text)
+  // 正文與手機訊息標過的數字，AI 抄回來時還原：玩家的原話（said）才比得上，記下的字也和故事一樣
+  const raw = parseJsonLoose<Record<string, unknown>>(unmarkSpokenNumbers(text))
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     const which = segments.length === EXTRACTION_SEGMENTS.length ? '' : `（${segments.map((x) => x.title).join('、')}）`
     warnings.push(withWords(`萃取${which}的輸出不是 JSON，${which ? '這一段沒有記錄' : '本輪紀要只含引擎事實'}`, text))

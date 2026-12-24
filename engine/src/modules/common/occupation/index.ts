@@ -456,7 +456,9 @@ function intentText(ctx: ModuleContext): string | null {
 const INTENT_TEXT =
   '玩家說去上班、開始上班、上一班 → work_shift（要在工作的地方；job 寫上面「工作」裡的職位名稱或組織名稱，只有一份工作時可以省略；時數照玩家說的，沒說就省略）。上班的收入、精力與花的時間由引擎算。'
 
-const EXTRACTION_TEXT = '上班的收入、精力、花的時間由引擎算：正文寫到上班時不要再用 earn、modify_stamina、wait 記一次。'
+const EXTRACTION_TEXT =
+  '狀態區「工作」裡已有的工作，上班的收入、精力、花的時間由引擎算：正文寫到上那份班時不要再用 earn、modify_stamina、wait 記一次。' +
+  '不在那裡的臨時活，當場拿到的工錢照樣用 earn 記。'
 
 export const occupationModule: GameModule<OccupationState> = {
   id: OCCUPATION_ID,
