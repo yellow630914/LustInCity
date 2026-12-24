@@ -392,10 +392,11 @@ describe('AI-89 沒寫帳戶時的扣款順序', () => {
     expect(balances(s)).toEqual({ cash: 500, wallet: 1000, bank: 0 })
   })
 
-  it('魔都迷途：平常先微信、帳單先銀行卡、罰款維持現金在前', () => {
+  it('魔都迷途：平常先微信再銀行卡、生活費先動現金才動銀行卡（房租從那裡扣）、帳單先銀行卡、罰款維持現金在前', () => {
     const { session: s } = testSession({}, [economyModule as GameModule])
     const data = any(s.world.modules).economy
-    expect([data.payOrder, data.billOrder, data.fineOrder]).toEqual([
+    expect([data.payOrder, data.livingOrder, data.billOrder, data.fineOrder]).toEqual([
+      ['wallet', 'bank', 'cash'],
       ['wallet', 'cash', 'bank'],
       ['bank', 'wallet', 'cash'],
       ['cash', 'wallet', 'bank'],
@@ -412,9 +413,11 @@ describe('AI-89 沒寫帳戶時的扣款順序', () => {
     }
   })
 
-  it('收錢沒寫帳戶照舊入現金', () => {
+  it('收錢沒寫帳戶入平常花錢先用的那一個；系統記的照舊入現金', () => {
     const { s } = stage()
     send(s, 'extraction', 'earn', { amount: 200, what: '紅包' })
-    expect(balances(s)).toEqual({ cash: 1200, wallet: 1000, bank: 10000 })
+    expect(balances(s)).toEqual({ cash: 1000, wallet: 1200, bank: 10000 })
+    send(s, 'system', 'earn', { amount: 200, what: '結清' })
+    expect(balances(s)).toEqual({ cash: 1200, wallet: 1200, bank: 10000 })
   })
 })

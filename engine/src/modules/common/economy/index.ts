@@ -13,10 +13,10 @@
 // - 對別的模組：有 relations 時查 relations.get；有 body 時逾期送 modify_stress；貢獻 leverage（欠這個人的錢）與 staminaRecovery（飲食檔次的倍率）。
 
 import type { ConfirmationRequest, GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
-import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDay, isGameTime, MINUTES_PER_DAY, parseDayRef, periodIndex } from '../../../kernel'
+import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDay, formatWorldTime, isGameTime, MINUTES_PER_DAY, parseDayRef, periodIndex } from '../../../kernel'
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { incomeCommands, incomeDecisionForm, incomeEvents, advancePrompt, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, runIncomeDay, syncPayday, wagesArriving } from './income'
-import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, planPay, stateOf, totalBalance, wealthLabel } from './rules'
+import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, payableAccounts, planPay, stateOf, totalBalance, wealthLabel } from './rules'
 import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, PAY_ACCOUNT_HINT, personName, reject, revertable, slice, str, txOf, unbook, type Arg } from './shared'
 import { ECONOMY_ID, REF_MAX, type Account, type AccountKind, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
 
@@ -41,6 +41,9 @@ const TRANSFER_CATEGORY = '轉帳'
 const UPCOMING_DAYS = 14
 /** 帳務面板「最近收支」的筆數 */
 const RECENT_TX = 10
+/** 給萃取看前幾輪記過的帳、最多幾筆（一次等很久會自動扣很多筆） */
+const BOOKED_TURNS = 3
+const BOOKED_MAX = 20
 
 const debtOf = (e: GameEvent) => e.payload.debt as Debt
 
@@ -81,6 +84,8 @@ const sum = (o: Record<string, number>) => Object.values(o).reduce((n, v) => n +
 /** charge 的扣款順序：欠款和帳單性質的照 billOrder、罰款照 fineOrder、其他是平常的花費 */
 const orderFor = (data: EconomyData, kind: unknown, debt: Debt | undefined) => (debt || kind === 'bill' ? data.billOrder : kind === 'fine' ? data.fineOrder : data.payOrder)
 const cashAccount = (st: EconomyState) => st.accounts.find((a) => a.kind === 'cash') ?? st.accounts[0]
+/** 收錢沒寫帳戶時入哪裡：故事裡收的入平常花錢先用的那一個（現金要寫明）；系統記的沒指定就是現金 */
+const earnAccount = (ctx: ModuleContext, source: string) => (st: EconomyState) => (source === 'system' ? undefined : payableAccounts(st, dataOf(ctx.world).payOrder)[0]) ?? cashAccount(st)
 
 /** 付款的檢查：全部加起來夠不夠（指定的帳戶先扣，不夠的照扣款順序從別的帳戶付）。style diff：只寫還差多少；order 省略是 payOrder */
 function payCheck(ctx: ModuleContext, amount: number, raw: unknown, style: 'have' | 'diff' = 'have', order?: AccountKind[]): Arg<{ account?: Account; parts: Transaction['parts'] }> {
@@ -438,6 +443,31 @@ function unpaidLines(ctx: ModuleContext): string | null {
   return lines.length ? `這一輪沒有付成的款（照這樣寫，不要寫成付了、買到了或拿著）：\n${lines.join('\n')}` : null
 }
 
+/**
+ * 白箱量過的句子，改字要重量。兩種情形要分開：昨天買過同樣的早飯、今天又買（要記）；上一輪已經記了，這一輪才寫到掃碼（不要再記）。
+ * 只寫「再提到同一筆不要再記」時，前一種會漏記
+ */
+const BOOKED_NOTE =
+  '這些是之前幾輪的，不含這一輪，已經記好了。看這一輪的正文有沒有重新買一次、重新收一次（又挑、又點、又拿到東西，又有人給錢）：有，就是新的一筆，照記，東西和金額和上面一樣也要記（例：每天買同樣的早飯）。只是上面那一筆的後續（東西上一輪就拿到了、這一輪才寫掃碼，付款的提示音，把買好的東西拿回家，把收下的錢放進包裡），不要再記。'
+
+const bookedText = (ctx: ModuleContext, tx: Transaction) =>
+  tx.amount < 0 ? spentText(ctx, tx) : tx.amount > 0 ? earnedText(ctx, tx) : `轉帳 ${money(ctx, tx.parts.reduce((n, p) => n + Math.max(0, p.amount), 0))}（${tx.what}）`
+
+/**
+ * 給萃取看的：前三輪記過的帳，同一筆錢才不會隔一輪又記一次。這一輪的不列：玩家自己付的在判定摘要裡，再記一次時舊的已經退掉。
+ * 生活費不列：看到「已經記過伙食」，正文寫的午飯會被當成同一筆
+ */
+function bookedLines(ctx: ModuleContext): string | null {
+  const { turn, events } = ctx.state
+  const recent = new Set(events.flatMap((e) => (e.turn < turn && e.turn >= turn - BOOKED_TURNS && e.payload.tx ? [txOf(e).id] : [])))
+  const lines = new Map<string, string[]>()
+  for (const tx of stateOf(ctx).ledger.filter((t) => recent.has(t.id) && t.category !== LIVING_CATEGORY).slice(-BOOKED_MAX)) {
+    const at = formatWorldTime(ctx.world.calendar, tx.at)
+    lines.set(at, [...(lines.get(at) ?? []), bookedText(ctx, tx)])
+  }
+  return lines.size ? `${[...lines].map(([at, texts]) => `- ${at}：${texts.join('；')}`).join('\n')}\n${BOOKED_NOTE}` : null
+}
+
 // ---- 收入只記一次（earn；工單 M10-intimacy §5.1） ----
 
 /** 算收入的事件：system 來源的就是引擎記的（上班、直播、發薪、固定收入、別的模組的結算） */
@@ -559,7 +589,7 @@ function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: R
     owed = 0
     days = 0
     if (!n || amount <= 0) return
-    const plan = planPay(stateOf(ctx), data, amount)
+    const plan = planPay(stateOf(ctx), data, amount, undefined, data.livingOrder)
     const paid = amount - plan.short
     // 上一次結算就已經付不出來了：事實照寫，鉤子不再給（同一件事只提一次；中間付得出來過，再花光時又會提）
     const already = Number([...ctx.state.events].reverse().find((e) => e.type === 'living_charged')?.payload.unpaid) > 0
@@ -1318,7 +1348,7 @@ export const economyModule: GameModule<EconomyState> = {
       params: {
         amount: AMOUNT_HINT,
         what: '什麼收入（打賞、工資、賣掉舊衣服）',
-        account: '入哪個帳戶（帳戶 id）：轉帳、掃碼收的一定要填；紅包、信封這類現金，或沒說怎麼收的，可以省略（省略：現金）',
+        account: '入哪個帳戶（帳戶 id）：轉帳、掃碼收的一定要填，收現金（紅包、信封）尤其要寫，沒填會入別的帳戶；沒說怎麼收就省略',
         category: '類別（工資、打賞、賣東西……）',
         from: '誰給的（可省略）',
       },
@@ -1327,7 +1357,7 @@ export const economyModule: GameModule<EconomyState> = {
         if (amount === undefined) return reject('金額要是正整數（元）')
         const dup = earnedBefore(ctx, cmd, amount)
         if (dup) return dup
-        const acc = accountArg(ctx, cmd.params.account, cashAccount)
+        const acc = accountArg(ctx, cmd.params.account, earnAccount(ctx, cmd.source))
         if (!acc.ok) return reject(acc.reason)
         if (overflows(ctx, amount)) return reject('金額太大，超出能記錄的範圍')
         return { ok: true }
@@ -1335,7 +1365,7 @@ export const economyModule: GameModule<EconomyState> = {
       resolve(ctx, cmd, out) {
         const p = cmd.params
         const amount = parseAmount(p.amount)!
-        const acc = accountArg(ctx, p.account, cashAccount)
+        const acc = accountArg(ctx, p.account, earnAccount(ctx, cmd.source))
         if (!acc.ok || !acc.value) throw new Error('沒有這個帳戶')
         const party = partyOf(ctx, p.from)
         const tx = newTx(ctx, { amount, category: str(p.category, CATEGORY_MAX) || '收入', what: str(p.what, WHAT_MAX), ...(party ? { party } : {}), parts: [{ account: acc.value.id, amount }] })
@@ -1632,6 +1662,7 @@ export const economyModule: GameModule<EconomyState> = {
   prompt: [
     { id: 'economy.state', title: '經濟', tasks: ['narration'], placement: 'state', order: 25, render: (ctx) => stateLines(ctx, false).join('\n') },
     { id: 'economy.state.ids', title: '經濟', tasks: ['intent', 'extraction'], placement: 'state', order: 25, render: (ctx) => stateLines(ctx, true).join('\n') },
+    { id: 'economy.booked', title: '最近幾輪記過的帳', tasks: ['extraction'], placement: 'state', order: 25, render: bookedLines },
     { id: 'economy.unpaid', title: '沒有付成', tasks: ['narration', 'extraction'], placement: 'state', order: 26, render: unpaidLines },
     advancePrompt,
     incomePrompt,
@@ -1641,7 +1672,7 @@ export const economyModule: GameModule<EconomyState> = {
     {
       id: 'economy',
       segment: 'events',
-      text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；正文寫了怎麼付、怎麼收的，account 一定要填對應的帳戶 id（掃碼、手機支付是電子錢包，刷卡、轉帳是銀行卡，付現是現金）；付現金尤其要寫，沒寫帳戶的付款會先扣別的帳戶。正文沒寫怎麼付才省略（房租、水電這類帳單沒寫怎麼付的，填銀行卡）；正文寫主角付了錢的，金額再小也記：車費、印費、早餐攤的豆漿這類），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人用 repay；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。借到現金才算借入。' +
+      text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；正文寫了怎麼付、怎麼收的，account 一定要填對應的帳戶 id（掃碼、手機支付是電子錢包，刷卡、轉帳是銀行卡，付現是現金）；付現金、收現金尤其要寫，沒寫帳戶的會先動別的帳戶。正文沒寫怎麼付才省略（房租、水電這類帳單沒寫怎麼付的，填銀行卡）；正文寫主角付了錢的，金額再小也記：車費、印費、早餐攤的豆漿這類），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人用 repay；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。借到現金才算借入。' +
         '已經買了、做了、成立的事，正文寫明還沒付、分期、先欠著或別人先墊的，用 owe 記：to 欠誰（人物 id，或店家、機構的名稱）、amount 還欠多少（總價減掉已經付的，一個數字；分期的手續費與每期多少寫在 what，不加進 amount）、what 為了什麼、due 說好什麼時候還（沒說就省略）。已經在「欠款」裡的同一筆不要再記。用 owe 記了的分期，不要再用 add_expense 記每期的扣款。' +
         '錢的收支、借還都用指令記，不寫成已知事實。新的月費、訂閱用 add_expense。' +
         '金額再大的花費也照樣送 spend（大的遊戲會先問玩家要不要付）。' +

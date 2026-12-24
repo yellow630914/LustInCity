@@ -134,8 +134,8 @@ export interface ExtractionInput {
 export interface ExtractionSegment {
   id: ExtractionSegmentId
   title: string
-  /** 這一段要記什麼、用哪些 JSON 欄位：同一局幾乎不變（只隨載入的模組與場景模式變），放在 user 開頭的快取前段（ADR 0034） */
-  spec(s: Session): string
+  /** 這一段要記什麼、用哪些 JSON 欄位：同一局幾乎不變（只隨載入的模組與場景模式變），放在 user 開頭的快取前段（ADR 0034）。together：三段合成一個請求（可以提到別段的欄位） */
+  spec(s: Session, together?: boolean): string
   /** 這一段的已知名單（依這一輪的正文挑，每輪會變）：放在輸入的「已知名單」 */
   known(s: Session, x: ExtractionInput): string[]
   /** 名單＋要記什麼（舊的寫法：一段的完整說明；檢視與測試用） */
@@ -416,13 +416,17 @@ export const peopleSegment: ExtractionSegment = {
 
 // ---- 事件與狀態 ----
 
+/** 人物筆記與事實常把同一件事各寫一遍。提到兩段的欄位，只在三段合成一個請求時加；白箱量過的句子（dev/reviews/whitebox-2026-12-24-extraction-split.md 的「甲′」） */
+const ONE_PLACE =
+  '同一件事只記一處：和某個人有關、之後見到他用得到的，寫進 npcNotes，就不要再寫成 facts；已經用指令記的（付款、欠款、東西、行程、聯絡人）不要再寫成 facts 或 npcNotes。'
+
 export const eventsSegment: ExtractionSegment = {
   id: 'events',
   title: '事件與狀態',
   render: renderSegment,
   // 之後的模組（店家、組織……）登記在這一段的實體名單
   known: (s, x) => knownLines(s, 'events', x.body),
-  spec(s) {
+  spec(s, together = false) {
     const cmds = s.kernel.describe('extraction', { scene: s.state.scene })
     return [
       '"narrativeLine": "這一輪發生了什麼（一句話）"',
@@ -430,6 +434,7 @@ export const eventsSegment: ExtractionSegment = {
       '"facts": ["正文中新揭露、之後需要記得的事實（每條一句話）"]',
       // 萃取的事實太多又瑣碎（白箱 W1 13 輪記了 58 條；M2 白箱 18 輪 35 條，很多是場景細節，M2-WB-06）：用提示詞收斂，程式不限條數（ADR 0019）
       'facts 只記過了這一輪仍然成立、之後的劇情或判定用得到的事：約定、承諾、秘密、人物的處境與打算、關係的轉折、錢或東西的去向……。瑣碎、一次性的小事留在正文裡，不寫進 facts：當下的畫面、聲音與氣味，場所的設施、擺設與規矩，點了什麼、一般的價錢，一時的狀態（誰正在做什麼、幾點才開門、還沒按下的按鈕）。一輪通常 0–2 條；這一輪沒有這樣的事就省略 facts。',
+      ...(together ? [ONE_PLACE] : []),
       ...(cmds
         ? [
             '"commands": [{"type": "指令", "params": {…}}]：正文寫到的其他變化，照正文記錄（判定摘要「結果」裡已經有的不要重複）。可用的指令：',
@@ -474,7 +479,7 @@ export const KNOWN_TITLE = '已知名單'
  * 要記什麼同一局幾乎不變，放在前面標斷點；名單依正文挑、每輪會變，放在輸入
  */
 export function extractionPrompt(s: Session, x: ExtractionInput, segments: ExtractionSegment[] = EXTRACTION_SEGMENTS): ComposedPrompt {
-  const lead: PromptSection[] = segments.map((seg) => ({ id: `seg:${seg.id}`, title: `要記錄：${seg.title}`, text: seg.spec(s) }))
+  const lead: PromptSection[] = segments.map((seg) => ({ id: `seg:${seg.id}`, title: `要記錄：${seg.title}`, text: seg.spec(s, segments.length === EXTRACTION_SEGMENTS.length) }))
   const known = segments.flatMap((seg) => seg.known(s, x))
   const input: PromptSection[] = [
     // 萃取的判定摘要不帶給正文的「重大決定停在選擇點」那一句（萃取有自己的規則 E4 與 majorDecisions 的說明；P-10）

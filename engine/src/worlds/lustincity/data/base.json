@@ -1593,7 +1593,8 @@
     "economy": {
       "payday": 28,
       "currency": { "prefix": "¥", "suffix": "" },
-      "payOrder": ["wallet", "cash", "bank"],
+      "payOrder": ["wallet", "bank", "cash"],
+      "livingOrder": ["wallet", "cash", "bank"],
       "billOrder": ["bank", "wallet", "cash"],
       "fineOrder": ["cash", "wallet", "bank"],
       "lifestyle": {
