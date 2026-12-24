@@ -131,6 +131,13 @@ const getTattoo: CommandHandler = {
   },
 }
 
+/** 確認卡上的刺青要多少錢（貢獻點 heldMoney） */
+export const heldTattoos = (ctx: ModuleContext, cards: { command: { type: string; params: Record<string, unknown> }; refused: boolean }[]) =>
+  cards.flatMap(({ command, refused }) => {
+    const r = command.type === 'get_tattoo' ? jobOf(ctx, command.params) : null
+    return r?.ok ? [{ amounts: [r.job.price], refused }] : []
+  })
+
 const applySticker: CommandHandler = {
   type: 'apply_sticker',
   tier: 1,

@@ -38,14 +38,14 @@ function rentName(ctx: ModuleContext, c: Contract) {
 /** 簽約：fee、rent（預付、鎖住的月租）、deposit */
 function startEffects(ctx: ModuleContext, c: Contract) {
   if (!ctx.has('economy')) return
-  for (const k of ofType(c.clauses, 'fee')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '簽約費'), category: CATEGORY, order: 'bill' })
+  for (const k of ofType(c.clauses, 'fee')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '簽約費'), category: CATEGORY, order: 'bill', to: nameOfParty(c) })
   for (const k of ofType(c.clauses, 'rent')) {
     const amount = Math.round(param(k, 'amount'))
     const prepay = prepayMonths(k)
-    if (prepay > 0) ctx.dispatch('charge', { amount: amount * prepay, what: clauseWhat(c, k.number, `預付 ${prepay} 個月租金`), category: CATEGORY, order: 'bill' })
+    if (prepay > 0) ctx.dispatch('charge', { amount: amount * prepay, what: clauseWhat(c, k.number, `預付 ${prepay} 個月租金`), category: CATEGORY, order: 'bill', to: nameOfParty(c) })
     ctx.dispatch('add_expense', { name: rentName(ctx, c), amount, every: 'month', locked: true, ref: c.id, start: c.signedAt + prepay * 30 * MINUTES_PER_DAY, category: '租金' })
   }
-  for (const k of ofType(c.clauses, 'deposit')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '押金'), category: CATEGORY, order: 'bill' })
+  for (const k of ofType(c.clauses, 'deposit')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '押金'), category: CATEGORY, order: 'bill', to: nameOfParty(c) })
 }
 
 /** 結束：rent 停（對開局的合約也一樣）；deposit 退（主角自己解約時不退）；主角解約時付違約金與沒扣完的墊付（付不起由 economy 記成逾期帳單） */
@@ -55,10 +55,10 @@ function endEffects(ctx: ModuleContext, c: Contract, reason: 'replaced' | 'playe
   if (c.expense || ofType(c.clauses, 'rent').length) ctx.dispatch('end_expense', { ref: c.id })
   if (reason !== 'player') for (const k of ofType(c.clauses, 'deposit')) ctx.dispatch('earn', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '押金退回'), category: '押金' })
   if (reason === 'player') {
-    for (const k of ofType(c.clauses, 'penalty')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '違約金'), category: CATEGORY, order: 'bill' })
+    for (const k of ofType(c.clauses, 'penalty')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '違約金'), category: CATEGORY, order: 'bill', to: nameOfParty(c) })
     if (c.owed > 0) {
       const k = ofType(c.clauses, 'debt_offset')[0]
-      ctx.dispatch('charge', { amount: c.owed, what: k ? clauseWhat(c, k.number, '墊付款結清') : `${c.title}墊付款結清`, category: CATEGORY, order: 'bill' })
+      ctx.dispatch('charge', { amount: c.owed, what: k ? clauseWhat(c, k.number, '墊付款結清') : `${c.title}墊付款結清`, category: CATEGORY, order: 'bill', to: nameOfParty(c) })
     }
   }
 }
@@ -271,6 +271,9 @@ const signContract: CommandHandler = {
   validate(ctx, cmd) {
     const offer = findOffer(ctx, cmd.params.offer)
     if (!offer) return reject('沒有這份邀約')
+    // 玩家這一輪打字拒絕過：正文又寫成簽了（同一份，或同一件重新開出來的）不算
+    const same = (o: Offer) => (o.subject || offer.subject ? o.subject === offer.subject : o.party === offer.party && o.template === offer.template)
+    if (cmd.source === 'extraction' && declinedOffers(ctx).some((o) => o.id === offer.id || same(o))) return reject('主角這一輪決定不簽')
     return offer.renews && !renewing(ctx, offer.renews) ? reject('原來的合約已經結束') : { ok: true }
   },
   plausibility(ctx, cmd) {
@@ -322,6 +325,10 @@ const signContract: CommandHandler = {
   },
 }
 
+/** 玩家這一輪打字（或按鈕）拒絕掉的邀約 */
+export const declinedOffers = (ctx: ModuleContext): Offer[] =>
+  ctx.state.events.flatMap((e) => (e.type === 'offer_declined' && e.turn === ctx.state.turn ? [e.payload.offer as Offer] : []))
+
 const declineOffer: CommandHandler = {
   type: 'decline_offer',
   tier: 1,
@@ -358,6 +365,8 @@ const terminateContract: CommandHandler = {
   label: '解約',
   description: '主角自己解除一份生效中的合約（玩家猶豫時標 ask）',
   sources: [...SIGN_SOURCES],
+  // 違約金、墊付由它扣：同一批把那筆寫成花費、把解約寫成收入的排在後面，才認得出是同一筆
+  early: true,
   params: { contract: '合約的 id 或名稱（見狀態區的「合約」）' },
   validate: (ctx, cmd) => (findContract(ctx, cmd.params.contract) ? { ok: true } : reject('沒有這份合約')),
   confirm: (ctx, cmd) => {

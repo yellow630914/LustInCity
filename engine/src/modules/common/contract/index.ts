@@ -9,17 +9,17 @@
 // - 簽約與解約是重大決定（INV-61）；對方終止（end_contract）不是。限制靠提示詞，程式只做結構檢查。
 // - 不認得組織、住處、職業：只認得 party、subject、position 這些字串，與 shift_worked 的 payload（contract、minutes、pay）。
 //   contract_signed.contract 與 contract_ended.contract 是完整的 Contract 複本，組織與住處模組訂閱它。
-// - 查詢：contract.contracts、contract.get、contract.offers、contract.offer、contract.view、contract.active、contract.preview。
-// - 貢獻：shiftTerms（occupation 收集）、standing（生效中的合約；ADR 0068）；收集：contractInsight（參數 party；值 { why }）。
+// - 查詢：contract.contracts、contract.get、contract.offers、contract.offer、contract.view、contract.active、contract.preview、contract.signAmounts、contract.signDues。
+// - 貢獻：shiftTerms（occupation 收集）、standing（生效中的合約；ADR 0068）、heldMoney（economy 收集）；收集：contractInsight（參數 party；值 { why }）。
 
-import type { GameModule } from '../../../kernel'
+import type { Command, GameModule } from '../../../kernel'
 import { MINUTES_PER_DAY } from '../../../kernel'
-import { contractCommands } from './commands'
+import { contractCommands, declinedOffers } from './commands'
 import { contractDataProblems, startOf, templateOf } from './data'
 import { deskActions, deskLine } from './desks'
 import { contractEvents } from './events'
 import { EXTRACTION_TEXT, INTENT_TEXT, panelSections, previewOf, stateLines, statusItems, viewOf } from './present'
-import { activeContracts, buildClauses, findContract, findOffer, money, monthlyOf, nameOfParty, renewableOf, signClauses, stateOf, ofType, param, prepayMonths, DEFAULT_TERMS } from './rules'
+import { activeContracts, buildClauses, findContract, findOffer, money, monthlyOf, nameOfParty, renewableOf, signClauses, signSums, stateOf, ofType, param, sumsOf, DEFAULT_TERMS } from './rules'
 import { contractSubscriptions, contractTicks } from './ticks'
 import { CONTRACT_ID, SHIFT_TERMS_POINT, type Contract, type ContractState, type Offer } from './types'
 
@@ -86,6 +86,20 @@ export const contractModule: GameModule<ContractState> = {
       if (!c || !k || !Number.isFinite(k.params.share)) return null
       return { share: k.params.share, why: `${c.title}第 ${k.number} 條` }
     },
+    /**
+     * economy 收集：還沒決定或剛說不要的簽約、解約會扣多少、付給誰。cards 是確認卡上的指令；玩家打字拒絕的邀約另外照事件認
+     */
+    heldMoney(ctx, cards) {
+      const signing = (o: Offer | undefined, refused: boolean) => (o ? [{ amounts: signSums(o), to: nameOfParty(o), refused }] : [])
+      const onCards = (cards as { command: Command; refused: boolean }[]).flatMap(({ command: { type, params }, refused }) => {
+        if (type === 'sign_contract') return signing(findOffer(ctx, params.offer), refused)
+        const c = type === 'terminate_contract' ? findContract(ctx, params.contract) : undefined
+        if (!c) return []
+        const parts = [...ofType(c.clauses, 'penalty').map((k) => param(k, 'amount')), c.owed]
+        return [{ amounts: sumsOf(parts), to: nameOfParty(c), refused }]
+      })
+      return [...onCards, ...declinedOffers(ctx).flatMap((o) => signing(o, true))]
+    },
   },
 
   queries: {
@@ -98,16 +112,9 @@ export const contractModule: GameModule<ContractState> = {
     },
     offers: (ctx) => copy(stateOf(ctx).offers),
     /** 還沒簽的邀約簽下去會扣的錢（簽約費、預付、押金）與它們的合計：經濟用來認「正文寫付了」的那一筆 */
-    signAmounts: (ctx) =>
-      stateOf(ctx).offers.flatMap((o) => {
-        if (o.renews) return []
-        const parts = [
-          ...ofType(o.clauses, 'fee').map((k) => param(k, 'amount')),
-          ...ofType(o.clauses, 'rent').map((k) => param(k, 'amount') * prepayMonths(k)),
-          ...ofType(o.clauses, 'deposit').map((k) => param(k, 'amount')),
-        ].flatMap((n) => (n > 0 ? [Math.round(n)] : []))
-        return parts.reduce<number[]>((sums, n) => [...sums, n, ...sums.map((x) => x + n)], [])
-      }),
+    signAmounts: (ctx) => stateOf(ctx).offers.flatMap(signSums),
+    /** 還沒簽的邀約要付給誰、付多少：正文寫成簽字前就付了的那一筆，經濟照對象與金額認 */
+    signDues: (ctx) => stateOf(ctx).offers.flatMap((o) => (o.renews ? [] : [{ to: nameOfParty(o), amounts: signSums(o) }])),
     /** (標的) → 快到期、可以續的合約（複本）；沒有時 null */
     renewable: (ctx, subject) => {
       const c = renewableOf(ctx, String(subject))

@@ -1172,6 +1172,10 @@ describe('按「補記」扣下的療程款也算已付', () => {
     expect([money - total(s), debts(s).map((d) => d.amount)]).toEqual([2000, [2000]])
     expect(recordAgain(s, again(s).eventId).ok).toBe(true)
     expect([money - total(s), debts(s)]).toEqual([4000, []])
+    // 收掉欠款的那一行寫的是付清了，不是「還沒答應」
+    const lines = turnChanges(s).map((l) => l.text).join('\n')
+    expect(lines).toContain('先不算：已經付清')
+    expect(lines).not.toContain('還沒答應')
     eachBranchReplays(s)
     await play('照照鏡子')
     expect(last('extraction')).not.toContain('費用還差')

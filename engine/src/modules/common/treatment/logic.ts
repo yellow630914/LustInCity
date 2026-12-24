@@ -254,6 +254,10 @@ export const spentFor = (ctx: ModuleContext, t: Treatment) => spendsFor(ctx, t).
  * 這一輪才接受的不算（同一輪送兩次的另外比 paidMark）
  */
 export function paidBefore(ctx: ModuleContext, t: Treatment, amount: number): boolean {
+  // 前幾輪先寫成一般花費的（名目看不出是這個療程的也算；economy 認）。這一輪的由 charge 抵
+  const clinic = t.place ? clinicAt(ctx, t.place) : null
+  const to = clinic ? ctx.query<{ name: string }>('core.space.find', clinic.place)?.name : undefined
+  if (ctx.query<boolean>('economy.paidAlready', amount, { what: t.name, to }) === true) return true
   if (t.acceptedTurn === ctx.state.turn) return false
   const recent = (turn: number) => turn < ctx.state.turn && turn >= ctx.state.turn - DECISION_RECALL_TURNS
   const [turn, last] = (t.paidMark ?? '').split(':').map(Number)

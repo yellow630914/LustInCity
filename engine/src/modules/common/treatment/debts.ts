@@ -119,5 +119,5 @@ export function settleAgain(ctx: ModuleContext, rejected: string): void {
   if (restOf(ctx, t) > 0) return checkDebt(ctx, t)
   const now = notedNow(ctx)
   const mine = debtsOf(ctx, t)
-  if (mine.length === 1 && now.has(mine[0]!.id)) ctx.dispatch('void_debt', { debt: mine[0]!.id })
+  if (mine.length === 1 && now.has(mine[0]!.id)) ctx.dispatch('void_debt', { debt: mine[0]!.id, why: '已經付清' })
 }

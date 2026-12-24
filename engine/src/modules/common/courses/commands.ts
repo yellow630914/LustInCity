@@ -168,10 +168,14 @@ const enrolls = (ctx: ModuleContext, params: Record<string, unknown>) =>
 const droppedNow = (ctx: ModuleContext, name: string) =>
   ctx.state.events.some((e) => e.turn === ctx.state.turn && e.type === 'course_dropped' && sameName(String(e.payload.name), name))
 
-/** 正文回頭提到付過的學費：前幾輪之內（和 kernel 認同一個決定的範圍一樣）扣過同樣的金額 */
+/**
+ * 正文回頭提到付過的學費：前幾輪之內（和 kernel 認同一個決定的範圍一樣）扣過同樣的金額，
+ * 或那幾輪的一般花費裡已經付了（先寫成 spend 的；economy 認）
+ */
 function paidBefore(ctx: ModuleContext, card: Course, amount: number): boolean {
   const [turn, sum] = (card.paidMark ?? '').split(':').map(Number)
-  return sum === amount && turn! < ctx.state.turn && turn! >= ctx.state.turn - DECISION_RECALL_TURNS
+  if (sum === amount && turn! < ctx.state.turn && turn! >= ctx.state.turn - DECISION_RECALL_TURNS) return true
+  return ctx.query<boolean>('economy.paidAlready', amount, { what: card.name, to: findPlace(ctx, card.place)?.name }) === true
 }
 
 /** 文字欄位（名稱以外） */

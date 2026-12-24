@@ -11,13 +11,14 @@
 // - 保養與回診只提醒：行事曆一筆、過期 14 天內清單上一句（行程和卡的對齊在 visits.ts）。錢不夠不擋；沒有懲罰、標籤、數值、擲骰。
 // - 資料（world.modules.treatment.clinics）只用來決定什麼時候放提示詞、給 AI 參考價錢。
 // 不 import 其他模組：只用查詢（core.space、core.turn、core.calendar、economy）與後續指令（charge、owe、行事曆）。
+// 貢獻：heldMoney（economy 收集）。
 
 import type { BodyPartId, GameModule } from '../../../kernel'
 import { treatmentCommands } from './commands'
 import { dataProblems } from './data'
 import { checkNoted, oweOnDone, settleAgain, voidDebts, voidDone } from './debts'
 import { treatmentEvents } from './events'
-import { itemsOf, listed, money, progressText, stepOf, waiting, writtenStep, type DebtView } from './logic'
+import { findRef, itemsOf, listed, money, progressText, stepOf, waiting, writtenStep, type DebtView } from './logic'
 import { treatmentPanels, treatmentPrompt } from './present'
 import { visitSubscription, visitTick } from './visits'
 import { TREATMENT_ID, type Treatment, type TreatmentState } from './types'
@@ -65,6 +66,19 @@ export const treatmentModule: GameModule<TreatmentState> = {
       listed(ctx)
         .filter((t) => t.status === 'accepted')
         .map((t) => ({ id: t.id, what: `療程「${t.name}」`, ...(t.price ? { amount: money(ctx, t.price) } : {}) })),
+    /** economy 收集：還在問要不要做、或剛說不做的療程要多少錢。cards 是確認卡上的指令；打字說不做的卡已經拿掉，價錢照事件認 */
+    heldMoney(ctx, cards) {
+      const priced = (t: { price?: number } | undefined, refused: boolean) => (t?.price ? [{ amounts: [t.price], refused }] : [])
+      const onCards = (cards as { command: { type: string; params: Record<string, unknown> }; refused: boolean }[]).flatMap(({ command, refused }) =>
+        command.type === 'accept_treatment' ? priced(findRef(ctx, command.params.treatment), refused) : [],
+      )
+      const turnedDown = ctx.state.events.flatMap((e) => {
+        if (e.turn !== ctx.state.turn || e.type !== 'treatment_declined') return []
+        const card = ctx.state.events.filter((x) => x.type === 'treatment_recorded' && (x.payload.item as Treatment).id === e.payload.id).at(-1)
+        return priced(card?.payload.item as Treatment | undefined, true)
+      })
+      return [...onCards, ...turnedDown]
+    },
     /**
      * core.people 收集：已接受、有部位與效果的卡。停掉的只在停住那一格還沒寫進部位時列一次
      * （之後不列：不然那幾個部位會一直當成「正在變化」每輪送）

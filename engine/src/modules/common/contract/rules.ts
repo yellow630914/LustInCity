@@ -102,6 +102,20 @@ export function upfrontOf(clauses: readonly ClauseBase[]): number {
   return n
 }
 
+/** 這幾筆錢一筆或合起來的每一種數目：分好幾筆扣的，付的人常常只寫合計 */
+export const sumsOf = (parts: number[]): number[] =>
+  parts.flatMap((n) => (n > 0 ? [Math.round(n)] : [])).reduce<number[]>((sums, n) => [...sums, n, ...sums.map((x) => x + n)], [])
+
+/** 簽下去要付的錢（簽約費、預付、押金；續約不收）的各種數目 */
+export const signSums = (o: { clauses: readonly ClauseBase[]; renews?: string }): number[] =>
+  o.renews
+    ? []
+    : sumsOf([
+        ...ofType(o.clauses, 'fee').map((k) => param(k, 'amount')),
+        ...ofType(o.clauses, 'rent').map((k) => param(k, 'amount') * prepayOf(k)),
+        ...ofType(o.clauses, 'deposit').map((k) => param(k, 'amount')),
+      ])
+
 export const monthlyOf = (clauses: readonly ClauseBase[]) => ofType(clauses, 'rent').reduce((n, c) => n + Math.max(0, Math.round(param(c, 'amount'))), 0)
 export const prepayMonths = prepayOf
 

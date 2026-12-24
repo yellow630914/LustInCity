@@ -6,7 +6,7 @@
 // 不 import 其他模組：只用查詢（wardrobe.worn、inventory.*、core.turn、core.space、hours、economy）與後續指令（charge、use_item）。
 
 import type { GameModule } from '../../../kernel'
-import { tattooCommands, tattooEvents } from './commands'
+import { heldTattoos, tattooCommands, tattooEvents } from './commands'
 import { dataProblems, TATTOOS_ID, tattoosOf, type TattoosState } from './logic'
 import { looks, tattooPanels, tattooPrompt } from './present'
 
@@ -36,7 +36,11 @@ export const tattoosModule: GameModule<TattoosState> = {
     /** () → 一直留著、不在私密位置的刺青（「腳踝：細線玫瑰，黑灰」）；形象圖用 */
     lines: (ctx) => tattoosOf(ctx).filter((t) => t.kind === 'ink' && !t.spot.intimate && !t.covered).map((t) => `刺青（${t.spot.name}）：${t.text}`),
   },
-  contributes: { appearance: (ctx) => looks(ctx) },
+  contributes: {
+    appearance: (ctx) => looks(ctx),
+    /** economy 收集：還在問要不要刺、或剛說不刺的要多少錢 */
+    heldMoney: (ctx, cards) => heldTattoos(ctx, cards as { command: { type: string; params: Record<string, unknown> }; refused: boolean }[]),
+  },
   prompt: tattooPrompt,
   tabs: [{ id: 'condition', title: '角色狀態', icon: 'heart', order: 10 }],
   panels: tattooPanels,

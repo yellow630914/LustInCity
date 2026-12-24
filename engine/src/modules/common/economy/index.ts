@@ -273,6 +273,9 @@ function elsewhere(ctx: ModuleContext, spend: Purpose, charge: Purpose): boolean
   const b = plain(personName(ctx, charge.party))
   return !a.includes(b) && !b.includes(a)
 }
+/** 兩邊都寫了付給誰、而且是同一個 */
+const samePerson = (ctx: ModuleContext, spend: Purpose, charge: Purpose) => !!spend.party && !!charge.party && !elsewhere(ctx, spend, charge)
+const isDaily = (p: Purpose) => !!p.category && DAILY_CATEGORIES.includes(p.category)
 
 /**
  * 金額相同的 spend 和扣款是不是同一筆。名目整個包得住、或是付款的說法（押金房租兩邊都講也是）算同一筆；
@@ -282,19 +285,21 @@ function elsewhere(ctx: ModuleContext, spend: Purpose, charge: Purpose): boolean
 function sameMoney(ctx: ModuleContext, spend: Purpose, charge: Purpose): boolean {
   if (!spend.what || within(spend.what, charge.what) || FEE_WORDS.test(spend.what)) return true
   if (LEASE_WORDS.test(spend.what) && LEASE_WORDS.test(charge.what)) return true
-  const daily = !!spend.category && DAILY_CATEGORIES.includes(spend.category)
+  const daily = isDaily(spend)
   const other = elsewhere(ctx, spend, charge)
   if (shares(spend.what, charge.what)) return !(daily && other)
   return !daily && !other
 }
 
-/** 名目看得出是同一筆（系統的一次性扣款以外：簽約、商店扣的，沒有根據就不併） */
+/** 名目或對象看得出是同一筆（系統的一次性扣款以外：簽約、商店扣的，沒有根據就不併） */
 const evident = (ctx: ModuleContext, spend: Purpose, charge: Purpose) =>
   !spend.what ||
   within(spend.what, charge.what) ||
   /付款|付清|結清/.test(spend.what) ||
   (LEASE_WORDS.test(spend.what) && LEASE_WORDS.test(charge.what)) ||
-  (shares(spend.what, charge.what) && !elsewhere(ctx, spend, charge))
+  (shares(spend.what, charge.what) && !elsewhere(ctx, spend, charge)) ||
+  // 付給同一個人、同樣的金額（金額由呼叫的地方比）；日常花費的類別不算（請房東吃飯不是房租）
+  (samePerson(ctx, spend, charge) && !isDaily(spend))
 
 /** 事件付的是什麼（money_spent、debt_repaid 看收支；bill_overdue 看帳單；抵掉的記號看記下的扣款內容） */
 function purposeOf(e: GameEvent): Purpose {
@@ -336,6 +341,24 @@ const alreadyRecorded = (ctx: ModuleContext, amount: number, charges: string[]):
 const SAME_NOW = '看起來和剛才那筆相同，沒有再記'
 const SAME_BEFORE = '看起來是之前就記過的那一筆，沒有再記'
 
+/** 同一輪系統替同一個對象扣了好幾筆（押金與預付）的那幾組，付的人常常只寫一個合計 */
+function chargedTogether(ctx: ModuleContext): { turn: number; party: string; sum: number; ids: string[] }[] {
+  const groups = new Map<string, { turn: number; party: string; sum: number; ids: string[] }>()
+  for (const e of ctx.state.events) {
+    if (e.type !== 'money_spent' || e.payload.charge !== true || e.turn < ctx.state.turn - BOOKED_TURNS) continue
+    const amount = paidAmount(ctx, e)
+    const party = txOf(e).party
+    if (amount === undefined || !party) continue
+    const key = `${e.turn}|${party}`
+    const g = groups.get(key) ?? { turn: e.turn, party, sum: 0, ids: [] }
+    groups.set(key, { ...g, sum: g.sum + amount, ids: [...g.ids, e.id] })
+  }
+  return [...groups.values()].filter((g) => g.ids.length > 1)
+}
+
+/** 這個合計說的是那一組扣款嗎：對象沒寫或同一個，不是日常花費（不比名目） */
+const paysGroup = (ctx: ModuleContext, spend: Purpose, amount: number, g: { party: string; sum: number }) => g.sum === amount && !isDaily(spend) && !elsewhere(ctx, spend, { what: '', party: g.party })
+
 /**
  * 反方向：扣款先到（或已經抵掉另一種）時，這次的 spend / repay 是不是同一筆錢。回傳抵掉的扣款事件 id。
  * 一筆扣款抵一筆；還欠款的扣款（linked）另外讓花錢與還錢各抵一筆。一次扣好幾筆（押金加預付）的，寫合計也算
@@ -363,7 +386,12 @@ function alreadyCharged(ctx: ModuleContext, kind: 'spend' | 'repay', amount: num
   const one = free.filter((e) => sum(e) === amount)
   if (one.length) return [((spend ? one.find((e) => shares(spend.what, purposeOf(e).what)) : undefined) ?? one[0]!).id]
   const many = spend ? free.filter(system) : []
-  return many.length > 1 && many.reduce((n, e) => n + sum(e), 0) === amount ? many.map((e) => e.id) : null
+  if (many.length > 1 && many.reduce((n, e) => n + sum(e), 0) === amount) return many.map((e) => e.id)
+  if (!spend) return null
+  // 同一個對象的那幾筆的合計：名目不用對得上；抵過的不再抵
+  const used = new Set(events.flatMap((e) => (e.type === 'command_rejected' && e.payload.code === ALREADY ? (e.payload.charges as string[]) : [])))
+  const whole = chargedTogether(ctx).find((g) => g.turn === ctx.state.turn && paysGroup(ctx, spend, amount, g) && !g.ids.some((id) => used.has(id)))
+  return whole ? whole.ids : null
 }
 
 // ---- 大額支出是主角的重大決定（01 章 §3.6；正文寫的照付，ADR 0068） ----
@@ -414,22 +442,84 @@ function settledByCard(ctx: ModuleContext, amount: number, purpose: Purpose): Va
 const PAID_FOR = new Set(['money_spent', 'debt_repaid', 'bill_paid', 'bill_charged'])
 
 /**
- * 正文寫的這筆花費是不是已經付過（ADR 0068）：金額相同、名目看得出是同一筆，而且是這一輪玩家自己付的，
+ * 正文寫的這筆花費是不是已經付過（ADR 0068）：金額相同、名目或對象看得出是同一筆，而且是這一輪玩家自己付的，
  * 或大額的、這一輪或前幾輪付的。小額跨輪不比（每天買同樣的早飯）。這一輪系統扣的歸 alreadyCharged（一筆扣款抵一筆）。
- * 不用 sameMoney：它把分不出來的都當同一筆
+ * 不用 sameMoney：它把分不出來的都當同一筆。
+ * 兩種另外算：課程、療程這類扣一次的學費、手術費（once），大額的只要對象沒有寫成別人、不是日常花費就算（正文換個說法）；
+ * 系統同一輪替同一個對象扣好幾筆的（押金與預付），之後寫一個合計也算
  */
 function paidBefore(ctx: ModuleContext, amount: number, purpose: Purpose): ValidationResult | null {
   const { turn, events } = ctx.state
   const major = dataOf(ctx.world).majorAmount
   const big = major !== null && amount >= major
+  const found = (at: number) => repeated(at === turn ? SAME_NOW : SAME_BEFORE)
   const hit = events.find((e) => {
     if (e.turn < turn - BOOKED_TURNS || !PAID_FOR.has(e.type) || paidAmount(ctx, e) !== amount) return false
     const byPlayer = e.source === 'intent' || e.source === 'ui'
-    const charged = e.payload.once === true || e.payload.charge === true
-    const counts = e.turn === turn ? byPlayer || (big && !charged) : big
-    return counts && evident(ctx, purpose, purposeOf(e))
+    const once = e.payload.once === true
+    const charged = once || e.payload.charge === true
+    if (e.turn === turn) return (byPlayer || (big && !charged)) && evident(ctx, purpose, purposeOf(e))
+    if (!big && !once) return false
+    return evident(ctx, purpose, purposeOf(e)) || (once && big && !isDaily(purpose) && !elsewhere(ctx, purpose, purposeOf(e)))
   })
-  return hit ? repeated(hit.turn === turn ? SAME_NOW : SAME_BEFORE) : null
+  if (hit) return found(hit.turn)
+  const together = big ? chargedTogether(ctx).find((g) => paysGroup(ctx, purpose, amount, g)) : undefined
+  return together ? found(together.turn) : null
+}
+
+/**
+ * 查詢 paidAlready：課程、療程要扣學費、手術費之前問「前幾輪的花費裡是不是已經付過了」。
+ * 認一般的花費（模組自己扣的由各模組自己比）、還沒抵掉別的扣款的：金額相同、不是日常花費，
+ * 名目看得出是同一件事，或對象沒有寫成別人
+ */
+function paidAlready(ctx: ModuleContext, amount: number, charge: Purpose): boolean {
+  const { turn, events } = ctx.state
+  const claimed = new Set(events.flatMap((e) => (e.payload.matched !== undefined ? [e.payload.matched] : [])))
+  return events.some((e) => {
+    if (e.type !== 'money_spent' || e.turn >= turn || e.turn < turn - BOOKED_TURNS) return false
+    if (e.payload.charge === true || e.payload.once === true || paidAmount(ctx, e) !== amount || claimed.has(txOf(e).id)) return false
+    const spend = purposeOf(e)
+    return !isDaily(spend) && (within(spend.what, charge.what) || !elsewhere(ctx, spend, charge))
+  })
+}
+
+// ---- 還沒決定、剛說不要的事會扣的錢 ----
+
+/**
+ * 貢獻點 heldMoney：(ctx, cards) → HeldMoney[]。cards 是還在等回答的確認卡與這一輪按了不要的卡；
+ * 模組回報自己的卡（以及玩家打字拒絕的事）做了會扣多少、付給誰。正文換個說法花掉同樣的錢，先不扣
+ */
+export interface HeldMoney {
+  /** 簽約分好幾筆扣的，連合計一起列 */
+  amounts: number[]
+  to?: string
+  refused: boolean
+}
+export interface HeldCard {
+  command: Command
+  refused: boolean
+}
+
+function heldMoney(ctx: ModuleContext): HeldMoney[] {
+  const cards: HeldCard[] = [
+    ...ctx.state.pending.map((p) => ({ command: p.command, refused: false })),
+    ...thisTurn(ctx).flatMap((e) => (e.type === 'declined' ? [{ command: e.payload.command as Command, refused: true }] : [])),
+  ]
+  const own = cards.flatMap(({ command: { type, params: p }, refused }): HeldMoney[] => {
+    if (type !== 'spend' && type !== 'story_pay' && type !== 'repay') return []
+    const debt = type === 'repay' || p.kind === 'repay' ? findDebt(ctx, p.debt) : undefined
+    const amount = has(p.amount) ? parseAmount(p.amount) : debt?.amount
+    const to = debt?.creditor ?? (type === 'repay' ? str(p.debt, PARTY_MAX) : partyOf(ctx, p.to))
+    return amount === undefined ? [] : [{ amounts: [amount], refused, ...(to ? { to } : {}) }]
+  })
+  const others = ctx.gather<unknown>('heldMoney', cards).flatMap((c) => (Array.isArray(c.value) ? (c.value as HeldMoney[]) : []))
+  return [...own, ...others].filter((h) => Array.isArray(h?.amounts))
+}
+
+/** 正文寫的花費是不是一件主角還沒答應、或剛說不要的事的錢：比金額（一筆或合計）與對象，不比名目 */
+function heldFor(ctx: ModuleContext, amount: number, purpose: Purpose): ValidationResult | null {
+  const hit = heldMoney(ctx).find((h) => h.amounts.includes(amount) && !elsewhere(ctx, purpose, { what: '', party: h.to }))
+  return hit ? reject(hit.refused ? '你這一輪說了不要的那件事，錢沒有扣' : '還在等你回答的那件事，錢先不扣') : null
 }
 
 /** story_pay 的內容，認「是不是同一筆」用 */
@@ -980,6 +1070,12 @@ const spendCommand: CommandHandler = {
     if (words?.test(str(p.what)) && (ctx.query<number[]>('contract.signAmounts') ?? []).includes(amount))
       return reject(`押金與預付簽約時一起付，${money(ctx, amount)} 這次沒有扣`)
     const purpose = { what: str(p.what, WHAT_MAX), party: partyOf(ctx, p.to), category: str(p.category, CATEGORY_MAX) }
+    if (cmd.source === 'extraction' && !cmd.again) {
+      // 付給邀約上的那個人、金額就是簽約要付的：簽了才扣（正文常常把付錢寫在簽字前面）
+      const dues = ctx.query<{ to: string; amounts: number[] }[]>('contract.signDues') ?? []
+      if (dues.some((d) => d.amounts.includes(amount) && samePerson(ctx, purpose, { what: '', party: d.to }) && !isDaily(purpose)))
+        return reject(`押金與預付簽約時一起付，${money(ctx, amount)} 這次沒有扣`)
+    }
     // 這一輪跟著別的事（療程、課程、簽約、商店）已經扣過的同一筆錢；玩家自己說的只認同一輪簽約扣掉的押金、預付
     const signed = cmd.source === 'intent' && LEASE_WORDS.test(str(p.what))
     if (!cmd.again && (cmd.source === 'extraction' || signed)) {
@@ -990,7 +1086,8 @@ const spendCommand: CommandHandler = {
       if (!cmd.again) {
         // 玩家這一輪剛還掉的那一筆，萃取又寫成「還〈名字〉」的花費（AI-105）
         if (repaidAlready(ctx, amount, purpose)) return repeated(duplicate(ctx, amount))
-        const done = settledByCard(ctx, amount, purpose) ?? paidBefore(ctx, amount, purpose)
+        // 付款卡處理完的照它自己的理由；其他還沒答應、剛說不要的事只比金額與對象
+        const done = settledByCard(ctx, amount, purpose) ?? heldFor(ctx, amount, purpose) ?? paidBefore(ctx, amount, purpose)
         if (done) return done
       }
       // 大額的錢不夠不擋：記成沒有付成（resolve）
@@ -1491,13 +1588,13 @@ export const economyModule: GameModule<EconomyState> = {
       type: 'void_debt',
       tier: 2,
       label: '收回欠款',
-      description: '還沒答應的事先記下的欠款拿掉（只限 owe 記的）；只有系統用',
+      description: '不該算的欠款拿掉（只限 owe 記的；還沒答應的事先記下的、後來付清的）；只有系統用',
       sources: ['system'],
-      params: { debt: '欠款 id' },
+      params: { debt: '欠款 id', why: '那一行寫的原因（省略：還沒答應）' },
       validate: (ctx, cmd) => (stateOf(ctx).debts.some((d) => d.id === str(cmd.params.debt) && d.noted) ? { ok: true } : reject('沒有這筆欠款')),
       resolve(ctx, cmd) {
         const debt = stateOf(ctx).debts.find((d) => d.id === str(cmd.params.debt))!
-        ctx.emit('debt_note_reverted', { debt: structuredClone(debt), why: '還沒答應' })
+        ctx.emit('debt_note_reverted', { debt: structuredClone(debt), why: str(cmd.params.why, NOTE_MAX) || '還沒答應' })
       },
     },
     {
@@ -1597,6 +1694,8 @@ export const economyModule: GameModule<EconomyState> = {
       tier: 1,
       label: '借錢',
       description: '主角向某個人或貸款公司借錢（對方還沒答應的，肯不肯由引擎判定）',
+      // 借到手的先記：同一批寫成收入、欠款的排在後面，才認得出是同一筆
+      early: true,
       sources: ['ui', 'intent', 'extraction'],
       params: {
         from: '向誰借（人物 id 或名字；貸款公司沒有人名的寫它的名稱）',
@@ -1941,6 +2040,12 @@ export const economyModule: GameModule<EconomyState> = {
       const want = new Set((Array.isArray(ids) ? ids : []).map(String))
       const theirs = ctx.state.events.filter((e) => e.type === 'money_earned' && e.source !== 'system')
       return liveIncome(ctx, theirs).reduce((n, t) => (t.party && want.has(t.party) && t.at >= Number(since) ? n + t.amount : n), 0)
+    },
+    /** (金額, { what, to }) → 前幾輪的花費裡是不是已經付過這筆（課程、療程扣款前問） */
+    paidAlready(ctx, amount, about) {
+      const a = parseAmount(amount)
+      const { what, to } = (about ?? {}) as { what?: unknown; to?: unknown }
+      return a !== undefined && paidAlready(ctx, a, { what: str(what, WHAT_MAX), party: partyOf(ctx, to) })
     },
     /** 欠某個人物的總額 */
     debtsTo: (ctx, npc) => stateOf(ctx).debts.filter((d) => d.creditor === npc).reduce((n, d) => n + d.amount, 0),
