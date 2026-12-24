@@ -284,6 +284,7 @@ record_written { record }
 | `Command.ask` | `core/types.ts` | 意圖解析判斷玩家的話有歧義：重大決定先問 | 0008 |
 | `Kernel.holdDecision`、`decision_unrecorded` | `kernel/kernel.ts` | 正文替主角做的重大決定不記錄，標在變化面板（`kind: 'decision'`） | 0008 |
 | `ConfirmationDraft.card` | `kernel/types.ts`、`kernel.ts` | 正文寫到對方已經答應、只差主角點頭：萃取送的指令只記下談到哪裡，在 `resolve` 裡 `dispatch` 要問的那個指令，它的草稿標 `card` 就出確認卡。萃取直接送的照舊只記一行；tick、導演引起的照舊拒絕；玩家這一輪自己做過標題相同的決定時不再問 | 0063 |
+| `ConfirmationWords`（`confirmLabel`、`declineLabel`、`unanswered`） | `core/types.ts`、`kernel/{types,kernel}.ts` | 確認卡上可以換的字：兩個按鈕、一句「不回答會怎樣」。都可省略，介面有預設的說法。草稿寫了，kernel 照抄進請求；只換字，不改規則。改了按鈕的字，`consequences` 就不要再寫「按確認」 | 0063 |
 | `Kernel.expirePending`、`confirmation_expired` | `kernel/kernel.ts`、`pipeline/turn.ts` | 確認請求只活一輪；作廢不是拒絕（不呼叫 `declined`、沒有摘要） | 0008 |
 | `answer` 的來源 `['ui', 'intent']` | `kernel/kernel.ts`、`pipeline/intent.ts` | 意圖解析看得到這一輪的請求，玩家打字回答等於按卡片 | 0008 |
 | `MAJOR_DECISION_NOTE` | `pipeline/context.ts` | 判定摘要最後固定提醒正文：重大決定停在選擇點 | 0008 |

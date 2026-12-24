@@ -223,6 +223,24 @@ describe('A1：萃取的記錄引起的後續，標了 card 就出確認卡', ()
     eachBranchReplays(s)
   })
 
+  it('卡上的字可以換：草稿寫了就跟著請求走、存讀檔後還在；沒寫的不多出欄位；不影響回答', async () => {
+    const words = { confirmLabel: '去', declineLabel: '不去', unanswered: '不回答也可以，下週前都能答應' }
+    const m = offers(true)
+    const worded: GameModule = { ...m, commands: m.commands!.map((c) => (c.confirm ? { ...c, confirm: (ctx, cmd) => ({ ...c.confirm!(ctx, cmd)!, ...words }) } : c)) }
+    const s = testSession({ intent: NONE, narration: NAR, extraction: inSequence(ex([note()]), ex([])) }, [worded]).session
+    const r = await runTurn(s, '聊天')
+    expect(s.state.pending[0]).toMatchObject(words)
+    expect(texts(r)).toContain(`需要確認：答應${REPAIR}`)
+    expect(saveAndLoad(s).state.pending[0]).toMatchObject(words)
+    await answer(s, 'decline')
+    expect(offersOf(s).dropped).toEqual([REPAIR])
+    eachBranchReplays(s)
+
+    const plain = stage([ex([note()])])
+    await runTurn(plain, '聊天')
+    expect(Object.keys(plain.state.pending[0]!).sort()).toEqual(['command', 'consequences', 'id', 'summary', 'title', 'turn'])
+  })
+
   it('撤銷記下的那一行：不丟錯；卡留著，照樣可以回答', async () => {
     const s = stage([ex([note()])])
     const r = await runTurn(s, '聊天')

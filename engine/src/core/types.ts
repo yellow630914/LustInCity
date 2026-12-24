@@ -128,12 +128,22 @@ export interface GameEvent {
   restates?: string
 }
 
+/** 確認卡上可以換的字（給玩家看；都可省略，介面有預設的說法）。只換字，不改規則：按哪個鈕、不回答會怎樣由指令決定 */
+export interface ConfirmationWords {
+  /** 同意的按鈕（省略：確認） */
+  confirmLabel?: string
+  /** 拒絕的按鈕（省略：拒絕） */
+  declineLabel?: string
+  /** 一句話：不回答會怎樣（省略：這一輪沒有回答，下一輪就作廢） */
+  unanswered?: string
+}
+
 /**
  * 確認請求（01 章 §3.6、ADR 0008）：主角的重大決定（越線、改造、簽約、職位變更、大額交易），玩家的話有歧義時先問。
  * 存在 GameState.pending，存讀檔後仍在；只活一輪：玩家下一次輸入時沒有回答的作廢（confirmation_expired，和拒絕分開）。
  * 回答（kernel 的 answer 指令）只能來自玩家：介面的確認卡，或意圖解析從玩家這一輪的話解析出的回答。
  */
-export interface ConfirmationRequest {
+export interface ConfirmationRequest extends ConfirmationWords {
   /** 請求 id（cf + 提出時的事件序號），回答時用這個 id */
   id: string
   /** 確認後要執行的指令（原樣保存，包括原本的來源） */

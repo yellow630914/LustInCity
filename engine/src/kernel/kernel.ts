@@ -1473,6 +1473,9 @@ export class Kernel {
       title: draft.title,
       summary: draft.summary,
       consequences: draft.consequences ?? [],
+      ...(draft.confirmLabel ? { confirmLabel: draft.confirmLabel } : {}),
+      ...(draft.declineLabel ? { declineLabel: draft.declineLabel } : {}),
+      ...(draft.unanswered ? { unanswered: draft.unanswered } : {}),
       turn: ctx.state.turn,
     }
     this.withCause({ commandId: cmd.id, source: cmd.source }, () => ctx.emit('confirmation_requested', { request: req }))

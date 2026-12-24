@@ -11,7 +11,7 @@
 
 import type { GameState } from '../core/state'
 import type { Rng } from '../core/rng'
-import type { ActiveScene, Command, CommandSource, ConfirmationRequest, GameEvent, GameTime } from '../core/types'
+import type { ActiveScene, Command, CommandSource, ConfirmationRequest, ConfirmationWords, GameEvent, GameTime } from '../core/types'
 import type { TaskId } from '../prompts/types'
 import type { LocationDef, TabApp, TabDef, World } from '../world/types'
 import type { AppAt, AppCard, AppComment, AppField, AppJump, AppView, ChatLine, PanelApp, SceneScreen } from './device'
@@ -86,7 +86,7 @@ export type { ConfirmationRequest }
  * 模組的 confirm 回傳的確認卡內容（01 章 §3.6）。要先問玩家時才用到（話有歧義、always、後續指令、card）：id、要執行的指令與輪次
  * 由 kernel 補上，請求存進 GameState.pending，只活一輪。系統可以施壓，不能替玩家決定。
  */
-export interface ConfirmationDraft {
+export interface ConfirmationDraft extends ConfirmationWords {
   title: string
   summary: string
   consequences?: string[]
