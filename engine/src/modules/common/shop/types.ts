@@ -77,6 +77,8 @@ export interface CatalogItem {
   description: string
   /** 顏色或細節的預設（2–4 個；第一個是沒選時用的） */
   variants?: string[]
+  /** 有開關的款式（會震動的）：買到的是穿戴的情趣用品，不是一般衣物 */
+  power?: true
 }
 
 export interface CatalogData {

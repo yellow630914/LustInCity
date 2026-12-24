@@ -41,7 +41,7 @@ export function parseCatalog(raw: unknown): Catalog | undefined {
   const items = list(raw.items).flatMap((i): CatalogItem[] => {
     const own = strs(i.styles).filter((s) => known.has(s))
     if (!str(i.name) || !str(i.wear) || !own.length || !price(i.price)) return []
-    return [{ name: str(i.name), wear: str(i.wear), styles: own, price: i.price, exposure: grade(i.exposure), formality: grade(i.formality), description: str(i.description), ...(strs(i.variants).length ? { variants: [...new Set(strs(i.variants))].slice(0, VARIANTS_MAX) } : {}) }]
+    return [{ name: str(i.name), wear: str(i.wear), styles: own, price: i.price, exposure: grade(i.exposure), formality: grade(i.formality), description: str(i.description), ...(strs(i.variants).length ? { variants: [...new Set(strs(i.variants))].slice(0, VARIANTS_MAX) } : {}), ...(i.power === true ? { power: true as const } : {}) }]
   })
   if (!styles.length || !tiers.length || !items.length) return undefined
   const pick = typeof raw.pick === 'number' && Number.isFinite(raw.pick) ? Math.min(30, Math.max(1, Math.round(raw.pick))) : PICK_DEFAULT
@@ -90,6 +90,7 @@ export function catalogProblems(raw: unknown, shops: Record<string, unknown>): s
     if (!str(i.wear)) out.push(`${at}沒有 wear（穿在哪裡）`)
     if (!price(i.price)) out.push(`${at}的 price 要是正整數`)
     if (!strs(i.styles).length) out.push(`${at}沒有 styles`)
+    if (i.power !== undefined && i.power !== true) out.push(`${at}的 power 只能寫 true`)
     if (i.variants !== undefined && (!Array.isArray(i.variants) || i.variants.length > VARIANTS_MAX || strs(i.variants).length !== i.variants.length)) out.push(`${at}的 variants 要是最多 ${VARIANTS_MAX} 個的文字清單`)
     for (const s of strs(i.styles)) if (!styles.has(s)) out.push(`${at}的風格「${s}」不在 styles`)
   }
@@ -126,7 +127,7 @@ function styleWords(c: Catalog, item: CatalogItem, wanted: string[] = []): strin
 }
 
 function goodsFrom(c: Catalog, item: CatalogItem, cost: number, wanted?: string[]): Goods {
-  return { name: item.name, price: cost, kind: '衣物', ...(item.description ? { description: item.description } : {}), wear: item.wear, style: styleWords(c, item, wanted), exposure: item.exposure, formality: item.formality, ...(item.variants?.length ? { variants: [...item.variants] } : {}) }
+  return { name: item.name, price: cost, ...(item.power ? { kind: '情趣用品' as const, use: '穿戴', power: '有' } : { kind: '衣物' as const }), ...(item.description ? { description: item.description } : {}), wear: item.wear, style: styleWords(c, item, wanted), exposure: item.exposure, formality: item.formality, ...(item.variants?.length ? { variants: [...item.variants] } : {}) }
 }
 
 /** 開店時挑一批給正文參考（擲骰：只在 resolve 用） */

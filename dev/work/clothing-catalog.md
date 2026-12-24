@@ -16,6 +16,8 @@
 - 直播設備加成（使用者決定 2026-12-24，10 章 §5.2）：`livestream` 的 `types.ts`、`data.ts`、`logic.ts`（`gearHere`、`boostFor`、`gearBoost`）、`host.ts`（`live_begin` 記 `gear`）、`view.ts`；`base.json` 的 `livestream.rigs`、`kinds.needs`。
 - 物品描述給正文（使用者決定 2026-12-24，05 章 §5）：`wardrobe/present.ts` 的 `wornDetails`、`wardrobe/inv.ts` 的 `description`、`toys/present.ts` 的 `mentioned`。每件最多 40 字、最多 12 件。
 - 聊天室看得到穿著（使用者決定 2026-12-24，10 章 §5.4）：`wardrobe.seen` 查詢（`look.ts` 的 `seenOf`、`descriptionOf`）、`livestream/chat.ts` 的 `DRESSED`。
+- 會震動的款式有開關（使用者決定 2026-12-24，05 章 §3.4）：款式的 `power: true`（`shop/catalog.ts` 的 `goodsFrom`），`inventory/commands.ts` 的 `narrativeComponents` 讓穿戴的情趣用品保留風格與暴露度。以前買的仍是一般衣物，沒有開關。
+- 刺青：待使用者選做法。
 
 ## 等真 AI 驗證的情境（額度用完，還沒跑）
 
