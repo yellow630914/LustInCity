@@ -9,6 +9,8 @@ export interface InvItem {
   name: string
   /** 顏色或細節 */
   detail?: string
+  /** 一句描述 */
+  description?: string
   container: string
   quantity: number
 }
