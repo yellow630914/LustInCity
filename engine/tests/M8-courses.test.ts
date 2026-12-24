@@ -157,6 +157,25 @@ const system = (s: Session, type: string, params: Record<string, unknown>) => re
 const doneFacts = (s: Session, r: { brief: { facts: string[] } }) => [...new Set([...r.brief.facts, ...s.state.facts])].filter((f) => f.includes('上完了'))
 const ending = (names: string, counts: string, term = '這學期') => `${names}${term}上完了（到課 ${counts}）。成績與老師的反應由你寫，要和到課的情形對得上，不寫出次數。`
 
+describe('AI-53：今天沒有課，正文不要去上不存在的課', () => {
+  const NONE = '今天主角沒有要上的課'
+  it('在修的課今天沒有時段：正文知道；這裡開的課寫明不是主角的；有課那天不寫', async () => {
+    const x = stage({ take: [PHOTO.id], place: SCHOOL, time: day(0, 9) })
+    await x.play('我照課表去上今天的第一堂課。')
+    expect(x.last('narration')).toContain(NONE)
+    expect(x.last('narration')).toContain('這裡開的課（主角沒有選，不是主角的課）：')
+    await x.until(day(1, 9))
+    await x.play('吃早餐')
+    expect(x.last('narration')).not.toContain(NONE)
+  })
+
+  it('不是學生、沒有卡：不提今天有沒有課', async () => {
+    const y = stage({ place: SCHOOL })
+    await y.play('看看公布欄')
+    expect(y.last('narration')).not.toContain(NONE)
+  })
+})
+
 describe('驗收條件', () => {
   it('1. 不是學生、沒有卡、不在談得到課的地點：提示詞、按鈕、面板和沒載入時一字不差；沒有事件', async () => {
     const run = async (without: boolean) => {

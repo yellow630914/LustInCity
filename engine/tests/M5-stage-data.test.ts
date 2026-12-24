@@ -213,3 +213,18 @@ describe('M4 留下的資料（決定 D12）', () => {
     for (const c of raw().characters) expect(checkAge(c.age).ok, c.id).toBe(true)
   })
 })
+
+describe('第二批 C 組的資料', () => {
+  it('查緝的留置地點是世界裡的地點，走得出來（AI-10、78）', () => {
+    const place = mod('organization').raid.held.place
+    const locations = raw().locations as any[]
+    const at = locations.find((l) => l.id === place)
+    expect(at?.name).toBe('轄區派出所')
+    for (const l of at.links) expect(locations.find((x) => x.id === l.to).links.some((b: any) => b.to === place), l.to).toBe(true)
+  })
+
+  it('合租房的租約條文和實際扣款日一致：不寫月初收水電（AI-63）', () => {
+    const clause = mod('contract').templates.flatMap((t: any) => t.clauses ?? []).find((c: any) => c.text?.startsWith('水電與網路按戶均攤'))
+    expect(clause.text).toBe('水電與網路按戶均攤，每月 15 日自動扣款。')
+  })
+})

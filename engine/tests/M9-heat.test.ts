@@ -6,6 +6,7 @@ import type { GameModule } from '../src/kernel/types'
 import { bodyModule } from '../src/modules/common/body'
 import { coursesModule } from '../src/modules/common/courses'
 import { economyModule } from '../src/modules/common/economy'
+import { encountersModule } from '../src/modules/common/encounters'
 import { occupationModule } from '../src/modules/common/occupation'
 import { organizationModule } from '../src/modules/common/organization'
 import { availableActions, runAction } from '../src/pipeline/actions'
@@ -26,6 +27,7 @@ const PLACES = [
   { id: 'q_room', name: '測試包廂', description: '包廂', links: [{ to: 'q_street', minutes: 5 }] },
   { id: 'q_club', name: '測試會所', description: '會所', links: [{ to: 'q_street', minutes: 5 }] },
   { id: 'q_plain', name: '測試公司', description: '公司', links: [{ to: 'q_street', minutes: 5 }] },
+  { id: 'q_hold', name: '測試派出所', description: '派出所', links: [{ to: 'q_street', minutes: 5 }] },
 ]
 const OCC = { occupations: [{ id: 'o_host', name: '測試服務員', category: 'service', pay: { hourly: 100 }, shift: { hours: 12, stamina: 0 }, description: '陪客' }], categories: {} }
 
@@ -48,6 +50,8 @@ interface Opt {
   chance?: number
   weights?: W
   days?: [number, number]
+  /** 留置的地點（raid.held.place） */
+  place?: string
   /** false＝世界資料沒有 raid */
   raid?: false
   backstage?: boolean
@@ -91,7 +95,7 @@ function stage(o: Opt = {}) {
       organization: {
         orgs: [org('q_ktv', '霓虹那棟', 'q_room', heat), org('q_spa', '水岸會所', 'q_club', o.heat === null ? null : 'low'), org('q_co', '一般公司', 'q_plain')],
         events: [{ id: 'noise', kind: 'incident', chance: o.eventChance ?? 0, text: '隔壁吵了起來' }],
-        ...(o.raid === false ? {} : { raid: raidData(o.chance ?? 1, o.weights ?? [1, 0, 0], o.days) }),
+        ...(o.raid === false ? {} : { raid: ((r) => (o.place ? { ...r, held: { ...r.held, place: o.place } } : r))(raidData(o.chance ?? 1, o.weights ?? [1, 0, 0], o.days)) }),
       },
     }
     x.start.locationId = 'q_room'
@@ -333,6 +337,32 @@ describe('被帶走之後', () => {
     expect(button(s)).toBeUndefined()
     expect(send(s, 'move', { to: 'q_street' }).rejected).toEqual([])
     eachBranchReplays(s)
+  })
+
+  it('資料寫了留置的地點：被帶走時人移到那裡，出來時還在那裡（門口），照樣走得掉（AI-10、78）', async () => {
+    const { s } = held({ place: 'q_hold' })
+    expect(s.state.locationId).toBe('q_hold')
+    expect(tag(s).blocks).toContain('move')
+    await runAction(s, 'organization.release')
+    expect([tag(s), s.state.locationId]).toEqual([undefined, 'q_hold'])
+    expect(send(s, 'move', { to: 'q_street' }).rejected).toEqual([])
+    eachBranchReplays(s)
+  })
+
+  it('移到留置地點的路上不擲偶遇', () => {
+    const always = any({ tables: [{ id: 't', chance: 1, entries: [{ id: 'e', text: '路上遇到熟人' }] }] })
+    const { s } = held({ place: 'q_hold', modules: [encountersModule as GameModule], extra: (x) => void (x.modules.encounters = always) })
+    expect(s.state.locationId).toBe('q_hold')
+    expect(evs(s, 'encounter_happened')).toEqual([])
+    // 同一張表，平常走路會遇到
+    const b = stage({ modules: [encountersModule as GameModule], extra: (x) => void (x.modules.encounters = always) })
+    send(b.s, 'move', { to: 'q_street' })
+    expect(evs(b.s, 'encounter_happened')).toHaveLength(1)
+  })
+
+  it('留置的地點不存在：資料檢查寫出來', () => {
+    const { s } = stage({ place: 'q_nowhere' })
+    expect(JSON.stringify(s.kernel.dataProblems(s.world))).toContain('q_nowhere')
   })
 
   it('提早拿掉標籤也可以', () => {

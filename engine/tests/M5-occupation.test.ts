@@ -11,6 +11,7 @@ import { moduleCtx, type Session } from '../src/pipeline/session'
 import { runTurn } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
 import { occupationModule } from '../src/modules/common/occupation'
+import { hoursModule } from '../src/modules/common/hours'
 import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
@@ -284,5 +285,53 @@ describe('工資的落點：同一個存檔固定、不同的工作不同（INV-
     expect(ranged.map((j) => q(loaded, 'occupation.rates', j.key).hourly)).toEqual(hourly)
     const other = stage({ jobs: ranged, seed: 777 }).s
     expect(ranged.map((j) => q(other, 'occupation.rates', j.key).hourly)).not.toEqual(hourly)
+  })
+})
+
+describe('AI-56：店還沒開就不能上班', () => {
+  /** 便利店晚上、深夜才開 */
+  const nightOnly = any({ ...hoursModule, checkData: () => [] }) as GameModule
+  const shop = (o: { time: number; from?: number; open?: string[] }) => {
+    const x = stage({ time: o.time, more: [nightOnly] })
+    x.s.world.modules!.hours = { places: { w_shop: { open: o.open ?? ['evening', 'night'] } } }
+    // 故事裡說好幾點開始（record_job 記的班）
+    if (o.from !== undefined) any(x.s.state.modules.occupation).schedule = { j_shop: { from: o.from } }
+    return x
+  }
+  const work = (s: Session, source = 'ui') => resolveCommands(s, [any({ id: `w${source}${s.state.nextSeq}`, type: 'work_shift', params: { job: 'j_shop', hours: 1 }, source, tier: 1 })], { ambient: false })
+
+  it('還沒開門、今天稍後會開：先等到開門再開始算，事實寫出來；開著就直接上', () => {
+    for (const source of ['ui', 'intent']) {
+      const { s } = shop({ time: at(14, 52) })
+      const res = work(s, source)
+      expect(res.rejected).toEqual([])
+      const opened = /等到 (\d\d):(\d\d) 開門/.exec(res.facts.join())!
+      expect(s.state.time).toBe(at(Number(opened[1]), Number(opened[2])) + 60)
+      expect(s.state.time).toBeGreaterThan(at(16))
+      eachBranchReplays(s)
+    }
+    expect(availableActions(shop({ time: at(14, 52) }).s).find((a) => a.id === 'occupation.work')!.hint).toMatch(/\d\d:00 開門，先等到那時；/)
+    const b = shop({ time: at(20) })
+    expect(work(b.s).facts.join()).not.toContain('開門')
+    expect(b.s.state.time).toBe(at(21))
+  })
+
+  it('今天不會再開：拒絕，時間與錢不動；系統排的與寫了幾點開始的班不看營業時段', () => {
+    const { s } = shop({ time: at(23), open: ['day'] })
+    const [t, m] = [s.state.time, money(s)]
+    expect(work(s).rejected.join()).toContain('測試便利店現在沒開')
+    expect([s.state.time, money(s)]).toEqual([t, m])
+    expect(work(s, 'system').rejected).toEqual([])
+    const c = shop({ time: at(14), from: at(21) })
+    expect(work(c.s).rejected).toEqual([])
+    expect(c.s.state.time).toBe(at(15))
+  })
+})
+
+describe('AI-61：頂班、代班也是上班', () => {
+  it('意圖解析的說明寫明', async () => {
+    const { play } = stage()
+    const r = await play()
+    expect(JSON.stringify(r.prompts.intent)).toContain('頂班、代班、加班、替人上播這類照安排做的工作也算上班：送 work_shift')
   })
 })

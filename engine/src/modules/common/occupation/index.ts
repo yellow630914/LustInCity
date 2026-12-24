@@ -199,6 +199,24 @@ const jobHere = (ctx: ModuleContext): JobView | undefined => jobsOf(ctx).find((j
 
 // ---- 上班的試算（合理性與判定共用） ----
 
+const clock = (t: number) => {
+  const m = t % MINUTES_PER_DAY
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
+
+/**
+ * 工作地點還沒開（AI-56）：今天稍後會開的，回開門的時刻（先等到那時再上）；今天不會再開的回理由。開著時 null。
+ * 寫了幾點開始的班不看營業時段（和照常過一天一樣）；有自己動詞的工作（開播）不管
+ */
+function opening(ctx: ModuleContext, job: JobView): { at: number } | { reason: string } | null {
+  if (job.verb || job.from !== undefined) return null
+  const open = (t: number) => ctx.query<boolean>('hours.isOpen', job.workplace, t) !== false
+  const now = ctx.state.time
+  if (open(now)) return null
+  for (let t = now - (now % 30) + 30; t < dayStart(dayNumberOf(now)) + MINUTES_PER_DAY; t += 30) if (open(t)) return { at: t }
+  return { reason: `${placeName(ctx, job.workplace)}現在沒開` }
+}
+
 const WORK_LABEL = '上班'
 /** 照常上班最早從幾點開始（當天第幾分鐘；開得更早或一直開的地點） */
 const WORK_FROM = 9 * 60
@@ -214,6 +232,8 @@ interface Plan {
   step: 30 | 60
   /** 這一班的精力（依 minutes 算） */
   stamina: number
+  /** 還沒開門：先等到這個時刻 */
+  opensAt?: number
 }
 
 /**
@@ -254,9 +274,16 @@ function pendingHere(ctx: ModuleContext, ref: string): string | null {
 }
 
 function planOf(ctx: ModuleContext, cmd: { source: string; params: Record<string, unknown> }): Plan | { reason: string } {
+  // 只管玩家按的、說的；系統排的（直播的一段一段、後續指令）照舊
+  const byPlayer = cmd.source === 'ui' || cmd.source === 'intent'
   const params = cmd.params
   const jobs = jobsOf(ctx)
   const ref = str(params.job)
+  // 被擋著不能上班時（例：拘留中人不在店裡），理由寫那個狀態，不寫「工作在哪裡」
+  const stuck = byPlayer
+    ? ctx.query<{ name: string; blocks?: string[]; until: number | null }[]>('body.statuses')?.find((t) => t.blocks?.includes('work_shift') && (t.until === null || t.until > ctx.state.time))
+    : undefined
+  if (stuck) return { reason: `${stuck.name}，現在做不了` }
   if (!jobs.length) return { reason: pendingHere(ctx, ref) ?? '主角現在沒有工作' }
   let job: JobView | undefined
   if (ref) {
@@ -270,6 +297,8 @@ function planOf(ctx: ModuleContext, cmd: { source: string; params: Record<string
     job = jobHere(ctx)
     if (!job) return { reason: jobs.find((j) => j.refusal && atPlace(ctx, j.workplace))?.refusal ?? pendingHere(ctx, ref) ?? '這裡沒有主角的工作' }
   }
+  const closed = byPlayer ? opening(ctx, job) : null
+  if (closed && 'reason' in closed) return closed
   const shift = shiftOf(ctx, job)
   const remain = remainMinutes(ctx, job)
   const given = minutesArg(cmd)
@@ -282,7 +311,7 @@ function planOf(ctx: ModuleContext, cmd: { source: string; params: Record<string
     const have = ctx.query<{ value: number }>('body.stamina')?.value
     if (typeof have === 'number' && stamina > have) return { reason: `精力不夠（要 ${stamina}，現在 ${have}）` }
   }
-  return { job, shift, minutes, step, stamina }
+  return { job, shift, minutes, step, stamina, ...(closed ? { opensAt: closed.at } : {}) }
 }
 
 // ---- 事件的文字 ----
@@ -304,6 +333,10 @@ function workShift(ctx: ModuleContext, cmd: { source: string; params: Record<str
     return
   }
   const { job, shift, step } = plan
+  if (plan.opensAt !== undefined) {
+    out.facts.push(`先在${placeName(ctx, job.workplace)}等到 ${clock(plan.opensAt)} 開門`)
+    ctx.emit('time_advanced', { minutes: plan.opensAt - ctx.state.time })
+  }
   const terms = termsOf(ctx, job)
   const rates = ratesOf(ctx, job, terms)
   const risks = risksOf(ctx, job)
@@ -454,7 +487,7 @@ function intentText(ctx: ModuleContext): string | null {
 // ---- 模組 ----
 
 const INTENT_TEXT =
-  '玩家說去上班、開始上班、上一班 → work_shift（要在工作的地方；job 寫上面「工作」裡的職位名稱或組織名稱，只有一份工作時可以省略；時數照玩家說的，沒說就省略）。上班的收入、精力與花的時間由引擎算。'
+  '玩家說去上班、開始上班、上一班 → work_shift（要在工作的地方；job 寫上面「工作」裡的職位名稱或組織名稱，只有一份工作時可以省略；時數照玩家說的，沒說就省略）。頂班、代班、加班、替人上播這類照安排做的工作也算上班：送 work_shift（hours 照玩家說的那一段算），不要只用 wait 把它跳過；玩家用自己的帳號開播才用直播的指令。上班的收入、精力與花的時間由引擎算。'
 
 const EXTRACTION_TEXT =
   '狀態區「工作」裡已有的工作，上班的收入、精力、花的時間由引擎算：正文寫到上那份班時不要再用 earn、modify_stamina、wait 記一次。' +
@@ -627,7 +660,9 @@ export const occupationModule: GameModule<OccupationState> = {
         const off = worksOn(ctx, j, ctx.state.time) ? '' : '今天沒有排班；'
         if (remain < 60) return `${off}${j.title}：今天的班已經上完了`
         const hours = Math.floor(remain / 60)
-        return `${off}${j.title}：還能上 ${hours} 小時，精力約 −${staminaFor(shiftOf(ctx, j), hours)}`
+        const closed = opening(ctx, j)
+        const wait = closed && 'at' in closed ? `${clock(closed.at)} 開門，先等到那時；` : ''
+        return `${off}${wait}${j.title}：還能上 ${hours} 小時，精力約 −${staminaFor(shiftOf(ctx, j), hours)}`
       },
       // 不寫 blocked：灰掉的理由由引擎用 work_shift 的合理性試算（今天的班已經上完了、精力不夠）
     },

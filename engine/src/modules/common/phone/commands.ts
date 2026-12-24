@@ -2,7 +2,7 @@
 
 import type { Command, CommandHandler, EntityRef, ModuleContext, ValidationResult } from '../../../kernel'
 import { clipText, echo } from '../../../kernel'
-import { busy, canQueue, chatOf, contactsOf, cursorOf, findContact, inboxOf, lastTurnSeq, nameOf, stateOf, untold } from './logic'
+import { busy, canQueue, chatOf, contactsOf, cursorOf, findContact, inboxOf, lastTurnSeq, nameOf, stateOf, untold, chattedWith } from './logic'
 import type { Reply } from './reply'
 import { REASON_MAX, TELL_CHATS, TEXT_MAX, UNREAD_MAX, type Bubble } from './types'
 
@@ -38,7 +38,9 @@ export const phoneCommands: CommandHandler[] = [
       if (!text) return reject('訊息是空的')
       const ref = str(cmd.params.with)
       if (!ref) return reject('要寫傳給誰')
-      const c = findContact(ctx, ref)
+      const found = findContact(ctx, ref)
+      // 沒交換過聯絡方式、但隔空聊過的也回得了（AI-62）
+      const c = found.id === null ? { id: chattedWith(ctx, ref), name: found.name } : { id: found.id, name: '' }
       if (c.id === null) return reject(`還沒有${c.name}的聯絡方式`)
       const wait = busy(ctx)
       if (wait) return reject(wait)
@@ -51,6 +53,7 @@ export const phoneCommands: CommandHandler[] = [
       const before = cmd.source === 'system' ? str(cmd.params.before) : ''
       // 意圖解析送的在這一輪之內：這一輪的正文就會寫到
       const now = cmd.source === 'intent' ? { told: ctx.state.turn } : {}
+      if (!stateOf(ctx).contacts.includes(id)) ctx.emit('contact_added', { person: id })
       ctx.emit('chat_sent', { with: id, after: lastTurnSeq(ctx.state), bubbles: [...(before ? [bubble(ctx, id, 1, { text: before })] : []), bubble(ctx, id, 0, { me: true, text: String(cmd.params.text), ...now })] })
       if (cmd.source === 'intent') out.facts.push(`傳訊息給${nameOf(ctx, id)}`)
     },

@@ -81,7 +81,7 @@ export interface RaidData {
   hooks: { clear: string; fine: string; held: string }
   /** 沒事、罰款、被帶走各加多少壓力 */
   stress: [number, number, number]
-  held: { days: [number, number]; tag: string; description: string; blocks: string[]; experience: string }
+  held: { days: [number, number]; tag: string; description: string; blocks: string[]; experience: string; place?: string }
   /** 查過之後降到低幾天 */
   calmDays: number
 }

@@ -466,7 +466,8 @@ describe('有狀態擋住時照樣過', () => {
     })
     await hire(s)
     const caught = await runRoutine(s, { days: 14 })
-    expect([caught.days, s.state.locationId]).toEqual([1, STUDIO])
+    // 人被帶去派出所（AI-10、78）
+    expect([caught.days, s.state.locationId]).toEqual([1, 'police_station'])
     const { until } = q(s, 'body.statuses').find((t: any) => t.blocks?.includes('move'))
     const all = { days: 0, missed: [] as string[] }
     // 途中只會為行事曆的提醒停（房租、發薪）

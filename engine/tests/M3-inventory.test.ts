@@ -412,6 +412,8 @@ describe('貢獻點與介面', () => {
     expect(intent).toContain('[home_closet] 合租房的衣櫃（在這裡）')
     expect(intent).toContain('標記：濕了、髒了、破了')
     expect(JSON.stringify(r.prompts.extraction)).toContain('用 create_item')
+    // AI-81：被收走保管的不是送人
+    expect(JSON.stringify(r.prompts.extraction)).toContain('（被收走保管、之後會還的不是送人：查場或進門時登記的手機、錢包、證件，不用 give_item，也不用別的指令）')
   })
 
   it('面板「物品」：隨身與這裡的容器各一節、別處收起來；按鈕都開放給介面（availablePanels 不丟錯）', async () => {

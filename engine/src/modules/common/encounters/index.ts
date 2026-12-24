@@ -90,6 +90,8 @@ export const encountersModule: GameModule<EncounterState> = {
       run(ctx, e, out) {
         const legs = legsOf(e.payload)
         if (!legs.length) return
+        // 自己走不動的時候（被帶去留置）路上不會遇到事
+        if (ctx.query<{ blocks?: string[] }[]>('body.statuses')?.some((t) => t.blocks?.includes('move'))) return
         const tables = tablesOf(ctx.world)
         for (const [i, leg] of legs.entries()) {
           for (const table of tables) {

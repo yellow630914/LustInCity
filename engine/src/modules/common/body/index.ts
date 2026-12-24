@@ -537,6 +537,8 @@ const commands: GameModule<BodyState>['commands'] = [
       const key = text(cmd.params.key, NAME_MAX)!
       const context = text(cmd.params.context, TEXT_MAX)!
       const old = bodyOf(ctx).experiences.find((x) => nameKey(x.key) === nameKey(key))
+      // 同一輪的同一段經歷只記一次（AI-61：意圖解析記過、萃取又記一次會變成「第 2 次」）
+      if (old && ctx.state.events.some((e) => e.turn === ctx.state.turn && (e.type === 'experience_first' || e.type === 'experience_repeated') && nameKey(String(e.payload.key)) === nameKey(key))) return
       if (old) ctx.emit('experience_repeated', { key: old.key, previous: old.last })
       else ctx.emit('experience_first', { key, context })
     },

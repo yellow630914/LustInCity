@@ -331,8 +331,11 @@ it('7. 不碰手機的十輪：三種提示詞和登錄之前一字不差；一�
   expect(size()).toBeLessThan(60_000)
 })
 
+/** 這幾條看的是發薪，不是營業時段：工作室整天開著（沒開時上班會先等到開門，AI-56） */
+const allDay = (w: any) => void delete w.modules.hours.places.fsic_15f_studio.open
+
 it('8. M8 的存檔讀得進來：沒有帳號、種子、待發薪水，手機照常；助理下一班起才開始累積，之前領的不變', async () => {
-  const x = stage({ patches: [startAt('fsic_15f_studio')], without: NEW })
+  const x = stage({ patches: [startAt('fsic_15f_studio'), allDay], without: NEW })
   await hire(x, 'assistant')
   const data = JSON.parse(JSON.stringify(saveGame(x.s))) as ReturnType<typeof saveGame>
   for (const st of [data.state, data.timeline.root.state]) {
@@ -367,7 +370,7 @@ describe('每月發薪', () => {
   }
 
   it('9. 助理從開局做到第一次發薪：每班錢包不變、待發變多；先入帳再扣房租；判定摘要有一句；離職當場結清', async () => {
-    const x = stage({ patches: [startAt('fsic_15f_studio')] })
+    const x = stage({ patches: [startAt('fsic_15f_studio'), allDay] })
     const { s } = x
     await x.until(day(3, 9))
     await hire(x, 'assistant')
@@ -402,7 +405,7 @@ describe('每月發薪', () => {
   })
 
   it('10. 合租房照第 3 天上工、一週五班做四個月：房租沒有逾期', async () => {
-    const x = stage({ patches: [startAt('fsic_15f_studio')] })
+    const x = stage({ patches: [startAt('fsic_15f_studio'), allDay] })
     await x.until(day(3, 9))
     await hire(x, 'assistant')
     await month(x, 3, 122)

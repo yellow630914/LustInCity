@@ -365,6 +365,16 @@ describe('經歷', () => {
     expect(q(s, 'experience', '第一次直播')).toMatchObject({ count: 2, context: '第一次在鏡頭前直播' })
     expect(r2.changes.some((c) => c.text === '又一次：第一次在鏡頭前直播（第 2 次）')).toBe(true)
   })
+
+  it('同一輪的同一段經歷只記一次（AI-61：意圖解析記過、萃取又記）', async () => {
+    const { s, play } = bodySession()
+    const e = cmd('record_experience', { key: '第一次直播', context: '第一次在鏡頭前直播' })
+    const r = await play([e], [e, e])
+    expect(q(s, 'experience', '第一次直播')).toMatchObject({ count: 1 })
+    expect(r.changes.filter((c) => c.text.includes('第一次在鏡頭前直播'))).toHaveLength(1)
+    await play([], [e, e])
+    expect(q(s, 'experience', '第一次直播')).toMatchObject({ count: 2 })
+  })
 })
 
 describe('給 AI 的內容', () => {

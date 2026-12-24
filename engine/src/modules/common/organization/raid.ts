@@ -2,7 +2,7 @@
 //
 // - 組織的資料寫 heat 才有風聲；set_heat 只是有期限的改動。開關 organization.raid 關掉時：不擲、不顯示、提示詞改送 H2。
 // - 在有風聲的組織上班多一個中斷候選（排在組織事件之後）；中了抽沒事、罰款、被帶走，之後那裡降到低。
-// - 被帶走只掛有期限的狀態，不推進時間；玩家可以照過，或按「等到出來」。
+// - 被帶走掛有期限的狀態，資料寫了留置的地點就移過去（只花路上的時間）；玩家可以照過，或按「等到出來」。
 // - 文字（場面、標籤、經歷）來自世界資料；不寫規避的方法、不引用法條。
 
 import type { ActionDef, CommandHandler, GameEvent, ModuleContext, PromptFragment, Resolution, SwitchDef, GameModule } from '../../../kernel'
@@ -82,6 +82,8 @@ export function raided(ctx: ModuleContext, org: OrgDef, member: Member, out: Res
       ctx.dispatch('add_status_tag', { name: tag, hours: days * 24, description, blocks })
       if (experience) ctx.dispatch('record_experience', { key: experience, context: `在${org.name}被帶走，留置了 ${days} 天` })
     }
+    // 人在哪裡由引擎記（AI-10、78）：有寫留置的地點就移過去，出來時也在那裡（門口）。排在狀態標籤後面：路上不擲偶遇
+    if (raid.held.place) ctx.dispatch('move', { to: raid.held.place })
   }
   const before = stateOf(ctx)?.heat?.[org.id]
   ctx.emit('heat_set', { org: org.id, level: 'low', until: ctx.state.time + raid.calmDays * MINUTES_PER_DAY, ...(before ? { before } : {}), reason: 'calm' })

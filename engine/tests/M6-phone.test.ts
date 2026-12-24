@@ -411,3 +411,28 @@ describe('存讀檔與重播', () => {
     eachBranchReplays(s)
   })
 })
+
+describe('AI-62：在別的 App 裡聊過的人（沒交換聯絡方式）也回得了', () => {
+  const remote = (id: string) => ({ characters: [{ id, role: 'remote' }], narrativeLine: '對方在招聘 App 找主角', facts: [], commands: [] })
+
+  it('紀要裡隔空聊過：打字回得出去，順便加進聯絡人；沒聊過的照舊擋', async () => {
+    const { s, next } = stage({ contacts: [ZHOU] })
+    expect(run(s, cmd('intent', 'send_message', { with: XU, text: '我再考慮看看' })).rejected.join()).toContain('聯絡方式')
+    next.extraction = remote(XU)
+    await runTurn(s, '看看招聘 App 的訊息')
+    next.intent = [{ type: 'send_message', params: { with: XU, text: '我再考慮看看' } }]
+    next.extraction = {}
+    const r = await runTurn(s, '回她說我再考慮看看')
+    expect(r.rejected).toEqual([])
+    expect(chat(s).at(-1)).toMatchObject({ with: XU, me: true, text: '我再考慮看看' })
+    expect(q(s, 'phone.contacts')).toContain(XU)
+    eachBranchReplays(s)
+  })
+
+  it('只是當面見過、被提到過的不算', async () => {
+    const { s, next } = stage({ contacts: [ZHOU] })
+    next.extraction = { ...remote(XU), characters: [{ id: XU, role: 'mentioned' }] }
+    await runTurn(s, '聽人提起她')
+    expect(run(s, cmd('intent', 'send_message', { with: XU, text: '嗨' })).rejected.join()).toContain('聯絡方式')
+  })
+})

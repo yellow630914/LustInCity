@@ -295,7 +295,7 @@ describe('技能、臨檢、開關、租約', () => {
       for (const l of Object.values<any>(w.modules.organization.raid.levels)) Object.assign(l, { chance: 1, weights })
       w.modules.organization.orgs.find((o: any) => o.id === 'org_xingqiao').heat = 'high'
     } })
-  it('臨檢：沒錢時罰款記成帳單、錢不變負；留置 10–15 天，照常過會留在原地過完，出來之後又能上班', async () => {
+  it('臨檢：沒錢時罰款記成帳單、錢不變負；留置 10–15 天，照常過會留在留置的地方過完，出來之後又能上班', async () => {
     const days = new Set<number>()
     for (let seed = 0; seed < 12; seed++) {
       const poor = raid([0, 1, 0], 0, seed)
@@ -311,7 +311,8 @@ describe('技能、臨檢、開關、租約', () => {
         let stopped: string | undefined
         for (let i = 0; i < 8 && held.s.state.time < tag.until; i++) stopped = (await runRoutine(held.s, { days: ROUTINE_DAYS_MAX })).stopped
         expect(held.s.state.time, stopped).toBeGreaterThanOrEqual(tag.until)
-        expect(evs(held.s, 'moved').length, '關著的時候沒有離開').toBeLessThanOrEqual(2)
+        // 被帶去派出所的那一趟不算
+        expect(evs(held.s, 'moved').filter((e: any) => e.to !== 'police_station').length, '關著的時候沒有離開').toBeLessThanOrEqual(2)
         eachBranchReplays(held.s)
       }
       expect([...broken(poor.s, poor.opening), ...broken(held.s, held.opening)]).toEqual([])

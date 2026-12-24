@@ -85,6 +85,14 @@ function hasClassToday(ctx: ModuleContext, c: Course): boolean {
   return between(ctx, slotsOf(ctx, c), Math.max(today, c.from), Math.min(today + DAY, c.until ?? today + DAY)).length > 0
 }
 
+/** 主角有學籍或在修的課、而且今天一堂都沒排到時的一句（AI-53）。有沒固定時段的課在修時不寫：那種哪天都能上 */
+function noClassToday(ctx: ModuleContext): string | null {
+  const taking = itemsOf(ctx).filter((c) => c.status === 'taking')
+  if (!stateOf(ctx).school && !taking.length) return null
+  if (taking.some((c) => !slotsOf(ctx, c).length || hasClassToday(ctx, c))) return null
+  return '今天主角沒有要上的課。'
+}
+
 /** 正文看到的課 */
 const narrated = (ctx: ModuleContext) =>
   itemsOf(ctx).filter((c) => {
@@ -99,7 +107,7 @@ function offeredHere(ctx: ModuleContext): string[] {
   if (!list.length) return []
   const money = (n: number) => ctx.query<string>('economy.format', n) ?? `${n} 元`
   return [
-    '這裡開的課：',
+    '這裡開的課（主角沒有選，不是主角的課）：',
     ...list.map((d) => {
       const extra = [d.time, d.fee ? `約 ${money(d.fee)}` : ''].filter(Boolean).join('，')
       return `- ${d.name}${extra ? `（${extra}）` : ''}${d.note ? `：${stop(d.note)}` : ''}`
@@ -128,7 +136,11 @@ export const coursePrompt: PromptFragment[] = [
     tasks: ['narration'],
     placement: 'state',
     order: 72,
-    render: (ctx) => block([schoolLine(ctx), ...listText(ctx, narrated(ctx), false), ...offeredHere(ctx)]),
+    render: (ctx) => {
+      const shown = [schoolLine(ctx), ...listText(ctx, narrated(ctx), false), ...offeredHere(ctx)]
+      // 這一段本來就有東西時才加
+      return block(shown) === null ? null : block([...shown, noClassToday(ctx)])
+    },
   },
   {
     id: 'courses.list',

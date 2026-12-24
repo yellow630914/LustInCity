@@ -146,7 +146,7 @@ function parseRaid(raw: unknown): RaidData | undefined {
     text: str(raw.text),
     hooks: hookText,
     stress: triple(raw.stress) ?? [0, 0, 0],
-    held: { days, tag: str(held.tag), description: str(held.description), blocks: strList(held.blocks), experience: str(held.experience) },
+    held: { days, tag: str(held.tag), description: str(held.description), blocks: strList(held.blocks), experience: str(held.experience), ...(str(held.place) ? { place: str(held.place) } : {}) },
     calmDays: num(raw.calmDays) && raw.calmDays >= 1 ? Math.round(raw.calmDays) : 30,
   }
 }
@@ -366,6 +366,8 @@ export function organizationDataProblems(world: World): string[] {
   }
   if (raw.raid !== undefined && !parseRaid(raw.raid))
     out.push('組織資料的 raid 格式不對（levels 要有 low、medium、high 的 label、chance、weights、fine；text、hooks 的 clear、fine、held；held 的 days、tag）')
+  const place = parseRaid(raw.raid)?.held.place
+  if (place && !world.locations?.[place]) out.push(`查緝的留置地點 ${place} 不在世界包裡`)
   if (raw.revealAt !== undefined && !inRange(raw.revealAt)) out.push('revealAt 要在 0 到 100 之間')
   if (raw.cultureJitter !== undefined && !(num(raw.cultureJitter) && raw.cultureJitter >= 0)) out.push('cultureJitter 要是 ≥ 0 的數')
   return out
