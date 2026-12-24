@@ -4,7 +4,8 @@
 // 只讀 economy 的查詢與這一輪的事件；沒有載入 economy 時什麼都不做。
 
 import type { Command, ModuleContext } from '../../../kernel'
-import { asked, byId, clinicAt, clinicHere, debtsOf, findRef, flat, itemsOf, keysOf, nameArg, nameKeyOf, restOf, spentFor, type DebtView } from './logic'
+import { dayNumberOf } from '../../../kernel'
+import { againCharge, asked, byId, clinicAt, clinicHere, debtsOf, findRef, flat, itemsOf, keysOf, nameArg, nameKeyOf, restOf, spentFor, type DebtView } from './logic'
 import type { Treatment } from './types'
 
 const thisTurn = (ctx: ModuleContext) => ctx.state.events.filter((e) => e.turn === ctx.state.turn)
@@ -120,4 +121,25 @@ export function settleAgain(ctx: ModuleContext, rejected: string): void {
   const now = notedNow(ctx)
   const mine = debtsOf(ctx, t)
   if (mine.length === 1 && now.has(mine[0]!.id)) ctx.dispatch('void_debt', { debt: mine[0]!.id, why: '已經付清' })
+}
+
+/**
+ * 玩家撤銷了補記的療程款（錢由 economy 還回來）：跟著減的欠款也回來。改小的照算出來的改回去；
+ * 整筆收回的照原來的再記一次（同一輪又撤銷了「做完了」，做完才記的那一筆就不用）
+ */
+export function unsettleAgain(ctx: ModuleContext, eventId: string): void {
+  const e = ctx.state.events.find((x) => x.id === eventId)
+  const t = e && byId(ctx, againCharge(ctx, e)?.card)
+  if (!t || t.price === undefined || !ctx.has('economy')) return
+  if (debtsOf(ctx, t).length) return checkDebt(ctx, t)
+  const keys = keysOf(t)
+  // 補記之後收回的最後一筆
+  const gone = thisTurn(ctx)
+    .flatMap((x) => (x.seq > e.seq && x.type === 'debt_note_reverted' && x.payload.why ? [x.payload.debt as DebtView] : []))
+    .filter((d) => keys.some((k) => flat(d.note ?? '').includes(k)))
+    .at(-1)
+  if (!gone || restOf(ctx, t) <= 0) return
+  const byDone = thisTurn(ctx).some((x) => x.type === 'debt_noted' && x.source === 'system' && !x.payload.before && (x.payload.debt as DebtView).id === gone.id)
+  if (byDone && t.performedTurn !== ctx.state.turn) return
+  ctx.dispatch('owe', { to: gone.creditor, amount: gone.amount, what: gone.note, ...(gone.due !== undefined ? { due: dayNumberOf(gone.due) } : {}) })
 }

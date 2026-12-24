@@ -1194,6 +1194,97 @@ describe('按「補記」扣下的療程款也算已付', () => {
   })
 })
 
+describe('補記的療程款可以撤銷（ADR 0068）', () => {
+  const again = (s: Session) => turnChanges(s).filter((l) => l.kind === 'rejected' && l.again)
+  const paid = (s: Session, amount: string) => turnChanges(s).find((l) => l.undoable && l.text.includes(amount))!
+
+  it('做完那一輪：撤銷後錢回來、欠款也回來，卡上照樣寫還差；再補記又對得上', async () => {
+    const { s, play, last } = stage()
+    const money = total(s)
+    await play(SAID, { extraction: [rec({ ...PROPOSED, price: 4000, status: 'accepted', paid: 2000 })] })
+    await play('做完了', { extraction: [rec({ name: NOSE, start: 0, paid: 2000 })] })
+    const id = again(s)[0]!.eventId
+    const owes = () => debts(s).map((d) => [d.creditor, d.amount, d.note])
+    const before = owes()
+    for (let i = 0; i < 2; i++) {
+      expect(recordAgain(s, id).ok).toBe(true)
+      expect([money - total(s), debts(s), again(s)]).toEqual([4000, [], []])
+      expect(undoChange(s, paid(s, '2,000').eventId).ok).toBe(true)
+      expect([money - total(s), owes(), again(s).map((l) => l.eventId)]).toEqual([2000, before, [id]])
+      eachBranchReplays(s)
+      expect(turnChanges(saveAndLoad(s))).toEqual(turnChanges(s))
+    }
+    await play('照照鏡子')
+    expect(last('extraction')).toContain('費用還差 ¥2,000')
+  })
+
+  it('分期：撤銷後那一期不算已付，欠款照剩下的算', async () => {
+    const { s, play } = stage()
+    const money = total(s)
+    await play(SAID, { extraction: [rec({ ...PROPOSED, price: 12000, status: 'accepted', paid: 4000 })] })
+    await play('做完了，又付一期', { extraction: [rec({ name: NOSE, start: 0, paid: 4000 })] })
+    expect(debts(s).map((d) => d.amount)).toEqual([8000])
+    recordAgain(s, again(s)[0]!.eventId)
+    expect([money - total(s), debts(s).map((d) => d.amount)]).toEqual([8000, [4000]])
+    undoChange(s, paid(s, '4,000').eventId)
+    expect([money - total(s), debts(s).map((d) => d.amount)]).toEqual([4000, [8000]])
+    eachBranchReplays(s)
+  })
+
+  it('還的是以前就欠著的：撤銷後那筆欠款加回去', async () => {
+    const { s, play } = stage()
+    const money = total(s)
+    await play(SAID, { extraction: [rec({ ...PROPOSED, price: 12000, status: 'accepted', start: 0, paid: 4000 })] })
+    await play('付第二期', { extraction: [rec({ name: NOSE, paid: 4000 })] })
+    recordAgain(s, again(s)[0]!.eventId)
+    expect([money - total(s), debts(s).map((d) => d.amount)]).toEqual([8000, [4000]])
+    undoChange(s, paid(s, '4,000').eventId)
+    expect([money - total(s), debts(s).map((d) => d.amount), again(s).length]).toEqual([4000, [8000], 1])
+    recordAgain(s, again(s)[0]!.eventId)
+    expect([money - total(s), debts(s).map((d) => d.amount)]).toEqual([8000, [4000]])
+    eachBranchReplays(s)
+  })
+
+  it('正文說好哪天付的尾款：補記時收回、撤銷時照原來的寫回來（對象、為了什麼、哪天還）', async () => {
+    const { s, play } = stage()
+    await play(SAID, { extraction: [rec({ ...PROPOSED, price: 8000, status: 'accepted', paid: 4000 })] })
+    await play('說尾款月底給', { extraction: [rec({ name: NOSE, paid: 4000 }), c('owe', { to: '梁醫師', amount: 4000, what: `${NOSE}尾款`, due: '第 9 天' })] })
+    const owes = () => debts(s).map((d) => [d.creditor, d.amount, d.note, d.due])
+    const before = owes()
+    expect(before).toEqual([['梁醫師', 4000, `${NOSE}尾款`, 8 * DAY]])
+    recordAgain(s, again(s)[0]!.eventId)
+    expect(debts(s)).toEqual([])
+    undoChange(s, paid(s, '4,000').eventId)
+    expect(owes()).toEqual(before)
+    eachBranchReplays(s)
+  })
+
+  it('撤銷了「做完了」再撤銷補記的：做完才記的欠款不會冒出來', async () => {
+    const { s, play } = stage()
+    await play(SAID, { extraction: [rec({ ...PROPOSED, price: 4000, status: 'accepted', paid: 2000 })] })
+    await play('做完了', { extraction: [rec({ name: NOSE, start: 0, paid: 2000 })] })
+    recordAgain(s, again(s)[0]!.eventId)
+    expect(undoChange(s, turnChanges(s).find((l) => l.undoable && l.text.includes(NOSE) && !l.text.includes('2,000'))!.eventId).ok).toBe(true)
+    expect(items(s)[0].performedTurn).toBeUndefined()
+    undoChange(s, paid(s, '2,000').eventId)
+    expect(debts(s)).toEqual([])
+    eachBranchReplays(s)
+  })
+
+  it('補記屬於那一版正文：重生成就退掉', async () => {
+    const { s, play } = stage()
+    const money = total(s)
+    await play(SAID, { extraction: [rec({ ...PROPOSED, price: 12000, status: 'accepted', start: 0, paid: 4000 })] })
+    await play('付第二期', { extraction: [rec({ name: NOSE, paid: 4000 })] })
+    recordAgain(s, again(s)[0]!.eventId)
+    undoChange(s, paid(s, '4,000').eventId)
+    recordAgain(s, again(s)[0]!.eventId)
+    await regenerateTurn(s)
+    expect([money - total(s), debts(s).map((d) => d.amount)]).toEqual([4000, [8000]])
+    eachBranchReplays(s)
+  })
+})
+
 describe('主角不知道的長期變化（secret）', () => {
   const FED = { name: '保健食品', secret: '有人每天在飲料裡加東西', effect: '胸部變得飽滿', parts: ['chest'], days: 60 }
 

@@ -104,7 +104,7 @@ export interface GameEvent {
   /** 造成這個事件的指令 id（01 章 §3.1 causedBy）；撤銷產生的事件為 `undo:<被撤銷的事件 id>` */
   causedBy?: string
   /**
-   * 萃取的記錄引起的後續（系統替它扣的錢、排的行程……）：引起它的那個指令的 id（沒有指令的是事件 id）。
+   * 萃取的記錄（含玩家按補記的）引起的後續（系統替它扣的錢、排的行程……）：引起它的那個指令的 id（沒有指令的是事件 id）。
    * 撤銷那個指令寫的變化時一起撤銷（kernel 的 followUps）。舊存檔沒有
    */
   origin?: string

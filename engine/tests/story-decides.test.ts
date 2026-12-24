@@ -28,6 +28,9 @@ interface Deals {
   /** 盤店用的錢；沒有寫就是沒有錢 */
   fund?: number
   shops?: string[]
+  /** 系統替主角繳的規費，與每一筆的收據 */
+  fees?: number[]
+  slips?: number
 }
 
 /**
@@ -35,6 +38,7 @@ interface Deals {
  * - lend：向誰借多少（重大決定；標題就是「哪一個決定」）；可以撤銷。借多少看 coins，不夠是合理性的拒絕
  * - quit_shop：辭職（重大決定），resolve 裡接著送 close_tab（結清，也是重大決定，只限系統）
  * - buy_shop：盤下一家店（重大決定），錢夠不夠在 resolve 才知道：不夠時寫 shop_short（failed，這個決定沒有做成）
+ * - renew：辦展延，resolve 接著送 fee（繳規費，只限系統）；回頭提到的（seen）由 fee 自己比出來、不扣，可以補記；繳了再留一張收據（slip）
  * - 借到錢之後債主會再逼主角一次（訂閱送 press，重大決定，只限系統）：系統施壓，不能自己成立
  */
 const deals: GameModule = any({
@@ -56,6 +60,15 @@ const deals: GameModule = any({
     funded: { reduce: (st: any, e: any) => void (st.modules[ID].fund = e.payload.amount), summary: () => '湊到了錢' },
     shop_bought: { reduce: (st: any, e: any) => void (st.modules[ID].shops ??= []).push(e.payload.name), summary: (e: any) => `盤下了${e.payload.name}` },
     shop_short: { reduce: () => {}, summary: (e: any) => `錢不夠，沒有盤成${e.payload.name}`, failed: true },
+    renewed: { reduce: () => {}, summary: () => '辦好了展延' },
+    fee_paid: {
+      reduce: (st: any, e: any) => void (st.modules[ID].fees ??= []).push(e.payload.amount),
+      summary: (e: any) => `繳了規費 ${e.payload.amount}`,
+      undo: (ctx: any, e: any) => void ctx.emit('fee_back', e.payload),
+    },
+    fee_back: { reduce: (st: any, e: any) => void st.modules[ID].fees.splice(st.modules[ID].fees.lastIndexOf(e.payload.amount), 1) },
+    slip_kept: { reduce: (st: any) => void (st.modules[ID].slips = (st.modules[ID].slips ?? 0) + 1), summary: () => '留了一張規費收據', undo: (ctx: any) => void ctx.emit('slip_gone') },
+    slip_gone: { reduce: (st: any) => void (st.modules[ID].slips -= 1) },
     pressed: { reduce: () => {}, summary: () => '主角答應了債主的要求' },
   },
   commands: [
@@ -109,6 +122,32 @@ const deals: GameModule = any({
       },
     },
     { type: 'close_tab', tier: 1, label: '結清', description: '結清', sources: ['system'], params: {}, confirm: (): ConfirmationDraft => ({ title: '結清店裡的帳', summary: '一次付清' }), resolve: (ctx: any) => void ctx.emit('tab_closed') },
+    {
+      type: 'renew',
+      tier: 1,
+      label: '展延',
+      description: '辦展延',
+      sources: ['extraction'],
+      params: { fee: '規費', seen: '回頭提到' },
+      resolve(ctx: any, cmd: any) {
+        if (!cmd.params.seen) ctx.emit('renewed')
+        ctx.dispatch('fee', { amount: cmd.params.fee, ...(cmd.params.seen ? { seen: true } : {}) })
+      },
+    },
+    {
+      type: 'fee',
+      tier: 1,
+      label: '規費',
+      description: '繳規費',
+      sources: ['system'],
+      params: { amount: '多少', seen: '回頭提到' },
+      validate: (_ctx: any, cmd: any) => (cmd.params.seen && !cmd.again ? { ok: false, severity: 'reject', reason: '看起來是之前就記過的那一筆，沒有再記', data: { same: true } } : { ok: true }),
+      resolve(ctx: any, cmd: any, out: any) {
+        out.facts.push(ctx.emit('fee_paid', { amount: cmd.params.amount }).summary)
+        ctx.dispatch('slip', {})
+      },
+    },
+    { type: 'slip', tier: 1, label: '收據', description: '收據', sources: ['system'], params: {}, resolve: (ctx: any) => void ctx.emit('slip_kept') },
     { type: 'press', tier: 1, label: '債主的要求', description: '債主的要求', sources: ['system'], params: {}, confirm: (): ConfirmationDraft => ({ title: '答應債主的要求', summary: '他等你點頭' }), resolve: (ctx: any) => void ctx.emit('pressed') },
   ],
   contributes: { standing: (ctx: any) => Object.entries((ctx.state.modules[ID] as Deals).owed).filter(([, n]) => n).map(([who, n]) => ({ id: `owe_${who}`, what: '借款', who, amount: String(n), note: '還沒還' })) },
@@ -310,6 +349,81 @@ describe('同一件事只記一次', () => {
     expect(owed(s)).toEqual({ 阿明: 500 })
     await runTurn(s, '走開')
     expect(turnChanges(s, 1).filter((c) => c.again)).toEqual([])
+  })
+
+  it('撤銷掉補記的那一筆：「沒有再記」那一行回來，可以再補記；還在的時候只能補記一次', async () => {
+    const { session: s } = stage([say(lend('阿明', 500))], [told(lend('阿明', 500))])
+    await runTurn(s, '跟阿明借五百，晚點又借了五百')
+    const again = () => turnChanges(s).filter((c) => c.again)
+    const id = again()[0]!.eventId
+    for (let i = 0; i < 2; i++) {
+      expect(recordAgain(s, id).ok).toBe(true)
+      expect([owed(s), again()]).toEqual([{ 阿明: 1000 }, []])
+      expect(recordAgain(s, id)).toMatchObject({ ok: false, reason: expect.stringContaining('補記過') })
+      const made = turnChanges(s).filter((c) => c.text === '向阿明借了 500' && !c.undone).at(-1)!
+      expect(undoChange(s, made.eventId).ok).toBe(true)
+      expect(owed(s)).toEqual({ 阿明: 500 })
+      expect(again().map((c) => c.eventId)).toEqual([id])
+      eachBranchReplays(s)
+      expect(turnChanges(saveAndLoad(s))).toEqual(turnChanges(s))
+    }
+    // 撤銷別的（原來那一筆）不影響：補記的還在就還是補記過
+    expect(recordAgain(s, id).ok).toBe(true)
+    undoChange(s, turnChanges(s).find((c) => c.text === '向阿明借了 500')!.eventId)
+    expect([owed(s), again()]).toEqual([{ 阿明: 500 }, []])
+  })
+
+  it('撤銷過又再補記的算決定過：下一輪正文再提到不再記', async () => {
+    const { session: s } = stage([], [told(lend('阿明', 200), lend('阿明', 500), lend('阿明', 500)), told(lend('阿明', 500))])
+    await runTurn(s, '看著他')
+    const id = turnChanges(s).find((c) => c.again)!.eventId
+    const drop = () => undoChange(s, turnChanges(s).find((c) => c.text === '向阿明借了 500' && !c.undone)!.eventId)
+    drop()
+    recordAgain(s, id)
+    drop()
+    expect(owed(s)).toEqual({ 阿明: 200 })
+    recordAgain(s, id)
+    expect(owed(s)).toEqual({ 阿明: 700 })
+    await runTurn(s, '說起剛才那筆')
+    expect(owed(s)).toEqual({ 阿明: 700 })
+    expect(rejected(s)).toEqual(['向阿明借 500：看起來是之前就記過的那一筆，沒有再記'])
+  })
+
+  it('沒有再記的是系統的後續（例：回頭提到的扣款）：補記的那一筆一樣可以撤銷，連它自己的後續；來源照舊是系統', async () => {
+    const RENEW = { type: 'renew', params: { fee: 80, seen: true } }
+    const { session: s } = stage([], [told(RENEW), told(RENEW), told({ type: 'renew', params: { fee: 80 } })])
+    const st = () => [(s.state.modules[ID] as Deals).fees ?? [], (s.state.modules[ID] as Deals).slips ?? 0]
+    const again = () => turnChanges(s).filter((c) => c.again)
+    const line = (text: string) => turnChanges(s).filter((c) => c.text.includes(text) && !c.undone)
+    await runTurn(s, '說起上次的展延')
+    const id = again()[0]!.eventId
+    expect([again()[0]!.text, st()]).toEqual(['規費：看起來是之前就記過的那一筆，沒有再記', [[], 0]])
+    for (let i = 0; i < 2; i++) {
+      expect(recordAgain(s, id).ok).toBe(true)
+      expect([st(), again()]).toEqual([[[80], 1], []])
+      expect(s.state.records.at(-1)!.facts).toContain('繳了規費 80')
+      expect(line('繳了規費')).toMatchObject([{ undoable: true, source: 'system' }])
+      // 後續跟著那一筆走，自己沒有撤銷
+      expect(line('收據')).toMatchObject([{ undoable: false }])
+      eachBranchReplays(s)
+      const loaded = saveAndLoad(s)
+      expect(turnChanges(loaded)).toEqual(turnChanges(s))
+      expect(undoChange(s, line('繳了規費')[0]!.eventId).ok).toBe(true)
+      expect([st(), again().map((c) => c.eventId)]).toEqual([[[], 0], [id]])
+      expect(s.state.records.at(-1)!.facts).not.toContain('繳了規費 80')
+      eachBranchReplays(s)
+    }
+    // 補記屬於那一版正文與那一次記錄：再記一次、重生成都退掉
+    recordAgain(s, id)
+    await reextractTurn(s)
+    expect([st(), again()]).toMatchObject([[[], 0], [{ text: expect.stringContaining('沒有再記') }]])
+    recordAgain(s, again()[0]!.eventId)
+    expect(st()).toEqual([[80], 1])
+    await regenerateTurn(s)
+    expect([st(), again()]).toEqual([[[80], 1], []])
+    // 不是補記來的：照舊跟著萃取的記錄，自己沒有撤銷
+    expect(line('繳了規費')).toMatchObject([{ undoable: false }])
+    eachBranchReplays(s)
   })
 
   it('撤銷掉的不算決定過', async () => {

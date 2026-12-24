@@ -1500,7 +1500,9 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 | `ConfirmationDraft.standing` | 同上 | 這件事已經算數（合約還在、欠款沒還、工作在做）：隔多久再寫到都不再記。只管萃取；玩家自己說的照做 |
 | `ValidationResult.data: { same: true }` | 同上 | 標題比不出來的（同一筆錢換了說法），模組在 `validate` 自己比：回傳拒絕、理由寫「看起來…，沒有再記」、帶這個，就和上面一樣可以補記 |
 | `Command.again` | `core/types.ts` | 玩家按了「補記」：只由 kernel 設。模組自己的比對看到它就跳過 |
-| `recordAgain(s, eventId)`、`ChangeLine.again` | `pipeline/changes.ts` | 補記最新一輪沒有再記的那一筆：照原本的指令再執行一次，紀要補上事實；可以撤銷，重生成、再記一次時跟著退掉；不通知（玩家自己按的）。做不到時沒有 `again` |
+| `recordAgain(s, eventId)`、`ChangeLine.again` | `pipeline/changes.ts` | 補記最新一輪沒有再記的那一筆：照原本的指令再執行一次，紀要補上事實；重生成、再記一次時跟著退掉；不通知（玩家自己按的）。做不到時沒有 `again` |
+| 補記的撤銷 | `kernel.ts`（`isRecord`、`recordedAgain`） | 和萃取記的一樣，不管原本那個指令的來源：回頭提到的扣款是系統的後續（`source` 照舊是 `system`），補記的那一筆也能撤銷，連它自己的後續一起（`GameEvent.origin`）。撤銷之後「沒有再記」那一行回來，可以再補記；補記幾次都是同一個指令 id |
+| `AGAIN_PREFIX` | `kernel/index.ts` | 補記的指令 id＝它＋那一行的事件 id。模組要認得「玩家按補記的那一筆」時看 `causedBy`，不要另抄。補記時跟著改了自己狀態的（訂閱 `recorded_again`），也要訂閱 `undone` 改回來（例：`common/treatment` 的欠款） |
 | `EventDef.failed: true` | `kernel/types.ts` | 有這個事件就表示它的指令**沒有做成**（錢不夠、對方不肯）：那個決定不算決定過。這一輪正文寫成做了也不記（「這一輪判定沒有發生」）；之後做得成了，正文再寫就照記。從確認卡答應的也一樣。只用在 `resolve` 才知道成不成的；`validate` 就知道的直接拒絕。現在有：`story_unpaid`、`borrow_refused` |
 | `DECISION_RECALL_TURNS` | `kernel/index.ts` | 前幾輪算「剛記過」（3）。模組自己比的（前幾輪付過的學費）用這一個，不要另寫數字 |
 | `EventDef.notice(e, ctx, told)` | `kernel/types.ts`、`kernel.ts`（`toldNotices`） | 一個決定（同一個萃取指令，連它的後續）一則：有模組寫 `notice` 的用那一句，否則是第一行的摘要。介面把同一輪的合成一則 |

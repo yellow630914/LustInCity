@@ -1,7 +1,7 @@
 // treatment 的共用邏輯：找卡、進度、清單上有哪些、參數的整理。都只讀。
 
 import type { BodyPartId, Command, GameEvent, ModuleContext } from '../../../kernel'
-import { BODY_PARTS, bodyPartId, clipText, dayNumberOf, DECISION_RECALL_TURNS, foldText } from '../../../kernel'
+import { AGAIN_PREFIX, BODY_PARTS, bodyPartId, clipText, dayNumberOf, DECISION_RECALL_TURNS, foldText } from '../../../kernel'
 import { dataOf } from './data'
 import { DAY, DONE, FEEL_DAYS, NAME_MAX, OVERDUE_DAYS, PROPOSAL_DAYS, TREATMENT_ID, type Clinic, type Treatment, type TreatmentState } from './types'
 
@@ -164,7 +164,9 @@ export const clinicHere = (ctx: ModuleContext) => clinicAt(ctx, ctx.state.locati
 /** economy.debts 回傳的一筆（只列用得到的欄位） */
 export interface DebtView {
   id: string
+  creditor: string
   amount: number
+  due?: number
   note?: string
   /** owe 記的（借的錢不算） */
   noted?: boolean
@@ -187,13 +189,10 @@ interface Spent {
   party?: string
 }
 
-/** 同 kernel 的 AGAIN_PREFIX（kernel/index 沒有匯出）：按「補記」執行的指令 id 是它加上「沒有再記」那一行的事件 id */
-const AGAIN = 'again:'
-
 /** 這個事件是按「補記」扣下的療程款時，是哪一張卡的、沒有扣的那一行是哪一個事件 */
 export function againCharge(ctx: ModuleContext, e: GameEvent): { card: string; rejected: string } | undefined {
-  if (!e.causedBy?.startsWith(AGAIN)) return undefined
-  const rejected = e.causedBy.slice(AGAIN.length)
+  if (!e.causedBy?.startsWith(AGAIN_PREFIX)) return undefined
+  const rejected = e.causedBy.slice(AGAIN_PREFIX.length)
   const c = ctx.state.events.find((x) => x.id === rejected)?.payload.command as Command | undefined
   return c?.type === 'charge' && typeof c.params.ref === 'string' ? { card: c.params.ref, rejected } : undefined
 }

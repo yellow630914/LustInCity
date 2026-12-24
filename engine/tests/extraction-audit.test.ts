@@ -108,6 +108,10 @@ describe('只提醒', () => {
     expect(paid.undoable).toBe(true)
     expect(undoChange(x.s, paid.eventId).ok).toBe(true)
     expect(x.st().paid).toEqual([])
+    // 撤銷了補記的：提醒回來，可以再補記
+    expect(x.missedLines()).toMatchObject([{ text: '可能沒記到：付給阿海四百', again: true }])
+    expect(recordAgain(x.s, x.missedLines()[0]!.eventId).ok).toBe(true)
+    expect([x.st().paid, x.missedLines()]).toEqual([[400], []])
     eachBranchReplays(x.s)
     expect(turnChanges(saveAndLoad(x.s))).toEqual(turnChanges(x.s))
     expect(x.fake.calls).toHaveLength(calls)
