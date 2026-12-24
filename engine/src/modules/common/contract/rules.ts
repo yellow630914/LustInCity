@@ -106,15 +106,22 @@ export function upfrontOf(clauses: readonly ClauseBase[]): number {
 export const sumsOf = (parts: number[]): number[] =>
   parts.flatMap((n) => (n > 0 ? [Math.round(n)] : [])).reduce<number[]>((sums, n) => [...sums, n, ...sums.map((x) => x + n)], [])
 
+/** 分兩筆以上扣時的合計；只有一筆是 undefined */
+export const totalOf = (parts: number[]): number | undefined => {
+  const paid = parts.filter((n) => n > 0).map((n) => Math.round(n))
+  return paid.length > 1 ? paid.reduce((a, b) => a + b, 0) : undefined
+}
+
 /** 簽下去要付的錢（簽約費、預付、押金；續約不收）的各種數目 */
-export const signSums = (o: { clauses: readonly ClauseBase[]; renews?: string }): number[] =>
+export const signParts = (o: { clauses: readonly ClauseBase[]; renews?: string }): number[] =>
   o.renews
     ? []
-    : sumsOf([
+    : [
         ...ofType(o.clauses, 'fee').map((k) => param(k, 'amount')),
         ...ofType(o.clauses, 'rent').map((k) => param(k, 'amount') * prepayOf(k)),
         ...ofType(o.clauses, 'deposit').map((k) => param(k, 'amount')),
-      ])
+      ]
+export const signSums = (o: { clauses: readonly ClauseBase[]; renews?: string }): number[] => sumsOf(signParts(o))
 
 export const monthlyOf = (clauses: readonly ClauseBase[]) => ofType(clauses, 'rent').reduce((n, c) => n + Math.max(0, Math.round(param(c, 'amount'))), 0)
 export const prepayMonths = prepayOf

@@ -175,7 +175,8 @@ const droppedNow = (ctx: ModuleContext, name: string) =>
 function paidBefore(ctx: ModuleContext, card: Course, amount: number): boolean {
   const [turn, sum] = (card.paidMark ?? '').split(':').map(Number)
   if (sum === amount && turn! < ctx.state.turn && turn! >= ctx.state.turn - DECISION_RECALL_TURNS) return true
-  return ctx.query<boolean>('economy.paidAlready', amount, { what: card.name, to: findPlace(ctx, card.place)?.name }) === true
+  const words = ['學費', '課程', '報名', '培訓', '補習', '報班']
+  return ctx.query<boolean>('economy.paidAlready', amount, { what: card.name, to: findPlace(ctx, card.place)?.name, words }) === true
 }
 
 /** 文字欄位（名稱以外） */

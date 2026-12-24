@@ -271,10 +271,10 @@ function presence(ctx: ModuleContext, shop: ShopView, what: string): ValidationR
 const label = (p: BuyPlan) => `${p.goods.name}${p.detail ? `（${p.detail}）` : ''}×${p.quantity}`
 
 /** 確認卡上的購買要付多少、付給哪家店（貢獻點 heldMoney） */
-export const heldPurchases = (ctx: ModuleContext, cards: { command: { type: string; params: Record<string, unknown> }; refused: boolean }[]) =>
-  cards.flatMap(({ command, refused }) => {
+export const heldPurchases = (ctx: ModuleContext, cards: { command: { type: string; params: Record<string, unknown> }; refused: boolean; event?: string }[]) =>
+  cards.flatMap(({ command, refused, event }) => {
     const p = command.type === 'buy' ? planBuy(ctx, command.params) : null
-    return p?.ok ? [{ amounts: [p.value.total], to: p.value.shop.name, refused }] : []
+    return p?.ok ? [{ amounts: [p.value.total], to: p.value.shop.name, what: p.value.goods.name, refused, event }] : []
   })
 
 const buy: CommandHandler = {

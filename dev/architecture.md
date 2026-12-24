@@ -672,7 +672,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `contractInsight` | `contract`（M5） | `party` | `{ why }`：主角見過這一方的隱藏條款（INV-63） | `organization`（後台職位，M5） | — |
 | `bodyChanges` | `core.people`（`BODY_CHANGES_POINT`、`bodyChanges`；M8-core） | — | `BodyChange` 或它的清單：`{ key, parts, text, step, line, turn }`，主角身上正在進行的改變（形狀見 §31） | `treatment`（M8） | 訓練、藥物 |
 | `upkeepJobs` | 管線（`pipeline/maintain.ts` 的 `UPKEEP_JOBS_POINT`；M8-start） | — | `UpkeepJob` 或它的清單：`{ key, label, input, spec, command, params?, role?, once? }`，請便宜的 AI 在一輪最後開一份清單（形狀見 §32） | `courses`（M8，選修清單） | 客人、貼文、排行榜 |
-| `heldMoney` | `economy`（ADR 0068） | `cards: { command, refused }[]`（還在等回答的確認卡、這一輪按了不要的卡） | `{ amounts, to?, refused }[]`：主角還沒答應或剛說不要的事會扣多少、付給誰（分幾筆扣的連合計一起列）；正文換個說法花掉同樣的錢先不扣 | `contract`、`treatment`、`shop`、`tattoos` | 之後有價錢的確認卡 |
+| `heldMoney` | `economy`（ADR 0068） | `cards: { command, refused, event }[]`（還在等回答的確認卡、這一輪按了不要的卡） | `{ amounts, total?, to?, what?, words?, event?, refused }[]`：主角還沒答應或剛說不要的事會扣多少、付給誰；正文寫的花費看得出是這件事就不扣，只有金額相同的照扣、留 `maybeSame` 記號 | `contract`、`treatment`、`shop`、`tattoos` | 之後有價錢的確認卡 |
 | `standing` | 管線（`pipeline/context.ts` 的 `renderBrief`；ADR 0068） | — | `Standing` 的清單：`{ id?, what, who?, amount?, account?, note? }`，之前就有、還算數的一件事，見 §41 | `contract`、`economy`、`occupation`、`organization`、`treatment`、`courses` | 門派、婚約、立下的誓 |
 | `routine` | 管線（`pipeline/dayplan.ts` 的 `ROUTINE_POINT`；M10-routine） | `from: { time, place }` | `RoutineStep` 或它的清單：`{ start, end, label, commands, place?, last?, kind?, shorten? }`，主角從那時起一天照常會做的事（形狀見 §39） | `occupation`（班）、`courses`（課）、`body`（夜裡的睡眠）（M10） | 固定的練習、打工以外的例行事 |
 | `routineBlocks` | 管線（`ROUTINE_BLOCKS_POINT`） | — | `{ commands, until }` 或它的清單：現在有哪些指令做不了、到什麼時候（null＝不知道），見 §39 | `body`（狀態標籤的 `blocks`）（M10） | 停駛、封城 |

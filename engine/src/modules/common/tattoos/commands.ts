@@ -137,10 +137,10 @@ const getTattoo: CommandHandler = {
 }
 
 /** 確認卡上的刺青要多少錢（貢獻點 heldMoney） */
-export const heldTattoos = (ctx: ModuleContext, cards: { command: { type: string; params: Record<string, unknown> }; refused: boolean }[]) =>
-  cards.flatMap(({ command, refused }) => {
+export const heldTattoos = (ctx: ModuleContext, cards: { command: { type: string; params: Record<string, unknown> }; refused: boolean; event?: string }[]) =>
+  cards.flatMap(({ command, refused, event }) => {
     const r = command.type === 'get_tattoo' ? jobOf(ctx, command.params) : null
-    return r?.ok ? [{ amounts: [r.job.price], refused }] : []
+    return r?.ok ? [{ amounts: [r.job.price], what: `${r.job.spot.name}的${KINDS[r.job.kind]}`, refused, event }] : []
   })
 
 const applySticker: CommandHandler = {

@@ -69,7 +69,7 @@ export const shopModule: GameModule<ShopState> = {
 
   contributes: {
     /** economy 收集：還在問要不要買、或剛說不買的東西要多少錢 */
-    heldMoney: (ctx, cards) => heldPurchases(ctx, cards as { command: { type: string; params: Record<string, unknown> }; refused: boolean }[]),
+    heldMoney: (ctx, cards) => heldPurchases(ctx, cards as { command: { type: string; params: Record<string, unknown> }; refused: boolean; event?: string }[]),
     /** core.space 收集：有清單的地點（世界包的實體店、按鈕開的清單）→ shop */
     placeFeatures: (ctx, locId: unknown) => {
       const id = String(locId)

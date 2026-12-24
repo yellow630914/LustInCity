@@ -224,13 +224,25 @@ describe('7. 寫壞的欄位只略過那一欄', () => {
 describe('8. 付掉的錢只扣一次', () => {
   it('paid 18000 又送 spend 18000，兩種順序：都只少 18,000', async () => {
     const a = rec({ ...PROPOSED, status: 'accepted', said: SAID, paid: 18000 })
-    const b = c('spend', { amount: 18000, what: '付給診所' })
+    const b = c('spend', { amount: 18000, what: '付鼻子手術費' })
     for (const extraction of [[a, b], [b, a]]) {
       const { s, play } = stage()
       const money = total(s)
       await play(SAID, { extraction })
       expect(total(s)).toBe(money - 18000)
       expect(items(s)).toEqual([expect.objectContaining({ status: 'accepted', paid: 18000 })])
+    }
+  })
+  // 同一輪、同一次萃取寫了兩邊：名目只寫「付給診所」也是同一筆（隔輪的才照扣、留記號）
+  it('同一輪又寫「付給診所」：還是同一筆', async () => {
+    const a = rec({ ...PROPOSED, status: 'accepted', said: SAID, paid: 18000 })
+    const b = c('spend', { amount: 18000, what: '付給診所' })
+    for (const extraction of [[a, b], [b, a]]) {
+      const { s, play } = stage()
+      const money = total(s)
+      await play(SAID, { extraction })
+      expect(total(s)).toBe(money - 18000)
+      expect(s.state.events.filter((e) => e.payload.maybeSame)).toHaveLength(0)
     }
   })
 })

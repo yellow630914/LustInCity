@@ -39,7 +39,7 @@ export const tattoosModule: GameModule<TattoosState> = {
   contributes: {
     appearance: (ctx) => looks(ctx),
     /** economy 收集：還在問要不要刺、或剛說不刺的要多少錢 */
-    heldMoney: (ctx, cards) => heldTattoos(ctx, cards as { command: { type: string; params: Record<string, unknown> }; refused: boolean }[]),
+    heldMoney: (ctx, cards) => heldTattoos(ctx, cards as { command: { type: string; params: Record<string, unknown> }; refused: boolean; event?: string }[]),
   },
   prompt: tattooPrompt,
   tabs: [{ id: 'condition', title: '角色狀態', icon: 'heart', order: 10 }],

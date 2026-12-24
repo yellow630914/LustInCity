@@ -18,7 +18,7 @@ import { treatmentCommands } from './commands'
 import { dataProblems } from './data'
 import { checkNoted, oweOnDone, settleAgain, unsettleAgain, voidDebts, voidDone } from './debts'
 import { treatmentEvents } from './events'
-import { findRef, itemsOf, listed, money, progressText, stepOf, waiting, writtenStep, type DebtView } from './logic'
+import { CARE_WORDS, findRef, itemsOf, listed, money, progressText, stepOf, waiting, writtenStep, type DebtView } from './logic'
 import { treatmentPanels, treatmentPrompt } from './present'
 import { visitSubscription, visitTick } from './visits'
 import { TREATMENT_ID, type Treatment, type TreatmentState } from './types'
@@ -69,14 +69,15 @@ export const treatmentModule: GameModule<TreatmentState> = {
         .map((t) => ({ id: t.id, what: `療程「${t.name}」`, ...(t.price ? { amount: money(ctx, t.price) } : {}) })),
     /** economy 收集：還在問要不要做、或剛說不做的療程要多少錢。cards 是確認卡上的指令；打字說不做的卡已經拿掉，價錢照事件認 */
     heldMoney(ctx, cards) {
-      const priced = (t: { price?: number } | undefined, refused: boolean) => (t?.price ? [{ amounts: [t.price], refused }] : [])
-      const onCards = (cards as { command: { type: string; params: Record<string, unknown> }; refused: boolean }[]).flatMap(({ command, refused }) =>
-        command.type === 'accept_treatment' ? priced(findRef(ctx, command.params.treatment), refused) : [],
+      const priced = (t: { name: string; price?: number } | undefined, refused: boolean, event?: string) =>
+        t?.price ? [{ amounts: [t.price], what: t.name, words: CARE_WORDS, refused, event }] : []
+      const onCards = (cards as { command: { type: string; params: Record<string, unknown> }; refused: boolean; event?: string }[]).flatMap(({ command, refused, event }) =>
+        command.type === 'accept_treatment' ? priced(findRef(ctx, command.params.treatment), refused, event) : [],
       )
       const turnedDown = ctx.state.events.flatMap((e) => {
         if (e.turn !== ctx.state.turn || e.type !== 'treatment_declined') return []
         const card = ctx.state.events.filter((x) => x.type === 'treatment_recorded' && (x.payload.item as Treatment).id === e.payload.id).at(-1)
-        return priced(card?.payload.item as Treatment | undefined, true)
+        return priced(card?.payload.item as Treatment | undefined, true, e.id)
       })
       return [...onCards, ...turnedDown]
     },

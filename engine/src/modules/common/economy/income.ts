@@ -440,6 +440,9 @@ export const incomeEvents: Record<string, EventDef> = {
     },
     summary: (e, ctx) => paidText(ctx, e.payload),
     icon: 'wallet',
+    // 只退這一筆錢，人數與下次日期不倒回去（wage_paid 同樣不把待發加回去）
+    undo: (ctx, e) => void ctx.emit('transaction_reverted', { tx: txOf(e) }),
+    canUndo: (ctx, e) => revertable(ctx, txOf(e)),
   },
   /**
    * { id, ref, name, amount, payAt?, byDay? }：底薪記進待發。byDay：照 payAt 分開記；
@@ -465,6 +468,8 @@ export const incomeEvents: Record<string, EventDef> = {
     },
     summary: (e, ctx) => `發薪：${String(e.payload.name)} ${money(ctx, Number(e.payload.amount))}${intoWord(ctx, txOf(e))}`,
     icon: 'wallet',
+    undo: (ctx, e) => void ctx.emit('transaction_reverted', { tx: txOf(e) }),
+    canUndo: (ctx, e) => revertable(ctx, txOf(e)),
   },
   /** { id, ref, name, amount, tx, parts? }：預支；parts 是從哪幾個發薪日拿的（撤銷時照著補回去） */
   wage_advanced: {
