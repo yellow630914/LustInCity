@@ -77,6 +77,8 @@ export interface Transaction {
   ref?: string
   /** 收錢時沒說怎麼給、入了預設帳戶：清單那一列標出來，玩家可以改帳戶 */
   unsaid?: boolean
+  /** 指名要從它付、但它付不起整筆的帳戶：清單那一列寫出原因 */
+  short?: string
   /** 改帳戶的轉帳：改的是哪一筆收入（那一筆的按鈕就收起來） */
   of?: string
 }
