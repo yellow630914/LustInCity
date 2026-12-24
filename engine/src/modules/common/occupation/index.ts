@@ -40,11 +40,13 @@ import {
   storyEvents,
   storyViews,
   str,
+  unclear,
   untilText,
   offerTerms,
   withSchedule,
   worksOn,
 } from './story'
+import { matchJobs } from './match'
 import { PAY_FIELDS, type JobRates, type JobView, type OccupationDef, type OccupationState, type ShiftRisk, type ShiftSpec, type ShiftTerms } from './types'
 
 export { OCCUPATION_ID, parseOccupationData, resolveAmount } from './data'
@@ -214,15 +216,18 @@ interface Plan {
   stamina: number
 }
 
-/** 找這份工作：key、職位名稱、組織名稱、職業的名稱與別名（nameKey 比對）；在這裡的優先 */
-function findJob(ctx: ModuleContext, jobs: JobView[], ref: string): JobView[] {
-  const k = nameKey(ref)
-  const hit = (j: JobView) => {
+/**
+ * 要上班的是哪一份（match.ts 的比對；職稱含職業的名稱與別名）。對到好幾份時：有動詞的（直播）讓開，
+ * 只有一份在這裡就是它；還是好幾份就全部回傳（分不出來）
+ */
+function targetJobs(ctx: ModuleContext, jobs: JobView[], ref: string): JobView[] {
+  let found = matchJobs(jobs, ref, (j) => {
     const def = defOf(ctx, j.occupation)
-    return [j.key, j.title, j.orgName ?? '', def?.name ?? '', ...(def?.aliases ?? [])].some((n) => n && nameKey(n) === k)
-  }
-  const found = jobs.filter(hit)
-  return [...found.filter((j) => atPlace(ctx, j.workplace)), ...found.filter((j) => !atPlace(ctx, j.workplace))]
+    return { id: j.key, ...(j.orgName ? { name: j.orgName } : {}), titles: [j.title, def?.name ?? '', ...(def?.aliases ?? [])] }
+  })
+  if (found.length > 1 && found.some((j) => !j.verb)) found = found.filter((j) => !j.verb)
+  const here = found.filter((j) => atPlace(ctx, j.workplace))
+  return here.length === 1 ? here : found
 }
 
 /** 要上的時數：params.hours（正整數）；沒寫是 undefined */
@@ -255,8 +260,9 @@ function planOf(ctx: ModuleContext, cmd: { source: string; params: Record<string
   if (!jobs.length) return { reason: pendingHere(ctx, ref) ?? '主角現在沒有工作' }
   let job: JobView | undefined
   if (ref) {
-    const found = findJob(ctx, jobs, ref)
+    const found = targetJobs(ctx, jobs, ref)
     if (!found.length) return { reason: pendingHere(ctx, ref) ?? '沒有這份工作' }
+    if (found.length > 1) return { reason: unclear(ctx, found.map((j) => ({ name: j.orgName ?? j.title, place: j.workplace }))) }
     job = found[0]!
     if (!atPlace(ctx, job.workplace)) return { reason: `${job.title}的工作在${placeName(ctx, job.workplace)}` }
   } else {
@@ -529,6 +535,11 @@ export const occupationModule: GameModule<OccupationState> = {
     jobs: (ctx) => jobsOf(ctx).map((j) => structuredClone(j)),
     /** () → 主角有沒有故事工作或等回覆的邀約 */
     hasStory: (ctx) => ownJobs(ctx).length > 0,
+    /** (「上班」寫的 job) → 指到的那一份的 key；分不出來或沒有是 null */
+    target: (ctx, ref) => {
+      const found = targetJobs(ctx, jobsOf(ctx), str(ref))
+      return found.length === 1 ? found[0]!.key : null
+    },
     /** (organization 的 leave_job 寫的 org) → 指的故事工作 [{ id, name, gone? }] */
     quitting: (ctx, ref) => quitting(ctx, ref),
     /** (職業 id) → OccupationDef（複本）或 null */

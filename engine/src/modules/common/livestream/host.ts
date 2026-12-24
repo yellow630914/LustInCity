@@ -578,19 +578,14 @@ export function shiftRisks(ctx: ModuleContext, arg: unknown) {
 
 // ---- 合理性 ----
 
-/** 「上班」指到哪一份（和 occupation 的找法同一個順序） */
+/** 「上班」指到哪一份（指名時問 occupation，和它用同一個比對） */
 function targetJob(ctx: ModuleContext, cmd: Command): string | undefined {
-  type J = { key: string; title: string; orgName?: string; occupation: string; workplace: string; verb?: string }
+  const ref = str(cmd.params.job)
+  if (ref) return ctx.query<string | null>('occupation.target', ref) ?? undefined
+  type J = { key: string; workplace: string; verb?: string }
   const all = ctx.query<J[]>('occupation.jobs') ?? []
   const here = (j: J) => within(ctx, ctx.state.locationId, j.workplace)
-  const ref = str(cmd.params.job)
-  if (!ref) return (all.find((j) => !j.verb && here(j)) ?? all.find(here))?.key
-  const names = (j: J) => {
-    const d = ctx.query<{ name: string; aliases?: string[] } | null>('occupation.get', j.occupation)
-    return [j.key, j.title, j.orgName, d?.name, ...(d?.aliases ?? [])]
-  }
-  const found = all.filter((j) => names(j).includes(ref))
-  return (found.find(here) ?? found[0])?.key
+  return (all.find((j) => !j.verb && here(j)) ?? all.find(here))?.key
 }
 
 export function onAirRule(ctx: ModuleContext, cmd: Command): ValidationResult {

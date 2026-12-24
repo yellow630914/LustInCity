@@ -31,6 +31,8 @@ interface Opt {
   modules?: GameModule[]
   patch?: (w: any) => void
   intent?: string[]
+  /** 意圖解析的回應要看當下的狀態才寫得出來時 */
+  reply?: () => string
 }
 
 function stage(o: Opt = {}) {
@@ -45,7 +47,7 @@ function stage(o: Opt = {}) {
   const next: { commands: unknown[] } = { commands: [] }
   const { session: s, fake } = testSession(
     {
-      intent: inSequence(...(o.intent ?? []), NONE),
+      intent: o.reply ?? inSequence(...(o.intent ?? []), NONE),
       narration: BODY,
       extraction: () => JSON.stringify({ narrativeLine: '聊了一會兒', facts: [], commands: next.commands.splice(0) }),
     },
@@ -900,5 +902,121 @@ describe('真 AI 複測：招人的說法、辭職寫成離職、去上班就是
     expect(text).toContain('辭職、離開 → leave_job（故事裡的店不是組織，辭那份用 quit_job）')
     expect(text).toContain('「我不做咖啡店了」')
     expect(text).toMatch(/「我去上開店班」.*take_job.*work_shift/)
+  })
+})
+
+describe('找工作共用同一個比對（AI-95）', () => {
+  const REFS = ['轉角咖啡', '店員', '轉角咖啡店員', '轉角咖啡的店員', '咖啡店', '咖啡店員', '轉角咖啡的工作']
+  const said = (...commands: unknown[]) => JSON.stringify({ commands })
+  const c = (type: string, params: Record<string, unknown>) => ({ type, params })
+  const offered = async () => {
+    const x = stage()
+    await x.told(note())
+    return x
+  }
+  const working = async () => {
+    const x = stage()
+    await hired(x.s, x.told)
+    await go(x.s, SHOP)
+    return x
+  }
+  const both = async (other: string) => {
+    const x = stage()
+    await hired(x.s, x.told)
+    await hired(x.s, x.told, { name: other, place: HOME })
+    return x
+  }
+
+  it('take_job、work_shift、quit_job、note_job、leave_job 轉接：id、店名、職稱、店名＋職稱、部分相符都認', async () => {
+    for (const ref of ['id', ...REFS]) {
+      const job = (s: Session) => (ref === 'id' ? jobId(s) : ref)
+
+      const a = await offered()
+      expect(rejects(await run(a.s, cmd('ui', 'take_job', { job: job(a.s) }))), `take_job ${ref}`).toBe('')
+      expect(own(a.s)[0].offered, `take_job ${ref}`).toBeUndefined()
+
+      const b = await working()
+      expect(rejects(await run(b.s, cmd('ui', 'work_shift', { job: job(b.s) }))), `work_shift ${ref}`).toBe('')
+      expect(evs(b.s, 'shift_worked'), `work_shift ${ref}`).toHaveLength(1)
+
+      const d = await working()
+      await d.told(c('note_job', { job: job(d.s), pay: 20 }))
+      expect(own(d.s).map((j) => j.pay.amount), `note_job ${ref}`).toEqual([20])
+
+      const e = await offered()
+      expect(rejects(await run(e.s, cmd('ui', 'quit_job', { job: job(e.s) }))), `quit_job ${ref}`).toBe('')
+      expect(own(e.s), `quit_job ${ref}`).toEqual([])
+
+      if (ref === 'id') continue
+      const f = await offered()
+      expect(rejects(await run(f.s, cmd('intent', 'leave_job', { org: ref }))), `leave_job ${ref}`).toBe('')
+      expect(own(f.s), `leave_job ${ref}`).toEqual([])
+    }
+  })
+
+  it('組織的工作也認「組織名＋職稱」', async () => {
+    const { s } = stage()
+    await hireStudio(s)
+    await go(s, STUDIO)
+    await wait(s, '14:00')
+    expect(rejects(await run(s, cmd('ui', 'work_shift', { job: '星橋直播工作室的助理' })))).toBe('')
+    expect(evs(s, 'shift_worked')).toHaveLength(1)
+  })
+
+  it('對到兩份以上照舊拒絕並列出；寫了店名＋職稱就分得出來', async () => {
+    const x = await both('街口咖啡')
+    // 兩家都不在這裡，「上班」也分不出來
+    await go(x.s, 'university')
+    expect(x.s.state.locationId).toBe('university')
+    for (const ref of ['店員', '咖啡店']) {
+      for (const [type, params] of [['quit_job', { job: ref }], ['note_job', { job: ref, pay: 30, per: 'hour' }], ['work_shift', { job: ref }]] as const) {
+        const why = rejects(await run(x.s, cmd(type === 'note_job' ? 'system' : 'ui', type, params)))
+        expect(why, `${type} ${ref}`).toContain('轉角咖啡')
+        expect(why, `${type} ${ref}`).toContain('街口咖啡')
+      }
+    }
+    expect(own(x.s).map((j) => j.pay.amount)).toEqual([18, 18])
+    await run(x.s, cmd('system', 'note_job', { job: '街口咖啡店員', pay: 30, per: 'hour' }))
+    expect(own(x.s).map((j) => j.pay.amount)).toEqual([18, 30])
+    // 人在其中一家：上班照舊算這一家
+    await go(x.s, SHOP)
+    expect(rejects(await run(x.s, cmd('ui', 'work_shift', { job: '店員' })))).toBe('')
+    expect(evs(x.s, 'shift_worked').map((e) => any(e.payload).job)).toEqual([own(x.s)[0].id])
+  })
+
+  it('打字「我去上開店班」：job 寫成店名＋職稱，答應了也上到班', async () => {
+    const ref = '轉角咖啡店員'
+    const take = c('take_job', { job: ref })
+    const shift = c('work_shift', { job: ref })
+    for (const order of ['take', 'answer-take']) {
+      let reply = NONE
+      const x = stage({ reply: () => reply })
+      await x.told(note())
+      await go(x.s, SHOP)
+      // 前往會讓卡作廢：再談一次同一份，卡重出
+      await x.told(note({ pay: 20 }))
+      const answer = c('answer', { requestId: x.s.state.pending[0]!.id, answer: 'confirm' })
+      const commands = order === 'take' ? [take, shift] : [answer, take, shift]
+      reply = said(...commands)
+      const r = await runTurn(x.s, '我去上開店班。')
+      expect(rejects(r), order).toBe('')
+      expect(evs(x.s, 'job_taken'), order).toHaveLength(1)
+      expect(evs(x.s, 'shift_worked'), order).toHaveLength(1)
+      // 卡也收掉了，不會留一張「答應／不去」給已經入職的工作
+      expect(x.s.state.pending, order).toEqual([])
+      expect(evs(x.s, 'confirmed'), order).toHaveLength(1)
+      eachBranchReplays(x.s)
+    }
+  })
+
+  it('同一輪已經答應的那一份，重複的 take_job 不會換成答應另一家', async () => {
+    let reply = NONE
+    const { s, told } = stage({ reply: () => reply })
+    await told(note())
+    await told(note({ name: '街口咖啡', place: HOME }))
+    reply = said(c('take_job', { job: '轉角咖啡' }), c('take_job', { job: '轉角咖啡' }), c('take_job', { job: '轉角咖啡店員' }))
+    const r = await runTurn(s, '轉角那家我去')
+    expect(rejects(r)).toBe('')
+    expect(own(s).map((j) => [j.name, j.offered === undefined])).toEqual([['轉角咖啡', true], ['街口咖啡', false]])
   })
 })

@@ -122,9 +122,11 @@ interface OccupationState {   // 加兩欄，都可省略；第一次寫入才�
 
 先整理參數：`per` 收 `hour`、`shift`、`day`（＝shift）、`month`、`week`（＝month，金額 ×52÷12 取整）；`when` 收 `shift`、`day`（＝shift）、`month`；`days` 收陣列或一句話（「週三、週五」「每天」），認不得的丟掉，七天都有當成沒寫，世界沒有星期時一律當沒寫；`from` 用 `parseClock`；`hours` 四捨五入成整數。
 
+**哪一份工作**（`occupation/match.ts`，AI-95）：`take_job`、`work_shift`、`quit_job`、`note_job` 改條件、`leave_job` 轉接共用。依序看 id → 店名（組織名） → 職稱 → 店名＋職稱（有沒有「的」都算） → 店名或「店名＋職稱」的一部分（「咖啡店」→ 轉角咖啡），前一層有就不看後面的；對到兩份以上拒絕並寫是哪幾家（`work_shift` 另外照舊：只有一份在主角所在的地方就是它）。`take_job`、`quit_job` 指到這一輪已經答應、已經辭掉的那一份時當作做完了，不報錯也不換成別家；認出來的 `job` 換成 id，確認卡才收得掉。
+
 依序判斷是哪一種：
 
-1. **已經有的工作或邀約**：`job` 對得上 id、店名、職稱、組織名稱；用名稱或職稱對到兩份以上時（故事工作和組織的職位一起算），再用寫了的店名、地點分，分不出來就拒絕並寫是哪幾家（`take_job`、`quit_job` 一樣）。沒寫 `job` 時，店名相同、同一個地點（職稱不同也是它：同一家店換職稱改原本那份，不多出一份），或店名、地點是主角已經加入的組織（`organization.get(name)`、`organization.at(place)`）。
+1. **已經有的工作或邀約**：`job` 照下面「哪一份工作」的比對；對到兩份以上時（故事工作和組織的職位一起算），再用寫了的店名、地點分，分不出來就拒絕並寫是哪幾家（`take_job`、`quit_job` 一樣）。沒寫 `job` 時，店名相同、同一個地點（職稱不同也是它：同一家店換職稱改原本那份，不多出一份），或店名、地點是主角已經加入的組織（`organization.get(name)`、`organization.at(place)`）。
    - 有 `ended`：只收故事工作。發 `job_ended { id, name, why }`，有待發薪水就送 `settle_wage { ref: id }`。組織的工作拒絕「那裡的工作要照離職或解約」。
    - 故事工作：寫了的欄位和現在不同才發 `job_changed { id, before, after }`（職稱、薪水、時數、上班日；升職、換職位就是改職稱）。已經入職的直接生效。還沒答應的，條件變了 → 期限重算，再送一次 `take_job`（重新出卡）。
    - 組織的工作：只收 `days`、`from`、`hours`，寫進 `schedule`，發 `job_schedule_set { job, before, after }`；其他欄位不理。
