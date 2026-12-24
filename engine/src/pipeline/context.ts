@@ -254,6 +254,8 @@ export interface BuildOptions {
    * 放不下時一次讓出 RECENT_SLIDE_TURNS 輪
    */
   recentMax?: number
+  /** 最近正文送出前改寫（只改這一份；意圖解析標口語數字） */
+  recentText?: (text: string) => string
   /** 回想線索（ADR 0010）；省略時用判定摘要的 recall */
   focus?: readonly string[]
   extraState?: PromptSection[]
@@ -265,7 +267,9 @@ export interface BuildOptions {
 
 export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
   const windowed = o.withRecent !== false && o.recentMax === undefined
-  const recent = o.withRecent === false ? [] : windowed ? recentUnits(s, recentFloor(s)) : recentUnits(s).slice(0, o.recentMax)
+  const units = o.withRecent === false ? [] : windowed ? recentUnits(s, recentFloor(s)) : recentUnits(s).slice(0, o.recentMax)
+  const rewrite = o.recentText
+  const recent = rewrite ? units.map((u) => ({ ...u, text: rewrite(u.text) })) : units
   // 記憶檢索（ADR 0010）：掃描文字加上判定結果；回想線索是意圖解析提出的
   const recall =
     o.withMemory === false ? null : recallMemory(s, o.task, { text: [o.scanText, ...(o.brief?.facts ?? [])].join('\n'), focus: o.focus ?? o.brief?.recall ?? [] })

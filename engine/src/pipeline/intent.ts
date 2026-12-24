@@ -2,6 +2,7 @@
 // 玩家自己的話就是確認（ADR 0008）：從玩家的話解析出的重大行動直接執行；話有歧義時指令加上 ask，先問玩家。
 
 import { parseJsonLoose, withWords } from '../ai/json'
+import { markSpokenNumbers, unmarkSpokenNumbers } from '../core/spoken-numbers'
 import type { Command } from '../core/types'
 import type { ComposedPrompt, PromptSection } from '../prompts/compose'
 import { buildPrompt } from './context'
@@ -110,10 +111,12 @@ export function intentPrompt(s: Session, input: string, scanText: string, answer
     withMemory: false,
     withRecent: true,
     recentMax: INTENT_RECENT,
+    // 口語數字標上數字（AI-93）：只有送出的這一份，掃描文字與存檔都用原文
+    recentText: markSpokenNumbers,
     // 可用指令只隨場景模式變：放在 user 開頭的快取前段（ADR 0034）
     lead: [{ id: 'commands', title: '可用指令', text: s.kernel.describe('intent', { scene: s.state.scene }) }],
     ...(extra.length ? { extraState: extra } : {}),
-    input: [{ id: 'input', title: '玩家輸入', text: input }],
+    input: [{ id: 'input', title: '玩家輸入', text: markSpokenNumbers(input) }],
   })
 }
 
@@ -136,7 +139,8 @@ export async function parseIntent(
   const prompt = intentPrompt(s, input, scanText, answered, staged, spoken)
   const res = await s.ai.chat('intent', prompt, { signal })
   const warnings: string[] = []
-  const j = parseJsonLoose<{ commands?: unknown; summary?: unknown; recall?: unknown }>(res.text)
+  // 訊息內容、名稱會照抄玩家的話：標上去的數字不留在指令裡
+  const j = parseJsonLoose<{ commands?: unknown; summary?: unknown; recall?: unknown }>(unmarkSpokenNumbers(res.text, input))
   if (!j) warnings.push(withWords('意圖解析的輸出不是 JSON，本輪不執行指令', res.text))
   else if (typeof j !== 'object' || Array.isArray(j) || (j.commands != null && !Array.isArray(j.commands))) warnings.push('意圖解析的指令不是清單，本輪不執行指令')
   const list = Array.isArray(j?.commands) ? j.commands : []

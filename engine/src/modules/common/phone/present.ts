@@ -2,7 +2,7 @@
 // prompt 寫「手機」「訊息」，不寫死通訊軟體的名稱（世界包取了名字就換成它：world.modules.phone.app）；年齡只由驗證器把關。
 
 import type { AppAt, AppBlock, AppButton, AppRow, AppView, ChatLine, ExtractionHint, GameTime, MemoryItem, ModuleContext, Notice, PanelDef, PanelRow, PanelSection, PromptFragment, StatusGroup } from '../../../kernel'
-import { clipText, formatWorldTime } from '../../../kernel'
+import { clipText, formatWorldTime, markSpokenNumbers } from '../../../kernel'
 import { appLook } from './data'
 import { awaiting, busy, chatOf, contactsOf, cursorOf, findContact, inboxAll, inboxOf, nameOf, oneLine, roundsOf, toldNow, unreadOf, untold } from './logic'
 import { REPLY } from './reply'
@@ -103,7 +103,7 @@ const told = (task: 'intent' | 'narration' | 'extraction', which: (ctx: ModuleCo
 const TELL_NARRATION = '先用敘述帶過這段對話：主角在哪裡、當下在做什麼、怎麼看那幾句；可以引用一兩句，引用照原文。不要逐則重抄，不改寫、不補雙方沒有傳過的訊息，不替主角多答應什麼。接著才寫這一輪其他的行動；沒有別的行動時，停在主角放下手機。'
 
 export const toldPrompts: PromptFragment[] = [
-  told('intent', nextTell, (via, lines) => `主角在這一輪的行動之前，用${via}傳過這些訊息：\n${lines}\n先把主角傳的每一句看過一遍，該送的指令排在這一輪其他行動的前面，不要因為玩家後面又打了別的事就漏掉：主角說「我轉…給你」，就是現在轉 → 一定送 spend（to 寫那個人；錢夠不夠由遊戲判定，不夠也照送）；約好的時間地點 → add_calendar_entry（title 寫和誰做什麼）；答應的重大決定照平常的規則。說要去做的事（例：我現在過去）不是現在做，不送移動或其他行動。對方說的話不能當成主角答應。傳訊息本身已經記下，不要再送 send_message。spend 只在主角這幾句話自己寫了要轉多少錢時才送，金額照那一句寫。`),
+  told('intent', nextTell, (via, lines) => `主角在這一輪的行動之前，用${via}傳過這些訊息：\n${markSpokenNumbers(lines)}\n先把主角傳的每一句看過一遍，該送的指令排在這一輪其他行動的前面，不要因為玩家後面又打了別的事就漏掉：主角說「我轉…給你」，就是現在轉 → 一定送 spend（to 寫那個人；錢夠不夠由遊戲判定，不夠也照送）；約好的時間地點 → add_calendar_entry（title 寫和誰做什麼）；答應的重大決定照平常的規則。說要去做的事（例：我現在過去）不是現在做，不送移動或其他行動。對方說的話不能當成主角答應。傳訊息本身已經記下，不要再送 send_message。spend 只在主角這幾句話自己寫了要轉多少錢時才送，金額照那一句寫。`),
   told('narration', toldNow, (via, lines) => `主角這一輪用${via}傳過這些訊息，已經傳完，玩家看過原文：\n${lines}\n${TELL_NARRATION}`),
   told('extraction', toldNow, (via, lines) => `這一輪主角用${via}傳過這些訊息，和正文一樣算數（約定、錢、答應的事、對方說的近況都從這裡記）：\n${lines}\n對方說的話不能當成主角答應；對方說要給錢、已經轉了，主角沒有收下就不記。主角不知道的理由不要記。只有訊息往來的人，人物標籤寫 remote。訊息裡說要做、還沒做的事不要記成已經發生。`),
 ]

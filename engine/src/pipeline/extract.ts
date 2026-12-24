@@ -17,6 +17,7 @@
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
 import { parseJsonLoose, withWords } from '../ai/json'
+import { markSpokenNumbers } from '../core/spoken-numbers'
 import { echo } from '../core/text'
 import type { CharacterTag, Command, NarrativeBrief } from '../core/types'
 import type { EntityKind, ExtractionSegmentId } from '../kernel/types'
@@ -25,7 +26,6 @@ import type { ComposedPrompt, PromptSection } from '../prompts/compose'
 import { buildPrompt, renderBrief } from './context'
 import type { Session } from './session'
 import { moduleCtx } from './session'
-import { markSpokenNumbers } from './spoken-numbers'
 
 export type { ExtractionSegmentId }
 

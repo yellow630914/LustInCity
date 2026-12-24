@@ -2,7 +2,7 @@
 // 不確定就不標：標錯比不標糟（不標時 AI 自己讀，標錯時 AI 會照錯的記）。
 
 import { describe, expect, it } from 'vitest'
-import { markSpokenNumbers } from '../src/pipeline/spoken-numbers'
+import { markSpokenNumbers } from '../src/kernel'
 import { saveGame } from '../src/pipeline/timeline'
 import { reextractTurn, runTurn } from '../src/pipeline/turn'
 import { testSession } from './helpers'
@@ -99,6 +99,15 @@ describe('口語數字：標出省略的尾位', () => {
     })
   })
 
+  it('簡體的寫法（玩家可能這樣打）：照樣標，量詞照樣擋', () => {
+    expect(markSpokenNumbers('我转一千四百五块给她')).toBe('我转一千四百五（1450）块给她')
+    expect(markSpokenNumbers('两千八百一块')).toBe('两千八百一（2810）块')
+    expect(markSpokenNumbers('一共二百五块')).toBe('一共二百五（250）块')
+    for (const t of ['三百五个人', '一千五岁', '一百二楼', '一千五小时', '三百六张', '两百五条', '一百八点']) expect(markSpokenNumbers(t)).toBe(t)
+    expect(markSpokenNumbers('三千五只付了一半')).toBe('三千五（3500）只付了一半')
+    expect(markSpokenNumbers('一千四百五包网费')).toBe('一千四百五（1450）包网费')
+  })
+
   it('標過的再標一次不變；沒有數字的原樣回傳', () => {
     const once = markSpokenNumbers('房租三千五，押金一千四百五。')
     expect(markSpokenNumbers(once)).toBe(once)
@@ -136,7 +145,7 @@ describe('接上萃取：只改給萃取看的正文', () => {
     expect(JSON.stringify(saveGame(s))).toContain(BODY)
     expect(JSON.stringify(saveGame(s))).not.toContain('（1450）')
     await runTurn(s, '看一下手機')
-    for (const task of ['intent', 'narration']) expect(seen(fake, task).at(-1)!.user, task).not.toContain('（1450）')
+    expect(seen(fake, 'narration').at(-1)!.user).not.toContain('（1450）')
   })
 
   it('再記一次也標', async () => {
