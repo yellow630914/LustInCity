@@ -10,9 +10,9 @@ import type { CommandHandler, ContributionFn, DecisionForm, EventDef, GameTime, 
 import { calendarDate, dayNumberOf, formatDay, isGameTime, MINUTES_PER_DAY, nameKey, periodIndex, stableUnit } from '../../../kernel'
 import { dataOf } from './data'
 import { isIncomeDeal, readDeal } from './deal'
-import { isDue, newTx, nextDue, stateOf, type Schedule } from './rules'
-import { accountArg, book, EVERY_WORD, everyOf, has, money, NAME_MAX, NOTE_MAX, parseAmount, reject, revertable, slice, str, txOf, unbook } from './shared'
-import { ECONOMY_ID, type Account, type EconomyData, type EconomyState, type ExpenseEvery, type Income, type IncomeCare, type IncomeTerms, type Wage, type WagePart } from './types'
+import { findAccount, isDue, newTx, nextDue, stateOf, type Schedule } from './rules'
+import { accountArg, accountName, book, EVERY_WORD, everyOf, has, money, NAME_MAX, NOTE_MAX, parseAmount, reject, revertable, slice, str, txOf, unbook } from './shared'
+import { ECONOMY_ID, type Account, type EconomyData, type EconomyState, type ExpenseEvery, type Income, type IncomeCare, type IncomeTerms, type Transaction, type Wage, type WagePart } from './types'
 
 /** 流水與月報的類別 */
 const INCOME_CATEGORY = '固定收入'
@@ -178,6 +178,9 @@ function careOf(ctx: ModuleContext, i: Income, from: GameTime, to: GameTime): { 
 /** 沒有自己指定帳戶的收入與薪水：第一個銀行帳戶（房租從那裡扣），沒有就第一個帳戶 */
 const mainAccount = (st: EconomyState): Account => st.accounts.find((a) => a.kind === 'bank') ?? st.accounts[0]!
 
+/** 那一行寫入哪個帳戶（正文才不會自己編怎麼收的，AI-115） */
+const intoWord = (ctx: ModuleContext, tx: Transaction) => (tx.parts[0] ? `，入${accountName(ctx, tx.parts[0].account)}` : '')
+
 const incomeTx = (ctx: ModuleContext, at: GameTime, amount: number, category: string, what: string, ref: string, account: string) =>
   newTx(ctx, { at, amount, category, what, ref, parts: [{ account, amount }] })
 
@@ -234,8 +237,9 @@ export function wagesArriving(ctx: ModuleContext, T: GameTime): { account: strin
   return amount > 0 ? { account: mainAccount(stateOf(ctx)).id, amount } : null
 }
 
-function payWage(ctx: ModuleContext, w: Wage, at: GameTime, why: 'payday' | 'settle', out: Resolution) {
-  const tx = incomeTx(ctx, at, w.amount, WAGE_CATEGORY, `${w.name}薪水`, w.ref, mainAccount(stateOf(ctx)).id)
+/** 薪水固定入主要帳戶；玩家離職時說了要轉哪裡的照他說的 */
+function payWage(ctx: ModuleContext, w: Wage, at: GameTime, why: 'payday' | 'settle', out: Resolution, account?: unknown) {
+  const tx = incomeTx(ctx, at, w.amount, WAGE_CATEGORY, `${w.name}薪水`, w.ref, (findAccount(stateOf(ctx), account) ?? mainAccount(stateOf(ctx))).id)
   const e = ctx.emit('wage_paid', { ref: w.ref, name: w.name, amount: w.amount, tx, why })
   if (e.summary) out.facts.push(e.summary)
 }
@@ -466,7 +470,7 @@ export const incomeEvents: Record<string, EventDef> = {
       takeWage(st, String(e.payload.ref), Number(e.payload.amount))
       book(st, txOf(e))
     },
-    summary: (e, ctx) => `發薪：${String(e.payload.name)} ${money(ctx, Number(e.payload.amount))}`,
+    summary: (e, ctx) => `發薪：${String(e.payload.name)} ${money(ctx, Number(e.payload.amount))}${intoWord(ctx, txOf(e))}`,
     icon: 'wallet',
   },
   /** { id, ref, name, amount, tx, parts? }：預支；parts 是從哪幾個發薪日拿的（撤銷時照著補回去） */
@@ -476,7 +480,7 @@ export const incomeEvents: Record<string, EventDef> = {
       takeWage(st, String(e.payload.ref), Number(e.payload.amount))
       book(st, txOf(e))
     },
-    summary: (e, ctx) => `預支薪水：${String(e.payload.name)} ${money(ctx, Number(e.payload.amount))}`,
+    summary: (e, ctx) => `預支薪水：${String(e.payload.name)} ${money(ctx, Number(e.payload.amount))}${intoWord(ctx, txOf(e))}`,
     icon: 'wallet',
     undo: (ctx, e) => void ctx.emit('wage_advance_reverted', { ...e.payload }),
     canUndo: (ctx, e) => revertable(ctx, txOf(e)),
@@ -835,11 +839,11 @@ export const incomeCommands: CommandHandler[] = [
     label: '結清薪水',
     description: '離職、換職位時把待發的付清；只有系統用',
     sources: ['system'],
-    params: { ref: '哪一份工作' },
+    params: { ref: '哪一份工作', account: '入哪個帳戶（省略：銀行卡）' },
     resolve(ctx, cmd, out) {
       const w = wagesOwed(ctx).find((x) => x.ref === str(cmd.params.ref))
       if (!w) return
-      payWage(ctx, structuredClone(w), ctx.state.time, 'settle', out)
+      payWage(ctx, structuredClone(w), ctx.state.time, 'settle', out, cmd.params.account)
       syncPayday(ctx)
     },
   },
@@ -927,6 +931,26 @@ export function incomeStateLines(ctx: ModuleContext, ids: boolean): string[] {
         .join('；')}`,
     )
   return lines
+}
+
+/** 最近入帳：往回幾天、最多幾筆 */
+const RECENT_INCOME_DAYS = 31
+const RECENT_INCOME_MAX = 3
+
+/**
+ * 給正文的最近入帳（AI-114：只有餘額與待發薪水時，薪水進來了沒有只能猜）。舊的在前。
+ * 最多 RECENT_INCOME_MAX 筆；最近一筆薪水被後來的小錢擠掉時，換掉最舊的那一筆
+ */
+export function recentIncomeLine(ctx: ModuleContext): string | null {
+  const st = stateOf(ctx)
+  const since = ctx.state.time - RECENT_INCOME_DAYS * MINUTES_PER_DAY
+  const all = st.ledger.filter((t) => t.amount > 0 && t.at >= since)
+  const shown = all.slice(-RECENT_INCOME_MAX)
+  const wage = [...all].reverse().find((t) => t.category === WAGE_CATEGORY && t.ref !== undefined)
+  if (wage && !shown.includes(wage)) shown[0] = wage
+  if (!shown.length) return null
+  const into = (t: Transaction) => t.parts.map((p) => st.accounts.find((a) => a.id === p.account)?.name ?? p.account).join('、')
+  return `最近入帳：${shown.map((t) => `${dayText(ctx, t.at)} ${t.what || t.category} ${money(ctx, t.amount)}，入${into(t)}`).join('；')}`
 }
 
 export function incomeStatus(ctx: ModuleContext): StatusItem[] {

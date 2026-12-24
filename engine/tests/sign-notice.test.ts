@@ -78,8 +78,9 @@ describe('通知：玩家的話簽的才有', () => {
     await x.say('好，我簽。', x.sign(offer.id))
     expect(x.q('organization.memberOf', 'org_xingqiao').position).toBe('assistant')
     const [n] = x.notices()
-    for (const word of [offer.partyName, offer.title, offer.positionTitle]) expect(n).toContain(word)
-    expect(n).not.toContain('¥')
+    // 薪水照寫（AI-112），但沒有付任何錢
+    for (const word of [offer.partyName, offer.title, offer.positionTitle, '時薪']) expect(n).toContain(word)
+    expect(n).not.toContain('付了')
   })
 
   it('按鈕簽的、確認卡按的：沒有通知', async () => {

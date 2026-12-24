@@ -508,7 +508,7 @@ describe('議價（05 §6.4；INV-78）', () => {
     const PLAIN_NOTE = '價格照「這裡的店」；折扣只照判定摘要寫，不要自己給折扣。'
     // 沒有議價：文字不變
     await runTurn(s, '這個包多少錢？')
-    expect(last('narration')).toMatch(/——名牌包 [^（\n]*12,800[^（\n]*、真絲手帕/)
+    expect(last('narration')).toMatch(/——名牌包 [^（\n]*12,800（小羊皮的手提包）、真絲手帕/)
     expect(last('narration')).toContain(PLAIN_NOTE)
     expect(last('narration')).not.toContain('原價')
     expect(last('narration')).not.toContain('不要再打折')

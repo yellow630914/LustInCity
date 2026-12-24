@@ -22,6 +22,8 @@ export const VARIANTS_MAX = 4
 export const QUANTITY_MAX = 99
 /** 每家店在 prompt 裡最多列幾樣 */
 export const PROMPT_GOODS_MAX = 12
+/** 給 AI 的商品清單裡，每樣的說明最多幾個字 */
+export const GOODS_ABOUT_MAX = 30
 
 /** world.modules.shop */
 export interface ShopData {

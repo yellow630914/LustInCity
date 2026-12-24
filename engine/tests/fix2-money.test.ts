@@ -403,13 +403,13 @@ describe('AI-89 沒寫帳戶時的扣款順序', () => {
     ])
   })
 
-  it('意圖解析與萃取的說明：正文或玩家說了怎麼付就填帳戶，付現尤其要寫；收錢轉帳、掃碼要填', async () => {
+  it('意圖解析與萃取的說明：帳戶必填；付錢沒說挑合理的，收錢沒說填「沒說」', async () => {
     const { play, prompt } = stage()
     await play('看看')
-    expect(prompt('extraction')).toContain('掃碼、手機支付是電子錢包，刷卡、轉帳是銀行卡，付現是現金')
+    expect(prompt('extraction')).toContain('掃碼、手機支付是電子錢包，刷卡、轉帳是銀行卡，付現、收現是現金')
     for (const task of ['intent', 'extraction']) {
-      expect(prompt(task), task).toContain('付現金尤其要寫')
-      expect(prompt(task), task).toContain('轉帳、掃碼收的一定要填')
+      expect(prompt(task), task).toContain('沒說就挑合理、餘額夠的')
+      expect(prompt(task), task).toContain('沒寫怎麼給就填「沒說」')
     }
   })
 

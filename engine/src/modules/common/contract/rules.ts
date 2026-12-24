@@ -199,3 +199,16 @@ export function describeClause(ctx: ModuleContext, c: ClauseBase, siblings: read
       return clipText(c.text, 120)
   }
 }
+
+/** 這個職位開的薪水（貢獻點 offerPay，給的人是開職位的那一方；AI-112）。沒有職位或沒有人知道時 null */
+export function payOf(ctx: ModuleContext, doc: { party: string; position?: string }): string | null {
+  if (!doc.position) return null
+  for (const c of ctx.gather<unknown>('offerPay', { party: doc.party, position: doc.position })) if (typeof c.value === 'string' && c.value) return c.value
+  return null
+}
+
+/** 「職位：助理（時薪 ¥34）」 */
+export function positionLine(ctx: ModuleContext, doc: { party: string; position?: string; positionTitle?: string }): string {
+  const pay = payOf(ctx, doc)
+  return `職位：${doc.positionTitle}${pay ? `（${pay}）` : ''}`
+}

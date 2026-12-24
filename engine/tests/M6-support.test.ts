@@ -46,7 +46,8 @@ describe('economy.canPay', () => {
     expect(q(s, 'economy.canPay', 500, 'cash')).toBeNull()
     expect(q(s, 'economy.canPay', -3)).toBe(reasonOf(s, { amount: -3 }))
     expect(q(s, 'economy.canPay', 'abc')).toBe(reasonOf(s, { amount: 'abc' }))
-    expect(q(s, 'economy.canPay', 10, 'nope_account')).toBe(reasonOf(s, { amount: 10, account: 'nope_account' }))
+    // 沒有這個帳戶當沒寫，照扣款順序付（spend 也一樣）
+    expect(q(s, 'economy.canPay', 10, 'nope_account')).toBeNull()
   })
 
   it('查詢不改狀態', () => {

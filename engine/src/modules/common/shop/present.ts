@@ -6,7 +6,7 @@ import { SHOP_LOOK, SHOP_SEARCH } from './crowd'
 import { dataOf } from './data'
 import { shopHits } from './find'
 import { activeDeal, allShops, discountText, hereShops, isOpenNow, listName, listPlaces, money, onlineShops, stateOf, timeText, unitOf, within } from './logic'
-import { PROMPT_GOODS_MAX, type Goods, type Order, type ShopView } from './types'
+import { GOODS_ABOUT_MAX, PROMPT_GOODS_MAX, type Goods, type Order, type ShopView } from './types'
 
 // ---- 動作：在這裡購物 ----
 
@@ -154,7 +154,32 @@ export const shopPanels: PanelDef[] = [
 function goodsText(ctx: ModuleContext, shop: ShopView, g: Goods): string {
   const unit = unitOf(ctx, shop, g)
   const note = unit < g.price ? `（原價 ${money(ctx, g.price)}，已含折扣）` : ''
-  return `${g.name} ${money(ctx, unit)}${note}`
+  return `${g.name} ${money(ctx, unit)}${note}${aboutText(g)}`
+}
+
+/** 給 AI 的商品說明（一盒幾個、一袋多重寫在這裡；AI-113）。一樣最多 GOODS_ABOUT_MAX 個字 */
+function aboutText(g: Goods): string {
+  const about = [...(g.description ?? '').trim().replace(/。$/, '')]
+  if (!about.length) return ''
+  return `（${about.length > GOODS_ABOUT_MAX ? `${about.slice(0, GOODS_ABOUT_MAX).join('')}…` : about.join('')}）`
+}
+
+/** 別處的店最多列幾家（每家最多 PROMPT_GOODS_MAX 樣） */
+const AWAY_SHOPS_MAX = 2
+
+/**
+ * 不在這裡的店：這一輪提到哪家店的商品（有說明的），那家店的清單整份給意圖解析（提到的排前面）。
+ * 只列提到的那一樣，AI 會以為別樣沒賣，改用 spend、create_item 自己編
+ */
+function awayLines(ctx: ModuleContext): string[] {
+  const mentioned = (g: Goods) => ctx.query<boolean>('core.turn.mentions', [g.name]) === true
+  return allShops(ctx)
+    .filter((shop) => shop.location !== ctx.state.locationId && shop.goods.some((g) => g.description && mentioned(g)))
+    .slice(0, AWAY_SHOPS_MAX)
+    .map((shop) => {
+      const goods = [...shop.goods].sort((a, b) => Number(mentioned(b)) - Number(mentioned(a))).slice(0, PROMPT_GOODS_MAX)
+      return `${shop.online ? '網店' : '別處的店'}：${shop.name}——${goods.map((g) => goodsText(ctx, shop, g)).join('、')}`
+    })
 }
 
 /** withId：意圖解析要看到店的 id（正文不用） */
@@ -208,8 +233,12 @@ function boughtText(ctx: ModuleContext): string | null {
   const bought = stateOf(ctx).bought
   if (!bought || bought.turn !== ctx.state.turn) return null
   const lines = bought.lines.map((l) => {
+    const about = allShops(ctx)
+      .find((s) => s.name === l.shop)
+      ?.goods.find((g) => g.name === l.name)
     const what = `${l.name}×${l.quantity}（${money(ctx, l.total)}）`
-    return l.delivery ? `- 在${l.shop}下單了${what}：錢已扣，東西還沒到（之後由遊戲送到）` : `- 在${l.shop}買了${what}：錢已扣，東西已經給主角`
+    const one = about?.description ? `（一份＝${aboutText(about).slice(1, -1)}）` : ''
+    return l.delivery ? `- 在${l.shop}下單了${what}：錢已扣，東西還沒到（之後由遊戲送到）${one}` : `- 在${l.shop}買了${what}：錢已扣，東西已經給主角${one}`
   })
   const used = bought.lines.some((l) => !l.delivery) ? '正文寫到剛買的東西當場吃掉、喝掉時只送 use_item。' : ''
   return [
@@ -240,7 +269,7 @@ export const shopPrompt: PromptFragment[] = [
     order: 44,
     render(ctx) {
       const here = hereLines(ctx, true)
-      return join([...here, ...orderLines(ctx), ...(allShops(ctx).length ? [intentNote(ctx)] : [])])
+      return join([...here, ...awayLines(ctx), ...orderLines(ctx), ...(allShops(ctx).length ? [intentNote(ctx)] : [])])
     },
   },
   {

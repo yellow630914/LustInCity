@@ -481,12 +481,12 @@ export function quitting(ctx: ModuleContext, ref: unknown): { id: string; name: 
 }
 
 /** 工作結束：待發的當天結清 */
-function endJob(ctx: ModuleContext, job: StoryJob, by: 'player' | 'shop', why: string, out: Resolution): void {
+function endJob(ctx: ModuleContext, job: StoryJob, by: 'player' | 'shop', why: string, out: Resolution, account?: unknown): void {
   const owed = ctx.query<{ owed: number } | null>('economy.wage', job.id)?.owed ?? 0
   const schedule = scheduleOf(ctx, job.id)
   const e = ctx.emit('job_ended', { id: job.id, name: job.name, why, by, job: structuredClone(job), ...(schedule ? { schedule: structuredClone(schedule) } : {}), ...(owed > 0 ? { owed } : {}) })
   if (e.summary) out.facts.push(e.summary)
-  if (owed > 0) ctx.dispatch('settle_wage', { ref: job.id })
+  if (owed > 0) ctx.dispatch('settle_wage', { ref: job.id, ...(account ? { account } : {}) })
 }
 
 /** 邀約不成 */
@@ -657,7 +657,7 @@ export const storyCommands: CommandHandler[] = [
     // system：organization 的 leave_job 指的其實是故事工作時接過來
     sources: ['ui', 'intent', 'system'],
     unlisted: true,
-    params: { job: '哪一份（id 或店名）' },
+    params: { job: '哪一份（id 或店名）', account: '結清的薪水入哪個帳戶（玩家有說才寫）' },
     validate: (ctx, cmd) => byId(cmd, quitTarget(ctx, cmd.params.job)),
     confirm(ctx, cmd) {
       const t = quitTarget(ctx, cmd.params.job)
@@ -670,7 +670,7 @@ export const storyCommands: CommandHandler[] = [
       const t = quitTarget(ctx, cmd.params.job)
       if (!('job' in t)) return
       if (t.job.offered !== undefined) dropJob(ctx, t.job, 'player', '', out)
-      else endJob(ctx, t.job, 'player', '', out)
+      else endJob(ctx, t.job, 'player', '', out, cmd.params.account)
     },
   },
 ]
@@ -875,7 +875,7 @@ const EXTRACTION_GUIDE = `談好的工作用 note_job 記，兩種情形：
 /** 意圖解析：有故事工作或邀約時接在上班的說明後面 */
 export const STORY_INTENT_TEXT =
   '「談好、等主角答應的工作」：玩家說答應、要去那裡上班 → 先 take_job（job 寫 id），接著照玩家說的做（例：再 move、work_shift）。說要去上那份工作的班（開店班、晚班、第一天）就是答應：邀約是咖啡店店員，「我去上開店班」→ take_job（job 寫那份邀約的 id），再 work_shift（不在店裡時中間加 move）。玩家說不去 → quit_job；玩家還在猶豫就都不用。\n' +
-  '故事裡的店（上面的邀約、「工作」裡 id 是 job 開頭的）不是組織：辭職、不做了一律用 quit_job（job 寫 id），不要用 leave_job。例：「我不做咖啡店了」「我跟店長說我要辭職」→ quit_job。'
+  '故事裡的店（上面的邀約、「工作」裡 id 是 job 開頭的）不是組織：辭職、不做了一律用 quit_job（job 寫 id；玩家說結的薪水要轉到哪個帳戶時寫 account），不要用 leave_job。例：「我不做咖啡店了」「我跟店長說我要辭職」→ quit_job。'
 
 export const jobsExtractionPrompt: PromptFragment = {
   id: 'occupation.jobs',

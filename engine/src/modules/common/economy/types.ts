@@ -75,6 +75,10 @@ export interface Transaction {
   parts: { account: string; amount: number }[]
   /** 固定收入與薪水的來源（只有這兩種寫；economy.received 照它加總） */
   ref?: string
+  /** 收錢時沒說怎麼給、入了預設帳戶：清單那一列標出來，玩家可以改帳戶 */
+  unsaid?: boolean
+  /** 改帳戶的轉帳：改的是哪一筆收入（那一筆的按鈕就收起來） */
+  of?: string
 }
 
 export interface MonthReport {
