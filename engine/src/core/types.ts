@@ -72,6 +72,8 @@ export interface Command {
   ask?: boolean
   /** 玩家在執行前挑過怎麼做（CommandHandler.choose），挑的已經併進 params。只由管線設定，AI 與介面寫的不算 */
   chosen?: true
+  /** 補記（ADR 0068）：看起來已經記過、玩家說是另外一筆，不要再比是不是同一筆。只由 kernel 設定，AI 與介面寫的不算 */
+  again?: true
   /**
    * 後續指令（01 章 §3.5 followUps、ADR 0012）：送出它的指令 id，或觸發它的事件 id（ev…）。
    * 只由 kernel 的 ModuleContext.dispatch 設定；後續指令的來源一律是 system。
@@ -106,7 +108,10 @@ export interface GameEvent {
    * 撤銷那個指令寫的變化時一起撤銷（kernel 的 followUps）。舊存檔沒有
    */
   origin?: string
-  /** 玩家自己做的重大決定（有 confirm 的指令）寫的事件：那個決定的標題。萃取又送來同一個決定時不算「未記錄」。舊存檔沒有 */
+  /**
+   * 主角的重大決定（有 confirm 的指令）寫的事件：那個決定的標題。萃取又送來同一個決定時不再記；
+   * 來源是萃取（或有 origin）的是正文替主角決定的，要通知玩家（ADR 0068）。舊存檔可能沒有
+   */
   decision?: string
   /** 造成這個事件的來源：指令的 source；萃取直接寫入的為 extraction；玩家確認後執行的為 ui。決定能不能撤銷 */
   source?: CommandSource

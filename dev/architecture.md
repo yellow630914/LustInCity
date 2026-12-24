@@ -185,8 +185,8 @@ export const bodyModule: GameModule<BodyState> = {
    - `reason` 是給人看的句子（會進正文的 prompt 與變化面板），不寫指令 id、來源名稱、英文欄位名。
    - 和年齡有關的理由只用正面寫法（「要 18 歲以上」），不寫反面字眼（16 章 §1.2、INV-9）。`checkAge(...).reason` 已經是正面寫法，可以直接當拒絕理由。
    - `resolve` 進行到一半才被拒絕（萃取的指令擲骰、`SceneError`）時，kernel 退回這個指令已經造成的一切，只留下被拒絕的一行（ADR 0016、INV-29）。
-4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪；`ask` 和 `params` 並排，AI 寫進 `params` 裡時 `parseIntent` 也認並拿掉，所以指令的參數不能叫 `ask`）；萃取寫到的不執行、標在變化面板（玩家這一輪自己做過標題相同的決定時，只寫「這一輪已經決定過了」；`GameEvent.decision`）；系統與導演提出的拒絕。對方已經答應、只差主角點頭的事，草稿標 `card: true`，由萃取的記錄引起的後續指令提出時出確認卡（第 12 點，ADR 0063）。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
-   - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。有 `undo` 但這一次不行時寫 `canUndo`：回傳 `false`，或一句給玩家看的理由（例：「已經有同名的固定收入」）；玩家想不到為什麼的才寫理由。萃取的指令用後續指令叫別人做的事，撤銷時由 kernel 一起撤，不用自己寫（ADR 0050、INV-93）；同一件事這一輪被 AI 用別的指令另外記下的，寫 `undoWith(ctx, e)` 回傳那幾個事件的 id，會一起撤；看不到的整理（沒有摘要的）要自己聽反向事件改回來。流程性的事件不寫摘要（ADR 0003）。引擎照玩家的話直接做、代價又大、要讓玩家一眼看到的事，再寫 `notice(e, ctx)`：回傳一句完整的話，不用時回傳 null（例：`e.source` 不是 `intent`，是玩家自己按的）；介面畫成明顯的通知，附「回到這一輪之前」（ADR 0065、INV-129）。一般的變化不寫，通知太多就沒有人看。
+4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪；`ask` 和 `params` 並排，AI 寫進 `params` 裡時 `parseIntent` 也認並拿掉，所以指令的參數不能叫 `ask`）；正文寫主角做了的（萃取送來的）照樣執行、一定通知，已經做過的不再做一次（ADR 0068、§41）；系統與導演提出的拒絕。`title` 要寫出對象與金額，而且同一個決定不管由哪個指令提出都要一樣——「是不是同一件」就認它；一直算數的事（合約、欠款、工作、療程）另外寫 `standing`。對方已經答應、只差主角點頭的事，草稿標 `card: true`，由萃取的記錄引起的後續指令提出時出確認卡（第 12 點，ADR 0063）。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
+   - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。有 `undo` 但這一次不行時寫 `canUndo`：回傳 `false`，或一句給玩家看的理由（例：「已經有同名的固定收入」）；玩家想不到為什麼的才寫理由。萃取的指令用後續指令叫別人做的事，撤銷時由 kernel 一起撤，不用自己寫（ADR 0050、INV-93）；同一件事這一輪被 AI 用別的指令另外記下的，寫 `undoWith(ctx, e)` 回傳那幾個事件的 id，會一起撤；看不到的整理（沒有摘要的）要自己聽反向事件改回來。流程性的事件不寫摘要（ADR 0003）。引擎照玩家的話直接做、代價又大、要讓玩家一眼看到的事，再寫 `notice(e, ctx, told)`：回傳一句完整的話，不用時回傳 null（例：`e.source` 是 `ui`，玩家自己按的）；介面畫成明顯的通知，附「回到這一輪之前」（ADR 0065、INV-129）。`told` 是正文替主角做的重大決定：一定通知，這裡回傳空值就用摘要，所以摘要寫不出對象與金額的要寫 `notice`（ADR 0068、INV-131）。一般的變化不寫，通知太多就沒有人看。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
    - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`），擲骰之前發的事件、寫的事實、送的後續指令一起退回（ADR 0016）。
    - **這一局固定、兩個不同的值**（ADR 0041 §2、INV-67）：組織文化的偏移、工資在範圍內的落點、條款幾天後發作，用 `stableUnit(ctx.state.seed, key)`（kernel 公開入口；`[0, 1)`，不消耗擲骰，查詢、貢獻、prompt、`initState` 也能用）。key 帶種類、東西的 id 與用途（例：`org:<組織 id>:<文化欄位>`）。**不得**用它決定「這一次會不會發生」（那是 `ctx.rng`）。見 §27。
@@ -206,7 +206,7 @@ export const bodyModule: GameModule<BodyState> = {
 16. **記憶掛點與重要度**（ADR 0010、0022）：`memory: [{ id, tasks?, query?, collect?, filter? }]`。`collect` 回傳 `MemoryItem`（id 穩定、文字寫入後不變、大小在寫入時控制好；`importance` 1–5、`time`、`entities`、`location`、`covers` / `coveredBy`、模組自己的 `reasons`）；`query` 補充回想線索（例：行事曆把快到的行程標題加進 `focus`）；`filter` 在載入前過濾或改寫任何模組的候選，不分任務（現在沒有模組用；知情不靠過濾，ADR 0047）。三個都只讀（不能擲骰、送後續指令）。打分、排序、裝填由核心做，模組不自己排。涉及合約、改造、首次經歷、身分曝光的事件在 `EventDef` 寫 `importance: 4`（紀要重要度的下限，02 §2.2.1）。範例：`energyFixture` 的 `memory` 與 `test_contract_signed`。
 17. **世界包的模組資料**（ADR 0030）：題材模組的資料表（物品目錄、衣櫃部位、生活檔次、狀態標籤範本……）放在世界包的 `modules.<模組 id>`，開局的值（開局的錢、衣服、關係）放在 `start.modules.<模組 id>`；模組從 `ctx.world.modules?.[id]`、`initState(world)` 的 `world.start?.modules?.[id]` 讀，格式自己定、自己解析（框架只確認值是 JSON 物件）。資料缺的欄位用模組的預設，**預設不寫世界觀名詞**（第 8 點）；讀進來的值做結構檢查與夾值（不信任資料）。`checkData(world)` 回傳資料的問題（給人看的句子），`Kernel.dataProblems(world, catalog?)` 收集（冒煙測試要求每一套世界觀都是空的；`catalog` 見「分頁（ADR 0035）」一節）。世界包是共用的、模組可以選載：沒載入的模組的 `modules.<id>` 沒人讀、不檢查，`tabs.assign` 同樣略過沒載入的模組的條目。`World` 載入後不變，可以用 `WeakMap<World, 解析好的資料>` 快取。模組的測試自己帶資料（`testSession(..., { world: (w) => ({ ...w, modules: {...}, start: { ...w.start, modules: {...} } }) })`），不依賴魔都迷途的資料。合併規則見 §24。
 18. **貢獻點**（ADR 0030）：一件事由好幾個不認識彼此的模組一起決定時（外觀、精力恢復、籌碼、人物檔案的一行、物品的附註），**收集者**定義點的名稱、參數與值的形狀（寫在自己的檔頭與 §24 的表），用 `ctx.gather(點, ...參數)` 收集（依模組順序、丟掉 null / undefined）；**貢獻者**寫 `contributes: { 點: (ctx, ...參數) => 值 }`，照形狀回傳，不 import 收集者的型別。貢獻是唯讀的（不能擲骰、送後續指令、進出場景）。收集者對形狀不對的值要容忍（略過，不丟錯）。依賴因此反過來：之後的模組（住處、秘密、妝容、塞壬）只要寫 `contributes`，不用回頭改收集者。模組之間要「現在算一個值」用貢獻點；要「別的模組的狀態」用 `ctx.query`；要「發生了什麼之後做什麼」用訂閱。
-19. **面板**（ADR 0030）：模組自己的畫面（帳務、衣櫃、關係頁、經歷時間軸；之後的手機 App）寫 `panels: [{ id, title, icon?, order?, scope?, toolbar?, when?, render }]`，`render` 回傳分節、列（文字、數值條、標籤、淡色、強調）與按鈕；介面用一個通用元件畫，不為模組寫元件。`scope: 'person'` 是人物對話框裡的一頁（`subject` 是 `'pc'` 或人物 id）。按鈕只能送開放給介面的指令（否則 `Kernel.panels` 丟 `KernelError`）；規則寫在指令（`validate`、`plausibility`），灰掉的理由由引擎試算（和地點動作同一個，INV-26、INV-44）；要先問玩家一個值的按鈕寫 `ask`（不試算）。**按鈕不立刻跑一輪，排進下一輪**（`runStaged`；介面的小標籤，可以取消）。小標籤由 `stagedLabel` 組成「按鈕的字：列的 `name`（玩家填的值）」，沒打字時它就是玩家那一行、意圖解析也照著讀，所以排進下一輪、帶參數的按鈕所在的列一定要寫 `name`（那樣東西的名稱，不是欄位名；守門測試 `tests/staged-label.test.ts`，AI-98）。狀態欄的群組可以寫 `panel`（點標題打開，要是 game 的面板）、`collapsed`（預設摺疊），數值條可以寫 `note`（檔位字）。範例：`engine/src/testing/fixtures.ts` 的 `panelFixture`。
+19. **面板**（ADR 0030）：模組自己的畫面（帳務、衣櫃、關係頁、經歷時間軸；之後的手機 App）寫 `panels: [{ id, title, icon?, order?, scope?, toolbar?, when?, render }]`，`render` 回傳分節、列（文字、數值條、標籤、淡色、強調）與按鈕；介面用一個通用元件畫，不為模組寫元件。`scope: 'person'` 是人物對話框裡的一頁（`subject` 是 `'pc'` 或人物 id）。按鈕只能送開放給介面的指令（否則 `Kernel.panels` 丟 `KernelError`）；規則寫在指令（`validate`、`plausibility`），灰掉的理由由引擎試算（和地點動作同一個，INV-26、INV-44）；要先問玩家一個值的按鈕寫 `ask`；要填好幾格的寫 `fields`（一張表，欄位和 App 的表單一樣；只給立刻生效的指令用）。兩種都不試算。**按鈕不立刻跑一輪，排進下一輪**（`runStaged`；介面的小標籤，可以取消）。小標籤由 `stagedLabel` 組成「按鈕的字：列的 `name`（玩家填的值）」，沒打字時它就是玩家那一行、意圖解析也照著讀，所以排進下一輪、帶參數的按鈕所在的列一定要寫 `name`（那樣東西的名稱，不是欄位名；守門測試 `tests/staged-label.test.ts`，AI-98）。狀態欄的群組可以寫 `panel`（點標題打開，要是 game 的面板）、`collapsed`（預設摺疊），數值條可以寫 `note`（檔位字）。範例：`engine/src/testing/fixtures.ts` 的 `panelFixture`。
 20. **分頁**（ADR 0035）：狀態欄群組與面板（game、person）寫 `tab: '分頁 id'`，放在哪一頁由「類別」決定（錢、身體、衣著、經歷……），不是由模組決定；用到的分頁在 `tabs: [{ id, title, icon?, order? }]` 自己宣告一份（別的模組也宣告同一個 id 時以先載入的為準；沒有模組宣告的分頁，建立 kernel 時 `KernelError`）。分頁 id 用類別的英文小寫，不用模組 id。沒寫 `tab` 的放預設分頁（`DEFAULT_TAB_ID`，「其他」）。一個面板只在一頁，內容要分在兩頁就拆成兩個面板（例：`body.person` 與 `body.experiences`）。世界包的 `tabs` 可以改名、改順序、加分頁、改放（§24）。介面用 `statusTabs`、`personTabs`（`pipeline/panels.ts`）畫，不寫死分頁或模組 id。
 21. **地點的功能**（ADR 0038 §4，04 §6.5）：會建立資料、AI 掌控不了的功能（商品清單、住處、診所的療程……）是 L1 指令 `sources: ['ui']`，由地點動作或面板的按鈕開（規則寫在指令，灰掉的理由由引擎試算）；開了之後模組貢獻 `placeFeatures`（`(ctx, 地點 id) => string[]`，功能 id），由世界包的 `modules['core.space'].featureTags` 對照成地點標籤（只影響描述與顯示）。功能不檢查地點的上下層、不檢查標籤（要提示寫在按鈕的 `hint`，不擋）。AI 只能用 `tag_location` 加描述用的標籤，不能開功能。地圖上的一行附註（門禁、營業）貢獻 `placeNote`（§24、§26）。
 22. **App 裡的小動作與旁人寫的字**（ADR 0052，§34）：主角在 App 裡按讚、發一則這種**不花一輪**的事寫成 `app: true` 的指令（玩家改資料仍用 `instant`）；最多只能花錢、把一句話記進事實（後續指令要標 `afterApp`），不推進時間、不寫判定摘要，要正文知道的自己留著、下一輪寫進提示詞片段。別人寫的東西、別人的反應用 `crowd: [CrowdDef]` 請便宜的 AI 寫：數字、誰在場、發生了什麼由 `build` 決定，AI 只寫字；名字盡量由引擎填；寫好用自己的 `unlisted` 指令存回，之後不再寫。**素材照送，不因為模型可能拒寫就少給或多加限制**；沒寫出來就留空，介面照原樣顯示 `reason`，給「再試一次」。
@@ -241,7 +241,7 @@ record_written { record }
 |---|---|---|---|
 | `runTurn(s, input, { commands })` | `pipeline/turn.ts` | `commands`：介面直接送的指令（回答確認請求；之後的地點按鈕），先於意圖解析的指令判定。`input` 是空白時不做意圖解析（ADR 0043）。判定完之後，之前輪次沒有回答的確認請求作廢 | 0002、0008、0043 |
 | `answerCommand(id, 'confirm' \| 'decline')` | `pipeline/changes.ts` | 回答 `state.pending` 裡的確認請求（只有這一輪的；玩家也可以直接打字回答） | 0002、0008 |
-| `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undoWhy, undone, notice }`；`text` 是完整的句子，介面照樣顯示；`undoWhy` 只在 `canUndo` 寫了理由時有（其他不能撤銷的，介面照舊不放按鈕、不解釋）；`notice` 有值時另外畫成明顯的通知，附「回到這一輪之前」（現算、不存進事件；撤銷掉的沒有） | 0003、0007、0008、0065 |
+| `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undoWhy, undone, notice, again }`；`text` 是完整的句子，介面照樣顯示；`undoWhy` 只在 `canUndo` 寫了理由時有（其他不能撤銷的，介面照舊不放按鈕、不解釋）；`notice` 有值時另外畫成明顯的通知，附「回到這一輪之前」（現算、不存進事件；撤銷掉的沒有）；`again` 是看起來記過、沒有再記的那一行，給「補記」（`recordAgain`） | 0003、0007、0008、0065、0068 |
 | `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷（最新一輪、AI 提出的變化），連同它引起的後續 | 0003、0050 |
 | `runInstant(s, { type, params })` → `{ ok, reason? }` | `pipeline/changes.ts` | 玩家直接改資料：立刻生效、不花一輪、不退回（§30） | 0046 |
 | `TurnCallbacks.onChoice(draft)` | `pipeline/choice.ts` | 有的指令執行前要請玩家挑怎麼做：回傳挑的，或 null（先不要）（§38） | 0056 |
@@ -281,14 +281,13 @@ record_written { record }
 | `arrive`（`core.space`）、`advance_time`（`core.time`） | `modules/core/space/index.ts`、`time.ts` | 萃取專用的時空同步：照正文到達（找不到就新建地點）、推進到正文結束的時刻（不設上限、不倒退） | 0007 |
 | 敘事生成的地點 | `state.modules['core.space'].places`；查詢 `core.space.find`、`core.space.places` | L3 schema、別名與合併見 §10 | 0007、0009 |
 | `locationName(s, id)`、`locationOf(s, id)` | `pipeline/session.ts` | 地點的名稱與定義（世界包的與敘事生成的）。介面與管線一律用它，不直接查 `world.locations`；撤銷「來到……」時紀要的地點跟著改（`record_revised` 的 `location`） | 0007 |
-| 萃取的三段 `ExtractionSegment`（`sceneSegment`、`peopleSegment`、`eventsSegment`） | `pipeline/extract.ts` | 各有提示片段與解析；`extract(s, { brief, body, input }, signal, mode)`，`mode` 預設照 `AiConfig.extractionSplit`（combined / split）；`ExtractionHint.segment` 指定模組的萃取提示放哪一段 | 0007 |
+| 萃取的三段 `ExtractionSegment`（`sceneSegment`、`peopleSegment`、`eventsSegment`） | `pipeline/extract.ts` | 各有提示片段與解析；`extract(s, { brief, body, input }, signal, mode)`，`mode` 預設照 `AiConfig.extractionSplit`（combined / split / groups；分組見 §42）；`ExtractionHint.segment` 指定模組的萃取提示放哪一段 | 0007 |
 | `Command.ask` | `core/types.ts` | 意圖解析判斷玩家的話有歧義：重大決定先問 | 0008 |
-| `Kernel.holdDecision`、`decision_unrecorded` | `kernel/kernel.ts` | 正文替主角做的重大決定不記錄，標在變化面板（`kind: 'decision'`） | 0008 |
-| `ConfirmationDraft.card` | `kernel/types.ts`、`kernel.ts` | 正文寫到對方已經答應、只差主角點頭：萃取送的指令只記下談到哪裡，在 `resolve` 裡 `dispatch` 要問的那個指令，它的草稿標 `card` 就出確認卡。萃取直接送的照舊只記一行；tick、導演引起的照舊拒絕；玩家這一輪自己做過標題相同的決定時不再問 | 0063 |
+| `decision_unrecorded` | `kernel/kernel.ts` | 只留給舊存檔：ADR 0068 之前，正文替主角做的重大決定不記錄，標在變化面板（`kind: 'decision'`）。現在照記，見 §41 | 0008、0068 |
+| `ConfirmationDraft.card` | `kernel/types.ts`、`kernel.ts` | 正文寫到對方已經答應、只差主角點頭：萃取送的指令只記下談到哪裡，在 `resolve` 裡 `dispatch` 要問的那個指令，它的草稿標 `card` 就出確認卡。正文寫主角已經答應的不走這裡：萃取的指令自己帶 `confirm`，照記並通知（§41）；tick、導演引起的照舊拒絕；做過標題相同的決定時不再問 | 0063、0068 |
 | `ConfirmationWords`（`confirmLabel`、`declineLabel`、`unanswered`） | `core/types.ts`、`kernel/{types,kernel}.ts` | 確認卡上可以換的字：兩個按鈕、一句「不回答會怎樣」。都可省略，介面有預設的說法。草稿寫了，kernel 照抄進請求；只換字，不改規則。改了按鈕的字，`consequences` 就不要再寫「按確認」 | 0063 |
 | `Kernel.expirePending`、`confirmation_expired` | `kernel/kernel.ts`、`pipeline/turn.ts` | 確認請求只活一輪；作廢不是拒絕（不呼叫 `declined`、沒有摘要） | 0008 |
 | `answer` 的來源 `['ui', 'intent']` | `kernel/kernel.ts`、`pipeline/intent.ts` | 意圖解析看得到這一輪的請求，玩家打字回答等於按卡片 | 0008 |
-| `MAJOR_DECISION_NOTE` | `pipeline/context.ts` | 判定摘要最後固定提醒正文：重大決定停在選擇點 | 0008 |
 
 介面的工單：`dev/work/M1-confirm-simplify-ui.md`（拿掉「稍後」、確認卡只活一輪、變化面板的新文字與 `decision`）。
 
@@ -370,7 +369,6 @@ record_written { record }
 | 記過的帳（片段 `economy.booked`） | `modules/common/economy/index.ts` 的 `bookedLines` | 只送萃取，排在「經濟」後面：前 `BOOKED_TURNS`（3）輪、最多 `BOOKED_MAX`（20）筆仍在帳本裡的收支。照事件的 `turn` 挑，不含這一輪，所以再記一次看到的和第一次相同。用一般的 prompt 片段，沒有新的掛點 | — |
 | 「同一件事只記一處」（`ONE_PLACE`）、`ExtractionSegment.spec(s, together)` | `pipeline/extract.ts` | 三段合成一個請求時（`together`）加在 facts 的說明後面；拆成三個請求時不加，因為那一句提到兩段的欄位 | 0007 |
 | 卡上回答過的行動 | `pipeline/intent.ts` | 這一輪在確認卡上回答過的請求，意圖解析又送同一種指令時略過 | 0008、0018 |
-| 同一個重大決定 | `pipeline/bookkeep.ts` | `majorDecisions` 和這一輪已經標過的決定、萃取的記錄引起的確認卡（標題與說明）有共同的詞時不再標。「主角」、主角的名字、「答應」這種每一句都有的字不算；數字要整個一樣 | 0008、0018、0063 |
 
 介面的工單：`dev/work/M1-fixes-ui.md`（兩個 e2e 測試的期望文字）。
 
@@ -598,7 +596,7 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 
 | 東西 | 檔案 | 說明 |
 |---|---|---|
-| 規則 N10「照玩家說的做」、改寫 N5 | `prompts/defaults.ts`、`prompts/promptset.ts` | 玩家這一輪說要做的事寫成做了；判定摘要寫成沒有發生、失敗、等玩家回答的，和結果裡沒有的重大決定照判定摘要；上一段停在半途的照原意帶過（WB-09）；說去買東西就寫到付完錢、拿到手（AI-01）。N5 先寫完玩家要做的事再收尾；舊文字在 `OLD_RULE_TEXTS.narration` |
+| 規則 N10「照玩家說的做」、改寫 N5 | `prompts/defaults.ts`、`prompts/promptset.ts` | 玩家這一輪說要做的事寫成做了；判定摘要寫成沒有發生、失敗、等玩家回答的照判定摘要；上一段停在半途的照原意帶過（WB-09）；說去買東西就寫到付完錢、拿到手（AI-01）。N5 先寫完玩家要做的事再收尾；舊文字在 `OLD_RULE_TEXTS.narration` |
 | `FACT_TIDY_SPEC`、`factTidyCount`、`CHAPTER_SPEC`、規則 S5「故事裡的說法」 | `pipeline/maintain.ts`、`prompts/defaults.ts` | 15 條是盡量的目標、正確優先：只合併同一件事（同一個人的不同事分開），要看到結果才算過期；還成立的事（過敏、密碼、沒到期的約定……）不算瑣事、合併不丟數字與日期（AI-06，試過的字句，改動前先重送比過）；條數那一行改成「要達到目標得少 N 條」。章節的重要事實一條一件事。摘要任務不寫「紀要」「第幾輪」「回合」「已知事實」「玩家」（WB-10） |
 | 規則 I6、意圖解析輸出格式的 recall | `prompts/defaults.ts`、`prompts/promptset.ts` | 一件事一條、只寫關鍵詞（通常 2–8 字）、不必加人名（WB-12）。ADR 0032 版本列進 `OLD_RULE_TEXTS`、`OLD_OUTPUT_SPECS` |
 | `MemoryItem.cueOmit`、`cueWithout`、`keywordScores(texts, q, omit?)` | `kernel/types.ts`、`pipeline/memory.ts` | 算這一段的回想線索相關度（與入選理由、`onlyWhenCued` 的 `cueHits`）時，線索先拿掉這些詞：正規化後比對、拿掉的地方換空白、長的先拿、一個字的不拿。只影響那一段 |
@@ -674,6 +672,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `contractInsight` | `contract`（M5） | `party` | `{ why }`：主角見過這一方的隱藏條款（INV-63） | `organization`（後台職位，M5） | — |
 | `bodyChanges` | `core.people`（`BODY_CHANGES_POINT`、`bodyChanges`；M8-core） | — | `BodyChange` 或它的清單：`{ key, parts, text, step, line, turn }`，主角身上正在進行的改變（形狀見 §31） | `treatment`（M8） | 訓練、藥物 |
 | `upkeepJobs` | 管線（`pipeline/maintain.ts` 的 `UPKEEP_JOBS_POINT`；M8-start） | — | `UpkeepJob` 或它的清單：`{ key, label, input, spec, command, params?, role?, once? }`，請便宜的 AI 在一輪最後開一份清單（形狀見 §32） | `courses`（M8，選修清單） | 客人、貼文、排行榜 |
+| `standing` | 管線（`pipeline/context.ts` 的 `renderBrief`；ADR 0068） | — | `Standing` 的清單：`{ id?, what, who?, amount?, account?, note? }`，之前就有、還算數的一件事，見 §41 | `contract`、`economy`、`occupation`、`organization`、`treatment`、`courses` | 門派、婚約、立下的誓 |
 | `routine` | 管線（`pipeline/dayplan.ts` 的 `ROUTINE_POINT`；M10-routine） | `from: { time, place }` | `RoutineStep` 或它的清單：`{ start, end, label, commands, place?, last?, kind?, shorten? }`，主角從那時起一天照常會做的事（形狀見 §39） | `occupation`（班）、`courses`（課）、`body`（夜裡的睡眠）（M10） | 固定的練習、打工以外的例行事 |
 | `routineBlocks` | 管線（`ROUTINE_BLOCKS_POINT`） | — | `{ commands, until }` 或它的清單：現在有哪些指令做不了、到什麼時候（null＝不知道），見 §39 | `body`（狀態標籤的 `blocks`）（M10） | 停駛、封城 |
 | `routineDates` | 管線（`ROUTINE_DATES_POINT`；ADR 0066） | — | `{ start, end, at, label, place? }` 或它的清單：約好的事，照常過時最晚停在 `at`，見 §39 | `core.calendar`（不是例行、不是一下子就過去的行程） | 祭典、審判的日子 |
@@ -887,12 +886,13 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 主角的重大決定（01 §3.6；ADR 0008）在 M5 只有入口指令：`sign_contract`、`terminate_contract`、`change_position`、`leave_job`、`org_ask`（INV-61）。這些決定引起的後果（押金、預付租金、違約金、墊付扣款、月租、發卡與收卡、搬家的容器）**不再問一次**：
 
-- 後果用**只限系統**的 L2 指令（`sources: ['system']`，沒有 `confirm`）：`economy` 的 `charge`、`end_expense`、`add_expense` 的 `locked`／`ref`／`start`；`inventory` 的 `grant_item`、`revoke_item`、`add_container`、`remove_container`（M5-support，INV-70）。AI（意圖解析、萃取、導演）與介面送不了，所以「繞過確認」只可能是模組自己的程式。
+- 後果用**只限系統**的 L2 指令（`sources: ['system']`，沒有 `confirm`）：`economy` 的 `charge`、`end_expense`、`add_expense` 的 `locked`／`ref`／`start`；`inventory` 的 `grant_item`、`revoke_item`、`add_container`、`remove_container`（M5-support，INV-70）。AI（意圖解析、萃取、導演）與介面送不了，所以沒有決定就付錢只可能是模組自己的程式。
 - 送它們的模組只能在「玩家已經下令的事」的後果裡送（訂閱 `contract_signed`、`contract_ended`，或合約的條款在 tick 裡執行簽過的約定）。**審查時看這一點**。
+- 正文回頭提到、又送一次的付款，模組自己比出來時在 `charge` 帶 `seen: true`：不扣，變化清單多一行可以補記的（§41；工單 `dev/work/story-decides.md`）。
 - 模組要知道 `charge` 真的付掉了沒有，先問 `economy.chargeable(amount, debtId?)`（M8）：現在送帶 `once` 的 `charge` 付不付得出，這一輪已經用 `spend`、`repay` 付過同一個金額的也算；否的時候會記成逾期帳單（指定了欠款的照舊欠著）。`economy.canPay` 是玩家自己花錢時的檢查（回傳理由），不看這一輪付過的。
 - 付不出時的 `bill_overdue` 跟著撤銷（§3 的 `undo`；ADR 0050）：發 `bill_removed { bill }`，把那張帳單拿掉；已經付掉的不能撤。固定支出的逾期是引擎判定，一樣不能撤銷。
 - 不用既有的 `spend` 付後果（大額的 `spend` 是重大決定，會在玩家簽約之後再問一次；從 tick 送會被拒絕）。
-- kernel 不加「同意繼承」（已確認的決定引起的重大後續指令自動通過）：規則留在 kernel 一處、不讓任何模組借別人的確認做大事。
+- 玩家的決定引起的重大後續照舊各問各的，不繼承。正文替主角做的決定，它在 `resolve` 裡送的後續算同一個決定（§41）：不然一件事會停在一半（記下工作、沒有入職）。訂閱、tick 引起的不算，照舊拒絕。
 
 ### 模組的測試用同名的替身模組
 
@@ -1231,13 +1231,7 @@ pipeline/device.ts：deviceViews（桌面）、deviceTab／appView（打開一�
 | `runQuiet` | `pipeline/panels.ts` | 按鈕 `run: 'quiet'`：立刻跑安靜的一輪，只有這一個指令 |
 | 查詢 `core.people.parts` | `modules/core/people` | 主角身體各部位的文字（`{ id, name, text }[]`，有寫的才有、依固定順序）。別的模組要描述她的樣子時用（模組之間不能直接 import `partsOf`） |
 | 查詢 `core.turn.mentions(字詞[])` | `modules/core/turn.ts` | 這一輪提到任何一個嗎：玩家的話，加上這一輪已經寫好的正文（萃取時才有）。提示詞片段用它決定送不送，平常不提就一個字都不加；英數字的詞要是完整的一個詞（kernel 的 `hasWord(文字, 字詞)`：「X」不會在「XL」裡認到）；給萃取的指令同時要標 `unlisted`，用法寫在那個片段裡，不然它會一直列在「可用指令」 |
-| `ChangeLine.form`、`DecisionForm` | `kernel/types.ts`、`pipeline/changes.ts` | 正文替主角做的重大決定沒有記錄；認得那句話的模組給一張填好的表（貢獻點），玩家改一改、按了才記 |
-
-貢獻點：
-
-| 點 | 值 | 收集者 | 說明 |
-|---|---|---|---|
-| `decisionForms(ctx, { id, text })` | `DecisionForm { label, fields, command, params? }` 或 null | `turnChanges` | 第一個有給的就用。`id` 是那一行的事件 id：記過的就不要再給。指令一定要是 `instant`、開放給介面，不是時丟 `Error` |
+| `ChangeLine.form`、`DecisionForm` | `kernel/types.ts` | 沒有人填了（ADR 0068：正文寫了就直接記，不再從一句話裡認）。經濟模組與介面拿掉之後刪 |
 
 - **素材原則**（使用者 2026-12-23）：給 AI 的東西不因為可能被拒答而縮減，也不放繞過拒答的提示詞。說明用途、附上年齡是多給資料。真的被拒答時照 §35。
 - 不變式：INV-98。測試：`tests/M9-core-a.test.ts`、`tests/smoke/main.test.ts`。
@@ -1482,3 +1476,70 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 - **App 動作的事件每個分支都有**（§30），「寫過沒」只屬於那個分支。兩個要對得起來：寫進故事的指令帶**編號清單**；傳、回、收回的事件記「發生的時候最近一次 `turn_started` 的序號」，reducer 套用時，這條歷史裡前面最近的一輪不是它，就是發生在別條時間線上的，不算（INV-124；`modules/common/phone/events.ts` 的 `sameLine`）。別的模組做同樣的事時照抄這個做法。
 - `turnFirst` 的指令要能在那一刻做成：被拒絕時照一般的規則進「沒有發生的行動」，不會擋下玩家的行動。
 - 測試：`tests/M9-phone-core.test.ts`（兩個貢獻點、`person`、`create_npc` 的 `afterApp`）、`tests/M9-phone-chat.test.ts`（手機）。
+
+## 41. 正文替主角做的決定：照記、只記一次、一定通知（ADR 0068）
+
+正文可以替主角做重大決定。難的不是記，是**不要記兩次**：同一件事意圖解析已經做了、正文又寫一遍、下一輪又回頭提到。程式只比「是不是同一件」，不判斷正文寫得對不對。
+
+```
+萃取送來一個有 confirm 的指令
+  來源、validate、驗證規則 ──不過──→ 拒絕（變化清單一行）
+  confirm(ctx, cmd) → { title, standing? }；null＝這一次不是重大決定，照一般的指令執行
+  Kernel.refusal 依序看，第一個成立的就不記：
+    還有同一件在等玩家回答             → 還在等你回答
+    這一輪已經有同標題的決定           → 看起來和剛才那筆相同，沒有再記        ┐ 可以補記
+    玩家這一輪在卡上說了不要           → 你這一輪說了不要                    │
+    這一輪判定過、沒有發生             → 這一輪判定沒有發生                  │
+    前三輪有同標題的、或 standing      → 看起來是之前就記過的那一筆，沒有再記 ┘
+  都不是 → 執行；它在 resolve 裡送的後續算同一個決定；事件帶 decision（標題）
+```
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `ConfirmationDraft.title` | `kernel/types.ts` | 「哪一個決定」的鍵，跨指令比對。寫出對象與金額；同一個決定由不同的指令提出時，標題要一樣（`take_job` 與帶「已經答應」的 `note_job`；`accept_treatment` 與 `record_treatment`） |
+| `ConfirmationDraft.standing` | 同上 | 這件事已經算數（合約還在、欠款沒還、工作在做）：隔多久再寫到都不再記。只管萃取；玩家自己說的照做 |
+| `ValidationResult.data: { same: true }` | 同上 | 標題比不出來的（同一筆錢換了說法），模組在 `validate` 自己比：回傳拒絕、理由寫「看起來…，沒有再記」、帶這個，就和上面一樣可以補記 |
+| `Command.again` | `core/types.ts` | 玩家按了「補記」：只由 kernel 設。模組自己的比對看到它就跳過 |
+| `recordAgain(s, eventId)`、`ChangeLine.again` | `pipeline/changes.ts` | 補記最新一輪沒有再記的那一筆：照原本的指令再執行一次，紀要補上事實；可以撤銷，重生成、再記一次時跟著退掉；不通知（玩家自己按的）。做不到時沒有 `again` |
+| `EventDef.notice(e, ctx, told)` | `kernel/types.ts`、`kernel.ts`（`toldNotices`） | 一個決定（同一個萃取指令，連它的後續）一則：有模組寫 `notice` 的用那一句，否則是第一行的摘要。介面把同一輪的合成一則 |
+| `renderBrief(s, brief, { recorded: true })` | `pipeline/context.ts` | 只給萃取：判定摘要的「結果」每件前面寫是哪個指令；後面列貢獻點 `standing` 的「之前就記好、還算數的」，一件一行「〔id〕做了什麼｜對象｜金額｜帳戶｜其他」。不要再記的規則只寫在 E1 一處，模組不再各寫一份 |
+
+- **誰寫得出「主角做了決定」**：玩家（介面、意圖解析）與正文（萃取）。導演、tick、訂閱照舊不行：系統可以施壓，不能替主角答應。
+- **玩家說不要的**：確認卡上按的由 kernel 擋；模組自己的「不要」指令（不做療程、不去上班）由那個模組在 `validate` 擋；其他的靠提示詞（N4、E4）。
+- **按鈕（`ui`）被拒絕不留事件**，所以正文若寫成做了，「這一輪判定沒有發生」擋不到。面板的按鈕做不到時本來就是灰的，機會很小。
+- 重生成、再記一次會把正文決定的退掉重記；玩家做的留著。回到這一輪之前整個退回。
+- 不變式：INV-7、131。測試：`tests/story-decides.test.ts`（核心）、`tests/pending/story-decides.test.ts`（七種決定 × 各種情形，模組改完移到 `tests/`）。
+
+## 42. 萃取分三組、覆盤（ADR 0069；都預設關，量過再決定）
+
+**分組**（`AiConfig.extractionSplit: 'groups'`）：會是同一件事的放同一組，三個請求並行。
+
+| 組 | 記什麼 | 只記指令 |
+|---|---|---|
+| `deals` | 錢、東西與約定 | 是 |
+| `look` | 穿著、身體與外觀 | 是 |
+| `story` | 時空、人物、筆記、事實、紀要，與其他指令 | — |
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `GameModule.extractionGroup`、`CommandHandler.group`、`ExtractionHint.group` | `kernel/types.ts` | 指令與萃取提示屬於哪一組；個別的蓋過模組的，都沒寫是 `story`。`Kernel.extractionGroupOf(type)` 查 |
+| `PromptFragment.group` | 同上 | 分組送時只給那一組；**沒寫是每一組都給**。只有資料的（有哪些東西、哪些欠款）不寫；教萃取用哪個指令的一定要寫 |
+| `ExtractionHint.grouped`、`PromptFragment.render(ctx, group)` | 同上 | 分組送時的說法：不提別組的指令與欄位（「不要再寫進 facts」要拿掉）。只有分組時才需要的提醒：`text: ''` 加 `grouped` |
+| `RuleEntry.commands` | `prompts/types.ts` | 只記指令的兩組要不要這條規則、用哪個說法 |
+| `EXTRACTION_GROUPS`、`ExtractionRequest.group`、`.dropped` | `pipeline/extract.ts` | 三組的定義與順序；`dropped` 是送錯組而丟掉的，給量測看 |
+
+新的模組：指令和錢、東西、約定有關寫 `deals`，和穿著、身體、外觀有關寫 `look`，其他不用寫。一句提示同時教兩組的指令時拆成兩條。守門：`tests/pending/extraction-groups.test.ts`。
+
+**覆盤**（`AiConfig.extractionAudit`）：一輪結束、萃取記好之後，介面呼叫 `auditTurn(s)`（`pipeline/audit.ts`），不用等它。
+
+```
+正文＋玩家的話＋這一輪記好的＋還算數的＋看過沒記的＋指令簡表（describe 的 brief）
+  → 萃取的模型 → {"missed": [{ quote, what, command }]}
+  → 原句在正文裡？指令萃取能用？recordedBefore 說記過了？（同 §41 的比對）
+  → 事件 maybe_missed：本輪變化 kind 'missed'，有 quote；指令現在做得到的有 again
+  → 玩家按補記 → recordAgain（§41）
+```
+
+- 一輪之外的工作，和旁人的聲音同一個佇列（`inJob`）：下一輪開始時停下、丟掉。
+- 不重試、不丟錯；`AuditResult.errors`、`.dropped` 給除錯與量測。
+- 不變式：INV-132、133。測試：`tests/extraction-groups.test.ts`、`tests/extraction-audit.test.ts`。

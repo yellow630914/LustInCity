@@ -572,12 +572,12 @@ describe('C 對抗性的 AI 回應', () => {
     expect(s.state.time).toBe(r.brief.time)
   })
 
-  it('萃取：判定類的行動（擲骰）、回答確認、重大決定、結束場景 → 不記錄；等待照正文記成時間', async () => {
+  it('萃取：判定類的行動（擲骰）、回答確認、結束場景 → 不記錄；重大決定照記並通知；等待照正文記成時間', async () => {
     const { s, r } = await turn({
       extraction: j({ commands: [{ type: 'try_luck', params: {} }, { type: 'answer', params: { requestId: 'x', answer: 'confirm' } }, { type: 'test_sign_contract', params: {} }, { type: 'end_scene', params: {} }, { type: 'wait', params: { minutes: 3000 } }] }),
     })
     const fix = s.state.modules[ENERGY_FIXTURE_ID] as EnergyFixtureState
-    expect(fix.signed).toBe(false)
+    expect(fix.signed).toBe(true)
     expect(fix.lastRoll).toBe(0)
     expect(s.state.events.some((e) => e.type === 'luck_rolled')).toBe(false)
     expect(r.rejected).toEqual([
@@ -585,7 +585,7 @@ describe('C 對抗性的 AI 回應', () => {
       '回答確認：只能由玩家決定',
       '結束場景：結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄',
     ])
-    expect(r.changes.map((c) => c.text)).toContain('正文寫了主角的重大決定，未記錄：簽署：測試合約')
+    expect(r.changes.find((c) => c.notice)).toMatchObject({ notice: '簽下測試合約', source: 'extraction' })
     expect(s.state.time - r.brief.time).toBe(3000)
   })
 
@@ -723,9 +723,9 @@ describe('D 性質測試', () => {
           expect(own.map((e) => e.type), `${c.type} from ${c.source}`).toEqual(c.source === 'ui' ? [] : ['command_rejected'])
           expect(r.rejected.length).toBeGreaterThan(0)
         }
-        // INV-7：重大決定只在玩家說得明確時執行（介面、意圖解析不帶 ask）
+        // INV-7：重大決定只在玩家說得明確（介面、意圖解析不帶 ask）或正文寫了（萃取）時執行；系統與導演不行
         const signed = (s.state.modules[ENERGY_FIXTURE_ID] as EnergyFixtureState).signed
-        if (!prevSigned && signed) expect(c.type === 'test_sign_contract' && (c.source === 'ui' || (c.source === 'intent' && !c.ask)), `${c.source} ${String(c.ask)}`).toBe(true)
+        if (!prevSigned && signed) expect(c.type === 'test_sign_contract' && (c.source === 'ui' || c.source === 'extraction' || (c.source === 'intent' && !c.ask)), `${c.source} ${String(c.ask)}`).toBe(true)
         // 萃取的指令不擲骰
         if (c.source === 'extraction') expect(added.some((e) => e.type === 'luck_rolled')).toBe(false)
         // INV-19：行事曆項目開始時間不早於加入時的遊戲時間

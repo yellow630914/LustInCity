@@ -3,8 +3,11 @@
 //
 // kernel 自己帶一個內建模組（id「kernel」），負責任何世界觀都需要的機制：
 // - 主角的重大決定（01 章 §3.6、ADR 0008）：玩家自己的話（意圖解析）與介面按鈕直接執行；玩家的話有歧義時先問
-//   （confirmation_requested，只活一輪：confirmed / declined / confirmation_expired）；answer 指令只開放給介面與意圖解析；
-//   萃取寫到的重大決定不執行，記成 decision_unrecorded。
+//   （confirmation_requested，只活一輪：confirmed / declined / confirmation_expired）；answer 指令只開放給介面與意圖解析。
+//   正文替主角決定的（萃取送來的）也直接執行，在本輪變化明顯通知（ADR 0068）；系統與導演提出的拒絕。
+//   同一個決定只記一次：GameEvent.decision 是那個決定的標題，萃取送來標題相同的（或擁有者說還算數的，ConfirmationDraft.standing）
+//   就不再執行，變化清單寫「看起來和剛才那筆相同，沒有再記」，玩家按「補記」才再記一次（record_again）。
+//   decision_unrecorded 只有舊存檔才有。
 // - 被拒絕的嘗試（01 章 §3.4）：command_rejected 事件，給「本輪狀態變化」面板與除錯。拒絕原因是給人看的文字（ADR 0007）。
 // - 撤銷（01 章 §4.4）：undo 指令（只開放給介面），由事件擁有者的 undo 發出反向事件，再記一筆 undone。
 //
@@ -83,6 +86,7 @@ import type {
   EntityKind,
   EntityRef,
   EventDef,
+  ExtractionGroupId,
   ExtractionHint,
   GameModule,
   MapNode,
@@ -164,7 +168,7 @@ const isTabDef = (d: unknown): d is TabDef => {
  *   回答「確認」之後執行的那個指令照樣套用全部驗證（確認時重新驗證，ADR 0008）。
  * 模組可以拿它過濾（例：狀態標籤擋住的行動不列這幾個）。只讀；驗證規則的 appliesTo 列了它們時建立 kernel 就 KernelError
  */
-export const ALWAYS_COMMANDS: ReadonlySet<string> = new Set(['answer', 'undo', 'end_scene'])
+export const ALWAYS_COMMANDS: ReadonlySet<string> = new Set(['answer', 'undo', 'record_again', 'end_scene'])
 
 /** 開關存在 state.modules 的這一格（只存和預設不同的） */
 const SWITCHES_KEY = 'core.switches'
@@ -186,6 +190,8 @@ type Queued = ({ kind: 'event'; e: GameEvent } | { kind: 'command'; cmd: Command
   origin?: string
   /** 介面送的 App 動作引起的（Cause.app） */
   app?: true
+  /** 後續指令：在正文替主角做的重大決定的 resolve 裡送出的，是那個決定的一部分（ADR 0068） */
+  decided?: true
 }
 
 /** kernel 操作的對象：狀態 + 世界（Session 就符合） */
@@ -202,7 +208,7 @@ export interface Cause {
   manual?: boolean
   /** 介面送的 App 動作（ADR 0052；一定也是 manual）：期間送的後續指令只能是 afterApp 的，事件照樣標 manual */
   app?: true
-  /** 玩家自己的重大決定（標題）：期間產生的事件記在 GameEvent.decision */
+  /** 主角的重大決定（標題）：期間產生的事件記在 GameEvent.decision */
   decision?: string
 }
 
@@ -212,6 +218,9 @@ const DEFAULT_SOURCES: Record<1 | 2 | 3, CommandSource[]> = {
   2: ['intent', 'extraction', 'system', 'director'],
   3: ['intent', 'extraction', 'system', 'director'],
 }
+
+/** 正文寫的（萃取的記錄，與它引起的後續），不是玩家自己做的 */
+const byStory = (e: GameEvent) => e.source === 'extraction' || !!e.origin
 
 /** 給人看的行動名稱（拒絕原因、確認卡的標題）；遊戲裡沒有的指令是「這個行動」（不出現指令 id，INV-21） */
 const labelOf = (def: CommandHandler | undefined) => def?.label || def?.description || '這個行動'
@@ -225,11 +234,18 @@ const rejection = (def: CommandHandler | undefined, reason: string) => clipText(
 /** 遊戲裡沒有的指令（AI 寫錯或編出來的 type） */
 const UNKNOWN_COMMAND = '遊戲裡沒有對應的規則'
 
+/** 正文又提到前幾輪決定過的事：這麼多輪以內，萃取送來同一個決定（標題相同）不再執行（ADR 0068） */
+const DECISION_RECALL_TURNS = 3
+
+/** 看起來已經記過、沒有再記（ADR 0068）：同一輪的、之前的。模組自己比出來的（ValidationResult.data 的 same）用自己的字 */
+const SAME_NOW = '看起來和剛才那筆相同，沒有再記'
+const SAME_BEFORE = '看起來是之前就記過的那一筆，沒有再記'
+
 /** 萃取的指令擲骰、判定類的行動由萃取送來時的理由（ADR 0007） */
 const JUDGED_BEFORE_NARRATION = '結果要在寫正文之前由遊戲判定，正文寫的結果沒有記錄'
 
-/** 驗證一個指令的結果：通過（可能被夾值、可能是重大決定）或被拒絕（給人看的理由，不含行動名稱） */
-type Checked = { ok: true; cmd: Command; major: ConfirmationDraft | null } | { ok: false; cmd: Command; reason: string; data?: Record<string, unknown> }
+/** 驗證一個指令的結果：通過（可能被夾值、可能是重大決定）或被拒絕（給人看的理由，不含行動名稱；sound：參數看得懂，是後面的檢查沒過） */
+type Checked = { ok: true; cmd: Command; major: ConfirmationDraft | null } | { ok: false; cmd: Command; reason: string; data?: Record<string, unknown>; sound: boolean }
 
 /** 玩家自己的操作與話 */
 const PLAYER_SOURCES: readonly CommandSource[] = ['ui', 'intent']
@@ -239,6 +255,9 @@ const UNDOABLE_SOURCES: CommandSource[] = ['intent', 'extraction']
 
 export const KERNEL_MODULE_ID = 'kernel'
 export const UNDO_PREFIX = 'undo:'
+
+/** 補記的指令 id：AGAIN_PREFIX + 那一行「沒有再記」的事件 id */
+export const AGAIN_PREFIX = 'again:'
 
 export const emptyResolution = (): Resolution => ({ facts: [], events: [], rejected: [], pending: [], hooks: [] })
 
@@ -291,6 +310,8 @@ export class Kernel {
   readonly modules: readonly GameModule[]
   private defs = new Map<string, { module: string; def: EventDef }>()
   private handlers = new Map<string, { module: string; def: CommandHandler }>()
+  /** 模組 id → 萃取分組送時放在哪一組（GameModule.extractionGroup） */
+  private groupOfModule = new Map<string, ExtractionGroupId>()
   private queries = new Map<string, QueryFn>()
   private validators: ValidationRule[] = []
   private ticks: TickHandler[] = []
@@ -427,7 +448,8 @@ export class Kernel {
         if (def.app !== undefined && !tabAppOf(def.app)) throw new KernelError(`模組「${m.id}」的分頁「${def.id}」要寫放進哪支裝置（app.on）`)
         if (!this.tabDefs.some((t) => t.id === def.id)) this.tabDefs.push({ ...def })
       }
-      this.hints.push(...(m.extraction ?? []))
+      this.hints.push(...(m.extraction ?? []).map((h) => ({ ...h, group: h.group ?? m.extractionGroup ?? 'story' })))
+      if (m.extractionGroup) this.groupOfModule.set(m.id, m.extractionGroup)
       this.groups.push(...(m.status ?? []))
       for (const k of m.entities ?? []) {
         const prev = this.kindOwner.get(k.kind)
@@ -569,7 +591,7 @@ export class Kernel {
         const gen = item.gen + 1
         if (item.kind === 'command') {
           if (gen > SUBSCRIPTION_DEPTH_MAX) this.halt(ctx, { command: item.cmd.type, by: item.cmd.by, gen })
-          else this.inChain(gen, item, item.cmd.by, () => (item.app ? this.runAfterApp(ctx, item.cmd) : this.runOne(ctx, item.cmd, out, null)))
+          else this.inChain(gen, item, item.cmd.by, () => (item.app ? this.runAfterApp(ctx, item.cmd) : this.runOne(ctx, item.cmd, out, null, { decided: item.decided })))
           continue
         }
         for (const { module, sub } of this.subs.get(item.e.type) ?? []) {
@@ -598,7 +620,7 @@ export class Kernel {
    */
   private runAfterApp(ctx: ModuleContext, cmd: Command): void {
     const out = emptyResolution()
-    this.runOne(ctx, cmd, out, null, true)
+    this.runOne(ctx, cmd, out, null, { afterApp: true })
     if (!out.rejected.length) return
     const head = `${labelOf(this.command(cmd.type))}：`
     const why = out.rejected[0]!
@@ -751,21 +773,31 @@ export class Kernel {
     return def.judged ? base.filter((x) => x !== 'extraction') : base
   }
 
+  /** 萃取分組送時（ADR 0069），這個指令由哪一組記；不認得的指令是 undefined（交給匯流排拒絕） */
+  extractionGroupOf(type: string): ExtractionGroupId | undefined {
+    const h = this.handlers.get(type)
+    return h && (h.def.group ?? this.groupOfModule.get(h.module) ?? 'story')
+  }
+
   /**
    * 某個來源可以用的指令清單（給意圖解析器、萃取器的說明）；unlisted 的不列出。
-   * scene：進行中的場景模式（ADR 0014）——只在模式中可用的指令、模式限制的指令照它篩選
+   * scene：進行中的場景模式（ADR 0014）——只在模式中可用的指令、模式限制的指令照它篩選。
+   * group：萃取分組送時只列這一組的（ADR 0069）。
+   * brief：簡表，一個指令一行「指令：名稱（參數的名稱）」；另有說明、平常不列的也在內，照正文同步的時空除外（覆盤用，ADR 0069）
    */
-  describe(source: CommandSource, opts: { exclude?: string[]; scene?: ActiveScene | null } = {}): string {
+  describe(source: CommandSource, opts: { exclude?: string[]; scene?: ActiveScene | null; group?: ExtractionGroupId; brief?: boolean } = {}): string {
     return [...this.handlers.values()]
       .map((h) => h.def)
       .filter(
         (d) =>
-          !(Array.isArray(d.unlisted) ? d.unlisted.includes(source) : d.unlisted) &&
+          (opts.brief ? !d.sync : !(Array.isArray(d.unlisted) ? d.unlisted.includes(source) : d.unlisted)) &&
           !opts.exclude?.includes(d.type) &&
           this.sourcesOf(d).includes(source) &&
-          !this.sceneBlock(d, source, opts.scene ?? undefined),
+          !this.sceneBlock(d, source, opts.scene ?? undefined) &&
+          (!opts.group || this.extractionGroupOf(d.type) === opts.group),
       )
       .map((d) => {
+        if (opts.brief) return `- ${d.type}：${labelOf(d)}${Object.keys(d.params).length ? `（${Object.keys(d.params).join('、')}）` : ''}`
         const ps = Object.entries(d.params)
           .map(([k, v]) => `${k}: ${v}`)
           .join('；')
@@ -776,8 +808,9 @@ export class Kernel {
 
   /**
    * 執行一批指令：來源檢查 → 場景模式的限制 → 結構檢查（validate、結構規則）→ 合理性檢查（寫正文之前的來源才做）→ 重大決定 → resolve。
-   * 主角的重大決定（confirm、ask_player）：介面與玩家自己的話直接執行；話有歧義時先問；萃取寫到的不執行；系統與導演提出的拒絕；
-   * 後續指令裡的：玩家的操作引起的先問；萃取的記錄引起的，草稿標了 card 才問（ADR 0063）；其他拒絕。
+   * 主角的重大決定（confirm、ask_player）：介面、玩家自己的話與正文（萃取）寫的直接執行；玩家的話有歧義時先問；系統與導演提出的拒絕；
+   * 後續指令裡的：正文替主角做的決定在自己的 resolve 裡送的，跟著成立（ADR 0068）；玩家的操作引起的先問；
+   * 萃取的記錄引起的，草稿標了 card 才問（ADR 0063）；其他拒絕。
    * 每一個指令是判定的一個步驟：判定完之後執行它引起的訂閱與後續指令（ADR 0012）。
    */
   resolve(ctx: ModuleContext, cmds: Command[], out: Resolution = emptyResolution()): Resolution {
@@ -792,8 +825,11 @@ export class Kernel {
     for (const incoming of cmds) this.judge(ctx, out, () => this.runOne(ctx, incoming, out, confirmed))
   }
 
-  /** afterApp：App 動作的後續指令（玩家按下按鈕就是決定，不再問；事件標 manual） */
-  private runOne(ctx: ModuleContext, incoming: Command, out: Resolution, confirmed: { cmd: Command; source: CommandSource } | null, afterApp = false): void {
+  /**
+   * afterApp：App 動作的後續指令（玩家按下按鈕就是決定，不再問；事件標 manual）。
+   * decided：正文替主角做的決定的一部分（Queued.decided），不再問
+   */
+  private runOne(ctx: ModuleContext, incoming: Command, out: Resolution, confirmed: { cmd: Command; source: CommandSource } | null, { afterApp = false, decided = false }: { afterApp?: boolean; decided?: boolean } = {}): void {
     let raw = incoming
     let def = this.command(raw.type)
     if (!def) {
@@ -827,7 +863,9 @@ export class Kernel {
     const relaxed = recording || (raw.parentCommandId !== undefined && this.chain === 'extraction')
     const checked = this.check(ctx, d, raw, relaxed)
     if (!checked.ok) {
-      this.reject(ctx, checked.cmd, rejection(d, checked.reason), out, checked.data)
+      // 玩家要做、判定沒有發生的重大決定：記下是哪一個，正文寫成做了也不記（refusal）
+      const title = checked.sound && raw.source === 'intent' && d.confirm ? this.scoped('read', () => d.confirm!(ctx, checked.cmd))?.title : undefined
+      this.reject(ctx, checked.cmd, rejection(d, checked.reason), out, title ? { ...checked.data, decision: title } : checked.data)
       return
     }
     const cmd = checked.cmd
@@ -843,19 +881,23 @@ export class Kernel {
       if (draft) major = draft
       decision = draft?.title
     }
-    if (major && !isConfirmed && !afterApp) {
-      // 玩家自主權（ADR 0008）
-      if (cmd.source === 'extraction') {
-        // 玩家這一輪自己做過同一個決定（例：同樣的一筆錢）：不是正文替主角決定的，只是萃取又寫了一次
-        if (decision && this.decidedNow(ctx, decision)) this.reject(ctx, cmd, rejection(d, '這一輪已經決定過了'), out)
-        else this.holdDecision(ctx, major.title, cmd)
-        return
-      }
+    // 正文替主角決定的（ADR 0068）：照記，同一個決定只記一次；玩家說過不要、還在等玩家回答、判定沒有發生的不記
+    const told = !!major && !isConfirmed && (recording || decided)
+    if (told && recording) {
+      const no = raw.again ? null : this.refusal(ctx, cmd, major!)
+      if (no) return this.reject(ctx, cmd, `${major!.title}：${no.why}`, out, no.same ? { same: true } : undefined)
+      decision ??= major!.title
+    }
+    if (major && !isConfirmed && !afterApp && !told) {
+      // 玩家自主權（ADR 0008）。
       // 後續指令（ADR 0012）：玩家自己的操作或話引起的，先問玩家；萃取的記錄引起的，標了 card 才問（ADR 0063），
-      // 而且和萃取直接送的一樣，玩家這一輪自己決定過的不再問；其他（tick、導演引起的）拒絕
+      // 而且這幾輪決定過的不再問；其他（tick、導演引起的）拒絕
       if (cmd.parentCommandId !== undefined) {
         const card = this.chain === 'extraction' && !!major.card
-        if (card && this.decidedNow(ctx, major.title)) this.reject(ctx, cmd, rejection(d, '這一輪已經決定過了'), out)
+        // 已經在問的不多記一行（request 不重複出卡）
+        const no = card && !ctx.state.pending.some((p) => p.title === major!.title) ? this.refusal(ctx, cmd, major) : null
+        // 決定過的不再問，也不用補記
+        if (no) this.reject(ctx, cmd, `${major.title}：${no.why}`, out, no.same ? { same: true, command: null } : undefined)
         else if (card || this.chain === 'ui' || this.chain === 'intent') this.request(ctx, cmd, major, out)
         else this.reject(ctx, cmd, `${major.title}：主角的重大決定要等玩家開口`, out)
         return
@@ -880,7 +922,7 @@ export class Kernel {
     const restore = this.savepoint(ctx, out)
     try {
       this.withActor(this.handlers.get(d.type)?.module, () =>
-        this.withCause({ commandId: cmd.id, source, ...(manual ? { manual: true } : {}), ...(app ? { app: true as const } : {}), ...(decision && (source === 'ui' || source === 'intent') ? { decision } : {}) }, () =>
+        this.withCause({ commandId: cmd.id, source, ...(manual ? { manual: true } : {}), ...(app ? { app: true as const } : {}), ...(decision && (told || source === 'ui' || source === 'intent') ? { decision } : {}) }, () =>
           // App 動作不能擲骰（結果每個分支都有，不能靠重來換）
           this.scoped(recording || app ? 'record' : 'judge', () => d.resolve(ctx, cmd, out)),
         ),
@@ -910,6 +952,7 @@ export class Kernel {
   private check(ctx: ModuleContext, d: CommandHandler, raw: Command, recording: boolean): Checked {
     let cmd = raw
     let major: ConfirmationDraft | null = null
+    const structure = d.validate ? 1 : 0
     const checks = [
       ...(d.validate ? [(c: Command) => d.validate!(ctx, c)] : []),
       ...(!recording && d.plausibility ? [(c: Command) => d.plausibility!(ctx, c)] : []),
@@ -917,7 +960,7 @@ export class Kernel {
         .filter((r) => !(recording && r.plausibility))
         .map((r) => (c: Command) => r.check(ctx, c)),
     ]
-    for (const check of checks) {
+    for (const [i, check] of checks.entries()) {
       // 驗證必須是確定的：不能擲骰
       const r = this.scoped('read', () => check(cmd))
       if (r.ok) continue
@@ -929,7 +972,7 @@ export class Kernel {
         major ??= { title: labelOf(d), summary: r.reason }
         continue
       }
-      return { ok: false, cmd, reason: r.reason, ...(r.data ? { data: r.data } : {}) }
+      return { ok: false, cmd, reason: r.reason, sound: i >= structure, ...(r.data ? { data: r.data } : {}) }
     }
     return { ok: true, cmd, major }
   }
@@ -995,14 +1038,16 @@ export class Kernel {
       parentCommandId: this.cause?.commandId ?? '',
       ...(this.actor ? { by: this.actor } : {}),
     }
-    this.enqueue({ kind: 'command', cmd }, this.cause?.source, this.cause?.commandId)
+    // 正文替主角做的決定，在自己的 resolve 裡送的後續是它的一部分（訂閱送的沒有 decision，照後續指令的規則）
+    const decided = this.cause?.decision !== undefined && (this.chain ?? this.cause.source) === 'extraction'
+    this.enqueue({ kind: 'command', cmd }, this.cause?.source, this.cause?.commandId, decided)
   }
 
   /** 排進佇列。source、id：連鎖從這裡開始時的來源與指令（已經在連鎖裡時沿用起點的） */
-  private enqueue(item: { kind: 'event'; e: GameEvent } | { kind: 'command'; cmd: Command }, source?: CommandSource, id?: string): void {
+  private enqueue(item: { kind: 'event'; e: GameEvent } | { kind: 'command'; cmd: Command }, source?: CommandSource, id?: string, decided = false): void {
     const root = this.chain ?? source
     const origin = this.chain ? this.origin : source === 'extraction' ? id : undefined
-    this.queue.push({ ...item, gen: this.gen, ...(root ? { root } : {}), ...(origin ? { origin } : {}), ...(this.cause?.app ? { app: true as const } : {}) })
+    this.queue.push({ ...item, gen: this.gen, ...(root ? { root } : {}), ...(origin ? { origin } : {}), ...(this.cause?.app ? { app: true as const } : {}), ...(decided ? { decided: true as const } : {}) })
   }
 
   // ---- 場景模式（01 章 §7、ADR 0014） ----
@@ -1224,13 +1269,15 @@ export class Kernel {
         const h = this.panelCommand(`面板「${panelId}」（${module}）`, b.label, b.command)
         const params = structuredClone(b.params ?? {})
         // 送出時的順序：場景模式的限制 → 驗證（runOne）；灰掉的理由照同樣的順序（preview），和送出時被拒絕的理由相同。
-        // 有 ask 的只看場景模式（參數還沒有）；可以不填的照樣試算
-        const disabled = b.ask && !b.ask.optional ? this.sceneBlock(h, 'ui', ctx.state.scene ?? undefined) : this.preview(ctx, { type: b.command, params }, 'ui')
+        if (b.fields && (b.ask || !(h.instant || h.app))) throw new KernelError(`面板「${panelId}」的按鈕「${b.label}」：有表（fields）的按鈕不能又寫 ask，指令要立刻生效（instant 或 app）`)
+        // 要玩家先填的（ask、fields）只看場景模式（參數還沒有）；可以不填的照樣試算
+        const disabled = b.fields || (b.ask && !b.ask.optional) ? this.sceneBlock(h, 'ui', ctx.state.scene ?? undefined) : this.preview(ctx, { type: b.command, params }, 'ui')
         return {
           label: b.label,
           ...(row.name ? { name: row.name } : {}),
           command: { type: b.command, params: structuredClone(params) },
           ...(b.ask ? { ask: structuredClone(b.ask) } : {}),
+          ...(b.fields ? { fields: structuredClone(b.fields) } : {}),
           ...(b.then ? { then: b.then } : {}),
           ...(b.hint ? { hint: b.hint } : {}),
           ...(h.instant ? { instant: true as const } : {}),
@@ -1468,7 +1515,8 @@ export class Kernel {
     out.rejected.push(text)
     if (cmd.source === 'ui') return
     this.withCause({ commandId: cmd.id, source: cmd.source }, () =>
-      ctx.emit('command_rejected', { ...structuredClone(data), commandId: cmd.id, type: cmd.type, source: cmd.source, text }),
+      // 看起來已經記過的（萃取的，和它引起的後續）：留著指令，玩家可以補記（record_again）
+      ctx.emit('command_rejected', { ...(data?.same && (this.chain ?? cmd.source) === 'extraction' ? { command: structuredClone(cmd) } : {}), ...structuredClone(data), commandId: cmd.id, type: cmd.type, source: cmd.source, text }),
     )
   }
 
@@ -1494,21 +1542,26 @@ export class Kernel {
     out.pending.push(req)
   }
 
-  /** 玩家這一輪自己做過這個決定（按鈕、自己的話，或回答確認請求） */
-  private decidedNow(ctx: ModuleContext, title: string): boolean {
-    return ctx.state.events.some((e) => e.turn === ctx.state.turn && (e.decision === title || (e.type === 'confirmed' && e.payload.title === title)))
-  }
-
   /**
-   * 正文寫了主角的重大決定、但玩家沒有下令：不記錄，在本輪變化標出（玩家可以重生成這段正文，ADR 0008）。
-   * 萃取提出的重大指令由 kernel 呼叫；萃取器自己回報的（majorDecisions）由記帳呼叫。
+   * 萃取送來的重大決定為什麼不記（ADR 0068）；可以記時是 null。認的是標題：同一個決定用同一個標題，不同的指令也一樣。
+   * - 還在等玩家回答、玩家這一輪在卡上說了不要、玩家要做而判定沒有發生：正文寫成做了也不算
+   * - same：這一輪或前幾輪已經決定過（玩家或正文），或擁有者說那一件還算數（standing）：正文又寫一次、回頭提到。
+   *   撤銷掉的不算。分不出來的寧可少記：玩家可以補記
    */
-  holdDecision(ctx: ModuleContext, text: string, cmd?: Command): void {
-    const t = text.trim()
-    if (!t) return
-    this.withCause({ ...(cmd ? { commandId: cmd.id } : {}), source: 'extraction' }, () =>
-      ctx.emit('decision_unrecorded', { text: t, ...(cmd ? { commandId: cmd.id, type: cmd.type } : {}) }),
-    )
+  private refusal(ctx: ModuleContext, cmd: Command, { title, standing }: ConfirmationDraft): { why: string; same?: true } | null {
+    const { events, pending, turn } = ctx.state
+    const same = (c: Command) => c.type === cmd.type && sameParams(c.params, cmd.params)
+    if (pending.some((p) => p.title === title || same(p.command))) return { why: '還在等你回答' }
+    const recent = events.filter((e) => e.turn > turn - 1 - DECISION_RECALL_TURNS)
+    // 撤銷了一行就是撤銷了那個指令：它的其他事件不算數
+    const undone = new Set(recent.filter((e) => e.type === 'undone').map((e) => e.payload.eventId))
+    const dropped = new Set(recent.filter((e) => undone.has(e.id)).map((e) => e.causedBy ?? e.id))
+    const done = recent.filter((e) => !dropped.has(e.causedBy ?? e.id) && (e.decision === title || (e.type === 'confirmed' && e.payload.title === title)))
+    if (done.some((e) => e.turn === turn)) return { why: SAME_NOW, same: true }
+    const now = recent.filter((e) => e.turn === turn)
+    if (now.some((e) => e.type === 'declined' && (e.payload.title === title || same(e.payload.command as Command)))) return { why: '你這一輪說了不要' }
+    if (now.some((e) => e.type === 'command_rejected' && e.payload.decision === title)) return { why: '這一輪判定沒有發生' }
+    return done.length || standing ? { why: SAME_BEFORE, same: true } : null
   }
 
   /**
@@ -1588,11 +1641,57 @@ export class Kernel {
     return [...group].sort((a, b) => b.seq - a.seq)
   }
 
+  // ---- 補記（ADR 0068） ----
+
+  /** 可以補記的那一行，要執行的指令：「看起來和剛才那筆相同，沒有再記」的，或覆盤說可能沒記到的（ADR 0069） */
+  private againCommand(e: GameEvent | undefined): Command | null {
+    if (!e?.payload.command || !(e.type === 'maybe_missed' || (e.type === 'command_rejected' && e.payload.same))) return null
+    const c = structuredClone(e.payload.command) as Pick<Command, 'type' | 'params'> & Partial<Command>
+    return { source: 'extraction', tier: this.command(c.type)?.tier ?? 2, ...c, id: `${AGAIN_PREFIX}${e.id}`, again: true }
+  }
+
+  /**
+   * 這件事是不是已經記過（ADR 0069；覆盤用）：這一輪判定或萃取送過同樣的指令，或照萃取送來時的比對（標題、standing、模組自己比的）
+   * 會說「看起來相同，沒有再記」。只讀
+   */
+  recordedBefore(ctx: ModuleContext, c: Pick<Command, 'type' | 'params'>): boolean {
+    const d = this.command(c.type)
+    if (!d) return false
+    const sent = ctx.state.events.filter((e) => e.turn === ctx.state.turn && ['turn_started', 'intent_parsed', 'extraction_parsed'].includes(e.type)).flatMap((e) => (e.payload.commands ?? []) as Command[])
+    if (sent.some((x) => x.type === c.type && sameParams(x.params, c.params))) return true
+    const cmd: Command = { id: 'preview', source: 'extraction', tier: d.tier, type: c.type, params: structuredClone(c.params) }
+    return this.scoped('read', () => {
+      const r = this.check(ctx, d, cmd, true)
+      if (!r.ok) return r.data?.same === true
+      const draft = d.confirm?.(ctx, r.cmd)
+      return !!draft && this.refusal(ctx, r.cmd, draft)?.same === true
+    })
+  }
+
+  /** 這個來源現在能不能用這個指令（場景模式也算；沒有列給 AI 的也算） */
+  listedFor(source: CommandSource, type: string, scene?: ActiveScene | null): boolean {
+    const d = this.command(type)
+    return !!d && !d.sync && this.sourcesOf(d).includes(source) && !this.sceneBlock(d, source, scene ?? undefined)
+  }
+
+  /** 這一行現在能不能補記；不能時回傳原因 */
+  againBlocker(ctx: ModuleContext, eventId: string): string | null {
+    const e = ctx.state.events.find((x) => x.id === eventId)
+    const cmd = this.againCommand(e)
+    if (!e || !cmd) return '這一行不能補記'
+    if (e.turn !== ctx.state.turn) return '只能補記最新一輪的'
+    if (ctx.state.events.some((x) => x.type === 'recorded_again' && x.payload.eventId === e.id)) return '已經補記過了'
+    const def = this.command(cmd.type)
+    if (!def) return UNKNOWN_COMMAND
+    const r = this.scoped('read', () => this.check(ctx, def, cmd, true))
+    return r.ok ? null : r.reason
+  }
+
   // ---- 本輪狀態變化（01 章 §4.4） ----
 
   /**
-   * 把一段事件整理成面板的項目：有摘要且不隱藏的變化、沒有發生或沒有記錄的事、等玩家回答的請求、未記錄的重大決定；
-   * 撤銷產生的事件不列出；玩家改過、再記一次之後又照著寫一次的，只列後面那一行。文字是給人看的完整句子（ADR 0007）。
+   * 把一段事件整理成面板的項目：有摘要且不隱藏的變化、沒有發生或沒有記錄的事、等玩家回答的請求、未記錄的重大決定（舊存檔）；
+   * 正文替主角做的重大決定一個一則通知（ADR 0068）；撤銷產生的事件不列出；玩家改過、再記一次之後又照著寫一次的，只列後面那一行。文字是給人看的完整句子（ADR 0007）。
    */
   changeLines(ctx: ModuleContext, events: GameEvent[]): ChangeLine[] {
     const undone = new Set(ctx.state.events.filter((e) => e.type === 'undone').map((e) => String(e.payload.eventId)))
@@ -1603,6 +1702,8 @@ export class Kernel {
       if (word) outcome.set(String(e.payload.requestId), word)
     }
     const again = new Set(events.map((e) => e.restates))
+    const recorded = new Set(events.flatMap((e) => (e.type === 'recorded_again' ? [String(e.payload.eventId)] : [])))
+    const told = this.toldNotices(ctx, events, undone)
     const out: ChangeLine[] = []
     for (const e of events) {
       if (!e.summary || e.visibility === 'hidden' || e.causedBy?.startsWith(UNDO_PREFIX) || again.has(e.id)) continue
@@ -1617,10 +1718,21 @@ export class Kernel {
         undone: undone.has(e.id),
         ...((e.manual && !e.app) || e.restates ? { manual: true as const } : {}),
       }
-      if (e.type === 'command_rejected') {
+      if (e.type === 'command_rejected' && e.payload.same) {
+        // 看起來已經記過的（ADR 0068）：補記過就不列（那一筆自己有一行）；最新一輪、現在還做得到的才給補記
+        if (recorded.has(e.id)) continue
+        line.kind = 'rejected'
+        if (this.againBlocker(ctx, e.id) === null) line.again = true
+      } else if (e.type === 'command_rejected') {
         line.kind = 'rejected'
         // 萃取的（和它引起的後續，ADR 0030）：正文寫了，但沒有記錄；其他：沒有發生
         line.text = `${e.source === 'extraction' || e.origin ? '沒有記錄' : '沒有發生'}：${e.summary}`
+      } else if (e.type === 'maybe_missed') {
+        // 可能沒記到的（ADR 0069）：補記過就不列；指令現在做不到的只提醒
+        if (recorded.has(e.id)) continue
+        line.kind = 'missed'
+        line.quote = String(e.payload.quote)
+        if (this.againBlocker(ctx, e.id) === null) line.again = true
       } else if (e.type === 'decision_unrecorded') line.kind = 'decision'
       else if (e.type === 'confirmation_requested') {
         const id = (e.payload.request as ConfirmationRequest).id
@@ -1633,12 +1745,36 @@ export class Kernel {
         line.undoable = no === null
         // 只帶擁有者寫的那一句：其他的（之前的輪次、引擎判定的、已經撤銷過的）介面本來就不放按鈕，不用解釋
         if (no?.owner) line.undoWhy = no.why
-        const notice = def?.notice && !line.undone ? this.scoped('read', () => def.notice!(e, ctx))?.trim() : ''
+        const notice = told.get(e.id) ?? (e.decision && byStory(e) ? '' : line.undone ? '' : this.noticeOf(ctx, e, false))
         if (notice) line.notice = notice
       }
       out.push(line)
     }
     return out
+  }
+
+  /** 擁有者要通知玩家的一句話（EventDef.notice）；沒有時是空字串 */
+  private noticeOf(ctx: ModuleContext, e: GameEvent, told: boolean): string {
+    const def = this.eventDef(e.type)
+    return def?.notice ? (this.scoped('read', () => def.notice!(e, ctx, told))?.trim() ?? '') : ''
+  }
+
+  /**
+   * 正文替主角做的重大決定：事件 id → 通知的句子（ADR 0068）。一個決定（同一個萃取指令，含它的後續）一則：
+   * 擁有者寫了 notice 的那一行，沒有人寫就是第一行的摘要。那一行撤銷掉就沒有，不由別行頂上
+   */
+  private toldNotices(ctx: ModuleContext, events: GameEvent[], undone: Set<string>): Map<string, string> {
+    const lead = new Map<string, { e: GameEvent; text: string }>()
+    for (const e of events) {
+      if (!e.decision || !byStory(e) || !e.summary || e.visibility === 'hidden') continue
+      const key = e.origin ?? e.causedBy ?? e.id
+      // 玩家自己按了補記的不用再通知
+      if (key.startsWith(AGAIN_PREFIX)) continue
+      const text = this.noticeOf(ctx, e, true)
+      const had = lead.get(key)
+      if (!had || (text && !had.text)) lead.set(key, { e, text })
+    }
+    return new Map([...lead.values()].filter(({ e }) => !undone.has(e.id)).map(({ e, text }) => [e.id, text || e.summary!]))
   }
 
   // ---- 開新局 ----
@@ -1681,14 +1817,16 @@ export class Kernel {
 
   // ---- 給 AI 與介面 ----
 
-  promptFragments(ctx: ModuleContext, task: TaskId, placement: PromptFragment['placement']): { id: string; title: string; text: string }[] {
+  /** group：萃取分組送時（ADR 0069），別組的片段不給 */
+  promptFragments(ctx: ModuleContext, task: TaskId, placement: PromptFragment['placement'], group?: ExtractionGroupId): { id: string; title: string; text: string }[] {
     const out: { id: string; title: string; text: string }[] = []
     const mode = ctx.state.scene?.mode
     for (const f of this.fragments) {
       if (f.placement !== placement || !(f.tasks ?? ['narration']).includes(task)) continue
       // 場景模式的片段只在那個模式中注入（ADR 0014）
       if (f.mode && f.mode !== mode) continue
-      const text = this.scoped('read', () => f.render(ctx))
+      if (group && f.group && f.group !== group) continue
+      const text = this.scoped('read', () => f.render(ctx, group))
       if (text && text.trim()) out.push({ id: `mod:${f.id}`, title: f.title, text })
     }
     return out
@@ -1853,10 +1991,14 @@ export class Kernel {
         declined: { reduce: removePending, summary: (e) => `拒絕：${String(e.payload.title)}`, icon: 'close' },
         /** 沒有回答（只活一輪）：{ requestId, title }。和拒絕分開，不帶劇情意義：沒有摘要、不進判定摘要，原本那一行標「沒有回答」 */
         confirmation_expired: { reduce: removePending },
-        /** 正文寫了主角的重大決定、未記錄：{ text, commandId?, type? }（ADR 0008） */
+        /** 只有舊存檔才有（ADR 0068 之前）：正文寫了主角的重大決定、未記錄：{ text, commandId?, type? } */
         decision_unrecorded: { reduce: () => {}, summary: (e) => `正文寫了主角的重大決定，未記錄：${String(e.payload.text)}`, icon: 'hand' },
         command_rejected: { reduce: () => {}, summary: (e) => String(e.payload.text), icon: 'warning' },
         undone: { reduce: () => {} },
+        /** 覆盤（ADR 0069）：正文寫了、這一輪沒有記到的一件：{ text, quote, command? }。只是提醒，不改狀態 */
+        maybe_missed: { reduce: () => {}, summary: (e) => `可能沒記到：${String(e.payload.text)}`, icon: 'question' },
+        /** 玩家按了補記：{ eventId }，那一行「沒有再記」或「可能沒記到」的事件 */
+        recorded_again: { reduce: () => {} },
         /** 進入場景模式：{ scene: ActiveScene, label }（ADR 0014）。引擎判定或玩家的決定，不能撤銷 */
         scene_started: {
           reduce: (state, e) => void (state.scene = structuredClone(e.payload.scene as ActiveScene)),
@@ -1981,6 +2123,27 @@ export class Kernel {
                 ctx.emit('undone', { eventId: x.id })
               }
             })
+          },
+        },
+        {
+          // 看起來已經記過、沒有再記的，玩家說是另外一筆（ADR 0068）；覆盤說可能沒記到的，玩家說要記（ADR 0069）：照原本那個指令再記一次，和萃取自己記的一樣（可以撤銷）
+          type: 'record_again',
+          tier: 1,
+          description: '補記一筆沒有再記的',
+          label: '補記',
+          unlisted: true,
+          params: { eventId: '事件 id' },
+          sources: ['ui'],
+          validate(ctx, cmd) {
+            const why = k.againBlocker(ctx, String(cmd.params.eventId))
+            return why ? { ok: false, severity: 'reject', reason: why } : { ok: true }
+          },
+          resolve(ctx, cmd, out) {
+            const e = ctx.state.events.find((x) => x.id === cmd.params.eventId)
+            const again = k.againCommand(e)!
+            const n = out.rejected.length
+            k.run(ctx, [again], out, null)
+            if (out.rejected.length === n) ctx.emit('recorded_again', { eventId: e!.id })
           },
         },
       ],

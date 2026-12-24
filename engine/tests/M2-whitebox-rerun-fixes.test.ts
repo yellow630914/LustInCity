@@ -47,7 +47,7 @@ describe('WB-09：正文照玩家說的做（提示詞 N10、N5）', () => {
     expect(n10).toBeDefined()
     expect(n10.on).toBe(true)
     expect(n10.locked).toBeFalsy()
-    for (const t of ['玩家這一輪說主角要做的事，正文寫成主角做了', '沒有發生、失敗或等玩家回答的行動', '結果裡沒有的重大決定，照判定摘要寫', '不替主角改變、拖延或放棄玩家的意圖', '「還完書之後」', '不寫成主角改了主意'])
+    for (const t of ['玩家這一輪說主角要做的事，正文寫成主角做了', '沒有發生、失敗或等玩家回答的行動，照判定摘要寫', '不替主角改變、拖延或放棄玩家的意圖', '「還完書之後」', '不寫成主角改了主意'])
       expect(n10.text).toContain(t)
     // N5：先寫完玩家要做的事，再收在可回應處
     const n5 = rule(defaultPromptSet(), 'narration', 'N5')!

@@ -32,6 +32,11 @@ export interface RuleEntry {
    * 整理記憶的 records：只給記錄員的規則；模組的工作自己帶角色說明（UpkeepJob.role）時不放
    */
   segments?: string[]
+  /**
+   * 萃取分組送時（ADR 0069），只記指令的那幾組也要這條：true＝照原文；文字＝改用這個說法（原文提到別組的欄位）。
+   * 沒寫的：有 segments 的不放，沒有 segments 的照原文放。預設規則才有，玩家改不到
+   */
+  commands?: true | string
 }
 
 export interface TaskPrompt {

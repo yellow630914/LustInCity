@@ -53,6 +53,8 @@ export interface ComposeInput {
   budget: number
   /** 這個請求含哪些段（萃取、自己帶角色說明的整理記憶）：有 RuleEntry.segments 的規則只在有交集時放進來；省略時規則一律放 */
   segments?: readonly string[]
+  /** 這個請求只記指令（萃取分組，ADR 0069）：規則照 RuleEntry.commands 挑與換說法 */
+  commandsOnly?: boolean
   /** 用任務的哪一種角色說明（TaskPrompt.preambles 的鍵）；省略或沒有那一種時用 preamble */
   preamble?: string
   /** 自己寫的角色說明（可以用 {{city}} 這些變數）：取代任務的那一段。任務預設的規則要不要跟著，由 segments 決定 */
@@ -151,8 +153,10 @@ export function composePrompt(c: ComposeInput): ComposedPrompt {
   // ---- system（directive + setting）----
   const sys: string[] = [r(c.role ?? ((c.preamble !== undefined && tp.preambles?.[c.preamble]) || tp.preamble))]
   const forThis = (x: { segments?: string[] }) => !x.segments || !c.segments || x.segments.some((g) => c.segments!.includes(g))
-  const rules = tp.rules.filter((x) => x.on && x.text.trim() && forThis(x))
-  if (rules.length) sys.push(heading('規則', rules.map((x, i) => `${i + 1}. ${r(x.text)}`).join('\n')))
+  const texts = tp.rules
+    .filter((x) => x.on && x.text.trim() && (c.commandsOnly ? !!x.commands || !x.segments : forThis(x)))
+    .map((x) => (c.commandsOnly && typeof x.commands === 'string' ? x.commands : x.text))
+  if (texts.length) sys.push(heading('規則', texts.map((x, i) => `${i + 1}. ${r(x)}`).join('\n')))
   const styles = set.styles.filter((s) => s.on && s.tasks.includes(task) && s.text.trim())
   if (styles.length) sys.push(heading('文風', styles.map((s) => r(s.text)).join('\n\n')))
   for (const s of c.setting) if (s.text.trim()) sys.push(heading(s.title, r(s.text)))

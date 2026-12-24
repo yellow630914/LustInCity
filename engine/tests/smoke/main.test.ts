@@ -154,30 +154,32 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
     })
 
-    it(`${def.name}（${def.id}）：萃取照正文記錄地點與時間、重大決定只聽玩家的`, async () => {
+    it(`${def.name}（${def.id}）：萃取照正文記錄地點與時間、正文替主角做的決定照記並通知`, async () => {
       const { world } = loadWorld(def.packs)
       const fake = createFakeProvider({
         intent: inSequence('{"commands":[]}', '{"commands":[{"type":"test_sign_contract","params":{}}]}'),
         narration: '雨一直下，你沿著河走了很久。'.repeat(6),
         extraction: inSequence(
-          JSON.stringify({ narrativeLine: '走到河邊', scene: { location: '河邊的舊倉庫', description: '鐵門半掩的倉庫', minutes: 1000 }, majorDecisions: ['主角答應替對方送貨'] }),
-          '{"narrativeLine":"簽了"}',
+          JSON.stringify({ narrativeLine: '走到河邊', scene: { location: '河邊的舊倉庫', description: '鐵門半掩的倉庫', minutes: 1000 }, commands: [{ type: 'test_sign_contract', params: {} }] }),
+          '{"narrativeLine":"簽了","commands":[{"type":"test_sign_contract","params":{}}]}',
         ),
       }, 'anthropic')
       const modules = [...def.modules, ...FIXTURE_MODULES]
       const s = createSession({ world, prompts: defaultPromptSet(), ai: new AiRouter(defaultAiConfig(), [fake]), modules, state: newGameFromWorld(world) })
       const base = structuredClone(s.state)
-      // 13. 萃取照正文：新地點照正文新建並到達；時間照正文推進（不設上限）；正文替主角做的重大決定不記錄、標在本輪變化
+      // 13. 萃取照正文：新地點照正文新建並到達；時間照正文推進（不設上限）；正文替主角做的重大決定照記、通知玩家（ADR 0068）
       const r1 = await runTurn(s, '出去走走')
-      expect(r1.changes.map((c) => c.text)).toEqual(expect.arrayContaining(['新地點：河邊的舊倉庫', '來到河邊的舊倉庫', '正文寫了主角的重大決定，未記錄：主角答應替對方送貨']))
+      expect(r1.changes.map((c) => c.text)).toEqual(expect.arrayContaining(['新地點：河邊的舊倉庫', '來到河邊的舊倉庫', '簽下測試合約']))
+      expect(r1.changes.flatMap((c) => c.notice ?? [])).toEqual(['簽下測試合約'])
       expect(r1.record.text).toContain('河邊的舊倉庫')
       expect(s.state.time).toBe(r1.brief.time + 1000)
       expect(s.state.pending).toEqual([])
-      // 14. 存讀檔後地點還在；玩家自己說要簽：直接執行，不另外確認
+      // 14. 存讀檔後地點與簽的約還在；玩家又說要簽：判定擋下（已經簽過了），正文又寫一次也不多記
       const s2 = createSession({ world, prompts: defaultPromptSet(), ai: s.ai, modules, ...roundTrip(saveGame(s)) })
       const r2 = await runTurn(s2, '我簽')
       expect(r2.brief.location).toBe('河邊的舊倉庫')
-      expect(r2.brief.facts).toContain('簽了約')
+      expect(r2.brief.rejected).toEqual(['簽約：已經簽過了'])
+      expect(s2.state.events.filter((e) => e.type === 'test_contract_signed')).toHaveLength(1)
       expect(r2.pending).toEqual([])
       expect(core(s2.kernel.replay(base, s2.state.events))).toEqual(core(s2.state))
     })

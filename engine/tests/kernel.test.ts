@@ -103,7 +103,7 @@ describe('Kernel：指令匯流排', () => {
     expect(r.rejected[0]).toContain('數值無效')
   })
 
-  it('INV-7：主角的重大決定依來源處理——介面與玩家的話直接執行、含糊時問、萃取不記錄、系統與導演拒絕', () => {
+  it('INV-7：主角的重大決定依來源處理——介面與玩家的話直接執行、含糊時問、萃取照記（ADR 0068）、系統與導演拒絕', () => {
     const run = (c: Command) => {
       const { session } = testSession({}, [energyModule])
       const r = resolveCommands(session, [c], { ambient: false })
@@ -118,8 +118,8 @@ describe('Kernel：指令匯流排', () => {
     // ask 只對重大決定有作用
     expect(run({ ...cmd('rest', {}, 'intent'), ask: true }).r.facts).toEqual(['休息了一小時'])
     const ex = run(cmd('test_sign_contract', {}, 'extraction'))
-    expect(ex.signed).toBe(false)
-    expect(ex.types).toContain('decision_unrecorded')
+    expect(ex.signed).toBe(true)
+    expect(ex.types).not.toContain('decision_unrecorded')
     expect(ex.session.state.pending).toEqual([])
     for (const source of ['system', 'director'] as const) {
       const sys = run(cmd('test_sign_contract', {}, source))

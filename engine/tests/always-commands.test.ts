@@ -54,8 +54,8 @@ function expectBlocking(s: Session, mode: Exclude<Mode, 'off'>) {
 }
 
 describe('ADR 0036：kernel 內建的常駐指令', () => {
-  it('ALWAYS_COMMANDS 從 kernel 的公開入口匯出：answer、undo、end_scene，都是 kernel 內建模組的指令', () => {
-    expect([...ALWAYS_COMMANDS].sort()).toEqual(['answer', 'end_scene', 'undo'])
+  it('ALWAYS_COMMANDS 從 kernel 的公開入口匯出：answer、undo、record_again、end_scene，都是 kernel 內建模組的指令', () => {
+    expect([...ALWAYS_COMMANDS].sort()).toEqual(['answer', 'end_scene', 'record_again', 'undo'])
     const { session: s } = testSession({}, [energyFixture])
     const builtin = s.kernel.modules.find((m) => m.id === KERNEL_MODULE_ID)!
     const own = (builtin.commands ?? []).map((c) => c.type)

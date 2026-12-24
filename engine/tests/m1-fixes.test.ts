@@ -9,7 +9,7 @@ import { parseClock, type LocationDef } from '../src/kernel'
 import { DEFAULT_TRAVEL_MINUTES } from '../src/modules/core/space'
 import { EXTRACTION_JUMP_WARN } from '../src/pipeline/bookkeep'
 import { answerCommand } from '../src/pipeline/changes'
-import { MAJOR_DECISION_NOTE, renderBrief } from '../src/pipeline/context'
+import { renderBrief } from '../src/pipeline/context'
 import { defaultPromptSet } from '../src/prompts/defaults'
 import { renderTemplate } from '../src/prompts/template'
 import { moduleCtx, type Session } from '../src/pipeline/session'
@@ -158,20 +158,6 @@ describe('P-6：玩家在確認卡上回答了，意圖解析又送同一種行�
   })
 })
 
-describe('P-7：萃取用指令和 majorDecisions 回報同一個重大決定時只標一行', () => {
-  const decisions = (r: { changes: { kind: string; text: string }[] }) => r.changes.filter((c) => c.kind === 'decision').map((c) => c.text)
-
-  it('同一個決定（有共同的詞）：一行，以指令的那一行為準；不同的決定照樣各一行', async () => {
-    const one = testSession({ intent: NONE, narration: BODY, extraction: j({ commands: [{ type: 'test_sign_contract' }], majorDecisions: ['簽下合約'] }) }, [energyFixture])
-    expect(decisions(await runTurn(one.session, '看看'))).toEqual(['正文寫了主角的重大決定，未記錄：簽署：測試合約'])
-    const two = testSession(
-      { intent: NONE, narration: BODY, extraction: j({ commands: [{ type: 'test_sign_contract' }], majorDecisions: ['簽下合約', '向地下錢莊借錢', '向地下錢莊借錢'] }) },
-      [energyFixture],
-    )
-    expect(decisions(await runTurn(two.session, '看看'))).toEqual(['正文寫了主角的重大決定，未記錄：簽署：測試合約', '正文寫了主角的重大決定，未記錄：向地下錢莊借錢'])
-  })
-})
-
 describe('P-11：萃取的欄位型別不對時警告，不靜默丟掉', () => {
   it('看得懂的照記，看不懂的各有一條警告', async () => {
     const { session: s } = testSession({
@@ -182,7 +168,6 @@ describe('P-11：萃取的欄位型別不對時警告，不靜默丟掉', () => 
         facts: 'y',
         npcNotes: 'x',
         commands: [1, null, { type: 5 }],
-        majorDecisions: 7,
         narrativeLine: { a: 1 },
         scene: { aliases: '巷口' },
       }),
@@ -196,7 +181,6 @@ describe('P-11：萃取的欄位型別不對時警告，不靜默丟掉', () => 
         '萃取的一句話摘要不是文字，沒有記錄',
         '萃取的事實不是清單，沒有記錄',
         '萃取的指令有 3 筆格式不對，沒有記錄',
-        '萃取的重大決定不是清單，沒有記錄',
       ]),
     )
     expect(r.record.characters).toEqual([{ id: 'roommate_zhou', name: '周以寧', role: 'present' }])
@@ -209,13 +193,6 @@ describe('P-11：萃取的欄位型別不對時警告，不靜默丟掉', () => 
 })
 
 describe('P-10：prompt 裡重複的指示', () => {
-  it('萃取的判定摘要不帶給正文的「重大決定停在選擇點」；正文的判定摘要照舊有', async () => {
-    const { session: s, fake } = testSession({ intent: NONE, narration: BODY, extraction: '{}' })
-    await runTurn(s, '看看')
-    expect(last(fake, 'narration').user).toContain(MAJOR_DECISION_NOTE)
-    expect(last(fake, 'extraction').user).not.toContain(MAJOR_DECISION_NOTE)
-  })
-
   it('新角色的年齡寫法只在規則 E2（角色一段只給格式）', async () => {
     const { session: s, fake } = testSession({ intent: NONE, narration: BODY, extraction: '{}' })
     await runTurn(s, '看看')

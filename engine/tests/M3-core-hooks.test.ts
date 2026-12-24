@@ -116,6 +116,23 @@ describe('INV-44：面板按鈕灰掉的理由和真的送出時被拒絕的相�
     expect(buttonsOf(availablePanels(s)[0]).find((b) => b.label === '花掉 1 枚')!.command.params).toEqual({ amount: 1 })
   })
 
+  it('要填好幾格的按鈕（fields）：表原樣交給介面、不試算；不能又寫 ask，指令要立刻生效', () => {
+    const table = [{ kind: 'text' as const, key: 'who', label: '誰' }, { kind: 'number' as const, key: 'amount', label: '多少', min: 1, max: 9999, unit: '元' }]
+    const make = (def: object, button: object) =>
+      testSession(REPLIES, [
+        mod({
+          id: 'x.t',
+          commands: [{ type: 'x_put', tier: 1, description: 'x', params: { who: '誰', amount: '多少' }, sources: ['ui'], validate: () => ({ ok: false, severity: 'reject', reason: '沒寫' }), resolve: () => {}, ...def }],
+          panels: [{ id: 'x.t.main', title: 'x', render: () => [{ id: 's', rows: [{ id: 'add', buttons: [{ label: '加一筆', command: 'x_put', fields: table, ...button }] }] }] }],
+        }),
+      ]).session
+    const b = buttonsOf(availablePanels(make({ instant: true }, {})).find((p) => p.id === 'x.t.main'))[0]!
+    expect(b).toMatchObject({ label: '加一筆', fields: table, instant: true })
+    expect(b.disabled).toBeUndefined()
+    expect(() => availablePanels(make({ instant: true }, { ask: { param: 'who', label: '誰' } }))).toThrow('不能又寫 ask')
+    expect(() => availablePanels(make({}, {}))).toThrow('立刻生效')
+  })
+
   it('篩 when、空的不列、依 order 再依登記順序；標題可以依 subject；人物頁不放工具列', () => {
     const rows = [{ id: 's', rows: [{ id: 'r', text: 'x' }] }]
     const m = mod({

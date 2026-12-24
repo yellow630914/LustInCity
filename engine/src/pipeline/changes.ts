@@ -1,17 +1,19 @@
 // 本輪狀態變化（01 章 §4.4）與撤銷，以及回答確認請求（01 章 §3.6）的指令：給介面用的入口。
 //
-// - turnChanges：某一輪的變化清單（事件摘要、被拒絕的嘗試、等待確認的請求；沒有記錄的重大決定，模組可以附一張填好的表）。
+// - turnChanges：某一輪的變化清單（事件摘要、被拒絕的嘗試、等待確認的請求；舊存檔的「未記錄」照樣列一行）。
 // - undoChange：撤銷一項變化。發出 undo 指令（來源 ui），由事件擁有者的模組發出反向事件，同樣寫入事件日誌；
 //   萃取的記錄引起的後續（系統替它扣的錢、排的行程），以及擁有者說要一起撤的（EventDef.undoWith），一起撤銷（kernel 的 undoGroup）；
 //   回合紀要裡和撤銷的事件摘要相同的事實一併移除，重新組裝紀要文字（02 章 §2.2.1 撤銷連動）；
 //   撤銷移動（回到原地）時，紀要的地點也跟著改；撤銷新人物時，紀要的人物標籤拿掉那個人。
+// - recordAgain：補記一筆「看起來和剛才那筆相同，沒有再記」的（ADR 0068）。照萃取原本送的指令執行，和萃取自己記的一樣：
+//   可以撤銷，屬於那一版正文（重生成、再記一次、回到這一輪之前都會退掉）；回合紀要補上這件事。
 // - runInstant：玩家直接改資料（ADR 0046），與主角在 App 裡的小動作（ADR 0052）。立刻生效、不花一輪、不呼叫 AI；事件標 manual，
 //   每個分支都有，所以重生成、重新判定、切換版本、回到這輪之前都不會退回。
 // - answerCommand：回答確認請求的介面指令，放進 runTurn 的 commands（確認或拒絕會在那一輪判定、寫進正文）。
 
 import type { Command } from '../core/types'
 import { AppRefused, UNDO_PREFIX } from '../kernel/kernel'
-import type { ChangeLine, DecisionForm } from '../kernel/types'
+import type { ChangeLine } from '../kernel/types'
 import { assembleRecordText } from './bookkeep'
 import type { Session } from './session'
 import { emit, locationName, moduleCtx } from './session'
@@ -21,18 +23,7 @@ import { syncTimeline } from './timeline'
 export function turnChanges(s: Session, turn = s.state.turn): ChangeLine[] {
   const ctx = moduleCtx(s)
   const events = s.state.events.filter((e) => e.turn === turn)
-  const lines = s.kernel.changeLines(ctx, events)
-  // 沒有記錄的重大決定：模組認得的，附一張填好的表（貢獻點 decisionForms）
-  for (const line of lines) {
-    if (line.kind !== 'decision') continue
-    const text = String(events.find((e) => e.id === line.eventId)?.payload.text ?? '')
-    const form = ctx.gather<DecisionForm>('decisionForms', { id: line.eventId, text })[0]?.value
-    if (!form) continue
-    const def = s.kernel.command(form.command)
-    if (!def?.instant || !(def.sources ?? []).includes('ui')) throw new Error(`「${form.label}」送的指令「${form.command}」要是開放給介面、立刻生效的`)
-    line.form = structuredClone(form)
-  }
-  return lines
+  return s.kernel.changeLines(ctx, events)
 }
 
 export interface UndoResult {
@@ -67,6 +58,21 @@ export function undoChange(s: Session, eventId: string): UndoResult {
         emit(s, 'record_revised', { recordId: rec.id, facts, text, ...(moved ? { location } : {}), ...(gone.length ? { characters } : {}) }),
       )
     }
+  }
+  return { ok: true, changes: turnChanges(s) }
+}
+
+/** 補記一筆看起來已經記過、沒有再記的（ChangeLine.again；只限最新一輪，規則在 kernel 的 againBlocker） */
+export function recordAgain(s: Session, eventId: string): UndoResult {
+  const id = `u${s.state.nextSeq}`
+  const res = s.kernel.resolve(moduleCtx(s), [{ id, type: 'record_again', params: { eventId }, source: 'ui', tier: 1 }])
+  // 補記引起的後續被拒絕（例：系統的施壓）不算沒有補記成
+  if (!res.events.some((e) => e.type === 'recorded_again')) return { ok: false, reason: res.rejected[0] ?? '沒有補記成', changes: turnChanges(s) }
+  const rec = s.state.records.at(-1)
+  if (rec && rec.turn === s.state.turn && res.facts.length) {
+    const facts = [...rec.facts, ...res.facts]
+    const text = assembleRecordText(rec.time, locationName(s, rec.location), rec.characters, facts, rec.narrativeLine)
+    s.kernel.withCause({ commandId: id, source: 'ui' }, () => emit(s, 'record_revised', { recordId: rec.id, facts, text }))
   }
   return { ok: true, changes: turnChanges(s) }
 }

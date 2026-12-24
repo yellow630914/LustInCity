@@ -50,7 +50,8 @@ export interface ModuleContext {
    * - 指令先排隊，等這一步（觸發它的指令、tick 或訂閱）判定完才執行；走同一條匯流排與驗證（來源檢查、validate、
    *   合理性、驗證規則），來源一律是 system。kernel 填上 parentCommandId 與 by（送出的模組 id）。
    * - 後續指令是主角的重大決定時：這一串是玩家自己的操作或話（介面、意圖解析）引起的 → 先問玩家（確認請求）；
-   *   萃取的記錄引起的，草稿標了 card 才問（ConfirmationDraft.card，ADR 0063）；否則拒絕（系統可以施壓，不能替玩家決定）。
+   *   正文替主角做的重大決定，在它自己的 resolve 裡送的 → 是那個決定的一部分，直接執行（ADR 0068）；
+   *   萃取的其他記錄引起的，草稿標了 card 才問（ConfirmationDraft.card，ADR 0063）；否則拒絕（系統可以施壓，不能替玩家決定）。
    * - 萃取記錄引起的後續指令也是記錄：這一串的起點是萃取時，後續指令略過合理性（指令的 plausibility 與 plausibility: true 的驗證規則），
    *   和萃取自己的指令一樣只做結構檢查（ADR 0030）。例：萃取記「她穿上了留在家裡的風衣」→ 衣櫃送「搬到隨身」→ 物品的「不在身邊」不擋。
    *   來源檢查、validate、其他驗證規則、擲骰的規則、重大決定的處理照舊；介面、意圖解析、tick、導演引起的後續指令照舊檢查合理性。
@@ -76,7 +77,8 @@ export type ValidationResult =
    * reject：不執行；clamp：改用 fixed 執行；ask_player：這是主角的重大決定（和 CommandHandler.confirm 同樣處理，ADR 0008）。
    * reason 是給人看的一句話（會進判定摘要與「本輪狀態變化」面板）：不要寫指令 id、參數名稱或來源名稱。
    * data 給程式看（例：{ code: 'already_charged', amount }）：併進 command_rejected 的 payload，之後要判斷「為什麼被拒絕」的模組
-   * 讀它，不要比對 reason 的字。只放可以存成 JSON 的值；不能蓋掉 commandId、type、source、text；介面送的不記事件，也就沒有
+   * 讀它，不要比對 reason 的字。{ same: true }：看起來已經記過（同對象、同金額），變化清單給玩家「補記」（ADR 0068）；
+   * 補記時指令帶 Command.again，擁有者看到就不要再比。只放可以存成 JSON 的值；不能蓋掉 commandId、type、source、text；介面送的不記事件，也就沒有
    */
   | { ok: false; reason: string; severity: 'reject' | 'clamp' | 'ask_player'; fixed?: Command; data?: Record<string, unknown> }
 
@@ -87,17 +89,23 @@ export type { ConfirmationRequest }
  * 由 kernel 補上，請求存進 GameState.pending，只活一輪。系統可以施壓，不能替玩家決定。
  */
 export interface ConfirmationDraft extends ConfirmationWords {
+  /** 哪一個決定：寫出對象與金額。同一個決定不管由哪個指令提出，標題都要一樣——kernel 靠它認「同一件事」（ADR 0068） */
   title: string
   summary: string
   consequences?: string[]
   /** 意圖解析送的也一律先問（話沒有歧義也問）：讀錯玩家的話時代價很大的事用（例：一次跳很多天，ADR 0061） */
   always?: true
   /**
-   * 對方已經答應、只差主角點頭的事：萃取的記錄引起的後續指令提出時也出確認卡（ADR 0063）。做法：萃取送的指令自己只記下「談到這裡」
-   * （或什麼都不記），在 resolve 裡用 ctx.dispatch 送要問的那個指令。
-   * 萃取直接送的照舊只記一行「未記錄」；tick、導演引起的照舊拒絕；玩家這一輪自己做過同一個決定（title 相同）的不再問
+   * 對方已經答應、主角還沒回答的事：萃取的記錄引起的後續指令提出時也出確認卡（ADR 0063）。做法：萃取送的指令自己只記下「談到這裡」
+   * （或什麼都不記，總之不是重大決定），在 resolve 裡用 ctx.dispatch 送要問的那個指令。
+   * 正文寫主角已經答應的，直接記（ADR 0068），不出卡；tick、導演引起的照舊拒絕；決定過同一件事（title 相同）的不再問
    */
   card?: true
+  /**
+   * 同一件事已經有了、還算數（合約還在、欠款沒還完、工作還在做、療程在做）：正文再寫到不再記一次（ADR 0068），玩家自己說的不受影響。
+   * 由擁有者照資料比（對象、金額、內容），不只看標題；前三輪之內標題相同的 kernel 自己會認
+   */
+  standing?: boolean
 }
 
 /**
@@ -176,6 +184,8 @@ export interface CommandHandler {
    * 不是 AI 選的行動，所以場景模式的指令清單（SceneModeDef.commands）不限制它（ADR 0014、INV-27）
    */
   sync?: boolean
+  /** 萃取分組送時由哪一組記（ADR 0069）；省略時照模組的（GameModule.extractionGroup）。別組送來的丟掉 */
+  group?: ExtractionGroupId
   /**
    * 結構檢查（所有來源都做）：格式、對象存在、數值夾在欄位的值域、時間不溢位、時間不倒退、年齡。省略時一律通過。
    * 「合不合理」（到不到得了、有沒有權限、時間夠不夠）寫在 plausibility。
@@ -191,7 +201,7 @@ export interface CommandHandler {
    * 玩家自主權（ADR 0008）：
    * - 介面送出、或意圖解析從玩家這一輪的話解析出的：直接執行（玩家自己的話就是確認）；
    * - 玩家的話有歧義（意圖解析標了 ask）：先問玩家（確認請求，只活一輪），回答確認後執行（confirm 不再呼叫）；
-   * - 萃取提出的：不執行，在本輪變化標出「正文寫了主角的重大決定，未記錄」；它引起的後續指令，草稿標了 card 的先問玩家（ADR 0063）；
+   * - 萃取提出的（正文寫主角做了）：照記，同一個標題只記一次、通知玩家（ADR 0068）；草稿標了 card 的先問玩家（ADR 0063）；
    * - 系統、導演提出的：拒絕（系統可以施壓，不能替玩家決定）。
    */
   confirm?(ctx: ModuleContext, cmd: Command): ConfirmationDraft | null
@@ -463,8 +473,13 @@ export interface PromptFragment {
   placement: 'setting' | 'state'
   /** 小的在前；預設 100 */
   order?: number
-  /** 回傳 null 或空字串時不注入 */
-  render(ctx: ModuleContext): string | null
+  /**
+   * 萃取分組送時（ADR 0069）只給這一組。省略時每一組都給：只有資料（有哪些東西、哪些欠款）的不用寫；
+   * 教萃取用哪個指令記的一定要寫，不然別組也會照著記
+   */
+  group?: ExtractionGroupId
+  /** 回傳 null 或空字串時不注入。group：萃取分組送時是哪一組——有給就不要提別組的指令與欄位 */
+  render(ctx: ModuleContext, group?: ExtractionGroupId): string | null
 }
 
 // ---- 記憶（02 章 §3、ADR 0010） ----
@@ -565,12 +580,25 @@ export interface MemoryHook {
 /** 萃取的分段（ADR 0007）：時空、角色、事件與狀態 */
 export type ExtractionSegmentId = 'scene' | 'people' | 'events'
 
+/**
+ * 萃取的分組（ADR 0069）：會是同一件事的放同一組，幾乎不會重複的分開。一組一個請求、並行送出，每組的說明不提別組的欄位與指令。
+ * deals：錢、東西與約定；story：時空、人物、事實、紀要與其他；look：穿著、身體與外觀
+ */
+export type ExtractionGroupId = 'deals' | 'story' | 'look'
+
 /** 告訴萃取器要注意哪些變化，以及可以用哪些指令記下來（01 章 §6） */
 export interface ExtractionHint {
   id: string
   text: string
   /** 放在萃取的哪一段（預設 events：事件與狀態）；萃取拆成多個請求時，只送給那一段 */
   segment?: ExtractionSegmentId
+  /** 分組送時放在哪一組；省略時照模組的（GameModule.extractionGroup） */
+  group?: ExtractionGroupId
+  /**
+   * 分組送時改用的說法：text 提到別組的指令或欄位（「不要再寫進 facts」）時才要寫。
+   * 只有分組送時才需要的提醒（例：告訴身體那一組，上班花的精力由遊戲算）：text 寫空字串
+   */
+  grouped?: string
 }
 
 // ---- 狀態欄（03 章：Schema 驅動，由介面渲染） ----
@@ -655,6 +683,8 @@ export interface PanelButtonDef {
    * options：可以直接點的現成答案；optional：可以不填（沒填就不帶這個參數；這種按鈕照樣試算）
    */
   ask?: { param: string; label: string; kind?: 'text' | 'number'; placeholder?: string; value?: string; options?: string[]; optional?: boolean }
+  /** 要填好幾格的（例：加一筆固定收入）：按下去展開一張表，值照 key 填進 params。和 ask 二選一；一樣不試算。只給立刻生效的指令（instant、app）用 */
+  fields?: AppField[]
   /** App 動作的按鈕才有用：指令做完之後，介面用同樣的參數再跑一種 CrowdDef（例：先列出庫裡有的，再請 AI 補幾樣） */
   then?: string
   /** 說明（滑鼠移上去、長按） */
@@ -815,6 +845,7 @@ export interface PanelButtonView {
   /** 按下去排進下一輪的指令（runStaged 的 StagedCommand.command）；params 是複本 */
   command: { type: string; params: Record<string, unknown> }
   ask?: PanelButtonDef['ask']
+  fields?: AppField[]
   then?: string
   hint?: string
   /** 改資料的按鈕（指令標了 instant；ADR 0046）：按下去用 runInstant 立刻執行，不排進下一輪；介面打開「編輯」才顯示 */
@@ -903,10 +934,11 @@ export interface EventDef {
   icon?: string
   /**
    * 要讓玩家一眼看到的變化：回傳一句完整的話，介面在正文下方明顯通知，並給「回到這一輪之前」（ADR 0065）。
-   * 不用通知時回傳 null（例：玩家自己按的按鈕，看 e.source）。只用在引擎照玩家的話直接做、做了代價又大的事。
+   * 不用通知時回傳 null（例：玩家自己按的按鈕，看 e.source）。用在引擎照玩家的話直接做、做了代價又大的事。
+   * told：正文替主角做的重大決定（ADR 0068），一定通知；這裡回傳空值時用摘要。只在這時候通知的，不是 told 就回傳 null。
    * 每次現算、不存進事件；要有 summary（沒有那一行就沒有通知）
    */
-  notice?(e: GameEvent, ctx: ModuleContext): string | null | undefined
+  notice?(e: GameEvent, ctx: ModuleContext, told: boolean): string | null | undefined
   undo?(ctx: ModuleContext, e: GameEvent): void
   /**
    * 有 undo 但這一次不能撤銷時回傳 false（例：物品已經被用掉），或一句給玩家看的理由（例：已經有同名的固定收入）。
@@ -931,9 +963,10 @@ export interface ChangeLine {
   eventId: string
   /**
    * change：狀態變化；rejected：沒有發生或沒有記錄的事（灰色顯示）；pending：還在等玩家回答；
-   * decision：正文寫了主角的重大決定，未記錄（玩家可以重生成這段正文，ADR 0008）
+   * decision：只有舊存檔才有（ADR 0068 之前）：正文寫了主角的重大決定，未記錄；
+   * missed：覆盤看到正文寫了、這一輪沒有記到的（ADR 0069）：只是提醒，什麼都沒有發生
    */
-  kind: 'change' | 'rejected' | 'pending' | 'decision'
+  kind: 'change' | 'rejected' | 'pending' | 'decision' | 'missed'
   /** 給玩家看的一行，已經是完整的句子（例：「沒有記錄：時間不能倒退……」），不含指令 id 與來源名稱 */
   text: string
   icon?: string
@@ -950,17 +983,38 @@ export interface ChangeLine {
   requestId?: string
   /** 玩家手動改的（GameEvent.manual，App 裡做的事除外；ADR 0046）：介面標「你改的」，不能撤銷（再改一次就好） */
   manual?: true
-  /** kind 為 decision 時：某個模組認得這件事，替玩家填好一張表，按了才記 */
+  /**
+   * 玩家可以補記（pipeline/changes.ts 的 recordAgain）：kind 為 rejected 時是看起來已經記過、沒有再記的（ADR 0068）；
+   * 為 missed 時是可能沒記到的（ADR 0069）
+   */
+  again?: true
+  /** kind 為 missed 時：正文的原句 */
+  quote?: string
+  /** @deprecated 沒有人填了（ADR 0068）：介面那邊拿掉之後和 DecisionForm 一起刪 */
   form?: DecisionForm
 }
 
 /**
- * 正文替主角做的重大決定沒有記錄；模組認得的，可以給一張填好的表（貢獻點 decisionForms(ctx, { id, text }) → DecisionForm | null，
- * 第一個有給的就用它），玩家改一改、按了才記（ADR 0059：「每個月給三千」）。id 是那一行的事件 id，記過的就不要再給。
- * command 是立刻生效的指令（instant，不是時 KernelError）；欄位的值照 key 填進 params
+ * 之前就有、還算數的一件事（貢獻點 standing；ADR 0068）：合約、欠款、工作、療程……。給萃取的清單每件一行、同一種格式，
+ * 正文回頭提到、照著履行時才不會又記一次。格子都是給 AI 看的文字，沒有的省略
  */
+export interface Standing {
+  /** 指令的參數要寫這一件時用的 id */
+  id?: string
+  /** 做了什麼：「租約：2307 小開間」「借款」「工作：便利商店店員」 */
+  what: string
+  /** 對象 */
+  who?: string
+  /** 金額（格式化好的，含多久一次） */
+  amount?: string
+  /** 帳戶 */
+  account?: string
+  /** 其他要對得上的：到什麼時候、還差多少、做到哪裡 */
+  note?: string
+}
+
+/** @deprecated 貢獻點 decisionForms 沒有人收集了（ADR 0068：正文寫了就直接記，不再從一句話裡認）；經濟模組與介面拿掉之後刪 */
 export interface DecisionForm {
-  /** 那一行旁邊的按鈕：「記成固定收入」 */
   label: string
   fields: AppField[]
   command: string
@@ -1133,6 +1187,11 @@ export interface GameModule<S = unknown> {
   tier: ModuleTier
   /** 對應的設計書章節，例：「07 章」 */
   chapter?: string
+  /**
+   * 萃取分組送時（ADR 0069），這個模組的指令與萃取提示放在哪一組；省略是 story。
+   * 個別的指令、提示可以寫自己的 group。狀態片段（PromptFragment）不照這個：沒寫就每一組都給
+   */
+  extractionGroup?: ExtractionGroupId
   /** 依賴的其他模組 id；載入順序依此排序，缺少時 kernel 拒絕建立 */
   dependencies?: string[]
   /**
@@ -1178,7 +1237,7 @@ export interface GameModule<S = unknown> {
    * 貢獻點（ADR 0030）：點的名稱 → 這個模組的貢獻。點由收集它的模組定義（名稱、參數、值的形狀；ctx.gather）；唯讀。
    * 例：relations 貢獻 personProfile（core.people 收集）、economy 貢獻 leverage（relations 收集）。
    * 核心收集的：upkeepJobs、notices（ctx → Notice[]）、deviceOff（(ctx, 裝置的分頁 id) → 不在手上的理由或 null）、
-   * decisionForms（(ctx, { id, text }) → DecisionForm | null）
+   * standing（ctx → Standing[]，給萃取的「之前就有、還算數的」；ADR 0068）
    */
   contributes?: Record<string, ContributionFn>
   /** 模組自己的畫面（ADR 0030）；面板 id 全遊戲唯一 */

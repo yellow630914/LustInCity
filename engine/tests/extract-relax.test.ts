@@ -190,7 +190,6 @@ describe('分段萃取：時空、角色、事件與狀態', () => {
     newNpcs: [{ name: '書店老闆', age: 58, description: '戴老花眼鏡的男人' }],
     facts: ['舊書店週一公休'],
     commands: [{ type: 'modify_energy', params: { delta: -5 } }],
-    majorDecisions: ['主角答應在書店打工'],
   })
 
   async function play(split: boolean, reply: FakeReply = FULL) {
@@ -227,7 +226,6 @@ describe('分段萃取：時空、角色、事件與狀態', () => {
       ['change', 'extraction', `時間過了 5 小時 55 分鐘（現在 ${at(one.session, 15 * 60)}）`],
       // 時間推進跑的 tick（09:05 → 15:00 跨過六個整點）
       ['change', 'system', '精力 -12'],
-      ['decision', 'extraction', '正文寫了主角的重大決定，未記錄：主角答應在書店打工'],
     ])
   })
 

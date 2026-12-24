@@ -484,16 +484,16 @@ describe('再記一次與其他機制', () => {
     eachBranchReplays(s)
   })
 
-  it('等玩家確認的事：判定時問的還在、還是同一張；重大決定的提示照新的記', async () => {
+  it('等玩家確認的事：判定時問的還在、還是同一張；正文替主角決定的照新的記', async () => {
     const { s, play, again } = stage([energyFixture])
-    const r1 = await play({ majorDecisions: ['主角簽了字'] }, '好吧……', [{ type: 'test_sign_contract', params: {}, ask: true } as Cmd])
+    const r1 = await play({ commands: [{ type: 'test_sign_contract', params: {} }] }, '好吧……', [{ type: 'test_sign_contract', params: {}, ask: true } as Cmd])
     const asked = s.state.pending.map((p) => p.id)
     expect(asked).toHaveLength(1)
-    expect(r1.changes.some((c) => c.kind === 'decision')).toBe(true)
+    expect(r1.changes.map((c) => c.text)).toContain('沒有記錄：簽署：測試合約：還在等你回答')
     const r2 = await again({})
     expect(s.state.pending.map((p) => p.id)).toEqual(asked)
     expect(r2.pending.map((p) => p.id)).toEqual(asked)
-    expect(r2.changes.some((c) => c.kind === 'decision')).toBe(false)
+    expect(r2.changes.some((c) => c.kind === 'rejected')).toBe(false)
   })
 
   it('場景模式與隔空往來的人：紀要的標籤和第一次一樣，還在那個場景裡', async () => {

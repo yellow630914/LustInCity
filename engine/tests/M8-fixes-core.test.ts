@@ -423,7 +423,7 @@ describe('其他', () => {
       await runTurn(s, '就做這個，先付一萬')
       expect(money(s)).toBe(40000)
       expect(lines(s).filter(([k]) => k === 'decision')).toEqual([])
-      expect(lines(s).filter(([k]) => k === 'rejected')).toEqual([['rejected', '沒有記錄：花錢：這一輪已經決定過了']])
+      expect(lines(s).filter(([k]) => k === 'rejected')).toEqual([['rejected', expect.stringMatching(/^花 ¥10,000.*：看起來和剛才那筆相同，沒有再記$/)]])
       next.extraction = [spend(10000, '慢速療程首付')]
       await regenerateTurn(s)
       expect([money(s), lines(s).filter(([k]) => k === 'decision')]).toEqual([40000, []])
@@ -531,13 +531,6 @@ describe('其他', () => {
 
   it('WB-07：改寫部位的說明——剛開始只寫一點點，不加依據沒有的形狀，不寫和以前比的話', () => {
     for (const x of ['剛開始只寫「略微」，到一半寫「看得出來」，四分之三寫「明顯」', '依據沒寫的形狀（挺、翹）不加', '不寫「近來」「比先前」「還在變化」']) expect(PARTS_SPEC).toContain(x)
-  })
-
-  it('majorDecisions 與規則 E4：另外說明了怎麼記的照那個說明；寫進去的不再記成事實、身體的改變；玩家自己說的不寫', () => {
-    const { session: s } = testSession({})
-    const spec = eventsSegment.spec(s).split('\n').find((l) => l.startsWith('"majorDecisions"'))!
-    for (const x of ['另外說明了怎麼記的，照那個說明記', '不要再寫進 facts，也不用 note_body_change 記', '玩家這一輪自己說要做的不寫']) expect(spec).toContain(x)
-    expect(JSON.stringify(defaultPromptSet())).toContain('另外說明了怎麼記的，照那個說明')
   })
 
   it('狀態欄：後天起到一週內的例行行程收成一行，太多時寫還有幾筆；給 AI 的不變', () => {

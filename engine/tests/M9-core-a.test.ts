@@ -676,42 +676,6 @@ describe('打開另一個 App（AppTo.app）', () => {
   })
 })
 
-describe('沒有記錄的重大決定附一張填好的表（貢獻點 decisionForms）', () => {
-  const book = (over: object = {}): GameModule => ({
-    id: 'x', name: 'x', tier: 'common', initState: () => ({ list: [] }),
-    events: { x_noted: { reduce: (st, e) => void any(st.modules.x).list.push(e.payload), summary: (e) => `記下${String(e.payload.name)}` } },
-    commands: [{ type: 'x_note', tier: 1, description: 'x', params: { name: '名稱', amount: '多少' }, sources: ['ui'], instant: true, resolve: (ctx, cmd) => void ctx.emit('x_noted', { ...cmd.params }) }],
-    contributes: {
-      decisionForms: (ctx, arg: any) =>
-        arg.text.includes('每個月') && !any(ctx.slice('x')).list.some((x: any) => x.decision === arg.id)
-          ? { label: '記成固定收入', fields: [{ kind: 'text', key: 'name', value: arg.text }, { kind: 'number', key: 'amount', min: 1, max: 9e6, value: 3000, unit: '元' }], command: 'x_note', params: { decision: arg.id }, ...over }
-          : null,
-    },
-  })
-  const play = (decision: string, mod = book()) => testSession({ ...REPLIES, extraction: JSON.stringify({ narrativeLine: '談事情', majorDecisions: [decision] }) }, [mod]).session
-  const decided = (s: Session) => turnChanges(s).find((l) => l.kind === 'decision')!
-
-  it('認得的那一行有表，按了才記，記過就沒有；別的決定沒有；重生成之後記的還在', async () => {
-    const s = play('主角答應對方每個月給三千')
-    await runTurn(s, '談')
-    const line = decided(s)
-    expect(line.form).toMatchObject({ label: '記成固定收入', command: 'x_note', params: { decision: line.eventId } })
-    expect(any(s.state.modules.x).list).toEqual([])
-    expect(runInstant(s, { type: line.form!.command, params: { ...line.form!.params, name: '陳先生', amount: 3000 } })).toEqual({ ok: true })
-    expect(decided(s)).not.toHaveProperty('form')
-    await regenerateTurn(s)
-    expect(any(s.state.modules.x).list).toHaveLength(1)
-    const t = play('主角簽了一張同意書')
-    await runTurn(t, '談')
-    expect(decided(t)).not.toHaveProperty('form')
-  })
-
-  it('指令不是立刻生效的：寫錯程式', async () => {
-    const s = play('主角答應對方每個月給三千', book({ command: 'wait' }))
-    await expect(runTurn(s, '談')).rejects.toThrow('立刻生效')
-  })
-})
-
 describe('查詢 core.turn.mentions：這一輪提到這些字詞嗎', () => {
   it('意圖解析與正文只看玩家的話，萃取也看這一輪的正文；上一輪的不算；全形、簡繁不分', async () => {
     const seen: Record<string, boolean[]> = {}

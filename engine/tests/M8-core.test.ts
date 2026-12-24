@@ -229,7 +229,7 @@ describe('提示詞', () => {
   it('萃取：一行寫過的與空著的部位（沒有內容），接著用法；其他任務沒有', async () => {
     const { s, fake } = game()
     const line = '- 主角的部位：寫過的：體型、頭髮；空著的：身高、膚色、特徵、五官、口唇、胸部、腰肢、臀部、性器、後庭、手部、足部。'
-    expect(eventsSegment.spec(s)).toContain(`${line}${NOTE_BODY_CHANGE_HINT}\n"majorDecisions"`)
+    expect(eventsSegment.spec(s)).toContain(`${line}${NOTE_BODY_CHANGE_HINT}`)
     await turns(s, 1)
     expect(fake.calls.filter((c) => c.user.includes('主角的部位：')).map((c) => c.task)).toEqual(['extraction'])
     expect(eventsSegment.spec(s)).not.toContain('黑色長直髮')

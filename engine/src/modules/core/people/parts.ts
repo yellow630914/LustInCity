@@ -129,7 +129,7 @@ export function partsStatusLine(pc: Pick<Protagonist, 'description' | 'parts'>):
 
 /** note_body_change 的用法（萃取的「事件與狀態」一段，接在上面那一行後面；定稿見 dev/reviews/whitebox-2026-12-22-M8-prompt.md） */
 export const NOTE_BODY_CHANGE_HINT =
-  '正文寫到主角身體上會一直留著的改變（剪短或染了頭髮、留下的疤、明顯瘦了或壯了、做過的效果淡了），或第一次寫到空著的部位固定的樣子時，一定要用 note_body_change 記一筆（只寫進 facts 不算）：part 部位、text 變成什麼樣子（照正文，一句話）。會自己消失的（妝、美甲、腫、瘀青、曬紅、濕頭髮）用 add_status_tag，不要兩邊都記。姿勢、神情、穿著、當下的感受不記。正在慢慢變化的，進度由遊戲算，不記。玩家沒說要做的刺青、穿孔、手術只寫進 majorDecisions。'
+  '正文寫到主角身體上會一直留著的改變（剪短或染了頭髮、留下的疤、明顯瘦了或壯了、做過的效果淡了），或第一次寫到空著的部位固定的樣子時，一定要用 note_body_change 記一筆（只寫進 facts 不算）：part 部位、text 變成什麼樣子（照正文，一句話）。會自己消失的（妝、美甲、腫、瘀青、曬紅、濕頭髮）用 add_status_tag，不要兩邊都記。姿勢、神情、穿著、當下的感受不記。正在慢慢變化的，進度由遊戲算，不記。'
 
 // ---- reducer ----
 
@@ -357,6 +357,7 @@ export const partCommands: CommandHandler[] = [
   },
   {
     type: 'note_body_change',
+    group: 'look',
     tier: 2,
     sources: ['extraction'],
     label: '身體的改變',

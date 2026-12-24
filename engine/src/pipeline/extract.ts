@@ -1,26 +1,30 @@
 // 萃取（01 章 §4 第五步、ADR 0007）：照正文記錄這一輪的結果。
 //
 // 正文寫出來就是結果：合理性在寫正文之前（意圖解析與判定）就決定了，萃取不做合理性審查，只做結構檢查
-// （格式、對象存在或照正文新建、時間不倒退、數值夾在欄位的值域、年齡）。唯一的例外是主角的重大決定（玩家自主權）：
-// 正文替主角做了、玩家沒有下令的，不記錄，標在本輪變化（ADR 0008）。
+// （格式、對象存在或照正文新建、時間不倒退、數值夾在欄位的值域、年齡）。主角的重大決定也一樣照記（ADR 0068）：
+// 同一件事只記一次、通知玩家，由 kernel 處理；判定摘要列出已經記好的（這一輪剛記的、之前就有還算數的），萃取才不會又送一次。
 //
 // 萃取分三段，各有自己的提示與解析（ExtractionSegment）：
 // - 時空（scene）：正文結束時主角在哪裡、幾點了 → 記帳時轉成 arrive / advance_time。
 // - 角色（people）：人物標籤、新角色（記帳時經 create_npc 的結構檢查與年齡驗證，16 章 §1）、別名、NPC 筆記
 //   （重要度、取代哪一條舊事實；記帳時變成人物事實，ADR 0024）。
-// - 事件與狀態（events）：narrativeLine、事實、模組的指令、正文替主角做的重大決定。
+// - 事件與狀態（events）：narrativeLine、事實、模組的指令。
 // 每一段附上自己的已知名單（ADR 0009）：L3 實體種類登記在哪一段（EntityKind.segment），就把那種實體的 id、名字、
 // 別名列在那一段；萃取對名單上的實體回報 id，新的才回報名字。之後的模組（店家、組織……）登記新的實體種類，
 // 名單自動出現在對應的段。
-// 送出方式（ExtractionMode）：combined＝合成一個請求（預設）；split＝每段一個請求、並行送出（AiConfig.extractionSplit）。
-// 兩種方式用同一套提示片段與解析，要換只改送出方式。
+// 送出方式（ExtractionMode、AiConfig.extractionSplit）：
+// - combined＝合成一個請求（預設）；
+// - groups＝依「會不會是同一件事」分三組、並行送出（EXTRACTION_GROUPS；ADR 0069）：錢與約定、身體與外觀這兩組只記自己的指令，
+//   人與事那一組記時空、角色、紀要、事實與其他指令。每組的說明不提別組的欄位與指令，送錯組的丟掉；清單（判定摘要、還算數的）三組都給。
+// - split＝每段一個請求、並行送出（量過比合成一個差，不建議）。
+// 都用同一套提示片段與解析，要換只改送出方式。
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
 import { parseJsonLoose, withWords } from '../ai/json'
 import { markSpokenNumbers, unmarkSpokenNumbers } from '../core/spoken-numbers'
 import { echo } from '../core/text'
 import type { CharacterTag, Command, NarrativeBrief } from '../core/types'
-import type { EntityKind, ExtractionSegmentId } from '../kernel/types'
+import type { EntityKind, ExtractionGroupId, ExtractionSegmentId } from '../kernel/types'
 import { NOTE_BODY_CHANGE_HINT, partsStatusLine, PROTAGONIST_ID } from '../modules/core'
 import type { ComposedPrompt, PromptSection } from '../prompts/compose'
 import { buildPrompt, renderBrief } from './context'
@@ -98,13 +102,15 @@ export interface ExtractionData {
   importance?: number
   /** 萃取器提出的指令：交給指令匯流排，只做結構檢查（ADR 0007） */
   commands: Command[]
-  /** 正文替主角做的重大決定（玩家沒有下令）：不記錄，標在本輪變化（ADR 0008） */
-  majorDecisions: string[]
 }
 
 /** 一個萃取請求 */
 export interface ExtractionRequest {
   segments: ExtractionSegmentId[]
+  /** 分組送時是哪一組（ADR 0069） */
+  group?: ExtractionGroupId
+  /** 分組送時丟掉的：別組的指令名稱與欄位（量測用；不警告玩家） */
+  dropped?: string[]
   prompt: ComposedPrompt
   raw: string
 }
@@ -134,8 +140,11 @@ export interface ExtractionInput {
 export interface ExtractionSegment {
   id: ExtractionSegmentId
   title: string
-  /** 這一段要記什麼、用哪些 JSON 欄位：同一局幾乎不變（只隨載入的模組與場景模式變），放在 user 開頭的快取前段（ADR 0034）。together：三段合成一個請求（可以提到別段的欄位） */
-  spec(s: Session, together?: boolean): string
+  /**
+   * 這一段要記什麼、用哪些 JSON 欄位：同一局幾乎不變（只隨載入的模組與場景模式變），放在 user 開頭的快取前段（ADR 0034）。
+   * together：三段合成一個請求（可以提到別段的欄位）；group：分組送時是哪一組（只列這一組的指令與提示）
+   */
+  spec(s: Session, together?: boolean, group?: ExtractionGroupId): string
   /** 這一段的已知名單（依這一輪的正文挑，每輪會變）：放在輸入的「已知名單」 */
   known(s: Session, x: ExtractionInput): string[]
   /** 名單＋要記什麼（舊的寫法：一段的完整說明；檢視與測試用） */
@@ -144,13 +153,13 @@ export interface ExtractionSegment {
   parse(s: Session, j: Record<string, unknown>, warnings: string[]): Partial<ExtractionData>
 }
 
-/** 送出方式：combined＝一個請求含所有段；split＝每段一個請求，並行送出 */
-export type ExtractionMode = 'combined' | 'split'
+/** 送出方式：combined＝一個請求含所有段；groups＝分三組（ADR 0069）；split＝每段一個請求。後兩種並行送出 */
+export type ExtractionMode = 'combined' | 'groups' | 'split'
 
 const ROLES: CharacterTag['role'][] = ['present', 'mentioned', 'remote']
 
 /**
- * 萃取的文字欄位（一句話摘要、事實、人物筆記、重大決定）的長度安全網（ADR 0021）：只擋失控的超長輸出。
+ * 萃取的文字欄位（一句話摘要、事實、人物筆記）的長度安全網（ADR 0021）：只擋失控的超長輸出。
  * 要寫多短寫在提示詞（預設提示詞組的 E3「簡短」、各段的格式說明），不是故事上的限制
  */
 export const EXTRACT_TEXT_MAX = 200
@@ -185,7 +194,7 @@ function objectsOf(v: unknown, label: string, warnings: string[], ok: (x: Record
   return out
 }
 
-/** 文字的清單（事實、重大決定）：空字串略過，不是文字的算格式不對 */
+/** 文字的清單（事實）：空字串略過，不是文字的算格式不對 */
 function textsOf(v: unknown, label: string, warnings: string[]): string[] {
   const list = listOf(v, label, warnings)
   countBad(list.filter((x) => !absent(x) && !isText(x)).length, label, warnings)
@@ -254,10 +263,13 @@ function textOf(v: unknown, label: string, warnings: string[]): string {
 }
 
 const strs = (v: unknown) => (Array.isArray(v) ? v.map(str).filter(Boolean) : [])
-const hintsFor = (s: Session, seg: ExtractionSegmentId) => s.kernel.extractionHints().filter((h) => (h.segment ?? 'events') === seg)
-const hintLines = (s: Session, seg: ExtractionSegmentId) => {
-  const hs = hintsFor(s, seg)
-  return hs.length ? ['也要注意：', ...hs.map((h) => `- ${h.text}`)] : []
+const hintLines = (s: Session, seg: ExtractionSegmentId, group?: ExtractionGroupId) => {
+  const hs = s.kernel
+    .extractionHints()
+    .filter((h) => (h.segment ?? 'events') === seg && (!group || h.group === group))
+    .map((h) => (group && h.grouped) || h.text)
+    .filter(Boolean)
+  return hs.length ? ['也要注意：', ...hs.map((x) => `- ${x}`)] : []
 }
 
 /** 一段的已知名單最多列幾個（每一種實體）；超過的優先列正文提到的、目前所在與最近出現的 */
@@ -303,7 +315,7 @@ export const sceneSegment: ExtractionSegment = {
   title: '時空',
   render: renderSegment,
   known: (s, x) => knownLines(s, 'scene', x.body),
-  spec(s) {
+  spec(s, _together, group) {
     return [
       '正文結束時，主角在哪裡、幾點了。照正文記錄，不必判斷合不合理（判定在寫正文之前已經做過）；沒有移動到另一個地點、時間也沒有明顯流逝就整個省略。',
       // WB-2：判定過的移動與等待已經推進了時間，萃取只記正文裡另外經過的
@@ -322,7 +334,7 @@ export const sceneSegment: ExtractionSegment = {
       // 白箱長局：萃取記了「大學又叫『圖書館』」「大學又叫『學生活動中心』」——把地點裡的設施當成地點的別名（ADR 0033）
       '地點的 aliases 只放同一個地點的其他叫法（簡稱、俗稱、別的寫法）；地點裡面的建築、設施、房間、店面（例：大學裡的圖書館、大樓裡的某間辦公室）不是這個地點的別名，不寫進 aliases。',
       '正文沒有寫出時刻、只說過了多久時，不寫 time，改寫 "minutes": 從判定摘要的時間算起經過的分鐘數。',
-      ...hintLines(s, 'scene'),
+      ...hintLines(s, 'scene', group),
     ].join('\n')
   },
   parse(_s, j, warnings) {
@@ -364,7 +376,7 @@ export const peopleSegment: ExtractionSegment = {
     const pcLine = `- ${PROTAGONIST_ID}：${pc.name}（主角）${pc.aliases?.length ? `，又叫${pc.aliases.join('、')}` : ''}`
     return [...(npc ? knownList(s, npc, x.body, [pcLine]) : ['已知的人物（名單上的寫 id）：', pcLine]), ...knownLines(s, 'people', x.body, ['npc'])]
   },
-  spec(s) {
+  spec(s, _together, group) {
     return [
       '"characters": [{"id": "名單上的 id", "role": "present|mentioned|remote", "aliases": ["正文對這個人用的、名單上沒有的稱呼"]}]：本輪出場（present）、被提到（mentioned）、遠端聯絡（remote）的角色。名單上的人一律寫 id，正文用了暱稱、小名、敬稱也一樣；稱呼是名單上沒有的就寫進 aliases。',
       // WB-2：在場以正文結束時為準
@@ -380,7 +392,7 @@ export const peopleSegment: ExtractionSegment = {
       // AI-77：同事隨口叫的「新來的妹妹」、借來的背心上別人的名字都成了主角的別名，之後正文真的用它們叫主角
       '主角的別名只記固定的稱呼或花名：隨口叫的、別人名牌上的名字、叫錯的都不記。',
       NPC_NOTES_SPEC,
-      ...hintLines(s, 'people'),
+      ...hintLines(s, 'people', group),
     ].join('\n')
   },
   parse(_s, j, warnings) {
@@ -420,31 +432,40 @@ export const peopleSegment: ExtractionSegment = {
 const ONE_PLACE =
   '同一件事只記一處：和某個人有關、之後見到他用得到的，寫進 npcNotes，就不要再寫成 facts；已經用指令記的（付款、欠款、東西、行程、聯絡人）不要再寫成 facts 或 npcNotes。'
 
+/** 分組送時人與事那一組的說法：錢、東西、穿著由別組記，這裡只說不要寫，不提那幾組怎麼記（ADR 0069） */
+const ONE_PLACE_STORY =
+  '同一件事只記一處：和某個人有關、之後見到他用得到的，寫進 npcNotes，就不要再寫成 facts；付了多少錢、欠了什麼、買了什麼、穿了什麼、身體怎麼樣由遊戲另外記，不寫進 facts 與 npcNotes。'
+
 export const eventsSegment: ExtractionSegment = {
   id: 'events',
   title: '事件與狀態',
   render: renderSegment,
   // 之後的模組（店家、組織……）登記在這一段的實體名單
   known: (s, x) => knownLines(s, 'events', x.body),
-  spec(s, together = false) {
-    const cmds = s.kernel.describe('extraction', { scene: s.state.scene })
+  spec(s, together = false, group) {
+    const cmds = s.kernel.describe('extraction', { scene: s.state.scene, ...(group ? { group } : {}) })
+    const own = group && EXTRACTION_GROUPS.find((g) => g.id === group)!
+    const notes = [
+      ...hintLines(s, 'events', group),
+      // 哪些部位寫過、哪些空著：只有整理部位之後才變，一局沒幾次，所以和用法放在一起（試寫驗過的排法；ADR 0048）
+      ...(cmds?.includes('note_body_change') ? [`- ${partsStatusLine(s.state.protagonist)}${own ? NOTE_BODY_CHANGE_HINT.replace('（只寫進 facts 不算）', '') : NOTE_BODY_CHANGE_HINT}`] : []),
+    ]
+    if (own?.commandsOnly)
+      return [`這一次只記：${own.title}。其他的有別人記，不用寫、不用提醒，也不用補。`, '"commands": [{"type": "指令", "params": {…}}]：正文寫到的這一類變化，照正文記錄。可用的指令：', cmds, ...notes].join('\n')
     return [
       '"narrativeLine": "這一輪發生了什麼（一句話）"',
       '"importance": 1–5：這一輪對主角的重要度（1 日常瑣事、2 普通、3 值得記住、4 重大轉折：約定、衝突、第一次、5 改變人生）',
       '"facts": ["正文中新揭露、之後需要記得的事實（每條一句話）"]',
       // 萃取的事實太多又瑣碎（白箱 W1 13 輪記了 58 條；M2 白箱 18 輪 35 條，很多是場景細節，M2-WB-06）：用提示詞收斂，程式不限條數（ADR 0019）
       'facts 只記過了這一輪仍然成立、之後的劇情或判定用得到的事：約定、承諾、秘密、人物的處境與打算、關係的轉折、錢或東西的去向……。瑣碎、一次性的小事留在正文裡，不寫進 facts：當下的畫面、聲音與氣味，場所的設施、擺設與規矩，點了什麼、一般的價錢，一時的狀態（誰正在做什麼、幾點才開門、還沒按下的按鈕）。一輪通常 0–2 條；這一輪沒有這樣的事就省略 facts。',
-      ...(together ? [ONE_PLACE] : []),
+      ...(together ? [ONE_PLACE] : group ? [ONE_PLACE_STORY] : []),
       ...(cmds
         ? [
-            '"commands": [{"type": "指令", "params": {…}}]：正文寫到的其他變化，照正文記錄（判定摘要「結果」裡已經有的不要重複）。可用的指令：',
+            '"commands": [{"type": "指令", "params": {…}}]：正文寫到的其他變化，照正文記錄。可用的指令：',
             cmds,
           ]
         : []),
-      ...hintLines(s, 'events'),
-      // 哪些部位寫過、哪些空著：只有整理部位之後才變，一局沒幾次，所以和用法放在一起（試寫驗過的排法；ADR 0048）
-      ...(cmds?.includes('note_body_change') ? [`- ${partsStatusLine(s.state.protagonist)}${NOTE_BODY_CHANGE_HINT}`] : []),
-      '"majorDecisions": ["一句話"]：正文替主角做了重大決定（越線、改造、簽約、職位變更、借貸……），但判定摘要的結果裡沒有、玩家這一輪也沒有說要做的，寫在這裡，不要用指令記錄（另外說明了怎麼記的，照那個說明記，不寫在這裡）。寫在這裡的事不要再寫進 facts，也不用 note_body_change 記。玩家這一輪自己說要做的不寫，照玩家的話辦的手續（簽同意書、付說好的錢）也不寫。遊戲不會讓它生效，玩家可以重寫這段正文。',
+      ...notes,
     ].join('\n')
   },
   parse(s, j, warnings) {
@@ -461,7 +482,6 @@ export const eventsSegment: ExtractionSegment = {
           source: 'extraction' as const,
           tier: s.kernel.command(String(c.type))?.tier ?? 2,
         })),
-      majorDecisions: textsOf(j.majorDecisions, '重大決定', warnings).map((d) => clip(d, EXTRACT_TEXT_MAX)),
     }
   },
 }
@@ -469,7 +489,27 @@ export const eventsSegment: ExtractionSegment = {
 /** 萃取的分段（依序：時空、角色、事件與狀態） */
 export const EXTRACTION_SEGMENTS: ExtractionSegment[] = [sceneSegment, peopleSegment, eventsSegment]
 
-const emptyData = (): ExtractionData => ({ scene: null, characters: [], npcNotes: [], narrativeLine: '', facts: [], commands: [], majorDecisions: [] })
+/** 分組送的一組（ADR 0069） */
+export interface ExtractionGroup {
+  id: ExtractionGroupId
+  /** 給 AI 與警告看的名稱 */
+  title: string
+  segments: ExtractionSegment[]
+  /** 只記這一組的指令：不用時空、角色、紀要、事實這些欄位 */
+  commandsOnly?: true
+}
+
+/** 依序：錢與東西先記，穿著與身體其次（買了又穿上），人與事最後。記帳照這個順序執行指令 */
+export const EXTRACTION_GROUPS: ExtractionGroup[] = [
+  { id: 'deals', title: '錢、東西與約定', segments: [eventsSegment], commandsOnly: true },
+  { id: 'look', title: '穿著、身體與外觀', segments: [eventsSegment], commandsOnly: true },
+  { id: 'story', title: '時空、人物與事情', segments: EXTRACTION_SEGMENTS },
+]
+
+/** 這一局用得到的組：沒有自己的指令的（例：沒有載入那些模組）不送 */
+const groupsFor = (s: Session) => EXTRACTION_GROUPS.filter((g) => !g.commandsOnly || s.kernel.describe('extraction', { group: g.id }))
+
+const emptyData = (): ExtractionData => ({ scene: null, characters: [], npcNotes: [], narrativeLine: '', facts: [], commands: [] })
 
 /** 萃取的已知名單的標題（各段的名單接在一起，放在輸入） */
 export const KNOWN_TITLE = '已知名單'
@@ -478,23 +518,24 @@ export const KNOWN_TITLE = '已知名單'
  * 一個萃取請求的 prompt：指定的段要記什麼（user 開頭的快取前段，ADR 0034）＋共用的輸入（判定摘要、玩家輸入、正文）＋這幾段的已知名單。
  * 要記什麼同一局幾乎不變，放在前面標斷點；名單依正文挑、每輪會變，放在輸入
  */
-export function extractionPrompt(s: Session, x: ExtractionInput, segments: ExtractionSegment[] = EXTRACTION_SEGMENTS): ComposedPrompt {
-  const lead: PromptSection[] = segments.map((seg) => ({ id: `seg:${seg.id}`, title: `要記錄：${seg.title}`, text: seg.spec(s, segments.length === EXTRACTION_SEGMENTS.length) }))
-  const known = segments.flatMap((seg) => seg.known(s, x))
+export function extractionPrompt(s: Session, x: ExtractionInput, segments: ExtractionSegment[] = EXTRACTION_SEGMENTS, group?: ExtractionGroup): ComposedPrompt {
+  const together = !group && segments.length === EXTRACTION_SEGMENTS.length
+  const lead: PromptSection[] = segments.map((seg) => ({ id: `seg:${seg.id}`, title: `要記錄：${group?.commandsOnly ? group.title : seg.title}`, text: seg.spec(s, together, group?.id) }))
+  // 分組送時每一組都拿到全部的名單：付錢給誰、東西放在哪裡、替誰拍的，都要對得上 id
+  const known = (group ? EXTRACTION_SEGMENTS : segments).flatMap((seg) => seg.known(s, x))
   const input: PromptSection[] = [
-    // 萃取的判定摘要不帶給正文的「重大決定停在選擇點」那一句（萃取有自己的規則 E4 與 majorDecisions 的說明；P-10）
-    { id: 'brief', title: '判定摘要', text: renderBrief(s, x.brief, { decisionNote: false }) },
+    { id: 'brief', title: '判定摘要', text: renderBrief(s, x.brief, { recorded: true, ...(group ? { group: group.id } : {}) }) },
     { id: 'player', title: '玩家這一輪的輸入', text: x.input || '（沒有輸入）' },
     // 「一千四百五」這種省略尾位的數字，把 1450 標在旁邊（AI-93）。只有這一份；存檔、畫面與比對名字用的都是原文
     { id: 'body', title: '本輪正文', text: markSpokenNumbers(x.body) },
     ...(known.length ? [{ id: 'known', title: KNOWN_TITLE, text: known.join('\n') }] : []),
   ]
   // 規則依段挑（P-10 f）：拆成三個請求時，每個請求只帶和它的段有關的規則；合成一個請求時三段都在，規則全帶
-  return buildPrompt(s, { task: 'extraction', scanText: x.body, withMemory: false, withRecent: false, lead, input, segments: segments.map((g) => g.id) })
+  return buildPrompt(s, { task: 'extraction', scanText: x.body, withMemory: false, withRecent: false, lead, input, segments: segments.map((g) => g.id), ...(group ? { group: group.id } : {}) })
 }
 
 /** 各段會讀的欄位（newNpcs：舊格式） */
-const FIELDS = new Set(['scene', 'characters', 'npcNotes', 'newNpcs', 'narrativeLine', 'importance', 'facts', 'commands', 'majorDecisions'])
+const FIELDS = new Set(['scene', 'characters', 'npcNotes', 'newNpcs', 'narrativeLine', 'importance', 'facts', 'commands'])
 
 /**
  * 最外層的欄位名指的是哪個指令：萃取能用的指令名，或「照正文記下」類的指令（record_、note_）去掉開頭、可以是複數
@@ -540,42 +581,75 @@ function liftStray(s: Session, j: Record<string, unknown>, segments: ExtractionS
   return { ...j, commands: [...list, ...stray.filter((x) => !list.some((y) => same(x, y)))] }
 }
 
-/** 解析一個請求的回應：交給這個請求包含的每一段 */
-function parseInto(s: Session, data: ExtractionData, segments: ExtractionSegment[], text: string, warnings: string[], failures: unknown[]): void {
+/**
+ * 解析一個請求的回應：交給這個請求包含的每一段。分組送時回傳丟掉的（別組的指令與欄位）：那是別組該記的，照著記會記兩次
+ */
+function parseInto(s: Session, data: ExtractionData, segments: ExtractionSegment[], text: string, warnings: string[], failures: unknown[], group?: ExtractionGroup): string[] {
   // 正文與手機訊息標過的數字，AI 抄回來時還原：玩家的原話（said）才比得上，記下的字也和故事一樣
   const raw = parseJsonLoose<Record<string, unknown>>(unmarkSpokenNumbers(text))
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    const which = segments.length === EXTRACTION_SEGMENTS.length ? '' : `（${segments.map((x) => x.title).join('、')}）`
+    const which = group ? `（${group.title}）` : segments.length === EXTRACTION_SEGMENTS.length ? '' : `（${segments.map((x) => x.title).join('、')}）`
     warnings.push(withWords(`萃取${which}的輸出不是 JSON，${which ? '這一段沒有記錄' : '本輪紀要只含引擎事實'}`, text))
     failures.push(new Error(withWords(`萃取${which}的輸出不是 JSON`, text)))
-    return
+    return []
   }
-  const j = liftStray(s, raw, segments, warnings)
-  for (const seg of segments) Object.assign(data, seg.parse(s, j, warnings))
+  // 分組送：不認得的欄位、別組的欄位只記在 dropped，不警告（警告玩家沒有用）
+  const noise: string[] = []
+  const j = liftStray(s, raw, segments, group ? noise : warnings)
+  if (!group) {
+    for (const seg of segments) Object.assign(data, seg.parse(s, j, warnings))
+    return []
+  }
+  const dropped = [...noise, ...(group.commandsOnly ? Object.keys(j).filter((k) => k !== 'commands' && FIELDS.has(k) && filled(j[k])) : [])]
+  const before = data.commands
+  for (const seg of segments) {
+    const got = seg.parse(s, group.commandsOnly ? { commands: j.commands } : j, warnings)
+    if (group.commandsOnly) data.commands = got.commands ?? []
+    else Object.assign(data, got)
+  }
+  const mine: Command[] = []
+  for (const c of data.commands) {
+    // 不認得的指令留著：照合成一個時的樣子由匯流排拒絕
+    const owner = s.kernel.extractionGroupOf(c.type)
+    if (owner && owner !== group.id) dropped.push(c.type)
+    else mine.push(c)
+  }
+  data.commands = [...before, ...mine].map((c, i) => ({ ...c, id: `t${s.state.turn}.x${i + 1}` }))
+  return dropped
 }
 
-export async function extract(s: Session, x: ExtractionInput, signal?: AbortSignal, mode: ExtractionMode = s.ai.config.extractionSplit ? 'split' : 'combined'): Promise<Extraction> {
+/** 欄位有沒有寫東西：空字串、空陣列、空物件、null 都不算 */
+const filled = (v: unknown) => !absent(v) && v !== '' && !(typeof v === 'object' && !Object.keys(v!).length)
+
+/** 設定寫的送出方式 */
+const modeOf = (s: Session): ExtractionMode => {
+  const v = s.ai.config.extractionSplit
+  return v === 'groups' ? 'groups' : v ? 'split' : 'combined'
+}
+
+export async function extract(s: Session, x: ExtractionInput, signal?: AbortSignal, mode: ExtractionMode = modeOf(s)): Promise<Extraction> {
   const warnings: string[] = []
   const errors: ErrorNote[] = []
   const failures: unknown[] = []
   const data = emptyData()
-  const groups = mode === 'split' ? EXTRACTION_SEGMENTS.map((seg) => [seg]) : [EXTRACTION_SEGMENTS]
-  const prompts = groups.map((g) => extractionPrompt(s, x, g))
+  const parts: { segments: ExtractionSegment[]; group?: ExtractionGroup }[] =
+    mode === 'groups' ? groupsFor(s).map((group) => ({ segments: group.segments, group })) : mode === 'split' ? EXTRACTION_SEGMENTS.map((seg) => ({ segments: [seg] })) : [{ segments: EXTRACTION_SEGMENTS }]
+  const prompts = parts.map((p) => extractionPrompt(s, x, p.segments, p.group))
   const settled = await Promise.allSettled(prompts.map((p) => s.ai.chat('extraction', p, { signal })))
   // 全部失敗才算萃取失敗（正文保留，紀要只用引擎事實）；拆開送時，失敗的段落沒有記錄
   if (settled.every((r) => r.status === 'rejected')) throw (settled[0] as PromiseRejectedResult).reason
   const requests: ExtractionRequest[] = []
   settled.forEach((r, i) => {
-    const segs = groups[i]!
+    const { segments: segs, group } = parts[i]!
     if (r.status === 'rejected') {
-      const where = `萃取（${segs.map((x) => x.title).join('、')}）`
+      const where = `萃取（${group?.title ?? segs.map((x) => x.title).join('、')}）`
       warnings.push(`${where}失敗：${errorBrief(r.reason)}`)
       errors.push({ where, detail: errorDetail(r.reason) })
       failures.push(r.reason)
       return
     }
-    requests.push({ segments: segs.map((x) => x.id), prompt: prompts[i]!, raw: r.value.text })
-    parseInto(s, data, segs, r.value.text, warnings, failures)
+    const dropped = parseInto(s, data, segs, r.value.text, warnings, failures, group)
+    requests.push({ segments: segs.map((x) => x.id), ...(group ? { group: group.id } : {}), ...(dropped.length ? { dropped } : {}), prompt: prompts[i]!, raw: r.value.text })
   })
   // 三段都是空的：一句話摘要一定要寫，所以不是「這一輪沒有要記的」，是沒有記到
   if (!failures.length && !Object.values(data).some((v) => (Array.isArray(v) ? v.length : v))) failures.push(new Error('萃取什麼都沒有寫'))

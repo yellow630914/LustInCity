@@ -90,7 +90,7 @@ export const turnModule: GameModule = {
       // 換成新物件（不就地修改）：介面以物件參照判斷要不要重畫這一輪
       if (i >= 0) state.narrative[i] = { ...state.narrative[i]!, side }
     },
-    /** 萃取的結果（ExtractionData）：{ scene, characters, npcNotes, narrativeLine, facts, commands, majorDecisions }（ADR 0007、0009；舊存檔的 payload 可能有 newNpcs，重播不讀它） */
+    /** 萃取的結果（ExtractionData）：{ scene, characters, npcNotes, narrativeLine, facts, commands }（ADR 0007、0009；舊存檔的 payload 可能有 newNpcs、majorDecisions，重播不讀它） */
     extraction_parsed() {},
     /**
      * 回合紀要：{ record: TurnRecord, carry? }。carry（{ facts, hooks }）：萃取階段（記帳）引擎判定的結果，

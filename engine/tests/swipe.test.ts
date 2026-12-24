@@ -10,6 +10,7 @@ import { answerCommand } from '../src/pipeline/changes'
 import { energyFixture } from '../src/testing/fixtures'
 import { coreOf, eachBranchReplays, energy, saveAndLoad, testSession } from './helpers'
 import type { GameState } from '../src/core/state'
+import type { GameModule } from '../src/kernel/types'
 
 const NAR_A = '版本 A：你在樓下的便利店前站了一會兒。'.repeat(4)
 const NAR_B = '版本 B：雨停了，你沿著騎樓慢慢走。'.repeat(4)
@@ -95,22 +96,29 @@ describe('M1-swipe：重生成正文', () => {
     eachBranchReplays(session)
   })
 
-  it('萃取記下的變化與「正文寫了重大決定」的提示，重生成時一起丟掉；判定時提出的確認請求保留', async () => {
+  /** 正文替主角答應一件事（重大決定，萃取可以送） */
+  const promise: GameModule = {
+    id: 'test.promise', name: '答應（測試）', tier: 'common',
+    events: { promised: { reduce: () => {}, summary: () => '主角答應了' } },
+    commands: [{ type: 'promise', tier: 1, description: '答應', params: {}, confirm: () => ({ title: '答應', summary: '' }), resolve: (ctx) => void ctx.emit('promised') }],
+  }
+
+  it('萃取記下的變化與正文替主角做的決定，重生成時一起丟掉；判定時提出的確認請求保留', async () => {
     const { session } = testSession(
       {
         intent: '{"commands":[{"type":"test_sign_contract","params":{},"ask":true}]}',
         narration: inSequence(NAR_A, NAR_B),
-        extraction: inSequence(JSON.stringify({ ...JSON.parse(ex('事實 A', -10)), majorDecisions: ['主角簽了字'] }), ex('事實 B')),
+        extraction: inSequence(JSON.stringify({ ...JSON.parse(ex('事實 A', -10)), commands: [...JSON.parse(ex('事實 A', -10)).commands, { type: 'promise', params: {} }] }), ex('事實 B')),
       },
-      [energyFixture],
+      [energyFixture, promise],
     )
     const t1 = await runTurn(session, '好吧……')
     expect(session.state.pending).toHaveLength(1)
-    expect(t1.changes.filter((c) => c.kind === 'decision').map((c) => c.text)).toEqual(['正文寫了主角的重大決定，未記錄：主角簽了字'])
+    expect(t1.changes.flatMap((c) => c.notice ?? [])).toEqual(['主角答應了'])
     const r = await regenerateTurn(session)
     expect(session.state.pending).toHaveLength(1)
     expect(r.pending).toHaveLength(1)
-    expect(r.changes.some((c) => c.kind === 'decision')).toBe(false)
+    expect(r.changes.some((c) => c.notice)).toBe(false)
     expect(energy(session)).toBe(80)
     expect(session.state.facts).toEqual(['事實 B'])
     expect(session.state.modules['test.energy']).toMatchObject({ signed: false })

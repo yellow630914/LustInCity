@@ -77,8 +77,11 @@ export interface AiConfig {
   /** 送進 prompt 的 context 預算（token，已扣除輸出保留） */
   contextBudget: number
   /**
-   * 萃取拆成多個請求（時空、角色、事件與狀態各一個，並行送出）。預設 false：合成一個請求。
-   * 萃取常出錯時再打開（ADR 0007）；兩種送法用同一套提示片段與解析。
+   * 萃取拆成多個請求、並行送出。省略或 false：合成一個請求（預設）。
+   * - 'groups'：依「會不會是同一件事」分三組（錢與約定／人與事／身體與外觀；ADR 0069）。還在量測
+   * - true：時空、角色、事件與狀態各一個（ADR 0007）。量過比合成一個差，不建議
    */
-  extractionSplit?: boolean
+  extractionSplit?: boolean | 'groups'
+  /** 萃取之後在背景覆盤：正文寫到、沒有記到的，列成「可能沒記到」（ADR 0069）。預設關 */
+  extractionAudit?: boolean
 }

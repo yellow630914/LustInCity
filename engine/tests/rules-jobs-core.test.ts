@@ -1,5 +1,5 @@
 // dev/work/rules-jobs.md A 段（ADR 0063）的驗收測試：核心的兩個小掛點。
-// A1 確認卡可以由萃取的記錄引起的後續指令提出（ConfirmationDraft.card）；A2 出了卡就不再標「未記錄」；
+// A1 確認卡可以由萃取的記錄引起的後續指令提出（ConfirmationDraft.card）；A2（出了卡就不再標「未記錄」）在 ADR 0068 之後沒有了；
 // A3 照常過幾天時，有些事可以在就寢之後才開始（RoutineStep.late）。模組是這裡自己寫的小模組，核心不認得它們是什麼。
 
 import { describe, expect, it } from 'vitest'
@@ -91,7 +91,6 @@ function stage(extraction: string[], o: { card?: boolean; intent?: string } = {}
   return testSession({ intent: o.intent ?? NONE, narration: NAR, extraction: inSequence(...extraction, ex([])) }, [offers(o.card !== false)]).session
 }
 const pendingLines = (r: { changes: { kind: string; text: string }[] }) => r.changes.filter((c) => c.kind === 'pending').map((c) => c.text)
-const decisionLines = (r: { changes: { kind: string; text: string }[] }) => r.changes.filter((c) => c.kind === 'decision').map((c) => c.text)
 const texts = (r: { changes: { text: string }[] }) => r.changes.map((c) => c.text)
 const answer = (s: Session, a: 'confirm' | 'decline') => runTurn(s, '', { commands: [answerCommand(s.state.pending[0]!.id, a)] })
 const count = (s: Session, type: string) => s.state.events.filter((e) => e.type === type).length
@@ -152,12 +151,12 @@ describe('A1：萃取的記錄引起的後續，標了 card 就出確認卡', ()
     expect(r.changes.filter((c) => c.kind === 'rejected').map((c) => c.text)).toEqual([`沒有記錄：答應${REPAIR}：主角的重大決定要等玩家開口`])
   })
 
-  it('萃取直接送的：標了 card 也只有一行「未記錄」，沒有卡', async () => {
+  it('萃取直接送的（正文寫主角已經答應了）：照記，沒有卡（ADR 0068）', async () => {
     const s = stage([ex([take()])])
     const r = await runTurn(s, '聊天')
     expect(s.state.pending).toEqual([])
-    expect(offersOf(s).taken).toEqual([])
-    expect(texts(r)).toEqual([`正文寫了主角的重大決定，未記錄：答應${REPAIR}`])
+    expect(offersOf(s).taken).toEqual([REPAIR])
+    expect(r.changes).toMatchObject([{ text: `答應了${REPAIR}`, notice: `答應了${REPAIR}` }])
     expect(count(s, 'confirmation_requested')).toBe(0)
   })
 
@@ -186,7 +185,7 @@ describe('A1：萃取的記錄引起的後續，標了 card 就出確認卡', ()
     expect(s.state.pending).toEqual([])
   })
 
-  it('同一輪不重複問：同一件寫兩次只有一張卡；玩家這一輪自己答應過的不再問，寫「沒有記錄」', async () => {
+  it('同一輪不重複問：同一件寫兩次只有一張卡；玩家這一輪自己答應過的不再問，留一行', async () => {
     const twice = stage([ex([note(), note()])])
     await runTurn(twice, '聊天')
     expect(twice.state.pending).toHaveLength(1)
@@ -197,7 +196,7 @@ describe('A1：萃取的記錄引起的後續，標了 card 就出確認卡', ()
     const r = await runTurn(done, '好，我去')
     expect(offersOf(done).taken).toEqual([REPAIR])
     expect(done.state.pending.map((p) => p.title)).toEqual(['答應顧店'])
-    expect(r.changes.filter((c) => c.kind === 'rejected').map((c) => c.text)).toEqual(['沒有記錄：答應邀請：這一輪已經決定過了'])
+    expect(r.changes.filter((c) => c.kind === 'rejected').map((c) => c.text)).toEqual([`答應${REPAIR}：看起來和剛才那筆相同，沒有再記`])
   })
 
   it('存讀檔後卡還在、答得了；重生成、再記一次、重新判定：卡跟著那一版走', async () => {
@@ -253,48 +252,6 @@ describe('A1：萃取的記錄引起的後續，標了 card 就出確認卡', ()
 
 /** 拿掉「已經答應過了」的結構檢查：看核心自己擋不擋得住同一輪再問一次 */
 const loose = (m: GameModule): GameModule => ({ ...m, commands: m.commands!.map(({ validate: _v, ...c }) => c) })
-
-describe('A2：出了卡，就不再標「未記錄」', () => {
-  const told = async (majorDecisions: string[], commands: unknown[] = [note()]) => {
-    const s = stage([ex(commands, { majorDecisions })])
-    return { s, r: await runTurn(s, '聊天') }
-  }
-
-  it('萃取又把同一件事寫進 majorDecisions：變化面板只有卡；卡的標題或說明對得上都算', async () => {
-    for (const text of ['主角答應了修屋頂', '主角說好下週去修屋頂', '他等你一句話']) {
-      const { s, r } = await told([text])
-      expect(s.state.pending, text).toHaveLength(1)
-      expect(pendingLines(r), text).toHaveLength(1)
-      expect(decisionLines(r), text).toEqual([])
-    }
-  })
-
-  it('寫的是另一件事：照標，卡也在；只有「主角」「答應」這種每一句都有的字一樣不算同一件', async () => {
-    const { s, r } = await told(['主角答應搬去河邊', '主角答應借三百元給阿弟'])
-    expect(s.state.pending).toHaveLength(1)
-    expect(decisionLines(r)).toEqual(['正文寫了主角的重大決定，未記錄：主角答應搬去河邊', '正文寫了主角的重大決定，未記錄：主角答應借三百元給阿弟'])
-  })
-
-  it('金額要整個一樣才算同一個數字', async () => {
-    const note8 = note('付 ¥8,000')
-    expect(decisionLines((await told(['每月拿 3000 元'], [note8])).r)).toHaveLength(1)
-    expect(decisionLines((await told(['刷掉 8000 元'], [note8])).r)).toEqual([])
-  })
-
-  it('寫正文之前就問了玩家、正文卻替主角答應了：照標（玩家可以重生成）', async () => {
-    const intent = JSON.stringify({ commands: [{ ...take(), ask: true }] })
-    const s = testSession({ intent, narration: NAR, extraction: ex([], { majorDecisions: ['主角答應了修屋頂'] }) }, [offers(true)]).session
-    const r = await runTurn(s, '好吧……')
-    expect(s.state.pending).toHaveLength(1)
-    expect(decisionLines(r)).toEqual(['正文寫了主角的重大決定，未記錄：主角答應了修屋頂'])
-  })
-
-  it('上一輪的卡不算：這一輪又寫了才標', async () => {
-    const s = stage([ex([note()]), ex([], { majorDecisions: ['主角答應了修屋頂'] })])
-    await runTurn(s, '聊天')
-    expect(decisionLines(await runTurn(s, '走走'))).toEqual(['正文寫了主角的重大決定，未記錄：主角答應了修屋頂'])
-  })
-})
 
 describe('A3：照常過幾天，可以在就寢之後才開始的事', () => {
   const DAY = MINUTES_PER_DAY

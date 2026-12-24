@@ -155,7 +155,7 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
       description: '簽下測試合約',
       params: {},
       validate: (ctx) => (ctx.slice<EnergyFixtureState>(ENERGY_FIXTURE_ID)!.signed ? { ok: false, severity: 'reject', reason: '已經簽過了' } : { ok: true }),
-      // 主角的重大決定（ADR 0008）：玩家自己說要簽就直接簽；話有歧義時用這張確認卡問；萃取寫到的不記錄
+      // 主角的重大決定（ADR 0008）：玩家自己說要簽就直接簽；話有歧義時用這張確認卡問；正文寫主角簽了的照記、通知玩家（ADR 0068）
       confirm: () => ({ title: '簽署：測試合約', summary: '簽了就不能反悔', consequences: ['每天要上工'] }),
       declined(ctx, _cmd, out) {
         ctx.emit('test_contract_declined')

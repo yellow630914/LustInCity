@@ -1,7 +1,6 @@
 // INV-9（16 章 §1.2、D19）：prompt 不出現反面年齡字眼。年齡只由 core/validate.ts 以結構方式把關，提示詞只用正面寫法。
 //
 // 預設提示詞組之外，管線與模組組出來、會送進 prompt 的文字也要守（審查 M1 的 L-1、L-2）：
-// - 判定摘要：MAJOR_DECISION_NOTE、沒有發生的行動（拒絕理由，含模組直接拿 checkAge 的理由當拒絕理由）、等玩家回答的行動、鉤子
 // - 意圖解析：等玩家回答的事（pendingSection）、可用指令
 // - 萃取：時空、角色、事件與狀態三段（合成一個請求、拆成三個請求），含重要度的說明
 // - 意圖解析的回想線索（規則 I6 與輸出格式的 recall；ADR 0010、0022）
@@ -22,7 +21,6 @@ import { checkAge } from '../src/core/validate'
 import { PLACE_MINUTES_HINT, WAIT_MINUTES_HINT } from '../src/modules/core'
 import { ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT } from '../src/modules/core/calendar'
 import type { GameModule } from '../src/kernel/types'
-import { MAJOR_DECISION_NOTE } from '../src/pipeline/context'
 import { NARRATOR_ONLY_NOTE } from '../src/world/lore'
 import { CHAPTER_PREV_NOTE, CHAPTER_SPEC, FACT_TIDY_SPEC, NPC_MERGE_SPEC } from '../src/pipeline/maintain'
 import { NPC_NOTES_SPEC } from '../src/pipeline/extract'
@@ -104,7 +102,6 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
             ],
             facts: ['走廊的燈壞了'],
             commands: [{ type: 'try_luck' }, { type: 'test_sign_contract' }],
-            majorDecisions: ['主角答應了搬去對方家'],
           }),
           '{}',
         ),
@@ -126,7 +123,6 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
 
     // 確認這次掃描真的涵蓋了要守的段落
     const nar1 = r1.prompts.narration.user
-    expect(nar1).toContain(MAJOR_DECISION_NOTE)
     expect(nar1).toContain('沒有發生的行動')
     expect(nar1).toContain('- 認識新朋友：')
     expect(nar1).toContain('等玩家回答、還沒有發生的行動')

@@ -6,7 +6,6 @@ import { inSequence } from '../src/ai/fake'
 import type { Command } from '../src/core/types'
 import type { GameModule } from '../src/kernel/types'
 import { answerCommand } from '../src/pipeline/changes'
-import { MAJOR_DECISION_NOTE } from '../src/pipeline/context'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { runTurn } from '../src/pipeline/turn'
 import { energyFixture, type EnergyFixtureState } from '../src/testing/fixtures'
@@ -52,11 +51,6 @@ describe('M1-confirm：玩家自己的話就是確認', () => {
     expect(session.state.pending).toEqual([])
   })
 
-  it('判定摘要明確告訴正文：主角的重大決定停在選擇點，等玩家開口', async () => {
-    const { session, fake } = testSession({ intent: NONE, narration: NAR, extraction: '{}' }, [energyFixture])
-    await runTurn(session, '看看合約')
-    expect(fake.calls.find((c) => c.task === 'narration')!.user).toContain(MAJOR_DECISION_NOTE)
-  })
 })
 
 describe('M1-confirm：話有歧義時才問（確認請求）', () => {
@@ -200,22 +194,7 @@ describe('M1-confirm：確認請求只活一輪', () => {
   })
 })
 
-describe('M1-confirm：萃取寫到的重大決定不記錄（ADR 0008）', () => {
-  it('萃取送來重大指令：不執行、不建立確認請求；本輪變化標出「正文寫了主角的重大決定，未記錄」', async () => {
-    const { session } = testSession(
-      { intent: NONE, narration: NAR, extraction: JSON.stringify({ commands: [{ type: 'test_sign_contract', params: {} }], majorDecisions: ['主角答應去陪酒'] }) },
-      [energyFixture],
-    )
-    const r = await runTurn(session, '看看合約')
-    expect(fixture(session).signed).toBe(false)
-    expect(session.state.pending).toEqual([])
-    const decisions = r.changes.filter((c) => c.kind === 'decision')
-    expect(decisions.map((c) => c.text)).toEqual(['正文寫了主角的重大決定，未記錄：簽署：測試合約', '正文寫了主角的重大決定，未記錄：主角答應去陪酒'])
-    expect(decisions.every((c) => !c.undoable && c.icon === 'hand' && c.source === 'extraction')).toBe(true)
-    // 不是「被拒絕」：不進沒有發生的行動
-    expect(r.rejected).toEqual([])
-  })
-
+describe('M1-confirm：正文不能代替玩家回答確認卡（正文替主角決定的見 story-decides.test.ts）', () => {
   it('INV-7：萃取不能回答確認請求；意圖解析可以（玩家自己的話）', async () => {
     const { session } = askSession()
     await runTurn(session, '好吧……')

@@ -252,7 +252,8 @@ describe('AI-01：說去買東西就寫到付完錢、拿到手（提示詞）',
   it('寫在 N10（照玩家說的做）裡，正文的請求帶著', async () => {
     const { session: s, fake } = testSession({ intent: NONE, narration: NAR, extraction: '{}' })
     await runTurn(s, '拿上鑰匙，下樓去買洗衣精')
-    expect(ruleText('narration', 'N10')).toBe(`${OLD_N10}${BUY}`)
+    // 「和結果裡沒有的重大決定」拿掉了：正文可以替主角決定（ADR 0068）
+    expect(ruleText('narration', 'N10')).toBe(`${OLD_N10.replace('，和結果裡沒有的重大決定', '')}${BUY}`)
     expect(fake.calls.find((c) => c.task === 'narration')!.system).toContain(BUY)
   })
 

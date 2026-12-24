@@ -1,7 +1,8 @@
 // 檢索與 context 組裝（01 章 §4 第三步、02 章 §3）：把狀態、記憶、世界書整理成 composePrompt 的輸入。
 
-import type { CharacterTag, NarrativeBrief, TurnRecord } from '../core/types'
+import type { CharacterTag, Command, NarrativeBrief, TurnRecord } from '../core/types'
 import { NARRATIVE_MODE } from '../core/types'
+import type { ExtractionGroupId, Standing } from '../kernel/types'
 import { chaptersOf, descriptionOf, partLines, PARTS_FIRST_NOTE, personActive, personProfile, STATE_FACTS } from '../modules/core'
 import { composePrompt, type ComposedPrompt, type PromptSection } from '../prompts/compose'
 import type { PackUnit } from '../prompts/packer'
@@ -17,12 +18,12 @@ import { locationName, locationOf, moduleCtx, promptVars, scanDepthOf, sceneLabe
  * 系統區的穩定內容：世界概述、常駐的世界書條目、模組的 setting 片段。
  * 只給敘事的常駐條目只有正文拿得到（selectLore），文字前面加上 NARRATOR_ONLY_NOTE（INV-37、審查 M-1）
  */
-export function settingSections(s: Session, task: TaskId, scanText: string): PromptSection[] {
+export function settingSections(s: Session, task: TaskId, scanText: string, group?: ExtractionGroupId): PromptSection[] {
   const out: PromptSection[] = []
   if (s.world.setting.trim()) out.push({ id: 'world', title: '世界', text: s.world.setting })
   for (const e of selectLore(s.world, task, scanText).constant)
     out.push({ id: `lore:${e.id}`, title: e.name, text: e.audience === 'narrator' ? `${NARRATOR_ONLY_NOTE}\n${e.content}` : e.content })
-  out.push(...s.kernel.promptFragments(moduleCtx(s), task, 'setting'))
+  out.push(...s.kernel.promptFragments(moduleCtx(s), task, 'setting', group))
   return out
 }
 
@@ -105,7 +106,7 @@ export const REMOTE_TITLE = '遠端的人物'
 export const REMOTE_NOTE = '不在主角身邊'
 
 /** scanText：掃描範圍的文字（世界書用的同一段）；決定主角的哪些部位被提到 */
-export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief, scanText = ''): PromptSection[] {
+export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief, scanText = '', group?: ExtractionGroupId): PromptSection[] {
   const st = s.state
   const pc = st.protagonist
   const about = descriptionOf(pc)
@@ -140,13 +141,10 @@ export function stateSections(s: Session, task: TaskId, brief?: NarrativeBrief, 
   // 玩家更正過的（ADR 0046 §5）：舊的說法還在最近的正文裡時列出來；萃取看得到筆記的 id。意圖解析不用
   if (task !== 'intent') out.push(...correctionSections(s, recentFloor(s), ids))
   // 各模組的狀態片段（身體、金錢、衣著……）
-  out.push(...s.kernel.promptFragments(moduleCtx(s), task, 'state'))
+  out.push(...s.kernel.promptFragments(moduleCtx(s), task, 'state', group))
   if (brief) out.push({ id: 'brief', title: '判定摘要（引擎已決定，正文必須一致）', text: renderBrief(s, brief) })
   return out
 }
-
-/** 判定摘要的固定一行：主角的重大決定停在選擇點，等玩家開口（ADR 0008） */
-export const MAJOR_DECISION_NOTE = '主角的重大決定（越線、改造、簽約、職位變更、借貸……）：上面的結果裡沒有的，正文停在選擇點，等玩家開口，不替主角決定。'
 
 /**
  * 判定摘要的「時間」：這一輪從幾點到幾點（WB-2：一輪跨了一整夜時，正文要知道行程的「今天」是相對哪個時刻）。
@@ -160,19 +158,44 @@ export function briefTime(s: Session, b: Pick<NarrativeBrief, 'time' | 'start'>)
   return `這一輪從 ${formatWorldTime(cal, b.start)} 到 ${sameDay ? calendarDate(cal, b.time).clock : end}`
 }
 
-/** decisionNote：最後加上給正文的「重大決定停在選擇點」那一句（萃取不需要：它有自己的規則，P-10） */
-export function renderBrief(s: Session, b: NarrativeBrief, opts: { decisionNote?: boolean } = {}): string {
+/**
+ * 給萃取的「結果」：每一行前面寫是哪個指令記的（只寫列給萃取的），同一件事才不會又用那個指令記一次（ADR 0068）。
+ * 從這一輪的事件認：摘要就是那一行的事件 → 引起它的指令。引擎自己判定的（沒有指令）照原樣
+ */
+export function recordedLines(s: Session, facts: readonly string[], group?: ExtractionGroupId): string[] {
+  const events = s.state.events.filter((e) => e.turn === s.state.turn)
+  const types = new Map(events.flatMap((e) => (e.type === 'turn_started' || e.type === 'intent_parsed' || e.type === 'extraction_parsed' ? ((e.payload.commands ?? []) as Command[]).map((c) => [c.id, c.type] as const) : [])))
+  return facts.map((f) => {
+    const type = types.get(events.find((e) => e.summary === f && e.causedBy)?.causedBy ?? '')
+    const def = type ? s.kernel.command(type) : undefined
+    // 不列給萃取的（有自己說明的）不寫名稱：萃取不認得
+    const listed = def && s.kernel.sourcesOf(def).includes('extraction') && !(Array.isArray(def.unlisted) ? def.unlisted.includes('extraction') : def.unlisted)
+    // 分組送時別組的指令名稱不寫出來：這一組不能用
+    return listed && (!group || s.kernel.extractionGroupOf(type!) === group) ? `- ${type}：${f}` : `- ${f}`
+  })
+}
+
+/** 之前就有、還算數的一件（貢獻點 standing）：「〔id〕做了什麼｜對象｜金額｜帳戶｜其他」 */
+const standingLine = (x: Standing) => `- ${x.id ? `〔${x.id}〕` : ''}${[x.what, x.who, x.amount, x.account, x.note].filter(Boolean).join('｜')}`
+
+/** 之前就記好、還算數的（貢獻點 standing），含標題；沒有時是空的 */
+export function standingLines(s: Session): string[] {
+  const standing = moduleCtx(s).gather<Standing[]>('standing').flatMap((c) => c.value)
+  return standing.length ? ['之前就記好、還算數的：', ...standing.map(standingLine)] : []
+}
+
+/** recorded：給萃取的——「結果」改成已經記好的清單，分這一輪剛記的、之前就有還算數的（ADR 0068）；group：分組送時是哪一組 */
+export function renderBrief(s: Session, b: NarrativeBrief, opts: { recorded?: boolean; group?: ExtractionGroupId } = {}): string {
   // 場景模式寫給人看的名稱（ADR 0014；不寫模式 id）
   const lines = [`場景：${sceneLabel(s, b.sceneMode)}`, `地點：${b.location}`, `時間：${briefTime(s, b)}`]
   // 上一段正文之後（萃取照正文推進時間時）引擎判定的結果：正文還不知道（ADR 0012、0018）
   if (b.carried?.length) lines.push('上一段正文之後，遊戲判定：', ...b.carried.map((f) => `- ${f}`))
-  if (b.facts.length) lines.push('結果：', ...b.facts.map((f) => `- ${f}`))
+  if (b.facts.length) lines.push(opts.recorded ? '結果（這一輪已經記好的）：' : '結果：', ...(opts.recorded ? recordedLines(s, b.facts, opts.group) : b.facts.map((f) => `- ${f}`)))
   else lines.push('結果：沒有需要判定的行動，依玩家輸入自然推進。')
   if (b.rejected?.length) lines.push('沒有發生的行動：', ...b.rejected.map((r) => `- ${r}`))
   if (b.pending?.length) lines.push('等玩家回答、還沒有發生的行動（正文停在這個選擇點，不要寫成已經發生）：', ...b.pending.map((r) => `- ${r}`))
   if (b.hooks?.length) lines.push('可用的劇情鉤子：', ...b.hooks.map((h) => `- ${h}`))
-  // 玩家自主權（ADR 0008）：主角的重大決定只能由玩家開口
-  if (opts.decisionNote !== false) lines.push(MAJOR_DECISION_NOTE)
+  if (opts.recorded) lines.push(...standingLines(s))
   return lines.join('\n')
 }
 
@@ -261,6 +284,8 @@ export interface BuildOptions {
   extraState?: PromptSection[]
   /** 萃取這個請求含哪些段：規則依段挑（RuleEntry.segments；P-10 f） */
   segments?: readonly string[]
+  /** 萃取分組送時是哪一組（ADR 0069）：只給這一組的模組片段；不是 story 的那兩組只記指令 */
+  group?: ExtractionGroupId
   /** 自己寫的角色說明（ComposeInput.role） */
   role?: string
 }
@@ -277,8 +302,8 @@ export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
     task: o.task,
     set: s.prompts,
     vars: promptVars(s),
-    setting: settingSections(s, o.task, o.scanText),
-    state: [...(o.withState === false ? [] : stateSections(s, o.task, o.brief, o.scanText)), ...(o.extraState ?? [])],
+    setting: settingSections(s, o.task, o.scanText, o.group),
+    state: [...(o.withState === false ? [] : stateSections(s, o.task, o.brief, o.scanText, o.group)), ...(o.extraState ?? [])],
     // 分數不到下限的不載入（釘選的不看下限；ADR 0025）
     memory: recall ? recall.ranked.filter(aboveFloor).map(memoryUnit) : [],
     recent,
@@ -289,6 +314,7 @@ export function buildPrompt(s: Session, o: BuildOptions): ComposedPrompt {
     input: o.input,
     budget: s.ai.config.contextBudget,
     ...(o.segments ? { segments: o.segments } : {}),
+    ...(o.group && o.group !== 'story' ? { commandsOnly: true } : {}),
     ...(o.role !== undefined ? { role: o.role } : {}),
   })
   if (recall) prompt.recall = recallTrace(recall, prompt.pack)

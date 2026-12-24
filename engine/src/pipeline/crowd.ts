@@ -416,7 +416,7 @@ export async function ask(s: Session, def: CrowdDef, brief: CrowdBrief, params: 
 }
 
 /** 停下時完成的 Promise */
-const aborted = (signal: AbortSignal) => new Promise<void>((resolve) => (signal.aborted ? resolve() : signal.addEventListener('abort', () => resolve(), { once: true })))
+export const aborted = (signal: AbortSignal) => new Promise<void>((resolve) => (signal.aborted ? resolve() : signal.addEventListener('abort', () => resolve(), { once: true })))
 
 /** 任一個停下就停下（不用 AbortSignal.any：舊的瀏覽器沒有） */
 function anySignal(...signals: AbortSignal[]): AbortSignal {
