@@ -167,6 +167,39 @@ describe('情趣用品', () => {
     expect(item(s, '金屬寶石肛塞').detail).toBe('粉寶石')
   })
 
+  it('描述傳給正文：身上穿的每一件（遮住的註明）、開著或說到的手持與大件；沒用到的只有名稱；遊玩中新增的一樣', async () => {
+    const { s, fake } = await given([
+      { ...EGG, description: '會跟著音樂震。' },
+      { name: '星空按摩棒', kind: '情趣用品', use: '手持', power: '有', description: '棒身會亮。' },
+      { name: '貓貓睡裙', kind: '衣物', wear: '洋裝', detail: '粉色', description: '後背一對貓耳。' },
+      { name: '素面外套', kind: '衣物', wear: '外套', description: '口袋很深。' },
+    ])
+    const id = (n: string) => item(s, n).id
+    const said = async (text: string, ...cmds: [string, object][]) => {
+      await runStaged(s, text, cmds.map(([type, params]) => ({ label: type, command: { type, params: params as any } })))
+      return prompt(fake, 'narration')
+    }
+    const idle = await said('坐一下')
+    for (const t of ['會跟著音樂震', '棒身會亮', '後背一對貓耳', '口袋很深']) expect(idle).not.toContain(t)
+    const worn = await said('換衣服', ['equip', { item: id('貓貓睡裙') }], ['equip', { item: id('無線跳蛋') }])
+    expect(worn).toContain('貓貓睡裙——後背一對貓耳')
+    expect(worn).toContain('無線跳蛋（旁人看不到）——會跟著音樂震')
+    expect(worn).not.toContain('口袋很深')
+    expect(await said('拿按摩棒來用')).toContain('用到的樣子：星空按摩棒——棒身會亮')
+    expect(await said('坐一下')).not.toContain('棒身會亮')
+    expect(await said('坐一下', ['toy_power', { item: id('星空按摩棒'), level: '弱' }])).toContain('星空按摩棒——棒身會亮')
+  })
+
+  it('描述太長截短；沒有描述的物品（舊存檔）不列，也不留空行', async () => {
+    const { s, fake } = await given([{ name: '長說明睡裙', kind: '衣物', wear: '洋裝', description: '很'.repeat(200) }])
+    await act(s, 'equip', { item: item(s, '長說明睡裙').id }, '換上')
+    const line = prompt(fake, 'narration').split('\n').find((l) => l.includes('長說明睡裙——'))!
+    expect(line).not.toContain('很'.repeat(41))
+    for (const i of items(s)) delete i.description
+    await runStaged(s, '坐一下', [])
+    expect(prompt(fake, 'narration')).not.toContain('身上每一件的樣子')
+  })
+
   it('沒有情趣用品時：沒有面板，正文與意圖解析的提示詞不提', async () => {
     const { s, fake } = stage()
     await runStaged(s, '坐一下', [])

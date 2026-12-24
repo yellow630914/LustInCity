@@ -14,6 +14,7 @@
 - 情趣用品（05 章 §3.4）：新模組 `modules/common/toys`、資料 `data/toys.json`、`base.json` 兩個部位；`inventory`：種類「情趣用品」、`use`、`power`、組件 `toy`、`bulky`（`create_item` 的落點、`move_item` 的檢查）；`shop`：商品的 `use`、`power`，搜尋只在有 `rotate` 的店出現，固定商品依用法分節。測試 `engine/tests/toys.test.ts`。
 - 搜尋其他商品：`shop/find.ts` 的 `shopHits(ctx, query)`（`present.ts` 用；主 session 會接到 `crowd.ts`，對得到時不請 AI 補）。電子用品：`data/tech.json`。測試 `engine/tests/shop-find.test.ts`。
 - 直播設備加成（使用者決定 2026-12-24，10 章 §5.2）：`livestream` 的 `types.ts`、`data.ts`、`logic.ts`（`gearHere`、`boostFor`、`gearBoost`）、`host.ts`（`live_begin` 記 `gear`）、`view.ts`；`base.json` 的 `livestream.rigs`、`kinds.needs`。
+- 物品描述給正文（使用者決定 2026-12-24，05 章 §5）：`wardrobe/present.ts` 的 `wornDetails`、`wardrobe/inv.ts` 的 `description`、`toys/present.ts` 的 `mentioned`。每件最多 40 字、最多 12 件。
 
 ## 等真 AI 驗證的情境（額度用完，還沒跑）
 
@@ -25,3 +26,4 @@
 7. 網購搜尋：AI 補的款式合不合搜尋的字（顏色、材質）、部位寫得對不對、價格合不合理；搜尋情趣款會不會拒寫；搜尋「耳機」這種不是穿戴的東西時有沒有照說明不寫。
 8. 顏色或細節：正文寫衣服時照不照括號裡的顏色；打字「買那件旗袍，要墨綠的」時意圖解析有沒有寫 detail；正文拿到新衣服時萃取有沒有寫 detail；逛店時 variants 記得對不對。
 9. 情趣用品：正文拿到時萃取有沒有寫種類、用法、開關與部位；開著時正文會不會寫、旁人會不會莫名其妙知道；遙控器在別人手上時那個人會不會自己按、按了有沒有記；打字「把跳蛋打開」「用砲機」的意圖解析；便宜的模型與正文模型會不會拒寫。
+10. 描述給正文：會不會每一輪都把整身衣服重寫一遍；遮住的有沒有讓旁人看到；描述和顏色不同時有沒有照括號；用到的情趣用品寫不寫得出描述的細節。

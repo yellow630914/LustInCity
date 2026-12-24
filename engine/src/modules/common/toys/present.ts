@@ -1,10 +1,19 @@
 // 給 AI 與玩家看的內容。沒有情趣用品時全部是空的。
 
+import { clipText } from '../../../kernel'
 import type { ExtractionHint, ModuleContext, PanelButtonDef, PanelDef, PanelRow, PromptFragment } from '../../../kernel'
 import { LEVELS, personName, statusText, toysOf, USE_NAMES, type ToyUse, type ToyView } from './logic'
 
 const near = (ctx: ModuleContext) => toysOf(ctx).filter((t) => t.near)
-const bare = (s: string) => s.replace(/。$/, '')
+const bare = (s: string) => clipText(s.trim().replace(/。$/, ''), 40)
+const described = (t: ToyView) => `${t.name}${t.description ? `——${bare(t.description)}` : ''}`
+
+/** 玩家這一輪說到它：名稱裡連續三個字，或最後兩個字（「拿按摩棒來用」對得到「星空按摩棒」） */
+function mentioned(ctx: ModuleContext, t: ToyView): boolean {
+  const chars = [...t.name.replace(/（.*$/, '')]
+  const words = [...chars.slice(2).map((_, i) => chars.slice(i, i + 3).join('')), chars.slice(-2).join('')]
+  return ctx.query<boolean>('core.turn.mentions', words) === true
+}
 
 /** 意圖解析與萃取：帶 id 的清單 */
 function idLine(ctx: ModuleContext): string | null {
@@ -27,8 +36,11 @@ export const toyPrompt: PromptFragment[] = [
         lines.push(`${t.worn ? '戴在身上的' : ''}${t.name}：${statusText(ctx, t)}${t.level ? '' : '，現在關著'}`)
       }
       if (lines.length) lines.push('開著的寫出主角身體的感覺；旁人不知道，除非主角露出破綻。遙控器在誰手上，由那個人照自己的性格決定什麼時候開、開多強。')
-      const fixed = list.filter((t) => t.use === 'fixed' && !t.level)
-      if (fixed.length) lines.push(`這裡放著（沒有用到就不用寫）：${fixed.map((t) => `${t.name}${t.description ? `——${bare(t.description)}` : ''}`).join('；')}`)
+      // 戴在身上的由衣櫃寫描述；手持與大件在開著、或玩家說到時附上
+      const using = list.filter((t) => !t.worn && t.description && (t.level || mentioned(ctx, t)))
+      if (using.length) lines.push(`用到的樣子：${using.map(described).join('；')}`)
+      const fixed = list.filter((t) => t.use === 'fixed' && !using.includes(t) && !t.level)
+      if (fixed.length) lines.push(`這裡放著（沒有用到就不用寫）：${fixed.map(described).join('；')}`)
       return lines.length ? lines.join('\n') : null
     },
   },
