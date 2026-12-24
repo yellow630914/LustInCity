@@ -74,6 +74,70 @@ const check = (s: Parameters<typeof saveAndLoad>[0]) => {
   saveAndLoad(s)
 }
 
+describe('薪水記成固定收入的', () => {
+  const pay = (g: ReturnType<typeof stage>, name: string, amount: number, dueDay: number) =>
+    runInstant(g.s, { type: 'note_income', params: { name, amount, every: 'month', dueDay } })
+  const nextOf = (g: ReturnType<typeof stage>) =>
+    (g.q('core.calendar.entries') as any[]).filter((x) => x.ref?.startsWith('plan:') && x.start > g.s.state.time && !x.cancelled)
+  const incomeDays = (g: ReturnType<typeof stage>) =>
+    g.events('debt_repaid').filter((e) => e.payload.plan).map((e) => (e.payload.tx as { at: number }).at)
+  const paidAt = (g: ReturnType<typeof stage>) => g.events('income_paid').map((e) => (e.payload.tx as { at: number }).at)
+
+  it('發薪日沒有待發薪水不記逾期，改在固定收入入帳時扣，挑金額最大的那一筆', async () => {
+    const g = stage()
+    pay(g, '零用', 200, 10)
+    pay(g, '每月薪資', 30000, 5)
+    await g.told(UNIFORM)
+    expect(turnChanges(g.s).map((c) => c.text).join()).toMatch(/下次 .*5[^0-9]/)
+    expect(nextOf(g)).toHaveLength(1)
+    // 久沒往來的固定收入會自己結束，只走兩個月
+    await g.month()
+    await g.month()
+    expect(g.events('bill_overdue')).toEqual([])
+    expect(g.deductions()).toEqual([300, 300])
+    expect(g.eco().debts).toEqual([expect.objectContaining({ amount: 300 })])
+    const big = g.events('income_paid').filter((e) => e.payload.name === '每月薪資').map((e) => (e.payload.tx as { at: number }).at)
+    for (const at of incomeDays(g)) expect(big).toContain(at)
+    check(g.s)
+  })
+
+  it('有待發薪水時照舊從薪水扣，不動別的固定收入', async () => {
+    const g = stage()
+    pay(g, '收租', 5000, 5)
+    g.sys('accrue_wage', { ref: 'job', name: '雲上會所', amount: 1000 })
+    await g.told(UNIFORM)
+    await g.payday()
+    await g.payday(1000)
+    await g.payday(1000)
+    expect(g.deductions()).toEqual([300, 300, 300])
+    for (const at of incomeDays(g)) expect(paidAt(g)).not.toContain(at)
+    check(g.s)
+  })
+
+  it('固定收入那天剛好是發薪日：當天扣一次', async () => {
+    const g = stage()
+    pay(g, '每月薪資', 30000, 28)
+    await g.told(UNIFORM)
+    await g.payday()
+    expect(g.deductions()).toEqual([300])
+    expect(incomeDays(g)).toEqual(paidAt(g))
+    await g.payday()
+    expect(g.deductions()).toEqual([300, 300])
+    expect(g.events('bill_overdue')).toEqual([])
+    check(g.s)
+  })
+
+  it('那一筆收入不夠扣：扣到收入的數目，其餘記成逾期帳單', async () => {
+    const g = stage()
+    pay(g, '每月薪資', 100, 5)
+    await g.told(UNIFORM)
+    await g.month()
+    expect(g.deductions()).toEqual([100])
+    expect(g.events('bill_overdue').map((e) => e.summary)).toEqual(['雲上會所分期逾期：薪水不夠扣（¥200）'])
+    check(g.s)
+  })
+})
+
 describe('從薪水扣', () => {
   it('分期的不記還款日，寫不成日期的說法照舊留在欠款的說明', async () => {
     const g = stage()

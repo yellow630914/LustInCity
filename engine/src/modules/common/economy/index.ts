@@ -19,7 +19,7 @@ import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDa
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { incomeCommands, incomeEvents, advancePrompt, incomePrompt, paidPrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, recentIncomeLine, runIncomeDay, syncPayday, wagesArriving } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, payableAccounts, planPay, stateOf, totalBalance, wealthLabel } from './rules'
-import { billsBefore, PLAN_PARAMS, planAfter, planArgs, planEvents, plansDue, planTaken, planText, restoreBills, settleBills, syncPlans, takePlans } from './plans'
+import { billsBefore, mainIncome, PLAN_PARAMS, planAfter, planArgs, planEvents, plansDue, plansOnIncome, planTaken, planText, restoreBills, salaryIncome, settleBills, syncPlans, takePlans } from './plans'
 import { ledgerExtras, refundCommands, refundEvents, sameStands } from './refund'
 import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, PAY_ACCOUNT_HINT, personName, REFUNDED, reject, revertable, slice, str, txOf, unbook, UNSAID, type Arg } from './shared'
 import { ECONOMY_ID, REF_MAX, type Account, type AccountKind, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
@@ -917,6 +917,7 @@ function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: R
     if (days && isMonthStart(cal, T)) flush()
     // 先入帳再扣款（固定收入、發薪）：同一天要扣的房租扣得到
     const pay = wagesArriving(ctx, T)?.amount ?? 0
+    const before = ctx.state.events.length
     runIncomeDay(ctx, T, out, flush)
     // 分期：從薪水扣的緊接著發薪，從帳戶扣的排在固定支出之後
     const takeInstallments = (wage: boolean) => {
@@ -925,7 +926,14 @@ function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: R
       flush()
       takePlans(ctx, plans, T, wage ? pay : undefined, out, (name) => overdueStress(ctx, name))
     }
-    takeInstallments(true)
+    // 發薪日沒有薪水、但有在發的固定收入：不記逾期，等那一筆入帳時扣
+    if (pay > 0 || !mainIncome(ctx)) takeInstallments(true)
+    const salary = salaryIncome(ctx, T)
+    const got = salary && ctx.state.events.slice(before).find((e) => e.type === 'income_paid' && e.payload.ref === salary.id)
+    if (got) {
+      const tx = got.payload.tx as Transaction
+      takePlans(ctx, plansOnIncome(ctx, T), T, tx.amount, out, (name) => overdueStress(ctx, name), tx.parts[0]?.account)
+    }
     if (!days) firstT = T
     owed += livingPerDay(stateOf(ctx), data)
     days++

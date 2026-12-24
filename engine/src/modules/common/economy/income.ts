@@ -79,7 +79,7 @@ function dayText(ctx: ModuleContext, t: GameTime): string {
 }
 
 const perHead = (i: Income): i is Income & { price: number; count: number } => i.price !== undefined && i.count !== undefined
-const cycleAmount = (i: Income) => (perHead(i) ? Math.min(i.price * i.count, Number.MAX_SAFE_INTEGER) : (i.amount ?? 0))
+export const cycleAmount = (i: Income) => (perHead(i) ? Math.min(i.price * i.count, Number.MAX_SAFE_INTEGER) : (i.amount ?? 0))
 const headText = (ctx: ModuleContext, i: Income) => (perHead(i) ? `${money(ctx, i.price)} × ${i.count} 人` : money(ctx, i.amount ?? 0))
 
 // ---- 到期日 ----

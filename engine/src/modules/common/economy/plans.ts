@@ -4,10 +4,10 @@
 import type { EventDef, ModuleContext, Resolution } from '../../../kernel'
 import { calendarDate, dayNumberOf, formatDay, isGameTime, MINUTES_PER_DAY, periodIndex } from '../../../kernel'
 import { dataOf } from './data'
-import { paydayRule } from './income'
+import { cycleAmount, incomesOf, paydayRule, wagesOf } from './income'
 import { findAccount, isDue, newTx, nextDue, stateOf, type Schedule } from './rules'
 import { accountName, money, parseAmount, personName, slice, str } from './shared'
-import { ECONOMY_ID, type Bill, type Debt, type DebtPlan, type EconomyState } from './types'
+import { ECONOMY_ID, type Bill, type Debt, type DebtPlan, type EconomyState, type Income, type Transaction } from './types'
 
 /** 借錢與記欠款的分期參數 */
 export const PLAN_PARAMS = {
@@ -46,8 +46,39 @@ export function planArgs(ctx: ModuleContext, p: Record<string, unknown>, amount:
   return { plan, total: whole > amount + (times ?? 0) && whole <= amount * 2 ? whole : amount }
 }
 
+/** 在發的固定收入裡金額最大的一筆（收入上沒有記是哪份工作、誰付的） */
+export function mainIncome(ctx: ModuleContext): Income | undefined {
+  return incomesOf(stateOf(ctx))
+    .filter((i) => cycleAmount(i) > 0)
+    .sort((a, b) => cycleAmount(b) - cycleAmount(a))[0]
+}
+
+/**
+ * 薪水記成固定收入的：沒有待發薪水、上一個發薪日（含當天）以來也沒發過薪水時，從薪水扣的分期改在這一筆入帳時扣
+ */
+export function salaryIncome(ctx: ModuleContext, at: number): Income | undefined {
+  if (wagesOf(stateOf(ctx)).some((w) => w.amount > 0)) return undefined
+  const rule = paydayRule(dataOf(ctx.world))
+  let day = Math.floor(at / MINUTES_PER_DAY)
+  for (let n = 0; n < 40 && !isDue(ctx.world.calendar, rule, day * MINUTES_PER_DAY); n++) day--
+  const paid = ctx.state.events.some((e) => (e.type === 'wage_paid' || e.type === 'wage_advanced') && (e.payload.tx as Transaction).at >= day * MINUTES_PER_DAY)
+  return paid ? undefined : mainIncome(ctx)
+}
+
+/** 扣款日的規則：從薪水扣的是發薪日，自動扣帳戶的是每月那一天 */
 const scheduleOf = (ctx: ModuleContext, plan: DebtPlan): Schedule =>
   plan.wage ? { ...paydayRule(dataOf(ctx.world)), since: plan.since } : { every: 'month', dueDay: plan.dueDay, since: plan.since }
+
+/** after 之後、不在 skip 那個月（periodIndex）的第一個扣款日 */
+function nextOutside(ctx: ModuleContext, plan: DebtPlan, after: number, skip: number | undefined): number | undefined {
+  const cal = ctx.world.calendar
+  const income = plan.wage ? salaryIncome(ctx, after) : undefined
+  const schedule: Schedule = income ? { every: income.every, ...(income.dueDay !== undefined ? { dueDay: income.dueDay } : {}), since: plan.since } : scheduleOf(ctx, plan)
+  let T = nextDue(cal, schedule, after)
+  // 每週入帳的固定收入：同一個月扣過了就找下個月的
+  while (T !== undefined && periodIndex(cal, T, 'month') === skip) T = nextDue(cal, schedule, T)
+  return T
+}
 
 const billsOf = (st: EconomyState, debtId: string): Bill[] => st.bills.filter((b) => b.debt === debtId)
 /** 欠款裡還沒扣、也沒記成逾期帳單的部分 */
@@ -56,9 +87,7 @@ const restOf = (st: EconomyState, d: Debt) => d.amount - billsOf(st, d.id).reduc
 /** 下一次扣款日；沒有要扣的了是 undefined */
 function planNext(ctx: ModuleContext, d: Debt, after = ctx.state.time): number | undefined {
   if (!d.plan || restOf(stateOf(ctx), d) <= 0) return undefined
-  const cal = ctx.world.calendar
-  const T = nextDue(cal, scheduleOf(ctx, d.plan), after)
-  return T !== undefined && periodIndex(cal, T, 'month') === d.plan.last ? nextDue(cal, scheduleOf(ctx, d.plan), T) : T
+  return nextOutside(ctx, d.plan, after, d.plan.last)
 }
 
 const how = (ctx: ModuleContext, plan: DebtPlan) => (plan.wage ? '從薪水扣' : `每月從${accountName(ctx, plan.account ?? '')}扣`)
@@ -74,7 +103,7 @@ export function planText(ctx: ModuleContext, d: Debt): string {
 }
 
 /** 這一期扣完之後的下一次（扣款事件的摘要用） */
-export const planAfter = (ctx: ModuleContext, plan: DebtPlan, at: number) => nextDue(ctx.world.calendar, scheduleOf(ctx, plan), at)
+export const planAfter = (ctx: ModuleContext, plan: DebtPlan, at: number) => nextOutside(ctx, plan, at, periodIndex(ctx.world.calendar, at, 'month'))
 
 /**
  * 還了（或撤掉了）欠款之後，逾期帳單跟著減：paid 是玩家自己還的金額（先抵指名的、再抵最早的），
@@ -129,15 +158,16 @@ export const planEvents: Record<string, EventDef> = {
 /**
  * 扣一期。wage：從薪水扣時這次發的薪水還剩多少（從帳戶扣的不給）。扣不滿的記成逾期帳單（overdue 加壓力）。回傳扣到多少
  */
-function take(ctx: ModuleContext, d: Debt, T: number, wage: number | undefined, out: Resolution, overdue: (name: string) => void): number {
+function take(ctx: ModuleContext, d: Debt, T: number, wage: number | undefined, out: Resolution, overdue: (name: string) => void, into?: string): number {
   const st = stateOf(ctx)
   const plan = d.plan!
   const month = periodIndex(ctx.world.calendar, T, 'month')
   const rest = restOf(st, d)
   if (rest <= 0 || plan.last === month) return 0
   const due = plan.left !== undefined && plan.left <= 1 ? rest : Math.min(plan.per, rest)
-  // 薪水固定入主要帳戶（income.ts）
-  const account = plan.wage ? (st.accounts.find((a) => a.kind === 'bank') ?? st.accounts[0]) : st.accounts.find((a) => a.id === plan.account)
+  // 薪水固定入主要帳戶（income.ts）；固定收入入它自己的帳戶（into）
+  const main = into ?? (st.accounts.find((a) => a.kind === 'bank') ?? st.accounts[0])?.id
+  const account = st.accounts.find((a) => a.id === (plan.wage ? main : plan.account))
   const paid = Math.min(due, account?.balance ?? 0, wage ?? due)
   const before = structuredClone(d)
   const name = personName(ctx, d.creditor)
@@ -166,13 +196,20 @@ export function plansDue(ctx: ModuleContext, T: number, wage: boolean): Debt[] {
   return st.debts.filter((d) => d.plan && !!d.plan.wage === wage && d.plan.last !== month && restOf(st, d) > 0 && isDue(ctx.world.calendar, scheduleOf(ctx, d.plan), T))
 }
 
-/** 扣這些分期；pay 是這次發的薪水（從薪水扣的幾筆分著用） */
-export function takePlans(ctx: ModuleContext, debts: Debt[], T: number, pay: number | undefined, out: Resolution, overdue: (name: string) => void) {
+/** 扣這些分期；pay 是這次發的薪水（從薪水扣的幾筆分著用），into 是它入的帳戶（省略：主要帳戶） */
+export function takePlans(ctx: ModuleContext, debts: Debt[], T: number, pay: number | undefined, out: Resolution, overdue: (name: string) => void, into?: string) {
   let left = pay
   for (const d of debts) {
-    const paid = take(ctx, d, T, left, out, overdue)
+    const paid = take(ctx, d, T, left, out, overdue, into)
     if (left !== undefined) left -= paid
   }
+}
+
+/** T 那天固定收入 income 入帳了，還沒扣這個月那一期、從薪水扣的那些 */
+export function plansOnIncome(ctx: ModuleContext, T: number): Debt[] {
+  const st = stateOf(ctx)
+  const month = periodIndex(ctx.world.calendar, T, 'month')
+  return st.debts.filter((d) => d.plan?.wage && T > d.plan.since && d.plan.last !== month && restOf(st, d) > 0)
 }
 
 /** 最近自動扣過（或記成逾期）的某一期是不是這個金額、這個債主：正文又寫到時不再扣 */
