@@ -24,10 +24,15 @@ const stage = (page: Page) => page.getByTestId('scene-stage')
 const lines = (page: Page) => page.getByTestId('side-line')
 const stat = (page: Page, label: string) => stage(page).locator(`[data-testid="stage-stat"][data-label="${label}"] b`)
 const hold = (page: Page, tasks: string[]) => page.evaluate((t) => (window.__LIC_E2E__!.hold = t), tasks)
+/** 按「全部顯示」。留言可能剛好在這時跳完、按鈕自己消失：按不到沒關係，但最後一定要全部列出來了 */
+const showAll = async (page: Page) => {
+  const all = page.getByTestId('side-all')
+  if (await all.count()) await all.click({ timeout: 3000 }).catch(() => {})
+  await expect(all).toHaveCount(0)
+}
 const send = async (page: Page, text: string) => {
   await sendTurn(page, text)
-  const all = page.getByTestId('side-all')
-  if (await all.count()) await all.click()
+  await showAll(page)
 }
 const money = (s: string) => Number(s.replace(/[^\d]/g, ''))
 const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
@@ -58,8 +63,7 @@ async function goLive(page: Page, quick = 0) {
 
 async function allLines(page: Page) {
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible()
-  const all = page.getByTestId('side-all')
-  if (await all.count()) await all.click()
+  await showAll(page)
 }
 
 test('開播、兩段、下播：分隔線、聊天室、引用的留言、結算', async ({ page }) => {
