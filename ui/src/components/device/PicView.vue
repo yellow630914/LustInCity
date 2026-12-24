@@ -28,7 +28,7 @@ const canDraw = computed(() => !!key.value && !url.value && !job.value && image.
 async function draw() {
   const pc = game.view?.state.protagonist
   if (!key.value || !pc) return
-  const cast = [{ name: pc.name, age: pc.age, appearance: protagonistAppearance(pc) }]
+  const cast = [{ name: pc.name, age: pc.age, appearance: protagonistAppearance(pc, game.tattooLines()) }]
   await gallery.generateScene(key.value, { location: '', time: '', cast, body: props.pic.text })
 }
 </script>

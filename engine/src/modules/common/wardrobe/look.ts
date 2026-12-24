@@ -87,21 +87,25 @@ export function wornViews(ctx: ModuleContext): WornView[] {
   return out
 }
 
-/** 旁人看得到的每一件，附描述：「貓貓睡裙（粉色）——後背一對貓耳」；額外服飾只有名稱與位置 */
+/** 旁人看得到的每一件，附描述：「貓貓睡裙（粉色）——後背一對貓耳」；額外服飾只有名稱與位置；最後是看得到的外表（妝、刺青） */
 export function seenOf(ctx: ModuleContext): string[] {
   const worn = wornViews(ctx).filter((v) => v.visible)
   return [
     ...worn.map((v) => [v.label, descriptionOf(ctx, v.entry.item)].filter(Boolean).join('——')),
     ...stateOf(ctx).extras.filter((x) => x.layer !== 'under').map(extraText),
-  ].slice(0, DETAILS_MAX)
+  ].slice(0, DETAILS_MAX).concat(contributions(ctx).looks)
 }
 
-/** 貢獻點 appearance 收來的：{ text, hidden? }；形狀不對的略過 */
+interface Contributed {
+  text?: unknown
+  hidden?: unknown
+}
+
+/** 貢獻點 appearance 收來的：{ text, hidden? } 或好幾筆的清單；形狀不對的略過 */
 function contributions(ctx: ModuleContext): { looks: string[]; hiddenLooks: string[] } {
   const looks: string[] = []
   const hiddenLooks: string[] = []
-  for (const c of ctx.gather<{ text?: unknown; hidden?: unknown }>(APPEARANCE_POINT)) {
-    const v = c.value
+  for (const v of ctx.gather<Contributed | Contributed[]>(APPEARANCE_POINT).flatMap((c) => c.value)) {
     if (typeof v !== 'object' || v === null || typeof v.text !== 'string' || !v.text.trim()) continue
     ;(v.hidden === true ? hiddenLooks : looks).push(v.text.trim())
   }

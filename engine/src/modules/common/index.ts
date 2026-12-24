@@ -23,6 +23,7 @@ import { platformModule } from './platform'
 import { relationsModule } from './relations'
 import { shopModule } from './shop'
 import { skillsModule } from './skills'
+import { tattoosModule } from './tattoos'
 import { toysModule } from './toys'
 import { treatmentModule } from './treatment'
 import { wardrobeModule } from './wardrobe'
@@ -51,5 +52,6 @@ export const COMMON_MODULES: Record<string, GameModule> = {
   skills: skillsModule,
   intimacy: intimacyModule,
   toys: toysModule,
+  tattoos: tattoosModule,
   director: directorModule,
 }

@@ -155,7 +155,7 @@ const canDraw = computed(() => image.ready())
 // 主角的外貌在生成之後改過：只提示，不自動重畫
 const stale = computed(() => {
   const drawn = gallery.records[key.value]?.appearance
-  return sel.value === 'pc' && !!url.value && drawn !== undefined && !!st.value && drawn !== protagonistAppearance(st.value.protagonist)
+  return sel.value === 'pc' && !!url.value && drawn !== undefined && !!st.value && drawn !== protagonistAppearance(st.value.protagonist, game.tattooLines())
 })
 
 function upload() {

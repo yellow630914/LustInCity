@@ -750,12 +750,15 @@ export const useGame = defineStore('game', () => {
 
   // ---- 插圖（18 章） ----
 
+  /** 主角的刺青（一直留著、不在私密位置的），畫圖時接在外貌後面 */
+  const tattooLines = () => (session.value ? (moduleCtx(session.value).query<string[]>('tattoos.lines') ?? []) : [])
+
   function npcSubject(id: string): PortraitSubject | undefined {
     const s = session.value
     if (!s) return undefined
     if (id === 'pc') {
       const pc = s.state.protagonist
-      return { id, name: pc.name, age: pc.age, role: '主角', appearance: protagonistAppearance(pc), outfit: '', personality: '', background: '' }
+      return { id, name: pc.name, age: pc.age, role: '主角', appearance: protagonistAppearance(pc, tattooLines()), outfit: '', personality: '', background: '' }
     }
     const n = s.state.npcs[id]
     const def = s.world.characters[id]
@@ -790,7 +793,7 @@ export const useGame = defineStore('game', () => {
       .filter((x): x is PortraitSubject => !!x)
       .map((x) => ({ name: x.name, age: x.age, appearance: x.appearance }))
     const pc = s.state.protagonist
-    cast.unshift({ name: pc.name, age: pc.age, appearance: protagonistAppearance(pc) })
+    cast.unshift({ name: pc.name, age: pc.age, appearance: protagonistAppearance(pc, tattooLines()) })
     await useGallery().generateScene(sceneKey(gameId.value, versionId), {
       location: locationName(s, record?.location ?? ''),
       time: formatGameTime(record?.time ?? s.state.time),
@@ -1001,6 +1004,6 @@ export const useGame = defineStore('game', () => {
     side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes, moneyLines, choice, choose, storyPrefs, setStoryPrefs,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, first, runFirst, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, typedOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
+    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, typedOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, tattooLines, touch,
   }
 })
