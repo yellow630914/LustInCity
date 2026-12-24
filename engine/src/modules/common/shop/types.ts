@@ -14,6 +14,7 @@ export const PRICE_MAX = 10_000_000
 /** 商品名稱的字數安全網 */
 export const NAME_MAX = 30
 export const DESC_MAX = 100
+export const QUERY_MAX = 40
 /** 一次最多買幾個 */
 export const QUANTITY_MAX = 99
 /** 每家店在 prompt 裡最多列幾樣 */
@@ -146,6 +147,13 @@ export interface ShopState {
   bought?: { turn: number; lines: BoughtLine[] }
   /** 判斷過的店面風格：地點 id → 風格與檔次。舊存檔沒有 */
   looks?: Record<string, ShopLook>
+  /** 網購最近一次的搜尋：店 id → 找什麼、找到的（下次搜尋時換掉）。舊存檔沒有 */
+  searches?: Record<string, ShopSearch>
+}
+
+export interface ShopSearch {
+  query: string
+  goods: Goods[]
 }
 
 export interface BoughtLine {
@@ -177,6 +185,8 @@ export interface ShopView {
   goods: Goods[]
   /** goods 裡這一期從服裝庫上架的（網路商店的 rotate） */
   fresh?: Goods[]
+  /** goods 裡這次搜尋找到的（和上面兩種同名的不重複放） */
+  search?: ShopSearch
   deliveryHours?: number
   /** 按鈕開的清單（不是世界包的店） */
   opened: boolean

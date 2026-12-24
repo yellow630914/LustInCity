@@ -10,6 +10,8 @@ import { shopModule } from '../src/modules/common/shop'
 import { wardrobeModule } from '../src/modules/common/wardrobe'
 import { dataOf, resolveSlots } from '../src/modules/common/wardrobe/data'
 import { runAction } from '../src/pipeline/actions'
+import { runInstant } from '../src/pipeline/changes'
+import { runCrowd } from '../src/pipeline/crowd'
 import { availablePanels, runStaged } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { rejudgeTurn } from '../src/pipeline/turn'
@@ -129,6 +131,61 @@ describe('在這裡購物', () => {
     await runAction(s, 'shop.open')
     expect(count(fake, 'crowd')).toBe(0)
     expect(s.state.turn).toBe(1)
+  })
+})
+
+describe('網購的搜尋', () => {
+  const shop = 'shop_online'
+  const find = (s: Session, query: string) => runInstant(s, { type: 'shop_search', params: { shop, query } })
+  const more = (s: Session, query: string) => runCrowd(s, 'shop.search', { shop, query })
+  const found = (s: Session) => any(s.state.modules.shop).searches[shop].goods as any[]
+  const line = (name: string, x = {}) => JSON.stringify({ name, price: 188, wear: '洋裝', style: ['優雅'], exposure: 12, formality: 40, description: '朱紅色緞面，立領盤扣。', ...x })
+
+  it('先從庫裡抽符合的：顏色、款式、部位都找得到；同樣的字再搜一次換一批；不花一輪', () => {
+    const { s, fake } = stage()
+    const seen = new Set<string>()
+    for (const [query, ok] of [['旗袍', /旗袍/], ['黑色的裙子', /裙/], ['耳飾', /耳/], ['情趣 黑色', /./]] as const) {
+      expect(find(s, query)).toEqual({ ok: true })
+      expect(found(s).length, query).toBeGreaterThan(0)
+      expect(found(s).length, query).toBeLessThanOrEqual(12)
+      expect(found(s)[0].name + found(s)[0].description, query).toMatch(ok)
+    }
+    find(s, '紅色 旗袍')
+    expect(found(s).slice(0, 5).every((g) => (g.name + g.description).includes('旗袍'))).toBe(true)
+    expect(found(s).some((g) => g.wear === 'legwear')).toBe(false)
+    for (let i = 0; i < 4; i++) { find(s, '黑色'); found(s).forEach((g) => seen.add(g.name)) }
+    expect(seen.size).toBeGreaterThan(12)
+    find(s, 'qqqq')
+    expect(found(s)).toEqual([])
+    expect(find(s, '  ').ok).toBe(false)
+    expect([s.state.turn, fake.calls.length]).toEqual([0, 0])
+  })
+
+  it('AI 補的接在後面：不合格與重複的不收；下單買得到，部位與暴露度都在；存讀檔、重播一致', async () => {
+    const { s, fake } = stage({ crowd: [line('朱紅緞面旗袍'), line('朱紅緞面旗袍'), line('沒有部位', { wear: '' }), line('沒有價錢', { price: '貴' })].join('\n') })
+    find(s, '紅色 旗袍')
+    const n = found(s).length
+    expect((await more(s, '紅色 旗袍')).source).toBe('ai')
+    expect(found(s).length).toBe(n + 1)
+    const asked = fake.calls.find((c: any) => c.task === 'crowd') as any
+    expect(asked.user).toContain('搜尋：紅色 旗袍')
+    expect(asked.user).toContain('頸飾')
+    await runStaged(s, '', [{ label: '下單', command: { type: 'buy', params: { shop, item: '朱紅緞面旗袍' } } }])
+    expect(any(s.state.modules.shop).orders[0].goods).toMatchObject({ name: '朱紅緞面旗袍', wear: '洋裝', exposure: 12, price: 188 })
+    expect(found(saveAndLoad(s))).toEqual(found(s))
+    eachBranchReplays(s)
+    find(s, '泳裝')
+    expect(found(s).some((g) => g.name === '朱紅緞面旗袍')).toBe(false)
+    // 換了搜尋之後才寫好的不收
+    expect(runInstant(s, { type: 'shop_found', params: { shop, query: '紅色 旗袍', items: [JSON.parse(line('遲來的'))] } }).ok).toBe(false)
+  })
+
+  it('AI 拒寫：庫裡抽到的還在，理由照原文', async () => {
+    const { s } = stage({ crowd: '我不能協助這個。' })
+    find(s, '泳裝')
+    const before = found(s)
+    expect(await more(s, '泳裝')).toMatchObject({ source: 'none', reason: '我不能協助這個。' })
+    expect(found(s)).toEqual(before)
   })
 })
 

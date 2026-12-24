@@ -1217,6 +1217,7 @@ export class Kernel {
           label: b.label,
           command: { type: b.command, params: structuredClone(params) },
           ...(b.ask ? { ask: { ...b.ask } } : {}),
+          ...(b.then ? { then: b.then } : {}),
           ...(b.hint ? { hint: b.hint } : {}),
           ...(h.instant ? { instant: true as const } : {}),
           ...(h.app ? { app: true as const } : {}),

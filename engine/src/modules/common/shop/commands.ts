@@ -3,8 +3,8 @@
 // 限制靠提示詞，程式只做結構檢查；大額（總額 ≥ economy.majorAmount）是 buy 本身的確認（INV-77），玩家自己的話與介面直接執行。
 
 import type { CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
-import { cleanName, echo, nameKey } from '../../../kernel'
-import { enrich, lookFrom, pickFor, tierOf } from './catalog'
+import { cleanName, echo, nameKey, stableUnit } from '../../../kernel'
+import { enrich, lookFrom, pickFor, searchCatalog, tierOf } from './catalog'
 import { dataOf } from './data'
 import {
   allShops,
@@ -22,7 +22,7 @@ import {
   unitOf,
   type Found,
 } from './logic'
-import { DESC_MAX, GOODS_KINDS, NAME_MAX, PRICE_MAX, QUANTITY_MAX, type Goods, type GoodsKind, type Order, type ShopView } from './types'
+import { DESC_MAX, GOODS_KINDS, NAME_MAX, PRICE_MAX, QUANTITY_MAX, QUERY_MAX, type Goods, type GoodsKind, type Order, type ShopView } from './types'
 
 const OK: ValidationResult = { ok: true }
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
@@ -95,6 +95,75 @@ const shopLook: CommandHandler = {
     const place = placeOf(ctx, cmd.params)!
     ctx.emit('shop_looked', { place: place.id, look: lookFrom(dataOf(ctx.world).catalog!, (cmd.params.items as unknown[])[0]) })
   },
+}
+
+// ---- 網購的搜尋（05 §6.6）：先從庫裡抽，AI 再補幾款 ----
+
+/** 一次從庫裡抽幾款 */
+const SEARCH_COUNT = 12
+
+const slotNames = (ctx: ModuleContext) => new Map((ctx.query<{ id: string; name: string }[]>('wardrobe.slots') ?? []).map((s) => [s.id, s.name]))
+
+/** 搜尋的店與字：要是有服裝庫的網路商店 */
+function searchOf(ctx: ModuleContext, params: Record<string, unknown>) {
+  const shop = allShops(ctx).find((s) => s.online && s.id === str(params.shop))
+  const query = cleanName(params.query, QUERY_MAX)
+  return shop && query && dataOf(ctx.world).catalog ? { shop, query } : null
+}
+
+const shopSearch: CommandHandler = {
+  type: 'shop_search',
+  tier: 1,
+  description: '在網路商店搜尋衣物與飾品',
+  sources: ['ui'],
+  app: true,
+  unlisted: true,
+  params: { shop: '店 id', query: '找什麼' },
+  validate: (ctx, cmd) => (searchOf(ctx, cmd.params) ? OK : reject('要寫找什麼')),
+  resolve(ctx, cmd) {
+    const { shop, query } = searchOf(ctx, cmd.params)!
+    const { catalog } = dataOf(ctx.world)
+    const names = slotNames(ctx)
+    const goods = searchCatalog(catalog!, catalog!.rotate[shop.id], query, (id) => names.get(id) ?? '', SEARCH_COUNT, (n) => stableUnit(ctx.state.seed, `${shop.id}:${ctx.state.nextSeq}:${n}`))
+    ctx.emit('shop_searched', { shop: shop.id, query, goods })
+  },
+}
+
+const shopFound: CommandHandler = {
+  type: 'shop_found',
+  tier: 1,
+  description: '搜尋時多找到的款式寫好了',
+  sources: ['ui'],
+  app: true,
+  unlisted: true,
+  params: { shop: '店 id', query: '找什麼', items: '寫好的款式' },
+  validate(ctx, cmd) {
+    const s = searchOf(ctx, cmd.params)
+    return s && s.shop.search?.query === s.query && Array.isArray(cmd.params.items) ? OK : reject('已經換成別的搜尋了')
+  },
+  resolve(ctx, cmd) {
+    const { shop, query } = searchOf(ctx, cmd.params)!
+    const seen = new Set([...shop.goods, ...shop.search!.goods].map((g) => nameKey(g.name)))
+    const goods = (cmd.params.items as unknown[]).flatMap((raw) => {
+      const g = foundGoods(raw)
+      if (!g || seen.has(nameKey(g.name))) return []
+      seen.add(nameKey(g.name))
+      return [g]
+    })
+    if (goods.length) ctx.emit('search_added', { shop: shop.id, query, goods })
+  },
+}
+
+/** AI 寫的一行 → 一款；沒有名稱、價格、部位的不收 */
+export function foundGoods(raw: unknown): Goods | null {
+  if (typeof raw !== 'object' || raw === null) return null
+  const p = raw as Record<string, unknown>
+  const g = goodsOf({ ...p, kind: '衣物' })
+  if (!g?.wear) return null
+  const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(100, Math.max(-100, v))) : undefined)
+  const exposure = n(p.exposure)
+  const formality = n(p.formality)
+  return { ...g, ...(exposure !== undefined ? { exposure } : {}), ...(formality !== undefined ? { formality } : {}) }
 }
 
 const hereShopsAt = (ctx: ModuleContext, place: string): ShopView[] => allShops(ctx).filter((s) => s.location === place)
@@ -316,4 +385,4 @@ const haggle: CommandHandler = {
   },
 }
 
-export const shopCommands: CommandHandler[] = [openShop, shopLook, stockGoods, buy, haggle]
+export const shopCommands: CommandHandler[] = [openShop, shopLook, shopSearch, shopFound, stockGoods, buy, haggle]

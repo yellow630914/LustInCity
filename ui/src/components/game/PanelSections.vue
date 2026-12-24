@@ -5,6 +5,7 @@ import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
 import { usePopup, useInDevice } from '@/composables/usePopup'
 import { useDevice } from '@/stores/device'
+import { useCrowd } from '@/stores/crowd'
 
 // 通用的面板內容（ADR 0030）：畫引擎給的 PanelSectionView[]，不認得任何模組。
 // 哪些列、哪些按鈕、能不能按都來自引擎；按鈕只是把指令排進下一輪（輸入框上方的小標籤）。
@@ -15,6 +16,7 @@ const game = useGame()
 const ui = useUi()
 const inDevice = useInDevice()
 const device = useDevice()
+const crowd = useCrowd()
 /** 這一列是某個人：裝置裡開聯絡人頁，其他地方開人物對話框 */
 const openPerson = (id: string) => (inDevice ? device.openContact(id) : ui.open('character', { id }))
 
@@ -25,6 +27,22 @@ const askText = ref('')
 const refused = ref<Record<string, string>>({})
 
 usePopup(() => !!asking.value, () => (asking.value = ''))
+
+/** App 動作（b.app）：立刻執行；有 then 的接著請 AI 補。回傳不能做的理由 */
+function act(rk: string, b: PanelButtonView, params: Record<string, unknown>): string | null {
+  const why = game.instant({ type: b.command.type, params })
+  const next = b.then
+  // 上一次的還在寫：先停下，再要新的
+  if (why === null && next) {
+    asked.value = new Set([...asked.value, rk])
+    void crowd.settle(feedKey(rk)).then(() => crowd.load(feedKey(rk), { crowd: next, params }))
+  }
+  return why
+}
+const feedKey = (rk: string) => `panel:${rk}`
+/** 這一列正在請 AI 補、或沒補成的理由 */
+const asked = ref(new Set<string>())
+const extra = (rk: string) => (asked.value.has(rk) ? crowd.feed(feedKey(rk)) : null)
 
 const shown = (b: PanelButtonView) => !b.instant || !!props.editing
 const hasButtons = (r: PanelRowView) => !!r.buttons?.some(shown)
@@ -83,8 +101,8 @@ function press(s: PanelSectionView, r: PanelRowView, b: PanelButtonView, i: numb
     askText.value = b.ask.value === undefined ? '' : String(b.ask.value)
     return
   }
-  if (b.instant) {
-    const why = game.instant({ type: b.command.type, params: { ...b.command.params } })
+  if (b.instant || b.app) {
+    const why = act(rk, b, { ...b.command.params })
     refused.value = { ...refused.value, [rk]: why ?? '' }
     return
   }
@@ -101,9 +119,9 @@ function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
       return
     }
   }
-  if (b.instant) {
+  if (b.instant || b.app) {
     const sent = b.ask!.kind === 'number' && value ? Number(value) : value
-    const why = game.instant({ type: b.command.type, params: { ...b.command.params, [b.ask!.param]: sent } })
+    const why = act(rowKey(s, r), b, { ...b.command.params, [b.ask!.param]: sent })
     refused.value = { ...refused.value, [rowKey(s, r)]: why ?? '' }
     if (why !== null) return
   } else if (!game.stage(b, value)) ui.notify('這件事已經排進下一輪了')
@@ -153,6 +171,8 @@ function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
           </span>
         </div>
         <p v-if="r.sub" class="sub muted small">{{ r.sub }}</p>
+        <p v-if="extra(rowKey(s, r))?.loading" class="sub muted small" data-testid="panel-more">再多找幾款…</p>
+        <p v-else-if="extra(rowKey(s, r))?.reason" class="sub muted small" data-testid="panel-more-why">沒有多找到：{{ extra(rowKey(s, r))!.reason }}</p>
         <p v-if="refused[rowKey(s, r)]" class="refused small" data-testid="panel-refused">{{ refused[rowKey(s, r)] }}</p>
         <template v-for="(b, i) in r.buttons ?? []" :key="`ask${i}`">
           <form v-if="b.ask && shown(b) && asking === btnKey(s, r, i)" class="ask" data-testid="panel-ask" @submit.prevent="confirmAsk(s, r, b)">
