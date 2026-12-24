@@ -2,8 +2,8 @@
 // ADR 0068）直接執行，意圖解析標 ask 的先問，系統與導演不能自己起頭（sign_contract 的 system 只給故事引起的後續；被拒絕）。對方終止（end_contract）不是主角的決定。
 // 錢的後果（付款、扣款、退款、房租）一律是系統送的後續指令，只在有 economy 時送。
 
-import type { Command, CommandHandler, ConfirmationDraft, ModuleContext, Resolution, ValidationResult } from '../../../kernel'
-import { MINUTES_PER_DAY, clipText, formatDay, sameName } from '../../../kernel'
+import type { Command, CommandHandler, ConfirmationDraft, ModuleContext, Resolution, Standing, ValidationResult } from '../../../kernel'
+import { MINUTES_PER_DAY, clipText, formatDay, moot, sameName } from '../../../kernel'
 import { DEFAULT_OFFER_DAYS, DEFAULT_READ_MINUTES, NAME_MAX, OFFER_DAYS_MAX, templateOf } from './data'
 import { desksHere, takenReason } from './desks'
 import {
@@ -11,7 +11,7 @@ import {
   positionLine,
 } from './rules'
 import { breachText, offerChangedText } from './events'
-import type { ClauseBase, Contract, Offer, Parties } from './types'
+import { STORY_KIND, type ClauseBase, type Contract, type Offer, type Parties } from './types'
 
 const reject = (reason: string): ValidationResult => ({ ok: false, reason, severity: 'reject' })
 const str = (v: unknown, max = NAME_MAX) => (typeof v === 'string' ? clipText(v.trim(), max) : '')
@@ -457,5 +457,117 @@ const noteBreach: CommandHandler = {
   },
 }
 
-export const contractCommands: CommandHandler[] = [offerContract, askContract, readContract, signContract, declineOffer, terminateContract, endContractCmd, noteBreach]
+// ---- 正文談成的協議（提案 A；ADR 0068）：只存條文、引擎不執行，錢與班表照各自的指令 ----
+
+/** 條文最多幾條、一條幾個字、期限最長幾個月：擋失控輸出的安全網 */
+const TERMS_MAX = 30
+const TERM_MAX = 200
+const MONTHS_MAX = 600
+
+interface Who {
+  party: string
+  partyName: string
+}
+
+/** 對方：清單裡那一件的 id（工作、合約、欠款……）換成它的對象；認得是哪個人、哪個組織就記 id（邀約也是用這個） */
+function partyOf(ctx: ModuleContext, raw: unknown): Who | undefined {
+  const ref = str(raw)
+  if (!ref) return undefined
+  const known = ctx.gather<Standing[]>('standing').flatMap((c) => c.value as Standing[]).find((x) => x.id === ref)
+  const name = known?.who ?? ref
+  const person = ctx.query<{ id: string }[]>('core.people.find', name)?.[0]?.id
+  if (person) return { party: person, partyName: ctx.query<string>('core.people.label', person) ?? name }
+  const org = ctx.query<{ id: string; name: string } | null>('organization.get', name)
+  if (org) return { party: org.id, partyName: org.name }
+  // 寫了地點 id 的換成名稱（不讓 id 出現在畫面上）
+  const shown = ctx.query<{ name?: string }>('core.space.find', name)?.name ?? name
+  return { party: shown, partyName: shown }
+}
+
+const sameParty = (x: Parties, p: Who) => x.party === p.party || sameName(nameOfParty(x), p.partyName)
+/** 和這一方生效中的那一張（同一方只有一張） */
+const storyWith = (ctx: ModuleContext, p: Who) => activeContracts(ctx).find((c) => c.kind === STORY_KIND && sameParty(c, p))
+
+const titleArg = (v: unknown) => str(v).replace(/^《([^《》]*)》$|^「([^「」]*)」$/, '$1$2').trim()
+
+/** 條文：字串清單（也收分行的一段字） */
+function termsArg(v: unknown): string[] {
+  const list: unknown[] = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\n+/) : []
+  return list.flatMap((x) => str(x, TERM_MAX) || []).slice(0, TERMS_MAX)
+}
+
+/** 期限幾個月；沒寫或看不懂是沒有期限 */
+function monthsArg(v: unknown): number | undefined {
+  const n = Number(v)
+  return Number.isFinite(n) && n > 0 ? Math.min(n, MONTHS_MAX) : undefined
+}
+
+/** 到期的時刻：簽的那一天起算幾個月（一個月 30 天） */
+const endOf = (signedAt: number, months: number) => (Math.floor(signedAt / MINUTES_PER_DAY) + Math.max(1, Math.round(months * 30))) * MINUTES_PER_DAY
+
+const storyClauses = (terms: string[]) => terms.map((text, i) => ({ number: String(i + 1), text, params: {}, hidden: false, read: true }))
+
+/** 這一輪已經照邀約簽了這一方的 */
+const signedWith = (ctx: ModuleContext, p: Who) =>
+  ctx.state.events.some((e) => e.turn === ctx.state.turn && e.type === 'contract_signed' && (e.payload.contract as Contract).kind !== STORY_KIND && sameParty(e.payload.contract as Contract, p))
+
+const noteContract: CommandHandler = {
+  type: 'note_contract',
+  tier: 1,
+  label: '簽下協議',
+  description: '正文寫主角簽下邀約以外的協議（只存條文，不扣款）',
+  sources: ['extraction'],
+  // 用法寫在合約的萃取說明裡
+  unlisted: true,
+  params: { party: '對方', title: '協議名稱', terms: '條文（一條一句的清單）', months: '期限幾個月（可省略）' },
+  validate(ctx, cmd) {
+    const p = partyOf(ctx, cmd.params.party)
+    if (!p) return reject('缺少簽約的對方')
+    if (!titleArg(cmd.params.title)) return reject('缺少協議名稱')
+    if (signedWith(ctx, p)) return moot('和對方的合約這一輪已經簽好了')
+    if (declinedOffers(ctx).some((o) => sameParty(o, p))) return reject('主角這一輪決定不簽')
+    // 有邀約的照邀約簽（條件與要付的錢在那一份上）
+    return stateOf(ctx).offers.some((o) => sameParty(o, p)) ? reject(`${p.partyName}的邀約還沒簽，要在邀約上簽`) : { ok: true }
+  },
+  // 第一次簽是主角的重大決定（正文寫的照記、通知、同一件只記一次）；換條文不是
+  confirm: (ctx, cmd) => {
+    const p = partyOf(ctx, cmd.params.party)
+    if (!p || storyWith(ctx, p)) return null
+    const title = titleArg(cmd.params.title)
+    return { title: `簽下${p.partyName}的${title}`, summary: `和${p.partyName}簽${title}`, consequences: termsArg(cmd.params.terms) }
+  },
+  resolve(ctx, cmd, out) {
+    const p = partyOf(ctx, cmd.params.party)!
+    const title = titleArg(cmd.params.title)
+    const terms = termsArg(cmd.params.terms)
+    const months = monthsArg(cmd.params.months)
+    const old = storyWith(ctx, p)
+    if (old) {
+      // 沒寫的照舊：正文只是又提到，不把原本的條文與期限洗掉
+      const clauses = terms.length ? storyClauses(terms) : old.clauses
+      const endsAt = months ? endOf(old.signedAt, months) : old.endsAt
+      if (title === old.title && endsAt === old.endsAt && clauses.map((c) => c.text).join('\n') === old.clauses.map((c) => c.text).join('\n')) return
+      ctx.emit('contract_revised', { id: old.id, title, clauses: structuredClone(clauses), ...(endsAt !== undefined ? { endsAt } : {}) })
+      out.facts.push(`${title}的條文改了`)
+      return
+    }
+    const contract: Contract = {
+      id: `ct${ctx.state.nextSeq}`,
+      template: '',
+      kind: STORY_KIND,
+      title,
+      ...p,
+      signedAt: ctx.state.time,
+      status: 'active',
+      ...(months ? { endsAt: endOf(ctx.state.time, months) } : {}),
+      clauses: storyClauses(terms),
+      owed: 0,
+      breaches: [],
+    }
+    ctx.emit('contract_signed', { contract, offer: '', replaces: [] })
+    out.facts.push(`簽下${title}`)
+  },
+}
+
+export const contractCommands: CommandHandler[] = [offerContract, askContract, readContract, signContract, declineOffer, terminateContract, endContractCmd, noteBreach, noteContract]
 

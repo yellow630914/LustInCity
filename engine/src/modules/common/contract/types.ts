@@ -3,6 +3,8 @@
 import type { GameTime } from '../../../kernel'
 
 export const CONTRACT_ID = 'contract'
+/** 正文談成、沒有範本的協議（note_contract）：條文只存不執行 */
+export const STORY_KIND = 'story'
 
 /** 一個數，或一個範圍：範圍照邀約的 terms.tilt 內插（0 → 第一個、1 → 第二個；預設 0.5） */
 export type Amount = number | [number, number]

@@ -95,8 +95,8 @@ export const INTENT_TEXT =
   '解約是主角自己的決定，玩家明確說了才送，猶豫標 ask。換約（新邀約取代現有合約）與解約只能由玩家在話裡說，面板沒有按鈕。多份同名邀約看玩家最後細讀、提到的那份，分不出就標 ask。'
 
 export const EXTRACTION_TEXT =
-  '正文寫主角簽了狀態區「邀約」的那一份：sign_contract（offer 寫 id），押金與首月由遊戲扣，不另外送 spend；主角解約：terminate_contract。對方終止合約（開除、趕走、收回房子）用 end_contract，而且只在對方明確說出終止、而且已經生效時才用；威脅、警告、「再這樣就……」、討論要不要終止都不算。' +
-  '主角做了違反條文的事（缺席、拒絕條文要求的事）用 note_breach，clause 寫條款編號。不要把正文提到的條款內容記成事實（條款以合約為準，正文沒寫對也不用記）。'
+  '正文寫主角簽了「邀約」那一份：sign_contract（offer 寫 id），押金首月不另送 spend。簽了不在邀約裡的協議（兼職、代言、公約都算；只談沒簽不算）：一定送 note_contract（party 工作或人物 id，沒有寫名字；title；terms 照正文一條一句；months），note_job、錢照樣另送。' +
+  '主角解約：terminate_contract。end_contract 限對方明確說出終止、已經生效；威脅、警告、商量不算。不要把正文提到的條款內容記成事實（條款以合約為準）。'
 
 // ---- 狀態欄與面板 ----
 

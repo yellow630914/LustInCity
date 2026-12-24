@@ -47,6 +47,14 @@ const reduceRenewed: EventReducer = (state, e) => {
   removeOffer(state, e.payload.offer)
 }
 
+const reduceRevised: EventReducer = (state, e) => {
+  const c = st(state).contracts.find((x) => x.id === e.payload.id)
+  if (!c) return
+  c.title = String(e.payload.title)
+  c.clauses = structuredClone(obj<Contract['clauses']>(e.payload.clauses))
+  if (typeof e.payload.endsAt === 'number') c.endsAt = e.payload.endsAt
+}
+
 const reduceEnded: EventReducer = (state, e) => {
   // 合約沒了，它的續約邀約也不用回了
   st(state).offers = st(state).offers.filter((o) => o.renews !== e.payload.id)
@@ -134,6 +142,8 @@ export const contractEvents: Record<string, EventReducer | EventDef> = {
   // 撤銷：押金、預付、住處與門禁卡、職位、被取代的舊合約，都由 kernel 一起退（ADR 0070）
   contract_signed: { reduce: reduceSigned, summary: (e) => `簽下${obj<Contract>(e.payload.contract).title}`, icon: 'file', undo: true, importance: 4, notice: (e, ctx, told) => (told || e.source === 'intent' ? signedNotice(ctx, e, told) : null) },
   contract_renewed: { reduce: reduceRenewed, summary: (e, ctx) => `續租了${titleOf(ctx, e.payload.id)}`, icon: 'file', undo: true, importance: 4, notice: (e, ctx, told) => (told || e.source === 'intent' ? renewedNotice(ctx, e, told) : null) },
+  // 正文談成的協議換了條文：同一張，不通知
+  contract_revised: { reduce: reduceRevised, summary: (e) => `${String(e.payload.title)}的條文改了`, icon: 'file', undo: true },
   contract_ended: {
     reduce: reduceEnded,
     summary: (e) => `${obj<Contract>(e.payload.contract).title}終止`,
