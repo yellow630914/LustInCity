@@ -12,7 +12,7 @@ import { rerunSide } from '@engine/pipeline/side'
 import { gameSwitches } from '@engine/pipeline/switches'
 import { ROUTINE_LABEL, routineClashes, runRoutine, type RoutineResult } from '@engine/pipeline/routine'
 import type { SideLine } from '@engine/core/types'
-import { canRewind, reextractState, reextractTurn, firstCommands, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
+import { canRewind, reextractState, reextractTurn, firstCommands, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions, typedInput, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { availableActions, runAction } from '@engine/pipeline/actions'
 import { mapView, runTravel, travelLabel, type MapNodeView } from '@engine/pipeline/map'
 import { availablePanels, runStaged, STAGED_JOINER, type StagedCommand, runQuiet } from '@engine/pipeline/panels'
@@ -715,6 +715,12 @@ export const useGame = defineStore('game', () => {
     return s ? turnChanges(s, turn) : []
   }
 
+  /** 那一輪玩家自己打的字（倒回之前拿） */
+  function typedOf(turn: number): string {
+    const s = session.value
+    return s ? typedInput(s, turn) : ''
+  }
+
   /** 撤銷一項變化；不能撤銷時回傳原因 */
   function undo(eventId: string): string | null {
     const s = session.value
@@ -996,6 +1002,6 @@ export const useGame = defineStore('game', () => {
     side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes, moneyLines, choice, choose, storyPrefs, setStoryPrefs,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, first, runFirst, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
+    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, typedOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })

@@ -81,7 +81,7 @@ L5 worlds      世界觀定義、世界觀模組、內建資料
 | 05 §6 | 商店（實體店、網購、議價） | 題材模組 | `shop`（M6） | 任何（網購：現代） |
 | 06 | 帳務、固定支出、帳單 | 題材模組 | `economy` | 任何 |
 | 06 | 借貸階梯 | 題材模組 | `loan` | 現代 |
-| 06 §6 | 合約（邀約、條款、隱藏條款、簽約與解約要確認、換約） | 題材模組＋世界包資料（範本、條文） | `contract`（M5） | 任何 |
+| 06 §6 | 合約（邀約、條款、隱藏條款、簽約只聽玩家的：說了就簽並通知，猶豫先問；解約要確認；換約） | 題材模組＋世界包資料（範本、條文） | `contract`（M5） | 任何 |
 | 07 | 精力、壓力、狀態標籤、經歷紀錄 | 題材模組 | `body` | 任何 |
 | 07 §2.7 | 主角的身體部位（十四段文字）、正文寫到的改變、照依據改寫 | 核心框架 | `core.people`（`people/parts.ts`）、`pipeline/maintain.ts`（§31，ADR 0048） | 任何 |
 | 07 §4 | 療程（醫美、整形、調理）：一個療程一張卡，由正文驅動 | 題材模組＋世界包資料（在哪裡談、價錢） | `treatment`（M8，ADR 0048） | 任何 |
@@ -186,7 +186,7 @@ export const bodyModule: GameModule<BodyState> = {
    - 和年齡有關的理由只用正面寫法（「要 18 歲以上」），不寫反面字眼（16 章 §1.2、INV-9）。`checkAge(...).reason` 已經是正面寫法，可以直接當拒絕理由。
    - `resolve` 進行到一半才被拒絕（萃取的指令擲骰、`SceneError`）時，kernel 退回這個指令已經造成的一切，只留下被拒絕的一行（ADR 0016、INV-29）。
 4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪；`ask` 和 `params` 並排，AI 寫進 `params` 裡時 `parseIntent` 也認並拿掉，所以指令的參數不能叫 `ask`）；萃取寫到的不執行、標在變化面板（玩家這一輪自己做過標題相同的決定時，只寫「這一輪已經決定過了」；`GameEvent.decision`）；系統與導演提出的拒絕。對方已經答應、只差主角點頭的事，草稿標 `card: true`，由萃取的記錄引起的後續指令提出時出確認卡（第 12 點，ADR 0063）。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
-   - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。有 `undo` 但這一次不行時寫 `canUndo`：回傳 `false`，或一句給玩家看的理由（例：「已經有同名的固定收入」）；玩家想不到為什麼的才寫理由。萃取的指令用後續指令叫別人做的事，撤銷時由 kernel 一起撤，不用自己寫（ADR 0050、INV-93）；同一件事這一輪被 AI 用別的指令另外記下的，寫 `undoWith(ctx, e)` 回傳那幾個事件的 id，會一起撤；看不到的整理（沒有摘要的）要自己聽反向事件改回來。流程性的事件不寫摘要（ADR 0003）。
+   - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。有 `undo` 但這一次不行時寫 `canUndo`：回傳 `false`，或一句給玩家看的理由（例：「已經有同名的固定收入」）；玩家想不到為什麼的才寫理由。萃取的指令用後續指令叫別人做的事，撤銷時由 kernel 一起撤，不用自己寫（ADR 0050、INV-93）；同一件事這一輪被 AI 用別的指令另外記下的，寫 `undoWith(ctx, e)` 回傳那幾個事件的 id，會一起撤；看不到的整理（沒有摘要的）要自己聽反向事件改回來。流程性的事件不寫摘要（ADR 0003）。引擎照玩家的話直接做、代價又大、要讓玩家一眼看到的事，再寫 `notice(e, ctx)`：回傳一句完整的話，不用時回傳 null（例：`e.source` 不是 `intent`，是玩家自己按的）；介面畫成明顯的通知，附「回到這一輪之前」（ADR 0065、INV-129）。一般的變化不寫，通知太多就沒有人看。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
    - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`），擲骰之前發的事件、寫的事實、送的後續指令一起退回（ADR 0016）。
    - **這一局固定、兩個不同的值**（ADR 0041 §2、INV-67）：組織文化的偏移、工資在範圍內的落點、條款幾天後發作，用 `stableUnit(ctx.state.seed, key)`（kernel 公開入口；`[0, 1)`，不消耗擲骰，查詢、貢獻、prompt、`initState` 也能用）。key 帶種類、東西的 id 與用途（例：`org:<組織 id>:<文化欄位>`）。**不得**用它決定「這一次會不會發生」（那是 `ctx.rng`）。見 §27。
@@ -241,7 +241,7 @@ record_written { record }
 |---|---|---|---|
 | `runTurn(s, input, { commands })` | `pipeline/turn.ts` | `commands`：介面直接送的指令（回答確認請求；之後的地點按鈕），先於意圖解析的指令判定。`input` 是空白時不做意圖解析（ADR 0043）。判定完之後，之前輪次沒有回答的確認請求作廢 | 0002、0008、0043 |
 | `answerCommand(id, 'confirm' \| 'decline')` | `pipeline/changes.ts` | 回答 `state.pending` 裡的確認請求（只有這一輪的；玩家也可以直接打字回答） | 0002、0008 |
-| `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undoWhy, undone }`；`text` 是完整的句子，介面照樣顯示；`undoWhy` 只在 `canUndo` 寫了理由時有（其他不能撤銷的，介面照舊不放按鈕、不解釋） | 0003、0007、0008 |
+| `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undoWhy, undone, notice }`；`text` 是完整的句子，介面照樣顯示；`undoWhy` 只在 `canUndo` 寫了理由時有（其他不能撤銷的，介面照舊不放按鈕、不解釋）；`notice` 有值時另外畫成明顯的通知，附「回到這一輪之前」（現算、不存進事件；撤銷掉的沒有） | 0003、0007、0008、0065 |
 | `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷（最新一輪、AI 提出的變化），連同它引起的後續 | 0003、0050 |
 | `runInstant(s, { type, params })` → `{ ok, reason? }` | `pipeline/changes.ts` | 玩家直接改資料：立刻生效、不花一輪、不退回（§30） | 0046 |
 | `TurnCallbacks.onChoice(draft)` | `pipeline/choice.ts` | 有的指令執行前要請玩家挑怎麼做：回傳挑的，或 null（先不要）（§38） | 0056 |
@@ -249,6 +249,7 @@ record_written { record }
 | `reextractTurn(s)`、`reextractState(s)` | `pipeline/turn.ts` | 再記一次：正文不變，只重跑萃取、記帳、整理記憶（§36） | 0060 |
 | `turnVersions(s, turn)`、`switchVersion(s, versionId)` | `pipeline/turn.ts` | Swipe 的版本與切換；再記過的那一版用最新那一份記錄 | 0004、0060 |
 | `rewindTurn(s)` → `Branch`、`canRewind(s)` → `string \| null` | `pipeline/turn.ts` | 回到這一輪之前：在最新一輪開始前分出 `reason: 'rewind'` 的新分支、不重跑（不呼叫 AI）；原本那一輪在 `branch.parentId`，`switchBranch` 切回去；倒回後重玩的同一輪在 `turnVersions` 裡是 `rewind` 版本。`canRewind` 是灰掉的理由（INV-60） | 0040 |
+| `typedInput(s, turn?)` → `string` | `pipeline/turn.ts` | 那一輪（預設最新）玩家自己打的字；按鈕上的字、指令帶的話不算，沒打字是空字串。回到這一輪之前之後放回輸入框用，要在倒回**之前**讀 | 0065 |
 | `saveGame(s)` → `createSession({ state, timeline })` | `pipeline/timeline.ts` | 存讀檔要帶分支樹 | 0004 |
 | `maintainMemory(s, signal?)`、`TurnStage` 的 `memory`、`TurnResult.memoryPrompts` | `pipeline/maintain.ts`、`pipeline/turn.ts` | 整理記憶：一輪記帳完（`record_written` 之後）有到期的工作（章節、已知事實、主角的部位、人物筆記）時才跑（`onStage('memory')`）；失敗只有警告，下一輪再試；一輪之外也能單獨呼叫（沒有到期時什麼都不做） | 0010、0023 |
 

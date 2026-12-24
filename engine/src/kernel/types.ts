@@ -881,6 +881,12 @@ export interface EventDef {
   hidden?: boolean | ((e: GameEvent) => boolean)
   /** 「本輪狀態變化」面板的圖示（介面 GameIcon 的名稱） */
   icon?: string
+  /**
+   * 要讓玩家一眼看到的變化：回傳一句完整的話，介面在正文下方明顯通知，並給「回到這一輪之前」（ADR 0065）。
+   * 不用通知時回傳 null（例：玩家自己按的按鈕，看 e.source）。只用在引擎照玩家的話直接做、做了代價又大的事。
+   * 每次現算、不存進事件；要有 summary（沒有那一行就沒有通知）
+   */
+  notice?(e: GameEvent, ctx: ModuleContext): string | null | undefined
   undo?(ctx: ModuleContext, e: GameEvent): void
   /**
    * 有 undo 但這一次不能撤銷時回傳 false（例：物品已經被用掉），或一句給玩家看的理由（例：已經有同名的固定收入）。
@@ -911,6 +917,8 @@ export interface ChangeLine {
   /** 給玩家看的一行，已經是完整的句子（例：「沒有記錄：時間不能倒退……」），不含指令 id 與來源名稱 */
   text: string
   icon?: string
+  /** 要明顯通知玩家的一句話（EventDef.notice）；沒有＝照一般的一行顯示。已經撤銷的沒有 */
+  notice?: string
   /** 誰提出的（意圖解析、萃取、介面、系統……） */
   source?: CommandSource
   /** 現在可以撤銷（規則在引擎：最新一輪、AI 提出、模組提供反向事件、還沒撤銷過） */
