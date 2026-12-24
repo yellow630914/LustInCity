@@ -403,7 +403,7 @@ const wear: CommandHandler = {
   tier: 2,
   label: '穿上',
   description: '正文裡主角穿上、換上了衣物或一整套套裝（包含重新穿上剛脫下的；飾品與穿環可以同時戴好幾件，被換掉的另外記 take_off）：照正文記下（時間由正文同步記）',
-  params: { ...itemParams, preset: '正文換上的就是某一套套裝裡的那些衣物時，寫套裝的 id 或名稱（見「套裝」）。正文寫的是別的衣物或樣子（例：裙子換成西裝褲）就不寫，用 item 一件一件記' },
+  params: { ...itemParams, preset: '正文寫出換上哪些衣物時不寫這個，逐件寫 item。只有正文只說換上某一套、沒寫穿哪幾件時，才不寫 item、只寫套裝的 id 或名稱（見「套裝」）' },
   sources: ['extraction'],
   validate(ctx, cmd) {
     if (text(cmd.params.preset)) {
