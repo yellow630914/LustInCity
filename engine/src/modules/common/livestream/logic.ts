@@ -3,7 +3,7 @@
 
 import { calendarDate, clipText, dayNumberOf, dayStart, MINUTES_PER_DAY, nameKey, stableUnit, type GameTime, type ModuleContext } from '../../../kernel'
 import { dataOf } from './data'
-import { LIVESTREAM_ID, type Live, type LivestreamState } from './types'
+import { LIVESTREAM_ID, type GearSlot, type Live, type LiveKind, type LivestreamState, type Rig } from './types'
 
 /** 尺度一到五檔：流水的倍率、觀眾與漲粉的觸及；投入 0–2 */
 export const LEVEL_PAY = [1, 1.15, 1.35, 1.6, 1.9]
@@ -98,19 +98,49 @@ export interface RigHere {
   boost: number
   /** 用它播的時候要待在哪裡 */
   place: string
+  /** 工作室的整套設備：不再疊自己的相機與麥克風 */
+  studio?: true
 }
+
+const rigNamed = (rigs: Rig[], name: string) => rigs.find((r) => r.match.some((m) => name.includes(m)))
+
+export interface GearHere {
+  slot: GearSlot
+  /** 物品的名稱 */
+  label: string
+  boost: number
+}
+
+/** 手邊最好的相機與麥克風，一類一件：拿得到就算，用手機在外面播也行。不存狀態 */
+export function gearHere(ctx: ModuleContext): GearHere[] {
+  const { rigs } = dataOf(ctx.world)
+  const best = new Map<GearSlot, GearHere>()
+  for (const item of ctx.query<{ id: string; name: string }[]>('inventory.items') ?? []) {
+    const rig = rigNamed(rigs, item.name)
+    const slot = rig?.slot ?? 'computer'
+    if (!rig || slot === 'computer' || rig.boost <= (best.get(slot)?.boost ?? 1)) continue
+    if (ctx.query<boolean>('inventory.accessible', item.id)) best.set(slot, { slot, label: item.name, boost: rig.boost })
+  }
+  return (['camera', 'mic'] as const).flatMap((s) => best.get(s) ?? [])
+}
+
+/** 這種內容最看重的那一類設備，加成加倍 */
+export const boostFor = (kind: LiveKind | undefined, slot: GearSlot, boost: number) => (kind?.needs === slot ? 1 + (boost - 1) * 2 : boost)
+
+/** 電腦、相機、麥克風相乘 */
+export const gearBoost = (x: { rig?: { boost: number } | null; gear?: { boost: number }[] }) => (x.gear ?? []).reduce((n, g) => n * g.boost, x.rig?.boost ?? 1)
 
 /** 現在用得到的最好的一台直播電腦（工單 §3）：工作室的、家裡放著的、人在住處時隨身帶著的；沒有是 null。不存狀態 */
 export function rigHere(ctx: ModuleContext): RigHere | null {
   const data = dataOf(ctx.world)
   const found: RigHere[] = []
   const studio = studioHere(ctx)
-  if (studio) found.push({ label: studio.label, boost: studio.boost, place: studio.location })
+  if (studio) found.push({ label: studio.label, boost: studio.boost, place: studio.location, studio: true })
   const containers = ctx.query<{ id: string; location?: string }[]>('inventory.containers') ?? []
   const homes = homesOf(ctx)
   for (const item of ctx.query<{ id: string; name: string; container: string }[]>('inventory.items') ?? []) {
-    const rig = data.rigs.find((r) => r.match.some((m) => item.name.includes(m)))
-    if (!rig || !ctx.query<boolean>('inventory.accessible', item.id)) continue
+    const rig = rigNamed(data.rigs, item.name)
+    if (!rig || (rig.slot ?? 'computer') !== 'computer' || !ctx.query<boolean>('inventory.accessible', item.id)) continue
     const at = containers.find((c) => c.id === item.container)?.location
     const place = at ? (homes.find((h) => within(ctx, at, h)) ?? at) : homes.find((h) => within(ctx, ctx.state.locationId, h))
     if (place && within(ctx, ctx.state.locationId, place)) found.push({ label: rig.label, boost: rig.boost, place })
@@ -143,6 +173,7 @@ export const limitFactor = (ctx: ModuleContext, a: Account) => ((a.limitedUntil 
 
 export interface Setup {
   camera: number
+  /** 設備合起來的倍數 */
   rig: number
   level: number
   effort: number
@@ -166,9 +197,10 @@ export function setupFor(ctx: ModuleContext, account: string): Setup {
   const live = hosting(ctx)
   if (live?.account === account) {
     const act = actOf(ctx, live)
-    return { camera: live.camera, rig: live.rig?.boost ?? 1, level: act.level, effort: act.effort }
+    return { camera: live.camera, rig: gearBoost(live), level: act.level, effort: act.effort }
   }
-  return { camera: cameraHere(ctx).score, rig: rigHere(ctx)?.boost ?? 1, level: 1, effort: 1 }
+  const rig = rigHere(ctx)
+  return { camera: cameraHere(ctx).score, rig: gearBoost({ rig, gear: rig?.studio ? [] : gearHere(ctx) }), level: 1, effort: 1 }
 }
 
 /** 一段觀眾用的種子（不照判定的順序擲） */

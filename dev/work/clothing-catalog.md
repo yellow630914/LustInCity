@@ -13,6 +13,7 @@
 - 顏色或細節：`inventory` 的 `ItemInstance.detail`、`create_item.detail`、`set_item_detail`；`buy` 多一個可省略的 `detail`；`wardrobe` 的 `markedName`；`PanelButtonDef.ask` 多 `options`、`optional`（可以不填的照樣試算）；`PanelSections.vue` 畫現成的答案。
 - 情趣用品（05 章 §3.4）：新模組 `modules/common/toys`、資料 `data/toys.json`、`base.json` 兩個部位；`inventory`：種類「情趣用品」、`use`、`power`、組件 `toy`、`bulky`（`create_item` 的落點、`move_item` 的檢查）；`shop`：商品的 `use`、`power`，搜尋只在有 `rotate` 的店出現，固定商品依用法分節。測試 `engine/tests/toys.test.ts`。
 - 搜尋其他商品：`shop/find.ts` 的 `shopHits(ctx, query)`（`present.ts` 用；主 session 會接到 `crowd.ts`，對得到時不請 AI 補）。電子用品：`data/tech.json`。測試 `engine/tests/shop-find.test.ts`。
+- 直播設備加成（使用者決定 2026-12-24，10 章 §5.2）：`livestream` 的 `types.ts`、`data.ts`、`logic.ts`（`gearHere`、`boostFor`、`gearBoost`）、`host.ts`（`live_begin` 記 `gear`）、`view.ts`；`base.json` 的 `livestream.rigs`、`kinds.needs`。
 
 ## 等真 AI 驗證的情境（額度用完，還沒跑）
 

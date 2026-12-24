@@ -5,8 +5,9 @@ import { restOf } from './host'
 import { dataOf } from './data'
 import {
   LEVEL_NAMES, accountsOf, canLive, clockOf, commas, hosting, money, onAir, placeName, platformOf, rigHere, standingOf, stateOf, stopped, str, watching, type Platform,
+  gearHere, type GearHere,
 } from './logic'
-import { HOST_MODE, QUICK_MAX, WATCH_MODE, type Live, type LiveSegment, type LiveSummary } from './types'
+import { HOST_MODE, QUICK_MAX, WATCH_MODE, type GearSlot, type Live, type LiveKind, type LiveSegment, type LiveSummary } from './types'
 import { freshGifts, giftLabel } from './watch'
 
 const gaugeLines = (p: Platform | undefined) => [
@@ -125,6 +126,20 @@ const more = (boost: number) => {
   return pct % 10 === 0 && pct > 0 && pct < 100 ? `${TENTHS[pct / 10 - 1]}成` : ` ${pct}%`
 }
 
+const SLOT_NAMES: Record<GearSlot, string> = { computer: '電腦', camera: '鏡頭', mic: '麥克風' }
+
+/** 手邊的相機與麥克風，和哪一種內容看重哪一類 */
+function gearText(kinds: LiveKind[], gear: GearHere[]): AppBlock[] {
+  const needs = (['mic', 'camera', 'computer'] as const).flatMap((s) => {
+    const names = kinds.filter((k) => k.needs === s).map((k) => k.label)
+    return names.length ? [`${names.join('、')}看${SLOT_NAMES[s]}`] : []
+  })
+  return [
+    ...(gear.length ? [{ kind: 'text' as const, text: `會用上：${gear.map((g) => `${g.label}（多${more(g.boost)}）`).join('、')}` }] : []),
+    ...(needs.length ? [{ kind: 'text' as const, text: `${needs.join('，')}：那一項的效果加倍。` }] : []),
+  ]
+}
+
 export function platformPages(ctx: ModuleContext, arg: unknown) {
   const { platform, page, id } = (arg ?? {}) as { platform?: string; page?: string; id?: string }
   if (page !== 'live') return null
@@ -137,6 +152,7 @@ export function platformPages(ctx: ModuleContext, arg: unknown) {
   if (busy) return { title: '開播', blocks: [{ kind: 'text', text: busy.role === 'host' ? '正在直播中' : '正在看直播' }] satisfies AppBlock[] }
   const standing = standingOf(ctx, a.id)
   const rig = rigHere(ctx)
+  const gear = rig?.studio ? [] : gearHere(ctx)
   const data = dataOf(ctx.world)
   const look = ctx.query<{ level?: number }>('photos.camera', { skill: 'stream' })
   const presets = ctx.query<{ id: string; name: string }[]>('wardrobe.presets') ?? []
@@ -169,6 +185,7 @@ export function platformPages(ctx: ModuleContext, arg: unknown) {
             ...(ctx.has('photos') ? { preview: { crowd: 'photos.look', label: '照一下鏡子' } } : {}),
             submit: { label: '開始直播', run: 'quiet' as const, command: 'go_live', params: { account: a.id }, tone: 'primary' as const },
           },
+          ...gearText(data.kinds, gear),
           ...(rig ? [] : [{ kind: 'text' as const, text: '這裡沒有直播用的電腦，只能用手機播。住處有電腦，或在有設備的工作室，才會多這個選項。' }]),
         ]),
   ]

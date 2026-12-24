@@ -324,13 +324,14 @@ test('超過尺度：警告、最後警告、斷播，之後不能開播', async
 test('家裡有電腦才多一個選項；用電腦播到一半出門就結算；快速播完剩下的', async ({ page }) => {
   test.setTimeout(150_000)
   const proj = test.info().project.name
-  const pc = '{"commands":[{"type":"create_item","params":{"name":"直播電腦"}}]}'
+  const pc = '{"commands":[{"type":"create_item","params":{"name":"直播電腦"}},{"type":"create_item","params":{"name":"電容麥克風組"}}]}'
   const out = '{"commands":[{"type":"move","params":{"to":"fsic_1f"}}]}'
   await start(page, { intent: [pc, out, '{"commands":[]}'] })
   await sendTurn(page, '組一台電腦')
   await openLivePage(page)
   await expect(d(page).locator('[data-key="with"]')).toContainText('電腦：直播電腦')
   await expect(d(page)).not.toContainText('這裡沒有直播用的電腦')
+  await expect(d(page)).toContainText('會用上：電容麥克風組（多 6%）')
   await shot(page, `live-rig-${proj}`)
   await d(page).getByRole('button', { name: '開始直播' }).click()
   await allLines(page)
