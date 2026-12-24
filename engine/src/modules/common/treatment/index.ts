@@ -18,7 +18,7 @@ import { treatmentCommands } from './commands'
 import { dataProblems } from './data'
 import { checkNoted, oweOnDone, settleAgain, unsettleAgain, voidDebts, voidDone } from './debts'
 import { treatmentEvents } from './events'
-import { CARE_WORDS, findRef, itemsOf, listed, money, progressText, stepOf, waiting, writtenStep, type DebtView } from './logic'
+import { findRef, itemsOf, listed, money, progressText, stepOf, waiting, writtenStep, type DebtView } from './logic'
 import { treatmentPanels, treatmentPrompt } from './present'
 import { visitSubscription, visitTick } from './visits'
 import { TREATMENT_ID, type Treatment, type TreatmentState } from './types'
@@ -70,7 +70,7 @@ export const treatmentModule: GameModule<TreatmentState> = {
     /** economy 收集：還在問要不要做、或剛說不做的療程要多少錢。cards 是確認卡上的指令；打字說不做的卡已經拿掉，價錢照事件認 */
     heldMoney(ctx, cards) {
       const priced = (t: { name: string; price?: number } | undefined, refused: boolean, event?: string) =>
-        t?.price ? [{ amounts: [t.price], what: t.name, words: CARE_WORDS, refused, event }] : []
+        t?.price ? [{ amounts: [t.price], what: t.name, refused, event }] : []
       const onCards = (cards as { command: { type: string; params: Record<string, unknown> }; refused: boolean; event?: string }[]).flatMap(({ command, refused, event }) =>
         command.type === 'accept_treatment' ? priced(findRef(ctx, command.params.treatment), refused, event) : [],
       )

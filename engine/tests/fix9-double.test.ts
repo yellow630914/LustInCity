@@ -195,13 +195,19 @@ describe('還在等回答、或剛按了不要：正文換個說法花掉的錢�
 describe('押金和首月寫成一個合計', () => {
   const total = (what: string, to: object = { to: '林姐' }) => spend(18000, what, to)
   it('隔一輪回頭提到', async () => {
-    for (const later of [total('2307 押金和首月房租'), total('押金和預付租金', {}), total('租房的錢', {}), total('付給林姐的錢')]) {
+    for (const later of [total('2307 押金和首月房租'), total('押金和預付租金', {}), total('付給林姐的錢')]) {
       const x = stage()
       open2307(x)
       await x.play([], [sign2307()])
       await x.play([], [later])
       expect([later.params.what, x.spent()]).toEqual([later.params.what, -18000])
     }
+    // 沒寫付給誰、名目也沒有寫到簽約扣的那幾筆：只有金額相同，照扣、留記號
+    const x = stage()
+    open2307(x)
+    await x.play([], [sign2307()])
+    await x.play([], [total('租房的錢', {})])
+    expect([x.spent(), marks(x).length]).toEqual([-36000, 1])
   })
   it('同一輪，花費寫在簽約前後都一樣', async () => {
     for (const pay of [total('付給林姐'), total('交給房東的錢'), total('押金與首月')])
@@ -214,13 +220,16 @@ describe('押金和首月寫成一個合計', () => {
       }
   })
   it('玩家簽、正文花，下一輪又提', async () => {
-    for (const pay of [total('付給林姐'), total('租房的錢', {})]) {
+    for (const [pay, again] of [
+      [total('付給林姐'), -18000],
+      [total('租房的錢', {}), -36000],
+    ] as const) {
       const x = stage()
       open2307(x)
       await x.play([c('sign_contract', { offer: offers(x)[0].id })], [pay])
       expect(x.spent()).toBe(-18000)
       await x.play([], [sign2307(), pay])
-      expect(x.spent()).toBe(-18000)
+      expect(x.spent()).toBe(again)
     }
   })
   it('房東在正文裡開的條件', async () => {
@@ -267,14 +276,19 @@ describe('解約扣的違約金', () => {
       expect([contracts(x).length, x.spent()]).toEqual([0, -all])
     }
   })
-  it('解約卡還在問：不先扣', async () => {
+  it('解約卡還在問：名目寫到違約金的不先扣', async () => {
     const x = stage()
     const k = join(x)
     const all = total(k)
-    await x.play([c('terminate_contract', { contract: k.id }, { ask: true })], [spend(penalty(k), '賠給公司的錢')])
-    expect(x.spent()).toBe(0)
+    await x.play([c('terminate_contract', { contract: k.id }, { ask: true })], [spend(penalty(k), '違約金', { to: '星橋傳媒' })])
     await x.play([x.answer('confirm')])
     expect(x.spent()).toBe(-all)
+  })
+  it('解約卡還在問：只有金額相同的照扣、留記號', async () => {
+    const x = stage()
+    const k = join(x)
+    await x.play([c('terminate_contract', { contract: k.id }, { ask: true })], [spend(penalty(k), '賠給公司的錢')])
+    expect([x.spent(), marks(x).length]).toEqual([-penalty(k), 1])
   })
 })
 
@@ -285,7 +299,8 @@ describe('學費、手術費：record_course、record_treatment、spend 互相�
   const PAIRS = [
     [spend(5000, '攝影課學費'), course(5000), true],
     [spend(2800, '攝影課學費'), course(2800), true],
-    [spend(30000, '手術費'), surgery(30000), true],
+    [spend(30000, '鼻型微調的手術費'), surgery(30000), true],
+    [spend(30000, '手術費'), surgery(30000), false],
     [spend(5000, '交給老師的錢'), course(5000), false],
     [spend(30000, '付給診所的錢'), surgery(30000), false],
     [spend(6000, '交給醫生的錢'), surgery(6000), false],
@@ -403,19 +418,20 @@ describe('還在問、說了不要的東西，正文又寫成拿到了：不給'
   })
 })
 
+// 錢照扣；吃的與交通以外的另外標「可能重複」（分不分得出是不是同一件事，不用字詞猜）
 describe('只是金額剛好和卡上那件事一樣的另一件事：照扣（複查的五個例子）', () => {
   const bag = c('spend', { amount: 8000, what: '名牌包', account: 'bank' }, { ask: true })
   const tattoo = c('get_tattoo', { kind: '刺青', spot: '腳踝', text: '燕子' }, { ask: true })
   it('① 名牌包還在問，同一輪買了二手相機', async () => {
     const x = stage()
     await x.play([bag], [c('create_item', { name: '二手相機', kind: '其他', bought: 8000 }), spend(8000, '二手相機', { to: '相機店' })])
-    expect([x.s.state.pending.length, x.spent(), lines(x), marks(x)]).toEqual([1, -8000, [], []])
+    expect([x.s.state.pending.length, x.spent(), lines(x), marks(x).length]).toEqual([1, -8000, [], 1])
   })
   it('② 名牌包按了不要，同一輪買大衣', async () => {
     const x = stage()
     await x.play([bag])
     await x.play([x.answer('decline')], [spend(8000, '大衣')])
-    expect([x.spent(), marks(x)]).toEqual([-8000, []])
+    expect([x.spent(), marks(x).length]).toEqual([-8000, 1])
   })
   it('③ 600 元的刺青按了不要，請朋友吃火鍋、付計程車', async () => {
     for (const told of [spend(600, '請朋友吃火鍋', { category: '餐飲' }), spend(600, '付計程車', { category: '交通' }), spend(600, '請朋友吃火鍋')]) {
@@ -424,7 +440,7 @@ describe('只是金額剛好和卡上那件事一樣的另一件事：照扣（�
       await x.play([tattoo])
       const price = Number(/¥([\d,]+)/.exec(JSON.stringify(x.s.state.pending))![1]!.replace(/,/g, ''))
       await x.play([x.answer('decline')], [{ ...told, params: { ...told.params, amount: price } }])
-      expect([told.params.what, x.spent(), marks(x)]).toEqual([told.params.what, -price, []])
+      expect([told.params.what, x.spent(), marks(x).length]).toEqual([told.params.what, -price, 'category' in told.params ? 0 : 1])
     }
   })
   it('④ 200 元的療程按了不要，晚餐 200', async () => {
@@ -439,7 +455,7 @@ describe('只是金額剛好和卡上那件事一樣的另一件事：照扣（�
     open2307(x)
     await x.play([c('sign_contract', { offer: offers(x)[0].id }, { ask: true })])
     await x.play([x.answer('decline')], [spend(4500, '大衣')])
-    expect([x.spent(), marks(x)]).toEqual([-4500, []])
+    expect([x.spent(), marks(x).length]).toEqual([-4500, 1])
   })
   it('看得出是同一件事的不扣，那一行寫名目與金額，可以補記', async () => {
     const x = stage()
@@ -456,5 +472,50 @@ describe('只是金額剛好和卡上那件事一樣的另一件事：照扣（�
     expect(undoChange(x.s, marked.id).ok).toBe(true)
     expect(x.spent()).toBe(-6000)
     eachBranchReplays(x.s)
+  })
+})
+
+describe('複查「之後修」', () => {
+  it('② 還舊借新、同額同輪：舊的還掉、新的借到，只欠一筆', async () => {
+    const loan = c('borrow', { from: '老周', amount: 5000, agreed: true, account: 'bank' })
+    const x = stage()
+    await x.play([], [loan])
+    for (let i = 0; i < 4; i++) await x.play([], [])
+    await x.play([], [c('repay', { debt: '老周', amount: 5000, account: 'bank' }), c('borrow', { from: '老周', amount: 5000, agreed: true, account: 'bank' })])
+    expect([debts(x), x.spent(), lines(x)]).toEqual([[5000], 5000, []])
+    eachBranchReplays(x.s)
+  })
+  it('③ 違約金換個說法、沒寫對象：照扣、留記號', async () => {
+    for (const flip of [false, true]) {
+      const x = stage()
+      x.setup('system', c('offer_contract', { template: 'streamer_standard', party: 'org_xingqiao', partyName: '星橋傳媒' }))
+      x.setup('ui', c('sign_contract', { offer: offers(x)[0].id }))
+      const k = contracts(x)[0]
+      const penalty = k.clauses.find((l: any) => l.type === 'penalty').params.amount as number
+      const had = x.spent()
+      const told = [spend(penalty, '解約賠的錢'), c('terminate_contract', { contract: k.id })]
+      await x.play([], flip ? told.reverse() : told)
+      // 兩種都扣了（合約的違約金與沒扣完的墊付、正文寫的那一筆），後一筆標「可能重複」
+      const paid = x.s.state.events.filter((e) => e.turn === x.s.state.turn && e.type === 'money_spent')
+      expect([x.spent() < had - penalty, paid.length >= 2, marks(x).length]).toEqual([true, true, 1])
+    }
+  })
+  it('⑤ 邀約還沒簽，跟同一個人買別的東西：照扣', async () => {
+    const x = stage()
+    open2307(x)
+    await x.play([], [spend(4500, '二手冰箱', { to: '林姐' })])
+    expect([x.spent(), lines(x)]).toEqual([-4500, []])
+  })
+  it('⑥ 報名卡還在問、剛按了不要：正文付的學費不先扣；買別的照扣', async () => {
+    const x = stage()
+    const ask = c('enroll_course', { course: '攝影課' }, { ask: true })
+    await x.play([ask], [spend(5000, '攝影課學費')])
+    expect([x.s.state.pending.length, x.spent()]).toEqual([1, 0])
+    expect(lines(x)).toContainEqual(expect.stringContaining('攝影課學費 ¥5,000：還在等你回答的那件事，先沒扣'))
+    await x.play([x.answer('decline')], [spend(5000, '攝影課學費')])
+    expect(x.spent()).toBe(0)
+    const y = stage()
+    await y.play([ask], [spend(5000, '名牌包')])
+    expect([y.spent(), marks(y)]).toEqual([-5000, []])
   })
 })

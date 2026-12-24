@@ -113,14 +113,15 @@ export const totalOf = (parts: number[]): number | undefined => {
 }
 
 /** 簽下去要付的錢（簽約費、預付、押金；續約不收）的各種數目 */
-export const signParts = (o: { clauses: readonly ClauseBase[]; renews?: string }): number[] =>
+export const signDues = (o: { clauses: readonly ClauseBase[]; renews?: string }): { amount: number; what: string }[] =>
   o.renews
     ? []
     : [
-        ...ofType(o.clauses, 'fee').map((k) => param(k, 'amount')),
-        ...ofType(o.clauses, 'rent').map((k) => param(k, 'amount') * prepayOf(k)),
-        ...ofType(o.clauses, 'deposit').map((k) => param(k, 'amount')),
-      ]
+        ...ofType(o.clauses, 'fee').map((k) => ({ amount: param(k, 'amount'), what: '簽約費' })),
+        ...ofType(o.clauses, 'rent').map((k) => ({ amount: param(k, 'amount') * prepayOf(k), what: `預付 ${prepayOf(k)} 個月` })),
+        ...ofType(o.clauses, 'deposit').map((k) => ({ amount: param(k, 'amount'), what: '押金' })),
+      ].filter((d) => d.amount > 0)
+export const signParts = (o: { clauses: readonly ClauseBase[]; renews?: string }): number[] => signDues(o).map((d) => d.amount)
 export const signSums = (o: { clauses: readonly ClauseBase[]; renews?: string }): number[] => sumsOf(signParts(o))
 
 export const monthlyOf = (clauses: readonly ClauseBase[]) => ofType(clauses, 'rent').reduce((n, c) => n + Math.max(0, Math.round(param(c, 'amount'))), 0)

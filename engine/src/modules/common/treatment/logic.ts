@@ -178,9 +178,6 @@ export function debtsOf(ctx: ModuleContext, t: Treatment): DebtView[] {
   return (ctx.query<DebtView[]>('economy.debts') ?? []).filter((d) => d.noted && keys.some((k) => flat(d.note ?? '').includes(k)))
 }
 
-/** 講療程那一類費用的說法（給 economy 認「是不是這件事的錢」） */
-export const CARE_WORDS = ['手術', '療程', '整形', '醫美']
-
 // 記錄員常把押金、手術費記成一般的花費（spend）而不是療程的 paid：看得出是這個療程的也算付過
 const FEE = /押金|訂金|頭款|首付|尾款|手術費|療程費/
 const FOR_CARE = /手術|住院|療程/
@@ -259,7 +256,7 @@ export function paidBefore(ctx: ModuleContext, t: Treatment, amount: number): bo
   // 前幾輪先寫成一般花費的（名目看不出是這個療程的也算；economy 認）。這一輪的由 charge 抵
   const clinic = t.place ? clinicAt(ctx, t.place) : null
   const to = clinic ? ctx.query<{ name: string }>('core.space.find', clinic.place)?.name : undefined
-  if (ctx.query<boolean>('economy.paidAlready', amount, { what: t.name, to, words: CARE_WORDS }) === true) return true
+  if (ctx.query<boolean>('economy.paidAlready', amount, { what: t.name, to }) === true) return true
   if (t.acceptedTurn === ctx.state.turn) return false
   const recent = (turn: number) => turn < ctx.state.turn && turn >= ctx.state.turn - DECISION_RECALL_TURNS
   const [turn, last] = (t.paidMark ?? '').split(':').map(Number)

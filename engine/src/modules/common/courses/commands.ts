@@ -175,8 +175,7 @@ const droppedNow = (ctx: ModuleContext, name: string) =>
 function paidBefore(ctx: ModuleContext, card: Course, amount: number): boolean {
   const [turn, sum] = (card.paidMark ?? '').split(':').map(Number)
   if (sum === amount && turn! < ctx.state.turn && turn! >= ctx.state.turn - DECISION_RECALL_TURNS) return true
-  const words = ['學費', '課程', '報名', '培訓', '補習', '報班']
-  return ctx.query<boolean>('economy.paidAlready', amount, { what: card.name, to: findPlace(ctx, card.place)?.name, words }) === true
+  return ctx.query<boolean>('economy.paidAlready', amount, { what: card.name, to: findPlace(ctx, card.place)?.name }) === true
 }
 
 /** 文字欄位（名稱以外） */
@@ -288,6 +287,18 @@ const record: CommandHandler = {
     arrange(ctx)
     voidDebts(ctx)
   },
+}
+
+// ---- 還在問、剛說不要的報名：學費先不扣（economy 的 heldMoney） ----
+
+export function heldTuition(ctx: ModuleContext, cards: { command: { type: string; params: Record<string, unknown> }; refused: boolean; event?: string }[]) {
+  return cards.flatMap(({ command: { type, params }, refused, event }) => {
+    const name = type === 'enroll_course' ? enrollName(ctx, params.course) : type === 'record_course' ? recordName(ctx, params) : ''
+    if (!name) return []
+    // 卡上寫了付多少的、目錄有學費的認金額；都沒有的認名目
+    const sums = [moneyArg(params.paid), findDef(ctx, name)?.fee].filter((n): n is number => !!n)
+    return [{ amounts: sums, what: name, refused, event, ...(sums.length ? {} : { anyAmount: true }) }]
+  })
 }
 
 // ---- 還沒答應的課不記欠款 ----

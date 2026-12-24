@@ -9,7 +9,7 @@
 // - 簽約與解約是重大決定（INV-61）；對方終止（end_contract）不是。限制靠提示詞，程式只做結構檢查。
 // - 不認得組織、住處、職業：只認得 party、subject、position 這些字串，與 shift_worked 的 payload（contract、minutes、pay）。
 //   contract_signed.contract 與 contract_ended.contract 是完整的 Contract 複本，組織與住處模組訂閱它。
-// - 查詢：contract.contracts、contract.get、contract.offers、contract.offer、contract.view、contract.active、contract.preview、contract.signAmounts、contract.signDues。
+// - 查詢：contract.contracts、contract.get、contract.offers、contract.offer、contract.view、contract.active、contract.preview、contract.signDues。
 // - 貢獻：shiftTerms（occupation 收集）、standing（生效中的合約；ADR 0068）、heldMoney（economy 收集）；收集：contractInsight（參數 party；值 { why }）。
 
 import type { Command, GameModule } from '../../../kernel'
@@ -19,7 +19,7 @@ import { contractDataProblems, startOf, templateOf } from './data'
 import { deskActions, deskLine } from './desks'
 import { contractEvents } from './events'
 import { EXTRACTION_TEXT, INTENT_TEXT, panelSections, previewOf, stateLines, statusItems, viewOf } from './present'
-import { activeContracts, buildClauses, findContract, findOffer, money, monthlyOf, nameOfParty, renewableOf, signClauses, signParts, signSums, stateOf, ofType, param, sumsOf, totalOf, DEFAULT_TERMS } from './rules'
+import { activeContracts, buildClauses, findContract, findOffer, money, monthlyOf, nameOfParty, renewableOf, signClauses, signDues, signParts, signSums, stateOf, ofType, param, sumsOf, totalOf, DEFAULT_TERMS } from './rules'
 import { contractSubscriptions, contractTicks } from './ticks'
 import { CONTRACT_ID, SHIFT_TERMS_POINT, type Contract, type ContractState, type Offer } from './types'
 
@@ -90,13 +90,13 @@ export const contractModule: GameModule<ContractState> = {
      * economy 收集：還沒決定或剛說不要的簽約、解約會扣多少、付給誰。cards 是確認卡上的指令；玩家打字拒絕的邀約另外照事件認
      */
     heldMoney(ctx, cards) {
-      const signing = (o: Offer | undefined, refused: boolean, event?: string) => (o ? [{ amounts: signSums(o), total: totalOf(signParts(o)), to: nameOfParty(o), what: o.title, refused, event }] : [])
+      const signing = (o: Offer | undefined, refused: boolean, event?: string) => (o ? [{ amounts: signSums(o), total: totalOf(signParts(o)), to: nameOfParty(o), what: o.title, parts: signDues(o).map((d) => d.what), refused, event }] : [])
       const onCards = (cards as { command: Command; refused: boolean; event?: string }[]).flatMap(({ command: { type, params }, refused, event }) => {
         if (type === 'sign_contract') return signing(findOffer(ctx, params.offer), refused, event)
         const c = type === 'terminate_contract' ? findContract(ctx, params.contract) : undefined
         if (!c) return []
         const parts = [...ofType(c.clauses, 'penalty').map((k) => param(k, 'amount')), c.owed]
-        return [{ amounts: sumsOf(parts), total: totalOf(parts), to: nameOfParty(c), what: c.title, words: ['違約', '賠'], refused, event }]
+        return [{ amounts: sumsOf(parts), total: totalOf(parts), to: nameOfParty(c), what: c.title, parts: ['違約金', '墊付款'], refused, event }]
       })
       const turnedDown = ctx.state.events.flatMap((e) => (e.type === 'offer_declined' && e.turn === ctx.state.turn ? signing(e.payload.offer as Offer, true, e.id) : []))
       return [...onCards, ...turnedDown]
@@ -115,9 +115,8 @@ export const contractModule: GameModule<ContractState> = {
     },
     offers: (ctx) => copy(stateOf(ctx).offers),
     /** 還沒簽的邀約簽下去會扣的錢（簽約費、預付、押金）與它們的合計：經濟用來認「正文寫付了」的那一筆 */
-    signAmounts: (ctx) => stateOf(ctx).offers.flatMap(signSums),
     /** 還沒簽的邀約要付給誰、付多少：正文寫成簽字前就付了的那一筆，經濟照對象與金額認 */
-    signDues: (ctx) => stateOf(ctx).offers.flatMap((o) => (o.renews ? [] : [{ to: nameOfParty(o), amounts: signSums(o), total: totalOf(signParts(o)) }])),
+    signDues: (ctx) => stateOf(ctx).offers.flatMap((o) => (o.renews ? [] : [{ to: nameOfParty(o), parts: signDues(o), total: totalOf(signParts(o)) }])),
     /** (標的) → 快到期、可以續的合約（複本）；沒有時 null */
     renewable: (ctx, subject) => {
       const c = renewableOf(ctx, String(subject))

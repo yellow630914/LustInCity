@@ -42,7 +42,7 @@ function startEffects(ctx: ModuleContext, c: Contract) {
   for (const k of ofType(c.clauses, 'rent')) {
     const amount = Math.round(param(k, 'amount'))
     const prepay = prepayMonths(k)
-    if (prepay > 0) ctx.dispatch('charge', { amount: amount * prepay, what: clauseWhat(c, k.number, `預付 ${prepay} 個月租金`), category: CATEGORY, order: 'bill', to: nameOfParty(c) })
+    if (prepay > 0) ctx.dispatch('charge', { amount: amount * prepay, what: clauseWhat(c, k.number, `預付 ${prepay} 個月房租`), category: CATEGORY, order: 'bill', to: nameOfParty(c) })
     ctx.dispatch('add_expense', { name: rentName(ctx, c), amount, every: 'month', locked: true, ref: c.id, start: c.signedAt + prepay * 30 * MINUTES_PER_DAY, category: '租金' })
   }
   for (const k of ofType(c.clauses, 'deposit')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '押金'), category: CATEGORY, order: 'bill', to: nameOfParty(c) })

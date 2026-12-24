@@ -12,7 +12,7 @@
 import type { GameModule, World } from '../../../kernel'
 import { MINUTES_PER_DAY, weekdayNames } from '../../../kernel'
 import { attendAction, attendCommand } from './attend'
-import { courseCommands, voidDebts } from './commands'
+import { courseCommands, heldTuition, voidDebts } from './commands'
 import { dataOf, dataProblems, startOf, termAt, termSpan } from './data'
 import { courseEvents } from './events'
 import { between, findPlace, heldNow, itemsOf, placeName, slotsOf, stateOf } from './logic'
@@ -91,6 +91,8 @@ export const coursesModule: GameModule<CourseState> = {
   },
 
   contributes: {
+    /** 主角還沒答應、剛說不要的報名要付的學費 */
+    heldMoney: (ctx, cards) => heldTuition(ctx, cards as Parameters<typeof heldTuition>[1]),
     /** 在修的課：給萃取的「之前就記好、還算數的」（ADR 0068） */
     standing: (ctx) =>
       itemsOf(ctx)
