@@ -108,7 +108,7 @@ const slotNames = (ctx: ModuleContext) => new Map((ctx.query<{ id: string; name:
 function searchOf(ctx: ModuleContext, params: Record<string, unknown>) {
   const shop = allShops(ctx).find((s) => s.online && s.id === str(params.shop))
   const query = cleanName(params.query, QUERY_MAX)
-  return shop && query && dataOf(ctx.world).catalog ? { shop, query } : null
+  return shop && query && dataOf(ctx.world).catalog?.rotate[shop.id] ? { shop, query } : null
 }
 
 const shopSearch: CommandHandler = {
@@ -188,7 +188,7 @@ function goodsOf(params: Record<string, unknown>): Goods | null {
   const wear = cleanName(params.wear, 20)
   const style = (Array.isArray(params.style) ? params.style : []).map((s) => cleanName(s, 20)).filter(Boolean)
   const variants = [...new Set((Array.isArray(params.variants) ? params.variants : []).map((s) => cleanName(s, DETAIL_MAX)).filter(Boolean))].slice(0, VARIANTS_MAX)
-  return { name, price, ...(kind ? { kind } : {}), ...(description ? { description } : {}), ...(wear ? { wear } : {}), ...(style.length ? { style } : {}), ...(variants.length ? { variants } : {}) }
+  return { name, price, ...(kind ? { kind } : {}), ...(description ? { description } : {}), ...(wear ? { wear } : {}), ...(style.length ? { style } : {}), ...(variants.length ? { variants } : {}), ...(kind === '情趣用品' ? { ...(str(params.use) ? { use: str(params.use) } : {}), ...(str(params.power) ? { power: str(params.power) } : {}) } : {}) }
 }
 
 const stockGoods: CommandHandler = {
@@ -199,7 +199,7 @@ const stockGoods: CommandHandler = {
   sources: ['extraction'],
   // 用法由狀態片段 shop.stocking 說明（只在開店的那一輪出現），不列在平常的可用指令清單
   unlisted: true,
-  params: { name: '商品名稱', price: '單價（元，正整數）', kind: '衣物／消耗品／其他', description: '一句描述', wear: '衣物才寫：穿在哪裡', style: '衣物的風格（清單）', variants: '衣物的顏色或細節，正文寫到的（清單）' },
+  params: { name: '商品名稱', price: '單價（元，正整數）', kind: '衣物／消耗品／情趣用品／其他', description: '一句描述', use: '情趣用品才寫：穿戴／手持／大件', power: '情趣用品才寫：有沒有開關（有／沒有）', wear: '衣物、穿戴的情趣用品才寫：穿在哪裡', style: '衣物的風格（清單）', variants: '衣物的顏色或細節，正文寫到的（清單）' },
   validate(ctx, cmd) {
     const here = ctx.state.locationId
     const open = stateOf(ctx).opened[here]
@@ -328,6 +328,8 @@ export function itemParams(goods: Goods & { detail?: string }, quantity: number,
     ...(goods.description ? { description: goods.description } : {}),
     ...(goods.detail ? { detail: goods.detail } : {}),
     ...(goods.wear ? { wear: goods.wear } : {}),
+    ...(goods.use ? { use: goods.use } : {}),
+    ...(goods.power ? { power: goods.power } : {}),
     ...(goods.style?.length ? { style: [...goods.style] } : {}),
     ...(goods.exposure !== undefined ? { exposure: goods.exposure } : {}),
     ...(goods.formality !== undefined ? { formality: goods.formality } : {}),

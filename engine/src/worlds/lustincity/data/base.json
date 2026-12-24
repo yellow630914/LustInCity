@@ -2390,6 +2390,20 @@
           "many": true
         },
         {
+          "id": "inner",
+          "name": "體內",
+          "aliases": ["後庭", "陰道"],
+          "layer": 0,
+          "coveredBy": ["underwear_bottom", "bottom", "dress"],
+          "many": true
+        },
+        {
+          "id": "mouth",
+          "name": "口部",
+          "aliases": ["嘴", "口塞", "口球"],
+          "layer": 1
+        },
+        {
           "id": "bag",
           "name": "包",
           "aliases": ["包包", "背包"],
