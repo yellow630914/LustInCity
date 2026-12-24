@@ -11,7 +11,7 @@ import { bodyModule } from '../src/modules/common/body'
 import { economyModule } from '../src/modules/common/economy'
 import { occupationModule } from '../src/modules/common/occupation'
 import { availableActions, runAction } from '../src/pipeline/actions'
-import { answerCommand, runInstant, undoChange } from '../src/pipeline/changes'
+import { answerCommand, runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
 import { availablePanels } from '../src/pipeline/panels'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { createSession, moduleCtx, type Session } from '../src/pipeline/session'
@@ -334,7 +334,7 @@ describe('驗收條件', () => {
     expect(a.rest[0]).toBe(1)
   })
 
-  it('10. 猶豫的報名先出確認卡；said 對不上、正文自己替主角報名都是等決定；都不排課', async () => {
+  it('10. 猶豫的報名先出確認卡、等回答時不算；正文寫主角報了名就照記（ADR 0068）；只是介紹的是等決定、不排課', async () => {
     const card = { name: '花藝班', status: 'taking', place: CLUB, time: '週六 10:00-12:00' }
     const maybe = '嗯……好像可以報'
     const a = stage()
@@ -349,17 +349,37 @@ describe('驗收條件', () => {
     expect([r2.pending.length, items(b.s).filter((x) => x.status === 'taking')]).toEqual([1, []])
     await b.ui(answerCommand(r2.pending[0]!.id, 'decline'))
     expect(items(b.s).filter((x) => x.status === 'taking')).toEqual([])
-    for (const said of ['我現在就報名', undefined]) {
-      const x = stage()
-      await x.play('聽她介紹', { extraction: [rec({ ...card, ...(said ? { said } : {}) })] })
-      expect(only(x.s).status, String(said)).toBe('proposed')
-      await x.wait(2 * WEEK)
-      expect([booked(x.s), count(x.s)]).toEqual([[], [0, 0]])
-    }
-    // 玩家自己說了：在修
+    const x = stage()
+    await x.play('聽她介紹', { extraction: [rec({ ...card, status: 'proposed' })] })
+    expect(only(x.s).status).toBe('proposed')
+    await x.wait(2 * WEEK)
+    expect([booked(x.s), count(x.s)]).toEqual([[], [0, 0]])
+    // 不用玩家的原話：正文寫主角報了名
     const y = stage()
-    await y.play('好，我要報花藝班', { extraction: [rec({ ...card, said: '我要報花藝班' })] })
-    expect(only(y.s).status).toBe('taking')
+    await y.play('聽她介紹', { extraction: [rec(card)] })
+    expect([only(y.s).status, starts(y.s).length > 0]).toEqual(['taking', true])
+  })
+
+  it('10b. 正文替主角報名、離校有通知；在修的列在「還算數的」；玩家這一輪退掉的，正文寫成報了名不記', async () => {
+    const card = { name: '花藝班', status: 'taking', place: CLUB, time: '週六 10:00-12:00' }
+    const notices = (s: Session) => turnChanges(s).flatMap((l) => (l.notice ? [l.notice] : []))
+    const x = stage()
+    const money = total(x.s)
+    await x.play('聽她介紹', { extraction: [rec({ ...card, paid: 900 })] })
+    expect(money - total(x.s)).toBe(900)
+    expect(notices(x.s)).toEqual(['主角報名了「花藝班」（¥900）。'])
+    expect(any(moduleCtx(x.s)).gather('standing').flatMap((g: any) => g.value)).toContainEqual(expect.objectContaining({ id: only(x.s).id, what: '課程「花藝班」' }))
+    eachBranchReplays(x.s)
+    // 自己按鈕報的：沒有「替你決定」的通知
+    const y = stage()
+    await y.ui(enroll(NIGHT.name))
+    expect(notices(y.s)).toEqual([])
+    await y.play('不上了', { intent: [c('drop_course', { course: NIGHT.name })], extraction: [rec({ name: NIGHT.name, status: 'taking', paid: 3600 })] })
+    expect(items(y.s)).toEqual([])
+    eachBranchReplays(y.s)
+    const z = stage({ take: ['photo'] })
+    await z.play('通知', { extraction: [c('note_school', { text: '已經離校', left: true })] })
+    expect(notices(z.s)).toEqual(['主角離開了測試大學。'])
   })
 
   it('11. 沒有卡當場報名，萃取補上時段與學費（又送一次同金額的 spend）：一張卡、排進行事曆、錢只扣一次', async () => {

@@ -91,7 +91,7 @@ describe('M10-polish', () => {
     const all = fake.calls.map((x) => `${x.system}\n${x.user}`).join('\n')
     for (const text of ['主角累垮了：正文寫主角撐不住', '擺爛日：正文寫主角提不起勁']) expect(all).toContain(text)
     for (const text of ['今天是擺爛日：主角什麼都提不起勁', '不會因為缺課就讓主角不及格', '不替主角答應']) expect(last('narration')).toContain(text)
-    for (const text of ['正文寫主角睡了一覺時用 record_sleep', '讓主角離校、或主角畢業了', '不算替主角決定']) expect(last('extraction')).toContain(text)
+    for (const text of ['正文寫主角睡了一覺時用 record_sleep', '主角離校了（畢業、退學、休學辦好了）', '不算替主角決定']) expect(last('extraction')).toContain(text)
   })
 
   // 第 2 件在 6e3154c 已經修掉（付不出不算 paid）；這裡釘住審查指的情況：還欠款（charge 帶 debt）時錢不夠

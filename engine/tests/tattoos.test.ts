@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { spotOf } from '../src/modules/common/tattoos/logic'
-import { turnChanges, runInstant } from '../src/pipeline/changes'
+import { answerCommand, turnChanges, runInstant } from '../src/pipeline/changes'
 import { availablePanels, runStaged } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { runTurn } from '../src/pipeline/turn'
@@ -60,7 +60,7 @@ describe('刺青與紋身', () => {
     expect(ask.options).toContain('腳踝')
     const [money, time] = [cash(s), s.state.time]
     // 正文寫到付錢，萃取又送了一次花錢與刺青
-    next.ext = [{ type: 'spend', params: { amount: 600, what: '刺青' } }, { type: 'record_tattoo', params: { kind: '刺青', spot: '腳踝', text: '小玫瑰', said: '刺腳踝' } }]
+    next.ext = [{ type: 'spend', params: { amount: 600, what: '刺青' } }, { type: 'record_tattoo', params: { kind: '刺青', spot: '腳踝', text: '小玫瑰' } }]
     await act(s, command.type, { ...command.params, spot: '腳踝' }, '刺腳踝')
     expect(st(s).ink.ankle.text).toBe(ROSE)
     expect(cash(s)).toBe(money - 600)
@@ -117,19 +117,32 @@ describe('刺青與紋身', () => {
     eachBranchReplays(s)
   })
 
-  it('正文：新刺青要玩家的原話；已經有的可以照正文改、清空；紋身照記；可以撤銷', async () => {
+  it('正文：寫主角刺了就記並通知（ADR 0068）；改圖、紋身照記不通知；可以撤銷', async () => {
     const { s, next, prompt } = stage({ body: '朋友拿出刺青機，在燈下替你描圖。'.repeat(3) })
     const say = async (text: string, params: object) => { next.ext = [{ type: 'record_tattoo', params }]; await runTurn(s, text) }
-    await say('看看就好', { kind: '刺青', spot: '側腰', text: '常春藤，墨綠', said: '幫我刺吧' })
-    expect(prompt('extraction')).toContain('record_tattoo')
-    expect(st(s).ink).toEqual({})
-    await say('幫我在腰上刺常春藤', { kind: '刺青', spot: '左側腰', text: '常春藤，墨綠', said: '幫我在腰上刺常春藤' })
+    const notices = () => turnChanges(s).flatMap((l) => (l.notice ? [l.notice] : []))
+    await say('看看就好', { kind: '刺青', spot: '左側腰', text: '常春藤，墨綠' })
+    expect(prompt('extraction')).toContain('record_tattoo { kind, spot, text }')
     expect(st(s).ink.waist.text).toBe('常春藤，墨綠')
+    expect(notices()).toEqual(['主角在側腰刺了青：「常春藤，墨綠」。'])
     await say('讓朋友看著辦', { kind: '刺青', spot: '側腰', text: '常春藤開了白花' })
     expect(st(s).ink.waist.text).toBe('常春藤開了白花')
+    expect(notices()).toEqual([])
     await say('畫一個', { kind: '紋身', spot: '手背', text: '海娜花，棕色' })
     expect(st(s).temp.hand.text).toBe('海娜花，棕色')
+    expect(notices()).toEqual([])
     await say('洗掉', { kind: '刺青', spot: '側腰', cleared: true })
+    expect(st(s).ink).toEqual({})
+    eachBranchReplays(s)
+  })
+
+  it('店裡問了、玩家這一輪說不要：正文寫成刺好了也不記', async () => {
+    const { s, next } = stage({ at: 'tattoo_studio', intent: [{ type: 'get_tattoo', params: { kind: '刺青', spot: '腳踝', text: ROSE }, ask: true }] })
+    s.state.time = Math.floor(s.state.time / 1440) * 1440 + 14 * 60
+    await runTurn(s, '要不要刺呢……')
+    expect(s.state.pending.map((p) => p.title)).toEqual(['腳踝刺青'])
+    next.ext = [{ type: 'record_tattoo', params: { kind: '刺青', spot: '腳踝', text: ROSE } }]
+    await runTurn(s, '', { commands: [answerCommand(s.state.pending[0]!.id, 'decline')] })
     expect(st(s).ink).toEqual({})
     eachBranchReplays(s)
   })
@@ -165,8 +178,8 @@ describe('刺青與紋身', () => {
     const { s, next, prompt } = stage({ body: '刺青師收起工具，擦掉多餘的墨。'.repeat(3) })
     const said = '腰上刺蝴蝶，下腹刺愛心，手背畫星星'
     next.ext = [
-      { type: 'record_tattoo', params: { kind: '刺青', spot: '側腰', text: '蝴蝶', said } },
-      { type: 'record_tattoo', params: { kind: '刺青', spot: '下腹', text: '愛心', said } },
+      { type: 'record_tattoo', params: { kind: '刺青', spot: '側腰', text: '蝴蝶' } },
+      { type: 'record_tattoo', params: { kind: '刺青', spot: '下腹', text: '愛心' } },
       { type: 'record_tattoo', params: { kind: '紋身', spot: '手背', text: '星星' } },
       { type: 'create_item', params: { name: '短版細肩帶上衣', kind: '衣物', wear: '上衣' } },
     ]

@@ -2,7 +2,7 @@
 //
 // - 世界資料 world.modules.courses：學期長度、學校、課程目錄、談得到課的地點、途中會發生的事、一小時扣多少精力（data.ts）。
 //   開局 world.start.modules.courses：{ school?, take? }。
-// - 在修只來自玩家（按鈕、自己的話）；萃取寫「在修」要附玩家這一輪的原話，而且沒有等回答的確認卡。
+// - 報名是重大決定：玩家（按鈕、自己的話）或正文都可以，只記一次、正文替主角報的會通知（ADR 0068）；還在等玩家回答的照「等決定」記。
 // - 有固定時段的課排進行事曆（只排之後七天，例行的行程）；應到是現算的；attend_class 是安靜的一輪。
 // - 出席率只給人看、給正文參考，不判定任何事。學期上完給一個鉤子。
 // - 新學期的選修清單：先放目錄的，再用貢獻點 upkeepJobs 請便宜的 AI 換掉（offer.ts）。
@@ -15,7 +15,7 @@ import { attendAction, attendCommand } from './attend'
 import { courseCommands, voidDebts } from './commands'
 import { dataOf, dataProblems, startOf, termAt, termSpan } from './data'
 import { courseEvents } from './events'
-import { between, findPlace, heldNow, itemsOf, slotsOf, stateOf } from './logic'
+import { between, findPlace, heldNow, itemsOf, placeName, slotsOf, stateOf } from './logic'
 import { offerJob } from './offer'
 import { coursePanels, coursePrompt } from './present'
 import { arrange, courseTick, offSubscription } from './schedule'
@@ -91,6 +91,11 @@ export const coursesModule: GameModule<CourseState> = {
   },
 
   contributes: {
+    /** 在修的課：給萃取的「之前就記好、還算數的」（ADR 0068） */
+    standing: (ctx) =>
+      itemsOf(ctx)
+        .filter((c) => c.status === 'taking')
+        .map((c) => ({ id: c.id, what: `課程「${c.name}」`, ...(c.place ? { who: placeName(ctx, c.place) } : {}) })),
     /** 新學期的選修清單請 AI 開 */
     upkeepJobs: (ctx) => offerJob(ctx),
     /** 照常過一天（管線收集）：有固定時段、還沒上過、沒停掉的每一堂；過去已經晚了的上剩下的 */

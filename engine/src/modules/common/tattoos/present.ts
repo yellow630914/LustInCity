@@ -36,7 +36,7 @@ export const tattooPrompt: PromptFragment[] = [
     order: 38,
     render: (ctx) =>
       studioHere(ctx)
-        ? `這裡可以刺青：${priceText(ctx)}。刺什麼、刺在哪裡由玩家決定；判定摘要寫刺好了才寫成刺好，沒有寫的停在主角還沒回答的地方。改圖、蓋掉舊的也做。`
+        ? `這裡可以刺青：${priceText(ctx)}。改圖、蓋掉舊的也做。`
         : null,
   },
   {
@@ -70,9 +70,9 @@ export const tattooPrompt: PromptFragment[] = [
       const now = tattoosOf(ctx).map((t) => `${KINDS[t.kind]}——${line(t)}`)
       return [
         `主角身上的刺青與紋身：${now.join('；') || '（沒有）'}`,
-        `正文寫到主角身上多了、改了或除掉刺青、紋身 → record_tattoo { kind, spot, text, said }。kind 只寫「刺青」或「紋身」兩個字（刺青一直留著；貼的、畫的是紋身，幾天就掉）。`,
+        `正文寫到主角身上多了、改了或除掉刺青、紋身 → record_tattoo { kind, spot, text }。kind 只寫「刺青」或「紋身」兩個字（刺青一直留著；貼的、畫的是紋身，幾天就掉）。`,
         `spot 照這裡寫：${spotNames(ctx)}。text 是那個位置現在完整的樣子，一句話（圖案、大小、顏色）；整個除掉了寫 cleared: true、不寫 text。`,
-        `身上原本沒有的刺青，要玩家這一輪自己說了要刺才記，把那句話照抄在 said；正文自己替主角決定的只寫進 majorDecisions。已經有的刺青被改了、除掉了，和紋身，照正文記。判定摘要已經寫了的（店裡刺好的、貼上的貼紙）不要再記。只是打聽、看圖案、還沒刺完的不記；別人身上的不記。`,
+        `只是打聽、看圖案、還沒刺完的不記；別人身上的不記。`,
         `刺青與紋身不要再用 note_body_change、add_status_tag、create_item 或 record_treatment 記（還沒貼的紋身貼紙是物品，create_item 的 kind 寫「消耗品」）。`,
       ].join('\n')
     },

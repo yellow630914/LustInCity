@@ -1,7 +1,7 @@
 // 刺青與紋身的指令與事件。
 //
 // 店裡：玩家決定了才刺（按鈕、自己的話），扣錢、花時間。貼紙：貼上用掉一張。紋身隨時可以清空。
-// 正文寫到的由萃取記：新的刺青要附玩家的原話；已經有的，修改與清空照正文記。
+// 正文寫到的由萃取記；身上原本沒有的刺青是重大決定，和店裡刺的用同一個標題（ADR 0068）。
 
 import type { CommandHandler, EventDef, GameState, ModuleContext, ValidationResult } from '../../../kernel'
 import { MINUTES_PER_DAY } from '../../../kernel'
@@ -44,6 +44,8 @@ export const tattooEvents: Record<string, EventDef> = {
   tattoo_recorded: {
     reduce,
     summary: (e) => summary(payload(e)),
+    // 只有正文替主角刺上去的會用到（ADR 0068）
+    notice: (e, _ctx, told) => (told && payload(e).item ? `主角在${payload(e).name}刺了青：「${payload(e).item!.text}」。` : null),
     icon: 'heart',
     undo: (ctx, e) => {
       const { before, item: _item, ...p } = payload(e)
@@ -85,6 +87,9 @@ function jobOf(ctx: ModuleContext, p: Record<string, unknown>): { ok: true; job:
   return { ok: true, job: { spot, kind, text, price: kind === 'temp' ? prices.temp : prices.ink[size], minutes: kind === 'temp' ? TEMP_MINUTES : MINUTES[size] } }
 }
 
+/** 「哪一個決定」的標題：get_tattoo 與 record_tattoo 要一字不差（ADR 0068） */
+const tattooTitle = (spot: { name: string }, kind: Kind) => `${spot.name}${KINDS[kind]}`
+
 const jobText = (j: Job, replacing: boolean) => (!j.text ? `除掉${j.spot.name}的${KINDS[j.kind]}` : `在${j.spot.name}${j.kind === 'ink' ? (replacing ? '把刺青改成' : '刺') : '畫紋身：'}「${j.text}」`)
 
 const getTattoo: CommandHandler = {
@@ -111,7 +116,8 @@ const getTattoo: CommandHandler = {
     const r = jobOf(ctx, cmd.params)
     if (!r.ok) return null
     const what = jobText(r.job, !!stateOf(ctx)[r.job.kind][r.job.spot.id])
-    return { title: KINDS[r.job.kind], summary: `${what}：${money(ctx, r.job.price)}` }
+    const title = r.job.text ? tattooTitle(r.job.spot, r.job.kind) : `除掉${tattooTitle(r.job.spot, r.job.kind)}`
+    return { title, summary: `${what}：${money(ctx, r.job.price)}` }
   },
   resolve(ctx, cmd, out) {
     const r = jobOf(ctx, cmd.params)
@@ -171,7 +177,7 @@ const record: CommandHandler = {
   sources: ['extraction'],
   // 用法由狀態片段 tattoos.extraction 說明（只在用得到的時候出現）
   unlisted: true,
-  params: { kind: '刺青／紋身', spot: '位置', text: '現在完整的樣子', cleared: '除掉了寫 true', said: '玩家的原話（新的刺青才要）' },
+  params: { kind: '刺青／紋身', spot: '位置', text: '現在完整的樣子', cleared: '除掉了寫 true' },
   validate(ctx, cmd) {
     const p = cmd.params
     const kind = kindOf(p.kind)
@@ -184,7 +190,14 @@ const record: CommandHandler = {
     if (text === (before?.text ?? '')) return reject('沒有要改的')
     // 這一輪店裡刺的、貼上的、玩家清掉的已經記了
     if (ctx.state.events.some((e) => e.turn === ctx.state.turn && e.type === 'tattoo_set' && payload(e).spot === spot.id && payload(e).kind === kind)) return reject('這一輪已經記過了')
-    return kind === 'temp' || before || ctx.query<boolean>('core.turn.said', p.said) === true ? OK : reject('新的刺青要玩家自己說了才記')
+    return OK
+  },
+  // 身上原本沒有的刺青（不是紋身）才是重大決定：改圖、洗掉、畫的照記就好
+  confirm(ctx, cmd) {
+    const p = cmd.params
+    const spot = spotOf(ctx, p.spot)!
+    if (kindOf(p.kind) !== 'ink' || p.cleared === true || stateOf(ctx).ink[spot.id]) return null
+    return { title: tattooTitle(spot, 'ink'), summary: `在${spot.name}刺「${textArg(p.text)}」` }
   },
   resolve(ctx, cmd) {
     const { params: p } = cmd

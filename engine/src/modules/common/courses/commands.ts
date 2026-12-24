@@ -1,4 +1,4 @@
-// courses 的指令（工單 §4、§5、§6）。在修只來自玩家（按鈕、自己的話）；enroll_course 一定有 confirm。
+// courses 的指令（工單 §4、§5、§6）。報名是重大決定：玩家（按鈕、自己的話）或正文（萃取）都可以（ADR 0068），兩邊用同一個標題。
 // 扣款與行事曆用後續指令；出席率不拿來判定任何事。
 
 import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
@@ -67,6 +67,9 @@ function rebase(ctx: ModuleContext, card: Course, before: Course): void {
 const taking = (c: Course) => c.status === 'taking'
 const proposed = (c: Course) => c.status === 'proposed'
 
+/** 「哪一個決定」的標題：enroll_course 與 record_course 要一字不差（ADR 0068） */
+const enrollTitle = (name: string) => `報名「${name}」`
+
 /** 要報名的是哪一門：課名（寫的是清單或目錄的 id 也可以） */
 function enrollName(ctx: ModuleContext, ref: unknown): string {
   const card = findRef(ctx, ref, proposed) ?? findRef(ctx, ref)
@@ -95,7 +98,7 @@ const enroll: CommandHandler = {
   confirm(ctx, cmd) {
     const name = enrollName(ctx, cmd.params.course)
     const time = findRef(ctx, cmd.params.course, proposed)?.time ?? findDef(ctx, name)?.time
-    return { title: `報名「${name}」`, summary: `決定上「${name}」${time ? `（${time}）` : ''}` }
+    return { title: enrollTitle(name), summary: `決定上「${name}」${time ? `（${time}）` : ''}` }
   },
   resolve(ctx, cmd, out) {
     const old = findRef(ctx, cmd.params.course, proposed)
@@ -148,9 +151,29 @@ function target(ctx: ModuleContext, params: Record<string, unknown>): Course | u
   )
 }
 
-/** 寫「在修」要兩個條件都成立：沒有還在等玩家回答的報名，而且那句話真的是玩家這一輪說的 */
-const playerSaid = (ctx: ModuleContext, said: unknown) =>
-  !ctx.state.pending.some((p) => p.command.type === 'enroll_course') && ctx.query<boolean>('core.turn.said', said) === true
+/** record_course 記的是哪一門（和 enroll_course 用同一個名稱）：清單上的卡，沒有卡的照目錄的全名 */
+function recordName(ctx: ModuleContext, params: Record<string, unknown>): string {
+  const name = nameArg(params.name)
+  return target(ctx, params)?.name ?? findDef(ctx, name)?.name ?? name
+}
+
+/** 這一門的報名還在等玩家回答 */
+const asking = (ctx: ModuleContext, name: string) => ctx.state.pending.some((p) => p.command.type === 'enroll_course' && sameName(enrollName(ctx, p.command.params.course), name))
+
+/** 這一次是不是「正文寫主角報了名」：原本不是在修的 */
+const enrolls = (ctx: ModuleContext, params: Record<string, unknown>) =>
+  params.status === 'taking' && target(ctx, params)?.status !== 'taking' && !asking(ctx, recordName(ctx, params))
+
+/** 玩家這一輪自己退掉（不上）的：正文寫成報了名也不記 */
+const droppedNow = (ctx: ModuleContext, name: string) =>
+  ctx.state.events.some((e) => e.turn === ctx.state.turn && e.type === 'course_dropped' && sameName(String(e.payload.name), name))
+
+/** 正文回頭提到付過的學費：前幾輪之內（和 kernel 認同一個決定的範圍一樣）扣過同樣的金額 */
+const RECALL_TURNS = 3
+function paidBefore(ctx: ModuleContext, card: Course, amount: number): boolean {
+  const [turn, sum] = (card.paidMark ?? '').split(':').map(Number)
+  return sum === amount && turn! < ctx.state.turn && turn! >= ctx.state.turn - RECALL_TURNS
+}
 
 /** 文字欄位（名稱以外） */
 function content(ctx: ModuleContext, card: Course, params: Record<string, unknown>): void {
@@ -203,8 +226,16 @@ const record: CommandHandler = {
   sources: ['extraction'],
   // 用法由狀態片段 courses.extraction 說明（只在用得到的時候出現）
   unlisted: true,
-  params: { id: '清單上的 id', name: '短名稱', status: 'proposed／taking／ended', said: '玩家的原話', place: '地點', time: '時段', weeks: '一共幾週', starts: '幾天後開課', note: '氛圍', now: '目前', attended: '上了幾堂', paid: '這一輪付掉的', account: '怎麼付的（帳戶 id）' },
-  validate: (ctx, cmd) => (nameArg(cmd.params.name) || byId(ctx, cmd.params.id) ? OK : reject('沒有寫是哪一門課')),
+  params: { id: '清單上的 id', name: '短名稱', status: 'proposed／taking／ended', place: '地點', time: '時段', weeks: '一共幾週', starts: '幾天後開課', note: '氛圍', now: '目前', attended: '上了幾堂', paid: '這一輪付掉的', account: '怎麼付的（帳戶 id）' },
+  validate(ctx, cmd) {
+    if (!nameArg(cmd.params.name) && !byId(ctx, cmd.params.id)) return reject('沒有寫是哪一門課')
+    return cmd.params.status === 'taking' && droppedNow(ctx, recordName(ctx, cmd.params)) ? reject('主角這一輪決定不上') : OK
+  },
+  confirm(ctx, cmd) {
+    if (!enrolls(ctx, cmd.params)) return null
+    const name = recordName(ctx, cmd.params)
+    return { title: enrollTitle(name), summary: `決定上「${name}」` }
+  },
   resolve(ctx, cmd) {
     const p = cmd.params
     const before = target(ctx, p)
@@ -212,7 +243,7 @@ const record: CommandHandler = {
     content(ctx, card, p)
     period(ctx, card, p, !before)
     if (p.status === 'taking') {
-      if (card.status !== 'taking' && playerSaid(ctx, p.said)) accept(ctx, card, !!before)
+      if (enrolls(ctx, p)) accept(ctx, card, !!before)
     } else if (p.status === 'ended') {
       // 還在等決定的不照做：那等於替玩家說不上
       if (card.status === 'taking' || !before) {
@@ -230,21 +261,25 @@ const record: CommandHandler = {
       }
     }
 
-    // 玩家沒報過名的不扣錢（不管萃取寫什麼狀態）；同一輪同金額送兩次只扣一次
+    // 沒報名的不扣錢（不管萃取寫什麼狀態）；同一輪同金額送兩次只扣一次
     const mark = `${ctx.state.turn}:${moneyArg(p.paid)}`
     const paid = card.joined && card.paidMark !== mark ? moneyArg(p.paid) : undefined
-    if (paid !== undefined) card.paidMark = mark
-    if (!before) ctx.emit('course_recorded', { id: card.id, name: card.name, item: card })
+    // 前幾輪付過同樣的：交給扣款那邊列一行「沒有再記」（玩家可以補記），記號不動
+    const seen = paid !== undefined && paidBefore(ctx, card, paid)
+    if (paid !== undefined && !seen) card.paidMark = mark
+    // 通知要寫這一次付掉多少
+    const charged = paid !== undefined && !seen ? { paid } : {}
+    if (!before) ctx.emit('course_recorded', { id: card.id, name: card.name, item: card, ...charged })
     else {
       const changed = KEYS.filter((k) => JSON.stringify(before[k]) !== JSON.stringify(card[k]))
       if (changed.length) {
         const pick = (c: Course) => Object.fromEntries(changed.map((k) => [k, c[k] ?? null]))
-        ctx.emit('course_recorded', { id: card.id, name: card.name, set: pick(card), was: pick(before) })
+        ctx.emit('course_recorded', { id: card.id, name: card.name, set: pick(card), was: pick(before), ...charged })
       }
     }
     if (paid !== undefined && ctx.has('economy')) {
       const to = findPlace(ctx, card.place)?.name
-      ctx.dispatch('charge', { amount: paid, what: card.name, once: true, ...(to ? { to } : {}), ...(p.account ? { account: p.account } : {}) })
+      ctx.dispatch('charge', { amount: paid, what: card.name, once: true, ...(seen ? { seen: true } : {}), ...(to ? { to } : {}), ...(p.account ? { account: p.account } : {}) })
     }
     arrange(ctx)
     voidDebts(ctx)
@@ -257,7 +292,7 @@ const record: CommandHandler = {
 export function voidDebts(ctx: ModuleContext): void {
   const fresh = ctx.state.events.flatMap((e) => (e.turn === ctx.state.turn && e.type === 'debt_noted' && !e.payload.before ? [(e.payload.debt as { id: string }).id] : []))
   if (!fresh.length) return
-  const asking = ctx.state.pending.filter((p) => p.command.type === 'enroll_course').map((p) => enrollName(ctx, p.command.params.course))
+  const waiting = ctx.state.pending.filter((p) => p.command.type === 'enroll_course').map((p) => enrollName(ctx, p.command.params.course))
   // 同一批萃取裡還有一筆會把它記成在修（owe 寫在那一筆前面；M8-WB-05）：條件和真的報名時一樣
   const agreeing = (c: Course) =>
     ctx.state.events.some(
@@ -265,7 +300,7 @@ export function voidDebts(ctx: ModuleContext): void {
         e.turn === ctx.state.turn &&
         e.type === 'extraction_parsed' &&
         (e.payload.commands as Command[]).some(
-          ({ type, params: p }) => type === 'record_course' && p.status === 'taking' && (byId(ctx, p.id)?.id === c.id || [c.name, ...(c.aliases ?? [])].some((n) => sameName(n, nameArg(p.name)))) && playerSaid(ctx, p.said),
+          ({ type, params: p }) => type === 'record_course' && p.status === 'taking' && (byId(ctx, p.id)?.id === c.id || [c.name, ...(c.aliases ?? [])].some((n) => sameName(n, nameArg(p.name)))) && !asking(ctx, c.name),
         ),
     )
   for (const d of ctx.query<{ id: string; note?: string }[]>('economy.debts') ?? []) {
@@ -273,7 +308,7 @@ export function voidDebts(ctx: ModuleContext): void {
     const note = nameKey(d.note ?? '')
     const hit = (name: string) => !!nameKey(name) && note.includes(nameKey(name))
     const cards = itemsOf(ctx).filter((c) => [c.name, ...(c.aliases ?? [])].some(hit))
-    const unagreed = cards.some((c) => !c.joined) || asking.some(hit)
+    const unagreed = cards.some((c) => !c.joined) || waiting.some(hit)
     if (unagreed && !cards.some((c) => (c.joined && c.status === 'taking') || agreeing(c))) ctx.dispatch('void_debt', { debt: d.id })
   }
 }
@@ -289,6 +324,13 @@ const note: CommandHandler = {
   unlisted: true,
   params: { text: '現在的一句話', left: 'true：不再是學生' },
   validate: (_ctx, cmd) => (str(cmd.params.text) || cmd.params.left === true ? OK : reject('沒有寫學籍的變化')),
+  // 離校是重大決定；只是學籍那一句變了不是
+  confirm(ctx, cmd) {
+    const school = stateOf(ctx).school
+    if (!school || cmd.params.left !== true) return null
+    const name = dataOf(ctx.world).schools[school.id]?.name ?? '學校'
+    return { title: `離開${name}`, summary: `離開${name}` }
+  },
   resolve(ctx, cmd) {
     const { school, offer, items } = stateOf(ctx)
     // 不是學生時略過
@@ -299,6 +341,8 @@ const note: CommandHandler = {
     ctx.emit('school_noted', {
       school: left ? null : { id: school.id, note: text },
       was: structuredClone({ school, ...(offer ? { offer } : {}), items: left ? items.filter((c) => c.term !== undefined && c.status !== 'ended') : [] }),
+      // 通知要寫校名
+      ...(left ? { from: dataOf(ctx.world).schools[school.id]?.name ?? '學校' } : {}),
     })
     arrange(ctx)
   },

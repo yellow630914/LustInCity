@@ -44,7 +44,7 @@ export const courseEvents: Record<string, EventDef> = {
     summary: (e) => enrolledText(itemOf(e).name),
     icon: 'book',
   },
-  /** { id, name, item } 或 { id, name, set, was }：照正文記下（可撤銷） */
+  /** { id, name, item, paid? } 或 { id, name, set, was, paid? }：照正文記下（可撤銷）。paid：這一次扣的學費 */
   course_recorded: {
     reduce(state, e) {
       if (e.payload.item) return upsert(state, itemOf(e))
@@ -56,6 +56,12 @@ export const courseEvents: Record<string, EventDef> = {
       // 只是記下付過哪一筆的不另外列（扣款自己有一行）
       if (!item && Object.keys(e.payload.set as object).join() === 'paidMark') return null
       return item ? `課程「${item.name}」：${STATUS_WORD[item.status]}` : `課程「${String(e.payload.name)}」更新`
+    },
+    // 只有正文替主角報名的會用到（ADR 0068）
+    notice(e, ctx, told) {
+      if (!told) return null
+      const paid = e.payload.paid as number | undefined
+      return `主角報名了「${String(e.payload.name)}」${paid ? `（${ctx.query<string>('economy.format', paid) ?? `${paid} 元`}）` : ''}。`
     },
     icon: 'book',
     undo: (ctx, e) => void ctx.emit('course_reverted', structuredClone(e.payload)),
@@ -139,6 +145,7 @@ export const courseEvents: Record<string, EventDef> = {
       }
     },
     summary: (e) => `學籍：${(e.payload.school as School | null)?.note ?? '不再是學生'}`,
+    notice: (e, _ctx, told) => (told && !e.payload.school ? `主角離開了${String(e.payload.from)}。` : null),
     icon: 'book',
     importance: 4,
     undo: (ctx, e) => void ctx.emit('school_note_reverted', structuredClone(e.payload.was as Record<string, unknown>)),
