@@ -13,7 +13,7 @@
 // - 限制靠提示詞，程式只做結構檢查；系統可以施壓，不能替主角做決定。
 // 不 import 其他模組：合約只用 offer_contract、contract_signed、contract_ended 與查詢 contract.get（都可選）；壓力用 modify_stress（可選）。
 
-import type { ActionDef, GameEvent, GameModule, ModuleContext, PanelRow, PanelSection, Resolution } from '../../../kernel'
+import type { ActionDef, ConfirmationDraft, GameEvent, GameModule, ModuleContext, PanelRow, PanelSection, Resolution } from '../../../kernel'
 import { clipText, MINUTES_PER_DAY, nameKey } from '../../../kernel'
 import { cultureOf, dataOf, declineKeyOf, findOrg, ORGANIZATION_ID, organizationDataProblems, pressureOf, RAID_ENTRY, staffOf, staffText, termsOf } from './data'
 import { heatLabel, poiseOf, raided, raidEvents, raidNews, raidPrompt, raidRisk, raidSwitch, releaseAction, setHeat } from './raid'
@@ -161,6 +161,7 @@ const events: GameModule<OrganizationState>['events'] = {
       s.members = [...s.members.filter((x) => x.org !== m.org), m]
     },
     summary: (e, ctx) => joinedText(ctx, e.payload),
+    notice: (e, ctx, told) => (told ? `主角${joinedText(ctx, e.payload)}。` : null),
     icon: 'briefcase',
     importance: 4,
   },
@@ -269,6 +270,13 @@ function applyJob(ctx: ModuleContext, params: Record<string, unknown>, out: Reso
   out.facts.push(joinedText(ctx, { org: org.id, title: pos.title }))
 }
 
+/** 應徵上就直接加入時的那一張草稿（重大決定）；沒在招人、要簽約、已經在那裡的是 null */
+function joinDraft(ctx: ModuleContext, org: OrgDef): ConfirmationDraft | null {
+  const pos = hireOf(org)
+  if (!pos || memberOf(ctx, org.id) || needsContract(ctx, pos)) return null
+  return { title: `到${org.name}當${pos.title}`, summary: `應徵${org.name}的${pos.title}，直接加入`, consequences: [`成為${org.name}的${pos.title}${paren(payOf(ctx, org, pos))}`] }
+}
+
 function changePosition(ctx: ModuleContext, params: Record<string, unknown>, out: Resolution) {
   const org = findOrg(ctx, params.org)!
   const m = memberOf(ctx, org.id)!
@@ -315,7 +323,8 @@ const commands: GameModule<OrganizationState>['commands'] = [
     tier: 1,
     label: '應徵',
     description: '主角去應徵一個地方的工作（組織開出的職位；結果是一份合約的邀約，或直接加入）',
-    sources: ['ui', 'intent'],
+    // system：occupation 的 note_job 記到「主角答應了」、而那裡不用簽約時送（ADR 0068）
+    sources: ['ui', 'intent', 'system'],
     params: { org: '組織的 id 或名稱（見狀態區；省略：這裡的組織）' },
     validate(ctx, cmd) {
       const t = applyTarget(ctx, cmd.params)
@@ -332,10 +341,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
     // 職位沒有合約範本時應徵就是加入：重大決定；有範本時只是拿到邀約（簽約才是決定）
     confirm(ctx, cmd) {
       const t = applyTarget(ctx, cmd.params)
-      if (!('org' in t)) return null
-      const pos = hireOf(t.org)
-      if (!pos || needsContract(ctx, pos)) return null
-      return { title: `到${t.org.name}當${pos.title}`, summary: `應徵${t.org.name}的${pos.title}，直接加入`, consequences: [`成為${t.org.name}的${pos.title}${paren(payOf(ctx, t.org, pos))}`] }
+      return 'org' in t ? joinDraft(ctx, t.org) : null
     },
     resolve: (ctx, cmd, out) => applyJob(ctx, cmd.params, out),
   },
@@ -816,6 +822,11 @@ export const organizationModule: GameModule<OrganizationState> = {
     view: (ctx, ref) => {
       const org = findOrg(ctx, ref)
       return org ? { ...viewOf(ctx, org.id), seenThrough: seenThrough(ctx, org.id) } : null
+    },
+    /** (組織) → 應徵上就直接加入的那一張草稿（和 apply_job 同一個標題）或 null */
+    hiring: (ctx, ref) => {
+      const org = findOrg(ctx, ref)
+      return org ? joinDraft(ctx, org) : null
     },
     /** (地點) → 在那裡（含下層）的組織 id */
     at: (ctx, loc) => dataOf(ctx.world).orgs.filter((o) => within(ctx, String(loc), o.location)).map((o) => o.id),

@@ -1072,3 +1072,67 @@ describe('找工作共用同一個比對（AI-95）', () => {
     expect(own(s).map((j) => [j.name, j.offered === undefined])).toEqual([['轉角咖啡', true], ['街口咖啡', false]])
   })
 })
+
+describe('沒有合約範本的職位：正文寫主角應徵上了照記（ADR 0068）', () => {
+  const KTV = 'org_neon'
+  const member = (s: Session, org = KTV) => q(s, 'organization.memberOf', org)
+  const notices = (s: Session) => turnChanges(s).flatMap((l) => (l.notice ? [l.notice] : []))
+  /** 萃取照工作的記法寫：店名是組織、主角答應了 */
+  const hiredAt = (more: Record<string, unknown> = {}) => ({ type: 'note_job', params: { name: '霓虹唱享 KTV', title: '包廂服務員', pay: 21, per: 'hour', hours: 6, taken: true, ...more } })
+  const apply = () => ({ type: 'apply_job', params: { org: KTV } })
+  const atKtv = (o: Opt = {}) => {
+    const x = stage(o)
+    x.s.state.locationId = 'fsic_15f_ktv'
+    return x
+  }
+
+  it('直接入職、不出卡、一則通知、班表記著；同一輪寫兩次、下一輪又提到都不再記', async () => {
+    const { s, told } = atKtv()
+    const r = await told(hiredAt({ days: ['週三'] }), hiredAt({ days: ['週三'] }))
+    expect(rejects(r)).toBe('')
+    expect(member(s)).toMatchObject({ position: 'server' })
+    expect(evs(s, 'org_joined')).toHaveLength(1)
+    expect(own(s)).toEqual([])
+    expect(schedules(s)[KTV]).toEqual({ days: [2], hours: 6 })
+    expect(s.state.pending).toEqual([])
+    expect(notices(s)).toEqual(['主角成為霓虹唱享 KTV的包廂服務員。'])
+    eachBranchReplays(s)
+    const again = await told(hiredAt())
+    expect(rejects(again)).toBe('')
+    expect(evs(s, 'org_joined')).toHaveLength(1)
+    expect(notices(s)).toEqual([])
+  })
+
+  it('玩家自己應徵、正文同一輪又寫：只記一次，沒有「替你決定」的通知', async () => {
+    const { s, told } = atKtv({ intent: [JSON.stringify({ commands: [apply()] })] })
+    await told(hiredAt())
+    expect(evs(s, 'org_joined')).toHaveLength(1)
+    expect(own(s)).toEqual([])
+    expect(notices(s)).toEqual([])
+  })
+
+  it('和玩家自己應徵是同一個決定：卡上按了不要，正文寫成應徵上了也不記', async () => {
+    const x = atKtv({ intent: [JSON.stringify({ commands: [{ ...apply(), ask: true }] })] })
+    await x.told()
+    expect(x.s.state.pending.map((p) => p.title)).toEqual(['到霓虹唱享 KTV當包廂服務員'])
+    x.next.commands = [hiredAt()]
+    const r = await answer(x.s, 'decline')
+    expect(rejects(r)).toContain('你這一輪說了不要')
+    expect(member(x.s)).toBeNull()
+  })
+
+  it('沒寫主角答應的、要簽約的、寫別的店名的：不入職', async () => {
+    const a = atKtv()
+    await a.told(hiredAt({ taken: false }))
+    expect(member(a.s)).toBeNull()
+
+    const b = stage()
+    b.s.state.locationId = STUDIO
+    await b.told(hiredAt({ name: '星橋直播工作室', title: '助理' }))
+    expect(member(b.s, XQ)).toBeNull()
+
+    const c = atKtv()
+    await c.told(hiredAt({ name: '轉角咖啡' }))
+    expect(member(c.s)).toBeNull()
+  })
+})

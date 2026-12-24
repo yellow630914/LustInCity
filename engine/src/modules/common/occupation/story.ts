@@ -298,6 +298,7 @@ type Decision =
   | { kind: 'reject'; reason: string }
   | { kind: 'none'; job?: StoryJob }
   | { kind: 'create'; place: string; inside?: string; job: StoryJob; schedule?: JobSchedule }
+  | { kind: 'apply'; org: string; draft: ConfirmationDraft; schedule: Decision }
   | { kind: 'offer'; job: StoryJob; schedule?: JobSchedule }
   | { kind: 'change'; before: Snapshot; after: Snapshot }
   | { kind: 'cancel'; job: StoryJob; why: string }
@@ -396,9 +397,15 @@ function decide(ctx: ModuleContext, params: Record<string, unknown>, source: str
   if (org) return n.ended !== null ? no('那裡的工作要照離職或解約') : decideSchedule(ctx, org, n)
   if (n.ended !== null) return no('沒有這份工作')
 
-  // 2. 資料裡的組織、主角還不是成員：不建故事工作，講定的班表先記著
-  const data = orgOf(ctx, n.name)?.id ?? orgsAt(ctx, placeId)[0]
-  if (data) return merged(undefined, n, true) ? decideSchedule(ctx, data, n) : no('那裡的工作要先應徵')
+  // 2. 資料裡的組織、主角還不是成員：不建故事工作。主角答應了、那裡不用簽約就是應徵上了；其他只把講定的班表先記著
+  const named = orgOf(ctx, n.name)?.id
+  const data = named ?? orgsAt(ctx, placeId)[0]
+  if (data) {
+    // 寫了別的店名的不算這一家
+    const draft = agreedTo(params) && (named || !n.name) ? ctx.query<ConfirmationDraft | null>('organization.hiring', data) : null
+    if (draft) return { kind: 'apply', org: data, draft, schedule: decideSchedule(ctx, data, n) }
+    return merged(undefined, n, true) ? decideSchedule(ctx, data, n) : no('那裡的工作要先應徵')
+  }
 
   // 3. 新的
   const missing = [
@@ -467,6 +474,13 @@ function decideSchedule(ctx: ModuleContext, key: string, n: Noted): Decision {
   const after = merged(before, n, true)
   if (!after || same(after, before)) return { kind: 'none' }
   return { kind: 'schedule', key, name: orgOf(ctx, key)?.name ?? key, ...(before ? { before } : {}), after }
+}
+
+/** 組織工作講定的班表 */
+function setOrgSchedule(ctx: ModuleContext, d: Decision, out: Resolution): void {
+  if (d.kind !== 'schedule') return
+  const e = ctx.emit('job_schedule_set', { job: d.key, name: d.name, before: d.before ?? null, after: d.after })
+  if (e.summary) out.facts.push(e.summary)
 }
 
 /** 這一輪的事件說的那幾份工作 */
@@ -606,7 +620,10 @@ export const storyCommands: CommandHandler[] = [
     },
     // 沒有 taken 只是對方答應（邀約），不是主角的決定
     confirm(ctx, cmd) {
-      const offer = agreedTo(cmd.params) ? offerAfter(ctx, decide(ctx, cmd.params, cmd.source)) : null
+      if (!agreedTo(cmd.params)) return null
+      const d = decide(ctx, cmd.params, cmd.source)
+      if (d.kind === 'apply') return d.draft
+      const offer = offerAfter(ctx, d)
       return offer ? takeDraft(ctx, offer) : null
     },
     resolve(ctx, cmd, out) {
@@ -643,10 +660,12 @@ export const storyCommands: CommandHandler[] = [
         case 'end':
           endJob(ctx, d.job, 'shop', d.why, out)
           return
-        case 'schedule': {
-          const e = ctx.emit('job_schedule_set', { job: d.key, name: d.name, before: d.before ?? null, after: d.after })
-          if (e.summary) out.facts.push(e.summary)
-        }
+        case 'apply':
+          setOrgSchedule(ctx, d.schedule, out)
+          ctx.dispatch('apply_job', { org: d.org })
+          return
+        case 'schedule':
+          setOrgSchedule(ctx, d, out)
       }
     },
   },
