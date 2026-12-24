@@ -169,7 +169,7 @@ export const treatmentPanels: PanelDef[] = [
     order: 30,
     render: (ctx) =>
       itemsOf(ctx).map((t) =>
-        t.secret ? { id: t.id, title: '原因不明的變化', note: '原因不明', rows: hiddenRows(ctx, t) } : { id: t.id, title: t.name, note: STATUS_WORD[t.status], rows: rows(ctx, t) },
+        t.secret ? { id: t.id, title: '原因不明的變化', rows: hiddenRows(ctx, t) } : { id: t.id, title: t.name, note: STATUS_WORD[t.status], rows: rows(ctx, t) },
       ),
   },
 ]

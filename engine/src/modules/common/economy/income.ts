@@ -961,7 +961,7 @@ export function incomeSection(ctx: ModuleContext): PanelSection {
     { kind: 'text', key: 'name', label: '名稱', placeholder: '例：老顧的贊助' },
     { kind: 'number', key: 'amount', label: '金額', min: 1, max: Number.MAX_SAFE_INTEGER, unit: '元' },
     { kind: 'choice', key: 'every', label: '多久一次', options: [{ value: 'month', label: '每月' }, { value: 'week', label: '每週' }], value: 'month' },
-    { kind: 'number', key: 'dueDay', label: '每月幾號（空著是今天幾號）', min: 1, max: 31, unit: '號' },
+    { kind: 'number', key: 'dueDay', label: '每月幾號（空著是今天幾號）', min: 1, max: 31, unit: '號', when: { key: 'every', value: 'month' } },
   ]
   rows.push({ id: 'add', buttons: [{ label: '加一筆固定收入', command: 'note_income', fields }] })
   return { id: 'income', title: '固定收入', rows }

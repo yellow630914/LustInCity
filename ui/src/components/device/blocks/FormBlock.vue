@@ -27,9 +27,16 @@ function pick(f: Extract<(typeof props.block.fields)[number], { kind: 'choice' }
 }
 const chosen = (f: (typeof props.block.fields)[number], v: string) => ([] as unknown[]).concat(valueOf(f)).includes(v)
 
+/** 依別的欄位決定要不要出現（AppField.when） */
+const shown = computed(() => props.block.fields.filter((f) => {
+  const when = f.when
+  const other = when && props.block.fields.find((x) => x.key === when.key)
+  return !other || valueOf(other) === when.value
+}))
+
 /** 有填的欄位 */
 const values = () =>
-  Object.fromEntries(props.block.fields.flatMap((f): [string, unknown][] => {
+  Object.fromEntries(shown.value.flatMap((f): [string, unknown][] => {
     const v = valueOf(f)
     if (v === '' || (Array.isArray(v) && !v.length)) return []
     return [[f.key, f.kind === 'number' ? Number(v) : v]]
@@ -80,7 +87,7 @@ async function preview() {
 
 <template>
   <form class="form" data-testid="app-form" @submit.prevent="submit">
-    <fieldset v-for="f in block.fields" :key="f.key" :data-key="f.key">
+    <fieldset v-for="f in shown" :key="f.key" :data-key="f.key">
       <legend v-if="f.label" class="small muted">{{ f.label }}</legend>
       <template v-if="f.kind === 'text'">
         <textarea v-if="f.long" rows="4" :value="valueOf(f)" :placeholder="f.placeholder" :aria-label="f.label ?? f.placeholder" @input="set(f.key, ($event.target as HTMLTextAreaElement).value)" />

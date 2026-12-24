@@ -7,6 +7,7 @@ import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef, watch } from 'vue'
 import { createSession, moduleCtx, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
 import { answerCommand, recordAgain as engineRecordAgain, runInstant, turnChanges, undoChange } from '@engine/pipeline/changes'
+import { auditTurn } from '@engine/pipeline/audit'
 import { settleCrowds } from '@engine/pipeline/crowd'
 import { rerunSide } from '@engine/pipeline/side'
 import { gameSwitches } from '@engine/pipeline/switches'
@@ -236,6 +237,7 @@ export const useGame = defineStore('game', () => {
     stop()
     idle()
     sideControl?.abort()
+    auditControl?.abort()
     const base = world.start ? applyStart(world, o.choices ?? [], o.extra) : { npcIds: [] }
     const started: World = {
       ...world,
@@ -359,6 +361,9 @@ export const useGame = defineStore('game', () => {
     // 每一輪都用最新的提示詞組（設定畫面改了立刻生效）
     s.prompts = usePrompts().snapshot()
     s.options.side = useSettings().liveChatAi
+    s.ai.config.extractionSplit = useSettings().extractionGroups ? 'groups' : false
+    s.ai.config.extractionAudit = useSettings().extractionAudit
+    auditControl?.abort()
     quietRun.value = ''
     pending.value = { input, stage: reextract ? 'extraction' : replace ? 'narration' : 'intent', text: '', thinking: '', replace, reextract }
     const mine = (controller = new AbortController())
@@ -393,6 +398,7 @@ export const useGame = defineStore('game', () => {
       autoSave()
       // 再記一次的正文與版本沒變：不重畫插圖
       afterTurn(r, !reextract)
+      audit(s)
       return true
     } catch (e) {
       if (session.value !== s) return false
@@ -408,6 +414,19 @@ export const useGame = defineStore('game', () => {
     }
   }
 
+  // 覆盤（ADR 0069）：在背景跑，畫面不等它、不顯示忙碌；下一輪、讀檔、開新局時丟掉
+  let auditControl: AbortController | null = null
+  function audit(s: Session) {
+    const mine = (auditControl = new AbortController())
+    const versionId = s.state.narrative.at(-1)?.versionId
+    void auditTurn(s, { signal: mine.signal }).then((r) => {
+      if (mine.signal.aborted || session.value !== s || s.state.narrative.at(-1)?.versionId !== versionId) return
+      // 失敗只進除錯紀錄，不通知玩家
+      if (r.errors?.length && last.value) last.value = { ...last.value, errors: [...(last.value.errors ?? []), ...r.errors] }
+      if (r.items.length) saved()
+    })
+  }
+
   function idle() {
     choice.value = null
     pending.value = null
@@ -418,6 +437,7 @@ export const useGame = defineStore('game', () => {
   async function halt() {
     stop()
     sideControl?.abort()
+    auditControl?.abort()
     await settled
   }
 
@@ -985,6 +1005,7 @@ export const useGame = defineStore('game', () => {
     stop()
     idle()
     sideControl?.abort()
+    auditControl?.abort()
     staged.value = []
     session.value = null
     touch()

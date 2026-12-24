@@ -99,11 +99,12 @@ export interface AppComment {
   reply?: AppButton
 }
 
-/** 表單的一欄（A）。text、number 省略 value：空著；沒有填就不送那個參數 */
-export type AppField =
+/** 表單的一欄（A）。text、number 省略 value：空著；沒有填就不送那個參數。when：另一欄是這個值時才顯示、才送 */
+export type AppField = { when?: { key: string; value: string } } & (
   | { kind: 'text'; key: string; label?: string; placeholder?: string; long?: true; value?: string }
   | { kind: 'choice'; key: string; label?: string; options: { value: string; label: string; hint?: string; pic?: AppCard['pic'] }[]; value?: string; many?: true }
   | { kind: 'number'; key: string; label?: string; min: number; max: number; value?: number; unit: string }
+)
 
 /** 清單的一列；face：畫誰的頭像（人物 id） */
 export interface AppRow {

@@ -63,7 +63,9 @@ export function e2eRouter(contextBudget: number): AiRouter {
     async chat(asked) {
       // 認識的人的訊息用正文的模型寫（CrowdDef.by）：劇本裡仍算旁人的聲音
       const req = asked.task === 'narration' && asked.system.includes('用手機傳給主角的訊息') ? { ...asked, task: 'crowd' as const } : asked
-      while (window.__LIC_E2E__?.hold?.includes(req.task)) {
+      // 覆盤走萃取的模型：hold 要能只卡它（'audit'）
+      const holdAs = req.task === 'extraction' && req.user.includes('可能漏掉的') ? 'audit' : req.task
+      while (window.__LIC_E2E__?.hold?.includes(holdAs)) {
         if (req.signal?.aborted) throw new DOMException('已停止', 'AbortError')
         await new Promise((r) => setTimeout(r, 50))
       }

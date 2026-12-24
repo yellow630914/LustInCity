@@ -45,6 +45,10 @@ interface SavedSettings {
   workNarration: boolean
   /** 聊天室由 AI 寫；關掉時用通用的句子 */
   liveChatAi: boolean
+  /** 試驗中（ADR 0069；只在檢視對話框）：萃取分三組送 */
+  extractionGroups: boolean
+  /** 試驗中（ADR 0069）：記完再對一次，提醒可能漏掉的 */
+  extractionAudit: boolean
   /** 照常過幾天：撞在一起時上次選的哪一類優先 */
   routineFirst: string
   /** 故事偏好上次用的（開新局帶入）；沒改過是 null */
@@ -75,6 +79,8 @@ function defaults(): SavedSettings {
     travelNarration: false,
     workNarration: false,
     liveChatAi: true,
+    extractionGroups: false,
+    extractionAudit: false,
     routineFirst: '',
     storyPrefs: null,
   }
@@ -98,7 +104,7 @@ function load(): SavedSettings {
     if (saved.routes?.crowd === undefined) routes.crowd = routes.extraction
     for (const k of Object.keys(routes) as AiFeature[]) if (!(routes[k] >= 0 && routes[k] < sources.length)) routes[k] = 0
     const scanDepth = typeof saved.scanDepth === 'number' ? clampScanDepth(saved.scanDepth) : null
-    return { ...base, ...saved, sources, routes, scanDepth, travelNarration: saved.travelNarration === true, workNarration: saved.workNarration === true, liveChatAi: saved.liveChatAi !== false, routineFirst: typeof saved.routineFirst === 'string' ? saved.routineFirst : '', storyPrefs: saved.storyPrefs && typeof saved.storyPrefs.level === 'string' ? saved.storyPrefs : null }
+    return { ...base, ...saved, sources, routes, scanDepth, travelNarration: saved.travelNarration === true, workNarration: saved.workNarration === true, liveChatAi: saved.liveChatAi !== false, extractionGroups: saved.extractionGroups === true, extractionAudit: saved.extractionAudit === true, routineFirst: typeof saved.routineFirst === 'string' ? saved.routineFirst : '', storyPrefs: saved.storyPrefs && typeof saved.storyPrefs.level === 'string' ? saved.storyPrefs : null }
   } catch {
     return base
   }
@@ -113,6 +119,8 @@ export const useSettings = defineStore('settings', () => {
   const travelNarration = ref(initial.travelNarration)
   const workNarration = ref(initial.workNarration)
   const liveChatAi = ref(initial.liveChatAi)
+  const extractionGroups = ref(initial.extractionGroups)
+  const extractionAudit = ref(initial.extractionAudit)
   const routineFirst = ref(initial.routineFirst)
   const storyPrefs = ref(initial.storyPrefs)
   function setScanDepth(v: number | null) {
@@ -120,10 +128,10 @@ export const useSettings = defineStore('settings', () => {
   }
 
   watch(
-    [sources, routes, fontSize, scanDepth, travelNarration, workNarration, liveChatAi, routineFirst, storyPrefs],
+    [sources, routes, fontSize, scanDepth, travelNarration, workNarration, liveChatAi, extractionGroups, extractionAudit, routineFirst, storyPrefs],
     () => {
       try {
-        localStorage.setItem(KEY, JSON.stringify({ sources: sources.value, routes: routes.value, fontSize: fontSize.value, scanDepth: scanDepth.value, travelNarration: travelNarration.value, workNarration: workNarration.value, liveChatAi: liveChatAi.value, routineFirst: routineFirst.value, storyPrefs: storyPrefs.value }))
+        localStorage.setItem(KEY, JSON.stringify({ sources: sources.value, routes: routes.value, fontSize: fontSize.value, scanDepth: scanDepth.value, travelNarration: travelNarration.value, workNarration: workNarration.value, liveChatAi: liveChatAi.value, extractionGroups: extractionGroups.value, extractionAudit: extractionAudit.value, routineFirst: routineFirst.value, storyPrefs: storyPrefs.value }))
       } catch {
         // 無痕模式等情況下寫不進去，設定只在本次有效
       }
@@ -179,5 +187,5 @@ export const useSettings = defineStore('settings', () => {
     sources.value[to] = cloneSource(src, sources.value[to]!.name)
   }
 
-  return { sources, routes, fontSize, scanDepth, travelNarration, workNarration, liveChatAi, routineFirst, storyPrefs, setScanDepth, sourceReady, sourceIndex, sourceFor, ready, addSource, removeSource, copySource }
+  return { sources, routes, fontSize, scanDepth, travelNarration, workNarration, liveChatAi, extractionGroups, extractionAudit, routineFirst, storyPrefs, setScanDepth, sourceReady, sourceIndex, sourceFor, ready, addSource, removeSource, copySource }
 })

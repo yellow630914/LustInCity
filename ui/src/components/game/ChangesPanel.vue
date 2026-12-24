@@ -18,11 +18,15 @@ const lines = computed(() => {
   return game.changesOf(props.turn)
 })
 
+// 覆盤說可能沒記到的（ADR 0069）另外數：它們不是「變化」
+const missed = computed(() => lines.value.filter((l) => l.kind === 'missed').length)
+const changed = computed(() => lines.value.length - missed.value)
+
 const firstDecision = computed(() => lines.value.findIndex((l) => l.kind === 'decision'))
 
 function icon(l: ChangeLine): IconName {
   if (l.icon && l.icon in ICON_PATHS) return l.icon as IconName
-  return l.kind === 'decision' ? 'hand' : l.kind === 'rejected' ? 'warning' : l.kind === 'pending' ? 'question' : 'info'
+  return l.kind === 'decision' ? 'hand' : l.kind === 'rejected' ? 'warning' : l.kind === 'pending' || l.kind === 'missed' ? 'question' : 'info'
 }
 
 function undo(l: ChangeLine) {
@@ -33,12 +37,13 @@ function undo(l: ChangeLine) {
 
 <template>
   <details v-if="lines.length" class="changes small" data-testid="changes-panel" :open="last">
-    <summary>本輪變化（{{ lines.length }}）</summary>
+    <summary>本輪變化<template v-if="changed">（{{ changed }}）</template><span v-if="missed" data-testid="missed-count"> · 可能沒記到 {{ missed }} 件</span></summary>
     <ul>
       <li v-for="(l, i) in lines" :key="i" class="line" :class="[l.kind, { undone: l.undone }]" data-testid="change-line">
         <GameIcon :name="icon(l)" :size="13" />
         <span class="text">
           {{ l.text }}
+          <span v-if="l.quote" class="why" data-testid="missed-quote">「{{ l.quote }}」</span>
           <span v-if="l.undoWhy && !l.undone && !l.manual" class="why" data-testid="undo-why">不能撤銷：{{ l.undoWhy }}</span>
         </span>
         <RecordAgainButton v-if="l.again" :event-id="l.eventId" />

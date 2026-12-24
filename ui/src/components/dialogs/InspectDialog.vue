@@ -4,12 +4,14 @@ import Dialog from '../ui/Dialog.vue'
 import GameIcon from '../ui/GameIcon.vue'
 import RecallTrace from '../game/RecallTrace.vue'
 import { useGame } from '@/stores/game'
+import { useSettings } from '@/stores/settings'
 import { useUi } from '@/stores/ui'
 
 // 檢視上一輪送出的提示詞（除錯用）：三個任務的 system / user 與世界書注入
 const emit = defineEmits<{ close: [] }>()
 const game = useGame()
 const ui = useUi()
+const settings = useSettings()
 const last = computed(() => game.last)
 const TASKS = [
   { id: 'intent', name: '意圖解析' },
@@ -48,6 +50,11 @@ async function copy(text: string) {
 
 <template>
   <Dialog title="檢視提示詞" icon="code" width="960px" @close="emit('close')">
+    <details class="brief trial" data-testid="trial">
+      <summary>試驗中的記錄方式（ADR 0069，下一輪起生效）</summary>
+      <label class="row small"><input v-model="settings.extractionGroups" type="checkbox" data-testid="extraction-groups" />萃取分三組送（約多六成用量，等待較短）</label>
+      <label class="row small"><input v-model="settings.extractionAudit" type="checkbox" data-testid="extraction-audit" />記完再對一次，提醒可能漏掉的（每輪多呼叫一次萃取的模型）</label>
+    </details>
     <p v-if="!last" class="muted">這一局還沒有跑過任何一輪（讀檔後也要再跑一輪才看得到）。</p>
     <template v-else>
       <nav class="row tabs pages">
@@ -90,6 +97,8 @@ async function copy(text: string) {
 <style scoped>
 .pages { margin-bottom: 10px; }
 .brief { margin: 6px 0; }
+.trial label { flex-wrap: nowrap; align-items: baseline; margin-top: 4px; }
+.trial input { flex: none; }
 .brief pre, .text { white-space: pre-wrap; word-break: break-word; font-size: var(--fs-sm); background: #00000040; border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; max-height: 46vh; overflow: auto; }
 .err { margin: 6px 0; }
 .err pre { margin: 2px 0 0; }

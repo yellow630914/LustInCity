@@ -34,7 +34,10 @@ test('面板加一筆固定收入：一張表，幾號不填也可以', async ({
   await expect(panel.getByTestId('panel-refused')).toHaveText('缺少名稱')
   await form.locator('[data-key="name"] input').fill('老顧的贊助')
   await form.locator('[data-key="amount"] input').fill('3500')
+  // 「每月幾號」只有每月才問
+  await expect(form.locator('[data-key="dueDay"]')).toBeVisible()
   await form.getByRole('button', { name: '每週' }).click()
+  await expect(form.locator('[data-key="dueDay"]')).toHaveCount(0)
   await form.scrollIntoViewIfNeeded()
   await shot(page, `income-form-${proj}`)
   await form.getByRole('button', { name: '確定' }).click()
