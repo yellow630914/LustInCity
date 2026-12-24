@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import type { MapNodeView } from '@engine/pipeline/map'
 import GameIcon from '@/components/ui/GameIcon.vue'
+import { useGame } from '@/stores/game'
 import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
 
 // 地圖上的一個地點（遞迴：有下層的可以展開）。只畫引擎給的資料；到不到得了、灰掉的理由都照 mapView。
@@ -9,6 +10,7 @@ import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
 const props = defineProps<{ node: MapNodeView; byParent: Map<string, MapNodeView[]>; open: Set<string>; depth?: number }>()
 const emit = defineEmits<{ toggle: [id: string]; go: [id: string] }>()
 
+const game = useGame()
 const kids = computed(() => props.byParent.get(props.node.id) ?? [])
 const isOpen = computed(() => props.open.has(props.node.id))
 const groups = computed(() => {
@@ -45,8 +47,8 @@ const noteIcon = (n?: string): IconName | null => (n && n in ICON_PATHS ? (n as 
         <p v-if="node.disabled" class="reason small" data-testid="map-reason">{{ node.disabled }}</p>
       </div>
       <span v-if="routeText" class="route small muted" data-testid="map-route">{{ routeText }}</span>
-      <span v-if="node.go" class="gowrap" :title="node.disabled ?? undefined">
-        <button class="small" :class="node.disabled ? '' : 'primary'" :disabled="!!node.disabled" data-testid="map-go" :aria-label="`前往${node.name}`" @click="emit('go', node.id)"><GameIcon name="road" :size="14" />前往</button>
+      <span v-if="node.go" class="gowrap" :title="game.pickHold || (node.disabled ?? undefined)">
+        <button class="small" :class="node.disabled || game.pickHold ? '' : 'primary'" :disabled="!!node.disabled || !!game.pickHold" data-testid="map-go" :aria-label="`前往${node.name}`" @click="emit('go', node.id)"><GameIcon name="road" :size="14" />前往</button>
       </span>
     </div>
     <ul v-if="kids.length && isOpen" class="kids" data-testid="map-kids">

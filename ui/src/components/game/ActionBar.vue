@@ -33,14 +33,15 @@ function press(id: string) {
           :key="a.id"
           class="ghost"
           :data-action-id="a.id"
-          :disabled="game.busy || !!a.disabled"
-          :title="a.disabled ? `${a.hint ? a.hint + '（' : ''}不能按：${a.disabled}${a.hint ? '）' : ''}` : a.hint"
+          :disabled="game.busy || !!a.disabled || !!game.pickHold"
+          :title="game.pickHold || (a.disabled ? `${a.hint ? a.hint + '（' : ''}不能按：${a.disabled}${a.hint ? '）' : ''}` : a.hint)"
           @click="press(a.id)"
         >
           <GameIcon v-if="hasIcon(a.icon)" :name="a.icon" :size="15" />{{ a.label }}
         </button>
-        <button class="ghost" data-testid="routine-open" :disabled="game.busy || !!game.scene" :title="game.scene ? '場景還沒結束' : '一天一天照常過，有事就停下來'" @click="ui.open('routine')"><GameIcon name="clock" :size="15" />照常過幾天</button>
+        <button class="ghost" data-testid="routine-open" :disabled="game.busy || !!game.scene || !!game.pickHold" :title="game.pickHold || (game.scene ? '場景還沒結束' : '一天一天照常過，有事就停下來')" @click="ui.open('routine')"><GameIcon name="clock" :size="15" />照常過幾天</button>
       </div>
+      <p v-if="game.pickHold" class="reason small" data-testid="pick-hold">{{ game.pickHold }}</p>
       <!-- 手機上看不到 title 也點不到灰掉的按鈕，理由全部列出 -->
       <p v-for="a in game.actions.filter((x) => x.disabled)" :key="a.id" class="reason small" data-testid="action-reason">{{ a.label }}：{{ a.disabled }}</p>
     </div>

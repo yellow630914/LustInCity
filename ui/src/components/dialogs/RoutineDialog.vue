@@ -85,7 +85,7 @@ async function start() {
           <label v-for="k in clash.kinds" :key="k.id" class="check"><input v-model="first" type="radio" name="first" :value="k.id" />先{{ k.name }}</label>
           <p class="small muted">例：{{ clash.clashes[0]!.steps.map((x) => x.label).join('、') }}（第 {{ clash.clashes[0]!.day }} 天）</p>
         </fieldset>
-        <button class="primary" type="submit" :disabled="!valid || game.busy">開始</button>
+        <button class="primary" type="submit" :disabled="!valid || game.busy || !!game.pickHold" :title="game.pickHold || undefined">開始</button>
       </form>
     </div>
     <template v-if="result || failed" #footer><button class="primary" @click="emit('close')">好</button></template>

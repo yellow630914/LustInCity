@@ -420,6 +420,15 @@ export const useGame = defineStore('game', () => {
   const picks = ref<Record<string, 'confirm' | 'decline'>>({})
   watch([session, epoch], () => (picks.value = {}))
   const picked = () => (session.value?.state.pending ?? []).flatMap((p) => (picks.value[p.id] ? [answerCommand(p.id, picks.value[p.id]!)] : []))
+  /** 有選好但還沒送的回答時，不帶回答的入口（地點動作、移動、照常過幾天、安靜的按鈕）先擋著，免得選的被作廢 */
+  const pickHold = computed(() => {
+    void tick.value
+    return picked().length ? '先按「確定回答」' : ''
+  })
+  function held(): boolean {
+    if (pickHold.value) ui.notify(pickHold.value)
+    return !!pickHold.value
+  }
   function pick(requestId: string, ans: 'confirm' | 'decline') {
     const { [requestId]: old, ...rest } = picks.value
     picks.value = old === ans ? rest : { ...rest, [requestId]: ans }
@@ -457,6 +466,7 @@ export const useGame = defineStore('game', () => {
   })
   /** 只做那件事的一輪；先讓寫到一半的回覆存好，一起寫進去 */
   async function runFirst(type: string) {
+    if (held()) return
     const s = session.value
     if (!s || pending.value) return
     await settleCrowds(s)
@@ -465,7 +475,7 @@ export const useGame = defineStore('game', () => {
   }
 
   /** 安靜的一輪：只有這一個指令（裝置裡 run: 'quiet' 的按鈕） */
-  const quiet = (label: string, command: { type: string; params: Record<string, unknown> }) => play(label, (s, cb) => runQuiet(s, { label, command }, cb))
+  const quiet = async (label: string, command: { type: string; params: Record<string, unknown> }) => !held() && play(label, (s, cb) => runQuiet(s, { label, command }, cb))
 
   /** 聊天室沒寫出來時再要一次：寫出第一則才清掉舊的 */
   async function retrySide() {
@@ -986,6 +996,6 @@ export const useGame = defineStore('game', () => {
     side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes, moneyLines, choice, choose, storyPrefs, setStoryPrefs,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, first, runFirst, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, changesOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
+    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })

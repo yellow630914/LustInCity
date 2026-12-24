@@ -58,6 +58,7 @@ async function go(id: string) {
 
 <template>
   <Dialog title="地圖" icon="map" width="820px" class="map-dlg" @close="emit('close')">
+    <p v-if="game.pickHold" class="hold small" data-testid="pick-hold">{{ game.pickHold }}</p>
     <p v-if="!nodes.length" class="muted">這個世界沒有地點。</p>
     <ul v-else class="roots" data-testid="map">
       <MapNodeItem v-for="n in roots" :key="n.id" :node="n" :by-parent="byParent" :open="open" @toggle="toggle" @go="go" />
@@ -69,6 +70,7 @@ async function go(id: string) {
 <style scoped>
 .roots { margin: 0; padding: 0; }
 .hint { margin: 12px 0 0; }
+.hold { color: var(--warn); margin: 0 0 8px; }
 </style>
 
 <style>
