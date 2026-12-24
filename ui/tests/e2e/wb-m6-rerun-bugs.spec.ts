@@ -94,7 +94,7 @@ test.describe('M6-WB-06 買東西之後萃取重記物品與花費', () => {
       extraction: ['{}', '{}'],
     })
     await send(page, '買一瓶水')
-    const lines = await page.locator('article.entry').last().getByTestId('change-line').allInnerTexts()
+    const lines = await page.locator('article.entry').last().getByTestId('change-line').locator('> .text').allInnerTexts()
     const first = (await usersOf(page, 'extraction')).at(-1) ?? ''
     await shot(page, `wb-m6rr-06-buy-${test.info().project.name}`)
     expect(lines.filter((l) => l.includes('新物品：礦泉水'))).toHaveLength(1)
@@ -119,7 +119,7 @@ test.describe('M6-WB-08 打字購買：意圖解析在 buy 之外又送 create_i
       intent: ['{"commands":[{"type":"buy","params":{"item":"名牌手提包","quantity":1}}]}'],
     })
     await send(page, '這個名牌手提包我要了，刷卡結帳')
-    const lines = await page.locator('article.entry').last().getByTestId('change-line').allInnerTexts()
+    const lines = await page.locator('article.entry').last().getByTestId('change-line').locator('> .text').allInnerTexts()
     expect(lines.filter((l) => l.includes('新物品：名牌手提包'))).toHaveLength(1)
     expect(lines.filter((l) => l.includes('花了 ¥8,800'))).toHaveLength(1)
     expect((await usersOf(page, 'intent')).at(-1) ?? '').toContain('buy 已經包含付錢（刷卡、微信都算）與拿到東西：同一筆不要再送 create_item、spend。')

@@ -75,10 +75,10 @@ test('B 點前往：安靜的一輪（不呼叫 AI）、重生成', async ({ pag
   await page.getByRole('button', { name: '檢視', exact: true }).click()
   await expect(dlg(page).getByTestId('quiet-note')).toBeVisible()
   await dlg(page).getByRole('button', { name: '關閉' }).click()
-  // 玩家按的移動不是 AI 提出的變化，和地點動作按鈕一樣不能用變化清單撤銷（引擎規則）
+  // 玩家按的移動也能在變化清單單獨撤銷（ADR 0070）
   const line = lines(page).filter({ hasText: /來到/ })
   await expect(line).toHaveCount(1)
-  await expect(line.getByRole('button', { name: '撤銷', exact: true })).toHaveCount(0)
+  await expect(line.getByRole('button', { name: '撤銷', exact: true })).toHaveCount(1)
   // 重生成：寫出真正的正文（不再是系統紀錄），地點與時間不變
   await page.getByRole('button', { name: '重生成' }).click()
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })

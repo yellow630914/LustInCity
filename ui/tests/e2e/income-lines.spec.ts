@@ -56,5 +56,8 @@ test('不能撤銷的理由寫在那一行', async ({ page }) => {
   await startGame(page)
   await sendTurn(page, '分租出去')
   await sendTurn(page, '換一個房客')
-  await expect(page.getByTestId('undo-why')).toContainText('已經有同名的固定收入')
+  // 理由收著，點那一行的「不能單獨撤」才出現
+  const row = page.getByTestId('change-line').filter({ has: page.getByTestId('undo-why-toggle') }).filter({ hasText: '房間分租' }).last()
+  await row.getByTestId('undo-why-toggle').click()
+  await expect(row.getByTestId('undo-why')).toContainText('已經有同名的固定收入')
 })

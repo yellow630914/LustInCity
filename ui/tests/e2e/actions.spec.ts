@@ -35,7 +35,7 @@ test('A 按鈕列：順序、說明、按下去不經意圖解析', async ({ pag
   const l2 = lines(page).filter({ hasText: '上了一段班' })
   await expect(l1).toHaveCount(1)
   await expect(l2).toHaveCount(1)
-  await expect(undoBtn(l1)).toHaveCount(0)
+  await expect(undoBtn(l1)).toHaveCount(1)
   await expect(undoBtn(l2)).toHaveCount(0)
   await energy(page, '61/100')
   await shot(page, `actions-work-${proj}`)

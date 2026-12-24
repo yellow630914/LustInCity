@@ -73,3 +73,15 @@ test('還沒看完就送下一輪：不卡、不顯示忙碌，看到一半的�
   await expect.poll(() => calls(page)).toBe(1)
   await expect(page.getByTestId('missed-count')).toHaveCount(0)
 })
+
+test('漏的很多：先列三件，按了才全部列出', async ({ page }) => {
+  const missed = ['阿傑把信封推過來', '先拿去用', '主角收下五千塊', '又答應週六', '幫他顧攤'].map((quote) => ({ quote, what: quote }))
+  await start(page, [FIRST, JSON.stringify({ missed })])
+  await turnOn(page)
+  await sendTurn(page, '聽他說')
+  await expect(page.getByTestId('missed-count')).toContainText('可能沒記到 5 件')
+  await expect(page.getByTestId('change-line')).toHaveCount(3)
+  await shot(page, `audit-many-${test.info().project.name}`)
+  await page.getByTestId('more-flags').click()
+  await expect(page.getByTestId('change-line')).toHaveCount(5)
+})

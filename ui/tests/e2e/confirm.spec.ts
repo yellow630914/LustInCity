@@ -54,7 +54,7 @@ test('A 話有歧義才出確認卡；存讀檔；打字＋確認', async ({ pag
   const last = panels(page).last()
   await expect(last).toContainText('確認：簽署：測試合約')
   await expect(last).toContainText('簽下測試合約')
-  await expect(last.getByRole('button', { name: '撤銷' })).toHaveCount(0)
+  await expect(last.getByRole('button', { name: '撤銷', exact: true })).toHaveCount(1)
   const first = panels(page).first()
   await first.locator('summary').click()
   await expect(first).toContainText('需要確認：簽署：測試合約（已確認）')
@@ -111,7 +111,7 @@ test('D 玩家說得明確：直接執行，不出卡', async ({ page }) => {
   expect(brief.facts).toEqual(['簽了約'])
   await expect(lines(page)).toHaveCount(1)
   await expect(lines(page).first()).toContainText('簽下測試合約')
-  await expect(lines(page).first().getByRole('button', { name: '撤銷' })).toHaveCount(0)
+  await expect(lines(page).first().getByRole('button', { name: '撤銷', exact: true })).toHaveCount(1)
 })
 
 test('E 正文替主角做了重大決定：照記、通知，可以退回', async ({ page }) => {
