@@ -8,14 +8,19 @@ import { enrich, lookFrom, pickFor, namedGoods, searchCatalog, tierOf } from './
 import { dataOf } from './data'
 import {
   allShops,
+  baseName,
   discountText,
   findGoods,
   findShop,
   hereShops,
   isOpenNow,
+  listedFor,
   lookOf,
   money,
+  ownGoods,
   placeName,
+  portionIn,
+  samePortion,
   stateOf,
   str,
   timeText,
@@ -240,7 +245,10 @@ function shopFor(ctx: ModuleContext, params: Record<string, unknown>, item: stri
   const here = hereShops(ctx)
   if (!here.length) return { ok: false, reason: '這裡沒有賣東西的店' }
   if (!item) return here.length === 1 ? { ok: true, value: here[0]! } : { ok: false, reason: '要寫哪一家店' }
-  const hit = here.filter((s) => findGoods(s.goods, item).goods)
+  const hit = here.filter((s) => {
+    const f = findGoods(s.goods, item)
+    return f.goods || f.ambiguous
+  })
   if (hit.length === 1) return { ok: true, value: hit[0]! }
   if (hit.length > 1) return { ok: false, reason: '要寫哪一家店' }
   if (here.length === 1 && parsePrice(params.price) !== undefined) return { ok: true, value: here[0]! }
@@ -248,17 +256,18 @@ function shopFor(ctx: ModuleContext, params: Record<string, unknown>, item: stri
 }
 
 /**
- * 清單沒列、意圖解析寫了估價（＝這種店通常會賣）的實體店商品：別家有同名、份量也一樣（沒另寫 description）的照那一家的，
- * 否則照寫的（整箱不會被當成一桶）。沒寫估價、或網路商店：沒有
+ * 清單沒有的實體店商品：寫了估價（＝這種店通常會賣），或清單有同名、只是份量不同（sold）。
+ * 別家有同名同份量的照那一家的價錢與說明，否則照寫的。網路商店、兩樣都沒有：沒有
  */
-function unlisted(ctx: ModuleContext, shop: ShopView, item: string, params: Record<string, unknown>): Goods | null {
-  const guess = shop.location ? goodsOf({ ...params, name: item }) : null
-  if (!guess) return null
+function unlisted(ctx: ModuleContext, shop: ShopView, name: string, portion: string, sold: boolean, params: Record<string, unknown>): Goods | null {
+  if (!shop.location || (!sold && parsePrice(params.price) === undefined)) return null
   const known = allShops(ctx)
     .sort((a, b) => Number(a.online) - Number(b.online))
     .flatMap((s) => s.goods)
-    .find((g) => nameKey(g.name) === nameKey(guess.name))
-  return known && (!guess.description || guess.description === known.description) ? structuredClone(known) : enrich(dataOf(ctx.world).catalog, guess, lookOf(ctx, shop.location!))
+    .find((g) => nameKey(baseName(g.name)) === nameKey(baseName(name)) && (!portion || (!!g.description && samePortion(portion, g.description))))
+  if (known) return { ...structuredClone(known), name: cleanName(name, NAME_MAX) }
+  const guess = goodsOf({ ...params, name, ...(portion ? { description: portion } : {}) })
+  return guess && enrich(dataOf(ctx.world).catalog, guess, lookOf(ctx, shop.location))
 }
 
 function planBuy(ctx: ModuleContext, params: Record<string, unknown>): Found<BuyPlan> {
@@ -267,10 +276,11 @@ function planBuy(ctx: ModuleContext, params: Record<string, unknown>): Found<Buy
   const s = shopFor(ctx, params, item)
   if (!s.ok) return s
   const shop = s.value
-  const g = findGoods(shop.goods, item)
+  const portion = cleanName(params.description, DESC_MAX) || portionIn(item)
+  const g = listedFor(shop.goods, item, portion, parsePrice(params.price))
   if (g.ambiguous) return { ok: false, reason: `${shop.name}有好幾樣符合「${echo(item)}」：請寫完整的名稱` }
-  const goods = g.goods ?? unlisted(ctx, shop, item, params)
-  if (!goods) return { ok: false, reason: `${shop.name}沒有賣${echo(item)}` }
+  const goods = g.goods ?? unlisted(ctx, shop, g.name ?? item, portion, !!g.name, params)
+  if (!goods) return { ok: false, reason: `${shop.name}沒有賣${echo(g.name ?? item)}` }
   const raw = params.quantity
   const q = raw === undefined || raw === null || raw === '' ? 1 : Math.round(Number(raw))
   if (!Number.isFinite(q) || q < 1 || q > QUANTITY_MAX) return { ok: false, reason: `數量要是 1–${QUANTITY_MAX}` }
@@ -325,7 +335,7 @@ const buy: CommandHandler = {
     const { shop, goods, quantity, unit, total, detail } = planned.value
     const { account } = cmd.params
     // 按鈕開的清單加在地點上，世界包的店加在店上
-    if (planned.value.unlisted) ctx.emit('goods_stocked', { ...(shop.opened ? { place: shop.location } : { shop: shop.id }), goods })
+    if (planned.value.unlisted) ctx.emit('goods_stocked', { ...(shop.opened ? { place: shop.location } : { shop: shop.id }), goods: { ...goods, extra: true } })
     ctx.dispatch('charge', { amount: total, what: label(planned.value), category: '購物', to: shop.name, ...(account ? { account } : {}) })
     ctx.emit('goods_bought', { shop: shop.name, name: goods.name, quantity, total, delivery: shop.online })
     if (!shop.online) {
@@ -423,4 +433,33 @@ const haggle: CommandHandler = {
   },
 }
 
-export const shopCommands: CommandHandler[] = [openShop, shopLook, shopSearch, shopFound, stockGoods, buy, haggle]
+// ---- edit_goods（清單外的商品：玩家在面板改價、刪掉） ----
+
+function ownOne(ctx: ModuleContext, params: Record<string, unknown>) {
+  const shop = allShops(ctx).find((s) => s.id === str(params.shop))
+  const goods = shop && ownGoods(ctx, shop).find((g) => g.name === str(params.name))
+  return shop && goods ? { shop, goods } : null
+}
+
+const editGoods: CommandHandler = {
+  type: 'edit_goods',
+  tier: 1,
+  label: '改商品',
+  description: '改一樣清單外商品的價錢，或從清單拿掉（只有介面）',
+  sources: ['ui'],
+  instant: true,
+  unlisted: true,
+  params: { shop: '店 id', name: '商品名稱', price: '新的單價（元）', remove: 'true：拿掉' },
+  validate(ctx, cmd) {
+    if (!ownOne(ctx, cmd.params)) return reject('這一樣不能改')
+    return cmd.params.remove === true || parsePrice(cmd.params.price) !== undefined ? OK : reject('價格要是正整數（元）')
+  },
+  resolve(ctx, cmd) {
+    const { shop, goods } = ownOne(ctx, cmd.params)!
+    const where = shop.opened ? { place: shop.location } : { shop: shop.id }
+    ctx.emit('goods_removed', { ...where, name: goods.name })
+    if (cmd.params.remove !== true) ctx.emit('goods_stocked', { ...where, goods: { ...goods, price: parsePrice(cmd.params.price)! } })
+  },
+}
+
+export const shopCommands: CommandHandler[] = [openShop, shopLook, shopSearch, shopFound, stockGoods, buy, haggle, editGoods]

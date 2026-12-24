@@ -140,6 +140,8 @@ export interface Goods {
   formality?: number
   /** 衣物：可以選的顏色或細節（第一個是沒選時用的） */
   variants?: string[]
+  /** 清單沒列、主角在店裡買到才記下的（份量不同另算一樣；05 §6.3） */
+  extra?: true
 }
 
 /** 解析後的資料（預設都補上） */

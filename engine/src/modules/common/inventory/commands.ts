@@ -3,7 +3,7 @@
 // 一次多少、價格多高是故事上的判斷，寫在參數說明（提示詞），程式只擋看不懂的數字（ADR 0019、0021）。
 
 import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
-import { cleanName, echo, foldText, sameName, spaceAfter } from '../../../kernel'
+import { cleanName, echo, foldText, nameKey, sameName, spaceAfter } from '../../../kernel'
 import { componentsOf, containerAccessible, containerById, containerName, itemAccessible, markName, qtyText, resolveContainer, resolveItem, stateOf, str } from './access'
 import type { ContainerRef } from './access'
 import { dataOf, findMarkDef } from './data'
@@ -133,6 +133,7 @@ const createItem: CommandHandler = {
     const bought = cmd.params.bought === true || cmd.params.bought === 'true' || Number(cmd.params.bought) > 0
     const held = cmd.source === 'extraction' && bought ? heldGoods(ctx, name, Number(cmd.params.bought)) : undefined
     if (held) return reject(held.refused ? `你這一輪說了不要買${held.what}，東西沒有到手` : `${held.what}還在等你回答，東西先不給`)
+    if (cmd.source === 'intent' && bought && ctx.has('economy')) return canBuy(ctx, name, cmd.params)
     return OK
   },
   resolve(ctx, cmd, out) {
@@ -173,9 +174,40 @@ const createItem: CommandHandler = {
     const bought = cmd.params.bought === true || cmd.params.bought === 'true' || Number(cmd.params.bought) > 0
     ctx.emit('item_created', { item })
     say(cmd, out, `新物品：${item.name}${qtyText(item)}`)
+    if (cmd.source === 'intent' && bought && ctx.has('economy')) {
+      const amount = boughtAmount(cmd.params)!
+      // 同一批另送了同金額的 spend：錢由它扣
+      if (!sent(ctx).some((c) => c.type === 'spend' && Math.round(Number(c.params.amount)) === amount))
+        ctx.dispatch('charge', { amount, what: item.name, category: '購物', once: true, ...(f.from ? { to: String(f.from) } : {}), ...(cmd.params.account ? { account: cmd.params.account } : {}) })
+    }
     // 萃取說是花錢買的、這一輪卻沒有任何付款：只提醒，不擋東西、也不代扣
     if (bought && cmd.source === 'extraction' && ctx.has('economy') && !paidThisTurn(ctx)) ctx.emit('item_unpaid', { name: item.name })
   },
+}
+
+// ---- 意圖解析直接建的「花錢買到」（bought）：錢要扣，付不出就不給 ----
+
+/** 這一輪意圖解析出的指令 */
+const sent = (ctx: ModuleContext) => ctx.state.events.filter((e) => e.turn === ctx.state.turn && e.type === 'intent_parsed').flatMap((e) => e.payload.commands as Command[])
+
+/** 花了多少：bought 寫的數字；只寫 true 時照單價×數量 */
+function boughtAmount(p: Record<string, unknown>): number | undefined {
+  const paid = typeof p.bought === 'boolean' || p.bought === 'true' ? 0 : Number(p.bought)
+  const n = paid > 0 ? paid : Number(p.price) * Math.max(1, Number(p.quantity) || 1)
+  return Number.isFinite(n) && n >= 1 ? Math.round(n) : undefined
+}
+
+function canBuy(ctx: ModuleContext, name: string, p: Record<string, unknown>): ValidationResult {
+  // 同一批又送了 buy 同一樣：東西與錢都由 buy 處理
+  const mine = nameKey(name)
+  if (sent(ctx).some((c) => {
+    const k = c.type === 'buy' ? nameKey(str(c.params.item)) : ''
+    return !!k && (k.includes(mine) || mine.includes(k))
+  })) return reject(`${name}由這一次購買給`)
+  const amount = boughtAmount(p)
+  if (amount === undefined) return reject(`沒寫${name}花了多少錢，東西沒有到手`)
+  if (ctx.query<boolean>('economy.chargeable', amount, undefined, name, str(p.from)) === false) return reject(`錢不夠，${name}沒有買成`)
+  return OK
 }
 
 /** 付款或欠款的事件與指令 */

@@ -5,7 +5,7 @@ import { nameKey } from '../../../kernel'
 import { SHOP_LOOK, SHOP_SEARCH } from './crowd'
 import { dataOf } from './data'
 import { shopHits } from './find'
-import { activeDeal, allShops, discountText, hereShops, isOpenNow, listName, listPlaces, money, onlineShops, stateOf, timeText, unitOf, within } from './logic'
+import { activeDeal, allShops, discountText, hereShops, isOpenNow, listName, listPlaces, money, onlineShops, ownGoods, stateOf, timeText, unitOf, within } from './logic'
 import { GOODS_ABOUT_MAX, PROMPT_GOODS_MAX, type Goods, type Order, type ShopView } from './types'
 
 // ---- 動作：在這裡購物 ----
@@ -71,11 +71,17 @@ function goodsRows(ctx: ModuleContext, shop: ShopView, button: string, goods = s
   }))
 }
 
+/** 清單外的商品：改價、刪掉（面板打開「編輯」時顯示） */
+const editButtons = (shop: ShopView, g: Goods) => [
+  { label: '改價', command: 'edit_goods', params: { shop: shop.id, name: g.name }, ask: { param: 'price', label: '單價', kind: 'number' as const, value: String(g.price) } },
+  { label: '刪掉', command: 'edit_goods', params: { shop: shop.id, name: g.name, remove: true } },
+]
+
 function hereSections(ctx: ModuleContext): PanelSection[] {
   return hereShops(ctx).map((shop) => {
     const note = [ctx.has('hours') ? (isOpenNow(ctx, shop) ? '營業中' : '沒開') : null, dealNote(ctx, shop)].filter(Boolean).join('｜')
     const rows: PanelRow[] = shop.goods.length
-      ? goodsRows(ctx, shop, '買')
+      ? goodsRows(ctx, shop, '買').map((r, i) => (ownGoods(ctx, shop).includes(shop.goods[i]!) ? { ...r, buttons: [...r.buttons!, ...editButtons(shop, shop.goods[i]!)] } : r))
       : [{ id: 'empty', label: '還沒有記下商品：再按一次「在這裡購物」', muted: true }]
     return { id: shop.id, title: shop.name, ...(note ? { note } : {}), rows }
   })
@@ -225,7 +231,10 @@ const intentNote = (ctx: ModuleContext) => {
   if (!hereShops(ctx).length) return noShopNote(online)
   const net = online.length ? `網購才寫 shop（網路商店：${online.map((s) => `${s.name}〔${s.id}〕`).join('、')}）` : ''
   const note = `實體店不寫 shop（就是所在的店，shop 不是地點 id）${net ? `；${net}` : ''}`
-  return `玩家說要買東西 → buy（item 照「這裡的店」的名稱、quantity 照玩家說的）。「這裡的店」沒列的（別處有賣也算）照樣送 buy、就在這裡買：這種店通常會賣就要寫 price，不會賣的（超市的機車）不寫。不寫別處的 shop、不 move（玩家自己說要去才去）。${note}。${BUY_COVERS}玩家跟老闆殺價、說自己是熟客要便宜 → haggle（結果由遊戲判定）。`
+  // 買到才記下的商品照名稱＋份量認（05 §6.3）：清單上有時才提
+  const extra = hereShops(ctx).flatMap((s) => s.goods.filter((g) => g.extra && g.description).map((g) => `「${g.name}」`))
+  const portions = extra.length ? `${extra.join('')}的份量照括號寫的；玩家要別的份量時照樣 buy，寫 description（要的那一份）與 price。` : ''
+  return `${portions}玩家說要買東西 → buy（item 照「這裡的店」的名稱、quantity 照玩家說的）。「這裡的店」沒列的（別處有賣也算）照樣送 buy、就在這裡買：這種店通常會賣就要寫 price，不會賣的（超市的機車）不寫。不寫別處的 shop、不 move（玩家自己說要去才去）。${note}。${BUY_COVERS}玩家跟老闆殺價、說自己是熟客要便宜 → haggle（結果由遊戲判定）。`
 }
 
 /**

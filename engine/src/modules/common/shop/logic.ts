@@ -76,6 +76,9 @@ export function allShops(ctx: ModuleContext): ShopView[] {
   return out
 }
 
+/** 清單外、玩家可以改價或拿掉的：世界包的店是買到才記下的那幾樣，按鈕開的清單整份 */
+export const ownGoods = (ctx: ModuleContext, shop: ShopView): Goods[] => (shop.opened ? shop.goods : (stateOf(ctx).added?.[shop.id] ?? []))
+
 export const shopById = (ctx: ModuleContext, id: string): ShopView | undefined => allShops(ctx).find((s) => s.id === id)
 
 /** 這裡的店：世界包的實體店 location 等於目前地點的，加上按鈕開的（依資料順序，按鈕開的在後） */
@@ -136,6 +139,39 @@ export function findGoods(goods: Goods[], ref: string): { goods?: Goods; ambiguo
   const part = goods.filter((g) => nameKey(g.name).includes(key))
   if (part.length === 1) return { goods: part[0]! }
   return part.length > 1 ? { ambiguous: true } : {}
+}
+
+// ---- 份量（05 §6.3：清單外的商品以名稱＋份量認） ----
+
+const PORTION_TAIL = /[（(]([^（()）]*)[）)]$/
+const PORTION_END = /[，,。；;、（()）]/
+/** 名稱去掉最後括號裡的份量 */
+export const baseName = (name: string) => name.replace(PORTION_TAIL, '').trim()
+/** 名稱括號裡寫的份量 */
+export const portionIn = (name: string) => PORTION_TAIL.exec(name)?.[1]?.trim() ?? ''
+/** 描述開頭講份量的那一段 */
+const portionHead = (text: string) => text.split(PORTION_END)[0]!.trim()
+
+/** 寫的份量是不是清單上那一份：開頭兩個字（數量與單位：一桶、一箱、一盒）一樣；清單沒寫描述的當同一份 */
+export function samePortion(written: string, listed: string | undefined): boolean {
+  const w = [...nameKey(portionHead(written))].slice(0, 2).join('')
+  const l = [...nameKey(portionHead(listed ?? ''))].slice(0, 2).join('')
+  return !w || !l || w.startsWith(l) || l.startsWith(w)
+}
+
+/**
+ * 清單上同名（括號裡的份量不算）、份量也對得上的那一樣；價錢一樣的也算（付的錢不會錯）。
+ * 寫了份量、同名的都對不上：沒有 goods，name 是帶份量的名字（另一樣商品）。
+ * 清單原有的只在意圖解析連價錢一起寫時才看份量（多寫一句說明不算另一樣）；買到才記下的一律看
+ */
+export function listedFor(goods: Goods[], item: string, portion: string, price?: number): { goods?: Goods; ambiguous?: boolean; name?: string } {
+  const found = findGoods(goods, item)
+  if (!portion) return found
+  const base = baseName(found.goods?.name ?? item)
+  const family = goods.filter((g) => nameKey(baseName(g.name)) === nameKey(base))
+  if (!family.length || (price === undefined && !family.some((g) => g.extra))) return found
+  const hit = family.find((g) => samePortion(portion, g.description)) ?? family.find((g) => g.price === price)
+  return hit ? { goods: hit } : { name: `${base}（${portionHead(portion)}）` }
 }
 
 // ---- 議價與價格 ----
