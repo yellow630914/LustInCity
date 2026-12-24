@@ -97,7 +97,8 @@ describe('收錢：帳戶必填，可以填「沒說」', () => {
     const after = bal(s)
     expect(after.reduce((a: number, b: number) => a + b)).toBe(before.reduce((a: number, b: number) => a + b))
     expect(after[['cash', 'wechat', 'bank'].indexOf(from)]).toBe(before[['cash', 'wechat', 'bank'].indexOf(from)] - 200)
-    expect(recent(s).flatMap((r: any) => r.buttons ?? [])).toEqual([])
+    // 改帳戶的按鈕收起來了；剩下的是改資料的「退掉這一筆」
+    expect(recent(s).flatMap((r: any) => r.buttons ?? []).filter((b: any) => !b.instant)).toEqual([])
   })
 
   it('借錢：AI 沒說入現金並標出來；介面借的不標', async () => {

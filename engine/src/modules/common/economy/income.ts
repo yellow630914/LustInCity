@@ -313,7 +313,7 @@ const nameFree = (ctx: ModuleContext, income: Income): true | string => (incomes
 /** 改過的欄位一樣嗎（撤銷前確認之後沒有再被改過） */
 const sameTerms = (a: Income, b: Income) => (['name', 'price', 'count', 'amount', 'every', 'dueDay', 'account', 'where', 'note'] as const).every((k) => a[k] === b[k])
 
-function addWage(st: EconomyState, w: Wage) {
+export function addWage(st: EconomyState, w: Wage) {
   const list = (st.wages ??= [])
   let found = list.find((x) => x.ref === w.ref)
   if (found) found.amount = Math.min(found.amount + w.amount, Number.MAX_SAFE_INTEGER)
@@ -325,7 +325,7 @@ function addWage(st: EconomyState, w: Wage) {
     else parts.push({ payAt: p.payAt, amount: p.amount })
   }
 }
-function takeWage(st: EconomyState, ref: string, amount: number) {
+export function takeWage(st: EconomyState, ref: string, amount: number) {
   const found = st.wages?.find((x) => x.ref === ref)
   if (found) {
     const { left } = splitWage(found, amount)
@@ -862,7 +862,7 @@ export const incomeQueries = {
     const cal = ctx.world.calendar
     const month = typeof period === 'number' ? period : periodIndex(cal, ctx.state.time, 'month')
     if (typeof ref !== 'string' || !ref) return 0
-    return stateOf(ctx).ledger.reduce((n, t) => (t.ref === ref && periodIndex(cal, t.at, 'month') === month ? n + t.amount : n), 0)
+    return stateOf(ctx).ledger.reduce((n, t) => (!t.refunded && t.ref === ref && periodIndex(cal, t.at, 'month') === month ? n + t.amount : n), 0)
   },
   /** () → 自訂的那幾筆；from 是這一期從什麼時候開始（上一個到期日，還沒到過就是 since） */
   incomes: (ctx: ModuleContext) =>
@@ -914,7 +914,7 @@ const RECENT_INCOME_MAX = 3
 export function recentIncomeLine(ctx: ModuleContext): string | null {
   const st = stateOf(ctx)
   const since = ctx.state.time - RECENT_INCOME_DAYS * MINUTES_PER_DAY
-  const all = st.ledger.filter((t) => t.amount > 0 && t.at >= since)
+  const all = st.ledger.filter((t) => !t.refunded && t.amount > 0 && t.at >= since)
   const shown = all.slice(-RECENT_INCOME_MAX)
   const wage = [...all].reverse().find((t) => t.category === WAGE_CATEGORY && t.ref !== undefined)
   if (wage && !shown.includes(wage)) shown[0] = wage

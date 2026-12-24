@@ -554,7 +554,7 @@ describe('記了東西的事件都寫了怎麼退', () => {
     '玩家自己動手改的：再改一次就好': [
       'switch_set', 'fact_edited', 'fact_deleted', 'npc_edited', 'npc_note_edited', 'npc_note_deleted', 'npc_dismissed', 'npc_restored', 'protagonist_edited', 'income_edited', 'income_deleted', 'relation_set',
       'treatment_edited', 'treatment_deleted', 'course_edited', 'course_deleted', 'school_edited', 'photo_edited', 'photo_deleted', 'account_edited', 'account_deleted', 'account_linked', 'post_edited', 'post_deleted', 'sent_deleted',
-      'skill_added', 'skill_edited', 'skill_deleted',
+      'skill_added', 'skill_edited', 'skill_deleted', 'tx_refunded', 'tx_refund_cancelled',
     ],
   }
   it('有摘要的事件：有 undo，或列在這裡、寫明是哪一種', () => {

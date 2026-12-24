@@ -81,6 +81,19 @@ export interface Transaction {
   short?: string
   /** 改帳戶的轉帳：改的是哪一筆收入（那一筆的按鈕就收起來） */
   of?: string
+  /** 玩家退掉了（refund.ts）；取消退款時照它改回去 */
+  refunded?: Refund
+}
+
+export interface Refund {
+  /** 實際搬了多少（帳戶不夠扣時比原本的少） */
+  parts: { account: string; amount: number }[]
+  /** 跟著改的欠款：delta 是加了（正）或減了（負）多少 */
+  debts?: { debt: Debt; delta: number }[]
+  /** 加回待發的預支薪水 */
+  wage?: Wage
+  /** 一起退掉的改帳戶轉帳 */
+  with?: string[]
 }
 
 export interface MonthReport {

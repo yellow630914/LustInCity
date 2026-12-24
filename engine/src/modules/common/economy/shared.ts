@@ -83,14 +83,18 @@ export function book(st: EconomyState, tx: Transaction) {
 }
 /** 一筆收支撤回：各帳戶反向、明細移除 */
 export function unbook(st: EconomyState, tx: Transaction) {
-  applyParts(st, bookedOf(st, tx).parts, -1)
+  const booked = bookedOf(st, tx)
+  // 退掉過的只撤還沒退回的部分
+  applyParts(st, [...booked.parts, ...(booked.refunded?.parts ?? [])], -1)
   st.ledger = st.ledger.filter((x) => x.id !== tx.id)
 }
+export const REFUNDED = '這一筆已經退掉了，要改回來到帳務的交易紀錄按「取消退款」'
 /** 撤回之後每個帳戶的餘額還是 0 以上；不然這個事件不能撤銷，回傳理由 */
 export function revertable(ctx: ModuleContext, tx: Transaction): true | string {
   const st = stateOf(ctx)
   // 系統認出是同一筆、已經退回的
   if (!st.ledger.some((x) => x.id === tx.id)) return '這一筆已經退回了'
+  if (bookedOf(st, tx).refunded) return REFUNDED
   const short = bookedOf(st, tx).parts.find((p) => {
     const a = st.accounts.find((x) => x.id === p.account)
     return a && (a.balance - p.amount < 0 || a.balance - p.amount > Number.MAX_SAFE_INTEGER)

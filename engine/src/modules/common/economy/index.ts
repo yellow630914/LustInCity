@@ -19,7 +19,8 @@ import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDa
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { incomeCommands, incomeEvents, advancePrompt, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, recentIncomeLine, runIncomeDay, syncPayday, wagesArriving } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, payableAccounts, planPay, stateOf, totalBalance, wealthLabel } from './rules'
-import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, PAY_ACCOUNT_HINT, personName, reject, revertable, slice, str, txOf, unbook, UNSAID, type Arg } from './shared'
+import { ledgerExtras, refundCommands, refundEvents } from './refund'
+import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, PAY_ACCOUNT_HINT, personName, REFUNDED, reject, revertable, slice, str, txOf, unbook, UNSAID, type Arg } from './shared'
 import { ECONOMY_ID, REF_MAX, type Account, type AccountKind, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
 
 export { ECONOMY_ID } from './types'
@@ -323,6 +324,8 @@ function unmatched(ctx: ModuleContext, amount: number, debt: Debt | undefined, c
       !otherCreditor(e, debt) &&
       paidAmount(ctx, e) === amount &&
       !used.has(txOf(e).id) &&
+      // 玩家退掉的那一筆不能拿來抵之後的扣款
+      !refundedPay(ctx, e) &&
       (!charge || e.type !== 'money_spent' || sameThisTurn(purposeOf(e), charge)),
   )
   if (!charge) return found
@@ -406,7 +409,7 @@ function absorbTotal(ctx: ModuleContext, out: Resolution) {
   if (group.length < 2) return
   const total = group.reduce((n, e) => n + (paidAmount(ctx, e) ?? 0), 0)
   const claimed = new Set(events.map((e) => e.payload.matched))
-  const spent = events.find((e) => storySpend(e) && e.seq < group[0]!.seq && paidAmount(ctx, e) === total && !claimed.has(txOf(e).id) && sameThisTurn(purposeOf(e), { what: '' }))
+  const spent = events.find((e) => storySpend(e) && !refundedPay(ctx, e) && e.seq < group[0]!.seq && paidAmount(ctx, e) === total && !claimed.has(txOf(e).id) && sameThisTurn(purposeOf(e), { what: '' }))
   if (!spent) return
   const tx = txOf(spent)
   const said = itemized(ctx, spentText(ctx, tx), tx)
@@ -522,6 +525,9 @@ const markOf = (ctx: ModuleContext, e: GameEvent, amount: number): Mark => ({
   maybeSameWas: `${e.turn === ctx.state.turn ? '這一輪' : `第 ${e.turn} 輪`}的「${purposeOf(e).what || '花費'} ${money(ctx, amount)}」`,
 })
 
+/** 玩家退掉的那一筆不再拿來提醒「可能是同一筆」 */
+const refundedPay = (ctx: ModuleContext, e: GameEvent) => !!e.payload.tx && stateOf(ctx).ledger.some((t) => t.id === txOf(e).id && t.refunded)
+
 /** 正文寫的 spend、repay 照扣時：先看還沒決定的卡，再看扣過的 */
 function markSpend(ctx: ModuleContext, amount: number, purpose: Purpose): Mark {
   // 吃的與交通不和卡上的事比
@@ -529,7 +535,7 @@ function markSpend(ctx: ModuleContext, amount: number, purpose: Purpose): Mark {
   if (held) return { maybeSame: held.event!, maybeSameWas: `${held.refused ? '你剛說不要的' : '還在等你回答的'}「${held.what || '那件事'} ${money(ctx, amount)}」` }
   const id = alreadyCharged(ctx, 'spend', amount, undefined, purpose, true)?.[0]
   const e = (id ? ctx.state.events.find((x) => x.id === id) : undefined) ?? paidHit(ctx, amount, purpose, true)
-  return e ? markOf(ctx, e, amount) : {}
+  return e && !refundedPay(ctx, e) ? markOf(ctx, e, amount) : {}
 }
 
 /** 模組扣的（charge）：前幾輪或這一輪的一般花費可能已經付過。分好幾筆扣的（押金與預付），用這一輪同一個對象的合計再比一次 */
@@ -539,7 +545,7 @@ function markCharge(ctx: ModuleContext, amount: number, purpose: Purpose): Mark 
     amount,
   )
   for (const sum of [amount, together]) {
-    const e = spentAlike(ctx, sum, purpose, true)[0]
+    const e = spentAlike(ctx, sum, purpose, true).find((x) => !refundedPay(ctx, x))
     if (e) return markOf(ctx, e, sum)
   }
   return {}
@@ -938,7 +944,8 @@ function monthlyRun(ctx: ModuleContext, span: { from: number; to: number }) {
   }
   if (!ended.length) return
   const wanted = new Map(ended.map((m) => [m.idx, [] as Transaction[]]))
-  for (const tx of stateOf(ctx).ledger) wanted.get(periodIndex(cal, tx.at, 'month'))?.push(tx)
+  // 玩家退掉的不算
+  for (const tx of stateOf(ctx).ledger) if (!tx.refunded) wanted.get(periodIndex(cal, tx.at, 'month'))?.push(tx)
   for (const { T, idx } of ended) {
     // 類別是 AI 寫的文字（可能是 constructor 之類的內建名稱），用 Map 累加
     const sums = { income: new Map<string, number>(), expense: new Map<string, number>() }
@@ -1060,25 +1067,31 @@ function financeSections(ctx: ModuleContext): PanelSection[] {
         }
       }),
     })
-  const recent = st.ledger.slice(-RECENT_TX).reverse()
-  if (recent.length)
-    sections.push({
-      id: 'recent',
-      title: '最近收支',
-      collapsed: true,
-      rows: recent.map((tx): PanelRow => {
-        const row: PanelRow = { id: tx.id, label: tx.what || tx.category, text: tx.amount > 0 ? `+${m(tx.amount)}` : tx.amount < 0 ? m(tx.amount) : m(0), sub: `${dueWord(ctx, tx.at)}・${tx.category}` }
-        // 沒說怎麼給的收入：還沒改過的給一顆「改帳戶」（用現有的轉帳）
-        if (!tx.unsaid || tx.parts.length !== 1 || st.ledger.some((t) => t.of === tx.id)) return row
-        const from = tx.parts[0]!.account
-        const options = st.accounts.filter((a) => a.id !== from).map((a) => a.name)
-        return {
-          ...row,
-          sub: `${row.sub}・入${accountName(ctx, from)}（沒說怎麼給）`,
-          buttons: [{ label: '改帳戶', command: 'transfer', params: { from, amount: tx.amount, of: tx.id }, ask: { param: 'to', label: '改到哪個帳戶', options } }],
-        }
-      }),
-    })
+  // 交易紀錄：每一筆都能退掉（refund.ts）；按鈕是改資料的，打開「編輯」才看得到
+  const extra = ledgerExtras(ctx)
+  const txRow = (tx: Transaction): PanelRow => {
+    const { notes, refunded, button } = extra(tx)
+    const buttons = [button]
+    let how = ''
+    // 沒說怎麼給的收入：還沒改過的給一顆「改帳戶」（用現有的轉帳）
+    if (!refunded && tx.unsaid && tx.parts.length === 1 && !st.ledger.some((t) => t.of === tx.id && !t.refunded)) {
+      const from = tx.parts[0]!.account
+      const options = st.accounts.filter((a) => a.id !== from).map((a) => a.name)
+      how = `入${accountName(ctx, from)}（沒說怎麼給）`
+      buttons.unshift({ label: '改帳戶', command: 'transfer', params: { from, amount: tx.amount, of: tx.id }, ask: { param: 'to', label: '改到哪個帳戶', options } })
+    }
+    return {
+      id: tx.id,
+      label: tx.what || tx.category,
+      text: tx.amount > 0 ? `+${m(tx.amount)}` : tx.amount < 0 ? m(tx.amount) : m(0),
+      sub: [dueWord(ctx, tx.at), tx.category, how, ...notes].filter(Boolean).join('・'),
+      ...(refunded ? { tags: ['已退'], muted: true } : {}),
+      buttons,
+    }
+  }
+  const all = [...st.ledger].reverse()
+  if (all.length) sections.push({ id: 'recent', title: '最近收支', collapsed: true, rows: all.slice(0, RECENT_TX).map(txRow) })
+  if (all.length > RECENT_TX) sections.push({ id: 'older', title: '更早的收支', collapsed: true, rows: all.slice(RECENT_TX).map(txRow) })
   if (st.reports.length)
     sections.push({
       id: 'reports',
@@ -1149,7 +1162,7 @@ function spentToRepay(ctx: ModuleContext, amount: number, debt: Debt): GameEvent
   const claimed = new Set(events.map((e) => e.payload.matched))
   const name = personName(ctx, debt.creditor)
   return events.find((e) => {
-    if (!storySpend(e) || paidAmount(ctx, e) !== amount || claimed.has(txOf(e).id)) return false
+    if (!storySpend(e) || refundedPay(ctx, e) || paidAmount(ctx, e) !== amount || claimed.has(txOf(e).id)) return false
     const tx = txOf(e)
     return (!!tx.party && personName(ctx, tx.party) === name) || tx.what.includes(name)
   })
@@ -1286,6 +1299,7 @@ export const economyModule: GameModule<EconomyState> = {
   ],
   events: {
     ...incomeEvents,
+    ...refundEvents,
     /** { tx, once?, charge? }：花錢（once、charge：系統的扣款） */
     money_spent: {
       reduce: (state, e) => book(slice(state), txOf(e)),
@@ -1349,7 +1363,7 @@ export const economyModule: GameModule<EconomyState> = {
       summary: (e, ctx) => borrowText(ctx, String(e.payload.name), e.payload.debt as Debt, e.payload.tx as Transaction),
       icon: 'wallet',
       undo: (ctx, e) => void ctx.emit('debt_removed', { debt: e.payload.debt, tx: e.payload.tx }),
-      canUndo: (ctx, e) => stateOf(ctx).debts.some((d) => d.id === (e.payload.debt as Debt).id),
+      canUndo: (ctx, e) => (stateOf(ctx).ledger.some((x) => x.id === txOf(e).id && x.refunded) ? REFUNDED : stateOf(ctx).debts.some((d) => d.id === (e.payload.debt as Debt).id)),
     },
     /** { debt, tx }：撤銷借錢（債務拿掉、錢扣回；扣不回的部分照扣到 0） */
     debt_removed: (state, e) => {
@@ -1540,6 +1554,7 @@ export const economyModule: GameModule<EconomyState> = {
 
   commands: [
     ...incomeCommands,
+    ...refundCommands,
     spendCommand,
     {
       type: 'story_pay',
