@@ -168,7 +168,7 @@ describe('AI-51：AI 說要先問玩家的，一定先問', () => {
 
 describe('AI-66：寫進故事那一輪不把付過的錢再付一次（提示詞）', () => {
   const MSG = 'phone.messages'
-  const ONLY = '只補這些話裡新答應的事，沒有就不用為這段對話送指令'
+  const ONLY = 'spend 只在主角這幾句話自己寫了要轉多少錢時才送，金額照那一句寫。'
 
   function stage() {
     const { session: s, fake } = testSession({ intent: NONE, narration: NAR, extraction: '{}' }, lustincity.modules, {
@@ -192,7 +192,8 @@ describe('AI-66：寫進故事那一輪不把付過的錢再付一次（提示�
     const user = intent()
     expect(user).toContain('主角→周以寧：我搬好了')
     expect(user).toContain(ONLY)
-    expect(user).toContain('以前付過的錢、做過的事（最近的正文、合約、已知事實裡寫的）都已經記過，不要再付一次、再做一次')
+    expect(user).not.toContain('只補這些話裡新答應的事')
+    expect(user).not.toContain('再付一次')
     expect(user).toContain('一定送 spend')
     // 沒有要寫進故事的對話：沒有這一段
     await runTurn(s, '喝水')

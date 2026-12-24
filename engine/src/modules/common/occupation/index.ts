@@ -31,6 +31,7 @@ import {
   ownJobs,
   payTerms,
   placeName,
+  quitting,
   scheduleOf,
   scheduleText,
   stateOf,
@@ -526,6 +527,10 @@ export const occupationModule: GameModule<OccupationState> = {
   queries: {
     /** () → JobView[]：收集並檢查過的主角的工作 */
     jobs: (ctx) => jobsOf(ctx).map((j) => structuredClone(j)),
+    /** () → 主角有沒有故事工作或等回覆的邀約 */
+    hasStory: (ctx) => ownJobs(ctx).length > 0,
+    /** (organization 的 leave_job 寫的 org) → 指的故事工作 [{ id, name, gone? }] */
+    quitting: (ctx, ref) => quitting(ctx, ref),
     /** (職業 id) → OccupationDef（複本）或 null */
     get: (ctx, id) => {
       const d = defOf(ctx, String(id))

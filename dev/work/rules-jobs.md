@@ -154,11 +154,12 @@ interface OccupationState {   // 加兩欄，都可省略；第一次寫入才�
 - `resolve`：發 `job_taken { id }`，拿掉 `offered`；事實「主角成了轉角咖啡的店員」。`job_taken` 摘要同一句、`importance: 3`。
 - `declined`：發 `job_dropped { id }`，事實「主角沒有接轉角咖啡的工作」。確認請求作廢（沒回答）不動邀約。
 
-### B4. `quit_job { job }`（L1；來源 `ui`、`intent`）
+### B4. `quit_job { job }`（L1；來源 `ui`、`intent`、`system`）
 
 - 還沒答應的 → 不去：發 `job_dropped`，不是重大決定。
 - 已經入職的 → 辭職：`confirm`（沒有 `card`）標題「辭掉轉角咖啡的工作」，後果寫「待發的薪水 ¥X 今天結清」（有才寫）。發 `job_ended`，送 `settle_wage`。
 - 組織的工作 → 拒絕「那裡的工作要用離職」。組織的離職仍是 `leave_job`。
+- 意圖把辭掉故事工作寫成 `leave_job`（20/20 如此）：`organization` 的 `leave_job` 找不到組織時查 `occupation.quitting(org)`（id、店名、職稱、店名的一部分；都對不上而主角沒在任何組織時認手上唯一的一份），對到一份就送後續指令 `quit_job`（系統來源，所以照後續指令的規則：已經入職的出辭職卡，還沒答應的直接不去）。這一輪已經辭掉的不再做也不報錯；萃取送的照重大決定記「未記錄」；對到好幾份拒絕並寫是哪幾家。
 - 訂閱 `org_left`：刪掉 `schedule[組織 id]`（發 `job_schedule_set`，`after` 是 null）。故事工作結束時在 reducer 裡一起刪。
 
 ### B5. 照常過幾天（貢獻點 `routine`）
@@ -183,7 +184,7 @@ interface OccupationState {   // 加兩欄，都可省略；第一次寫入才�
 
 ### B7. 提示詞
 
-**萃取**：片段 `occupation.jobs`（`tasks: ['extraction']`、`placement: 'state'`）。有故事工作或邀約、或有上班日、或 `core.turn.mentions` 到這些字才送：打工、兼職、時薪、日薪、月薪、底薪、薪水、上班、排班、班表、輪班、早班、晚班、夜班、試用、錄取、錄用、入職、面試、應徵、招人、辭退、開除。
+**萃取**：片段 `occupation.jobs`（`tasks: ['extraction']`、`placement: 'state'`）。有故事工作或邀約、或有上班日、或 `core.turn.mentions` 到這些字才送：打工、兼職、時薪、日薪、月薪、底薪、薪水、上班、排班、班表、輪班、早班、晚班、夜班、試用、錄取、錄用、入職、面試、應徵、招人、辭退、開除、缺人、缺不缺人、缺工、人手、請人、招工、招聘、招募、徵人、工讀、工資、工錢、薪資、僱、雇、當班、值班、顧店、明天來、明天過來、試一天、試幾天、試做（真 AI 複測：只說「缺人」「明天來」時說明沒送出去，0/10）。
 
 片段先列「現在的工作」：id、店名或組織名、職稱、上班日；再列等答應的邀約；接著這一段（草稿，B 段照真 AI 的結果調字）：
 
@@ -198,9 +199,10 @@ interface OccupationState {   // 加兩欄，都可省略；第一次寫入才�
 
 **意圖解析**：`occupation.intent` 在有故事工作或邀約時接一句：
 
-> 「談好、等主角答應的工作」：玩家說答應、要去那裡上班 → 先 take_job（job 寫 id），接著照玩家說的做（例：再 move、work_shift）；玩家說不去 → quit_job；玩家還在猶豫就都不用。「工作」裡 id 是 job 開頭的，辭職用 quit_job，不用 leave_job。
+> 「談好、等主角答應的工作」：玩家說答應、要去那裡上班 → 先 take_job（job 寫 id），接著照玩家說的做（例：再 move、work_shift）。說要去上那份工作的班（開店班、晚班、第一天）就是答應：邀約是咖啡店店員，「我去上開店班」→ take_job（job 寫那份邀約的 id），再 work_shift（不在店裡時中間加 move）。玩家說不去 → quit_job；玩家還在猶豫就都不用。
+> 故事裡的店（上面的邀約、「工作」裡 id 是 job 開頭的）不是組織：辭職、不做了一律用 quit_job（job 寫 id），不要用 leave_job。例：「我不做咖啡店了」「我跟店長說我要辭職」→ quit_job。
 
-`occupation.intent` 的 `when` 也要包含只有邀約的情形。`organization` 的 `INTENT_TEXT` 在 apply_job 那句後面接：「狀態區沒有的店也可以應徵，org 寫店名。」
+`occupation.intent` 的 `when` 也要包含只有邀約的情形。有故事工作或邀約時，`organization` 的「說辭職、離開 → leave_job」後面接「（故事裡的店不是組織，辭那份用 quit_job）」。`organization` 的 `INTENT_TEXT` 在 apply_job 那句後面接：「狀態區沒有的店也可以應徵，org 寫店名。」
 
 ### B8. B 的測試（`rules-jobs.test.ts`；世界用 `lustincity` 的資料與一個沒有組織的小世界各一組）
 

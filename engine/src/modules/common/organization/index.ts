@@ -296,6 +296,12 @@ function askTarget(ctx: ModuleContext, params: Record<string, unknown>): { org: 
   return { org, ev }
 }
 
+/** leave_job 寫的不是任何組織時：指的是哪一份故事工作（occupation）。all 含這一輪已經結束的 */
+function storyQuit(ctx: ModuleContext, ref: unknown) {
+  const all = ctx.query<{ id: string; name: string; gone?: true }[]>('occupation.quitting', ref) ?? []
+  return { all, live: all.filter((j) => !j.gone) }
+}
+
 const commands: GameModule<OrganizationState>['commands'] = [
   {
     type: 'apply_job',
@@ -368,7 +374,12 @@ const commands: GameModule<OrganizationState>['commands'] = [
     params: { org: '組織的 id 或名稱' },
     validate(ctx, cmd) {
       const org = findOrg(ctx, cmd.params.org)
-      if (!org) return reject('沒有這個組織')
+      if (!org) {
+        const story = storyQuit(ctx, cmd.params.org)
+        if (!story.all.length) return reject('沒有這個組織')
+        if (story.live.length > 1) return reject(`有好幾份工作對得上，分不出要辭哪一份：${story.live.map((j) => j.name).join('、')}`)
+        return { ok: true }
+      }
       const m = memberOf(ctx, org.id)
       if (!m) return reject(`主角不在${org.name}工作`)
       if (contractOf(ctx, m.contract)?.status === 'active') return reject(`和${org.name}還有合約：要先解約`)
@@ -377,11 +388,23 @@ const commands: GameModule<OrganizationState>['commands'] = [
     confirm(ctx, cmd) {
       const org = findOrg(ctx, cmd.params.org)
       const m = org && memberOf(ctx, org.id)
-      if (!org || !m) return null
+      if (!org) {
+        // 故事工作由 quit_job 問玩家；萃取送的照重大決定記「未記錄」（確認卡已經在等的不重複）
+        const job = cmd.source === 'extraction' ? storyQuit(ctx, cmd.params.org).live[0] : undefined
+        if (!job || ctx.state.pending.some((p) => p.command.type === 'quit_job' && p.command.params.job === job.id)) return null
+        return { title: `辭掉${job.name}的工作`, summary: `主角辭掉${job.name}的工作` }
+      }
+      if (!m) return null
       return { title: `離開${org.name}`, summary: `主角辭去${org.name}的${m.title}`, consequences: [`不再是${org.name}的${m.title}`] }
     },
     resolve(ctx, cmd, out) {
-      const org = findOrg(ctx, cmd.params.org)!
+      const org = findOrg(ctx, cmd.params.org)
+      if (!org) {
+        // 接給 quit_job（玩家照樣要確認）；這一輪已經結束了的不用再做
+        const job = storyQuit(ctx, cmd.params.org).live[0]
+        if (job && cmd.source !== 'extraction') ctx.dispatch('quit_job', { job: job.id })
+        return
+      }
       ctx.emit('org_left', { org: org.id, reason: 'player' })
       out.facts.push(`離開了${org.name}`)
     },
@@ -705,8 +728,10 @@ const stateText = (ids: boolean) => (ctx: ModuleContext) => {
   return orgs.length ? orgs.map((o) => orgBlock(ctx, o, ids)).join('\n\n') : null
 }
 
-const INTENT_TEXT =
-  '玩家說去應徵、投履歷 → apply_job（org 寫狀態區的組織 id 或名稱，在那裡時可以省略）。狀態區沒有的店也可以應徵，org 寫店名。玩家說換職位、升職、轉去別的職位 → change_position；說辭職、離開 → leave_job。' +
+/** story：主角有故事工作或邀約（它們不是組織，辭職用另一個指令） */
+const intentText = (story: boolean) =>
+  '玩家說去應徵、投履歷 → apply_job（org 寫狀態區的組織 id 或名稱，在那裡時可以省略）。狀態區沒有的店也可以應徵，org 寫店名。玩家說換職位、升職、轉去別的職位 → change_position；' +
+  `說辭職、離開 → leave_job${story ? '（故事裡的店不是組織，辭那份用 quit_job）' : ''}。` +
   '這幾個都是主角的重大決定，只有玩家自己說了才用；組織提出的要求（頂班、加班、邀約）由引擎在上班時提出，不要替玩家答應或拒絕。'
 
 const EXTRACTION_TEXT =
@@ -735,7 +760,7 @@ export const organizationModule: GameModule<OrganizationState> = {
   prompt: [
     { id: 'organization.state', title: '組織', placement: 'state', tasks: ['narration'], order: 41, render: stateText(false) },
     { id: 'organization.state.ids', title: '組織', placement: 'state', tasks: ['intent', 'extraction'], order: 41, render: stateText(true) },
-    { id: 'organization.intent', title: '組織', placement: 'setting', tasks: ['intent'], order: 41, render: (ctx) => (dataOf(ctx.world).orgs.length ? INTENT_TEXT : null) },
+    { id: 'organization.intent', title: '組織', placement: 'setting', tasks: ['intent'], order: 41, render: (ctx) => (dataOf(ctx.world).orgs.length ? intentText(ctx.query<boolean>('occupation.hasStory') === true) : null) },
     ...raidPrompt(relevantOrgs),
   ],
   extraction: [{ id: 'organization', segment: 'events', text: EXTRACTION_TEXT }],

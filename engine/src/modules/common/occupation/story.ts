@@ -456,6 +456,43 @@ function decideSchedule(ctx: ModuleContext, key: string, n: Noted): Decision {
   return { kind: 'schedule', key, name: orgOf(ctx, key)?.name ?? key, ...(before ? { before } : {}), after }
 }
 
+/** 這一輪已經辭掉、不去或被收回的工作 */
+const removedNow = (ctx: ModuleContext) =>
+  ctx.state.events
+    .filter((e) => e.turn === ctx.state.turn && (e.type === 'job_ended' || e.type === 'job_dropped'))
+    .map((e) => ({ id: String(e.payload.id), name: String(e.payload.name), title: str((e.payload.job as StoryJob | undefined)?.title), place: '' }))
+
+/** 名稱、職稱、id 對得上的；都不對時認店名的一部分（「咖啡店」→ 轉角咖啡） */
+function refersTo<T extends { id: string; name: string; title: string }>(list: T[], ref: string): T[] {
+  const k = nameKey(ref)
+  for (const hit of [(j: T) => j.id === ref, (j: T) => nameKey(j.name) === k, (j: T) => nameKey(j.title) === k]) {
+    const found = list.filter(hit)
+    if (found.length) return found
+  }
+  const part = k.replace(/(的工作|店)$/, '')
+  return part.length < 2 ? [] : list.filter((j) => nameKey(j.name).includes(part) || k.includes(nameKey(j.name)))
+}
+
+/**
+ * 查詢 occupation.quitting：玩家說辭職，卻被寫成離開一個不存在的組織（organization 的 leave_job）時，指的是哪一份故事工作。
+ * gone：這一輪已經結束了。對不上任何名稱時，只有主角沒在任何組織時才認（剛結束的那一份，不然是手上的）
+ */
+export function quitting(ctx: ModuleContext, ref: unknown): { id: string; name: string; gone?: true }[] {
+  const r = str(ref)
+  const live = ownJobs(ctx)
+  const gone = removedNow(ctx)
+  const open = (list: StoryJob[]) => list.map((j) => ({ id: j.id, name: j.name }))
+  const closed = (list: typeof gone) => list.map((j) => ({ id: j.id, name: j.name, gone: true as const }))
+  if (r) {
+    const now = refersTo(live, r)
+    if (now.length) return open(now)
+    const before = refersTo(gone, r)
+    if (before.length) return closed(before)
+  }
+  if (memberOrgs(ctx).size) return []
+  return gone.length ? closed(gone) : open(live)
+}
+
 /** 工作結束：待發的當天結清 */
 function endJob(ctx: ModuleContext, job: StoryJob, by: 'player' | 'shop', why: string, out: Resolution): void {
   const owed = ctx.query<{ owed: number } | null>('economy.wage', job.id)?.owed ?? 0
@@ -606,12 +643,15 @@ export const storyCommands: CommandHandler[] = [
     tier: 1,
     label: '辭掉工作',
     description: '主角不去一份邀約，或辭掉故事裡的工作',
-    sources: ['ui', 'intent'],
+    // system：organization 的 leave_job 指的其實是故事工作時接過來
+    sources: ['ui', 'intent', 'system'],
     unlisted: true,
     params: { job: '哪一份（id 或店名）' },
     validate(ctx, cmd) {
       const t = quitTarget(ctx, cmd.params.job)
-      return 'reason' in t ? reject(t.reason) : { ok: true }
+      // 接過來的那一份這一輪已經辭掉了：不再報一次錯
+      if (!('reason' in t) || (cmd.source === 'system' && removedNow(ctx).some((j) => j.id === cmd.params.job))) return { ok: true }
+      return reject(t.reason)
     },
     confirm(ctx, cmd) {
       const t = quitTarget(ctx, cmd.params.job)
@@ -819,7 +859,7 @@ export const storyEvents: Record<string, EventDef> = {
 // ---- 給 AI 的說明 ----
 
 /** 提到這些字才說明怎麼記工作（還沒有故事工作、上班日時） */
-const MENTION_WORDS = ['打工', '兼職', '時薪', '日薪', '月薪', '底薪', '薪水', '上班', '排班', '班表', '輪班', '早班', '晚班', '夜班', '試用', '錄取', '錄用', '入職', '面試', '應徵', '招人', '辭退', '開除']
+const MENTION_WORDS = ['打工', '兼職', '時薪', '日薪', '月薪', '底薪', '薪水', '上班', '排班', '班表', '輪班', '早班', '晚班', '夜班', '試用', '錄取', '錄用', '入職', '面試', '應徵', '招人', '辭退', '開除', '缺人', '缺不缺人', '缺工', '人手', '請人', '招工', '招聘', '招募', '徵人', '工讀', '工資', '工錢', '薪資', '僱', '雇', '當班', '值班', '顧店', '明天來', '明天過來', '試一天', '試幾天', '試做']
 
 const EXTRACTION_GUIDE = `談好的工作用 note_job 記，兩種情形：
 1. 店家、老闆真的答應用主角了（講好要來上班，試用也算），而且上面沒有這家店的工作：place 工作的地方（主角正在那裡就省略；不在那裡寫地點的 id 或名稱）、name 店名、title 職稱、pay 多少錢、per（hour 一小時、shift 一班或一天、month 一個月）、when（day 做完當天給、month 每月發薪；一週一結也寫 month）、hours 一班幾小時、days 一週哪幾天（例 ["週三","週五","週六"]）、from 幾點開始（例 "17:00"）。正文沒說的照這種工作常見的估（兼職三、四天，全職五天），每一欄都要寫。
@@ -828,7 +868,8 @@ const EXTRACTION_GUIDE = `談好的工作用 note_job 記，兩種情形：
 
 /** 意圖解析：有故事工作或邀約時接在上班的說明後面 */
 export const STORY_INTENT_TEXT =
-  '「談好、等主角答應的工作」：玩家說答應、要去那裡上班 → 先 take_job（job 寫 id），接著照玩家說的做（例：再 move、work_shift）；玩家說不去 → quit_job；玩家還在猶豫就都不用。「工作」裡 id 是 job 開頭的，辭職用 quit_job，不用 leave_job。'
+  '「談好、等主角答應的工作」：玩家說答應、要去那裡上班 → 先 take_job（job 寫 id），接著照玩家說的做（例：再 move、work_shift）。說要去上那份工作的班（開店班、晚班、第一天）就是答應：邀約是咖啡店店員，「我去上開店班」→ take_job（job 寫那份邀約的 id），再 work_shift（不在店裡時中間加 move）。玩家說不去 → quit_job；玩家還在猶豫就都不用。\n' +
+  '故事裡的店（上面的邀約、「工作」裡 id 是 job 開頭的）不是組織：辭職、不做了一律用 quit_job（job 寫 id），不要用 leave_job。例：「我不做咖啡店了」「我跟店長說我要辭職」→ quit_job。'
 
 export const jobsExtractionPrompt: PromptFragment = {
   id: 'occupation.jobs',
