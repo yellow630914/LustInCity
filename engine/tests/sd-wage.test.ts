@@ -206,3 +206,81 @@ describe('講定的薪水蓋過組織職位表（整局第 28–62 輪）', () =
     expect(rate(s)).toBe(44)
   })
 })
+
+// 審查 2026-12-25 的 8、9、10（先修 8、之後 8、9、10）
+describe('以後才給的薪水、多個職位、月薪（審查 2026-12-25）', () => {
+  const XQ_QUOTE = (title: string, pay: number) => ({ type: 'note_job', params: { name: '星橋直播工作室', title, pay, per: 'hour', quote: true } })
+  const xqRate = (s: Session) => q(s, 'occupation.rates', XQ).hourly as number
+  const xqSign = async (s: Session) => {
+    run(s, cmd('system', 'offer_contract', { template: 'assistant_basic', party: XQ, position: 'assistant', positionTitle: '助理' }))
+    await ui(s, 'sign_contract', { offer: q(s, 'contract.offers')[0].id })
+  }
+
+  it('已經在職時帶 quote（轉正後給 60）：不改現在的薪水；故事工作也一樣', async () => {
+    const { s, told } = stageClub()
+    await join(s)
+    const before = rate(s)
+    await told(quote({ pay: 60 }))
+    await told({ type: 'note_job', params: { job: CLUB, pay: 60, per: 'hour', quote: true } })
+    expect(rate(s)).toBe(before)
+    expect(notices(s)).toEqual([])
+    const cafe = stage()
+    await cafe.told({ type: 'note_job', params: { place: SHOP, name: '轉角咖啡', title: '店員', pay: 30, per: 'hour', hours: 4, taken: true } })
+    await cafe.told({ type: 'note_job', params: { job: own(cafe.s)[0].id, pay: 50, per: 'hour', quote: true } })
+    await cafe.told({ type: 'note_job', params: { name: '轉角咖啡', pay: 50, per: 'hour', quote: true } })
+    expect(own(cafe.s)[0].pay.amount).toBe(30)
+    expect(notices(cafe.s)).toEqual([])
+  })
+
+  it('應徵前講過兩個職位：各記各的，入職照入的那個職位', async () => {
+    const x = stage()
+    await x.told(XQ_QUOTE('助理', 60))
+    await x.told(XQ_QUOTE('主播', 200))
+    expect(schedules(x.s)[XQ]).toMatchObject({ pay: { amount: 200, position: 'streamer' }, others: [{ pay: { amount: 60, position: 'assistant' } }] })
+    await x.told(XQ_QUOTE('助理', 65))
+    expect(schedules(x.s)[XQ]).toMatchObject({ pay: { amount: 65, position: 'assistant' }, others: [{ pay: { amount: 200, position: 'streamer' } }] })
+    const undone = turnChanges(x.s).find((l) => /¥65/.test(l.text))!
+    expect(undoChange(x.s, undone.eventId).ok).toBe(true)
+    expect(schedules(x.s)[XQ]).toMatchObject({ pay: { amount: 200 }, others: [{ pay: { amount: 60 } }] })
+    await xqSign(x.s)
+    expect(xqRate(x.s)).toBe(60)
+    eachBranchReplays(x.s)
+  })
+
+  it('月薪講定：給 AI 的清單寫月薪、不寫換算的時薪；照抄回來不變', async () => {
+    const x = stage()
+    await xqSign(x.s)
+    await x.told({ type: 'note_job', params: { job: XQ, pay: 8000, per: 'month', days: ['週一', '週三', '週五'], hours: 6 } })
+    for (const task of ['extraction', 'narration', 'intent'] as const) {
+      expect(prompt(x.s, task), task).toContain('月薪 ¥8,000')
+      expect(prompt(x.s, task), task).not.toContain('時薪 ¥103')
+    }
+    const rate0 = xqRate(x.s)
+    await x.told({ type: 'note_job', params: { job: XQ, pay: 8000, per: 'month' } })
+    expect(xqRate(x.s)).toBe(rate0)
+    expect(schedules(x.s)[XQ].pay).toMatchObject({ amount: 8000, per: 'month' })
+  })
+
+  it('講了月薪、沒講一週幾天：先當週一到週五（故事工作與組織工作一樣），卡片看得到；明說每天照每天', async () => {
+    const x = stage()
+    await x.told({ type: 'note_job', params: { place: SHOP, name: '河邊書店', title: '收銀員', pay: 4500, per: 'month', hours: 8 } })
+    expect(schedules(x.s)[own(x.s)[0].id]).toEqual({ days: [0, 1, 2, 3, 4] })
+    expect(x.s.state.pending[0]!.consequences!.join()).toContain('週一、週二、週三、週四、週五')
+    await answer(x.s, 'confirm')
+    expect(q(x.s, 'occupation.jobs').find((j: any) => j.orgName === '河邊書店').pay.hourly).toBeCloseTo((4500 * 12) / (52 * 5 * 8))
+    const org = stage()
+    await org.told({ type: 'note_job', params: { name: '星橋直播工作室', title: '助理', pay: 8000, per: 'month', quote: true } })
+    expect(schedules(org.s)[XQ]).toMatchObject({ days: [0, 1, 2, 3, 4] })
+    expect(q(org.s, 'occupation.offerPay', { key: XQ, occupation: 'studio_assistant', position: 'assistant' })).toContain('週一、週二、週三、週四、週五')
+    const every = stage()
+    await every.told({ type: 'note_job', params: { place: SHOP, name: '河邊書店', title: '收銀員', pay: 4500, per: 'month', hours: 8, days: '每天' } })
+    expect(schedules(every.s)[own(every.s)[0].id]).toBeUndefined()
+    // 時薪的工作不補
+    const hourly = stage()
+    await hourly.told({ type: 'note_job', params: { place: SHOP, name: '轉角咖啡', title: '店員', pay: 30, per: 'hour' } })
+    expect(schedules(hourly.s)).toEqual({})
+    // 原本時薪、改成月薪時也補
+    await hourly.told({ type: 'note_job', params: { job: own(hourly.s)[0].id, pay: 4000, per: 'month' } })
+    expect(schedules(hourly.s)[own(hourly.s)[0].id]).toEqual({ days: [0, 1, 2, 3, 4] })
+  })
+})

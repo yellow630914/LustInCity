@@ -49,6 +49,8 @@ export interface JobSchedule {
   hours?: number
   /** 正文或對話講定的薪水：蓋過組織職位表的（組織的工作）。position：講的是哪個職位 */
   pay?: { amount: number; per: Per; when?: 'shift' | 'month'; position?: string }
+  /** 同一個組織別的職位講定的（應徵前講過好幾個職位時），一個職位一份 */
+  others?: JobSchedule[]
 }
 
 const NAME_MAX = 30
@@ -74,6 +76,19 @@ export const ownJobs = (ctx: ModuleContext): StoryJob[] => (stateOf(ctx).own ?? 
 export const invitations = (ctx: ModuleContext): StoryJob[] => ownJobs(ctx).filter((j) => j.offered !== undefined)
 const acceptedJobs = (ctx: ModuleContext): StoryJob[] => ownJobs(ctx).filter((j) => j.offered === undefined)
 export const scheduleOf = (ctx: ModuleContext, key: string): JobSchedule | undefined => stateOf(ctx).schedule?.[key]
+
+/** 講給這份工作那個職位的一份；那個職位沒講過是最後講的那份（它的薪水不算，見 agreedPay） */
+export function agreedOf(ctx: ModuleContext, job: { key: string; position?: string }): JobSchedule | undefined {
+  const s = scheduleOf(ctx, job.key)
+  if (!job.position || !s?.pay?.position || s.pay.position === job.position) return s
+  return s.others?.find((x) => x.pay?.position === job.position) ?? s
+}
+
+/** 講定給這個職位的薪水；別的職位的不算 */
+export function agreedPay(ctx: ModuleContext, job: { key: string; position?: string }): JobSchedule['pay'] {
+  const pay = agreedOf(ctx, job)?.pay
+  return pay && (!pay.position || !job.position || pay.position === job.position) ? pay : undefined
+}
 
 const named = (j: { id: string; name: string; title: string }): Named => ({ id: j.id, name: j.name, titles: [j.title] })
 
@@ -104,6 +119,14 @@ export function hourlyOf({ amount, per }: StoryJob['pay'], hours: number, days: 
 
 /** 沒講一班幾小時的當幾小時 */
 const USUAL_HOURS = 8
+/** 講了月薪、沒講一週幾天的，先當上這幾天（週一到週五；寫進班表，卡片看得到）。曆法的一週不到五天時不寫 */
+const usualDays = (ctx: ModuleContext): number[] | undefined => (weekdayNames(ctx.world.calendar).length >= 5 ? [0, 1, 2, 3, 4] : undefined)
+
+/** 班表沒寫上班日、這次講成月薪（原本不是）、也沒說每天：補上一週五天 */
+function withUsualDays(ctx: ModuleContext, s: JobSchedule | undefined, n: Noted, per: Per | undefined, was: Per | undefined): JobSchedule | undefined {
+  const days = per === 'month' && was !== 'month' && !s?.days && n.days !== 'all' ? usualDays(ctx) : undefined
+  return days ? tidy({ ...s, days }) : s
+}
 const staminaOfShift = (hours: number) => Math.round((30 * hours) / 8)
 
 /** 已經答應的故事工作（貢獻點 jobs） */
@@ -126,9 +149,9 @@ export function storyStanding(ctx: ModuleContext): Standing[] {
 
 /** 把上班日、講定的薪水併進工作。講定的蓋過職位表與職業的時薪；別的職位的不算。shiftHours：職位表的一班 */
 export function withSchedule(ctx: ModuleContext, job: JobView, shiftHours: number): JobView {
-  const s = scheduleOf(ctx, job.key)
+  const s = agreedOf(ctx, job)
   if (!s) return job
-  const agreed = s.pay && (!s.pay.position || !job.position || s.pay.position === job.position) ? s.pay : undefined
+  const agreed = agreedPay(ctx, job)
   if (!s.days && s.from === undefined && !agreed) return job
   return {
     ...job,
@@ -320,7 +343,7 @@ const no = (reason: string): Decision => ({ kind: 'reject', reason })
 /** 欄位照固定順序、拿掉沒寫的；什麼都沒有是 undefined（也拿來比兩份是不是一樣） */
 function tidy(s: JobSchedule | undefined): JobSchedule | undefined {
   if (!s) return undefined
-  const out: JobSchedule = { ...(s.days ? { days: [...s.days] } : {}), ...(s.from !== undefined ? { from: s.from } : {}), ...(s.hours !== undefined ? { hours: s.hours } : {}), ...(s.pay ? { pay: { ...s.pay } } : {}) }
+  const out: JobSchedule = { ...(s.days ? { days: [...s.days] } : {}), ...(s.from !== undefined ? { from: s.from } : {}), ...(s.hours !== undefined ? { hours: s.hours } : {}), ...(s.pay ? { pay: { ...s.pay } } : {}), ...(s.others?.length ? { others: s.others.map((x) => tidy(x)!) } : {}) }
   return Object.keys(out).length ? out : undefined
 }
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
@@ -403,8 +426,10 @@ function decide(ctx: ModuleContext, params: Record<string, unknown>, source: str
       org = (named ? [named.id] : orgsAt(ctx, placeId)).find((id) => members.has(id))
     }
   }
-  if (story) return decideStory(ctx, story, n)
-  if (org) return n.ended !== null ? no('那裡的工作要照離職或解約') : decideSchedule(ctx, org, n)
+  // quote：面試、介紹講的條件，或「轉正後給多少」。已經在那裡工作的不改現在的條件（正文真的調薪時再記）
+  const quote = yes(params.quote) && !agreedTo(params)
+  if (story) return quote && story.offered === undefined ? { kind: 'none', job: story } : decideStory(ctx, story, n)
+  if (org) return n.ended !== null ? no('那裡的工作要照離職或解約') : quote ? { kind: 'none' } : decideSchedule(ctx, org, n)
   if (n.ended !== null) return no('沒有這份工作')
 
   // 這一輪玩家說了不要的（不去邀約、辭掉），同一家再寫答應、再提條件都不記
@@ -412,12 +437,11 @@ function decide(ctx: ModuleContext, params: Record<string, unknown>, source: str
 
   // 2. 資料裡的組織、主角還不是成員：不建故事工作。錄用了：要簽約的出邀約（簽了就成立），不用簽約的主角答應了就入職、
   // 還沒回答就出卡問；招不了人的只把講定的班表先記著
-  const quote = yes(params.quote) && !agreedTo(params)
   const shop = orgOf(ctx, n.name || (quote ? n.job : ''))?.id
   // 只是講條件（quote）：寫了別的店名的不算在這裡的組織頭上
   const data = shop ?? (quote && (n.name || n.job) ? undefined : orgsAt(ctx, placeId)[0])
   if (quote) {
-    if (!data) return { kind: 'none' }
+    if (!data || members.has(data)) return { kind: 'none' }
     return decideSchedule(ctx, data, n, ctx.query<Hiring | null>('organization.hiring', { org: data, title: n.title })?.position)
   }
   if (data) {
@@ -454,7 +478,7 @@ function decide(ctx: ModuleContext, params: Record<string, unknown>, source: str
     since: ctx.state.time,
     offered: ctx.state.time + OFFER_DAYS * MINUTES_PER_DAY,
   }
-  const schedule = merged(undefined, n, false)
+  const schedule = withUsualDays(ctx, merged(undefined, n, false), n, n.per, undefined)
   const offer = { job, ...(schedule ? { schedule } : {}) }
   if (!placeId) {
     // 先建地點再記一次；第二次（系統送的）還找不到就算了
@@ -497,7 +521,7 @@ function decideStory(ctx: ModuleContext, job: StoryJob, n: Noted): Decision {
   const title = n.title && nameKey(n.title) !== nameKey(job.title) ? n.title : job.title
   const next: StoryJob = { ...job, title, pay, when: pay.per === 'month' ? 'month' : (n.when ?? job.when), hours: typeof n.hours === 'number' ? n.hours : job.hours }
   const before = tidy(scheduleOf(ctx, job.id))
-  const schedule = merged(before, n, false)
+  const schedule = withUsualDays(ctx, merged(before, n, false), n, pay.per, job.pay.per)
   if (next.title === job.title && same(next.pay, job.pay) && next.when === job.when && next.hours === job.hours && same(schedule, before)) return { kind: 'none', job }
   // 還沒答應的：條件變了，期限重算
   if (next.offered !== undefined) next.offered = ctx.state.time + OFFER_DAYS * MINUTES_PER_DAY
@@ -511,19 +535,28 @@ function decideStory(ctx: ModuleContext, job: StoryJob, n: Noted): Decision {
 /** 組織的工作：上班日、時間、一班多久、講定的薪水。position：還沒加入時講的是哪個職位 */
 function decideSchedule(ctx: ModuleContext, key: string, n: Noted, position?: string): Decision {
   const before = tidy(scheduleOf(ctx, key))
-  let after = merged(before, n, true)
   const job = orgJobs(ctx).find((j) => j.key === key)
   const pos = job?.position ?? position ?? before?.pay?.position
+  // 講的是別的職位：接著那個職位講定過的改，原本那份收進 others。沒講過的從空白開始（已經在做的沿用班表）
+  const { others = [], ...top } = before ?? {}
+  const mine = others.find((x) => x.pay?.position === pos)
+  const swap = !!pos && !!top.pay?.position && top.pay.position !== pos && (!!mine || typeof n.amount === 'number')
+  const { pay: _, ...shifts } = top
+  const base = tidy(swap ? (mine ?? (job ? shifts : undefined)) : top)
+  let after = merged(base, n, true)
   // 沒寫按什麼算：照以前講的；已經在做的照狀態區寫的時薪；還沒加入、也沒講過的不記（免得月薪當時薪）。和現在算的一樣的不記
-  const per = n.per ?? before?.pay?.per ?? (job ? 'hour' : undefined)
+  const per = n.per ?? base?.pay?.per ?? (job ? 'hour' : undefined)
   if (typeof n.amount === 'number' && per) {
     // 什麼時候給照職位表（模型常自己填）；月薪一定是每月
     const when = per === 'month' ? ('month' as const) : undefined
     const current = job ? ctx.query<{ hourly: number } | null>('occupation.rates', key)?.hourly : undefined
     const hours = after?.hours ?? ctx.query<{ hours: number } | null>('occupation.shift', key)?.hours ?? USUAL_HOURS
-    if (current !== hourlyOf({ amount: n.amount, per }, hours, after?.days)) after = tidy({ ...after, pay: { amount: n.amount, per, ...(when ? { when } : {}), ...(pos ? { position: pos } : {}) } })
+    const dated = withUsualDays(ctx, after, n, per, base?.pay?.per)
+    if (current !== hourlyOf({ amount: n.amount, per }, hours, dated?.days)) after = tidy({ ...dated, pay: { amount: n.amount, per, ...(when ? { when } : {}), ...(pos ? { position: pos } : {}) } })
   }
-  if (!after || same(after, before)) return { kind: 'none' }
+  if (!after || same(after, base)) return { kind: 'none' }
+  const rest = [...(swap ? [top] : []), ...others.filter((x) => x.pay?.position !== pos)]
+  if (rest.length) after = { ...after, others: rest }
   return { kind: 'schedule', key, name: orgOf(ctx, key)?.name ?? key, ...(before ? { before } : {}), after }
 }
 
@@ -849,8 +882,8 @@ const FIELDS: { name: string; get: (s: Snapshot) => unknown; set: (to: Snapshot,
   { name: '薪水', get: (s) => s.job.pay, set: (to, from) => void (to.job.pay = { ...from.job.pay }) },
   { name: '發薪方式', get: (s) => s.job.when, set: (to, from) => void (to.job.when = from.job.when) },
   { name: '時數', get: (s) => s.job.hours, set: (to, from) => void (to.job.hours = from.job.hours) },
-  ...(['days', 'from', 'hours', 'pay'] as const).map((key) => ({
-    name: key === 'days' ? '上班日' : key === 'from' ? '上班時間' : key === 'pay' ? '薪水' : '時數',
+  ...(['days', 'from', 'hours', 'pay', 'others'] as const).map((key) => ({
+    name: key === 'days' ? '上班日' : key === 'from' ? '上班時間' : key === 'pay' ? '薪水' : key === 'others' ? '別的職位的條件' : '時數',
     get: (s: Snapshot) => s.schedule?.[key],
     set: (to: Snapshot, from: Snapshot) => {
       const next: JobSchedule = { ...to.schedule, [key]: from.schedule?.[key] }
@@ -1013,8 +1046,8 @@ export const storyEvents: Record<string, EventDef> = {
 // ---- 給 AI 的說明 ----
 
 const EXTRACTION_GUIDE = `談好的工作用 note_job：
-1. 店家、老闆、個人雇主答應用主角了（錄取就算，主角還沒回答也記；試用也算），而且上面沒有這家店的工作：place 地點 id 或名稱（主角在那裡就省略）、name 店名（沒講就寫雇主）、title 職稱、pay 多少錢、per（hour 一小時、shift 一班或一天、month 一個月）、when（day 做完當天給、month 每月發薪；週結也寫 month）、hours 一班幾小時、days 一週哪幾天（例 ["週三","週五"]）、from 幾點開始（例 "17:00"）。沒說的照常見的估（兼職三、四天，全職五天），每欄都寫；組織沒講的薪水班表不寫。
-2. 上面已有的工作，正文講定了上班日、上班時間、一班多久，或薪水和上面不同（調薪、算錯）：job 寫 id 或店名，只寫講定的幾項。同店升職、換職位（id 是 job 開頭的）也這樣記（title 寫新職稱），不另記。店家不用主角了、店收了（id 是 job 開頭的）：job 寫 id，ended 寫原因；薪水遊戲結清，別用 earn。
+1. 店家、老闆、個人雇主答應用主角了（錄取、試用就算，主角還沒回答也記），而且上面沒有這家店的工作：place 地點 id 或名稱（主角在那裡就省略）、name 店名（沒講就寫雇主）、title 職稱、pay 多少錢、per（hour 一小時、shift 一班或一天、month 一個月）、when（day 做完當天給、month 每月發薪；週結也寫 month）、hours 一班幾小時、days 一週哪幾天（例 ["週三","週五"]）、from 幾點開始（例 "17:00"）。沒說的照常見的估（兼職三、四天，全職五天），每欄都寫；組織沒講的薪水班表不寫。
+2. 上面已有的工作，正文講定了上班日、上班時間、一班多久，或薪水和上面不同（調薪、算錯；到時或達標才漲的不算）：job 寫 id 或店名，只寫講定的。同店升職、換職位（id 是 job 開頭的）也這樣記（title 寫新職稱）。店家不用主角了、店收了（id 是 job 開頭的）：job 寫 id，ended 寫原因；薪水遊戲結清，別用 earn。
 只是面試、介紹講了薪水班表：照寫加 "quote": true。等通知、建議、一次性零工（用 earn）不記。主角答應做（說好、去報到、開始上班）寫 "taken": true，合約簽了寫 "signed": true；沒回答就不寫 taken。辭職用 quit_job（job 寫 id 或店名）。用了 note_job 就別寫 facts、add_income。`
 
 // 記法送不送看結構，不比對正文的字（換個說法就漏記）。沒有工作、也不在組織的場所時，每一輪帶這份只講新工作的
@@ -1038,11 +1071,11 @@ export const jobsExtractionPrompt: PromptFragment = {
     // 完整的記法（多了改已有工作那一段）：有工作（故事工作、邀約、組織職位）、有班表，或人在組織的場所（面試、錄用多半在那裡）
     const full = ownJobs(ctx).length > 0 || Object.keys(stateOf(ctx).schedule ?? {}).length > 0 || orgJobs(ctx).length > 0 || orgsAt(ctx, ctx.state.locationId).length > 0
     const jobs = (ctx.query<JobView[]>('occupation.jobs') ?? []).map((j) => {
-      const when = scheduleText(ctx, scheduleOf(ctx, j.key), ' ')
-      // 現在的薪水：正文講的和它不一樣才看得出來
-      const story = ownJobs(ctx).find((x) => x.id === j.key)
-      const hourly = story ? 0 : (ctx.query<{ hourly: number } | null>('occupation.rates', j.key)?.hourly ?? 0)
-      const pay = story ? `，${payTerms(ctx, story.pay)}` : hourly > 0 ? `，時薪 ${money(ctx, Math.round(hourly))}` : ''
+      const when = scheduleText(ctx, agreedOf(ctx, j), ' ')
+      // 現在的薪水：正文講的和它不一樣才看得出來。講定過的照講定的寫（月薪就寫月薪，不寫換算的時薪）
+      const agreed = ownJobs(ctx).find((x) => x.id === j.key)?.pay ?? agreedPay(ctx, j)
+      const hourly = agreed ? 0 : (ctx.query<{ hourly: number } | null>('occupation.rates', j.key)?.hourly ?? 0)
+      const pay = agreed ? `，${payTerms(ctx, agreed)}` : hourly > 0 ? `，時薪 ${money(ctx, Math.round(hourly))}` : ''
       return `- id：${j.key}，${j.orgName ? `${j.orgName}的` : ''}${j.title}${pay}${when ? `，上班日：${when}` : ''}`
     })
     const offers = invitations(ctx).map((j) => `- id：${j.id}，${j.name}的${j.title}，${offerTerms(ctx, j)}`)
