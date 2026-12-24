@@ -6,6 +6,7 @@ import type { ChatRequest } from '../src/ai/types'
 import type { ExtractionGroupId, GameModule } from '../src/kernel/types'
 import { EXTRACTION_GROUPS, extractionPrompt } from '../src/pipeline/extract'
 import { runInstant } from '../src/pipeline/changes'
+import { LOOKS_LINE, LOOKS_RECORD_NOTE } from '../src/pipeline/corrections'
 import { runTurn } from '../src/pipeline/turn'
 import { lustincity } from '../src/worlds'
 import { loadWorld } from '../src/world/load'
@@ -110,7 +111,7 @@ describe('每一組的說明', () => {
 // 上面那一局沒有觸發到的片段：診所、平台、手機傳過話
 describe('要到某個處境才出現的說明', () => {
   const mention = (t: string) => new RegExp(`\\b${t}\\b(?!:)`)
-  async function at(locationId: string, narration: string, text?: string) {
+  async function at(locationId: string, narration: string, first?: Record<string, unknown>) {
     const { session: s, fake } = testSession({ intent: '{"commands":[]}', narration, extraction: '{"narrativeLine":"看了看"}', summarization: '{"parts":[]}' }, lustincity.modules as GameModule[], {
       world: () => {
         const w = structuredClone(loaded.world) as any
@@ -119,7 +120,7 @@ describe('要到某個處境才出現的說明', () => {
       },
     })
     s.ai.config.extractionSplit = 'groups'
-    if (text) expect(runInstant(s, { type: 'send_message', params: { with: 'roommate_zhou', text } } as any)).toMatchObject({ ok: true })
+    if (first) expect(runInstant(s, first as any)).toMatchObject({ ok: true })
     await runTurn(s, '看看手機')
     const of = Object.fromEntries(
       EXTRACTION_GROUPS.map((g) => {
@@ -130,7 +131,7 @@ describe('要到某個處境才出現的說明', () => {
     const leaks = EXTRACTION_GROUPS.flatMap((g) =>
       Object.entries(GROUPS).flatMap(([other, types]) => (other === g.id ? [] : types.filter((t) => s.kernel.command(t) && mention(t).test(of[g.id])).map((t) => `${g.id}:${t}`))),
     )
-    return { of, leaks }
+    return { s, of, leaks }
   }
 
   it('診所：行事曆那一句在人與事那組，錢那組不提', async () => {
@@ -149,10 +150,22 @@ describe('要到某個處境才出現的說明', () => {
   })
 
   it('手機傳過的話三組都看得到；人物標籤那一句只給人與事', async () => {
-    const { of, leaks } = await at('university', '你收起手機。', '晚點轉你兩百')
+    const { of, leaks } = await at('university', '你收起手機。', { type: 'send_message', params: { with: 'roommate_zhou', text: '晚點轉你兩百' } })
     expect(leaks).toEqual([])
     for (const id of ['deals', 'look', 'story'] as const) expect(of[id], id).toContain('晚點轉你兩百')
     expect(of.story).toContain('人物標籤寫 remote')
     for (const id of ['deals', 'look'] as const) expect(of[id], id).not.toContain('人物標籤寫 remote')
+  })
+
+  it('玩家改過外貌：三組都知道以改的為準，「不用 note_body_change 記」只給身體與外觀；合成一次時照舊接在一起', async () => {
+    const { s, of, leaks } = await at('university', '你對著鏡子撥了撥頭髮。', { type: 'edit_protagonist', params: { parts: { hair: '淺金色短鮑伯' } } })
+    expect(leaks).toEqual([])
+    const full = `${LOOKS_LINE}${LOOKS_RECORD_NOTE}`
+    for (const id of ['deals', 'look', 'story'] as const) expect(of[id].split(LOOKS_LINE), id).toHaveLength(2)
+    expect(of.look).toContain(full)
+    for (const id of ['deals', 'story'] as const) expect(of[id], id).not.toContain(LOOKS_RECORD_NOTE)
+    s.ai.config.extractionSplit = false
+    const one = extractionPrompt(s, { brief: { facts: [], sceneMode: 'narrative', location: '家', time: 0, participants: [] } as any, body: NAR, input: '' }).user
+    expect(one.split(full)).toHaveLength(2)
   })
 })

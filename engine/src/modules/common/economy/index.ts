@@ -19,7 +19,7 @@ import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDa
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { incomeCommands, incomeEvents, advancePrompt, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, recentIncomeLine, runIncomeDay, syncPayday, wagesArriving } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, payableAccounts, planPay, stateOf, totalBalance, wealthLabel } from './rules'
-import { ledgerExtras, refundCommands, refundEvents } from './refund'
+import { ledgerExtras, refundCommands, refundEvents, sameStands } from './refund'
 import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, PAY_ACCOUNT_HINT, personName, REFUNDED, reject, revertable, slice, str, txOf, unbook, UNSAID, type Arg } from './shared'
 import { ECONOMY_ID, REF_MAX, type Account, type AccountKind, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
 
@@ -1312,6 +1312,7 @@ export const economyModule: GameModule<EconomyState> = {
         for (const x of ctx.state.events.filter((x) => x.type === 'debt_repaid' && !x.payload.tx && x.payload.matched === txOf(e).id)) restoreDebt(ctx, x)
       },
       canUndo: (ctx, e) => revertable(ctx, txOf(e)),
+      stillMaybeSame: sameStands,
     },
     /** { tx }：收入 */
     money_earned: {
@@ -1427,6 +1428,7 @@ export const economyModule: GameModule<EconomyState> = {
       undo: (ctx, e) => void ctx.emit('debt_repay_reverted', { debt: e.payload.debt, tx: e.payload.tx }),
       // 不記帳的跟著那筆 spend 一起撤銷
       canUndo: (ctx, e) => (e.payload.tx ? revertable(ctx, txOf(e)) : '跟著付掉它的那一筆錢一起撤銷'),
+      stillMaybeSame: sameStands,
     },
     /** { debt, tx? }：撤銷還錢（債務與錢都還原；沒有 tx 的只還原債務） */
     debt_repay_reverted: (state, e) => {

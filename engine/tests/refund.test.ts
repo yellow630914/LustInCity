@@ -427,6 +427,24 @@ describe('可能重複的那一筆、簽約帶出的錢', () => {
     eachBranchReplays(s)
   })
 
+  it('最新一輪：像的那一筆在交易紀錄退掉了，本輪變化也不再提醒；取消退款就再提醒；讀檔、重播一樣', async () => {
+    const { s, say } = real()
+    const course = (name: string, paid: number) => cmd('record_course', { name, status: 'taking', weeks: 8, paid, account: 'bank' })
+    await say('交錢。', [], [cmd('spend', { amount: 5000, what: '交給老師的錢', account: 'bank' })])
+    const first = eco(s).ledger.at(-1).id
+    await say('報名。', [], [course('攝影課', 5000)])
+    const flagged = (x: Session) => turnChanges(x).filter((l) => l.maybeSame)
+    expect(flagged(s)).toHaveLength(1)
+    expect(refund(s, first)).toMatchObject({ ok: true })
+    expect(flagged(s)).toEqual([])
+    expect(flagged(saveAndLoad(s))).toEqual([])
+    // 這一筆本身照舊，還是撤得了
+    expect(turnChanges(s).find((l) => l.kind === 'change' && !l.manual && l.text.includes('花了 ¥5,000'))).toMatchObject({ undoable: true })
+    expect(runInstant(s, { type: 'cancel_refund', params: { tx: first } })).toMatchObject({ ok: true })
+    expect(flagged(s)).toHaveLength(1)
+    eachBranchReplays(s)
+  })
+
   it('退掉的那一筆之後不再拿來提醒「可能是同一筆」', async () => {
     const { s, say } = real()
     await say('交錢。', [], [cmd('spend', { amount: 5000, what: '交給老師的錢', account: 'bank' })])

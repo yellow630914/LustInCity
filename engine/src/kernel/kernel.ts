@@ -272,11 +272,14 @@ const isShown = (e: GameEvent) => !!e.summary && e.visibility !== 'hidden'
 /** kernel 自己的事件裡，撤銷一個決定時要跟著退的：還在等回答的確認卡。其他的是流程紀錄（回答過、被拒絕、撤銷……） */
 const KERNEL_REVERTED = new Set(['confirmation_requested'])
 
-/** 給玩家看的理由結尾：退不乾淨的時候怎麼辦 */
-const USE_REWIND = '要退就「回到這一輪之前」'
+/** 這一次不能撤銷；rewind：只能整輪退回（ChangeLine.rewindOnly） */
+type NoUndo = { why: string; rewind?: true }
 
-/** 撤銷一行要做什麼（ADR 0070）：照擁有者寫的退（owner）、把改過的地方改回去（restore），或這一次不行的理由（why） */
-type UndoPlan = { also: GameEvent[]; edits?: Edit[] } | { why: string }
+/** 單獨退不了、要整輪退回的理由 */
+const useRewind = (why: string): NoUndo => ({ why: `${why}，要退就「回到這一輪之前」`, rewind: true })
+
+/** 撤銷一行要做什麼（ADR 0070）：照擁有者寫的退、把改過的地方改回去（edits），或這一次不行的理由（why） */
+type UndoPlan = { also: GameEvent[]; edits?: Edit[] } | NoUndo
 
 export const emptyResolution = (): Resolution => ({ facts: [], events: [], rejected: [], pending: [], hooks: [] })
 
@@ -1655,7 +1658,7 @@ export class Kernel {
    * 怎麼撤銷這一行（ADR 0070），或不能撤銷的原因；show：要在那一行寫出來的（本來撤得了、這一次不行）。
    * 不看是誰引起的：系統代扣的、玩家按鈕做的、萃取記的一樣。玩家自己動手改的資料（manual）再改一次就好，App 裡做的事除外
    */
-  private undoCheck(ctx: ModuleContext, eventId: string): Exclude<UndoPlan, { why: string }> | { why: string; show?: true } {
+  private undoCheck(ctx: ModuleContext, eventId: string): Exclude<UndoPlan, NoUndo> | (NoUndo & { show?: true }) {
     const e = ctx.state.events.find((x) => x.id === eventId)
     if (!e) return { why: '找不到這個變化' }
     if (e.turn !== ctx.state.turn) return { why: '只能撤銷最新一輪的變化' }
@@ -1664,23 +1667,24 @@ export class Kernel {
     if (undone.has(e.id)) return { why: '已經撤銷過了' }
     if ((e.manual && !e.app) || e.restates) return { why: '這是你自己改的，再改一次就好' }
     const def = this.eventDef(e.type)
-    if (!def?.undo) return { why: `這種變化不能單獨撤銷，${USE_REWIND}` }
+    if (!def?.undo) return useRewind('這種變化不能單獨撤銷')
     const group = this.sameThing(ctx, e)
     const lead = group.some((x) => this.eventDef(x.type)?.undo === true) ? this.leadOf(group) : undefined
-    if (def.undo === true && lead !== e) return { why: lead ? `跟著「${lead.summary}」一起撤銷` : `這種變化不能單獨撤銷，${USE_REWIND}`, show: true }
+    if (def.undo === true && lead !== e) return { ...(lead ? { why: `跟著「${lead.summary}」一起撤銷` } : useRewind('這種變化不能單獨撤銷')), show: true }
     const no = this.ownerRefusesUndo(ctx, e)
-    if (no !== null) return { why: no || `現在退不乾淨，${USE_REWIND}`, show: true }
+    if (no) return { ...no, show: true }
     let plan = plans.get(e.id)
     if (!plan) plans.set(e.id, (plan = lead === e ? this.restorePlan(ctx, e) : { also: this.undoneWith(ctx, e, !lead) }))
     return 'why' in plan ? { ...plan, show: true } : plan
   }
 
-  /** 擁有者說這一次不能撤銷（EventDef.canUndo）：回傳它寫的理由，沒寫理由時是空字串；可以撤銷時是 null */
-  private ownerRefusesUndo(ctx: ModuleContext, e: GameEvent): string | null {
+  /** 擁有者說這一次不能撤銷（EventDef.canUndo）：它寫的理由，沒寫時是「現在退不乾淨」；可以撤銷時是 null */
+  private ownerRefusesUndo(ctx: ModuleContext, e: GameEvent): NoUndo | null {
     const def = this.eventDef(e.type)
-    if (!def?.canUndo) return null
-    const can = this.scoped('read', () => def.canUndo!(ctx, e))
-    return typeof can === 'string' ? can.trim() : can ? null : ''
+    const can = def?.canUndo ? this.scoped('read', () => def.canUndo!(ctx, e)) : true
+    if (can === true) return null
+    if (typeof can === 'object') return useRewind(can.why)
+    return can && can.trim() ? { why: can.trim() } : useRewind('現在退不乾淨')
   }
 
   /** 和 e 同一件事的、還沒撤銷的事件（含看不到的），依順序：同一個指令寫的，與它帶出的一切 */
@@ -1733,7 +1737,7 @@ export class Kernel {
    * 後面的事用到它做出來的東西（例：療程答應之後萃取補上的內容）：那一件事撤得了就一起退，撤不了（例：已經去上班）就不能單獨撤銷
    */
   private restorePlan(ctx: ModuleContext, lead: GameEvent): UndoPlan {
-    if (!this.past) return { why: USE_REWIND }
+    if (!this.past) return useRewind('現在退不乾淨')
     const { events, undone } = this.thisTurn(ctx)
     const group = new Set(this.sameThing(ctx, lead))
     for (;;) {
@@ -1746,14 +1750,14 @@ export class Kernel {
         (x) => x.seq > sorted[0]!.seq && !group.has(x) && !undone.has(x.id) && !startOf(x).startsWith(UNDO_PREFIX) && !x.causedBy?.startsWith(UNDO_PREFIX) && !!x.source && this.defs.get(x.type)?.module !== KERNEL_MODULE_ID && mentions(x.payload, made),
       )
       if (!user) {
-        if (!revert(contentOf(ctx.state), edits)) return { why: `後面又有別的事動到同一個地方，單獨退不乾淨，${USE_REWIND}` }
+        if (!revert(contentOf(ctx.state), edits)) return useRewind('後面又有別的事動到同一個地方，單獨退不乾淨')
         group.delete(lead)
         return { also: [...group].sort((a, b) => b.seq - a.seq), edits }
       }
       const thing = this.sameThing(ctx, user)
       if ((user.manual && !user.app) || !this.leadOf(thing)) {
         const text = [user, ...thing].find(isShown)?.summary
-        return { why: `${text ? `後面的「${text}」` : '後面的事'}已經用到它，單獨退不乾淨，${USE_REWIND}` }
+        return useRewind(`${text ? `後面的「${text}」` : '後面的事'}已經用到它，單獨退不乾淨`)
       }
       for (const x of thing) group.add(x)
     }
@@ -1890,7 +1894,10 @@ export class Kernel {
         const plan = this.undoCheck(ctx, e.id)
         if ('why' in plan) {
           // 其他的（之前的輪次、時間與擲骰、已經撤銷過的）介面本來就不放按鈕，不用解釋
-          if (plan.show) line.undoWhy = plan.why
+          if (plan.show) {
+            line.undoWhy = plan.why
+            if (plan.rewind) line.rewindOnly = true
+          }
         } else {
           line.undoable = true
           const also = plan.also.filter(isShown).map((x) => x.summary!)
@@ -1909,11 +1916,13 @@ export class Kernel {
 
   /**
    * 分不出是不是同一筆、照扣的付款（ADR 0068 第 4 點）：擁有者在事件上留記號 maybeSame（像哪一筆的事件 id；maybeSameWas：給人看的說法）。
-   * 像的那一筆已經撤銷掉時不用提醒
+   * 像的那一筆已經撤銷掉、或擁有者說不用了（stillMaybeSame；例：玩家退掉了）時不提醒
    */
   private sameAs(ctx: ModuleContext, e: GameEvent): string | null {
     const id = e.payload.maybeSame
     if (typeof id !== 'string' || this.thisTurn(ctx).undone.has(id)) return null
+    const def = this.eventDef(e.type)
+    if (def?.stillMaybeSame && !this.scoped('read', () => def.stillMaybeSame!(ctx, e))) return null
     const was = ctx.state.events.find((x) => x.id === id)
     const text = typeof e.payload.maybeSameWas === 'string' ? e.payload.maybeSameWas : was?.summary ? `${was.turn === e.turn ? '這一輪' : `第 ${was.turn} 輪`}的「${was.summary}」` : ''
     return text ? `和${text}可能是同一筆` : null
@@ -2281,7 +2290,7 @@ export class Kernel {
           },
           resolve(ctx, cmd) {
             const e = ctx.state.events.find((x) => x.id === cmd.params.eventId)!
-            const plan = k.undoCheck(ctx, e.id) as Exclude<UndoPlan, { why: string }>
+            const plan = k.undoCheck(ctx, e.id) as Exclude<UndoPlan, NoUndo>
             // App 裡做的事每個分支都有，撤銷它也一樣
             k.withCause({ commandId: `${UNDO_PREFIX}${e.id}`, source: 'ui', ...(e.manual ? { manual: true } : {}) }, () => {
               if (plan.edits) {

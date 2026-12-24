@@ -248,8 +248,10 @@ describe('其他的決定', () => {
     ])
     const [got, spent] = [lineOf(x.s, '小費'), lineOf(x.s, '一桌菜')]
     expect(got.undoable).toBe(false)
-    expect(got.undoWhy).toMatch(/已經用掉了/)
-    expect(got.undoWhy).toContain(REWIND)
+    expect(got.undoWhy).toBe(`現金裡的錢已經用掉了，退不回去，要退就「${REWIND}」`)
+    expect(got.rewindOnly).toBe(true)
+    // 撤得了的沒有這個欄位
+    expect(spent).not.toHaveProperty('rewindOnly')
     // 先退掉花的那一筆，就退得了
     expect(undoChange(x.s, spent.eventId).ok).toBe(true)
     expect(undoChange(x.s, lineOf(x.s, '小費').eventId).ok).toBe(true)
@@ -268,6 +270,7 @@ describe('其他的決定', () => {
     expect(line.undoable).toBe(false)
     expect(line.undoWhy).toContain('已經用到它')
     expect(line.undoWhy).toContain(REWIND)
+    expect(line.rewindOnly).toBe(true)
     const was = things(x.s)
     expect(undoChange(x.s, line.eventId)).toMatchObject({ ok: false, reason: expect.stringContaining(REWIND) })
     expect(things(x.s)).toEqual(was)
@@ -351,6 +354,8 @@ describe('撤銷的規則', () => {
     expect(x.at()).toMatchObject({ gold: 70, tags: ['badge'], log: ['x'] })
     expect(lineOf(x.s, '和阿海約定')).toMatchObject({ undoable: true, undoes: ['付了 30', '拿到名牌'] })
     expect(lineOf(x.s, '拿到名牌')).toMatchObject({ undoable: false, undoWhy: '跟著「和阿海約定」一起撤銷' })
+    // 按那一行就退得了，不必整輪退回
+    expect(lineOf(x.s, '拿到名牌')).not.toHaveProperty('rewindOnly')
     expect(undoChange(x.s, lineOf(x.s, '和阿海約定').eventId).ok).toBe(true)
     expect(x.at()).toEqual({ gold: 100, pacts: [], tags: ['a'], log: [] })
     eachBranchReplays(x.s)
@@ -360,7 +365,7 @@ describe('撤銷的規則', () => {
   it('後面動到它做出來的東西、那一行自己撤不了：寫明原因；動到同一個地方也是', async () => {
     const x = play()
     await x.turn([MAKE], [{ type: 'touch_pact', params: {} }])
-    expect(lineOf(x.s, '和阿海約定')).toMatchObject({ undoable: false, undoWhy: `後面的「看了一眼約定」已經用到它，單獨退不乾淨，要退就「${REWIND}」` })
+    expect(lineOf(x.s, '和阿海約定')).toMatchObject({ undoable: false, undoWhy: `後面的「看了一眼約定」已經用到它，單獨退不乾淨，要退就「${REWIND}」`, rewindOnly: true })
     // 帶出來的錢照樣可以單獨退
     expect(undoChange(x.s, lineOf(x.s, '付了 30').eventId).ok).toBe(true)
     expect(x.at().gold).toBe(100)
@@ -369,6 +374,7 @@ describe('撤銷的規則', () => {
     await y.turn([MAKE], [{ type: 'set_tag', params: { tag: 'z' } }])
     expect(lineOf(y.s, '和阿海約定').undoWhy).toContain('動到同一個地方')
     expect(lineOf(y.s, '和阿海約定').undoWhy).toContain(REWIND)
+    expect(lineOf(y.s, '和阿海約定').rewindOnly).toBe(true)
   })
 
   it('系統到點扣的、App 裡付的也能單獨撤銷；App 的那一筆每個分支都退', async () => {

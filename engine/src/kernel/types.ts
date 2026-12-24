@@ -954,9 +954,15 @@ export interface EventDef {
   undo?: true | ((ctx: ModuleContext, e: GameEvent) => void)
   /**
    * 有 undo 但這一次不能撤銷時回傳 false（例：物品已經被用掉），或一句給玩家看的理由（例：已經有同名的固定收入）。
-   * 本輪變化那一行帶著理由（ChangeLine.undoWhy）；沒寫時是「現在退不乾淨，要退就「回到這一輪之前」」
+   * 要退只能整輪退回時回傳 { why, rewind: true }：kernel 接上「，要退就「回到這一輪之前」」，介面在旁邊放那個按鈕。
+   * 本輪變化那一行帶著理由（ChangeLine.undoWhy）；回傳 false 時是「現在退不乾淨，要退就「回到這一輪之前」」
    */
-  canUndo?(ctx: ModuleContext, e: GameEvent): boolean | string
+  canUndo?(ctx: ModuleContext, e: GameEvent): boolean | UndoRefusal
+  /**
+   * 事件帶著「可能是同一筆」的記號（payload.maybeSame；ADR 0068 第 4 點）時：現在還要不要提醒
+   * （例：像的那一筆玩家自己退掉了就不用）。省略＝要。像的那一筆是撤銷掉的，kernel 自己看得到。只讀
+   */
+  stillMaybeSame?(ctx: ModuleContext, e: GameEvent): boolean
   /**
    * 撤銷這一行時，這一輪還有哪幾行要一起撤（事件 id；ADR 0050）：同一件事被 AI 用好幾個指令記下時用
    * （例：撤銷「決定買車」，為它記的欠款也不成立）。系統替它做的後續由 kernel 自己找，不用列。
@@ -969,6 +975,9 @@ export interface EventDef {
    */
   importance?: 1 | 2 | 3 | 4 | 5
 }
+
+/** 這一次不能撤銷的理由（EventDef.canUndo）；rewind：只能整輪退回 */
+export type UndoRefusal = string | { why: string; rewind: true }
 
 /** 「本輪狀態變化」面板的一行（01 章 §4.4），由 kernel 從事件日誌整理 */
 export interface ChangeLine {
@@ -995,6 +1004,8 @@ export interface ChangeLine {
    * 沒有寫怎麼退的（時間、擲骰、到點的整理）不寫理由：要退就「回到這一輪之前」
    */
   undoWhy?: string
+  /** 這一行只能整輪退回（undoWhy 說的是「要退就「回到這一輪之前」」）：介面在理由旁邊放那個按鈕，不要比對 undoWhy 的字 */
+  rewindOnly?: true
   /** 撤銷這一行時，會一起撤銷的其他行（文字；例：簽約帶出的押金、住處）。只有可以撤銷的才有 */
   undoes?: string[]
   /** 可能重複（ADR 0068 第 4 點）：分不出是不是同一筆、照扣的付款，一句話說和哪一筆像。撤銷掉、不能撤銷的沒有 */

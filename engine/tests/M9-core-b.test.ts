@@ -8,7 +8,7 @@ import { AiRouter, defaultAiConfig } from '../src/ai/router'
 import type { ChatRequest, Provider } from '../src/ai/types'
 import type { NarrativeEntry, SideLine } from '../src/core/types'
 import type { SceneScreen } from '../src/kernel/device'
-import type { CrowdDef, GameModule, SceneModeDef } from '../src/kernel/types'
+import type { CrowdDef, GameModule, SceneModeDef, UndoRefusal } from '../src/kernel/types'
 import { runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
 import { appView, sceneView } from '../src/pipeline/device'
 import { runQuiet, runStaged } from '../src/pipeline/panels'
@@ -611,7 +611,7 @@ describe('登記', () => {
 
 describe('不能撤銷的理由（EventDef.canUndo 可以回傳一句話）', () => {
   /** 掛牌子：能不能撤銷由 can 決定；掛第二塊時，撤銷它會想連第一塊一起撤 */
-  const signs = (can: (name: string) => boolean | string): GameModule => ({
+  const signs = (can: (name: string) => boolean | UndoRefusal): GameModule => ({
     id: 'x.signs',
     name: '牌子（測試）',
     tier: 'common',
@@ -631,7 +631,7 @@ describe('不能撤銷的理由（EventDef.canUndo 可以回傳一句話）', ()
     },
     commands: [{ type: 'hang', tier: 2, label: '掛牌子', description: '掛牌子', sources: ['extraction', 'intent'], params: { name: '名稱' }, resolve: (ctx, c) => void ctx.emit('sign_up', { name: c.params.name }) }],
   })
-  const hang = async (can: (name: string) => boolean | string, ...names: string[]) => {
+  const hang = async (can: (name: string) => boolean | UndoRefusal, ...names: string[]) => {
     const { session: s } = testSession({ ...REPLIES, extraction: JSON.stringify({ narrativeLine: '掛牌子', facts: [], commands: names.map((name) => ({ type: 'hang', params: { name } })) }) }, [signs(can)])
     await runTurn(s, '掛牌子')
     const at = (name: string) => turnChanges(s).find((l) => l.text === `掛上「${name}」`)!
@@ -641,13 +641,17 @@ describe('不能撤銷的理由（EventDef.canUndo 可以回傳一句話）', ()
   it('寫了理由：那一行帶著，按了也是同一句；沒寫理由的寫「現在退不乾淨」（ADR 0070）', async () => {
     const no = await hang(() => '釘死了', '甲')
     expect(no.at('甲')).toMatchObject({ undoable: false, undoWhy: '釘死了' })
+    expect(no.at('甲')).not.toHaveProperty('rewindOnly')
     expect(undoChange(no.s, no.at('甲').eventId)).toMatchObject({ ok: false, reason: expect.stringContaining('釘死了') })
     expect(no.up()).toEqual(['甲'])
     for (const quiet of [false, '', '  ']) {
       const { s, at } = await hang(() => quiet, '甲')
-      expect(at('甲')).toMatchObject({ undoable: false, undoWhy: '現在退不乾淨，要退就「回到這一輪之前」' })
+      expect(at('甲')).toMatchObject({ undoable: false, undoWhy: '現在退不乾淨，要退就「回到這一輪之前」', rewindOnly: true })
       expect(undoChange(s, at('甲').eventId).reason).toContain('現在退不乾淨')
     }
+    // 要整輪退回的：模組只寫原因，那句話與欄位由 kernel 補（介面看欄位，不比字）
+    const stuck = await hang(() => ({ why: '掛了別的東西', rewind: true }), '甲')
+    expect(stuck.at('甲')).toMatchObject({ undoable: false, undoWhy: '掛了別的東西，要退就「回到這一輪之前」', rewindOnly: true })
   })
 
   it('可以撤銷的、撤銷過的、之前輪次的不帶理由；一起撤的那些也認得這句話，撤不了的留著', async () => {

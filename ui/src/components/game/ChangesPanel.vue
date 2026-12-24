@@ -85,7 +85,7 @@ function undo(l: ChangeLine) {
         </template>
         <span v-if="hasWhy(l) && open.has(l.eventId)" class="note">
           <span data-testid="undo-why">不能單獨撤銷：{{ l.undoWhy }}</span>
-          <button v-if="last && l.undoWhy!.includes('回到這一輪之前')" type="button" class="ghost small" data-testid="why-rewind" :disabled="game.busy" @click="rewindBack(turn)">回到這一輪之前</button>
+          <button v-if="last && l.rewindOnly" type="button" class="ghost small" data-testid="why-rewind" :disabled="game.busy" @click="rewindBack(turn)">回到這一輪之前</button>
         </span>
       </li>
       <li v-if="hidden"><button type="button" class="ghost small" data-testid="more-flags" @click="allFlags = true">再看 {{ hidden }} 件</button></li>

@@ -241,7 +241,7 @@ record_written { record }
 |---|---|---|---|
 | `runTurn(s, input, { commands })` | `pipeline/turn.ts` | `commands`：介面直接送的指令（回答確認請求；之後的地點按鈕），先於意圖解析的指令判定。`input` 是空白時不做意圖解析（ADR 0043）。判定完之後，之前輪次沒有回答的確認請求作廢 | 0002、0008、0043 |
 | `answerCommand(id, 'confirm' \| 'decline')` | `pipeline/changes.ts` | 回答 `state.pending` 裡的確認請求（只有這一輪的；玩家也可以直接打字回答） | 0002、0008 |
-| `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undoWhy, undoes, undone, maybeSame, notice, again }`；`text` 是完整的句子，介面照樣顯示；`undoWhy` 是本來撤得了、這一次不行的理由（`canUndo` 寫的、跟著哪一行一起撤、後面的事已經用到它）；時間、擲骰這類沒有，介面不放按鈕；`undoes` 是撤銷時會一起退的幾行；`maybeSame` 是「可能重複」的付款和哪一筆像（§41）；`notice` 有值時另外畫成明顯的通知，附「回到這一輪之前」（現算、不存進事件；撤銷掉的沒有）；`again` 是看起來記過、沒有再記的那一行，給「補記」（`recordAgain`） | 0003、0007、0008、0065、0068、0070 |
+| `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undoWhy, rewindOnly, undoes, undone, maybeSame, notice, again }`；`text` 是完整的句子，介面照樣顯示；`undoWhy` 是本來撤得了、這一次不行的理由（`canUndo` 寫的、跟著哪一行一起撤、後面的事已經用到它）；`rewindOnly` 是只能整輪退回，介面看它決定要不要在理由旁邊放「回到這一輪之前」，不比對理由的字；時間、擲骰這類沒有，介面不放按鈕；`undoes` 是撤銷時會一起退的幾行；`maybeSame` 是「可能重複」的付款和哪一筆像（§41）；`notice` 有值時另外畫成明顯的通知，附「回到這一輪之前」（現算、不存進事件；撤銷掉的沒有）；`again` 是看起來記過、沒有再記的那一行，給「補記」（`recordAgain`） | 0003、0007、0008、0065、0068、0070 |
 | `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷最新一輪的一行，不管是誰引起的；連同它帶出的後續（§43） | 0003、0050、0070 |
 | `runInstant(s, { type, params })` → `{ ok, reason? }` | `pipeline/changes.ts` | 玩家直接改資料：立刻生效、不花一輪、不退回（§30） | 0046 |
 | `TurnCallbacks.onChoice(draft)` | `pipeline/choice.ts` | 有的指令執行前要請玩家挑怎麼做：回傳挑的，或 null（先不要）（§38） | 0056 |
@@ -1095,7 +1095,7 @@ partsDue(state, bodyChanges(ctx))：只看上一輪以前的
 
 - 正文：`stateSections` 的主角那一段接 `partLines`（每輪送的、被提到的、正在變化的、有依據還沒改寫的）；還沒改寫的依據接在後面：「頭髮：及腰，黑。（剛改變：剪到耳下）」，改寫後消失，部位還空著時直接寫依據；有描述時前面加一句 `PARTS_FIRST_NOTE`。意圖解析沒有部位。
 - 萃取：一行 `partsStatusLine`（寫過的、空著的，不給內容）＋`NOTE_BODY_CHANGE_HINT`，在事件的說明裡。
-- 玩家改過外貌：「玩家更正過的資料」多一行 `LOOKS_LINE`，不列舊的那一句；給萃取的再接 `LOOKS_RECORD_NOTE`（照著寫到的樣子不是新的改變）。
+- 玩家改過外貌：「玩家更正過的資料」多一行 `LOOKS_LINE`，不列舊的那一句；給萃取的再接 `LOOKS_RECORD_NOTE`（照著寫到的樣子不是新的改變；萃取分組時只給 `look` 那組）。
 
 ### 查詢 `core.turn.said(文字)`
 
@@ -1504,7 +1504,7 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 | 補記的撤銷 | `kernel.ts`（`recordedAgain`） | 和萃取記的一樣，連它自己的後續一起（`GameEvent.origin`；§43）。撤銷之後「沒有再記」那一行回來，可以再補記；補記幾次都是同一個指令 id |
 | `AGAIN_PREFIX` | `kernel/index.ts` | 補記的指令 id＝它＋那一行的事件 id。模組要認得「玩家按補記的那一筆」時看 `causedBy`，不要另抄。補記時跟著改了自己狀態的（訂閱 `recorded_again`），也要訂閱 `undone` 改回來（例：`common/treatment` 的欠款） |
 | `EventDef.failed: true` | `kernel/types.ts` | 有這個事件就表示它的指令**沒有做成**（錢不夠、對方不肯）：那個決定不算決定過。這一輪正文寫成做了也不記（「這一輪判定沒有發生」）；之後做得成了，正文再寫就照記。從確認卡答應的也一樣。只用在 `resolve` 才知道成不成的；`validate` 就知道的直接拒絕。現在有：`story_unpaid`、`borrow_refused` |
-| 事件的 `maybeSame`、`maybeSameWas` → `ChangeLine.maybeSame` | 擁有扣款的模組；`kernel.ts`（`sameAs`） | 付款**分不出**是不是同一筆時照扣，事件記下像哪一筆（事件 id）與給人看的說法（「第 3 輪的「晚餐 ¥45」」）。那一行帶「和…可能是同一筆」，介面放在「可能沒記到」那一區、附撤銷；不必開覆盤。撤銷了任何一筆就不再提醒，過了一輪也不提醒。不寫進摘要：紀要的事實照摘要一字不差地拿掉 |
+| 事件的 `maybeSame`、`maybeSameWas` → `ChangeLine.maybeSame` | 擁有扣款的模組；`kernel.ts`（`sameAs`） | 付款**分不出**是不是同一筆時照扣，事件記下像哪一筆（事件 id）與給人看的說法（「第 3 輪的「晚餐 ¥45」」）。那一行帶「和…可能是同一筆」，介面放在「可能沒記到」那一區、附撤銷；不必開覆盤。撤銷了任何一筆就不再提醒，過了一輪也不提醒。像的那一筆是玩家在交易紀錄退掉的，由擁有者的 `EventDef.stillMaybeSame` 說不用提醒了（取消退款就再提醒）。不寫進摘要：紀要的事實照摘要一字不差地拿掉 |
 | `DECISION_RECALL_TURNS` | `kernel/index.ts` | 前幾輪算「剛記過」（3）。模組自己比的（前幾輪付過的學費）用這一個，不要另寫數字 |
 | `EventDef.notice(e, ctx, told)` | `kernel/types.ts`、`kernel.ts`（`toldNotices`） | 一個決定（同一個萃取指令，連它的後續）一則：有模組寫 `notice` 的用那一句，否則是第一行的摘要。介面把同一輪的合成一則 |
 | `renderBrief(s, brief, { recorded: true })` | `pipeline/context.ts` | 只給萃取：判定摘要的「結果」每件前面寫是哪個指令；後面列貢獻點 `standing` 的「之前就記好、還算數的」，一件一行「〔id〕做了什麼｜對象｜金額｜帳戶｜其他」。不要再記的規則只寫在 E1 一處，模組不再各寫一份 |
@@ -1562,6 +1562,7 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 - **哪些是同一件事**：`GameEvent.origin`（萃取引起的）、`startedBy`（玩家的決定引起的），都沒有時看自己的指令；一樣的就是同一件。沒有指令的（系統到點做的）一個事件一件。
 - **按鈕放哪一行**：指令自己寫的那一行；它沒有寫看得到的變化時，是後續裡最重要的一行，一樣重要的取後面的（買東西是「新物品：…」那一行，花的錢另外可以單獨退）。同一件事裡只要有一個 `undo: true`，按那一行就整件一起退；其他 `undo: true` 的行寫「跟著「…」一起撤銷」，函式的行各自還有撤銷。單獨退過的不會退兩次。
 - **後面的事用到它做出來的東西**（事件的 payload 提到新的 id）：那一件撤得了就併進來一起退；撤不了的寫明是哪一件，指向「回到這一輪之前」。`revert` 先在複本上試，有一處對不上（同一個地方後來又改過、退回去會變成負的）也一樣不能撤。
+- **理由**：`canUndo` 回傳 `false`（kernel 寫「現在退不乾淨」）、一句話（有別的辦法，例：已經有同名的固定收入），或 `{ why, rewind: true }`（只能整輪退回）。「要退就「回到這一輪之前」」一律由 kernel 接上，同時標 `ChangeLine.rewindOnly`；模組不要自己寫這句。
 - 數字只補這一件事的差；時間、輪次、正文不退。紀要裡要拿掉的句子由 `undoChange` 找：撤銷的事件的摘要，加上 `GameEvent.facts`（那個指令寫進 `out.facts`、和摘要不同的句子，kernel 自己記在它的第一個事件上）。
 - App 裡做的事（`manual` ＋ `app`）撤銷時也標 `manual`：每個分支都有它，也都要退。
 - `Kernel.past`（`createSession` 給的）回答「某個序號那一刻的狀態」；算好的結果記到下一個事件發生為止。

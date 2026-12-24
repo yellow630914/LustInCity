@@ -1,6 +1,6 @@
 // economy 兩邊（index.ts 與 income.ts）共用的小工具：參數的整理、記帳、帳戶。
 
-import type { GameEvent, GameState, ModuleContext, ValidationResult } from '../../../kernel'
+import type { GameEvent, GameState, ModuleContext, UndoRefusal, ValidationResult } from '../../../kernel'
 import { clipText, echo } from '../../../kernel'
 import { dataOf, formatMoney } from './data'
 import { findAccount, stateOf } from './rules'
@@ -90,7 +90,7 @@ export function unbook(st: EconomyState, tx: Transaction) {
 }
 export const REFUNDED = '這一筆已經退掉了，要改回來到帳務的交易紀錄按「取消退款」'
 /** 撤回之後每個帳戶的餘額還是 0 以上；不然這個事件不能撤銷，回傳理由 */
-export function revertable(ctx: ModuleContext, tx: Transaction): true | string {
+export function revertable(ctx: ModuleContext, tx: Transaction): true | UndoRefusal {
   const st = stateOf(ctx)
   // 系統認出是同一筆、已經退回的
   if (!st.ledger.some((x) => x.id === tx.id)) return '這一筆已經退回了'
@@ -99,5 +99,5 @@ export function revertable(ctx: ModuleContext, tx: Transaction): true | string {
     const a = st.accounts.find((x) => x.id === p.account)
     return a && (a.balance - p.amount < 0 || a.balance - p.amount > Number.MAX_SAFE_INTEGER)
   })
-  return short ? `${accountName(ctx, short.account)}裡的錢已經用掉了，退不回去，要退就「回到這一輪之前」` : true
+  return short ? { why: `${accountName(ctx, short.account)}裡的錢已經用掉了，退不回去`, rewind: true } : true
 }

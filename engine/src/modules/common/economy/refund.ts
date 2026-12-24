@@ -243,13 +243,18 @@ export const refundCommands: CommandHandler[] = [
   }),
 ]
 
-/** 分不出是不是同一筆、照扣的記號（ADR 0068 第 4 點）：交易紀錄上也寫出來，玩家才找得到。其中一筆退掉就不寫 */
+/** 帶著「可能是同一筆」記號的事件（ADR 0068 第 4 點）：像的那一筆還在帳上、沒有退掉（像的是一張卡時一律算在） */
+export function sameStands(ctx: ModuleContext, e: GameEvent): boolean {
+  const was = ctx.state.events.find((x) => x.id === e.payload.maybeSame)
+  const other = was && txIn(was)
+  return other === undefined || stateOf(ctx).ledger.some((t) => t.id === other && !t.refunded)
+}
+
+/** 分不出是不是同一筆、照扣的記號：交易紀錄上也寫出來，玩家才找得到。其中一筆退掉就不寫（本輪變化也是，stillMaybeSame） */
 function markedText(ctx: ModuleContext, made: GameEvent | undefined): string {
   const id = made?.payload.maybeSame
-  if (!made || typeof id !== 'string') return ''
+  if (!made || typeof id !== 'string' || !sameStands(ctx, made)) return ''
   const was = ctx.state.events.find((e) => e.id === id)
-  const other = was && txIn(was)
-  if (other !== undefined && !stateOf(ctx).ledger.some((t) => t.id === other && !t.refunded)) return ''
   // 記號上的說法是記的當下的口吻，事後看要改
   const said =
     typeof made.payload.maybeSameWas === 'string'

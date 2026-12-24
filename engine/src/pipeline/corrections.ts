@@ -11,6 +11,7 @@
 
 import type { NpcFact, NpcState } from '../core/state'
 import { clipText } from '../core/text'
+import type { ExtractionGroupId } from '../kernel/types'
 import { activeFactRecords, activeFacts, factsStateOf, nameInUse, personActive, type FactRecord } from '../modules/core'
 import type { PromptSection } from '../prompts/compose'
 import { moduleCtx, personName, type Session } from './session'
@@ -54,8 +55,8 @@ function goneLine(s: Session, n: NpcState): string {
   return `- ${n.name}（${aliases.length ? `又叫${clipText(aliases.join('、'), GONE_ALIASES_MAX)}；` : ''}${about}）已經離開故事：不再出現、不再記成人物，也不要安排同名的人`
 }
 
-/** 整理出來的更正；withIds：有列出帶 id 的筆記 */
-function collect(s: Session, since: number, ids: boolean): { lines: string[]; gone: string[]; withIds: boolean } {
+/** 整理出來的更正；withIds：有列出帶 id 的筆記。looksNote：外貌改過那一行要不要接 LOOKS_RECORD_NOTE */
+function collect(s: Session, since: number, ids: boolean, looksNote = ids): { lines: string[]; gone: string[]; withIds: boolean } {
   const { state } = s
   const byObject = new Map<string, Correction>()
   const renamed = new Map<string, string>()
@@ -110,7 +111,7 @@ function collect(s: Session, since: number, ids: boolean): { lines: string[]; go
     if (npc && !npc.removed && npc.name !== from) lines.push(`- ${quote(from)}現在叫${quote(npc.name)}，是同一個人`)
   }
   if (pcBefore !== undefined && pcBefore !== state.protagonist.name) lines.push(`- 主角${quote(pcBefore)}現在叫${quote(state.protagonist.name)}，是同一個人`)
-  if (looks) lines.push(ids ? `${LOOKS_LINE}${LOOKS_RECORD_NOTE}` : LOOKS_LINE)
+  if (looks) lines.push(looksNote ? `${LOOKS_LINE}${LOOKS_RECORD_NOTE}` : LOOKS_LINE)
   // 主角或名單上還有人叫這個名字（例：玩家移除的是重複建檔的那一位）：不列，不然會叫 AI 不要寫還在的那個人
   const gone = Object.values(state.npcs)
     .filter((n) => n.removed && !nameInUse(moduleCtx(s), n.name))
@@ -129,9 +130,12 @@ export function correctionLines(s: Session, since = 0, ids = false): string[] {
   return [...c.lines, ...c.gone]
 }
 
-/** 狀態區的一段：正文與萃取都有（pipeline/context.ts；萃取帶 ids），章節摘要與事實整理也帶（pipeline/maintain.ts）。沒有更正過時是空的 */
-export function correctionSections(s: Session, since = 0, ids = false): PromptSection[] {
-  const { lines, gone, withIds } = collect(s, since, ids)
+/**
+ * 狀態區的一段：正文與萃取都有（pipeline/context.ts；萃取帶 ids），章節摘要與事實整理也帶（pipeline/maintain.ts）。沒有更正過時是空的。
+ * group：萃取分組時是哪一組；身體的改變只有 look 那組記，其他組不提那個指令
+ */
+export function correctionSections(s: Session, since = 0, ids = false, group?: ExtractionGroupId): PromptSection[] {
+  const { lines, gone, withIds } = collect(s, since, ids, ids && (!group || group === 'look'))
   if (!lines.length && !gone.length) return []
   const text = [withIds ? CORRECTIONS_IDS_NOTE : CORRECTIONS_NOTE, ...lines, ...gone, ...(gone.length ? [GONE_NOTE] : [])].join('\n')
   return [{ id: 'corrections', title: CORRECTIONS_TITLE, text }]
