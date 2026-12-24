@@ -794,3 +794,111 @@ describe('不改錯店、不多出一份、撤銷只退自己那一次（整合�
     eachBranchReplays(x.s)
   })
 })
+
+describe('真 AI 複測：招人的說法、辭職寫成離職、去上班就是答應', () => {
+  const leave = (org?: string) => ({ type: 'leave_job', params: org === undefined ? {} : { org } })
+  const quit = (job: string) => ({ type: 'quit_job', params: { job } })
+  const said = (...commands: unknown[]) => JSON.stringify({ commands })
+  /** 入職轉角咖啡，下一句話的意圖是 commands */
+  async function working(...commands: unknown[]) {
+    const x = stage({ intent: [NONE, said(...commands)] })
+    const key = await hired(x.s, x.told)
+    return { ...x, key }
+  }
+
+  it('招人的常見說法都送記法；一般的閒話不送', async () => {
+    const lines = ['店裡正缺人', '你們缺不缺人', '門口貼著招工', '老闆想請人幫忙', '最近人手不夠', '那明天來吧', '明天過來看看', '先試一天', '這裡在徵人', '招聘啟事', '工資當天結', '下週過去顧店']
+    for (const line of lines) {
+      const { s } = stage()
+      await runTurn(s, line)
+      expect(prompt(s, 'extraction'), line).toContain('note_job')
+    }
+    for (const line of ['看看窗外', '明天天氣不知道怎樣', '店員端來一杯咖啡', '請朋友吃飯', '來試試這件外套']) {
+      const { s } = stage()
+      await runTurn(s, line)
+      expect(prompt(s, 'extraction'), line).not.toContain('note_job')
+    }
+  })
+
+  it('辭故事工作寫成 leave_job：轉給 quit_job，出辭職的確認卡，不報錯', async () => {
+    for (const org of ['轉角咖啡', '咖啡店', '羅姐', undefined]) {
+      const { s, key } = await working(leave(org))
+      const r = await runTurn(s, '我不做咖啡店了')
+      expect(rejects(r), String(org)).toBe('')
+      expect(s.state.pending.map((p) => p.title), String(org)).toEqual(['辭掉轉角咖啡的工作'])
+      expect(own(s)).toHaveLength(1)
+      await answer(s, 'confirm')
+      expect(own(s)).toEqual([])
+      expect(evs(s, 'job_ended').map((e) => any(e.payload).id)).toEqual([key])
+      eachBranchReplays(s)
+    }
+  })
+
+  it('還沒答應的邀約寫成 leave_job：直接不去', async () => {
+    const x = stage({ intent: [NONE, said(leave('咖啡店'))] })
+    await x.told(note())
+    const r = await runTurn(x.s, '我不做咖啡店了')
+    expect(rejects(r)).toBe('')
+    expect(own(x.s)).toEqual([])
+    expect(evs(x.s, 'job_dropped')).toHaveLength(1)
+  })
+
+  it('意圖同時送 quit_job 和 leave_job：辭一次，哪一邊都不報錯', async () => {
+    for (const commands of [[quit('轉角咖啡'), leave('咖啡店')], [leave('咖啡店'), quit('轉角咖啡')]]) {
+      const { s } = await working(...commands)
+      const r = await runTurn(s, '我不做咖啡店了')
+      expect(rejects(r)).toBe('')
+      expect(own(s)).toEqual([])
+      expect(evs(s, 'job_ended')).toHaveLength(1)
+      eachBranchReplays(s)
+    }
+  })
+
+  it('萃取送 leave_job：只記「未記錄」不入帳；這一輪工作已經結束了就不理', async () => {
+    const a = stage()
+    await hired(a.s, a.told)
+    const r = await a.told(leave('轉角咖啡'))
+    expect(rejects(r)).not.toContain('沒有這個組織')
+    expect(own(a.s)).toHaveLength(1)
+    expect(a.s.state.pending).toEqual([])
+    expect(evs(a.s, 'decision_unrecorded')).toHaveLength(1)
+
+    const b = stage()
+    const key = await hired(b.s, b.told)
+    const r2 = await b.told({ type: 'note_job', params: { job: key, ended: '店收了' } }, leave('轉角咖啡'))
+    expect(rejects(r2)).toBe('')
+    expect(own(b.s)).toEqual([])
+  })
+
+  it('組織的工作照舊；沒有故事工作時照舊「沒有這個組織」；分不出哪一份時寫明', async () => {
+    const none = stage()
+    expect(rejects(await run(none.s, cmd('ui', 'leave_job', { org: '咖啡店' })))).toContain('沒有這個組織')
+
+    const member = stage()
+    await hireStudio(member.s)
+    await hired(member.s, member.told)
+    expect(rejects(await run(member.s, cmd('intent', 'leave_job', { org: '星橋' })))).toContain('要先解約')
+    expect(rejects(await run(member.s, cmd('intent', 'leave_job', { org: '羅姐' })))).toContain('沒有這個組織')
+    await run(member.s, cmd('intent', 'leave_job', { org: '咖啡店' }))
+    expect(member.s.state.pending.map((p) => p.title)).toEqual(['辭掉轉角咖啡的工作'])
+
+    const two = stage()
+    await hired(two.s, two.told)
+    await hired(two.s, two.told, { name: '便利店', place: HOME })
+    const r = await run(two.s, cmd('intent', 'leave_job', { org: '羅姐' }))
+    expect(rejects(r)).toContain('轉角咖啡')
+    expect(rejects(r)).toContain('便利店')
+    expect(own(two.s)).toHaveLength(2)
+  })
+
+  it('意圖說明：有故事工作時兩段都指到 quit_job，並有「去上開店班＝答應」的例子', async () => {
+    const x = stage()
+    await x.told()
+    expect(prompt(x.s, 'intent')).not.toContain('quit_job')
+    await x.told(note())
+    const text = prompt(x.s, 'intent')
+    expect(text).toContain('辭職、離開 → leave_job（故事裡的店不是組織，辭那份用 quit_job）')
+    expect(text).toContain('「我不做咖啡店了」')
+    expect(text).toMatch(/「我去上開店班」.*take_job.*work_shift/)
+  })
+})
