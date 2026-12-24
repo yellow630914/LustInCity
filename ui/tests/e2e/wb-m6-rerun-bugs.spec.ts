@@ -103,8 +103,8 @@ test.describe('M6-WB-06 買東西之後萃取重記物品與花費', () => {
     const HEAD = '這一輪的購買遊戲已經記好，下面這幾筆不要再送 create_item、spend：'
     expect(first).toContain(HEAD)
     expect(first).toContain('在整點便利店買了礦泉水×1（¥3）：錢已扣，東西已經給主角')
-    expect(first).toContain('判定摘要裡已經寫了的物品（新物品、買到的、送到的）不要再送 create_item')
-    expect(first).toContain('判定摘要裡已經寫了的花費與收入')
+    // 各模組重複的「判定摘要裡寫了的不要再送」併進萃取規則 E1（story-decides §7；E1 在系統提示，由引擎測試看）
+    expect(first).toContain('正文寫到剛買的東西當場吃掉、喝掉時只送 use_item。')
     await send(page, '在店裡逛一圈')
     const users = await usersOf(page, 'extraction')
     expect(users).toHaveLength(2)

@@ -1231,7 +1231,6 @@ pipeline/device.ts：deviceViews（桌面）、deviceTab／appView（打開一�
 | `runQuiet` | `pipeline/panels.ts` | 按鈕 `run: 'quiet'`：立刻跑安靜的一輪，只有這一個指令 |
 | 查詢 `core.people.parts` | `modules/core/people` | 主角身體各部位的文字（`{ id, name, text }[]`，有寫的才有、依固定順序）。別的模組要描述她的樣子時用（模組之間不能直接 import `partsOf`） |
 | 查詢 `core.turn.mentions(字詞[])` | `modules/core/turn.ts` | 這一輪提到任何一個嗎：玩家的話，加上這一輪已經寫好的正文（萃取時才有）。提示詞片段用它決定送不送，平常不提就一個字都不加；英數字的詞要是完整的一個詞（kernel 的 `hasWord(文字, 字詞)`：「X」不會在「XL」裡認到）；給萃取的指令同時要標 `unlisted`，用法寫在那個片段裡，不然它會一直列在「可用指令」 |
-| `ChangeLine.form`、`DecisionForm` | `kernel/types.ts` | 沒有人填了（ADR 0068：正文寫了就直接記，不再從一句話裡認）。經濟模組與介面拿掉之後刪 |
 
 - **素材原則**（使用者 2026-12-23）：給 AI 的東西不因為可能被拒答而縮減，也不放繞過拒答的提示詞。說明用途、附上年齡是多給資料。真的被拒答時照 §35。
 - 不變式：INV-98。測試：`tests/M9-core-a.test.ts`、`tests/smoke/main.test.ts`。

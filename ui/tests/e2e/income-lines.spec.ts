@@ -1,32 +1,46 @@
-// 本輪變化裡和固定收入有關的兩種行：沒有記錄的重大決定（填好的表，按了才記）、不能撤銷的理由。假的 AI。
+// 固定收入：正文說好了直接記並通知、面板的表、本輪變化裡不能撤銷的理由。假的 AI。
 import { test, expect, startGame, sendTurn, saveAndReload, useScript, openPanel, shot } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const extraction = (x: object) => JSON.stringify({ narrativeLine: '談好了一件事', facts: [], ...x })
 const lines = (page: Page) => page.getByTestId('change-line')
 
-// 等 story-decides §3（固定收入直接記、面板一張表）合併後改寫：舊的「未記錄」附表已經沒有了
-test.fixme('記成固定收入：展開、改金額、確定，銀行多一筆', async ({ page }) => {
+test('正文說好固定收入：直接記下並通知，面板看得到', async ({ page }) => {
   const proj = test.info().project.name
-  await useScript(page, { intent: ['{"commands":[]}'], narration: ['（正文）'], extraction: [extraction({ majorDecisions: ['陳先生答應每個月給主角三千元生活費'] })] })
+  await useScript(page, { intent: ['{"commands":[]}'], narration: ['（正文）'], extraction: [extraction({ commands: [{ type: 'add_income', params: { name: '陳先生的生活費', amount: 3000, every: 'month', dueDay: 15 } }] })] })
   await startGame(page)
   await sendTurn(page, '和他談')
-  const line = lines(page).filter({ hasText: '三千元' })
-  await line.getByRole('button', { name: '記成固定收入' }).click()
-  const form = page.getByTestId('decision-form')
-  await form.locator('[data-key="name"] input').fill('陳先生的生活費')
-  await form.locator('[data-key="amount"] input').fill('3500')
-  await form.scrollIntoViewIfNeeded()
-  await shot(page, `decision-form-${proj}`)
-  await form.getByRole('button', { name: '確定' }).click()
-  await expect(line.getByTestId('decision-noted')).toHaveText('記好了')
-  await expect(form).toHaveCount(0)
-  await expect(line.getByRole('button', { name: '記成固定收入' })).toHaveCount(0)
-  await expect(lines(page).filter({ hasText: '陳先生的生活費' })).toContainText('3,500')
+  const notice = page.getByTestId('sign-notice')
+  await expect(notice).toContainText('這一輪發生了：')
+  await expect(notice).toContainText('陳先生的生活費')
+  await expect(notice).toContainText('3,000')
+  await expect(lines(page).filter({ hasText: '陳先生的生活費' })).toHaveCount(1)
+  await shot(page, `income-notice-${proj}`)
   await saveAndReload(page)
-  await expect(lines(page).filter({ hasText: '三千元' }).getByRole('button', { name: '記成固定收入' })).toHaveCount(0)
-  await openPanel(page, 'economy.finance')
-  await expect(page.locator('body')).toContainText('陳先生的生活費')
+  await expect(notice).toContainText('陳先生的生活費')
+  const panel = await openPanel(page, 'economy.finance')
+  await expect(panel).toContainText('陳先生的生活費')
+})
+
+test('面板加一筆固定收入：一張表，幾號不填也可以', async ({ page }) => {
+  const proj = test.info().project.name
+  await useScript(page, { intent: ['{"commands":[]}'], narration: ['（正文）'], extraction: ['{}'] })
+  await startGame(page)
+  const panel = await openPanel(page, 'economy.finance')
+  await panel.getByTestId('edit-toggle').click()
+  await panel.getByRole('button', { name: '加一筆固定收入', exact: true }).click()
+  const form = panel.getByTestId('panel-form')
+  await form.getByRole('button', { name: '確定' }).click()
+  await expect(panel.getByTestId('panel-refused')).toHaveText('缺少名稱')
+  await form.locator('[data-key="name"] input').fill('老顧的贊助')
+  await form.locator('[data-key="amount"] input').fill('3500')
+  await form.getByRole('button', { name: '每週' }).click()
+  await form.scrollIntoViewIfNeeded()
+  await shot(page, `income-form-${proj}`)
+  await form.getByRole('button', { name: '確定' }).click()
+  await expect(form).toHaveCount(0)
+  await expect(panel).toContainText('老顧的贊助')
+  await expect(panel).toContainText('3,500')
 })
 
 test('不能撤銷的理由寫在那一行', async ({ page }) => {

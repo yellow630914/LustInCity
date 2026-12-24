@@ -997,8 +997,6 @@ export interface ChangeLine {
   again?: true
   /** kind 為 missed 時：正文的原句 */
   quote?: string
-  /** @deprecated 沒有人填了（ADR 0068）：介面那邊拿掉之後和 DecisionForm 一起刪 */
-  form?: DecisionForm
 }
 
 /**
@@ -1018,14 +1016,6 @@ export interface Standing {
   account?: string
   /** 其他要對得上的：到什麼時候、還差多少、做到哪裡 */
   note?: string
-}
-
-/** @deprecated 貢獻點 decisionForms 沒有人收集了（ADR 0068：正文寫了就直接記，不再從一句話裡認）；經濟模組與介面拿掉之後刪 */
-export interface DecisionForm {
-  label: string
-  fields: AppField[]
-  command: string
-  params?: Record<string, unknown>
 }
 
 // ---- L3 實體（01 章 §3.3、03 章 §4.1；ADR 0009） ----

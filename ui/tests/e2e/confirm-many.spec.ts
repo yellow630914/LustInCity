@@ -1,16 +1,17 @@
-// 同一輪好幾張確認卡：各自選好一次送出；只有一張照舊按下就送（假的 AI，真的 economy）
-import { test, expect, startGame, sendTurn, useScript, saveAndReload, shot, statusPanel } from './fixtures'
+// 同一輪好幾張確認卡：各自選好一次送出；只有一張照舊按下就送（假的 AI，真的 economy）。
+// 卡用「玩家的話有歧義」的大額花費做（正文寫的花費直接記，不出卡；ADR 0068）
+import fs from 'node:fs'
+import { test, expect, startGame, sendTurn, useScript, saveAndReload, quickSave, shot, statusPanel } from './fixtures'
 import type { Page } from '@playwright/test'
 
-const spend = (amount: number, what: string) => ({ type: 'spend', params: { amount, what } })
-const paid = (...commands: unknown[]) => JSON.stringify({ narrativeLine: '花了錢', commands, facts: [] })
+const spend = (amount: number, what: string) => ({ type: 'spend', params: { amount, what }, ask: true })
 const card = (page: Page) => page.getByTestId('confirm-card')
 const money = (page: Page, text: string) => expect(statusPanel(page)).toContainText(text)
 const idle = (page: Page) => expect(page.getByRole('button', { name: '停止' })).toHaveCount(0, { timeout: 30_000 })
 const noOverflow = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)
 
 async function start(page: Page, ...commands: unknown[]) {
-  await useScript(page, { intent: ['{"commands":[]}'], narration: ['（正文）'], extraction: [paid(...commands), '{}'] })
+  await useScript(page, { intent: [JSON.stringify({ commands }), '{"commands":[]}'], narration: ['（正文）'], extraction: ['{}'] })
   await startGame(page)
   await sendTurn(page, '逛了一圈')
 }
@@ -56,7 +57,7 @@ test('只答一張：另一張寫明會作廢；用輸入框送出也帶上選�
   await start(page, spend(3000, '一支手錶'), spend(3050, '一台相機'))
   await card(page).nth(1).locator('.yes').click()
   await expect(page.getByTestId('confirm-submit')).toHaveText('確定回答（1/2）')
-  await expect(card(page).nth(0).getByTestId('confirm-unpicked')).toContainText('不回答就是不付')
+  await expect(card(page).nth(0).getByTestId('confirm-unpicked')).toContainText('這一張作廢')
   // 再按一次取消、再選回來
   await card(page).nth(1).locator('.yes').click()
   await expect(page.getByTestId('confirm-submit')).toBeDisabled()
@@ -121,13 +122,37 @@ test('選好後打字送出：打的字照樣做意圖解析；送出失敗時�
   await money(page, '¥100')
 })
 
-test('故事裡的付款：按鈕寫付、不付，寫明不回答會怎樣', async ({ page }) => {
+/** 把快速存檔匯出、加一張舊版的付款卡（新的遊戲不會再出）、再匯入 */
+async function importOldPayCard(page: Page, amount: number) {
+  await quickSave(page)
+  await page.locator('nav').getByRole('button', { name: '存讀檔' }).click()
+  const dlg = page.locator('dialog')
+  const download = page.waitForEvent('download')
+  await dlg.locator('li.row', { hasText: '快速存檔' }).first().getByRole('button', { name: /匯出/ }).click()
+  const data = JSON.parse(fs.readFileSync(await (await download).path(), 'utf8'))
+  const { turn, time } = data.state
+  const command = { id: 'old0', type: 'story_pay', tier: 2, source: 'system', params: { amount, what: '一支手錶', category: '購物', kind: 'spend', turn, items: [] } }
+  const request = { id: 'cfold0', turn, command, title: `付款 ¥${amount}（一支手錶）`, summary: `故事裡花了 ¥${amount}，要付嗎？`, consequences: [], confirmLabel: '付', declineLabel: '不付', unanswered: '不回答就是不付' }
+  data.state.pending.push(request)
+  data.state.events.push({ id: 'eold0', type: 'confirmation_requested', turn, time, source: 'system', payload: { request } })
+  const chooser = page.waitForEvent('filechooser')
+  await dlg.getByRole('button', { name: '匯入存檔' }).click()
+  await (await chooser).setFiles({ name: 'old.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(data)) })
+  await expect(dlg).toHaveCount(0)
+}
+
+test('舊存檔裡還在等回答的付款卡：按鈕寫付、不付，寫明不回答會怎樣，仍能回答', async ({ page }) => {
   const proj = test.info().project.name
-  await start(page, spend(3000, '一支手錶'))
+  await start(page)
+  await importOldPayCard(page, 3000)
   await expect(card(page).locator('.yes')).toHaveText('付')
   await expect(card(page).locator('.no')).toHaveText('不付')
   await expect(page.getByTestId('confirm-hint')).toContainText('不回答就是不付')
   await page.getByTestId('confirm-hint').scrollIntoViewIfNeeded()
   expect(await noOverflow(page)).toBe(true)
   await shot(page, `confirm-pay-${proj}`)
+  await card(page).locator('.yes').click()
+  await idle(page)
+  await expect(card(page)).toHaveCount(0)
+  await money(page, '¥100')
 })
