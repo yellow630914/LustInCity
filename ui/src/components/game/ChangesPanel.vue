@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import FormBlock from '@/components/device/blocks/FormBlock.vue'
+import RecordAgainButton from '@/components/game/RecordAgainButton.vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
 import { useGame } from '@/stores/game'
@@ -55,6 +56,7 @@ function undo(l: ChangeLine) {
           {{ l.text }}
           <span v-if="l.undoWhy && !l.undone && !l.manual" class="why" data-testid="undo-why">不能撤銷：{{ l.undoWhy }}</span>
         </span>
+        <RecordAgainButton v-if="l.again" :event-id="l.eventId" />
         <template v-if="l.kind === 'change'">
           <span v-if="l.manual" class="tagline">你改的</span>
           <span v-else-if="l.undone" class="tagline">已撤銷</span>
@@ -83,7 +85,8 @@ function undo(l: ChangeLine) {
 .record { flex-basis: 100%; margin: 2px 0 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--text); }
 .line .text { flex: 1 1 8em; min-width: 0; overflow-wrap: anywhere; }
 .line button { flex: none; padding: 0 8px; font-size: var(--fs-xs); white-space: nowrap; }
-.line.rejected { opacity: 0.6; }
+/* 只淡化字與圖示：旁邊的「補記」要看得清楚 */
+.line.rejected > .text, .line.rejected > svg { opacity: 0.6; }
 .line.undone .text { text-decoration: line-through; opacity: 0.55; }
 .tagline { flex: none; white-space: nowrap; font-size: var(--fs-xs); border: 1px solid var(--border); border-radius: var(--radius); padding: 0 6px; }
 .pending-tag { color: var(--warn); border-color: var(--warn); }

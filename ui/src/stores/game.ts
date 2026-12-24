@@ -6,7 +6,7 @@
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef, watch } from 'vue'
 import { createSession, moduleCtx, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
-import { answerCommand, runInstant, turnChanges, undoChange } from '@engine/pipeline/changes'
+import { answerCommand, recordAgain as engineRecordAgain, runInstant, turnChanges, undoChange } from '@engine/pipeline/changes'
 import { settleCrowds } from '@engine/pipeline/crowd'
 import { rerunSide } from '@engine/pipeline/side'
 import { gameSwitches } from '@engine/pipeline/switches'
@@ -23,6 +23,7 @@ import type { TaskId } from '@engine/prompts/types'
 import { createUiRouter, type UsageTotal } from '@/services/ai/engineBridge'
 import { e2eRouter, e2eScript } from '@/services/ai/e2e'
 import { feedDemoModule } from '@/e2e/feedDemo'
+import { storyDemoModule } from '@/e2e/storyDemo'
 import { clashDemoModule } from '@/e2e/clashDemo'
 import { ALL_FIXTURE_MODULES, FIXTURE_MODULES } from '@engine/testing/fixtures'
 import { deleteSave, listSaves, readSave, writeSave } from '@/services/saveStore'
@@ -217,7 +218,7 @@ export const useGame = defineStore('game', () => {
         if (task === 'narration' && pending.value) pending.value.thinking += text
       },
     })
-    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures === 'clash' ? [...WORLD_DEF.modules, clashDemoModule] : e2e && e2e.fixtures === 'feed' ? [...WORLD_DEF.modules, feedDemoModule] : e2e && e2e.fixtures === 'all' ? [...WORLD_DEF.modules, ...ALL_FIXTURE_MODULES] : e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, ...(state ? { state } : {}), ...(timeline ? { timeline } : {}), options: settingsScanDepth() }))
+    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures === 'story' ? [...WORLD_DEF.modules, storyDemoModule] : e2e && e2e.fixtures === 'clash' ? [...WORLD_DEF.modules, clashDemoModule] : e2e && e2e.fixtures === 'feed' ? [...WORLD_DEF.modules, feedDemoModule] : e2e && e2e.fixtures === 'all' ? [...WORLD_DEF.modules, ...ALL_FIXTURE_MODULES] : e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, ...(state ? { state } : {}), ...(timeline ? { timeline } : {}), options: settingsScanDepth() }))
   }
 
   /** 世界或提示詞改了：重建 session（狀態保留） */
@@ -725,16 +726,19 @@ export const useGame = defineStore('game', () => {
   }
 
   /** 撤銷一項變化；不能撤銷時回傳原因 */
-  function undo(eventId: string): string | null {
+  /** 撤銷、補記這類「本輪變化」上的按鈕：成功回 null，不能做時回理由 */
+  function onChange(run: (s: Session, eventId: string) => { ok: boolean; reason?: string }, eventId: string, verb: string): string | null {
     const s = session.value
     if (!s) return '沒有進行中的遊戲'
-    if (pending.value) return '現在不能撤銷'
-    const r = undoChange(s, eventId)
-    if (!r.ok) return r.reason ?? '不能撤銷'
+    if (pending.value) return `現在不能${verb}`
+    const r = run(s, eventId)
+    if (!r.ok) return r.reason ?? `不能${verb}`
     touch()
     autoSave()
     return null
   }
+  const undo = (eventId: string) => onChange(undoChange, eventId, '撤銷')
+  const recordAgain = (eventId: string) => onChange(engineRecordAgain, eventId, '補記')
 
   /** 立刻改資料（不花一輪；ADR 0046）。成功回 null，不能改時回理由 */
   function instant(command: { type: string; params: Record<string, unknown> }): string | null {
@@ -1024,6 +1028,6 @@ export const useGame = defineStore('game', () => {
     side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes, moneyLines, choice, choose, storyPrefs, setStoryPrefs,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, first, runFirst, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, typedOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, drawingOf, drawPhoto, touch,
+    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, typedOf, undo, recordAgain, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, drawingOf, drawPhoto, touch,
   }
 })

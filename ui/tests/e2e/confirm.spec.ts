@@ -114,23 +114,17 @@ test('D 玩家說得明確：直接執行，不出卡', async ({ page }) => {
   await expect(lines(page).first().getByRole('button', { name: '撤銷' })).toHaveCount(0)
 })
 
-test('E 正文替主角做了重大決定：不記錄，可以重生成', async ({ page }) => {
-  await useScript(page, {
-    intent: [NONE],
-    narration: ['經理握著你的手簽下了名字。', '你把合約推了回去，說要再想想。'],
-    extraction: ['{"narrativeLine":"簽約","majorDecisions":["主角在合約上簽了名"]}', '{}'],
-  })
+test('E 正文替主角做了重大決定：照記、通知，可以退回', async ({ page }) => {
+  await useScript(page, { intent: [NONE], narration: ['經理握著你的手簽下了名字。'], extraction: [SIGN] })
   await startGame(page)
   await sendTurn(page, '看看合約')
   await expect(card(page)).toHaveCount(0)
-  await expect(lines(page)).toHaveCount(1)
-  await expect(lines(page).first()).toContainText('正文寫了主角的重大決定，未記錄：主角在合約上簽了名')
+  await expect(lines(page).first()).toContainText('簽下測試合約')
+  await expect(page.getByTestId('sign-notice')).toContainText('這一輪發生了：')
   await shot(page, `confirm-decision-${test.info().project.name}`)
-  await lines(page).first().getByRole('button', { name: '重生成' }).click()
-  await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
-  await expect(story(page)).toContainText('你把合約推了回去，說要再想想。')
-  await expect(panels(page)).toHaveCount(0)
-  await expect(page.getByTestId('version-next').locator('xpath=..')).toContainText('2/2')
+  await page.getByTestId('sign-undo').click()
+  await expect(page.getByTestId('sign-notice')).toHaveCount(0)
+  await expect(page.getByTestId('rewound')).toBeVisible()
 })
 
 test('真 AI：玩家說得明確時直接簽約，不出確認卡 @ai', async ({ page }) => {

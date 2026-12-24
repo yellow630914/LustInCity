@@ -9,6 +9,7 @@ import PendingEntry from '@/components/game/PendingEntry.vue'
 import TurnNotes from '@/components/game/TurnNotes.vue'
 import TurnActions from '@/components/game/TurnActions.vue'
 import ChangesPanel from '@/components/game/ChangesPanel.vue'
+import SignNotice from '@/components/game/SignNotice.vue'
 import ReextractButton from '@/components/game/ReextractButton.vue'
 import GaugeBlock from '@/components/device/blocks/GaugeBlock.vue'
 import CrowdFail from '@/components/device/blocks/CrowdFail.vue'
@@ -146,6 +147,7 @@ watch(() => [entries.value.length, game.pending?.text.length, view.value.cards?.
             <article :id="`turn-${e.turn}`" class="entry" :class="{ quiet: e.quiet }">
               <p v-if="e.playerInput" class="input"><GameIcon name="right" :size="14" />{{ e.playerInput }}</p>
               <Prose :body="e.body" />
+              <SignNotice v-if="e === lastEntry && !game.pending?.replace" :turn="e.turn" />
               <ChangesPanel v-if="e === lastEntry" :turn="e.turn" :last="true" />
               <p v-if="e === lastEntry && !segmentOf(e.turn)" class="acts tail"><TurnActions :turn="e.turn" /></p>
             </article>

@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import FormBlock from '@/components/device/blocks/FormBlock.vue'
+import type { AppButton } from '@engine/kernel/device'
 import type { PanelButtonView, PanelRowView, PanelSectionView } from '@engine/kernel/types'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
@@ -96,6 +98,10 @@ function press(s: PanelSectionView, r: PanelRowView, b: PanelButtonView, i: numb
     return
   }
   refused.value = { ...refused.value, [rk]: '' }
+  if (b.fields) {
+    asking.value = asking.value === btnKey(s, r, i) ? '' : btnKey(s, r, i)
+    return
+  }
   if (b.ask) {
     asking.value = asking.value === btnKey(s, r, i) ? '' : btnKey(s, r, i)
     askText.value = b.ask.value === undefined ? '' : String(b.ask.value)
@@ -107,6 +113,16 @@ function press(s: PanelSectionView, r: PanelRowView, b: PanelButtonView, i: numb
     return
   }
   if (!game.stage(b)) ui.notify('這件事已經排進下一輪了')
+}
+
+/** 要填好幾格的按鈕（fields）：畫成一張表，沒填的欄位不送 */
+const formBlock = (b: PanelButtonView) => ({ kind: 'form' as const, id: b.command.type, fields: b.fields!, submit: { label: '確定', run: 'app' as const, command: b.command.type, params: b.command.params, tone: 'primary' as const } })
+function submitForm(rk: string, b: PanelButtonView, filled: AppButton, done: () => void) {
+  const why = act(rk, b, { ...filled.params })
+  refused.value = { ...refused.value, [rk]: why ?? '' }
+  if (why !== null) return
+  done()
+  asking.value = ''
 }
 
 /** 點現成的答案＝填進去再按確定 */
@@ -181,6 +197,10 @@ function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
         <p v-else-if="extra(rowKey(s, r))?.reason" class="sub muted small" data-testid="panel-more-why">沒有多找到：{{ extra(rowKey(s, r))!.reason }}</p>
         <p v-if="refused[rowKey(s, r)]" class="refused small" data-testid="panel-refused">{{ refused[rowKey(s, r)] }}</p>
         <template v-for="(b, i) in r.buttons ?? []" :key="`ask${i}`">
+          <div v-if="b.fields && shown(b) && asking === btnKey(s, r, i)" class="fields" data-testid="panel-form">
+            <FormBlock :id="`panel:${btnKey(s, r, i)}`" :block="formBlock(b)" @submit="(filled, done) => submitForm(rowKey(s, r), b, filled, done)" />
+            <button class="small ghost" type="button" @click="cancelAsk(rowKey(s, r))">取消</button>
+          </div>
           <form v-if="b.ask && shown(b) && asking === btnKey(s, r, i)" class="ask" data-testid="panel-ask" @submit.prevent="confirmAsk(s, r, b)">
             <span v-if="b.ask.options?.length" class="opts">
               <button v-for="o in b.ask.options" :key="o" type="button" class="small" data-testid="panel-option" @click="choose(s, r, b, o)">{{ o }}</button>
@@ -222,6 +242,8 @@ p.pnote { margin: 0 0 6px; }
 .pbtns { display: flex; gap: 4px; flex-wrap: wrap; margin-left: auto; }
 button.off { opacity: 0.45; cursor: not-allowed; }
 .refused { margin: 4px 0 0; color: var(--warn); }
+.fields { display: grid; justify-items: start; gap: 6px; margin-top: 6px; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.fields > .form { justify-self: stretch; }
 .ask { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
 .opts { display: flex; gap: 6px; flex-wrap: wrap; flex-basis: 100%; }
 .ask input { flex: 1; min-width: 0; }

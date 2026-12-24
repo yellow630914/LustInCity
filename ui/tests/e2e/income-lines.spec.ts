@@ -5,7 +5,8 @@ import type { Page } from '@playwright/test'
 const extraction = (x: object) => JSON.stringify({ narrativeLine: '談好了一件事', facts: [], ...x })
 const lines = (page: Page) => page.getByTestId('change-line')
 
-test('記成固定收入：展開、改金額、確定，銀行多一筆', async ({ page }) => {
+// 等 story-decides §3（固定收入直接記、面板一張表）合併後改寫：舊的「未記錄」附表已經沒有了
+test.fixme('記成固定收入：展開、改金額、確定，銀行多一筆', async ({ page }) => {
   const proj = test.info().project.name
   await useScript(page, { intent: ['{"commands":[]}'], narration: ['（正文）'], extraction: [extraction({ majorDecisions: ['陳先生答應每個月給主角三千元生活費'] })] })
   await startGame(page)

@@ -1747,6 +1747,7 @@ export class Kernel {
         if (no?.owner) line.undoWhy = no.why
         const notice = told.get(e.id) ?? (e.decision && byStory(e) ? '' : line.undone ? '' : this.noticeOf(ctx, e, false))
         if (notice) line.notice = notice
+        if (notice && told.has(e.id)) line.told = true
       }
       out.push(line)
     }

@@ -972,6 +972,8 @@ export interface ChangeLine {
   icon?: string
   /** 要明顯通知玩家的一句話（EventDef.notice）；沒有＝照一般的一行顯示。已經撤銷的沒有 */
   notice?: string
+  /** 通知的這一件是正文替主角決定的（ADR 0068） */
+  told?: true
   /** 誰提出的（意圖解析、萃取、介面、系統……） */
   source?: CommandSource
   /** 現在可以撤銷（規則在引擎：最新一輪、AI 提出、模組提供反向事件、還沒撤銷過） */
