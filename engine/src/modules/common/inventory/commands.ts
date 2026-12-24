@@ -129,16 +129,15 @@ const createItem: CommandHandler = {
 }
 
 function narrativeComponents(f: Record<string, unknown>): { components?: Record<string, unknown> } {
-  if (f.kind === '衣物') {
-    const style = Array.isArray(f.style) ? (f.style as string[]) : []
-    // 暴露度、正式度只有商店照服裝庫送來時才有（不列在 params，AI 不用填）
-    const grades = Object.fromEntries((['exposure', 'formality'] as const).flatMap((k) => (typeof f[k] === 'number' ? [[k, f[k]]] : [])))
-    return { components: { wearable: { slot: typeof f.wear === 'string' ? f.wear : '', ...(style.length ? { style } : {}), ...grades } } }
-  }
+  const wear = typeof f.wear === 'string' ? f.wear : ''
+  const style = Array.isArray(f.style) ? (f.style as string[]) : []
+  // 暴露度、正式度只有商店照服裝庫送來時才有（不列在 params，AI 不用填）
+  const grades = Object.fromEntries((['exposure', 'formality'] as const).flatMap((k) => (typeof f[k] === 'number' ? [[k, f[k]]] : [])))
+  const wearable = { slot: wear, ...(style.length ? { style } : {}), ...grades }
+  if (f.kind === '衣物') return { components: { wearable } }
   if (f.kind === '情趣用品') {
-    const wear = typeof f.wear === 'string' ? f.wear : ''
     const use = f.use === '大件' ? 'fixed' : f.use === '穿戴' || (!f.use && wear) ? 'worn' : 'held'
-    return { components: { toy: { use, ...(f.power === '有' ? { power: true } : {}) }, ...(use === 'worn' ? { wearable: { slot: wear } } : {}), ...(use === 'fixed' ? { bulky: true } : {}) } }
+    return { components: { toy: { use, ...(f.power === '有' ? { power: true } : {}) }, ...(use === 'worn' ? { wearable } : {}), ...(use === 'fixed' ? { bulky: true } : {}) } }
   }
   if (f.kind === '消耗品') return { components: { consumable: {} } }
   return {}

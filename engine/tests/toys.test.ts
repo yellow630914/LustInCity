@@ -3,6 +3,9 @@
 import { describe, expect, it } from 'vitest'
 import { runStaged, availablePanels } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
+import { enrich, parseCatalog } from '../src/modules/common/shop/catalog'
+import { itemParams } from '../src/modules/common/shop/commands'
+import { runInstant } from '../src/pipeline/changes'
 import { loadWorld } from '../src/world/load'
 import { lustincity } from '../src/worlds'
 import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
@@ -130,6 +133,49 @@ describe('情趣用品', () => {
     expect(await said('拿按摩棒來用')).toContain('用到的樣子：星空按摩棒——棒身會亮')
     expect(await said('坐一下')).not.toContain('棒身會亮')
     expect(await said('坐一下', ['toy_power', { item: id('星空按摩棒'), level: '弱' }])).toContain('星空按摩棒——棒身會亮')
+  })
+
+  it('服裝庫裡會震動的款式：買到的有開關，照樣戴在自己的部位；其他款式照舊是衣物', async () => {
+    const vibrating = ['震動內襯貞操籠', '平版震動貞操籠', '震動舌環']
+    const catalog = parseCatalog(any(loaded.world).modules.shop.catalog)!
+    for (const name of [...vibrating, '素面鋼製貞操籠']) {
+      const goods = enrich(catalog, { name, price: 700 })
+      const { s: x } = await given([itemParams(goods, 1, goods.price, '網購')])
+      const id = item(x, name).id
+      await act(x, 'equip', { item: id })
+      expect(q(x, 'wardrobe.isWorn', id), name).toBe(true)
+      await act(x, 'toy_power', { item: id, level: '弱' })
+      expect(toys(x).on, name).toEqual(vibrating.includes(name) ? { [id]: 1 } : {})
+      if (!vibrating.includes(name)) continue
+      expect(q(x, 'inventory.components', id).wearable.style, name).toContain('情趣')
+      const buttons = any(availablePanels(x)).find((p: any) => p.def?.id === 'toys.items' || p.id === 'toys.items')
+      expect(JSON.stringify(buttons), name).toContain('交出遙控器')
+      eachBranchReplays(x)
+    }
+  })
+
+  it('網購搜尋得到，送到後戴上就有開關；拿下就關；以前買的（一般衣物）照舊能戴', async () => {
+    const { s } = await given([])
+    runInstant(s, { type: 'shop_search', params: { shop: 'shop_online', query: '震動貞操籠' } } as any)
+    const rows = any(availablePanels(s)).find((p: any) => p.id === 'shop.online').sections.find((x: any) => x.id === 'shop_online:search').rows
+    const found = rows.find((r: any) => r.label === '平版震動貞操籠')
+    const { command } = found.buttons[0]
+    await act(s, command.type, { ...command.params, detail: '霧黑' })
+    for (let i = 0; i < 8 && !item(s, '平版震動貞操籠'); i++) await act(s, 'wait', { minutes: 720 })
+    const it0 = item(s, '平版震動貞操籠')
+    expect(it0).toMatchObject({ detail: '霧黑' })
+    expect(it0.description).toContain('扁平馬達')
+    await act(s, 'equip', { item: it0.id })
+    await act(s, 'toy_power', { item: it0.id, level: '強' })
+    expect(toys(s).on).toEqual({ [it0.id]: 2 })
+    await act(s, 'unequip', { item: it0.id })
+    expect(toys(s).on).toEqual({})
+
+    const old = await given([{ name: '震動內襯貞操籠', kind: '衣物', wear: '私處飾品' }])
+    const id = item(old.s, '震動內襯貞操籠').id
+    await act(old.s, 'equip', { item: id })
+    expect(q(old.s, 'wardrobe.isWorn', id)).toBe(true)
+    expect(any(availablePanels(old.s)).some((p: any) => p.id === 'toys.items')).toBe(false)
   })
 
   it('描述太長截短；沒有描述的物品（舊存檔）不列，也不留空行', async () => {
