@@ -1090,7 +1090,7 @@ function financeSections(ctx: ModuleContext): PanelSection[] {
     }
   }
   const all = [...st.ledger].reverse()
-  if (all.length) sections.push({ id: 'recent', title: '最近收支', collapsed: true, rows: all.slice(0, RECENT_TX).map(txRow) })
+  if (all.length) sections.push({ id: 'recent', title: '最近收支', collapsed: true, note: '記錯的可以打開「編輯」退掉', rows: all.slice(0, RECENT_TX).map(txRow) })
   if (all.length > RECENT_TX) sections.push({ id: 'older', title: '更早的收支', collapsed: true, rows: all.slice(RECENT_TX).map(txRow) })
   if (st.reports.length)
     sections.push({

@@ -35,7 +35,8 @@ test('AI-20：朋友圈照時間排，剛寫好的新動態在自己舊的那一
   test.setTimeout(120_000)
   const proj = test.info().project.name
   const fresh = page1(Array.from({ length: 12 }, (_, i) => `新的動態${i + 1}`))
-  await useScript(page, { intent: [wait(10), '{"commands":[]}'], narration: ['（正文）'], extraction: ['{}'], crowd: [fresh] })
+  // 固定種子：認識的人發不發動態是擲骰的，這一局只認識一個人，隨機種子約有 15% 十天裡一則都沒有
+  await useScript(page, { intent: [wait(10), '{"commands":[]}'], narration: ['（正文）'], extraction: ['{}'], crowd: [fresh] }, 1)
   await startGame(page)
   const openCircle = async () => {
     await page.getByTestId('device-tool').first().click()
