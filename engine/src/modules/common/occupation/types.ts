@@ -1,4 +1,6 @@
-// occupation 的型別（工單 M5-occupation；08 章 §2；ADR 0042 §3、§4）。
+// occupation 的型別（工單 M5-occupation；08 章 §2；ADR 0042 §3、§4、ADR 0063）。
+
+import type { JobSchedule, StoryJob } from './story'
 
 /** 一個數，或一個範圍（每份工作在範圍裡的落點依存檔種子固定，stableUnit） */
 export type Amount = number | [number, number]
@@ -72,6 +74,12 @@ export interface JobView {
   verb?: string
   /** 沒指定哪一份時，主角在這裡只有這種工作：拒絕的理由用它（例：要用別的指令開始） */
   refusal?: string
+  /** 覆寫職業的一班（故事工作；occupation 可以是空字串，這時一定要有 pay 與 shift） */
+  shift?: ShiftSpec
+  /** 上班日：weekdayNames(calendar) 的索引；省略＝每天 */
+  days?: number[]
+  /** 幾點開始（當天第幾分鐘） */
+  from?: number
 }
 
 /** 落點之後的工資（沒有的欄位是 0） */
@@ -109,4 +117,8 @@ export interface OccupationState {
   today: Record<string, { day: number; minutes: number }>
   /** 本月各工作的分鐘與收入（period：月的 periodIndex） */
   month: Record<string, { period: number; minutes: number; pay: number }>
+  /** 故事裡談成的工作與邀約（第一次寫入才出現） */
+  own?: StoryJob[]
+  /** 上班日與時間：工作的 key → 一筆（組織的工作也記在這裡；第一次寫入才出現） */
+  schedule?: Record<string, JobSchedule>
 }

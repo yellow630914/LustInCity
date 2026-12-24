@@ -1,0 +1,646 @@
+// dev/work/rules-jobs.md B 段（ADR 0063）的驗收測試：故事裡談成的工作是一份邀約，按了才入職；談好的上班日記在工作上。
+// 世界：魔都迷途的世界包與全部題材模組（假 AI）。第 1 天是 2025-09-01（週一），開局 9:00 在老小區，每月 28 日發薪。
+// 「轉角咖啡」是測試自己講的店，不在世界資料裡。
+
+import { describe, expect, it } from 'vitest'
+import { inSequence } from '../src/ai/fake'
+import { MINUTES_PER_DAY } from '../src/kernel'
+import type { GameModule } from '../src/kernel/types'
+import { availableActions, runAction } from '../src/pipeline/actions'
+import { answerCommand, undoChange } from '../src/pipeline/changes'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { planDay, runRoutine } from '../src/pipeline/routine'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { reextractTurn, regenerateTurn, rewindTurn, runTurn } from '../src/pipeline/turn'
+import { bodyModule } from '../src/modules/common/body'
+import { occupationModule } from '../src/modules/common/occupation'
+import { lustincity } from '../src/worlds/lustincity'
+import type { World } from '../src/world/types'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
+
+const any = (x: unknown) => x as any
+const at = (day: number, h: number, m = 0) => (day - 1) * MINUTES_PER_DAY + h * 60 + m
+const HOME = 'old_compound'
+const SHOP = 'shopping_district'
+const XQ = 'org_xingqiao'
+const STUDIO = 'fsic_15f_studio'
+const BODY = '店裡的咖啡機一直在響。'.repeat(3)
+const NONE = '{"commands":[]}'
+
+interface Opt {
+  modules?: GameModule[]
+  patch?: (w: any) => void
+  intent?: string[]
+}
+
+function stage(o: Opt = {}) {
+  const world = (w: World): World => {
+    const x = structuredClone(any(w))
+    for (const e of x.modules.organization.events) e.chance = 0
+    for (const e of x.modules.courses.interruptions) e.chance = 0
+    for (const t of x.modules.encounters.tables) t.chance = 0
+    o.patch?.(x)
+    return x
+  }
+  const next: { commands: unknown[] } = { commands: [] }
+  const { session: s, fake } = testSession(
+    {
+      intent: inSequence(...(o.intent ?? []), NONE),
+      narration: BODY,
+      extraction: () => JSON.stringify({ narrativeLine: '聊了一會兒', facts: [], commands: next.commands.splice(0) }),
+    },
+    o.modules ?? [...lustincity.modules],
+    { world },
+  )
+  /** 正文講完、萃取記下這些指令的一輪 */
+  const told = (...commands: unknown[]) => {
+    next.commands = commands
+    return runTurn(s, '聊天')
+  }
+  return { s, fake, next, told }
+}
+
+const q = (s: Session, name: string, ...args: unknown[]) => any(moduleCtx(s)).query(name, ...args)
+const evs = (s: Session, type: string) => s.state.events.filter((e) => e.type === type)
+const own = (s: Session) => (any(s.state.modules.occupation).own ?? []) as any[]
+const schedules = (s: Session) => (any(s.state.modules.occupation).schedule ?? {}) as Record<string, any>
+const jobs = (s: Session) => q(s, 'occupation.jobs') as any[]
+const storyJob = (s: Session) => jobs(s).find((j) => j.orgName === '轉角咖啡')
+const stamina = (s: Session) => q(s, 'body.stamina').value as number
+const ledger = (s: Session) => any(s.state.modules.economy).ledger as any[]
+const paidFor = (s: Session, title: string) => ledger(s).filter((t) => String(t.what).startsWith(`${title}，`)).reduce((n, t) => n + t.amount, 0)
+const rejects = (r: { rejected: string[] }) => r.rejected.join('\n')
+const sections = (s: Session) => (s.kernel.panels(moduleCtx(s)).find((p) => p.id === 'occupation.work')?.sections ?? []) as any[]
+const panelBadge = (s: Session) => s.kernel.panels(moduleCtx(s)).find((p) => p.id === 'occupation.work')?.badge
+const prompt = (s: Session, task: 'narration' | 'intent' | 'extraction') =>
+  (['setting', 'state'] as const).flatMap((p) => s.kernel.promptFragments(moduleCtx(s), task, p).map((f) => f.text)).join('\n')
+
+let n = 0
+const cmd = (source: string, type: string, params: Record<string, unknown>) => any({ id: `${source}.${type}.${++n}`, type, params, source, tier: source === 'ui' ? 1 : 2 })
+const run = (s: Session, ...cmds: unknown[]) => resolveCommands(s, cmds as any, { ambient: false })
+
+const ui = (s: Session, type: string, params: Record<string, unknown> = {}) => runTurn(s, '', { commands: [{ type, params }], intent: false, quiet: true })
+const wait = (s: Session, until: string) => ui(s, 'wait', { until })
+const go = (s: Session, to: string) => ui(s, 'move', { to })
+const answer = (s: Session, a: 'confirm' | 'decline') => runTurn(s, '', { commands: [answerCommand(s.state.pending[0]!.id, a)] })
+
+const CAFE = { place: SHOP, name: '轉角咖啡', title: '店員', pay: 18, per: 'hour', when: 'month', hours: 6, days: ['週三', '週五', '週六'], from: '17:00' }
+const note = (more: Record<string, unknown> = {}, drop: string[] = []) => {
+  const params: Record<string, unknown> = { ...CAFE, ...more }
+  for (const k of drop) delete params[k]
+  return { type: 'note_job', params }
+}
+const jobId = (s: Session) => own(s)[0]!.id as string
+/** 萃取記下邀約，玩家在確認卡按確認 */
+async function hired(s: Session, told: (...c: unknown[]) => Promise<unknown>, more: Record<string, unknown> = {}, drop: string[] = []) {
+  await told(note(more, drop))
+  expect(s.state.pending).toHaveLength(1)
+  await answer(s, 'confirm')
+  return jobs(s).find((j) => j.orgName === String(more.name ?? CAFE.name))!.key as string
+}
+/** 照常的組織工作：邀約、簽下 */
+async function hireStudio(s: Session) {
+  const o = q(s, 'organization.get', XQ)
+  const p = o.positions.find((y: any) => y.id === 'assistant')
+  const params = { template: p.contract, party: XQ, partyName: o.name, position: 'assistant', positionTitle: p.title, terms: q(s, 'organization.terms', XQ) }
+  run(s, cmd('system', 'offer_contract', params))
+  await ui(s, 'sign_contract', { offer: q(s, 'contract.offers').find((y: any) => y.party === XQ).id })
+  expect(q(s, 'organization.memberOf', XQ).position).toBe('assistant')
+}
+
+describe('談成與答應', () => {
+  it('萃取記下來只是邀約：有確認卡、還沒有工作、上班被擋、照常過一天不排', async () => {
+    const { s, told } = stage()
+    const r = await told(note())
+    expect(evs(s, 'job_offered')).toHaveLength(1)
+    expect(own(s)).toHaveLength(1)
+    expect(own(s)[0]).toMatchObject({ name: '轉角咖啡', title: '店員', place: SHOP, pay: { amount: 18, per: 'hour' }, when: 'month', hours: 6 })
+    expect(own(s)[0].offered).toBeGreaterThan(s.state.time)
+    expect(schedules(s)[jobId(s)]).toEqual({ days: [2, 4, 5], from: 17 * 60 })
+    expect(s.state.pending).toHaveLength(1)
+    expect(s.state.pending[0]).toMatchObject({
+      title: '到轉角咖啡當店員',
+      summary: '轉角咖啡答應用主角了',
+      consequences: ['時薪 ¥18，每月 28 日發薪', '一班 6 小時，精力約 −23', '週三、週五、週六，17:00 開始'],
+      confirmLabel: '答應',
+      declineLabel: '不去',
+      unanswered: '不回答也可以：9 月 8 日前都能在「工作」分頁按「答應」',
+    })
+    expect(jobs(s)).toEqual([])
+    expect(r.brief.facts.join('\n') + r.changes.map((c) => c.text).join('\n')).toContain('轉角咖啡答應用主角了')
+    await go(s, SHOP)
+    expect(rejects(await run(s, cmd('ui', 'work_shift', {})))).toContain('還沒答應轉角咖啡的工作')
+    expect(rejects(await run(s, cmd('ui', 'work_shift', { job: '轉角咖啡' })))).toContain('還沒答應轉角咖啡的工作')
+    expect(planDay(s).commands.map((c) => c.type)).not.toContain('work_shift')
+    eachBranchReplays(s)
+  })
+
+  it('確認才入職；上滿一班：時間、精力照算，月結的記進待發', async () => {
+    const { s, told } = stage()
+    const key = await hired(s, told)
+    expect(storyJob(s)).toMatchObject({ key, title: '店員', workplace: SHOP, occupation: '', days: [2, 4, 5], from: 17 * 60, shift: { hours: 6, stamina: 23 }, pay: { hourly: 18, when: 'month' } })
+    expect(own(s)[0].offered).toBeUndefined()
+    expect(evs(s, 'job_taken')[0]!.summary).toBe('主角成了轉角咖啡的店員')
+    await go(s, SHOP)
+    const [t, st] = [s.state.time, stamina(s)]
+    await ui(s, 'work_shift', { job: key })
+    expect(s.state.time).toBe(t + 6 * 60)
+    expect(stamina(s)).toBe(st - 23)
+    expect(q(s, 'economy.wage', key)).toMatchObject({ owed: 108 })
+    expect(paidFor(s, '店員')).toBe(0)
+    eachBranchReplays(s)
+  })
+
+  it('日結的做完當場拿', async () => {
+    const { s, told } = stage()
+    const key = await hired(s, told, { when: 'day' })
+    expect(evs(s, 'confirmation_requested')[0]!.payload).toBeDefined()
+    await go(s, SHOP)
+    await ui(s, 'work_shift', { job: key })
+    expect(paidFor(s, '店員')).toBe(108)
+    expect(q(s, 'economy.wage', key)).toBeNull()
+  })
+
+  it('拒絕：邀約不見、有一句事實', async () => {
+    const { s, told } = stage()
+    await told(note())
+    const r = await answer(s, 'decline')
+    expect(own(s)).toEqual([])
+    expect(schedules(s)).toEqual({})
+    expect(jobs(s)).toEqual([])
+    expect(r.brief.facts).toContain('主角沒有接轉角咖啡的工作')
+    eachBranchReplays(s)
+  })
+
+  it('沒回答：卡作廢、邀約還在；分頁有角標與按鈕，按「答應」可以入職', async () => {
+    const { s, told } = stage()
+    await told(note())
+    await runTurn(s, '先去吃飯')
+    expect(s.state.pending).toEqual([])
+    expect(own(s)).toHaveLength(1)
+    expect(panelBadge(s)).toBe(1)
+    const [offer] = sections(s)
+    expect(offer).toMatchObject({ title: '邀約：轉角咖啡', note: '到 9 月 8 日' })
+    const buttons = offer.rows.flatMap((r: any) => r.buttons ?? [])
+    expect(buttons.map((b: any) => [b.label, b.command.type])).toEqual([['答應', 'take_job'], ['不去', 'quit_job']])
+    await ui(s, buttons[0].command.type, buttons[0].command.params)
+    expect(storyJob(s)).toBeDefined()
+    expect(panelBadge(s)).toBeUndefined()
+    expect(sections(s)[0].title).toBe('店員')
+    expect(sections(s)[0].note).toBe('轉角咖啡')
+    expect(sections(s)[0].rows[0]).toMatchObject({ text: expect.stringContaining('時薪 ¥18') })
+    expect(sections(s)[0].rows[0].buttons.map((b: any) => [b.label, b.command.type])).toEqual([['離職', 'quit_job']])
+    expect(sections(s)[0].rows.find((r: any) => r.label === '上班日').text).toBe('週三、週五、週六，17:00 起')
+  })
+
+  it('過了七天：邀約不見、按了也沒用', async () => {
+    const { s, told } = stage()
+    await told(note())
+    const id = jobId(s)
+    for (let d = 0; d < 8; d++) await wait(s, '09:00')
+    expect(sections(s)).toEqual([])
+    expect(rejects(run(s, cmd('ui', 'take_job', { job: id })))).toContain('沒有這份工作的邀約')
+    expect(prompt(s, 'narration')).not.toContain('轉角咖啡')
+    // 下一次寫的時候順手清掉
+    await told(note({ name: '巷口書店' }))
+    expect(own(s).map((j) => j.name)).toEqual(['巷口書店'])
+    expect(Object.keys(schedules(s))).toEqual([jobId(s)])
+    eachBranchReplays(s)
+  })
+
+  it('打字說要去：同一輪 take_job 和 work_shift 都成立', async () => {
+    const { s, told, next } = stage({ intent: [NONE, JSON.stringify({ commands: [{ type: 'take_job', params: { job: '轉角咖啡' } }, { type: 'work_shift', params: { job: '轉角咖啡' } }] })] })
+    await told(note({ when: 'day' }))
+    await go(s, SHOP)
+    next.commands = []
+    await runTurn(s, '好，我現在就去上班')
+    expect(evs(s, 'job_taken')).toHaveLength(1)
+    expect(evs(s, 'shift_worked')).toHaveLength(1)
+    expect(paidFor(s, '店員')).toBe(108)
+  })
+
+  it('時薪有小數、一班計酬、月薪：一班的錢加起來等於談好的', async () => {
+    const a = stage()
+    const k1 = await hired(a.s, a.told, { pay: 18.5, when: 'day', days: undefined })
+    await go(a.s, SHOP)
+    await ui(a.s, 'work_shift', { job: k1 })
+    expect(paidFor(a.s, '店員')).toBe(111)
+
+    const b = stage()
+    const k2 = await hired(b.s, b.told, { pay: 100, per: 'shift', hours: 8, when: 'day' })
+    await go(b.s, SHOP)
+    await ui(b.s, 'work_shift', { job: k2, hours: 3 })
+    await ui(b.s, 'work_shift', { job: k2 })
+    expect(paidFor(b.s, '店員')).toBeGreaterThanOrEqual(99)
+    expect(paidFor(b.s, '店員')).toBeLessThanOrEqual(101)
+
+    const c = stage()
+    await hired(c.s, c.told, { pay: 4000, per: 'month', hours: 8, days: '週一到週五', from: '10:00' })
+    expect(storyJob(c.s).pay).toEqual({ hourly: (4000 * 12) / (52 * 5 * 8), when: 'month' })
+    let days = 0
+    while (days < 28) days += (await runRoutine(c.s, { days: Math.min(14, 28 - days) })).days
+    const shifts = evs(c.s, 'shift_worked')
+    expect(shifts).toHaveLength(20)
+    const sum = shifts.reduce((x, e) => x + Number(e.payload.pay), 0)
+    expect(Math.abs(sum - (4000 * 12 * 4) / 52)).toBeLessThan(40)
+    eachBranchReplays(c.s)
+  })
+
+  it('地點還不存在：先建地點再記，一份邀約、一張卡', async () => {
+    const { s, told } = stage()
+    await told(note({ place: '轉角咖啡', inside: SHOP }))
+    expect(evs(s, 'location_created')).toHaveLength(1)
+    expect(evs(s, 'job_offered')).toHaveLength(1)
+    expect(s.state.pending).toHaveLength(1)
+    const loc = q(s, 'core.space.find', '轉角咖啡')
+    expect(loc.parentId).toBe(SHOP)
+    expect(own(s)[0].place).toBe(loc.id)
+    eachBranchReplays(s)
+  })
+
+  it('inside 寫錯也只建一次；地點建不出來就拒絕、不一直重試', async () => {
+    const a = stage()
+    await a.told(note({ place: '轉角咖啡', inside: '沒有這種地方' }))
+    expect(evs(a.s, 'location_created')).toHaveLength(1)
+    expect(evs(a.s, 'job_offered')).toHaveLength(1)
+
+    // 世界不准建新地點（測試用的結構規則）
+    const wall: GameModule = any({ id: 'x.wall', name: '測試', tier: 'common', validators: [{ id: 'x.wall.place', appliesTo: ['create_location'], check: () => ({ ok: false, severity: 'reject', reason: '這裡不能有新地點' }) }] })
+    const b = stage({ modules: [...lustincity.modules, wall] })
+    const r = await b.told(note({ place: '轉角咖啡' }))
+    expect(own(b.s)).toEqual([])
+    expect(b.s.state.pending).toEqual([])
+    expect(rejects(r)).toContain('找不到工作的地方')
+    expect(evs(b.s, 'command_rejected')).toHaveLength(2)
+  })
+
+  it('沒寫地點＝主角正在的地方', async () => {
+    const { s, told } = stage()
+    await told(note({}, ['place']))
+    expect(own(s)[0].place).toBe(HOME)
+  })
+
+  it('缺欄位、金額 0 或文字、時數 0：拒絕並寫缺什麼', async () => {
+    const cases: [Record<string, unknown>, string[], string][] = [
+      [{}, ['name'], '店名'],
+      [{}, ['title'], '職稱'],
+      [{}, ['pay'], '薪水'],
+      [{}, ['per'], '薪水'],
+      [{}, ['hours'], '時數'],
+      [{ pay: 0 }, [], '薪水'],
+      [{ pay: '面議' }, [], '薪水'],
+      [{ hours: 0 }, [], '時數'],
+      [{ hours: 30 }, [], '時數'],
+    ]
+    for (const [more, drop, word] of cases) {
+      const { s, told } = stage()
+      const r = await told(note(more, drop))
+      expect(own(s), JSON.stringify([more, drop])).toEqual([])
+      expect(s.state.pending).toEqual([])
+      expect(rejects(r), JSON.stringify([more, drop])).toContain(word)
+    }
+  })
+
+  it('整理：週薪換成月薪、星期的寫法、認不得的丟掉、幾點幾分、時數四捨五入', async () => {
+    const offer = async (more: Record<string, unknown>) => {
+      const { s, told } = stage()
+      await told(note(more))
+      return { job: own(s)[0], sched: schedules(s)[own(s)[0].id] ?? {} }
+    }
+    const week = await offer({ pay: 1000, per: 'week', when: 'week' })
+    expect(week.job).toMatchObject({ pay: { amount: 4333, per: 'month' }, when: 'month' })
+    expect((await offer({ pay: 150, per: 'day', when: 'day' })).job).toMatchObject({ pay: { amount: 150, per: 'shift' }, when: 'shift' })
+    expect((await offer({ per: 'month', when: 'day' })).job.when).toBe('month')
+    expect((await offer({ days: '週三、五' })).sched.days).toEqual([2, 4])
+    expect((await offer({ days: '每週一到週五' })).sched.days).toEqual([0, 1, 2, 3, 4])
+    expect((await offer({ days: ['週三', '休假日', '週六'] })).sched.days).toEqual([2, 5])
+    expect((await offer({ days: '星期二和星期四' })).sched.days).toEqual([1, 3])
+    expect((await offer({ days: '每天' })).sched.days).toBeUndefined()
+    expect((await offer({ days: ['週一', '週二', '週三', '週四', '週五', '週六', '週日'] })).sched.days).toBeUndefined()
+    expect((await offer({ from: '晚上7點' })).sched.from).toBe(19 * 60)
+    expect((await offer({ from: '看情況' })).sched.from).toBeUndefined()
+    expect((await offer({ hours: 5.6 })).job.hours).toBe(6)
+  })
+
+  it('沒有星期的曆法：上班日當成沒寫', async () => {
+    const { s, told } = stage({ patch: (w) => void delete w.calendar })
+    await told(note())
+    expect(schedules(s)[jobId(s)]).toEqual({ from: 17 * 60 })
+    expect(s.state.pending[0]!.consequences!.join('\n')).not.toContain('週')
+  })
+})
+
+describe('不重複、不越界', () => {
+  it('同一家店同樣的條件再記一次：沒有事件、沒有新卡', async () => {
+    const { s, told } = stage()
+    await told(note())
+    const count = s.state.events.length
+    await told(note())
+    expect(evs(s, 'job_offered')).toHaveLength(1)
+    expect(evs(s, 'job_changed')).toHaveLength(0)
+    expect(evs(s, 'confirmation_requested')).toHaveLength(1)
+    expect(own(s)).toHaveLength(1)
+    expect(s.state.events.length).toBeGreaterThan(count)
+    expect(s.state.events.slice(count).filter((e) => e.type === 'command_rejected')).toEqual([])
+  })
+
+  it('還沒答應時條件變了：同一份邀約換成新的、期限重算、再出一次卡', async () => {
+    const { s, told } = stage()
+    await told(note())
+    const [id, offered] = [jobId(s), own(s)[0].offered]
+    await wait(s, '15:00')
+    await told(note({ pay: 20 }))
+    expect(own(s)).toHaveLength(1)
+    expect(jobId(s)).toBe(id)
+    expect(own(s)[0].pay.amount).toBe(20)
+    expect(own(s)[0].offered).toBeGreaterThan(offered)
+    expect(s.state.pending.map((p) => p.title)).toEqual(['到轉角咖啡當店員'])
+    expect(s.state.pending[0]!.consequences![0]).toContain('時薪 ¥20')
+    eachBranchReplays(s)
+  })
+
+  it('入職後調薪、改班表：直接生效、本輪變化看得到、可以撤銷', async () => {
+    const { s, told } = stage()
+    const key = await hired(s, told)
+    const r = await told({ type: 'note_job', params: { job: key, pay: 22, per: 'hour', days: '週一、週二' } })
+    expect(s.state.pending).toEqual([])
+    expect(own(s)[0].pay.amount).toBe(22)
+    expect(schedules(s)[key].days).toEqual([0, 1])
+    const line = r.changes.find((c) => c.text.includes('22'))!
+    expect(line).toBeDefined()
+    expect(line.undoable).toBe(true)
+    expect(undoChange(s, line.eventId).ok).toBe(true)
+    expect(own(s)[0].pay.amount).toBe(18)
+    expect(schedules(s)[key]).toEqual({ days: [2, 4, 5], from: 17 * 60 })
+    await told(note({ pay: 18 }))
+    expect(own(s)).toHaveLength(1)
+    eachBranchReplays(s)
+  })
+
+  it('店名是資料裡的組織：不建故事工作；帶上班日的先記著，簽約加入就照著排', async () => {
+    const a = stage()
+    const no = await a.told(note({ name: '星橋', place: STUDIO, days: undefined, from: undefined }, ['days', 'from', 'hours']))
+    expect(rejects(no)).toContain('那裡的工作要先應徵')
+    expect(own(a.s)).toEqual([])
+    expect(a.s.state.pending).toEqual([])
+
+    await a.told(note({ name: '星橋', place: undefined, days: '週二、週四', from: '19:00', hours: 5 }))
+    expect(own(a.s)).toEqual([])
+    expect(a.s.state.pending).toEqual([])
+    expect(schedules(a.s)[XQ]).toEqual({ days: [1, 3], from: 19 * 60, hours: 5 })
+    await hireStudio(a.s)
+    expect(jobs(a.s).find((j) => j.key === XQ)).toMatchObject({ days: [1, 3], from: 19 * 60 })
+    eachBranchReplays(a.s)
+  })
+
+  it('地點是資料裡的組織、名稱對不上：也不建故事工作', async () => {
+    const { s, told } = stage()
+    await told(note({ name: '那家直播公司', place: STUDIO }))
+    expect(own(s)).toEqual([])
+    expect(s.state.pending).toEqual([])
+    expect(schedules(s)[XQ]).toMatchObject({ days: [2, 4, 5] })
+  })
+
+  it('已經加入的組織：職稱寫得不一樣也不會多一份，只記上班日；薪水不理', async () => {
+    const { s, told } = stage()
+    await hireStudio(s)
+    const before = q(s, 'occupation.rates', XQ)
+    await told(note({ name: '星橋直播工作室', place: undefined, title: '實習小助理', pay: 999 }))
+    expect(own(s)).toEqual([])
+    expect(s.state.pending).toEqual([])
+    expect(jobs(s)).toHaveLength(1)
+    expect(schedules(s)[XQ]).toEqual({ days: [2, 4, 5], from: 17 * 60, hours: 6 })
+    expect(q(s, 'occupation.rates', XQ)).toEqual(before)
+    const r = await told({ type: 'note_job', params: { job: XQ, ended: '不用來了' } })
+    expect(rejects(r)).toContain('那裡的工作要照離職或解約')
+    expect(q(s, 'organization.memberOf', XQ)).not.toBeNull()
+    eachBranchReplays(s)
+  })
+
+  it('店家不用主角了：待發的薪水當天結清一次；結清過的不能撤銷', async () => {
+    const { s, told } = stage()
+    const key = await hired(s, told)
+    await go(s, SHOP)
+    await ui(s, 'work_shift', { job: key })
+    const r = await told({ type: 'note_job', params: { job: key, ended: '店要收了' } })
+    expect(jobs(s)).toEqual([])
+    expect(own(s)).toEqual([])
+    expect(schedules(s)).toEqual({})
+    expect(evs(s, 'wage_paid')).toHaveLength(1)
+    expect(q(s, 'economy.wage', key)).toBeNull()
+    const line = r.changes.find((c) => c.eventId === evs(s, 'job_ended')[0]!.id)!
+    expect(line.undoable).toBe(false)
+    expect(line.undoWhy).toBe('薪水已經結清了')
+    await told({ type: 'note_job', params: { job: key, ended: '店要收了' } })
+    expect(evs(s, 'job_ended')).toHaveLength(1)
+    expect(evs(s, 'wage_paid')).toHaveLength(1)
+    eachBranchReplays(s)
+  })
+
+  it('沒有待發的結束可以撤銷，工作與上班日回來', async () => {
+    const { s, told } = stage()
+    const key = await hired(s, told)
+    const r = await told({ type: 'note_job', params: { job: key, ended: '不用來了' } })
+    const line = r.changes.find((c) => c.eventId === evs(s, 'job_ended')[0]!.id)!
+    expect(line.undoable).toBe(true)
+    expect(undoChange(s, line.eventId).ok).toBe(true)
+    expect(storyJob(s)).toMatchObject({ key, days: [2, 4, 5], from: 17 * 60 })
+    eachBranchReplays(s)
+  })
+
+  it('自己辭職：確認卡的字、待發結清一次；還沒答應的直接不去', async () => {
+    const { s, told } = stage({ intent: [NONE, JSON.stringify({ commands: [{ type: 'quit_job', params: { job: '轉角咖啡' } }] })] })
+    const key = await hired(s, told)
+    await go(s, SHOP)
+    await ui(s, 'work_shift', { job: key })
+    const draft = any(s.kernel).command('quit_job').confirm(moduleCtx(s), cmd('ui', 'quit_job', { job: key }))
+    expect(draft).toMatchObject({ title: '辭掉轉角咖啡的工作', consequences: ['待發的薪水 ¥108 今天結清'] })
+    expect(draft.card).toBeUndefined()
+    await runTurn(s, '我不做咖啡店了')
+    expect(jobs(s)).toEqual([])
+    expect(evs(s, 'wage_paid')).toHaveLength(1)
+
+    const b = stage()
+    await b.told(note())
+    await ui(b.s, 'quit_job', { job: jobId(b.s) })
+    expect(own(b.s)).toEqual([])
+    expect(evs(b.s, 'job_dropped')).toHaveLength(1)
+  })
+
+  it('組織的工作不能用 quit_job；leave_job 之後那份的上班日不見', async () => {
+    const { s, told } = stage()
+    await hireStudio(s)
+    await told({ type: 'note_job', params: { job: XQ, days: '週二', from: '19:00' } })
+    expect(schedules(s)[XQ]).toEqual({ days: [1], from: 19 * 60 })
+    expect(rejects(run(s, cmd('ui', 'quit_job', { job: XQ })))).toContain('那裡的工作要用離職')
+    const contract = q(s, 'organization.memberOf', XQ).contract
+    run(s, cmd('system', 'end_contract', { contract, reason: 'player' }))
+    if (q(s, 'organization.memberOf', XQ)) await ui(s, 'leave_job', { org: XQ })
+    expect(q(s, 'organization.memberOf', XQ)).toBeNull()
+    expect(schedules(s)[XQ]).toBeUndefined()
+    eachBranchReplays(s)
+  })
+
+  it('萃取、系統、導演直接送 take_job：都不會入職', async () => {
+    const { s, told } = stage()
+    await told(note())
+    await answer(s, 'decline')
+    await told(note())
+    await runTurn(s, '再想想')
+    const id = jobId(s)
+    for (const source of ['extraction', 'system', 'director']) {
+      run(s, cmd(source, 'take_job', { job: id }))
+      expect(evs(s, 'job_taken'), source).toEqual([])
+    }
+    await told({ type: 'take_job', params: { job: id } })
+    expect(evs(s, 'job_taken')).toEqual([])
+  })
+})
+
+describe('上班日', () => {
+  it('週三、五、六照常過 7 天只排三班；沒寫上班日的另一份照舊每天', async () => {
+    const { s, told } = stage()
+    const cafe = await hired(s, told, { hours: 3 })
+    await runRoutine(s, { days: 7 })
+    const worked = evs(s, 'shift_worked').filter((e) => e.payload.job === cafe)
+    expect(worked).toHaveLength(3)
+    expect(worked.map((e) => e.payload.day)).toEqual([3, 5, 6])
+    expect(worked.map((e) => e.at - 3 * 60)).toEqual([at(3, 17), at(5, 17), at(6, 17)])
+    expect(q(s, 'economy.wage', cafe).owed).toBe(3 * 54)
+
+    const b = stage()
+    await hired(b.s, b.told, { hours: 2 })
+    await hired(b.s, b.told, { name: '巷口書店', hours: 2 }, ['days', 'from'])
+    await runRoutine(b.s, { days: 7 })
+    const book = jobs(b.s).find((j) => j.orgName === '巷口書店')!.key
+    expect(evs(b.s, 'shift_worked').filter((e) => e.payload.job === book)).toHaveLength(7)
+  })
+
+  it('沒排班的日子自己按上班：可以上、錢照算、按鈕寫今天沒有排班', async () => {
+    const { s, told } = stage()
+    await hired(s, told)
+    await go(s, SHOP)
+    const hint = availableActions(s).find((a) => a.id === 'occupation.work')!.hint!
+    expect(hint).toContain('今天沒有排班；')
+    await runAction(s, 'occupation.work')
+    expect(evs(s, 'shift_worked')).toHaveLength(1)
+    for (let d = 0; d < 2; d++) await wait(s, '10:00')
+    expect(availableActions(s).find((a) => a.id === 'occupation.work')!.hint).not.toContain('今天沒有排班')
+  })
+
+  for (const [label, from, start] of [
+    ['夜班 22:00', '22:00', 22],
+    ['大夜班 00:00', '00:00', 24],
+  ] as const) {
+    it(`${label} 八小時：照常過三天排三班整班`, async () => {
+      const { s, told } = stage()
+      await hired(s, told, { from, hours: 8, when: 'day' }, ['days'])
+      await runRoutine(s, { days: 3 })
+      const worked = evs(s, 'shift_worked')
+      expect(worked.map((e) => e.payload.minutes)).toEqual([480, 480, 480])
+      expect(worked.map((e) => e.at - 480)).toEqual([0, 1, 2].map((d) => d * MINUTES_PER_DAY + start * 60))
+      expect(s.state.time).toBeGreaterThan(at(4, 9))
+      eachBranchReplays(s)
+    })
+  }
+
+  it('組織的工作寫 19:00、五小時：照常過從 19:00 上五小時；自己按仍可做滿一班', async () => {
+    const { s, told } = stage()
+    await hireStudio(s)
+    const full = q(s, 'occupation.shift', XQ).hours
+    await told({ type: 'note_job', params: { job: XQ, from: '19:00', hours: 5 } })
+    await runRoutine(s, { days: 2 })
+    const worked = evs(s, 'shift_worked')
+    expect(worked.map((e) => e.payload.minutes)).toEqual([300, 300])
+    expect(worked.map((e) => e.at - 300)).toEqual([at(1, 19), at(2, 19)])
+    await wait(s, '19:00')
+    await go(s, STUDIO)
+    await ui(s, 'work_shift', { job: XQ })
+    expect(evs(s, 'shift_worked').at(-1)!.payload.minutes).toBe(full * 60)
+  })
+})
+
+describe('一致與相容', () => {
+  it('重生成、再記一次、倒回、存讀檔：工作、上班日、待發一致，不重複', async () => {
+    const { s, told, next } = stage()
+    await told(note())
+    next.commands = [note()]
+    await regenerateTurn(s)
+    expect(own(s)).toHaveLength(1)
+    next.commands = [note()]
+    await reextractTurn(s)
+    expect(own(s)).toHaveLength(1)
+    expect(s.state.pending).toHaveLength(1)
+    await answer(s, 'confirm')
+    await go(s, SHOP)
+    await ui(s, 'work_shift', {})
+    const back = saveAndLoad(s)
+    expect(back.state.modules.occupation).toEqual(s.state.modules.occupation)
+    expect(jobs(back)).toEqual(jobs(s))
+    rewindTurn(s)
+    expect(evs(s, 'shift_worked')).toHaveLength(0)
+    expect(q(s, 'economy.wage', jobId(s))).toBeNull()
+    expect(storyJob(s)).toBeDefined()
+    eachBranchReplays(s)
+  })
+
+  it('沒有故事工作與上班日：狀態沒有新欄位，面板、提示詞、排班照舊', async () => {
+    const { s } = stage()
+    await hireStudio(s)
+    expect(Object.keys(any(s.state.modules.occupation)).sort()).toEqual(['month', 'today'])
+    for (const task of ['narration', 'intent', 'extraction'] as const) {
+      const text = prompt(s, task)
+      for (const word of ['note_job', '等主角答應的工作', '上班日', 'quit_job']) expect(text, `${task} ${word}`).not.toContain(word)
+    }
+    expect(s.kernel.describe('intent')).not.toMatch(/take_job|quit_job|note_job/)
+    expect(sections(s)[0].rows.map((r: any) => r.id)).not.toContain('days')
+    expect(panelBadge(s)).toBeUndefined()
+    // 照舊：開門起排一班（工作室 18:00 開）
+    await runRoutine(s, { days: 7 })
+    const worked = evs(s, 'shift_worked')
+    expect(worked).toHaveLength(7)
+    for (const e of worked) expect((e.at - Number(e.payload.minutes)) % MINUTES_PER_DAY).toBeGreaterThanOrEqual(17 * 60)
+  })
+
+  it('提到打工才送記法；不提不送', async () => {
+    const a = stage()
+    await a.told()
+    expect(prompt(a.s, 'extraction')).not.toContain('note_job')
+    await runTurn(a.s, '想去找個兼職')
+    expect(prompt(a.s, 'extraction')).toContain('note_job')
+    await a.told(note())
+    await runTurn(a.s, '看看窗外')
+    const text = prompt(a.s, 'extraction')
+    expect(text).toContain('note_job')
+    expect(text).toContain(`id：${jobId(a.s)}`)
+    expect(prompt(a.s, 'narration')).toContain('主角還沒答應，不要寫成已經在那裡上班')
+    expect(prompt(a.s, 'narration')).not.toContain(jobId(a.s))
+    expect(prompt(a.s, 'intent')).toContain(jobId(a.s))
+    expect(prompt(a.s, 'intent')).toContain('take_job')
+  })
+
+  it('不載入 organization、economy 也能跑', async () => {
+    const { s, told } = stage({ modules: [bodyModule as GameModule, occupationModule as GameModule] })
+    const key = await hired(s, told)
+    await go(s, SHOP)
+    const st = stamina(s)
+    await ui(s, 'work_shift', { job: key })
+    expect(evs(s, 'shift_worked')).toHaveLength(1)
+    expect(stamina(s)).toBe(st - 23)
+    await runRoutine(s, { days: 7 })
+    expect(evs(s, 'shift_worked').length).toBeGreaterThan(1)
+    await told({ type: 'note_job', params: { job: key, ended: '店收了' } })
+    expect(jobs(s)).toEqual([])
+    eachBranchReplays(s)
+  })
+
+  it('應徵資料裡沒有的店：通過、有事實、不出卡；什麼都沒寫、這裡沒有組織時照舊拒絕', async () => {
+    const { s } = stage({ intent: [JSON.stringify({ commands: [{ type: 'apply_job', params: { org: '巷口那家咖啡店' } }] })] })
+    const r = await runTurn(s, '我去巷口那家咖啡店應徵')
+    expect(r.rejected).toEqual([])
+    expect(r.brief.facts).toContain('去巷口那家咖啡店應徵；對方怎麼回答、職稱、薪水、上班的日子由正文寫清楚')
+    expect(s.state.pending).toEqual([])
+    expect(q(s, 'organization.members')).toEqual([])
+    expect(rejects(run(s, cmd('ui', 'apply_job', {})))).toContain('這裡沒有可以應徵的地方')
+  })
+})

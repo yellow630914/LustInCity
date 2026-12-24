@@ -623,7 +623,7 @@ export const mailboxFixture: GameModule<MailboxFixtureState> = {
       },
     },
     /** { id } */
-    job_taken: { reduce: (state, e) => void mailOf(state).taken.push(String(e.payload.id)), summary: () => '接下一件委託', icon: 'clipboard' },
+    commission_taken: { reduce: (state, e) => void mailOf(state).taken.push(String(e.payload.id)), summary: () => '接下一件委託', icon: 'clipboard' },
     /** { away } */
     mailbox_moved: { reduce: (state, e) => void (mailOf(state).away = !!e.payload.away), summary: (e) => (e.payload.away ? '把信匣留在家裡' : '帶上信匣'), icon: 'mail' },
   },
@@ -655,7 +655,7 @@ export const mailboxFixture: GameModule<MailboxFixtureState> = {
       params: { id: '哪一件' },
       validate: (ctx, cmd) => (mail(ctx).taken.includes(String(cmd.params.id)) ? { ok: false, severity: 'reject', reason: '已經接下了' } : { ok: true }),
       resolve(ctx, cmd, out) {
-        ctx.emit('job_taken', { id: String(cmd.params.id) })
+        ctx.emit('commission_taken', { id: String(cmd.params.id) })
         out.facts.push('接下一件委託')
       },
     },

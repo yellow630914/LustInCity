@@ -63,11 +63,14 @@ const needsContract = (ctx: ModuleContext, pos: PositionDef | undefined): pos is
 
 const contractOf = (ctx: ModuleContext, id: string | undefined) => (id ? ctx.query<{ status?: string; template?: string } | null>('contract.get', id) ?? null : null)
 
-/** 應徵的對象：寫了就照寫的找；省略時找所在地點的組織（優先：還不是成員、在招人的） */
-function applyTarget(ctx: ModuleContext, params: Record<string, unknown>): { org: OrgDef } | { reason: string } {
+/**
+ * 應徵的對象：寫了就照寫的找；省略時找所在地點的組織（優先：還不是成員、在招人的）。
+ * 寫了但資料裡沒有的店（elsewhere）照樣能去應徵，結果由正文寫（ADR 0063）
+ */
+function applyTarget(ctx: ModuleContext, params: Record<string, unknown>): { org: OrgDef } | { elsewhere: string } | { reason: string } {
   if (str(params.org)) {
     const org = findOrg(ctx, params.org)
-    return org ? { org } : { reason: '沒有這個組織' }
+    return org ? { org } : { elsewhere: clean(params.org, NOTE_MAX) }
   }
   const here = orgsHere(ctx)
   const org = here.find((o) => !memberOf(ctx, o.id) && o.hire) ?? here[0]
@@ -244,6 +247,10 @@ function offerContract(ctx: ModuleContext, org: OrgDef, pos: PositionDef & { con
 function applyJob(ctx: ModuleContext, params: Record<string, unknown>, out: Resolution) {
   const t = applyTarget(ctx, params)
   if ('reason' in t) throw new Error(t.reason)
+  if ('elsewhere' in t) {
+    out.facts.push(`去${t.elsewhere}應徵；對方怎麼回答、職稱、薪水、上班的日子由正文寫清楚`)
+    return
+  }
   const org = t.org
   const pos = hireOf(org)!
   if (needsContract(ctx, pos)) {
@@ -304,6 +311,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
     plausibility(ctx, cmd) {
       const t = applyTarget(ctx, cmd.params)
       if ('reason' in t) return reject(t.reason)
+      if ('elsewhere' in t) return { ok: true }
       if (memberOf(ctx, t.org.id)) return reject(`主角已經在${t.org.name}工作`)
       if (!hireOf(t.org)) return reject(`${t.org.name}現在沒有在招人`)
       return { ok: true }
@@ -311,7 +319,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
     // 職位沒有合約範本時應徵就是加入：重大決定；有範本時只是拿到邀約（簽約才是決定）
     confirm(ctx, cmd) {
       const t = applyTarget(ctx, cmd.params)
-      if ('reason' in t) return null
+      if (!('org' in t)) return null
       const pos = hireOf(t.org)
       if (!pos || needsContract(ctx, pos)) return null
       return { title: `到${t.org.name}當${pos.title}`, summary: `應徵${t.org.name}的${pos.title}，直接加入`, consequences: [`成為${t.org.name}的${pos.title}`] }
@@ -698,7 +706,7 @@ const stateText = (ids: boolean) => (ctx: ModuleContext) => {
 }
 
 const INTENT_TEXT =
-  '玩家說去應徵、投履歷 → apply_job（org 寫狀態區的組織 id 或名稱，在那裡時可以省略）。玩家說換職位、升職、轉去別的職位 → change_position；說辭職、離開 → leave_job。' +
+  '玩家說去應徵、投履歷 → apply_job（org 寫狀態區的組織 id 或名稱，在那裡時可以省略）。狀態區沒有的店也可以應徵，org 寫店名。玩家說換職位、升職、轉去別的職位 → change_position；說辭職、離開 → leave_job。' +
   '這幾個都是主角的重大決定，只有玩家自己說了才用；組織提出的要求（頂班、加班、邀約）由引擎在上班時提出，不要替玩家答應或拒絕。'
 
 const EXTRACTION_TEXT =

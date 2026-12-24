@@ -46,7 +46,7 @@ export function parsePay(raw: unknown): OccupationPay {
 const validHours = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 1 && v <= HOURS_MAX
 const validStamina = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100
 
-function parseShift(raw: unknown): ShiftSpec | undefined {
+export function parseShift(raw: unknown): ShiftSpec | undefined {
   return isObj(raw) && validHours(raw.hours) && validStamina(raw.stamina) ? { hours: raw.hours, stamina: raw.stamina } : undefined
 }
 
