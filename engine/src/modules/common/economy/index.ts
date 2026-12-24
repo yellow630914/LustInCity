@@ -54,11 +54,18 @@ const byDue = (a: Bill, b: Bill) => a.due - b.due || a.id.localeCompare(b.id)
 
 /** 那一行寫出實際從哪些帳戶付、入哪個帳戶（拆好幾個的每個都寫） */
 const viaText = (ctx: ModuleContext, tx: Transaction, [before, after]: [string, string]) =>
-  tx.parts.length ? `，${before}${tx.parts.map((p) => accountName(ctx, p.account)).join('、')}${after}` : ''
+  tx.parts.length ? `${shortText(ctx, tx)}，${tx.short && !tx.parts.some((p) => p.account === tx.short) ? '改' : ''}${before}${tx.parts.map((p) => accountName(ctx, p.account)).join('、')}${after}` : ''
+/** 指名的帳戶付不起整筆：「微信錢包不夠」 */
+const shortText = (ctx: ModuleContext, tx: Transaction) => (tx.short ? `，${accountName(ctx, tx.short)}不夠` : '')
+/** 指名了帳戶、那個帳戶付不起整筆時記在收支上（parts 的金額是負的） */
+const shortOf = (ctx: ModuleContext, raw: unknown, amount: number, parts: Transaction['parts']) => {
+  const a = findAccount(stateOf(ctx), raw)
+  return a && -(parts.find((p) => p.account === a.id)?.amount ?? 0) < amount ? { short: a.id } : {}
+}
 /** 判定摘要用：拆好幾個帳戶付的寫各扣多少（正文才不會寫錯怎麼付的）；變化面板那一行照舊只列帳戶 */
 const itemized = (ctx: ModuleContext, text: string, tx: Transaction) =>
   tx.parts.length > 1
-    ? text.replace(viaText(ctx, tx, ['從', '付']), `，${tx.parts.map((p) => `從${accountName(ctx, p.account)}付 ${money(ctx, Math.abs(p.amount))}`).join('、')}`)
+    ? text.replace(viaText(ctx, tx, ['從', '付']), `${shortText(ctx, tx)}，${tx.parts.map((p) => `從${accountName(ctx, p.account)}付 ${money(ctx, Math.abs(p.amount))}`).join('、')}`)
     : text
 const spentText = (ctx: ModuleContext, tx: Transaction) => `花了 ${money(ctx, -tx.amount)}${tx.what ? `（${tx.what}）` : ''}${viaText(ctx, tx, ['從', '付'])}`
 const earnedText = (ctx: ModuleContext, tx: Transaction) => `收入 ${money(ctx, tx.amount)}${tx.what ? `（${tx.what}）` : ''}${viaText(ctx, tx, ['入', ''])}`
@@ -453,15 +460,16 @@ const askedEvent = (ctx: ModuleContext, match: (r: ConfirmationRequest) => boole
 /** 記一筆花費（spend 與確認過的 story_pay 共用）；parts 已經檢查過付得起 */
 function paySpend(ctx: ModuleContext, p: Record<string, unknown>, parts: Transaction['parts'], out: Resolution, story = false) {
   const party = partyOf(ctx, p.to)
-  const tx = newTx(ctx, { amount: -parseAmount(p.amount)!, category: str(p.category, CATEGORY_MAX) || '其他', what: str(p.what, WHAT_MAX), ...(party ? { party } : {}), parts })
+  const amount = parseAmount(p.amount)!
+  const tx = newTx(ctx, { amount: -amount, category: str(p.category, CATEGORY_MAX) || '其他', what: str(p.what, WHAT_MAX), ...(party ? { party } : {}), parts, ...shortOf(ctx, p.account, amount, parts) })
   ctx.emit('money_spent', { tx, ...(story ? { story: true } : {}) })
   out.facts.push(itemized(ctx, spentText(ctx, tx), tx))
 }
 
 /** 記一筆還款（repay 與確認過的 story_pay 共用） */
-function payDebt(ctx: ModuleContext, debt: Debt, amount: number, parts: Transaction['parts'], out: Resolution, story = false) {
+function payDebt(ctx: ModuleContext, debt: Debt, amount: number, parts: Transaction['parts'], out: Resolution, asked: unknown, story = false) {
   const name = personName(ctx, debt.creditor)
-  const tx = newTx(ctx, { amount: -amount, category: '還款', what: `還${name}`, party: debt.creditor, parts })
+  const tx = newTx(ctx, { amount: -amount, category: '還款', what: `還${name}`, party: debt.creditor, parts, ...shortOf(ctx, asked, amount, parts) })
   const e = ctx.emit('debt_repaid', { debtId: debt.id, amount, tx, cleared: amount >= debt.amount, debt: structuredClone(debt), name, ...(story ? { story: true } : {}) })
   if (e.summary) out.facts.push(itemized(ctx, e.summary, tx))
 }
@@ -775,7 +783,10 @@ function stateLines(ctx: ModuleContext, ids: boolean): string[] {
   const lines: string[] = []
   const total = totalBalance(st)
   const band = wealthLabel(data, total)
-  lines.push(`錢：${st.accounts.map((a) => `${tag(a.id)}${a.name} ${m(a.balance)}`).join('、')}（共 ${m(total)}${band ? `，${band}` : ''}）`)
+  // 只給正文：下筆前看得到哪個帳戶付不起。意圖解析與萃取不標，照玩家與正文說的付法記，清單那一列才寫得出原因
+  const per = livingPerDay(st, data)
+  const low = (n: number) => (ids ? '' : n === 0 ? '（空的，付不了）' : n < per ? '（只剩零頭）' : '')
+  lines.push(`錢：${st.accounts.map((a) => `${tag(a.id)}${a.name} ${m(a.balance)}${low(a.balance)}`).join('、')}（共 ${m(total)}${band ? `，${band}` : ''}）`)
   if (st.bills.length) lines.push(`逾期：${st.bills.map((b) => `${tag(b.id)}${b.name} ${m(b.amount)}，${dueWord(ctx, b.due)}到期`).join('；')}`)
   if (st.debts.length)
     lines.push(`欠款：${st.debts.map((d) => `${tag(d.id)}${personName(ctx, d.creditor)} ${m(d.amount)}${d.note ? `（${d.note}）` : ''}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`).join('；')}`)
@@ -787,7 +798,6 @@ function stateLines(ctx: ModuleContext, ids: boolean): string[] {
   const next = upcomingBills(ctx)
   if (next.length) lines.push(`接下來的帳單：${next.map(({ e, T }) => `${dueWord(ctx, T)} ${e.name} ${m(e.amount)}`).join('；')}`)
   const tiers = currentTiers(st, data)
-  const per = livingPerDay(st, data)
   if (tiers.length) lines.push(`生活：${tiers.map((x) => x.tier.name).join('、')}${per > 0 ? `（每天約 ${m(per)}）` : ''}`)
   if (ids && Object.keys(data.lifestyle).length)
     lines.push(`可選的生活檔次：${Object.entries(data.lifestyle).map(([cat, list]) => `${data.lifestyleNames[cat] ?? cat}（${cat}）：${list.map((t) => `[${t.id}] ${t.name}`).join('、')}`).join('；')}`)
@@ -1347,7 +1357,7 @@ export const economyModule: GameModule<EconomyState> = {
           if (!debt) return void out.facts.push('那筆欠款已經不在了，沒有再付')
           const owed = Math.min(amount, debt.amount)
           const r = payCheck(ctx, owed, p.account, 'have', dataOf(ctx.world).billOrder)
-          return r.ok ? payDebt(ctx, debt, owed, r.value.parts, out, true) : unpaid(ctx, p, 'short', out)
+          return r.ok ? payDebt(ctx, debt, owed, r.value.parts, out, p.account, true) : unpaid(ctx, p, 'short', out)
         }
         const r = payCheck(ctx, amount, p.account)
         if (r.ok) return paySpend(ctx, p, r.value.parts, out, true)
@@ -1424,7 +1434,7 @@ export const economyModule: GameModule<EconomyState> = {
           return
         }
         const party = purpose.party
-        const tx = newTx(ctx, { amount: -amount, category: str(p.category, CATEGORY_MAX) || (debt ? '還款' : '其他'), what, ...(party ? { party } : {}), parts: plan.parts })
+        const tx = newTx(ctx, { amount: -amount, category: str(p.category, CATEGORY_MAX) || (debt ? '還款' : '其他'), what, ...(party ? { party } : {}), parts: plan.parts, ...shortOf(ctx, p.account, amount, plan.parts) })
         if (debt) {
           const e = ctx.emit('debt_repaid', { debtId: debt.id, amount, tx, cleared: amount >= debt.amount, debt: structuredClone(debt), name: personName(ctx, debt.creditor), ...mark })
           if (e.summary) out.facts.push(itemized(ctx, e.summary, tx))
@@ -1577,7 +1587,7 @@ export const economyModule: GameModule<EconomyState> = {
         const acc = payCheck(ctx, bill.amount, cmd.params.account, 'diff', dataOf(ctx.world).billOrder)
         if (!acc.ok) throw new Error(acc.reason)
         const category = stateOf(ctx).expenses.find((x) => x.id === bill.expense)?.category ?? FIXED_CATEGORY
-        const tx = newTx(ctx, { amount: -bill.amount, category, what: bill.name, parts: acc.value.parts })
+        const tx = newTx(ctx, { amount: -bill.amount, category, what: bill.name, parts: acc.value.parts, ...shortOf(ctx, cmd.params.account, bill.amount, acc.value.parts) })
         const e = ctx.emit('bill_paid', { bill: structuredClone(bill), tx })
         if (e.summary) out.facts.push(itemized(ctx, e.summary, tx))
       },
@@ -1693,7 +1703,7 @@ export const economyModule: GameModule<EconomyState> = {
         const debt = findDebt(ctx, cmd.params.debt)!
         const amount = Math.min(has(cmd.params.amount) ? (parseAmount(cmd.params.amount) ?? debt.amount) : debt.amount, debt.amount)
         const acc = payCheck(ctx, amount, cmd.params.account, 'have', dataOf(ctx.world).billOrder)
-        if (acc.ok) return payDebt(ctx, debt, amount, acc.value.parts, out)
+        if (acc.ok) return payDebt(ctx, debt, amount, acc.value.parts, out, cmd.params.account)
         if (cmd.source !== 'extraction') throw new Error(acc.reason)
         shortNow(ctx, cmd, { kind: 'repay', debt: debt.id, amount, account: cmd.params.account }, out)
       },

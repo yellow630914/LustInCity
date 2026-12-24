@@ -82,7 +82,7 @@ describe('AI-07 付款的帳戶不夠時改從有錢的帳戶付', () => {
     expect(r.rejected).toEqual([])
     expect(itemNames(s)).toContain('雞蛋')
     expect(balances(s)).toEqual({ cash: 570, wallet: 0, bank: 10000 })
-    expect(texts(r)).toContain('花了 ¥30（雞蛋），從現金付')
+    expect(texts(r)).toContain('花了 ¥30（雞蛋），微信不夠，改從現金付')
     expect(unpaidLines(r)).toEqual([])
   })
 

@@ -5,7 +5,7 @@ import { nameKey } from '../../../kernel'
 import { SHOP_LOOK, SHOP_SEARCH } from './crowd'
 import { dataOf } from './data'
 import { shopHits } from './find'
-import { activeDeal, allShops, discountText, hereShops, isOpenNow, listName, listPlaces, money, onlineShops, stateOf, timeText, unitOf, within } from './logic'
+import { activeDeal, allShops, discountText, findGoods, hereShops, isOpenNow, listName, listPlaces, money, onlineShops, stateOf, timeText, unitOf, within } from './logic'
 import { GOODS_ABOUT_MAX, PROMPT_GOODS_MAX, type Goods, type Order, type ShopView } from './types'
 
 // ---- 動作：在這裡購物 ----
@@ -167,6 +167,9 @@ function aboutText(g: Goods): string {
 /** 別處的店最多列幾家（每家最多 PROMPT_GOODS_MAX 樣） */
 const AWAY_SHOPS_MAX = 2
 
+/** 不在任何店裡時接在「別處的店」後面：走過去再買沒賣的，也要送 buy，玩家才看得到結果 */
+const AWAY_NOTE = '去別處的店：先 move 到那裡，玩家說要買的每樣都送 buy，沒賣的由遊戲回覆。'
+
 /**
  * 不在這裡的店：這一輪提到哪家店的商品（有說明的），那家店的清單整份給意圖解析（提到的排前面）。
  * 只列提到的那一樣，AI 會以為別樣沒賣，改用 spend、create_item 自己編
@@ -180,6 +183,21 @@ function awayLines(ctx: ModuleContext): string[] {
       const goods = [...shop.goods].sort((a, b) => Number(mentioned(b)) - Number(mentioned(a))).slice(0, PROMPT_GOODS_MAX)
       return `${shop.online ? '網店' : '別處的店'}：${shop.name}——${goods.map((g) => goodsText(ctx, shop, g)).join('、')}`
     })
+}
+
+/**
+ * 玩家這一輪說要買、別家有而這裡的店沒賣的東西（給正文）。走過去才買時意圖解析常常只送 move，
+ * 沒有 buy 可以拒絕，正文要看得到貨架上沒有
+ */
+function unsoldLine(ctx: ModuleContext): string[] {
+  const here = hereShops(ctx).filter((s) => s.goods.length)
+  if (!here.length) return []
+  const started = [...ctx.state.events].reverse().find((e) => e.type === 'turn_started')
+  const input = started?.turn === ctx.state.turn ? String(started.payload.input ?? '') : ''
+  if (!input.includes('買')) return []
+  const names = allShops(ctx).flatMap((s) => s.goods.map((g) => g.name))
+  const missing = [...new Set(names)].filter((name) => input.includes(name) && here.every((s) => !findGoods(s.goods, name).goods && !findGoods(s.goods, name).ambiguous))
+  return missing.length ? [`${here.map((s) => s.name).join('、')}沒有賣：${missing.join('、')}`] : []
 }
 
 /** withId：意圖解析要看到店的 id（正文不用） */
@@ -258,7 +276,7 @@ export const shopPrompt: PromptFragment[] = [
     render(ctx) {
       const here = hereLines(ctx)
       const discounted = hereShops(ctx).some((s) => s.goods.length && activeDeal(ctx, s.id))
-      return join([...here, ...orderLines(ctx), ...(here.length ? [NARRATION_NOTE + (discounted ? DISCOUNTED_NOTE : '')] : [])])
+      return join([...here, ...unsoldLine(ctx), ...orderLines(ctx), ...(here.length ? [NARRATION_NOTE + (discounted ? DISCOUNTED_NOTE : '')] : [])])
     },
   },
   {
@@ -269,7 +287,8 @@ export const shopPrompt: PromptFragment[] = [
     order: 44,
     render(ctx) {
       const here = hereLines(ctx, true)
-      return join([...here, ...awayLines(ctx), ...orderLines(ctx), ...(allShops(ctx).length ? [intentNote(ctx)] : [])])
+      const away = awayLines(ctx)
+      return join([...here, ...away, ...(away.length && !hereShops(ctx).length ? [AWAY_NOTE] : []), ...orderLines(ctx), ...(allShops(ctx).length ? [intentNote(ctx)] : [])])
     },
   },
   {

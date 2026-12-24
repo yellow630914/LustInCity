@@ -136,7 +136,7 @@ describe('付錢：AI 選帳戶，引擎只做結構保底', () => {
     const short = await run('cash', 300)
     expect(short.after[0]).toBe(0)
     expect(short.after.reduce((a: number, b: number) => a + b)).toBe(5800)
-    expect(short.text).toMatch(/花了 ¥300（買菜），從現金/)
+    expect(short.text).toMatch(/花了 ¥300（買菜），現金不夠，從現金/)
   })
 })
 
