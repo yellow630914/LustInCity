@@ -1,0 +1,56 @@
+{
+  "format": "lic-world",
+  "version": 1,
+  "kind": "addon",
+  "meta": {"id": "tech", "name": "電子用品", "city": "滬海市", "era": "", "description": "網購的電子用品店"},
+  "setting": "",
+  "lore": [],
+  "modules": {
+    "shop": {
+      "shops": {
+        "shop_tech": {
+          "name": "數位生活館",
+          "deliveryHours": 24,
+          "goods": [
+            {"name": "平價智慧手機", "price": 1299, "kind": "其他", "description": "日常夠用，電池撐得過一整天。", "variants": ["黑色", "淺藍", "薄荷綠"]},
+            {"name": "旗艦智慧手機", "price": 6999, "kind": "其他", "description": "夜拍清楚，前後鏡頭都好。", "variants": ["鈦灰", "珍珠白", "霧紫"]},
+            {"name": "平板電腦", "price": 2399, "kind": "其他", "description": "十一吋螢幕，追劇和看課件都合適。", "variants": ["銀色", "深灰", "粉色"]},
+            {"name": "輕薄筆電", "price": 3999, "kind": "其他", "description": "一公斤出頭，放得進通勤包。", "variants": ["銀色", "深灰", "玫瑰金"]},
+            {"name": "電競筆電", "price": 8999, "kind": "其他", "description": "鍵盤會發光，風扇轉起來有點吵。"},
+            {"name": "二十七吋螢幕", "price": 899, "kind": "其他", "description": "窄邊框，可以轉成直的看聊天室。", "variants": ["黑色", "白色"]},
+            {"name": "機械鍵盤", "price": 329, "kind": "其他", "description": "敲起來清脆，鍵帽可以換。", "variants": ["奶茶色", "粉白", "黑灰"]},
+            {"name": "無線滑鼠", "price": 89, "kind": "其他", "description": "按鍵聲很小，一顆電池用半年。", "variants": ["白色", "粉色", "黑色"]},
+            {"name": "藍牙耳塞式耳機", "price": 259, "kind": "其他", "description": "小小一盒，運動也不容易掉。", "variants": ["白色", "黑色", "淡紫"]},
+            {"name": "降噪頭戴耳機", "price": 899, "kind": "其他", "description": "戴上去，捷運的聲音就遠了。", "variants": ["黑色", "米白", "霧藍"]},
+            {"name": "藍牙喇叭", "price": 199, "kind": "其他", "description": "巴掌大，掛在浴室也不怕水。", "variants": ["黑色", "珊瑚紅", "豆綠"]},
+            {"name": "行動電源", "price": 99, "kind": "其他", "description": "兩萬毫安，手機充得滿三四次。", "variants": ["白色", "黑色", "淺粉"]},
+            {"name": "快充充電器", "price": 79, "kind": "其他", "description": "兩個孔，手機和筆電一起充。"},
+            {"name": "編織充電線三入", "price": 29, "kind": "其他", "description": "三種長度，外皮編織，不容易斷。", "variants": ["黑色", "粉色", "灰色"]},
+            {"name": "手機殼", "price": 35, "kind": "其他", "description": "四角加厚，背面可以夾一張卡。", "variants": ["透明", "貓貓", "奶油白", "霧黑"]},
+            {"name": "自拍棒三腳架", "price": 89, "kind": "其他", "description": "收起來像一支筆，附藍牙遙控鈕。", "variants": ["黑色", "白色", "粉色"]},
+            {"name": "手機穩定器", "price": 599, "kind": "其他", "description": "邊走邊拍也不晃，會自己跟著臉轉。"},
+            {"name": "二手相機", "price": 1200, "kind": "其他", "description": "前一手保養得不錯，機身有幾道細痕。", "variants": ["黑色", "銀黑"]},
+            {"name": "翻轉螢幕微單相機", "price": 4599, "kind": "其他", "description": "螢幕翻到正面，對焦跟著眼睛走。", "variants": ["黑色", "白色"]},
+            {"name": "復古拍立得", "price": 549, "kind": "其他", "description": "按下去等一分鐘，照片就在手上。", "variants": ["粉色", "薄荷", "奶白"]},
+            {"name": "高速記憶卡", "price": 89, "kind": "其他", "description": "存得下好幾個晚上的影片。"},
+            {"name": "落地環形燈", "price": 199, "kind": "其他", "description": "燈圈有臉盆大，中間可以夾手機。"},
+            {"name": "柔光補光燈雙燈組", "price": 459, "kind": "其他", "description": "一左一右兩盞柔光箱，影子不會落在臉上。"},
+            {"name": "桌面直播電腦", "price": 5200, "kind": "其他", "description": "小機殼，附視訊鏡頭，插電就能開播。", "variants": ["白色", "黑色"]},
+            {"name": "雙機位直播主機", "price": 13800, "kind": "其他", "description": "兩個鏡頭切換，濾鏡全開也不卡。"},
+            {"name": "電容麥克風組", "price": 499, "kind": "其他", "description": "附桌架與防噴罩，收得到很輕的聲音。", "variants": ["黑色", "粉色", "白色"]},
+            {"name": "雙耳收音麥克風", "price": 1299, "kind": "其他", "description": "兩邊各一只矽膠耳朵，錄耳語特別近。"},
+            {"name": "直播音效卡", "price": 399, "kind": "其他", "description": "一排按鈕，掌聲、笑聲、變聲都在上面。"},
+            {"name": "綠幕背景布", "price": 129, "kind": "其他", "description": "兩公尺寬，附伸縮架，不用時捲起來。", "variants": ["綠幕", "藍幕", "淺粉"]},
+            {"name": "氛圍燈條", "price": 69, "kind": "其他", "description": "貼在桌後或床頭，顏色用手機調。"},
+            {"name": "投影機", "price": 1299, "kind": "其他", "description": "白牆上投得出一百吋，關燈看最好。"},
+            {"name": "掌上遊戲機", "price": 2099, "kind": "其他", "description": "左右手把可以拆，兩個人一起玩。", "variants": ["紅藍", "黑灰", "粉紫"]},
+            {"name": "智慧手錶", "price": 899, "kind": "其他", "description": "記步數和睡眠，訊息震一下手腕。", "variants": ["黑色", "銀色", "淺金"]},
+            {"name": "電子書閱讀器", "price": 799, "kind": "其他", "description": "螢幕像紙，曬太陽也看得清楚。"},
+            {"name": "負離子吹風機", "price": 299, "kind": "其他", "description": "風大又不燙，頭髮乾得快。", "variants": ["霧粉", "灰藍", "白色"]},
+            {"name": "三段溫控電捲棒", "price": 159, "kind": "其他", "description": "三十二毫米，捲得出大波浪。"}
+          ]
+        }
+      }
+    }
+  }
+}
