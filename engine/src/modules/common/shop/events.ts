@@ -24,6 +24,21 @@ export const shopEvents: NonNullable<GameModule<ShopState>['events']> = {
     },
     hidden: true,
   },
+  // 網購的搜尋：找到的換成新的；AI 補的接在後面（還是同一次搜尋時）
+  shop_searched: {
+    reduce(state, e) {
+      const s = slice(state)
+      s.searches = { ...s.searches, [String(e.payload.shop)]: { query: String(e.payload.query), goods: structuredClone(e.payload.goods) as Goods[] } }
+    },
+    hidden: true,
+  },
+  search_added: {
+    reduce(state, e) {
+      const found = slice(state).searches?.[String(e.payload.shop)]
+      if (found && found.query === e.payload.query) found.goods.push(...(structuredClone(e.payload.goods) as Goods[]))
+    },
+    hidden: true,
+  },
   goods_stocked: {
     reduce(state, e) {
       const open = slice(state).opened[String(e.payload.place)]

@@ -79,6 +79,22 @@ test('手機「網購」下單 → 配送中；等一天後在老小區的待收
   await expect(dlg(page)).toContainText('待收包裹')
 })
 
+test('手機「網購」搜尋：先列出庫裡的，AI 再補一款，下單', async ({ page }) => {
+  const row = { name: '朱紅緞面旗袍', price: 188, wear: '洋裝', style: ['優雅'], exposure: 12, formality: 40, description: '朱紅色緞面，立領盤扣。' }
+  await useScript(page, { intent: [NONE], narration: ['（正文）'], extraction: ['{}'], crowd: [JSON.stringify(row)] }, 1, { fixtures: false })
+  await startGame(page)
+  await openApp(page, 'shop.online')
+  const app = devicePage(page)
+  await click(app.getByTestId('panel-button').filter({ hasText: '搜尋' }).first())
+  await app.getByTestId('panel-ask').locator('input').fill('紅色 旗袍')
+  await app.getByTestId('panel-ask').getByRole('button', { name: '確定' }).click()
+  await expect(app).toContainText('「紅色 旗袍」找到')
+  await expect(app).toContainText('朱紅緞面旗袍')
+  await shot(page, `shop-search-${test.info().project.name}`)
+  await click(app.getByTestId('panel-row').filter({ hasText: '朱紅緞面旗袍' }).getByTestId('panel-button'))
+  await expect(page.getByTestId('device-staged')).toContainText('已排 1 件')
+})
+
 test('商圈：「在這裡購物」→ 記下兩樣商品、按鈕消失', async ({ page }) => {
   const proj = test.info().project.name
   const STOCK = '{"commands":[{"type":"stock_goods","params":{"name":"珍珠髮夾","price":25,"kind":"其他"}},{"type":"stock_goods","params":{"name":"芋泥奶茶","price":22,"kind":"消耗品"}}]}'

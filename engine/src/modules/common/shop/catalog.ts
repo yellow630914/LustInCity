@@ -160,6 +160,43 @@ export function rotation(c: Catalog, r: Rotate, taken: Goods[], unit: (name: str
   return byMix(c, order, r).map((i) => goodsFrom(c, i, retail(i.price * tier.multiplier)))
 }
 
+// ---- 搜尋 ----
+
+/** 搜尋的一個詞和款式的文字有多合：整個詞都在是 1；只有一部分時看對到幾個連續兩字 */
+function hit(text: string, term: string): number {
+  if (text.includes(term)) return 1
+  const pairs = [...term].slice(1).map((ch, i) => [...term][i]! + ch)
+  return pairs.length ? (0.8 * pairs.filter((p) => text.includes(p)).length) / pairs.length : 0
+}
+
+/** 從庫裡抽符合的款式：最合的在前，一樣合的由 unit 決定誰先（同樣的字再搜一次會換一批） */
+export function searchCatalog(c: Catalog, r: Rotate | undefined, query: string, slotName: (id: string) => string, count: number, unit: (name: string) => number): Goods[] {
+  // 「紅色的裙子」「紅色裙子」→ 紅色、裙
+  const terms = query
+    .replace(/色/g, '色 ')
+    .split(/[\s,，、。/的]+/)
+    .map((t) => nameKey(t.length > 1 ? t.replace(/子$/, '') : t))
+    .filter(Boolean)
+  const tier = (r && tierOf(c, r.tier)) ?? tierOf(c, middleTier(c))!
+  if (!terms.length) return []
+  // 還寫了別的時，顏色只排前後，不單靠顏色算找到（「紅色 旗袍」不列紅襪子）
+  const colour = (t: string) => t.endsWith('色')
+  const needed = terms.some((t) => !colour(t)) ? terms.filter((t) => !colour(t)) : terms
+  const styleText = new Map(c.styles.map((s) => [s.id, nameKey([s.name, s.kind ?? '', ...s.tags, ...s.words].join(' '))]))
+  return c.items
+    .map((i) => {
+      const own = nameKey([i.name, i.description, slotName(i.wear)].join(' '))
+      const styles = i.styles.map((s) => styleText.get(s)!).join(' ')
+      // 名稱、描述、部位對到的比風格對到的優先
+      const fit = (ts: string[]) => ts.reduce((a, t) => a + Math.max(hit(own, t), hit(styles, t) / 2), 0)
+      return { i, score: fit(needed) && 3 * fit(needed) + fit(terms), u: unit(i.name) }
+    })
+    .filter((x) => x.score > 0)
+    .sort((a, b) => b.score - a.score || a.u - b.u)
+    .slice(0, count)
+    .map((x) => goodsFrom(c, x.i, retail(x.i.price * tier.multiplier)))
+}
+
 // ---- 店面的風格 ----
 
 /** AI 回的一行 → 風格與檔次；不認得的風格略過，看不懂回 null */

@@ -649,6 +649,8 @@ export interface PanelButtonDef {
    * value：輸入框先填好的字（例：改寫一句話時的原文）
    */
   ask?: { param: string; label: string; kind?: 'text' | 'number'; placeholder?: string; value?: string }
+  /** App 動作的按鈕才有用：指令做完之後，介面用同樣的參數再跑一種 CrowdDef（例：先列出庫裡有的，再請 AI 補幾樣） */
+  then?: string
   /** 說明（滑鼠移上去、長按） */
   hint?: string
 }
@@ -803,6 +805,7 @@ export interface PanelButtonView {
   /** 按下去排進下一輪的指令（runStaged 的 StagedCommand.command）；params 是複本 */
   command: { type: string; params: Record<string, unknown> }
   ask?: PanelButtonDef['ask']
+  then?: string
   hint?: string
   /** 改資料的按鈕（指令標了 instant；ADR 0046）：按下去用 runInstant 立刻執行，不排進下一輪；介面打開「編輯」才顯示 */
   instant?: true

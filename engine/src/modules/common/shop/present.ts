@@ -2,7 +2,7 @@
 
 import type { ActionDef, ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment } from '../../../kernel'
 import { nameKey } from '../../../kernel'
-import { SHOP_LOOK } from './crowd'
+import { SHOP_LOOK, SHOP_SEARCH } from './crowd'
 import { dataOf } from './data'
 import { activeDeal, allShops, discountText, hereShops, isOpenNow, listName, listPlaces, money, onlineShops, stateOf, timeText, unitOf, within } from './logic'
 import { PROMPT_GOODS_MAX, type Goods, type ShopView } from './types'
@@ -69,13 +69,25 @@ function hereSections(ctx: ModuleContext): PanelSection[] {
   })
 }
 
+/** 只因為搜尋才出現的（不是固定商品、也不是這一期的） */
+const onlySearched = (shop: ShopView, g: Goods) => !!shop.search?.goods.includes(g)
+
 function onlineSections(ctx: ModuleContext): PanelSection[] {
   const out: PanelSection[] = onlineShops(ctx).flatMap((shop) => {
     const fresh = shop.fresh ?? []
     // 這一期的放前面，固定的在後
-    const steady = shop.goods.filter((g) => !fresh.includes(g))
+    const steady = shop.goods.filter((g) => !fresh.includes(g) && !onlySearched(shop, g))
+    const search = shop.search
+    // 搜尋到的在這個清單裡的寫法（價格、名稱和下單時一樣）
+    const found = search?.goods.map((g) => shop.goods.find((x) => nameKey(x.name) === nameKey(g.name)) ?? g) ?? []
+    const box: PanelRow = {
+      id: 'search',
+      text: search ? (found.length ? `「${search.query}」找到 ${found.length} 款` : `沒有找到「${search.query}」`) : '想找什麼衣服或飾品',
+      buttons: [{ label: '搜尋', command: 'shop_search', params: { shop: shop.id }, then: SHOP_SEARCH, ask: { param: 'query', label: '找什麼', kind: 'text', placeholder: '例：紅色 旗袍、露背洋裝、銀色項鍊' } }],
+    }
     return [
-      ...(fresh.length ? [{ id: `${shop.id}:fresh`, title: `${shop.name}｜新上架`, rows: goodsRows(ctx, shop, '下單', fresh) }] : []),
+      ...(dataOf(ctx.world).catalog ? [{ id: `${shop.id}:search`, title: `${shop.name}｜搜尋`, rows: [box, ...goodsRows(ctx, shop, '下單', found)] }] : []),
+      ...(fresh.length ? [{ id: `${shop.id}:fresh`, title: `${shop.name}｜本週推薦`, rows: goodsRows(ctx, shop, '下單', fresh) }] : []),
       ...(steady.length ? [{ id: shop.id, title: shop.name, rows: goodsRows(ctx, shop, '下單', steady) }] : []),
     ]
   })

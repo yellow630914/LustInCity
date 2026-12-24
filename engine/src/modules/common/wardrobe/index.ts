@@ -15,7 +15,7 @@
 // - 貢獻 itemStatus（inventory 收集）：參數 itemId；穿著中 → { text: '穿著中', hideInCarried: true }，額外服飾的物品 → { text: '配戴中', hideInCarried: true }。
 //
 // 查詢（其他模組用「wardrobe.名稱」呼叫；回傳複本）：
-//   appearance → Appearance；isWorn(itemId) → boolean；worn → WornEntry[]；presets → OutfitPreset[]；
+//   appearance → Appearance；isWorn(itemId) → boolean；worn → WornEntry[]；presets → OutfitPreset[]；slots → { id, name }[]（部位）；
 //   dressCheck(codeId) → { ok, problems: string[] } | null（沒有這條規範時 null；沒有 check 時 ok）；dressCodeHere → DressCode | null。
 //
 // 事件：outfit_changed、preset_saved、preset_deleted、extra_added、extra_removed、extra_expired、disarray_set。
@@ -24,7 +24,7 @@
 
 import type { GameModule } from '../../../kernel'
 import { wardrobeCommands } from './commands'
-import { startOf, startPresets, startWorn, wardrobeDataProblems } from './data'
+import { dataOf, startOf, startPresets, startWorn, wardrobeDataProblems } from './data'
 import { wardrobeEvents } from './events'
 import { carriedId, invItem } from './inv'
 import { appearanceOf, dressCheck, dressCodeHere, placementNote, stateOf } from './look'
@@ -143,6 +143,7 @@ export const wardrobeModule: GameModule<WardrobeState> = {
     isWorn: (ctx, id) => stateOf(ctx).worn.some((w) => w.item === String(id)),
     worn: (ctx) => clone(stateOf(ctx).worn),
     presets: (ctx) => clone(stateOf(ctx).presets),
+    slots: (ctx) => dataOf(ctx.world).slots.map(({ id, name }) => ({ id, name })),
     dressCheck: (ctx, id) => dressCheck(ctx, String(id)),
     dressCodeHere: (ctx) => clone(dressCodeHere(ctx)),
   },
