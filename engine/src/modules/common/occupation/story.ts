@@ -9,9 +9,10 @@
 // - 邀約留 7 天：過了的讀的時候當不存在，下一次寫的時候清掉（不加 tick）。
 // - 薪水合不合行情寫在提示詞，程式只檢查結構。
 
-import type { CommandHandler, ConfirmationDraft, EventDef, GameEvent, ModuleContext, PromptFragment, Resolution } from '../../../kernel'
+import type { Command, CommandHandler, ConfirmationDraft, EventDef, GameEvent, ModuleContext, PromptFragment, Resolution, ValidationResult } from '../../../kernel'
 import { calendarDate, clipText, foldText, formatDay, MINUTES_PER_DAY, nameKey, parseClock, stableUnit, weekdayNames } from '../../../kernel'
 import { OCCUPATION_ID } from './data'
+import { matchJobs, type Named } from './match'
 import type { JobView, OccupationState } from './types'
 
 /** 故事裡談成的工作 */
@@ -71,16 +72,12 @@ export const invitations = (ctx: ModuleContext): StoryJob[] => ownJobs(ctx).filt
 const acceptedJobs = (ctx: ModuleContext): StoryJob[] => ownJobs(ctx).filter((j) => j.offered === undefined)
 export const scheduleOf = (ctx: ModuleContext, key: string): JobSchedule | undefined => stateOf(ctx).schedule?.[key]
 
-/** id、店名、職稱（依序）對得上的那幾份；沒寫是全部 */
+const named = (j: { id: string; name: string; title: string }): Named => ({ id: j.id, name: j.name, titles: [j.title] })
+
+/** 對得上的那幾份（match.ts）；沒寫是全部 */
 export function matchesOf(list: StoryJob[], ref: unknown): StoryJob[] {
   const r = str(ref)
-  if (!r) return list
-  const k = nameKey(r)
-  for (const hit of [(j: StoryJob) => j.id === r, (j: StoryJob) => nameKey(j.name) === k, (j: StoryJob) => nameKey(j.title) === k]) {
-    const found = list.filter(hit)
-    if (found.length) return found
-  }
-  return []
+  return r ? matchJobs(list, r, named) : list
 }
 
 /** 只對到一份才算；兩份以上當沒對到，免得改錯店 */
@@ -90,7 +87,7 @@ export function matchStory(list: StoryJob[], ref: unknown): StoryJob | undefined
 }
 
 /** 對到好幾份時的理由：寫是哪幾家；店名一樣的加地點 */
-function unclear(ctx: ModuleContext, list: { name: string; place: string }[]): string {
+export function unclear(ctx: ModuleContext, list: { name: string; place: string }[]): string {
   const each = list.map((j) => (list.filter((x) => x.name === j.name).length > 1 ? `${j.name}（${placeName(ctx, j.place)}）` : j.name))
   return `有好幾份工作對得上，分不出是哪一份：${each.join('、')}`
 }
@@ -326,28 +323,25 @@ const orgOf = (ctx: ModuleContext, ref: string) => (ref ? (ctx.query<{ id: strin
 const orgsAt = (ctx: ModuleContext, place: string | undefined) => (place ? (ctx.query<string[]>('organization.at', place) ?? []) : [])
 const memberOrgs = (ctx: ModuleContext) => new Set((ctx.query<{ org: string }[]>('organization.members') ?? []).map((m) => m.org))
 const orgJobs = (ctx: ModuleContext) => (ctx.query<JobView[]>('occupation.jobs') ?? []).filter((j) => j.org)
-/** 組織的工作：key、組織名稱、職稱對得上的那幾份 */
-function orgMatches(ctx: ModuleContext, ref: string): JobView[] {
-  const jobs = orgJobs(ctx)
-  const byKey = jobs.filter((j) => j.key === ref)
-  if (byKey.length) return byKey
-  const k = nameKey(ref)
-  return jobs.filter((j) => nameKey(j.orgName ?? '') === k || nameKey(j.title) === k)
-}
-
-/** 用名稱或職稱指到的工作：故事工作與組織的職位一起算（它們可能同名） */
+/** 指到的工作：故事工作與組織的職位一起比（它們可能同名）。done：這一輪已經處理掉的 */
 interface Hit {
   name: string
   place: string
+  named: Named
   story?: StoryJob
   org?: string
+  done?: true
 }
 
-function hitsOf(ctx: ModuleContext, list: StoryJob[], ref: string): Hit[] {
-  const stories = matchesOf(list, ref).map((j): Hit => ({ name: j.name, place: j.place, story: j }))
-  // 指 id 的只有那一份
-  if (stories.length === 1 && stories[0]!.story!.id === ref) return stories
-  return [...stories, ...orgMatches(ctx, ref).map((j): Hit => ({ name: j.orgName ?? j.title, place: j.workplace, org: j.org! }))]
+type Done = { id: string; name: string; title: string }
+
+function hitsOf(ctx: ModuleContext, list: StoryJob[], ref: string, done: Done[] = []): Hit[] {
+  const all: Hit[] = [
+    ...done.map((j): Hit => ({ name: j.name, place: '', named: named(j), done: true })),
+    ...list.map((j): Hit => ({ name: j.name, place: j.place, named: named(j), story: j })),
+    ...orgJobs(ctx).map((j): Hit => ({ name: j.orgName ?? j.title, place: j.workplace, named: { id: j.key, ...(j.orgName ? { name: j.orgName } : {}), titles: [j.title] }, org: j.org! })),
+  ]
+  return matchJobs(all, ref, (h) => h.named)
 }
 
 function decide(ctx: ModuleContext, params: Record<string, unknown>, source: string): Decision {
@@ -456,22 +450,15 @@ function decideSchedule(ctx: ModuleContext, key: string, n: Noted): Decision {
   return { kind: 'schedule', key, name: orgOf(ctx, key)?.name ?? key, ...(before ? { before } : {}), after }
 }
 
-/** 這一輪已經辭掉、不去或被收回的工作 */
-const removedNow = (ctx: ModuleContext) =>
-  ctx.state.events
-    .filter((e) => e.turn === ctx.state.turn && (e.type === 'job_ended' || e.type === 'job_dropped'))
-    .map((e) => ({ id: String(e.payload.id), name: String(e.payload.name), title: str((e.payload.job as StoryJob | undefined)?.title), place: '' }))
+/** 這一輪的事件說的那幾份工作 */
+const thisTurn = (ctx: ModuleContext, types: string[]) => ctx.state.events.filter((e) => e.turn === ctx.state.turn && types.includes(e.type))
 
-/** 名稱、職稱、id 對得上的；都不對時認店名的一部分（「咖啡店」→ 轉角咖啡） */
-function refersTo<T extends { id: string; name: string; title: string }>(list: T[], ref: string): T[] {
-  const k = nameKey(ref)
-  for (const hit of [(j: T) => j.id === ref, (j: T) => nameKey(j.name) === k, (j: T) => nameKey(j.title) === k]) {
-    const found = list.filter(hit)
-    if (found.length) return found
-  }
-  const part = k.replace(/(的工作|店)$/, '')
-  return part.length < 2 ? [] : list.filter((j) => nameKey(j.name).includes(part) || k.includes(nameKey(j.name)))
-}
+/** 這一輪已經辭掉、不去或被收回的工作 */
+const removedNow = (ctx: ModuleContext): Done[] =>
+  thisTurn(ctx, ['job_ended', 'job_dropped']).map((e) => ({ id: String(e.payload.id), name: String(e.payload.name), title: str((e.payload.job as StoryJob | undefined)?.title) }))
+
+/** 這一輪已經答應的工作 */
+const takenNow = (ctx: ModuleContext): Done[] => thisTurn(ctx, ['job_taken']).map((e) => ({ id: String(e.payload.id), name: String(e.payload.name), title: String(e.payload.title) }))
 
 /**
  * 查詢 occupation.quitting：玩家說辭職，卻被寫成離開一個不存在的組織（organization 的 leave_job）時，指的是哪一份故事工作。
@@ -482,11 +469,11 @@ export function quitting(ctx: ModuleContext, ref: unknown): { id: string; name: 
   const live = ownJobs(ctx)
   const gone = removedNow(ctx)
   const open = (list: StoryJob[]) => list.map((j) => ({ id: j.id, name: j.name }))
-  const closed = (list: typeof gone) => list.map((j) => ({ id: j.id, name: j.name, gone: true as const }))
+  const closed = (list: Done[]) => list.map((j) => ({ id: j.id, name: j.name, gone: true as const }))
   if (r) {
-    const now = refersTo(live, r)
+    const now = matchesOf(live, r)
     if (now.length) return open(now)
-    const before = refersTo(gone, r)
+    const before = matchJobs(gone, r, named)
     if (before.length) return closed(before)
   }
   if (memberOrgs(ctx).size) return []
@@ -530,20 +517,43 @@ function takeDraft(ctx: ModuleContext, job: StoryJob): ConfirmationDraft {
   }
 }
 
-const invitationOf = (ctx: ModuleContext, ref: unknown) => matchStory(invitations(ctx), ref)
+type Target = { job: StoryJob } | { done: true } | { reason: string }
 
-function noInvitation(ctx: ModuleContext, ref: unknown): string {
-  const found = matchesOf(invitations(ctx), ref)
-  return found.length > 1 ? unclear(ctx, found) : '沒有這份工作的邀約'
+/** take_job 的對象。這一輪已經答應過的那一份（按了卡、意圖又寫一次）是 done，不會換成答應另一家 */
+function takeTarget(ctx: ModuleContext, ref: unknown): Target {
+  const r = str(ref)
+  const list = invitations(ctx)
+  const taken = takenNow(ctx)
+  const no = '沒有這份工作的邀約'
+  if (!r) return taken.length ? { done: true } : list.length === 1 ? { job: list[0]! } : { reason: list.length ? unclear(ctx, list) : no }
+  const hits = matchJobs<{ done?: true; job?: StoryJob; named: Named }>(
+    [...taken.map((j) => ({ done: true as const, named: named(j) })), ...list.map((j) => ({ job: j, named: named(j) }))],
+    r,
+    (h) => h.named,
+  )
+  if (hits.some((h) => h.done)) return { done: true }
+  if (hits.length > 1) return { reason: unclear(ctx, hits.map((h) => h.job!)) }
+  return hits[0] ? { job: hits[0].job! } : { reason: no }
 }
 
-/** quit_job 的對象：故事工作或邀約；組織的工作要走離職 */
-function quitTarget(ctx: ModuleContext, ref: unknown): StoryJob | { reason: string } {
+/** quit_job 的對象：故事工作或邀約；組織的工作要走離職。這一輪已經辭掉的是 done */
+function quitTarget(ctx: ModuleContext, ref: unknown): Target {
   const r = str(ref)
-  const hits = r ? hitsOf(ctx, ownJobs(ctx), r) : matchesOf(ownJobs(ctx), r).map((j): Hit => ({ name: j.name, place: j.place, story: j }))
+  const gone = removedNow(ctx)
+  const own = ownJobs(ctx)
+  if (!r) return gone.length ? { done: true } : own.length === 1 ? { job: own[0]! } : { reason: own.length ? unclear(ctx, own) : '沒有這份工作' }
+  const hits = hitsOf(ctx, own, r, gone)
+  if (hits.some((h) => h.done)) return { done: true }
   if (hits.length > 1) return { reason: unclear(ctx, hits) }
-  if (hits[0]?.story) return hits[0].story
+  if (hits[0]?.story) return { job: hits[0].story }
   return { reason: hits.length ? '那裡的工作要用離職' : '沒有這份工作' }
+}
+
+/** 指令的 job 換成 id：和確認卡上的那一個一樣，玩家用說的答應或辭職時卡才收得掉 */
+function byId(cmd: Command, t: Target): ValidationResult {
+  if ('reason' in t) return reject(t.reason)
+  if ('done' in t || cmd.params.job === t.job.id) return { ok: true }
+  return { ok: false, severity: 'clamp', reason: '', fixed: { ...cmd, params: { ...cmd.params, job: t.job.id } } }
 }
 
 export const storyCommands: CommandHandler[] = [
@@ -623,19 +633,20 @@ export const storyCommands: CommandHandler[] = [
     // 用法寫在 occupation.intent（有邀約時才出現）
     unlisted: true,
     params: { job: '哪一份邀約（id 或店名）' },
-    validate: (ctx, cmd) => (invitationOf(ctx, cmd.params.job) ? { ok: true } : reject(noInvitation(ctx, cmd.params.job))),
+    validate: (ctx, cmd) => byId(cmd, takeTarget(ctx, cmd.params.job)),
     confirm(ctx, cmd) {
-      const job = invitationOf(ctx, cmd.params.job)
-      return job ? takeDraft(ctx, job) : null
+      const t = takeTarget(ctx, cmd.params.job)
+      return 'job' in t ? takeDraft(ctx, t.job) : null
     },
     resolve(ctx, cmd, out) {
-      const job = invitationOf(ctx, cmd.params.job)!
-      const e = ctx.emit('job_taken', { id: job.id, name: job.name, title: job.title })
+      const t = takeTarget(ctx, cmd.params.job)
+      if (!('job' in t)) return
+      const e = ctx.emit('job_taken', { id: t.job.id, name: t.job.name, title: t.job.title })
       if (e.summary) out.facts.push(e.summary)
     },
     declined(ctx, cmd, out) {
-      const job = invitationOf(ctx, cmd.params.job)
-      if (job) dropJob(ctx, job, 'player', '', out)
+      const t = takeTarget(ctx, cmd.params.job)
+      if ('job' in t) dropJob(ctx, t.job, 'player', '', out)
     },
   },
   {
@@ -647,24 +658,19 @@ export const storyCommands: CommandHandler[] = [
     sources: ['ui', 'intent', 'system'],
     unlisted: true,
     params: { job: '哪一份（id 或店名）' },
-    validate(ctx, cmd) {
-      const t = quitTarget(ctx, cmd.params.job)
-      // 接過來的那一份這一輪已經辭掉了：不再報一次錯
-      if (!('reason' in t) || (cmd.source === 'system' && removedNow(ctx).some((j) => j.id === cmd.params.job))) return { ok: true }
-      return reject(t.reason)
-    },
+    validate: (ctx, cmd) => byId(cmd, quitTarget(ctx, cmd.params.job)),
     confirm(ctx, cmd) {
       const t = quitTarget(ctx, cmd.params.job)
       // 不去一份邀約不是重大決定
-      if ('reason' in t || t.offered !== undefined) return null
-      const owed = ctx.query<{ owed: number } | null>('economy.wage', t.id)?.owed ?? 0
-      return { title: `辭掉${t.name}的工作`, summary: `主角辭掉${t.name}的${t.title}`, ...(owed > 0 ? { consequences: [`待發的薪水 ${money(ctx, owed)} 今天結清`] } : {}) }
+      if (!('job' in t) || t.job.offered !== undefined) return null
+      const owed = ctx.query<{ owed: number } | null>('economy.wage', t.job.id)?.owed ?? 0
+      return { title: `辭掉${t.job.name}的工作`, summary: `主角辭掉${t.job.name}的${t.job.title}`, ...(owed > 0 ? { consequences: [`待發的薪水 ${money(ctx, owed)} 今天結清`] } : {}) }
     },
     resolve(ctx, cmd, out) {
       const t = quitTarget(ctx, cmd.params.job)
-      if ('reason' in t) return
-      if (t.offered !== undefined) dropJob(ctx, t, 'player', '', out)
-      else endJob(ctx, t, 'player', '', out)
+      if (!('job' in t)) return
+      if (t.job.offered !== undefined) dropJob(ctx, t.job, 'player', '', out)
+      else endJob(ctx, t.job, 'player', '', out)
     },
   },
 ]

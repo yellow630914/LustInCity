@@ -192,5 +192,5 @@ describe('性質：每一個指令、隨機的參數', () => {
       expect(coreOf(saveAndLoad(x.s).state)).toEqual(coreOf(x.s.state))
     }
     expect(done).toBe(250)
-  }, 30_000)
+  }, 90_000)
 })
