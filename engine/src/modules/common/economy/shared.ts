@@ -43,7 +43,13 @@ export const money = (ctx: ModuleContext, n: number) => formatMoney(dataOf(ctx.w
 export const slice = (state: GameState) => state.modules[ECONOMY_ID] as EconomyState
 export const txOf = (e: GameEvent) => e.payload.tx as Transaction
 export const accountName = (ctx: ModuleContext, id: string) => stateOf(ctx).accounts.find((a) => a.id === id)?.name ?? id
-export const personName = (ctx: ModuleContext, id: string) => ctx.query<string>('core.people.label', id) ?? id
+export function personName(ctx: ModuleContext, id: string): string {
+  const person = ctx.query<string>('core.people.label', id)
+  if (person) return person
+  // AI 有時把店家、公司寫成組織的 id
+  const org = ctx.query<{ id: string; name: string } | null>('organization.get', id)
+  return org?.id === id ? org.name : id
+}
 
 export type Arg<T> = { ok: true; value: T } | { ok: false; reason: string }
 

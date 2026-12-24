@@ -85,7 +85,7 @@ const headText = (ctx: ModuleContext, i: Income) => (perHead(i) ? `${money(ctx, 
 // ---- 到期日 ----
 
 /** 發薪日：和每月的固定支出同一套 */
-const paydayRule = (data: EconomyData): Schedule => ({ every: 'month', dueDay: data.payday, since: -1 })
+export const paydayRule = (data: EconomyData): Schedule => ({ every: 'month', dueDay: data.payday, since: -1 })
 const nextPayday = (ctx: ModuleContext, after = ctx.state.time): GameTime | null => nextDue(ctx.world.calendar, paydayRule(dataOf(ctx.world)), after) ?? null
 
 /** T 之前（不含）最後一個到期日；還沒到過就是 since */

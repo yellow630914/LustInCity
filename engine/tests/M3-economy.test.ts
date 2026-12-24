@@ -258,13 +258,14 @@ describe('借錢與還錢', () => {
     expect(facts(r)).toContain('周以寧不肯借 ¥500')
   })
 
-  it('借錢的對象要是一個認得的人物；不能向自己借', async () => {
+  it('名單上沒有的名稱（公司、機構）借得到，債主就是那個名字；不能向自己借', async () => {
     const { s, play } = econSession()
-    const r1 = await play([cmd('borrow', { from: '不存在的人', amount: 500 })])
-    expect(r1.rejected.length).toBeGreaterThan(0)
+    const r1 = await play([cmd('borrow', { from: '快捷小額貸款', amount: 500 })])
+    expect(r1.rejected).toEqual([])
+    expect(econ(s).debts).toEqual([expect.objectContaining({ creditor: '快捷小額貸款', amount: 500 })])
     const r2 = await play([cmd('borrow', { from: s.state.protagonist.name, amount: 500 })])
     expect(r2.rejected.length).toBeGreaterThan(0)
-    expect(econ(s).debts).toEqual([])
+    expect(econ(s).debts).toHaveLength(1)
   })
 })
 

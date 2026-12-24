@@ -98,12 +98,13 @@ describe('AI-111 對方在故事裡答應的，直接借到', () => {
     eachBranchReplays(g.s)
   })
 
-  it('沒答應的名單上沒有的人、借給自己：照舊拒絕', async () => {
+  it('名單上沒有的名稱沒寫答應也借得到（公司沒有好感可判定）；借給自己、沒寫對象照舊拒絕', async () => {
     const g = stage()
-    expect(g.send('intent', 'borrow', borrow({ from: '快捷小額貸款' }).params).rejected.join()).toContain('不認識')
+    g.send('intent', 'borrow', borrow({ from: '快捷小額貸款' }).params)
+    expect(g.eco().debts).toHaveLength(1)
     expect(g.send('intent', 'borrow', borrow({ from: g.s.state.protagonist.name, agreed: true }).params).rejected.join()).toContain('不能向自己借錢')
     expect(g.send('intent', 'borrow', borrow({ from: '', agreed: true }).params).rejected.join()).toContain('要說向誰借')
-    expect(g.eco().debts).toEqual([])
+    expect(g.eco().debts).toHaveLength(1)
   })
 
   it('還款日寫「每月 6 號」這類：答應的不拒絕，寫進 note', async () => {
@@ -142,7 +143,7 @@ describe('AI-111 對方在故事裡答應的，直接借到', () => {
     expect(r.changes.filter((l) => l.kind === 'rejected').map((l) => [l.text, l.again])).toEqual([['沒有記錄：向沈曼琳借 ¥20,000：這一輪判定沒有發生', undefined]])
     const r2 = await g.play('再求她一次', { extraction: [borrow({ account: 'bank' })] })
     expect(g.eco().debts).toHaveLength(1)
-    expect(g.balance('bank')).toBe(21000)
+    expect(g.balance('bank') + g.balance('cash')).toBe(21100)
     expect(r2.changes.filter((l) => l.notice)).toHaveLength(1)
     // 借到之後才是記過的
     await g.play('回想', { extraction: [borrow({ account: 'bank' })] })
@@ -150,14 +151,14 @@ describe('AI-111 對方在故事裡答應的，直接借到', () => {
     eachBranchReplays(g.s)
   })
 
-  it('猶豫時按了「借」、對方不肯：同一輪與下一輪一樣', async () => {
+  it('猶豫時出了確認卡、按了「借」：照借（使用者 2026-12-25），正文又寫一次不多記', async () => {
     const g = stage()
     await g.play('要不要跟她借呢', { intent: [c('borrow', { from: '沈曼琳', amount: 20000 })].map((x) => ({ ...x, ask: true })) })
     await g.play('好，去借', { intent: [c('answer', { requestId: g.s.state.pending[0]!.id, answer: 'confirm' })], extraction: [borrow({ account: 'bank' })] })
-    expect(g.s.state.events.some((e) => e.type === 'borrow_refused')).toBe(true)
-    expect(g.eco().debts).toEqual([])
-    await g.play('再求她一次', { extraction: [borrow({ account: 'bank' })] })
+    expect(g.s.state.events.some((e) => e.type === 'borrow_refused')).toBe(false)
     expect(g.eco().debts).toHaveLength(1)
+    expect(g.balance('bank') + g.balance('cash')).toBe(21100)
+    eachBranchReplays(g.s)
   })
 
   it('意圖解析看得到 agreed 的說明', async () => {

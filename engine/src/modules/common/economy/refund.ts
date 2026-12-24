@@ -4,6 +4,7 @@
 
 import type { CommandHandler, EventDef, GameEvent, ModuleContext, PanelButtonDef } from '../../../kernel'
 import { addWage, takeWage } from './income'
+import { settleBills } from './plans'
 import { stateOf } from './rules'
 import { accountName, money, reject, slice } from './shared'
 import type { Debt, EconomyState, Refund, Transaction, Wage } from './types'
@@ -147,6 +148,7 @@ export const refundEvents: Record<string, EventDef> = {
       if (linked.length) refund.with = linked.map((x) => x.id)
       const debts = ((p.debts ?? []) as Links['debts']).map((d) => ({ debt: structuredClone(d.debt), delta: adjustDebt(st, d.debt, d.delta) }))
       if (debts.length) refund.debts = debts
+      for (const d of debts) settleBills(st, d.debt.id)
       if (p.wage) {
         refund.wage = structuredClone(p.wage as Wage)
         addWage(st, structuredClone(refund.wage))
@@ -179,7 +181,10 @@ export const refundEvents: Record<string, EventDef> = {
         for (const p of x.refunded.parts) move(st, p.account, -p.amount)
         delete x.refunded
       }
-      for (const d of refund.debts ?? []) adjustDebt(st, d.debt, -d.delta)
+      for (const d of refund.debts ?? []) {
+        adjustDebt(st, d.debt, -d.delta)
+        settleBills(st, d.debt.id)
+      }
       if (refund.wage) takeWage(st, refund.wage.ref, refund.wage.amount)
       delete tx.refunded
     },

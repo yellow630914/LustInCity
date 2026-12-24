@@ -601,8 +601,9 @@ describe('給 AI 的說明', () => {
     const { narration, extraction } = await dump()
     // BEFORE：改之前（w-batch3 的 aac1041）同一個場面量的字數
     expect(narration.length).toBeLessThan(BEFORE.narration)
-    // 「瞞著主角的改變」原本看用詞才送（這個場面沒送），後來改成每一輪都送（不做字串比對），這一段另外算
-    expect(extraction.replace(/【瞞著主角的改變】\n[^\n]*\n\n/, '').length).toBeLessThan(BEFORE.extraction)
+    // 「瞞著主角的改變」原本看用詞才送（這個場面沒送），後來改成每一輪都送（不做字串比對），這一段另外算。
+    // 之後加的分期自動扣款（owe、borrow 的 per、times、via、day；2026-12-25）多約 110 字
+    expect(extraction.replace(/【瞞著主角的改變】\n[^\n]*\n\n/, '').length).toBeLessThan(BEFORE.extraction + INSTALLMENT)
   })
 
   it('直播的尺度照舊：正文不超過玩家選的那一檔（10 章 §5）；17 章的親密場景不變', () => {
@@ -611,3 +612,4 @@ describe('給 AI 的說明', () => {
 })
 
 const BEFORE = { narration: 7285, extraction: 25301 }
+const INSTALLMENT = 110

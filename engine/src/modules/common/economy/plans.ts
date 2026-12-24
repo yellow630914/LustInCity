@@ -1,0 +1,208 @@
+// 分期自動扣款（06 章 §5.5）：欠款帶 plan 的，從薪水扣的在發薪時扣、從帳戶扣的每月固定那天扣；扣不滿的記成逾期帳單（付清就是還欠款）。
+// 認「正文又寫了同一期」只看扣款事件記下的金額與債主。
+
+import type { EventDef, ModuleContext, Resolution } from '../../../kernel'
+import { calendarDate, dayNumberOf, formatDay, isGameTime, MINUTES_PER_DAY, periodIndex } from '../../../kernel'
+import { dataOf } from './data'
+import { paydayRule } from './income'
+import { findAccount, isDue, newTx, nextDue, stateOf, type Schedule } from './rules'
+import { accountName, money, parseAmount, personName, slice, str } from './shared'
+import { ECONOMY_ID, type Bill, type Debt, type DebtPlan, type EconomyState } from './types'
+
+/** 借錢與記欠款的分期參數 */
+export const PLAN_PARAMS = {
+  per: '分期每期扣多少',
+  times: '分幾期',
+  via: '自動扣款的寫「薪水」或扣款帳戶 id，自己還的省略',
+  day: '每月幾號扣',
+}
+
+/** 正文又寫到扣款的期間（天） */
+const RECENT_DAYS = 31
+/** 自動扣款那一筆在明細裡的類別（和玩家還錢相同） */
+const CATEGORY = '還款'
+
+/**
+ * 參數裡的分期；沒寫怎麼扣（via）或帳戶認不得的是 null（不自動扣）。company（向公司借）寫了每期與期數的，扣銀行卡。
+ * total：每期與期數都寫了、乘起來比金額多（利息，最多一倍）時，要還的總數
+ */
+export function planArgs(ctx: ModuleContext, p: Record<string, unknown>, amount: number, company = false): { plan: DebtPlan; total: number } | null {
+  const via = str(p.via)
+  const wage = via === '薪水' || via === '工資'
+  const times = parseAmount(p.times)
+  const said = parseAmount(p.per)
+  const account = wage ? undefined : (findAccount(stateOf(ctx), via) ?? (company && times && said ? stateOf(ctx).accounts.find((a) => a.kind === 'bank') : undefined))
+  if (!wage && !account) return null
+  const per = said ?? (times ? Math.ceil(amount / times) : amount)
+  const whole = times && said ? times * said : 0
+  const day = Number(p.day)
+  const today = calendarDate(ctx.world.calendar, ctx.state.time).day ?? ((dayNumberOf(ctx.state.time) - 1) % 30) + 1
+  const plan: DebtPlan = {
+    per,
+    ...(times ? { left: times } : {}),
+    ...(account ? { account: account.id, dueDay: Number.isInteger(day) && (day === -1 || (day >= 1 && day <= 31)) ? day : today } : { wage: true as const }),
+    since: ctx.state.time,
+  }
+  return { plan, total: whole > amount + (times ?? 0) && whole <= amount * 2 ? whole : amount }
+}
+
+const scheduleOf = (ctx: ModuleContext, plan: DebtPlan): Schedule =>
+  plan.wage ? { ...paydayRule(dataOf(ctx.world)), since: plan.since } : { every: 'month', dueDay: plan.dueDay, since: plan.since }
+
+const billsOf = (st: EconomyState, debtId: string): Bill[] => st.bills.filter((b) => b.debt === debtId)
+/** 欠款裡還沒扣、也沒記成逾期帳單的部分 */
+const restOf = (st: EconomyState, d: Debt) => d.amount - billsOf(st, d.id).reduce((n, b) => n + b.amount, 0)
+
+/** 下一次扣款日；沒有要扣的了是 undefined */
+function planNext(ctx: ModuleContext, d: Debt, after = ctx.state.time): number | undefined {
+  if (!d.plan || restOf(stateOf(ctx), d) <= 0) return undefined
+  const cal = ctx.world.calendar
+  const T = nextDue(cal, scheduleOf(ctx, d.plan), after)
+  return T !== undefined && periodIndex(cal, T, 'month') === d.plan.last ? nextDue(cal, scheduleOf(ctx, d.plan), T) : T
+}
+
+const how = (ctx: ModuleContext, plan: DebtPlan) => (plan.wage ? '從薪水扣' : `每月從${accountName(ctx, plan.account ?? '')}扣`)
+
+/** 「分期每期 ¥300，從薪水扣，剩 3 期，下次 9/30」；不是分期的是空字串 */
+export function planText(ctx: ModuleContext, d: Debt): string {
+  const p = d.plan
+  if (!p) return ''
+  const rest = restOf(stateOf(ctx), d)
+  const n = rest <= 0 ? 0 : Math.min(Math.ceil(rest / p.per), Math.max(1, p.left ?? Number.MAX_SAFE_INTEGER))
+  const next = planNext(ctx, d)
+  return `分期每期 ${money(ctx, p.per)}，${how(ctx, p)}，剩 ${n} 期${next !== undefined ? `，下次 ${formatDay(ctx.world.calendar, next)}` : ''}`
+}
+
+/** 這一期扣完之後的下一次（扣款事件的摘要用） */
+export const planAfter = (ctx: ModuleContext, plan: DebtPlan, at: number) => nextDue(ctx.world.calendar, scheduleOf(ctx, plan), at)
+
+/**
+ * 還了（或撤掉了）欠款之後，逾期帳單跟著減：paid 是玩家自己還的金額（先抵指名的、再抵最早的），
+ * 之後帳單合計不超過剩下的欠款
+ */
+export function settleBills(st: EconomyState, debtId: string, paid = 0, first?: unknown) {
+  const mine = billsOf(st, debtId)
+  if (!mine.length) return
+  let cut = paid
+  for (const b of [...mine].sort((a, b) => Number(b.id === first) - Number(a.id === first) || a.due - b.due)) {
+    const n = Math.min(cut, b.amount)
+    b.amount -= n
+    cut -= n
+  }
+  let over = mine.reduce((n, b) => n + b.amount, 0) - (st.debts.find((d) => d.id === debtId)?.amount ?? 0)
+  for (const b of [...mine].sort((a, b) => a.due - b.due)) {
+    if (over <= 0) break
+    const n = Math.min(over, b.amount)
+    b.amount -= n
+    over -= n
+  }
+  st.bills = st.bills.filter((b) => b.amount > 0)
+}
+
+/** 還款事件要帶的逾期帳單（撤銷時照著補回去） */
+export function billsBefore(ctx: ModuleContext, debtId: string): { bills?: Bill[] } {
+  const mine = billsOf(stateOf(ctx), debtId)
+  return mine.length ? { bills: structuredClone(mine) } : {}
+}
+
+export function restoreBills(st: EconomyState, bills: unknown) {
+  for (const b of (bills ?? []) as Bill[]) {
+    const i = st.bills.findIndex((x) => x.id === b.id)
+    if (i >= 0) st.bills[i] = structuredClone(b)
+    else st.bills.push(structuredClone(b))
+  }
+}
+
+export const planEvents: Record<string, EventDef> = {
+  /** { debtId, month }：分期扣過一期（扣到多少都算一期） */
+  plan_period: {
+    reduce(state, e) {
+      const plan = slice(state).debts.find((d) => d.id === e.payload.debtId)?.plan
+      if (!plan) return
+      plan.last = Number(e.payload.month)
+      if (plan.left !== undefined) plan.left = Math.max(0, plan.left - 1)
+    },
+    hidden: true,
+  },
+}
+
+/**
+ * 扣一期。wage：從薪水扣時這次發的薪水還剩多少（從帳戶扣的不給）。扣不滿的記成逾期帳單（overdue 加壓力）。回傳扣到多少
+ */
+function take(ctx: ModuleContext, d: Debt, T: number, wage: number | undefined, out: Resolution, overdue: (name: string) => void): number {
+  const st = stateOf(ctx)
+  const plan = d.plan!
+  const month = periodIndex(ctx.world.calendar, T, 'month')
+  const rest = restOf(st, d)
+  if (rest <= 0 || plan.last === month) return 0
+  const due = plan.left !== undefined && plan.left <= 1 ? rest : Math.min(plan.per, rest)
+  // 薪水固定入主要帳戶（income.ts）
+  const account = plan.wage ? (st.accounts.find((a) => a.kind === 'bank') ?? st.accounts[0]) : st.accounts.find((a) => a.id === plan.account)
+  const paid = Math.min(due, account?.balance ?? 0, wage ?? due)
+  const before = structuredClone(d)
+  const name = personName(ctx, d.creditor)
+  ctx.emit('plan_period', { debtId: d.id, month })
+  const mark = { plan: before, period: due, at: T }
+  if (paid > 0 && account) {
+    const tx = newTx(ctx, { at: T, amount: -paid, category: CATEGORY, what: `${name}分期`, party: d.creditor, parts: [{ account: account.id, amount: -paid }] })
+    const e = ctx.emit('debt_repaid', { debtId: d.id, amount: paid, cleared: paid >= before.amount, debt: before, name, tx, ...mark })
+    if (e.summary) out.facts.push(e.summary)
+  }
+  if (paid < due) {
+    const bill: Bill = { id: `bill${ctx.state.nextSeq}`, name: `${name}分期`, amount: due - paid, due: T, debt: d.id }
+    const why = !plan.wage ? `${account?.name ?? '帳戶'}的錢不夠` : wage === 0 ? '沒有薪水可扣' : '薪水不夠扣'
+    const e = ctx.emit('bill_overdue', { bill, why, ...mark })
+    if (e.summary) out.facts.push(e.summary)
+    out.hooks.push({ ai: `${bill.name}逾期了：催款的人可能會找上門`, player: `${bill.name}逾期了` })
+    overdue(bill.name)
+  }
+  return paid
+}
+
+/** T 那天要扣的分期（wage：從薪水扣的那些，否則從帳戶扣的） */
+export function plansDue(ctx: ModuleContext, T: number, wage: boolean): Debt[] {
+  const st = stateOf(ctx)
+  const month = periodIndex(ctx.world.calendar, T, 'month')
+  return st.debts.filter((d) => d.plan && !!d.plan.wage === wage && d.plan.last !== month && restOf(st, d) > 0 && isDue(ctx.world.calendar, scheduleOf(ctx, d.plan), T))
+}
+
+/** 扣這些分期；pay 是這次發的薪水（從薪水扣的幾筆分著用） */
+export function takePlans(ctx: ModuleContext, debts: Debt[], T: number, pay: number | undefined, out: Resolution, overdue: (name: string) => void) {
+  let left = pay
+  for (const d of debts) {
+    const paid = take(ctx, d, T, left, out, overdue)
+    if (left !== undefined) left -= paid
+  }
+}
+
+/** 最近自動扣過（或記成逾期）的某一期是不是這個金額、這個債主：正文又寫到時不再扣 */
+export function planTaken(ctx: ModuleContext, amount: number, same: (d: Debt) => boolean): boolean {
+  const since = ctx.state.time - RECENT_DAYS * MINUTES_PER_DAY
+  const undone = new Set(ctx.state.events.filter((e) => e.type === 'undone').map((e) => e.payload.eventId))
+  return ctx.state.events.some((e) => {
+    const d = e.payload.plan as Debt | undefined
+    if (!d || Number(e.payload.at) < since || undone.has(e.id)) return false
+    const got = e.type === 'debt_repaid' ? e.payload.amount : (e.payload.bill as Bill).amount
+    return (got === amount || e.payload.period === amount) && same(d)
+  })
+}
+
+/** 行事曆上的下次扣款（owner economy；ref plan:<欠款>:<第幾天>）：提前 billLookaheadDays 天排；還清、改了就取消還沒到的 */
+export function syncPlans(ctx: ModuleContext, now = ctx.state.time) {
+  const data = dataOf(ctx.world)
+  if (!ctx.has('core.calendar') || data.billLookaheadDays <= 0) return
+  const entries = (ctx.query<{ id: string; owner?: string; ref?: string; title: string; start: number }[]>('core.calendar.entries') ?? []).filter(
+    (x) => x.owner === ECONOMY_ID && x.ref?.startsWith('plan:'),
+  )
+  const st = stateOf(ctx)
+  const want = st.debts.flatMap((d) => {
+    const T = planNext(ctx, d, now)
+    if (T === undefined || T > now + data.billLookaheadDays * MINUTES_PER_DAY || !isGameTime(T + 1)) return []
+    const title = `${personName(ctx, d.creditor)}分期扣款（${money(ctx, Math.min(d.plan!.per, restOf(st, d)))}，${how(ctx, d.plan!)}）`
+    return [{ ref: `plan:${d.id}:${dayNumberOf(T)}`, day: dayNumberOf(T), title }]
+  })
+  const stale = entries.filter((x) => x.start > ctx.state.time && !want.some((w) => w.ref === x.ref && w.title === x.title))
+  for (const x of stale) ctx.dispatch('cancel_calendar_entry', { id: x.id })
+  for (const w of want)
+    if (!entries.some((x) => x.ref === w.ref && !stale.includes(x))) ctx.dispatch('add_calendar_entry', { ...w, time: '00:00', minutes: 1, remind: 0, routine: true })
+}

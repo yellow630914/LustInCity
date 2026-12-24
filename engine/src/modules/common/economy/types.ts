@@ -46,6 +46,8 @@ export interface Bill {
   name: string
   amount: number
   due: GameTime
+  /** 分期扣款沒扣到的部分：是哪一筆欠款的（付清就是還那一筆） */
+  debt?: string
 }
 
 /** 私人債務（06 章 §5.5） */
@@ -61,6 +63,22 @@ export interface Debt {
   dueNoticed?: boolean
   /** 用 owe 記下的欠款（不是借錢拿到現金的）：note 是為了什麼 */
   noted?: true
+  /** 分期自動扣款（plans.ts）；沒有的自己還 */
+  plan?: DebtPlan
+}
+
+export interface DebtPlan {
+  /** 每期扣多少 */
+  per: number
+  /** 還剩幾期（省略：扣到還清）；最後一期扣掉剩下的全部 */
+  left?: number
+  /** 發薪時從薪水扣；否則每月 dueDay 號從 account 扣 */
+  wage?: true
+  account?: string
+  dueDay?: number
+  /** 上次扣款的月份（periodIndex）：同一個月不扣兩次 */
+  last?: number
+  since: GameTime
 }
 
 export interface Transaction {

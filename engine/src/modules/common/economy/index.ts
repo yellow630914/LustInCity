@@ -19,6 +19,7 @@ import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDa
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { incomeCommands, incomeEvents, advancePrompt, incomePrompt, paidPrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, recentIncomeLine, runIncomeDay, syncPayday, wagesArriving } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, payableAccounts, planPay, stateOf, totalBalance, wealthLabel } from './rules'
+import { billsBefore, PLAN_PARAMS, planAfter, planArgs, planEvents, plansDue, planTaken, planText, restoreBills, settleBills, syncPlans, takePlans } from './plans'
 import { ledgerExtras, refundCommands, refundEvents, sameStands } from './refund'
 import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, PAY_ACCOUNT_HINT, personName, REFUNDED, reject, revertable, slice, str, txOf, unbook, UNSAID, type Arg } from './shared'
 import { ECONOMY_ID, REF_MAX, type Account, type AccountKind, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
@@ -82,8 +83,10 @@ const intoText = (ctx: ModuleContext, tx: Transaction | undefined) => {
 }
 
 function borrowText(ctx: ModuleContext, name: string, debt: Debt, tx?: Transaction): string {
-  return `向${name}借了 ${money(ctx, debt.principal)}${intoText(ctx, tx)}${debt.due !== undefined ? `，說好${dueWord(ctx, debt.due)}還` : ''}`
+  const total = debt.amount > debt.principal ? `，要還 ${money(ctx, debt.amount)}` : ''
+  return `向${name}借了 ${money(ctx, debt.principal)}${intoText(ctx, tx)}${total}${debt.due !== undefined ? `，說好${dueWord(ctx, debt.due)}還` : ''}${planSuffix(ctx, debt)}`
 }
+const planSuffix = (ctx: ModuleContext, debt: Debt) => (debt.plan ? `；${planText(ctx, debt)}` : '')
 
 function reportText(ctx: ModuleContext, r: MonthReport): string {
   return `${r.label}收支：收入 ${money(ctx, sum(r.income))}；支出 ${money(ctx, sum(r.expense))}；結餘 ${money(ctx, r.net)}`
@@ -171,21 +174,21 @@ const agreedOf = (cmd: Pick<Command, 'source' | 'params'>) => cmd.source === 'ex
  * 對方在故事裡已經答應的不判定（使用者決定「答應就借到」，ADR 0067）
  */
 function refuses(ctx: ModuleContext, cmd: Pick<Command, 'source' | 'params'>, lenderId: string, amount: number): boolean {
-  if (agreedOf(cmd) || !ctx.has('relations')) return false
+  // 公司、機構、還沒建檔的名稱沒有關係可判定
+  if (agreedOf(cmd) || !ctx.has('relations') || !ctx.entities.find('npc', lenderId).length) return false
   const { personalLoan } = dataOf(ctx.world)
   const r = ctx.query<{ affinity?: unknown; trust?: unknown }>('relations.get', lenderId)
   const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
   return n(r?.affinity) + n(r?.trust) < personalLoan.minScore + amount / personalLoan.yuanPerPoint
 }
 
-/** 向誰借：認得的、剛好一個人物；不能是主角自己。已經答應的（agreed）可以是名單上沒有的名稱（貸款公司這類，和 owe 一樣） */
-function lender(ctx: ModuleContext, raw: unknown, agreed: boolean): Arg<{ id: string; name: string }> {
+/** 向誰借：人物或名單上沒有的名稱（貸款公司這類，和 owe 一樣）；不能是主角自己 */
+function lender(ctx: ModuleContext, raw: unknown): Arg<{ id: string; name: string }> {
   const t = str(raw)
   if (!t) return { ok: false, reason: '要說向誰借' }
   if (ctx.query<boolean>('core.people.isProtagonist', t)) return { ok: false, reason: '不能向自己借錢' }
   const found = ctx.entities.find('npc', t)
-  if (found.length === 0 && agreed) return { ok: true, value: { id: clipText(t, PARTY_MAX), name: clipText(t, PARTY_MAX) } }
-  if (found.length === 0) return { ok: false, reason: `不認識「${echo(t)}」這個人` }
+  if (found.length === 0) return { ok: true, value: { id: clipText(t, PARTY_MAX), name: clipText(t, PARTY_MAX) } }
   if (found.length > 1) return { ok: false, reason: `有好幾位叫「${echo(t)}」的人，要說清楚是哪一位` }
   return { ok: true, value: { id: found[0]!.id, name: personName(ctx, found[0]!.id) } }
 }
@@ -211,6 +214,27 @@ const whatOf = (note: string | undefined) => (note ?? '').split(DUE_PREFIX)[0]!
 function sameDebt(ctx: ModuleContext, creditor: string, what: string): Debt | undefined {
   const name = personName(ctx, creditor)
   return stateOf(ctx).debts.find((d) => (d.creditor === creditor || personName(ctx, d.creditor) === name) && whatOf(d.note) === what)
+}
+
+/** 同一個債主、名目有寫到、金額是總數、還欠或每期的分期欠款（正文換了說法又寫一次） */
+function samePlanned(ctx: ModuleContext, creditor: string, what: string, amount: number): Debt | undefined {
+  const name = personName(ctx, creditor)
+  return stateOf(ctx).debts.find((d) => d.plan && personName(ctx, d.creditor) === name && (within(what, whatOf(d.note)) || shares(what, whatOf(d.note))) && [d.principal, d.amount, d.plan.per].includes(amount))
+}
+
+/** 正文把分期又寫成固定支出：每期金額相同，而且是這一輪剛記的分期、或名目寫到它 */
+function isInstallment(ctx: ModuleContext, name: string, amount: number): boolean {
+  const fresh = new Set(thisTurn(ctx).flatMap((e) => (e.type === 'debt_noted' || e.type === 'debt_added' ? [(e.payload.debt as Debt).id] : [])))
+  return stateOf(ctx).debts.some((d) => d.plan?.per === amount && (fresh.has(d.id) || within(name, personName(ctx, d.creditor)) || namesSame(ctx, { what: name }, { what: whatOf(d.note) })))
+}
+
+/** 反過來：同一批先記成固定支出的那一筆拿掉，免得扣兩次 */
+function dropSameExpense(ctx: ModuleContext, per: number) {
+  for (const e of thisTurn(ctx)) {
+    if (e.type !== 'expense_added' || e.source === 'system') continue
+    const expense = stateOf(ctx).expenses.find((x) => x.id === (e.payload.expense as Expense).id)
+    if (expense?.amount === per) ctx.emit('expense_removed', { expense: structuredClone(expense) })
+  }
 }
 
 /** 說好哪天還：看得懂的是日期；看不懂的（例：每月 6 號）不拒絕，原字串交給呼叫的人接在 what 後面 */
@@ -333,6 +357,7 @@ function unmatched(ctx: ModuleContext, amount: number, debt: Debt | undefined, c
 }
 
 const duplicate = (ctx: ModuleContext, amount: number) => `這一筆已經記過了（${money(ctx, amount)}）`
+const taken = (ctx: ModuleContext, amount: number) => `這一期已經自動扣過了（${money(ctx, amount)}）`
 /** 看起來記過了而拒絕的，帶 same：玩家可以補記（ADR 0068）。補記（Command.again）時不再比，不然永遠記不成 */
 const repeated = (reason: string, data?: Record<string, unknown>): ValidationResult => ({ ok: false, severity: 'reject', reason, data: { ...data, same: true } })
 const ALREADY = 'already_charged'
@@ -668,8 +693,9 @@ function paySpend(ctx: ModuleContext, p: Record<string, unknown>, parts: Transac
 function payDebt(ctx: ModuleContext, debt: Debt, amount: number, parts: Transaction['parts'], out: Resolution, asked: unknown, story = false, mark: Mark = {}) {
   const name = personName(ctx, debt.creditor)
   const tx = newTx(ctx, { amount: -amount, category: '還款', what: `還${name}`, party: debt.creditor, parts, ...shortOf(ctx, asked, amount, parts) })
-  const e = ctx.emit('debt_repaid', { debtId: debt.id, amount, tx, cleared: amount >= debt.amount, debt: structuredClone(debt), name, ...(story ? { story: true } : {}), ...mark })
+  const e = ctx.emit('debt_repaid', { debtId: debt.id, amount, tx, cleared: amount >= debt.amount, debt: structuredClone(debt), name, ...(story ? { story: true } : {}), ...mark, ...billsBefore(ctx, debt.id) })
   if (e.summary) out.facts.push(itemized(ctx, e.summary, tx))
+  if (debt.plan) syncPlans(ctx)
 }
 
 const itemNames = (p: Record<string, unknown>) => (Array.isArray(p.items) ? p.items.map(String) : [])
@@ -890,7 +916,16 @@ function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: R
     // 新的一個月：上個月的生活費先結算，月報才分得清楚
     if (days && isMonthStart(cal, T)) flush()
     // 先入帳再扣款（固定收入、發薪）：同一天要扣的房租扣得到
+    const pay = wagesArriving(ctx, T)?.amount ?? 0
     runIncomeDay(ctx, T, out, flush)
+    // 分期：從薪水扣的緊接著發薪，從帳戶扣的排在固定支出之後
+    const takeInstallments = (wage: boolean) => {
+      const plans = plansDue(ctx, T, wage)
+      if (!plans.length) return
+      flush()
+      takePlans(ctx, plans, T, wage ? pay : undefined, out, (name) => overdueStress(ctx, name))
+    }
+    takeInstallments(true)
     if (!days) firstT = T
     owed += livingPerDay(stateOf(ctx), data)
     days++
@@ -900,6 +935,7 @@ function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: R
       flush()
       for (const e of due) chargeExpense(ctx, e, T, out)
     }
+    takeInstallments(false)
     for (const d of stateOf(ctx).debts)
       if (d.due !== undefined && d.due <= T && !d.dueNoticed) {
         const name = personName(ctx, d.creditor)
@@ -931,6 +967,7 @@ function scheduleBills(ctx: ModuleContext, now: number) {
     }
   }
   syncPayday(ctx, now)
+  syncPlans(ctx, now)
 }
 
 /** 每一個在 span 裡結束的月份：依明細算月報 */
@@ -988,7 +1025,7 @@ function stateLines(ctx: ModuleContext, ids: boolean): string[] {
   lines.push(`錢：${st.accounts.map((a) => `${tag(a.id)}${a.name} ${m(a.balance)}${low(a.balance)}`).join('、')}（共 ${m(total)}${band ? `，${band}` : ''}）`)
   if (st.bills.length) lines.push(`逾期：${st.bills.map((b) => `${tag(b.id)}${b.name} ${m(b.amount)}，${dueWord(ctx, b.due)}到期`).join('；')}`)
   if (st.debts.length)
-    lines.push(`欠款：${st.debts.map((d) => `${tag(d.id)}${personName(ctx, d.creditor)} ${m(d.amount)}${d.note ? `（${d.note}）` : ''}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`).join('；')}`)
+    lines.push(`欠款：${st.debts.map((d) => `${tag(d.id)}${personName(ctx, d.creditor)} ${m(d.amount)}${d.note ? `（${d.note}）` : ''}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}${d.plan ? `，${planText(ctx, d)}（到期自動扣）` : ''}`).join('；')}`)
   if (ids && st.expenses.length) lines.push(`固定支出：${st.expenses.map((e) => `${tag(e.id)}${e.name} ${EVERY_WORD[e.every]} ${m(e.amount)}${expenseWhen(e)}`).join('；')}`)
   // 只給正文：意圖解析與萃取已經有自己的那一份（最近幾輪記過的帳）
   const recent = ids ? null : recentIncomeLine(ctx)
@@ -1029,7 +1066,7 @@ function financeSections(ctx: ModuleContext): PanelSection[] {
           name: personName(ctx, d.creditor),
           label: personName(ctx, d.creditor),
           text: m(d.amount),
-          sub: `${d.note ? `${d.note}｜` : ''}${dueWord(ctx, d.since)}${d.noted ? '記下' : '借的'}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`,
+          sub: `${d.note ? `${d.note}｜` : ''}${dueWord(ctx, d.since)}${d.noted ? '記下' : '借的'}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}${d.plan ? `｜${planText(ctx, d)}` : ''}`,
           buttons: [{ label: '還錢', command: 'repay', params: { debt: d.id }, ask: { param: 'amount', label: '還多少（元）', kind: 'number' } }],
         }),
       ),
@@ -1204,6 +1241,9 @@ function checkSpend(ctx: ModuleContext, cmd: Command): ValidationResult {
   }
   if (cmd.source === 'extraction') {
     if (!cmd.again) {
+      // 分期自動扣過的那一期又寫成花費
+      const ofPlan = (d: Debt) => samePerson(ctx, purpose, { what: '', party: d.creditor }) || (!!whatOf(d.note) && namesSame(ctx, purpose, { what: whatOf(d.note), party: d.creditor }))
+      if (!EATEN.includes(purpose.category) && planTaken(ctx, amount, ofPlan)) return repeated(taken(ctx, amount))
       // 付款卡處理完的照它自己的理由；其他還沒答應、剛說不要的事另外比（heldFor）。比不出是同一件事的往下照扣，resolve 留記號
       const done = settledByCard(ctx, amount, purpose) ?? heldFor(ctx, amount, purpose) ?? paidBefore(ctx, amount, purpose)
       if (done) return done
@@ -1288,6 +1328,18 @@ export const economyModule: GameModule<EconomyState> = {
 
   subscribe: [
     {
+      // 離職、換職位結清的薪水也是發薪：從薪水扣的分期在這裡扣這個月那一期（同一個月不再扣）
+      id: 'economy.plan_settle',
+      events: ['wage_paid'],
+      run(ctx, e, out) {
+        if (e.payload.why !== 'settle') return
+        const debts = stateOf(ctx).debts.filter((d) => d.plan?.wage)
+        if (!debts.length) return
+        takePlans(ctx, debts, ctx.state.time, Number(e.payload.amount), out, (name) => overdueStress(ctx, name))
+        syncPlans(ctx)
+      },
+    },
+    {
       // 確認卡沒有回答就作廢（kernel 的 confirmation_expired）：沒按確認就是沒付
       id: 'economy.story_pay',
       events: ['confirmation_expired'],
@@ -1371,6 +1423,7 @@ export const economyModule: GameModule<EconomyState> = {
     debt_removed: (state, e) => {
       const st = slice(state)
       st.debts = st.debts.filter((d) => d.id !== (e.payload.debt as Debt).id)
+      settleBills(st, (e.payload.debt as Debt).id)
       unbook(st, txOf(e))
     },
     /** { debt, before? }：記下（或更正）一筆欠款，不給錢也不扣錢（before 是更正之前的樣子） */
@@ -1381,8 +1434,9 @@ export const economyModule: GameModule<EconomyState> = {
         const i = st.debts.findIndex((d) => d.id === debt.id)
         if (i >= 0) st.debts[i] = debt
         else st.debts.push(debt)
+        settleBills(st, debt.id)
       },
-      summary: (e, ctx) => (e.payload.before ? oweChangedText(ctx, debtOf(e)) : oweText(ctx, debtOf(e))),
+      summary: (e, ctx) => `${e.payload.before ? oweChangedText(ctx, debtOf(e)) : oweText(ctx, debtOf(e))}${planSuffix(ctx, debtOf(e))}`,
       icon: 'wallet',
       undo: (ctx, e) => void ctx.emit('debt_note_reverted', { debt: e.payload.debt, ...(e.payload.before ? { before: e.payload.before } : {}) }),
       // 更正的撤銷：之後又還過、又改過（金額變了）就不能退回更正前
@@ -1395,6 +1449,7 @@ export const economyModule: GameModule<EconomyState> = {
         const before = e.payload.before as Debt | undefined
         if (before) st.debts = st.debts.map((d) => (d.id === debtOf(e).id ? structuredClone(before) : d))
         else st.debts = st.debts.filter((d) => d.id !== debtOf(e).id)
+        settleBills(st, debtOf(e).id)
       },
       summary: (e, ctx) => (e.payload.why ? `${oweText(ctx, debtOf(e))}先不算：${String(e.payload.why)}` : null),
       icon: 'wallet',
@@ -1402,7 +1457,8 @@ export const economyModule: GameModule<EconomyState> = {
     /** { matched }：charge 的 once 抵掉了這一輪的某一筆收支（matched 是那筆的 id），沒有別的要改 */
     payment_matched: { reduce: () => {}, hidden: true },
     /**
-     * { debtId, amount, tx?, cleared, debt, name, once?, charge?, matched? }：還錢（debt 是還之前的樣子，撤銷時還原用；once、charge：系統的扣款）。
+     * { debtId, amount, tx?, cleared, debt, name, once?, charge?, matched?, plan?, billId?, bills? }：還錢（debt 是還之前的樣子，撤銷時還原用；once、charge：系統的扣款；
+     * plan：分期自動扣的；否則先抵逾期帳單（billId 指名的那一張在前），bills 是抵之前的樣子）。
      * 沒有 tx：錢已經由 matched 那一筆 spend 記過，這裡只減欠款
      */
     debt_repaid: {
@@ -1413,6 +1469,7 @@ export const economyModule: GameModule<EconomyState> = {
           const d = st.debts.find((x) => x.id === e.payload.debtId)
           if (d) d.amount -= Number(e.payload.amount)
         }
+        settleBills(st, String(e.payload.debtId), e.payload.plan ? 0 : Number(e.payload.amount), e.payload.billId)
         if (e.payload.tx) book(st, txOf(e))
       },
       summary(e, ctx) {
@@ -1422,10 +1479,15 @@ export const economyModule: GameModule<EconomyState> = {
         // 不記帳的寫法不說「還了多少錢」：那筆錢已經有一行了
         if (!e.payload.tx) return e.payload.cleared ? `欠${name}的帳結清了` : `欠${name}的帳剩 ${left}`
         const from = viaText(ctx, txOf(e), ['從', '付'])
+        const plan = (e.payload.plan as Debt | undefined)?.plan
+        if (plan) {
+          const next = e.payload.cleared ? undefined : planAfter(ctx, plan, Number(e.payload.at))
+          return `分期扣款：${name} ${money(ctx, amount)}${e.payload.cleared ? '，扣完了' : `（還欠 ${left}${next !== undefined ? `，下次 ${dueWord(ctx, next)}` : ''}）`}${from}`
+        }
         return e.payload.cleared ? `還清${name} ${money(ctx, amount)}${from}` : `還${name} ${money(ctx, amount)}（還欠 ${left}）${from}`
       },
       icon: 'wallet',
-      undo: (ctx, e) => void ctx.emit('debt_repay_reverted', { debt: e.payload.debt, tx: e.payload.tx }),
+      undo: (ctx, e) => void ctx.emit('debt_repay_reverted', { debt: e.payload.debt, tx: e.payload.tx, ...(e.payload.bills ? { bills: e.payload.bills } : {}) }),
       // 不記帳的跟著那筆 spend 一起撤銷
       canUndo: (ctx, e) => (e.payload.tx ? revertable(ctx, txOf(e)) : '跟著付掉它的那一筆錢一起撤銷'),
       stillMaybeSame: sameStands,
@@ -1438,6 +1500,7 @@ export const economyModule: GameModule<EconomyState> = {
       const i = st.debts.findIndex((d) => d.id === debt.id)
       if (i >= 0) st.debts[i] = debt
       else st.debts.push(debt)
+      restoreBills(st, e.payload.bills)
     },
     /** { debtId, name, amount }：說好還錢的日子到了（引擎判定） */
     debt_due: {
@@ -1525,7 +1588,8 @@ export const economyModule: GameModule<EconomyState> = {
       undo: (ctx, e) => void ctx.emit('transaction_reverted', { tx: txOf(e) }),
       canUndo: (ctx, e) => revertable(ctx, txOf(e)),
     },
-    /** { bill, account?, ref?, once? }：帳戶的錢不夠，記成逾期帳單（引擎判定）；系統的扣款（charge）付不出時沒有帳戶。ref：固定支出指向的東西（例：租約） */
+    ...planEvents,
+    /** { bill, account?, ref?, once?, why?, plan? }：帳戶的錢不夠，記成逾期帳單（引擎判定）；系統的扣款（charge）付不出時沒有帳戶。ref：固定支出指向的東西（例：租約） */
     bill_overdue: {
       reduce(state, e) {
         const st = slice(state)
@@ -1534,6 +1598,7 @@ export const economyModule: GameModule<EconomyState> = {
       },
       summary(e, ctx) {
         const b = e.payload.bill as Bill
+        if (e.payload.why) return `${b.name}逾期：${String(e.payload.why)}（${money(ctx, b.amount)}）`
         // 沒有帳戶：系統的扣款（charge）全部帳戶都付不出
         if (e.payload.account === undefined) return `${b.name}付不出來，記成逾期帳單（${money(ctx, b.amount)}）`
         return `${b.name}逾期：${accountName(ctx, String(e.payload.account))}的錢不夠（${money(ctx, b.amount)}）`
@@ -1702,7 +1767,7 @@ export const economyModule: GameModule<EconomyState> = {
       description: '主角欠下一筆已經成立、還沒付的錢（只記欠款，不給錢也不扣錢）',
       sources: ['extraction', 'system'],
       // debt（直接更正某一筆）只給後續指令用，不列給 AI
-      params: { to: '欠誰（人物 id，或店家、機構的名稱）', amount: AMOUNT_HINT, what: '為了什麼', due: '說好什麼時候還（可省略）' },
+      params: { to: '欠誰（人物 id，或店家、機構的名稱）', amount: AMOUNT_HINT, what: '為了什麼', due: '說好什麼時候還（可省略）', ...PLAN_PARAMS },
       validate(ctx, cmd) {
         const p = cmd.params
         if (parseAmount(p.amount) === undefined) return reject('金額要是正整數（元）')
@@ -1722,20 +1787,32 @@ export const economyModule: GameModule<EconomyState> = {
         const direct = cmd.source === 'system' && has(p.debt)
         const what = str(p.what, WHAT_MAX)
         const creditor = direct ? '' : partyOf(ctx, p.to)!
-        const old = direct ? stateOf(ctx).debts.find((d) => d.id === str(p.debt)) : sameDebt(ctx, creditor, what)
+        const planned = direct ? undefined : samePlanned(ctx, creditor, what, amount)
+        const old = direct ? stateOf(ctx).debts.find((d) => d.id === str(p.debt)) : (sameDebt(ctx, creditor, what) ?? planned)
+        const given = direct ? null : planArgs(ctx, p, amount)
+        // 分期的又照原來的總數、每期的數目寫一次：扣掉的不加回去
+        const restated = !direct && !!old?.plan && (amount === old.plan.per || (amount === old.principal && old.amount < old.principal))
+        const total = restated ? old!.amount : (given?.total ?? amount)
+        const principal = restated ? old!.principal : total
+        const plan = given ? { ...given.plan, ...(old?.plan ? { since: old.plan.since, left: old.plan.left ?? given.plan.left, ...(old.plan.last !== undefined ? { last: old.plan.last } : {}) } : {}) } : old?.plan
         const when = direct ? {} : oweDue(ctx, p.due)
         const note = when.text ? `${what}${DUE_PREFIX}${when.text}）` : old ? old.note : what
+        if (plan && !old?.plan) dropSameExpense(ctx, plan.per)
+        // 分期的照分期扣，不另外記還款日（寫不成日期的說法照舊接在 note）
+        const due = plan ? undefined : (when.due ?? old?.due)
         if (!old) {
-          const debt: Debt = { id: `debt${ctx.state.nextSeq}`, creditor, amount, principal: amount, ...(when.due !== undefined ? { due: when.due } : {}), note: note!, since: ctx.state.time, noted: true }
+          const debt: Debt = { id: `debt${ctx.state.nextSeq}`, creditor, amount: total, principal: total, ...(due !== undefined ? { due } : {}), note: note!, since: ctx.state.time, noted: true, ...(plan ? { plan } : {}) }
           ctx.emit('debt_noted', { debt })
+          if (plan) syncPlans(ctx)
           return
         }
-        const due = when.due ?? old.due
         // 一樣的再記一次：什麼都不做
-        if (old.amount === amount && old.due === due && old.note === note) return
-        const debt: Debt = { ...structuredClone(old), amount, principal: amount, ...(due !== undefined ? { due } : {}), ...(note ? { note } : {}) }
+        if (old.amount === total && old.due === due && old.note === note && JSON.stringify(old.plan) === JSON.stringify(plan)) return
+        const debt: Debt = { ...structuredClone(old), amount: total, principal, ...(due !== undefined ? { due } : {}), ...(note ? { note } : {}), ...(plan ? { plan } : {}) }
         if (due !== old.due) delete debt.dueNoticed
+        if (due === undefined) delete debt.due
         ctx.emit('debt_noted', { debt, before: structuredClone(old) })
+        if (plan) syncPlans(ctx)
       },
     },
     {
@@ -1839,8 +1916,13 @@ export const economyModule: GameModule<EconomyState> = {
         if (!acc.ok) throw new Error(acc.reason)
         const category = stateOf(ctx).expenses.find((x) => x.id === bill.expense)?.category ?? FIXED_CATEGORY
         const tx = newTx(ctx, { amount: -bill.amount, category, what: bill.name, parts: acc.value.parts, ...shortOf(ctx, cmd.params.account, bill.amount, acc.value.parts) })
-        const e = ctx.emit('bill_paid', { bill: structuredClone(bill), tx })
+        // 分期沒扣到的部分：付清就是還那一筆欠款
+        const debt = bill.debt ? stateOf(ctx).debts.find((d) => d.id === bill.debt) : undefined
+        const e = debt
+          ? ctx.emit('debt_repaid', { debtId: debt.id, amount: bill.amount, tx: { ...tx, category: '還款', party: debt.creditor }, cleared: bill.amount >= debt.amount, debt: structuredClone(debt), name: personName(ctx, debt.creditor), billId: bill.id, ...billsBefore(ctx, debt.id) })
+          : ctx.emit('bill_paid', { bill: structuredClone(bill), tx })
         if (e.summary) out.facts.push(itemized(ctx, e.summary, tx))
+        if (debt) syncPlans(ctx)
       },
     },
     {
@@ -1857,13 +1939,14 @@ export const economyModule: GameModule<EconomyState> = {
         agreed:
           '對方在前面的正文裡已經答應借這筆錢（含把借款合約推過來、說好幾點到帳），而且主角要的沒有超過答應的金額時寫 true；' +
           '還沒答應、只是主角開口借、對方說要考慮或拒絕過、主角要的比答應的多，都省略',
-        due: '說好什麼時候還（第幾天或日期，可省略；分期、每月還多少這類寫在 note）',
-        note: '一句說明：談好的利息、分期怎麼還（可省略）',
+        due: '說好什麼時候還（第幾天或日期，可省略）',
+        note: '一句說明：利息等條件（可省略）',
+        ...PLAN_PARAMS,
         account: `入哪個帳戶（帳戶 id 或「${UNSAID}」），必填，照前面正文說好的怎麼給：微信、支付寶轉的是電子錢包，其他轉帳、說好到帳的是銀行卡，當面給現金是現金；沒說就填「${UNSAID}」`,
       },
       validate(ctx, cmd) {
         const agreed = agreedOf(cmd)
-        const who = lender(ctx, cmd.params.from, agreed)
+        const who = lender(ctx, cmd.params.from)
         if (!who.ok) return reject(who.reason)
         const amount = parseAmount(cmd.params.amount)
         if (amount === undefined) return reject('金額要是正整數（元）')
@@ -1877,14 +1960,16 @@ export const economyModule: GameModule<EconomyState> = {
       },
       // 借錢一律是重大決定（01 章 §3.6）：玩家自己說的直接執行
       confirm(ctx, cmd) {
-        const who = lender(ctx, cmd.params.from, agreedOf(cmd))
+        const who = lender(ctx, cmd.params.from)
         const amount = parseAmount(cmd.params.amount)
         if (!who.ok || amount === undefined) return null
-        const due = dueArg(ctx, cmd.params.due)
+        const given = planArgs(ctx, cmd.params, amount, !ctx.entities.find('npc', who.value.id).length)
+        const due = given ? { ok: false as const } : dueArg(ctx, cmd.params.due)
+        const installments = given ? [`分期每期 ${money(ctx, given.plan.per)}${given.total > amount ? `，一共要還 ${money(ctx, given.total)}` : ''}，${given.plan.wage ? '從薪水扣' : '從帳戶扣'}`] : []
         return {
           title: `向${who.value.name}借 ${money(ctx, amount)}`,
           summary: `向${who.value.name}借 ${money(ctx, amount)}${due.ok && due.value !== undefined ? `，說好${dueWord(ctx, due.value)}還` : ''}`,
-          consequences: [`欠${who.value.name} ${money(ctx, amount)}`],
+          consequences: [`欠${who.value.name} ${money(ctx, given?.total ?? amount)}`, ...installments],
           // 同一個債主、借了同樣數目的欠款還沒還清（這一批正要還清的不算：還舊借新）
           ...(stateOf(ctx).debts.some((d) => d.creditor === who.value.id && d.principal === amount && !beingCleared(ctx, d)) ? { standing: true } : {}),
         }
@@ -1892,13 +1977,14 @@ export const economyModule: GameModule<EconomyState> = {
       resolve(ctx, cmd, out) {
         const p = cmd.params
         const agreed = agreedOf(cmd)
-        const who = lender(ctx, p.from, agreed)
+        const who = lender(ctx, p.from)
         const amount = parseAmount(p.amount)
         const strict = agreed ? undefined : dueArg(ctx, p.due)
         const { acc, unsaid } = receiving(ctx, cmd.source, p.account, cashAccount)
         if (!who.ok || amount === undefined || (strict && !strict.ok) || !acc.ok || !acc.value) throw new Error('借錢的參數不對')
         const when: { due?: number; text?: string } = strict?.ok ? { due: strict.value } : oweDue(ctx, p.due)
-        if (refuses(ctx, cmd, who.value.id, amount)) {
+        // 出了確認卡、玩家按了確認的照借
+        if (!askedEvent(ctx, (q) => q.command.id === cmd.id) && refuses(ctx, cmd, who.value.id, amount)) {
           const e = ctx.emit('borrow_refused', { from: who.value.id, amount, name: who.value.name })
           const no = e.summary ?? `${who.value.name}不肯借 ${money(ctx, amount)}`
           out.facts.push(no)
@@ -1906,10 +1992,16 @@ export const economyModule: GameModule<EconomyState> = {
           return
         }
         const note = [str(p.note, NOTE_MAX), when.text ? `還款：${when.text}` : ''].filter(Boolean).join('；')
-        const debt: Debt = { id: `debt${ctx.state.nextSeq}`, creditor: who.value.id, amount, principal: amount, ...(when.due !== undefined ? { due: when.due } : {}), ...(note ? { note } : {}), since: ctx.state.time }
+        // 向公司借的分期沒說怎麼扣的，扣銀行卡
+        const company = !ctx.entities.find('npc', who.value.id).length
+        const given = planArgs(ctx, p, amount, company)
+        const due = given ? undefined : when.due
+        const debt: Debt = { id: `debt${ctx.state.nextSeq}`, creditor: who.value.id, amount: given?.total ?? amount, principal: amount, ...(due !== undefined ? { due } : {}), ...(note ? { note } : {}), since: ctx.state.time, ...(given ? { plan: given.plan } : {}) }
+        if (given) dropSameExpense(ctx, given.plan.per)
         const tx = newTx(ctx, { amount, category: '借款', what: `向${who.value.name}借錢`, party: who.value.id, parts: [{ account: acc.value.id, amount }], ...(unsaid ? { unsaid } : {}) })
         ctx.emit('debt_added', { debt, tx, name: who.value.name })
         out.facts.push(borrowText(ctx, who.value.name, debt, tx))
+        if (given) syncPlans(ctx)
       },
     },
     {
@@ -1925,6 +2017,9 @@ export const economyModule: GameModule<EconomyState> = {
         const charged = cmd.source === 'extraction' && !cmd.again && paid !== undefined ? alreadyCharged(ctx, 'repay', paid, debt) : null
         const line = (sum: number, r: ValidationResult) => named(ctx, cmd, `還${debt ? personName(ctx, debt.creditor) : str(cmd.params.debt, PARTY_MAX)}`, sum, r)
         if (charged) return line(paid!, alreadyRecorded(ctx, paid!, charged))
+        // 分期自動扣過的那一期，正文又寫成還錢
+        const ofPlan = (d: Debt) => d.id === debt?.id || personName(ctx, d.creditor) === personName(ctx, partyOf(ctx, cmd.params.debt) ?? '')
+        if (cmd.source === 'extraction' && !cmd.again && paid !== undefined && planTaken(ctx, paid, ofPlan)) return line(paid, repeated(taken(ctx, paid)))
         if (!debt) {
           const as = repayAsSpend(ctx, cmd)
           if (!as) return reject('沒有這筆欠款')
@@ -1994,6 +2089,7 @@ export const economyModule: GameModule<EconomyState> = {
         if (!acc.ok) return reject(acc.reason)
         const name = str(p.name, NAME_MAX)
         if (stateOf(ctx).expenses.some((e) => e.name === name)) return reject(`已經有「${name}」這筆固定支出`)
+        if (cmd.source !== 'system' && !cmd.again && isInstallment(ctx, name, parseAmount(p.amount)!)) return repeated('這是分期付款，照欠款扣，沒有另外記固定支出')
         // 系統參數：只有系統送的才算（其他來源的忽略）；start 要是遊戲時間的整數（結構：不溢位）
         if (cmd.source === 'system' && has(p.start) && !(typeof p.start === 'number' && isGameTime(p.start))) return reject('開始扣款的時間要是遊戲時間的整數')
         return { ok: true }
@@ -2102,7 +2198,7 @@ export const economyModule: GameModule<EconomyState> = {
       id: 'economy',
       segment: 'events',
       text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；account 一定要填（掃碼、手機支付是電子錢包，刷卡、轉帳是銀行卡，付現、收現是現金）：付錢沒寫怎麼付的，挑合理、餘額夠的；收錢沒寫怎麼給的填「沒說」，不要猜；正文寫主角付了錢的，金額再小也記：車費、印費、早餐攤的豆漿這類），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人：狀態區「欠款」有這筆用 repay，沒有的用 spend，what 寫「還〈名字〉」；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（對方答應、主角也借了）用 borrow，錢由它入帳，不另外送 earn、owe。' +
-        '已經買了、做了、成立的事，正文寫明還沒付、分期、先欠著或別人先墊的，用 owe 記：to 欠誰（人物 id，或店家、機構的名稱）、amount 還欠多少（總價減掉已經付的，一個數字；分期的手續費與每期多少寫在 what，不加進 amount）、what 為了什麼、due 說好什麼時候還（沒說就省略）。已經在「欠款」裡的同一筆不要再記。用 owe 記了的分期，不要再用 add_expense 記每期的扣款。' +
+        '已經買了、做了、成立的事，正文寫明還沒付、分期、先欠著或別人先墊的，用 owe 記：to 欠誰（人物 id，或店家、機構的名稱）、amount 還欠多少（總價減掉已經付的，一個數字；分期的照 per、times、via 填，手續費不加進 amount）、what 為了什麼、due 說好什麼時候還（沒說就省略）。已經在「欠款」裡的同一筆不要再記。用 owe 記了的分期，不要再用 add_expense 記每期的扣款。' +
         '錢的收支、借還都用指令記，不寫成已知事實。新的月費、訂閱用 add_expense。',
     },
   ],
