@@ -297,9 +297,9 @@ describe('INV-50：會改變規則判定的組件不能由 create_item 建立', 
 })
 
 describe('其他指令的細節', () => {
-  it('create_item：沒寫名字拒絕、不認得的容器拒絕、指定容器、數量照寫', async () => {
+  it('create_item：沒寫名字拒絕、自己指定的不認得的容器拒絕（萃取寫的改放隨身，AI-106）、指定容器、數量照寫', async () => {
     const { s, play } = invSession()
-    const r = await play([], [cmd('create_item', { name: '' }), cmd('create_item', { name: '備用鑰匙', to: '不存在的箱子' }), cmd('create_item', { name: '備用鑰匙', quantity: 2, to: '合租房的衣櫃' })])
+    const r = await play([cmd('create_item', { name: '備用鑰匙', to: '不存在的箱子' })], [cmd('create_item', { name: '' }), cmd('create_item', { name: '備用鑰匙', quantity: 2, to: '合租房的衣櫃' })])
     expect(r.rejected).toHaveLength(2)
     expect(item(s, '備用鑰匙')).toMatchObject({ container: 'home_closet', quantity: 2 })
   })

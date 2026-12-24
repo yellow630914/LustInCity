@@ -140,12 +140,16 @@ function findTier(ctx: ModuleContext, category: unknown, tier: unknown) {
   return found ? { ok: true as const, category: cat, tier: found } : { ok: false as const, reason: '沒有這個檔次' }
 }
 
-/** 向誰借：認得的、剛好一個人物；不能是主角自己 */
-function lender(ctx: ModuleContext, raw: unknown): Arg<{ id: string; name: string }> {
+/** 借款參數寫了「對方已經答應」（AI 照正文判斷，引擎不猜） */
+const agreedOf = (p: Record<string, unknown>) => p.agreed === true || p.agreed === 'true'
+
+/** 向誰借：認得的、剛好一個人物；不能是主角自己。已經答應的（agreed）可以是名單上沒有的名稱（貸款公司這類，和 owe 一樣） */
+function lender(ctx: ModuleContext, raw: unknown, agreed: boolean): Arg<{ id: string; name: string }> {
   const t = str(raw)
   if (!t) return { ok: false, reason: '要說向誰借' }
   if (ctx.query<boolean>('core.people.isProtagonist', t)) return { ok: false, reason: '不能向自己借錢' }
   const found = ctx.entities.find('npc', t)
+  if (found.length === 0 && agreed) return { ok: true, value: { id: clipText(t, PARTY_MAX), name: clipText(t, PARTY_MAX) } }
   if (found.length === 0) return { ok: false, reason: `不認識「${echo(t)}」這個人` }
   if (found.length > 1) return { ok: false, reason: `有好幾位叫「${echo(t)}」的人，要說清楚是哪一位` }
   return { ok: true, value: { id: found[0]!.id, name: personName(ctx, found[0]!.id) } }
@@ -502,15 +506,17 @@ function settledPayer(ctx: ModuleContext, from: string, what: string): { id: str
 
 /**
  * 萃取又寫了一次引擎記過的收入：金額等於這一輪某一筆、或那幾筆的合計（兩邊都寫了是誰付的而且不同人就不算）。
- * 一筆只抵一筆：抵掉的記在被拒絕的事件上。回傳抵掉的收支 id
+ * 玩家的話記的（意圖解析的 earn）只一筆抵一筆，不併合計（AI-110）。抵掉的記在被拒絕的事件上，下一筆不能再抵同一筆。回傳抵掉的收支 id
  */
 function alreadyEarned(ctx: ModuleContext, amount: number, party: string | undefined): string[] | null {
   const events = thisTurn(ctx)
   const used = new Set(events.flatMap((e) => (e.type === 'command_rejected' && e.payload.code === EARNED ? (e.payload.used as string[]) : [])))
-  const left = liveIncome(ctx, events.filter((e) => e.source === 'system')).filter((t) => !used.has(t.id) && !(party && t.party && party !== t.party))
-  const one = left.find((t) => t.amount === amount)
+  const free = (from: GameEvent[]) => liveIncome(ctx, from).filter((t) => !used.has(t.id) && !(party && t.party && party !== t.party))
+  const system = free(events.filter((e) => e.source === 'system'))
+  const said = free(events.filter((e) => e.source === 'intent' && e.type === 'money_earned'))
+  const one = [...system, ...said].find((t) => t.amount === amount)
   if (one) return [one.id]
-  return left.length > 1 && left.reduce((n, t) => n + t.amount, 0) === amount ? left.map((t) => t.id) : null
+  return system.length > 1 && system.reduce((n, t) => n + t.amount, 0) === amount ? system.map((t) => t.id) : null
 }
 
 /** earn 的重複檢查：不用記時回傳拒絕的結果 */
@@ -700,7 +706,7 @@ function stateLines(ctx: ModuleContext, ids: boolean): string[] {
   lines.push(`錢：${st.accounts.map((a) => `${tag(a.id)}${a.name} ${m(a.balance)}`).join('、')}（共 ${m(total)}${band ? `，${band}` : ''}）`)
   if (st.bills.length) lines.push(`逾期：${st.bills.map((b) => `${tag(b.id)}${b.name} ${m(b.amount)}，${dueWord(ctx, b.due)}到期`).join('；')}`)
   if (st.debts.length)
-    lines.push(`欠款：${st.debts.map((d) => `${tag(d.id)}${personName(ctx, d.creditor)} ${m(d.amount)}${d.noted && d.note ? `（${d.note}）` : ''}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`).join('；')}`)
+    lines.push(`欠款：${st.debts.map((d) => `${tag(d.id)}${personName(ctx, d.creditor)} ${m(d.amount)}${d.note ? `（${d.note}）` : ''}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`).join('；')}`)
   if (ids && st.expenses.length) lines.push(`固定支出：${st.expenses.map((e) => `${tag(e.id)}${e.name} ${EVERY_WORD[e.every]} ${m(e.amount)}${expenseWhen(e)}`).join('；')}`)
   lines.push(...incomeStateLines(ctx, ids))
   const next = upcomingBills(ctx)
@@ -739,7 +745,7 @@ function financeSections(ctx: ModuleContext): PanelSection[] {
           name: personName(ctx, d.creditor),
           label: personName(ctx, d.creditor),
           text: m(d.amount),
-          sub: `${d.noted ? `${d.note ? `${d.note}｜` : ''}${dueWord(ctx, d.since)}記下` : `${dueWord(ctx, d.since)}借的`}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`,
+          sub: `${d.note ? `${d.note}｜` : ''}${dueWord(ctx, d.since)}${d.noted ? '記下' : '借的'}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`,
           buttons: [{ label: '還錢', command: 'repay', params: { debt: d.id }, ask: { param: 'amount', label: '還多少（元）', kind: 'number' } }],
         }),
       ),
@@ -1494,24 +1500,29 @@ export const economyModule: GameModule<EconomyState> = {
       type: 'borrow',
       tier: 1,
       label: '借錢',
-      description: '主角向某個人借錢（對方肯不肯借由引擎判定）',
+      description: '主角向某個人或貸款公司借錢（對方在正文裡已經答應的照借；還沒答應、主角自己開口借的，肯不肯由引擎判定）',
       // 重大決定、結果由引擎判定：萃取不能記（沒有 recordAs）
       sources: ['ui', 'intent'],
       judged: true,
       params: {
-        from: '向誰借（人物 id 或名字）',
+        from: '向誰借（人物 id 或名字；貸款公司沒有人名的寫它的名稱）',
         amount: '金額（元）',
-        due: '說好什麼時候還（第幾天或日期，可省略）',
-        note: '一句說明（可省略）',
+        agreed:
+          '對方在前面的正文裡已經答應借這筆錢（含把借款合約推過來、說好幾點到帳），而且主角要的沒有超過答應的金額時寫 true；' +
+          '還沒答應、只是主角開口借、對方說要考慮或拒絕過、主角要的比答應的多，都省略',
+        due: '說好什麼時候還（第幾天或日期，可省略；分期、每月還多少這類寫在 note）',
+        note: '一句說明：談好的利息、分期怎麼還（可省略）',
         account: '入哪個帳戶（帳戶 id；省略：現金）',
       },
       validate(ctx, cmd) {
-        const who = lender(ctx, cmd.params.from)
+        const agreed = agreedOf(cmd.params)
+        const who = lender(ctx, cmd.params.from, agreed)
         if (!who.ok) return reject(who.reason)
         const amount = parseAmount(cmd.params.amount)
         if (amount === undefined) return reject('金額要是正整數（元）')
+        // 已經談好的還款方式看不懂的（每月 6 號）寫進 note，不因此借不到
         const due = dueArg(ctx, cmd.params.due)
-        if (!due.ok) return reject(due.reason)
+        if (!agreed && !due.ok) return reject(due.reason)
         const acc = accountArg(ctx, cmd.params.account, cashAccount)
         if (!acc.ok) return reject(acc.reason)
         if (overflows(ctx, amount)) return reject('金額太大，超出能記錄的範圍')
@@ -1519,7 +1530,7 @@ export const economyModule: GameModule<EconomyState> = {
       },
       // 借錢一律是重大決定（01 章 §3.6）：玩家自己說的直接執行
       confirm(ctx, cmd) {
-        const who = lender(ctx, cmd.params.from)
+        const who = lender(ctx, cmd.params.from, agreedOf(cmd.params))
         const amount = parseAmount(cmd.params.amount)
         if (!who.ok || amount === undefined) return null
         const due = dueArg(ctx, cmd.params.due)
@@ -1531,15 +1542,18 @@ export const economyModule: GameModule<EconomyState> = {
       },
       resolve(ctx, cmd, out) {
         const p = cmd.params
-        const who = lender(ctx, p.from)
+        const agreed = agreedOf(p)
+        const who = lender(ctx, p.from, agreed)
         const amount = parseAmount(p.amount)
-        const due = dueArg(ctx, p.due)
+        const strict = agreed ? undefined : dueArg(ctx, p.due)
         const acc = accountArg(ctx, p.account, cashAccount)
-        if (!who.ok || amount === undefined || !due.ok || !acc.ok || !acc.value) throw new Error('借錢的參數不對')
+        if (!who.ok || amount === undefined || (strict && !strict.ok) || !acc.ok || !acc.value) throw new Error('借錢的參數不對')
+        const when: { due?: number; text?: string } = strict?.ok ? { due: strict.value } : oweDue(ctx, p.due)
         const data = dataOf(ctx.world)
-        // 對方肯不肯借：好感＋信任 ≥ 門檻＋金額 ÷ 比例；沒有 relations 模組時不判定、一律借到（決定 D8）
+        // 對方肯不肯借：好感＋信任 ≥ 門檻＋金額 ÷ 比例；沒有 relations 模組時不判定、一律借到（決定 D8）。
+        // 對方在故事裡已經答應的不再判定（使用者決定「答應就借到」，ADR 0067）
         let granted = true
-        if (ctx.has('relations')) {
+        if (!agreed && ctx.has('relations')) {
           const r = ctx.query<{ affinity?: unknown; trust?: unknown }>('relations.get', who.value.id)
           const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
           granted = n(r?.affinity) + n(r?.trust) >= data.personalLoan.minScore + amount / data.personalLoan.yuanPerPoint
@@ -1550,8 +1564,8 @@ export const economyModule: GameModule<EconomyState> = {
           out.hooks.push('被拒絕了：正文寫對方怎麼拒絕')
           return
         }
-        const note = str(p.note, NOTE_MAX)
-        const debt: Debt = { id: `debt${ctx.state.nextSeq}`, creditor: who.value.id, amount, principal: amount, ...(due.value !== undefined ? { due: due.value } : {}), ...(note ? { note } : {}), since: ctx.state.time }
+        const note = [str(p.note, NOTE_MAX), when.text ? `還款：${when.text}` : ''].filter(Boolean).join('；')
+        const debt: Debt = { id: `debt${ctx.state.nextSeq}`, creditor: who.value.id, amount, principal: amount, ...(when.due !== undefined ? { due: when.due } : {}), ...(note ? { note } : {}), since: ctx.state.time }
         const tx = newTx(ctx, { amount, category: '借款', what: `向${who.value.name}借錢`, party: who.value.id, parts: [{ account: acc.value.id, amount }] })
         ctx.emit('debt_added', { debt, tx, name: who.value.name })
         out.facts.push(borrowText(ctx, who.value.name, debt, tx))
@@ -1814,7 +1828,7 @@ export const economyModule: GameModule<EconomyState> = {
           items.push({
             id: `economy:debt:${d.id}:${d.amount}`,
             kind: 'debt',
-            text: `欠${personName(ctx, d.creditor)}${money(ctx, d.amount)}${d.noted && d.note ? `（${d.note}）` : ''}，${dueWord(ctx, d.since)}${d.noted ? '記下' : '借的'}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`,
+            text: `欠${personName(ctx, d.creditor)}${money(ctx, d.amount)}${d.note ? `（${d.note}）` : ''}，${dueWord(ctx, d.since)}${d.noted ? '記下' : '借的'}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`,
             importance: 3,
             time: d.since,
             // 店家、機構只是名稱，不是人物
