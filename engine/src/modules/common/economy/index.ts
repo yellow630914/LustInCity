@@ -1281,6 +1281,8 @@ export const economyModule: GameModule<EconomyState> = {
       type: 'charge',
       tier: 2,
       label: '扣款',
+      // App 裡已經確定付得出來的動作（送禮，先問過 canPay）也用它
+      afterApp: true,
       description: '系統替已經由玩家決定的事付款（押金、預付、違約金、墊付）；只有系統用',
       sources: ['system'],
       params: {

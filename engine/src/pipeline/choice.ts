@@ -3,7 +3,8 @@
 // 介面送的在寫 turn_started 之前問，意圖解析的在寫 intent_parsed 之前問：挑好的參數（與 Command.chosen）跟著指令寫進事件，
 // 所以重播、重生成正文、切換版本都不再問；重新判定拿玩家當初送的重來，會再問一次。
 // 沒有挑的（先不要、沒有可以挑的畫面、choose 出錯、這一輪已經問過）從這一輪拿掉，一句話告訴正文它沒有發生；其他指令照做。
-// 要問的指令前面還有別的指令時（「回家，然後……」），先試跑前面的再看要不要問、問什麼，試跑的結果全部退回（AI-73）。
+// 要問的指令前面還有別的指令時（「回家，然後……」），先試跑前面的再看要不要問、問什麼，試跑的結果全部退回（AI-73）；
+// 前面的中途停了下來（照常過停在約好的事之前）就不問：這個指令這一輪輪不到，判定時一樣不做。
 // 沒有指令要問時什麼都不做，回傳原本的陣列。
 
 import { errorDetail, type ErrorNote } from '../ai/errors'
@@ -56,7 +57,8 @@ async function ask(s: Session, cmd: Command, earlier: Command[], log: ChoiceLog,
   let draft: ChoiceDraft | null
   try {
     const look = () => s.kernel.choice(moduleCtx(s), cmd)
-    draft = !earlier.length || !s.kernel.command(cmd.type)?.choose ? look() : s.kernel.trial(s, () => (resolveCommands(s, earlier, { scene: true, ambient: false }), look()))
+    const first = earlier.length > 0 && !!s.kernel.command(cmd.type)?.choose
+    draft = first ? s.kernel.trial(s, () => (resolveCommands(s, earlier, { scene: true, ambient: false }).stopped ? null : look())) : look()
   } catch (e) {
     log.notes.push(s.kernel.rejectionText(cmd.type, '沒有進行'))
     log.warnings.push(`沒有執行：${label}（準備選項時出錯）`)

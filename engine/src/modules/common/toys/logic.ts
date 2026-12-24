@@ -67,6 +67,9 @@ function viewOf(ctx: ModuleContext, it: Item): ToyView | null {
   }
 }
 
+/** 現在開不了的原因；開得了時是空字串 */
+export const whyNotReady = (t: ToyView) => (t.ready ? '' : t.near ? '要先戴上' : '不在身邊')
+
 export const toysOf = (ctx: ModuleContext): ToyView[] => (ctx.query<Item[]>('inventory.items') ?? []).flatMap((i) => viewOf(ctx, i) ?? [])
 
 export function toyOf(ctx: ModuleContext, ref: unknown): ToyView | null {

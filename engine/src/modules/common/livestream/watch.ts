@@ -1,5 +1,6 @@
 // 看別人直播（dev/work/M9-livestream.md §6）：進直播間、每輪十五分鐘、送禮、播完下播。
-// 時間用後續指令 wait 走（INV-95：這個模組不發時間事件），錢用後續指令 spend 扣。
+// 時間用後續指令 wait 走（INV-95：這個模組不發時間事件）。送禮的錢用後續指令 charge 扣：玩家按的、說的就是決定，
+// 多少錢都不另外問（spend 到了大額門檻會出確認卡，禮物卻已經送出）；付不出來的在 validate 就擋下，不送。
 
 import type { CommandHandler, EventDef, EventSubscription, GameEvent, ModuleContext, Resolution } from '../../../kernel'
 import { dataOf } from './data'
@@ -107,7 +108,7 @@ export const watchCommands: CommandHandler[] = [
       const live = watching(ctx)!
       const gift = giftFor(ctx, cmd.params) as Gift
       const count = giftCount(cmd.params.count)
-      if (ctx.has('economy')) ctx.dispatch('spend', { amount: gift.price * count, what: `打賞「${live.name}」（${gift.name}${count > 1 ? `×${count}` : ''}）`, category: '娛樂' })
+      if (ctx.has('economy')) ctx.dispatch('charge', { amount: gift.price * count, what: `打賞「${live.name}」（${gift.name}${count > 1 ? `×${count}` : ''}）`, category: '娛樂' })
       const sent: WatchGift = { turn: ctx.state.turn, account: live.account, gift: gift.name, amount: gift.price, ...(cmd.source === 'intent' ? { typed: true as const } : {}) }
       // 聊天室一個一列
       for (let i = 0; i < count; i++) ctx.emit('gift_sent', { gift: sent })

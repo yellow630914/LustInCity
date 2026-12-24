@@ -14,6 +14,9 @@ import { moduleCtx } from './session'
 
 export type { Resolution }
 
+/** stopped：中途停了下來（照常過沒過到那時、安靜的一輪途中有事），排在後面的指令不做 */
+export type Judged = Resolution & { stopped?: true }
+
 /** 每一輪沒有明確花時間的行動時，時間仍會前進一點。 */
 export const AMBIENT_MINUTES = 5
 
@@ -28,12 +31,12 @@ function quietAsked(s: Session): boolean {
  * ambient：沒有花時間的行動時補環境時間（預設補；萃取的記錄不補）。
  * scene：這是玩家這一輪的判定（寫正文之前）：在場景模式中的每一輪跑模式的 turn（萃取的記錄不跑）
  */
-export function resolveCommands(s: Session, cmds: Command[], opts: { ambient?: boolean; scene?: boolean } = {}): Resolution {
+export function resolveCommands(s: Session, cmds: Command[], opts: { ambient?: boolean; scene?: boolean } = {}): Judged {
   const ctx = moduleCtx(s)
   const from = s.state.time
   const firstSeq = s.state.nextSeq
   const before = s.state.scene
-  const out = emptyResolution()
+  const out: Judged = emptyResolution()
   // 一個指令一步（和一次送整批相同：kernel 本來就每個指令判定完就跑它引起的訂閱與後續指令，ADR 0012），
   // 記下每一步寫的事實與事件序號範圍：進入模式的那一句只和同一步寫的事實比（審查 S-6）
   const steps: { from: number; to: number; facts: string[] }[] = []
@@ -50,8 +53,10 @@ export function resolveCommands(s: Session, cmds: Command[], opts: { ambient?: b
     const there = until === undefined || carryOn(s, until, ticked, out)
     if (until !== undefined) ticked = s.state.time
     steps.push({ from: seq, to: s.state.nextSeq, facts: out.facts.slice(n) })
-    if (!there) break
-    if (stops && (s.state.scene || out.hooks.length || out.rejected.length || out.pending.length)) break
+    if (!there || (stops && (s.state.scene || out.hooks.length || out.rejected.length || out.pending.length))) {
+      out.stopped = true
+      break
+    }
   }
   if (opts.scene) s.kernel.sceneTurn(ctx, before, out)
   if (opts.ambient !== false && s.state.time === from) s.kernel.judge(ctx, out, () => ctx.emit('time_advanced', { minutes: AMBIENT_MINUTES }))

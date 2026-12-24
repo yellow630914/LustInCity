@@ -26,7 +26,7 @@ export const toyPrompt: PromptFragment[] = [
       for (const t of list.filter((x) => x.level || (x.remote && x.ready))) {
         lines.push(`${t.worn ? '戴在身上的' : ''}${t.name}：${statusText(ctx, t)}${t.level ? '' : '，現在關著'}`)
       }
-      if (lines.length) lines.push('開著的寫出主角身體的感覺；旁人不知道，除非她露出破綻。遙控器在誰手上，由那個人照自己的性格決定什麼時候開、開多強。')
+      if (lines.length) lines.push('開著的寫出主角身體的感覺；旁人不知道，除非主角露出破綻。遙控器在誰手上，由那個人照自己的性格決定什麼時候開、開多強。')
       const fixed = list.filter((t) => t.use === 'fixed' && !t.level)
       if (fixed.length) lines.push(`這裡放著（沒有用到就不用寫）：${fixed.map((t) => `${t.name}${t.description ? `——${bare(t.description)}` : ''}`).join('；')}`)
       return lines.length ? lines.join('\n') : null

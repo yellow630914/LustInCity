@@ -1223,7 +1223,7 @@ pipeline/device.ts：deviceViews（桌面）、deviceTab／appView（打開一�
 | `TaskPrompt.preambles` | `prompts/types.ts`、`promptset.ts`、`compose.ts` | 同一個任務的另外幾種角色說明；`crowd` 有 `judge`、`chat`、`person`。舊的提示詞組讀進來時補上 |
 | `CrowdDef` | `kernel/types.ts` | `kind`：`voice` 旁人寫的東西（說明在前、資料在後）、`judge` 看資料給一行判斷、`chat` 你一言我一語、`person` 某一個認識的人自己的話（都是資料在前、說明在後）。`by: 'narration'`：用正文的模型寫，一律不思考（認識的人要像本人；ADR 0062 §11）；省略用 `crowd` 的。`judge` 與 `single`：第一個非空白行不是 JSON 就整個不要（拒絕的說明後面常附一行改寫過的假答案）。`fixed`：引擎自己排的，AI 寫得少、失敗時也一定都在 |
 | `runCrowd`、`crowdCard`、`LineReader` | `pipeline/crowd.ts` | 不丟 AI 的錯、不自動重試；`reason` 平常是簡短中文，服務拒答時是服務回傳的原文，模型沒照格式、只說了一段話時就是那段話（§35）。結尾多寫逗號或引號的一行修好再讀。同時最多 `CROWD_MAX`（2）批，多的排隊；同一個 id、相同參數的接著收同一批。模組給的一則有 `id` 時，同一批裡重複的不收。一輪進行中呼叫丟 `Error`；模組的 `parse` 丟的錯照樣往外丟 |
-| `CommandHandler.app`、`afterApp` | `kernel/types.ts`、`kernel/kernel.ts`、`pipeline/changes.ts` | 限制同 `instant`（來源要含 `ui`；沒有 `judged`、`confirm`、`input`、`scenes`；事件遵守套到每個分支的四條）；擲骰丟錯，要運氣用 `stableUnit`。介面送的才立刻生效，意圖解析、萃取送的照一般指令。現在標 `afterApp` 的：`economy.spend`、`core.facts` 的 `edit_fact`（主角看到一則消息按「記下來」）、`core.people` 的 `create_npc`、`phone` 的 `add_contact` 與 `send_message`（回一封陌生人的信） |
+| `CommandHandler.app`、`afterApp` | `kernel/types.ts`、`kernel/kernel.ts`、`pipeline/changes.ts` | 限制同 `instant`（來源要含 `ui`；沒有 `judged`、`confirm`、`input`、`scenes`；事件遵守套到每個分支的四條）；擲骰丟錯，要運氣用 `stableUnit`。介面送的才立刻生效，意圖解析、萃取送的照一般指令。現在標 `afterApp` 的：`economy` 的 `spend` 與 `charge`（到了大額門檻也不能停下來問的用 `charge`，自己先問過 `canPay`；例：直播間送禮）、`core.facts` 的 `edit_fact`（主角看到一則消息按「記下來」）、`core.people` 的 `create_npc`、`phone` 的 `add_contact` 與 `send_message`（回一封陌生人的信） |
 | `AppTo { app?, …AppAt }`、`linkApps` | `kernel/device.ts`、`pipeline/device.ts` | 按鈕的 `to`、列與卡片的 `open` 可以指到**另一個** App（面板、面板:鍵、分頁的 id）；換成桌面上的 id。那裡沒有或打不開時：按鈕灰掉並寫理由，列與卡片拿掉 `open` |
 | `PanelDef.leave`、`leaveDevice` | `kernel/types.ts`、`pipeline/device.ts` | 介面把它當成排好的小標籤，同一個面板只留最新的，可以拿掉。問的是放在那個裝置的每個面板，不管有沒有打開：花了多少時間由模組自己記 |
 | `AppCard.keep` | `kernel/device.ts` | 還沒存進這一局的卡片：介面對它做任何事之前先送這個指令（要標 `app`），成功了再做；它的按鈕不試算。存過的沒有這一欄 |
@@ -1360,7 +1360,7 @@ narration_written
 
 - **沒有挑就不執行**（INV-116）：管線把它拿掉；問的時候還不用問、執行時變成要問了，kernel 也拒絕。`none.note` 放進判定摘要的「沒有發生的行動」，其他指令照做，正文照一般寫。
 - 只問介面與意圖解析送的。系統、萃取、導演送的不問，也不擋：要不要接受由 `sources` 與 `validate` 決定。
-- **前面還有別的指令時**（「回到合租房，隔天晚上我們……」：先移動、再等待，然後才是要挑的）：先試跑前面的（介面送的也算），照那時的狀態看要不要問、問什麼，再全部退回，挑完才真的判定（AI-73）。前面的沒做成、人還是不在，就不問，照舊由 `validate` 拒絕。
+- **前面還有別的指令時**（「回到合租房，隔天晚上我們……」：先移動、再等待，然後才是要挑的）：先試跑前面的（介面送的也算），照那時的狀態看要不要問、問什麼，再全部退回，挑完才真的判定（AI-73）。前面的沒做成、人還是不在，就不問，照舊由 `validate` 拒絕；前面的中途停了下來（`carry_on` 停在約好的事之前；`resolveCommands` 回傳的 `stopped`）也不問，這一輪輪不到它。
 - 一輪最多問一次（兩邊合起來算）。同一種指令送了兩次當作同一件事；別種的拿掉，告訴正文這一輪還沒有輪到，並警告。
 - 重播、重生成正文、切換版本、存讀檔都不再問。重新判定從 `sent` 與玩家的話重來，會再問一次；先前挑的不會留在參數裡。
 - 等的時候按停止：整輪還原，介面不用結束那個 Promise。等的時候和等 AI 時一樣，介面不讓玩家做別的事。

@@ -2,7 +2,7 @@
 
 import type { CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
 import { echo } from '../../../kernel'
-import { LEVELS, personName, str, toyOf } from './logic'
+import { LEVELS, personName, str, toyOf, whyNotReady } from './logic'
 
 const OK: ValidationResult = { ok: true }
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
@@ -31,12 +31,13 @@ const power: CommandHandler = {
     if (level < 0) return reject('要寫關、弱或強')
     return level === t.level ? reject(`${t.name}已經是${LEVELS[level]}`) : OK
   },
-  // 萃取照正文記，不檢查這一段
+  // 萃取照正文記，不檢查這一段（沒戴著的打開了，訂閱馬上關回去）；關掉不管有沒有戴著
   plausibility(ctx, cmd) {
     const t = toyOf(ctx, cmd.params.item)
     if (!t) return OK
     if (t.remote) return reject(`遙控器在${personName(ctx, t.remote)}手上`)
-    return t.ready ? OK : reject(t.near ? `${t.name}要先戴上` : `${t.name}不在身邊`)
+    const why = levelOf(cmd.params.level) ? whyNotReady(t) : ''
+    return why ? reject(`${t.name}${why}`) : OK
   },
   resolve(ctx, cmd, out) {
     const t = toyOf(ctx, cmd.params.item)!

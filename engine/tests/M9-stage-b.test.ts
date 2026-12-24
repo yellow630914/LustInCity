@@ -430,6 +430,43 @@ it('8. 「直播中」分頁 → 進去看 → 按鈕與打字送禮，錢各只
   consistent(s)
 })
 
+// 審查 2026-12-24-batch2 必修 1：玩家自己說的就是決定，到了大額門檻也不另外問；扣了錢才算送出
+it('8-1. 打字一次送好幾個、總額到了大額門檻：直接扣款，不出確認卡；付不出來就一個都不送', async () => {
+  const x = stage({ patches: [bank(20000)] })
+  const { s } = x
+  const who = any(s.world.modules).feed.accounts.find((y: any) => y.live)
+  const slot = who.live[0]
+  const d = 2 + [0, 1, 2, 3, 4, 5, 6].find((i) => !slot.days.length || slot.days.includes((1 + i) % 7))!
+  await x.until(day(d, slot.from) + 5)
+  await x.say('看直播', c('watch_live', { account: who.id }))
+  expect(live(s)).toMatchObject({ role: 'watch' })
+  const gift = any(s.world.modules).livestream.gifts.reduce((a: any, b: any) => (b.price > a.price ? b : a))
+  const count = Math.ceil(q(s, 'economy.majorAmount') / gift.price) + 1
+  const paid = gift.price * count
+  const had = total(s)
+  const sent = () => evs(s, 'gift_sent').length
+  // 萃取又記了一次同一筆：不再扣、也不出卡
+  x.next.extraction = { commands: [c('spend', { amount: paid, what: `打賞${who.name}`, category: '娛樂' })] }
+  const r = await x.say(`送她${count}個`, c('tip_host', { gift: gift.name, count }))
+  expect(r.rejected).toEqual([expect.stringContaining('已經記過了')])
+  expect(s.state.pending).toEqual([])
+  expect([total(s), sent()]).toEqual([had - paid, count])
+  expect(side(s).filter((l) => l.kind === 'me' && l.text.includes(gift.name))).toHaveLength(count)
+  expect(facts(s)).toContain(`${gift.name}×${count}`)
+  x.next.intent = [c('tip_host', { gift: gift.name, count })]
+  await rejudgeTurn(s)
+  expect([total(s), live(s).sent.length]).toEqual([had - paid, count])
+  // 按鈕照舊
+  ok(s, 'tip_host', { gift: gift.name })
+  expect(total(s)).toBe(had - paid - gift.price)
+  const n = sent()
+  const broke = await x.say('再送她九十九個', c('tip_host', { gift: gift.name, count: 99 }))
+  expect(broke.rejected.join()).toContain('錢不夠')
+  expect([total(s), sent()]).toEqual([had - paid - gift.price, n])
+  expect(any(s.state.modules.economy).bills).toEqual([])
+  consistent(s)
+})
+
 it('9. 直播中重生成、重新判定、切換版本、倒回、存讀檔：狀態一致、不多呼叫 AI', async () => {
   const x = stage()
   const { s } = x

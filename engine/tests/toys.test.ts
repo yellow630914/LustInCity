@@ -1,6 +1,7 @@
 // 情趣用品（05 章 §3.4）：三種用法、開關、遙控器、大件搬不走、網購。
 
 import { describe, expect, it } from 'vitest'
+import { runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
 import { runStaged, availablePanels } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { loadWorld } from '../src/world/load'
@@ -26,6 +27,7 @@ const items = (s: Session) => any(s.state.modules.inventory).items as any[]
 const item = (s: Session, name: string) => items(s).find((i) => i.name === name)
 const toys = (s: Session) => any(s.state.modules.toys)
 const act = async (s: Session, type: string, params: object, text = '') => runStaged(s, text, [{ label: type, command: { type, params: params as any } }])
+const changes = (s: Session) => turnChanges(s).map((c) => c.text)
 const prompt = (fake: any, task: string) => fake.calls.filter((c: any) => c.task === task).at(-1).user as string
 /** 正文裡拿到幾件東西 */
 async function given(list: object[], then: object[] = []) {
@@ -77,6 +79,64 @@ describe('情趣用品', () => {
     expect(toys(saveAndLoad(s))).toEqual(toys(s))
     await act(s, 'toy_remote', { item: id })
     expect(toys(s).remote).toEqual({})
+    eachBranchReplays(s)
+  })
+
+  // 審查 2026-12-24-batch2 必修 2
+  it('萃取把沒戴著的打開：照樣記，馬上關回去，看得到為什麼', async () => {
+    const { s, queue } = await given([EGG])
+    const id = item(s, '無線跳蛋').id
+    queue.length = 0
+    queue.push([{ type: 'toy_power', params: { item: id, level: '強' } }])
+    await runStaged(s, '看看它', [])
+    expect(toys(s).on).toEqual({})
+    expect(changes(s).filter((x) => x.includes('跳蛋'))).toEqual(['無線跳蛋：強', '無線跳蛋：關（要先戴上）'])
+    eachBranchReplays(s)
+  })
+
+  it('關了又拿下之後，不能把「關」撤銷成開著；先撤銷拿下的就可以', async () => {
+    const { s, queue } = await given([EGG])
+    const id = item(s, '無線跳蛋').id
+    await act(s, 'equip', { item: id })
+    await act(s, 'toy_power', { item: id, level: '強' })
+    queue.length = 0
+    queue.push([{ type: 'toy_power', params: { item: id, level: '關' } }, { type: 'unequip', params: { item: id } }])
+    await runStaged(s, '洗澡', [])
+    const row = (type: string) => turnChanges(s).find((c) => s.state.events.some((e) => e.id === c.eventId && e.type === type && !e.payload.auto))!
+    expect(row('toy_set')).toMatchObject({ text: '無線跳蛋：關', undoable: false })
+    expect(undoChange(s, row('toy_set').eventId!)).toMatchObject({ ok: false, reason: expect.stringContaining('要先戴上') })
+    expect(toys(s).on).toEqual({})
+    expect(undoChange(s, row('outfit_changed').eventId!).ok).toBe(true)
+    expect(undoChange(s, row('toy_set').eventId!).ok).toBe(true)
+    expect(toys(s).on).toEqual({ [id]: 2 })
+    eachBranchReplays(s)
+  })
+
+  it('關掉不管有沒有戴著、在不在身邊（舊存檔裡沒戴卻開著的）', async () => {
+    const { s } = await given([EGG])
+    const id = item(s, '無線跳蛋').id
+    toys(s).on[id] = 2
+    const rows = any(availablePanels(s)).find((p: any) => p.id === 'toys.items').sections.flatMap((x: any) => x.rows)
+    const button = (label: string) => rows[0].buttons.find((b: any) => b.label === label)
+    expect(button('關').disabled).toBeUndefined()
+    expect(button('弱').disabled).toContain('要先戴上')
+    const r = await act(s, 'toy_power', { item: id, level: '關' })
+    expect(any(r).rejected).toEqual([])
+    expect(toys(s).on).toEqual({})
+  })
+
+  // 審查 2026-12-24-batch2 必修 3
+  it('玩家移除拿著遙控器的人：遙控器回到主角手上，每個版本都一樣', async () => {
+    const { s, fake } = await given([EGG])
+    const id = item(s, '無線跳蛋').id
+    await act(s, 'equip', { item: id })
+    await act(s, 'toy_remote', { item: id, to: NPC })
+    expect(toys(s).remote).toEqual({ [id]: NPC })
+    expect(runInstant(s, { type: 'remove_person', params: { npcId: NPC } })).toEqual({ ok: true })
+    expect(toys(s).remote).toEqual({})
+    await act(s, 'toy_power', { item: id, level: '弱' }, '繼續走')
+    expect(toys(s).on).toEqual({ [id]: 1 })
+    expect(prompt(fake, 'narration')).toContain('無線跳蛋：開著：弱\n')
     eachBranchReplays(s)
   })
 

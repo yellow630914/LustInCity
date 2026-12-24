@@ -260,6 +260,22 @@ describe('要挑做法的指令排在別的指令後面（AI-73）', () => {
     expect(onChoice).toHaveBeenCalledTimes(2)
   })
 
+  // 審查 2026-12-24-batch2 必修 4
+  it('前面的照常過停在約好的事之前：後面的還沒輪到，不問；過得到的照問', async () => {
+    const { s, say } = near()
+    const onChoice = pick()
+    const later = (until: string) => [{ type: 'move', params: { to: HOME } }, carryOn(until), { type: 'start_intimate', params: { with: '周以寧' } }]
+    date(s)
+    const r = await say(later('第 8 天 20:00'), { onChoice })
+    expect(onChoice).not.toHaveBeenCalled()
+    expect([s.state.time, s.state.scene]).toEqual([at(6, 17, 30), undefined])
+    expect(r.rejected).toEqual([])
+    await say(later('第 6 天 17:45'), { onChoice })
+    expect(onChoice).toHaveBeenCalledTimes(1)
+    expect(s.state.scene?.mode).toBe('intimate')
+    eachBranchReplays(s)
+  })
+
   it('先不要：前面的照做，沒有開始', async () => {
     const { s, say } = near()
     await say(go(), { onChoice: async () => null })
