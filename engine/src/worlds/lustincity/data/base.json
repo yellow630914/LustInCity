@@ -659,7 +659,7 @@
       "name": "林夏",
       "age": 22,
       "pronouns": "她",
-      "description": "剛從外地來到滬海的年輕女性，大學畢業不久，行李箱還沒完全打開。手頭只剩一個月的房租。"
+      "description": "剛從外地來到滬海的年輕人，大學畢業不久，行李箱還沒完全打開。手頭只剩一個月的房租。"
     },
     "npcIds": ["roommate_zhou"],
     "modules": {
@@ -845,7 +845,7 @@
         "id": "student",
         "label": "學生",
         "hint": "在滬海城市大學念書，可以挑這學期的選修",
-        "description": "在滬海城市大學念書，廣告系大三，從外地來到滬海的年輕女性。行李箱還沒完全打開，手頭的錢不多。",
+        "description": "在滬海城市大學念書，廣告系大三，從外地來到滬海的年輕人。行李箱還沒完全打開，手頭的錢不多。",
         "modules": {
           "courses": {
             "school": {
@@ -1466,7 +1466,251 @@
           }
         }
       },
-      {"id": "revoked_streamer", "label": "被收號的主播", "hint": "老手開局，重新選一家", "scenario": {"pitch": "前公司解約，帳號歸公司，三十萬粉絲一夜歸零，還欠了一筆違約金。唯一剩下的，是直播的手感。"}, "description": "主角在晴嵐傳媒播了兩年，解約後帳號留在公司，三十萬粉絲帶不走，還要分期還違約金。租住在四季國際中心 22F 的小開間，租約只剩一個月。看得懂合約裡的彎彎繞繞。", "opening": "下午的 2209，補光燈還架在桌邊沒有拆。手機裡的舊帳號登不進去了，聊天列表最上面是一條老觀眾的私訊。", "locationId": "fsic_2209", "npcIds": ["ex_ops_qian", "ex_mate_bai", "old_fan_tao"], "modules": {"contract": {"contracts": [{"id": "lease_home", "template": "lease_2209", "party": "房東", "partyName": "房東", "subject": "fsic_2209", "termDays": 30}]}, "housing": {"homes": ["fsic_2209"]}, "economy": {"accounts": [{"id": "cash", "name": "現金", "kind": "cash", "balance": 300}, {"id": "wechat", "name": "微信錢包", "kind": "wallet", "balance": 700}, {"id": "bank", "name": "銀行卡", "kind": "bank", "balance": 5000}], "expenses": [{"id": "rent", "name": "房租", "amount": 3500, "every": "month", "dueDay": -1, "account": "bank", "category": "住房", "locked": true, "ref": "lease_home"}], "debts": [{"creditor": "晴嵐傳媒", "amount": 12000, "note": "解約違約金，分十二期，每月 ¥1,000"}]}, "inventory": {"containers": [{"id": "home_closet", "name": "2209 的衣櫃", "kind": "wardrobe", "location": "fsic_2209"}, {"id": "home_room", "name": "2209 的房間", "kind": "storage", "location": "fsic_2209"}], "items": [{"id": "it_card_resident", "def": "card_resident", "container": "carried"}]}, "platform": {"accounts": [{"platform": "douyin", "name": "梔子晚安", "fans": 300000, "stopped": {"until": null, "why": "合約結束，帳號歸公司"}, "regulars": [{"name": "深海路燈", "last": 0, "times": 40, "npc": "old_fan_tao"}, {"name": "橘皮不苦", "last": 0, "times": 18}, {"name": "阿豆在加班", "last": 0, "times": 9}]}]}, "skills": {"items": [{"name": "鏡頭前的手感", "note": "開播就進得了狀態，接話、帶氣氛、冷場救得回來", "bonus": [{"to": "stream", "level": 3}]}]}, "phone": {"contacts": ["ex_ops_qian", "ex_mate_bai", "old_fan_tao"]}, "relations": {"roommate_zhou": null, "ex_ops_qian": {"affinity": 0, "trust": 0, "attitude": "客氣得很，記帳也記得清楚"}, "ex_mate_bai": {"affinity": 25, "trust": 15, "attitude": "同期的交情還在，但不敢讓公司知道走得近"}, "old_fan_tao": {"affinity": 30, "trust": 10, "attitude": "惦記主角還播不播"}}, "director": {"seeds": [{"day": 2, "text": "星橋直播工作室的方若瑜發訊息，約主角到 15F 坐坐，聊聊簽約。"}, {"day": 4, "text": "棉花糖直播間的邵芷安託人帶話，想請主角吃頓飯，聊聊要不要來。"}, {"day": 7, "text": "老觀眾陶一鳴又發來私訊，問主角什麼時候再開播。"}, {"day": 14, "text": "錢立峰發訊息，提醒違約金這一期該付了。"}, {"day": 23, "text": "房東發訊息，說 2209 的租約快到期了，問續不續。"}]}}}
+      {"id": "revoked_streamer", "label": "被收號的主播", "hint": "老手開局，重新選一家", "scenario": {"pitch": "前公司解約，帳號歸公司，三十萬粉絲一夜歸零，還欠了一筆違約金。唯一剩下的，是直播的手感。"}, "description": "主角在晴嵐傳媒播了兩年，解約後帳號留在公司，三十萬粉絲帶不走，還要分期還違約金。租住在四季國際中心 22F 的小開間，租約只剩一個月。看得懂合約裡的彎彎繞繞。", "opening": "下午的 2209，補光燈還架在桌邊沒有拆。手機裡的舊帳號登不進去了，聊天列表最上面是一條老觀眾的私訊。", "locationId": "fsic_2209", "npcIds": ["ex_ops_qian", "ex_mate_bai", "old_fan_tao"], "modules": {"contract": {"contracts": [{"id": "lease_home", "template": "lease_2209", "party": "房東", "partyName": "房東", "subject": "fsic_2209", "termDays": 30}]}, "housing": {"homes": ["fsic_2209"]}, "economy": {"accounts": [{"id": "cash", "name": "現金", "kind": "cash", "balance": 300}, {"id": "wechat", "name": "微信錢包", "kind": "wallet", "balance": 700}, {"id": "bank", "name": "銀行卡", "kind": "bank", "balance": 5000}], "expenses": [{"id": "rent", "name": "房租", "amount": 3500, "every": "month", "dueDay": -1, "account": "bank", "category": "住房", "locked": true, "ref": "lease_home"}], "debts": [{"creditor": "晴嵐傳媒", "amount": 12000, "note": "解約違約金，分十二期，每月 ¥1,000"}]}, "inventory": {"containers": [{"id": "home_closet", "name": "2209 的衣櫃", "kind": "wardrobe", "location": "fsic_2209"}, {"id": "home_room", "name": "2209 的房間", "kind": "storage", "location": "fsic_2209"}], "items": [{"id": "it_card_resident", "def": "card_resident", "container": "carried"}]}, "platform": {"accounts": [{"platform": "douyin", "name": "梔子晚安", "fans": 300000, "stopped": {"until": null, "why": "合約結束，帳號歸公司"}, "regulars": [{"name": "深海路燈", "last": 0, "times": 40, "npc": "old_fan_tao"}, {"name": "橘皮不苦", "last": 0, "times": 18}, {"name": "阿豆在加班", "last": 0, "times": 9}]}]}, "skills": {"items": [{"name": "鏡頭前的手感", "note": "開播就進得了狀態，接話、帶氣氛、冷場救得回來", "bonus": [{"to": "stream", "level": 3}]}]}, "phone": {"contacts": ["ex_ops_qian", "ex_mate_bai", "old_fan_tao"]}, "relations": {"roommate_zhou": null, "ex_ops_qian": {"affinity": 0, "trust": 0, "attitude": "客氣得很，記帳也記得清楚"}, "ex_mate_bai": {"affinity": 25, "trust": 15, "attitude": "同期的交情還在，但不敢讓公司知道走得近"}, "old_fan_tao": {"affinity": 30, "trust": 10, "attitude": "惦記主角還播不播"}}, "director": {"seeds": [{"day": 2, "text": "星橋直播工作室的方若瑜發訊息，約主角到 15F 坐坐，聊聊簽約。"}, {"day": 4, "text": "棉花糖直播間的邵芷安託人帶話，想請主角吃頓飯，聊聊要不要來。"}, {"day": 7, "text": "老觀眾陶一鳴又發來私訊，問主角什麼時候再開播。"}, {"day": 14, "text": "錢立峰發訊息，提醒違約金這一期該付了。"}, {"day": 23, "text": "房東發訊息，說 2209 的租約快到期了，問續不續。"}]}}},
+      {
+        "id": "clothes_female",
+        "label": "女裝",
+        "group": "起始衣物",
+        "pronouns": [
+          "她"
+        ]
+      },
+      {
+        "id": "clothes_male",
+        "label": "男裝",
+        "group": "起始衣物",
+        "pronouns": [
+          "他"
+        ],
+        "modules": {
+          "inventory": {
+            "items": [
+              {
+                "id": "it_black_skirt",
+                "remove": true
+              },
+              {
+                "id": "it_nude_stockings",
+                "remove": true
+              },
+              {
+                "id": "it_low_heels",
+                "remove": true
+              },
+              {
+                "id": "it_lace_bra",
+                "remove": true
+              },
+              {
+                "id": "it_lace_panty",
+                "remove": true
+              },
+              {
+                "id": "it_sundress",
+                "remove": true
+              },
+              {
+                "id": "it_sports_bra",
+                "remove": true
+              },
+              {
+                "id": "it_blouse",
+                "remove": true
+              },
+              {
+                "id": "it_high_heels",
+                "remove": true
+              },
+              {
+                "id": "it_evening_dress",
+                "remove": true
+              },
+              {
+                "id": "it_silk_scarf",
+                "remove": true
+              },
+              {
+                "id": "it_earrings",
+                "remove": true
+              },
+              {
+                "id": "it_undershirt",
+                "def": "undershirt",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_slacks",
+                "def": "slacks",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_dress_socks",
+                "def": "dress_socks",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_leather_shoes",
+                "def": "leather_shoes",
+                "container": "home_closet"
+              }
+            ]
+          },
+          "wardrobe": {
+            "worn": [
+              "it_tee",
+              "it_jeans",
+              "it_canvas_shoes",
+              "it_briefs"
+            ],
+            "presets": [
+              {
+                "id": "pre_work",
+                "name": "上班裝",
+                "items": [
+                  "it_white_shirt",
+                  "it_slacks",
+                  "it_dress_socks",
+                  "it_leather_shoes",
+                  "it_undershirt",
+                  "it_briefs"
+                ]
+              },
+              {
+                "id": "pre_casual",
+                "name": "休假裝",
+                "items": [
+                  "it_tee",
+                  "it_jeans",
+                  "it_canvas_shoes",
+                  "it_briefs"
+                ]
+              }
+            ]
+          }
+        },
+        "variants": {
+          "laid_off": {
+            "inventory": {
+              "items": [
+                {
+                  "id": "it_suit_jacket",
+                  "def": "suit_jacket",
+                  "container": "home_closet"
+                },
+                {
+                  "id": "it_tie",
+                  "def": "tie",
+                  "container": "home_closet"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "clothes_both",
+        "label": "兩種都有",
+        "group": "起始衣物",
+        "modules": {
+          "inventory": {
+            "items": [
+              {
+                "id": "it_undershirt",
+                "def": "undershirt",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_slacks",
+                "def": "slacks",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_dress_socks",
+                "def": "dress_socks",
+                "container": "home_closet"
+              },
+              {
+                "id": "it_leather_shoes",
+                "def": "leather_shoes",
+                "container": "home_closet"
+              }
+            ]
+          },
+          "wardrobe": {
+            "worn": [
+              "it_tee",
+              "it_jeans",
+              "it_canvas_shoes",
+              "it_briefs"
+            ],
+            "presets": [
+              {
+                "id": "pre_work",
+                "name": "上班裝（女裝）",
+                "items": [
+                  "it_white_shirt",
+                  "it_black_skirt",
+                  "it_nude_stockings",
+                  "it_low_heels",
+                  "it_lace_bra",
+                  "it_lace_panty"
+                ]
+              },
+              {
+                "id": "pre_casual",
+                "name": "休假裝（女裝）",
+                "items": [
+                  "it_tee",
+                  "it_jeans",
+                  "it_canvas_shoes",
+                  "it_sports_bra",
+                  "it_briefs"
+                ]
+              },
+              {
+                "id": "pre_work_m",
+                "name": "上班裝（男裝）",
+                "items": [
+                  "it_white_shirt",
+                  "it_slacks",
+                  "it_dress_socks",
+                  "it_leather_shoes",
+                  "it_undershirt",
+                  "it_briefs"
+                ]
+              },
+              {
+                "id": "pre_casual_m",
+                "name": "休假裝（男裝）",
+                "items": [
+                  "it_tee",
+                  "it_jeans",
+                  "it_canvas_shoes",
+                  "it_briefs"
+                ]
+              }
+            ]
+          }
+        },
+        "variants": {
+          "laid_off": {
+            "inventory": {
+              "items": [
+                {
+                  "id": "it_suit_jacket",
+                  "def": "suit_jacket",
+                  "container": "home_closet"
+                },
+                {
+                  "id": "it_tie",
+                  "def": "tie",
+                  "container": "home_closet"
+                }
+              ]
+            }
+          }
+        }
+      }
     ],
     "numbers": [
       { "id": "bank", "label": "銀行卡裡的錢", "module": "economy", "list": "accounts", "item": "bank", "key": "balance", "min": 0, "max": 1000000 }
@@ -2262,6 +2506,94 @@
               "style": [
                 "正式",
                 "通勤"
+              ]
+            }
+          }
+        },
+        {
+          "id": "undershirt",
+          "name": "白色汗衫",
+          "aliases": [
+            "汗衫"
+          ],
+          "description": "貼身的棉質汗衫，穿在襯衫裡面。",
+          "price": 49,
+          "components": {
+            "wearable": {
+              "slot": "underwear_top",
+              "formality": 0,
+              "exposure": 5,
+              "style": [
+                "日常"
+              ]
+            }
+          }
+        },
+        {
+          "id": "dress_socks",
+          "name": "深色短襪",
+          "description": "搭皮鞋的深色棉質短襪。",
+          "price": 19,
+          "components": {
+            "wearable": {
+              "slot": "legwear",
+              "formality": 60,
+              "exposure": 0,
+              "style": [
+                "正式"
+              ]
+            }
+          }
+        },
+        {
+          "id": "leather_shoes",
+          "name": "黑色皮鞋",
+          "aliases": [
+            "皮鞋"
+          ],
+          "description": "黑色繫帶皮鞋，面試用。",
+          "price": 329,
+          "components": {
+            "wearable": {
+              "slot": "shoes",
+              "formality": 65,
+              "exposure": 0,
+              "style": [
+                "正式",
+                "通勤"
+              ]
+            }
+          }
+        },
+        {
+          "id": "suit_jacket",
+          "name": "西裝外套",
+          "description": "深灰色單排扣西裝外套。",
+          "price": 599,
+          "components": {
+            "wearable": {
+              "slot": "outerwear",
+              "formality": 75,
+              "exposure": -5,
+              "style": [
+                "正式",
+                "通勤"
+              ]
+            }
+          }
+        },
+        {
+          "id": "tie",
+          "name": "領帶",
+          "description": "深藍色素面領帶。",
+          "price": 129,
+          "components": {
+            "wearable": {
+              "slot": "accessory_neck",
+              "formality": 70,
+              "exposure": 0,
+              "style": [
+                "正式"
               ]
             }
           }

@@ -352,6 +352,17 @@ function sanitizeStartOptions(v: unknown, modules: ModuleData | undefined, probl
       if (includes.length) def.includes = includes
     }
     if (str(o.opening).trim()) def.opening = str(o.opening).trim()
+    if (str(o.group).trim()) def.group = str(o.group).trim()
+    if (Array.isArray(o.pronouns)) def.pronouns = strArr(o.pronouns)
+    if (isRecord(o.variants)) {
+      for (const [key, raw] of Object.entries(o.variants)) {
+        if (!out.some((y) => y.id === key)) problems.push({ where: `${where}.variants`, message: `「${echo(key)}」不是排在前面的項目，已略過` })
+        else {
+          const extra = sanitizeModuleData(raw, `${where}.variants.${key}`, problems)
+          if (extra) def.variants = { ...def.variants, [key]: extra }
+        }
+      }
+    }
     out.push(def)
   })
   return out.length ? out : undefined

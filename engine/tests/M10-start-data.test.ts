@@ -279,7 +279,7 @@ describe('手頭的錢與一般開局', () => {
 
   it('INV-110：什麼都沒選，開局和加這些資料之前一字不差', () => {
     const { options: _options, numbers: _numbers, ...start } = base().start
-    expect(createHash('sha256').update(JSON.stringify(start)).digest('hex')).toBe('af242aa7a9c8742a09760195f529047aebb72b2323f0d60e9402fe0a0b8f61c8')
+    expect(createHash('sha256').update(JSON.stringify(start)).digest('hex')).toBe('a49cf550eab671c8b2e8006d654887569a50cc0a0d46f5657d47f4011ba86eeb')
     const { s } = open([])
     expect('opening' in s.state).toBe(false)
     expect([seedsOf(s), q(s, 'phone.contacts'), Object.keys(s.state.npcs)]).toEqual([[], [ZHOU], [ZHOU]])
@@ -421,5 +421,27 @@ describe('第六個劇本「被收號的主播」（15 章 §3 ⑥；開局資�
       for (const x of e.expenses) if (day <= 30 && d === (x.dueDay === -1 ? 30 : x.dueDay)) pay(x.amount, `${x.id} ${m}/${d}`)
     }
     expect(out).toEqual([])
+  })
+})
+
+describe('起始衣物（女裝／男裝／兩種都有）', () => {
+  const defs = (chosen: string[]) => {
+    const m = any(open(chosen).s.state.modules)
+    return { items: any(m.inventory).items.map((x: any) => x.def) as string[], presets: any(m.wardrobe).presets.map((p: any) => p.name) as string[] }
+  }
+  const female = ['black_skirt', 'low_heels', 'lace_bra', 'sports_bra', 'blouse', 'high_heels', 'evening_dress']
+
+  it('男裝：沒有女裝（劇本帶來的也拿掉），上班裝照換；墜落的白領有西裝外套與領帶', () => {
+    const d = defs(['laid_off', 'clothes_male'])
+    for (const id of female) expect(d.items, id).not.toContain(id)
+    expect(d.items).toEqual(expect.arrayContaining(['slacks', 'leather_shoes', 'suit_jacket', 'tie']))
+    expect(d.presets).toEqual(['上班裝', '休假裝', '睡衣'])
+    expect(defs(['clothes_male']).items).not.toContain('suit_jacket')
+  })
+
+  it('兩種都有：兩套名稱分得出來；女裝＝原本那一份；一次只算一個', () => {
+    expect(defs(['clothes_both']).presets).toEqual(['上班裝（女裝）', '休假裝（女裝）', '睡衣', '上班裝（男裝）', '休假裝（男裝）'])
+    expect(defs(['clothes_female'])).toEqual(defs([]))
+    expect(defs(['clothes_female', 'clothes_male'])).toEqual(defs([]))
   })
 })

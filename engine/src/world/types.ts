@@ -146,6 +146,12 @@ export interface StartOption {
   includes?: string[]
   /** 取代 StartDef.opening */
   opening?: string
+  /** 單選的一組（值是那一組的標題）：同一組一次只算一個，介面畫成下拉選單 */
+  group?: string
+  /** group 的成員：稱呼是這些之一時預先選它；組裡沒有寫這一欄的那個是其他稱呼的預設 */
+  pronouns?: string[]
+  /** 另外勾了某個項目（要排在前面）時，接在 modules 之後再疊的資料（key 是那個項目的 id） */
+  variants?: Record<string, ModuleData>
 }
 
 export interface StartPicks {

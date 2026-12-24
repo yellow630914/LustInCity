@@ -150,7 +150,7 @@ describe('開局的項目（start.options）', () => {
 
   it('都不勾：開局和加這些資料之前一字不差', () => {
     const { options: _options, numbers: _numbers, ...start } = base().start
-    expect(createHash('sha256').update(JSON.stringify(start)).digest('hex')).toBe('af242aa7a9c8742a09760195f529047aebb72b2323f0d60e9402fe0a0b8f61c8')
+    expect(createHash('sha256').update(JSON.stringify(start)).digest('hex')).toBe('a49cf550eab671c8b2e8006d654887569a50cc0a0d46f5657d47f4011ba86eeb')
     const { s } = open([])
     expect([s.state.locationId, q(s, 'housing.homes'), q(s, 'phone.contacts')]).toEqual([HOME, [HOME], ['roommate_zhou']])
     expect(newGameFromWorld({ ...s.world, start: applyStart(s.world, []) }, { seed: 1 })).toEqual(newGameFromWorld(s.world, { seed: 1 }))

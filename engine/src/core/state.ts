@@ -27,7 +27,7 @@ export interface BodyPartDef {
 
 /** 部位的固定清單（顯示與提示詞的順序）。每一欄只有一段文字：會自己消失的樣子（妝、腫、曬紅）是狀態標籤，不寫在這裡 */
 export const BODY_PARTS: readonly BodyPartDef[] = [
-  { id: 'height', name: '身高', group: 'overall', hint: '例：一百六十二公分，在人群裡不太顯眼', always: true },
+  { id: 'height', name: '身高', group: 'overall', hint: '例：中等身高，在人群裡不太顯眼', always: true },
   { id: 'build', name: '體型', group: 'overall', hint: '骨架、胖瘦、肌肉線條', always: true },
   { id: 'skin', name: '膚色', group: 'overall', hint: '膚色、膚質', always: true },
   { id: 'marks', name: '特徵', group: 'overall', hint: '痣、胎記、疤、刺青，讓人記得的地方', always: true },

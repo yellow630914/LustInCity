@@ -22,8 +22,8 @@ export function pickList(world: World, option: StartOption): ({ id: string; name
 }
 
 /**
- * 疊一份：規則同 mergeModuleData（同 id 取代、物件淺合併、其他取代）；鍵的值是 null 就拿掉那個鍵（模組資料的第一層與淺合併的那一層）。
- * 拿到一個鍵都不剩時，那個模組就當作沒有開局資料
+ * 疊一份：規則同 mergeModuleData（同 id 取代、物件淺合併、其他取代）；鍵的值是 null 就拿掉那個鍵（模組資料的第一層與淺合併的那一層），
+ * 清單裡寫 { id, remove: true } 就拿掉那一筆。拿到一個鍵都不剩時，那個模組就當作沒有開局資料
  */
 function overlay(base: ModuleData, data: ModuleData): ModuleData {
   const out = mergeModuleData(base, data)
@@ -33,10 +33,13 @@ function overlay(base: ModuleData, data: ModuleData): ModuleData {
       if (v === null) {
         delete target[k]
         if (!Object.keys(target).length) delete out[id]
-      } else if (isRecord(v)) for (const [k2, v2] of Object.entries(v)) if (v2 === null) delete (target[k] as Record<string, unknown>)[k2]
+      } else if (Array.isArray(v) && v.some(removes)) target[k] = (target[k] as unknown[]).filter((x) => !removes(x))
+      else if (isRecord(v)) for (const [k2, v2] of Object.entries(v)) if (v2 === null) delete (target[k] as Record<string, unknown>)[k2]
     }
   return out
 }
+
+const removes = (x: unknown) => isRecord(x) && x.remove === true
 
 /** 玩家在開局畫面自己填的（ADR 0057） */
 export interface StartExtra {
@@ -56,7 +59,7 @@ export function startNumbers(start: StartDef): (StartNumber & { value: number })
 
 /**
  * 真的算勾了的：勾的，加上它們連帶勾選的（includes，一層一層展開）。
- * 劇本最多一個（INV-111）：勾了兩個以上時只算排在 options 前面的那個，其餘連同它們的 includes 一起略過
+ * 劇本最多一個（INV-111）：勾了兩個以上時只算排在 options 前面的那個，其餘連同它們的 includes 一起略過；同一個 group 也只算排在前面的那個
  */
 function selected(options: readonly StartOption[], chosen: readonly StartChoice[]): Set<string> {
   const scenario = options.find((o) => o.scenario && chosen.some((c) => c.id === o.id))
@@ -64,6 +67,7 @@ function selected(options: readonly StartOption[], chosen: readonly StartChoice[
   const add = (id: string) => {
     const o = options.find((x) => x.id === id)
     if (!o || on.has(id) || (o.scenario && o !== scenario)) return
+    if (o.group && o !== options.find((x) => x.group === o.group && chosen.some((c) => c.id === x.id))) return
     on.add(id)
     o.includes?.forEach(add)
   }
@@ -100,6 +104,7 @@ export function applyStart(world: World, chosen: readonly StartChoice[], extra: 
     if (!on.has(o.id) || (o.needs && !applied.has(o.needs))) continue
     applied.add(o.id)
     let modules = overlay(start.modules ?? {}, o.modules ?? {})
+    for (const [id, data] of Object.entries(o.variants ?? {})) if (applied.has(id)) modules = overlay(modules, data)
     const list = o.picks && pickable(world.modules, o.picks)
     if (o.picks && list) {
       const wanted = chosen.find((c) => c.id === o.id)?.picks ?? o.picks.default ?? []

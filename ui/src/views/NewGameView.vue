@@ -31,6 +31,11 @@ const hour = ref(Math.floor(((start?.time ?? 540) % MINUTES_PER_DAY) / 60))
 // 勾選項目（世界資料的 start.options）：勾了就把那一份疊在開局上；不認得任何一個項目是什麼
 const options = start?.options ?? []
 const scenarios = options.filter((o) => o.scenario)
+// 單選的組（option.group 是組的標題）：沒選過的照稱呼預設
+const groups = [...new Set(options.flatMap((o) => (o.group ? [o.group] : [])))].map((title) => ({ title, members: options.filter((o) => o.group === title) }))
+const picked = ref<Record<string, string>>({})
+const groupValue = (g: (typeof groups)[number]) =>
+  picked.value[g.title] ?? (g.members.find((o) => o.pronouns?.includes(pronouns.value)) ?? g.members.find((o) => !o.pronouns) ?? g.members[0]!).id
 /** 選的劇本；空字串＝自己來 */
 const scenario = ref('')
 const checked = ref<Record<string, boolean>>({})
@@ -51,17 +56,18 @@ const visible = computed(() => {
   if (scenario.value) return included.value.filter((o) => o.picks)
   const on = new Set<string>()
   return options.filter((o) => {
-    if (o.scenario || (o.needs && !on.has(o.needs))) return false
+    if (o.scenario || o.group || (o.needs && !on.has(o.needs))) return false
     if (checked.value[o.id]) on.add(o.id)
     return true
   })
 })
 const chosen = (id: string) => ({ id, ...(options.find((o) => o.id === id)?.picks ? { picks: picks.value[id] } : {}) })
-const choices = computed(() =>
-  scenario.value
+const choices = computed(() => [
+  ...groups.map((g) => ({ id: groupValue(g) })),
+  ...(scenario.value
     ? [{ id: scenario.value }, ...visible.value.map((o) => chosen(o.id))]
-    : visible.value.filter((o) => checked.value[o.id]).map((o) => chosen(o.id)),
-)
+    : visible.value.filter((o) => checked.value[o.id]).map((o) => chosen(o.id))),
+])
 const lists = Object.fromEntries(options.filter((o) => o.picks).map((o) => [o.id, pickList(w, o)]))
 const textOf = (v: unknown) => (typeof v === 'string' ? v : '')
 
@@ -142,6 +148,11 @@ async function start_() {
         <label class="lab">年齡<input v-model.number="age" type="number" min="18" max="99" class="num" /></label>
         <label class="lab">稱呼<select v-model="pronouns"><option>她</option><option>他</option><option>祂</option></select></label>
       </div>
+      <label v-for="g in groups" :key="g.title" class="lab">{{ g.title }}
+        <select :value="groupValue(g)" data-testid="start-group" @change="picked[g.title] = ($event.target as HTMLSelectElement).value">
+          <option v-for="o in g.members" :key="o.id" :value="o.id">{{ o.label }}</option>
+        </select>
+      </label>
       <div v-if="scenarios.length" class="cards" role="radiogroup" aria-label="劇本" data-testid="scenarios">
         <label class="card" :class="{ on: !scenario }" data-testid="scenario" data-id="">
           <input v-model="scenario" type="radio" value="" /><strong>自己來</strong><span class="muted small">自己決定身分與處境</span>

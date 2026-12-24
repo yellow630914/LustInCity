@@ -43,6 +43,8 @@ interface WearTarget {
   slots: string[]
 }
 
+const noClothes = (ref: unknown) => `沒有「${echo(text(ref))}」這件衣服`
+
 /** 物品能不能穿：存在、有 wearable、部位解析得了 */
 function wearTarget(ctx: ModuleContext, ref: unknown): WearTarget | { reason: string } {
   let id = invFind(ctx, ref)
@@ -52,7 +54,7 @@ function wearTarget(ctx: ModuleContext, ref: unknown): WearTarget | { reason: st
     id = (spare.find((i) => invAccessible(ctx, i.id)) ?? spare[0])?.id ?? id
   }
   const item = id ? invItem(ctx, id) : null
-  if (!id || !item) return { reason: ref === undefined || text(ref) === '' ? '沒有說是哪件衣服' : '沒有這件衣服' }
+  if (!id || !item) return { reason: ref === undefined || text(ref) === '' ? '沒有說是哪件衣服' : noClothes(ref) }
   const w = wearableOf(ctx, id)
   if (!w) return { reason: `${item.name}不是衣物` }
   const slots = resolveSlots(dataOf(ctx.world), w.slot)
@@ -78,7 +80,7 @@ function findWorn(ctx: ModuleContext, params: Record<string, unknown>): { entrie
     const id = invFind(ctx, ref)
     const hit = id ? worn.find((w) => w.item === id) : undefined
     if (hit) return { entries: [hit] }
-    return { reason: id ? `${invItem(ctx, id)?.name ?? ref}沒有穿在身上` : '沒有這件衣服' }
+    return { reason: id ? `${invItem(ctx, id)?.name ?? ref}沒有穿在身上` : noClothes(ref) }
   }
   const slotRef = text(params.slot)
   if (slotRef) {
@@ -373,7 +375,7 @@ const equipOutfit: CommandHandler = {
   type: 'equip_outfit',
   tier: 1,
   label: '換上套裝',
-  description: '換上一整套記好的套裝（引擎決定花多少時間，缺的件數會列出）',
+  description: '換上一整套記好的套裝（引擎決定花多少時間，缺的件數會列出）：玩家只說套裝名稱，或只說換上班的、休假的衣服而沒講穿哪些時用；玩家講出要穿的衣物或樣子（例：男裝、白襯衫配西裝褲）時不用套裝，照玩家說的一件一件用 equip',
   params: { preset: '套裝的 id 或名稱（見「套裝」）' },
   judged: true,
   recordAs: (cmd) => ({ ...cmd, type: 'wear', params: { preset: cmd.params.preset } }),
@@ -401,7 +403,7 @@ const wear: CommandHandler = {
   tier: 2,
   label: '穿上',
   description: '正文裡主角穿上、換上了衣物或一整套套裝（包含重新穿上剛脫下的；飾品與穿環可以同時戴好幾件，被換掉的另外記 take_off）：照正文記下（時間由正文同步記）',
-  params: { ...itemParams, preset: '換上整套時寫套裝的 id 或名稱（見「套裝」）' },
+  params: { ...itemParams, preset: '正文換上的就是某一套套裝裡的那些衣物時，寫套裝的 id 或名稱（見「套裝」）。正文寫的是別的衣物或樣子（例：裙子換成西裝褲）就不寫，用 item 一件一件記' },
   sources: ['extraction'],
   validate(ctx, cmd) {
     if (text(cmd.params.preset)) {
