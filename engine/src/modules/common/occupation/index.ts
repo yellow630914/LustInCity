@@ -588,6 +588,26 @@ export const occupationModule: GameModule<OccupationState> = {
       const j = jobOf(ctx, key)
       return j ? ratesOf(ctx, j) : null
     },
+    /**
+     * ({ key, occupation, pay?, contract? }) → 還沒到職的職位的薪水（給人看的一句）或 null。
+     * key 用到職之後那份工作的鍵，落點才和實際發的一樣（INV-67）。contract：分成寫在合約條文裡，這裡不寫
+     */
+    offerPay: (ctx, arg) => {
+      const { key, occupation, pay: raw, contract } = (isObj(arg) ? arg : {}) as { key?: unknown; occupation?: unknown; pay?: unknown; contract?: unknown }
+      const id = str(occupation)
+      if (!str(key) || !defOf(ctx, id)) return null
+      const pay = isObj(raw) ? parsePay(raw) : undefined
+      const job: JobView = { key: str(key), title: '', occupation: id, workplace: '', ...(pay ? { pay } : {}) }
+      const rates = ratesOf(ctx, job, { factor: 1, whys: [] })
+      const day = paidMonthly(ctx, job) ? ctx.query<{ day: number }>('economy.payday')?.day : undefined
+      const parts = [
+        ...(rates.hourly > 0 ? [`時薪 ${money(ctx, rates.hourly)}`] : []),
+        ...(rates.revenue > 0 ? [`每小時流水約 ${money(ctx, rates.revenue)}${contract ? '' : `，主角拿 ${percent(rates.commission)}`}`] : []),
+        ...(rates.tips > 0 ? [`小費每小時約 ${money(ctx, rates.tips)}`] : []),
+        ...(day !== undefined && rates.hourly > 0 ? [`每月${day === -1 ? '月底' : ` ${day} 日`}發`] : []),
+      ]
+      return parts.length ? parts.join('，') : null
+    },
     /** (工作的 key) → { hours, stamina } 或 null */
     shift: (ctx, key) => {
       const j = jobOf(ctx, key)

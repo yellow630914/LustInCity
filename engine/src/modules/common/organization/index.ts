@@ -47,6 +47,13 @@ const viewOf = (ctx: ModuleContext, org: string) => stateOf(ctx).views[org] ?? {
 const seenThrough = (ctx: ModuleContext, org: string) => viewOf(ctx, org).revealed >= dataOf(ctx.world).revealAt
 const hireOf = (org: OrgDef): PositionDef | undefined => positionOf(org, org.hire)
 
+/** 開出的職位的薪水（occupation 算的；沒有 occupation 時 null） */
+const payOf = (ctx: ModuleContext, org: OrgDef, pos: PositionDef): string | null =>
+  ctx.query<string | null>('occupation.offerPay', { key: org.id, occupation: pos.occupation, ...(pos.pay ? { pay: pos.pay } : {}), ...(pos.contract ? { contract: true } : {}) }) ?? null
+
+/** 「（時薪 ¥34）」；查不到是空字串 */
+const paren = (text: string | null) => (text ? `（${text}）` : '')
+
 /** 職位的 id 或名稱 */
 function findPosition(org: OrgDef, ref: unknown): PositionDef | undefined {
   const r = str(ref)
@@ -328,7 +335,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
       if (!('org' in t)) return null
       const pos = hireOf(t.org)
       if (!pos || needsContract(ctx, pos)) return null
-      return { title: `到${t.org.name}當${pos.title}`, summary: `應徵${t.org.name}的${pos.title}，直接加入`, consequences: [`成為${t.org.name}的${pos.title}`] }
+      return { title: `到${t.org.name}當${pos.title}`, summary: `應徵${t.org.name}的${pos.title}，直接加入`, consequences: [`成為${t.org.name}的${pos.title}${paren(payOf(ctx, t.org, pos))}`] }
     },
     resolve: (ctx, cmd, out) => applyJob(ctx, cmd.params, out),
   },
@@ -359,7 +366,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
       if (!org || !m) return null
       const def = findPosition(org, cmd.params.position)
       const title = clean(cmd.params.title, NOTE_MAX) || def?.title || clean(cmd.params.position, NOTE_MAX)
-      const consequences: string[] = [`職位從${m.title}改為${title}`]
+      const consequences: string[] = [`職位從${m.title}改為${title}${paren(def ? payOf(ctx, org, def) : null)}`]
       if (needsContract(ctx, def) && contractOf(ctx, m.contract)?.template !== def.contract) consequences.push('要簽新的合約')
       return { title: `在${org.name}改當${title}`, summary: `主角在${org.name}從${m.title}換成${title}`, consequences }
     },
@@ -631,6 +638,12 @@ const contributes: GameModule<OrganizationState>['contributes'] = {
     }
     return null
   },
+  offerPay(ctx, arg: unknown) {
+    const { party, position } = (isObj(arg) ? arg : {}) as { party?: unknown; position?: unknown }
+    const org = orgById(ctx, str(party))
+    const pos = org && positionOf(org, str(position))
+    return org && pos ? payOf(ctx, org, pos) : null
+  },
   contractInsight(ctx, party: unknown) {
     const org = orgById(ctx, String(party))
     if (!org) return null
@@ -713,7 +726,8 @@ function orgBlock(ctx: ModuleContext, org: OrgDef, ids: boolean): string {
   if (staff) lines.push(`工作人員：${staff}`)
   const m = memberOf(ctx, org.id)
   if (m) lines.push(`主角：${m.title}`)
-  else if (ids && hireOf(org)) lines.push(`在招人：${hireOf(org)!.title}`)
+  // 還沒到職時正文也要知道開出的薪水，不然問薪水只能自己編（AI-112）
+  else if (hireOf(org)) lines.push(`在招人：${hireOf(org)!.title}${paren(payOf(ctx, org, hireOf(org)!))}`)
   const impression = viewOf(ctx, org.id).impression
   if (impression) lines.push(`主角的印象：${impression}`)
   if (ids) lines.push(`職位：${org.positions.map((p) => `${p.title}（${p.id}）`).join('、')}`)

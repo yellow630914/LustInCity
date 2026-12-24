@@ -4,7 +4,7 @@
 import type { ModuleContext, PanelButtonDef, PanelRow, PanelSection, StatusItem } from '../../../kernel'
 import { formatDay } from '../../../kernel'
 import { templateOf } from './data'
-import { DEFAULT_TERMS, buildClauses, findContract, findOffer, isSeen, monthlyOf, nameOfParty, renewedEnd, replacedBy, signClauses, stateOf, termsOf, upfrontOf, visibleOf } from './rules'
+import { DEFAULT_TERMS, buildClauses, findContract, findOffer, isSeen, monthlyOf, nameOfParty, payOf, positionLine, renewedEnd, replacedBy, signClauses, stateOf, termsOf, upfrontOf, visibleOf } from './rules'
 import type { Clause, ClauseView, OfferClause, Contract, ContractPreview, ContractView, Offer } from './types'
 
 // ---- 查詢 ----
@@ -79,7 +79,8 @@ export function stateLines(ctx: ModuleContext, ids: boolean): string[] {
   }
   for (const o of s.offers) {
     const v = clauseViews(ctx, o)
-    const body = joinClauses(v.clauses, v.folded)
+    const pay = payOf(ctx, o)
+    const body = [joinClauses(v.clauses, v.folded), pay ? `薪水：${pay}` : ''].filter(Boolean).join('；')
     lines.push(`邀約（等主角回覆）：${o.title}（${nameOfParty(o)}${idPart(o.id)}，到${formatDay(ctx.world.calendar, o.expires)}${renewPart(ctx, o)}）${body ? `：${body}` : ''}`)
   }
   return lines
@@ -141,7 +142,7 @@ export function panelSections(ctx: ModuleContext): PanelSection[] | null {
       title: `邀約：${o.title}`,
       note: `${nameOfParty(o)}｜到${formatDay(ctx.world.calendar, o.expires)}${renewPart(ctx, o)}`,
       rows: [
-        { id: 'act', name: o.title, text: o.positionTitle ? `職位：${o.positionTitle}` : '等你回覆', buttons },
+        { id: 'act', name: o.title, text: o.positionTitle ? positionLine(ctx, o) : '等你回覆', buttons },
         ...(replace ? [{ id: 'replace', text: REPLACE_HINT, muted: true }] : []),
         ...clauseRows(ctx, o, 'c'),
       ],

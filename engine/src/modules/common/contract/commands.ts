@@ -8,6 +8,7 @@ import { DEFAULT_OFFER_DAYS, DEFAULT_READ_MINUTES, NAME_MAX, OFFER_DAYS_MAX, tem
 import { desksHere, takenReason } from './desks'
 import {
   activeContracts, buildClauses, describeClause, findContract, findOffer, monthOf, money, nameOfParty, ofType, owedOf, param, prepayMonths, renewedEnd, replacedBy, signClauses, stateOf, termsOf, upfrontOf, visibleOf,
+  positionLine,
 } from './rules'
 import { breachText, offerChangedText } from './events'
 import type { ClauseBase, Contract, Offer, Parties } from './types'
@@ -245,7 +246,7 @@ const signConfirm = (ctx: ModuleContext, offer: Offer): ConfirmationDraft => {
   for (const c of old) lines.push(`取代${c.title}`)
   // 舊合約沒扣完的墊付併進這份（06 §6.9）
   for (const c of old) if (c.owed > 0) lines.push(`${c.title}沒扣完的墊付 ${money(ctx, c.owed)} 併進這份合約`)
-  if (offer.positionTitle) lines.push(`職位：${offer.positionTitle}`)
+  if (offer.positionTitle) lines.push(positionLine(ctx, offer))
   if (folded.length) lines.push(`還有 ${folded.length} 條附件沒細讀`)
   return { title: `簽下${nameOfParty(offer)}的${offer.title}`, summary: `和${nameOfParty(offer)}簽${offer.title}`, consequences: lines }
 }

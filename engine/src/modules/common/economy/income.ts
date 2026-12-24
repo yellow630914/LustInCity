@@ -12,7 +12,7 @@ import { dataOf } from './data'
 import { isIncomeDeal, readDeal } from './deal'
 import { isDue, newTx, nextDue, stateOf, type Schedule } from './rules'
 import { accountArg, book, EVERY_WORD, everyOf, has, money, NAME_MAX, NOTE_MAX, parseAmount, reject, revertable, slice, str, txOf, unbook } from './shared'
-import { ECONOMY_ID, type Account, type EconomyData, type EconomyState, type ExpenseEvery, type Income, type IncomeCare, type IncomeTerms, type Wage, type WagePart } from './types'
+import { ECONOMY_ID, type Account, type EconomyData, type EconomyState, type ExpenseEvery, type Income, type IncomeCare, type IncomeTerms, type Transaction, type Wage, type WagePart } from './types'
 
 /** 流水與月報的類別 */
 const INCOME_CATEGORY = '固定收入'
@@ -927,6 +927,26 @@ export function incomeStateLines(ctx: ModuleContext, ids: boolean): string[] {
         .join('；')}`,
     )
   return lines
+}
+
+/** 最近入帳：往回幾天、最多幾筆 */
+const RECENT_INCOME_DAYS = 31
+const RECENT_INCOME_MAX = 3
+
+/**
+ * 給正文的最近入帳（AI-114：只有餘額與待發薪水時，薪水進來了沒有只能猜）。舊的在前。
+ * 最多 RECENT_INCOME_MAX 筆；最近一筆薪水被後來的小錢擠掉時，換掉最舊的那一筆
+ */
+export function recentIncomeLine(ctx: ModuleContext): string | null {
+  const st = stateOf(ctx)
+  const since = ctx.state.time - RECENT_INCOME_DAYS * MINUTES_PER_DAY
+  const all = st.ledger.filter((t) => t.amount > 0 && t.at >= since)
+  const shown = all.slice(-RECENT_INCOME_MAX)
+  const wage = [...all].reverse().find((t) => t.category === WAGE_CATEGORY && t.ref !== undefined)
+  if (wage && !shown.includes(wage)) shown[0] = wage
+  if (!shown.length) return null
+  const into = (t: Transaction) => t.parts.map((p) => st.accounts.find((a) => a.id === p.account)?.name ?? p.account).join('、')
+  return `最近入帳：${shown.map((t) => `${dayText(ctx, t.at)} ${t.what || t.category} ${money(ctx, t.amount)}，入${into(t)}`).join('；')}`
 }
 
 export function incomeStatus(ctx: ModuleContext): StatusItem[] {

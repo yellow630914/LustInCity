@@ -3,7 +3,7 @@
 
 import type { EventDef, EventReducer, GameEvent, GameState, ModuleContext } from '../../../kernel'
 import { formatDay } from '../../../kernel'
-import { money, nameOfParty, upfrontOf } from './rules'
+import { money, nameOfParty, payOf, upfrontOf } from './rules'
 import { CONTRACT_ID, PROGRESS_MONTHS, type Contract, type ContractState, type Offer } from './types'
 
 const st = (state: GameState) => state.modules[CONTRACT_ID] as ContractState
@@ -107,7 +107,8 @@ function signedNotice(ctx: ModuleContext, e: GameEvent): string {
   const c = obj<Contract>(e.payload.contract)
   const paid = ctx.has('economy') ? upfrontOf(c.clauses) : 0
   const old = ((e.payload.replaces as unknown[] | undefined) ?? []).map((id) => titleOf(ctx, id))
-  return `照你說的，和${nameOfParty(c)}簽下${c.title}${c.positionTitle ? `（職位：${c.positionTitle}）` : ''}${old.length ? `，取代${old.join('、')}` : ''}${paid > 0 ? `，付了 ${money(ctx, paid)}` : ''}`
+  const pay = payOf(ctx, c)
+  return `照你說的，和${nameOfParty(c)}簽下${c.title}${c.positionTitle ? `（職位：${c.positionTitle}${pay ? `，${pay}` : ''}）` : ''}${old.length ? `，取代${old.join('、')}` : ''}${paid > 0 ? `，付了 ${money(ctx, paid)}` : ''}`
 }
 
 const renewedNotice = (ctx: ModuleContext, e: GameEvent): string => `照你說的，續租了${titleOf(ctx, e.payload.id)}，租到${formatDay(ctx.world.calendar, Number(e.payload.endsAt))}`
