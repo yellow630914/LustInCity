@@ -8,6 +8,7 @@ import { ACCOUNT_KINDS, EXPENSE_EVERY, REF_MAX, type Account, type AccountKind, 
 export const DEFAULT_DATA: EconomyData = {
   currency: { prefix: '', suffix: ' 元' },
   payOrder: ['cash', 'wallet', 'bank'],
+  livingOrder: ['cash', 'wallet', 'bank'],
   billOrder: ['bank', 'cash', 'wallet'],
   fineOrder: ['cash', 'wallet', 'bank'],
   lifestyle: {},
@@ -58,6 +59,7 @@ export function parseEconomyData(raw: unknown): EconomyData {
   const order = given.length ? given : [...d.payOrder]
   const bills = orderOf(r.billOrder)
   const fines = orderOf(r.fineOrder)
+  const living = orderOf(r.livingOrder)
   const lifestyle: Record<string, Tier[]> = {}
   if (isObj(r.lifestyle))
     for (const [cat, list] of Object.entries(r.lifestyle)) {
@@ -77,6 +79,7 @@ export function parseEconomyData(raw: unknown): EconomyData {
   return {
     currency,
     payOrder: order,
+    livingOrder: living.length ? living : [...order],
     billOrder: bills.length ? bills : [...new Set<AccountKind>(['bank', ...order])],
     fineOrder: fines.length ? fines : [...order],
     lifestyle,
@@ -184,7 +187,7 @@ export function dataProblems(world: World): string[] {
       if (r.currency.prefix !== undefined && typeof r.currency.prefix !== 'string') out.push('貨幣的前綴要是文字')
       if (r.currency.suffix !== undefined && typeof r.currency.suffix !== 'string') out.push('貨幣的後綴要是文字')
     } else if (r.currency !== undefined) out.push('貨幣（currency）要是物件')
-    for (const [key, label] of [['payOrder', '扣款順序'], ['billOrder', '帳單的扣款順序'], ['fineOrder', '罰款的扣款順序']] as const)
+    for (const [key, label] of [['payOrder', '扣款順序'], ['livingOrder', '生活費的扣款順序'], ['billOrder', '帳單的扣款順序'], ['fineOrder', '罰款的扣款順序']] as const)
       if (r[key] !== undefined && (!Array.isArray(r[key]) || r[key].some((k) => !isKind(k)))) out.push(`${label}（${key}）只能列現金、錢包、銀行三種帳戶（cash、wallet、bank）`)
     if (r.lifestyle !== undefined && !isObj(r.lifestyle)) out.push('生活檔次（lifestyle）要是「類別 → 檔次清單」')
     if (isObj(r.lifestyle))

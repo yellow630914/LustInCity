@@ -39,7 +39,7 @@ export interface PayPlan {
 }
 
 /**
- * 付 amount：依 order 湊（平常的花費 payOrder、帳單與欠款 billOrder、罰款 fineOrder）；
+ * 付 amount：依 order 湊（平常的花費 payOrder、生活費 livingOrder、帳單與欠款 billOrder、罰款 fineOrder）；
  * 指定的帳戶（accountId）排最前面，不夠的部分照樣從別的帳戶付（全部加起來不夠才算付不出）
  */
 export function planPay(st: EconomyState, data: EconomyData, amount: number, accountId?: string, order: AccountKind[] = data.payOrder): PayPlan {
