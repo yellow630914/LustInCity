@@ -156,15 +156,16 @@ describe('資料', () => {
   it('直播電腦：網購買得到兩種，名稱認得出是哪一種；兩間工作室各一行', () => {
     const { s } = stage({ without: ['livestream'] })
     const rigOf = (name: string) => L().rigs.find((r: any) => r.match.some((m: string) => name.includes(m)))
-    expect(L().rigs.map((r: any) => r.boost)).toEqual([1.35, 1.2])
+    expect(L().rigs.map((r: any) => [r.slot ?? 'computer', r.boost])).toEqual([['computer', 1.08], ['computer', 1.05], ['camera', 1.04], ['camera', 1.08], ['mic', 1.08], ['mic', 1.06], ['mic', 1.03]])
+    expect(Object.fromEntries(L().kinds.map((k: any) => [k.label, k.needs]))).toEqual({ 聊天: undefined, 唱歌: 'mic', 跳舞: 'camera', 遊戲: 'computer', 助眠: 'mic' })
     const shops = world().modules.shop.shops
     const goods = (price: number) => shops.shop_online.goods.find((g: any) => g.price === price)
     expect(goods(4800)).toMatchObject({ kind: '其他' })
     expect(goods(12_800)).toMatchObject({ kind: '其他' })
-    expect(rigOf(goods(4800).name)?.boost).toBe(1.2)
-    expect(rigOf(goods(12_800).name)?.boost).toBe(1.35)
-    // 其他商品不會被當成直播電腦
-    for (const shop of Object.values<any>(shops)) for (const g of shop.goods) if (![4800, 12_800].includes(g.price)) expect(rigOf(g.name), g.name).toBeUndefined()
+    expect(rigOf(goods(4800).name)?.boost).toBe(1.05)
+    expect(rigOf(goods(12_800).name)?.boost).toBe(1.08)
+    // 其他商品不會被當成直播設備（相機、麥克風、電腦除外）
+    for (const shop of Object.values<any>(shops)) for (const g of shop.goods) if (!/微單相機|二手相機|麥克風|直播電腦|直播主機/.test(g.name)) expect(rigOf(g.name), g.name).toBeUndefined()
     expect(L().studios.map((x: any) => [x.org, x.boost, x.light])).toEqual([[XQ, 1.35, 90], ['org_studio_b', 1.35, 90]])
     for (const x of L().studios) expect(x.location).toBe(q(s, 'organization.get', x.org).location)
   })
@@ -211,7 +212,7 @@ it('1. 手機開播三段 → 下播：每一筆收入都是「上班」，帳�
   consistent(s)
 })
 
-it('2. 買入門直播電腦 → 隔天送到 → 在家用電腦播，流水多兩成 → 出門只能用手機 → 搬家後還能用', async () => {
+it('2. 買入門直播電腦 → 隔天送到 → 在家用電腦播，流水多一點 → 出門只能用手機 → 搬家後還能用', async () => {
   const x = stage({ patches: [bank(100_000)] })
   const { s } = x
   const a = account(s, '抖音', '小夏還沒睡', 40_000)
@@ -220,10 +221,10 @@ it('2. 買入門直播電腦 → 隔天送到 → 在家用電腦播，流水多
   expect(q(s, 'livestream.rig') ?? null).toBeNull()
   const before = flow(s, `live:${a.id}`)!
   await x.wait(DAY)
-  expect(q(s, 'livestream.rig')).toMatchObject({ boost: 1.2 })
-  expect(flow(s, `live:${a.id}`)! / before).toBeCloseTo(1.2, 5)
+  expect(q(s, 'livestream.rig')).toMatchObject({ boost: 1.05 })
+  expect(flow(s, `live:${a.id}`)! / before).toBeCloseTo(1.05, 5)
   await start(s, a)
-  expect(live(s)).toMatchObject({ rig: { boost: 1.2 }, place: 'old_compound' })
+  expect(live(s)).toMatchObject({ rig: { boost: 1.05 }, place: 'old_compound' })
   await x.ui('end_scene')
   await x.ui('move', { to: 'fsic_1f' })
   expect(s.state.locationId).toBe('fsic_1f')
@@ -238,7 +239,7 @@ it('2. 買入門直播電腦 → 隔天送到 → 在家用電腦播，流水多
   expect(q(s, 'housing.homes')).toEqual(['fsic_2307'])
   await x.ui('move', { to: 'fsic_2307' })
   expect(s.state.locationId).toBe('fsic_2307')
-  expect(q(s, 'livestream.rig')).toMatchObject({ boost: 1.2 })
+  expect(q(s, 'livestream.rig')).toMatchObject({ boost: 1.05 })
   consistent(s)
 })
 
@@ -318,7 +319,7 @@ it('4. B站到一千粉之後開播：聊天室跳出「開通了艦長」，本
   await x.ui('buy', { shop: 'shop_online', item: q(s, 'shop.get', 'shop_online').goods.find((g: any) => g.price === 12_800).name })
   await x.wait(DAY)
   await start(s, a)
-  expect(live(s).rig).toMatchObject({ boost: 1.35 })
+  expect(live(s).rig).toMatchObject({ boost: 1.08 })
   await x.say('出門', c('move', { to: 'fsic_1f' }))
   expect(live(s)).toBeNull()
   expect(last(s).segments).toHaveLength(1)

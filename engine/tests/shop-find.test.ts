@@ -54,9 +54,14 @@ describe('電子用品', () => {
     const of = (list: any[], name: string) => list.find((r) => r.match.some((m: string) => name.includes(m)))
     const got: Record<string, unknown> = {}
     for (const g of shop.shops.shop_tech.goods) {
-      const hit = of(livestream.rigs, g.name)?.boost ?? of(photos.gear, g.name)?.score
-      if (hit) got[g.name] = hit
+      const [live, photo] = [of(livestream.rigs, g.name)?.boost, of(photos.gear, g.name)?.score]
+      if (live || photo) got[g.name] = [live, photo]
     }
-    expect(got).toEqual({ 桌面直播電腦: 1.2, 雙機位直播主機: 1.35, 二手相機: 65, 翻轉螢幕微單相機: 80, 落地環形燈: 85, 柔光補光燈雙燈組: 85 })
+    expect(got).toEqual({
+      桌面直播電腦: [1.05, undefined], 雙機位直播主機: [1.08, undefined],
+      二手相機: [1.04, 65], 翻轉螢幕微單相機: [1.08, 80],
+      電容麥克風組: [1.06, undefined], 雙耳收音麥克風: [1.08, undefined],
+      落地環形燈: [undefined, 85], 柔光補光燈雙燈組: [undefined, 85],
+    })
   })
 })

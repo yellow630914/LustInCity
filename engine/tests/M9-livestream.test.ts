@@ -331,6 +331,63 @@ describe('直播電腦（工單 §3；查詢 livestream.rig）', () => {
     expect(rig(s)).toBeNull()
   })
 
+  describe('相機與麥克風（10 章 §5.2）', () => {
+    const RIGS = [
+      { match: ['直播主機'], label: '高階主機', boost: 1.08 },
+      { slot: 'camera', match: ['舊相機'], label: '舊相機', boost: 1.04 }, { slot: 'camera', match: ['相機'], label: '相機', boost: 1.08 },
+      { slot: 'mic', match: ['好麥克風'], label: '好麥克風', boost: 1.08 }, { slot: 'mic', match: ['麥克風'], label: '麥克風', boost: 1.03 },
+    ]
+    const KINDS = [{ id: 'talk', label: '聊天' }, { id: 'sing', label: '唱歌', needs: 'mic' }, { id: 'dance', label: '跳舞', needs: 'camera' }, { id: 'game', label: '遊戲', needs: 'computer' }]
+    const item = (id: string, name: string, container = 'c1') => ({ id, name, container })
+    const ALL = [BIG, item('a', '舊相機'), item('b', '新相機'), item('c', '好麥克風'), item('d', '領夾麥克風')]
+    const run = async (params: object, items: any[] = ALL, at = 't_home') => {
+      const g = stage({ at, accounts: [{ ...A, fans: 250_000 }], data: { rigs: RIGS, kinds: KINDS } })
+      g.is.containers = [DESK, BAG]
+      g.is.items = items
+      await g.go(params)
+      return { ...g, live: live(g.s) }
+    }
+    const total = (x: any) => (x.gear ?? []).reduce((n: number, y: any) => n * y.boost, x.rig?.boost ?? 1)
+
+    it('每類取最好的一件，三類相乘；看重的那一類加倍；漲粉不變', async () => {
+      const bare = await run({ kind: 'talk' }, [])
+      expect(bare.live.gear).toBeUndefined()
+      for (const [kind, want] of [['talk', 1.08 ** 3], ['sing', 1.16 * 1.08 ** 2], ['dance', 1.16 * 1.08 ** 2], ['game', 1.16 * 1.08 ** 2]] as const) {
+        const g = await run({ kind, with: undefined })
+        expect(total(g.live), kind).toBeCloseTo(want, 6)
+        expect(g.live.gear.map((x: any) => x.label)).toEqual(['新相機', '好麥克風'])
+        expect(g.live.segments[0].revenue / bare.live.segments[0].revenue, kind).toBeCloseTo(want, 1)
+        expect(g.live.segments[0].viewers[1] / bare.live.segments[0].viewers[1], kind).toBeCloseTo(want, 1)
+        expect(g.live.segments[0].fans).toBe(bare.live.segments[0].fans)
+      }
+    })
+
+    it('隨身帶著，在外面用手機播也算；放在家裡的不算', async () => {
+      const g = await run({ kind: 'talk' }, [item('a', '舊相機', 'bag'), item('c', '好麥克風')], 't_street')
+      expect(g.live.rig).toBeUndefined()
+      expect(g.live.gear).toEqual([{ label: '舊相機', boost: 1.04 }])
+    })
+
+    it('工作室的整套設備不疊自己帶的，也不加倍；在工作室改用手機播就用自己的', async () => {
+      const mine = [item('b', '新相機', 'bag'), item('c', '好麥克風', 'bag')]
+      const g = await run({ kind: 'dance', with: undefined }, mine, 't_booth')
+      expect(g.live.rig).toEqual({ label: '工作室的設備', boost: 1.35 })
+      expect(g.live.gear).toBeUndefined()
+      expect((await run({ kind: 'talk' }, mine, 't_booth')).live.gear).toHaveLength(2)
+    })
+
+    it('舊存檔開播中的那一場（只記了電腦）照原本的倍數播完', async () => {
+      const g = await run({ kind: 'talk', with: undefined })
+      const old = live(g.s)
+      delete old.gear
+      old.rig = { label: '高階直播主機', boost: 1.35 }
+      await g.act(1)
+      expect(live(g.s).segments).toHaveLength(2)
+      expect(live(g.s).rig.boost).toBe(1.35)
+      inRange(seg(g.s).revenue, rate({ fans: live(g.s).segments[0].fans + 250_000, rig: 1.35 }))
+    })
+  })
+
   it('同一個種子：流水與觀眾多 boost 倍，漲粉不變；沒有說用什麼時有電腦就用電腦', async () => {
     const run = async (params: object) => {
       const g = stage({ accounts: [{ ...A, fans: 250_000 }] })

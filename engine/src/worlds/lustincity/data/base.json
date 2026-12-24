@@ -5347,10 +5347,10 @@
       "occupation": "streamer",
       "kinds": [
         {"id": "chat", "label": "聊天"},
-        {"id": "sing", "label": "唱歌"},
-        {"id": "dance", "label": "跳舞"},
-        {"id": "game", "label": "遊戲"},
-        {"id": "asmr", "label": "助眠"}
+        {"id": "sing", "label": "唱歌", "needs": "mic"},
+        {"id": "dance", "label": "跳舞", "needs": "camera"},
+        {"id": "game", "label": "遊戲", "needs": "computer"},
+        {"id": "asmr", "label": "助眠", "needs": "mic"}
       ],
       "gifts": [
         {"name": "螢火蟲", "price": 1},
@@ -5422,8 +5422,13 @@
         {"id": "down", "chance": 0.006, "platforms": ["yedie"], "text": "畫面斷掉，App 打不開了"}
       ],
       "rigs": [
-        {"match": ["直播主機"], "label": "高階直播主機", "boost": 1.35},
-        {"match": ["直播電腦", "電腦主機", "桌上型電腦"], "label": "直播電腦", "boost": 1.2}
+        {"match": ["直播主機"], "label": "高階直播主機", "boost": 1.08},
+        {"match": ["直播電腦", "電腦主機", "桌上型電腦"], "label": "直播電腦", "boost": 1.05},
+        {"slot": "camera", "match": ["二手相機"], "label": "二手相機", "boost": 1.04},
+        {"slot": "camera", "match": ["微單", "相機"], "label": "微單相機", "boost": 1.08},
+        {"slot": "mic", "match": ["雙耳收音麥克風", "雙耳麥克風"], "label": "雙耳麥克風", "boost": 1.08},
+        {"slot": "mic", "match": ["電容麥克風"], "label": "電容麥克風", "boost": 1.06},
+        {"slot": "mic", "match": ["麥克風"], "label": "麥克風", "boost": 1.03}
       ],
       "studios": [
         {"location": "fsic_15f_studio", "org": "org_xingqiao", "label": "工作室的直播主機", "boost": 1.35, "light": 90},

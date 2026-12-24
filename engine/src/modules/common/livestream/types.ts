@@ -14,6 +14,8 @@ export interface LiveKind {
   label: string
   /** 合不合某個平台（平台 id → 0–2）；只決定開播頁預設選哪個 */
   fit?: Record<string, number>
+  /** 這種內容最看重的設備：那一類的加成加倍 */
+  needs?: GearSlot
 }
 
 export interface Gift {
@@ -31,7 +33,12 @@ export interface LiveEventDef {
   hook?: string
 }
 
+/** 設備的三類：每一類只算最好的一件，三類相乘 */
+export type GearSlot = 'computer' | 'camera' | 'mic'
+
 export interface Rig {
+  /** 省略是 computer：要在放著它的地方才能用；camera、mic 在身邊就算 */
+  slot?: GearSlot
   match: string[]
   label: string
   boost: number
@@ -115,7 +122,10 @@ export interface Live {
   job: string
   kind: string
   camera: number
+  /** 電腦（或工作室的主機）；boost 已經算進這種內容的加倍 */
   rig?: { label: string; boost: number }
+  /** 相機與麥克風，開播時手邊最好的（boost 同上）；用工作室的主機時沒有。舊存檔沒有 */
+  gear?: { label: string; boost: number }[]
   quick?: { left: number }
   /** 只能在這個地點播（用電腦、或工作室的帳號） */
   place?: string

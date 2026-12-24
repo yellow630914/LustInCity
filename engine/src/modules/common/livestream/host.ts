@@ -9,6 +9,7 @@ import { dataOf } from './data'
 import {
   EFFORT, LEVEL_REACH, accountOf, accountsOf, actOf, bonusOf, cameraHere, canLive, clamp, commas, homesOf, hosting, isObj, isProtagonist, lensOf,
   limitFactor, money, platformOf, quickLevel, rateOf, regularsOf, rigHere, setupFor, standingOf, stateOf, stopped, str, timeFactor, unit, within, type Account,
+  boostFor, gearBoost, gearHere,
 } from './logic'
 import { HOST_MODE, LIVESTREAM_ID, QUICK_MAX, SEGMENT_MINUTES, type Live, type LiveSegment, type LivestreamState, type LiveSummary, type Tip } from './types'
 
@@ -207,6 +208,8 @@ const liveBegin: CommandHandler = {
     const { a, job } = got
     const p = cmd.params
     const found = p.with === 'phone' ? null : rigHere(ctx)
+    const kind = dataOf(ctx.world).kinds.find((k) => k.id === str(p.kind))
+    const gear = found?.studio ? [] : gearHere(ctx).map((g) => ({ label: g.label, boost: boostFor(kind, g.slot, g.boost) }))
     const place = found?.place ?? (a.org ? job.workplace : undefined)
     const quick = p.quick === true
     const asks = Number(p.segments)
@@ -225,7 +228,8 @@ const liveBegin: CommandHandler = {
       job: job.key,
       kind: str(p.kind),
       camera: cameraHere(ctx).score,
-      ...(found ? { rig: { label: found.label, boost: found.boost } } : {}),
+      ...(found ? { rig: { label: found.label, boost: found.studio ? found.boost : boostFor(kind, 'computer', found.boost) } } : {}),
+      ...(gear.length ? { gear } : {}),
       ...(quick ? { quick: { left: n } } : {}),
       ...(place ? { place } : {}),
       ...(!quick && want > 0 ? { until: ctx.state.time + want * SEGMENT_MINUTES } : {}),
@@ -379,7 +383,7 @@ function worked(ctx: ModuleContext, e: GameEvent, out: Resolution) {
   const act = actOf(ctx, live)
   const quick = !!live.act?.quick && live.act.turn === ctx.state.turn
   const lens = lensOf(live.camera)
-  const rig = live.rig?.boost ?? 1
+  const rig = gearBoost(live)
   const limit = limitFactor(ctx, a)
   const regulars = regularsOf(a)
   let fans = a.fans
