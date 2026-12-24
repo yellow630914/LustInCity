@@ -151,7 +151,7 @@ function hostMaterial(ctx: ModuleContext, body: string): Material | null {
     role: 'host', account: got.account, n, viewers, names: here, regulars, previous, fixed, event, ...(outfit.length ? { dressed: true } : {}),
     context: [
       ...header(ctx, p, a?.name),
-      ...(outfit.length ? [`主角的穿著：${outfit.join('；')}`] : []),
+      ...(outfit.length ? [`主角的穿著與外表：${outfit.join('；')}`] : []),
       `播什麼：${kind}；第 ${segments.length} 段；觀眾約 ${viewers} 人`,
       `常來的人：${regulars.join('、') || '還沒有'}`,
       `這次來的觀眾：${here.join('、')}`,
@@ -195,7 +195,7 @@ function watchMaterial(ctx: ModuleContext, body: string): Material | null {
 
 /** 穿著只是背景（使用者決定 2026-12-24）：正文寫到了才當話題 */
 const DRESSED =
-  '「主角的穿著」只是畫面背景：正文沒寫到衣服時，最多一則順口提到，其他照正文聊；正文寫了換衣服、展示，或有人在談衣服，才照細節聊。和正文不同時照正文；正文寫鏡頭關著、只有聲音時，觀眾看不到。'
+  '「主角的穿著與外表」只是畫面背景：正文沒寫到時，最多一則順口提到，其他照正文聊；正文寫了換衣服、展示，或有人在談衣服，才照細節聊。和正文不同時照正文；正文寫鏡頭關著、只有聲音時，觀眾看不到。'
 
 const hostTask = (n: number, dressed: boolean) =>
   [

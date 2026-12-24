@@ -703,8 +703,8 @@ describe('聊天室（INV-100）', () => {
     is.seen = ['貓貓睡裙（粉色）——後背一對貓耳']
     await go()
     const user = crowds()[0]!.user as string
-    expect(user).toContain('主角的穿著：貓貓睡裙（粉色）——後背一對貓耳')
-    expect(user).toContain('正文沒寫到衣服時，最多一則')
+    expect(user).toContain('主角的穿著與外表：貓貓睡裙（粉色）——後背一對貓耳')
+    expect(user).toContain('正文沒寫到時，最多一則')
     const none = stage()
     await none.go()
     expect(none.crowds()[0]!.user).not.toContain('主角的穿著')

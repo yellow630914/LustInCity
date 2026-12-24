@@ -41,6 +41,8 @@ export const LUSTINCITY_MODULES: GameModule[] = [
   COMMON_MODULES.intimacy!,
   // 情趣用品：開關與遙控器；沒有這種東西時安靜
   COMMON_MODULES.toys!,
+  // 刺青與紋身：身體位置上的欄位；身上沒有、也沒提到時不加任何提示詞
+  COMMON_MODULES.tattoos!,
   // M10：AI 導演與故事偏好（放最後：方向的鉤子在別的模組的時間結算之後給）
   COMMON_MODULES.director!,
 ]
