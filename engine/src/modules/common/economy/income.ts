@@ -41,6 +41,11 @@ const ADVANCE_INTENT = `玩家說對方已經答應讓主角先領一部分薪�
 /** 這一輪有入帳時送的一句（未試寫） */
 const bookedGuide = (list: string[]) => `系統已經把這些錢記進帳戶：${list.join('；')}。正文寫到這些錢（發薪、工資到帳、固定收入進帳、預支拿到的錢）時，不要再用 earn 記一次。`
 
+/** 意圖解析的同一件事：玩家事後說「發薪了」，錢早就由系統記了（2026-12-24 真 AI 重播整局第 106 輪：沒有這句 3／20 多記一筆，有 0／20） */
+const bookedIntent = (list: string[]) => `系統已經把這些錢記進帳戶：${list.join('；')}。玩家說發薪了、錢到帳了是在說這些，不要再用 earn。`
+/** 意圖解析看得到最近幾輪入帳的（發薪常在上一輪的照常過日子裡） */
+const PAID_TURNS = 3
+
 export const incomesOf = (st: EconomyState): Income[] => st.incomes ?? []
 export const wagesOf = (st: EconomyState): Wage[] => st.wages ?? []
 const owedTotal = (st: EconomyState) => wagesOf(st).reduce((n, w) => n + w.amount, 0)
@@ -1000,6 +1005,20 @@ export const advancePrompt: PromptFragment = {
   placement: 'state',
   order: 26,
   render: (ctx) => (wagesOwed(ctx).length ? ADVANCE_INTENT : null),
+}
+
+/** 意圖解析：最近幾輪系統入帳的固定收入、薪水、預支 */
+export const paidPrompt: PromptFragment = {
+  id: 'economy.paid',
+  title: '剛入帳的錢',
+  tasks: ['intent'],
+  placement: 'state',
+  order: 26,
+  render: (ctx) => {
+    const { turn, events } = ctx.state
+    const paid = events.filter((e) => PAID_EVENTS.has(e.type) && !!e.summary && e.turn >= turn - PAID_TURNS)
+    return paid.length ? bookedIntent(paid.map((e) => e.summary!)) : null
+  },
 }
 
 const PAID_EVENTS = new Set(['income_paid', 'wage_paid', 'wage_advanced'])

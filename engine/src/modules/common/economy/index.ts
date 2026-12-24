@@ -17,7 +17,7 @@
 import type { Command, CommandHandler, ConfirmationRequest, GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
 import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDay, formatWorldTime, isGameTime, MINUTES_PER_DAY, moot, parseDayRef, periodIndex } from '../../../kernel'
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
-import { incomeCommands, incomeEvents, advancePrompt, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, recentIncomeLine, runIncomeDay, syncPayday, wagesArriving } from './income'
+import { incomeCommands, incomeEvents, advancePrompt, incomePrompt, paidPrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, recentIncomeLine, runIncomeDay, syncPayday, wagesArriving } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, payableAccounts, planPay, stateOf, totalBalance, wealthLabel } from './rules'
 import { ledgerExtras, refundCommands, refundEvents, sameStands } from './refund'
 import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, PAY_ACCOUNT_HINT, personName, REFUNDED, reject, revertable, slice, str, txOf, unbook, UNSAID, type Arg } from './shared'
@@ -2093,6 +2093,7 @@ export const economyModule: GameModule<EconomyState> = {
     { id: 'economy.booked', title: '最近幾輪記過的帳', tasks: ['extraction'], group: 'deals', placement: 'state', order: 25, render: bookedLines },
     { id: 'economy.unpaid', title: '沒有付成', tasks: ['narration', 'extraction'], placement: 'state', order: 26, render: unpaidLines },
     advancePrompt,
+    paidPrompt,
     incomePrompt,
   ],
 

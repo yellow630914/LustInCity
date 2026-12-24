@@ -512,6 +512,22 @@ describe('每月發薪', () => {
     expect(days()).toHaveLength(0)
   })
 
+  it('剛發的薪水：之後幾輪意圖解析也看得到已經入帳，玩家說「發薪了」不再記一筆（整局第 106 輪）', async () => {
+    const { s, fake, work, until, told } = stage({ jobs: [HELPER] })
+    const note = /系統已經把這些錢記進帳戶：[^\n]*發薪：助理 ¥80[^\n]*不要再用 earn。/
+    await work()
+    await told([], '聊天')
+    expect(lastPrompt(fake, 'intent')).not.toContain('系統已經把這些錢記進帳戶')
+    await until(29)
+    for (let i = 0; i < 3; i++) {
+      await told([], '發薪了。')
+      expect(lastPrompt(fake, 'intent')).toMatch(note)
+    }
+    await told([], '聊天')
+    expect(lastPrompt(fake, 'intent')).not.toContain('系統已經把這些錢記進帳戶')
+    expect(evs(s, 'wage_paid')).toHaveLength(1)
+  })
+
   it('重生成、切換版本、存讀檔：待發的跟著那一版；重播一致', async () => {
     const { s, work, until } = stage({ jobs: [HELPER] })
     await work()
