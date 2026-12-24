@@ -742,6 +742,6 @@ describe('M8 真 AI 補測（M8-WB-05 尾巴、08、09、11）', () => {
     const { play, last } = stage()
     await play('到櫃台把尾款付掉')
     expect(last('intent')).toContain('付尾款、還欠款用 repay，不用 spend')
-    expect(last('intent')).toContain('還欠款、付尾款')
+    expect(last('intent')).toContain('還狀態區「欠款」裡有的那筆、付尾款')
   })
 })
