@@ -73,7 +73,7 @@ export const shopEvents: NonNullable<GameModule<ShopState>['events']> = {
     },
     summary(e, ctx) {
       const o = e.payload.order as Order
-      return `網購：${o.goods.name}×${o.goods.quantity}（${money(ctx, o.total)}）`
+      return `網購：${o.goods.name}${o.goods.detail ? `（${o.goods.detail}）` : ''}×${o.goods.quantity}（${money(ctx, o.total)}）`
     },
     icon: 'cart',
   },

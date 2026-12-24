@@ -15,6 +15,9 @@ export const PRICE_MAX = 10_000_000
 export const NAME_MAX = 30
 export const DESC_MAX = 100
 export const QUERY_MAX = 40
+/** 顏色或細節：字數安全網、一款最多幾個預設 */
+export const DETAIL_MAX = 40
+export const VARIANTS_MAX = 4
 /** 一次最多買幾個 */
 export const QUANTITY_MAX = 99
 /** 每家店在 prompt 裡最多列幾樣 */
@@ -70,6 +73,8 @@ export interface CatalogItem {
   exposure: number
   formality: number
   description: string
+  /** 顏色或細節的預設（2–4 個；第一個是沒選時用的） */
+  variants?: string[]
 }
 
 export interface CatalogData {
@@ -124,6 +129,8 @@ export interface Goods {
   /** 衣物的暴露度、正式度（服裝庫的款式才有） */
   exposure?: number
   formality?: number
+  /** 衣物：可以選的顏色或細節（第一個是沒選時用的） */
+  variants?: string[]
 }
 
 /** 解析後的資料（預設都補上） */
@@ -169,7 +176,7 @@ export interface BoughtLine {
 export interface Order {
   id: string
   shop: string
-  goods: Goods & { quantity: number; unit: number }
+  goods: Goods & { quantity: number; unit: number; detail?: string }
   total: number
   at: GameTime
   due: GameTime

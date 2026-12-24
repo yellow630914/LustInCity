@@ -127,9 +127,9 @@ export function statusOf(ctx: ModuleContext, item: ItemInstance): StatusView {
   return { texts, hideInCarried: hide }
 }
 
-/** 物品的括號附註：標記的名稱（含說明不寫，只給名稱）加上收集到的附註 */
+/** 物品的括號附註：顏色或細節、標記的名稱（含說明不寫，只給名稱）加上收集到的附註 */
 export function tagsOf(ctx: ModuleContext, item: ItemInstance, status: StatusView = statusOf(ctx, item)): string[] {
-  return [...marksOf(ctx, item).map((m) => m.name), ...status.texts]
+  return [...(item.detail ? [item.detail] : []), ...marksOf(ctx, item).map((m) => m.name), ...status.texts]
 }
 
 export const qtyText = (item: Pick<ItemInstance, 'quantity'>) => (item.quantity > 1 ? ` ×${item.quantity}` : '')

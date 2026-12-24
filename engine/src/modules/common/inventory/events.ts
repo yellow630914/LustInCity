@@ -145,6 +145,21 @@ export const inventoryEvents: Record<string, EventDef | ((state: GameState, e: G
   },
 
   /** { id, mark, previous? }：同種類的取代；previous 是被取代的（撤銷用） */
+  item_detail_set: {
+    reduce(state, e) {
+      const it = find(state, e.payload.id)
+      if (!it) return
+      if (e.payload.detail) it.detail = String(e.payload.detail)
+      else delete it.detail
+    },
+    summary(e, ctx) {
+      const it = stateOf(ctx).items.find((i) => i.id === String(e.payload.id))
+      return it ? `${it.name}：${e.payload.detail ? String(e.payload.detail) : '不寫顏色或細節'}` : null
+    },
+    icon: 'shirt',
+    undo: (ctx, e) => void ctx.emit('item_detail_set', { id: e.payload.id, detail: e.payload.previous, previous: e.payload.detail }),
+    canUndo: (ctx, e) => exists(ctx, e.payload.id),
+  },
   item_marked: {
     reduce(state, e) {
       const it = find(state, e.payload.id)

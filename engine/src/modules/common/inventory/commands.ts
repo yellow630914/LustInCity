@@ -3,11 +3,11 @@
 // 一次多少、價格多高是故事上的判斷，寫在參數說明（提示詞），程式只擋看不懂的數字（ADR 0019、0021）。
 
 import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
-import { echo, sameName, spaceAfter } from '../../../kernel'
+import { cleanName, echo, sameName, spaceAfter } from '../../../kernel'
 import { componentsOf, containerAccessible, containerById, containerName, itemAccessible, markName, qtyText, resolveContainer, resolveItem, stateOf, str } from './access'
 import type { ContainerRef } from './access'
 import { dataOf, findMarkDef } from './data'
-import { CARRIED, ID_MAX, SAFE_COMPONENTS } from './types'
+import { CARRIED, DETAIL_MAX, ID_MAX, SAFE_COMPONENTS } from './types'
 import type { ConsumableComponent, Container, ItemDef, ItemInstance, ItemMark } from './types'
 
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
@@ -70,6 +70,7 @@ const createItem: CommandHandler = {
     name: '物品名稱（例：客人留下的打火機）。名稱有對應的「目錄裡的消耗品」時照目錄名稱寫（例：便利店飯糰，不要寫成肉鬆飯糰）',
     kind: '衣物／消耗品／其他',
     description: '一句描述',
+    detail: '衣物、飾品才寫：顏色或細節（例：墨綠滾金邊），正文有寫到才填',
     wear: '衣物才寫：穿在哪裡（照「穿著部位」）',
     style: '衣物的風格（清單）',
     quantity: '數量（省略：1）',
@@ -114,6 +115,7 @@ const createItem: CommandHandler = {
       ...(def ? { def: def.id } : {}),
       name: def ? def.name : draft.name,
       ...(description ? { description } : {}),
+      ...(f.detail ? { detail: String(f.detail) } : {}),
       quantity: f.quantity !== undefined ? Math.max(1, clampInt(Number(f.quantity))) : 1,
       container: target.id,
       ...(f.from ? { from: String(f.from) } : {}),
@@ -153,6 +155,25 @@ function narrativeComponents(f: Record<string, unknown>): { components?: Record<
   }
   if (f.kind === '消耗品') return { components: { consumable: {} } }
   return {}
+}
+
+// ---- 改顏色或細節（玩家在「編輯」裡改） ----
+
+const setItemDetail: CommandHandler = {
+  type: 'set_item_detail',
+  tier: 1,
+  label: '改顏色或細節',
+  description: '改一件物品的顏色或細節（只有介面）',
+  sources: ['ui'],
+  instant: true,
+  unlisted: true,
+  params: { item: '物品 id', detail: '顏色或細節（空的＝拿掉）' },
+  validate: (ctx, cmd) => (itemOf(ctx, cmd) ? OK : notFound()),
+  resolve(ctx, cmd) {
+    const it = itemOf(ctx, cmd)!
+    const detail = cleanName(cmd.params.detail, DETAIL_MAX)
+    if (detail !== (it.detail ?? '')) ctx.emit('item_detail_set', { id: it.id, detail, previous: it.detail ?? '' })
+  },
 }
 
 // ---- 使用 ----
@@ -440,4 +461,4 @@ const removeContainer: CommandHandler = {
   },
 }
 
-export const inventoryCommands: CommandHandler[] = [createItem, useItem, moveItem, discardItem, giveItem, markItem, clearMark, grantItem, revokeItem, addContainer, removeContainer]
+export const inventoryCommands: CommandHandler[] = [createItem, setItemDetail, useItem, moveItem, discardItem, giveItem, markItem, clearMark, grantItem, revokeItem, addContainer, removeContainer]

@@ -109,10 +109,16 @@ function press(s: PanelSectionView, r: PanelRowView, b: PanelButtonView, i: numb
   if (!game.stage(b)) ui.notify('這件事已經排進下一輪了')
 }
 
+/** 點現成的答案＝填進去再按確定 */
+function choose(s: PanelSectionView, r: PanelRowView, b: PanelButtonView, o: string) {
+  askText.value = o
+  confirmAsk(s, r, b)
+}
+
 function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
   // 改資料的照原樣交給引擎（文字可以清空；數字欄留空或看不懂，理由由引擎給）；排進下一輪的要有值
   const value = String(askText.value).trim()
-  if (!b.instant) {
+  if (!b.instant && !(b.ask?.optional && !value)) {
     if (!value) return
     if (b.ask?.kind === 'number' && !Number.isFinite(Number(value))) {
       ui.notify('請輸入數字')
@@ -124,7 +130,7 @@ function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
     const why = act(rowKey(s, r), b, { ...b.command.params, [b.ask!.param]: sent })
     refused.value = { ...refused.value, [rowKey(s, r)]: why ?? '' }
     if (why !== null) return
-  } else if (!game.stage(b, value)) ui.notify('這件事已經排進下一輪了')
+  } else if (!game.stage(value || !b.ask?.optional ? b : { ...b, ask: undefined }, value)) ui.notify('這件事已經排進下一輪了')
   asking.value = ''
   askText.value = ''
 }
@@ -176,8 +182,11 @@ function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
         <p v-if="refused[rowKey(s, r)]" class="refused small" data-testid="panel-refused">{{ refused[rowKey(s, r)] }}</p>
         <template v-for="(b, i) in r.buttons ?? []" :key="`ask${i}`">
           <form v-if="b.ask && shown(b) && asking === btnKey(s, r, i)" class="ask" data-testid="panel-ask" @submit.prevent="confirmAsk(s, r, b)">
+            <span v-if="b.ask.options?.length" class="opts">
+              <button v-for="o in b.ask.options" :key="o" type="button" class="small" data-testid="panel-option" @click="choose(s, r, b, o)">{{ o }}</button>
+            </span>
             <input v-model="askText" :type="b.ask.kind === 'number' ? 'number' : 'text'" :placeholder="b.ask.placeholder ?? b.ask.label" :aria-label="b.ask.label" autofocus />
-            <button class="small primary" type="submit" :disabled="b.instant ? game.busy : !String(askText).trim()">確定</button>
+            <button class="small primary" type="submit" :disabled="b.instant ? game.busy : !b.ask.optional && !String(askText).trim()">確定</button>
             <button class="small ghost" type="button" @click="cancelAsk(rowKey(s, r))">取消</button>
           </form>
         </template>
@@ -214,6 +223,7 @@ p.pnote { margin: 0 0 6px; }
 button.off { opacity: 0.45; cursor: not-allowed; }
 .refused { margin: 4px 0 0; color: var(--warn); }
 .ask { display: flex; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.opts { display: flex; gap: 6px; flex-wrap: wrap; flex-basis: 100%; }
 .ask input { flex: 1; min-width: 0; }
 @media (max-width: 720px) { .ask input { flex-basis: 100%; } }
 </style>

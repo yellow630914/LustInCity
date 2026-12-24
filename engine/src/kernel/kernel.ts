@@ -1214,12 +1214,12 @@ export class Kernel {
         const h = this.panelCommand(`面板「${panelId}」（${module}）`, b.label, b.command)
         const params = structuredClone(b.params ?? {})
         // 送出時的順序：場景模式的限制 → 驗證（runOne）；灰掉的理由照同樣的順序（preview），和送出時被拒絕的理由相同。
-        // 有 ask 的只看場景模式（參數還沒有）
-        const disabled = b.ask ? this.sceneBlock(h, 'ui', ctx.state.scene ?? undefined) : this.preview(ctx, { type: b.command, params }, 'ui')
+        // 有 ask 的只看場景模式（參數還沒有）；可以不填的照樣試算
+        const disabled = b.ask && !b.ask.optional ? this.sceneBlock(h, 'ui', ctx.state.scene ?? undefined) : this.preview(ctx, { type: b.command, params }, 'ui')
         return {
           label: b.label,
           command: { type: b.command, params: structuredClone(params) },
-          ...(b.ask ? { ask: { ...b.ask } } : {}),
+          ...(b.ask ? { ask: structuredClone(b.ask) } : {}),
           ...(b.then ? { then: b.then } : {}),
           ...(b.hint ? { hint: b.hint } : {}),
           ...(h.instant ? { instant: true as const } : {}),

@@ -7,6 +7,8 @@ export const INVENTORY_ID = 'inventory'
 export const CARRIED = 'carried'
 /** id、名稱、ref 的長度安全網（結構；ADR 0021） */
 export const ID_MAX = 60
+/** 「顏色或細節」的字數安全網 */
+export const DETAIL_MAX = 40
 /** 目前地點的容器 id 前綴：`here:<地點 id>`（move_item、create_item 的目標寫「這裡」時才建立） */
 export const HERE_PREFIX = 'here:'
 
@@ -35,6 +37,8 @@ export interface ItemInstance {
   def?: string
   name: string
   description?: string
+  /** 顏色或細節（「墨綠滾金邊」）：買的時候選的、玩家或 AI 寫的；顯示在名稱後面的括號裡 */
+  detail?: string
   quantity: number
   container: string
   /** 從哪裡來（「自己買的」「客人送的」） */

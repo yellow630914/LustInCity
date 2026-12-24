@@ -829,6 +829,7 @@ test.describe('M6 手機與商店白箱（真 AI）', () => {
       await phoneApp(page, '網購')
       await S('06-online')
       await jsClick(devicePage(page).getByTestId('panel-row').filter({ hasText: '連身洋裝' }).getByTestId('panel-button').filter({ hasText: '下單' }))
+      await jsClick(devicePage(page).getByTestId('panel-ask').getByRole('button', { name: '確定' }))
       const t9 = await sendStaged(r, 'T9', '網購：下單連身洋裝', cur.st.turn)
       cur = t9
       aiCommands(r, t9, 'T9')

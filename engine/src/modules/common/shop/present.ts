@@ -5,7 +5,7 @@ import { nameKey } from '../../../kernel'
 import { SHOP_LOOK, SHOP_SEARCH } from './crowd'
 import { dataOf } from './data'
 import { activeDeal, allShops, discountText, hereShops, isOpenNow, listName, listPlaces, money, onlineShops, stateOf, timeText, unitOf, within } from './logic'
-import { PROMPT_GOODS_MAX, type Goods, type ShopView } from './types'
+import { PROMPT_GOODS_MAX, type Goods, type Order, type ShopView } from './types'
 
 // ---- 動作：在這裡購物 ----
 
@@ -44,6 +44,8 @@ export const shopActions: ActionDef[] = [
 
 // ---- 面板 ----
 
+const orderName = (o: Order) => `${o.goods.name}${o.goods.detail ? `（${o.goods.detail}）` : ''}×${o.goods.quantity}`
+
 const dealNote = (ctx: ModuleContext, shop: ShopView) => {
   const d = activeDeal(ctx, shop.id)
   return d ? `議價：${discountText(d.multiplier)}（到${timeText(d.until)}）` : null
@@ -54,8 +56,16 @@ function goodsRows(ctx: ModuleContext, shop: ShopView, button: string, goods = s
     id: `g:${g.name}`,
     label: g.name,
     text: money(ctx, unitOf(ctx, shop, g)),
-    ...(g.description ? { sub: g.description } : {}),
-    buttons: [{ label: button, command: 'buy', params: { shop: shop.id, item: g.name } }],
+    ...(g.description || g.variants?.length ? { sub: `${g.description ?? ''}${g.variants?.length ? `（${g.variants.join('／')}）` : ''}` } : {}),
+    buttons: [
+      {
+        label: button,
+        command: 'buy',
+        params: { shop: shop.id, item: g.name },
+        // 衣物先問顏色或細節：點預設、自己寫，或不填
+        ...(g.wear ? { ask: { param: 'detail', label: '顏色或細節', placeholder: '自己寫顏色或細節（可以不填）', optional: true, ...(g.variants?.length ? { options: [...g.variants] } : {}) } } : {}),
+      },
+    ],
   }))
 }
 
@@ -96,7 +106,7 @@ function onlineSections(ctx: ModuleContext): PanelSection[] {
     out.push({
       id: 'orders',
       title: '配送中',
-      rows: orders.map((o) => ({ id: o.id, label: `${o.goods.name}×${o.goods.quantity}`, text: `預計${timeText(o.due)}送到` })),
+      rows: orders.map((o) => ({ id: o.id, label: orderName(o), text: `預計${timeText(o.due)}送到` })),
     })
   return out
 }
@@ -143,7 +153,7 @@ function hereLines(ctx: ModuleContext, withId = false): string[] {
   return out
 }
 
-const orderLines = (ctx: ModuleContext) => stateOf(ctx).orders.map((o) => `網購配送中：${o.goods.name}×${o.goods.quantity}（預計${timeText(o.due)}送到）`)
+const orderLines = (ctx: ModuleContext) => stateOf(ctx).orders.map((o) => `網購配送中：${orderName(o)}（預計${timeText(o.due)}送到）`)
 
 const join = (lines: string[]) => (lines.length ? lines.join('\n') : null)
 
@@ -232,7 +242,7 @@ export const shopPrompt: PromptFragment[] = [
       const here = ctx.state.locationId
       const open = stateOf(ctx).opened[here]
       if (!open || open.turn !== ctx.state.turn) return null
-      return `主角這一輪在${open.name}逛：正文寫到的每樣商品送一個 stock_goods（name、price 元、kind、一句 description；衣物另外寫 wear 穿在哪裡（照「穿著部位」）與 style 風格），最多 ${dataOf(ctx.world).maxGoods} 樣；price 寫整數元（正文有角、分的先四捨五入），每樣只寫一個價格`
+      return `主角這一輪在${open.name}逛：正文寫到的每樣商品送一個 stock_goods（name、price 元、kind、一句 description；衣物另外寫 wear 穿在哪裡（照「穿著部位」）與 style 風格，有寫顏色或細節時寫 variants），最多 ${dataOf(ctx.world).maxGoods} 樣；price 寫整數元（正文有角、分的先四捨五入），每樣只寫一個價格`
     },
   },
 ]

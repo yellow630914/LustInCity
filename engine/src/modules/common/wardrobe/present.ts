@@ -162,7 +162,7 @@ export const wardrobePanel: PanelDef = {
       if (!w) continue
       const slots = resolveSlots(data, w.slot)
       if (!slots.length) continue
-      const text = markedName(it.name, invMarks(ctx, it.id))
+      const text = markedName(it, invMarks(ctx, it.id))
       const placed = placementNote(ctx, it.id)
       if (invAccessible(ctx, it.id))
         here.push({ id: it.id, label: slotName(data, slots[0]), text, ...(placed ? { sub: `放在${placed}` } : {}), buttons: [{ label: '穿上', command: 'equip', params: { item: it.id } }] })
