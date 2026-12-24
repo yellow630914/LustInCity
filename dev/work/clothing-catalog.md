@@ -1,6 +1,6 @@
 # 服裝庫（2026-12-24）
 
-設計：05 章 §6.6。資料：`engine/src/worlds/lustincity/data/clothing.json`（967 款）。測試：`engine/tests/clothing-catalog.test.ts`。
+設計：05 章 §6.6。資料：`engine/src/worlds/lustincity/data/clothing.json`（1023 款）。測試：`engine/tests/clothing-catalog.test.ts`。
 
 ## 動到商店以外的地方（合併時留意）
 
