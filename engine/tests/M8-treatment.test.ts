@@ -331,12 +331,13 @@ describe('12. 沒有內容的卡之後補上', () => {
 })
 
 describe('13. 平常不多送一個字', () => {
-  it('沒有療程、不在可以談的地點：三種提示詞和沒載入時一字不差', async () => {
+  // 例外只有一小段：瞞著主角的改變怎麼記，萃取每一輪都帶（不看正文用詞）
+  it('沒有療程、不在可以談的地點：提示詞和沒載入時只差那一段怎麼記', async () => {
     const run = async (o: { without?: boolean }) => {
       const x = stage(o)
       await x.play('出門走走')
       await x.play('買杯咖啡')
-      return x.fake.calls.map((k) => [k.task, k.system, k.user])
+      return x.fake.calls.map((k) => [k.task, k.system, k.user.replace(/【瞞著主角的改變】\n[^\n]*\n\n/, '')])
     }
     const [a, b] = [await run({}), await run({ without: true })]
     expect(a.map((x) => x[0])).toEqual(b.map((x) => x[0]))

@@ -44,7 +44,7 @@ export const BODY_PARTS: readonly BodyPartDef[] = [
 ]
 
 /** 部位的其他寫法（讀 AI 的輸出與舊的描述時認得）：設計書 07 章原本叫「表情」 */
-const PART_ALIASES: Record<string, BodyPartId> = { 表情: 'expression' }
+const PART_ALIASES: Record<string, BodyPartId> = { 表情: 'expression', 皮膚: 'skin' }
 
 /** 一個部位的文字最多幾個字：安全網（多長寫在提示詞；ADR 0019、0021） */
 export const PART_TEXT_MAX = 300

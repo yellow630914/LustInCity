@@ -33,9 +33,10 @@ const P3 = `療程（醫美、整形、調理身體這類會改變身體的服�
 - 錢：這一輪正文裡主角當場為療程付掉的寫在 paid（元），遊戲會從帳戶扣，不另外送 spend。怎麼付的寫在 account（帳戶 id，見狀態區）：有 paid 就一定要填：照正文寫的付法（現金、掃碼、刷卡、轉帳）；沒寫就挑合理、餘額夠的。之前付過、這一輪只是提到的省略。還沒付清的，用 owe 記成欠款。金額照正文換成數字：「一萬六千二」是 16200。
 部位 id：height 身高、build 體型、skin 膚色膚質、marks 特徵、hair 頭髮、expression 五官（眉眼、鼻子、臉型）、lips 口唇、chest 胸部、waist 腰肢、hips 臀部、genitals 性器、anus 後庭、hands 手部、feet 足部。`
 
-// 主角不知道的長期變化（ADR 0068 第 10 點）：說明只在提到時、或已經有這種卡時才送
-const SECRET_WORDS = ['下藥', '下了藥', '加了東西', '偷偷', '不知情', '保健食品']
-const SECRET_HOW = '有人瞞著主角、長期讓主角的身體改變：record_treatment 寫 name、secret（誰、怎麼做，一句話，只寫大概）、effect、parts、days；主角後來知道了，寫 id 與 "known": true。'
+// 主角不知道的長期變化（ADR 0068 第 10 點）。怎麼記每一輪萃取都帶：不看正文用了什麼詞（換個說法就記不到）。
+// 「知道了」怎麼寫要清單上有這種卡（有 id）才用得到
+const SECRET_HOW = '有人瞞著主角、長期讓主角的身體改變：record_treatment 寫 name、secret（誰、怎麼做，一句話，只寫大概）、effect、parts、days。'
+const SECRET_KNOWN = '主角後來知道了，寫 id 與 "known": true。'
 
 const hidden = (ctx: ModuleContext) => itemsOf(ctx).filter((t) => t.secret)
 
@@ -110,11 +111,11 @@ export const treatmentPrompt: PromptFragment[] = [
   {
     id: 'treatment.secret.extraction',
     group: 'deals',
-    title: '瞞著主角的改變怎麼記',
+    title: '瞞著主角的改變',
     tasks: ['extraction'],
     placement: 'state',
     order: 73,
-    render: (ctx) => (hidden(ctx).length || ctx.query<boolean>('core.turn.mentions', SECRET_WORDS) ? SECRET_HOW : null),
+    render: (ctx) => SECRET_HOW + (hidden(ctx).length ? SECRET_KNOWN : ''),
   },
 ]
 

@@ -539,10 +539,29 @@ describe('不知情的長期變化（treatment 的 secret）', () => {
     expect(card(y)).not.toContain('原因不明')
   })
 
-  it('平常不加字：沒有提到、沒有這種卡時，萃取的說明不寫 secret', async () => {
+  // 正文怎麼寫都要記得到：不看用詞（使用者不要字串比對）
+  it('沒有這種卡時，每一輪萃取都帶怎麼記；「知道了怎麼寫」有卡才帶', async () => {
     const x = stage()
-    await x.play([], [])
-    expect(x.fake.calls.filter((k) => k.task === 'extraction').map((k) => k.user).join()).not.toContain('secret')
+    const asked = () => {
+      const k = x.fake.calls.filter((c) => c.task === 'extraction').at(-1)!
+      return `${k.system}\n${k.user}`
+    }
+    await x.play([], [], '我歇一會兒。')
+    expect(asked()).toContain('record_treatment 寫 name、secret')
+    expect(asked()).not.toContain('"known": true')
+    await x.play([], [c('record_treatment', FED)], '我在房間裡整理東西。')
+    await x.play([], [], '我歇一會兒。')
+    expect(asked()).toContain('"known": true')
+    await x.play([], [c('record_treatment', { id: items(x.s)[0].id, known: true })])
+    await x.play([], [], '我歇一會兒。')
+    expect(asked()).not.toContain('"known": true')
+  })
+
+  it('正文與意圖解析的提示詞不帶怎麼記', async () => {
+    const x = stage()
+    await x.play([], [], '我歇一會兒。')
+    const other = x.fake.calls.filter((k) => k.task !== 'extraction').map((k) => `${k.system}\n${k.user}`).join('\n')
+    expect(other).not.toContain('record_treatment 寫 name、secret')
   })
 })
 
@@ -582,7 +601,8 @@ describe('給 AI 的說明', () => {
     const { narration, extraction } = await dump()
     // BEFORE：改之前（w-batch3 的 aac1041）同一個場面量的字數
     expect(narration.length).toBeLessThan(BEFORE.narration)
-    expect(extraction.length).toBeLessThan(BEFORE.extraction)
+    // 「瞞著主角的改變」原本看用詞才送（這個場面沒送），後來改成每一輪都送（不做字串比對），這一段另外算
+    expect(extraction.replace(/【瞞著主角的改變】\n[^\n]*\n\n/, '').length).toBeLessThan(BEFORE.extraction)
   })
 
   it('直播的尺度照舊：正文不超過玩家選的那一檔（10 章 §5）；17 章的親密場景不變', () => {

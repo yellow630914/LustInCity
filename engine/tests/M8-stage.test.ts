@@ -231,12 +231,13 @@ describe('療程', () => {
     expect([total(x.s), any(x.s.state.modules.body)]).toEqual([total(y.s), any(y.s.state.modules.body)])
   })
 
-  it('8. 沒有療程、不在可以談的地點：三種提示詞和登錄之前一字不差', async () => {
+  // 例外只有一小段：瞞著主角的改變怎麼記，萃取每一輪都帶（不看正文用詞）
+  it('8. 沒有療程、不在可以談的地點：提示詞和登錄之前只差那一段怎麼記', async () => {
     const run = async (o: Opts) => {
       const x = stage(o)
       await x.play('整理房間')
       await x.play('和室友說說話')
-      return x.fake.calls.map((k) => [k.task, k.system, k.user])
+      return x.fake.calls.map((k) => [k.task, k.system, k.user.replace(/【瞞著主角的改變】\n[^\n]*\n\n/, '')])
     }
     const [a, b] = [await run({}), await run({ without: ['treatment', 'courses'] })]
     expect(a.map((k) => k[0])).toEqual(b.map((k) => k[0]))
