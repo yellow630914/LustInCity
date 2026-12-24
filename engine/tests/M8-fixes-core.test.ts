@@ -469,9 +469,9 @@ describe('其他', () => {
   })
 
   describe('WB-10：萃取把指令寫在 commands 外面', () => {
-    /** 測試用的指令：萃取能用的兩個、只有系統能送的一個、判定類改記的一個 */
+    /** 測試用的指令：萃取能用的兩個、沒有參數的一個、只有系統能送的一個、判定類改記的一個 */
     const cmd = (type: string, extra: object = {}) => ({ type, tier: 2 as const, label: type, description: type, params: { name: '名稱' }, resolve: () => {}, ...extra })
-    const toys = { id: 'test.toys', name: '玩具（測試）', tier: 'common', commands: [cmd('record_toy'), cmd('sell_toy'), cmd('burn_toy', { sources: ['system'] }), cmd('buy_toy', { judged: true, recordAs: (c: object) => ({ ...c, type: 'record_toy' }) })] } as unknown as GameModule
+    const toys = { id: 'test.toys', name: '玩具（測試）', tier: 'common', commands: [cmd('record_toy'), cmd('sell_toy'), cmd('wind_toy', { params: {} }), cmd('burn_toy', { sources: ['system'] }), cmd('buy_toy', { judged: true, recordAs: (c: object) => ({ ...c, type: 'record_toy' }) })] } as unknown as GameModule
     const read = async (reply: object, mode: 'combined' | 'split' = 'combined') => {
       const { session: s } = testSession({ extraction: JSON.stringify(reply) }, [toys])
       const ex = await extract(s, { body: '她看了看。', input: '看看', brief: { sceneMode: 'narrative', participants: [], location: '', time: 0, facts: [] } as any }, undefined, mode)
@@ -493,6 +493,17 @@ describe('其他', () => {
       expect((await read({ sell_toy: { name: '車' }, commands: [{ type: 'sell_toy', params: { name: '車' } }] })).got).toEqual([['sell_toy', { name: '車' }]])
       expect(await read({ record_toy: ['熊', { name: '兔' }] })).toMatchObject({ got: [['record_toy', { name: '兔' }]], warnings: ['萃取的指令有 1 筆格式不對，沒有記錄'] })
       expect(await read({ record_toy: { name: '兔' }, commands: '沒有' })).toMatchObject({ got: [['record_toy', { name: '兔' }]], warnings: ['萃取的指令不是清單，沒有記錄'] })
+    })
+
+    it('沒有參數的指令寫成 "x": true、"true" 或 {}：算有；false、[]、null 是沒有，不警告；看不懂的照舊警告（AI-71）', async () => {
+      for (const v of [true, 'true', {}, [{}]]) expect(await read({ wind_toy: v }), JSON.stringify(v)).toMatchObject({ got: [['wind_toy', {}]], warnings: [] })
+      for (const v of [false, 'false', [], null, '']) expect(await read({ wind_toy: v }), JSON.stringify(v)).toMatchObject({ got: [], warnings: [] })
+      expect(await read({ wind_toy: '轉了三圈' })).toMatchObject({ got: [], warnings: ['萃取的指令有 1 筆格式不對，沒有記錄'] })
+      // 裡外各寫一次的只算一次（裡面沒寫 params 也一樣）
+      for (const c of [{ type: 'wind_toy' }, { type: 'wind_toy', params: {} }]) expect((await read({ wind_toy: true, commands: [c] })).got).toEqual([['wind_toy', {}]])
+      // 有參數的指令：true 不知道是哪一個，照舊警告；空的照舊略過
+      expect(await read({ record_toy: true })).toMatchObject({ got: [], warnings: ['萃取的指令有 1 筆格式不對，沒有記錄'] })
+      expect(await read({ record_toy: {} })).toMatchObject({ got: [], warnings: [] })
     })
 
     it('不認得的欄位、萃取不能用的指令：一條警告；空的不警告', async () => {

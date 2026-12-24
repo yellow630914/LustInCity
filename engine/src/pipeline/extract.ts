@@ -501,13 +501,26 @@ function commandOfField(s: Session, key: string): string | undefined {
   })
 }
 
-/** AI 把指令寫在 commands 外面（{"record_x": [{…}]}；白箱 M8-WB-10）：併進 commands，之後的檢查都一樣。其他不認得的欄位記一條警告 */
+/** 沒有參數的指令寫在最外層的值：true 或 {} 是「有」，false 是「沒有」；其他的照一般的檢查 */
+const flagOf = (v: unknown): boolean | undefined =>
+  v === true || v === 'true' || (isObj(v) && !Object.keys(v).length) ? true : v === false || v === 'false' ? false : undefined
+
+/**
+ * AI 把指令寫在 commands 外面（{"record_x": [{…}]}；白箱 M8-WB-10）：併進 commands，之後的檢查都一樣。
+ * 沒有參數的指令寫成 {"x": true} 也算（AI-71）。其他不認得的欄位記一條警告
+ */
 function liftStray(s: Session, j: Record<string, unknown>, segments: ExtractionSegment[], warnings: string[]): Record<string, unknown> {
   const stray: unknown[] = []
   const unknown: string[] = []
   for (const [key, v] of Object.entries(j)) {
-    if (FIELDS.has(key) || absent(v) || v === '' || (typeof v === 'object' && !Object.keys(v!).length)) continue
+    if (FIELDS.has(key) || absent(v) || v === '') continue
     const type = segments.includes(eventsSegment) ? commandOfField(s, key) : undefined
+    const flag = type && !Object.keys(s.kernel.command(type)!.params).length ? flagOf(v) : undefined
+    if (flag !== undefined) {
+      if (flag) stray.push({ type, params: {} })
+      continue
+    }
+    if (typeof v === 'object' && !Object.keys(v!).length) continue
     if (!type) unknown.push(echo(key))
     // 不是物件的原樣放進去，由 commands 的檢查警告
     else stray.push(...(Array.isArray(v) ? v : [v]).map((x) => (isObj(x) ? { type, params: isObj(x.params) ? x.params : x } : x)))
@@ -516,7 +529,7 @@ function liftStray(s: Session, j: Record<string, unknown>, segments: ExtractionS
   if (!stray.length) return j
   const list = listOf(j.commands, '指令', warnings)
   // 裡外各寫一次的只算一次
-  const same = (a: unknown, b: unknown) => isObj(a) && isObj(b) && a.type === b.type && JSON.stringify(a.params) === JSON.stringify(b.params)
+  const same = (a: unknown, b: unknown) => isObj(a) && isObj(b) && a.type === b.type && JSON.stringify(a.params ?? {}) === JSON.stringify(b.params ?? {})
   return { ...j, commands: [...list, ...stray.filter((x) => !list.some((y) => same(x, y)))] }
 }
 

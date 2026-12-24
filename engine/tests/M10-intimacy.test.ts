@@ -120,13 +120,15 @@ function stage(o: Opts = {}) {
   }
   /** 最近一次送給這個任務的整份提示詞 */
   const prompt = (task: string) => { const r = fake.calls.filter((x) => String(x.task) === task).at(-1)!; return `${r.system}\n${r.user}` }
-  /** 下一次萃取送的指令（重生成、重新判定這種不經過 say 的） */
-  const reply = (extraction: Cmd[]) => void (next.extraction = [...extraction])
+  /** 下一次意圖解析與萃取送的指令（重生成、重新判定這種不經過 say 的） */
+  const reply = (extraction: Cmd[], intent: Cmd[] = []) => void Object.assign(next, { extraction: [...extraction], intent: [...intent] })
   return { s, fake, say, start, step, steps, end, again, reply, shift, prompt, onChoice, choose: (a: ChoiceAnswer | null) => void (answer = a) }
 }
 
 interface Levels { initiative: number; intensity: number; fit: number; mine: number }
 const NEUTRAL: Levels = { initiative: 0, intensity: 1, fit: 0, mine: 0 }
+/** 提示詞裡某一段的內容 */
+const part = (text: string, title: string) => text.split(`【${title}】`).slice(1).map((x) => x.split('\n【')[0]!).join('\n')
 const slice = (s: Session) => any(s.state.modules.intimacy)
 const now = (s: Session) => slice(s).now
 const mode = (s: Session) => s.state.scene?.mode
@@ -1048,7 +1050,6 @@ describe('只剩金額可以比的收入（上班、發薪）', () => {
 describe('提示詞與狀態欄', () => {
   const NUMBERS = /主導度|興奮度|滿意度|小費檔/
   /** 某個標題的那一段（到下一個【標題】為止） */
-  const part = (text: string, title: string) => text.split(`【${title}】`).slice(1).map((x) => x.split('\n【')[0]!).join('\n')
   const GONE = ['這一段是親密場景', '現在是親密場景', '此刻：', '這一段還沒有結束：', '這一段在這裡結束', '剛結束的一段', 'intimate_step', 'intimate_stopped', 'intimate_done']
 
   /** 試寫過的定稿（dev/work/M10-prompt.md §2），一字不改；{名字} 是賀安。P4–P6、E2 在後面幾條 */
@@ -1156,13 +1157,13 @@ describe('提示詞與狀態欄', () => {
     // 還沒記：不能寫已經記帳
     expect(a.prompt('narration')).not.toContain('已經記帳')
     expect(a.prompt('narration')).toContain('賀安中途不想繼續，就照實寫成停下來，上面的結果不算。')
-    expect(a.prompt('extraction')).toContain('用 intimate_done（不用參數）：錢、小費、精力、壓力由遊戲記，不要再用別的指令記。寫成賀安沒答應、中途停下來、離開或不願意繼續，不要用 intimate_done，改用 intimate_stopped（不用參數）')
+    expect(a.prompt('extraction')).toContain('這一輪在 commands 裡一定要送下面其中一個（不用參數），不能兩個都不送：')
     const b = stage()
     await b.start('fade', undefined, { fit: 1 }, [c('intimate_done')])
     expect(b.prompt('narration')).toContain('寫到開始就轉場，不寫過程，接著寫之後。玩家沒說的重大決定不替主角做。')
     expect(b.prompt('narration')).not.toContain('從開始寫到結束')
     expect(part(b.prompt('narration'), '親密場景')).not.toMatch(/\d|¥/)
-    expect(b.prompt('extraction')).toContain('用 intimate_done（不用參數）：精力、壓力由遊戲記')
+    expect(b.prompt('extraction')).toContain('{"type":"intimate_done"}：精力、壓力由遊戲記')
     await b.say('走到窗邊。')
     for (const t of ['narration', 'extraction']) for (const g of [...GONE, '寫到結束時的樣子', '寫到開始就轉場']) expect(b.prompt(t).includes(g), `${t}：${g}`).toBe(false)
   })
@@ -1403,7 +1404,7 @@ describe('登錄在魔都迷途', () => {
 
 // ---- 回歸：dev/bugs/2026-12-23-AI-24、70、71、80 ----
 
-describe('AI-71：一次寫完、只帶過，正文寫完就記，不靠萃取回報', () => {
+describe('AI-71：一次寫完、只帶過，回報「做完了」才記；兩個都沒回報就不記', () => {
   const booked = (s: Session) => s.state.events.filter((e) => e.type === 'intimate_booked').length
   const fresh = async (extraction: Cmd[] = [], more: object = {}, style: 'once' | 'fade' = 'once') => {
     const x = stage()
@@ -1412,30 +1413,43 @@ describe('AI-71：一次寫完、只帶過，正文寫完就記，不靠萃取�
     return x
   }
   const all = (s: Session) => [amounts(s), bodyMoves(s, 'stamina_changed'), booked(s)]
+  const lines = (s: Session) => turnChanges(s).map((l) => l.text).join('｜')
+  const MISSED = '和賀安的這一段沒有記成做完：錢、精力、壓力都還沒算（要算的話，做下一步之前按「再記一次」）'
+  const DONE = [[2400], [-8], 1]
+  const NOTHING = [[], [], 0]
 
-  it('萃取沒有回報：照樣記一次，變化裡看得到；下一輪再回報不會多記', async () => {
+  it('兩個都沒回報：不記、不扣、不收，變化裡寫沒有記成做完；下一輪回報也不算', async () => {
     for (const style of ['once', 'fade'] as const) {
       const x = await fresh([], {}, style)
-      expect(all(x.s), style).toEqual([[2400], [-8], 1])
-      expect(bodyMoves(x.s, 'stress_changed')).toEqual([-8])
-      expect(turnChanges(x.s).map((l) => l.text).join()).toContain('付了談好的 ¥2,000')
+      expect(all(x.s), style).toEqual(NOTHING)
+      expect(bodyMoves(x.s, 'stress_changed')).toEqual([])
+      expect(lines(x.s)).toContain(MISSED)
       await x.say('走到窗邊。', [], [c('intimate_done')])
-      expect(amounts(x.s)).toEqual([2400])
+      expect(amounts(x.s)).toEqual([])
+      expect(lines(x.s)).not.toContain('沒有記成做完')
       eachBranchReplays(x.s)
     }
   })
 
-  it('萃取沒有回報、又自己寫了同一筆錢與壓力：只有引擎那一筆', async () => {
-    const x = await fresh([c('earn', { amount: 2000, what: '費用', from: HE }), c('modify_stress', { delta: 5 })])
-    expect(all(x.s)).toEqual([[2400], [-8], 1])
-    expect(bodyMoves(x.s, 'stress_changed')).toEqual([-8])
-    eachBranchReplays(x.s)
+  it('兩個都沒回報、萃取自己寫了同一筆錢與壓力：也不收', async () => {
+    const x = await fresh([c('earn', { amount: 2000, what: '費用', from: HE }), c('modify_stress', { delta: -5 })])
+    expect(all(x.s)).toEqual(NOTHING)
+    expect(bodyMoves(x.s, 'stress_changed')).toEqual([])
+    expect(lines(x.s)).toContain(MISSED)
   })
 
-  it('回報寫完（含回報兩次）：一次，結果寫進紀要', async () => {
+  it('沒有談價錢：那一行不提錢', async () => {
+    const x = stage()
+    x.choose({ option: 'fade' })
+    await x.say('我靠過去。', [c('start_intimate', { with: HE })])
+    expect(lines(x.s)).toContain('和賀安的這一段沒有記成做完：精力、壓力都還沒算（要算的話，做下一步之前按「再記一次」）')
+  })
+
+  it('回報寫完（含回報兩次）：一次，結果寫進紀要，沒有「沒有記成」那一行', async () => {
     const x = await fresh([c('intimate_done'), c('intimate_done')])
-    expect(all(x.s)).toEqual([[2400], [-8], 1])
+    expect(all(x.s)).toEqual(DONE)
     expect(x.s.state.records.at(-1)!.text).toContain('（已經記帳）')
+    expect(lines(x.s)).not.toContain('沒有記成做完')
   })
 
   it('回報停下：不記、不付，紀要知道；正文寫付了多少照記；和「寫完了」同時回報、不論先後都算停下', async () => {
@@ -1445,36 +1459,79 @@ describe('AI-71：一次寫完、只帶過，正文寫完就記，不靠萃取�
       expect(all(x.s), how).toEqual([[500], [], 0])
       expect(bodyMoves(x.s, 'stress_changed'), how).toEqual([5])
       expect(x.s.state.records.at(-1)!.text, how).toContain('賀安停下來了')
+      expect(lines(x.s), how).not.toContain('沒有記成做完')
       await x.say('走到窗邊。', [], [c('intimate_done')])
       expect(amounts(x.s), how).toEqual([500])
       eachBranchReplays(x.s)
     }
   })
 
-  it('萃取整個失敗：照樣記一次；再記一次還是一筆，再記出停下就不記', async () => {
+  it('寫在最外層的 true、空物件也收下；兩個都寫以停下為準', async () => {
+    for (const more of [{ intimate_done: true }, { intimate_done: {} }]) {
+      const x = await fresh([], more)
+      expect(all(x.s), JSON.stringify(more)).toEqual(DONE)
+    }
+    for (const more of [{ intimate_stopped: true }, { intimate_stopped: {} }, { intimate_done: true, intimate_stopped: true }]) {
+      const x = await fresh([], more)
+      expect(all(x.s), JSON.stringify(more)).toEqual(NOTHING)
+      expect(lines(x.s), JSON.stringify(more)).toContain('賀安停下來了')
+    }
+    // false 不是回報
+    const x = await fresh([], { intimate_done: false, intimate_stopped: false })
+    expect(all(x.s)).toEqual(NOTHING)
+    expect(lines(x.s)).toContain(MISSED)
+  })
+
+  it('萃取整個失敗：不記；再記一次回報做完才記一筆，再記出停下或什麼都沒回報就不記', async () => {
     const x = await fresh([], { fail: true })
-    expect(all(x.s)).toEqual([[2400], [-8], 1])
-    await x.again([])
-    expect(all(x.s)).toEqual([[2400], [-8], 1])
+    expect(all(x.s)).toEqual(NOTHING)
+    expect(lines(x.s)).toContain(MISSED)
     await x.again([c('intimate_done')])
-    expect(all(x.s)).toEqual([[2400], [-8], 1])
+    expect(all(x.s)).toEqual(DONE)
+    expect(lines(x.s)).not.toContain('沒有記成做完')
+    await x.again([c('intimate_done')])
+    expect(all(x.s)).toEqual(DONE)
     await x.again([c('intimate_stopped')])
-    expect(all(x.s)).toEqual([[], [], 0])
+    expect(all(x.s)).toEqual(NOTHING)
     await x.again([])
-    expect(all(x.s)).toEqual([[2400], [-8], 1])
+    expect(all(x.s)).toEqual(NOTHING)
     eachBranchReplays(x.s)
   })
 
-  it('重生成、切回原版、重新判定、回到這輪之前、存讀檔：各分支剛好一次', async () => {
+  it('重生成寫成了就記；切回原版、重新判定、回到這輪之前、存讀檔：各分支照自己的回報', async () => {
     const x = await fresh()
+    x.reply([c('intimate_done')])
     await regenerateTurn(x.s, { onChoice: x.onChoice })
-    expect(all(x.s)).toEqual([[2400], [-8], 1])
+    expect(all(x.s)).toEqual(DONE)
     switchVersion(x.s, turnVersions(x.s)[0]!.versionId)
-    expect(all(x.s)).toEqual([[2400], [-8], 1])
+    expect(all(x.s)).toEqual(NOTHING)
+    switchVersion(x.s, turnVersions(x.s)[1]!.versionId)
+    expect(all(x.s)).toEqual(DONE)
     expect(amounts(saveAndLoad(x.s))).toEqual([2400])
+    x.reply([], [c('start_intimate', { with: HE, price: 2000, fit: 1, mine: 1 })])
+    await rejudgeTurn(x.s, { onChoice: x.onChoice })
+    expect(all(x.s)).toEqual(NOTHING)
+    x.reply([c('intimate_done')], [c('start_intimate', { with: HE, price: 2000, fit: 1, mine: 1 })])
+    await rejudgeTurn(x.s, { onChoice: x.onChoice })
+    expect(all(x.s)).toEqual(DONE)
     rewindTurn(x.s)
-    expect(all(x.s)).toEqual([[], [], 0])
+    expect(all(x.s)).toEqual(NOTHING)
     eachBranchReplays(x.s)
+  })
+
+  it('給萃取的字句：一定要送其中一個；沒有談價錢不提錢和小費', async () => {
+    const text = (money: string) =>
+      [
+        '這一輪在 commands 裡一定要送下面其中一個（不用參數），不能兩個都不送：',
+        `做完了（寫到結束，或轉場到結束之後）→ {"type":"intimate_done"}：${money}精力、壓力由遊戲記，不要再用別的指令記。做完之後賀安才離開、接電話、睡著的，也是這一個。猶豫、撒嬌、放慢、停一下又繼續到最後，也算做完了。`,
+        '沒有做完 → {"type":"intimate_stopped"}：賀安沒答應、說先去做別的事還沒開始、中途不想繼續，或被電話、別人、突發的事打斷之後沒有再繼續，寫到這一篇最後都還沒做完；這一輪的正文不是故事（例：說不能寫）也送這一個。',
+      ].join('\n')
+    const a = await fresh([c('intimate_done')])
+    expect(a.prompt('extraction')).toContain(text('錢、小費、'))
+    const b = stage()
+    await b.start('fade', undefined, {}, [c('intimate_done')])
+    expect(b.prompt('extraction')).toContain(text(''))
+    expect(part(b.prompt('extraction'), '親密場景')).not.toContain('小費')
   })
 })
 
@@ -1492,6 +1549,7 @@ describe('AI-24、70、80：給意圖解析的字句', () => {
     const text = x.prompt('intent')
     expect(text).toContain('intimate_stopped（這個指令沒有列在上面的清單，可以直接用）：玩家這一輪寫賀安說不要、不想了、要停下，或叫主角離開')
     expect(text).toContain('送這個，不要只送 end_scene')
+    expect(text).toContain('主角自己要停不算，那是 end_scene。玩家寫賀安嘴上說不要，卻笑著、抱著主角、沒有真的要停（撒嬌、害羞），不算停下，照常送 intimate_step。分不清是不是真的要停時，算停下。')
     expect(text).toContain('end_scene 只在主角自己要停時才送。玩家只寫了有電話、訊息、有人來找賀安、要賀安去做什麼時，不是主角要停：送 intimate_step，賀安走不走、停不停由正文寫。玩家只是說等一下、之後要做的事，也不是要停。')
   })
 })

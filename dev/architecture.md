@@ -364,7 +364,7 @@ record_written { record }
 | `EXTRACTION_JUMP_WARN` | `pipeline/bookkeep.ts` | 萃取一次推進一整天以上：這一輪多一條警告（可以重生成）；不設上限 | 0007、0018 |
 | `renderBrief(s, brief, { decisionNote })` | `pipeline/context.ts` | 萃取的判定摘要不帶 `MAJOR_DECISION_NOTE` | 0018 |
 | 萃取欄位的型別警告 | `pipeline/extract.ts` | 欄位不是清單、不是文字、清單裡有格式不對的項目時各一條警告；沒寫或 null 不警告 | 0018 |
-| 寫在 `commands` 外面的指令（`liftStray`） | `pipeline/extract.ts` | 最外層的欄位名是萃取能用的指令（`record_x`），或「照正文記下」類的指令去掉 `record_`／`note_`、寫成複數（`xs`）時，併進 `commands`；其他不認得的欄位一條警告，空的不警告。拆成三個請求時只有「事件與狀態」收指令 | 0018；M8-WB-10 |
+| 寫在 `commands` 外面的指令（`liftStray`） | `pipeline/extract.ts` | 最外層的欄位名是萃取能用的指令（`record_x`），或「照正文記下」類的指令去掉 `record_`／`note_`、寫成複數（`xs`）時，併進 `commands`；沒有參數的指令寫成 `"x": true` 或 `{}` 也算，`false` 是沒有；其他不認得的欄位一條警告，空的不警告。拆成三個請求時只有「事件與狀態」收指令 | 0018；M8-WB-10、AI-71 |
 | 卡上回答過的行動 | `pipeline/intent.ts` | 這一輪在確認卡上回答過的請求，意圖解析又送同一種指令時略過 | 0008、0018 |
 | 同一個重大決定 | `pipeline/bookkeep.ts` | `majorDecisions` 和這一輪已經標過的決定、萃取的記錄引起的確認卡（標題與說明）有共同的詞時不再標。「主角」、主角的名字、「答應」這種每一句都有的字不算；數字要整個一樣 | 0008、0018、0063 |
 

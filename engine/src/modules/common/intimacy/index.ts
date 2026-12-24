@@ -4,8 +4,9 @@
 // - 一段一段來：場景模式 intimate，每一輪由引擎換算主導、興奮、滿意。玩家結束時記帳（價錢與小費一筆、壓力）。
 //   對方停下（intimate_stopped；萃取記，漏記時意圖解析補）時下一輪一定離開，不結算，記下的停下撤不掉。
 //   主角自己走開（換了地點）或睡了：離開場景，照玩家結束算。
-// - 一次寫完、只帶過：不進模式，用同一組公式連算四輪；正文寫完就記（萃取回報 intimate_done 時在記帳中記，沒回報或萃取失敗時
-//   在 record_written 補記），萃取回報 intimate_stopped（正文寫對方沒答應或中途停下）才不記（AI-71）。
+// - 一次寫完、只帶過：不進模式，用同一組公式連算四輪；萃取回報 intimate_done 才記，回報 intimate_stopped（正文寫對方沒答應、
+//   中途停下，或正文不是故事）不記，兩個都送算停下。兩個都沒送（含萃取整次失敗）也不記，在 record_written 寫一行「沒有記成做完」，
+//   玩家用「再記一次」或「重生成」（AI-71）。
 // - 三條數值只說明氣氛：任何檢查（能不能開始、能不能繼續）都不讀它們。
 // - 這一輪引擎記過的錢、精力、壓力用貢獻點 settledThisTurn 告訴 economy 與 body，萃取不再記第二次（INV-115）。
 // 不 import 別的模組；沒有載入 economy、body、skills 時略過那一段。
@@ -162,7 +163,7 @@ function settle(ctx: ModuleContext, d: Deal, out: Resolution, planned = false): 
   return result
 }
 
-/** 一次寫完、只帶過那一段記帳（intimate_done 或 record_written 補記）。回報了停下就不記 */
+/** 一次寫完、只帶過那一段記帳（intimate_done）。回報了停下就不記 */
 function settlePlanned(ctx: ModuleContext, d: Due, out: Resolution) {
   if (d.done || d.stopped || stopAsked(ctx, 'extraction_parsed')) return
   settle(ctx, d, out, true)
@@ -264,6 +265,12 @@ export const intimacyModule: GameModule<IntimacyState> = {
       icon: 'heart',
       // 只有 intimate_done（萃取）那一筆撤得了；錢、精力、壓力跟著一起退回（ADR 0050）
       undo: (ctx, e) => void ctx.emit('intimate_unbooked', { before: e.payload.before }),
+    },
+    /** { names, money }：一次寫完、只帶過的那一段兩個都沒回報：沒有記（只是讓玩家看得到） */
+    intimate_unsettled: {
+      reduce: () => {},
+      summary: (e) => `和${String(e.payload.names)}的這一段沒有記成做完：${e.payload.money ? '錢、' : ''}精力、壓力都還沒算（要算的話，做下一步之前按「再記一次」）`,
+      icon: 'heart',
     },
     /** { before }：撤銷記帳：結算的時間退回去 */
     intimate_unbooked: (state, e) => {
@@ -515,12 +522,12 @@ export const intimacyModule: GameModule<IntimacyState> = {
 
   subscribe: [
     {
-      // 一次寫完、只帶過：正文寫完了、萃取跑完（或失敗）還沒記的，這裡補記（AI-71）。紀要這時已經寫好，結果只列在本輪變化
+      // 一次寫完、只帶過：萃取跑完（或失敗）兩個都沒回報的，不記，寫一行讓玩家知道（AI-71）。紀要這時已經寫好，只列在本輪變化
       id: 'intimacy.written',
       events: ['record_written'],
-      run(ctx, _e, out) {
+      run(ctx) {
         const d = dueNow(ctx)
-        if (d) settlePlanned(ctx, d, out)
+        if (d && !d.done && !d.stopped) ctx.emit('intimate_unsettled', { names: namesOf(ctx, d.with), money: d.price !== undefined && ctx.has('economy') })
       },
     },
     {
@@ -560,7 +567,7 @@ export const intimacyModule: GameModule<IntimacyState> = {
     /** economy、body 收集：這一輪引擎已經記好帳的事 */
     settledThisTurn(ctx) {
       const b = stateOf(ctx).booked
-      // 一次寫完、只帶過還沒記的：正文寫完一定會記（除非回報停下），同一批的重複照樣擋
+      // 一次寫完、只帶過還沒記的：同一批的錢、精力、壓力照樣擋（回報做完時由引擎記；兩個都沒回報時這一輪不收也不扣）
       const d = dueNow(ctx)
       const pending = d && !d.done && !d.stopped ? { turn: d.turn, from: d.price !== undefined ? d.with : [], body: true } : null
       const x = pending ?? (b && b.turn === ctx.state.turn ? b : null)
