@@ -75,7 +75,7 @@ const createItem: CommandHandler = {
     quantity: '數量（省略：1）',
     price: '大約值多少錢（元，照正文與主角的處境估，不要憑空出現名貴的東西）',
     from: '從哪裡來',
-    bought: 'true：主角這一輪自己花錢買到的（撿到、收到、別人送的不寫）',
+    bought: '主角這一輪自己花錢買到的：寫這樣東西一共花了多少（元），不知道價錢寫 true（撿到、收到、別人送的不寫）',
     to: '放到哪裡（容器 id 或名稱，省略：隨身）',
   },
   validate(ctx, cmd) {
@@ -86,6 +86,13 @@ const createItem: CommandHandler = {
     if (def && unsafe(def)) return reject(`${def.name}要由對應的系統取得`)
     const to = str(cmd.params.to)
     if (to && !resolveContainer(ctx, to)) return reject(`沒有「${echo(to)}」這個容器`)
+    // 這一輪剛因為沒付款收回的東西，萃取又寫一次也不給
+    const name = r.draft.name
+    const unpaid =
+      cmd.source === 'extraction' &&
+      !!cmd.params.bought &&
+      ctx.state.events.some((e) => e.turn === ctx.state.turn && e.type === 'story_unpaid' && (e.payload.items as string[]).some((n) => name.includes(n) || n.includes(name)))
+    if (unpaid) return reject(`主角沒有付${name}的錢，東西沒有到手`)
     return OK
   },
   resolve(ctx, cmd, out) {
@@ -117,9 +124,8 @@ const createItem: CommandHandler = {
       // 目錄物品的組件用目錄的（不寫進實例）；敘事物品只能有安全的組件，由參數 kind 決定（效果由正文與萃取記）
       ...(def ? {} : narrativeComponents(f)),
     }
-    // 買來的記在事件上：故事裡的大額付款沒付時照它收回（index.ts 的訂閱）
-    const bought = cmd.params.bought === true || cmd.params.bought === 'true'
-    ctx.emit('item_created', { item, ...(bought ? { bought: true } : {}) })
+    const bought = cmd.params.bought === true || cmd.params.bought === 'true' || Number(cmd.params.bought) > 0
+    ctx.emit('item_created', { item })
     say(cmd, out, `新物品：${item.name}${qtyText(item)}`)
     // 萃取說是花錢買的、這一輪卻沒有任何付款：只提醒，不擋東西、也不代扣
     if (bought && cmd.source === 'extraction' && ctx.has('economy') && !paidThisTurn(ctx)) ctx.emit('item_unpaid', { name: item.name })

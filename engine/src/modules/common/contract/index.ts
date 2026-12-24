@@ -19,7 +19,7 @@ import { contractDataProblems, startOf, templateOf } from './data'
 import { deskActions, deskLine } from './desks'
 import { contractEvents } from './events'
 import { EXTRACTION_TEXT, INTENT_TEXT, panelSections, previewOf, stateLines, statusItems, viewOf } from './present'
-import { activeContracts, buildClauses, findContract, findOffer, renewableOf, signClauses, stateOf, DEFAULT_TERMS } from './rules'
+import { activeContracts, buildClauses, findContract, findOffer, renewableOf, signClauses, stateOf, ofType, param, prepayMonths, DEFAULT_TERMS } from './rules'
 import { contractSubscriptions, contractTicks } from './ticks'
 import { CONTRACT_ID, SHIFT_TERMS_POINT, type Contract, type ContractState, type Offer } from './types'
 
@@ -91,6 +91,17 @@ export const contractModule: GameModule<ContractState> = {
       return c ? copy(c) : null
     },
     offers: (ctx) => copy(stateOf(ctx).offers),
+    /** 還沒簽的邀約簽下去會扣的錢（簽約費、預付、押金）與它們的合計：經濟用來認「正文寫付了」的那一筆 */
+    signAmounts: (ctx) =>
+      stateOf(ctx).offers.flatMap((o) => {
+        if (o.renews) return []
+        const parts = [
+          ...ofType(o.clauses, 'fee').map((k) => param(k, 'amount')),
+          ...ofType(o.clauses, 'rent').map((k) => param(k, 'amount') * prepayMonths(k)),
+          ...ofType(o.clauses, 'deposit').map((k) => param(k, 'amount')),
+        ].flatMap((n) => (n > 0 ? [Math.round(n)] : []))
+        return parts.reduce<number[]>((sums, n) => [...sums, n, ...sums.map((x) => x + n)], [])
+      }),
     /** (標的) → 快到期、可以續的合約（複本）；沒有時 null */
     renewable: (ctx, subject) => {
       const c = renewableOf(ctx, String(subject))

@@ -238,6 +238,8 @@ const commands: GameModule<HousingState>['commands'] = [
     // 正文裡房東開的條件（ADR 0064）：只送出邀約，不扣錢、不搬家。看得見的那一行由 offer_made 給
     type: 'note_lease',
     tier: 2,
+    // 邀約先出來：同一批把押金寫成 spend 的，經濟才認得是簽約時扣的那一筆
+    early: true,
     label: '房東開的條件',
     description: '正文裡房東、仲介願意把某一間租給主角、講了條件（只送出租約的邀約；主角簽了才扣錢、才搬進去）',
     sources: ['extraction', 'system'],

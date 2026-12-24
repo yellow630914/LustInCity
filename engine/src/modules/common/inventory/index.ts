@@ -26,7 +26,7 @@
 //   add_container、remove_container（裡面的物品搬到另一個容器）；事件 item_granted、container_removed。意圖解析、萃取、介面都不能送，
 //   所以敘事發不了門禁卡（INV-50 的 create_item 限制照舊）。
 
-import type { ConfirmationRequest, GameModule, ModuleContext } from '../../../kernel'
+import type { Command, GameModule, ModuleContext } from '../../../kernel'
 import { containerAccessible, componentsOf, itemAccessible, marksOf, resolveItem, stateOf } from './access'
 import { inventoryCommands } from './commands'
 import { CARRIED_NAME, defOf, inventoryDataProblems, startOf } from './data'
@@ -79,25 +79,58 @@ function initState(world: Parameters<NonNullable<GameModule['initState']>>[0], t
   return { containers, items }
 }
 
+const overlaps = (a: string, b: string) => !!a && !!b && (a.includes(b) || b.includes(a))
+
+const eventsOf = (ctx: ModuleContext, turn: unknown) => ctx.state.events.filter((x) => x.turn === turn)
+
+/** 那一輪萃取記下、名稱對得上卡上清單的物品（一個名稱一件，名稱一樣的優先；手上已經沒有的也算在內） */
+function listedIds(ctx: ModuleContext, turn: unknown, names: string[]): string[] {
+  const created = eventsOf(ctx, turn).flatMap((x) => (x.type === 'item_created' && x.source === 'extraction' ? [x.payload.item as ItemInstance] : []))
+  const taken: string[] = []
+  for (const name of names) {
+    const free = created.filter((i) => !taken.includes(i.id))
+    const found = free.find((i) => i.name === name) ?? free.find((i) => overlaps(i.name, name))
+    if (found) taken.push(found.id)
+  }
+  return taken
+}
+
 /**
- * 沒付的那一筆對到哪幾樣東西：那一輪萃取記下的物品裡名稱和付款名目對得上的；
- * 對不上時看標了花錢買的——只有一樣就是它，好幾樣只有在那一輪沒有別筆付款、也沒有別張付款卡時全部收回
+ * 故事裡的大額付款出卡時，沒付要收回哪幾樣（這一批萃取裡標了花錢買的東西；寧可少收，不收已經用別筆錢付過的）：
+ * 沒有別筆付款就全部；有的話先扣掉別筆付的（名稱或價錢對得上），剩下的合計剛好是卡上的金額就全部，
+ * 不然取名稱對得上付款名目的，再不然取價錢剛好一樣的那一樣
  */
-function unpaidItems(ctx: ModuleContext, p: Record<string, unknown>): ItemInstance[] {
-  if (p.kind !== 'spend') return []
-  const what = String(p.what ?? '')
-  const turn = ctx.state.events.filter((x) => x.turn === p.turn)
-  const created = turn.filter((x) => x.type === 'item_created' && x.source === 'extraction')
-  const ids = (list: typeof created) => new Set(list.map((x) => (x.payload.item as ItemInstance).id))
-  const all = ids(created)
-  const bought = ids(created.filter((x) => x.payload.bought))
-  const held = stateOf(ctx).items
-  const named = held.filter((i) => all.has(i.id) && !!what && (what.includes(i.name) || i.name.includes(what)))
-  if (named.length) return named
-  const left = held.filter((i) => bought.has(i.id))
-  if (left.length === 1) return left
-  const cards = turn.filter((x) => x.type === 'confirmation_requested' && (x.payload.request as ConfirmationRequest).command.type === 'story_pay')
-  return cards.length > 1 || turn.some((x) => x.type === 'money_spent') ? [] : left
+function boughtFor(ctx: ModuleContext, card: { id: string; what: string; amount: number }): string[] {
+  const num = (v: unknown) => Number(String(v ?? '').replace(/[,，¥￥$元\s]/g, '') || NaN)
+  const batch = eventsOf(ctx, ctx.state.turn).flatMap((e) => (e.type === 'extraction_parsed' ? (e.payload.commands as Command[]) : []))
+  const bought = batch.flatMap(({ type, params: p }) => {
+    const paid = num(p.bought)
+    if (type !== 'create_item' || typeof p.name !== 'string' || !(p.bought === true || p.bought === 'true' || paid > 0)) return []
+    return [{ name: p.name.trim(), cost: paid > 0 ? paid : num(p.price) * (num(p.quantity) || 1) }]
+  })
+  // 別筆付的、欠著的，加上玩家這一輪自己付掉的
+  const others = batch.filter((c) => (c.type === 'spend' || c.type === 'owe') && c.id !== card.id).map((c) => ({ what: String(c.params.what ?? '').trim(), amount: num(c.params.amount) }))
+  for (const e of eventsOf(ctx, ctx.state.turn))
+    if (e.type === 'money_spent' && e.source !== 'extraction') {
+      const tx = e.payload.tx as { what: string; amount: number }
+      others.push({ what: tx.what, amount: -tx.amount })
+    }
+  if (!others.length) return bought.map((b) => b.name)
+  const rest = bought.filter((b) => !others.some((o) => o.what === b.name || (!overlaps(card.what, b.name) && (overlaps(o.what, b.name) || o.amount === b.cost))))
+  if (rest.length > 1 && rest.reduce((n, b) => n + b.cost, 0) === card.amount) return rest.map((b) => b.name)
+  const named = rest.filter((b) => overlaps(card.what, b.name))
+  if (named.length) return named.map((b) => b.name)
+  const exact = rest.filter((b) => b.cost === card.amount)
+  return exact.length === 1 ? [exact[0]!.name] : []
+}
+
+/** 卡上列的東西有沒有被玩家脫手（送人、丟掉、賣掉、用掉；撤銷「得到」不算） */
+function disposed(ctx: ModuleContext, turn: number, names: string[]): boolean {
+  const ids = listedIds(ctx, turn, names)
+  const held = new Set(stateOf(ctx).items.map((i) => i.id))
+  return ctx.state.events.some(
+    (e) => ['item_removed', 'item_given', 'item_used'].includes(e.type) && e.payload.reason !== 'undo' && ids.includes(String(e.payload.id)) && !held.has(String(e.payload.id)),
+  )
 }
 
 export const inventoryModule: GameModule<InventoryState> = {
@@ -113,11 +146,12 @@ export const inventoryModule: GameModule<InventoryState> = {
   entities: [itemKind],
   subscribe: [
     {
-      // 故事裡寫的大額付款沒有付（economy 的 story_unpaid）：那一輪故事裡拿到的東西收回
+      // 故事裡寫的大額付款沒有付（economy 的 story_unpaid）：卡上列的東西收回
       id: 'inventory.unpaid',
       events: ['story_unpaid'],
       run(ctx, e) {
-        for (const item of unpaidItems(ctx, e.payload)) ctx.emit('item_removed', { id: item.id, item: structuredClone(item), reason: 'unpaid' })
+        const ids = listedIds(ctx, e.payload.turn, (e.payload.items as string[]) ?? [])
+        for (const item of stateOf(ctx).items.filter((i) => ids.includes(i.id))) ctx.emit('item_removed', { id: item.id, item: structuredClone(item), reason: 'unpaid' })
       },
     },
   ],
@@ -143,6 +177,8 @@ export const inventoryModule: GameModule<InventoryState> = {
   panels: [inventoryPanel],
   queries: {
     items: (ctx) => clone(stateOf(ctx).items),
+    boughtFor: (ctx, card) => boughtFor(ctx, card as { id: string; what: string; amount: number }),
+    disposed: (ctx, turn, names) => disposed(ctx, Number(turn), names as string[]),
     item: (ctx, id) => clone(stateOf(ctx).items.find((i) => i.id === String(id)) ?? null),
     containers: (ctx) => clone(stateOf(ctx).containers),
     here: (ctx) => clone(stateOf(ctx).containers.filter((c) => containerAccessible(ctx, c.id))),

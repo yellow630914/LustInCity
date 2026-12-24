@@ -131,8 +131,8 @@ describe('AI-87 付款卡的字', () => {
     expect(s.state.pending[0]).toMatchObject({
       confirmLabel: '付',
       declineLabel: '不付',
-      unanswered: '不回答就是不付，這一輪買到的東西會收回',
-      consequences: ['付：手上的錢少 ¥40,000（現在不夠，付不成）', '不付：不扣錢，這一輪買到的東西收回'],
+      unanswered: '不回答就是不付',
+      consequences: ['付：手上的錢少 ¥40,000（現在不夠，付不成）', '不付：不扣錢'],
     })
     await play('欠了阿明', [c('owe', { to: '阿明', amount: 40000, what: '周轉' })])
     await play('還他', [c('repay', { debt: '阿明', amount: 40000 })])
