@@ -158,12 +158,13 @@ function goodsText(ctx: ModuleContext, shop: ShopView, g: Goods): string {
 }
 
 /** withId：意圖解析要看到店的 id（正文不用） */
+/** withId：給意圖解析的，帶店的 id 與每一款的顏色（只說顏色的買法才對得到，AI-107） */
 function hereLines(ctx: ModuleContext, withId = false): string[] {
   const out: string[] = []
   for (const shop of hereShops(ctx)) {
     if (!shop.goods.length) continue
     const open = ctx.has('hours') ? `（${isOpenNow(ctx, shop) ? '營業中' : '沒開'}）` : ''
-    const goods = shop.goods.slice(0, PROMPT_GOODS_MAX).map((g) => goodsText(ctx, shop, g))
+    const goods = shop.goods.slice(0, PROMPT_GOODS_MAX).map((g) => goodsText(ctx, shop, g) + (withId && g.variants?.length ? `（${g.variants.join('／')}）` : ''))
     out.push(`這裡的店：${shop.name}${withId ? `〔${shop.id}〕` : ''}${open}——${goods.join('、')}`)
     const d = activeDeal(ctx, shop.id)
     if (d) out.push(`${shop.name}的議價有效到${timeText(d.until)}`)

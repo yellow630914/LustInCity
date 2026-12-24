@@ -83,10 +83,10 @@ function watchHint(ctx: ModuleContext): string | null {
   return `watch_live：玩家說要看某人直播、進某人的直播間時用，account 寫 id。現在在播：${on.map((o) => `${o.id}（${o.name}，${o.kind}）`).join('、')}\n${TIP_WHILE_OPENING}`
 }
 
-// 兩句是試過的原文（AI-09）；COUNT 那一句未試寫（AI-85）
-const TIP_WHILE_OPENING = '同一句話又說要送禮時，後面接著送 tip_host：說了禮物名稱寫 {"gift":"名稱"}，沒說是什麼只寫 {"amount":數字}（沒說多少就估一個小的），不用 spend。'
-const TIP = '看別人直播時，玩家說送禮、打賞、刷禮物 → 一定送 tip_host，不用 spend，也不要留給正文處理（這個指令沒有列在上面的清單，可以直接用）：說了禮物名稱寫 {"gift":"名稱"}，沒說是什麼、只說大概多少錢寫 {"amount":數字}。'
+// 都是試過的原文（AI-09、AI-85）
 const COUNT = '說要送好幾個時加寫 "count"（例：{"gift":"名稱","count":2}）。'
+const TIP_WHILE_OPENING = '同一句話又說要送禮時，後面接著送 tip_host：說了禮物名稱寫 {"gift":"名稱"}，沒說是什麼只寫 {"amount":數字}（沒說多少就估一個小的），不用 spend。' + COUNT
+const TIP = '看別人直播時，玩家說送禮、打賞、刷禮物 → 一定送 tip_host，不用 spend，也不要留給正文處理（這個指令沒有列在上面的清單，可以直接用）：說了禮物名稱寫 {"gift":"名稱"}，沒說是什麼、只說大概多少錢寫 {"amount":數字}。'
 
 function tipHint(ctx: ModuleContext): string | null {
   if (!watching(ctx)) return null

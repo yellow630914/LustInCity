@@ -18,6 +18,7 @@ import { runCrowd } from '../src/pipeline/crowd'
 import { availablePanels, runStaged } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { rejudgeTurn } from '../src/pipeline/turn'
+import { runTurn } from '../src/pipeline/turn'
 import { loadWorld } from '../src/world/load'
 import { lustincity } from '../src/worlds'
 import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
@@ -351,6 +352,16 @@ describe('記商品', () => {
     expect(q(s, 'inventory.components', item.id).wearable).toMatchObject({ slot: 'outerwear', exposure: -3, formality: 30 })
     await runStaged(s, '', [{ label: '穿', command: { type: 'equip', params: { item: item.id } } }])
     expect(any(s.state.modules.wardrobe).worn.some((w: any) => w.item === item.id)).toBe(true)
+  })
+
+  it('意圖解析看得到這裡每一款有哪些顏色，正文那份沒有（AI-107）', async () => {
+    const { s, fake } = stage({ extraction: { commands: [{ type: 'stock_goods', params: { name: '復古印花襯衫', price: 129, kind: '衣物', variants: ['黑色', '豹紋'] } }, { type: 'stock_goods', params: { name: '烤魷魚', price: 15, kind: '消耗品' } }] } })
+    await runAction(s, 'shop.open')
+    await runTurn(s, '豹紋的那件我要了')
+    const said = (task: string) => JSON.stringify(fake.calls.filter((c: any) => c.task === task).at(-1))
+    expect(said('intent')).toMatch(/復古印花襯衫 ¥129[^、]*（黑色／豹紋）/)
+    expect(said('intent')).not.toContain('烤魷魚 ¥15（')
+    expect(said('narration')).not.toContain('（黑色／豹紋）')
   })
 })
 
