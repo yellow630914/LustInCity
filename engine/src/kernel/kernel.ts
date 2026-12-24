@@ -234,6 +234,15 @@ const labelOf = (def: CommandHandler | undefined) => def?.label || def?.descript
  */
 const rejection = (def: CommandHandler | undefined, reason: string) => clipText(`${labelOf(def)}：${reason}`, REASON_MAX)
 
+/**
+ * 拒絕，而且玩家知道了也沒有差別（ADR 0071）：東西本來就是那樣了（已經在聯絡人裡、已經接受了）、正文寫的時刻對不上時鐘。
+ * 不列進「本輪狀態變化」，只留在檢視；給 AI 的判定摘要與覆盤照樣有。
+ * 玩家要做的事沒做成、正文寫了而沒記到、還可以補記（data.same）的都不是這一種：照常列出來
+ */
+export const moot = (reason: string) => ({ ok: false as const, severity: 'reject' as const, reason, data: { moot: true } })
+/** 平常不列在變化清單的那一行（上面的 moot）。可以補記的（same）一定列 */
+export const isMoot = (e: GameEvent) => e.type === 'command_rejected' && !!e.payload.moot && !e.payload.same
+
 /** 遊戲裡沒有的指令（AI 寫錯或編出來的 type） */
 const UNKNOWN_COMMAND = '遊戲裡沒有對應的規則'
 
@@ -1843,8 +1852,9 @@ export class Kernel {
   /**
    * 把一段事件整理成面板的項目：有摘要且不隱藏的變化、沒有發生或沒有記錄的事、等玩家回答的請求、未記錄的重大決定（舊存檔）；
    * 正文替主角做的重大決定一個一則通知（ADR 0068）；撤銷產生的事件不列出；玩家改過、再記一次之後又照著寫一次的，只列後面那一行。文字是給人看的完整句子（ADR 0007）。
+   * 對玩家沒有差別的拒絕（moot；ADR 0071）不列；all：也列（檢視、覆盤用）。可以補記的（same）一律列
    */
-  changeLines(ctx: ModuleContext, events: GameEvent[]): ChangeLine[] {
+  changeLines(ctx: ModuleContext, events: GameEvent[], opts: { all?: boolean } = {}): ChangeLine[] {
     const undone = new Set(ctx.state.events.filter((e) => e.type === 'undone').map((e) => String(e.payload.eventId)))
     // 確認請求的結果（之前輪次的那一行標上「已確認／已拒絕／沒有回答」）
     const outcome = new Map<string, string>()
@@ -1857,6 +1867,7 @@ export class Kernel {
     const out: ChangeLine[] = []
     for (const e of events) {
       if (!e.summary || e.visibility === 'hidden' || e.causedBy?.startsWith(UNDO_PREFIX) || again.has(e.id)) continue
+      if (!opts.all && isMoot(e)) continue
       const def = this.eventDef(e.type)
       const line: ChangeLine = {
         eventId: e.id,

@@ -412,7 +412,7 @@ describe('每天：條款發作', () => {
     for (let i = 0; i < 41; i++) {
       const r = wait(s, DAY)
       facts += r.facts.join('\n')
-      hooks += r.hooks.join('\n')
+      hooks += r.hooks.map((h) => h.ai).join('\n')
     }
     expect(evs(s, 'clause_triggered').length).toBe(1)
     expect(facts).toContain('第 6.3 條生效：公司開始安排商務飯局')
@@ -440,7 +440,7 @@ describe('每月：時數、保底、墊付', () => {
     r = wait(s, 31 * DAY) // 到 11/1
     const oct = evs(s, 'hours_checked').at(-1)!.payload as any
     expect(oct).toMatchObject({ contract: c.id, number: '4.2', minutes: 300, needed: 600, met: false })
-    expect(r.hooks.join('\n')).toContain('時數不足')
+    expect(r.hooks.map((h) => h.ai).join('\n')).toContain('時數不足')
     expect(eco(s).ledger.some((t: any) => t.amount > 0 && String(t.what).includes('4.3'))).toBe(false)
     expect(q(s, 'contract.get', c.id).owed).toBe(1000)
     // 十一月：12 小時，達標 → 保底補 3000 − 1000

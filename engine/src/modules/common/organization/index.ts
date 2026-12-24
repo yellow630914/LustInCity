@@ -14,7 +14,7 @@
 // 不 import 其他模組：合約只用 offer_contract、contract_signed、contract_ended 與查詢 contract.get（都可選）；壓力用 modify_stress（可選）。
 
 import type { ActionDef, ConfirmationDraft, GameEvent, GameModule, ModuleContext, PanelRow, PanelSection, Resolution } from '../../../kernel'
-import { clipText, MINUTES_PER_DAY, nameKey } from '../../../kernel'
+import { clipText, MINUTES_PER_DAY, moot, nameKey } from '../../../kernel'
 import { cultureOf, dataOf, declineKeyOf, findOrg, ORGANIZATION_ID, organizationDataProblems, pressureOf, RAID_ENTRY, staffOf, staffText, termsOf } from './data'
 import { heatLabel, poiseOf, raided, raidEvents, raidNews, raidPrompt, raidRisk, raidSwitch, releaseAction, setHeat } from './raid'
 import type { Culture, DeclineKey, Member, OrgDef, OrgEventDef, OrganizationState, PositionDef } from './types'
@@ -287,7 +287,9 @@ function applyJob(ctx: ModuleContext, params: Record<string, unknown>, out: Reso
   const t = applyTarget(ctx, params)
   if ('reason' in t) throw new Error(t.reason)
   if ('elsewhere' in t) {
-    out.facts.push(`去${t.elsewhere}應徵；對方怎麼回答、職稱、薪水、上班的日子由正文寫清楚`)
+    const went = `去${t.elsewhere}應徵`
+    out.facts.push(went)
+    out.hooks.push({ ai: `${went}；對方怎麼回答、職稱、薪水、上班的日子由正文寫清楚`, player: went })
     return
   }
   const org = t.org
@@ -406,7 +408,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
       const org = findOrg(ctx, cmd.params.org)
       const m = org && memberOf(ctx, org.id)
       const def = org && findPosition(org, cmd.params.position)
-      if (m && def && m.position === def.id && !str(cmd.params.title)) return reject(`主角已經是${org!.name}的${m.title}`)
+      if (m && def && m.position === def.id && !str(cmd.params.title)) return moot(`主角已經是${org!.name}的${m.title}`)
       return { ok: true }
     },
     confirm(ctx, cmd) {
@@ -497,7 +499,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
       const { org, ev } = askTarget(ctx, cmd.params) as { org: OrgDef; ev: OrgEventDef }
       ctx.emit('org_accepted', { org: org.id, entry: ev.id })
       out.facts.push(`答應了：${ev.ask}`)
-      out.hooks.push(`主角答應了${ev.ask}`)
+      out.hooks.push({ ai: `主角答應了${ev.ask}`, player: `答應了：${ev.ask}` })
       const offer = ev.offer && positionOf(org, ev.offer.position)
       if (!offer) return
       const m = memberOf(ctx, org.id)
@@ -525,7 +527,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
         why: d.text,
       })
       out.facts.push(d.text)
-      out.hooks.push(`主角拒絕了${ev.ask}：${d.text}`)
+      out.hooks.push({ ai: `主角拒絕了${ev.ask}：${d.text}`, player: d.text })
       if (d.stress && ctx.has('body')) ctx.dispatch('modify_stress', { delta: d.stress, reason: `拒絕了${ev.ask}` })
     },
   },
@@ -638,7 +640,7 @@ const subscribe: GameModule<OrganizationState>['subscribe'] = [
       ctx.emit('org_event', { org: org.id, entry: ev.id, kind: ev.kind, severity })
       const protection = cultureFor(ctx, org).protection
       const backing = protection >= 60 ? '有人會出面處理' : protection < 30 ? '沒有人會替主角出頭' : '看情況'
-      out.hooks.push(`嚴重程度：${SEVERITY_TEXT[severity]}；${backing}`)
+      out.hooks.push({ ai: `嚴重程度：${SEVERITY_TEXT[severity]}；${backing}`, player: ev.text })
       // 技能的加成：應對越好，壓力越少
       const stress = Math.round(dataOf(ctx.world).incident[severity] * (1 - poiseOf(ctx)))
       if (stress > 0 && ctx.has('body')) ctx.dispatch('modify_stress', { delta: stress, reason: ev.text })

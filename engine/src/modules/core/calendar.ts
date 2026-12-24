@@ -193,7 +193,8 @@ const ownerOf = (e: CalendarEntry) => ({ ...(e.owner ? { owner: e.owner } : {}),
 
 // ---- 提醒 ----
 
-function reminderHook(ctx: ModuleContext, e: CalendarEntry, now: GameTime): string {
+/** 提醒的那一句：只說約了什麼，給 AI 的和玩家看的一樣 */
+function reminderText(ctx: ModuleContext, e: CalendarEntry, now: GameTime): string {
   const when = `${formatWorldTime(ctx.world.calendar, e.start)} ${e.title}${e.location ? `（${placeName(ctx, e.location)}）` : ''}`
   if (e.start > now) return `行事曆提醒：${when}，還有 ${span(e.start - now)}`
   if (e.end > now) return `行程已經開始：${when}`
@@ -363,7 +364,8 @@ export const calendarModule: GameModule<CalendarState> = {
         for (const e of [...entriesOf(ctx)]) {
           if (!e.reminded && e.remindAt <= sp.to) {
             ctx.emit('calendar_reminded', { id: e.id, title: e.title, start: e.start, ...ownerOf(e) })
-            out.hooks.push(reminderHook(ctx, e, sp.to))
+            const text = reminderText(ctx, e, sp.to)
+            out.hooks.push({ ai: text, player: text })
           }
           if (e.end <= sp.to) ctx.emit('calendar_entry_ended', { id: e.id, ...ownerOf(e) })
         }

@@ -53,7 +53,8 @@ const bare = (t: string) => t.normalize('NFKC').replace(/[^\p{L}\p{N}]/gu, '')
 
 /** 這一輪記好的、看過沒有記的（玩家撤銷掉的也算：不用再提醒） */
 function lists(s: Session): { did: string[]; refused: string[] } {
-  const lines = turnChanges(s)
+  // 平常不列給玩家的（moot）也要給 AI 看，才不會被當成漏掉的
+  const lines = turnChanges(s, s.state.turn, { all: true })
   const rec = s.state.records.at(-1)
   const did = [...(rec?.turn === s.state.turn ? rec.facts : []), ...lines.filter((l) => !l.undone && (l.kind === 'change' || l.kind === 'pending')).map((l) => l.text)]
   return { did: [...new Set(did)], refused: lines.filter((l) => l.undone || l.kind === 'rejected' || l.kind === 'decision').map((l) => l.text) }

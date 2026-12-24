@@ -6,7 +6,7 @@ import type { ChatRequest } from '../src/ai/types'
 import type { ExtractionGroupId, GameModule } from '../src/kernel/types'
 import { EXTRACTION_GROUPS, extractionPrompt } from '../src/pipeline/extract'
 import { runInstant } from '../src/pipeline/changes'
-import { LOOKS_LINE, LOOKS_RECORD_NOTE } from '../src/pipeline/corrections'
+import { CORRECTIONS_IDS_NOTE, CORRECTIONS_NOTE, LOOKS_LINE, LOOKS_RECORD_NOTE } from '../src/pipeline/corrections'
 import { runTurn } from '../src/pipeline/turn'
 import { lustincity } from '../src/worlds'
 import { loadWorld } from '../src/world/load'
@@ -167,5 +167,37 @@ describe('要到某個處境才出現的說明', () => {
     s.ai.config.extractionSplit = false
     const one = extractionPrompt(s, { brief: { facts: [], sceneMode: 'narrative', location: '家', time: 0, participants: [] } as any, body: NAR, input: '' }).user
     expect(one.split(full)).toHaveLength(2)
+  })
+
+  it('玩家改過某人的筆記：三組都知道哪一句改掉了，id 與「怎麼取代」只給記筆記的人與事；合成一次時照舊', async () => {
+    const ZHOU = 'roommate_zhou'
+    const [WAS, NOW] = ['以為主角在公司做行政', '知道主角在工作室幫忙']
+    const replies = [JSON.stringify({ narrativeLine: '聊了聊', npcNotes: [{ id: ZHOU, note: WAS }] })]
+    const { session: s, fake } = testSession({ intent: '{"commands":[]}', narration: '你收起手機。', extraction: () => replies.shift() ?? '{"narrativeLine":"看了看"}', summarization: '{"parts":[]}' }, lustincity.modules as GameModule[], {
+      world: () => structuredClone(loaded.world),
+    })
+    await runTurn(s, '和她聊聊')
+    const { id } = s.state.npcs[ZHOU]!.facts.find((f) => f.text === WAS)!
+    expect(runInstant(s, { type: 'edit_note', params: { npcId: ZHOU, factId: id, text: NOW } })).toEqual({ ok: true })
+    s.ai.config.extractionSplit = 'groups'
+    const from = fake.calls.length
+    await runTurn(s, '看看手機')
+    const reqs = fake.calls.slice(from).filter((r) => r.task === 'extraction')
+    const story = reqs.find((r) => r.user.includes('"narrativeLine"'))!
+    const others = reqs.filter((r) => r !== story)
+    expect(others).toHaveLength(2)
+    const line = (tag: string) => `的筆記「${WAS}」改成${tag}「${NOW}」`
+    expect(story.user).toContain(line(` [${id}]`))
+    expect(story.user).toContain(CORRECTIONS_IDS_NOTE)
+    for (const r of others) {
+      expect(r.user).toContain(line(''))
+      expect(r.user).toContain(CORRECTIONS_NOTE)
+      expect(r.user).not.toContain('"replaces"')
+    }
+    // 合成一次：和不分組以前一字不差
+    s.ai.config.extractionSplit = false
+    const one = extractionPrompt(s, { brief: { facts: [], sceneMode: 'narrative', location: '家', time: 0, participants: [] } as any, body: NAR, input: '' }).user
+    expect(one).toContain(line(` [${id}]`))
+    expect(one.split(CORRECTIONS_IDS_NOTE)).toHaveLength(2)
   })
 })

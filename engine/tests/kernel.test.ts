@@ -333,7 +333,7 @@ const probeModule: GameModule<ProbeState> = {
         ctx.emit('probe_half')
         ctx.emit('time_advanced', { minutes: 30 })
         out.facts.push('半套的事實')
-        out.hooks.push('半套的鉤子')
+        out.hooks.push({ ai: '半套的鉤子', player: '半套' })
         ctx.dispatch('probe_follow')
         ctx.emit('probe_roll', { r: ctx.rng.int(1, 6) })
       },
@@ -397,7 +397,7 @@ describe('Kernel：被拒絕的指令不留下半套結果（ADR 0016）', () =>
     const r = resolveCommands(s, [cmd('probe_cmd', {}, 'intent', 'i1')], { ambient: false })
     expect(r.rejected).toEqual([])
     expect(r.facts).toEqual(['半套的事實'])
-    expect(r.hooks).toEqual(['半套的鉤子'])
+    expect(r.hooks).toEqual([{ ai: '半套的鉤子', player: '半套' }])
     expect(probeOf(s.state)).toMatchObject({ half: 1, heard: 1, followed: 1, list: ['原本', '半套'] })
     expect(r.events.map((e) => e.type)).toEqual(expect.arrayContaining(['probe_half', 'probe_roll', 'probe_heard', 'probe_followed']))
   })

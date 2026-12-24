@@ -229,7 +229,9 @@ const commands: GameModule<HousingState>['commands'] = [
         return
       }
       if (!t || !listing(ctx, t.id)) {
-        out.facts.push(`問了${spaceAfter(t?.name ?? echo(str(cmd.params.place)))}的租約；對方願不願意租、月租多少、押金多少、先付幾個月，由正文寫清楚`)
+        const asked = `問了${spaceAfter(t?.name ?? echo(str(cmd.params.place)))}的租約`
+        out.facts.push(asked)
+        out.hooks.push({ ai: `${asked}；對方願不願意租、月租多少、押金多少、先付幾個月，由正文寫清楚`, player: asked })
         return
       }
       offerListed(ctx, t.id)
@@ -302,7 +304,7 @@ const subscribe: GameModule<HousingState>['subscribe'] = [
       const bill = e.payload.bill
       if (!ref || !isObj(bill) || !ctx.has('contract')) return
       if (ctx.query<{ kind: string } | null>('contract.get', ref)?.kind !== 'lease') return
-      out.hooks.push(`${str(bill.name)}逾期了：房東可能會找上門`)
+      out.hooks.push({ ai: `${str(bill.name)}逾期了：房東可能會找上門`, player: `${str(bill.name)}逾期了` })
     },
   },
   {
@@ -358,7 +360,7 @@ const subscribe: GameModule<HousingState>['subscribe'] = [
       }
       ctx.emit('moved_out', { place, contract: id, reason: String(e.payload.reason ?? 'ended') })
       out.facts.push(`搬離了${placeName(ctx, place)}`)
-      if (!others.length) out.hooks.push('主角沒有住處了')
+      if (!others.length) out.hooks.push({ ai: '主角沒有住處了', player: '主角沒有住處了' })
     },
   },
 ]

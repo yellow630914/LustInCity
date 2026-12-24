@@ -83,13 +83,13 @@ export function routineClashes(s: Session, days: number): { kinds: RoutineKind[]
   return { kinds: [...kinds.values()], clashes }
 }
 
-/** 為什麼不是安靜的一輪，寫給人看：要玩家回答的 → 沒做成的 → 進了場景 → 發生的事（鉤子裡寫給正文的那一段不留） */
+/** 為什麼不是安靜的一輪，寫給人看：要玩家回答的 → 沒做成的 → 進了場景 → 發生的事（鉤子給玩家看的那一句，INV-135） */
 function whyStopped(s: Session, r: TurnResult): string {
-  const { pending, rejected, hooks, sceneMode } = r.brief
+  const { pending, rejected, happened, sceneMode } = r.brief
   if (pending?.length) return pending[0]!
   if (rejected?.length) return rejected[0]!
   if (sceneMode !== NARRATIVE_MODE) return sceneLabel(s, sceneMode)
-  return hooks?.[0]?.split(/：正文|。/)[0] ?? '有事發生'
+  return happened?.find(Boolean) ?? '有事發生'
 }
 
 /**

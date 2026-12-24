@@ -146,7 +146,9 @@ describe('萃取照正文記錄時間（ADR 0007）', () => {
     const { session: s } = session(ex({ scene: { time: '08:00' } }))
     const r = await runTurn(s, '出門')
     expect(s.state.time).toBe(r.brief.time)
-    expect(r.changes.filter((c) => c.kind === 'rejected').map((c) => c.text)).toEqual([
+    // 玩家沒有能做的：不列在本輪變化，只給檢視看（ADR 0071）
+    expect(r.changes.filter((c) => c.kind === 'rejected')).toEqual([])
+    expect(r.unlisted).toEqual([
       // 同一天只寫時刻；since 是正文開始的時刻（P-12）
       `沒有記錄：時間：時間不能倒退（正文寫的是 08:00，這段正文從 ${at(s, r.brief.time).slice(-5)} 開始）`,
     ])

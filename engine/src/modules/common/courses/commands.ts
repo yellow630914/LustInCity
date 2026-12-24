@@ -2,7 +2,7 @@
 // 扣款與行事曆用後續指令；出席率不拿來判定任何事。
 
 import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
-import { DECISION_RECALL_TURNS, dayNumberOf, dayStart, isGameTime, MINUTES_PER_DAY, nameKey } from '../../../kernel'
+import { DECISION_RECALL_TURNS, dayNumberOf, dayStart, isGameTime, MINUTES_PER_DAY, moot, nameKey } from '../../../kernel'
 import { dataOf, parseTime } from './data'
 import { droppedText, enrolledText } from './events'
 import { byId, byName, findDef, findPlace, findRef, gotOf, heldNow, intArg, itemsOf, moneyArg, nameArg, picked, recordable, sameName, spanOfTerm, stateOf, str, targetTerm, weekMinutes } from './logic'
@@ -90,7 +90,7 @@ const enroll: CommandHandler = {
     const name = enrollName(ctx, ref)
     if (!name) return reject('沒有寫是哪一門課')
     if (findRef(ctx, ref, proposed)) return OK
-    if (findRef(ctx, ref, taking) ?? byName(ctx, name, taking)) return reject('已經在修這門課')
+    if (findRef(ctx, ref, taking) ?? byName(ctx, name, taking)) return moot('已經在修這門課')
     // 寫的是卡的 id、但那張卡已經不在：不拿 id 當課名
     return /^c\d[\d_]*$/.test(name) ? reject('沒有這門課') : OK
   },

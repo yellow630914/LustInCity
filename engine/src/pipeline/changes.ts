@@ -13,18 +13,24 @@
 // - answerCommand：回答確認請求的介面指令，放進 runTurn 的 commands（確認或拒絕會在那一輪判定、寫進正文）。
 
 import type { Command } from '../core/types'
-import { AppRefused, UNDO_PREFIX } from '../kernel/kernel'
+import { AppRefused, isMoot, UNDO_PREFIX } from '../kernel/kernel'
 import type { ChangeLine } from '../kernel/types'
 import { assembleRecordText } from './bookkeep'
 import type { Session } from './session'
 import { emit, locationName, moduleCtx } from './session'
 import { syncTimeline } from './timeline'
 
-/** 某一輪（預設最新一輪）的變化清單 */
-export function turnChanges(s: Session, turn = s.state.turn): ChangeLine[] {
+/** 某一輪（預設最新一輪）的變化清單。all：連對玩家沒有差別、平常不列的（kernel 的 moot）也列 */
+export function turnChanges(s: Session, turn = s.state.turn, opts: { all?: boolean } = {}): ChangeLine[] {
   const ctx = moduleCtx(s)
   const events = s.state.events.filter((e) => e.turn === turn)
-  return s.kernel.changeLines(ctx, events)
+  return s.kernel.changeLines(ctx, events, opts)
+}
+
+/** 平常不列在變化清單的那幾行（kernel 的 moot；ADR 0071）：檢視用 */
+export function unlistedChanges(s: Session, turn = s.state.turn): string[] {
+  const events = s.state.events.filter((e) => e.turn === turn && isMoot(e))
+  return s.kernel.changeLines(moduleCtx(s), events, { all: true }).map((l) => l.text)
 }
 
 export interface UndoResult {

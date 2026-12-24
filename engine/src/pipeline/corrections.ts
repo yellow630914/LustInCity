@@ -55,7 +55,7 @@ function goneLine(s: Session, n: NpcState): string {
   return `- ${n.name}（${aliases.length ? `又叫${clipText(aliases.join('、'), GONE_ALIASES_MAX)}；` : ''}${about}）已經離開故事：不再出現、不再記成人物，也不要安排同名的人`
 }
 
-/** 整理出來的更正；withIds：有列出帶 id 的筆記。looksNote：外貌改過那一行要不要接 LOOKS_RECORD_NOTE */
+/** 整理出來的更正；withIds：有列出帶 id 的筆記（ids 時才帶）。looksNote：外貌改過那一行要不要接 LOOKS_RECORD_NOTE */
 function collect(s: Session, since: number, ids: boolean, looksNote = ids): { lines: string[]; gone: string[]; withIds: boolean } {
   const { state } = s
   const byObject = new Map<string, Correction>()
@@ -132,10 +132,11 @@ export function correctionLines(s: Session, since = 0, ids = false): string[] {
 
 /**
  * 狀態區的一段：正文與萃取都有（pipeline/context.ts；萃取帶 ids），章節摘要與事實整理也帶（pipeline/maintain.ts）。沒有更正過時是空的。
- * group：萃取分組時是哪一組；身體的改變只有 look 那組記，其他組不提那個指令
+ * group：萃取分組時是哪一組。只有那一組記的才說怎麼記：筆記（id 與 replaces）是 story，身體的改變是 look；其他組和正文看到的一樣
  */
 export function correctionSections(s: Session, since = 0, ids = false, group?: ExtractionGroupId): PromptSection[] {
-  const { lines, gone, withIds } = collect(s, since, ids, ids && (!group || group === 'look'))
+  const mine = (g: ExtractionGroupId) => ids && (!group || group === g)
+  const { lines, gone, withIds } = collect(s, since, mine('story'), mine('look'))
   if (!lines.length && !gone.length) return []
   const text = [withIds ? CORRECTIONS_IDS_NOTE : CORRECTIONS_NOTE, ...lines, ...gone, ...(gone.length ? [GONE_NOTE] : [])].join('\n')
   return [{ id: 'corrections', title: CORRECTIONS_TITLE, text }]

@@ -2,7 +2,7 @@
 // 付款與欠款用後續指令（charge、owe、行事曆）；這裡不扣錢、不改部位的文字。
 
 import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
-import { dayNumberOf, dayStart, isGameTime, parseClock } from '../../../kernel'
+import { dayNumberOf, dayStart, isGameTime, moot, parseClock } from '../../../kernel'
 import { checkDebt, oldDebt, voidDebts } from './debts'
 import { acceptedText, declinedText } from './events'
 import { asked, byId, byName, clinicAt, daysArg, decisionTitle, done, findRef, itemsOf, money, moneyArg, nameArg, nameKeyOf, ownVisit, paidBefore, partsArg, stepOf, str, waiting, type Visit } from './logic'
@@ -60,7 +60,7 @@ const accept: CommandHandler = {
   validate(ctx, cmd) {
     const card = ownRef(ctx, cmd.params.treatment)
     // 做完的可以再做一次
-    if (card) return card.status === 'accepted' && !done(ctx, card) ? reject('已經接受了') : OK
+    if (card) return card.status === 'accepted' && !done(ctx, card) ? moot('已經接受了') : OK
     const ref = nameArg(cmd.params.treatment)
     if (!ref) return reject('沒有寫是哪一個療程')
     // 寫的是卡的 id、但那張卡已經不在：不拿 id 當名稱建卡

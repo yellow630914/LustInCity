@@ -12,7 +12,7 @@
 // 不 import 別的模組；沒有載入 economy、body、skills 時略過那一段。
 
 import type { ActiveScene, Command, GameModule, GameTime, ModuleContext, Resolution, StatusItem, ValidationResult } from '../../../kernel'
-import { checkAge, MINUTES_PER_DAY } from '../../../kernel'
+import { checkAge, MINUTES_PER_DAY, moot } from '../../../kernel'
 import {
   advance,
   heatWord,
@@ -379,9 +379,9 @@ export const intimacyModule: GameModule<IntimacyState> = {
       // 不用 scenes 限制：玩家的話可能把它排在 end_scene 後面，那時場景已經照停下結束了
       validate(ctx, cmd) {
         const { now, last } = stateOf(ctx)
-        if (now) return now.stopped && cmd.source === 'extraction' ? reject('已經記下了') : { ok: true }
+        if (now) return now.stopped && cmd.source === 'extraction' ? moot('已經記下了') : { ok: true }
         const due = dueNow(ctx)
-        if (due && !due.done && cmd.source === 'extraction') return due.stopped ? reject('已經記下了') : { ok: true }
+        if (due && !due.done && cmd.source === 'extraction') return due.stopped ? moot('已經記下了') : { ok: true }
         return cmd.source === 'intent' && last?.turn === ctx.state.turn && last.how === 'stopped' ? { ok: true } : reject('現在沒有進行中的親密場景')
       },
       resolve(ctx, _cmd, out) {
@@ -428,8 +428,9 @@ export const intimacyModule: GameModule<IntimacyState> = {
         const left = now.left ?? (ctx.state.locationId === now.place ? undefined : 'moved')
         if (left) {
           if (!now.left) ctx.emit('intimate_left', { left })
-          out.hooks.push(T.leftHook(namesOf(ctx, now.with), left === 'slept'))
-          ctx.scene.exit(left === 'slept' ? '主角睡下了' : '主角走開了')
+          const why = left === 'slept' ? '主角睡下了' : '主角走開了'
+          out.hooks.push({ ai: T.leftHook(namesOf(ctx, now.with), left === 'slept'), player: why })
+          ctx.scene.exit(why)
           return
         }
         const { step, ...rest } = now

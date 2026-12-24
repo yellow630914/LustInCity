@@ -25,7 +25,7 @@ function dailyRun(ctx: ModuleContext, span: TimeSpan, out: Resolution) {
     if (c.endsAt !== undefined && c.endsAt <= now) {
       endContract(ctx, c, 'party', '到期')
       out.facts.push(`${c.title}到期了`)
-      out.hooks.push(`${c.title}今天到期了`)
+      out.hooks.push({ ai: `${c.title}今天到期了`, player: `${c.title}到期了` })
       continue
     }
     for (const k of c.clauses) {
@@ -33,7 +33,7 @@ function dailyRun(ctx: ModuleContext, span: TimeSpan, out: Resolution) {
       const t = k.trigger
       ctx.emit('clause_triggered', { contract: c.id, number: k.number, text: t.text })
       out.facts.push(`${c.title}第 ${k.number} 條生效：${t.text}`)
-      out.hooks.push(`${c.title}第 ${k.number} 條生效了：${t.text}（條文：${k.text}）`)
+      out.hooks.push({ ai: `${c.title}第 ${k.number} 條生效了：${t.text}（條文：${k.text}）`, player: `${c.title}第 ${k.number} 條生效了：${t.text}` })
       if (t.stress && ctx.has('body')) ctx.dispatch('modify_stress', { delta: t.stress, reason: `${c.title}第 ${k.number} 條生效` })
     }
   }
@@ -59,7 +59,7 @@ function settle(ctx: ModuleContext, c: Contract, period: number, out: Resolution
       hoursMet = false
       const line = `${c.title}第 ${k.number} 條：時數不足（上個月 ${hoursText(minutes)} 小時，要 ${hoursText(needed)} 小時）`
       out.facts.push(line)
-      out.hooks.push(line)
+      out.hooks.push({ ai: line, player: line })
     }
   // 保底：時數沒達到、或那個月有違約記錄就不發；否則補差額
   const breached = c.breaches.some((b) => b.period === period)

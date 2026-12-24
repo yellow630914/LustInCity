@@ -12,7 +12,7 @@
 // - 這個模組不 import 別的模組：用 core.space 的 route / ancestors、core.people 的 label、inventory 與 relations 的查詢（有才用）。
 
 import type { Command, GameModule, ModuleContext, PanelRow, ValidationResult } from '../../../kernel'
-import { echo, looksLikeId, sameName, spaceAfter } from '../../../kernel'
+import { echo, looksLikeId, moot, sameName, spaceAfter } from '../../../kernel'
 import { accessDataProblems, dataOf, grantsOf } from './data'
 import { ACCESS_ID, PLACE_NOTE_POINT, type AccessLevel, type AccessState, type Credential } from './types'
 
@@ -163,7 +163,7 @@ function validateNote(ctx: ModuleContext, cmd: Command): ValidationResult {
     const given = typeof cmd.params.level === 'string' ? cmd.params.level.trim() : ''
     return { ok: false, severity: 'reject', reason: !given || looksLikeId(given) ? '名單上沒有這個區域' : `沒有「${echo(given)}」這個區域` }
   }
-  if (holdersOf(ctx, level.id).includes(npc.id)) return { ok: false, severity: 'reject', reason: `已經知道${nameOfPerson(ctx, npc.id)}有${level.name}的門禁` }
+  if (holdersOf(ctx, level.id).includes(npc.id)) return moot(`已經知道${nameOfPerson(ctx, npc.id)}有${level.name}的門禁`)
   const params = { npc: npc.id, level: level.id }
   return cmd.params.npc === params.npc && cmd.params.level === params.level ? { ok: true } : { ok: false, severity: 'clamp', reason: '整理人物與區域', fixed: { ...cmd, params } }
 }

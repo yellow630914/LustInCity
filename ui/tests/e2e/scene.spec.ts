@@ -46,7 +46,7 @@ test('G 萃取照正文到了新地點、時間過了一下午', async ({ page }
   await expect(statusPanel(page)).toContainText('老小區合租房')
 })
 
-test('H 萃取寫的時間比這一輪開始還早：不記錄', async ({ page }) => {
+test('H 萃取寫的時間比這一輪開始還早：不記錄，只在檢視看得到', async ({ page }) => {
   await useScript(page, {
     intent: ['{"commands":[]}'],
     narration: ['你出了門。'],
@@ -55,8 +55,10 @@ test('H 萃取寫的時間比這一輪開始還早：不記錄', async ({ page }
   await startGame(page)
   await sendTurn(page, '出門')
   await expect(statusPanel(page)).toContainText('第 1 天（週一）09:05')
-  await expect(lines(page)).toHaveCount(1)
-  await expect(lines(page).first()).toContainText('沒有記錄：時間：時間不能倒退（正文寫的是 08:00，這段正文從 09:05 開始）')
-  await expect(lines(page).first()).toHaveClass(/rejected/)
-  await expect(undoBtn(lines(page).first())).toHaveCount(0)
+  // 玩家沒有能做的：不列在本輪變化，除錯用的「檢視」看得到（ADR 0071）
+  await expect(lines(page)).toHaveCount(0)
+  await page.getByRole('button', { name: '檢視', exact: true }).click()
+  await page.getByTestId('unlisted').locator('summary').click()
+  await expect(page.getByTestId('unlisted')).toContainText('沒有記錄：時間：時間不能倒退（正文寫的是 08:00，這段正文從 09:05 開始）')
+  await shot(page, `inspect-unlisted-${test.info().project.name}`)
 })

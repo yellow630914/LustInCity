@@ -222,7 +222,7 @@ describe('幾分鐘（minutes）：半小時一步', () => {
     const { s, r } = runs.find((x) => shift(x.s).steps.length === 2)!
     expect(shift(s)).toMatchObject({ minutes: 60, interrupted: { module: 'x.risk', entry: 'stop' } })
     expect(evs(s, 'shift_interrupted')).toEqual([expect.objectContaining({ entry: 'stop', hour: 1 })])
-    expect(r.hooks).toEqual(['門外有人'])
+    expect(r.hooks.map((h) => h.ai)).toEqual(['門外有人'])
     expect(sum(shift(s).steps.map((x: any) => x.pay))).toBeCloseTo(shift(s).pay, -1)
   })
 

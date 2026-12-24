@@ -162,7 +162,7 @@ describe('M5 舞台（魔都迷途）', () => {
     const t = evs(x.s, 'clause_triggered').find((e) => (e.payload as any).number === '6.3')
     expect(t).toBeDefined()
     expect(r.facts.join('\n')).toContain('第 6.3 條生效')
-    expect(r.hooks.join('\n')).toContain(String((t!.payload as any).text))
+    expect(r.hooks.map((h) => h.ai).join('\n')).toContain(String((t!.payload as any).text))
     expect(q(x.s, 'contract.view', id).clauses.find((c: any) => c.number === '6.3').triggered).toBeTruthy()
   })
 

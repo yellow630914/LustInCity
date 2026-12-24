@@ -16,7 +16,7 @@
 // 都對不上的照正文建檔（create_npc：結構檢查，不合格的在本輪變化標「沒有記錄」；年齡缺少、看不懂或未滿 18 時照 18 歲建立，ADR 0015）。
 
 import { echo } from '../core/text'
-import type { CharacterTag, Command, ConfirmationRequest, GameTime, NarrativeBrief, TurnRecord } from '../core/types'
+import type { CharacterTag, Command, ConfirmationRequest, GameTime, NarrativeBrief, StoryHook, TurnRecord } from '../core/types'
 import { formatGameTime, MINUTES_PER_DAY } from '../core/types'
 import { activeFacts, isProtagonist, nameInUse, NPC_NAME_MAX, personActive, PROTAGONIST_ID, removedNamed } from '../modules/core'
 import { tidyAliases } from '../kernel/entities'
@@ -218,7 +218,7 @@ export interface Bookkeeping {
    * 留給下一輪判定摘要的（ADR 0012、0018）：萃取推進時間之後 tick 與它引起的訂閱寫的事實（NarrativeBrief.carried）、
    * 記帳時產生的劇情鉤子（例：行事曆提醒；NarrativeBrief.hooks）。由 turn.ts 寫進 record_written 的 payload
    */
-  carry: { facts: string[]; hooks: string[] }
+  carry: { facts: string[]; hooks: StoryHook[] }
 }
 
 /** body：這一輪的正文（新角色的名字照正文的寫法）；省略時取這一輪最後寫入的正文 */

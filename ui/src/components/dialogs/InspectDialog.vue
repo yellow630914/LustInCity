@@ -69,6 +69,10 @@ async function copy(text: string) {
         <summary>引擎判定摘要（NarrativeBrief）</summary>
         <pre>{{ JSON.stringify(last.brief, null, 2) }}</pre>
       </details>
+      <details v-if="last.unlisted?.length" class="brief" data-testid="unlisted">
+        <summary>沒有列在本輪變化的（{{ last.unlisted.length }}）：本來就是那樣，或時間對不上，對遊戲沒有影響</summary>
+        <ul class="muted small"><li v-for="(t, i) in last.unlisted" :key="i">{{ t }}</li></ul>
+      </details>
       <ul v-if="last.warnings.length" class="warn-text small"><li v-for="(w, i) in last.warnings" :key="i">{{ w }}</li></ul>
       <details v-if="last.errors?.length" class="brief" data-testid="raw-errors" open>
         <summary>原始錯誤（{{ last.errors.length }}）</summary>

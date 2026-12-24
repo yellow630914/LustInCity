@@ -774,7 +774,7 @@ const halfModule: GameModule<HalfState> = {
         ctx.emit('half_step', { tag: String(cmd.params.tag ?? 'x'), roll })
         ctx.emit('npc_noted', { npcId: 'roommate_zhou', note: '半套的筆記' })
         out.facts.push('半套的事實')
-        out.hooks.push('半套的鉤子')
+        out.hooks.push({ ai: '半套的鉤子', player: '半套' })
         ctx.dispatch('half_follow', {})
         if (cmd.params.fail === 'scene') ctx.scene.enter('test_date', { participants: ['roommate_zhou'] })
         if (cmd.params.fail === 'roll') ctx.rng.next()

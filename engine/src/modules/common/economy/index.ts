@@ -15,7 +15,7 @@
 // - 對別的模組：有 relations 時查 relations.get；有 body 時逾期送 modify_stress；貢獻 leverage（欠這個人的錢）與 staminaRecovery（飲食檔次的倍率）。
 
 import type { Command, CommandHandler, ConfirmationRequest, GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
-import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDay, formatWorldTime, isGameTime, MINUTES_PER_DAY, parseDayRef, periodIndex } from '../../../kernel'
+import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDay, formatWorldTime, isGameTime, MINUTES_PER_DAY, moot, parseDayRef, periodIndex } from '../../../kernel'
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { incomeCommands, incomeEvents, advancePrompt, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, recentIncomeLine, runIncomeDay, syncPayday, wagesArriving } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, payableAccounts, planPay, stateOf, totalBalance, wealthLabel } from './rules'
@@ -840,7 +840,7 @@ function chargeExpense(ctx: ModuleContext, e: Expense, T: number, out: Resolutio
   const bill: Bill = { id: `bill${ctx.state.nextSeq}`, expense: e.id, name: e.name, amount: e.amount, due: T }
   ctx.emit('bill_overdue', { bill, account: e.account, ...(e.ref ? { ref: e.ref } : {}) })
   out.facts.push(`${e.name}逾期：${acc?.name ?? '帳戶'}的錢不夠`)
-  out.hooks.push(`${e.name}逾期了：催款的人可能會找上門`)
+  out.hooks.push({ ai: `${e.name}逾期了：催款的人可能會找上門`, player: `${e.name}逾期了` })
   overdueStress(ctx, e.name)
 }
 
@@ -882,7 +882,7 @@ function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: R
     if (plan.short > 0 && !warned) {
       warned = true
       out.facts.push('錢花光了，這幾天吃住都很省')
-      if (!already) out.hooks.push('錢花光了：正文可以寫主角怎麼省吃儉用、向誰開口，或這幾天的狼狽')
+      if (!already) out.hooks.push({ ai: '錢花光了：正文可以寫主角怎麼省吃儉用、向誰開口，或這幾天的狼狽', player: '錢花光了' })
     }
   }
   for (let k = first; k <= last; k++) {
@@ -905,7 +905,7 @@ function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: R
         const name = personName(ctx, d.creditor)
         ctx.emit('debt_due', { debtId: d.id, name, amount: d.amount })
         out.facts.push(`說好還${name}錢的日子到了（${money(ctx, d.amount)}）`)
-        out.hooks.push(`欠${name}的錢到期了：正文可以寫主角想起這件事，或對方開口提起`)
+        out.hooks.push({ ai: `欠${name}的錢到期了：正文可以寫主角想起這件事，或對方開口提起`, player: `欠${name}的錢到期了` })
       }
   }
   flush()
@@ -1678,7 +1678,7 @@ export const economyModule: GameModule<EconomyState> = {
           const bill: Bill = { id: `bill${ctx.state.nextSeq}`, name: what, amount, due: ctx.state.time }
           ctx.emit('bill_overdue', { bill, ...mark, party: purpose.party })
           out.facts.push(`${what}付不出來，記成逾期帳單`)
-          out.hooks.push(`${what}的 ${money(ctx, amount)} 還沒付`)
+          out.hooks.push({ ai: `${what}的 ${money(ctx, amount)} 還沒付`, player: `${what}付不出來` })
           overdueStress(ctx, what)
           return ofDecision ? absorbTotal(ctx, out) : undefined
         }
@@ -1900,8 +1900,9 @@ export const economyModule: GameModule<EconomyState> = {
         const when: { due?: number; text?: string } = strict?.ok ? { due: strict.value } : oweDue(ctx, p.due)
         if (refuses(ctx, cmd, who.value.id, amount)) {
           const e = ctx.emit('borrow_refused', { from: who.value.id, amount, name: who.value.name })
-          out.facts.push(e.summary ?? `${who.value.name}不肯借 ${money(ctx, amount)}`)
-          out.hooks.push('被拒絕了：正文寫對方怎麼拒絕')
+          const no = e.summary ?? `${who.value.name}不肯借 ${money(ctx, amount)}`
+          out.facts.push(no)
+          out.hooks.push({ ai: '被拒絕了：正文寫對方怎麼拒絕', player: no })
           return
         }
         const note = [str(p.note, NOTE_MAX), when.text ? `還款：${when.text}` : ''].filter(Boolean).join('；')
@@ -2069,7 +2070,7 @@ export const economyModule: GameModule<EconomyState> = {
       validate(ctx, cmd) {
         const r = findTier(ctx, cmd.params.category, cmd.params.tier)
         if (!r.ok) return reject(r.reason)
-        if (stateOf(ctx).lifestyle[r.category] === r.tier.id) return reject('已經是這個檔次')
+        if (stateOf(ctx).lifestyle[r.category] === r.tier.id) return moot('已經是這個檔次')
         return { ok: true }
       },
       resolve(ctx, cmd, out) {

@@ -82,7 +82,8 @@ function finish(ctx: ModuleContext, out: Resolution): void {
     ? `到課 ${done.map((x) => `${x.attended}／${x.held}`).join('、')}`
     : done.map((x) => countText(x.timed, x.attended, x.held)).join('、')
   const term = done.every((x) => x.elective) ? '這學期' : ''
-  out.hooks.push(`${done.map((x) => x.name).join('、')}${term}上完了（${counts}）。成績與老師的反應由你寫，要和到課的情形對得上，不寫出次數。`)
+  const over = `${done.map((x) => x.name).join('、')}${term}上完了`
+  out.hooks.push({ ai: `${over}（${counts}）。成績與老師的反應由你寫，要和到課的情形對得上，不寫出次數。`, player: over })
 }
 
 /** 目錄裡還沒修過的選修 */

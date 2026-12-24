@@ -641,7 +641,7 @@ export const bodyModule: GameModule<BodyState> = {
         const tag: StatusTag = { id: `st${ctx.state.nextSeq}`, name, description: '累到撐不下去', since: ctx.state.time, until: null, visible: true }
         ctx.emit('exhausted', { tag })
         out.facts.push(`${ctx.state.protagonist.name}的精力耗盡了，撐不下去`)
-        out.hooks.push('主角累垮了：正文寫主角撐不住、需要休息；要不要停下由玩家決定')
+        out.hooks.push({ ai: '主角累垮了：正文寫主角撐不住、需要休息；要不要停下由玩家決定', player: '主角累垮了' })
       },
     },
     {
@@ -662,7 +662,7 @@ export const bodyModule: GameModule<BodyState> = {
         }
         ctx.emit('slump_started', { resetTo: slump.resetTo, tag })
         out.facts.push(`壓力到了極限，${ctx.state.protagonist.name}今天什麼都不想做（擺爛日）`)
-        out.hooks.push('擺爛日：正文寫主角提不起勁；原本的行程去不去由玩家決定')
+        out.hooks.push({ ai: '擺爛日：正文寫主角提不起勁；原本的行程去不去由玩家決定', player: '擺爛日：主角今天什麼都不想做' })
       },
     },
   ],

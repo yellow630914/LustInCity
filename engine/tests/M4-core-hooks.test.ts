@@ -288,7 +288,7 @@ describe('安靜的一輪的細節（INV-59）', () => {
 describe('安靜的一輪遇到劇情鉤子：寫正文（INV-59；M4 審查必修-2）', () => {
   const HOOK = '行事曆提醒：明早九點要面試'
   /** 移動時推一個鉤子（像行事曆提醒、累垮、帳單逾期那樣：只給正文的可發揮方向） */
-  const nudge = mod({ id: 'test.nudge', subscribe: [{ id: 'test.nudge.moved', events: ['moved'], run: (_ctx, _e, out) => void out.hooks.push(HOOK) }] })
+  const nudge = mod({ id: 'test.nudge', subscribe: [{ id: 'test.nudge.moved', events: ['moved'], run: (_ctx, _e, out) => void out.hooks.push({ ai: HOOK, player: '有事' }) }] })
 
   it('判定時推了鉤子：照一般流程寫正文並萃取，正文的 prompt 看得到鉤子', async () => {
     const { s, fake, count } = stage([nudge])
@@ -309,13 +309,13 @@ describe('安靜的一輪遇到劇情鉤子：寫正文（INV-59；M4 審查必�
     const LATE = '提醒：該去拿包裹了'
     const remind = mod({
       id: 'test.remind',
-      ticks: [{ id: 'test.remind.long', interval: 'on_time_advance', run: (_ctx, span, out) => void (span.to - span.from >= 100 && out.hooks.push(LATE)) }],
+      ticks: [{ id: 'test.remind.long', interval: 'on_time_advance', run: (_ctx, span, out) => void (span.to - span.from >= 100 && out.hooks.push({ ai: LATE, player: '提醒' })) }],
     })
     const { s, play, fake } = stage([remind], () => JSON.stringify({ narrativeLine: '她發了很久的呆', scene: { minutes: 120 } }))
     const first = await play([], '發呆')
     expect(first.brief.hooks).toBeUndefined()
     const written = [...s.state.events].reverse().find((e) => e.type === 'record_written')!
-    expect((written.payload.carry as { hooks?: string[] }).hooks).toEqual([LATE])
+    expect((written.payload.carry as { hooks?: unknown[] }).hooks).toEqual([{ ai: LATE, player: '提醒' }])
     const r = await runTravel(s, 't_b')
     expect(r.quiet).toBeUndefined()
     expect(r.brief.hooks).toEqual([LATE])
@@ -324,7 +324,7 @@ describe('安靜的一輪遇到劇情鉤子：寫正文（INV-59；M4 審查必�
 
   it('沒有鉤子時照舊安靜；重新判定照新的判定再決定一次（有鉤子就寫正文）', async () => {
     let on = false
-    const sometimes = mod({ id: 'test.sometimes', subscribe: [{ id: 'test.sometimes.moved', events: ['moved'], run: (_ctx, _e, out) => void (on && out.hooks.push(HOOK)) }] })
+    const sometimes = mod({ id: 'test.sometimes', subscribe: [{ id: 'test.sometimes.moved', events: ['moved'], run: (_ctx, _e, out) => void (on && out.hooks.push({ ai: HOOK, player: '有事' })) }] })
     const { s, count } = stage([sometimes])
     const r = await runTravel(s, 't_b')
     expect(r.quiet).toBe(true)

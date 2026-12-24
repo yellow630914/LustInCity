@@ -183,7 +183,7 @@ function payIncome(ctx: ModuleContext, i: Income, T: GameTime, out: Resolution) 
   const { touched, more } = careOf(ctx, i, from, T)
   if (!perHead(i) && T - touched > data.idle.days * MINUTES_PER_DAY) {
     ctx.emit('income_ended', { income: structuredClone(i), reason: 'idle', mark: true })
-    out.hooks.push(`${i.name}這一期沒有匯進來：對方很久沒有和主角往來了`)
+    out.hooks.push({ ai: `${i.name}這一期沒有匯進來：對方很久沒有和主角往來了`, player: `${i.name}這一期沒有匯進來` })
     return
   }
   const amount = cycleAmount(i)

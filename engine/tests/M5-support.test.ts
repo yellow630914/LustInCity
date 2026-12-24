@@ -52,7 +52,7 @@ describe('economy.charge：已經決定的事的後果付款（只限系統，�
     expect(total(s)).toBe(before)
     expect(types(r)).toContain('bill_overdue')
     expect(eco(s).bills.some((b: any) => b.amount === 50000 && b.name === '測試違約金')).toBe(true)
-    expect(r.hooks.join('\n')).toContain('測試違約金')
+    expect(r.hooks.map((h) => h.ai).join('\n')).toContain('測試違約金')
   })
 
   it('意圖解析、萃取送的被拒絕；金額要是正整數', () => {

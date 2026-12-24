@@ -58,7 +58,7 @@ const chores: GameModule = any({
         ctx.emit('chore_done')
         ctx.emit('time_advanced', { minutes: 60 })
         out.facts.push('做了一小時家事')
-        if (cmd.params.hook) out.hooks.push('門鈴響了，有人在門外')
+        if (cmd.params.hook) out.hooks.push({ ai: '門鈴響了，有人在門外', player: '門鈴響了' })
       },
     },
   ],

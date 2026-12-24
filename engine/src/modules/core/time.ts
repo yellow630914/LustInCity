@@ -12,7 +12,7 @@
 //   （例：body 算跨過整夜的睡眠）。萃取的 advance_time 是照正文記錄，不標。
 
 import type { GameModule, ModuleContext } from '../../kernel'
-import { calendarDate, dayNumberOf, dayStart, echo, formatDuration, formatWorldTime, isGameTime, MINUTES_PER_DAY, parseClock, parseDateTime, parseDayRef, splitDateTime } from '../../kernel'
+import { calendarDate, dayNumberOf, dayStart, echo, formatDuration, formatWorldTime, isGameTime, MINUTES_PER_DAY, moot, parseClock, parseDateTime, parseDayRef, splitDateTime } from '../../kernel'
 
 /** wait 的分鐘數怎麼估：寫在參數說明（意圖解析看得到），不是程式的上限（ADR 0021） */
 export const WAIT_MINUTES_HINT = '分鐘數（和 until 擇一。玩家說了多久就照玩家說的，沒說時依這件事通常花的時間估計，一般一次在 12 小時以內）'
@@ -72,9 +72,10 @@ export function waitSpan(ctx: ModuleContext, p: Record<string, unknown>): { ok: 
  * - minutes：經過的分鐘數。
  * - since：正文開始的時刻（記帳時填判定摘要的時間）。早於它才算倒退；介於它和現在之間（這一輪的其他指令已經推進過頭）
  *   不算錯，只是不再推進。沒有寫時就是現在。
+ * back：正文寫的比它開始的時刻還早。
  * 結構檢查：推進到的時間要是整數、不超過 GAME_TIME_MAX（BND-1：超出安全整數之後時間會停住）。不是劇情上的上限。
  */
-export function advanceTarget(ctx: ModuleContext, p: Record<string, unknown>): { ok: true; until: number } | { ok: false; reason: string } {
+export function advanceTarget(ctx: ModuleContext, p: Record<string, unknown>): { ok: true; until: number } | { ok: false; reason: string; back?: true } {
   const cal = ctx.world.calendar
   const since = Number(p.since)
   const fromNarration = has(p.since) && Number.isFinite(since)
@@ -106,7 +107,7 @@ export function advanceTarget(ctx: ModuleContext, p: Record<string, unknown>): {
     until = now + m
   } else return { ok: false, reason: '沒有寫時間' }
   if (!isGameTime(until)) return { ok: false, reason: '時間超出遊戲能記錄的範圍' }
-  if (until < now) return { ok: false, reason: backwards(ctx, until, now, fromNarration) }
+  if (until < now) return { ok: false, reason: backwards(ctx, until, now, fromNarration), ...(fromNarration ? { back: true as const } : {}) }
   return { ok: true, until }
 }
 
@@ -208,7 +209,8 @@ export const timeModule: GameModule = {
       sync: true,
       validate(ctx, cmd) {
         const r = advanceTarget(ctx, cmd.params)
-        if (!r.ok) return { ok: false, severity: 'reject', reason: r.reason }
+        // 正文寫的時刻比它開始的時候還早：時鐘照舊，玩家沒有能做的
+        if (!r.ok) return r.back ? moot(r.reason) : { ok: false, severity: 'reject', reason: r.reason }
         const fixed = { until: r.until }
         return JSON.stringify(cmd.params) === JSON.stringify(fixed) ? { ok: true } : { ok: false, severity: 'clamp', reason: '換算成遊戲時間', fixed: { ...cmd, params: fixed } }
       },

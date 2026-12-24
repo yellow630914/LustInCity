@@ -119,7 +119,7 @@ export const encountersModule: GameModule<EncounterState> = {
             }
             ctx.emit('encounter_happened', { ...payload })
             out.facts.push(text)
-            if (scene && entry.hook) out.hooks.push(entry.hook.split('{npc}').join(name))
+            if (scene && entry.hook) out.hooks.push({ ai: entry.hook.split('{npc}').join(name), player: text })
             return
           }
         }

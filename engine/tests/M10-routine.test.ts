@@ -563,7 +563,9 @@ describe('有事就停', () => {
     const [narrations, extractions] = [count('narration'), count('extraction')]
     const r = await runRoutine(s, { days: 7, onDay: (n) => void (trouble.on = n === 3) })
     expect(r.days).toBe(3)
-    expect(r.stopped).toBe('天花板漏水')
+    // 給玩家看的是發生了什麼；要正文怎麼寫的那一句只給 AI
+    expect(r.stopped).toBe('天花板漏水，機器全停了')
+    expect(r.last!.brief.hooks).toEqual(['天花板漏水：正文寫大家怎麼收拾'])
     expect([count('narration') - narrations, count('extraction') - extractions]).toEqual([1, 1])
     expect(r.last).toMatchObject({ body: BODY })
     expect(r.last!.quiet).toBeUndefined()

@@ -33,7 +33,7 @@ const debts = (s: Session) => eco(s).debts as any[]
 const evs = (s: Session, type: string) => s.state.events.filter((e) => e.type === type)
 const q = (s: Session, name: string, ...args: unknown[]) => any(moduleCtx(s)).query(name, ...args)
 const panelText = (s: Session, id: string) => JSON.stringify(s.kernel.panels(moduleCtx(s)).filter((p) => p.id === id))
-const said = (r: { facts: string[]; hooks: string[] }) => [...r.facts, ...r.hooks].join('\n')
+const said = (r: { facts: string[]; hooks: { ai: string }[] }) => [...r.facts, ...r.hooks.map((h) => h.ai)].join('\n')
 
 const ECONOMY = {
   currency: { prefix: '¥', suffix: '' },

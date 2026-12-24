@@ -183,6 +183,7 @@ export const bodyModule: GameModule<BodyState> = {
    - **判定類的行動**（`judged: true`）：結果在寫正文之前由引擎決定（擲骰、花多久）。萃取不能用；萃取送來時用 `recordAs` 改成照正文記錄的指令（例：`move` → `arrive`、`wait` → `advance_time`），沒有 `recordAs` 就拒絕。
    - **AI 輸出的限制寫在提示詞，不寫成程式**（使用者 2026-12-16，ADR 0019）：意圖解析與萃取都一樣。程式只做結構檢查——格式與型別、對象存在、年齡 ≥ 18、數字溢位（`GAME_TIME_MAX`）、資料的一致（時間不倒退、同一個名字不同時指兩個人、同一件事不重複記）——不設故事上的數量、範圍、長度上限。數值夾在欄位本身的值域內（精力 0–100）是結構；一次變化的幅度（一次最多 ±30）、合理的長短（一次最多等 12 小時）是故事上的判斷。要 AI 少寫、寫短、寫在範圍內，寫進提示詞（預設提示詞組的規則、指令的參數說明、萃取各段的說明）。新加程式上的限制時，ADR 要寫明它屬於哪一種結構檢查。本節開頭範例的 `modify_stamina` 就是這樣寫：一次變多少寫在參數說明，程式只把精力夾在值域。文字欄位的長度上限（`EntityField.text` 的 `max`、`EntityKind.nameMax`）是擋失控輸出的安全網，寫寬一點（預期長度的數倍）；寫短的要求寫在提示詞（ADR 0021）。
    - `reason` 是給人看的句子（會進正文的 prompt 與變化面板），不寫指令 id、來源名稱、英文欄位名。
+   - **本來就是那樣、或正文的時刻對不上**，玩家知道了也沒有差別的，用 `moot(理由)`（kernel 公開入口）：不列進本輪變化，只留在檢視；給 AI 的照樣有（§44）。玩家要做的事沒做成、正文寫了而沒記到的不是這一種。
    - 和年齡有關的理由只用正面寫法（「要 18 歲以上」），不寫反面字眼（16 章 §1.2、INV-9）。`checkAge(...).reason` 已經是正面寫法，可以直接當拒絕理由。
    - `resolve` 進行到一半才被拒絕（萃取的指令擲骰、`SceneError`）時，kernel 退回這個指令已經造成的一切，只留下被拒絕的一行（ADR 0016、INV-29）。
 4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪；`ask` 和 `params` 並排，AI 寫進 `params` 裡時 `parseIntent` 也認並拿掉，所以指令的參數不能叫 `ask`）；正文寫主角做了的（萃取送來的）照樣執行、一定通知，已經做過的不再做一次（ADR 0068、§41）；系統與導演提出的拒絕。`title` 要寫出對象與金額，而且同一個決定不管由哪個指令提出都要一樣——「是不是同一件」就認它；一直算數的事（合約、欠款、工作、療程）另外寫 `standing`。對方已經答應、只差主角點頭的事，草稿標 `card: true`，由萃取的記錄引起的後續指令提出時出確認卡（第 12 點，ADR 0063）。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
@@ -191,8 +192,8 @@ export const bodyModule: GameModule<BodyState> = {
    - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`），擲骰之前發的事件、寫的事實、送的後續指令一起退回（ADR 0016）。
    - **這一局固定、兩個不同的值**（ADR 0041 §2、INV-67）：組織文化的偏移、工資在範圍內的落點、條款幾天後發作，用 `stableUnit(ctx.state.seed, key)`（kernel 公開入口；`[0, 1)`，不消耗擲骰，查詢、貢獻、prompt、`initState` 也能用）。key 帶種類、東西的 id 與用途（例：`org:<組織 id>:<文化欄位>`）。**不得**用它決定「這一次會不會發生」（那是 `ctx.rng`）。見 §27。
    - **日期與星期**（ADR 0006）：不存進狀態，用 `calendarDate(ctx.world.calendar, t)`、`formatWorldTime(...)`（kernel 公開入口）或 `ctx.query('core.calendar.date')`。要在週初、月初做事寫 `interval: 'week' | 'month'` 的 tick（界線照世界包的曆法）。
-   - **給正文的可發揮方向**（不是已經發生的結果）推進 `out.hooks`，進判定摘要的「可用的劇情鉤子」。
-   - **要讓正文與記憶知道的判定結果**（tick、訂閱、指令的結果）自己推進 `out.facts`，寫成一句事實；只寫事件摘要的只進變化面板。萃取之後才判定的（萃取推進時間之後的 tick 與訂閱）由管線帶到下一輪的判定摘要（ADR 0018）。
+   - **給正文的可發揮方向**（不是已經發生的結果）推進 `out.hooks`：`{ ai, player }` 兩句都要寫（§44、INV-135）。`ai` 進判定摘要的「可用的劇情鉤子」；`player` 是給玩家看的短短一句，寫發生了什麼。
+   - **要讓正文與記憶知道的判定結果**（tick、訂閱、指令的結果）自己推進 `out.facts`，寫成一句事實，**只寫發生了什麼**：紀要原樣給玩家看，要正文把什麼寫清楚寫在 `out.hooks` 的 `ai`；只寫事件摘要的只進變化面板。萃取之後才判定的（萃取推進時間之後的 tick 與訂閱）由管線帶到下一輪的判定摘要（ADR 0018）。
 6. **給 AI 的內容走 prompt 片段**：`placement: 'state'` 是本輪狀態（保護類，不被裁剪），`tasks` 決定送給哪些任務。**會一直累積、要讓 AI 想起的東西**（過去的經過、約定、舊的事實、不在場的人）用 `memory` 掛點（第 16 點、§16），不用 prompt 片段：片段是保護類，越積越多會擠掉別的內容；記憶段由核心統一打分、依預算裝填、去重。
 7. **狀態欄走 status 群組**：介面只負責畫 `text` / `meter` / `tags`，不在元件裡寫規則。
 8. **題材模組不寫世界觀名詞**：具體的地名、店名、平台名、數值表放世界包資料。
@@ -241,6 +242,7 @@ record_written { record }
 |---|---|---|---|
 | `runTurn(s, input, { commands })` | `pipeline/turn.ts` | `commands`：介面直接送的指令（回答確認請求；之後的地點按鈕），先於意圖解析的指令判定。`input` 是空白時不做意圖解析（ADR 0043）。判定完之後，之前輪次沒有回答的確認請求作廢 | 0002、0008、0043 |
 | `answerCommand(id, 'confirm' \| 'decline')` | `pipeline/changes.ts` | 回答 `state.pending` 裡的確認請求（只有這一輪的；玩家也可以直接打字回答） | 0002、0008 |
+| `TurnResult.unlisted`、`unlistedChanges(s, turn)` | `pipeline/changes.ts` | 沒有列進 `changes` 的拒絕（`moot`，對玩家沒有差別）：給「檢視提示詞」看的文字，有才有（§44） | 0071 |
 | `TurnResult.changes`、`turnChanges(s, turn)` | `pipeline/changes.ts` | 本輪狀態變化：`ChangeLine { kind: change / rejected / pending / decision, text, icon, source, undoable, undoWhy, rewindOnly, undoes, undone, maybeSame, notice, again }`；`text` 是完整的句子，介面照樣顯示；`undoWhy` 是本來撤得了、這一次不行的理由（`canUndo` 寫的、跟著哪一行一起撤、後面的事已經用到它）；`rewindOnly` 是只能整輪退回，介面看它決定要不要在理由旁邊放「回到這一輪之前」，不比對理由的字；時間、擲骰這類沒有，介面不放按鈕；`undoes` 是撤銷時會一起退的幾行；`maybeSame` 是「可能重複」的付款和哪一筆像（§41）；`notice` 有值時另外畫成明顯的通知，附「回到這一輪之前」（現算、不存進事件；撤銷掉的沒有）；`again` 是看起來記過、沒有再記的那一行，給「補記」（`recordAgain`） | 0003、0007、0008、0065、0068、0070 |
 | `undoChange(s, eventId)` | `pipeline/changes.ts` | 撤銷最新一輪的一行，不管是誰引起的；連同它帶出的後續（§43） | 0003、0050、0070 |
 | `runInstant(s, { type, params })` → `{ ok, reason? }` | `pipeline/changes.ts` | 玩家直接改資料：立刻生效、不花一輪、不退回（§30） | 0046 |
@@ -1016,7 +1018,7 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 ### 玩家更正過的資料（`pipeline/corrections.ts`；INV-81）
 
-`correctionLines(s, since, ids)` 從 `manual` 的事件整理出「哪一句改成哪一句、哪一句拿掉了、誰改了名字、誰離開了」，不多存狀態；`correctionSections` 包成一段「玩家更正過的資料」。
+`correctionLines(s, since, ids)` 從 `manual` 的事件整理出「哪一句改成哪一句、哪一句拿掉了、誰改了名字、誰離開了」，不多存狀態；`correctionSections` 包成一段「玩家更正過的資料」。萃取分組時，筆記的 id 與「怎麼取代」（`replaces`）只給 `story` 那組，其他兩組和正文看到的一樣。
 
 - 正文、萃取帶（`stateSections`，起點是 `recentFloor(s)`：舊的說法還在最近正文裡的那幾輪）；章節摘要與事實整理也帶（起點是這次要整理的第一輪）；意圖解析不帶。沒有改過時整段不出現。
 - 同一條改了幾次只列最初與最後；自己補的又自己刪、改回原樣、舊的說法現在又成立的不列；改成的那一句已經被新的發展取代時，只列「拿掉了」。最多 `CORRECTIONS_MAX`（12）條、每一句 `CORRECTION_TEXT_MAX`（60）字；移除的人不看起點、一直列（最近移除的 12 位，帶其他稱呼）；主角或名單上還有人叫這個名字時不列。
@@ -1432,7 +1434,7 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 | 東西 | 說明 |
 |---|---|
 | `days` | 過了幾天，含停下來的那一天 |
-| `stopped?` | 為什麼停（給人看）：要玩家回答的那件事 → 被拒絕的那一行 → 場景的名稱 → 發生的事；按停止是「已停止」。過完天數時沒有 |
+| `stopped?` | 為什麼停（給人看）：要玩家回答的那件事 → 被拒絕的那一行 → 場景的名稱 → 發生的事（`brief.happened`，鉤子的 `player`；§44）；按停止是「已停止」。過完天數時沒有 |
 | `missed` | 沒去的事：撞在一起的、那天被狀態擋住的；縮短了還是有去的不算 |
 | `changes` | 這幾天的變化清單，和每一輪的同一份；進出的錢是 `icon` 為 `wallet` 的那幾行 |
 | `last?` | 最後一輪的 `TurnResult`；一輪都沒跑時沒有 |
@@ -1567,3 +1569,29 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 - App 裡做的事（`manual` ＋ `app`）撤銷時也標 `manual`：每個分支都有它，也都要退。
 - `Kernel.past`（`createSession` 給的）回答「某個序號那一刻的狀態」；算好的結果記到下一個事件發生為止。
 - 不變式：INV-13、93、134。測試：`tests/undo-all.test.ts`。
+
+## 44. 給玩家看的和寫給 AI 的（ADR 0071）
+
+同一個判定有兩種讀者。寫的時候就分兩欄，不要在顯示的地方切字。
+
+| 欄位 | 誰看 | 寫什麼 |
+|---|---|---|
+| `Resolution.facts` | 兩邊：判定摘要、紀要、系統紀錄 | 已經發生的事，一句一件 |
+| `Resolution.hooks[].ai` | 只有 AI：判定摘要的「可用的劇情鉤子」（`brief.hooks`） | 發生了什麼、要正文寫什麼 |
+| `Resolution.hooks[].player` | 只有玩家：照常過停下的理由（`brief.happened`，順序和 `brief.hooks` 相同） | 短短一句：發生了什麼 |
+| 事件的 `summary`、拒絕的理由、確認卡 | 玩家（AI 也看得到） | 完整的句子，不寫要正文做什麼 |
+
+- 世界資料的 `hook` 是寫給 AI 的，旁邊的 `text` 是給玩家看的：`{ ai: hit.hook ?? hit.text, player: hit.text }`。
+- 兩句可以相同（行事曆提醒）；不同時，`ai` 那一句不得出現在玩家看得到的地方。
+- 帶到下一輪的（`record_written.carry.hooks`）也是兩句；舊存檔是字串，當成只有 `ai`。
+- **檢查**：`tests/helpers.ts` 的 `aiOnlyShown(s)`。用 `testSession`、`saveAndLoad` 開的局，每個測試之後自動檢查；新的模組不用另外寫。要故意測漏出去的用 `unwatched(s)`。
+
+**對玩家沒有差別的拒絕**：`moot(理由)` ＝ `reject` 加上 `data: { moot: true }`。
+
+| 讀的地方 | 有沒有 `moot` 的那幾行 |
+|---|---|
+| `turnChanges(s, turn)`、`TurnResult.changes`（玩家） | 沒有；同時標了 `same` 的（可以補記）照列 |
+| `TurnResult.unlisted`、`unlistedChanges(s, turn)`（檢視提示詞） | 只有這幾行 |
+| 判定摘要的「沒有發生的行動」、覆盤的「看過、沒有記的」（AI）、`command_rejected` 事件 | 有 |
+
+- 不變式：INV-135。測試：`tests/player-vs-ai.test.ts`。

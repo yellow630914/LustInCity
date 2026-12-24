@@ -3,7 +3,7 @@
 // 一次多少、價格多高是故事上的判斷，寫在參數說明（提示詞），程式只擋看不懂的數字（ADR 0019、0021）。
 
 import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
-import { cleanName, echo, foldText, nameKey, sameName, spaceAfter } from '../../../kernel'
+import { cleanName, echo, foldText, moot, nameKey, sameName, spaceAfter } from '../../../kernel'
 import { componentsOf, containerAccessible, containerById, containerName, itemAccessible, markName, qtyText, resolveContainer, resolveItem, stateOf, str } from './access'
 import type { ContainerRef } from './access'
 import { dataOf, findMarkDef } from './data'
@@ -302,7 +302,7 @@ const moveItem: CommandHandler = {
     const to = resolveContainer(ctx, cmd.params.to)
     if (!to) return reject(`沒有「${echo(cmd.params.to)}」這個容器`)
     if (to.id === CARRIED && componentsOf(ctx, it).bulky) return reject(`${spaceAfter(it.name)}太大，不能帶在身上`)
-    return it.container === to.id ? reject('已經在那裡') : OK
+    return it.container === to.id ? moot('已經在那裡') : OK
   },
   plausibility(ctx, cmd) {
     const it = itemOf(ctx, cmd)

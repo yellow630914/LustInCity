@@ -9,7 +9,7 @@
 // 額外服飾「一般不超過 8 件」寫在參數說明（提示詞），程式不限筆數（ADR 0019、0021）；只有擋失控輸出的長度安全網。
 
 import type { Command, CommandHandler, ModuleContext, Resolution, ValidationResult } from '../../../kernel'
-import { echo, isGameTime, nameKey, sameName } from '../../../kernel'
+import { echo, isGameTime, moot, nameKey, sameName } from '../../../kernel'
 import { clash, cut, dataOf, layerOf, manySlots, matchSlot, resolveSlots, slotById, text } from './data'
 import { carriedId, containerName, invAccessible, invContainerAccessible, invContainers, invFind, invItem, invItems, invMarks, wearableOf } from './inv'
 import { stateOf } from './look'
@@ -562,7 +562,7 @@ const setDisarray: CommandHandler = {
   validate(ctx, cmd) {
     if (typeof cmd.params.note !== 'string') return reject('沒有寫衣著哪裡亂')
     const note = cut(text(cmd.params.note), NOTE_MAX)
-    return note === (stateOf(ctx).disarray ?? '') ? reject(note ? '衣著已經是這樣' : '衣著本來就很整齊') : OK
+    return note === (stateOf(ctx).disarray ?? '') ? moot(note ? '衣著已經是這樣' : '衣著本來就很整齊') : OK
   },
   resolve(ctx, cmd) {
     ctx.emit('disarray_set', { note: cut(text(cmd.params.note), NOTE_MAX), previous: stateOf(ctx).disarray ?? '' })

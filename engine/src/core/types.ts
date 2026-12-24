@@ -166,6 +166,17 @@ export interface ConfirmationRequest extends ConfirmationWords {
   turn: number
 }
 
+/**
+ * 給正文的一個方向（劇情鉤子）。寫給 AI 的和玩家看的是兩句話，兩個都要寫（INV-135、ADR 0071）：
+ * 玩家看到的地方（照常過停下的理由、紀要、本輪變化）只用 player，提示詞只用 ai
+ */
+export interface StoryHook {
+  /** 寫給 AI 的：發生了什麼、要正文寫什麼。只進提示詞 */
+  ai: string
+  /** 給玩家看的短短一句：發生了什麼（例：「工作中發生了不愉快的事」）。不寫要正文做什麼 */
+  player: string
+}
+
 /** 交給敘事管線的判定摘要：地點、時間、結果由引擎決定，AI 不得改變（01 章 §3.5、§4.2）。 */
 export interface NarrativeBrief {
   sceneMode: SceneMode
@@ -186,8 +197,10 @@ export interface NarrativeBrief {
    * （ADR 0012、0018）。上一輪的萃取階段沒有判定出東西時沒有
    */
   carried?: string[]
-  /** 可用的劇情鉤子（行事曆提醒等）；上一輪萃取階段產生的鉤子也在這裡（排在前面） */
+  /** 可用的劇情鉤子（行事曆提醒等），寫給 AI 的那一句（StoryHook.ai）；上一輪萃取階段產生的鉤子也在這裡（排在前面）。不給玩家看 */
   hooks?: string[]
+  /** 同一批鉤子給玩家看的那一句（StoryHook.player），順序和 hooks 相同；不進提示詞。舊的判定摘要沒有 */
+  happened?: string[]
   /** 被驗證器拒絕的意圖，讓 AI 知道哪些事沒有發生（給人看的文字，不含指令 id 與來源） */
   rejected?: string[]
   /** 等玩家回答、這一輪還沒有發生的行動（01 章 §3.6；玩家的話有歧義時才有） */

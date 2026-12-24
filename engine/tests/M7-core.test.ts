@@ -95,7 +95,7 @@ describe('立刻生效的指令（instant）', () => {
     const cases: [Partial<CommandHandler>, string][] = [
       [{ resolve: (ctx) => void ctx.emit('time_advanced', { minutes: 10, reason: '等' }) }, 'time'],
       [{ resolve: (_c, _cmd, out) => void out.facts.push('寫事實') }, 'facts'],
-      [{ resolve: (_c, _cmd, out) => void out.hooks.push('鉤子') }, 'hooks'],
+      [{ resolve: (_c, _cmd, out) => void out.hooks.push({ ai: '鉤子', player: '鉤子' }) }, 'hooks'],
       [{ resolve: (ctx) => void ctx.dispatch('wait', { minutes: 5 }) }, 'time'],
     ]
     for (const [def, word] of cases) {

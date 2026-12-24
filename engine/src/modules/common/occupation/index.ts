@@ -399,7 +399,7 @@ function workShift(ctx: ModuleContext, cmd: { source: string; params: Record<str
   if (hit) {
     ctx.emit('shift_interrupted', { ...who, title: job.title, workplace: job.workplace, module: hit.module, entry: hit.id, text: hit.text, hour: worked / 60 })
     out.facts.push(hit.text)
-    out.hooks.push(hit.hook ?? hit.text)
+    out.hooks.push({ ai: hit.hook ?? hit.text, player: hit.text })
   }
 }
 

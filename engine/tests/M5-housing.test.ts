@@ -173,7 +173,7 @@ describe('搬出（INV-69）', () => {
     expect(r.rejected).toEqual([])
     expect(q(s, 'housing.homes')).toEqual([])
     expect(items(s).some((i) => i.def === 'card_resident')).toBe(false)
-    expect(r.hooks.join('\n')).toContain('主角沒有住處了')
+    expect(r.hooks.map((h) => h.ai).join('\n')).toContain('主角沒有住處了')
   })
 
   it('退掉 2307（還有老小區）：2307 容器裡的東西併回老小區、卡收回', () => {

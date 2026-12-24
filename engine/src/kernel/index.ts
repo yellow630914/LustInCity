@@ -1,7 +1,7 @@
 // 模組可以 import 的 kernel 公開介面。模組只從這裡與 core 取型別與工具。
 
 export * from './types'
-export { AppRefused, Kernel, KernelError, RollError, SceneError, emptyResolution, ALWAYS_COMMANDS, DEFAULT_TAB_ID, KERNEL_MODULE_ID, NARRATIVE_LABEL, SUBSCRIPTION_DEPTH_MAX, UNDO_PREFIX, AGAIN_PREFIX, DECISION_RECALL_TURNS } from './kernel'
+export { AppRefused, Kernel, KernelError, RollError, SceneError, emptyResolution, moot, ALWAYS_COMMANDS, DEFAULT_TAB_ID, KERNEL_MODULE_ID, NARRATIVE_LABEL, SUBSCRIPTION_DEPTH_MAX, UNDO_PREFIX, AGAIN_PREFIX, DECISION_RECALL_TURNS } from './kernel'
 export type { Scope, Cause } from './kernel'
 export { ALIAS_MIN, byRank, tidyAliases } from './entities'
 export * from './device'
@@ -24,6 +24,7 @@ export type {
   NarrativeEntry,
   NarrativeSide,
   SideLine,
+  StoryHook,
   TurnRecord,
 } from '../core/types'
 export { GAME_TIME_MAX, MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE, earlier, formatGameTime, isGameTime } from '../core/types'

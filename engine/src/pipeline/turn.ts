@@ -35,12 +35,12 @@
 //   turn_started 記下 quiet：重新判定沿用（照新的判定再決定一次）；重生成正文一律寫真正的正文並萃取。
 
 import { errorBrief, errorDetail, type ErrorNote } from '../ai/errors'
-import type { GameEvent, NarrativeBrief, NarrativeEntry, TurnRecord } from '../core/types'
+import type { GameEvent, NarrativeBrief, NarrativeEntry, StoryHook, TurnRecord } from '../core/types'
 import type { Command, ConfirmationRequest } from '../core/types'
 import type { ChangeLine } from '../kernel/types'
 import type { ComposedPrompt } from '../prompts/compose'
 import { bookkeep } from './bookkeep'
-import { turnChanges } from './changes'
+import { turnChanges, unlistedChanges } from './changes'
 import { askChoices, choiceLog, type ChoiceCallbacks } from './choice'
 import { scanTextFor, stageOf } from './context'
 import { inTurn, whilePlaying } from './crowd'
@@ -131,6 +131,8 @@ export interface TurnResult {
   pending: ConfirmationRequest[]
   /** 本輪狀態變化（01 章 §4.4）；撤銷之後用 turnChanges 重新取 */
   changes: ChangeLine[]
+  /** 沒有列進 changes 的拒絕（kernel 的 moot；ADR 0071）：對玩家沒有差別，只給「檢視」看。有才有 */
+  unlisted?: string[]
   /** 安靜的一輪（ADR 0038 §5）：正文是引擎寫的系統紀錄，沒有呼叫正文與萃取。介面以系統紀錄的樣式顯示 */
   quiet?: boolean
   /**
@@ -349,7 +351,7 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
     ...(carry.facts.length ? { carried: carry.facts } : {}),
     facts: res.facts,
     // 給正文的可發揮方向（行事曆提醒等）：不是已經發生的結果
-    ...(hooks.length ? { hooks } : {}),
+    ...(hooks.length ? { hooks: hooks.map((h) => h.ai), happened: hooks.map((h) => h.player) } : {}),
     ...(rejected.length ? { rejected } : {}),
     // 這一輪問玩家的事（玩家的話有歧義時才有）：正文停在選擇點，不能寫成已經發生
     ...(s.state.pending.length ? { pending: s.state.pending.map((p) => p.title + (p.summary ? `：${p.summary}` : '')) } : {}),
@@ -372,10 +374,11 @@ function commandLabelOf(s: Session, c: CommandInput): string {
 }
 
 /** 上一輪記帳留給這一輪的判定（record_written 的 carry）；目前分支上最近的一筆紀要是上一輪的才算 */
-function carriedFrom(s: Session): { facts: string[]; hooks: string[] } {
+function carriedFrom(s: Session): { facts: string[]; hooks: StoryHook[] } {
   const e = [...s.state.events].reverse().find((x) => x.type === 'record_written')
-  const c = e && e.turn === s.state.turn ? (e.payload.carry as { facts?: string[]; hooks?: string[] } | undefined) : undefined
-  return { facts: [...(c?.facts ?? [])], hooks: [...(c?.hooks ?? [])] }
+  const c = e && e.turn === s.state.turn ? (e.payload.carry as { facts?: string[]; hooks?: (StoryHook | string)[] } | undefined) : undefined
+  // 舊存檔的鉤子只有寫給 AI 的那一句
+  return { facts: [...(c?.facts ?? [])], hooks: (c?.hooks ?? []).map((h) => (typeof h === 'string' ? { ai: h, player: '' } : h)) }
 }
 
 interface Resolved {
@@ -485,6 +488,7 @@ async function recordTurn(s: Session, r: Resolved, w: Written, cb: TurnCallbacks
     memoryPrompts = m.prompts
   }
 
+  const unlisted = unlistedChanges(s, turn)
   return {
     turn,
     versionId,
@@ -496,6 +500,7 @@ async function recordTurn(s: Session, r: Resolved, w: Written, cb: TurnCallbacks
     rejected: [...r.rejected, ...rejected],
     pending: [...r.pending, ...pending],
     changes: turnChanges(s, turn),
+    ...(unlisted.length ? { unlisted } : {}),
     ...(quiet ? { quiet: true } : {}),
     prompts: { ...(r.intentPrompt ? { intent: r.intentPrompt } : {}), narration: w.prompt, ...(ex ? { extraction: ex.prompt } : {}), ...(sidePrompt ? { side: sidePrompt } : {}) },
     ...(ex && ex.requests.length > 1 ? { extractionPrompts: ex.requests.map((q) => q.prompt) } : {}),

@@ -11,7 +11,7 @@
 
 import type { GameState } from '../core/state'
 import type { Rng } from '../core/rng'
-import type { ActiveScene, Command, CommandSource, ConfirmationRequest, ConfirmationWords, GameEvent, GameTime } from '../core/types'
+import type { ActiveScene, Command, CommandSource, ConfirmationRequest, ConfirmationWords, GameEvent, GameTime, StoryHook } from '../core/types'
 import type { TaskId } from '../prompts/types'
 import type { LocationDef, TabApp, TabDef, World } from '../world/types'
 import type { AppAt, AppCard, AppComment, AppField, AppJump, AppView, ChatLine, PanelApp, SceneScreen } from './device'
@@ -78,7 +78,8 @@ export type ValidationResult =
    * reason 是給人看的一句話（會進判定摘要與「本輪狀態變化」面板）：不要寫指令 id、參數名稱或來源名稱。
    * data 給程式看（例：{ code: 'already_charged', amount }）：併進 command_rejected 的 payload，之後要判斷「為什麼被拒絕」的模組
    * 讀它，不要比對 reason 的字。{ same: true }：看起來已經記過（同對象、同金額），變化清單給玩家「補記」（ADR 0068）；
-   * 補記時指令帶 Command.again，擁有者看到就不要再比。只放可以存成 JSON 的值；不能蓋掉 commandId、type、source、text；介面送的不記事件，也就沒有
+   * 補記時指令帶 Command.again，擁有者看到就不要再比。{ moot: true }：本來就是那樣、或正文寫的時刻對不上，玩家知道了也沒有差別——
+   * 不列進變化清單，只留在檢視（給 AI 的照樣有；ADR 0071）；用 moot() 寫。只放可以存成 JSON 的值；不能蓋掉 commandId、type、source、text；介面送的不記事件，也就沒有
    */
   | { ok: false; reason: string; severity: 'reject' | 'clamp' | 'ask_player'; fixed?: Command; data?: Record<string, unknown> }
 
@@ -125,8 +126,12 @@ export interface ChoiceDraft {
   none: { label: string; note: string }
 }
 
-/** 一批指令的判定結果。facts 會進判定摘要，AI 不得改變。 */
+/** 一批指令的判定結果。 */
 export interface Resolution {
+  /**
+   * 已經發生的事，一句一件：進判定摘要（AI 不得改變），也原樣寫進回合紀要與系統紀錄給玩家看。
+   * 所以只寫發生了什麼；要正文怎麼寫、把什麼寫清楚，寫在 hooks 的 ai（INV-135）
+   */
   facts: string[]
   events: GameEvent[]
   /** 沒有發生的行動（給正文；非介面來源的另外記成 command_rejected 事件，給「本輪狀態變化」面板） */
@@ -135,9 +140,9 @@ export interface Resolution {
   pending: ConfirmationRequest[]
   /**
    * 給 AI 的可發揮方向（01 章 §3.5 NarrativeBrief.hooks）：不是已經發生的結果，正文可以採用也可以不採用。
-   * 例：行事曆提醒、事件池的 promptSeed。判定階段的 hooks 進判定摘要。
+   * 例：行事曆提醒、途中發生的事。判定階段的 hooks 進判定摘要。要正文寫什麼一律寫在這裡的 ai，不寫進 facts
    */
-  hooks: string[]
+  hooks: StoryHook[]
   /**
    * 指令要主角接著照常過到這個時候（carry_on；ADR 0066）：指令判定完，管線照貢獻點 routine 一天一天過（pipeline/dayplan.ts），
    * 過到了才輪到後面的指令

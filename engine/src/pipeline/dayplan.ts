@@ -263,6 +263,9 @@ export function carryOn(s: Session, until: GameTime, from: GameTime, out: Resolu
   }
   if (s.state.time >= until && !trouble()) return true
   const why = due !== undefined ? `快到約好的事了（${due}）` : trouble() ? '途中有事' : `一次最多照常過 ${ROUTINE_DAYS_MAX} 天`
-  out.hooks.push(`主角原本要照常過到${formatWorldTime(cal, until)}，${why}，現在停在這裡：正文寫到這裡就好，玩家說的後面的事還沒發生`)
+  out.hooks.push({
+    ai: `主角原本要照常過到${formatWorldTime(cal, until)}，${why}，現在停在這裡：正文寫到這裡就好，玩家說的後面的事還沒發生`,
+    player: `照常過停在這裡：${why}`,
+  })
   return false
 }

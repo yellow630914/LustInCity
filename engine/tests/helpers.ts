@@ -5,12 +5,13 @@ import { createFakeProvider, type FakeReply } from '../src/ai/fake'
 import { defaultPromptSet } from '../src/prompts/defaults'
 import { createSession, newGameFromWorld, type Session } from '../src/pipeline/session'
 import { allEvents, lineageOf, saveGame, stateAt } from '../src/pipeline/timeline'
-import { expect } from 'vitest'
+import { afterEach, expect } from 'vitest'
 import { loadWorld } from '../src/world/load'
 import type { TaskId } from '../src/prompts/types'
 import type { GameModule } from '../src/kernel/types'
 import type { GameState } from '../src/core/state'
 import type { World } from '../src/world/types'
+import type { NarrativeBrief, StoryHook } from '../src/core/types'
 import { ENERGY_FIXTURE_ID, type EnergyFixtureState } from '../src/testing/fixtures'
 
 export const dataPath = (p: string) => resolve(import.meta.dirname, '../src/worlds/lustincity/data', p)
@@ -32,13 +33,55 @@ export function testSession(replies: Partial<Record<TaskId, FakeReply>>, modules
   const ai = new AiRouter(defaultAiConfig(), [fake])
   const state = newGameFromWorld(world, { seed: opts.seed ?? TEST_SEED })
   if (!opts.unsorted) state.protagonist.partWork = { notes: [], steps: {}, seeded: true }
-  return { session: createSession({ world, prompts: defaultPromptSet(), ai, modules, state }), fake }
+  return { session: watched(createSession({ world, prompts: defaultPromptSet(), ai, modules, state })), fake }
 }
 
-/** 存檔（JSON）→ 讀檔：同一個世界、提示詞組與 AI，模組照原 session */
-export function saveAndLoad(s: Session): Session {
+/**
+ * 寫給 AI 的話（StoryHook.ai，和 player 不同的）出現在玩家看得到的地方（INV-135、ADR 0071）：紀要、系統紀錄、本輪變化、確認卡、
+ * 照常過停下的理由。回傳漏出去的那幾句。比的是「哪一欄寫的」，不看字詞。
+ * 用 testSession、saveAndLoad 開的局每個測試之後都會自動檢查一次（下面的 afterEach）
+ */
+export function aiOnlyShown(s: Session): string[] {
+  const events = allEvents(s)
+  const secret = new Set<string>()
+  const shown: string[] = []
+  for (const e of events) {
+    if (e.summary && e.visibility !== 'hidden') shown.push(e.summary)
+    if (e.type === 'turn_resolved') {
+      const b = e.payload.brief as NarrativeBrief
+      b.hooks?.forEach((h, i) => b.happened && h !== b.happened[i] && secret.add(h))
+      shown.push(...b.facts, ...(b.carried ?? []), ...(b.happened ?? []))
+    } else if (e.type === 'record_written' || e.type === 'record_revised') {
+      const p = e.payload as { record?: { facts: string[]; text: string }; facts?: string[]; text?: string; carry?: { hooks?: StoryHook[] } }
+      shown.push(...(p.record?.facts ?? p.facts ?? []), p.record?.text ?? p.text ?? '')
+      for (const h of p.carry?.hooks ?? []) if (h.ai !== h.player) secret.add(h.ai)
+    } else if (e.type === 'confirmation_requested') {
+      const r = e.payload.request as { title: string; summary: string; consequences: string[] }
+      shown.push(r.title, r.summary, ...r.consequences)
+    }
+  }
+  return [...secret].filter((x) => shown.some((t) => t.includes(x)))
+}
+
+const opened: Session[] = []
+/** 故意漏出去的局（測這個檢查本身的）：不要自動檢查 */
+export const unwatched = (s: Session): Session => {
+  opened.splice(opened.indexOf(s), 1)
+  return s
+}
+function watched(s: Session): Session {
+  opened.push(s)
+  return s
+}
+afterEach(() => {
+  for (const s of opened.splice(0)) expect(aiOnlyShown(s), '寫給 AI 的話出現在玩家看得到的地方（INV-135）').toEqual([])
+})
+
+/** 存檔（JSON）→ 讀檔：同一個世界、提示詞組與 AI，模組照原 session。edit：讀之前改存檔（例：改成舊版本存的樣子） */
+export function saveAndLoad(s: Session, edit?: (data: ReturnType<typeof saveGame>) => void): Session {
   const data = JSON.parse(JSON.stringify(saveGame(s))) as ReturnType<typeof saveGame>
-  return createSession({ world: s.world, prompts: s.prompts, ai: s.ai, modules: s.kernel.modules.filter((m) => m.tier !== 'core'), state: data.state, timeline: data.timeline })
+  edit?.(data)
+  return watched(createSession({ world: s.world, prompts: s.prompts, ai: s.ai, modules: s.kernel.modules.filter((m) => m.tier !== 'core'), state: data.state, timeline: data.timeline }))
 }
 
 /** 測試模組（src/testing/fixtures.ts）的精力 */

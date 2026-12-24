@@ -60,10 +60,11 @@ const openShop: CommandHandler = {
   resolve(ctx, cmd, out) {
     const place = placeOf(ctx, cmd.params)!
     ctx.emit('shop_opened', { place: place.id, name: place.name })
-    out.facts.push(`在${place.name}看看有什麼賣`)
-    out.hooks.push(`主角在${place.name}逛：這一段寫出這裡賣的東西與價格（5–10 樣，照地點的描述與檔次；價格寫整數元，每樣只寫一個價格，不要列整條街）`)
+    const player = `在${place.name}看看有什麼賣`
+    out.facts.push(player)
+    out.hooks.push({ ai: `主角在${place.name}逛：這一段寫出這裡賣的東西與價格（5–10 樣，照地點的描述與檔次；價格寫整數元，每樣只寫一個價格，不要列整條街）`, player })
     const line = catalogLine(ctx, place.id)
-    if (line) out.hooks.push(line)
+    if (line) out.hooks.push({ ai: line, player })
   },
 }
 

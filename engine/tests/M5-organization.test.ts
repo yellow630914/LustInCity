@@ -403,7 +403,7 @@ describe('拒絕的後果（08 §4.5；INV-65）', () => {
     expect(stress(s)).toEqual([want.stress])
     const terms = gather(s, 'shiftTerms', q(s, 'occupation.jobs')[0])
     expect(terms).toEqual([expect.objectContaining({ factor: want.factor })])
-    expect(r.hooks.join('\n')).toContain('陪客戶吃飯')
+    expect(r.hooks.map((h) => h.ai).join('\n')).toContain('陪客戶吃飯')
     expect(q(s, 'organization.memberOf', 'org_a')).toMatchObject({ position: 'streamer', contract: 'ct_a1' })
     expect(offers(s)).toEqual([])
     run(s, cmd('ui', 'wait', { minutes: 15 * DAY }))

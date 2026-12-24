@@ -93,7 +93,7 @@ function attend(ctx: ModuleContext, params: Record<string, unknown>, out: Resolu
   if (stamina > 0 && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: `上課（${card.name}）` })
   if (hit) {
     out.facts.push(hit.text)
-    out.hooks.push(hit.hook ?? hit.text)
+    out.hooks.push({ ai: hit.hook ?? hit.text, player: hit.text })
   }
 }
 

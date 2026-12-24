@@ -100,8 +100,9 @@ const use: CommandHandler = {
     const t = toyOf(ctx, cmd.params.item)!
     // 場景中（例：親密場景）時間由那個場景算
     if (!ctx.state.scene) ctx.emit('time_advanced', { minutes: USE_MINUTES })
-    out.facts.push(`用了${t.name}`)
-    out.hooks.push(`這一段寫主角用${t.name}${t.description ? `（${t.description.replace(/。$/, '')}）` : ''}：怎麼用、到什麼程度照玩家說的，沒說的不替主角決定`)
+    const player = `用了${t.name}`
+    out.facts.push(player)
+    out.hooks.push({ ai: `這一段寫主角用${t.name}${t.description ? `（${t.description.replace(/。$/, '')}）` : ''}：怎麼用、到什麼程度照玩家說的，沒說的不替主角決定`, player })
   },
 }
 

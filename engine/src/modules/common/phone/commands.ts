@@ -1,7 +1,7 @@
 // phone 的指令（11 章 §3、§5；ADR 0062）。傳訊息是 App 動作：不跑一輪；整段對話由 tell_chats 一次寫進故事。
 
 import type { Command, CommandHandler, EntityRef, ModuleContext, ValidationResult } from '../../../kernel'
-import { clipText, echo } from '../../../kernel'
+import { clipText, echo, moot } from '../../../kernel'
 import { busy, canQueue, chatOf, contactsOf, cursorOf, findContact, inboxOf, lastTurnSeq, nameOf, stateOf, untold, chattedWith } from './logic'
 import type { Reply } from './reply'
 import { REASON_MAX, TELL_CHATS, TEXT_MAX, UNREAD_MAX, type Bubble } from './types'
@@ -137,7 +137,7 @@ export const phoneCommands: CommandHandler[] = [
       if (!found.length) return reject(`不認得${ctx.query<string>('core.people.label', ref) ?? echo(ref)}`)
       if (found.length > 1) return reject(`${echo(ref)}有好幾位，要寫 id`)
       const id = found[0]!.id
-      if (stateOf(ctx).contacts.includes(id)) return reject(`${nameOf(ctx, id)}已經在聯絡人裡`)
+      if (stateOf(ctx).contacts.includes(id)) return moot(`${nameOf(ctx, id)}已經在聯絡人裡`)
       return cmd.params.person === id ? { ok: true } : withFixed(cmd, { person: id })
     },
     resolve(ctx, cmd, out) {
