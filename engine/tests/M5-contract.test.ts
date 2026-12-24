@@ -543,7 +543,7 @@ describe('M5 修正批：提示詞與確認卡', () => {
     const text = s.kernel.promptFragments(moduleCtx(s), 'intent', 'setting').map((f) => f.text).join('\n')
     expect(text).toContain('同名')
     expect(text).toContain('最後細讀')
-    expect(text).toContain('分不出來就標 ask')
+    expect(text).toContain('分不出就標 ask')
   })
 
   it('萃取說明：end_contract 只在對方明確說出終止、而且已經生效時才用；不要把條款內容記成事實', () => {

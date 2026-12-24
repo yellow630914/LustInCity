@@ -447,8 +447,8 @@ const stateText = (ids: boolean) => (ctx: ModuleContext) => {
 const ASK_TEXT = '玩家說想租這裡、去看房 → ask_lease（place 寫地點的 id 或名稱，在那裡時可以省略）。'
 /** 有故事裡的房子的世界：名單上沒有的也能問；已經有邀約就是簽約 */
 const ASK_STORY_TEXT =
-  '玩家說想租某個地方、去看房 → ask_lease（place 寫地點的 id 或名稱，在那裡時可以省略；名單上沒有的寫玩家說的名稱）。' +
-  '狀態區「邀約」已經有那一間，玩家說要租、要簽、付押金 → sign_contract，不用 ask_lease；玩家還在猶豫就標 ask。'
+  '玩家說想找房、想去看某個地方 → ask_lease（place 寫地點 id 或名稱，人在那裡可省略；名單上沒有的照玩家說的寫）。' +
+  '狀態區「邀約」已經有那一間，就照合約的三種回答，不送 ask_lease（「不租了，謝謝帶看」是不要）。'
 const INTENT_TEXT =
   '退租是解除租約 → terminate_contract（見合約）。' +
   '住處的搬家、鑰匙、室友、隱私、房況用描述。'

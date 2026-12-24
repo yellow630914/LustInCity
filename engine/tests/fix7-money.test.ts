@@ -124,7 +124,7 @@ describe('AI-104 邀約裡沒有的不送簽約', () => {
     g.send('system', 'offer_contract', { template: 't_room', party: '房東', partyName: '房東' })
     await g.play('好，我簽。')
     const call = g.fake.calls.filter((x) => x.task === 'intent').at(-1)!
-    expect(`${call.system}\n${call.user}`).toContain('狀態區「邀約」裡沒有的，不要送 sign_contract；正文裡談好的借錢，玩家說要簽、要借時照借錢的指令送。只是看房、問價')
+    expect(`${call.system}\n${call.user}`).toContain('狀態區「邀約」裡沒有的，不要送 sign_contract；正文裡談好的借錢，玩家說要簽、要借時照借錢的指令送。')
   })
 })
 

@@ -407,8 +407,8 @@ describe('提示詞', () => {
   it('意圖解析：有 story 的世界就有看房的說法，名單上沒有的也寫', async () => {
     const t = stage()
     await runTurn(t.s, '看看窗外')
-    expect(all(calls(t, 'intent'))).toContain('名單上沒有的寫玩家說的名稱')
-    expect(all(calls(t, 'intent'))).toContain('不用 ask_lease')
+    expect(all(calls(t, 'intent'))).toContain('名單上沒有的照玩家說的寫')
+    expect(all(calls(t, 'intent'))).toContain('不送 ask_lease')
   })
 
   it('沒有 story 的世界：沒有新的提示詞，意圖說明照舊；ask_lease、note_lease 照舊拒絕', async () => {

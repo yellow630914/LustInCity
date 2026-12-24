@@ -242,14 +242,22 @@ describe('退回：回到這一輪之前、重新判定', () => {
 })
 
 describe('意圖解析的說明', () => {
-  it('說要租、要簽、付押金就是簽；看房、問價、考慮不簽；猶豫標 ask', async () => {
+  it('要、不要、還在考慮三種並列；付押金算要；猶豫標 ask', async () => {
     const x = await withLease()
     await x.say('看看')
     const c = x.fake.calls.filter((y) => y.task === 'intent').at(-1)!
     const prompt = `${c.system}\n${c.user}`
-    for (const part of ['玩家說要租、要簽，就是簽', '說付這份邀約的押金、訂金、首月，也是要簽；付的是別的錢（仲介服務費、看房費、還錢……）就不是簽', '直接寫 sign_contract，不標 ask（租房的押金簽約時一起付，不另外送 spend）', '「我再想想」都不是簽', '有猶豫（「好像也行」「要不要……」）時標 ask']) expect(prompt).toContain(part)
-    // 解約照舊：明確說了才寫
-    expect(prompt).toContain('解約是主角自己的決定，只有玩家的話明確說了才寫')
+    for (const part of [
+      '要（說要租、要簽，或付這份的押金、訂金、首月）→ sign_contract，只有一份或看得出哪一份就不標 ask',
+      '不要（不租、不簽、不用了、回絕對方，話裡順帶道謝也一樣）→ decline_offer',
+      '還在考慮（再想想、改天再說、只是看房問價）→ 都不送；偏向要但猶豫（「好像也行」「要不要……」）→ sign_contract 標 ask',
+      '付別的錢（仲介服務費、看房費、還錢……）不是簽',
+      '租房押金簽約時一起付，不另送 spend',
+      // 住處那一段：已經有邀約的那一間照三種回答，不要又去看房
+      '狀態區「邀約」已經有那一間，就照合約的三種回答，不送 ask_lease',
+    ]) expect(prompt).toContain(part)
+    // 解約照舊：明確說了才送
+    expect(prompt).toContain('解約是主角自己的決定，玩家明確說了才送')
   })
 })
 
