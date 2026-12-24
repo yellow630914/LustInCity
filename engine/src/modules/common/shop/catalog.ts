@@ -3,7 +3,7 @@
 // 庫是參考不是限制：正文可以寫庫裡沒有的款式；寫了庫裡的，記商品時由引擎補上部位、風格、暴露度與正式度。
 
 import { nameKey, type Rng } from '../../../kernel'
-import { PRICE_MAX, type CatalogBrand, type CatalogData, type CatalogItem, type CatalogStyle, type CatalogTier, type Goods, type Rotate, type ShopLook } from './types'
+import { PRICE_MAX, type CatalogData, type CatalogItem, type CatalogStyle, type CatalogTier, type Goods, type Rotate, type ShopLook } from './types'
 
 export type Catalog = CatalogData & { pick: number; rotate: Record<string, Rotate> }
 
@@ -28,9 +28,8 @@ export function parseCatalog(raw: unknown): Catalog | undefined {
   const styles = list(raw.styles).flatMap((s): CatalogStyle[] => (str(s.id) && str(s.name) ? [{ id: str(s.id), name: str(s.name), tags: strs(s.tags), hint: str(s.hint), words: strs(s.words) }] : []))
   const known = new Set(styles.map((s) => s.id))
   const tiers = list(raw.tiers).flatMap((t): CatalogTier[] =>
-    str(t.id) && str(t.name) && positive(t.multiplier) ? [{ id: str(t.id), name: str(t.name), hint: str(t.hint), multiplier: t.multiplier, ...(t.brands === true ? { brands: true } : {}) }] : [],
+    str(t.id) && str(t.name) && positive(t.multiplier) ? [{ id: str(t.id), name: str(t.name), hint: str(t.hint), multiplier: t.multiplier }] : [],
   )
-  const brands = list(raw.brands).flatMap((b): CatalogBrand[] => (str(b.name) ? [{ name: str(b.name), styles: strs(b.styles), note: str(b.note) }] : []))
   const items = list(raw.items).flatMap((i): CatalogItem[] => {
     const own = strs(i.styles).filter((s) => known.has(s))
     if (!str(i.name) || !str(i.wear) || !own.length || !price(i.price)) return []
@@ -43,7 +42,7 @@ export function parseCatalog(raw: unknown): Catalog | undefined {
       isObj(r) && positive(r.count) ? [[id, { count: Math.min(60, Math.round(r.count)), days: positive(r.days) ? Math.max(1, Math.round(r.days)) : 7, tier: str(r.tier) }]] : [],
     ),
   )
-  return { styles, tiers, brands, items, pick, rotate }
+  return { styles, tiers, items, pick, rotate }
 }
 
 export function catalogProblems(raw: unknown, shops: Record<string, unknown>): string[] {
@@ -62,7 +61,6 @@ export function catalogProblems(raw: unknown, shops: Record<string, unknown>): s
   const styles = ids('styles')
   const tiers = ids('tiers')
   for (const t of list(raw.tiers)) if (!positive(t.multiplier)) out.push(`服裝庫的檔次「${str(t.name)}」的 multiplier 要是正數`)
-  for (const b of list(raw.brands)) for (const s of strs(b.styles)) if (!styles.has(s)) out.push(`服裝庫的品牌「${str(b.name)}」的風格「${s}」不在 styles`)
   for (const [id, r] of Object.entries(isObj(raw.rotate) ? raw.rotate : {})) {
     const at = `服裝庫的 rotate「${id}」`
     const shop = shops[id]

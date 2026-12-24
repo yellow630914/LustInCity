@@ -48,13 +48,12 @@ export interface CatalogStyle {
   words: string[]
 }
 
-/** 一個檔次：價格＝款式的底價 × multiplier；brands：這個檔次的店會有品牌名 */
+/** 一個檔次：價格＝款式的底價 × multiplier */
 export interface CatalogTier {
   id: string
   name: string
   hint: string
   multiplier: number
-  brands?: boolean
 }
 
 export interface CatalogItem {
@@ -70,16 +69,9 @@ export interface CatalogItem {
   description: string
 }
 
-export interface CatalogBrand {
-  name: string
-  styles: string[]
-  note: string
-}
-
 export interface CatalogData {
   styles: CatalogStyle[]
   tiers: CatalogTier[]
-  brands: CatalogBrand[]
   items: CatalogItem[]
   /** 開店時挑幾款給正文參考（1–30，預設 15） */
   pick?: number
