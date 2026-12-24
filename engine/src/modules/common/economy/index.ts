@@ -477,6 +477,22 @@ function bookedLines(ctx: ModuleContext): string | null {
 /** 算收入的事件：system 來源的就是引擎記的（上班、直播、發薪、固定收入、別的模組的結算） */
 const INCOME_EVENTS = ['money_earned', 'income_paid', 'wage_paid']
 const EARNED = 'already_earned'
+const OWED = 'already_borrowed'
+
+// 借到手的錢（borrow）萃取常寫成收入或欠款（AI-111 的保險），比法和收入只記一次一樣：同金額、沒寫成不同的人、一筆抵一筆。
+// 貸款公司和經辦人的名字對不起來，名目寫借款、貸款的也算（寫收回、還款的是別人還主角，不算）
+const LOAN_WORDS = /貸款|借款|借入|借來|向.{1,12}借/
+const aboutLoan = (what: string) => LOAN_WORDS.test(what) && !/還|收回/.test(what)
+
+/** 這一輪借到、還沒被抵過（code 是哪一種抵法）的那幾筆收支 */
+function borrowedNow(ctx: ModuleContext, code: string, party: string | undefined, what: string): Transaction[] {
+  const events = thisTurn(ctx)
+  const used = new Set(events.flatMap((e) => (e.type === 'command_rejected' && e.payload.code === code ? (e.payload.used as string[]) : [])))
+  const live = new Set(stateOf(ctx).ledger.map((t) => t.id))
+  const name = party ? personName(ctx, party) : undefined
+  const sameOne = (t: Transaction) => !name || !t.party || within(name, personName(ctx, t.party)) || personName(ctx, t.party) === name
+  return events.flatMap((e) => (e.type === 'debt_added' && live.has(txOf(e).id) && !used.has(txOf(e).id) && (aboutLoan(what) || sameOne(txOf(e))) ? [txOf(e)] : []))
+}
 
 /** 仍在帳本裡的收入（撤銷掉的不算） */
 function liveIncome(ctx: ModuleContext, events: GameEvent[]): Transaction[] {
@@ -508,13 +524,13 @@ function settledPayer(ctx: ModuleContext, from: string, what: string): { id: str
  * 萃取又寫了一次引擎記過的收入：金額等於這一輪某一筆、或那幾筆的合計（兩邊都寫了是誰付的而且不同人就不算）。
  * 玩家的話記的（意圖解析的 earn）只一筆抵一筆，不併合計（AI-110）。抵掉的記在被拒絕的事件上，下一筆不能再抵同一筆。回傳抵掉的收支 id
  */
-function alreadyEarned(ctx: ModuleContext, amount: number, party: string | undefined): string[] | null {
+function alreadyEarned(ctx: ModuleContext, amount: number, party: string | undefined, what: string): string[] | null {
   const events = thisTurn(ctx)
   const used = new Set(events.flatMap((e) => (e.type === 'command_rejected' && e.payload.code === EARNED ? (e.payload.used as string[]) : [])))
   const free = (from: GameEvent[]) => liveIncome(ctx, from).filter((t) => !used.has(t.id) && !(party && t.party && party !== t.party))
   const system = free(events.filter((e) => e.source === 'system'))
   const said = free(events.filter((e) => e.source === 'intent' && e.type === 'money_earned'))
-  const one = [...system, ...said].find((t) => t.amount === amount)
+  const one = [...system, ...said, ...borrowedNow(ctx, EARNED, party, what)].find((t) => t.amount === amount)
   if (one) return [one.id]
   return system.length > 1 && system.reduce((n, t) => n + t.amount, 0) === amount ? system.map((t) => t.id) : null
 }
@@ -527,7 +543,7 @@ function earnedBefore(ctx: ModuleContext, cmd: { source: string; params: Record<
   if (payer === 'other') return null
   if (payer) return reject(`${payer.reason ?? `${personName(ctx, payer.id)}這一輪付的錢已經一起記了`}，${money(ctx, amount)} 沒有另外記`)
   if (cmd.source !== 'extraction') return null
-  const used = alreadyEarned(ctx, amount, partyOf(ctx, from))
+  const used = alreadyEarned(ctx, amount, partyOf(ctx, from), str(cmd.params.what, WHAT_MAX))
   return used ? { ok: false, severity: 'reject', reason: duplicate(ctx, amount), data: { code: EARNED, used } } : null
 }
 
@@ -1368,6 +1384,10 @@ export const economyModule: GameModule<EconomyState> = {
         if (!str(p.to)) return reject('要說欠誰')
         if (ctx.query<boolean>('core.people.isProtagonist', str(p.to))) return reject('不能欠自己錢')
         if (!str(p.what)) return reject('要說為了什麼欠的')
+        // 這一輪剛借到、已經記了欠款的那一筆（AI-111 的保險）
+        const amount = parseAmount(p.amount)!
+        const lent = cmd.source === 'extraction' ? borrowedNow(ctx, OWED, partyOf(ctx, p.to), str(p.what, WHAT_MAX)).find((t) => t.amount === amount) : undefined
+        if (lent) return { ok: false, severity: 'reject', reason: duplicate(ctx, amount), data: { code: OWED, used: [lent.id] } }
         return { ok: true }
       },
       resolve(ctx, cmd) {
