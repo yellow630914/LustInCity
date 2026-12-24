@@ -8,6 +8,7 @@ import { hoursModule } from '../src/modules/common/hours'
 import { inventoryModule } from '../src/modules/common/inventory'
 import { shopModule } from '../src/modules/common/shop'
 import { wardrobeModule } from '../src/modules/common/wardrobe'
+import { lookFrom, parseCatalog } from '../src/modules/common/shop/catalog'
 import { dataOf, resolveSlots } from '../src/modules/common/wardrobe/data'
 import { runAction } from '../src/pipeline/actions'
 import { runInstant } from '../src/pipeline/changes'
@@ -126,6 +127,34 @@ describe('在這裡購物', () => {
     }
   })
 
+  it('先寫「賣哪一類」：選了專賣的類別就只用那種風格；綜合照 styles（AI-97）', async () => {
+    const { s, fake } = stage({ crowd: '{"sells":"內衣","styles":["korean","minimal"],"tier":"fast"}' })
+    await runAction(s, 'shop.open')
+    const look = fake.calls.find((c: any) => c.task === 'crowd') as any
+    expect(look.user.indexOf('"sells"')).toBeGreaterThan(-1)
+    expect(look.user.indexOf('"sells"')).toBeLessThan(look.user.indexOf('"styles"'))
+    for (const part of ['內衣', '情趣', '泳裝', '睡衣', '運動', '扮裝', '禮服婚紗', '旗袍漢服', '鞋包飾品', '綜合服飾', '不賣穿戴的東西']) expect(look.user).toContain(part)
+    const got = offered(narration(fake))
+    expect(got.length).toBeGreaterThan(0)
+    for (const i of got) expect(i.styles, i.name).toContain('lingerie')
+    const c = parseCatalog(catalog)!
+    const styles = (raw: object) => lookFrom(c, { tier: 'fast', ...raw })?.styles
+    expect(styles({ sells: '情趣', styles: ['erotic', 'lingerie'] })).toEqual(['erotic'])
+    // 類別認得時，styles 寫了什麼不認得的字都照樣用那一類
+    expect(styles({ sells: '內衣', styles: ['不存在'] })).toEqual(['lingerie'])
+    for (const sells of ['綜合服飾', '鞋包飾品', '精品', '制服', 'lingerie', '', 3, undefined]) expect(styles({ sells, styles: ['punk', 'street'] }), String(sells)).toEqual(['punk', 'street'])
+    // 選了不賣、或 styles 是空的，都是不賣衣服
+    expect(styles({ sells: '不賣穿戴的東西', styles: ['cottage', 'korean'] })).toEqual([])
+    expect(styles({ sells: '內衣', styles: [] })).toEqual([])
+  })
+
+  it('服裝庫沒有分類別時，不問也不看 sells', async () => {
+    const world = structuredClone(catalog)
+    for (const x of world.styles) delete x.only
+    const c = parseCatalog(world)!
+    expect(lookFrom(c, { sells: '內衣', styles: ['punk'], tier: 'fast' })?.styles).toEqual(['punk'])
+  })
+
   it('沒有服裝庫的世界：不呼叫，照舊', async () => {
     const { s, fake } = stage({ bare: true })
     await runAction(s, 'shop.open')
@@ -139,7 +168,7 @@ describe('網購的搜尋', () => {
   const find = (s: Session, query: string) => runInstant(s, { type: 'shop_search', params: { shop, query } })
   const more = (s: Session, query: string) => runCrowd(s, 'shop.search', { shop, query })
   const found = (s: Session) => any(s.state.modules.shop).searches[shop].goods as any[]
-  const line = (name: string, x = {}) => JSON.stringify({ name, price: 188, wear: '洋裝', style: ['優雅'], exposure: 12, formality: 40, description: '朱紅色緞面，立領盤扣。', ...x })
+  const line = (name: string, x = {}) => JSON.stringify({ search_wearable: true, name, price: 188, wear: '洋裝', style: ['優雅'], exposure: 12, formality: 40, description: '朱紅色緞面，立領盤扣。', ...x })
 
   it('先從庫裡抽符合的：顏色、款式、部位都找得到；同樣的字再搜一次換一批；不花一輪', () => {
     const { s, fake } = stage()
@@ -178,6 +207,64 @@ describe('網購的搜尋', () => {
     expect(found(s).some((g) => g.name === '朱紅緞面旗袍')).toBe(false)
     // 換了搜尋之後才寫好的不收
     expect(runInstant(s, { type: 'shop_found', params: { shop, query: '紅色 旗袍', items: [JSON.parse(line('遲來的'))] } }).ok).toBe(false)
+  })
+
+  it('每一行先寫搜的是不是穿戴用的：不是的不收、也不當成失敗；沒寫的不收（AI-100）', async () => {
+    const bed = [line('純棉床單', { search_wearable: false }), line('緞面床包', { search_wearable: false })].join('\n')
+    for (const crowd of [bed, '{"search_wearable":false}']) {
+      const { s, fake } = stage({ crowd })
+      find(s, '床單')
+      const r = await more(s, '床單')
+      expect([r.source, r.reason], crowd).toEqual(['ai', undefined])
+      expect(found(s), crowd).toEqual([])
+      const asked = fake.calls.find((c: any) => c.task === 'crowd') as any
+      expect(asked.user.indexOf('"search_wearable"')).toBeLessThan(asked.user.indexOf('"name"'))
+      eachBranchReplays(s)
+    }
+    const { s } = stage({ crowd: [line('沒寫的', { search_wearable: undefined }), line('寫成字的', { search_wearable: '否' }), line('朱紅緞面旗袍')].join('\n') })
+    find(s, '紅色 旗袍')
+    const n = found(s).length
+    await more(s, '紅色 旗袍')
+    expect(found(s).slice(n).map((g) => g.name)).toEqual(['朱紅緞面旗袍'])
+  })
+
+  it('店裡固定的商品名稱對得到就先列出來，不必靠 AI（AI-100）', async () => {
+    const { s, fake } = stage()
+    for (const [query, first] of [['耳機', '耳機'], ['保溫杯', '保溫杯'], ['藍牙耳機', '耳機'], ['紅色 高跟鞋', '高跟鞋'], ['洋裝', '連身洋裝']] as const) {
+      find(s, query)
+      expect(found(s)[0]?.name, query).toBe(first)
+      expect(found(s).length, query).toBeLessThanOrEqual(12)
+      expect(new Set(found(s).map((g) => g.name)).size, query).toBe(found(s).length)
+    }
+    for (const [query, not] of [['手機殼', '手機支架'], ['紅色 旗袍', '高跟鞋'], ['黑色', '運動鞋']] as const) {
+      find(s, query)
+      expect(found(s).map((g) => g.name), query).not.toContain(not)
+    }
+    expect(fake.calls.length).toBe(0)
+    find(s, '耳機')
+    const price = found(s)[0].price
+    const panel = () => any(availablePanels(s)).find((p: any) => p.id === 'shop.online')
+    expect(panel().sections.find((x: any) => x.id === `${shop}:search`).rows.map((r: any) => r.id)).toContain('g:耳機')
+    // 固定清單照舊
+    expect(panel().sections.find((x: any) => x.id === shop).rows.map((r: any) => r.id)).toContain('g:耳機')
+    await runStaged(s, '', [{ label: '下單', command: { type: 'buy', params: { shop, item: '耳機' } } }])
+    expect(any(s.state.modules.shop).orders[0].goods).toMatchObject({ name: '耳機', price })
+    eachBranchReplays(s)
+  })
+
+  it('固定商品裡的非衣物對得到時，不再請 AI 補（AI-100）', async () => {
+    const { s, fake } = stage({ crowd: line('朱紅緞面旗袍') })
+    for (const query of ['耳機', '保溫杯', '紅色 耳機']) {
+      find(s, query)
+      expect(await more(s, query), query).toMatchObject({ source: 'none', items: [] })
+    }
+    expect(count(fake, 'crowd')).toBe(0)
+    // 衣物的固定商品、只是名字裡有那個東西的搜尋：照樣問
+    for (const query of ['高跟鞋', '高', '耳機造型耳環']) {
+      find(s, query)
+      expect((await more(s, query)).source, query).toBe('ai')
+    }
+    expect(count(fake, 'crowd')).toBe(3)
   })
 
   it('AI 拒寫：庫裡抽到的還在，理由照原文', async () => {
