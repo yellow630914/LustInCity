@@ -66,6 +66,8 @@ test('手機「網購」下單 → 配送中；等一天後在老小區的待收
   const btn = devicePage(page).getByTestId('panel-button').filter({ hasText: '下單' }).first()
   await shot(page, `shop-online-${proj}`)
   await click(btn)
+  // 衣物先問顏色或細節：不填直接確定
+  await devicePage(page).getByTestId('panel-ask').getByRole('button', { name: '確定' }).click()
   await expect(page.getByTestId('device-staged')).toContainText('已排 1 件')
   await closePanel(page)
   await page.getByRole('button', { name: '送出' }).click()
@@ -80,7 +82,7 @@ test('手機「網購」下單 → 配送中；等一天後在老小區的待收
 })
 
 test('手機「網購」搜尋：先列出庫裡的，AI 再補一款，下單', async ({ page }) => {
-  const row = { name: '朱紅緞面旗袍', price: 188, wear: '洋裝', style: ['優雅'], exposure: 12, formality: 40, description: '朱紅色緞面，立領盤扣。' }
+  const row = { name: '朱紅緞面旗袍', price: 188, wear: '洋裝', style: ['優雅'], exposure: 12, formality: 40, description: '緞面，立領盤扣。', variants: ['朱紅', '墨綠滾金邊'] }
   await useScript(page, { intent: [NONE], narration: ['（正文）'], extraction: ['{}'], crowd: [JSON.stringify(row)] }, 1, { fixtures: false })
   await startGame(page)
   await openApp(page, 'shop.online')
@@ -92,6 +94,10 @@ test('手機「網購」搜尋：先列出庫裡的，AI 再補一款，下單',
   await expect(app).toContainText('朱紅緞面旗袍')
   await shot(page, `shop-search-${test.info().project.name}`)
   await click(app.getByTestId('panel-row').filter({ hasText: '朱紅緞面旗袍' }).getByTestId('panel-button'))
+  await expect(app.getByTestId('panel-option')).toHaveText(['朱紅', '墨綠滾金邊'])
+  await app.getByTestId('panel-ask').scrollIntoViewIfNeeded()
+  await shot(page, `shop-detail-${test.info().project.name}`)
+  await click(app.getByTestId('panel-option').nth(1))
   await expect(page.getByTestId('device-staged')).toContainText('已排 1 件')
 })
 
@@ -111,4 +117,19 @@ test('商圈：「在這裡購物」→ 記下兩樣商品、按鈕消失', asyn
   await expect(dlg(page)).toContainText('珍珠髮夾')
   await expect(dlg(page)).toContainText('芋泥奶茶')
   await shot(page, `shop-district-${proj}`)
+})
+
+test('物品面板的「編輯」：改衣物的顏色或細節，立刻生效', async ({ page }) => {
+  await useScript(page, { intent: [NONE], narration: ['（正文）'], extraction: [JSON.stringify({ commands: [{ type: 'create_item', params: { name: '細肩帶短裙', kind: '衣物', wear: '洋裝', detail: '霧藍' } }] })] }, 1, { fixtures: false })
+  await startGame(page)
+  await sendTurn(page, '收下短裙')
+  await done(page)
+  await openEntry(page, '物品', '物品')
+  const row = dlg(page).getByTestId('panel-row').filter({ hasText: '細肩帶短裙' }).first()
+  await expect(row).toContainText('霧藍')
+  await click(dlg(page).getByTestId('edit-toggle'))
+  await click(row.getByTestId('panel-button').filter({ hasText: '改顏色或細節' }))
+  await row.getByTestId('panel-ask').locator('input').fill('酒紅滾黑邊')
+  await row.getByTestId('panel-ask').getByRole('button', { name: '確定' }).click()
+  await expect(row).toContainText('酒紅滾黑邊')
 })

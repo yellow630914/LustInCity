@@ -3,7 +3,7 @@
 // 庫是參考不是限制：正文可以寫庫裡沒有的款式；寫了庫裡的，記商品時由引擎補上部位、風格、暴露度與正式度。
 
 import { nameKey, type Rng } from '../../../kernel'
-import { PRICE_MAX, type CatalogData, type CatalogItem, type CatalogStyle, type CatalogTier, type Goods, type Rotate, type ShopLook } from './types'
+import { PRICE_MAX, VARIANTS_MAX, type CatalogData, type CatalogItem, type CatalogStyle, type CatalogTier, type Goods, type Rotate, type ShopLook } from './types'
 
 export type Catalog = CatalogData & { pick: number; rotate: Record<string, Rotate>; groups: Record<string, string> }
 
@@ -38,7 +38,7 @@ export function parseCatalog(raw: unknown): Catalog | undefined {
   const items = list(raw.items).flatMap((i): CatalogItem[] => {
     const own = strs(i.styles).filter((s) => known.has(s))
     if (!str(i.name) || !str(i.wear) || !own.length || !price(i.price)) return []
-    return [{ name: str(i.name), wear: str(i.wear), styles: own, price: i.price, exposure: grade(i.exposure), formality: grade(i.formality), description: str(i.description) }]
+    return [{ name: str(i.name), wear: str(i.wear), styles: own, price: i.price, exposure: grade(i.exposure), formality: grade(i.formality), description: str(i.description), ...(strs(i.variants).length ? { variants: [...new Set(strs(i.variants))].slice(0, VARIANTS_MAX) } : {}) }]
   })
   if (!styles.length || !tiers.length || !items.length) return undefined
   const pick = typeof raw.pick === 'number' && Number.isFinite(raw.pick) ? Math.min(30, Math.max(1, Math.round(raw.pick))) : PICK_DEFAULT
@@ -87,6 +87,7 @@ export function catalogProblems(raw: unknown, shops: Record<string, unknown>): s
     if (!str(i.wear)) out.push(`${at}沒有 wear（穿在哪裡）`)
     if (!price(i.price)) out.push(`${at}的 price 要是正整數`)
     if (!strs(i.styles).length) out.push(`${at}沒有 styles`)
+    if (i.variants !== undefined && (!Array.isArray(i.variants) || i.variants.length > VARIANTS_MAX || strs(i.variants).length !== i.variants.length)) out.push(`${at}的 variants 要是最多 ${VARIANTS_MAX} 個的文字清單`)
     for (const s of strs(i.styles)) if (!styles.has(s)) out.push(`${at}的風格「${s}」不在 styles`)
   }
   return out
@@ -122,7 +123,7 @@ function styleWords(c: Catalog, item: CatalogItem, wanted: string[] = []): strin
 }
 
 function goodsFrom(c: Catalog, item: CatalogItem, cost: number, wanted?: string[]): Goods {
-  return { name: item.name, price: cost, kind: '衣物', ...(item.description ? { description: item.description } : {}), wear: item.wear, style: styleWords(c, item, wanted), exposure: item.exposure, formality: item.formality }
+  return { name: item.name, price: cost, kind: '衣物', ...(item.description ? { description: item.description } : {}), wear: item.wear, style: styleWords(c, item, wanted), exposure: item.exposure, formality: item.formality, ...(item.variants?.length ? { variants: [...item.variants] } : {}) }
 }
 
 /** 開店時挑一批給正文參考（擲骰：只在 resolve 用） */
@@ -180,16 +181,21 @@ export function searchCatalog(c: Catalog, r: Rotate | undefined, query: string, 
   const tier = (r && tierOf(c, r.tier)) ?? tierOf(c, middleTier(c))!
   if (!terms.length) return []
   // 還寫了別的時，顏色只排前後，不單靠顏色算找到（「紅色 旗袍」不列紅襪子）
-  const colour = (t: string) => t.endsWith('色')
+  const colour = (t: string) => t.length > 1 && t.endsWith('色')
+  // 「紅色」也對得到「酒紅」：比對預設時拿掉「色」
+  const has = (v: string, t: string) => nameKey(v).includes(colour(t) ? t.slice(0, -1) : t)
   const needed = terms.some((t) => !colour(t)) ? terms.filter((t) => !colour(t)) : terms
   const styleText = new Map(c.styles.map((s) => [s.id, nameKey([s.name, s.kind ?? '', ...s.tags, ...s.words].join(' '))]))
   return c.items
     .map((i) => {
+      const variants = i.variants ?? []
       const own = nameKey([i.name, i.description, slotName(i.wear)].join(' '))
       const styles = i.styles.map((s) => styleText.get(s)!).join(' ')
       // 名稱、描述、部位對到的比風格對到的優先
-      const fit = (ts: string[]) => ts.reduce((a, t) => a + Math.max(hit(own, t), hit(styles, t) / 2), 0)
-      return { i, score: fit(needed) && 3 * fit(needed) + fit(terms), u: unit(i.name) }
+      const fit = (ts: string[]) => ts.reduce((a, t) => a + Math.max(variants.some((v) => has(v, t)) ? 1 : 0, hit(own, t), hit(styles, t) / 2), 0)
+      // 找的顏色排第一個（沒選時就用它）
+      const wanted = (v: string) => terms.filter((t) => has(v, t)).length
+      return { i: variants.length ? { ...i, variants: [...variants].sort((a, b) => wanted(b) - wanted(a)) } : i, score: fit(needed) && 3 * fit(needed) + fit(terms), u: unit(i.name) }
     })
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score || a.u - b.u)
@@ -232,5 +238,5 @@ export function enrich(c: Catalog | undefined, g: Goods, look?: ShopLook): Goods
   const item = match(c, g.name)
   if (!item) return g
   const full = goodsFrom(c, item, g.price, look?.styles)
-  return { ...full, name: g.name, ...(g.description ? { description: g.description } : {}) }
+  return { ...full, name: g.name, ...(g.description ? { description: g.description } : {}), ...(g.variants?.length ? { variants: g.variants } : {}) }
 }

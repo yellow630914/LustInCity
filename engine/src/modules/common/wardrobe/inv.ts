@@ -7,6 +7,8 @@ import { CARRIED_FALLBACK_ID, CARRIED_KIND } from './types'
 export interface InvItem {
   id: string
   name: string
+  /** 顏色或細節 */
+  detail?: string
   container: string
   quantity: number
 }

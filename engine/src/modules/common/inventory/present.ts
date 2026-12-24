@@ -1,9 +1,9 @@
 // inventory 給 AI 與玩家看的內容：L3 實體 item 的名單、prompt 片段、萃取提示、面板。都是唯讀的。
 
-import type { EntityKind, EntityRef, ExtractionHint, ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment, TabDef } from '../../../kernel'
+import type { EntityKind, EntityRef, ExtractionHint, ModuleContext, PanelButtonDef, PanelDef, PanelRow, PanelSection, PromptFragment, TabDef } from '../../../kernel'
 import { componentsOf, containerAccessible, containerName, itemAccessible, qtyText, statusOf, stateOf, tagsOf } from './access'
 import { dataOf } from './data'
-import { CARRIED } from './types'
+import { CARRIED, DETAIL_MAX } from './types'
 import type { ItemInstance } from './types'
 
 const accessibleItems = (ctx: ModuleContext) => stateOf(ctx).items.filter((i) => itemAccessible(ctx, i))
@@ -23,6 +23,7 @@ export const itemKind: EntityKind = {
   segment: 'events',
   fields: {
     description: { type: 'text', label: '描述', max: 300 },
+    detail: { type: 'text', label: '顏色或細節', max: DETAIL_MAX },
     kind: { type: 'enum', label: '種類', options: ['衣物', '消耗品', '其他'] },
     wear: { type: 'text', label: '穿在哪裡', max: 20 },
     style: { type: 'list', label: '風格', itemMax: 20 },
@@ -118,6 +119,14 @@ export const inventoryExtraction: ExtractionHint[] = [
 
 // ---- 面板 ----
 
+/** 改資料（「編輯」打開時才顯示）：衣物的顏色或細節 */
+const detailButton = (i: ItemInstance): PanelButtonDef => ({
+  label: '改顏色或細節',
+  command: 'set_item_detail',
+  params: { item: i.id },
+  ask: { param: 'detail', label: '顏色或細節', placeholder: '例：墨綠滾金邊', ...(i.detail ? { value: i.detail } : {}) },
+})
+
 /** 「放進〈容器〉」按鈕最多幾個 */
 const MOVE_BUTTONS = 3
 
@@ -148,6 +157,7 @@ export const inventoryPanel: PanelDef = {
         if (componentsOf(ctx, i).consumable) buttons.push({ label: '使用', command: 'use_item', params: { item: i.id } })
         if (!status.hideInCarried) buttons.push({ label: '丟掉', command: 'discard_item', params: { item: i.id } })
         for (const c of here.slice(0, MOVE_BUTTONS)) buttons.push({ label: `放進${c.name}`, command: 'move_item', params: { item: i.id, to: c.id } })
+        if (componentsOf(ctx, i).wearable) buttons.push(detailButton(i))
         return { id: i.id, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), ...(buttons.length ? { buttons } : {}) }
       })
     sections.push({ id: 'carried', title: '隨身', rows: carried.length ? carried : [{ id: 'none', text: '身上沒有東西', muted: true }] })
@@ -157,7 +167,7 @@ export const inventoryPanel: PanelDef = {
         .filter((i) => i.container === c.id)
         .map((i): PanelRow => {
           const tags = tagsOf(ctx, i)
-          return { id: i.id, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), buttons: [{ label: '拿出來', command: 'move_item', params: { item: i.id, to: CARRIED } }] }
+          return { id: i.id, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), buttons: [{ label: '拿出來', command: 'move_item', params: { item: i.id, to: CARRIED } }, ...(componentsOf(ctx, i).wearable ? [detailButton(i)] : [])] }
         })
       if (rows.length) sections.push({ id: `box:${c.id}`, title: c.name, rows })
     }

@@ -189,6 +189,55 @@ describe('網購的搜尋', () => {
   })
 })
 
+describe('顏色或細節', () => {
+  const shop = 'shop_online'
+  const items = (s: Session) => any(s.state.modules.inventory).items as any[]
+  const buyIt = (s: Session, item: string, detail?: string) => runStaged(s, '', [{ label: '下單', command: { type: 'buy', params: { shop, item, ...(detail ? { detail } : {}) } } }])
+
+  it('每一款有 2–4 個不重複的預設', () => {
+    for (const i of catalog.items) {
+      expect(i.variants.length, i.name).toBeGreaterThanOrEqual(2)
+      expect(new Set(i.variants).size, i.name).toBe(i.variants.length)
+      expect(i.variants.length, i.name).toBeLessThanOrEqual(4)
+    }
+  })
+
+  it('下單先問顏色或細節：有預設可點、可以自己寫；沒寫用第一個；付不起照樣灰掉', async () => {
+    const { s } = stage()
+    runInstant(s, { type: 'shop_search', params: { shop, query: '旗袍' } })
+    const [a, b] = any(s.state.modules.shop).searches[shop].goods
+    const row = () => any(availablePanels(s)).find((p: any) => p.id === 'shop.online').sections.flatMap((x: any) => x.rows).find((r: any) => r.id === `g:${a.name}`)!
+    expect(row().buttons[0].ask).toMatchObject({ param: 'detail', optional: true, options: a.variants })
+    await buyIt(s, a.name, '墨綠滾金邊，領口繡字')
+    await buyIt(s, b.name)
+    const orders = any(s.state.modules.shop).orders
+    expect(orders.map((o: any) => o.goods.detail)).toEqual(['墨綠滾金邊，領口繡字', b.variants[0]])
+    for (const acc of any(s.state.modules.economy).accounts) acc.balance = 0
+    expect(row().buttons[0].disabled).toEqual(expect.any(String))
+  })
+
+  it('搜尋顏色時，有那個顏色的排前面、也是第一個預設', () => {
+    const { s } = stage()
+    runInstant(s, { type: 'shop_search', params: { shop, query: '紅色 旗袍' } })
+    const g = any(s.state.modules.shop).searches[shop].goods
+    expect(g[0].name + g[0].description).toContain('旗袍')
+    expect(g[0].variants[0]).toContain('紅')
+  })
+
+  it('AI 記新物品時可以寫；玩家可以改、清空；重播一致', async () => {
+    const { s } = stage({ extraction: { commands: [{ type: 'create_item', params: { name: '細肩帶短裙', kind: '衣物', wear: '洋裝', detail: '霧藍，裙襬有墨漬' } }] } })
+    await runStaged(s, '收下裙子', [])
+    const it0 = items(s).find((i) => i.name === '細肩帶短裙')
+    expect(it0?.detail).toBe('霧藍，裙襬有墨漬')
+    expect(runInstant(s, { type: 'set_item_detail', params: { item: it0.id, detail: '酒紅' } })).toEqual({ ok: true })
+    expect(items(s).find((i) => i.id === it0.id).detail).toBe('酒紅')
+    expect(JSON.stringify(availablePanels(s))).toContain('酒紅')
+    runInstant(s, { type: 'set_item_detail', params: { item: it0.id, detail: '' } })
+    expect(items(s).find((i) => i.id === it0.id)).not.toHaveProperty('detail')
+    eachBranchReplays(s)
+  })
+})
+
 describe('記商品', () => {
   it('庫裡的款式補上部位、風格、暴露度與正式度；買了穿得上', async () => {
     const goods = [{ name: '黑色短版皮衣', price: 210, kind: '衣物' }, { name: '手染圍巾', price: 60, kind: '衣物', wear: '頸飾' }, { name: '烤魷魚', price: 15, kind: '消耗品' }]

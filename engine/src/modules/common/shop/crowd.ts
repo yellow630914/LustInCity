@@ -59,9 +59,9 @@ const SEARCH_MORE = 6
 function searchTask(slots: string[]): string {
   return [
     `主角在網路商店搜尋衣物或飾品。照她搜尋的字，寫 ${SEARCH_MORE} 樣店裡有賣、而且還沒列出來的，一行一個：`,
-    '{"name":"款式名稱","price":199,"wear":"部位","style":["風格"],"exposure":0,"formality":20,"description":"一句話"}',
+    '{"name":"款式名稱","price":199,"wear":"部位","style":["風格"],"exposure":0,"formality":20,"variants":["顏色或細節"],"description":"一句話"}',
     '- 要真的符合搜尋的字：顏色、材質、款式、場合都算。搜尋的不是穿戴在身上的東西時，一行都不要寫。',
-    '- name 4–10 個字，不要品牌；description 一句話，寫顏色、材質與特別的地方。成人的尺寸與剪裁。',
+    '- name 4–10 個字，不要品牌；description 一句話，寫材質與特別的地方，不寫顏色；variants 是可以選的顏色或細節 2–4 個，每個 2–10 個字（例：墨綠滾金邊），符合搜尋的放第一個。成人的尺寸與剪裁。',
     `- wear 從這些選一個：${slots.join('、')}。`,
     '- price 是平價網購的整數元：飾品 30–150，上衣、下身 80–300，洋裝 150–400，外套、鞋 200–600。',
     '- exposure 是穿上後多露：一般 0，露腰露背 10–20，透明或幾乎全露 30–40。formality 0–100：居家 5，日常 20，上班 50，晚宴 80。',

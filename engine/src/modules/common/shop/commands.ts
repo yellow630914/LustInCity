@@ -22,7 +22,7 @@ import {
   unitOf,
   type Found,
 } from './logic'
-import { DESC_MAX, GOODS_KINDS, NAME_MAX, PRICE_MAX, QUANTITY_MAX, QUERY_MAX, type Goods, type GoodsKind, type Order, type ShopView } from './types'
+import { DESC_MAX, DETAIL_MAX, GOODS_KINDS, NAME_MAX, PRICE_MAX, QUANTITY_MAX, QUERY_MAX, VARIANTS_MAX, type Goods, type GoodsKind, type Order, type ShopView } from './types'
 
 const OK: ValidationResult = { ok: true }
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
@@ -72,8 +72,8 @@ function catalogLine(ctx: ModuleContext, place: string): string | null {
   if (!picks.length || !tier) return null
   const names = c.styles.filter((s) => look.styles.includes(s.id)).map((s) => s.name)
   return [
-    `這裡的衣服是「${names.join('、')}」這一路，${tier.name}的價位。可以參考的款式（挑幾樣合適的寫，名稱與價格照寫，顏色花樣可以自己加；也可以寫清單以外的）：`,
-    picks.map((g) => `${g.name} ${money(ctx, g.price)}（${(g.description ?? '').replace(/。$/, '')}）`).join('；') + '。',
+    `這裡的衣服是「${names.join('、')}」這一路，${tier.name}的價位。可以參考的款式（挑幾樣合適的寫，名稱與價格照寫，顏色或細節從括號裡挑、也可以自己想；也可以寫清單以外的）：`,
+    picks.map((g) => `${g.name} ${money(ctx, g.price)}（${[(g.description ?? '').replace(/。$/, ''), ...(g.variants?.length ? [`有${g.variants.join('、')}`] : [])].join('；')}）`).join('；') + '。',
   ].join('')
 }
 
@@ -184,7 +184,8 @@ function goodsOf(params: Record<string, unknown>): Goods | null {
   const description = cleanName(params.description, DESC_MAX)
   const wear = cleanName(params.wear, 20)
   const style = (Array.isArray(params.style) ? params.style : []).map((s) => cleanName(s, 20)).filter(Boolean)
-  return { name, price, ...(kind ? { kind } : {}), ...(description ? { description } : {}), ...(wear ? { wear } : {}), ...(style.length ? { style } : {}) }
+  const variants = [...new Set((Array.isArray(params.variants) ? params.variants : []).map((s) => cleanName(s, DETAIL_MAX)).filter(Boolean))].slice(0, VARIANTS_MAX)
+  return { name, price, ...(kind ? { kind } : {}), ...(description ? { description } : {}), ...(wear ? { wear } : {}), ...(style.length ? { style } : {}), ...(variants.length ? { variants } : {}) }
 }
 
 const stockGoods: CommandHandler = {
@@ -195,7 +196,7 @@ const stockGoods: CommandHandler = {
   sources: ['extraction'],
   // 用法由狀態片段 shop.stocking 說明（只在開店的那一輪出現），不列在平常的可用指令清單
   unlisted: true,
-  params: { name: '商品名稱', price: '單價（元，正整數）', kind: '衣物／消耗品／其他', description: '一句描述', wear: '衣物才寫：穿在哪裡', style: '衣物的風格（清單）' },
+  params: { name: '商品名稱', price: '單價（元，正整數）', kind: '衣物／消耗品／其他', description: '一句描述', wear: '衣物才寫：穿在哪裡', style: '衣物的風格（清單）', variants: '衣物的顏色或細節，正文寫到的（清單）' },
   validate(ctx, cmd) {
     const here = ctx.state.locationId
     const open = stateOf(ctx).opened[here]
@@ -223,6 +224,8 @@ export interface BuyPlan {
   quantity: number
   unit: number
   total: number
+  /** 衣物的顏色或細節：玩家選的、寫的；沒寫時是第一個預設 */
+  detail?: string
 }
 
 /** 店（`shop` 參數，省略時找這裡賣它的店）＋商品＋數量＋總額；不檢查錢夠不夠 */
@@ -251,7 +254,8 @@ function planBuy(ctx: ModuleContext, params: Record<string, unknown>): Found<Buy
   const q = raw === undefined || raw === null || raw === '' ? 1 : Math.round(Number(raw))
   if (!Number.isFinite(q) || q < 1 || q > QUANTITY_MAX) return { ok: false, reason: `數量要是 1–${QUANTITY_MAX}` }
   const unit = unitOf(ctx, shop, g.goods)
-  return { ok: true, value: { shop, goods: g.goods, quantity: q, unit, total: unit * q } }
+  const detail = cleanName(params.detail, DETAIL_MAX) || g.goods.variants?.[0]
+  return { ok: true, value: { shop, goods: g.goods, quantity: q, unit, total: unit * q, ...(detail ? { detail } : {}) } }
 }
 
 /** 實體店：主角要在那裡、而且營業中（網路商店不檢查） */
@@ -261,7 +265,7 @@ function presence(ctx: ModuleContext, shop: ShopView, what: string): ValidationR
   return isOpenNow(ctx, shop) ? OK : reject(`${shop.name}現在沒開`)
 }
 
-const label = (p: BuyPlan) => `${p.goods.name}×${p.quantity}`
+const label = (p: BuyPlan) => `${p.goods.name}${p.detail ? `（${p.detail}）` : ''}×${p.quantity}`
 
 const buy: CommandHandler = {
   type: 'buy',
@@ -269,7 +273,7 @@ const buy: CommandHandler = {
   label: '買',
   description: '主角在店裡買東西（實體店要在那裡；網路商店隨時，之後配送）。價格照店的標價，錢由遊戲扣',
   sources: ['ui', 'intent'],
-  params: { shop: '店的 id 或名稱（網路商店一定要寫；實體店省略：這裡賣那樣商品的店；不要填地點 id）', item: '商品名稱（照「這裡的店」的寫法）', quantity: '數量（省略：1）' },
+  params: { shop: '店的 id 或名稱（網路商店一定要寫；實體店省略：這裡賣那樣商品的店；不要填地點 id）', item: '商品名稱（照「這裡的店」的寫法）', quantity: '數量（省略：1）', detail: '衣物的顏色或細節（玩家有說才寫，照玩家的話）' },
   validate(ctx, cmd) {
     const p = planBuy(ctx, cmd.params)
     if (!p.ok) return reject(p.reason)
@@ -290,11 +294,11 @@ const buy: CommandHandler = {
   resolve(ctx, cmd, out) {
     const planned = planBuy(ctx, cmd.params)
     if (!planned.ok) return
-    const { shop, goods, quantity, unit, total } = planned.value
+    const { shop, goods, quantity, unit, total, detail } = planned.value
     ctx.dispatch('charge', { amount: total, what: label(planned.value), category: '購物', to: shop.name })
     ctx.emit('goods_bought', { shop: shop.name, name: goods.name, quantity, total, delivery: shop.online })
     if (!shop.online) {
-      ctx.dispatch('create_item', itemParams(goods, quantity, unit, shop.name))
+      ctx.dispatch('create_item', itemParams({ ...goods, ...(detail ? { detail } : {}) }, quantity, unit, shop.name))
       out.facts.push(`在${shop.name}買了${label(planned.value)}（${money(ctx, total)}）`)
       return
     }
@@ -302,7 +306,7 @@ const buy: CommandHandler = {
     const order: Order = {
       id: `ord${ctx.state.nextSeq}`,
       shop: shop.id,
-      goods: { ...structuredClone(goods), quantity, unit },
+      goods: { ...structuredClone(goods), quantity, unit, ...(detail ? { detail } : {}) },
       total,
       at: ctx.state.time,
       due: ctx.state.time + hours * 60,
@@ -313,11 +317,12 @@ const buy: CommandHandler = {
 }
 
 /** create_item 的參數（有值的才放）；to 省略＝隨身 */
-export function itemParams(goods: Goods, quantity: number, unit: number, from: string, to?: string): Record<string, unknown> {
+export function itemParams(goods: Goods & { detail?: string }, quantity: number, unit: number, from: string, to?: string): Record<string, unknown> {
   return {
     name: goods.name,
     ...(goods.kind ? { kind: goods.kind } : {}),
     ...(goods.description ? { description: goods.description } : {}),
+    ...(goods.detail ? { detail: goods.detail } : {}),
     ...(goods.wear ? { wear: goods.wear } : {}),
     ...(goods.style?.length ? { style: [...goods.style] } : {}),
     ...(goods.exposure !== undefined ? { exposure: goods.exposure } : {}),

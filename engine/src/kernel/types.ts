@@ -641,8 +641,9 @@ export interface PanelButtonDef {
   /**
    * 按下去要先問玩家一個值（例：還多少錢、套裝叫什麼）；介面填進 params[param]（kind number 時轉成數字）。有 ask 的按鈕不試算（參數還沒有）。
    * value：輸入框先填好的字（例：改寫一句話時的原文）
+   * options：可以直接點的現成答案；optional：可以不填（沒填就不帶這個參數；這種按鈕照樣試算）
    */
-  ask?: { param: string; label: string; kind?: 'text' | 'number'; placeholder?: string; value?: string }
+  ask?: { param: string; label: string; kind?: 'text' | 'number'; placeholder?: string; value?: string; options?: string[]; optional?: boolean }
   /** App 動作的按鈕才有用：指令做完之後，介面用同樣的參數再跑一種 CrowdDef（例：先列出庫裡有的，再請 AI 補幾樣） */
   then?: string
   /** 說明（滑鼠移上去、長按） */

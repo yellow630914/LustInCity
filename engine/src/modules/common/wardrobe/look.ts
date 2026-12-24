@@ -52,7 +52,11 @@ export interface WornView {
   primary: SlotDef | undefined
 }
 
-export const markedName = (name: string, marks: InvMark[]) => (marks.length ? `${name}（${marks.map((m) => m.name).join('、')}）` : name)
+/** 名稱＋括號：顏色或細節、標記（「旗袍（墨綠滾金邊、濕了）」） */
+export function markedName(item: { name: string; detail?: string }, marks: InvMark[]): string {
+  const notes = [...(item.detail ? [item.detail] : []), ...marks.map((m) => m.name)]
+  return notes.length ? `${item.name}（${notes.join('、')}）` : item.name
+}
 
 /** 穿著中的每一件的樣子（由外而內）：可見與否、名稱與標記。物品不見了（不該發生）的略過 */
 export function wornViews(ctx: ModuleContext): WornView[] {
@@ -70,7 +74,7 @@ export function wornViews(ctx: ModuleContext): WornView[] {
     if (!item) continue
     const visible = entry.slots.some((id) => !hides(id))
     const marks = invMarks(ctx, entry.item)
-    out.push({ entry, name: item.name, marks, wearable: wearableOf(ctx, entry.item), visible, label: markedName(item.name, marks), primary: slotById(data, entry.slots[0] ?? '') })
+    out.push({ entry, name: item.name, marks, wearable: wearableOf(ctx, entry.item), visible, label: markedName(item, marks), primary: slotById(data, entry.slots[0] ?? '') })
   }
   return out
 }
