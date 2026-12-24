@@ -204,6 +204,8 @@ interface Purpose {
 const FEE_WORDS = /訂金|定金|尾款|頭期|首付|首期|分期|學費|課程|報名|培訓|補習|報班|療程|手術|整形|醫美|付款|付清|結清/
 /** 簽約那一類的錢（押金、預付）：兩邊都在講這個就是同一筆 */
 const LEASE_WORDS = /押金|房租|租金|預付|押[一二兩三]付|簽約/
+/** 簽約時要先付的那幾種說法 */
+const PREPAY_WORDS = /押金|預付|押[一二兩三]付|簽約|首月|首期|第一個月/
 /** 日常花費的類別（spend 的 category 說明列的那幾種） */
 const DAILY_CATEGORIES = ['餐飲', '飲食', '交通', '購物', '娛樂']
 
@@ -215,23 +217,40 @@ function shares(a: string, b: string): boolean {
   return x.some((ch, i) => i + 1 < x.length && y.includes(ch + x[i + 1]!))
 }
 
-/**
- * 金額相同的 spend 和扣款是不是同一筆。只有看得出是另一件事才算兩筆：名目對不上、也不是付款的說法，而且寫了日常花費的類別或付給別人。
- * 分不出來的當同一筆（寧可少扣，不重複扣：少扣的玩家看得到「沒有記錄」那一行，重複扣的常常沒有人發現）
- */
-function sameMoney(ctx: ModuleContext, spend: Purpose, charge: Purpose): boolean {
-  if (!spend.what || shares(spend.what, charge.what) || FEE_WORDS.test(spend.what)) return true
-  if (LEASE_WORDS.test(spend.what) && LEASE_WORDS.test(charge.what)) return true
-  if (spend.category && DAILY_CATEGORIES.includes(spend.category)) return false
-  if (!spend.party || !charge.party) return true
+/** 整個名目包在另一個裡面（「素描入門」和「素描入門課學費」） */
+function within(a: string, b: string): boolean {
+  const [x, y] = [plain(a), plain(b)].sort((m, n) => m.length - n.length) as [string, string]
+  return x.length >= 2 && y.includes(x)
+}
+/** 兩邊都寫了付給誰、而且不是同一個 */
+function elsewhere(ctx: ModuleContext, spend: Purpose, charge: Purpose): boolean {
+  if (!spend.party || !charge.party) return false
   const a = plain(personName(ctx, spend.party))
   const b = plain(personName(ctx, charge.party))
-  return a.includes(b) || b.includes(a)
+  return !a.includes(b) && !b.includes(a)
+}
+
+/**
+ * 金額相同的 spend 和扣款是不是同一筆。名目整個包得住、或是付款的說法（押金房租兩邊都講也是）算同一筆；
+ * 日常花費的類別又付給別家的，只是有幾個字一樣不算（學費「素描入門」和樓下美術社的「素描畫具」是兩件事）。
+ * 其餘分不出來的當同一筆（寧可少扣，不重複扣：少扣的玩家看得到「沒有記錄」那一行，重複扣的常常沒有人發現）
+ */
+function sameMoney(ctx: ModuleContext, spend: Purpose, charge: Purpose): boolean {
+  if (!spend.what || within(spend.what, charge.what) || FEE_WORDS.test(spend.what)) return true
+  if (LEASE_WORDS.test(spend.what) && LEASE_WORDS.test(charge.what)) return true
+  const daily = !!spend.category && DAILY_CATEGORIES.includes(spend.category)
+  const other = elsewhere(ctx, spend, charge)
+  if (shares(spend.what, charge.what)) return !(daily && other)
+  return !daily && !other
 }
 
 /** 名目看得出是同一筆（系統的一次性扣款以外：簽約、商店扣的，沒有根據就不併） */
-const evident = (spend: Purpose, charge: Purpose) =>
-  !spend.what || shares(spend.what, charge.what) || /付款|付清|結清/.test(spend.what) || (LEASE_WORDS.test(spend.what) && LEASE_WORDS.test(charge.what))
+const evident = (ctx: ModuleContext, spend: Purpose, charge: Purpose) =>
+  !spend.what ||
+  within(spend.what, charge.what) ||
+  /付款|付清|結清/.test(spend.what) ||
+  (LEASE_WORDS.test(spend.what) && LEASE_WORDS.test(charge.what)) ||
+  (shares(spend.what, charge.what) && !elsewhere(ctx, spend, charge))
 
 /** 事件付的是什麼（money_spent、debt_repaid 看收支；bill_overdue 看帳單；抵掉的記號看記下的扣款內容） */
 function purposeOf(e: GameEvent): Purpose {
@@ -272,7 +291,7 @@ const alreadyRecorded = (ctx: ModuleContext, amount: number, charges: string[]):
  * 反方向：扣款先到（或已經抵掉另一種）時，這次的 spend / repay 是不是同一筆錢。回傳抵掉的扣款事件 id。
  * 一筆扣款抵一筆；還欠款的扣款（linked）另外讓花錢與還錢各抵一筆。一次扣好幾筆（押金加預付）的，寫合計也算
  */
-function alreadyCharged(ctx: ModuleContext, kind: 'spend' | 'repay', amount: number, debt?: Debt, spend?: Purpose): string[] | null {
+function alreadyCharged(ctx: ModuleContext, kind: 'spend' | 'repay', amount: number, debt?: Debt, spend?: Purpose, systemOnly = false): string[] | null {
   const events = thisTurn(ctx)
   const system = (e: GameEvent) => e.payload.matched === undefined && e.payload.charge === true
   // 扣款本身，或扣款抵掉了某一筆的記號（matched）
@@ -280,7 +299,7 @@ function alreadyCharged(ctx: ModuleContext, kind: 'spend' | 'repay', amount: num
     (e) =>
       (e.payload.matched !== undefined || (PAYMENT_EVENTS.includes(e.type) && (e.payload.once === true || e.payload.charge === true))) &&
       !otherCreditor(e, debt) &&
-      (!spend || (system(e) ? evident(spend, purposeOf(e)) : sameMoney(ctx, spend, purposeOf(e)))),
+      (!spend || (system(e) ? evident(ctx, spend, purposeOf(e)) : !systemOnly && sameMoney(ctx, spend, purposeOf(e)))),
   )
   const sum = (e: GameEvent) => (e.payload.matched !== undefined ? Number(e.payload.amount) : paidAmount(ctx, e)!)
   const free = charges.filter((e) => {
@@ -1074,14 +1093,16 @@ export const economyModule: GameModule<EconomyState> = {
         // 玩家打字回答付款卡、同一批又送了這筆花費
         const p = cmd.params
         if (cmd.source === 'intent' && cardPaid(ctx, amount, (e) => e.type === 'money_spent' && sameMoney(ctx, storyPurpose(ctx, p), purposeOf(e)))) return reject(duplicate(ctx, amount))
-        // 押金、預付在簽約時扣：邀約還沒簽就寫「付了」的，不另外記
-        if (cmd.source === 'extraction' && LEASE_WORDS.test(str(p.what)) && (ctx.query<number[]>('contract.signAmounts') ?? []).includes(amount))
-          return reject(`押金與房租簽約時由遊戲扣，${money(ctx, amount)} 沒有另外記`)
-        // 這一輪跟著別的事（療程、課程、簽約、商店）已經扣過的同一筆錢
-        if (cmd.source === 'extraction') {
-          const p = cmd.params
+        // 押金、預付在簽約時扣：邀約還沒簽就付的（正文寫的、玩家說的都一樣）不另外扣。
+        // 玩家自己說的只認押金、預付的說法：說「房租」的可能是在付現在住處的房租
+        const words = cmd.source === 'extraction' ? LEASE_WORDS : cmd.source === 'intent' ? PREPAY_WORDS : null
+        if (words?.test(str(p.what)) && (ctx.query<number[]>('contract.signAmounts') ?? []).includes(amount))
+          return reject(`押金與預付簽約時一起付，${money(ctx, amount)} 這次沒有扣`)
+        // 這一輪跟著別的事（療程、課程、簽約、商店）已經扣過的同一筆錢；玩家自己說的只認同一輪簽約扣掉的押金、預付
+        const signed = cmd.source === 'intent' && LEASE_WORDS.test(str(p.what))
+        if (cmd.source === 'extraction' || signed) {
           const purpose = { what: str(p.what, WHAT_MAX), party: partyOf(ctx, p.to), category: str(p.category, CATEGORY_MAX) }
-          const charged = alreadyCharged(ctx, 'spend', amount, undefined, purpose)
+          const charged = alreadyCharged(ctx, 'spend', amount, undefined, purpose, signed)
           if (charged) return alreadyRecorded(ctx, amount, charged)
         }
         // 要先問玩家的：錢夠不夠等按了付再看
@@ -1089,7 +1110,7 @@ export const economyModule: GameModule<EconomyState> = {
           const purpose = storyPurpose(ctx, cmd.params)
           const done = answered(ctx, amount, purpose)
           if (done) return reject(done)
-          return asking(ctx, 'spend', amount, (q) => sameMoney(ctx, purpose, storyPurpose(ctx, q))) ? reject(duplicate(ctx, amount)) : { ok: true }
+          return asking(ctx, 'spend', amount, (q) => !purpose.what || within(purpose.what, str(q.what))) ? reject(duplicate(ctx, amount)) : { ok: true }
         }
         const r = payCheck(ctx, amount, cmd.params.account)
         return r.ok ? { ok: true } : reject(r.reason)
