@@ -1161,6 +1161,35 @@ describe('用 spend 付的押金、手術費也算付過（真 AI：萃取常把
   })
 })
 
+describe('按「補記」扣下的療程款也算已付', () => {
+  const again = (s: Session) => turnChanges(s).find((l) => l.kind === 'rejected' && l.again)!
+
+  it('做完那一輪：那一筆補記之後欠款跟著沒有、不再寫還差', async () => {
+    const { s, play, last } = stage()
+    const money = total(s)
+    await play(SAID, { extraction: [rec({ ...PROPOSED, price: 4000, status: 'accepted', paid: 2000 })] })
+    await play('做完了', { extraction: [rec({ name: NOSE, start: 0, paid: 2000 })] })
+    expect([money - total(s), debts(s).map((d) => d.amount)]).toEqual([2000, [2000]])
+    expect(recordAgain(s, again(s).eventId).ok).toBe(true)
+    expect([money - total(s), debts(s)]).toEqual([4000, []])
+    eachBranchReplays(s)
+    await play('照照鏡子')
+    expect(last('extraction')).not.toContain('費用還差')
+  })
+
+  it('分期：補記的那一期也算已付，之後超過總價的不扣', async () => {
+    const { s, play } = stage()
+    const money = total(s)
+    await play(SAID, { extraction: [rec({ ...PROPOSED, price: 12000, status: 'accepted', start: 0, paid: 4000 })] })
+    await play('付第二期', { extraction: [rec({ name: NOSE, paid: 4000 })] })
+    expect(recordAgain(s, again(s).eventId).ok).toBe(true)
+    expect([money - total(s), debts(s).map((d) => d.amount)]).toEqual([8000, [4000]])
+    for (let i = 0; i < 4; i++) await play('照常過日子')
+    await play('提到那筆費用', { extraction: [rec({ name: NOSE, paid: 8000 })] })
+    expect(money - total(s)).toBe(8000)
+  })
+})
+
 describe('主角不知道的長期變化（secret）', () => {
   const FED = { name: '保健食品', secret: '有人每天在飲料裡加東西', effect: '胸部變得飽滿', parts: ['chest'], days: 60 }
 
@@ -1180,6 +1209,22 @@ describe('主角不知道的長期變化（secret）', () => {
     expect(items(s).map((x) => [x.name, x.secret !== undefined])).toEqual([['保健食品', true], ['保健食品', false]])
     expect(runInstant(s, { type: 'edit_treatment', params: { id, stop: true } }).ok).toBe(true)
     expect(items(s)[0]).toMatchObject({ status: 'stopped', stoppedStep: 1 })
+    eachBranchReplays(s)
+  })
+
+  it('停掉之後可以刪；按鈕和本輪變化都不寫名稱與真相', async () => {
+    const { s, play } = stage()
+    await play('喝了一杯', { extraction: [rec(FED)] })
+    const id = items(s)[0].id as string
+    expect(panelOf(s)).not.toContain('delete_treatment')
+    runInstant(s, { type: 'edit_treatment', params: { id, stop: true } })
+    expect(panelOf(s)).toContain('delete_treatment')
+    expect(panelOf(s)).not.toMatch(/保健食品|飲料/)
+    expect(runInstant(s, { type: 'delete_treatment', params: { id } })).toEqual({ ok: true })
+    expect(items(s)).toEqual([])
+    const lines = JSON.stringify(turnChanges(s))
+    expect(lines).toContain('原因不明')
+    expect(lines).not.toMatch(/保健食品|飲料/)
     eachBranchReplays(s)
   })
 })

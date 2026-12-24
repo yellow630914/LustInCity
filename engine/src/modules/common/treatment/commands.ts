@@ -259,7 +259,8 @@ function charge(ctx: ModuleContext, t: Treatment, amount: number, account: unkno
   if (!ctx.has('economy')) return
   const debt = oldDebt(ctx, t)
   const to = payee(ctx, t, debt)
-  ctx.dispatch('charge', { amount, what: t.name, once: true, ...(to ? { to } : {}), ...(debt ? { debt: debt.id } : {}), ...(account ? { account } : {}), ...(seen ? { seen: true } : {}) })
+  // ref：按「補記」扣下時認得是哪一張卡（logic.ts 的 againCharge）
+  ctx.dispatch('charge', { amount, what: t.name, ref: t.id, once: true, ...(to ? { to } : {}), ...(debt ? { debt: debt.id } : {}), ...(account ? { account } : {}), ...(seen ? { seen: true } : {}) })
 }
 
 const record: CommandHandler = {

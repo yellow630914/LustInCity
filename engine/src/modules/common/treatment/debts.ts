@@ -110,3 +110,14 @@ export function voidDone(ctx: ModuleContext, item: Treatment, before: Treatment 
   const mine = thisTurn(ctx).flatMap((e) => (e.type === 'debt_noted' && e.source === 'system' && !e.payload.before && keys.some((k) => flat((e.payload.debt as DebtView).note ?? '').includes(k)) ? [(e.payload.debt as DebtView).id] : []))
   for (const d of ctx.query<DebtView[]>('economy.debts') ?? []) if (mine.includes(d.id)) ctx.dispatch('void_debt', { debt: d.id })
 }
+
+/** 玩家按「補記」扣下了療程款：這一輪為這張卡記下的欠款跟著減（不然付了又欠著） */
+export function settleAgain(ctx: ModuleContext, rejected: string): void {
+  const c = ctx.state.events.find((e) => e.id === rejected)?.payload.command as Command | undefined
+  const t = c?.type === 'charge' ? byId(ctx, c.params.ref) : undefined
+  if (!t || t.price === undefined || !ctx.has('economy')) return
+  if (restOf(ctx, t) > 0) return checkDebt(ctx, t)
+  const now = notedNow(ctx)
+  const mine = debtsOf(ctx, t)
+  if (mine.length === 1 && now.has(mine[0]!.id)) ctx.dispatch('void_debt', { debt: mine[0]!.id })
+}

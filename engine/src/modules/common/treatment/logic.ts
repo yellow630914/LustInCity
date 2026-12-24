@@ -1,6 +1,6 @@
 // treatment 的共用邏輯：找卡、進度、清單上有哪些、參數的整理。都只讀。
 
-import type { BodyPartId, ModuleContext } from '../../../kernel'
+import type { BodyPartId, Command, GameEvent, ModuleContext } from '../../../kernel'
 import { BODY_PARTS, bodyPartId, clipText, dayNumberOf, DECISION_RECALL_TURNS, foldText } from '../../../kernel'
 import { dataOf } from './data'
 import { DAY, DONE, FEEL_DAYS, NAME_MAX, OVERDUE_DAYS, PROPOSAL_DAYS, TREATMENT_ID, type Clinic, type Treatment, type TreatmentState } from './types'
@@ -187,7 +187,28 @@ interface Spent {
   party?: string
 }
 
-/** 接受之後用一般花費付掉這個療程的每一筆；同一輪又記在 paid 的那一筆不重複算 */
+/** 同 kernel 的 AGAIN_PREFIX（kernel/index 沒有匯出）：按「補記」執行的指令 id 是它加上「沒有再記」那一行的事件 id */
+const AGAIN = 'again:'
+
+/** 這個事件是按「補記」扣下的療程款時，是哪一張卡的、沒有扣的那一行是哪一個事件 */
+export function againCharge(ctx: ModuleContext, e: GameEvent): { card: string; rejected: string } | undefined {
+  if (!e.causedBy?.startsWith(AGAIN)) return undefined
+  const rejected = e.causedBy.slice(AGAIN.length)
+  const c = ctx.state.events.find((x) => x.id === rejected)?.payload.command as Command | undefined
+  return c?.type === 'charge' && typeof c.params.ref === 'string' ? { card: c.params.ref, rejected } : undefined
+}
+
+/** 一筆扣款事件扣了多少（花費、還款，付不出記成帳單的也算交代了） */
+function chargedAmount(e: GameEvent): number {
+  if (e.type === 'money_spent') return -(e.payload.tx as Spent).amount
+  if (e.type === 'debt_repaid') return e.payload.amount as number
+  return e.type === 'bill_overdue' ? (e.payload.bill as { amount: number }).amount : 0
+}
+
+/**
+ * 接受之後，卡片的 paid、billed 以外交代掉這個療程款的每一筆：用一般花費付的（同一輪又記在 paid 的那一筆不重複算），
+ * 和玩家按「補記」扣下的。照事件算：撤銷、重新生成跟著退
+ */
 function spendsFor(ctx: ModuleContext, t: Treatment): { turn: number; amount: number }[] {
   if (t.status !== 'accepted' || t.acceptedTurn === undefined) return []
   const clinic = t.place ? clinicAt(ctx, t.place) : null
@@ -205,8 +226,14 @@ function spendsFor(ctx: ModuleContext, t: Treatment): { turn: number; amount: nu
   })
   const out: { turn: number; amount: number }[] = []
   for (const e of events) {
+    if (undone.has(e.id)) continue
+    if (againCharge(ctx, e)?.card === t.id) {
+      const amount = chargedAmount(e)
+      if (amount) out.push({ turn: e.turn, amount })
+      continue
+    }
     // 模組自己扣的（charge）不是一般花費
-    if (e.type !== 'money_spent' || e.payload.charge === true || undone.has(e.id)) continue
+    if (e.type !== 'money_spent' || e.payload.charge === true) continue
     if (e.source !== 'extraction' && e.source !== 'intent' && e.payload.story !== true) continue
     const tx = e.payload.tx as Spent
     const what = flat(tx.what ?? '')
@@ -219,7 +246,7 @@ function spendsFor(ctx: ModuleContext, t: Treatment): { turn: number; amount: nu
   return out
 }
 
-/** 用一般花費付掉的合計 */
+/** 上面那些的合計 */
 export const spentFor = (ctx: ModuleContext, t: Treatment) => spendsFor(ctx, t).reduce((n, x) => n + x.amount, 0)
 
 /**

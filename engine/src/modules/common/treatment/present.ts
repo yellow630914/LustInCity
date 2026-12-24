@@ -24,11 +24,11 @@ const P3 = `療程（醫美、整形、調理身體這類會改變身體的服�
 - 清單上已經有的，寫它的 id，名稱不改。清單上那一項還沒寫的（effect、parts、price），這一輪一定要補齊；已經寫了、這一輪沒變的省略。
 - name：短名稱。effect：完成之後的樣子或感覺，一句話（寫最後的樣子，不寫「大兩號」這種和現在比的）。parts：會改變哪些部位的 id（見下面，感受類的省略）。price：談好的總價，一個數字（分期的手續費不算進去；報的是範圍時寫較低的；這一次不用主角付——免費、別人請、已含在別筆費用裡——寫 0）。days：要過幾天才會慢慢變成那樣，只寫數字；荷爾蒙這類長期用藥寫 180，除非正文說定主角這個療程要做多久（醫師講多久有感覺、幾年才到頂的不算）；做完當天就有樣子、之後只是消腫或拆線的省略。upkeep：之後怎麼維持效果，一句話（多久回來補一次；術後的忌口與注意事項不寫在這裡；沒有就省略）。next：約了幾天後回診，只寫數字（一個月後寫 30；沒約就省略）。回診由遊戲排進行事曆，不要再用 add_calendar_entry 另外記行程。at：回診約在幾點（HH:MM），正文說了幾點就寫，沒說就省略。
 - status：主角答應了、做了，寫 "accepted"；對方提了方案、主角還在想，寫 "proposed"；做到一半停掉的寫 "stopped"。
-- 清潔、小氣泡、補水、敷臉這類護理不算療程，推薦給主角的也不記。
+- 主角這一輪說不要的不記。清潔、小氣泡、補水、敷臉這類護理不算療程，推薦給主角的也不記。
 - 療程做出來的樣子只寫在 effect，不要再用 note_body_change 記。
 - start：正文寫到主角這一輪把療程做完了（手術、打針做完；長期用藥是拿到藥、開始用了），寫 0——當場決定當場做的也要寫。走進醫院、辦住院、繳費、換衣服、躺上手術台都還不算做完，玩家只說「今天做」也不算：這些不寫 0。清單上寫著「還沒動手」的那一項，正文寫主角這一輪做完了，一定寫 0。約改天做、等通知：知道幾天後做就寫數字，日期沒定寫 "未定"。回診、拆線的日子寫在 next，不寫在這裡。
 - 這一輪正文寫主角做完回診、對方說了下一次什麼時候來（「三個月後」「下個月」）：用 record_treatment 寫清單上的 id 與 next（換成天數，三個月寫 90），一定要送。
-- 錢：這一輪正文裡主角當場為療程付掉的寫在 paid（元），遊戲會從帳戶扣，不另外送 spend。怎麼付的寫在 account（帳戶 id，見狀態區）：有 paid 就一定要填：照正文寫的付法（現金、掃碼、刷卡、轉帳）；沒寫就挑合理、餘額夠的。之前付過、這一輪只是提到的省略。還沒付清的，用 owe 記成欠款。金額照正文換成數字：「兩千九百八」是 2980，「一萬六千二」是 16200。
+- 錢：這一輪正文裡主角當場為療程付掉的寫在 paid（元），遊戲會從帳戶扣，不另外送 spend。怎麼付的寫在 account（帳戶 id，見狀態區）：有 paid 就一定要填：照正文寫的付法（現金、掃碼、刷卡、轉帳）；沒寫就挑合理、餘額夠的。之前付過、這一輪只是提到的省略。還沒付清的，用 owe 記成欠款。金額照正文換成數字：「一萬六千二」是 16200。
 部位 id：height 身高、build 體型、skin 膚色膚質、marks 特徵、hair 頭髮、expression 五官（眉眼、鼻子、臉型）、lips 口唇、chest 胸部、waist 腰肢、hips 臀部、genitals 性器、anus 後庭、hands 手部、feet 足部。`
 
 // 主角不知道的長期變化（ADR 0068 第 10 點）：說明只在提到時、或已經有這種卡時才送
@@ -112,13 +112,15 @@ export const treatmentPrompt: PromptFragment[] = [
 
 // ---- 面板 ----
 
-/** 主角不知道的那一筆：只有效果、進度（可以改天數）與「停掉」 */
+/** 主角不知道的那一筆：只有效果、進度（可以改天數）與「停掉」，停掉之後換成「刪」 */
 function hiddenRows(ctx: ModuleContext, t: Treatment): PanelRow[] {
   const out: PanelRow[] = [
     { id: 'effect', label: '效果', text: t.effect ?? '（還沒寫）' },
     { id: 'progress', label: '進度', text: progressText(ctx, t), buttons: [{ label: '改', command: 'edit_treatment', params: { id: t.id }, ask: { param: 'days', label: '要幾天', value: t.days ? String(t.days) : '', kind: 'number' } }] },
   ]
-  if (t.status === 'accepted') out.push({ id: 'manage', buttons: [{ label: '停掉', command: 'edit_treatment', params: { id: t.id, stop: true } }] })
+  // 停掉之後可以刪（玩家改自己資料的權利）；按鈕與本輪變化都不寫名稱
+  const manage = t.status === 'accepted' ? { label: '停掉', command: 'edit_treatment', params: { id: t.id, stop: true } } : { label: '刪', command: 'delete_treatment', params: { id: t.id } }
+  out.push({ id: 'manage', buttons: [manage] })
   return out
 }
 

@@ -15,7 +15,7 @@
 import type { BodyPartId, GameModule } from '../../../kernel'
 import { treatmentCommands } from './commands'
 import { dataProblems } from './data'
-import { checkNoted, oweOnDone, voidDebts, voidDone } from './debts'
+import { checkNoted, oweOnDone, settleAgain, voidDebts, voidDone } from './debts'
 import { treatmentEvents } from './events'
 import { itemsOf, listed, money, progressText, stepOf, waiting, writtenStep, type DebtView } from './logic'
 import { treatmentPanels, treatmentPrompt } from './present'
@@ -48,6 +48,7 @@ export const treatmentModule: GameModule<TreatmentState> = {
     },
     // 一輪的最後（萃取的指令都跑完了）：這一輪做完、沒付清的記欠款
     { id: 'treatment.owe', events: ['record_written'], run: oweOnDone },
+    { id: 'treatment.again', events: ['recorded_again'], run: (ctx, e) => settleAgain(ctx, String(e.payload.eventId)) },
     { id: 'treatment.unowe', events: ['treatment_reverted'], run: (ctx, e) => voidDone(ctx, e.payload.item as Treatment, e.payload.before as Treatment | undefined) },
     visitSubscription,
   ],
