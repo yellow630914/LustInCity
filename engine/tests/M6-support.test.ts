@@ -41,8 +41,9 @@ describe('economy.canPay', () => {
 
   it('指定帳戶、金額不對、帳戶不認得：理由都和 spend 相同', () => {
     const s = stage()
-    expect(q(s, 'economy.canPay', 500, 'cash')).toBe(reasonOf(s, { amount: 500, account: 'cash' }))
-    expect(q(s, 'economy.canPay', 200, 'cash')).toBeNull()
+    expect(q(s, 'economy.canPay', 5000, 'cash')).toBe(reasonOf(s, { amount: 5000, account: 'cash' }))
+    // 指定帳戶不夠、別的帳戶補得上的付得起（AI-07）
+    expect(q(s, 'economy.canPay', 500, 'cash')).toBeNull()
     expect(q(s, 'economy.canPay', -3)).toBe(reasonOf(s, { amount: -3 }))
     expect(q(s, 'economy.canPay', 'abc')).toBe(reasonOf(s, { amount: 'abc' }))
     expect(q(s, 'economy.canPay', 10, 'nope_account')).toBe(reasonOf(s, { amount: 10, account: 'nope_account' }))

@@ -2,7 +2,7 @@
 
 import type { CalendarDef, GameTime, ModuleContext } from '../../../kernel'
 import { calendarDate, dayNumberOf, hasDates, MINUTES_PER_DAY, periodIndex } from '../../../kernel'
-import { ECONOMY_ID, type Account, type EconomyData, type EconomyState, type Expense, type Tier, type Transaction } from './types'
+import { ECONOMY_ID, type Account, type AccountKind, type EconomyData, type EconomyState, type Expense, type Tier, type Transaction } from './types'
 
 /** 沒有月份的曆法：每 30 天一輪 */
 export const PLAIN_MONTH_DAYS = 30
@@ -38,9 +38,13 @@ export interface PayPlan {
   short: number
 }
 
-/** 付 amount：指定帳戶時只看它，沒指定時依 payOrder 湊 */
-export function planPay(st: EconomyState, data: EconomyData, amount: number, accountId?: string): PayPlan {
-  const pool = accountId ? st.accounts.filter((a) => a.id === accountId) : payableAccounts(st, data)
+/**
+ * 付 amount：依 payOrder 湊；指定的帳戶（accountId）排最前面，不夠的部分照樣從別的帳戶付（全部加起來不夠才算付不出）。
+ * first：這一種帳戶排在指定帳戶之後、其他之前（還欠款先扣銀行卡）
+ */
+export function planPay(st: EconomyState, data: EconomyData, amount: number, accountId?: string, first?: AccountKind): PayPlan {
+  const order = payableAccounts(st, data)
+  const pool = [...new Set([...st.accounts.filter((a) => a.id === accountId), ...order.filter((a) => a.kind === first), ...order])]
   let rest = amount
   const parts: PayPlan['parts'] = []
   for (const a of pool) {

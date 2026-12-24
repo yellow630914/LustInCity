@@ -31,6 +31,9 @@ export const INTENT_RECENT = 2
  */
 export const RECALL_TEXT_MAX = 100
 
+/** AI 寫的「是」：true，或寫成文字的 "true" */
+const yes = (v: unknown): boolean => v === true || v === 'true'
+
 /** 回想線索：只取字串、去頭尾空白、丟掉空的與重複的，每個夾到安全網的長度。不是陣列時是空陣列 */
 export function parseRecall(v: unknown): string[] {
   if (!Array.isArray(v)) return []
@@ -149,15 +152,17 @@ export async function parseIntent(
     if (type === 'answer' && answered.includes(String((params as { requestId?: unknown } | undefined)?.requestId))) continue
     if (decided.has(type)) continue
     const def = s.kernel.command(type)
+    // AI 有時把 ask 寫進 params（AI-51：46 次裡 11 次），引擎沒看到就替玩家做了。兩個位置都認；它不是指令的參數，拿掉
+    const { ask: inside, ...rest } = params && typeof params === 'object' && !Array.isArray(params) ? (params as Record<string, unknown>) : {}
     commands.push({
       // 指令 id 由輪次決定（存讀檔後不會和存在狀態裡的確認請求撞號）
       id: `t${s.state.turn}.i${commands.length + 1}`,
       type,
-      params: params && typeof params === 'object' && !Array.isArray(params) ? (params as Record<string, unknown>) : {},
+      params: rest,
       source: 'intent',
       tier: def?.tier ?? 2,
       // 玩家的話有歧義：重大決定先問玩家（ADR 0008）
-      ...(ask === true ? { ask: true } : {}),
+      ...(yes(ask) || yes(inside) ? { ask: true } : {}),
     })
   }
   if (bad) warnings.push(`意圖解析的指令有 ${bad} 筆格式不對，沒有執行`)

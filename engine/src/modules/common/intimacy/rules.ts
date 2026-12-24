@@ -53,6 +53,8 @@ export interface Due extends Meters {
   style: Exclude<Style, 'steps'>
   intensity: number
   done?: true
+  /** 正文寫對方沒答應或中途停下：不記 */
+  stopped?: true
 }
 /** 一段一段來剛結束的那一段 */
 export interface Last {

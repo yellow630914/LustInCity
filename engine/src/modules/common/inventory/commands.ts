@@ -75,6 +75,7 @@ const createItem: CommandHandler = {
     quantity: '數量（省略：1）',
     price: '大約值多少錢（元，照正文與主角的處境估，不要憑空出現名貴的東西）',
     from: '從哪裡來',
+    bought: 'true：主角這一輪自己花錢買到的（撿到、收到、別人送的不寫）',
     to: '放到哪裡（容器 id 或名稱，省略：隨身）',
   },
   validate(ctx, cmd) {
@@ -118,8 +119,23 @@ const createItem: CommandHandler = {
     }
     ctx.emit('item_created', { item })
     say(cmd, out, `新物品：${item.name}${qtyText(item)}`)
+    // 萃取說是花錢買的、這一輪卻沒有任何付款：只提醒，不擋東西、也不代扣
+    const bought = cmd.params.bought === true || cmd.params.bought === 'true'
+    if (bought && cmd.source === 'extraction' && ctx.has('economy') && !paidThisTurn(ctx)) ctx.emit('item_unpaid', { name: item.name })
   },
 }
+
+/** 付款或欠款的事件與指令 */
+const PAYMENT_EVENTS = ['money_spent', 'payment_matched', 'debt_noted', 'debt_repaid', 'bill_overdue']
+const PAYMENT_COMMANDS = ['spend', 'owe', 'repay']
+
+/** 這一輪有沒有記到付款：已經發生的事件，或同一批萃取裡還沒執行的指令（付款常寫在物品後面；療程等寫在 paid） */
+const paidThisTurn = (ctx: ModuleContext) =>
+  ctx.state.events.some(
+    (e) =>
+      e.turn === ctx.state.turn &&
+      (PAYMENT_EVENTS.includes(e.type) || (e.type === 'extraction_parsed' && (e.payload.commands as Command[]).some((c) => PAYMENT_COMMANDS.includes(c.type) || !!c.params.paid))),
+  )
 
 function narrativeComponents(f: Record<string, unknown>): { components?: Record<string, unknown> } {
   if (f.kind === '衣物') {

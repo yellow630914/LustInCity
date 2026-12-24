@@ -18,7 +18,7 @@ import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { incomeCommands, incomeDecisionForm, incomeEvents, advancePrompt, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, runIncomeDay, syncPayday, wagesArriving } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, planPay, stateOf, totalBalance, wealthLabel } from './rules'
 import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, personName, reject, revertable, slice, str, txOf, unbook, type Arg } from './shared'
-import { ECONOMY_ID, REF_MAX, type Account, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
+import { ECONOMY_ID, REF_MAX, type Account, type AccountKind, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
 
 export { ECONOMY_ID } from './types'
 export type { Account, AccountKind, Bill, Debt, EconomyData, EconomyStart, EconomyState, Expense, ExpenseEvery, Income, IncomeCare, IncomeTerms, MonthReport, Tier, Transaction, Wage } from './types'
@@ -57,6 +57,8 @@ const viaText = (ctx: ModuleContext, tx: Transaction, one: [string, string], man
 }
 const spentText = (ctx: ModuleContext, tx: Transaction) => `花了 ${money(ctx, -tx.amount)}${tx.what ? `（${tx.what}）` : ''}${viaText(ctx, tx, ['從', '付'], '付')}`
 const earnedText = (ctx: ModuleContext, tx: Transaction) => `收入 ${money(ctx, tx.amount)}${tx.what ? `（${tx.what}）` : ''}${viaText(ctx, tx, ['入', ''], '入')}`
+/** 還欠款的那一行寫出從哪些帳戶付 */
+const fromText = (ctx: ModuleContext, tx: Transaction) => `，從${tx.parts.map((p) => accountName(ctx, p.account)).join('、')}付`
 const expenseWhen = (e: Pick<Expense, 'every' | 'dueDay'>) => (e.every === 'month' && e.dueDay !== undefined ? `（${e.dueDay === -1 ? '月底' : `${e.dueDay} 日`}）` : '')
 const dueWord = (ctx: ModuleContext, t: number) => formatDay(ctx.world.calendar, t)
 
@@ -77,15 +79,16 @@ const sum = (o: Record<string, number>) => Object.values(o).reduce((n, v) => n +
 
 // ---- 參數的整理與檢查（結構） ----
 
+/** 還欠款時沒指定帳戶（或指定的不夠）先扣哪一種帳戶 */
+const REPAY_FIRST: AccountKind = 'bank'
 const cashAccount = (st: EconomyState) => st.accounts.find((a) => a.kind === 'cash') ?? st.accounts[0]
 
-/** 付款的檢查：錢夠不夠（指定帳戶只看它；沒指定時依扣款順序加總）。style diff：只寫還差多少 */
-function payCheck(ctx: ModuleContext, amount: number, raw: unknown, style: 'have' | 'diff' = 'have'): Arg<{ account?: Account; parts: Transaction['parts'] }> {
+/** 付款的檢查：全部加起來夠不夠（指定的帳戶先扣，不夠的照扣款順序從別的帳戶付）。style diff：只寫還差多少 */
+function payCheck(ctx: ModuleContext, amount: number, raw: unknown, style: 'have' | 'diff' = 'have', first?: AccountKind): Arg<{ account?: Account; parts: Transaction['parts'] }> {
   const acc = accountArg(ctx, raw)
   if (!acc.ok) return acc
-  const plan = planPay(stateOf(ctx), dataOf(ctx.world), amount, acc.value?.id)
-  if (plan.short > 0)
-    return { ok: false, reason: style === 'diff' ? `錢不夠（還差 ${money(ctx, plan.short)}）` : `錢不夠（${acc.value ? `${acc.value.name}只有` : '全部只有'} ${money(ctx, plan.have)}）` }
+  const plan = planPay(stateOf(ctx), dataOf(ctx.world), amount, acc.value?.id, first)
+  if (plan.short > 0) return { ok: false, reason: style === 'diff' ? `錢不夠（還差 ${money(ctx, plan.short)}）` : `錢不夠（全部只有 ${money(ctx, plan.have)}）` }
   return { ok: true, value: { ...(acc.value ? { account: acc.value } : {}), parts: plan.parts } }
 }
 
@@ -718,7 +721,8 @@ export const economyModule: GameModule<EconomyState> = {
         const left = money(ctx, (e.payload.debt as Debt).amount - amount)
         // 不記帳的寫法不說「還了多少錢」：那筆錢已經有一行了
         if (!e.payload.tx) return e.payload.cleared ? `欠${name}的帳結清了` : `欠${name}的帳剩 ${left}`
-        return e.payload.cleared ? `還清${name} ${money(ctx, amount)}` : `還${name} ${money(ctx, amount)}（還欠 ${left}）`
+        const from = fromText(ctx, txOf(e))
+        return e.payload.cleared ? `還清${name} ${money(ctx, amount)}${from}` : `還${name} ${money(ctx, amount)}（還欠 ${left}）${from}`
       },
       icon: 'wallet',
       undo: (ctx, e) => void ctx.emit('debt_repay_reverted', { debt: e.payload.debt, tx: e.payload.tx }),
@@ -922,7 +926,7 @@ export const economyModule: GameModule<EconomyState> = {
           else ctx.emit('payment_matched', { matched, amount, kind: paid.type === 'debt_repaid' ? 'repay' : 'spend', ...(linked ? { linked: true } : {}) })
           return
         }
-        const plan = planPay(stateOf(ctx), data, amount)
+        const plan = planPay(stateOf(ctx), data, amount, undefined, debt ? REPAY_FIRST : undefined)
         if (plan.short > 0) {
           // 還欠款的錢付不出：欠款照舊，不另外記帳單（不然同一筆欠兩次）
           if (debt) {
@@ -1172,7 +1176,7 @@ export const economyModule: GameModule<EconomyState> = {
         const amount = has(cmd.params.amount) ? parseAmount(cmd.params.amount) : debt.amount
         if (amount === undefined) return reject('金額要是正整數（元）')
         const eff = Math.min(amount, debt.amount)
-        const r = payCheck(ctx, eff, cmd.params.account)
+        const r = payCheck(ctx, eff, cmd.params.account, 'have', REPAY_FIRST)
         if (!r.ok) return reject(r.reason)
         if (eff !== amount) return { ok: false, severity: 'clamp', reason: '最多還到還清', fixed: { ...cmd, params: { ...cmd.params, debt: debt.id, amount: eff } } }
         return { ok: true }
@@ -1189,7 +1193,7 @@ export const economyModule: GameModule<EconomyState> = {
       resolve(ctx, cmd, out) {
         const debt = findDebt(ctx, cmd.params.debt)!
         const amount = Math.min(has(cmd.params.amount) ? (parseAmount(cmd.params.amount) ?? debt.amount) : debt.amount, debt.amount)
-        const acc = payCheck(ctx, amount, cmd.params.account)
+        const acc = payCheck(ctx, amount, cmd.params.account, 'have', REPAY_FIRST)
         if (!acc.ok) throw new Error(acc.reason)
         const name = personName(ctx, debt.creditor)
         const tx = newTx(ctx, { amount: -amount, category: '還款', what: `還${name}`, party: debt.creditor, parts: acc.value.parts })
@@ -1326,7 +1330,7 @@ export const economyModule: GameModule<EconomyState> = {
     {
       id: 'economy',
       segment: 'events',
-      text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；付款方式照正文，沒寫就省略帳戶），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人用 repay；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。借到現金才算借入。' +
+      text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；付款方式照正文，沒寫就省略帳戶；正文寫主角付了錢的，金額再小也記：車費、印費、早餐攤的豆漿這類），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人用 repay；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。借到現金才算借入。' +
         '已經買了、做了、成立的事，正文寫明還沒付、分期、先欠著或別人先墊的，用 owe 記：to 欠誰（人物 id，或店家、機構的名稱）、amount 還欠多少（總價減掉已經付的，一個數字；分期的手續費與每期多少寫在 what，不加進 amount）、what 為了什麼、due 說好什麼時候還（沒說就省略）。已經在「欠款」裡的同一筆不要再記。用 owe 記了的分期，不要再用 add_expense 記每期的扣款。' +
         '錢的收支、借還都用指令記，不寫成已知事實。新的月費、訂閱用 add_expense。' +
         '判定摘要裡已經寫了的花費與收入（「花了……」「收入……」）不要再用 spend、earn 記一次；正文另外又花、又收的別的錢照常記。',

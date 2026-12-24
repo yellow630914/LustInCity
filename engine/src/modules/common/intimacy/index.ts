@@ -4,7 +4,8 @@
 // - 一段一段來：場景模式 intimate，每一輪由引擎換算主導、興奮、滿意。玩家結束時記帳（價錢與小費一筆、壓力）。
 //   對方停下（intimate_stopped；萃取記，漏記時意圖解析補）時下一輪一定離開，不結算，記下的停下撤不掉。
 //   主角自己走開（換了地點）或睡了：離開場景，照玩家結束算。
-// - 一次寫完、只帶過：不進模式，用同一組公式連算四輪；正文寫成了（intimate_done）才記。
+// - 一次寫完、只帶過：不進模式，用同一組公式連算四輪；正文寫完就記（萃取回報 intimate_done 時在記帳中記，沒回報或萃取失敗時
+//   在 record_written 補記），萃取回報 intimate_stopped（正文寫對方沒答應或中途停下）才不記（AI-71）。
 // - 三條數值只說明氣氛：任何檢查（能不能開始、能不能繼續）都不讀它們。
 // - 這一輪引擎記過的錢、精力、壓力用貢獻點 settledThisTurn 告訴 economy 與 body，萃取不再記第二次（INV-115）。
 // 不 import 別的模組；沒有載入 economy、body、skills 時略過那一段。
@@ -102,11 +103,11 @@ function startCheck(ctx: ModuleContext, cmd: Command): Who {
 }
 
 /**
- * 這一輪玩家的話是不是也送了「對方停下」：排在 end_scene 後面時，結束的當下還沒記到。
- * 從這一輪的 intent_parsed 讀（指令都記在那裡）
+ * 這一輪 AI 是不是送了「對方停下」（還沒執行到也算）：意圖解析排在 end_scene 後面、萃取排在 intimate_done 後面時用。
+ * 從這一輪的 intent_parsed／extraction_parsed 讀（指令都記在那裡）
  */
-function stopAsked(ctx: ModuleContext): boolean {
-  const commands = [...ctx.state.events].reverse().find((e) => e.turn === ctx.state.turn && e.type === 'intent_parsed')?.payload.commands
+function stopAsked(ctx: ModuleContext, from: 'intent_parsed' | 'extraction_parsed' = 'intent_parsed'): boolean {
+  const commands = [...ctx.state.events].reverse().find((e) => e.turn === ctx.state.turn && e.type === from)?.payload.commands
   return Array.isArray(commands) && commands.some((c) => (c as { type?: unknown } | null)?.type === 'intimate_stopped')
 }
 
@@ -159,6 +160,14 @@ function settle(ctx: ModuleContext, d: Deal, out: Resolution, planned = false): 
   const stress = stressDelta(d.me.joy)
   if (stress && ctx.has('body')) ctx.dispatch('modify_stress', { delta: stress, reason: LABEL })
   return result
+}
+
+/** 一次寫完、只帶過那一段記帳（intimate_done 或 record_written 補記）。回報了停下就不記 */
+function settlePlanned(ctx: ModuleContext, d: Due, out: Resolution) {
+  if (d.done || d.stopped || stopAsked(ctx, 'extraction_parsed')) return
+  settle(ctx, d, out, true)
+  const stamina = d.intensity * 2 * PLANNED_ROUNDS
+  if (stamina && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: LABEL })
 }
 
 // ---- 提示詞 ----
@@ -220,11 +229,12 @@ export const intimacyModule: GameModule<IntimacyState> = {
       st.now = structuredClone(e.payload.now as Now)
       st.booked = structuredClone(e.payload.booked as IntimacyState['booked'])
     },
-    /** { name }：對方停下了。沒有反向事件：撤得掉就能繞過停下（記錯時用「回到這一輪之前」） */
+    /** { name, planned? }：對方停下了。沒有反向事件：撤得掉就能繞過停下（記錯時用「回到這一輪之前」） */
     intimate_stop_noted: {
       reduce(state, e) {
-        const now = slice(state).now
-        if (now) now.stopped = true
+        const st = slice(state)
+        const target = e.payload.planned ? st.due : st.now
+        if (target) target.stopped = true
       },
       summary: (e) => `${String(e.payload.name)}停下來了`,
       icon: 'hand',
@@ -344,17 +354,22 @@ export const intimacyModule: GameModule<IntimacyState> = {
       description: '正文寫了對方停下來、離開或不願意繼續',
       sources: ['intent', 'extraction'],
       unlisted: true,
+      // 一次寫完的那一輪：要排在同一批的 earn、modify_stress 之前，停下了那些才照記
+      early: true,
       params: {},
       // 不用 scenes 限制：玩家的話可能把它排在 end_scene 後面，那時場景已經照停下結束了
       validate(ctx, cmd) {
         const { now, last } = stateOf(ctx)
         if (now) return now.stopped && cmd.source === 'extraction' ? reject('已經記下了') : { ok: true }
+        const due = dueNow(ctx)
+        if (due && !due.done && cmd.source === 'extraction') return due.stopped ? reject('已經記下了') : { ok: true }
         return cmd.source === 'intent' && last?.turn === ctx.state.turn && last.how === 'stopped' ? { ok: true } : reject('現在沒有進行中的親密場景')
       },
       resolve(ctx, _cmd, out) {
-        const now = stateOf(ctx).now
-        if (!now || now.stopped) return
-        const e = ctx.emit('intimate_stop_noted', { name: namesOf(ctx, now.with) })
+        const { now } = stateOf(ctx)
+        const target = now ?? dueNow(ctx)
+        if (!target || target.stopped) return
+        const e = ctx.emit('intimate_stop_noted', { name: namesOf(ctx, target.with), ...(now ? {} : { planned: true }) })
         if (e.summary) out.facts.push(e.summary)
       },
     },
@@ -373,10 +388,7 @@ export const intimacyModule: GameModule<IntimacyState> = {
         return d && !d.done ? { ok: true } : reject('這一輪沒有要記的親密場景')
       },
       resolve(ctx, _cmd, out) {
-        const d = dueNow(ctx)!
-        settle(ctx, d, out, true)
-        const stamina = d.intensity * 2 * PLANNED_ROUNDS
-        if (stamina && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: LABEL })
+        settlePlanned(ctx, dueNow(ctx)!, out)
       },
     },
   ],
@@ -431,7 +443,7 @@ export const intimacyModule: GameModule<IntimacyState> = {
           render(ctx) {
             const cur = ongoing(ctx)
             // 附對方的檔案（態度與筆記），判斷合不合意要看
-            return cur ? [T.ongoingIntent(cur.names), T.STOP_MISSED, ...cur.now.with.map((id) => ctx.query<string>('core.people.profile', id) ?? '')].join('\n') : null
+            return cur ? [T.ongoingIntent(cur.names), T.partnerStopped(cur.names), ...cur.now.with.map((id) => ctx.query<string>('core.people.profile', id) ?? '')].join('\n') : null
           },
         },
         {
@@ -503,6 +515,15 @@ export const intimacyModule: GameModule<IntimacyState> = {
 
   subscribe: [
     {
+      // 一次寫完、只帶過：正文寫完了、萃取跑完（或失敗）還沒記的，這裡補記（AI-71）。紀要這時已經寫好，結果只列在本輪變化
+      id: 'intimacy.written',
+      events: ['record_written'],
+      run(ctx, _e, out) {
+        const d = dueNow(ctx)
+        if (d) settlePlanned(ctx, d, out)
+      },
+    },
+    {
       // 睡覺、正文裡睡著、等待跨過整夜都算（body 沒有載入時不會有這個事件）
       id: 'intimacy.slept',
       events: ['slept'],
@@ -539,7 +560,11 @@ export const intimacyModule: GameModule<IntimacyState> = {
     /** economy、body 收集：這一輪引擎已經記好帳的事 */
     settledThisTurn(ctx) {
       const b = stateOf(ctx).booked
-      return b && b.turn === ctx.state.turn ? { ...(b.from.length ? { from: b.from } : {}), ...(b.body ? { body: true } : {}) } : null
+      // 一次寫完、只帶過還沒記的：正文寫完一定會記（除非回報停下），同一批的重複照樣擋
+      const d = dueNow(ctx)
+      const pending = d && !d.done && !d.stopped ? { turn: d.turn, from: d.price !== undefined ? d.with : [], body: true } : null
+      const x = pending ?? (b && b.turn === ctx.state.turn ? b : null)
+      return x ? { ...(x.from.length ? { from: x.from } : {}), ...(x.body ? { body: true } : {}) } : null
     },
   },
 }

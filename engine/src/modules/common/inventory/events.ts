@@ -68,6 +68,13 @@ export const inventoryEvents: Record<string, EventDef | ((state: GameState, e: G
     icon: 'arrowRight',
   },
 
+  /** { name }：萃取說是買來的、這一輪沒有記到付款；只提醒，沒有要改的 */
+  item_unpaid: {
+    reduce: () => {},
+    summary: (e) => `「${String(e.payload.name)}」沒有記到付款`,
+    icon: 'wallet',
+  },
+
   /** { item } */
   item_created: {
     reduce: (state, e) => void slice(state).items.push(structuredClone(itemOf(e.payload))),

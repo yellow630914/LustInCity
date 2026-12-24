@@ -125,13 +125,14 @@ describe('花錢與收入', () => {
     expect(econ(s).ledger).toEqual([])
   })
 
-  it('spend：指定帳戶不湊別的帳戶；錢不夠一律拒絕（意圖解析與萃取都是）', async () => {
+  it('spend：指定帳戶不夠時從別的帳戶付（AI-07）；全部加起來不夠一律拒絕（意圖解析與萃取都是）', async () => {
     const { s, play } = econSession()
     const r1 = await play([cmd('spend', { amount: 400, what: '計程車', account: 'cash' })])
-    expect(r1.rejected.some((x) => x.includes('錢不夠（現金只有 ¥300）'))).toBe(true)
-    const r2 = await play([], [cmd('spend', { amount: 5000, what: '包包' })])
-    expect(r2.rejected.some((x) => x.includes('錢不夠（全部只有 ¥3,100）'))).toBe(true)
-    expect(q(s, 'balance')).toBe(3100)
+    expect(r1.rejected).toEqual([])
+    expect([bal(s, 'cash'), bal(s, 'bank')]).toEqual([0, 2700])
+    const r2 = await play([], [cmd('spend', { amount: 5000, what: '包包', account: 'cash' })])
+    expect(r2.rejected.some((x) => x.includes('錢不夠（全部只有 ¥2,700）'))).toBe(true)
+    expect(q(s, 'balance')).toBe(2700)
   })
 
   it('大額（≥ majorAmount）：玩家自己說的直接執行；萃取寫到的不記錄', async () => {
@@ -231,8 +232,9 @@ describe('借錢與還錢', () => {
 
     const repaid = await ui([cmd('repay', { debt: '周以寧', amount: 800 })], '把錢還給以寧')
     expect(econ(s).debts).toEqual([])
-    expect(bal(s, 'cash')).toBe(300)
-    expect(facts(repaid)).toContain('還清周以寧 ¥500')
+    // 還欠款沒指定帳戶：先扣銀行卡（AI-52）
+    expect([bal(s, 'cash'), bal(s, 'bank')]).toEqual([800, 2300])
+    expect(facts(repaid)).toContain('還清周以寧 ¥500，從銀行卡付')
     expect(any(moduleCtx(s)).gather('leverage', 'roommate_zhou')).toEqual([])
   })
 
@@ -365,7 +367,7 @@ describe('INV-46：錢不會是負的', () => {
     const r1 = await play([cmd('spend', { amount: 3101, what: '貴東西' })], [], '買')
     const r2 = await play([], [cmd('spend', { amount: 3101, what: '貴東西' })], '逛街')
     const r3 = await ui([cmd('transfer', { from: 'cash', to: 'bank', amount: 301 })])
-    const r4 = await play([cmd('spend', { amount: 301, what: '東西', account: 'cash' })], [], '買')
+    const r4 = await play([cmd('spend', { amount: 3101, what: '東西', account: 'cash' })], [], '買')
     for (const r of [r1, r2, r3, r4]) expect(r.rejected.some((x) => x.includes('錢不夠'))).toBe(true)
     expect(econ(s).accounts).toEqual(before)
     expect(econ(s).ledger).toEqual([])
@@ -565,14 +567,14 @@ describe('借錢與還錢的細節', () => {
     expect(count(s, 'debt_due')).toBe(1)
   })
 
-  it('還一部分：還欠多少；償還的錢從扣款順序扣', async () => {
+  it('還一部分：還欠多少；償還的錢先從銀行卡扣', async () => {
     const { s, play, ui } = econSession()
     await play([cmd('borrow', { from: 'roommate_zhou', amount: 500 })], [], '借錢')
     const r = await ui([cmd('repay', { debt: econ(s).debts[0].id, amount: 200 })], '還一點')
-    expect(facts(r)).toContain('還周以寧 ¥200（還欠 ¥300）')
+    expect(facts(r)).toContain('還周以寧 ¥200（還欠 ¥300），從銀行卡付')
     expect(econ(s).debts[0].amount).toBe(300)
     expect(econ(s).debts[0].principal).toBe(500)
-    expect(bal(s, 'cash')).toBe(300 + 500 - 200)
+    expect([bal(s, 'cash'), bal(s, 'bank')]).toEqual([800, 2600])
   })
 
   it('不肯借：有鉤子、沒有債務；玩家說話有歧義（ask）時只問不借', async () => {

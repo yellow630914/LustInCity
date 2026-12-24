@@ -110,6 +110,7 @@ export const inventoryExtraction: ExtractionHint[] = [
     segment: 'events',
     text: '正文裡主角拿到新東西用 create_item（目錄裡有的寫一樣的名稱，價格照正文與處境估）；用掉、丟掉、送人、放到別處用 use_item、discard_item、give_item、move_item（use_item 的精力、壓力效果由遊戲算，不要另外再記一次精力或壓力的變化）；東西被弄濕、弄髒、弄破用 mark_item。門禁卡、證件、合約這類東西不要用 create_item。' +
       '主角買來當場吃掉、喝掉的東西（飯糰、咖啡……）：先 create_item，再 use_item（兩個都要記）；名稱有對應的「目錄裡的消耗品」時照目錄名稱寫（例：「便利店飯糰」，不要寫成「肉鬆飯糰」），遊戲才會算效果；目錄裡沒有的才自己取名。' +
+      '主角這一輪自己花錢買到的，create_item 寫 bought: true，而且一定同時送這筆付款：付了的用 spend（正文沒寫金額照 price），寫明還沒付、先欠著的用 owe。撿到、收到、別人送的或別人付錢的不寫 bought。停在結帳前、還沒結帳的不算買到，東西和錢都等付了的那一輪再記。' +
       '判定摘要裡已經寫了的物品（新物品、買到的、送到的）不要再送 create_item（當場吃掉、喝掉的只送 use_item）；正文另外拿到的東西照常記。',
   },
 ]

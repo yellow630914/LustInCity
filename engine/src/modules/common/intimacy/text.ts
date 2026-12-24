@@ -1,8 +1,10 @@
-// intimacy 給 AI 的文字（定稿：dev/work/M10-prompt.md §2 的 P1–P6、E1、E2，一字不改；{名字} 換成對方的名字）。
+// intimacy 給 AI 的文字（定稿：dev/work/M10-prompt.md §2 的 P1–P6、E1、E2；之後照 dev/bugs/2026-12-23-AI-24、70、71、80 加改，
+// 改了哪些見該檔 §2 末尾；{名字} 換成對方的名字）。
 
 /** P1：開始指令的說明 */
 export const START_DESCRIPTION =
-  '主角和某人開始一段親密的互動。只有在對方已經答應或主動、而且玩家這一輪表示要繼續時才用。玩家只是邀請、試探、調情，或對方還沒回應時不要用，正文會寫對方怎麼反應。遊戲會先問玩家要怎麼寫，不用替玩家決定。'
+  '主角和某人開始一段親密的互動。只有在對方已經答應或主動、而且玩家這一輪表示要繼續時才用。玩家只是邀請、試探、調情，或對方還沒回應時不要用，正文會寫對方怎麼反應。遊戲會先問玩家要怎麼寫，不用替玩家決定。' +
+  '玩家同時說了過多久、去哪裡（「隔天晚上」「過了三天，晚上」「再過兩天的晚上」「回到房間」）時，先送那些指令，後面一樣要送這一個，不要把它寫進 wait 的 activity。玩家寫的是到了那時候就開始（例：「再過兩天的晚上……開始」），不是在約以後的行程。'
 export const PRICE_HINT = '對方要付給主角的錢，前文已經談好數字才寫；組織派的班不寫'
 export const STYLE_HINT = '玩家這一輪自己說了要哪一種才寫（steps 一步一步來、once 一次寫完、fade 帶過）'
 export const LEVEL_HINT = '照【這一輪的等級】'
@@ -32,10 +34,12 @@ export const ongoingNarration = (name: string, lead: string, heat: string, joy: 
 
 /** P3 */
 export const ongoingIntent = (name: string) =>
-  `現在是親密場景（和${name}）。玩家要停下、離開、睡覺、做別的事，想跳過剩下的，或上一段正文裡${name}已經停下、離開 → end_scene。其他情形每一輪送一次 intimate_step，寫【這一輪的等級】。只是歇一下、喘口氣、說說話，還在這一段：也送 intimate_step，intensity 寫 0。`
+  `現在是親密場景（和${name}）。玩家要停下、離開、睡覺、做別的事，想跳過剩下的，或上一段正文裡${name}已經停下、離開 → end_scene。其他情形每一輪送一次 intimate_step，寫【這一輪的等級】。只是歇一下、喘口氣、說說話，還在這一段：也送 intimate_step，intensity 寫 0。` +
+  `end_scene 只在主角自己要停時才送。玩家只寫了有電話、訊息、有人來找${name}、要${name}去做什麼時，不是主角要停：送 intimate_step，${name}走不走、停不停由正文寫。玩家只是說等一下、之後要做的事，也不是要停。`
 
-/** 意圖解析接在 P3 後面：正文寫了停下、萃取漏記時由玩家這一輪補上（E3，未試寫） */
-export const STOP_MISSED = 'intimate_stopped：上一段正文裡對方已經停下、離開或不願意繼續時，先送這個，再處理玩家的行動。'
+/** 意圖解析接在 P3 後面（E3）：玩家自己寫了對方停下；或正文寫了停下、萃取漏記時由玩家這一輪補上（未試寫） */
+export const partnerStopped = (name: string) =>
+  `intimate_stopped（這個指令沒有列在上面的清單，可以直接用）：玩家這一輪寫${name}說不要、不想了、要停下，或叫主角離開，或上一段正文裡${name}已經停下、離開、不願意繼續時，送這個，不要只送 end_scene；再處理玩家的其他行動。主角自己要停不算，那是 end_scene。`
 
 /** 主角自己走開或睡下時給正文的一句（未試寫）；同時讓安靜的一輪照常寫正文與萃取 */
 export const leftHook = (name: string, slept: boolean) => `主角${slept ? '睡下了' : '走開了'}，和${name}的這一段到這裡結束`
@@ -58,11 +62,11 @@ export const END_EXTRACTION =
 /** P5、P6（P6 只換第一句） */
 export const plannedNarration = (fade: boolean, name: string, lead: string, joy: string, payment: string) =>
   [
-    `${fade ? '寫到開始就轉場，不寫過程，接著寫之後。' : '這一段在這一篇裡寫完整，從開始寫到結束，可以寫事後。'}玩家沒說的重大決定不替主角做。`,
+    `${fade ? '寫到開始就轉場，不寫過程，接著寫之後。' : '這一段在這一篇裡寫完整，從開始寫到結束，可以寫事後。在這之前過去的時間用兩三句帶過，篇幅留給這一段；這一篇的最後一段要已經是結束之後。'}玩家沒說的重大決定不替主角做。`,
     `寫到結束時的樣子：${lead}；${name}${joy}。${payment}`,
     `${name}中途不想繼續，就照實寫成停下來，上面的結果不算。`,
   ].join('\n')
 
-/** E2；money：這一段引擎會記錢 */
+/** E2；money：這一段引擎會記錢。沒有回報停下的一律記（AI-71） */
 export const plannedExtraction = (name: string, money: boolean) =>
-  `這一輪的正文如果把這一段寫完了，用 intimate_done（不用參數）：${money ? '錢、小費、' : ''}精力、壓力由遊戲記，不要再用別的指令記。寫成${name}沒答應、中途停下來，就不要用。`
+  `這一輪的正文如果把這一段寫完了，用 intimate_done（不用參數）：${money ? '錢、小費、' : ''}精力、壓力由遊戲記，不要再用別的指令記。寫成${name}沒答應、中途停下來、離開或不願意繼續，不要用 intimate_done，改用 intimate_stopped（不用參數）；猶豫、撒嬌、放慢不算。沒有用 intimate_stopped 的，遊戲一律當成寫完了。`

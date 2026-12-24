@@ -185,7 +185,7 @@ export const bodyModule: GameModule<BodyState> = {
    - `reason` 是給人看的句子（會進正文的 prompt 與變化面板），不寫指令 id、來源名稱、英文欄位名。
    - 和年齡有關的理由只用正面寫法（「要 18 歲以上」），不寫反面字眼（16 章 §1.2、INV-9）。`checkAge(...).reason` 已經是正面寫法，可以直接當拒絕理由。
    - `resolve` 進行到一半才被拒絕（萃取的指令擲骰、`SceneError`）時，kernel 退回這個指令已經造成的一切，只留下被拒絕的一行（ADR 0016、INV-29）。
-4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪）；萃取寫到的不執行、標在變化面板（玩家這一輪自己做過標題相同的決定時，只寫「這一輪已經決定過了」；`GameEvent.decision`）；系統與導演提出的拒絕。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
+4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪；`ask` 和 `params` 並排，AI 寫進 `params` 裡時 `parseIntent` 也認並拿掉，所以指令的參數不能叫 `ask`）；萃取寫到的不執行、標在變化面板（玩家這一輪自己做過標題相同的決定時，只寫「這一輪已經決定過了」；`GameEvent.decision`）；系統與導演提出的拒絕。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
    - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。有 `undo` 但這一次不行時寫 `canUndo`：回傳 `false`，或一句給玩家看的理由（例：「已經有同名的固定收入」）；玩家想不到為什麼的才寫理由。萃取的指令用後續指令叫別人做的事，撤銷時由 kernel 一起撤，不用自己寫（ADR 0050、INV-93）；同一件事這一輪被 AI 用別的指令另外記下的，寫 `undoWith(ctx, e)` 回傳那幾個事件的 id，會一起撤；看不到的整理（沒有摘要的）要自己聽反向事件改回來。流程性的事件不寫摘要（ADR 0003）。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
    - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`），擲骰之前發的事件、寫的事實、送的後續指令一起退回（ADR 0016）。
@@ -375,7 +375,7 @@ record_written { record }
 | 東西 | 檔案 | 說明 | ADR |
 |---|---|---|---|
 | `narrationLength` 1500–2000、`PROMPTSET_VERSION` 2 | `prompts/defaults.ts`、`prompts/types.ts`、`prompts/promptset.ts` | 預設正文篇幅回到設計書（P-4）；讀到第 1 版、篇幅還是舊預設 600–1500 的換成新預設，玩家改過的不動。場景模式的篇幅不變 | 0019 |
-| 主角的稱呼 | `pipeline/bookkeep.ts` 的 `recordPeople`、`pipeline/extract.ts` 的角色一段 | 名單上任何人（含世界包還沒登場的角色）的名字或稱呼不記成主角的稱呼，警告（BND-9）；角色一段補一句正面說明 | 0019 |
+| 主角的稱呼 | `pipeline/bookkeep.ts` 的 `recordPeople`、`pipeline/extract.ts` 的角色一段 | 名單上任何人（含世界包還沒登場的角色）的名字或稱呼不記成主角的稱呼，警告（BND-9）；角色一段補一句正面說明。隨口叫的、別人名牌上的名字、叫錯的不記，只寫在提示詞，程式不擋（AI-77） | 0019 |
 | 事實的提示 | `pipeline/extract.ts` 的事件與狀態一段 | 只記之後的劇情或判定用得到的事，瑣碎的感官細節留在正文；不限條數 | 0019 |
 | `DayPartDef`、`WorldPack.dayParts`、`World.dayParts` | `world/types.ts`、`world/pack.ts` | 一天裡的時段；base 包可以自己定，寫錯時列出問題、用預設 | 0020 |
 | `DEFAULT_DAY_PARTS`、`dayPartIndex`、`dayPartOf`、`dayPartProblems` | `world/calendar.ts`（kernel 公開入口也有前三個） | 預設是 04 章 §5 的五個時段；編號只比大小，相同就是同一個時段（跨午夜的時段前後兩天算同一個） | 0020 |
@@ -592,8 +592,8 @@ memoryQuery（掃描文字＝玩家輸入＋最近 scanDepth 輪正文＋目前�
 
 | 東西 | 檔案 | 說明 |
 |---|---|---|
-| 規則 N10「照玩家說的做」、改寫 N5 | `prompts/defaults.ts`、`prompts/promptset.ts` | 玩家這一輪說要做的事寫成做了；判定摘要寫成沒有發生、失敗、等玩家回答的，和結果裡沒有的重大決定照判定摘要；上一段停在半途的照原意帶過（WB-09）。N5 先寫完玩家要做的事再收尾；舊文字在 `OLD_RULE_TEXTS.narration` |
-| `FACT_TIDY_SPEC`、`factTidyCount`、`CHAPTER_SPEC`、規則 S5「故事裡的說法」 | `pipeline/maintain.ts`、`prompts/defaults.ts` | 15 條是盡量的目標、正確優先：只合併同一件事（同一個人的不同事分開），要看到結果才算過期；條數那一行改成「要達到目標得少 N 條」。章節的重要事實一條一件事。摘要任務不寫「紀要」「第幾輪」「回合」「已知事實」「玩家」（WB-10） |
+| 規則 N10「照玩家說的做」、改寫 N5 | `prompts/defaults.ts`、`prompts/promptset.ts` | 玩家這一輪說要做的事寫成做了；判定摘要寫成沒有發生、失敗、等玩家回答的，和結果裡沒有的重大決定照判定摘要；上一段停在半途的照原意帶過（WB-09）；說去買東西就寫到付完錢、拿到手（AI-01）。N5 先寫完玩家要做的事再收尾；舊文字在 `OLD_RULE_TEXTS.narration` |
+| `FACT_TIDY_SPEC`、`factTidyCount`、`CHAPTER_SPEC`、規則 S5「故事裡的說法」 | `pipeline/maintain.ts`、`prompts/defaults.ts` | 15 條是盡量的目標、正確優先：只合併同一件事（同一個人的不同事分開），要看到結果才算過期；還成立的事（過敏、密碼、沒到期的約定……）不算瑣事、合併不丟數字與日期（AI-06，試過的字句，改動前先重送比過）；條數那一行改成「要達到目標得少 N 條」。章節的重要事實一條一件事。摘要任務不寫「紀要」「第幾輪」「回合」「已知事實」「玩家」（WB-10） |
 | 規則 I6、意圖解析輸出格式的 recall | `prompts/defaults.ts`、`prompts/promptset.ts` | 一件事一條、只寫關鍵詞（通常 2–8 字）、不必加人名（WB-12）。ADR 0032 版本列進 `OLD_RULE_TEXTS`、`OLD_OUTPUT_SPECS` |
 | `MemoryItem.cueOmit`、`cueWithout`、`keywordScores(texts, q, omit?)` | `kernel/types.ts`、`pipeline/memory.ts` | 算這一段的回想線索相關度（與入選理由、`onlyWhenCued` 的 `cueHits`）時，線索先拿掉這些詞：正規化後比對、拿掉的地方換空白、長的先拿、一個字的不拿。只影響那一段 |
 | `nf:` 的 `cueOmit` | `modules/core/people/index.ts` | 名字與別名。比對文字仍不含名字（名字放回去，只寫名字的線索會讓那個人的每一條都是 1） |
