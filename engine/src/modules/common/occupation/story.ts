@@ -102,6 +102,8 @@ export function hourlyOf({ amount, per }: StoryJob['pay'], hours: number, days: 
   return (amount * 12) / (52 * (days?.length || 7) * hours)
 }
 
+/** 沒講一班幾小時的當幾小時 */
+const USUAL_HOURS = 8
 const staminaOfShift = (hours: number) => Math.round((30 * hours) / 8)
 
 /** 已經答應的故事工作（貢獻點 jobs） */
@@ -437,7 +439,6 @@ function decide(ctx: ModuleContext, params: Record<string, unknown>, source: str
     ...(n.name ? [] : ['店名']),
     ...(n.title ? [] : ['職稱']),
     ...(n.amount !== undefined && n.per ? [] : ['薪水（多少錢，按小時、一班還是月）']),
-    ...(n.hours !== undefined ? [] : ['時數（一班幾小時）']),
   ]
   if (missing.length) return no(`缺少：${missing.join('、')}`)
   const hash = Math.floor(stableUnit(0, nameKey(`${n.name}${n.title}`)) * 36 ** 6).toString(36)
@@ -448,7 +449,8 @@ function decide(ctx: ModuleContext, params: Record<string, unknown>, source: str
     place: placeId ?? '',
     pay: { amount: n.amount as number, per: n.per! },
     when: n.per === 'month' ? 'month' : (n.when ?? 'shift'),
-    hours: n.hours as number,
+    // 正文常只講月薪：沒寫一班幾小時的先當 8 小時（卡片與通知看得到，之後講定了照改）
+    hours: typeof n.hours === 'number' ? n.hours : USUAL_HOURS,
     since: ctx.state.time,
     offered: ctx.state.time + OFFER_DAYS * MINUTES_PER_DAY,
   }
@@ -518,7 +520,7 @@ function decideSchedule(ctx: ModuleContext, key: string, n: Noted, position?: st
     // 什麼時候給照職位表（模型常自己填）；月薪一定是每月
     const when = per === 'month' ? ('month' as const) : undefined
     const current = job ? ctx.query<{ hourly: number } | null>('occupation.rates', key)?.hourly : undefined
-    const hours = after?.hours ?? ctx.query<{ hours: number } | null>('occupation.shift', key)?.hours ?? 8
+    const hours = after?.hours ?? ctx.query<{ hours: number } | null>('occupation.shift', key)?.hours ?? USUAL_HOURS
     if (current !== hourlyOf({ amount: n.amount, per }, hours, after?.days)) after = tidy({ ...after, pay: { amount: n.amount, per, ...(when ? { when } : {}), ...(pos ? { position: pos } : {}) } })
   }
   if (!after || same(after, before)) return { kind: 'none' }
@@ -667,7 +669,7 @@ export const storyCommands: CommandHandler[] = [
     label: '記下工作',
     description: '故事裡談成的工作：店家答應用主角了，或講定了上班日、薪水',
     sources: ['extraction', 'system'],
-    // 記法由狀態片段 occupation.jobs 說明（只在用得到的時候出現）
+    // 記法由狀態片段 occupation.jobs 說明（平常只講新工作，用得到時完整）
     unlisted: true,
     // 先於同一輪的其他指令：店家不用主角了時先結清，正文又記的那筆 earn 才擋得掉
     early: true,
@@ -1010,13 +1012,15 @@ export const storyEvents: Record<string, EventDef> = {
 
 // ---- 給 AI 的說明 ----
 
-/** 提到這些字才說明怎麼記工作（還沒有故事工作、上班日時） */
-const MENTION_WORDS = ['打工', '兼職', '時薪', '日薪', '月薪', '底薪', '薪水', '上班', '排班', '班表', '輪班', '早班', '晚班', '夜班', '試用', '錄取', '錄用', '入職', '面試', '應徵', '招人', '辭退', '開除', '缺人', '缺不缺人', '缺工', '人手', '請人', '招工', '招聘', '招募', '徵人', '工讀', '工資', '工錢', '薪資', '僱', '雇', '當班', '值班', '顧店', '明天來', '明天過來', '試一天', '試幾天', '試做']
-
 const EXTRACTION_GUIDE = `談好的工作用 note_job：
 1. 店家、老闆、個人雇主答應用主角了（錄取就算，主角還沒回答也記；試用也算），而且上面沒有這家店的工作：place 地點 id 或名稱（主角在那裡就省略）、name 店名（沒講就寫雇主）、title 職稱、pay 多少錢、per（hour 一小時、shift 一班或一天、month 一個月）、when（day 做完當天給、month 每月發薪；週結也寫 month）、hours 一班幾小時、days 一週哪幾天（例 ["週三","週五"]）、from 幾點開始（例 "17:00"）。沒說的照常見的估（兼職三、四天，全職五天），每欄都寫；組織沒講的薪水班表不寫。
 2. 上面已有的工作，正文講定了上班日、上班時間、一班多久，或薪水和上面不同（調薪、算錯）：job 寫 id 或店名，只寫講定的幾項。同店升職、換職位（id 是 job 開頭的）也這樣記（title 寫新職稱），不另記。店家不用主角了、店收了（id 是 job 開頭的）：job 寫 id，ended 寫原因；薪水遊戲結清，別用 earn。
 只是面試、介紹講了薪水班表：照寫加 "quote": true。等通知、建議、一次性零工（用 earn）不記。主角答應做（說好、去報到、開始上班）寫 "taken": true，合約簽了寫 "signed": true；沒回答就不寫 taken。辭職用 quit_job（job 寫 id 或店名）。用了 note_job 就別寫 facts、add_income。`
+
+// 記法送不送看結構，不比對正文的字（換個說法就漏記）。沒有工作、也不在組織的場所時，每一輪帶這份只講新工作的
+// （再短就常漏記：只寫 facts 或行事曆、缺職稱與時數）
+const NEW_JOB_GUIDE = `談好的工作用 note_job：
+店家、老闆、個人雇主答應用主角了（錄取、試用就算，主角還沒回答也記）：place 地點（主角在那裡就省略）、name 店名（沒講就寫雇主）、title 職稱（沒講就按做的事取）、pay 多少錢、per（hour 一小時、shift 一班或一天、month 一個月）、hours 一班幾小時、days（例 ["週三","週五"]）、from（例 "17:00"）。沒講的照常見的估，每欄都寫。主角答應做寫 "taken": true。面試介紹薪水加 "quote": true；等通知、建議、零工（用 earn）不記。用了 note_job 就別寫 facts、add_income。`
 
 /** 意圖解析：有故事工作或邀約時接在上班的說明後面 */
 export const STORY_INTENT_TEXT =
@@ -1031,10 +1035,8 @@ export const jobsExtractionPrompt: PromptFragment = {
   placement: 'state',
   order: 42,
   render(ctx, group) {
-    const scheduled = Object.keys(stateOf(ctx).schedule ?? {}).length > 0
-    // 人在上班的地方：調薪、指出算錯不一定講到下面那些字
-    const atWork = orgJobs(ctx).some((j) => ctx.query<boolean>('core.space.within', ctx.state.locationId, j.workplace) === true)
-    if (!ownJobs(ctx).length && !scheduled && !atWork && ctx.query<boolean>('core.turn.mentions', MENTION_WORDS) !== true) return null
+    // 完整的記法（多了改已有工作那一段）：有工作（故事工作、邀約、組織職位）、有班表，或人在組織的場所（面試、錄用多半在那裡）
+    const full = ownJobs(ctx).length > 0 || Object.keys(stateOf(ctx).schedule ?? {}).length > 0 || orgJobs(ctx).length > 0 || orgsAt(ctx, ctx.state.locationId).length > 0
     const jobs = (ctx.query<JobView[]>('occupation.jobs') ?? []).map((j) => {
       const when = scheduleText(ctx, scheduleOf(ctx, j.key), ' ')
       // 現在的薪水：正文講的和它不一樣才看得出來
@@ -1044,7 +1046,7 @@ export const jobsExtractionPrompt: PromptFragment = {
       return `- id：${j.key}，${j.orgName ? `${j.orgName}的` : ''}${j.title}${pay}${when ? `，上班日：${when}` : ''}`
     })
     const offers = invitations(ctx).map((j) => `- id：${j.id}，${j.name}的${j.title}，${offerTerms(ctx, j)}`)
-    const guide = group ? EXTRACTION_GUIDE.replace('就別寫 facts、add_income', '就別用 add_income') : EXTRACTION_GUIDE
-    return [...(jobs.length ? ['現在的工作：', ...jobs] : []), ...(offers.length ? ['等主角答應的邀約：', ...offers] : []), guide].join('\n')
+    const guide = full ? EXTRACTION_GUIDE : NEW_JOB_GUIDE
+    return [...(jobs.length ? ['現在的工作：', ...jobs] : []), ...(offers.length ? ['等主角答應的邀約：', ...offers] : []), group ? guide.replace('就別寫 facts、add_income', '就別用 add_income') : guide].join('\n')
   },
 }

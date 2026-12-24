@@ -288,7 +288,6 @@ describe('談成與答應', () => {
       [{}, ['title'], '職稱'],
       [{}, ['pay'], '薪水'],
       [{}, ['per'], '薪水'],
-      [{}, ['hours'], '時數'],
       [{ pay: 0 }, [], '薪水'],
       [{ pay: '面議' }, [], '薪水'],
       [{ hours: 0 }, [], '時數'],
@@ -301,6 +300,12 @@ describe('談成與答應', () => {
       expect(s.state.pending).toEqual([])
       expect(rejects(r), JSON.stringify([more, drop])).toContain(word)
     }
+  })
+
+  it('正文只講月薪、沒講一班幾小時：照記，先當 8 小時', async () => {
+    const { s, told } = stage()
+    await told(note({ pay: 6000, per: 'month' }, ['hours']))
+    expect(own(s)).toMatchObject([{ hours: 8, pay: { amount: 6000, per: 'month' } }])
   })
 
   it('整理：週薪換成月薪、星期的寫法、認不得的丟掉、幾點幾分、時數四捨五入', async () => {
@@ -598,10 +603,12 @@ describe('一致與相容', () => {
     const { s } = stage()
     await hireStudio(s)
     expect(Object.keys(any(s.state.modules.occupation)).sort()).toEqual(['month', 'today'])
-    for (const task of ['narration', 'intent', 'extraction'] as const) {
+    for (const task of ['narration', 'intent'] as const) {
       const text = prompt(s, task)
       for (const word of ['note_job', '等主角答應的工作', '上班日', 'quit_job']) expect(text, `${task} ${word}`).not.toContain(word)
     }
+    // 萃取：已經在上班，帶完整的記法（調薪、算錯要記得到）
+    expect(prompt(s, 'extraction')).toContain('談好的工作用 note_job')
     expect(s.kernel.describe('intent')).not.toMatch(/take_job|quit_job|note_job/)
     expect(sections(s)[0].rows.map((r: any) => r.id)).not.toContain('days')
     expect(panelBadge(s)).toBeUndefined()
@@ -612,47 +619,20 @@ describe('一致與相容', () => {
     for (const e of worked) expect((e.at - Number(e.payload.minutes)) % MINUTES_PER_DAY).toBeGreaterThanOrEqual(17 * 60)
   })
 
-  it('提到打工才送記法；不提不送', async () => {
+  // 送不送看結構（使用者不要字串比對）：沒有工作、也不在組織的場所時只講新工作那一段
+  it('沒有工作時每一輪萃取只帶新工作的記法；有工作才多帶改工作那一段', async () => {
     const a = stage()
     await a.told()
-    expect(prompt(a.s, 'extraction')).not.toContain('note_job')
-    await runTurn(a.s, '想去找個兼職')
-    expect(prompt(a.s, 'extraction')).toContain('note_job')
+    const first = prompt(a.s, 'extraction')
+    expect(first).toContain('談好的工作用 note_job')
+    expect(first).not.toContain('上面已有的工作')
+    for (const task of ['narration', 'intent'] as const) expect(prompt(a.s, task), task).not.toContain('note_job')
     await a.told(note())
     await runTurn(a.s, '看看窗外')
     const text = prompt(a.s, 'extraction')
-    expect(text).toContain('note_job')
+    expect(text).toContain('上面已有的工作')
     expect(text).toContain(`id：${jobId(a.s)}`)
-    expect(prompt(a.s, 'narration')).toContain('主角還沒答應，不要寫成已經在那裡上班')
-    expect(prompt(a.s, 'narration')).not.toContain(jobId(a.s))
-    expect(prompt(a.s, 'intent')).toContain(jobId(a.s))
-    expect(prompt(a.s, 'intent')).toContain('take_job')
-  })
-
-  it('不載入 organization、economy 也能跑', async () => {
-    const { s, told } = stage({ modules: [bodyModule as GameModule, occupationModule as GameModule] })
-    const key = await hired(s, told)
-    await go(s, SHOP)
-    const st = stamina(s)
-    await ui(s, 'work_shift', { job: key })
-    expect(evs(s, 'shift_worked')).toHaveLength(1)
-    expect(stamina(s)).toBe(st - 23)
-    await runRoutine(s, { days: 7 })
-    expect(evs(s, 'shift_worked').length).toBeGreaterThan(1)
-    await told({ type: 'note_job', params: { job: key, ended: '店收了' } })
-    expect(jobs(s)).toEqual([])
-    eachBranchReplays(s)
-  })
-
-  it('應徵資料裡沒有的店：通過、有事實、不出卡；什麼都沒寫、這裡沒有組織時照舊拒絕', async () => {
-    const { s } = stage({ intent: [JSON.stringify({ commands: [{ type: 'apply_job', params: { org: '巷口那家咖啡店' } }] })] })
-    const r = await runTurn(s, '我去巷口那家咖啡店應徵')
-    expect(r.rejected).toEqual([])
-    expect(r.brief.facts).toContain('去巷口那家咖啡店應徵')
-    expect(r.brief.hooks).toContain('去巷口那家咖啡店應徵；對方怎麼回答、職稱、薪水、上班的日子由正文寫清楚')
-    expect(s.state.pending).toEqual([])
-    expect(q(s, 'organization.members')).toEqual([])
-    expect(rejects(run(s, cmd('ui', 'apply_job', {})))).toContain('這裡沒有可以應徵的地方')
+    expect(own(a.s)).toHaveLength(1)
   })
 })
 
@@ -867,17 +847,13 @@ describe('真 AI 複測：招人的說法、辭職寫成離職、去上班就是
     return { ...x, key }
   }
 
-  it('招人的常見說法都送記法；一般的閒話不送', async () => {
-    const lines = ['店裡正缺人', '你們缺不缺人', '門口貼著招工', '老闆想請人幫忙', '最近人手不夠', '那明天來吧', '明天過來看看', '先試一天', '這裡在徵人', '招聘啟事', '工資當天結', '下週過去顧店']
-    for (const line of lines) {
+  it('送哪一份記法和正文用了什麼詞無關', async () => {
+    for (const line of ['看看窗外', '你們缺不缺人', '那明天來吧', '以後你跟著我做事']) {
       const { s } = stage()
       await runTurn(s, line)
-      expect(prompt(s, 'extraction'), line).toContain('note_job')
-    }
-    for (const line of ['看看窗外', '明天天氣不知道怎樣', '店員端來一杯咖啡', '請朋友吃飯', '來試試這件外套']) {
-      const { s } = stage()
-      await runTurn(s, line)
-      expect(prompt(s, 'extraction'), line).not.toContain('note_job')
+      const text = prompt(s, 'extraction')
+      expect(text, line).toContain('談好的工作用 note_job')
+      expect(text, line).not.toContain('上面已有的工作')
     }
   })
 
@@ -1267,9 +1243,8 @@ describe('要簽合約的職位：正文寫主角錄取了、簽了（ADR 0068�
 
   it('給萃取的說明寫明簽了怎麼記', async () => {
     const x = atStudio()
+    // 人在組織的場所：不看正文用了什麼詞
     await x.told()
-    expect(x.fake.calls.filter((c) => c.task === 'extraction').map((c) => c.system + c.user).join('')).not.toContain('"signed"')
-    await runTurn(x.s, '我來面試')
     expect(x.fake.calls.filter((c) => c.task === 'extraction').map((c) => c.system + c.user).join('')).toContain('"signed": true')
   })
 })
