@@ -4,8 +4,8 @@ import type { ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment } 
 import { MINUTES_PER_DAY } from '../../../kernel'
 import { dataOf, KINDS, money, SIZES, stickersOf, studioHere, tattoosOf, type Kind, type Spot, type TattooView } from './logic'
 
-/** 這一輪說到或寫到這些字才送萃取的說明 */
-const WORDS = ['刺青', '紋身', '纹身', '刺了', '刺上', '貼紙', '雷射']
+/** 身上還沒有刺青與紋身時，這一輪說到或寫到這些字才送萃取的說明 */
+const WORDS = ['刺青', '紋身', '纹身', '刺了', '刺上', '貼紙', '雷射', '海娜', '彩繪']
 
 const line = (t: TattooView) => `${t.spot.name}：${t.text}`
 
@@ -50,9 +50,9 @@ export const tattooPrompt: PromptFragment[] = [
       const lines: string[] = []
       if (studioHere(ctx))
         lines.push(
-          `玩家決定在這裡刺青、改圖、除掉，或畫紋身，而且圖案與位置都說定了（正文剛提的，玩家回「好」也算）→ get_tattoo { kind: 刺青／紋身, spot, text: 圖案與顏色一句話, size: 小／中／大, cleared: 除掉寫 true }。只是看圖、問價、還沒說位置的不送；猶豫的標 "ask": true。錢由遊戲扣，不要另外送花錢的指令。`,
+          `玩家決定在這裡刺青、改圖、除掉，或畫紋身，而且圖案與位置都說定了（正文剛提的，玩家回「好」也算）→ get_tattoo { kind: 刺青／紋身, spot, text: 做好之後那裡看起來是什麼（只寫圖案與顏色，像圖冊上的圖案名稱；不寫位置、不寫「加」「改」）, size: 小／中／大, cleared: 除掉寫 true }。只是看圖、問價、還沒說位置或圖案的不送（不要自己編圖案）；猶豫的標 "ask": true。錢由遊戲扣，不要另外送花錢的指令。`,
         )
-      if (stickers.length) lines.push(`玩家把紋身貼紙貼在身上 → apply_sticker { item, spot }，不要送 use_item。身邊的貼紙：${stickers.map((s) => `[${s.id}] ${s.name}`).join('、')}`)
+      if (stickers.length) lines.push(`玩家把紋身貼紙貼在身上 → apply_sticker { item, spot }，不要送 use_item、add_extra_wear。身邊的貼紙：${stickers.map((s) => `[${s.id}] ${s.name}`).join('、')}`)
       if (!lines.length) return null
       const mine = tattoosOf(ctx).map((t) => `${KINDS[t.kind]}——${line(t)}`)
       return [...lines, `spot 照這裡寫：${spotNames(ctx)}`, ...(mine.length ? [`身上已經有的：${mine.join('；')}`] : [])].join('\n')
@@ -65,14 +65,15 @@ export const tattooPrompt: PromptFragment[] = [
     placement: 'state',
     order: 38,
     render(ctx) {
-      if (ctx.query<boolean>('core.turn.mentions', WORDS) !== true) return null
+      // 身上有的一律送：正文改、洗掉時不一定寫到那幾個字
+      if (!tattoosOf(ctx).length && ctx.query<boolean>('core.turn.mentions', WORDS) !== true) return null
       const now = tattoosOf(ctx).map((t) => `${KINDS[t.kind]}——${line(t)}`)
       return [
         `主角身上的刺青與紋身：${now.join('；') || '（沒有）'}`,
-        `正文寫到主角身上多了、改了或除掉刺青、紋身 → record_tattoo { kind: 刺青（一直留著）／紋身（貼的、畫的，幾天就掉）, spot, text, said }。`,
+        `正文寫到主角身上多了、改了或除掉刺青、紋身 → record_tattoo { kind, spot, text, said }。kind 只寫「刺青」或「紋身」兩個字（刺青一直留著；貼的、畫的是紋身，幾天就掉）。`,
         `spot 照這裡寫：${spotNames(ctx)}。text 是那個位置現在完整的樣子，一句話（圖案、大小、顏色）；整個除掉了寫 cleared: true、不寫 text。`,
         `身上原本沒有的刺青，要玩家這一輪自己說了要刺才記，把那句話照抄在 said；正文自己替主角決定的只寫進 majorDecisions。已經有的刺青被改了、除掉了，和紋身，照正文記。判定摘要已經寫了的（店裡刺好的、貼上的貼紙）不要再記。只是打聽、看圖案、還沒刺完的不記；別人身上的不記。`,
-        `刺青與紋身不要再用 note_body_change、add_status_tag、create_item 或 record_treatment 記（還沒貼的紋身貼紙是物品）。`,
+        `刺青與紋身不要再用 note_body_change、add_status_tag、create_item 或 record_treatment 記（還沒貼的紋身貼紙是物品，create_item 的 kind 寫「消耗品」）。`,
       ].join('\n')
     },
   },

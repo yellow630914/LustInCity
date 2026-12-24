@@ -52,7 +52,7 @@ export const toyPrompt: PromptFragment[] = [
     order: 37,
     render(ctx) {
       const line = idLine(ctx)
-      return line && `${line}\n玩家要戴上、拿下 → equip、unequip；打開、關掉、調強弱 → toy_power { item, level: 關／弱／強 }；把遙控器交給別人、要回來 → toy_remote { item, to（要回來時省略） }；自己用 → use_toy { item }。親密場景裡用到時不用另外送 use_toy。`
+      return line && `${line}\n玩家要戴上、拿下 → equip、unequip；打開、關掉、調強弱 → toy_power { item, level: 關／弱／強（沒說多強就不寫 level） }；把遙控器交給別人、要回來 → toy_remote { item, to（要回來時省略） }；自己用 → use_toy { item }。親密場景裡用到時不用另外送 use_toy。`
     },
   },
   {
@@ -63,7 +63,7 @@ export const toyPrompt: PromptFragment[] = [
     order: 37,
     render(ctx) {
       const line = idLine(ctx)
-      return line && `${line}\n正文寫到開了、關了、調了強弱（不管是誰按的）→ toy_power { item, level: 關／弱／強 }；遙控器換了人拿 → toy_remote { item, to（回到主角手上時省略） }，主角答應了才記。`
+      return line && `${line}\n正文寫到開了、關了、調了強弱（不管是誰按的）→ toy_power { item, level: 關／弱／強 }；遙控器換了人拿 → toy_remote { item, to（回到主角手上時省略） }。遙控器只有主角自己交出去、或答應借出才記；被搶走、偷拿、主角還在要回來的不記。`
     },
   },
 ]

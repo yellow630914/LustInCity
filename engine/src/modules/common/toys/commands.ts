@@ -15,6 +15,9 @@ function levelOf(v: unknown): number {
   return n >= 0 ? n : v === 0 || v === 1 || v === 2 ? v : -1
 }
 
+/** 沒寫強弱的是「打開」：關著的開成弱，開著的照舊 */
+const wanted = (t: { level: number }, v: unknown) => (v === undefined || v === null || v === '' ? t.level || 1 : levelOf(v))
+
 const power: CommandHandler = {
   type: 'toy_power',
   tier: 1,
@@ -22,12 +25,12 @@ const power: CommandHandler = {
   description: '打開、關掉或調整有開關的情趣用品',
   unlisted: true,
   sources: ['ui', 'intent', 'extraction'],
-  params: { item: ITEM, level: '關／弱／強' },
+  params: { item: ITEM, level: '關／弱／強（省略：弱）' },
   validate(ctx, cmd) {
     const t = toyOf(ctx, cmd.params.item)
     if (!t) return reject('沒有這件情趣用品')
     if (!t.power) return reject(`${t.name}沒有開關`)
-    const level = levelOf(cmd.params.level)
+    const level = wanted(t, cmd.params.level)
     if (level < 0) return reject('要寫關、弱或強')
     return level === t.level ? reject(`${t.name}已經是${LEVELS[level]}`) : OK
   },
@@ -36,12 +39,12 @@ const power: CommandHandler = {
     const t = toyOf(ctx, cmd.params.item)
     if (!t) return OK
     if (t.remote) return reject(`遙控器在${personName(ctx, t.remote)}手上`)
-    const why = levelOf(cmd.params.level) ? whyNotReady(t) : ''
+    const why = wanted(t, cmd.params.level) ? whyNotReady(t) : ''
     return why ? reject(`${t.name}${why}`) : OK
   },
   resolve(ctx, cmd, out) {
     const t = toyOf(ctx, cmd.params.item)!
-    const level = levelOf(cmd.params.level)
+    const level = wanted(t, cmd.params.level)
     ctx.emit('toy_set', { id: t.id, name: t.name, level, previous: t.level })
     if (cmd.source !== 'extraction') out.facts.push(level ? `把${t.name}開到${LEVELS[level]}` : `關掉了${t.name}`)
   },

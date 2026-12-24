@@ -105,7 +105,9 @@ const createItem: CommandHandler = {
     const f = draft.fields
     const def = catalogMatch(ctx, [draft.name, ...draft.aliases])
     const to = str(cmd.params.to)
-    const components = def ? {} : narrativeComponents(f)
+    // 情趣用品的名稱對得上世界資料的款式：用法、部位、開關照款式（正文常把塞在體內的寫成手持）
+    const known = !def && f.kind === '情趣用品' ? ctx.query<Record<string, string> | null>('shop.toy', draft.name) : null
+    const components = def ? {} : narrativeComponents({ ...f, ...known })
     let target: ContainerRef = (to ? resolveContainer(ctx, to) : null) ?? { id: CARRIED }
     // 大件不能隨身帶：放在這裡
     if (target.id === CARRIED && (def?.components ?? components.components)?.bulky) target = resolveContainer(ctx, '這裡') ?? target
@@ -160,7 +162,8 @@ function narrativeComponents(f: Record<string, unknown>): { components?: Record<
   const wearable = { slot: wear, ...(style.length ? { style } : {}), ...grades }
   if (f.kind === '衣物') return { components: { wearable } }
   if (f.kind === '情趣用品') {
-    const use = f.use === '大件' ? 'fixed' : f.use === '穿戴' || (!f.use && wear) ? 'worn' : 'held'
+    // 寫了穿在哪裡的就是穿戴的
+    const use = f.use === '大件' ? 'fixed' : f.use === '穿戴' || wear ? 'worn' : 'held'
     return { components: { toy: { use, ...(f.power === '有' ? { power: true } : {}) }, ...(use === 'worn' ? { wearable } : {}), ...(use === 'fixed' ? { bulky: true } : {}) } }
   }
   if (f.kind === '消耗品') return { components: { consumable: {} } }
@@ -197,7 +200,8 @@ const useItem: CommandHandler = {
   validate(ctx, cmd) {
     const it = itemOf(ctx, cmd)
     if (!it) return notFound()
-    if (!componentsOf(ctx, it).consumable) return reject(`${spaceAfter(it.name)}不能使用`)
+    // 規則送的照扣：紋身貼紙這類用掉就沒有的，舊物品不一定記成消耗品
+    if (!componentsOf(ctx, it).consumable && cmd.source !== 'system') return reject(`${spaceAfter(it.name)}不能使用`)
     return qtyParam(cmd.params.quantity) ? OK : reject('數量無效')
   },
   plausibility: nearby,

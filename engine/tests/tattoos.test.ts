@@ -2,7 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { spotOf } from '../src/modules/common/tattoos/logic'
-import { runInstant } from '../src/pipeline/changes'
+import { turnChanges, runInstant } from '../src/pipeline/changes'
 import { availablePanels, runStaged } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { runTurn } from '../src/pipeline/turn'
@@ -131,6 +131,33 @@ describe('刺青與紋身', () => {
     expect(st(s).temp.hand.text).toBe('海娜花，棕色')
     await say('洗掉', { kind: '刺青', spot: '側腰', cleared: true })
     expect(st(s).ink).toEqual({})
+    eachBranchReplays(s)
+  })
+
+  it('萃取說明：身上有刺青或紋身時一律送；沒有時提到海娜、彩繪也送', async () => {
+    const quiet = async (body: string, ink = false) => {
+      const { s, prompt } = stage({ body })
+      if (ink) any(s.state.modules.tattoos).ink.ankle = { text: ROSE, at: 0 }
+      await runTurn(s, '我把腳伸過去')
+      return prompt('extraction').includes('record_tattoo')
+    }
+    expect(await quiet('她拿起針筆，在舊圖旁邊添了一截藤蔓。'.repeat(3))).toBe(false)
+    expect(await quiet('她拿起針筆，在舊圖旁邊添了一截藤蔓。'.repeat(3), true)).toBe(true)
+    expect(await quiet('她拿海娜膏在你手背畫了朵花。'.repeat(3))).toBe(true)
+    expect(await quiet('她替你做人體彩繪。'.repeat(3))).toBe(true)
+  })
+
+  it('紋身貼紙記成其他東西（舊物品）也一樣：貼一次少一張', async () => {
+    const { s, next } = stage()
+    next.ext = [{ type: 'create_item', params: { name: '蝴蝶紋身貼紙', kind: '其他', quantity: 2 } }]
+    await runStaged(s, '收下', [])
+    await act(s, 'apply_sticker', { item: '蝴蝶紋身貼紙', spot: '手背' })
+    expect(item(s, '蝴蝶紋身貼紙').quantity).toBe(1)
+    expect(turnChanges(s).map((c) => c.text).join()).not.toContain('丟掉')
+    const r = await act(s, 'apply_sticker', { item: '蝴蝶紋身貼紙', spot: '腳踝' })
+    expect(any(r).rejected).toEqual([])
+    expect(item(s, '蝴蝶紋身貼紙')).toBeUndefined()
+    expect(Object.keys(st(s).temp).sort()).toEqual(['ankle', 'hand'])
     eachBranchReplays(s)
   })
 

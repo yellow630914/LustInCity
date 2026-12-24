@@ -157,6 +157,42 @@ describe('情趣用品', () => {
     for (const x of any(availablePanels(s)).find((p: any) => p.id === 'toys.items').sections) for (const r of x.rows) for (const b of r.buttons) expect(b.name).toBe(r.label)
   })
 
+  it('正文建的：名稱對得上目錄款式就照款式補用法、部位、開關；對不上的照填的，寫了部位的算穿戴', async () => {
+    const { s } = await given([
+      { name: '粉色無線遙控跳蛋', kind: '情趣用品', use: '手持' },
+      { name: '臥式砲機', kind: '情趣用品', use: '大件' },
+      { name: '銀色震動內襯貞操籠', kind: '情趣用品', use: '穿戴' },
+      { name: '自製小圓蛋', kind: '情趣用品', use: '手持', wear: '體內', power: '有' },
+      { name: '自製小羽毛', kind: '情趣用品', use: '手持' },
+      { name: '無線遙控跳蛋收納盒', kind: '情趣用品', use: '手持' },
+      { name: '震動內襯貞操籠', kind: '衣物', wear: '私處飾品' },
+    ])
+    const comps = (n: string) => q(s, 'inventory.components', item(s, n).id)
+    expect(comps('粉色無線遙控跳蛋')).toMatchObject({ toy: { use: 'worn', power: true }, wearable: { slot: '體內' } })
+    expect(comps('臥式砲機')).toMatchObject({ toy: { use: 'fixed', power: true }, bulky: true })
+    expect(comps('銀色震動內襯貞操籠')).toMatchObject({ toy: { use: 'worn', power: true }, wearable: { slot: 'piercing_intimate' } })
+    expect(comps('自製小圓蛋')).toMatchObject({ toy: { use: 'worn', power: true }, wearable: { slot: '體內' } })
+    expect(comps('自製小羽毛').toy).toEqual({ use: 'held' })
+    expect(comps('無線遙控跳蛋收納盒').toy).toEqual({ use: 'held' })
+    expect(comps('震動內襯貞操籠').toy).toBeUndefined()
+    await act(s, 'equip', { item: item(s, '粉色無線遙控跳蛋').id })
+    expect(q(s, 'wardrobe.isWorn', item(s, '粉色無線遙控跳蛋').id)).toBe(true)
+  })
+
+  it('開關沒寫強弱：關著的開成弱，已經開著的不改', async () => {
+    const { s } = await given([EGG])
+    const id = item(s, '無線跳蛋').id
+    await act(s, 'equip', { item: id })
+    await act(s, 'toy_power', { item: id })
+    expect(toys(s).on).toEqual({ [id]: 1 })
+    await act(s, 'toy_power', { item: id, level: '強' })
+    await act(s, 'toy_power', { item: id })
+    expect(toys(s).on).toEqual({ [id]: 2 })
+    await act(s, 'toy_power', { item: id, level: '中' })
+    expect(toys(s).on).toEqual({ [id]: 2 })
+    eachBranchReplays(s)
+  })
+
   it('網購：大件送到住處或待收包裹，不會跑到隨身；穿戴的買來就戴得上', async () => {
     const { s } = stage()
     for (const name of ['臥式砲機', '金屬寶石肛塞']) await act(s, 'buy', { shop: 'shop_toys', item: name })

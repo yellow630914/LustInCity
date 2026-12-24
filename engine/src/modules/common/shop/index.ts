@@ -12,9 +12,10 @@
 // 不 import 其他模組：只用查詢（economy、inventory、hours、housing、relations、core.space）與後續指令（charge、create_item、add_container、adjust_relation）。
 
 import type { GameModule } from '../../../kernel'
+import { toyNamed } from './catalog'
 import { shopCommands } from './commands'
 import { shopCrowds } from './crowd'
-import { shopDataProblems } from './data'
+import { dataOf, shopDataProblems } from './data'
 import { shopEvents } from './events'
 import { allShops, copy, emptyState, hereShops, onlineShops, stateOf, unitOf, activeDeal } from './logic'
 import { shopActions, shopPanels, shopPrompt } from './present'
@@ -60,6 +61,8 @@ export const shopModule: GameModule<ShopState> = {
         ...(deal ? { deal } : {}),
       })
     },
+    /** (物品名稱) → 名稱對得上世界資料裡哪一款情趣用品 { use, wear?, power? }，沒有是 null（正文建物品時補欄位） */
+    toy: (ctx, name) => toyNamed(Object.values(dataOf(ctx.world).shops), dataOf(ctx.world).catalog, String(name)),
     /** () → 配送中的訂單（複本） */
     orders: (ctx) => copy(stateOf(ctx).orders),
   },

@@ -257,9 +257,17 @@ function match(c: Catalog, name: string): CatalogItem | undefined {
 }
 
 /** 名稱最後講的就是這一款（後面只剩括號裡的細節、幾件一組）：「珍珠耳環收納盒」不是耳環 */
-function isThat(name: string, item: CatalogItem): boolean {
+function isThat(name: string, item: { name: string }): boolean {
   const head = name.replace(/[（(][^（()）]*[）)]/g, '').replace(/(一對|一副|套組|套裝|組)$/, '')
   return nameKey(head).endsWith(nameKey(item.name))
+}
+
+/** 名稱最後講的是哪一款情趣用品（各店清單與服裝庫裡會震動的款式，同時對得到時取名稱最長的）。名稱太短的款式要同名 */
+export function toyNamed(shops: { goods: Goods[] }[], c: Catalog | undefined, name: string): Pick<Goods, 'use' | 'wear' | 'power'> | null {
+  const styles: Goods[] = [...shops.flatMap((s) => s.goods).filter((g) => g.kind === '情趣用品' && g.use), ...(c?.items ?? []).filter((i) => i.power).map((i) => goodsFrom(c!, i, i.price))]
+  const key = nameKey(name)
+  const hit = styles.filter((s) => nameKey(s.name) === key || ([...s.name].length >= PART_MIN && isThat(name, s))).sort((a, b) => b.name.length - a.name.length)[0]
+  return hit ? { use: hit.use, ...(hit.wear ? { wear: hit.wear } : {}), ...(hit.power ? { power: hit.power } : {}) } : null
 }
 
 /** 記商品時補上部位、風格、暴露度、正式度；名稱、價格與寫好的描述照正文。對不到的原樣 */

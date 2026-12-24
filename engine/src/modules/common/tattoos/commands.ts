@@ -141,6 +141,7 @@ const applySticker: CommandHandler = {
     const s = stickerOf(ctx, cmd.params.item)!
     const spot = spotOf(ctx, cmd.params.spot)!
     set(ctx, 'tattoo_set', spot, 'temp', s.text)
+    // 貼上就扣一張
     ctx.dispatch('use_item', { item: s.id, quantity: 1 })
     out.facts.push(`把${s.name}貼在${spot.name}`)
   },
