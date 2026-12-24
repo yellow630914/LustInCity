@@ -1461,7 +1461,7 @@ describe('AI-71：一次寫完、只帶過，回報「做完了」才記；兩�
     expect(bodyMoves(x.s, 'stress_changed')).toEqual([])
     expect(lines(x.s)).toContain(MISSED)
     // 擋下來的那幾行不能說已經記過了
-    expect(lines(x.s)).toContain('收入：這一段記成做完時由遊戲一起算，¥2,000 沒有另外記')
+    expect(lines(x.s)).toContain('收入：費用 ¥2,000：這一段記成做完時由遊戲一起算，¥2,000 沒有另外記')
     expect(lines(x.s)).toContain('壓力變化：這一段記成做完時由遊戲一起算')
     expect(lines(x.s)).not.toContain('已經')
   })
