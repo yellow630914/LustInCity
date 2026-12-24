@@ -17,10 +17,10 @@
 import type { Command, CommandHandler, ConfirmationRequest, GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
 import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDay, formatWorldTime, isGameTime, MINUTES_PER_DAY, moot, parseDayRef, periodIndex } from '../../../kernel'
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
-import { incomeCommands, incomeEvents, advancePrompt, incomePrompt, paidPrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, recentIncomeLine, runIncomeDay, syncPayday, wagesArriving } from './income'
+import { incomeCommands, incomeEvents, advancePrompt, incomePrompt, paidPrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, recentIncomeLine, runIncomeDay, syncPayday, wagesArriving, WAGE_CATEGORY } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, payableAccounts, planPay, stateOf, totalBalance, wealthLabel } from './rules'
-import { billsBefore, mainIncome, PLAN_PARAMS, planAfter, planArgs, planEvents, plansDue, plansOnIncome, planTaken, planText, restoreBills, salaryIncome, settleBills, syncPlans, takePlans } from './plans'
-import { ledgerExtras, refundCommands, refundEvents, sameStands } from './refund'
+import { addBills, billCuts, billsBefore, covers, dayPay, PLAN_PARAMS, planAfter, planArgs, planEvents, plansDue, plansOnIncome, planTaken, planText, restoreBills, salaried, salaryIncome, settleBills, syncPlans, takePlans } from './plans'
+import { adjustDebt, ledgerExtras, refundCommands, refundEvents, sameStands, voided } from './refund'
 import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, PAY_ACCOUNT_HINT, personName, REFUNDED, reject, revertable, slice, str, txOf, unbook, UNSAID, type Arg } from './shared'
 import { ECONOMY_ID, REF_MAX, type Account, type AccountKind, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
 
@@ -216,24 +216,25 @@ function sameDebt(ctx: ModuleContext, creditor: string, what: string): Debt | un
   return stateOf(ctx).debts.find((d) => (d.creditor === creditor || personName(ctx, d.creditor) === name) && whatOf(d.note) === what)
 }
 
-/** 同一個債主、名目有寫到、金額是總數、還欠或每期的分期欠款（正文換了說法又寫一次） */
-function samePlanned(ctx: ModuleContext, creditor: string, what: string, amount: number): Debt | undefined {
+/** 分不出是不是又寫了一次的那一筆（照記、留記號）：同一個債主、名目有寫到、金額是總數、還欠或每期 */
+function alikeDebt(ctx: ModuleContext, creditor: string, what: string, amount: number): GameEvent | undefined {
   const name = personName(ctx, creditor)
-  return stateOf(ctx).debts.find((d) => d.plan && personName(ctx, d.creditor) === name && (within(what, whatOf(d.note)) || shares(what, whatOf(d.note))) && [d.principal, d.amount, d.plan.per].includes(amount))
+  const d = stateOf(ctx).debts.find((d) => personName(ctx, d.creditor) === name && (within(what, whatOf(d.note)) || shares(what, whatOf(d.note))) && [d.principal, d.amount, d.plan?.per].includes(amount))
+  return d && ctx.state.events.filter((e) => (e.type === 'debt_noted' || e.type === 'debt_added') && debtOf(e).id === d.id).at(-1)
 }
 
-/** 正文把分期又寫成固定支出：每期金額相同，而且是這一輪剛記的分期、或名目寫到它 */
-function isInstallment(ctx: ModuleContext, name: string, amount: number): boolean {
-  const fresh = new Set(thisTurn(ctx).flatMap((e) => (e.type === 'debt_noted' || e.type === 'debt_added' ? [(e.payload.debt as Debt).id] : [])))
-  return stateOf(ctx).debts.some((d) => d.plan?.per === amount && (fresh.has(d.id) || within(name, personName(ctx, d.creditor)) || namesSame(ctx, { what: name }, { what: whatOf(d.note) })))
-}
+/** 固定支出的名目寫的是這筆欠款 */
+const namesDebt = (ctx: ModuleContext, name: string, d: Pick<Debt, 'creditor' | 'note'>) => within(name, personName(ctx, d.creditor)) || namesSame(ctx, { what: name }, { what: whatOf(d.note) })
+
+/** 正文把分期又寫成固定支出：每期金額相同、名目寫到它 */
+const isInstallment = (ctx: ModuleContext, name: string, amount: number) => stateOf(ctx).debts.some((d) => d.plan?.per === amount && namesDebt(ctx, name, d))
 
 /** 反過來：同一批先記成固定支出的那一筆拿掉，免得扣兩次 */
-function dropSameExpense(ctx: ModuleContext, per: number) {
+function dropSameExpense(ctx: ModuleContext, per: number, d: Pick<Debt, 'creditor' | 'note'>) {
   for (const e of thisTurn(ctx)) {
     if (e.type !== 'expense_added' || e.source === 'system') continue
     const expense = stateOf(ctx).expenses.find((x) => x.id === (e.payload.expense as Expense).id)
-    if (expense?.amount === per) ctx.emit('expense_removed', { expense: structuredClone(expense) })
+    if (expense?.amount === per && namesDebt(ctx, expense.name, d)) ctx.emit('expense_removed', { expense: structuredClone(expense) })
   }
 }
 
@@ -837,13 +838,12 @@ function earnedBefore(ctx: ModuleContext, cmd: Pick<Command, 'source' | 'params'
 
 // ---- 不記帳的還款（錢先用 spend 記了，欠款這時才跟著減）的撤銷 ----
 
-/** 把減掉的金額加回去（不動帳） */
-function restoreDebt(ctx: ModuleContext, e: GameEvent) {
-  const before = debtOf(e)
-  const reduced = Math.min(Number(e.payload.amount), before.amount)
-  const cur = stateOf(ctx).debts.find((d) => d.id === before.id)
-  const debt = cur ? { ...structuredClone(cur), amount: cur.amount + reduced } : { ...structuredClone(before), amount: reduced }
-  ctx.emit('debt_repay_reverted', { debt })
+/** 撤銷一次還款：欠款加回它減掉的、逾期帳單加回它抵掉的（欠款已經撤掉的只動錢）；tx 沒給的不動帳 */
+function revertPayment(ctx: ModuleContext, e: GameEvent, tx?: unknown) {
+  const debt = debtOf(e)
+  const amount = voided(ctx, debt.id) ? 0 : Math.min(Number(e.payload.amount), debt.amount)
+  const cut = billCuts((e.payload.bills ?? []) as Bill[], e.payload.plan ? 0 : amount, e.payload.billId)
+  ctx.emit('debt_repay_reverted', { debt, amount, ...(tx ? { tx } : {}), ...(cut.length ? { cut } : {}) })
 }
 
 /** 入帳不能讓全部的錢超過安全整數（結構：不溢位） */
@@ -924,11 +924,13 @@ function dailyRun(ctx: ModuleContext, span: { from: number; to: number }, out: R
       const plans = plansDue(ctx, T, wage)
       if (!plans.length) return
       flush()
-      takePlans(ctx, plans, T, wage ? pay : undefined, out, (name) => overdueStress(ctx, name))
+      // 做完當天領的工作：錢早就在帳戶裡了，發薪日從那個帳戶扣
+      const daily = wage && !pay ? dayPay(ctx, T) : undefined
+      takePlans(ctx, plans, T, wage && !daily ? pay : undefined, out, (name) => overdueStress(ctx, name), daily)
     }
-    // 發薪日沒有薪水、但有在發的固定收入：不記逾期，等那一筆入帳時扣
-    if (pay > 0 || !mainIncome(ctx)) takeInstallments(true)
+    // 薪水記成固定收入的：發薪日不記逾期，等那一筆入帳時扣
     const salary = salaryIncome(ctx, T)
+    if (!salary) takeInstallments(true)
     const got = salary && ctx.state.events.slice(before).find((e) => e.type === 'income_paid' && e.payload.ref === salary.id)
     if (got) {
       const tx = got.payload.tx as Transaction
@@ -1273,7 +1275,7 @@ function checkSpend(ctx: ModuleContext, cmd: Command): ValidationResult {
   if (cmd.source === 'extraction') {
     if (!cmd.again) {
       // 分期自動扣過的那一期又寫成花費
-      const ofPlan = (d: Debt) => samePerson(ctx, purpose, { what: '', party: d.creditor }) || (!!whatOf(d.note) && namesSame(ctx, purpose, { what: whatOf(d.note), party: d.creditor }))
+      const ofPlan = (d: Debt) => within(purpose.what, whatOf(d.note)) || (/期|扣/.test(purpose.what) && (samePerson(ctx, purpose, { what: '', party: d.creditor }) || namesSame(ctx, purpose, { what: whatOf(d.note), party: d.creditor })))
       if (!EATEN.includes(purpose.category) && planTaken(ctx, amount, ofPlan)) return repeated(taken(ctx, amount))
       // 付款卡處理完的照它自己的理由；其他還沒答應、剛說不要的事另外比（heldFor）。比不出是同一件事的往下照扣，resolve 留記號
       const done = settledByCard(ctx, amount, purpose) ?? heldFor(ctx, amount, purpose) ?? paidBefore(ctx, amount, purpose)
@@ -1359,6 +1361,23 @@ export const economyModule: GameModule<EconomyState> = {
 
   subscribe: [
     {
+      // 做完當天領的工作（沒有月薪）：領到錢、帳戶扣得起這一期就扣（同一個月不再扣）；扣不起的等發薪日
+      id: 'economy.plan_day_pay',
+      events: ['money_earned'],
+      run(ctx, e, out) {
+        const tx = txOf(e)
+        const account = tx.parts[0]?.account
+        if (e.source !== 'system' || tx.category !== WAGE_CATEGORY || !account || salaried(ctx, ctx.state.time)) return
+        let took = false
+        for (const d of plansOnIncome(ctx, ctx.state.time))
+          if (covers(ctx, d, account)) {
+            takePlans(ctx, [d], ctx.state.time, undefined, out, (name) => overdueStress(ctx, name), account)
+            took = true
+          }
+        if (took) syncPlans(ctx)
+      },
+    },
+    {
       // 離職、換職位結清的薪水也是發薪：從薪水扣的分期在這裡扣這個月那一期（同一個月不再扣）
       id: 'economy.plan_settle',
       events: ['wage_paid'],
@@ -1392,7 +1411,7 @@ export const economyModule: GameModule<EconomyState> = {
       undo(ctx, e) {
         ctx.emit('transaction_reverted', { tx: txOf(e) })
         // 跟著這筆錢減掉的欠款一起加回去（那一行不能單獨撤銷，不會加兩次）
-        for (const x of ctx.state.events.filter((x) => x.type === 'debt_repaid' && !x.payload.tx && x.payload.matched === txOf(e).id)) restoreDebt(ctx, x)
+        for (const x of ctx.state.events.filter((x) => x.type === 'debt_repaid' && !x.payload.tx && x.payload.matched === txOf(e).id)) revertPayment(ctx, x)
       },
       canUndo: (ctx, e) => revertable(ctx, txOf(e)),
       stillMaybeSame: sameStands,
@@ -1519,19 +1538,20 @@ export const economyModule: GameModule<EconomyState> = {
         return e.payload.cleared ? `還清${name} ${money(ctx, amount)}${from}` : `還${name} ${money(ctx, amount)}（還欠 ${left}）${from}`
       },
       icon: 'wallet',
-      undo: (ctx, e) => void ctx.emit('debt_repay_reverted', { debt: e.payload.debt, tx: e.payload.tx, ...(e.payload.bills ? { bills: e.payload.bills } : {}) }),
+      undo: (ctx, e) => revertPayment(ctx, e, e.payload.tx),
       // 不記帳的跟著那筆 spend 一起撤銷
       canUndo: (ctx, e) => (e.payload.tx ? revertable(ctx, txOf(e)) : '跟著付掉它的那一筆錢一起撤銷'),
       stillMaybeSame: sameStands,
     },
-    /** { debt, tx? }：撤銷還錢（債務與錢都還原；沒有 tx 的只還原債務） */
+    /** { debt, amount, tx?, cut? }：撤銷還錢（欠款加回 amount、帳單加回 cut、錢還原；沒有 tx 的不動帳） */
     debt_repay_reverted: (state, e) => {
       const st = slice(state)
       if (e.payload.tx) unbook(st, txOf(e))
-      const debt = structuredClone(e.payload.debt as Debt)
-      const i = st.debts.findIndex((d) => d.id === debt.id)
-      if (i >= 0) st.debts[i] = debt
-      else st.debts.push(debt)
+      const debt = debtOf(e)
+      // 舊存檔沒有 amount：帶的是還之前的整筆欠款與帳單
+      const amount = Number(e.payload.amount ?? debt.amount - (st.debts.find((d) => d.id === debt.id)?.amount ?? 0))
+      if (amount > 0) adjustDebt(st, debt, amount)
+      addBills(st, e.payload.cut)
       restoreBills(st, e.payload.bills)
     },
     /** { debtId, name, amount }：說好還錢的日子到了（引擎判定） */
@@ -1760,7 +1780,7 @@ export const economyModule: GameModule<EconomyState> = {
           if (extra) ctx.emit('transaction_reverted', { tx: txOf(extra), why: `同一筆 ${money(ctx, amount)} 只扣一次` })
           // 用 spend 付的，欠款還沒跟著減：只減欠款，不記帳、不再寫一次事實
           if (debt && paid.type === 'money_spent')
-            ctx.emit('debt_repaid', { debtId: debt.id, amount, cleared: amount >= debt.amount, debt: structuredClone(debt), name: personName(ctx, debt.creditor), charge: true, matched, ...purpose })
+            ctx.emit('debt_repaid', { debtId: debt.id, amount, cleared: amount >= debt.amount, debt: structuredClone(debt), name: personName(ctx, debt.creditor), charge: true, matched, ...purpose, ...billsBefore(ctx, debt.id) })
           else ctx.emit('payment_matched', { matched, amount, kind: paid.type === 'debt_repaid' ? 'repay' : 'spend', ...purpose, ...(linked ? { linked: true } : {}) })
           return
         }
@@ -1819,22 +1839,23 @@ export const economyModule: GameModule<EconomyState> = {
         const direct = cmd.source === 'system' && has(p.debt)
         const what = str(p.what, WHAT_MAX)
         const creditor = direct ? '' : partyOf(ctx, p.to)!
-        const planned = direct ? undefined : samePlanned(ctx, creditor, what, amount)
-        const old = direct ? stateOf(ctx).debts.find((d) => d.id === str(p.debt)) : (sameDebt(ctx, creditor, what) ?? planned)
+        const old = direct ? stateOf(ctx).debts.find((d) => d.id === str(p.debt)) : sameDebt(ctx, creditor, what)
         const given = direct ? null : planArgs(ctx, p, amount)
         // 分期的又照原來的總數、每期的數目寫一次：扣掉的不加回去
         const restated = !direct && !!old?.plan && (amount === old.plan.per || (amount === old.principal && old.amount < old.principal))
         const total = restated ? old!.amount : (given?.total ?? amount)
         const principal = restated ? old!.principal : total
-        const plan = given ? { ...given.plan, ...(old?.plan ? { since: old.plan.since, left: old.plan.left ?? given.plan.left, ...(old.plan.last !== undefined ? { last: old.plan.last } : {}) } : {}) } : old?.plan
+        const plan = given ? { ...given.plan, ...(old?.plan ? { since: old.plan.since, ...(old.plan.last !== undefined ? { last: old.plan.last } : {}) } : {}) } : old?.plan
         const when = direct ? {} : oweDue(ctx, p.due)
         const note = when.text ? `${what}${DUE_PREFIX}${when.text}）` : old ? old.note : what
-        if (plan && !old?.plan) dropSameExpense(ctx, plan.per)
+        if (plan && !old?.plan) dropSameExpense(ctx, plan.per, { creditor: old?.creditor ?? creditor, note })
         // 分期的照分期扣，不另外記還款日（寫不成日期的說法照舊接在 note）
         const due = plan ? undefined : (when.due ?? old?.due)
         if (!old) {
           const debt: Debt = { id: `debt${ctx.state.nextSeq}`, creditor, amount: total, principal: total, ...(due !== undefined ? { due } : {}), note: note!, since: ctx.state.time, noted: true, ...(plan ? { plan } : {}) }
-          ctx.emit('debt_noted', { debt })
+          const like = cmd.source === 'extraction' && !cmd.again ? alikeDebt(ctx, creditor, what, amount) : undefined
+          const mark: Mark = like ? { maybeSame: like.id, maybeSameWas: `${like.turn === ctx.state.turn ? '這一輪' : `第 ${like.turn} 輪`}的「${oweText(ctx, debtOf(like))}」` } : {}
+          ctx.emit('debt_noted', { debt, ...mark })
           if (plan) syncPlans(ctx)
           return
         }
@@ -2030,7 +2051,7 @@ export const economyModule: GameModule<EconomyState> = {
         const given = planArgs(ctx, p, amount, company)
         const due = given ? undefined : when.due
         const debt: Debt = { id: `debt${ctx.state.nextSeq}`, creditor: who.value.id, amount: given?.total ?? amount, principal: amount, ...(due !== undefined ? { due } : {}), ...(note ? { note } : {}), since: ctx.state.time, ...(given ? { plan: given.plan } : {}) }
-        if (given) dropSameExpense(ctx, given.plan.per)
+        if (given) dropSameExpense(ctx, given.plan.per, debt)
         const tx = newTx(ctx, { amount, category: '借款', what: `向${who.value.name}借錢`, party: who.value.id, parts: [{ account: acc.value.id, amount }], ...(unsaid ? { unsaid } : {}) })
         const like = cmd.source === 'extraction' && !cmd.again ? loanAlike(ctx, who.value.id, amount) : undefined
         ctx.emit('debt_added', { debt, tx, name: who.value.name, ...(like ? markOf(ctx, like, amount) : {}) })
@@ -2090,7 +2111,7 @@ export const economyModule: GameModule<EconomyState> = {
         const amount = Math.min(has(cmd.params.amount) ? (parseAmount(cmd.params.amount) ?? debt.amount) : debt.amount, debt.amount)
         const spent = spentToRepay(ctx, amount, debt)
         if (spent)
-          return void ctx.emit('debt_repaid', { debtId: debt.id, amount, cleared: amount >= debt.amount, debt: structuredClone(debt), name: personName(ctx, debt.creditor), matched: txOf(spent).id, what: `還${personName(ctx, debt.creditor)}`, party: debt.creditor })
+          return void ctx.emit('debt_repaid', { debtId: debt.id, amount, cleared: amount >= debt.amount, debt: structuredClone(debt), name: personName(ctx, debt.creditor), matched: txOf(spent).id, what: `還${personName(ctx, debt.creditor)}`, party: debt.creditor, ...billsBefore(ctx, debt.id) })
         const acc = payCheck(ctx, amount, cmd.params.account, 'have', dataOf(ctx.world).billOrder)
         const mark = cmd.source === 'extraction' && !cmd.again ? markSpend(ctx, amount, { what: `還${personName(ctx, debt.creditor)}`, party: debt.creditor }) : {}
         if (acc.ok) return payDebt(ctx, debt, amount, acc.value.parts, out, cmd.params.account, false, mark)

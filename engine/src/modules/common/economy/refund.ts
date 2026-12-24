@@ -14,6 +14,21 @@ type Parts = Transaction['parts']
 /** 帶著 tx 但不是記那一筆的事件（撤回它的） */
 const REVERSALS = new Set(['transaction_reverted', 'bill_reopened', 'debt_removed', 'debt_repay_reverted', 'wage_advance_reverted'])
 
+// 退款、取消退款、撤銷還款都只加減那一筆自己造成的差額，不把欠款蓋回舊樣子。
+// 借款退掉期間欠款不在，加減記在退掉那筆借款上（shelved），取消退款時照那個數補回去。
+
+/** 借款撤銷了、記下的欠款撤銷或收回了：之後退、撤它的還款只動錢 */
+export const voided = (ctx: ModuleContext, debtId: string) =>
+  ctx.state.events.some((e) => (e.type === 'debt_removed' || (e.type === 'debt_note_reverted' && !e.payload.before)) && (e.payload.debt as Debt).id === debtId)
+
+const shelved = (st: EconomyState, debtId: string) => st.ledger.flatMap((t) => t.refunded?.debts ?? []).find((d) => d.loan && d.debt.id === debtId)
+
+/** 這筆欠款現在欠多少（借款退掉的：取消退款時會補回的） */
+const owedNow = (st: EconomyState, debtId: string) => {
+  const s = shelved(st, debtId)
+  return s ? -s.delta : (st.debts.find((d) => d.id === debtId)?.amount ?? 0)
+}
+
 const txIn = (e: GameEvent) => (e.payload.tx as Transaction | undefined)?.id
 const amountIn = (parts: Parts, account: string) => parts.reduce((n, p) => (p.account === account ? n + p.amount : n), 0)
 const accountsIn = (parts: Parts) => [...new Set(parts.map((p) => p.account))]
@@ -46,8 +61,13 @@ function giveBack(st: EconomyState, parts: Parts): Parts {
   return out
 }
 
-/** 欠款加減 delta：沒有了照 debt 的樣子補回來，歸零拿掉。回傳實際加減了多少 */
-function adjustDebt(st: EconomyState, debt: Debt, delta: number): number {
+/** 欠款加減 delta：沒有了照 debt 的樣子補回來，歸零拿掉。回傳記下的差額（取消時反著加） */
+export function adjustDebt(st: EconomyState, debt: Debt, delta: number): number {
+  const s = shelved(st, debt.id)
+  if (s) {
+    s.delta -= delta
+    return delta
+  }
   const cur = st.debts.find((d) => d.id === debt.id)
   if (!cur) {
     if (delta <= 0) return 0
@@ -61,7 +81,7 @@ function adjustDebt(st: EconomyState, debt: Debt, delta: number): number {
 }
 
 interface Links {
-  debts: { debt: Debt; delta: number }[]
+  debts: NonNullable<Refund['debts']>
   wage?: Wage
   /** 給玩家看的：哪些不會跟著改 */
   notes: string[]
@@ -90,24 +110,21 @@ function sourcesOf(ctx: ModuleContext): Map<string, Source> {
 }
 
 /** 退這一筆要一起改回來的 */
-function linksOf(ctx: ModuleContext, source: Source | undefined, sources: Map<string, Source>): Links {
+function linksOf(ctx: ModuleContext, source: Source | undefined): Links {
   const st = stateOf(ctx)
   const out: Links = { debts: [], notes: [] }
   const made = source?.made
   if (made?.type === 'debt_added') {
     const debt = made.payload.debt as Debt
-    out.debts.push({ debt, delta: -debt.amount })
-    if ((st.debts.find((d) => d.id === debt.id)?.amount ?? 0) < debt.amount) out.notes.push('已經還掉的那幾筆不會跟著退')
+    const cur = st.debts.find((d) => d.id === debt.id)
+    out.debts.push({ debt: cur ?? debt, delta: cur ? -cur.amount : 0, loan: true })
+    if ((cur?.amount ?? 0) < debt.amount) out.notes.push('已經還掉的那幾筆不會跟著退')
   }
   for (const e of source?.repaid ?? []) {
     const debt = e.payload.debt as Debt
-    // 那筆借款自己退掉了：欠款不存在，不加回去
-    const loanRefunded = st.ledger.some((t) => {
-      const loan = t.refunded && sources.get(t.id)?.made
-      return !!loan && loan.type === 'debt_added' && (loan.payload.debt as Debt).id === debt.id
-    })
-    if (loanRefunded) out.notes.push('那筆借款已經退掉，欠款不加回')
-    else out.debts.push({ debt, delta: Math.min(Number(e.payload.amount), debt.amount) })
+    if (voided(ctx, debt.id)) continue
+    if (shelved(st, debt.id)) out.notes.push('那筆借款已經退掉，欠款不加回')
+    out.debts.push({ debt, delta: Math.min(Number(e.payload.amount), debt.amount) })
   }
   if (made?.type === 'wage_advanced') {
     const p = made.payload
@@ -146,7 +163,7 @@ export const refundEvents: Record<string, EventDef> = {
       for (const x of linked) x.refunded = { parts: giveBack(st, x.parts) }
       const refund: Refund = { parts: giveBack(st, tx.parts) }
       if (linked.length) refund.with = linked.map((x) => x.id)
-      const debts = ((p.debts ?? []) as Links['debts']).map((d) => ({ debt: structuredClone(d.debt), delta: adjustDebt(st, d.debt, d.delta) }))
+      const debts = ((p.debts ?? []) as Links['debts']).map((d) => ({ ...structuredClone(d), delta: adjustDebt(st, d.debt, d.delta) }))
       if (debts.length) refund.debts = debts
       for (const d of debts) settleBills(st, d.debt.id)
       if (p.wage) {
@@ -181,12 +198,13 @@ export const refundEvents: Record<string, EventDef> = {
         for (const p of x.refunded.parts) move(st, p.account, -p.amount)
         delete x.refunded
       }
+      // 先拿掉退款記號：退掉的借款補回欠款本身，不是再記在它上面
+      delete tx.refunded
       for (const d of refund.debts ?? []) {
         adjustDebt(st, d.debt, -d.delta)
         settleBills(st, d.debt.id)
       }
       if (refund.wage) takeWage(st, refund.wage.ref, refund.wage.amount)
-      delete tx.refunded
     },
     summary: (e, ctx) => `取消退款：「${String(e.payload.what)}」${Number(e.payload.amount) ? ` ${signed(ctx, Number(e.payload.amount))}` : ''}`,
     icon: 'wallet',
@@ -206,6 +224,8 @@ function cannotCancel(ctx: ModuleContext, tx: Transaction): string | null {
     const have = st.accounts.find((a) => a.id === id)?.balance ?? 0
     if (need > have) return `${accountName(ctx, id)}只剩 ${money(ctx, have)}，扣不回退掉時加回來的 ${money(ctx, need)}`
   }
+  for (const d of refund.debts ?? [])
+    if (d.delta > 0 && !voided(ctx, d.debt.id) && owedNow(st, d.debt.id) < d.delta) return '那筆欠款之後已經還掉了，取消退款會多付'
   const wage = refund.wage
   if (wage && (st.wages?.find((w) => w.ref === wage.ref)?.amount ?? 0) < wage.amount) return '待發的薪水已經發掉了，取消退款會多領一次'
   return null
@@ -225,8 +245,7 @@ export const refundCommands: CommandHandler[] = [
     },
     resolve(ctx, cmd) {
       const tx = find(ctx, cmd.params.tx)!
-      const sources = sourcesOf(ctx)
-      const { debts, wage, notes } = linksOf(ctx, sources.get(tx.id), sources)
+      const { debts, wage, notes } = linksOf(ctx, sourcesOf(ctx).get(tx.id))
       const note = [...new Set(notes)].join('、')
       ctx.emit('tx_refunded', { tx: tx.id, what: labelOf(tx), amount: tx.amount, ...(debts.length ? { debts: structuredClone(debts) } : {}), ...(wage ? { wage } : {}), ...(note ? { note } : {}) })
     },
@@ -287,7 +306,7 @@ export function ledgerExtras(ctx: ModuleContext): (tx: Transaction) => LedgerExt
       return { notes: short ? [short] : [], refunded: true, button: { label: '取消退款', command: 'cancel_refund', params: { tx: tx.id } } }
     }
     const marked = markedText(ctx, source?.made)
-    const hint = [...new Set(linksOf(ctx, source, sources).notes)].join('、')
+    const hint = [...new Set(linksOf(ctx, source).notes)].join('、')
     return {
       notes: marked ? [marked] : [],
       refunded: false,

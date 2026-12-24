@@ -70,8 +70,6 @@ export interface Debt {
 export interface DebtPlan {
   /** 每期扣多少 */
   per: number
-  /** 還剩幾期（省略：扣到還清）；最後一期扣掉剩下的全部 */
-  left?: number
   /** 發薪時從薪水扣；否則每月 dueDay 號從 account 扣 */
   wage?: true
   account?: string
@@ -107,7 +105,7 @@ export interface Refund {
   /** 實際搬了多少（帳戶不夠扣時比原本的少） */
   parts: { account: string; amount: number }[]
   /** 跟著改的欠款：delta 是加了（正）或減了（負）多少 */
-  debts?: { debt: Debt; delta: number }[]
+  debts?: { debt: Debt; delta: number; loan?: true }[]
   /** 加回待發的預支薪水 */
   wage?: Wage
   /** 一起退掉的改帳戶轉帳 */

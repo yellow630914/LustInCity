@@ -17,7 +17,7 @@ import { ECONOMY_ID, type Account, type EconomyData, type EconomyState, type Exp
 /** 流水與月報的類別 */
 const INCOME_CATEGORY = '固定收入'
 const CONTRIBUTED_CATEGORY = '訂閱'
-const WAGE_CATEGORY = '工作'
+export const WAGE_CATEGORY = '工作'
 const WHERE_MAX = 20
 /** 這一輪提到這些字才把記法送給萃取 */
 const MENTION_WORDS = ['訂閱', '收費', '會員', '月費', '包月', '贊助', '每個月', '每月', '每週', '薪', '預支']
