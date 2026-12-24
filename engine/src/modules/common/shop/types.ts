@@ -50,6 +50,8 @@ export interface CatalogStyle {
   hint: string
   /** 店名、描述裡出現這些字時算這種風格（AI 沒判斷出來時的退路） */
   words: string[]
+  /** 只賣這一類的專門店叫什麼（例：內衣、泳裝）：看店面時 AI 選了它，就只用這一種風格 */
+  only?: string
   /** 款式的大類（例：日常、特殊），給 rotate.mix 用 */
   kind?: string
 }

@@ -4,7 +4,7 @@
 
 import type { CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
 import { cleanName, echo, nameKey, stableUnit } from '../../../kernel'
-import { enrich, lookFrom, pickFor, searchCatalog, tierOf } from './catalog'
+import { enrich, lookFrom, pickFor, namedGoods, searchCatalog, tierOf } from './catalog'
 import { dataOf } from './data'
 import {
   allShops,
@@ -124,7 +124,10 @@ const shopSearch: CommandHandler = {
     const { shop, query } = searchOf(ctx, cmd.params)!
     const { catalog } = dataOf(ctx.world)
     const names = slotNames(ctx)
-    const goods = searchCatalog(catalog!, catalog!.rotate[shop.id], query, (id) => names.get(id) ?? '', SEARCH_COUNT, (n) => stableUnit(ctx.state.seed, `${shop.id}:${ctx.state.nextSeq}:${n}`))
+    // 店裡固定的商品名稱對得到的先列，剩下的位置才從服裝庫抽
+    const named = namedGoods(dataOf(ctx.world).shops[shop.id]?.goods ?? [], query).slice(0, SEARCH_COUNT)
+    const more = searchCatalog(catalog!, catalog!.rotate[shop.id], query, (id) => names.get(id) ?? '', SEARCH_COUNT - named.length, (n) => stableUnit(ctx.state.seed, `${shop.id}:${ctx.state.nextSeq}:${n}`))
+    const goods = [...named, ...more]
     ctx.emit('shop_searched', { shop: shop.id, query, goods })
   },
 }

@@ -10,6 +10,9 @@ export type Catalog = CatalogData & { pick: number; rotate: Record<string, Rotat
 export const PICK_DEFAULT = 15
 /** 一家店最多幾種風格 */
 export const STYLES_MAX = 3
+/** 看店面的 sells 欄裡，專賣類別以外的選項；只有 SELLS_NONE 會影響結果，其他照 styles */
+export const SELLS_REST = ['鞋包飾品', '綜合服飾']
+export const SELLS_NONE = '不賣穿戴的東西'
 /** 商品名稱「包含」款式名稱才算同一款時，款式名稱至少幾個字（太短的會亂對） */
 const PART_MIN = 4
 
@@ -30,7 +33,7 @@ function mixOf(raw: unknown): Record<string, number> | undefined {
 
 export function parseCatalog(raw: unknown): Catalog | undefined {
   if (!isObj(raw)) return undefined
-  const styles = list(raw.styles).flatMap((s): CatalogStyle[] => (str(s.id) && str(s.name) ? [{ id: str(s.id), name: str(s.name), tags: strs(s.tags), hint: str(s.hint), words: strs(s.words), ...(str(s.kind) ? { kind: str(s.kind) } : {}) }] : []))
+  const styles = list(raw.styles).flatMap((s): CatalogStyle[] => (str(s.id) && str(s.name) ? [{ id: str(s.id), name: str(s.name), tags: strs(s.tags), hint: str(s.hint), words: strs(s.words), ...(str(s.only) ? { only: str(s.only) } : {}), ...(str(s.kind) ? { kind: str(s.kind) } : {}) }] : []))
   const known = new Set(styles.map((s) => s.id))
   const tiers = list(raw.tiers).flatMap((t): CatalogTier[] =>
     str(t.id) && str(t.name) && positive(t.multiplier) ? [{ id: str(t.id), name: str(t.name), hint: str(t.hint), multiplier: t.multiplier }] : [],
@@ -170,21 +173,37 @@ function hit(text: string, term: string): number {
   return pairs.length ? (0.8 * pairs.filter((p) => text.includes(p)).length) / pairs.length : 0
 }
 
-/** 從庫裡抽符合的款式：最合的在前，一樣合的由 unit 決定誰先（同樣的字再搜一次會換一批） */
-export function searchCatalog(c: Catalog, r: Rotate | undefined, query: string, slotName: (id: string) => string, count: number, unit: (name: string) => number): Goods[] {
-  // 「紅色的裙子」「紅色裙子」→ 紅色、裙
-  const terms = query
+/** 搜尋的字拆成詞：「紅色的裙子」「紅色裙子」→ 紅色、裙 */
+function termsOf(query: string): string[] {
+  return query
     .replace(/色/g, '色 ')
     .split(/[\s,，、。/的]+/)
     .map((t) => nameKey(t.length > 1 ? t.replace(/子$/, '') : t))
     .filter(Boolean)
+}
+
+/** 「紅色」這類顏色詞 */
+const colour = (t: string) => t.length > 1 && t.endsWith('色')
+/** 還寫了別的時，顏色只排前後，不單靠顏色算找到（「紅色 旗袍」不列紅襪子） */
+const neededOf = (terms: string[]) => (terms.some((t) => !colour(t)) ? terms.filter((t) => !colour(t)) : terms)
+
+/** 店裡固定的商品：名稱裡有要找的每個詞，或（by 是 either 時）搜尋的字裡寫了整個名稱（「藍牙耳機」→ 耳機） */
+export function namedGoods(goods: Goods[], query: string, by: 'either' | 'name' = 'either'): Goods[] {
+  const terms = termsOf(query)
+  if (!terms.length) return []
+  const needed = neededOf(terms)
+  const all = nameKey(query)
+  return goods.filter((g) => (by === 'either' && all.includes(nameKey(g.name))) || needed.every((t) => nameKey(g.name).includes(t)))
+}
+
+/** 從庫裡抽符合的款式：最合的在前，一樣合的由 unit 決定誰先（同樣的字再搜一次會換一批） */
+export function searchCatalog(c: Catalog, r: Rotate | undefined, query: string, slotName: (id: string) => string, count: number, unit: (name: string) => number): Goods[] {
+  const terms = termsOf(query)
   const tier = (r && tierOf(c, r.tier)) ?? tierOf(c, middleTier(c))!
   if (!terms.length) return []
-  // 還寫了別的時，顏色只排前後，不單靠顏色算找到（「紅色 旗袍」不列紅襪子）
-  const colour = (t: string) => t.length > 1 && t.endsWith('色')
   // 「紅色」也對得到「酒紅」：比對預設時拿掉「色」
   const has = (v: string, t: string) => nameKey(v).includes(colour(t) ? t.slice(0, -1) : t)
-  const needed = terms.some((t) => !colour(t)) ? terms.filter((t) => !colour(t)) : terms
+  const needed = neededOf(terms)
   const styleText = new Map(c.styles.map((s) => [s.id, nameKey([s.name, s.kind ?? '', ...s.tags, ...s.words].join(' '))]))
   return c.items
     .map((i) => {
@@ -205,13 +224,17 @@ export function searchCatalog(c: Catalog, r: Rotate | undefined, query: string, 
 
 // ---- 店面的風格 ----
 
-/** AI 回的一行 → 風格與檔次；不認得的風格略過，看不懂回 null */
+/** AI 回的一行 → 風格與檔次；不認得的風格略過，看不懂回 null。sells（賣哪一類）是某種風格的專賣類別時只用那一種，是「不賣」時沒有風格 */
 export function lookFrom(c: Catalog, raw: unknown): ShopLook | null {
   if (!isObj(raw) || !Array.isArray(raw.styles)) return null
   const find = (list: { id: string; name: string }[], v: unknown) => list.find((x) => x.id === str(v) || x.name === str(v))?.id
-  const styles = [...new Set(raw.styles.map((s) => find(c.styles, s)).filter((s): s is string => !!s))].slice(0, STYLES_MAX)
+  // 選了「不賣」、或 styles 是空的＝不賣衣服
+  const sells = c.styles.some((s) => s.only) ? str(raw.sells) : ''
+  const listed = sells === SELLS_NONE ? [] : raw.styles
+  const only = listed.length ? c.styles.find((s) => s.only && s.only === sells)?.id : undefined
+  const styles = only ? [only] : [...new Set(listed.map((s) => find(c.styles, s)).filter((s): s is string => !!s))].slice(0, STYLES_MAX)
   // 寫了風格卻一個都不認得：當作看不懂，不當成「不賣衣服」
-  if (!styles.length && raw.styles.length) return null
+  if (!styles.length && listed.length) return null
   return { styles, tier: find(c.tiers, raw.tier) ?? middleTier(c), ...(raw.guess === true ? { guess: true } : {}) }
 }
 
