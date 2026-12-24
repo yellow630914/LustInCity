@@ -119,7 +119,8 @@ function confirmAsk() {
 </template>
 
 <style scoped>
-.appview { display: grid; gap: 8px; align-content: start; }
+/* 欄寬要鎖在容器內：不寫的話，裡面不換行的字（列表預覽）會把整欄撐出畫面 */
+.appview { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; }
 .appview.chatting { display: flex; flex-direction: column; flex: 1; min-height: 0; gap: 0; }
 /* 對話上面的說明（收費群的人數、有沒有在經營）：留邊、收得緊一點，名字在標題列就有了 */
 .appview.chatting > p { flex: none; margin: 0; padding: 0 12px 4px; }

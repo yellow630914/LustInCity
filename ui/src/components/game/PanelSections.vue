@@ -216,7 +216,7 @@ function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
 </template>
 
 <style scoped>
-.sections { display: grid; gap: 12px; }
+.sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .psec { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; background: var(--panel); }
 .phead { margin: 0 0 6px; color: var(--title); font-size: var(--fs-sm); font-weight: 700; cursor: default; }
 summary.phead { cursor: pointer; }

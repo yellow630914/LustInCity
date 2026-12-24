@@ -23,6 +23,6 @@ defineProps<{ page: StatusTab }>()
 </template>
 
 <style scoped>
-.apptab { display: grid; gap: 10px; align-content: start; }
+.apptab { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; align-content: start; }
 h4 { margin: 0 0 4px; font-size: var(--fs-sm); color: var(--title); }
 </style>

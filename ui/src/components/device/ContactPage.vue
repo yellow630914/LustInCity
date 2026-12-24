@@ -37,7 +37,7 @@ watch(person, (p) => { if (!p) device.layers.pop() })
 </template>
 
 <style scoped>
-.contact { display: grid; gap: 12px; align-content: start; }
+.contact { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-content: start; }
 .who { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; }
 .who h3, .who p { margin: 0; }
 .btns { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }

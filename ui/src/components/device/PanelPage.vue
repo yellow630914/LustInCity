@@ -31,7 +31,7 @@ const rest = computed(() => (split.value ? props.sections.slice(2) : []))
 </template>
 
 <style scoped>
-.panelpage { display: grid; gap: 8px; }
+.panelpage { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .edit-bar { display: flex; justify-content: flex-end; }
 .more { border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
 .morerow { display: flex; width: 100%; border: none; border-radius: 0; padding: 10px 12px; justify-content: flex-start; white-space: normal; text-align: left; }

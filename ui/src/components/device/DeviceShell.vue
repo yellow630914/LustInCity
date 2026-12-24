@@ -170,7 +170,7 @@ const icon = (name: string) => (name in ICON_PATHS ? (name as IconName) : 'more'
 .appnav .off { opacity: 0.45; }
 .body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; }
 .body.flush { display: flex; flex-direction: column; overflow: hidden; padding: 6px 0 0; }
-.shade { position: absolute; inset: 0 0 auto 0; max-height: 80%; overflow-y: auto; z-index: 3; background: var(--bg-2); border-bottom: 1px solid var(--border); box-shadow: 0 12px 30px #000a; padding: 8px 10px; display: grid; gap: 6px; }
+.shade { position: absolute; inset: 0 0 auto 0; max-height: 80%; overflow-y: auto; z-index: 3; background: var(--bg-2); border-bottom: 1px solid var(--border); box-shadow: 0 12px 30px #000a; padding: 8px 10px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .shade p { margin: 0; text-align: center; }
 .nrow { display: grid; justify-items: start; text-align: left; white-space: normal; gap: 0; }
 .in { position: absolute; top: 4px; left: 8px; right: 8px; z-index: 4; }
