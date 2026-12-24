@@ -1,30 +1,16 @@
 // 核欠款（工單 record_treatment 第 4 點）：療程的欠款＝總價－累計付掉－付不出記成帳單的。這一輪記下的欠款寫錯了，就送 owe 改成算出來的數字。
 // 還沒答應的療程不記欠款：這一輪新記下的，送 void_debt 拿掉。
+// 做完那一輪（正文寫做完了）還沒付清、也沒有別的記法的，差額送 owe 記成欠款（使用者決定 2026-12-24）。
 // 只讀 economy 的查詢與這一輪的事件；沒有載入 economy 時什麼都不做。
 
 import type { Command, ModuleContext } from '../../../kernel'
-import { byId, findRef, flat, itemsOf, keysOf, nameArg, nameKeyOf, playerSaid } from './logic'
+import { asked, byId, clinicAt, clinicHere, debtsOf, findRef, flat, itemsOf, keysOf, nameArg, nameKeyOf, restOf, spentFor, type DebtView } from './logic'
 import type { Treatment } from './types'
-
-/** economy.debts 回傳的一筆（只列用得到的欄位） */
-export interface DebtView {
-  id: string
-  amount: number
-  note?: string
-  /** owe 記的（借的錢不算） */
-  noted?: boolean
-}
 
 const thisTurn = (ctx: ModuleContext) => ctx.state.events.filter((e) => e.turn === ctx.state.turn)
 
 /** 這一輪記過（新增或更正）的欠款 id */
 const notedNow = (ctx: ModuleContext) => new Set(thisTurn(ctx).flatMap((e) => (e.type === 'debt_noted' ? [(e.payload.debt as DebtView).id] : [])))
-
-/** 用 owe 記的、note 寫到這個療程的欠款 */
-function debtsOf(ctx: ModuleContext, t: Treatment): DebtView[] {
-  const keys = keysOf(t)
-  return (ctx.query<DebtView[]>('economy.debts') ?? []).filter((d) => d.noted && keys.some((k) => flat(d.note ?? '').includes(k)))
-}
 
 /** 以前就欠著的（這一輪沒有記過它）：付錢時那筆欠款一起減少 */
 export function oldDebt(ctx: ModuleContext, t: Treatment): DebtView | undefined {
@@ -34,8 +20,8 @@ export function oldDebt(ctx: ModuleContext, t: Treatment): DebtView | undefined 
 
 export function checkDebt(ctx: ModuleContext, t: Treatment): void {
   // 停掉的不核：之後欠多少是重新談的
-  if (t.status === 'stopped' || t.price === undefined || t.paid === undefined) return
-  const expected = t.price - t.paid - (t.billed ?? 0)
+  if (t.status === 'stopped' || t.price === undefined || (t.paid === undefined && !spentFor(ctx, t))) return
+  const expected = restOf(ctx, t)
   if (expected <= 0) return
   // 寫到這個療程的欠款不只一筆（例：朋友另外墊了一部分）：分不出哪一筆該是多少，不動
   const mine = debtsOf(ctx, t)
@@ -67,7 +53,7 @@ const agreeing = (ctx: ModuleContext, t: Treatment) =>
     (e) =>
       e.type === 'extraction_parsed' &&
       (e.payload.commands as Command[]).some(
-        ({ type, params: p }) => type === 'record_treatment' && p.status === 'accepted' && (byId(ctx, p.id)?.id === t.id || keysOf(t).includes(nameKeyOf(nameArg(p.name)))) && playerSaid(ctx, p.said),
+        ({ type, params: p }) => type === 'record_treatment' && p.status === 'accepted' && (byId(ctx, p.id)?.id === t.id || keysOf(t).includes(nameKeyOf(nameArg(p.name)))) && !asked(ctx, t.name),
       ),
   )
 
@@ -88,4 +74,39 @@ export function voidDebts(ctx: ModuleContext): void {
     const unagreed = cards.some((t) => t.acceptedAt === undefined) || asking.some(hit)
     if (unagreed && !cards.some((t) => couldOwe(t) || agreeing(ctx, t))) ctx.dispatch('void_debt', { debt: d.id })
   }
+}
+
+/**
+ * 這一輪別的記法已經交代了同一筆錢（記錄員沒寫療程名稱的 owe、寫成 spend 而不是 paid）：
+ * 金額剛好是差額的就當作是它，不另外記
+ */
+function accounted(ctx: ModuleContext, amount: number): boolean {
+  return thisTurn(ctx).some((e) => {
+    if (e.type === 'debt_noted') return (e.payload.debt as DebtView).amount === amount
+    if (e.source !== 'extraction' && e.source !== 'intent') return false
+    const tx = e.payload.tx as { amount?: number } | undefined
+    return (e.type === 'money_spent' || e.type === 'debt_repaid') && tx?.amount === -amount
+  })
+}
+
+/** 這一輪做完的療程：沒付清就記欠款（一張卡只有做完那一輪會記） */
+export function oweOnDone(ctx: ModuleContext): void {
+  if (!ctx.has('economy')) return
+  for (const t of itemsOf(ctx)) {
+    if (t.performedTurn !== ctx.state.turn || t.status !== 'accepted') continue
+    const rest = restOf(ctx, t)
+    if (rest <= 0) continue
+    if (debtsOf(ctx, t).length || accounted(ctx, rest)) continue
+    const clinic = (t.place ? clinicAt(ctx, t.place) : null) ?? clinicHere(ctx)
+    const to = (clinic && ctx.query<{ name: string }>('core.space.find', clinic.place)?.name) || '做療程的診所'
+    ctx.dispatch('owe', { to, amount: rest, what: `${t.name}的費用` })
+  }
+}
+
+/** 撤銷了「做完了」那一筆：做完沒付清記的欠款收回（系統記的不在撤銷連動裡） */
+export function voidDone(ctx: ModuleContext, item: Treatment, before: Treatment | undefined): void {
+  if (item.performedTurn !== ctx.state.turn || before?.performedTurn !== undefined) return
+  const keys = keysOf(item)
+  const mine = thisTurn(ctx).flatMap((e) => (e.type === 'debt_noted' && e.source === 'system' && !e.payload.before && keys.some((k) => flat((e.payload.debt as DebtView).note ?? '').includes(k)) ? [(e.payload.debt as DebtView).id] : []))
+  for (const d of ctx.query<DebtView[]>('economy.debts') ?? []) if (mine.includes(d.id)) ctx.dispatch('void_debt', { debt: d.id })
 }

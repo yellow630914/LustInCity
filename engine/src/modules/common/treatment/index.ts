@@ -1,11 +1,13 @@
 // treatment（題材模組）：療程卡（07 章 §4.3，已照 ADR 0048 §3–§5 簡化；dev/work/M8-treatment.md、M8-overview.md §4）。
 //
-// - 一個療程一張卡。接受只來自玩家（按鈕、自己的話）；萃取寫「已接受」要附玩家這一輪的原話，而且沒有等回答的確認卡。
-//   accept_treatment 一定有 confirm（猶豫的話先問）；帶 ask 的 decline_treatment 不執行。
-// - 改天才做的（opAt、pending）：做之前不貢獻 bodyChanges、不算天數。
+// - 一個療程一張卡。玩家（按鈕、自己的話）與正文（寫主角做了，ADR 0068）都能接受：同一個決定（做「名稱」）只記一次，正文決定的通知玩家。
+//   accept_treatment 一定有 confirm（猶豫的話先問，還在問的正文不能替他答）；帶 ask 的 decline_treatment 不執行；這一輪說不做的正文不能記。
+// - 主角不知道的長期變化（secret）：直接開始、按天數慢慢變；玩家看到「原因不明」，只有正文與萃取看得到真相。
+// - 接受了還沒做（pending、opAt）：不貢獻 bodyChanges、不算天數；正文寫做完（record_treatment 的 start 0）才開始。
+// - 做完那一輪沒付清的記欠款；付清或欠款還掉前清單照列（debts.ts、logic.ts 的 unpaidOf）。
 // - 慢慢變化：只算過了幾天（四格），貢獻 bodyChanges；部位的文字由核心的整理工作改寫，這裡不改。
 // - 付掉的錢送 charge（once）；欠款由 owe 記，這裡只照總價核一次（debts.ts，訂閱 debt_noted）。沒有載入 economy 時照跑、不扣錢。
-//   玩家沒接受過的不扣錢，這一輪記下的欠款收回（void_debt）。做完的療程可以再做一次（另開「（第二次）」）。
+//   沒接受過的不扣錢，這一輪記下的欠款收回（void_debt）。前幾輪付過的又寫一次不扣、標一行。做完的療程玩家自己說要再做才另開（「（第二次）」）。
 // - 保養與回診只提醒：行事曆一筆、過期 14 天內清單上一句（行程和卡的對齊在 visits.ts）。錢不夠不擋；沒有懲罰、標籤、數值、擲骰。
 // - 資料（world.modules.treatment.clinics）只用來決定什麼時候放提示詞、給 AI 參考價錢。
 // 不 import 其他模組：只用查詢（core.space、core.turn、core.calendar、economy）與後續指令（charge、owe、行事曆）。
@@ -13,12 +15,12 @@
 import type { BodyPartId, GameModule } from '../../../kernel'
 import { treatmentCommands } from './commands'
 import { dataProblems } from './data'
-import { checkNoted, voidDebts, type DebtView } from './debts'
+import { checkNoted, oweOnDone, voidDebts, voidDone } from './debts'
 import { treatmentEvents } from './events'
-import { itemsOf, progressText, stepOf, waiting, writtenStep } from './logic'
+import { itemsOf, listed, money, progressText, stepOf, waiting, writtenStep, type DebtView } from './logic'
 import { treatmentPanels, treatmentPrompt } from './present'
 import { visitSubscription, visitTick } from './visits'
-import { TREATMENT_ID, type TreatmentState } from './types'
+import { TREATMENT_ID, type Treatment, type TreatmentState } from './types'
 
 export { TREATMENT_ID } from './types'
 export type { Clinic, Treatment, TreatmentData, TreatmentState, TreatmentStatus } from './types'
@@ -44,6 +46,9 @@ export const treatmentModule: GameModule<TreatmentState> = {
         voidDebts(ctx)
       },
     },
+    // 一輪的最後（萃取的指令都跑完了）：這一輪做完、沒付清的記欠款
+    { id: 'treatment.owe', events: ['record_written'], run: oweOnDone },
+    { id: 'treatment.unowe', events: ['treatment_reverted'], run: (ctx, e) => voidDone(ctx, e.payload.item as Treatment, e.payload.before as Treatment | undefined) },
     visitSubscription,
   ],
   ticks: [visitTick],
@@ -54,6 +59,11 @@ export const treatmentModule: GameModule<TreatmentState> = {
   },
 
   contributes: {
+    /** 之前就記好、還算數的（ADR 0068）：清單上已接受的 */
+    standing: (ctx) =>
+      listed(ctx)
+        .filter((t) => t.status === 'accepted')
+        .map((t) => ({ id: t.id, what: `療程「${t.name}」`, ...(t.price ? { amount: money(ctx, t.price) } : {}) })),
     /**
      * core.people 收集：已接受、有部位與效果的卡。停掉的只在停住那一格還沒寫進部位時列一次
      * （之後不列：不然那幾個部位會一直當成「正在變化」每輪送）

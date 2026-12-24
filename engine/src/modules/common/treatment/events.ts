@@ -37,10 +37,13 @@ export const treatmentEvents: Record<string, EventDef> = {
     reduce: (state, e) => upsert(state, itemOf(e)),
     summary(e, ctx) {
       const t = itemOf(e)
+      // 主角不知道的：玩家看得到的地方不寫名稱與真相
+      if (t.secret) return '身體有了原因不明的變化'
       if (beforeOf(e)?.status === t.status) return `療程「${t.name}」更新`
       return `療程「${t.name}」：${STATUS_WORD[t.status]}${t.status === 'proposed' && t.price ? `（${money(ctx, t.price)}）` : ''}`
     },
     icon: 'heart',
+    notice: (e, ctx, told) => (told ? `主角決定做「${itemOf(e).name}」${itemOf(e).price ? `（${money(ctx, itemOf(e).price!)}）` : ''}。` : null),
     undo: (ctx, e) => void ctx.emit('treatment_reverted', { item: itemOf(e), ...(beforeOf(e) ? { before: beforeOf(e) } : {}) }),
     // 之後又改過（例：玩家直接改了）就不能退回，免得把那次修改一起蓋掉
     canUndo: (ctx, e) => JSON.stringify(ctx.slice<TreatmentState>(TREATMENT_ID)?.items.find((t) => t.id === itemOf(e).id)) === JSON.stringify(itemOf(e)),
@@ -91,7 +94,7 @@ export const treatmentEvents: Record<string, EventDef> = {
       // 玩家改過名稱的，萃取不再改
       if ('name' in (e.payload.set as object)) delete target.stub
     },
-    summary: (e) => `改了療程「${itemOf(e).name}」`,
+    summary: (e) => (itemOf(e).secret ? '改了原因不明的變化' : `改了療程「${itemOf(e).name}」`),
     icon: 'heart',
   },
   /** { id, next?, seen? }：回診的行程被取消（清掉）或又回來了；seen＝去過了（清掉，記下去的時間） */
@@ -104,7 +107,7 @@ export const treatmentEvents: Record<string, EventDef> = {
       if (typeof e.payload.seen === 'number') t.seen = e.payload.seen
     },
   },
-  /** { id, at? }：約好做的那一天到了（at＝人在診所、做了）或過了（沒有 at＝沒去，改成日期未定） */
+  /** { id, at? }：約好做的那一天過了還沒做，改成日期未定（at 只有舊存檔有：那時走進診所就算做了） */
   treatment_started: {
     reduce(state, e) {
       const t = slice(state).items.find((x) => x.id === e.payload.id)
@@ -121,7 +124,7 @@ export const treatmentEvents: Record<string, EventDef> = {
       const target = locate(state, e.payload.id, e.payload.name)
       if (target) remove(state, target.id)
     },
-    summary: (e) => `刪掉療程「${String(e.payload.name)}」`,
+    summary: (e) => (e.payload.secret ? '刪掉原因不明的變化' : `刪掉療程「${String(e.payload.name)}」`),
     icon: 'heart',
   },
 }

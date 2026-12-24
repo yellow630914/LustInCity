@@ -1,7 +1,7 @@
 // treatment 的共用邏輯：找卡、進度、清單上有哪些、參數的整理。都只讀。
 
 import type { BodyPartId, ModuleContext } from '../../../kernel'
-import { BODY_PARTS, bodyPartId, clipText, dayNumberOf, foldText } from '../../../kernel'
+import { BODY_PARTS, bodyPartId, clipText, dayNumberOf, DECISION_RECALL_TURNS, foldText } from '../../../kernel'
 import { dataOf } from './data'
 import { DAY, DONE, FEEL_DAYS, NAME_MAX, OVERDUE_DAYS, PROPOSAL_DAYS, TREATMENT_ID, type Clinic, type Treatment, type TreatmentState } from './types'
 
@@ -35,9 +35,11 @@ export function partsArg(v: unknown): BodyPartId[] | undefined {
   return out.length ? out : undefined
 }
 
-/** 萃取寫「已接受」要兩個條件都成立：沒有還在等玩家回答的接受，而且那句話真的是玩家這一輪說的 */
-export const playerSaid = (ctx: ModuleContext, said: unknown) =>
-  !ctx.state.pending.some((p) => p.command.type === 'accept_treatment') && ctx.query<boolean>('core.turn.said', said) === true
+/** 「主角做這個療程」這個決定的標題（ADR 0068）：accept_treatment 與 record_treatment 用同一個 */
+export const decisionTitle = (name: string) => `做「${name}」`
+
+/** 同一項還在等玩家回答 */
+export const asked = (ctx: ModuleContext, name: string) => ctx.state.pending.some((p) => p.title === decisionTitle(name))
 
 // ---- 找卡 ----
 
@@ -109,7 +111,11 @@ export function stepOf(ctx: ModuleContext, t: Treatment): number {
   return Math.max(0, Math.min(DONE, Math.floor((DONE * (ctx.state.time - startOf(ctx, t))) / (t.days * DAY))))
 }
 
-const STEP_WORDS = ['剛開始，還看不出來', '大約四分之一', '大約一半', '大約四分之三', '完成']
+// 第一格的說法（使用者決定 2026-12-24：荷爾蒙預設 180 天，第 45 天是「剛有一點點」）
+const STEP_WORDS = ['剛開始，還看不出來', '剛有一點點，大約四分之一', '大約一半', '大約四分之三', '完成']
+
+/** 走到哪裡的說法 */
+export const progressWord = (ctx: ModuleContext, t: Treatment) => STEP_WORDS[stepOf(ctx, t)]!
 
 /** 接受超過一天、也走完了：再說要做就是另一次 */
 export const done = (ctx: ModuleContext, t: Treatment) => t.status === 'accepted' && elapsedDays(ctx, t) >= 1 && stepOf(ctx, t) >= DONE
@@ -127,7 +133,7 @@ export function progressText(ctx: ModuleContext, t: Treatment): string {
   const step = stepOf(ctx, t)
   if (step >= DONE) return STEP_WORDS[DONE]!
   if (t.status === 'stopped') return `${STEP_WORDS[step]}（中途停了，停在這個程度）`
-  return `${STEP_WORDS[step]}（第 ${elapsedDays(ctx, t)} 天／約 ${t.days} 天）`
+  return `${progressWord(ctx, t)}（第 ${elapsedDays(ctx, t)} 天／約 ${t.days} 天）`
 }
 
 /** 部位維護已經寫到第幾格（partWork 是核心的資料，只讀） */
@@ -153,15 +159,109 @@ export function clinicAt(ctx: ModuleContext, place: string): { place: string; cl
 }
 export const clinicHere = (ctx: ModuleContext) => clinicAt(ctx, ctx.state.locationId)
 
+// ---- 欠款 ----
+
+/** economy.debts 回傳的一筆（只列用得到的欄位） */
+export interface DebtView {
+  id: string
+  amount: number
+  note?: string
+  /** owe 記的（借的錢不算） */
+  noted?: boolean
+}
+
+/** 用 owe 記的、note 寫到這個療程的欠款 */
+export function debtsOf(ctx: ModuleContext, t: Treatment): DebtView[] {
+  const keys = keysOf(t)
+  return (ctx.query<DebtView[]>('economy.debts') ?? []).filter((d) => d.noted && keys.some((k) => flat(d.note ?? '').includes(k)))
+}
+
+// 記錄員常把押金、手術費記成一般的花費（spend）而不是療程的 paid：看得出是這個療程的也算付過
+const FEE = /押金|訂金|頭款|首付|尾款|手術費|療程費/
+const FOR_CARE = /手術|住院|療程/
+
+/** economy 的花費事件裡用得到的欄位 */
+interface Spent {
+  amount: number
+  what?: string
+  party?: string
+}
+
+/** 接受之後用一般花費付掉這個療程的每一筆；同一輪又記在 paid 的那一筆不重複算 */
+function spendsFor(ctx: ModuleContext, t: Treatment): { turn: number; amount: number }[] {
+  if (t.status !== 'accepted' || t.acceptedTurn === undefined) return []
+  const clinic = t.place ? clinicAt(ctx, t.place) : null
+  const at = clinic ? [clinic.place, ctx.query<{ name: string }>('core.space.find', clinic.place)?.name] : []
+  // 沒寫療程名稱的，只有一張還欠著錢的卡時才認
+  const only = itemsOf(ctx).filter((x) => x.status === 'accepted' && restOnCard(x) > 0).length === 1
+  const events = ctx.state.events.filter((e) => e.turn >= t.acceptedTurn!)
+  const undone = new Set(events.filter((e) => e.type === 'undone').map((e) => e.payload.eventId))
+  // 各輪記在 paid 的金額
+  const paid = events.flatMap((e) => {
+    const item = e.payload.item as Treatment | undefined
+    if (e.type !== 'treatment_recorded' || item?.id !== t.id || undone.has(e.id)) return []
+    const amount = (item.paid ?? 0) - ((e.payload.before as Treatment | undefined)?.paid ?? 0)
+    return amount > 0 ? [{ turn: e.turn, amount }] : []
+  })
+  const out: { turn: number; amount: number }[] = []
+  for (const e of events) {
+    // 模組自己扣的（charge）不是一般花費
+    if (e.type !== 'money_spent' || e.payload.charge === true || undone.has(e.id)) continue
+    if (e.source !== 'extraction' && e.source !== 'intent' && e.payload.story !== true) continue
+    const tx = e.payload.tx as Spent
+    const what = flat(tx.what ?? '')
+    const named = keysOf(t).some((k) => what.includes(k))
+    if (!named && !(only && FEE.test(what) && (FOR_CARE.test(what) || at.includes(tx.party)))) continue
+    const i = paid.findIndex((p) => p.turn === e.turn && p.amount === -tx.amount)
+    if (i >= 0) paid.splice(i, 1)
+    else out.push({ turn: e.turn, amount: -tx.amount })
+  }
+  return out
+}
+
+/** 用一般花費付掉的合計 */
+export const spentFor = (ctx: ModuleContext, t: Treatment) => spendsFor(ctx, t).reduce((n, x) => n + x.amount, 0)
+
+/**
+ * 正文又寫到已經付過的那一筆（story-decides §5 第 5 點）：前幾輪付過同樣的數目，或加上去超過總價。
+ * 這一輪才接受的不算（同一輪送兩次的另外比 paidMark）
+ */
+export function paidBefore(ctx: ModuleContext, t: Treatment, amount: number): boolean {
+  if (t.acceptedTurn === ctx.state.turn) return false
+  const recent = (turn: number) => turn < ctx.state.turn && turn >= ctx.state.turn - DECISION_RECALL_TURNS
+  const [turn, last] = (t.paidMark ?? '').split(':').map(Number)
+  if (last === amount && recent(turn!)) return true
+  if (spendsFor(ctx, t).some((x) => x.amount === amount && recent(x.turn))) return true
+  return t.price !== undefined && (t.paid ?? 0) + (t.billed ?? 0) + spentFor(ctx, t) + amount > t.price
+}
+
+/** 總價扣掉記在卡上的（付掉的、付不出記成帳單的） */
+const restOnCard = (t: Treatment) => (t.price === undefined ? 0 : t.price - (t.paid ?? 0) - (t.billed ?? 0))
+
+/** 總價還沒付掉的（用一般花費付的也扣掉） */
+export const restOf = (ctx: ModuleContext, t: Treatment) => restOnCard(t) - (t.price === undefined ? 0 : spentFor(ctx, t))
+
+/** 做完了還沒付清的金額：有欠款時照欠款（自己還掉就沒有了），還沒記欠款的只有做完那一輪 */
+export function unpaidOf(ctx: ModuleContext, t: Treatment): number | undefined {
+  if (t.performedTurn === undefined || t.status !== 'accepted' || restOnCard(t) <= 0 || !ctx.has('economy')) return undefined
+  const rest = restOf(ctx, t)
+  if (rest <= 0) return undefined
+  const owed = debtsOf(ctx, t).reduce((n, d) => n + d.amount, 0)
+  if (owed) return Math.min(owed, rest)
+  return t.performedTurn === ctx.state.turn ? rest : undefined
+}
+
 // ---- 清單 ----
 
 /** 給 AI 的清單上有哪些卡（工單「提示詞」P0） */
 export function listed(ctx: ModuleContext): Treatment[] {
   const here = !!clinicHere(ctx)
   return itemsOf(ctx).filter((t) => {
+    // 主角不知道的另外列（present.ts），不在一般的清單上
+    if (t.secret) return false
     if (t.status === 'proposed') return here || ctx.state.time - t.at <= PROPOSAL_DAYS * DAY
     if (t.status !== 'accepted') return false
-    if (waiting(t) || (t.seen !== undefined && dayNumberOf(t.seen) === dayNumberOf(ctx.state.time))) return true
+    if (unpaidOf(ctx, t) !== undefined || waiting(t) || (t.seen !== undefined && dayNumberOf(t.seen) === dayNumberOf(ctx.state.time))) return true
     if (!t.effect || !t.parts?.length) return elapsedDays(ctx, t) < (t.days ?? 0) + FEEL_DAYS || overdueDays(ctx, t) !== undefined
     return writtenStep(ctx, t) < DONE || overdueDays(ctx, t) !== undefined
   })

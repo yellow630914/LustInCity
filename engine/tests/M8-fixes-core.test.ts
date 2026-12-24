@@ -304,7 +304,7 @@ describe('必修 3：萃取的記錄引起的後續一起撤銷', () => {
   it('療程的回診：改約之後撤銷，行事曆回到原本那一筆', async () => {
     const { s, turn } = play([treatmentModule as GameModule])
     const SAID = '好，就做這個'
-    await turn(SAID, [{ type: 'record_treatment', params: { name: '鼻型微調', status: 'accepted', said: SAID, price: 15000, next: 7 } }])
+    await turn(SAID, [{ type: 'record_treatment', params: { name: '鼻型微調', status: 'accepted', said: SAID, price: 15000, next: 7, start: 0 } }])
     const visits = () => (any(moduleCtx(s)).query('core.calendar.entries') as { title: string; start: number }[]).map((e) => [e.title, e.start])
     const [before, item] = [visits(), structuredClone(any(s.state.modules.treatment).items[0])]
     expect(before).toHaveLength(1)

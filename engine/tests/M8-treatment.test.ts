@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import type { GameModule } from '../src/kernel/types'
 import { economyModule } from '../src/modules/common/economy'
 import { bodyChanges } from '../src/modules/core'
-import { answerCommand, runInstant, undoChange } from '../src/pipeline/changes'
+import { answerCommand, recordAgain, runInstant, turnChanges, undoChange } from '../src/pipeline/changes'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { regenerateTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
@@ -158,19 +158,30 @@ describe('3. 不做', () => {
   })
 })
 
-describe('4. 萃取寫接受但沒有玩家的話當依據', () => {
-  it('沒有 said、said 不在輸入裡、這一輪沒有輸入：都記成等決定，不丟掉', async () => {
-    for (const p of [{}, { said: '好，我要做' }, { said: '' }]) {
+describe('4. 正文寫主角做了就照記（ADR 0068）', () => {
+  it('沒有意圖解析、玩家沒說、這一輪沒有輸入都一樣：已接受、一則通知；沒寫付錢就不扣', async () => {
+    const x = stage()
+    const money = total(x.s)
+    await x.play('她說聽起來不錯', { extraction: [rec({ ...PROPOSED, status: 'accepted' })] })
+    expect(items(x.s)).toEqual([expect.objectContaining({ name: NOSE, status: 'accepted', price: 18000 })])
+    expect(total(x.s)).toBe(money)
+    expect(turnChanges(x.s).flatMap((l) => (l.notice ? [l.notice] : []))).toEqual([`主角決定做「${NOSE}」（¥18,000）。`])
+    const y = stage()
+    y.next.extraction = [rec({ ...PROPOSED, status: 'accepted' })]
+    await y.ui({ type: 'wait', params: { minutes: 30 } })
+    expect(items(y.s).map((t) => t.status)).toEqual(['accepted'])
+  })
+
+  it('這一輪按了或說了不做：正文寫成做了也不記（寫名稱、寫卡的 id 都一樣）', async () => {
+    for (const by of ['name', 'id'] as const) {
       const { s, play } = stage()
+      await play('問問看', { extraction: [rec(PROPOSED)] })
+      const id = items(s)[0].id as string
       const money = total(s)
-      await play('她說聽起來不錯', { extraction: [rec({ ...PROPOSED, status: 'accepted', ...p })] })
-      expect(items(s), JSON.stringify(p)).toEqual([expect.objectContaining({ name: NOSE, status: 'proposed', price: 18000 })])
-      expect(total(s)).toBe(money)
+      const r = await play('不做了', { intent: [decline(id)], extraction: [rec({ ...(by === 'id' ? { id, name: NOSE } : { name: NOSE }), status: 'accepted', paid: 2000 })] })
+      expect(r.rejected.join(), by).toContain('主角這一輪決定不做')
+      expect([items(s), total(s)], by).toEqual([[], money])
     }
-    const { s, next, ui } = stage()
-    next.extraction = [rec({ ...PROPOSED, status: 'accepted', said: SAID })]
-    await ui({ type: 'wait', params: { minutes: 30 } })
-    expect(items(s).map((x) => x.status)).toEqual(['proposed'])
   })
 })
 
@@ -301,7 +312,7 @@ describe('12. 沒有內容的卡之後補上', () => {
       await play('繼續聊')
       for (const task of ['narration', 'intent', 'extraction']) expect(last(task).includes(`[${id}] ${NOSE}`), task).toBe(true)
     }
-    await play('繼續聊', { extraction: [rec({ id, name: NOSE, status: 'accepted', effect: PROPOSED.effect, parts: ['expression'], days: 60 })] })
+    await play('繼續聊', { extraction: [rec({ id, name: NOSE, status: 'accepted', effect: PROPOSED.effect, parts: ['expression'], days: 60, start: 0 })] })
     expect(items(s)).toEqual([expect.objectContaining({ status: 'accepted', effect: PROPOSED.effect, parts: ['expression'], days: 60 })])
     expect(changes(s)).toEqual([expect.objectContaining({ key: id, parts: ['expression'], text: PROPOSED.effect, step: 0 })])
   })
@@ -336,7 +347,7 @@ describe('13. 平常不多送一個字', () => {
 describe('進度', () => {
   const start = async (extra: Record<string, unknown> = {}) => {
     const x = stage()
-    await x.play(SAID, { extraction: [rec({ name: '豐胸調理', status: 'accepted', said: SAID, effect: '胸部豐滿，C 罩杯', parts: ['chest'], days: 60, ...extra })] })
+    await x.play(SAID, { extraction: [rec({ name: '豐胸調理', status: 'accepted', said: SAID, effect: '胸部豐滿，C 罩杯', parts: ['chest'], days: 60, start: 0, ...extra })] })
     return { ...x, id: items(x.s)[0].id as string }
   }
   const step = (s: Session) => changes(s).map((x) => x.step)
@@ -377,7 +388,7 @@ describe('進度', () => {
 describe('回診', () => {
   it('next 是幾天後：行事曆一筆，那天 14:00；改約換成新的；過期 14 天內提醒一句，之後沒有；不動錢', async () => {
     const { s, play, last } = stage()
-    await play(SAID, { extraction: [rec({ ...PROPOSED, status: 'accepted', said: SAID, next: 30 })] })
+    await play(SAID, { extraction: [rec({ ...PROPOSED, status: 'accepted', said: SAID, next: 30, start: 0, paid: 18000 })] })
     const id = items(s)[0].id
     const day = (d: number) => Math.floor(s.state.time / DAY) * DAY + d * DAY + 14 * 60
     expect(visits(s)).toEqual([expect.objectContaining({ title: `回診：${NOSE}`, start: day(30), ref: id })])
@@ -396,7 +407,8 @@ describe('回診', () => {
 })
 
 describe('AI-82：手術還沒做，部位不變', () => {
-  const nose = { ...PROPOSED, status: 'accepted', said: SAID }
+  // 使用者決定 2026-12-24：做完由正文決定（start 0）；沒寫的是還沒動手
+  const nose = { ...PROPOSED, status: 'accepted', said: SAID, start: 0 }
   const panelText = (s: Session) => JSON.stringify(s.kernel.panels(moduleCtx(s)).find((p) => p.title === '療程'))
   const stepsOf = (s: Session) => changes(s).map((x) => x.step)
 
@@ -410,7 +422,7 @@ describe('AI-82：手術還沒做，部位不變', () => {
     expect(stepsOf(s)).toEqual([])
     expect(last('narration')).toContain('還沒動手，日期未定')
     expect(last('extraction')).toContain('還沒動手')
-    expect(last('extraction')).toContain('- start：主角決定做了、但這一輪還沒有真的動手')
+    expect(last('extraction')).toContain('- start：正文寫到主角這一輪把療程做完了')
     expect(panelText(s)).toContain('還沒做（日期未定）')
     await play('做完了', { extraction: [rec({ id: items(s)[0].id, name: NOSE, start: 0 })] })
     expect(stepsOf(s)).toEqual([4])
@@ -419,7 +431,7 @@ describe('AI-82：手術還沒做，部位不變', () => {
     expect(items(saveAndLoad(s))).toEqual(items(s))
   })
 
-  it('約好幾天後做：那天之前不動，那天人在診所才開始，從那天算天數', async () => {
+  it('約好幾天後做：那天之前不動，寫做完那天起算天數', async () => {
     const { s, play, last } = stage({ clinic: true })
     await play(SAID, { extraction: [rec({ ...nose, days: 60, start: 14 })] })
     await play('過日子', { days: 10 })
@@ -428,22 +440,13 @@ describe('AI-82：手術還沒做，部位不變', () => {
     expect(last('narration')).toContain('預定 4 天後')
     expect(panelText(s)).toContain('還沒做（預定')
     await play('過日子', { days: 4 })
+    expect(stepsOf(s)).toEqual([])
+    await play('做了', { extraction: [rec({ id: items(s)[0].id, name: NOSE, start: 0 })] })
     expect(stepsOf(s)).toEqual([0])
     await play('過日子', { days: 15 })
     expect(stepsOf(s)).toEqual([1])
     await play('照常過')
     expect(last('narration')).toContain('天／約 60 天')
-    eachBranchReplays(s)
-  })
-
-  it('約好的那天人走到診所：同一輪就開始', async () => {
-    const { s, play } = stage({ away: true })
-    await play(SAID, { extraction: [rec({ ...nose, start: 1 })] })
-    await play('過一天', { days: 1 })
-    expect(items(s)[0].opAt).toBeDefined()
-    await play('去診所', { intent: [c('move', { to: CLINIC_ROOM })] })
-    expect(items(s)[0].startAt).toBeDefined()
-    expect(stepsOf(s)).toEqual([4])
     eachBranchReplays(s)
   })
 
@@ -471,10 +474,11 @@ describe('AI-82：手術還沒做，部位不變', () => {
     expect(stepsOf(s)).toEqual([4])
     expect(items(s)[0].opAt).toBeUndefined()
     const b = stage()
-    await b.play('問問看', { extraction: [rec({ ...PROPOSED, start: '未定' })] })
+    await b.play('問問看', { extraction: [rec({ ...PROPOSED, start: 7 })] })
     await b.play(SAID, { intent: [accept(NOSE)] })
-    expect(items(b.s)[0].pending).toBeUndefined()
-    expect(stepsOf(b.s)).toEqual([4])
+    expect(items(b.s)[0]).toMatchObject({ pending: true })
+    expect(items(b.s)[0].opAt).toBeUndefined()
+    expect(stepsOf(b.s)).toEqual([])
   })
 
   it('玩家自己改：改成幾天後做、或已經做了（0）', async () => {
@@ -490,7 +494,7 @@ describe('AI-82：手術還沒做，部位不變', () => {
 })
 
 describe('AI-83：回診去過了就清掉', () => {
-  const taken = { ...PROPOSED, status: 'accepted', said: SAID }
+  const taken = { ...PROPOSED, status: 'accepted', said: SAID, start: 0 }
   const panelText = (s: Session) => JSON.stringify(s.kernel.panels(moduleCtx(s)).find((p) => p.title === '療程'))
 
   it('回診那天人在那間診所：清掉，不寫過了幾天；那天還在清單上，記得到下一次', async () => {
@@ -611,10 +615,10 @@ describe('畫面、撤銷、玩家直接改', () => {
 })
 
 describe('補充：付款、短稱、缺欄、第二次、回診行程', () => {
-  it('被降回等決定的卡不扣錢、不記 paid', async () => {
+  it('被降回等決定的卡（同一項還在等玩家回答）不扣錢、不記 paid', async () => {
     const { s, play } = stage()
     const money = total(s)
-    await play('她說聽起來不錯', { extraction: [rec({ ...PROPOSED, status: 'accepted', paid: 2000 })] })
+    await play('嗯……好像可以吧', { intent: [accept(NOSE, true)], extraction: [rec({ ...PROPOSED, status: 'accepted', paid: 2000 })] })
     expect([items(s)[0].status, items(s)[0].paid, total(s)]).toEqual(['proposed', undefined, money])
   })
 
@@ -643,7 +647,7 @@ describe('補充：付款、短稱、缺欄、第二次、回診行程', () => {
   it('做完或停掉的同名療程再被提案：開新的一張；付尾款、寫 id 的照舊併進去', async () => {
     for (const end of ['done', 'stopped'] as const) {
       const { s, play } = stage()
-      await play(SAID, { extraction: [rec({ ...PROPOSED, status: 'accepted', said: SAID, ...(end === 'stopped' ? { days: 60 } : {}) })] })
+      await play(SAID, { extraction: [rec({ ...PROPOSED, status: 'accepted', said: SAID, start: 0, ...(end === 'stopped' ? { days: 60 } : {}) })] })
       const id = items(s)[0].id
       if (end === 'stopped') await play('不做了', { extraction: [rec({ id, name: NOSE, status: 'stopped' })] })
       await play('付尾款', { extraction: [rec({ name: NOSE, status: 'accepted' }), rec({ id, name: NOSE, status: 'proposed' })] })
@@ -659,7 +663,7 @@ describe('補充：付款、短稱、缺欄、第二次、回診行程', () => {
 
   const booked = async () => {
     const x = stage()
-    await x.play(SAID, { extraction: [rec({ ...PROPOSED, status: 'accepted', said: SAID, days: 60, next: 30 })] })
+    await x.play(SAID, { extraction: [rec({ ...PROPOSED, status: 'accepted', said: SAID, days: 60, next: 30, start: 0 })] })
     return { ...x, id: items(x.s)[0].id as string }
   }
 
@@ -695,7 +699,7 @@ describe('M8 審查修正', () => {
   const keys = (s: Session) => changes(s).map((x) => x.key)
 
   it('沒接受過的新卡，寫什麼狀態都不扣錢、下一輪付也不扣', async () => {
-    for (const status of ['stopped', 'ended', 'proposed', 'accepted']) {
+    for (const status of ['stopped', 'ended', 'proposed']) {
       const { s, play } = stage()
       const money = total(s)
       await play('我看看', { extraction: [rec({ ...PROPOSED, status, paid: 50000 })] })
@@ -704,15 +708,14 @@ describe('M8 審查修正', () => {
     }
   })
 
-  it('做完的可以再做一次：說的話、按鈕、萃取附原話都另開「（第二次）」，部位會再改寫；當天再說一次不算', async () => {
+  it('做完的可以再做一次：玩家說的話、按鈕都另開「（第二次）」，部位會再改寫；當天再說一次不算', async () => {
     const ways: Record<string, (id: string) => Parameters<ReturnType<typeof stage>['play']>[1]> = {
-      words: () => ({ intent: [accept(NOSE)], extraction: [rec({ name: NOSE, paid: 3000 })] }),
-      button: (id) => ({ intent: [accept(id)], extraction: [rec({ name: NOSE, paid: 3000 })] }),
-      extraction: () => ({ extraction: [rec({ name: NOSE, status: 'accepted', said: SAID, paid: 3000 })] }),
+      words: () => ({ intent: [accept(NOSE)], extraction: [rec({ name: NOSE, paid: 3000, start: 0 })] }),
+      button: (id) => ({ intent: [accept(id)], extraction: [rec({ name: NOSE, paid: 3000, start: 0 })] }),
     }
     for (const [way, cmds] of Object.entries(ways)) {
       const { s, play } = stage()
-      await play(SAID, { extraction: [rec({ ...PROPOSED, price: 3000, status: 'accepted', said: SAID, paid: 3000 })] })
+      await play(SAID, { extraction: [rec({ ...PROPOSED, price: 3000, status: 'accepted', said: SAID, paid: 3000, start: 0 })] })
       const id = items(s)[0].id as string
       expect((await play(SAID, { intent: [accept(NOSE)] })).rejected.join(), way).toContain('已經接受了')
       await play('過了很久', { days: 60 })
@@ -726,9 +729,19 @@ describe('M8 審查修正', () => {
     }
   })
 
-  it('還沒答應的療程不記欠款：猶豫、編出來的 said、欠款先到後到都一樣；按「不做」後也沒有；別的欠款照記', async () => {
+  it('做完的卡正文又寫「做了」：當作回頭提到，不另開、不再扣', async () => {
+    const { s, play } = stage()
+    await play(SAID, { extraction: [rec({ ...PROPOSED, price: 3000, status: 'accepted', paid: 3000, start: 0 })] })
+    await play('過了很久', { days: 60 })
+    const money = total(s)
+    const r = await play('想起那次做鼻子', { extraction: [rec({ name: NOSE, status: 'accepted', paid: 3000, start: 0 })] })
+    expect(items(s).map((x) => x.name)).toEqual([NOSE])
+    expect([total(s), r.rejected.join()]).toEqual([money, expect.stringContaining('看起來是之前就記過的那一筆')])
+  })
+
+  it('還沒答應的療程不記欠款：猶豫、只是提案、欠款先到後到都一樣；按「不做」後也沒有；別的欠款照記', async () => {
     const other = c('owe', { to: CLINIC, amount: 200, what: '諮詢費' })
-    for (const extraction of [[rec({ ...PROPOSED, status: 'accepted', said: '好' }), OWE, other], [OWE, other, rec(PROPOSED)]]) {
+    for (const extraction of [[rec(PROPOSED), OWE, other], [OWE, other, rec(PROPOSED)]]) {
       for (const intent of [[accept(NOSE, true)], []]) {
         const { s, play } = stage()
         const r = await play('嗯……我只是問問', { intent, extraction })
@@ -739,6 +752,10 @@ describe('M8 審查修正', () => {
         eachBranchReplays(s)
       }
     }
+    // 還在問的那一輪，萃取寫接受也一樣
+    const z = stage()
+    await z.play('好像可以', { intent: [accept(NOSE, true)], extraction: [rec({ ...PROPOSED, status: 'accepted' }), OWE, other] })
+    expect(debts(z.s).map((d) => d.amount)).toEqual([200])
     // 只有確認卡、沒有卡
     const x = stage()
     await x.play('好像可以', { intent: [accept(NOSE, true)], extraction: [OWE] })
@@ -759,7 +776,24 @@ describe('M8 審查修正', () => {
     const one = rec({ ...PROPOSED, status: 'accepted', said: SAID, paid: 2000 })
     await play(SAID, { extraction: [one, one] })
     expect([money - total(s), items(s)[0].paid]).toEqual([2000, 2000])
-    await play('再付一次', { extraction: [rec({ name: NOSE, paid: 2000 })] })
+    // 下一輪又寫到同樣的數目：當作回頭提到，不扣、標一行，玩家可以補記
+    await play('想起那筆訂金', { extraction: [rec({ name: NOSE, paid: 2000 })] })
+    expect([money - total(s), items(s)[0].paid]).toEqual([2000, 2000])
+    const line = turnChanges(s).find((l) => l.kind === 'rejected')!
+    expect([line.text, line.again]).toEqual([expect.stringContaining('看起來是之前就記過的那一筆'), true])
+    expect(recordAgain(s, line.eventId).ok).toBe(true)
+    expect(money - total(s)).toBe(4000)
+  })
+
+  it('分期：隔了四輪以上同樣的數目照扣；加起來超過總價的不扣', async () => {
+    const { s, play } = stage()
+    const money = total(s)
+    await play(SAID, { extraction: [rec({ ...PROPOSED, price: 4000, status: 'accepted', paid: 2000 })] })
+    for (let i = 0; i < 3; i++) await play('照常過日子')
+    await play('付第二期', { extraction: [rec({ name: NOSE, paid: 2000 })] })
+    expect([money - total(s), items(s)[0].paid]).toEqual([4000, 4000])
+    for (let i = 0; i < 3; i++) await play('照常過日子')
+    await play('提到付過的錢', { extraction: [rec({ name: NOSE, paid: 1000 })] })
     expect([money - total(s), items(s)[0].paid]).toEqual([4000, 4000])
   })
 
@@ -780,7 +814,7 @@ describe('M8 審查修正', () => {
 
   it('沒有部位的感受類療程：做完幾天後就不再列給 AI', async () => {
     const { s, play, last } = stage()
-    await play(SAID, { extraction: [rec({ name: '芳療', status: 'accepted', said: SAID, effect: '睡得比較好' })] })
+    await play(SAID, { extraction: [rec({ name: '芳療', status: 'accepted', said: SAID, effect: '睡得比較好', start: 0 })] })
     await play('回家')
     expect(last('extraction')).toContain('芳療')
     await play('過了幾天', { days: 4 })
@@ -793,7 +827,7 @@ describe('M8 審查修正', () => {
 describe('M8 真 AI 白箱（M8-WB-01、02、04 與小修）', () => {
   const entries = (s: Session) => q(s, 'core.calendar.entries') as any[]
   const bills = (s: Session) => q(s, 'economy.bills') as any[]
-  const taken = { ...PROPOSED, status: 'accepted', said: SAID }
+  const taken = { ...PROPOSED, status: 'accepted', said: SAID, start: 0 }
   const own = c('add_calendar_entry', { title: `${NOSE}術後複診`, day: 15, time: '10:00' })
 
   it('提示詞：之前付過的不寫 paid；看得出是哪一項的「好」不標 ask，看不出的先問；回診不要另外記', async () => {
@@ -820,7 +854,8 @@ describe('M8 真 AI 白箱（M8-WB-01、02、04 與小修）', () => {
 
   it('付過一部分之後付不出：欠款不把帳單的錢又加回去', async () => {
     const { s, play } = stage({ money: 4000 })
-    await play(SAID, { extraction: [rec({ ...taken, paid: 3000 })] })
+    // 還沒做完（做完沒付清的會記欠款，之後付的沖欠款）
+    await play(SAID, { extraction: [rec({ ...taken, paid: 3000, start: '未定' })] })
     await play('再付一些', { extraction: [rec({ name: NOSE, paid: 5000 }), c('owe', { to: CLINIC, amount: 10000, what: `${NOSE}尾款` })] })
     expect([items(s)[0].paid, items(s)[0].billed]).toEqual([3000, 5000])
     expect(debts(s).map((d) => d.amount)).toEqual([10000])
@@ -858,7 +893,7 @@ describe('M8 真 AI 白箱（M8-WB-01、02、04 與小修）', () => {
 })
 
 describe('M8 真 AI 補測（M8-WB-05 尾巴、08、09、11）', () => {
-  const taken = { ...PROPOSED, status: 'accepted', said: SAID }
+  const taken = { ...PROPOSED, status: 'accepted', said: SAID, start: 0 }
   const clock = (s: Session) => visits(s).map((v) => [Math.floor((v.start % DAY) / 60), v.start % 60])
 
   it('id 和名稱寫在一起：認得是那一張', async () => {
@@ -887,7 +922,7 @@ describe('M8 真 AI 補測（M8-WB-05 尾巴、08、09、11）', () => {
     const { s, play } = stage()
     await play('問問看', { extraction: [rec(PROPOSED)] })
     const money = total(s)
-    await play(SAID, { intent: [accept(NOSE)], extraction: [rec({ name: NOSE, paid: 3000, next: 14 }), c('owe', { to: CLINIC, amount: 18000, what: `${NOSE}尾款` })] })
+    await play(SAID, { intent: [accept(NOSE)], extraction: [rec({ name: NOSE, paid: 3000, next: 14, start: 0 }), c('owe', { to: CLINIC, amount: 18000, what: `${NOSE}尾款` })] })
     expect(debts(s).map((d) => d.amount)).toEqual([15000])
     undoChange(s, s.state.events.filter((e) => e.type === 'treatment_recorded' && e.turn === s.state.turn).at(-1)!.id)
     expect([total(s), debts(s), visits(s), items(s)[0].status]).toEqual([money, [], [], 'accepted'])
@@ -899,5 +934,252 @@ describe('M8 真 AI 補測（M8-WB-05 尾巴、08、09、11）', () => {
     await play('到櫃台把尾款付掉')
     expect(last('intent')).toContain('付尾款、還欠款用 repay，不用 spend')
     expect(last('intent')).toContain('還狀態區「欠款」裡有的那筆、付尾款')
+  })
+})
+
+// ---- 正文寫做完才算做完；做完沒付清記欠款；長療程前面多一格（使用者決定 2026-12-24；keep/tg/report.md §3） ----
+
+const OP = '性別重置手術'
+const OP_PROPOSED = { name: OP, status: 'proposed', effect: '下身是女性的樣子', parts: ['genitals'], price: 100000 }
+const OP_SAID = '我今天就做這個手術'
+/** 談好、玩家自己說要做（還沒做完）：回傳卡的 id */
+async function agreed(st: ReturnType<typeof stage>, extra: Record<string, unknown> = {}) {
+  await st.play('問價錢', { extraction: [rec({ ...OP_PROPOSED, ...extra })] })
+  const id = items(st.s)[0].id as string
+  await st.play(OP_SAID, { intent: [accept(id)] })
+  return id
+}
+const panelOf = (s: Session) => JSON.stringify(s.kernel.panels(moduleCtx(s)).find((p) => p.title === '療程'))
+const listLine = (text: string, id: string) => text.split('\n').find((l) => l.startsWith(`- [${id}]`))
+
+describe('做完由正文決定', () => {
+  it('玩家說要做、正文只到大廳：還是還沒動手，部位不動；寫了做完（start 0）才算', async () => {
+    const st = stage({ clinic: true, money: 200000 })
+    const id = await agreed(st)
+    expect(items(st.s)[0]).toMatchObject({ status: 'accepted', pending: true })
+    expect(changes(st.s)).toEqual([])
+    expect(listLine(st.last('extraction'), id)).toContain('決定做了、還沒動手')
+    await st.play('到大廳掛號', { extraction: [rec({ id, name: OP, upkeep: '術後回診' })] })
+    await st.play('照鏡子')
+    expect(changes(st.s)).toEqual([])
+    expect(debts(st.s)).toEqual([])
+    await st.play('手術做完了', { extraction: [rec({ id, name: OP, start: 0 })] })
+    expect(changes(st.s).map((x) => x.step)).toEqual([4])
+    eachBranchReplays(st.s)
+  })
+
+  it('約好那天走進診所不算做了；正文寫做完才算', async () => {
+    const st = stage({ away: true, money: 200000 })
+    await st.play(OP_SAID, { extraction: [rec({ ...OP_PROPOSED, status: 'accepted', said: OP_SAID, start: 1 })] })
+    await st.play('過一天', { days: 1 })
+    await st.play('去診所', { intent: [c('move', { to: CLINIC_ROOM })] })
+    expect(items(st.s)[0].opAt).toBeDefined()
+    expect(items(st.s)[0].startAt).toBeUndefined()
+    expect(changes(st.s)).toEqual([])
+    await st.play('做完了', { extraction: [rec({ id: items(st.s)[0].id, name: OP, start: 0 })] })
+    expect(items(st.s)[0].opAt).toBeUndefined()
+    expect(changes(st.s).map((x) => x.step)).toEqual([4])
+    eachBranchReplays(st.s)
+  })
+
+  it('提示詞：start 說明寫「做完才寫 0」，不再寫「當場就做的省略」', async () => {
+    const st = stage({ clinic: true })
+    await st.play('逛逛')
+    const text = st.last('extraction')
+    expect(text).toContain('- start：')
+    for (const t of ['做完了', '寫 0', '走進醫院', '玩家只說「今天做」']) expect(text).toContain(t)
+    expect(text).not.toContain('當場就做的省略')
+  })
+})
+
+describe('做完沒付清記欠款', () => {
+  /** 做完那一輪萃取送的東西 → 欠款與付掉的錢 */
+  async function performed(extraction: unknown[] = [], extra: Record<string, unknown> = {}, price = 100000) {
+    const st = stage({ clinic: true, money: 200000 })
+    const id = await agreed(st, price === 100000 ? extra : { ...extra, price })
+    const money = total(st.s)
+    await st.play('手術做完了', { extraction: [rec({ id, name: OP, start: 0, ...extra }), ...extraction] })
+    return { ...st, id, spent: money - total(st.s) }
+  }
+  const owed = (s: Session) => debts(s).map((d) => d.amount)
+
+  it('沒付：記一筆欠款，欠診所；卡繼續列、寫還差多少；之後付了沖掉欠款，不重複扣', async () => {
+    const st = await performed()
+    expect(owed(st.s)).toEqual([100000])
+    expect(debts(st.s)[0].note).toContain(OP)
+    expect(st.spent).toBe(0)
+    await st.play('照鏡子')
+    expect(listLine(st.last('extraction'), st.id)).toContain('費用還差 ¥100,000')
+    expect(listLine(st.last('narration'), st.id)).toContain('費用還差 ¥100,000')
+    const money = total(st.s)
+    await st.play('先付四萬', { extraction: [rec({ id: st.id, name: OP, paid: 40000 })] })
+    expect(owed(st.s)).toEqual([60000])
+    await st.play('付清', { extraction: [rec({ id: st.id, name: OP, paid: 60000 }), c('spend', { amount: 60000, what: '手術尾款' })] })
+    expect(owed(st.s)).toEqual([])
+    expect(money - total(st.s)).toBe(100000)
+    await st.play('照常過')
+    expect(listLine(st.last('extraction'), st.id) ?? '').not.toContain('費用還差')
+    eachBranchReplays(st.s)
+  })
+
+  it('做完那一輪付清：沒有欠款', async () => {
+    const st = await performed([], { paid: 100000 })
+    expect(owed(st.s)).toEqual([])
+    expect(st.spent).toBe(100000)
+  })
+
+  it('先付押金、做完那一輪沒再付：欠差額', async () => {
+    const st = stage({ clinic: true, money: 200000 })
+    const id = await agreed(st)
+    await st.play('繳押金', { extraction: [rec({ id, name: OP, paid: 20000 })] })
+    expect(owed(st.s)).toEqual([])
+    await st.play('手術做完了', { extraction: [rec({ id, name: OP, start: 0 })] })
+    expect(owed(st.s)).toEqual([80000])
+    eachBranchReplays(st.s)
+  })
+
+  it('不重複：部分付掉、記錄員自己記了 owe（寫了名稱或沒寫）、記成 spend，都只有一筆或沒有', async () => {
+    const part = await performed([c('owe', { to: CLINIC, amount: 98000, what: `${OP}的尾款` })], { paid: 2000 })
+    expect(owed(part.s)).toEqual([98000])
+    const other = await performed([c('owe', { to: CLINIC, amount: 100000, what: '醫院的錢' })])
+    expect(owed(other.s)).toEqual([100000])
+    const spent = await performed([c('spend', { amount: 2500, what: '手術的錢' })], {}, 2500)
+    expect(spent.spent).toBe(2500)
+    expect(owed(spent.s)).toEqual([])
+  })
+
+  it('慢慢變化的（荷爾蒙、長療程）開始時不算做完：不記欠款、不列「還差」', async () => {
+    const st = stage({ clinic: true })
+    const id = await agreed(st, { days: 180, price: 5000 })
+    await st.play('拿藥回家', { extraction: [rec({ id, name: OP, start: 0 })] })
+    await st.play('照鏡子')
+    expect(changes(st.s).map((x) => x.step)).toEqual([0])
+    expect(owed(st.s)).toEqual([])
+    expect(listLine(st.last('extraction'), id)).not.toContain('費用還差')
+  })
+
+  it('免費、已含在別的費用裡（price 0）、沒有價錢：不記', async () => {
+    const free = await performed([], { price: 0 })
+    expect(owed(free.s)).toEqual([])
+    expect(items(free.s)[0].price).toBeUndefined()
+    const st = stage({ clinic: true })
+    await st.play(OP_SAID, { extraction: [rec({ ...OP_PROPOSED, price: undefined, status: 'accepted', said: OP_SAID, start: 0 })] })
+    expect(owed(st.s)).toEqual([])
+  })
+
+  it('撤銷做完那一筆：欠款一起撤', async () => {
+    const st = stage({ clinic: true })
+    const id = await agreed(st)
+    const before = structuredClone(items(st.s))
+    const r = await st.play('手術做完了', { extraction: [rec({ id, name: OP, start: 0 })] })
+    expect(owed(st.s)).toEqual([100000])
+    const line = r.changes.find((x) => x.undoable && x.text.includes(OP))!
+    expect(undoChange(st.s, line.eventId).ok).toBe(true)
+    expect(items(st.s)).toEqual(before)
+    expect(owed(st.s)).toEqual([])
+    eachBranchReplays(st.s)
+  })
+
+  it('舊存檔做完的卡（沒有記下做完的輪次）：不列「還差」、不記欠款', async () => {
+    const st = stage({ clinic: true })
+    const id = await agreed(st)
+    const card = any(st.s.state.modules.treatment).items[0]
+    delete card.pending
+    await st.play('照常過')
+    await st.play('照常過')
+    expect(owed(st.s)).toEqual([])
+    expect(listLine(st.last('extraction'), id) ?? '').not.toContain('費用還差')
+    expect(panelOf(st.s)).toContain('完成')
+  })
+})
+
+describe('荷爾蒙這類長期用藥預設 180 天', () => {
+  const HRT = '荷爾蒙治療'
+  const hrt = { name: HRT, status: 'accepted', said: SAID, effect: '胸部發育', parts: ['chest'], price: 5000, paid: 5000, days: 180, start: 0 }
+
+  it('days 說明寫明沒說多久時寫 180', async () => {
+    const st = stage({ clinic: true })
+    await st.play('逛逛')
+    expect(st.last('extraction')).toContain('荷爾蒙這類長期用藥寫 180')
+  })
+
+  it('第 45 天是「剛有一點點」，寫一次；正文清單與部位依據同一句', async () => {
+    const st = stage({ clinic: true })
+    await st.play(SAID, { extraction: [rec(hrt)] })
+    const id = items(st.s)[0].id
+    await st.play('過日子', { days: 44 })
+    expect(changes(st.s)[0]!.step).toBe(0)
+    await st.play('過日子', { days: 1 })
+    expect(changes(st.s)[0]).toMatchObject({ step: 1, line: '剛有一點點，大約四分之一（第 45 天／約 180 天）' })
+    await st.play('照鏡子')
+    expect(listLine(st.last('narration'), id)).toContain('剛有一點點')
+    await st.play('過日子', { days: 45 })
+    expect(changes(st.s)[0]!.line).toContain('大約一半（第 90 天')
+    eachBranchReplays(st.s)
+  })
+})
+
+describe('用 spend 付的押金、手術費也算付過（真 AI：萃取常把押金記成 spend，不是 paid）', () => {
+  const dep = (amount: number, what = '住院押金', to = CLINIC) => c('spend', { amount, what, to })
+  const owed = (s: Session) => debts(s).map((d) => d.amount)
+
+  it('先付押金、之後做完：欠差額；卡上的「費用還差」扣掉押金', async () => {
+    const st = stage({ clinic: true, money: 200000 })
+    const id = await agreed(st)
+    await st.play('繳押金', { extraction: [dep(2000)] })
+    await st.play('手術做完了', { extraction: [rec({ id, name: OP, start: 0 })] })
+    expect(owed(st.s)).toEqual([98000])
+    await st.play('照鏡子')
+    expect(listLine(st.last('extraction'), id)).toContain('費用還差 ¥98,000')
+    eachBranchReplays(st.s)
+  })
+
+  it('做完那一輪一起付的押金也扣掉；押金付到夠了就不記欠款', async () => {
+    const st = stage({ clinic: true, money: 200000 })
+    const id = await agreed(st)
+    await st.play('手術做完了', { extraction: [rec({ id, name: OP, start: 0 }), dep(2000)] })
+    expect(owed(st.s)).toEqual([98000])
+    const small = stage({ clinic: true, money: 200000 })
+    const b = await agreed(small, { price: 2500 })
+    await small.play('手術做完了', { extraction: [dep(2500, '手術費'), rec({ id: b, name: OP, start: 0 })] })
+    expect(owed(small.s)).toEqual([])
+  })
+
+  it('同一筆又寫 paid 又寫 spend：只算一次；房租押金、藥費不算', async () => {
+    for (const extraction of [[rec({ name: OP, paid: 2000 }), dep(2000)], [dep(2000), rec({ name: OP, paid: 2000 })]]) {
+      const st = stage({ clinic: true, money: 200000 })
+      const id = await agreed(st)
+      await st.play('繳錢', { extraction })
+      await st.play('手術做完了', { extraction: [rec({ id, name: OP, start: 0 })] })
+      expect(owed(st.s)).toEqual([98000])
+    }
+    const st = stage({ clinic: true, money: 200000 })
+    const id = await agreed(st)
+    await st.play('付別的', { extraction: [dep(2000, '房租押金', '房東'), dep(300, '藥費'), dep(400, '術前檢查費')] })
+    await st.play('手術做完了', { extraction: [rec({ id, name: OP, start: 0 })] })
+    expect(owed(st.s)).toEqual([100000])
+  })
+})
+
+describe('主角不知道的長期變化（secret）', () => {
+  const FED = { name: '保健食品', secret: '有人每天在飲料裡加東西', effect: '胸部變得飽滿', parts: ['chest'], days: 60 }
+
+  it('不收費、不記欠款；玩家用名稱指不到它；停掉後停在當時那一格', async () => {
+    const { s, play, last } = stage()
+    const money = total(s)
+    await play('喝了一杯', { extraction: [rec({ ...FED, price: 5000, paid: 5000, start: 0 })] })
+    const id = items(s)[0].id as string
+    expect(items(s)[0]).toMatchObject({ status: 'accepted', secret: FED.secret })
+    expect([items(s)[0].price, items(s)[0].performedTurn, total(s), debts(s)]).toEqual([undefined, undefined, money, []])
+    await play('過了半個月', { days: 15 })
+    await play('照照鏡子')
+    expect(last('extraction')).toContain(`[${id}] ${FED.secret}（主角不知道）`)
+    expect(last('intent')).not.toContain(FED.name)
+    // 玩家自己說要吃保健食品：另外一張自己的卡
+    await play('我要吃保健食品', { intent: [accept('保健食品')] })
+    expect(items(s).map((x) => [x.name, x.secret !== undefined])).toEqual([['保健食品', true], ['保健食品', false]])
+    expect(runInstant(s, { type: 'edit_treatment', params: { id, stop: true } }).ok).toBe(true)
+    expect(items(s)[0]).toMatchObject({ status: 'stopped', stoppedStep: 1 })
+    eachBranchReplays(s)
   })
 })

@@ -1,5 +1,5 @@
 // 回診行程和卡對得上：行程被取消 → 清掉卡上的 next（取消又撤銷就放回去）；同一天自己記過回診就不再排（M8-WB-04）；
-// 回診那天人在診所就清掉 next（行程留在行事曆上）；約好改天做的也是那天人在診所才算做了；
+// 回診那天人在診所就清掉 next（行程留在行事曆上）；約好改天做的日子過了還沒做就改成日期未定；
 // 卡刪掉或停掉之後留下的行程，下一次時間推進時取消（刪卡是 instant，當下不能送後續指令）。
 
 import type { EventSubscription, ModuleContext, TickHandler } from '../../../kernel'
@@ -63,13 +63,11 @@ function attend(ctx: ModuleContext): void {
   }
 }
 
-/** 約好改天做的：那一天人在那間診所才算做了；日子過了人沒去，就是還沒做、日期未定（AI-82） */
-function perform(ctx: ModuleContext): void {
+/** 約好改天做的：做完由正文決定（走進診所不算）；日子過了還沒做，就是日期未定（AI-82） */
+function lapse(ctx: ModuleContext): void {
   const today = dayNumberOf(ctx.state.time)
   for (const t of itemsOf(ctx)) {
-    if (t.status !== 'accepted' || t.opAt === undefined || dayNumberOf(t.opAt) > today) continue
-    if (dayNumberOf(t.opAt) < today) ctx.emit('treatment_started', { id: t.id })
-    else if (atClinicOf(ctx, t)) ctx.emit('treatment_started', { id: t.id, at: ctx.state.time })
+    if (t.status === 'accepted' && t.opAt !== undefined && dayNumberOf(t.opAt) < today) ctx.emit('treatment_started', { id: t.id })
   }
 }
 
@@ -77,7 +75,7 @@ export const visitTick: TickHandler = {
   id: 'treatment.visits',
   interval: 'on_time_advance',
   run(ctx) {
-    perform(ctx)
+    lapse(ctx)
     attend(ctx)
     for (const e of ctx.query<Visit[]>('core.calendar.entries') ?? []) {
       if (e.owner !== TREATMENT_ID) continue

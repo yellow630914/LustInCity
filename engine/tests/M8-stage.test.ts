@@ -12,7 +12,7 @@ import { availablePanels } from '../src/pipeline/panels'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { createSession, moduleCtx, type Session } from '../src/pipeline/session'
 import { saveGame } from '../src/pipeline/timeline'
-import { regenerateTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
+import { regenerateTurn, rewindTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
 import { lustincity } from '../src/worlds/lustincity'
 import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
@@ -133,16 +133,16 @@ describe('療程', () => {
     expect(cards(poor.s)).toEqual([expect.objectContaining({ status: 'accepted' })])
   })
 
-  it('2. 沒有卡當場說要做：另一個名稱補內容還是一張；意圖漏掉、附原話 → 已接受，對不上 → 等決定；猶豫 → 確認卡', async () => {
+  it('2. 沒有卡當場說要做：另一個名稱補內容還是一張；意圖漏掉、正文寫做了 → 已接受，只寫提案 → 等決定；猶豫 → 確認卡', async () => {
     const here = { patches: [startAt(HALL, DAY + at(14)), bank(30000)] }
     const a = stage(here)
     await a.play(SAID, { intent: [c('accept_treatment', { treatment: '調鼻子' })], commands: [c('record_treatment', { ...NOSE, status: 'accepted', said: SAID })] })
     expect(cards(a.s)).toEqual([expect.objectContaining({ status: 'accepted', effect: NOSE.effect, price: 18000 })])
 
-    for (const [said, status] of [['就做這個', 'accepted'], ['我願意', 'proposed']] as const) {
+    for (const status of ['accepted', 'proposed'] as const) {
       const b = stage(here)
-      await b.play(SAID, { commands: [c('record_treatment', { ...NOSE, status: 'accepted', said })] })
-      expect(cards(b.s), said).toEqual([expect.objectContaining({ status })])
+      await b.play(SAID, { commands: [c('record_treatment', { ...NOSE, status })] })
+      expect(cards(b.s), status).toEqual([expect.objectContaining({ status })])
     }
 
     const d = stage(here)
@@ -154,17 +154,19 @@ describe('療程', () => {
     expect(cards(d.s).map((t) => t.status)).toEqual(['proposed'])
   })
 
-  it('3. 正文自己替主角做掉、玩家沒說：未記錄，沒有已接受的卡，錢沒少', async () => {
+  it('3. 正文替主角做掉、玩家沒說：照記並通知，付的訂金照扣；回到這一輪之前全部復原', async () => {
     const x = stage({ patches: [startAt(HALL, DAY + at(14)), bank(30000)] })
     const money = total(x.s)
-    const r = await x.play('坐在沙發上聽她說', { extraction: { majorDecisions: ['主角答應做鼻型微調並付了訂金'], commands: [c('record_treatment', { ...NOSE, status: 'accepted' })] } })
-    expect(r.changes.some((l) => l.text.includes('未記錄'))).toBe(true)
-    expect(cards(x.s).filter((t) => t.status === 'accepted')).toEqual([])
-    expect(total(x.s)).toBe(money)
+    const r = await x.play('坐在沙發上聽她說', { commands: [c('record_treatment', { ...NOSE, status: 'accepted', paid: 3000 })] })
+    expect(r.changes.flatMap((l) => (l.notice ? [l.notice] : []))).toEqual(['主角決定做「鼻型微調」（¥18,000）。'])
+    expect(cards(x.s)).toEqual([expect.objectContaining({ status: 'accepted' })])
+    expect(total(x.s)).toBe(money - 3000)
+    rewindTurn(x.s)
+    expect([cards(x.s), total(x.s)]).toEqual([[], money])
   })
 
   describe('4. 六十天的療程', () => {
-    const CHEST = { name: '豐胸調理', status: 'accepted', said: '好，就做這個', effect: '胸部豐滿，C 罩杯', parts: ['chest'], days: 60 }
+    const CHEST = { name: '豐胸調理', status: 'accepted', said: '好，就做這個', effect: '胸部豐滿，C 罩杯', parts: ['chest'], days: 60, start: 0 }
     const begin = async () => {
       const x = stage({ patches: [startAt(HALL, DAY + at(14)), bank(300000)] })
       await x.play('好，就做這個', { commands: [c('record_treatment', CHEST)] })
@@ -211,7 +213,7 @@ describe('療程', () => {
   it('5. 回診：在行事曆；過期 14 天內正文提一句，之後沒有；錢、壓力、標籤都和沒約時一樣', async () => {
     const run = async (next?: number) => {
       const x = stage({ patches: [startAt(HALL, DAY + at(14)), bank(30000)] })
-      await x.play('好，就做這個', { commands: [c('record_treatment', { ...NOSE, status: 'accepted', said: '就做這個', ...(next ? { next } : {}) })] })
+      await x.play('好，就做這個', { commands: [c('record_treatment', { ...NOSE, status: 'accepted', said: '就做這個', start: 0, ...(next ? { next } : {}) })] })
       return x
     }
     const [x, y] = [await run(7), await run()]

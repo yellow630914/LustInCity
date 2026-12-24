@@ -4,14 +4,13 @@
 
 import type { ModuleContext, PanelDef, PanelRow, PromptFragment } from '../../../kernel'
 import { formatDay } from '../../../kernel'
-import { clinicHere, elapsedDays, itemsOf, listed, money, overdueDays, progressText, stepOf, waiting, whenText } from './logic'
+import { clinicHere, elapsedDays, itemsOf, listed, money, overdueDays, progressText, progressWord, stepOf, unpaidOf, waiting, whenText } from './logic'
 import { STATUS_WORD } from './events'
 import { DONE, TREATMENT_ID, type Clinic, type Treatment } from './types'
 
 const CARDS_NOTE = '「等主角決定」的還沒有發生，不要寫成已經做了。「慢慢變化」的只到寫的程度，不要寫成已經完成。'
 
 const P1_BODY = `談到具體方案時，寫清楚做什麼、會變成什麼樣子、多少錢、要多久、之後要不要回來保養；過程與藥物一筆帶過。
-要不要做由玩家決定。判定摘要寫主角決定做了，才寫成談妥並做了。沒有寫的，正文停在主角還沒回答的地方：不替主角答應、簽字、付錢或躺上去。猶豫、打聽、說「聽起來不錯」都不是答應。
 錢不夠不擋：怎麼付（先付一部分、分期、欠著、別人先墊）照情境寫，寫清楚付了多少、還欠多少、欠誰。`
 
 const P2 = `accept_treatment（療程）：玩家這一輪說主角要做某個療程時用，treatment 寫清單上的 id；清單上沒有時寫療程的短名稱（例：「鼻型微調」，不寫付款方式與說明）。玩家明確說要做（「好，我做」「就做這個」「今天就做」），而且看得出是哪一項（玩家說了名稱或做法，或等主角決定的只有一項，或【最近的正文】最後問的就是那一項），不標 ask。話裡有猶豫（「好像可以吧」「應該可以吧」），或等主角決定的不只一項、看不出玩家說的是哪一項：一樣送最可能的那一項，標 "ask": true，遊戲會先問玩家。只是問價錢、問細節，或只說聽起來不錯、沒說要做的，不用。
@@ -23,14 +22,27 @@ const P3 = `療程（醫美、整形、調理身體這類會改變身體的服�
 - 只記主角自己的。同行的人在聽、在挑、在做的療程不記，主角幫忙挑也一樣；同行的人掃碼、刷卡付的錢不是主角花的，不送 spend。
 - 一種做法一筆：對方講了三種做法、三個價錢，就記三筆；不合成一筆，也不只挑一種。主角只是來打聽，對方報了做法與價錢，一樣要記（proposed）。
 - 清單上已經有的，寫它的 id，名稱不改。清單上那一項還沒寫的（effect、parts、price），這一輪一定要補齊；已經寫了、這一輪沒變的省略。
-- name：短名稱。effect：完成之後的樣子或感覺，一句話（寫最後的樣子，不寫「大兩號」這種和現在比的）。parts：會改變哪些部位的 id（見下面，感受類的省略）。price：談好的總價，一個數字（分期的手續費不算進去；報的是範圍時寫較低的）。days：要過幾天才會慢慢變成那樣，只寫數字；做完當天就有樣子、之後只是消腫或拆線的省略。upkeep：之後怎麼維持效果，一句話（多久回來補一次；術後的忌口與注意事項不寫在這裡；沒有就省略）。next：約了幾天後回診，只寫數字（一個月後寫 30；沒約就省略）。回診由遊戲排進行事曆，不要再用 add_calendar_entry 另外記行程。at：回診約在幾點（HH:MM），正文說了幾點就寫，沒說就省略。
-- status：正文寫主角接受了，而且玩家這一輪自己說了要做，寫 "accepted"，並把玩家的那句話照抄在 said。對方提了方案、主角還在想，或正文自己替主角答應、還沒動手的，寫 "proposed"（只是記下等主角決定，不算替主角決定）；正文沒等玩家答應就替主角做下去的，寫進 majorDecisions，不用指令記。做到一半停掉的寫 "stopped"。
-- 主角這一輪說不要的不記。清潔、小氣泡、補水、敷臉這類護理不算療程，推薦給主角的也不記。
+- name：短名稱。effect：完成之後的樣子或感覺，一句話（寫最後的樣子，不寫「大兩號」這種和現在比的）。parts：會改變哪些部位的 id（見下面，感受類的省略）。price：談好的總價，一個數字（分期的手續費不算進去；報的是範圍時寫較低的；這一次不用主角付——免費、別人請、已含在別筆費用裡——寫 0）。days：要過幾天才會慢慢變成那樣，只寫數字；荷爾蒙這類長期用藥寫 180，除非正文說定主角這個療程要做多久（醫師講多久有感覺、幾年才到頂的不算）；做完當天就有樣子、之後只是消腫或拆線的省略。upkeep：之後怎麼維持效果，一句話（多久回來補一次；術後的忌口與注意事項不寫在這裡；沒有就省略）。next：約了幾天後回診，只寫數字（一個月後寫 30；沒約就省略）。回診由遊戲排進行事曆，不要再用 add_calendar_entry 另外記行程。at：回診約在幾點（HH:MM），正文說了幾點就寫，沒說就省略。
+- status：主角答應了、做了，寫 "accepted"；對方提了方案、主角還在想，寫 "proposed"；做到一半停掉的寫 "stopped"。
+- 清潔、小氣泡、補水、敷臉這類護理不算療程，推薦給主角的也不記。
 - 療程做出來的樣子只寫在 effect，不要再用 note_body_change 記。
-- start：主角決定做了、但這一輪還沒有真的動手（約改天做、等通知、今天只談好或只付了訂金）時一定要寫：知道幾天後做就寫數字，日期還沒定寫 "未定"。清單上寫著「還沒動手」的那一項，正文寫主角這一輪做完了，寫 0。當場就做的省略。回診、拆線的日子寫在 next，不寫在這裡。
+- start：正文寫到主角這一輪把療程做完了（手術、打針做完；長期用藥是拿到藥、開始用了），寫 0——當場決定當場做的也要寫。走進醫院、辦住院、繳費、換衣服、躺上手術台都還不算做完，玩家只說「今天做」也不算：這些不寫 0。清單上寫著「還沒動手」的那一項，正文寫主角這一輪做完了，一定寫 0。約改天做、等通知：知道幾天後做就寫數字，日期沒定寫 "未定"。回診、拆線的日子寫在 next，不寫在這裡。
 - 這一輪正文寫主角做完回診、對方說了下一次什麼時候來（「三個月後」「下個月」）：用 record_treatment 寫清單上的 id 與 next（換成天數，三個月寫 90），一定要送。
-- 錢：這一輪正文裡主角當場為療程付掉的寫在 paid（元），遊戲會從帳戶扣；同一筆不要再送 spend，也不要標成重大決定。怎麼付的寫在 account（帳戶 id，見狀態區）：有 paid 就一定要填：照正文寫的付法（現金、掃碼、刷卡、轉帳）；沒寫就挑合理、餘額夠的。之前付過、這一輪只是提到的省略。還沒付清的，用 owe 記成欠款。金額照正文換成數字：「兩千九百八」是 2980，「一萬二」是 12000，「一萬六千二」是 16200。
+- 錢：這一輪正文裡主角當場為療程付掉的寫在 paid（元），遊戲會從帳戶扣，不另外送 spend。怎麼付的寫在 account（帳戶 id，見狀態區）：有 paid 就一定要填：照正文寫的付法（現金、掃碼、刷卡、轉帳）；沒寫就挑合理、餘額夠的。之前付過、這一輪只是提到的省略。還沒付清的，用 owe 記成欠款。金額照正文換成數字：「兩千九百八」是 2980，「一萬六千二」是 16200。
 部位 id：height 身高、build 體型、skin 膚色膚質、marks 特徵、hair 頭髮、expression 五官（眉眼、鼻子、臉型）、lips 口唇、chest 胸部、waist 腰肢、hips 臀部、genitals 性器、anus 後庭、hands 手部、feet 足部。`
+
+// 主角不知道的長期變化（ADR 0068 第 10 點）：說明只在提到時、或已經有這種卡時才送
+const SECRET_WORDS = ['下藥', '下了藥', '加了東西', '偷偷', '不知情', '保健食品']
+const SECRET_HOW = '有人瞞著主角、長期讓主角的身體改變：record_treatment 寫 name、secret（誰、怎麼做，一句話，只寫大概）、effect、parts、days；主角後來知道了，寫 id 與 "known": true。'
+
+const hidden = (ctx: ModuleContext) => itemsOf(ctx).filter((t) => t.secret)
+
+/** 正文與萃取看得到的真相 */
+function secretLines(ctx: ModuleContext): string | null {
+  const list = hidden(ctx)
+  const line = (t: Treatment) => `- [${t.id}] ${t.secret!.replace(/。+$/, '')}（主角不知道）：${t.effect ? `${t.effect.replace(/。+$/, '')}，` : ''}${progressText(ctx, t)}`
+  return list.length ? list.map(line).join('\n') : null
+}
 
 /** P0 清單的一行 */
 function line(ctx: ModuleContext, t: Treatment): string {
@@ -42,13 +54,14 @@ function line(ctx: ModuleContext, t: Treatment): string {
       : later
         ? `決定做了、還沒動手，${whenText(ctx, t)}，長相還沒有任何改變`
       : gradual
-        ? `已經開始，慢慢變化，第 ${elapsedDays(ctx, t)} 天／約 ${t.days} 天`
-        : '主角決定做了'
+        ? `已經開始，慢慢變化，第 ${elapsedDays(ctx, t)} 天／約 ${t.days} 天，${progressWord(ctx, t)}`
+        : t.performedTurn !== undefined ? '做完了' : '主角決定做了'
   // 還在變化的：寫明效果是完成之後的樣子
   const effect = t.effect ? `${gradual && !t.effect.startsWith('完成') ? '完成之後' : ''}${t.effect.replace(/。+$/, '')}` : ''
   const late = overdueDays(ctx, t)
   const missing = [!t.effect && 'effect', !t.parts?.length && 'parts', t.price === undefined && 'price'].filter(Boolean)
-  return `- [${t.id}] ${t.name}（${word}）${effect ? `：${effect}` : ''}${t.price ? `。${money(ctx, t.price)}` : ''}${late ? `；過了回診 ${late} 天` : ''}${missing.length ? `（還沒寫：${missing.join('、')}）` : ''}`
+  const unpaid = unpaidOf(ctx, t)
+  return `- [${t.id}] ${t.name}（${word}）${effect ? `：${effect}` : ''}${t.price ? `。${money(ctx, t.price)}` : ''}${unpaid ? `；費用還差 ${money(ctx, unpaid)}（付的時候寫出金額）` : ''}${late ? `；過了回診 ${late} 天` : ''}${missing.length ? `（還沒寫：${missing.join('、')}）` : ''}`
 }
 
 /** 「¥3,000–30,000」：兩端同一個貨幣符號只寫一次 */
@@ -86,9 +99,28 @@ export const treatmentPrompt: PromptFragment[] = [
   { id: 'treatment.narration', title: '療程怎麼寫', placement: 'state', order: 71, render: p1 },
   { id: 'treatment.intent', title: '療程的指令', tasks: ['intent'], placement: 'state', order: 71, render: (ctx) => (usable(ctx) ? P2 : null) },
   { id: 'treatment.extraction', title: '療程怎麼記', tasks: ['extraction'], placement: 'state', order: 71, render: (ctx) => (usable(ctx) ? P3 : null) },
+  { id: 'treatment.secret', title: '主角不知道的事', tasks: ['narration', 'extraction'], placement: 'state', order: 72, render: secretLines },
+  {
+    id: 'treatment.secret.extraction',
+    title: '瞞著主角的改變怎麼記',
+    tasks: ['extraction'],
+    placement: 'state',
+    order: 73,
+    render: (ctx) => (hidden(ctx).length || ctx.query<boolean>('core.turn.mentions', SECRET_WORDS) ? SECRET_HOW : null),
+  },
 ]
 
 // ---- 面板 ----
+
+/** 主角不知道的那一筆：只有效果、進度（可以改天數）與「停掉」 */
+function hiddenRows(ctx: ModuleContext, t: Treatment): PanelRow[] {
+  const out: PanelRow[] = [
+    { id: 'effect', label: '效果', text: t.effect ?? '（還沒寫）' },
+    { id: 'progress', label: '進度', text: progressText(ctx, t), buttons: [{ label: '改', command: 'edit_treatment', params: { id: t.id }, ask: { param: 'days', label: '要幾天', value: t.days ? String(t.days) : '', kind: 'number' } }] },
+  ]
+  if (t.status === 'accepted') out.push({ id: 'manage', buttons: [{ label: '停掉', command: 'edit_treatment', params: { id: t.id, stop: true } }] })
+  return out
+}
 
 function rows(ctx: ModuleContext, t: Treatment): PanelRow[] {
   const out: PanelRow[] = []
@@ -133,6 +165,9 @@ export const treatmentPanels: PanelDef[] = [
     icon: 'heart',
     tab: 'condition',
     order: 30,
-    render: (ctx) => itemsOf(ctx).map((t) => ({ id: t.id, title: t.name, note: STATUS_WORD[t.status], rows: rows(ctx, t) })),
+    render: (ctx) =>
+      itemsOf(ctx).map((t) =>
+        t.secret ? { id: t.id, title: '原因不明的變化', note: '原因不明', rows: hiddenRows(ctx, t) } : { id: t.id, title: t.name, note: STATUS_WORD[t.status], rows: rows(ctx, t) },
+      ),
   },
 ]

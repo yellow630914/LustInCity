@@ -1,21 +1,21 @@
 // dev/work/story-decides.md 的驗收測試（ADR 0068）：正文替主角做的重大決定照記、只記一次、一定通知、退得回去。
 // 真的題材模組與世界資料（假 AI）。七種決定 × 幾種情形，寫成一張表；各模組自己的細節在後面。
 //
-// 單跑：npx vitest run tests/pending/story-decides.test.ts（可以加 -t "借錢" 只跑一種）
+// 單跑：npx vitest run tests/story-decides-accept.test.ts（可以加 -t "借錢" 只跑一種）
 
 import { existsSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import type { Command } from '../../src/core/types'
-import type { GameModule } from '../../src/kernel/types'
-import { recordAgain, runInstant, turnChanges } from '../../src/pipeline/changes'
-import { resolveCommands } from '../../src/pipeline/resolve'
-import { moduleCtx, type Session } from '../../src/pipeline/session'
-import { reextractTurn, regenerateTurn, rewindTurn, runTurn } from '../../src/pipeline/turn'
-import { defaultPromptSet } from '../../src/prompts/defaults'
-import { lustincity } from '../../src/worlds'
-import { loadWorld } from '../../src/world/load'
-import type { World } from '../../src/world/types'
-import { eachBranchReplays, saveAndLoad, testSession } from '../helpers'
+import type { Command } from '../src/core/types'
+import type { GameModule } from '../src/kernel/types'
+import { recordAgain, runInstant, turnChanges } from '../src/pipeline/changes'
+import { resolveCommands } from '../src/pipeline/resolve'
+import { moduleCtx, type Session } from '../src/pipeline/session'
+import { reextractTurn, regenerateTurn, rewindTurn, runTurn } from '../src/pipeline/turn'
+import { defaultPromptSet } from '../src/prompts/defaults'
+import { lustincity } from '../src/worlds'
+import { loadWorld } from '../src/world/load'
+import type { World } from '../src/world/types'
+import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const loaded = loadWorld(lustincity.packs as any)
@@ -420,7 +420,7 @@ describe('固定收入：只有萃取（故事裡講定的）與面板（玩家�
   })
 
   it('不從一句話裡認：deal.ts 拿掉；面板「加一筆」是一張表（名稱、金額、多久一次、每月幾號）', async () => {
-    expect(existsSync(new URL('../../src/modules/common/economy/deal.ts', import.meta.url))).toBe(false)
+    expect(existsSync(new URL('../src/modules/common/economy/deal.ts', import.meta.url))).toBe(false)
     const x = stage()
     const add = x.s.kernel
       .panels(moduleCtx(x.s))
