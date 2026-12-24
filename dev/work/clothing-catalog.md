@@ -1,13 +1,14 @@
 # 服裝庫（2026-12-24）
 
-設計：05 章 §6.6。資料：`engine/src/worlds/lustincity/data/clothing.json`（362 款）。測試：`engine/tests/clothing-catalog.test.ts`。
+設計：05 章 §6.6。資料：`engine/src/worlds/lustincity/data/clothing.json`（680 款）。測試：`engine/tests/clothing-catalog.test.ts`。
 
 ## 動到商店以外的地方（合併時留意）
 
 - `kernel/types.ts`、`kernel/kernel.ts`、`pipeline/actions.ts`：`ActionDef.prepare`。
 - `kernel/types.ts`、`prompts/defaults.ts`：`CrowdDef.kind` 多一種 `classify` 與它的角色說明；`tests/M9-core-a.test.ts` 的期望值跟著加。
 - `inventory/present.ts`、`inventory/commands.ts`：`create_item` 收 `exposure`、`formality`（不列在說明裡，只有商店會送）。
-- `shop/commands.ts`：`buy` 本身沒改，只有 `itemParams` 多帶兩個欄位。`base.json` 沒改。
+- `shop/commands.ts`：`buy` 本身沒改，只有 `itemParams` 多帶兩個欄位。`base.json` 只改衣櫃的部位（飾品加 `many`、四個穿環部位）。
+- `wardrobe`：部位的 `many`、`shownBy`；`outfit_changed` 多一個可省略的 `many`；脫下時依部位可以一次好幾件（05 章 §4.1、INV-48）。
 
 ## 等真 AI 驗證的情境（額度用完，還沒跑）
 
@@ -15,3 +16,4 @@
 2. 正文是不是照參考款式的名稱與價格寫，還是整份照抄 15 款；有沒有寫清單以外的。
 3. 萃取記下的商品名稱對不對得回款式；清單以外的衣物有沒有寫部位、買了穿不穿得上。
 4. 情趣店、內衣店：便宜的模型會不會拒答；拒答時照樣開店。
+6. 飾品：正文寫多戴一條、換一條時，萃取有沒有分對（換的要另外記 `take_off`）；乳環、臍環被衣服遮住時，正文會不會讓旁人看到。

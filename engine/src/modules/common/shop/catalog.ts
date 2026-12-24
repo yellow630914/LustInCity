@@ -5,7 +5,7 @@
 import { nameKey, type Rng } from '../../../kernel'
 import { PRICE_MAX, type CatalogData, type CatalogItem, type CatalogStyle, type CatalogTier, type Goods, type Rotate, type ShopLook } from './types'
 
-export type Catalog = CatalogData & { pick: number; rotate: Record<string, Rotate> }
+export type Catalog = CatalogData & { pick: number; rotate: Record<string, Rotate>; groups: Record<string, string> }
 
 export const PICK_DEFAULT = 15
 /** 一家店最多幾種風格 */
@@ -23,9 +23,14 @@ const positive = (v: unknown): v is number => typeof v === 'number' && Number.is
 
 // ---- 資料 ----
 
+function mixOf(raw: unknown): Record<string, number> | undefined {
+  const parts = Object.entries(isObj(raw) ? raw : {}).filter((e): e is [string, number] => positive(e[1]))
+  return parts.length ? Object.fromEntries(parts) : undefined
+}
+
 export function parseCatalog(raw: unknown): Catalog | undefined {
   if (!isObj(raw)) return undefined
-  const styles = list(raw.styles).flatMap((s): CatalogStyle[] => (str(s.id) && str(s.name) ? [{ id: str(s.id), name: str(s.name), tags: strs(s.tags), hint: str(s.hint), words: strs(s.words) }] : []))
+  const styles = list(raw.styles).flatMap((s): CatalogStyle[] => (str(s.id) && str(s.name) ? [{ id: str(s.id), name: str(s.name), tags: strs(s.tags), hint: str(s.hint), words: strs(s.words), ...(str(s.kind) ? { kind: str(s.kind) } : {}) }] : []))
   const known = new Set(styles.map((s) => s.id))
   const tiers = list(raw.tiers).flatMap((t): CatalogTier[] =>
     str(t.id) && str(t.name) && positive(t.multiplier) ? [{ id: str(t.id), name: str(t.name), hint: str(t.hint), multiplier: t.multiplier }] : [],
@@ -39,10 +44,11 @@ export function parseCatalog(raw: unknown): Catalog | undefined {
   const pick = typeof raw.pick === 'number' && Number.isFinite(raw.pick) ? Math.min(30, Math.max(1, Math.round(raw.pick))) : PICK_DEFAULT
   const rotate = Object.fromEntries(
     Object.entries(isObj(raw.rotate) ? raw.rotate : {}).flatMap(([id, r]): [string, Rotate][] =>
-      isObj(r) && positive(r.count) ? [[id, { count: Math.min(60, Math.round(r.count)), days: positive(r.days) ? Math.max(1, Math.round(r.days)) : 7, tier: str(r.tier) }]] : [],
+      isObj(r) && positive(r.count) ? [[id, { count: Math.min(60, Math.round(r.count)), days: positive(r.days) ? Math.max(1, Math.round(r.days)) : 7, tier: str(r.tier), ...(mixOf(r.mix) ? { mix: mixOf(r.mix) } : {}) }]] : [],
     ),
   )
-  return { styles, tiers, items, pick, rotate }
+  const groups = Object.fromEntries(Object.entries(isObj(raw.groups) ? raw.groups : {}).flatMap(([k, v]): [string, string][] => (str(v) ? [[k, str(v)]] : [])))
+  return { styles, tiers, items, pick, rotate, groups }
 }
 
 export function catalogProblems(raw: unknown, shops: Record<string, unknown>): string[] {
@@ -68,6 +74,9 @@ export function catalogProblems(raw: unknown, shops: Record<string, unknown>): s
     if (!isObj(r) || !positive(r.count)) out.push(`${at}的 count 要是正數`)
     else if (!tiers.has(str(r.tier))) out.push(`${at}的 tier「${str(r.tier)}」不在 tiers`)
   }
+  const kinds = new Set(list(raw.styles).map((s) => str(s.kind)))
+  for (const [id, r] of Object.entries(isObj(raw.rotate) ? raw.rotate : {}))
+    for (const [kind, n] of Object.entries(isObj(r) && isObj(r.mix) ? r.mix : {})) if (!kinds.has(kind) || !positive(n)) out.push(`服裝庫的 rotate「${id}」的 mix「${kind}」不在 styles 的 kind，或份數不是正數`)
   const names = new Set<string>()
   for (const i of list(raw.items)) {
     const name = str(i.name)
@@ -87,10 +96,13 @@ export function catalogProblems(raw: unknown, shops: Record<string, unknown>): s
 
 export const tierOf = (c: Catalog, id: string): CatalogTier | undefined => c.tiers.find((t) => t.id === id)
 
-/** 已經排好順序的款式裡取 count 款：各部位輪流取，不會整批都是裙子 */
-function spread(items: CatalogItem[], count: number): CatalogItem[] {
+/** 已經排好順序的款式裡取 count 款：各部位輪流取，不會整批都是裙子；同一個 group 的部位算一個 */
+function spread(c: Catalog, items: CatalogItem[], count: number): CatalogItem[] {
   const groups = new Map<string, CatalogItem[]>()
-  for (const i of items) groups.set(i.wear, [...(groups.get(i.wear) ?? []), i])
+  for (const i of items) {
+    const key = c.groups[i.wear] ?? i.wear
+    groups.set(key, [...(groups.get(key) ?? []), i])
+  }
   const out: CatalogItem[] = []
   for (let n = 0; out.length < count && n < items.length; n++) for (const g of groups.values()) if (g[n] && out.length < count) out.push(g[n]!)
   return out
@@ -118,7 +130,21 @@ export function pickFor(c: Catalog, look: ShopLook, rng: Rng): Goods[] {
   const tier = tierOf(c, look.tier)
   if (!tier) return []
   const fit = c.items.filter((i) => i.styles.some((s) => look.styles.includes(s)))
-  return spread(rng.shuffle(fit), c.pick).map((i) => goodsFrom(c, i, retail(i.price * tier.multiplier * (0.9 + rng.next() * 0.2)), look.styles))
+  return spread(c, rng.shuffle(fit), c.pick).map((i) => goodsFrom(c, i, retail(i.price * tier.multiplier * (0.9 + rng.next() * 0.2)), look.styles))
+}
+
+/** 照 mix 的比例分給各類，各類再依部位輪流取；沒有 mix 時整批一起取 */
+function byMix(c: Catalog, order: CatalogItem[], r: Rotate): CatalogItem[] {
+  const parts = Object.entries(r.mix ?? {})
+  if (!parts.length) return spread(c, order, r.count)
+  const total = parts.reduce((a, [, n]) => a + n, 0)
+  const kindOf = (i: CatalogItem) => c.styles.find((s) => s.id === i.styles[0])?.kind
+  let given = 0
+  return parts.flatMap(([kind, n], k) => {
+    const share = k === parts.length - 1 ? r.count - given : Math.min(r.count - given, Math.round((r.count * n) / total))
+    given += share
+    return spread(c, order.filter((i) => kindOf(i) === kind), share)
+  })
 }
 
 /** 網路商店這一期的一批：unit 給每款一個 0–1 的固定值（同一局、同一期不變），不擲骰 */
@@ -131,7 +157,7 @@ export function rotation(c: Catalog, r: Rotate, taken: Goods[], unit: (name: str
     .map((i) => ({ i, u: unit(i.name) }))
     .sort((a, b) => a.u - b.u)
     .map((x) => x.i)
-  return spread(order, r.count).map((i) => goodsFrom(c, i, retail(i.price * tier.multiplier)))
+  return byMix(c, order, r).map((i) => goodsFrom(c, i, retail(i.price * tier.multiplier)))
 }
 
 // ---- 店面的風格 ----

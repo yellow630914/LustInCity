@@ -82,6 +82,10 @@ export interface SlotDef {
   formality?: number
   /** 穿著這個部位的東西是包：身上有包時，脫下的衣物收進包裡（留在隨身）；資料決定哪些部位是包，程式不認部位的 id */
   holdsItems?: boolean
+  /** 這個部位可以同時穿戴好幾件（飾品、穿環）：後來的不取代先戴的 */
+  many?: boolean
+  /** 遮住它的衣物名稱含這些字時還是看得到（例：短版上衣遮不住腰） */
+  shownBy?: string[]
 }
 
 export interface DressCode {

@@ -58,12 +58,17 @@ export const markedName = (name: string, marks: InvMark[]) => (marks.length ? `$
 export function wornViews(ctx: ModuleContext): WornView[] {
   const data = dataOf(ctx.world)
   const worn = sortedWorn(data, stateOf(ctx).worn)
-  const covered = new Set(worn.flatMap((e) => e.slots))
+  const nameOf = (e: WornEntry) => invItem(ctx, e.item)?.name ?? ''
+  // 遮不遮得住：遮住它的部位有穿東西，而且那件的名稱不含 shownBy 的字（短版上衣露出腰）
+  const hides = (id: string) => {
+    const s = slotById(data, id)
+    return worn.some((e) => e.slots.some((c) => s?.coveredBy?.includes(c)) && !s?.shownBy?.some((k) => nameOf(e).includes(k)))
+  }
   const out: WornView[] = []
   for (const entry of worn) {
     const item = invItem(ctx, entry.item)
     if (!item) continue
-    const visible = entry.slots.some((id) => !(slotById(data, id)?.coveredBy ?? []).some((c) => covered.has(c)))
+    const visible = entry.slots.some((id) => !hides(id))
     const marks = invMarks(ctx, entry.item)
     out.push({ entry, name: item.name, marks, wearable: wearableOf(ctx, entry.item), visible, label: markedName(item.name, marks), primary: slotById(data, entry.slots[0] ?? '') })
   }

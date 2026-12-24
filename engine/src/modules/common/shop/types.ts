@@ -46,6 +46,8 @@ export interface CatalogStyle {
   hint: string
   /** 店名、描述裡出現這些字時算這種風格（AI 沒判斷出來時的退路） */
   words: string[]
+  /** 款式的大類（例：日常、特殊），給 rotate.mix 用 */
+  kind?: string
 }
 
 /** 一個檔次：價格＝款式的底價 × multiplier */
@@ -72,7 +74,10 @@ export interface CatalogItem {
 export interface CatalogData {
   styles: CatalogStyle[]
   tiers: CatalogTier[]
+  /** 每一款的第一個風格是它的主要風格（決定算哪一類） */
   items: CatalogItem[]
+  /** 輪流取款時算同一個部位的（部位 → 組名）；沒寫的各自一組 */
+  groups?: Record<string, string>
   /** 開店時挑幾款給正文參考（1–30，預設 15） */
   pick?: number
   /** 定期換一批上架的網路商店：店 id → 幾款、幾天換一次（預設 7）、哪個檔次的價錢；店裡固定的商品照舊都在 */
@@ -83,6 +88,8 @@ export interface Rotate {
   count: number
   days: number
   tier: string
+  /** 每一期各類款式的比例（類 → 份數，類是風格的 kind）；沒寫就不分類 */
+  mix?: Record<string, number>
 }
 
 /** 這家店賣什麼風格的衣服、哪個檔次（AI 判斷或退路；styles 空的＝不賣衣服） */
@@ -125,7 +132,7 @@ export interface ParsedShopData {
   maxGoods: number
   haggle: { chance: number; multiplier: number; min: number; cooldownHours: number; failAffinity: number }
   delivery: { hours: number; pickup?: string; container: string }
-  catalog?: CatalogData & { pick: number; rotate: Record<string, Rotate> }
+  catalog?: CatalogData & { pick: number; rotate: Record<string, Rotate>; groups: Record<string, string> }
 }
 
 export interface ShopState {
