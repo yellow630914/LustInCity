@@ -229,6 +229,8 @@ export interface BuyPlan {
   total: number
   /** 衣物的顏色或細節：玩家選的、寫的；沒寫時是第一個預設 */
   detail?: string
+  /** 清單沒列、買了才記進清單 */
+  unlisted?: true
 }
 
 /** 店（`shop` 參數，省略時找這裡賣它的店）＋商品＋數量＋總額；不檢查錢夠不夠 */
@@ -241,7 +243,22 @@ function shopFor(ctx: ModuleContext, params: Record<string, unknown>, item: stri
   const hit = here.filter((s) => findGoods(s.goods, item).goods)
   if (hit.length === 1) return { ok: true, value: hit[0]! }
   if (hit.length > 1) return { ok: false, reason: '要寫哪一家店' }
+  if (here.length === 1 && parsePrice(params.price) !== undefined) return { ok: true, value: here[0]! }
   return { ok: false, reason: here.length === 1 ? `${here[0]!.name}沒有賣${echo(item)}` : `這裡沒有賣${echo(item)}的店` }
+}
+
+/**
+ * 清單沒列、意圖解析寫了估價（＝這種店通常會賣）的實體店商品：別家有同名、份量也一樣（沒另寫 description）的照那一家的，
+ * 否則照寫的（整箱不會被當成一桶）。沒寫估價、或網路商店：沒有
+ */
+function unlisted(ctx: ModuleContext, shop: ShopView, item: string, params: Record<string, unknown>): Goods | null {
+  const guess = shop.location ? goodsOf({ ...params, name: item }) : null
+  if (!guess) return null
+  const known = allShops(ctx)
+    .sort((a, b) => Number(a.online) - Number(b.online))
+    .flatMap((s) => s.goods)
+    .find((g) => nameKey(g.name) === nameKey(guess.name))
+  return known && (!guess.description || guess.description === known.description) ? structuredClone(known) : enrich(dataOf(ctx.world).catalog, guess, lookOf(ctx, shop.location!))
 }
 
 function planBuy(ctx: ModuleContext, params: Record<string, unknown>): Found<BuyPlan> {
@@ -252,13 +269,14 @@ function planBuy(ctx: ModuleContext, params: Record<string, unknown>): Found<Buy
   const shop = s.value
   const g = findGoods(shop.goods, item)
   if (g.ambiguous) return { ok: false, reason: `${shop.name}有好幾樣符合「${echo(item)}」：請寫完整的名稱` }
-  if (!g.goods) return { ok: false, reason: `${shop.name}沒有賣${echo(item)}` }
+  const goods = g.goods ?? unlisted(ctx, shop, item, params)
+  if (!goods) return { ok: false, reason: `${shop.name}沒有賣${echo(item)}` }
   const raw = params.quantity
   const q = raw === undefined || raw === null || raw === '' ? 1 : Math.round(Number(raw))
   if (!Number.isFinite(q) || q < 1 || q > QUANTITY_MAX) return { ok: false, reason: `數量要是 1–${QUANTITY_MAX}` }
-  const unit = unitOf(ctx, shop, g.goods)
-  const detail = cleanName(params.detail, DETAIL_MAX) || g.goods.variants?.[0]
-  return { ok: true, value: { shop, goods: g.goods, quantity: q, unit, total: unit * q, ...(detail ? { detail } : {}) } }
+  const unit = unitOf(ctx, shop, goods)
+  const detail = cleanName(params.detail, DETAIL_MAX) || goods.variants?.[0]
+  return { ok: true, value: { shop, goods, quantity: q, unit, total: unit * q, ...(detail ? { detail } : {}), ...(g.goods ? {} : { unlisted: true as const }) } }
 }
 
 /** 實體店：主角要在那裡、而且營業中（網路商店不檢查） */
@@ -283,7 +301,7 @@ const buy: CommandHandler = {
   label: '買',
   description: '主角在店裡買東西（實體店要在那裡；網路商店隨時，之後配送）。價格照店的標價，錢由遊戲扣',
   sources: ['ui', 'intent'],
-  params: { shop: '店的 id 或名稱（網路商店一定要寫；實體店省略：這裡賣那樣商品的店；不要填地點 id）', item: '商品名稱（照「這裡的店」的寫法）', quantity: '數量（省略：1）', detail: '衣物的顏色或細節（玩家有說才寫，照玩家的話）', account: '哪個帳戶付（帳戶 id，見狀態區），必填：照玩家說的付法；沒說就挑合理、餘額夠的（網購用電子錢包）' },
+  params: { shop: '店的 id 或名稱（網路商店一定要寫；實體店省略：這裡賣那樣商品的店；不要填地點 id）', item: '商品名稱（清單有的照清單寫，不另起名、不寫 price）', quantity: '數量（清單有的是幾份清單上的一份；省略：1）', price: '「這裡的店」沒列、這種店通常會賣才寫：一份的單價（元）', description: '寫了 price 才寫：一份是什麼（例：一箱二十四瓶）', kind: '寫 price 時：衣物／消耗品／情趣用品／其他', wear: '寫 price 的衣物：穿在哪裡', detail: '衣物的顏色或細節（玩家有說才寫，照玩家的話）', account: '哪個帳戶付（帳戶 id，見狀態區），必填：照玩家說的付法；沒說就挑合理、餘額夠的（網購用電子錢包）' },
   validate(ctx, cmd) {
     const p = planBuy(ctx, cmd.params)
     if (!p.ok) return reject(p.reason)
@@ -306,6 +324,8 @@ const buy: CommandHandler = {
     if (!planned.ok) return
     const { shop, goods, quantity, unit, total, detail } = planned.value
     const { account } = cmd.params
+    // 按鈕開的清單加在地點上，世界包的店加在店上
+    if (planned.value.unlisted) ctx.emit('goods_stocked', { ...(shop.opened ? { place: shop.location } : { shop: shop.id }), goods })
     ctx.dispatch('charge', { amount: total, what: label(planned.value), category: '購物', to: shop.name, ...(account ? { account } : {}) })
     ctx.emit('goods_bought', { shop: shop.name, name: goods.name, quantity, total, delivery: shop.online })
     if (!shop.online) {

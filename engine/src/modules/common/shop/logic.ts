@@ -56,7 +56,8 @@ export function allShops(ctx: ModuleContext): ShopView[] {
   const out: ShopView[] = Object.entries(dataOf(ctx.world).shops).map(([id, s]) => {
     const fresh = freshGoods(ctx, id, s)
     const found = s.location ? undefined : stateOf(ctx).searches?.[id]
-    const shown = new Set([...s.goods, ...fresh].map((g) => nameKey(g.name)))
+    const added = stateOf(ctx).added?.[id] ?? []
+    const shown = new Set([...s.goods, ...added, ...fresh].map((g) => nameKey(g.name)))
     const more = found?.goods.filter((g) => !shown.has(nameKey(g.name))) ?? []
     return {
       id,
@@ -64,7 +65,7 @@ export function allShops(ctx: ModuleContext): ShopView[] {
       ...(s.location ? { location: s.location } : {}),
       online: !s.location,
       ...(s.owner ? { owner: s.owner } : {}),
-      goods: fresh.length || more.length ? [...s.goods, ...fresh, ...more] : s.goods,
+      goods: added.length || fresh.length || more.length ? [...s.goods, ...added, ...fresh, ...more] : s.goods,
       ...(fresh.length ? { fresh } : {}),
       ...(found ? { search: found } : {}),
       ...(s.deliveryHours ? { deliveryHours: s.deliveryHours } : {}),

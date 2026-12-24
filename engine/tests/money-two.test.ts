@@ -108,24 +108,20 @@ describe('正文的餘額那一行標出付不起的帳戶', () => {
 })
 
 describe('店裡沒賣的東西', () => {
-  it('不在店裡、要先走過去：意圖解析的說明寫明沒賣的照送 buy', async () => {
+  it('不在店裡、要先走過去：意圖解析的說明寫明照送 buy', async () => {
     const at = stage(undefined, 'fsic_b1_market')
     await at.play('買一箱泡麵')
-    expect(at.last('intent')).not.toContain('沒賣的由遊戲回覆')
+    expect(at.last('intent')).not.toContain('每樣都送 buy')
     const away = stage(undefined, 'fsic_b1')
     await away.play('我去超市買一打雞蛋')
-    expect(away.last('intent')).toContain('玩家說要買的每樣都送 buy，沒賣的由遊戲回覆')
+    expect(away.last('intent')).toContain('玩家說要買的每樣都送 buy（清單沒有、那種店通常會賣的寫 price）')
   })
 
-  it('只走過去、沒送 buy：正文看得到這裡沒有賣', async () => {
+  // 這種店會不會賣由意圖解析判斷（清單沒列的也可能買得到），正文的狀態不再寫「沒有賣」
+  it('只走過去、沒送 buy：正文的狀態不斷言沒有賣', async () => {
     const { play, last } = stage([500, 500, 5000], 'fsic_b1')
-    await play('我去超市買一箱泡麵和雞蛋', { intent: [c('move', { to: 'fsic_b1_market' })] })
-    expect(last('narration')).toContain('四季鮮集生鮮超市沒有賣：泡麵')
-    expect(last('narration')).not.toContain('沒有賣：泡麵、雞蛋')
-    expect(last('extraction')).not.toContain('沒有賣：')
-    // 沒有要買、下一輪沒再提：不寫
-    await play('看看貨架')
-    expect(last('narration')).not.toContain('沒有賣：')
+    await play('我去超市買一箱泡麵', { intent: [c('move', { to: 'fsic_b1_market' })] })
+    expect(last('narration')).not.toContain('沒有賣')
   })
 
   it('先移動再買沒賣的：清單與正文都看得到「沒有賣」，不扣錢、不給東西', async () => {

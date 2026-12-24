@@ -163,6 +163,8 @@ export interface ShopState {
   bought?: { turn: number; lines: BoughtLine[] }
   /** 判斷過的店面風格：地點 id → 風格與檔次。舊存檔沒有 */
   looks?: Record<string, ShopLook>
+  /** 世界包的店裡，清單沒列、主角在那裡買到之後記下的（店 id → 商品）。按鈕開的清單直接加進 opened。舊存檔沒有 */
+  added?: Record<string, Goods[]>
   /** 網購最近一次的搜尋：店 id → 找什麼、找到的（下次搜尋時換掉）。舊存檔沒有 */
   searches?: Record<string, ShopSearch>
 }

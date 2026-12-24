@@ -39,22 +39,35 @@ export const shopEvents: NonNullable<GameModule<ShopState>['events']> = {
     },
     hidden: true,
   },
+  // 清單多一樣：按鈕開的清單（place），或世界包的店裡買到清單沒列的（shop，05 §6.3）
   goods_stocked: {
     reduce(state, e) {
-      const open = slice(state).opened[String(e.payload.place)]
-      if (open && isObj(e.payload.goods)) open.goods.push(structuredClone(e.payload.goods) as unknown as Goods)
+      const s = slice(state)
+      if (!isObj(e.payload.goods)) return
+      const goods = structuredClone(e.payload.goods) as unknown as Goods
+      if (e.payload.shop) ((s.added ??= {})[String(e.payload.shop)] ??= []).push(goods)
+      else s.opened[String(e.payload.place)]?.goods.push(goods)
     },
     summary(e, ctx) {
       const g = e.payload.goods as Goods
-      return `${stateOf(ctx).opened[String(e.payload.place)]?.name ?? placeName(ctx, String(e.payload.place))}：${g.name} ${money(ctx, g.price)}`
+      const p = e.payload
+      const name = p.shop ? shopById(ctx, String(p.shop))?.name : (stateOf(ctx).opened[String(p.place)]?.name ?? placeName(ctx, String(p.place)))
+      return `${name ?? '店家'}：${g.name} ${money(ctx, g.price)}`
     },
     icon: 'cart',
-    undo: (ctx, e) => void ctx.emit('goods_removed', { place: e.payload.place, name: (e.payload.goods as Goods).name }),
+    undo: (ctx, e) => void ctx.emit('goods_removed', { ...(e.payload.shop ? { shop: e.payload.shop } : { place: e.payload.place }), name: (e.payload.goods as Goods).name }),
   },
   goods_removed: {
     reduce(state, e) {
-      const open = slice(state).opened[String(e.payload.place)]
-      if (open) open.goods = open.goods.filter((g) => nameKey(g.name) !== nameKey(String(e.payload.name)))
+      const s = slice(state)
+      const keep = (g: Goods) => nameKey(g.name) !== nameKey(String(e.payload.name))
+      const added = s.added?.[String(e.payload.shop)]
+      if (e.payload.shop) {
+        if (added) s.added![String(e.payload.shop)] = added.filter(keep)
+        return
+      }
+      const open = s.opened[String(e.payload.place)]
+      if (open) open.goods = open.goods.filter(keep)
     },
     hidden: true,
   },
