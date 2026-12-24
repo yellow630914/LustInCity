@@ -1019,7 +1019,7 @@ export const economyModule: GameModule<EconomyState> = {
       params: {
         amount: AMOUNT_HINT,
         what: '買了什麼、花在哪',
-        account: PAY_ACCOUNT_HINT,
+        account: `${PAY_ACCOUNT_HINT}（房租、水電這類帳單沒說怎麼付的，填銀行卡的帳戶 id）`,
         category: '類別（餐飲、交通、購物、娛樂……）',
         to: '付給誰（可省略）',
       },
@@ -1068,17 +1068,25 @@ export const economyModule: GameModule<EconomyState> = {
       confirm(ctx, cmd) {
         const p = cmd.params
         const amount = money(ctx, parseAmount(p.amount)!)
+        const words = { card: true as const, confirmLabel: '付', declineLabel: '不付' }
         if (p.kind === 'repay') {
           const name = personName(ctx, findDebt(ctx, p.debt)?.creditor ?? '')
-          return { title: `付款：還${name} ${amount}`, summary: `故事裡寫到還${name} ${amount}，要付嗎？`, consequences: [`按確認：手上的錢少 ${amount}`, '按拒絕：不扣錢，欠款照舊'], card: true }
+          return {
+            title: `付款：還${name} ${amount}`,
+            summary: `故事裡寫到還${name} ${amount}，要付嗎？`,
+            consequences: [`付：手上的錢少 ${amount}`, '不付：不扣錢，欠款照舊'],
+            unanswered: '不回答就是不付，欠款照舊',
+            ...words,
+          }
         }
         const what = str(p.what, WHAT_MAX)
         const short = !payCheck(ctx, parseAmount(p.amount)!, p.account).ok
         return {
           title: `付款 ${amount}${what ? `（${what}）` : ''}`,
           summary: `故事裡花了 ${amount}${what ? `（${what}）` : ''}，要付嗎？`,
-          consequences: [`按確認：手上的錢少 ${amount}${short ? '（現在不夠，付不成）' : ''}`, '按拒絕或不回答：不扣錢，這一輪買到的東西收回'],
-          card: true,
+          consequences: [`付：手上的錢少 ${amount}${short ? '（現在不夠，付不成）' : ''}`, '不付：不扣錢，這一輪買到的東西收回'],
+          unanswered: '不回答就是不付，這一輪買到的東西會收回',
+          ...words,
         }
       },
       resolve(ctx, cmd, out) {
@@ -1115,6 +1123,7 @@ export const economyModule: GameModule<EconomyState> = {
         debt: '還哪一筆欠款（欠款 id；可省略）',
         once: 'true：同一輪同一筆只記一次（可省略）',
         order: '扣款順序：bill（房租、押金這類固定支出性質）、fine（罰款）（省略：平常的花費）',
+        account: '先扣哪個帳戶（帳戶 id 或名稱；可省略；沒有這個帳戶當沒寫）',
       },
       // 不是重大決定（沒有 confirm）：事情已經由玩家決定，這裡只是後果。錢不夠不拒絕，resolve 記成逾期帳單
       validate: (_ctx, cmd) => (parseAmount(cmd.params.amount) === undefined ? reject('金額要是正整數（元）') : { ok: true }),
@@ -1144,7 +1153,8 @@ export const economyModule: GameModule<EconomyState> = {
           else ctx.emit('payment_matched', { matched, amount, kind: paid.type === 'debt_repaid' ? 'repay' : 'spend', ...purpose, ...(linked ? { linked: true } : {}) })
           return
         }
-        const plan = planPay(stateOf(ctx), data, amount, undefined, orderFor(data, p.order, debt))
+        // 正文寫了怎麼付的（療程、課程）先扣那個帳戶；系統扣款不因帳戶寫錯而不扣
+        const plan = planPay(stateOf(ctx), data, amount, findAccount(stateOf(ctx), p.account)?.id, orderFor(data, p.order, debt))
         if (plan.short > 0) {
           // 還欠款的錢付不出：欠款照舊，不另外記帳單（不然同一筆欠兩次）
           if (debt) {
@@ -1548,7 +1558,7 @@ export const economyModule: GameModule<EconomyState> = {
     {
       id: 'economy',
       segment: 'events',
-      text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；正文寫了怎麼付、怎麼收的，account 一定要填對應的帳戶 id（掃碼、手機支付是電子錢包，刷卡、轉帳是銀行卡，付現是現金）；付現金尤其要寫，沒寫帳戶的付款會先扣別的帳戶。正文沒寫怎麼付才省略；正文寫主角付了錢的，金額再小也記：車費、印費、早餐攤的豆漿這類），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人用 repay；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。借到現金才算借入。' +
+      text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；正文寫了怎麼付、怎麼收的，account 一定要填對應的帳戶 id（掃碼、手機支付是電子錢包，刷卡、轉帳是銀行卡，付現是現金）；付現金尤其要寫，沒寫帳戶的付款會先扣別的帳戶。正文沒寫怎麼付才省略（房租、水電這類帳單沒寫怎麼付的，填銀行卡）；正文寫主角付了錢的，金額再小也記：車費、印費、早餐攤的豆漿這類），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人用 repay；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。借到現金才算借入。' +
         '已經買了、做了、成立的事，正文寫明還沒付、分期、先欠著或別人先墊的，用 owe 記：to 欠誰（人物 id，或店家、機構的名稱）、amount 還欠多少（總價減掉已經付的，一個數字；分期的手續費與每期多少寫在 what，不加進 amount）、what 為了什麼、due 說好什麼時候還（沒說就省略）。已經在「欠款」裡的同一筆不要再記。用 owe 記了的分期，不要再用 add_expense 記每期的扣款。' +
         '錢的收支、借還都用指令記，不寫成已知事實。新的月費、訂閱用 add_expense。' +
         '金額再大的花費也照樣送 spend（大的遊戲會先問玩家要不要付）。' +

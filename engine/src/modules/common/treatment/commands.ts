@@ -191,11 +191,11 @@ function notePaid(ctx: ModuleContext, t: Treatment, amount: number): void {
 }
 
 /** 這一輪付掉的錢：扣款只記一次；以前欠著的那一筆一起減少 */
-function charge(ctx: ModuleContext, t: Treatment, amount: number): void {
+function charge(ctx: ModuleContext, t: Treatment, amount: number, account: unknown): void {
   if (!ctx.has('economy')) return
   const debt = oldDebt(ctx, t)
   const to = payee(ctx, t, debt)
-  ctx.dispatch('charge', { amount, what: t.name, once: true, ...(to ? { to } : {}), ...(debt ? { debt: debt.id } : {}) })
+  ctx.dispatch('charge', { amount, what: t.name, once: true, ...(to ? { to } : {}), ...(debt ? { debt: debt.id } : {}), ...(account ? { account } : {}) })
 }
 
 const record: CommandHandler = {
@@ -208,7 +208,7 @@ const record: CommandHandler = {
   sources: ['extraction'],
   // 用法由狀態片段 treatment.extraction 說明（只在用得到的時候出現）
   unlisted: true,
-  params: { id: '清單上的 id', name: '短名稱', status: 'proposed／accepted／stopped', said: '玩家的原話', effect: '完成之後的樣子', parts: '部位 id', price: '總價', paid: '這一輪付掉的', days: '幾天', upkeep: '保養', next: '幾天後回診', at: '回診幾點 HH:MM' },
+  params: { id: '清單上的 id', name: '短名稱', status: 'proposed／accepted／stopped', said: '玩家的原話', effect: '完成之後的樣子', parts: '部位 id', price: '總價', paid: '這一輪付掉的', account: '怎麼付的（帳戶 id）', days: '幾天', upkeep: '保養', next: '幾天後回診', at: '回診幾點 HH:MM' },
   validate: (ctx, cmd) => (nameArg(cmd.params.name) || byId(ctx, cmd.params.id) ? OK : reject('沒有寫是哪一個療程')),
   resolve(ctx, cmd) {
     const p = cmd.params
@@ -229,7 +229,7 @@ const record: CommandHandler = {
     if (changed('status') || changed('effect') || changed('parts') || changed('days')) item.changedTurn = ctx.state.turn
     if (!before || JSON.stringify(before) !== JSON.stringify(item)) ctx.emit('treatment_recorded', { item, ...(before ? { before: structuredClone(before) } : {}) })
 
-    if (paid !== undefined) charge(ctx, item, paid)
+    if (paid !== undefined) charge(ctx, item, paid, p.account)
     if (next !== undefined && item.status === 'accepted' && item.next !== undefined) syncVisit(ctx, item)
     checkDebt(ctx, item)
     voidDebts(ctx)

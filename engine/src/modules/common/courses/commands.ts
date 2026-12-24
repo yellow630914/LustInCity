@@ -203,7 +203,7 @@ const record: CommandHandler = {
   sources: ['extraction'],
   // 用法由狀態片段 courses.extraction 說明（只在用得到的時候出現）
   unlisted: true,
-  params: { id: '清單上的 id', name: '短名稱', status: 'proposed／taking／ended', said: '玩家的原話', place: '地點', time: '時段', weeks: '一共幾週', starts: '幾天後開課', note: '氛圍', now: '目前', attended: '上了幾堂', paid: '這一輪付掉的' },
+  params: { id: '清單上的 id', name: '短名稱', status: 'proposed／taking／ended', said: '玩家的原話', place: '地點', time: '時段', weeks: '一共幾週', starts: '幾天後開課', note: '氛圍', now: '目前', attended: '上了幾堂', paid: '這一輪付掉的', account: '怎麼付的（帳戶 id）' },
   validate: (ctx, cmd) => (nameArg(cmd.params.name) || byId(ctx, cmd.params.id) ? OK : reject('沒有寫是哪一門課')),
   resolve(ctx, cmd) {
     const p = cmd.params
@@ -244,7 +244,7 @@ const record: CommandHandler = {
     }
     if (paid !== undefined && ctx.has('economy')) {
       const to = findPlace(ctx, card.place)?.name
-      ctx.dispatch('charge', { amount: paid, what: card.name, once: true, ...(to ? { to } : {}) })
+      ctx.dispatch('charge', { amount: paid, what: card.name, once: true, ...(to ? { to } : {}), ...(p.account ? { account: p.account } : {}) })
     }
     arrange(ctx)
     voidDebts(ctx)
