@@ -87,7 +87,7 @@ test('手機「網購」下單 → 配送中；等一天後在老小區的待收
 })
 
 test('手機「網購」搜尋：先列出庫裡的，AI 再補一款，下單', async ({ page }) => {
-  const row = { name: '朱紅緞面旗袍', price: 188, wear: '洋裝', style: ['優雅'], exposure: 12, formality: 40, description: '緞面，立領盤扣。', variants: ['朱紅', '墨綠滾金邊'] }
+  const row = { search_wearable: true, name: '朱紅緞面旗袍', price: 188, wear: '洋裝', style: ['優雅'], exposure: 12, formality: 40, description: '緞面，立領盤扣。', variants: ['朱紅', '墨綠滾金邊'] }
   await useScript(page, { intent: [NONE], narration: ['（正文）'], extraction: ['{}'], crowd: [JSON.stringify(row)] }, 1, { fixtures: false })
   await startGame(page)
   await openApp(page, 'shop.online')
