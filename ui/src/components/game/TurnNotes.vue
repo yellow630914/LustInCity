@@ -6,7 +6,7 @@ import { useGame } from '@/stores/game'
 
 // 正文下面的狀況：沒有記到、倒回、錯誤、警告、確認卡
 const game = useGame()
-const { submit } = useSubmit()
+const { submit, send } = useSubmit()
 const answer = (id: string, ans: 'confirm' | 'decline') => submit((t) => game.answer(id, ans, t))
 </script>
 
@@ -23,7 +23,7 @@ const answer = (id: string, ans: 'confirm' | 'decline') => submit((t) => game.an
   <ul v-if="game.warnings.length && !game.pending" class="warnings small">
     <li v-for="(w, i) in game.warnings" :key="i">⚠ {{ w }}</li>
   </ul>
-  <ConfirmCards @answer="answer" />
+  <ConfirmCards @answer="answer" @submit="send" />
 </template>
 
 <style scoped>

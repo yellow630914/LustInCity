@@ -416,22 +416,33 @@ export const useGame = defineStore('game', () => {
     await settled
   }
 
+  // 同一輪有好幾張確認卡時，玩家先各自選好（還沒送出）；送出下一輪時一起帶上，沒選的作廢
+  const picks = ref<Record<string, 'confirm' | 'decline'>>({})
+  watch([session, epoch], () => (picks.value = {}))
+  const picked = () => (session.value?.state.pending ?? []).flatMap((p) => (picks.value[p.id] ? [answerCommand(p.id, picks.value[p.id]!)] : []))
+  function pick(requestId: string, ans: 'confirm' | 'decline') {
+    const { [requestId]: old, ...rest } = picks.value
+    picks.value = old === ans ? rest : { ...rest, [requestId]: ans }
+  }
+
   async function send(input: string, opts: { commands?: { type: string; params?: Record<string, unknown> }[] } = {}) {
+    const answers = opts.commands ? [] : picked()
     // 有排進下一輪的面板指令：介面指令先判定；沒打字時按鈕標籤就是這一輪的行動（不做意圖解析）。成功才清空，失敗保留
     if (!opts.commands && staged.value.length) {
-      const list = [...staged.value]
+      const list = [...staged.value, ...answers.map((command) => ({ label: '', command }))]
       const shown = input.trim() || list.map((x) => x.label.trim()).filter(Boolean).join(STAGED_JOINER)
       const ok = await play(shown, (s, cb) => runStaged(s, input, list, cb))
       // 只拿掉這次送出的：跑的時候新排進來的留著
       if (ok) staged.value = staged.value.filter((x) => !list.includes(x))
       return ok
     }
-    return play(input, (s, cb) => runTurn(s, input, { ...cb, ...(opts.commands ? { commands: opts.commands } : {}) }))
+    const commands = opts.commands ?? (answers.length ? answers : undefined)
+    return play(input, (s, cb) => runTurn(s, input, { ...cb, ...(commands ? { commands } : {}) }))
   }
 
   /** 立刻跑一輪這個按鈕的指令（裝置的對話、按鈕；已經排好的一起送）。成功才清掉排好的 */
   async function runNow(label: string, command: { type: string; params: Record<string, unknown> }) {
-    const list = [...staged.value, { label, command }]
+    const list = [...staged.value, ...picked().map((c) => ({ label: '', command: c })), { label, command }]
     const shown = list.map((x) => x.label.trim()).filter(Boolean).join(STAGED_JOINER)
     const ok = await play(shown, (s, cb) => runStaged(s, '', list, cb))
     if (ok) staged.value = staged.value.filter((x) => !list.includes(x))
@@ -975,6 +986,6 @@ export const useGame = defineStore('game', () => {
     side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes, moneyLines, choice, choose, storyPrefs, setStoryPrefs,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, first, runFirst, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, changesOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
+    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, changesOf, undo, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, touch,
   }
 })
