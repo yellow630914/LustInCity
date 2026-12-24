@@ -37,14 +37,14 @@ function rentName(ctx: ModuleContext, c: Contract) {
 /** 簽約：fee、rent（預付、鎖住的月租）、deposit */
 function startEffects(ctx: ModuleContext, c: Contract) {
   if (!ctx.has('economy')) return
-  for (const k of ofType(c.clauses, 'fee')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '簽約費'), category: CATEGORY })
+  for (const k of ofType(c.clauses, 'fee')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '簽約費'), category: CATEGORY, order: 'bill' })
   for (const k of ofType(c.clauses, 'rent')) {
     const amount = Math.round(param(k, 'amount'))
     const prepay = prepayMonths(k)
-    if (prepay > 0) ctx.dispatch('charge', { amount: amount * prepay, what: clauseWhat(c, k.number, `預付 ${prepay} 個月租金`), category: CATEGORY })
+    if (prepay > 0) ctx.dispatch('charge', { amount: amount * prepay, what: clauseWhat(c, k.number, `預付 ${prepay} 個月租金`), category: CATEGORY, order: 'bill' })
     ctx.dispatch('add_expense', { name: rentName(ctx, c), amount, every: 'month', locked: true, ref: c.id, start: c.signedAt + prepay * 30 * MINUTES_PER_DAY, category: '租金' })
   }
-  for (const k of ofType(c.clauses, 'deposit')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '押金'), category: CATEGORY })
+  for (const k of ofType(c.clauses, 'deposit')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '押金'), category: CATEGORY, order: 'bill' })
 }
 
 /** 結束：rent 停（對開局的合約也一樣）；deposit 退（主角自己解約時不退）；主角解約時付違約金與沒扣完的墊付（付不起由 economy 記成逾期帳單） */
@@ -54,10 +54,10 @@ function endEffects(ctx: ModuleContext, c: Contract, reason: 'replaced' | 'playe
   if (c.expense || ofType(c.clauses, 'rent').length) ctx.dispatch('end_expense', { ref: c.id })
   if (reason !== 'player') for (const k of ofType(c.clauses, 'deposit')) ctx.dispatch('earn', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '押金退回'), category: '押金' })
   if (reason === 'player') {
-    for (const k of ofType(c.clauses, 'penalty')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '違約金'), category: CATEGORY })
+    for (const k of ofType(c.clauses, 'penalty')) ctx.dispatch('charge', { amount: Math.round(param(k, 'amount')), what: clauseWhat(c, k.number, '違約金'), category: CATEGORY, order: 'bill' })
     if (c.owed > 0) {
       const k = ofType(c.clauses, 'debt_offset')[0]
-      ctx.dispatch('charge', { amount: c.owed, what: k ? clauseWhat(c, k.number, '墊付款結清') : `${c.title}墊付款結清`, category: CATEGORY })
+      ctx.dispatch('charge', { amount: c.owed, what: k ? clauseWhat(c, k.number, '墊付款結清') : `${c.title}墊付款結清`, category: CATEGORY, order: 'bill' })
     }
   }
 }

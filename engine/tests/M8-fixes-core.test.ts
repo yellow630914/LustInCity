@@ -430,17 +430,18 @@ describe('其他', () => {
       eachBranchReplays(s)
     })
 
-    it('回答確認卡之後也算；金額不同、上一輪決定的、玩家沒說的，照舊標出來', async () => {
+    it('回答確認卡之後也算；金額不同、上一輪決定的、玩家沒說的，照舊出卡問（AI-87）', async () => {
       const { s, next } = play()
       next.intent = [{ ...spend(10000, '療程首付'), ask: true }]
       await runTurn(s, '好像可以')
       next.extraction = [spend(10000, '療程首付'), spend(20000, '加購')]
       await runTurn(s, '', { commands: [answerCommand(s.state.pending[0]!.id, 'confirm')] })
       expect(money(s)).toBe(40000)
-      expect(lines(s).filter(([k]) => k === 'decision')).toEqual([['decision', expect.stringContaining('20,000')]])
+      expect(s.state.pending.map((p) => p.title)).toEqual([expect.stringContaining('20,000')])
       next.extraction = [spend(10000, '又付一次')]
       await runTurn(s, '回家')
-      expect(lines(s).filter(([k]) => k === 'decision')).toEqual([['decision', expect.stringContaining('10,000')]])
+      expect(s.state.pending.map((p) => p.title)).toEqual([expect.stringContaining('10,000')])
+      expect(money(s)).toBe(40000)
     })
   })
 

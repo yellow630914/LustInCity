@@ -197,7 +197,7 @@ describe('M10-polish', () => {
     expect(has()).toBe(0)
   })
 
-  it('7. 收支的句子帶帳戶名稱；拆好幾個帳戶付的寫分幾個', async () => {
+  it('7. 收支的句子帶帳戶名稱；拆好幾個帳戶付的每個都寫', async () => {
     const { s, play } = stage([economyModule as GameModule], {
       world: (x) => void x.start.modules.economy.accounts.push({ id: 'cash', name: '現金', kind: 'cash', balance: 100 }, { id: 'wallet', name: '零錢包', kind: 'wallet', balance: 50 }),
     })
@@ -206,7 +206,7 @@ describe('M10-polish', () => {
       return [...r.changes.map((x) => x.text), ...r.brief.facts].join('\n')
     }
     expect(await texts({ intent: [c('spend', { amount: 30, what: '午餐' })] })).toContain('花了 ¥30（午餐），從現金付')
-    expect(await texts({ intent: [c('spend', { amount: 100, what: '雜貨' })] })).toContain('花了 ¥100（雜貨），分兩個帳戶付')
+    expect(await texts({ intent: [c('spend', { amount: 100, what: '雜貨' })] })).toContain('花了 ¥100（雜貨），從現金、零錢包付')
     expect(await texts({ intent: [c('spend', { amount: 60, what: '車資', account: 'bank' })] })).toContain('花了 ¥60（車資），從銀行卡付')
     expect(await texts({ extraction: [c('earn', { amount: 500, what: '打工' })] })).toMatch(/收入 ¥500（打工），入(銀行卡|現金)/)
     eachBranchReplays(s)

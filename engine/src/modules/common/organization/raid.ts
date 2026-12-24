@@ -71,7 +71,7 @@ export function raided(ctx: ModuleContext, org: OrgDef, member: Member, out: Res
   ctx.emit('org_raided', { org: org.id, outcome, ...(amount ? { amount } : {}), ...(days ? { days } : {}) })
   const money = ctx.query<string>('economy.format', amount) ?? `${amount} 元`
   out.hooks.push(raid.hooks[outcome].replaceAll('{amount}', money).replaceAll('{days}', String(days)))
-  if (amount && ctx.has('economy')) ctx.dispatch('charge', { amount, what: '罰款' })
+  if (amount && ctx.has('economy')) ctx.dispatch('charge', { amount, what: '罰款', order: 'fine' })
   const stress = Math.round(raid.stress[outcome === 'clear' ? 0 : outcome === 'fine' ? 1 : 2] * (1 - b))
   if (stress > 0 && ctx.has('body')) ctx.dispatch('modify_stress', { delta: stress, reason: raid.text })
   if (outcome === 'held') {

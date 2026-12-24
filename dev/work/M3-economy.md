@@ -85,8 +85,12 @@ export interface EconomyState {
 interface Tier { id: string; name: string; monthly: number; recovery?: number }
 interface EconomyData {
   currency: { prefix: string; suffix: string }
-  /** 生活費、沒指定帳戶的付款從哪一種帳戶先扣 */
+  /** 生活費、沒指定帳戶的平常花費從哪一種帳戶先扣 */
   payOrder: ('cash' | 'wallet' | 'bank')[]
+  /** 帳單、房租與還欠款的順序（省略：銀行卡在前、其他照 payOrder） */
+  billOrder: ('cash' | 'wallet' | 'bank')[]
+  /** 罰款的順序（省略：照 payOrder） */
+  fineOrder: ('cash' | 'wallet' | 'bank')[]
   /** 生活檔次：類別 → 檔次清單（06 §3.1）。類別的顯示名稱寫在 lifestyleNames */
   lifestyle: Record<string, Tier[]>
   lifestyleNames: Record<string, string>
@@ -119,7 +123,7 @@ interface EconomyStart {
 
 | 指令 | 層 | 來源 | 參數（說明就是提示詞） | 驗證（結構） | 重大決定 | 結果 |
 |---|---|---|---|---|---|---|
-| `spend` | 2 | intent、extraction、system、director | `amount`「金額（元，照正文；參考狀態區的生活水準）」、`what`「買了什麼、花在哪」、`account`「哪個帳戶付（id；正文沒寫就省略）」、`category`「類別（餐飲、交通、購物、娛樂……）」、`to`「付給誰（可省略）」 | 正整數；帳戶存在；指定帳戶時只看它、沒指定時依 `payOrder` 加總；不夠 → 拒絕「錢不夠（現金只有 ¥120）」／「錢不夠（全部只有 ¥3,100）」 | 金額 ≥ `majorAmount` | `money_spent` |
+| `spend` | 2 | intent、extraction、system、director | `amount`「金額（元，照正文；參考狀態區的生活水準）」、`what`「買了什麼、花在哪」、`account`「哪個帳戶付（id；正文沒寫就省略）」、`category`「類別（餐飲、交通、購物、娛樂……）」、`to`「付給誰（可省略）」 | 正整數；帳戶存在；沒指定帳戶時依 `payOrder` 加總；指定的帳戶不夠時先扣它、剩下的依同一順序從別的帳戶付（AI-07；帳單與欠款用 `billOrder`、罰款用 `fineOrder`，06 章 §2.2）；全部加起來不夠 → 拒絕「錢不夠（全部只有 ¥3,100）」 | 金額 ≥ `majorAmount` | `money_spent` |
 | `earn` | 2 | 同上 | `amount`「金額（元，照正文）」、`what`「什麼收入（打賞、工資、賣掉舊衣服）」、`account`「入哪個帳戶（省略：現金）」、`category`、`from`「誰給的（可省略）」 | 正整數；帳戶存在；加上去不超過 `Number.MAX_SAFE_INTEGER` | — | `money_earned` |
 | `transfer` | 1 | 預設（含 ui） | `from`、`to`（帳戶 id）、`amount` | 兩個帳戶存在、不同；正整數；`from` 夠 | — | `money_transferred` |
 | `pay_bill` | 1 | 預設 | `bill`「逾期帳單的 id 或名稱」、`account`（可省略） | 帳單存在；錢夠（同 `spend`）；不夠 → 「錢不夠（還差 ¥1,250）」 | — | `bill_paid` |
@@ -222,7 +226,7 @@ interface EconomyStart {
 `engine/tests/pending/M3-economy.test.ts`（測試自己帶資料）：
 
 - 開局的帳戶、狀態欄「¥3,100｜…」。
-- `spend`：依扣款順序、指定帳戶不湊、錢不夠拒絕（所有來源）、撤銷精確；大額：意圖解析直接執行、萃取不記錄。
+- `spend`：依扣款順序、指定帳戶不夠時從別的帳戶付、全部不夠拒絕（所有來源）、撤銷精確；大額：意圖解析直接執行、萃取不記錄。
 - `earn` 沒有上限。
 - 等到 9/30：生活費逐日扣、房租扣不到 → 逾期帳單、事實；生活費事件合併；行事曆有房租扣款的項目（owner economy）；面板的「付清」錢不夠時灰掉、理由和真的送出相同；賺錢之後付清。
 - 月報。

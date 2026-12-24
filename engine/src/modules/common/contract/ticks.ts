@@ -78,7 +78,7 @@ function settle(ctx: ModuleContext, c: Contract, period: number, out: Resolution
     if (amount <= 0) continue
     owed -= amount
     ctx.emit('offset_charged', { contract: c.id, amount })
-    if (ctx.has('economy')) ctx.dispatch('charge', { amount, what: `${c.title}第 ${k.number} 條墊付扣款`, category: '合約' })
+    if (ctx.has('economy')) ctx.dispatch('charge', { amount, what: `${c.title}第 ${k.number} 條墊付扣款`, category: '合約', order: 'bill' })
   }
 }
 

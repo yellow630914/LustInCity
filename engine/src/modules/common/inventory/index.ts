@@ -26,7 +26,7 @@
 //   add_container、remove_container（裡面的物品搬到另一個容器）；事件 item_granted、container_removed。意圖解析、萃取、介面都不能送，
 //   所以敘事發不了門禁卡（INV-50 的 create_item 限制照舊）。
 
-import type { GameModule } from '../../../kernel'
+import type { ConfirmationRequest, GameModule, ModuleContext } from '../../../kernel'
 import { containerAccessible, componentsOf, itemAccessible, marksOf, resolveItem, stateOf } from './access'
 import { inventoryCommands } from './commands'
 import { CARRIED_NAME, defOf, inventoryDataProblems, startOf } from './data'
@@ -79,6 +79,27 @@ function initState(world: Parameters<NonNullable<GameModule['initState']>>[0], t
   return { containers, items }
 }
 
+/**
+ * 沒付的那一筆對到哪幾樣東西：那一輪萃取記下的物品裡名稱和付款名目對得上的；
+ * 對不上時看標了花錢買的——只有一樣就是它，好幾樣只有在那一輪沒有別筆付款、也沒有別張付款卡時全部收回
+ */
+function unpaidItems(ctx: ModuleContext, p: Record<string, unknown>): ItemInstance[] {
+  if (p.kind !== 'spend') return []
+  const what = String(p.what ?? '')
+  const turn = ctx.state.events.filter((x) => x.turn === p.turn)
+  const created = turn.filter((x) => x.type === 'item_created' && x.source === 'extraction')
+  const ids = (list: typeof created) => new Set(list.map((x) => (x.payload.item as ItemInstance).id))
+  const all = ids(created)
+  const bought = ids(created.filter((x) => x.payload.bought))
+  const held = stateOf(ctx).items
+  const named = held.filter((i) => all.has(i.id) && !!what && (what.includes(i.name) || i.name.includes(what)))
+  if (named.length) return named
+  const left = held.filter((i) => bought.has(i.id))
+  if (left.length === 1) return left
+  const cards = turn.filter((x) => x.type === 'confirmation_requested' && (x.payload.request as ConfirmationRequest).command.type === 'story_pay')
+  return cards.length > 1 || turn.some((x) => x.type === 'money_spent') ? [] : left
+}
+
 export const inventoryModule: GameModule<InventoryState> = {
   id: INVENTORY_ID,
   name: '物品',
@@ -90,6 +111,16 @@ export const inventoryModule: GameModule<InventoryState> = {
   events: inventoryEvents,
   commands: inventoryCommands,
   entities: [itemKind],
+  subscribe: [
+    {
+      // 故事裡寫的大額付款沒有付（economy 的 story_unpaid）：那一輪故事裡拿到的東西收回
+      id: 'inventory.unpaid',
+      events: ['story_unpaid'],
+      run(ctx, e) {
+        for (const item of unpaidItems(ctx, e.payload)) ctx.emit('item_removed', { id: item.id, item: structuredClone(item), reason: 'unpaid' })
+      },
+    },
+  ],
   ticks: [
     {
       // 會自己消失的標記（例：濕了 3 小時乾）

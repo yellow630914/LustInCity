@@ -118,10 +118,13 @@ export const inventoryEvents: Record<string, EventDef | ((state: GameState, e: G
   /** { id, quantity?, item, reason }：reason 'discarded'（丟掉）、'undo'（撤銷新物品，不寫摘要）或 'revoked'（系統收回，revoke_item；不能撤銷）；省略 quantity = 全部 */
   item_removed: {
     reduce: take,
-    summary: (e) => (e.payload.reason === 'undo' ? null : e.payload.reason === 'revoked' ? `交還了${nameIn(e)}${times(e.payload.quantity)}` : `丟掉了${nameIn(e)}${times(e.payload.quantity)}`),
+    summary: (e) =>
+      e.payload.reason === 'undo'
+        ? null
+        : `${e.payload.reason === 'revoked' ? '交還了' : e.payload.reason === 'unpaid' ? '沒有付錢，收回' : '丟掉了'}${nameIn(e)}${times(e.payload.quantity)}`,
     icon: 'trash',
     undo: restore,
-    canUndo: (_ctx, e) => e.payload.reason !== 'undo' && e.payload.reason !== 'revoked',
+    canUndo: (_ctx, e) => !['undo', 'revoked', 'unpaid'].includes(String(e.payload.reason)),
   },
 
   /** { id, to, quantity?, item }：to 是人物 id；物品離開主角 */

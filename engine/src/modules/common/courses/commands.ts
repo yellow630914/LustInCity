@@ -196,6 +196,8 @@ const KEYS = ['name', 'aliases', 'stub', 'status', 'place', 'time', 'note', 'now
 const record: CommandHandler = {
   type: 'record_course',
   tier: 2,
+  // 學費由它扣：同一批的 spend 後到，才知道不要再記一次
+  early: true,
   label: '課程',
   description: '照正文記下一門課',
   sources: ['extraction'],

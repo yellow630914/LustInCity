@@ -189,8 +189,12 @@ export interface Tier {
 
 export interface EconomyData {
   currency: { prefix: string; suffix: string }
-  /** 生活費、沒指定帳戶的付款從哪一種帳戶先扣 */
+  /** 沒指定帳戶的平常花費（含生活費）從哪一種帳戶先扣 */
   payOrder: AccountKind[]
+  /** 帳單、房租這類固定支出性質的付款與還欠款的順序（省略：銀行卡在前、其他照 payOrder） */
+  billOrder: AccountKind[]
+  /** 罰款的順序（省略：照 payOrder） */
+  fineOrder: AccountKind[]
   /** 生活檔次：類別 → 檔次清單（06 章 §3.1） */
   lifestyle: Record<string, Tier[]>
   lifestyleNames: Record<string, string>

@@ -26,8 +26,8 @@ export function findAccount(st: EconomyState, ref: unknown): Account | undefined
   return loose.length === 1 ? loose[0] : undefined
 }
 
-/** 沒指定帳戶時的付款順序（依 payOrder，同種類依帳戶的順序） */
-export const payableAccounts = (st: EconomyState, data: EconomyData): Account[] => data.payOrder.flatMap((k) => st.accounts.filter((a) => a.kind === k))
+/** 照某一種順序排的帳戶（預設 payOrder；同種類依帳戶的順序） */
+export const payableAccounts = (st: EconomyState, order: AccountKind[]): Account[] => order.flatMap((k) => st.accounts.filter((a) => a.kind === k))
 
 export interface PayPlan {
   /** 各帳戶實際付的（負數） */
@@ -39,12 +39,11 @@ export interface PayPlan {
 }
 
 /**
- * 付 amount：依 payOrder 湊；指定的帳戶（accountId）排最前面，不夠的部分照樣從別的帳戶付（全部加起來不夠才算付不出）。
- * first：這一種帳戶排在指定帳戶之後、其他之前（還欠款先扣銀行卡）
+ * 付 amount：依 order 湊（平常的花費 payOrder、帳單與欠款 billOrder、罰款 fineOrder）；
+ * 指定的帳戶（accountId）排最前面，不夠的部分照樣從別的帳戶付（全部加起來不夠才算付不出）
  */
-export function planPay(st: EconomyState, data: EconomyData, amount: number, accountId?: string, first?: AccountKind): PayPlan {
-  const order = payableAccounts(st, data)
-  const pool = [...new Set([...st.accounts.filter((a) => a.id === accountId), ...order.filter((a) => a.kind === first), ...order])]
+export function planPay(st: EconomyState, data: EconomyData, amount: number, accountId?: string, order: AccountKind[] = data.payOrder): PayPlan {
+  const pool = [...new Set([...st.accounts.filter((a) => a.id === accountId), ...payableAccounts(st, order)])]
   let rest = amount
   const parts: PayPlan['parts'] = []
   for (const a of pool) {

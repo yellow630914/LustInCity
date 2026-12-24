@@ -12,12 +12,12 @@
 // - 資料（貨幣、檔次、門檻、開局的錢）在世界包的 modules.economy 與 start.modules.economy（INV-45）。
 // - 對別的模組：有 relations 時查 relations.get；有 body 時逾期送 modify_stress；貢獻 leverage（欠這個人的錢）與 staminaRecovery（飲食檔次的倍率）。
 
-import type { GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
-import { calendarDate, clipText, dayNumberOf, dayStart, echo, formatDay, isGameTime, MINUTES_PER_DAY, parseDayRef, periodIndex } from '../../../kernel'
+import type { ConfirmationRequest, GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
+import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDay, isGameTime, MINUTES_PER_DAY, parseDayRef, periodIndex } from '../../../kernel'
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { incomeCommands, incomeDecisionForm, incomeEvents, advancePrompt, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, runIncomeDay, syncPayday, wagesArriving } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, planPay, stateOf, totalBalance, wealthLabel } from './rules'
-import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, personName, reject, revertable, slice, str, txOf, unbook, type Arg } from './shared'
+import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, PAY_ACCOUNT_HINT, personName, reject, revertable, slice, str, txOf, unbook, type Arg } from './shared'
 import { ECONOMY_ID, REF_MAX, type Account, type AccountKind, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
 
 export { ECONOMY_ID } from './types'
@@ -48,17 +48,16 @@ const byDue = (a: Bill, b: Bill) => a.due - b.due || a.id.localeCompare(b.id)
 
 // ---- 給人看的句子（事件摘要與判定事實共用同一句，撤銷時才會連帶從回合紀要移除） ----
 
-const COUNT_WORDS = ['兩', '三', '四', '五', '六', '七', '八', '九', '十']
-/** 一個帳戶的帶帳戶名稱；拆好幾個帳戶的寫分幾個 */
-const viaText = (ctx: ModuleContext, tx: Transaction, one: [string, string], many: string) => {
-  const n = tx.parts.length
-  if (n === 1) return `，${one[0]}${accountName(ctx, tx.parts[0]!.account)}${one[1]}`
-  return n > 1 ? `，分${COUNT_WORDS[n - 2] ?? n}個帳戶${many}` : ''
-}
-const spentText = (ctx: ModuleContext, tx: Transaction) => `花了 ${money(ctx, -tx.amount)}${tx.what ? `（${tx.what}）` : ''}${viaText(ctx, tx, ['從', '付'], '付')}`
-const earnedText = (ctx: ModuleContext, tx: Transaction) => `收入 ${money(ctx, tx.amount)}${tx.what ? `（${tx.what}）` : ''}${viaText(ctx, tx, ['入', ''], '入')}`
-/** 還欠款的那一行寫出從哪些帳戶付 */
-const fromText = (ctx: ModuleContext, tx: Transaction) => `，從${tx.parts.map((p) => accountName(ctx, p.account)).join('、')}付`
+/** 那一行寫出實際從哪些帳戶付、入哪個帳戶（拆好幾個的每個都寫） */
+const viaText = (ctx: ModuleContext, tx: Transaction, [before, after]: [string, string]) =>
+  tx.parts.length ? `，${before}${tx.parts.map((p) => accountName(ctx, p.account)).join('、')}${after}` : ''
+/** 判定摘要用：拆好幾個帳戶付的寫各扣多少（正文才不會寫錯怎麼付的）；變化面板那一行照舊只列帳戶 */
+const itemized = (ctx: ModuleContext, text: string, tx: Transaction) =>
+  tx.parts.length > 1
+    ? text.replace(viaText(ctx, tx, ['從', '付']), `，${tx.parts.map((p) => `從${accountName(ctx, p.account)}付 ${money(ctx, Math.abs(p.amount))}`).join('、')}`)
+    : text
+const spentText = (ctx: ModuleContext, tx: Transaction) => `花了 ${money(ctx, -tx.amount)}${tx.what ? `（${tx.what}）` : ''}${viaText(ctx, tx, ['從', '付'])}`
+const earnedText = (ctx: ModuleContext, tx: Transaction) => `收入 ${money(ctx, tx.amount)}${tx.what ? `（${tx.what}）` : ''}${viaText(ctx, tx, ['入', ''])}`
 const expenseWhen = (e: Pick<Expense, 'every' | 'dueDay'>) => (e.every === 'month' && e.dueDay !== undefined ? `（${e.dueDay === -1 ? '月底' : `${e.dueDay} 日`}）` : '')
 const dueWord = (ctx: ModuleContext, t: number) => formatDay(ctx.world.calendar, t)
 
@@ -79,15 +78,15 @@ const sum = (o: Record<string, number>) => Object.values(o).reduce((n, v) => n +
 
 // ---- 參數的整理與檢查（結構） ----
 
-/** 還欠款時沒指定帳戶（或指定的不夠）先扣哪一種帳戶 */
-const REPAY_FIRST: AccountKind = 'bank'
+/** charge 的扣款順序：欠款和帳單性質的照 billOrder、罰款照 fineOrder、其他是平常的花費 */
+const orderFor = (data: EconomyData, kind: unknown, debt: Debt | undefined) => (debt || kind === 'bill' ? data.billOrder : kind === 'fine' ? data.fineOrder : data.payOrder)
 const cashAccount = (st: EconomyState) => st.accounts.find((a) => a.kind === 'cash') ?? st.accounts[0]
 
-/** 付款的檢查：全部加起來夠不夠（指定的帳戶先扣，不夠的照扣款順序從別的帳戶付）。style diff：只寫還差多少 */
-function payCheck(ctx: ModuleContext, amount: number, raw: unknown, style: 'have' | 'diff' = 'have', first?: AccountKind): Arg<{ account?: Account; parts: Transaction['parts'] }> {
+/** 付款的檢查：全部加起來夠不夠（指定的帳戶先扣，不夠的照扣款順序從別的帳戶付）。style diff：只寫還差多少；order 省略是 payOrder */
+function payCheck(ctx: ModuleContext, amount: number, raw: unknown, style: 'have' | 'diff' = 'have', order?: AccountKind[]): Arg<{ account?: Account; parts: Transaction['parts'] }> {
   const acc = accountArg(ctx, raw)
   if (!acc.ok) return acc
-  const plan = planPay(stateOf(ctx), dataOf(ctx.world), amount, acc.value?.id, first)
+  const plan = planPay(stateOf(ctx), dataOf(ctx.world), amount, acc.value?.id, order)
   if (plan.short > 0) return { ok: false, reason: style === 'diff' ? `錢不夠（還差 ${money(ctx, plan.short)}）` : `錢不夠（全部只有 ${money(ctx, plan.have)}）` }
   return { ok: true, value: { ...(acc.value ? { account: acc.value } : {}), parts: plan.parts } }
 }
@@ -181,6 +180,7 @@ function oweDue(ctx: ModuleContext, raw: unknown): { due?: number; text?: string
 }
 
 // 同一筆錢只記一次，一對一：一筆 once 扣款只抵一筆 spend / repay，反過來也一樣。抵過誰都記在事件裡（重播一致）。
+// 花錢那一邊金額相同還要看名目與對象（sameMoney）：看得出是另一筆的照扣。
 // 例外：扣款同時在還欠款（linked）時，萃取常把同一筆寫成扣款、花錢、還錢三種：花錢與還錢各抵一筆
 
 const thisTurn = (ctx: ModuleContext) => ctx.state.events.filter((e) => e.turn === ctx.state.turn)
@@ -193,46 +193,192 @@ function paidAmount(ctx: ModuleContext, e: GameEvent): number | undefined {
   return tx && stateOf(ctx).ledger.some((x) => x.id === tx.id) ? -tx.amount : undefined
 }
 
+/** 一筆花費或扣款用來認「是不是同一筆」的內容 */
+interface Purpose {
+  what: string
+  party?: string
+  category?: string
+}
+
+/** 付款本身的說法：寫這些的多半是在講那筆扣款 */
+const FEE_WORDS = /訂金|定金|尾款|頭期|首付|首期|分期|學費|課程|報名|培訓|補習|報班|療程|手術|整形|醫美|付款|付清|結清/
+/** 日常花費的類別（spend 的 category 說明列的那幾種） */
+const DAILY_CATEGORIES = ['餐飲', '飲食', '交通', '購物', '娛樂']
+
+const plain = (t: string) => foldText(t).replace(/[\s\p{P}\p{S}]/gu, '')
+/** 兩個名目有沒有連著兩個字一樣 */
+function shares(a: string, b: string): boolean {
+  const x = [...plain(a)]
+  const y = plain(b)
+  return x.some((ch, i) => i + 1 < x.length && y.includes(ch + x[i + 1]!))
+}
+
+/**
+ * 金額相同的 spend 和扣款是不是同一筆。只有看得出是另一件事才算兩筆：名目對不上、也不是付款的說法，而且寫了日常花費的類別或付給別人。
+ * 分不出來的當同一筆（寧可少扣，不重複扣：少扣的玩家看得到「沒有記錄」那一行，重複扣的常常沒有人發現）
+ */
+function sameMoney(ctx: ModuleContext, spend: Purpose, charge: Purpose): boolean {
+  if (!spend.what || shares(spend.what, charge.what) || FEE_WORDS.test(spend.what)) return true
+  if (spend.category && DAILY_CATEGORIES.includes(spend.category)) return false
+  if (!spend.party || !charge.party) return true
+  const a = plain(personName(ctx, spend.party))
+  const b = plain(personName(ctx, charge.party))
+  return a.includes(b) || b.includes(a)
+}
+
+/** 事件付的是什麼（money_spent、debt_repaid 看收支；bill_overdue 看帳單；抵掉的記號看記下的扣款內容） */
+function purposeOf(e: GameEvent): Purpose {
+  if (e.payload.matched !== undefined) return { what: str(e.payload.what), party: str(e.payload.party) || undefined }
+  if (e.type === 'story_unpaid') return { what: str(e.payload.what) }
+  if (e.type === 'bill_overdue') return { what: (e.payload.bill as Bill).name, party: str(e.payload.party) || undefined }
+  const tx = txOf(e)
+  return { what: tx.what, party: tx.party, category: tx.category }
+}
+
 /** 還給別的債主的錢，和這筆欠款無關（同一個債主的算同一筆：萃取常常只寫名字） */
 const otherCreditor = (e: GameEvent, debt: Debt | undefined) => !!debt && e.type === 'debt_repaid' && debtOf(e).creditor !== debt.creditor
 
-/** 這一輪 spend / repay 付過、還沒抵過的同金額的那些 */
-function unmatched(ctx: ModuleContext, amount: number, debt: Debt | undefined): GameEvent[] {
+/** 這一輪 spend / repay 付過、還沒抵過的同金額的那些（給了扣款內容時只留同一筆的；名目對得上的排前面） */
+function unmatched(ctx: ModuleContext, amount: number, debt: Debt | undefined, charge?: Purpose): GameEvent[] {
   const events = thisTurn(ctx)
   const used = new Set(events.map((e) => e.payload.matched))
-  return events.filter(
-    (e) => (e.type === 'money_spent' || e.type === 'debt_repaid') && e.payload.once !== true && e.payload.charge !== true && !otherCreditor(e, debt) && paidAmount(ctx, e) === amount && !used.has(txOf(e).id),
+  const found = events.filter(
+    (e) =>
+      (e.type === 'money_spent' || e.type === 'debt_repaid') &&
+      e.payload.once !== true &&
+      e.payload.charge !== true &&
+      !otherCreditor(e, debt) &&
+      paidAmount(ctx, e) === amount &&
+      !used.has(txOf(e).id) &&
+      (!charge || e.type !== 'money_spent' || sameMoney(ctx, purposeOf(e), charge)),
   )
+  if (!charge) return found
+  return [...found.filter((e) => shares(purposeOf(e).what, charge.what)), ...found.filter((e) => !shares(purposeOf(e).what, charge.what))]
 }
 
 const duplicate = (ctx: ModuleContext, amount: number) => `這一筆已經記過了（${money(ctx, amount)}）`
 const ALREADY = 'already_charged'
-/** 拒絕事件帶代號與金額：抵掉了幾筆就靠數它（command_rejected） */
-const alreadyRecorded = (ctx: ModuleContext, amount: number): ValidationResult => ({ ok: false, severity: 'reject', reason: duplicate(ctx, amount), data: { code: ALREADY, amount } })
-/** 是不是「這個金額已經記過」的拒絕；沒有代號的舊事件照文字比對 */
-const saidAlready = (ctx: ModuleContext, e: GameEvent, amount: number) =>
-  e.payload.code === undefined ? String(e.payload.text).includes(duplicate(ctx, amount)) : e.payload.code === ALREADY && e.payload.amount === amount
+/** 拒絕事件帶代號、金額與抵掉的是哪一筆扣款：下一筆就不能再抵同一筆 */
+const alreadyRecorded = (ctx: ModuleContext, amount: number, charge: string): ValidationResult => ({ ok: false, severity: 'reject', reason: duplicate(ctx, amount), data: { code: ALREADY, amount, charge } })
 
 /**
- * 反方向：once 扣款先到（或已經抵掉另一種）時，這次的 spend / repay 是不是同一筆錢。
+ * 反方向：once 扣款先到（或已經抵掉另一種）時，這次的 spend / repay 是不是同一筆錢。回傳抵掉的那一筆扣款的事件 id。
  * 一筆扣款抵一筆；還欠款的扣款（linked）另外讓花錢與還錢各抵一筆
  */
-function alreadyCharged(ctx: ModuleContext, kind: 'spend' | 'repay', amount: number, debt?: Debt): boolean {
+function alreadyCharged(ctx: ModuleContext, kind: 'spend' | 'repay', amount: number, debt?: Debt, spend?: Purpose): string | null {
   const events = thisTurn(ctx)
   // 扣款本身（once），或扣款抵掉了某一筆的記號（matched）
   const charges = events.filter(
     (e) =>
       (e.payload.matched !== undefined || (PAYMENT_EVENTS.includes(e.type) && e.payload.once === true)) &&
       !otherCreditor(e, debt) &&
-      (e.payload.matched !== undefined ? e.payload.amount : paidAmount(ctx, e)) === amount,
+      (e.payload.matched !== undefined ? e.payload.amount : paidAmount(ctx, e)) === amount &&
+      (!spend || sameMoney(ctx, spend, purposeOf(e))),
   )
-  const linked = charges.filter((e) => e.type === 'debt_repaid' || e.payload.linked === true).length
-  const used = (k: 'spend' | 'repay') =>
-    // 記號抵掉的是哪一種：不記帳的 debt_repaid 抵的是 spend
-    charges.filter((e) => e.payload.matched !== undefined && (e.type === 'debt_repaid' ? 'spend' : e.payload.kind) === k).length +
-    events.filter((e) => e.type === 'command_rejected' && e.payload.type === k && saidAlready(ctx, e, amount)).length
-  return used(kind) < charges.length && (used('spend') + used('repay') < charges.length || used(kind) < linked)
+  const free = charges.filter((e) => {
+    // 這筆扣款抵過哪幾種：記號本身（不記帳的 debt_repaid 抵的是 spend），加上之後拒絕掉的
+    const used = [
+      ...(e.payload.matched !== undefined ? [e.type === 'debt_repaid' ? 'spend' : e.payload.kind] : []),
+      ...events.filter((x) => x.type === 'command_rejected' && x.payload.code === ALREADY && x.payload.charge === e.id).map((x) => x.payload.type),
+    ]
+    const linked = e.type === 'debt_repaid' || e.payload.linked === true
+    return !used.length || (linked && !used.includes(kind))
+  })
+  const named = spend ? free.find((e) => shares(spend.what, purposeOf(e).what)) : undefined
+  return (named ?? free[0])?.id ?? null
 }
+
+// ---- 故事裡寫的大額支出：問玩家（ADR 0063 的確認卡） ----
+
+/** spend 的重大決定草稿（01 章 §3.6、決定 D7）；不到門檻是 null */
+function spendDraft(ctx: ModuleContext, p: Record<string, unknown>) {
+  const amount = parseAmount(p.amount)
+  const major = dataOf(ctx.world).majorAmount
+  if (amount === undefined || major === null || amount < major) return null
+  const what = str(p.what, WHAT_MAX)
+  return { title: `花 ${money(ctx, amount)}`, summary: what ? `花 ${money(ctx, amount)}：${what}` : `花 ${money(ctx, amount)}`, consequences: [`手上的錢少 ${money(ctx, amount)}`] }
+}
+
+/** repay 的重大決定草稿 */
+function repayDraft(ctx: ModuleContext, p: Record<string, unknown>) {
+  const debt = findDebt(ctx, p.debt)
+  const major = dataOf(ctx.world).majorAmount
+  if (!debt || major === null) return null
+  const amount = Math.min(has(p.amount) ? (parseAmount(p.amount) ?? 0) : debt.amount, debt.amount)
+  if (amount < major) return null
+  const name = personName(ctx, debt.creditor)
+  return { title: `還${name} ${money(ctx, amount)}`, summary: `還${name} ${money(ctx, amount)}`, consequences: [`手上的錢少 ${money(ctx, amount)}`] }
+}
+
+/**
+ * 萃取直接寫的大額支出：不直接記，resolve 改送後續指令 story_pay 出確認卡。玩家這一輪自己做過同一個決定的照 kernel 的規則擋
+ * （「這一輪已經決定過了」），所以這裡要和 kernel 一樣看得出「決定過了」
+ */
+const asksFirst = (ctx: ModuleContext, cmd: { source: string }, draft: { title: string } | null) =>
+  cmd.source === 'extraction' && !!draft && !thisTurn(ctx).some((e) => e.decision === draft.title || (e.type === 'confirmed' && e.payload.title === draft.title))
+
+/**
+ * 萃取又寫了一次這一輪已經處理完的那一筆：玩家剛回答過確認卡（付了、不付、不夠付），或遊戲剛替已經決定的事扣過。不再問第二次
+ */
+const settled = (ctx: ModuleContext, amount: number, purpose: Purpose) =>
+  thisTurn(ctx).some(
+    (e) =>
+      (e.type === 'story_unpaid'
+        ? e.payload.why !== 'expired' && e.payload.amount === amount
+        : (e.type === 'money_spent' || e.type === 'debt_repaid') && (e.payload.story === true || e.payload.charge === true) && paidAmount(ctx, e) === amount) &&
+      sameMoney(ctx, purpose, purposeOf(e)),
+  )
+
+/** 這一輪已經出過、還在等回答的付款卡（同一批把同一筆寫了兩次：只問一次） */
+const asking = (ctx: ModuleContext, kind: 'spend' | 'repay', amount: number, same: (p: Record<string, unknown>) => boolean) =>
+  ctx.state.pending.some(
+    (r) => r.turn === ctx.state.turn && r.command.type === 'story_pay' && r.command.params.kind === kind && parseAmount(r.command.params.amount) === amount && same(r.command.params),
+  )
+
+/** story_pay 的內容，認「是不是同一筆」用 */
+const storyPurpose = (ctx: ModuleContext, p: Record<string, unknown>): Purpose => ({ what: str(p.what, WHAT_MAX), party: partyOf(ctx, p.to), category: str(p.category, CATEGORY_MAX) })
+
+/**
+ * 出卡之後，同一筆錢已經從別的路付掉了（玩家自己打字付的、療程或課程扣的）：卡不再扣，東西也不收回。
+ * asked 是問這一張卡的 confirmation_requested
+ */
+function paidSince(ctx: ModuleContext, asked: GameEvent | undefined, p: Record<string, unknown>): boolean {
+  if (!asked || p.kind !== 'spend') return false
+  const amount = parseAmount(p.amount)
+  return ctx.state.events.some(
+    (e) =>
+      e.seq > asked.seq &&
+      e.type === 'money_spent' &&
+      e.payload.story !== true &&
+      (e.payload.once === true || e.source === 'intent' || e.source === 'ui') &&
+      paidAmount(ctx, e) === amount &&
+      sameMoney(ctx, purposeOf(e), storyPurpose(ctx, p)),
+  )
+}
+
+/** 找問某一張卡的那個事件 */
+const askedEvent = (ctx: ModuleContext, match: (r: ConfirmationRequest) => boolean) =>
+  ctx.state.events.find((e) => e.type === 'confirmation_requested' && match(e.payload.request as ConfirmationRequest))
+
+/** 記一筆花費（spend 與確認過的 story_pay 共用）；parts 已經檢查過付得起 */
+function paySpend(ctx: ModuleContext, p: Record<string, unknown>, parts: Transaction['parts'], out: Resolution, story = false) {
+  const party = partyOf(ctx, p.to)
+  const tx = newTx(ctx, { amount: -parseAmount(p.amount)!, category: str(p.category, CATEGORY_MAX) || '其他', what: str(p.what, WHAT_MAX), ...(party ? { party } : {}), parts })
+  ctx.emit('money_spent', { tx, ...(story ? { story: true } : {}) })
+  out.facts.push(itemized(ctx, spentText(ctx, tx), tx))
+}
+
+/** 記一筆還款（repay 與確認過的 story_pay 共用） */
+function payDebt(ctx: ModuleContext, debt: Debt, amount: number, parts: Transaction['parts'], out: Resolution, story = false) {
+  const name = personName(ctx, debt.creditor)
+  const tx = newTx(ctx, { amount: -amount, category: '還款', what: `還${name}`, party: debt.creditor, parts })
+  const e = ctx.emit('debt_repaid', { debtId: debt.id, amount, tx, cleared: amount >= debt.amount, debt: structuredClone(debt), name, ...(story ? { story: true } : {}) })
+  if (e.summary) out.facts.push(itemized(ctx, e.summary, tx))
+}
+
+/** story_pay 沒付成（玩家拒絕、沒有回答、按了付但錢不夠）：別的模組照這個事件收回那一輪買到的東西 */
+const unpaid = (ctx: ModuleContext, p: Record<string, unknown>, why: 'declined' | 'expired' | 'short') =>
+  void ctx.emit('story_unpaid', { turn: p.turn, kind: p.kind, what: str(p.what, WHAT_MAX), amount: parseAmount(p.amount), why })
 
 // ---- 收入只記一次（earn；工單 M10-intimacy §5.1） ----
 
@@ -310,7 +456,7 @@ function chargeExpense(ctx: ModuleContext, e: Expense, T: number, out: Resolutio
   if (acc && acc.balance >= e.amount) {
     const tx = newTx(ctx, { at: T, amount: -e.amount, category: e.category ?? FIXED_CATEGORY, what: e.name, parts: [{ account: acc.id, amount: -e.amount }] })
     ctx.emit('bill_charged', { expense: e.id, name: e.name, amount: e.amount, account: acc.id, tx })
-    out.facts.push(`${e.name} ${formatMoney(data, e.amount)} 已扣款`)
+    out.facts.push(`${e.name} ${formatMoney(data, e.amount)} 已扣款，從${acc.name}付`)
     return
   }
   const bill: Bill = { id: `bill${ctx.state.nextSeq}`, expense: e.id, name: e.name, amount: e.amount, due: T }
@@ -600,6 +746,18 @@ export const economyModule: GameModule<EconomyState> = {
   initState: (world, state) => startOf(world, state.time),
   checkData: (world) => dataProblems(world),
 
+  subscribe: [
+    {
+      // 確認卡沒有回答就作廢（kernel 的 confirmation_expired）：沒按確認就是沒付
+      id: 'economy.story_pay',
+      events: ['confirmation_expired'],
+      run(ctx, e) {
+        const asked = askedEvent(ctx, (q) => q.id === e.payload.requestId)
+        const cmd = (asked?.payload.request as ConfirmationRequest | undefined)?.command
+        if (cmd?.type === 'story_pay' && !paidSince(ctx, asked, cmd.params)) unpaid(ctx, cmd.params, 'expired')
+      },
+    },
+  ],
   events: {
     ...incomeEvents,
     /** { tx, once?, charge? }：花錢（AI 提出的可以撤銷；once、charge：系統的扣款） */
@@ -643,7 +801,7 @@ export const economyModule: GameModule<EconomyState> = {
         st.bills = st.bills.filter((b) => b.id !== (e.payload.bill as Bill).id)
         book(st, txOf(e))
       },
-      summary: (e, ctx) => `繳清${(e.payload.bill as Bill).name} ${money(ctx, (e.payload.bill as Bill).amount)}`,
+      summary: (e, ctx) => `繳清${(e.payload.bill as Bill).name} ${money(ctx, (e.payload.bill as Bill).amount)}${viaText(ctx, txOf(e), ['從', '付'])}`,
       icon: 'wallet',
       undo: (ctx, e) => void ctx.emit('bill_reopened', { bill: e.payload.bill, tx: e.payload.tx }),
       canUndo: (ctx, e) => revertable(ctx, txOf(e)),
@@ -721,7 +879,7 @@ export const economyModule: GameModule<EconomyState> = {
         const left = money(ctx, (e.payload.debt as Debt).amount - amount)
         // 不記帳的寫法不說「還了多少錢」：那筆錢已經有一行了
         if (!e.payload.tx) return e.payload.cleared ? `欠${name}的帳結清了` : `欠${name}的帳剩 ${left}`
-        const from = fromText(ctx, txOf(e))
+        const from = viaText(ctx, txOf(e), ['從', '付'])
         return e.payload.cleared ? `還清${name} ${money(ctx, amount)}${from}` : `還${name} ${money(ctx, amount)}（還欠 ${left}）${from}`
       },
       icon: 'wallet',
@@ -793,6 +951,12 @@ export const economyModule: GameModule<EconomyState> = {
       icon: 'wallet',
       undo: (ctx, e) => void ctx.emit('lifestyle_set', { category: e.payload.category, tier: e.payload.previous, previous: e.payload.tier }),
     },
+    /** { turn, kind, what, amount, why: declined、expired、short }：故事裡寫的大額支出沒有付（turn 是那段故事的輪次） */
+    story_unpaid: {
+      reduce: () => {},
+      summary: (e, ctx) => (e.payload.why === 'short' ? `錢不夠，${String(e.payload.what) || '這筆'} ${money(ctx, Number(e.payload.amount))} 沒有付成` : null),
+      icon: 'wallet',
+    },
     /** { from, to, days, amount, parts, unpaid, tx? }：一段日子的生活費（引擎判定） */
     living_charged: {
       reduce(state, e) {
@@ -800,14 +964,15 @@ export const economyModule: GameModule<EconomyState> = {
       },
       summary(e, ctx) {
         const unpaid = Number(e.payload.unpaid)
-        return `生活費 ${money(ctx, Number(e.payload.amount))}（${Number(e.payload.days)} 天）${unpaid > 0 ? `，有 ${money(ctx, unpaid)} 付不出來` : ''}`
+        const from = e.payload.tx ? viaText(ctx, txOf(e), ['從', '付']) : ''
+        return `生活費 ${money(ctx, Number(e.payload.amount))}（${Number(e.payload.days)} 天）${from}${unpaid > 0 ? `，有 ${money(ctx, unpaid)} 付不出來` : ''}`
       },
       icon: 'wallet',
     },
     /** { expense, name, amount, account, tx }：固定支出扣款（引擎判定） */
     bill_charged: {
       reduce: (state, e) => book(slice(state), txOf(e)),
-      summary: (e, ctx) => `${String(e.payload.name)} ${money(ctx, Number(e.payload.amount))} 已扣款`,
+      summary: (e, ctx) => `${String(e.payload.name)} ${money(ctx, Number(e.payload.amount))} 已扣款${viaText(ctx, txOf(e), ['從', '付'])}`,
       icon: 'wallet',
     },
     /** { bill, account?, ref?, once? }：帳戶的錢不夠，記成逾期帳單（引擎判定）；系統的扣款（charge）付不出時沒有帳戶。ref：固定支出指向的東西（例：租約） */
@@ -854,35 +1019,86 @@ export const economyModule: GameModule<EconomyState> = {
       params: {
         amount: AMOUNT_HINT,
         what: '買了什麼、花在哪',
-        account: '哪個帳戶付（帳戶 id，見狀態區；正文沒寫就省略）',
+        account: PAY_ACCOUNT_HINT,
         category: '類別（餐飲、交通、購物、娛樂……）',
         to: '付給誰（可省略）',
       },
       validate(ctx, cmd) {
         const amount = parseAmount(cmd.params.amount)
         if (amount === undefined) return reject('金額要是正整數（元）')
-        // 這一輪跟著別的事（charge 的 once）已經扣過同金額的錢
-        if (cmd.source === 'extraction' && alreadyCharged(ctx, 'spend', amount)) return alreadyRecorded(ctx, amount)
+        // 這一輪跟著別的事（charge 的 once）已經扣過的同一筆錢
+        if (cmd.source === 'extraction') {
+          const p = cmd.params
+          const purpose = { what: str(p.what, WHAT_MAX), party: partyOf(ctx, p.to), category: str(p.category, CATEGORY_MAX) }
+          const charged = alreadyCharged(ctx, 'spend', amount, undefined, purpose)
+          if (charged) return alreadyRecorded(ctx, amount, charged)
+        }
+        // 要先問玩家的：錢夠不夠等按了付再看
+        if (asksFirst(ctx, cmd, spendDraft(ctx, cmd.params))) {
+          const purpose = storyPurpose(ctx, cmd.params)
+          const again = settled(ctx, amount, purpose) || asking(ctx, 'spend', amount, (q) => sameMoney(ctx, purpose, storyPurpose(ctx, q)))
+          return again ? reject(duplicate(ctx, amount)) : { ok: true }
+        }
         const r = payCheck(ctx, amount, cmd.params.account)
         return r.ok ? { ok: true } : reject(r.reason)
       },
-      // 大額交易是主角的重大決定（01 章 §3.6、決定 D7）：玩家自己說的直接執行，正文寫到的不記錄
+      // 大額交易是主角的重大決定（01 章 §3.6、決定 D7）：玩家自己說的直接執行，正文寫到的出確認卡
       confirm(ctx, cmd) {
-        const amount = parseAmount(cmd.params.amount)
-        const major = dataOf(ctx.world).majorAmount
-        if (amount === undefined || major === null || amount < major) return null
-        const what = str(cmd.params.what, WHAT_MAX)
-        return { title: `花 ${money(ctx, amount)}`, summary: what ? `花 ${money(ctx, amount)}：${what}` : `花 ${money(ctx, amount)}`, consequences: [`手上的錢少 ${money(ctx, amount)}`] }
+        const draft = spendDraft(ctx, cmd.params)
+        return asksFirst(ctx, cmd, draft) ? null : draft
+      },
+      resolve(ctx, cmd, out) {
+        const p = cmd.params
+        if (asksFirst(ctx, cmd, spendDraft(ctx, p))) return void ctx.dispatch('story_pay', { ...p, kind: 'spend', turn: ctx.state.turn })
+        const acc = payCheck(ctx, parseAmount(p.amount)!, p.account)
+        if (!acc.ok) throw new Error(acc.reason)
+        paySpend(ctx, p, acc.value.parts, out)
+      },
+    },
+    {
+      type: 'story_pay',
+      tier: 2,
+      label: '付故事裡寫的錢',
+      description: '故事裡寫的大額支出，問過玩家才付；只有系統用',
+      sources: ['system'],
+      unlisted: true,
+      params: { kind: 'spend 或 repay', amount: '金額（元）', what: '付什麼', account: '帳戶 id', category: '類別', to: '付給誰', debt: '欠款 id', turn: '寫到它的那一輪' },
+      validate: (_ctx, cmd) => (parseAmount(cmd.params.amount) === undefined ? reject('金額要是正整數（元）') : { ok: true }),
+      // card：由萃取引起的後續也出確認卡（ADR 0063）
+      confirm(ctx, cmd) {
+        const p = cmd.params
+        const amount = money(ctx, parseAmount(p.amount)!)
+        if (p.kind === 'repay') {
+          const name = personName(ctx, findDebt(ctx, p.debt)?.creditor ?? '')
+          return { title: `付款：還${name} ${amount}`, summary: `故事裡寫到還${name} ${amount}，要付嗎？`, consequences: [`按確認：手上的錢少 ${amount}`, '按拒絕：不扣錢，欠款照舊'], card: true }
+        }
+        const what = str(p.what, WHAT_MAX)
+        const short = !payCheck(ctx, parseAmount(p.amount)!, p.account).ok
+        return {
+          title: `付款 ${amount}${what ? `（${what}）` : ''}`,
+          summary: `故事裡花了 ${amount}${what ? `（${what}）` : ''}，要付嗎？`,
+          consequences: [`按確認：手上的錢少 ${amount}${short ? '（現在不夠，付不成）' : ''}`, '按拒絕或不回答：不扣錢，這一輪買到的東西收回'],
+          card: true,
+        }
       },
       resolve(ctx, cmd, out) {
         const p = cmd.params
         const amount = parseAmount(p.amount)!
-        const acc = payCheck(ctx, amount, p.account)
-        if (!acc.ok) throw new Error(acc.reason)
-        const party = partyOf(ctx, p.to)
-        const tx = newTx(ctx, { amount: -amount, category: str(p.category, CATEGORY_MAX) || '其他', what: str(p.what, WHAT_MAX), ...(party ? { party } : {}), parts: acc.value.parts })
-        ctx.emit('money_spent', { tx })
-        out.facts.push(spentText(ctx, tx))
+        if (p.kind === 'repay') {
+          const debt = findDebt(ctx, p.debt)
+          if (!debt) return void out.facts.push('那筆欠款已經不在了，沒有再付')
+          const owed = Math.min(amount, debt.amount)
+          const r = payCheck(ctx, owed, p.account, 'have', dataOf(ctx.world).billOrder)
+          return r.ok ? payDebt(ctx, debt, owed, r.value.parts, out, true) : unpaid(ctx, p, 'short')
+        }
+        if (paidSince(ctx, askedEvent(ctx, (q) => q.command.id === cmd.id), p)) return void out.facts.push('這一筆已經付過了，沒有再扣')
+        const r = payCheck(ctx, amount, p.account)
+        if (r.ok) return paySpend(ctx, p, r.value.parts, out, true)
+        unpaid(ctx, p, 'short')
+        out.facts.push(`錢不夠，${str(p.what, WHAT_MAX) || '這筆'}沒有付成`)
+      },
+      declined(ctx, cmd) {
+        if (!paidSince(ctx, askedEvent(ctx, (q) => q.command.id === cmd.id), cmd.params)) unpaid(ctx, cmd.params, 'declined')
       },
     },
     {
@@ -897,7 +1113,8 @@ export const economyModule: GameModule<EconomyState> = {
         category: '類別（省略：其他）',
         to: '付給誰（可省略）',
         debt: '還哪一筆欠款（欠款 id；可省略）',
-        once: 'true：同一輪同金額的只記一次（可省略）',
+        once: 'true：同一輪同一筆只記一次（可省略）',
+        order: '扣款順序：bill（房租、押金這類固定支出性質）、fine（罰款）（省略：平常的花費）',
       },
       // 不是重大決定（沒有 confirm）：事情已經由玩家決定，這裡只是後果。錢不夠不拒絕，resolve 記成逾期帳單
       validate: (_ctx, cmd) => (parseAmount(cmd.params.amount) === undefined ? reject('金額要是正整數（元）') : { ok: true }),
@@ -911,7 +1128,8 @@ export const economyModule: GameModule<EconomyState> = {
         const debt = has(p.debt) ? findDebt(ctx, p.debt) : undefined
         // 這一輪已經用 spend、repay 付過同金額的：不再扣
         // repay 優先：它已經減過欠款
-        const found = once ? unmatched(ctx, amount, debt) : []
+        const purpose = { what, party: partyOf(ctx, p.to) ?? debt?.creditor }
+        const found = once ? unmatched(ctx, amount, debt, purpose) : []
         const paid = found.find((e) => e.type === 'debt_repaid') ?? found[0]
         if (paid) {
           const matched = txOf(paid).id
@@ -922,11 +1140,11 @@ export const economyModule: GameModule<EconomyState> = {
           if (extra) ctx.emit('transaction_reverted', { tx: txOf(extra), why: `同一筆 ${money(ctx, amount)} 只扣一次` })
           // 用 spend 付的，欠款還沒跟著減：只減欠款，不記帳、不再寫一次事實
           if (debt && paid.type === 'money_spent')
-            ctx.emit('debt_repaid', { debtId: debt.id, amount, cleared: amount >= debt.amount, debt: structuredClone(debt), name: personName(ctx, debt.creditor), charge: true, matched })
-          else ctx.emit('payment_matched', { matched, amount, kind: paid.type === 'debt_repaid' ? 'repay' : 'spend', ...(linked ? { linked: true } : {}) })
+            ctx.emit('debt_repaid', { debtId: debt.id, amount, cleared: amount >= debt.amount, debt: structuredClone(debt), name: personName(ctx, debt.creditor), charge: true, matched, ...purpose })
+          else ctx.emit('payment_matched', { matched, amount, kind: paid.type === 'debt_repaid' ? 'repay' : 'spend', ...purpose, ...(linked ? { linked: true } : {}) })
           return
         }
-        const plan = planPay(stateOf(ctx), data, amount, undefined, debt ? REPAY_FIRST : undefined)
+        const plan = planPay(stateOf(ctx), data, amount, undefined, orderFor(data, p.order, debt))
         if (plan.short > 0) {
           // 還欠款的錢付不出：欠款照舊，不另外記帳單（不然同一筆欠兩次）
           if (debt) {
@@ -934,21 +1152,21 @@ export const economyModule: GameModule<EconomyState> = {
             return
           }
           const bill: Bill = { id: `bill${ctx.state.nextSeq}`, name: what, amount, due: ctx.state.time }
-          ctx.emit('bill_overdue', { bill, ...(once ? { once: true } : {}) })
+          ctx.emit('bill_overdue', { bill, ...(once ? { once: true, party: purpose.party } : {}) })
           out.facts.push(`${what}付不出來，記成逾期帳單`)
           out.hooks.push(`${what}的 ${money(ctx, amount)} 還沒付`)
           overdueStress(ctx, what)
           return
         }
-        const party = partyOf(ctx, p.to) ?? debt?.creditor
+        const party = purpose.party
         const tx = newTx(ctx, { amount: -amount, category: str(p.category, CATEGORY_MAX) || (debt ? '還款' : '其他'), what, ...(party ? { party } : {}), parts: plan.parts })
         if (debt) {
           const e = ctx.emit('debt_repaid', { debtId: debt.id, amount, tx, cleared: amount >= debt.amount, debt: structuredClone(debt), name: personName(ctx, debt.creditor), ...mark })
-          if (e.summary) out.facts.push(e.summary)
+          if (e.summary) out.facts.push(itemized(ctx, e.summary, tx))
           return
         }
         ctx.emit('money_spent', { tx, ...mark })
-        out.facts.push(spentText(ctx, tx))
+        out.facts.push(itemized(ctx, spentText(ctx, tx), tx))
       },
     },
     {
@@ -1012,7 +1230,7 @@ export const economyModule: GameModule<EconomyState> = {
       params: {
         amount: AMOUNT_HINT,
         what: '什麼收入（打賞、工資、賣掉舊衣服）',
-        account: '入哪個帳戶（帳戶 id；省略：現金）',
+        account: '入哪個帳戶（帳戶 id）：轉帳、掃碼收的一定要填；紅包、信封這類現金，或沒說怎麼收的，可以省略（省略：現金）',
         category: '類別（工資、打賞、賣東西……）',
         from: '誰給的（可省略）',
       },
@@ -1077,21 +1295,21 @@ export const economyModule: GameModule<EconomyState> = {
       tier: 1,
       label: '繳帳單',
       description: '付清一筆逾期的帳單',
-      params: { bill: '逾期帳單的 id 或名稱（見狀態區的「逾期」）', account: '哪個帳戶付（帳戶 id；可省略）' },
+      params: { bill: '逾期帳單的 id 或名稱（見狀態區的「逾期」）', account: PAY_ACCOUNT_HINT },
       validate(ctx, cmd) {
         const bill = findBill(ctx, cmd.params.bill)
         if (!bill) return reject('沒有這筆逾期的帳單')
-        const r = payCheck(ctx, bill.amount, cmd.params.account, 'diff')
+        const r = payCheck(ctx, bill.amount, cmd.params.account, 'diff', dataOf(ctx.world).billOrder)
         return r.ok ? { ok: true } : reject(r.reason)
       },
       resolve(ctx, cmd, out) {
         const bill = findBill(ctx, cmd.params.bill)!
-        const acc = payCheck(ctx, bill.amount, cmd.params.account, 'diff')
+        const acc = payCheck(ctx, bill.amount, cmd.params.account, 'diff', dataOf(ctx.world).billOrder)
         if (!acc.ok) throw new Error(acc.reason)
         const category = stateOf(ctx).expenses.find((x) => x.id === bill.expense)?.category ?? FIXED_CATEGORY
         const tx = newTx(ctx, { amount: -bill.amount, category, what: bill.name, parts: acc.value.parts })
         const e = ctx.emit('bill_paid', { bill: structuredClone(bill), tx })
-        if (e.summary) out.facts.push(e.summary)
+        if (e.summary) out.facts.push(itemized(ctx, e.summary, tx))
       },
     },
     {
@@ -1166,39 +1384,39 @@ export const economyModule: GameModule<EconomyState> = {
       tier: 1,
       label: '還錢',
       description: '還欠款、付尾款（欠人、欠店家的都算；還清或還一部分）',
-      params: { debt: '欠款的 id 或債主的名字（見狀態區的「欠款」）', amount: '還多少（元，省略：全部還清）', account: '哪個帳戶付（帳戶 id；可省略）' },
+      params: { debt: '欠款的 id 或債主的名字（見狀態區的「欠款」）', amount: '還多少（元，省略：全部還清）', account: PAY_ACCOUNT_HINT },
       validate(ctx, cmd) {
         const debt = findDebt(ctx, cmd.params.debt)
         // 和 spend 一樣：這一輪 charge 的 once 先扣了同金額的錢，萃取的還錢不再記（欠款可能已經被那次扣款清掉，所以排在找欠款前面）
         const paid = has(cmd.params.amount) ? parseAmount(cmd.params.amount) : undefined
-        if (cmd.source === 'extraction' && paid !== undefined && alreadyCharged(ctx, 'repay', paid, debt)) return alreadyRecorded(ctx, paid)
+        const charged = cmd.source === 'extraction' && paid !== undefined ? alreadyCharged(ctx, 'repay', paid, debt) : null
+        if (charged) return alreadyRecorded(ctx, paid!, charged)
         if (!debt) return reject('沒有這筆欠款')
         const amount = has(cmd.params.amount) ? parseAmount(cmd.params.amount) : debt.amount
         if (amount === undefined) return reject('金額要是正整數（元）')
         const eff = Math.min(amount, debt.amount)
-        const r = payCheck(ctx, eff, cmd.params.account, 'have', REPAY_FIRST)
-        if (!r.ok) return reject(r.reason)
+        if (asksFirst(ctx, cmd, repayDraft(ctx, cmd.params))) {
+          const again = settled(ctx, eff, { what: `還${personName(ctx, debt.creditor)}`, party: debt.creditor }) || asking(ctx, 'repay', eff, (q) => q.debt === debt.id)
+          if (again) return reject(duplicate(ctx, eff))
+        } else {
+          const r = payCheck(ctx, eff, cmd.params.account, 'have', dataOf(ctx.world).billOrder)
+          if (!r.ok) return reject(r.reason)
+        }
         if (eff !== amount) return { ok: false, severity: 'clamp', reason: '最多還到還清', fixed: { ...cmd, params: { ...cmd.params, debt: debt.id, amount: eff } } }
         return { ok: true }
       },
       confirm(ctx, cmd) {
-        const debt = findDebt(ctx, cmd.params.debt)
-        const major = dataOf(ctx.world).majorAmount
-        if (!debt || major === null) return null
-        const amount = Math.min(has(cmd.params.amount) ? (parseAmount(cmd.params.amount) ?? 0) : debt.amount, debt.amount)
-        if (amount < major) return null
-        const name = personName(ctx, debt.creditor)
-        return { title: `還${name} ${money(ctx, amount)}`, summary: `還${name} ${money(ctx, amount)}`, consequences: [`手上的錢少 ${money(ctx, amount)}`] }
+        const draft = repayDraft(ctx, cmd.params)
+        return asksFirst(ctx, cmd, draft) ? null : draft
       },
       resolve(ctx, cmd, out) {
         const debt = findDebt(ctx, cmd.params.debt)!
         const amount = Math.min(has(cmd.params.amount) ? (parseAmount(cmd.params.amount) ?? debt.amount) : debt.amount, debt.amount)
-        const acc = payCheck(ctx, amount, cmd.params.account, 'have', REPAY_FIRST)
+        if (asksFirst(ctx, cmd, repayDraft(ctx, cmd.params)))
+          return void ctx.dispatch('story_pay', { kind: 'repay', debt: debt.id, amount, account: cmd.params.account, turn: ctx.state.turn })
+        const acc = payCheck(ctx, amount, cmd.params.account, 'have', dataOf(ctx.world).billOrder)
         if (!acc.ok) throw new Error(acc.reason)
-        const name = personName(ctx, debt.creditor)
-        const tx = newTx(ctx, { amount: -amount, category: '還款', what: `還${name}`, party: debt.creditor, parts: acc.value.parts })
-        const e = ctx.emit('debt_repaid', { debtId: debt.id, amount, tx, cleared: amount >= debt.amount, debt: structuredClone(debt), name })
-        if (e.summary) out.facts.push(e.summary)
+        payDebt(ctx, debt, amount, acc.value.parts, out)
       },
     },
     {
@@ -1330,9 +1548,10 @@ export const economyModule: GameModule<EconomyState> = {
     {
       id: 'economy',
       segment: 'events',
-      text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；付款方式照正文，沒寫就省略帳戶；正文寫主角付了錢的，金額再小也記：車費、印費、早餐攤的豆漿這類），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人用 repay；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。借到現金才算借入。' +
+      text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；正文寫了怎麼付、怎麼收的，account 一定要填對應的帳戶 id（掃碼、手機支付是電子錢包，刷卡、轉帳是銀行卡，付現是現金）；付現金尤其要寫，沒寫帳戶的付款會先扣別的帳戶。正文沒寫怎麼付才省略；正文寫主角付了錢的，金額再小也記：車費、印費、早餐攤的豆漿這類），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人用 repay；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。借到現金才算借入。' +
         '已經買了、做了、成立的事，正文寫明還沒付、分期、先欠著或別人先墊的，用 owe 記：to 欠誰（人物 id，或店家、機構的名稱）、amount 還欠多少（總價減掉已經付的，一個數字；分期的手續費與每期多少寫在 what，不加進 amount）、what 為了什麼、due 說好什麼時候還（沒說就省略）。已經在「欠款」裡的同一筆不要再記。用 owe 記了的分期，不要再用 add_expense 記每期的扣款。' +
         '錢的收支、借還都用指令記，不寫成已知事實。新的月費、訂閱用 add_expense。' +
+        '金額再大的花費也照樣送 spend（大的遊戲會先問玩家要不要付）。' +
         '判定摘要裡已經寫了的花費與收入（「花了……」「收入……」）不要再用 spend、earn 記一次；正文另外又花、又收的別的錢照常記。',
     },
   ],
@@ -1461,12 +1680,13 @@ export const economyModule: GameModule<EconomyState> = {
       const r = payCheck(ctx, n, account)
       return r.ok ? null : r.reason
     },
-    /** 現在送 once 的 charge 付不付得出（這一輪已經用 spend、repay 付過同金額的也算）。唯讀；false 時會記成帳單或照舊欠著 */
-    chargeable(ctx, amount, debtId) {
+    /** 現在送 once 的 charge 付不付得出（這一輪已經用 spend、repay 付過同一筆的也算）。what、to 和要送的 charge 一樣。唯讀；false 時會記成帳單或照舊欠著 */
+    chargeable(ctx, amount, debtId, what, to) {
       const n = parseAmount(amount)
       if (n === undefined) return false
       const debt = has(debtId) ? findDebt(ctx, debtId) : undefined
-      return unmatched(ctx, n, debt).length > 0 || planPay(stateOf(ctx), dataOf(ctx.world), n).short === 0
+      const purpose = has(what) ? { what: str(what, WHAT_MAX), party: partyOf(ctx, to) ?? debt?.creditor } : undefined
+      return unmatched(ctx, n, debt, purpose).length > 0 || planPay(stateOf(ctx), dataOf(ctx.world), n).short === 0
     },
     /** 大額門檻（元）：世界包的 majorAmount；沒有設定時 null（大額交易的確認見 01 章 §3.6） */
     majorAmount: (ctx) => dataOf(ctx.world).majorAmount,

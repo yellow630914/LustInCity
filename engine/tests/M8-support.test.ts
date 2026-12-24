@@ -400,13 +400,13 @@ describe('6. 萃取的說明', () => {
 })
 
 describe('7. 大額花費照舊', () => {
-  it('萃取送 ¥3,000 以上的 spend（這一輪沒有 once 的扣款）：未記錄，錢沒少', async () => {
+  it('萃取送 ¥3,000 以上的 spend（這一輪沒有 once 的扣款）：出確認卡，錢沒少（AI-87）', async () => {
     const { s, play } = stage()
     const before = total(s)
     const r = await play([], [c('spend', { amount: 3000, what: '一件大衣' })])
     expect(total(s)).toBe(before)
-    expect(evs(s, 'decision_unrecorded').length).toBe(1)
-    expect(r.changes.some((x) => x.kind === 'decision')).toBe(true)
+    expect(r.pending.map((p) => p.summary)).toEqual(['故事裡花了 ¥3,000（一件大衣），要付嗎？'])
+    expect(r.changes.some((x) => x.kind === 'pending')).toBe(true)
   })
 })
 

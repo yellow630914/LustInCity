@@ -8,6 +8,8 @@ import { ACCOUNT_KINDS, EXPENSE_EVERY, REF_MAX, type Account, type AccountKind, 
 export const DEFAULT_DATA: EconomyData = {
   currency: { prefix: '', suffix: ' 元' },
   payOrder: ['cash', 'wallet', 'bank'],
+  billOrder: ['bank', 'cash', 'wallet'],
+  fineOrder: ['cash', 'wallet', 'bank'],
   lifestyle: {},
   lifestyleNames: {},
   majorAmount: null,
@@ -51,7 +53,11 @@ export function parseEconomyData(raw: unknown): EconomyData {
   const r = isObj(raw) ? raw : {}
   const d = DEFAULT_DATA
   const currency = isObj(r.currency) ? { prefix: typeof r.currency.prefix === 'string' ? r.currency.prefix : '', suffix: typeof r.currency.suffix === 'string' ? r.currency.suffix : '' } : d.currency
-  const order = Array.isArray(r.payOrder) ? [...new Set(r.payOrder.filter(isKind))] : []
+  const orderOf = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter(isKind))] : [])
+  const given = orderOf(r.payOrder)
+  const order = given.length ? given : [...d.payOrder]
+  const bills = orderOf(r.billOrder)
+  const fines = orderOf(r.fineOrder)
   const lifestyle: Record<string, Tier[]> = {}
   if (isObj(r.lifestyle))
     for (const [cat, list] of Object.entries(r.lifestyle)) {
@@ -70,7 +76,9 @@ export function parseEconomyData(raw: unknown): EconomyData {
   const ratio = (k: (typeof IDLE_RATIOS)[number]) => (isRatio(idle[k]) ? (idle[k] as number) : d.idle[k])
   return {
     currency,
-    payOrder: order.length ? order : [...d.payOrder],
+    payOrder: order,
+    billOrder: bills.length ? bills : [...new Set<AccountKind>(['bank', ...order])],
+    fineOrder: fines.length ? fines : [...order],
     lifestyle,
     lifestyleNames: names,
     majorAmount: posInt(r.majorAmount) ? r.majorAmount : finite(r.majorAmount) && r.majorAmount >= 1 ? Math.round(r.majorAmount) : null,
@@ -176,7 +184,8 @@ export function dataProblems(world: World): string[] {
       if (r.currency.prefix !== undefined && typeof r.currency.prefix !== 'string') out.push('貨幣的前綴要是文字')
       if (r.currency.suffix !== undefined && typeof r.currency.suffix !== 'string') out.push('貨幣的後綴要是文字')
     } else if (r.currency !== undefined) out.push('貨幣（currency）要是物件')
-    if (r.payOrder !== undefined && (!Array.isArray(r.payOrder) || r.payOrder.some((k) => !isKind(k)))) out.push('扣款順序（payOrder）只能列現金、錢包、銀行三種帳戶（cash、wallet、bank）')
+    for (const [key, label] of [['payOrder', '扣款順序'], ['billOrder', '帳單的扣款順序'], ['fineOrder', '罰款的扣款順序']] as const)
+      if (r[key] !== undefined && (!Array.isArray(r[key]) || r[key].some((k) => !isKind(k)))) out.push(`${label}（${key}）只能列現金、錢包、銀行三種帳戶（cash、wallet、bank）`)
     if (r.lifestyle !== undefined && !isObj(r.lifestyle)) out.push('生活檔次（lifestyle）要是「類別 → 檔次清單」')
     if (isObj(r.lifestyle))
       for (const [cat, list] of Object.entries(r.lifestyle)) {

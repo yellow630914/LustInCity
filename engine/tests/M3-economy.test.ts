@@ -130,7 +130,7 @@ describe('花錢與收入', () => {
     const r1 = await play([cmd('spend', { amount: 400, what: '計程車', account: 'cash' })])
     expect(r1.rejected).toEqual([])
     expect([bal(s, 'cash'), bal(s, 'bank')]).toEqual([0, 2700])
-    const r2 = await play([], [cmd('spend', { amount: 5000, what: '包包', account: 'cash' })])
+    const r2 = await play([], [cmd('spend', { amount: 2900, what: '包包', account: 'cash' })])
     expect(r2.rejected.some((x) => x.includes('錢不夠（全部只有 ¥2,700）'))).toBe(true)
     expect(q(s, 'balance')).toBe(2700)
   })
@@ -195,7 +195,8 @@ describe('逐日的生活費與帳單', () => {
     expect(again.disabled).toBeUndefined()
     const paid = await ui([again.command], '付房租')
     expect(econ(s).bills).toEqual([])
-    expect(facts(paid)).toContain('繳清房租 ¥2,500')
+    // 判定摘要寫各帳戶扣多少
+    expect(facts(paid).join('\n')).toMatch(/繳清房租 ¥2,500，從銀行卡付 ¥[\d,]+、從現金付 ¥[\d,]+/)
     expect(section(financePanel(s), '逾期帳單')).toBeUndefined()
   })
 
@@ -368,7 +369,9 @@ describe('INV-46：錢不會是負的', () => {
     const r2 = await play([], [cmd('spend', { amount: 3101, what: '貴東西' })], '逛街')
     const r3 = await ui([cmd('transfer', { from: 'cash', to: 'bank', amount: 301 })])
     const r4 = await play([cmd('spend', { amount: 3101, what: '東西', account: 'cash' })], [], '買')
-    for (const r of [r1, r2, r3, r4]) expect(r.rejected.some((x) => x.includes('錢不夠'))).toBe(true)
+    for (const r of [r1, r3, r4]) expect(r.rejected.some((x) => x.includes('錢不夠'))).toBe(true)
+    // 萃取寫的大額花費（3101 超過大額門檻）先出確認卡，卡上寫付不成（AI-87）
+    expect(r2.pending.map((p) => p.consequences[0])).toEqual([expect.stringContaining('現在不夠')])
     expect(econ(s).accounts).toEqual(before)
     expect(econ(s).ledger).toEqual([])
   })

@@ -6,6 +6,8 @@ import { dataOf, formatMoney } from './data'
 import { findAccount, stateOf } from './rules'
 import { ECONOMY_ID, type Account, type EconomyState, type ExpenseEvery, type Transaction } from './types'
 
+/** 付錢指令的帳戶參數（意圖解析與萃取都看得到） */
+export const PAY_ACCOUNT_HINT = '哪個帳戶付（帳戶 id，見狀態區）：說了付現金、掃碼、刷卡、轉帳的一定要填（付現金尤其要寫，沒填會先扣別的帳戶）；沒說怎麼付就省略'
 /** 文字欄位的長度安全網（要寫短寫在提示詞；ADR 0021） */
 export const NAME_MAX = 40
 export const NOTE_MAX = 80

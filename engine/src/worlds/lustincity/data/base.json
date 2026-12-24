@@ -1593,7 +1593,9 @@
     "economy": {
       "payday": 28,
       "currency": { "prefix": "¥", "suffix": "" },
-      "payOrder": ["cash", "wallet", "bank"],
+      "payOrder": ["wallet", "cash", "bank"],
+      "billOrder": ["bank", "wallet", "cash"],
+      "fineOrder": ["cash", "wallet", "bank"],
       "lifestyle": {
         "food": [
           { "id": "frugal", "name": "極限節約", "monthly": 1200, "recovery": 0.9 },

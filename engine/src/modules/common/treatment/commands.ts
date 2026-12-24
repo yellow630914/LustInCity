@@ -175,10 +175,16 @@ function syncVisit(ctx: ModuleContext, t: Treatment): void {
   if (!own) ctx.dispatch('add_calendar_entry', { title: `回診：${t.name}`, start: t.next, ref: t.id })
 }
 
+/** 扣款付給誰：還舊欠款時照欠款的債主，不另外寫 */
+function payee(ctx: ModuleContext, t: Treatment, debt: unknown): string | undefined {
+  const clinic = !debt && t.place ? clinicAt(ctx, t.place) : null
+  return clinic ? ctx.query<{ name: string }>('core.space.find', clinic.place)?.name : undefined
+}
+
 /** 把這一輪付的錢記到卡上：付得出來才算已付；付不出、記成帳單的另外記（核欠款時扣掉）；付不出的還款什麼都不記 */
 function notePaid(ctx: ModuleContext, t: Treatment, amount: number): void {
   const debt = ctx.has('economy') ? oldDebt(ctx, t) : undefined
-  const ok = ctx.query<boolean>('economy.chargeable', amount, debt?.id) !== false
+  const ok = ctx.query<boolean>('economy.chargeable', amount, debt?.id, t.name, payee(ctx, t, debt)) !== false
   if (!ok && debt) return
   const key = ok ? 'paid' : 'billed'
   if (Number.isSafeInteger((t[key] ?? 0) + amount)) t[key] = (t[key] ?? 0) + amount
@@ -188,14 +194,15 @@ function notePaid(ctx: ModuleContext, t: Treatment, amount: number): void {
 function charge(ctx: ModuleContext, t: Treatment, amount: number): void {
   if (!ctx.has('economy')) return
   const debt = oldDebt(ctx, t)
-  const clinic = t.place ? clinicAt(ctx, t.place) : null
-  const to = !debt && clinic ? ctx.query<{ name: string }>('core.space.find', clinic.place)?.name : undefined
+  const to = payee(ctx, t, debt)
   ctx.dispatch('charge', { amount, what: t.name, once: true, ...(to ? { to } : {}), ...(debt ? { debt: debt.id } : {}) })
 }
 
 const record: CommandHandler = {
   type: 'record_treatment',
   tier: 2,
+  // 這一輪付的療程錢由它扣：同一批的 spend 後到，才知道不要再記一次（大額的也不會多出一張付款卡）
+  early: true,
   label: '療程',
   description: '照正文記下一個療程',
   sources: ['extraction'],
