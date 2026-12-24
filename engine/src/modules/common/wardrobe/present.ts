@@ -18,7 +18,7 @@ function wornDetails(ctx: ModuleContext): string | null {
     const text = descriptionOf(ctx, v.entry.item)
     return text ? [`${v.name}${v.visible ? '' : '（旁人看不到）'}——${text}`] : []
   })
-  return list.length ? `身上每一件的樣子（顏色和上面括號寫的不同時，照括號；挑寫得到的寫，不用全部寫）：${list.slice(0, DETAILS_MAX).join('；')}` : null
+  return list.length ? `身上每一件的樣子（顏色和上面括號寫的不同時，照括號；平常不用寫衣服，只有換裝、被看到或碰到時才寫）：${list.slice(0, DETAILS_MAX).join('；')}` : null
 }
 
 export const wardrobePrompt: PromptFragment[] = [
