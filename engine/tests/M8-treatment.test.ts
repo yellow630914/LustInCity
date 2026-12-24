@@ -390,6 +390,106 @@ describe('回診', () => {
   })
 })
 
+describe('AI-82：手術還沒做，部位不變', () => {
+  const nose = { ...PROPOSED, status: 'accepted', said: SAID }
+  const panelText = (s: Session) => JSON.stringify(s.kernel.panels(moduleCtx(s)).find((p) => p.title === '療程'))
+  const stepsOf = (s: Session) => changes(s).map((x) => x.step)
+
+  it('日期還沒定：過多久都不動；正文做完（start: 0）才開始', async () => {
+    const { s, play, last } = stage()
+    await play(SAID, { extraction: [rec({ ...nose, start: '未定', paid: 2000 })] })
+    expect(stepsOf(s)).toEqual([])
+    expect(items(s)[0]).toMatchObject({ status: 'accepted', paid: 2000, pending: true })
+    await play('過日子', { days: 25 })
+    await play('照鏡子')
+    expect(stepsOf(s)).toEqual([])
+    expect(last('narration')).toContain('還沒動手，日期未定')
+    expect(last('extraction')).toContain('還沒動手')
+    expect(last('extraction')).toContain('- start：主角決定做了、但這一輪還沒有真的動手')
+    expect(panelText(s)).toContain('還沒做（日期未定）')
+    await play('做完了', { extraction: [rec({ id: items(s)[0].id, name: NOSE, start: 0 })] })
+    expect(stepsOf(s)).toEqual([4])
+    expect(items(s)[0].pending).toBeUndefined()
+    eachBranchReplays(s)
+    expect(items(saveAndLoad(s))).toEqual(items(s))
+  })
+
+  it('約好幾天後做：那天之前不動，之後從那天開始算天數', async () => {
+    const { s, play, last } = stage()
+    await play(SAID, { extraction: [rec({ ...nose, days: 60, start: 14 })] })
+    await play('過日子', { days: 10 })
+    await play('照常過')
+    expect(stepsOf(s)).toEqual([])
+    expect(last('narration')).toContain('預定 4 天後')
+    expect(panelText(s)).toContain('還沒做（預定')
+    await play('過日子', { days: 4 })
+    expect(stepsOf(s)).toEqual([0])
+    await play('過日子', { days: 15 })
+    expect(stepsOf(s)).toEqual([1])
+    await play('照常過')
+    expect(last('narration')).toContain('天／約 60 天')
+    eachBranchReplays(s)
+  })
+
+  it('已經在做的不會因為後來寫了 start 又變回還沒做；還在等決定的不記 start', async () => {
+    const { s, play } = stage()
+    await play(SAID, { extraction: [rec(nose)] })
+    await play('約拆線', { extraction: [rec({ id: items(s)[0].id, name: NOSE, start: 7 })] })
+    expect(stepsOf(s)).toEqual([4])
+    expect(items(s)[0].opAt).toBeUndefined()
+    const b = stage()
+    await b.play('問問看', { extraction: [rec({ ...PROPOSED, start: '未定' })] })
+    await b.play(SAID, { intent: [accept(NOSE)] })
+    expect(items(b.s)[0].pending).toBeUndefined()
+    expect(stepsOf(b.s)).toEqual([4])
+  })
+
+  it('玩家自己改：改成幾天後做、或已經做了（0）', async () => {
+    const { s, play } = stage()
+    await play(SAID, { extraction: [rec({ ...nose, start: '未定' })] })
+    const id = items(s)[0].id
+    expect(runInstant(s, { type: 'edit_treatment', params: { id, start: 10 } })).toEqual({ ok: true })
+    expect([items(s)[0].pending, typeof items(s)[0].opAt, stepsOf(s)]).toEqual([undefined, 'number', []])
+    expect(runInstant(s, { type: 'edit_treatment', params: { id, start: 0 } })).toEqual({ ok: true })
+    expect(stepsOf(s)).toEqual([4])
+    eachBranchReplays(s)
+  })
+})
+
+describe('AI-83：回診去過了就清掉', () => {
+  const taken = { ...PROPOSED, status: 'accepted', said: SAID }
+  const panelText = (s: Session) => JSON.stringify(s.kernel.panels(moduleCtx(s)).find((p) => p.title === '療程'))
+
+  it('回診那天人在那間診所：清掉，不寫過了幾天；那天還在清單上，記得到下一次', async () => {
+    const { s, play, last } = stage({ clinic: true })
+    await play(SAID, { extraction: [rec({ ...taken, next: 3 })] })
+    await play('過日子', { days: 1 })
+    expect(items(s)[0].next).toBeDefined()
+    await play('過日子', { days: 2 })
+    expect(items(s)[0].next).toBeUndefined()
+    await play('聽醫師說', { extraction: [] })
+    expect(last('extraction')).toContain(`[${items(s)[0].id}]`)
+    expect(last('extraction')).toContain('正文寫主角做完回診、對方說了下一次什麼時候來（「三個月後」「下個月」）：用 record_treatment 寫清單上的 id 與 next（換成天數，三個月寫 90），一定要送。')
+    await play('約下次', { extraction: [rec({ id: items(s)[0].id, name: NOSE, next: 90 })] })
+    expect(items(s)[0].next).toBeGreaterThan(s.state.time + 89 * DAY)
+    expect(visits(s).map((v) => v.start)).toEqual([items(s)[0].next])
+    await play('過日子', { days: 5 })
+    await play('照常過')
+    expect(last('narration')).not.toContain('過了回診')
+    expect(panelText(s)).not.toContain('過了')
+    eachBranchReplays(s)
+  })
+
+  it('不在診所：照舊寫過了幾天', async () => {
+    const { s, play, last } = stage()
+    await play(SAID, { extraction: [rec({ ...taken, next: 3 })] })
+    await play('過日子', { days: 5 })
+    await play('照常過')
+    expect(items(s)[0].next).toBeDefined()
+    expect(last('narration')).toContain('過了回診')
+  })
+})
+
 describe('畫面、撤銷、玩家直接改', () => {
   const panel = (s: Session) => any(s.kernel.panels(moduleCtx(s)).find((p) => p.title === '療程'))
   const buttons = (p: any) => (p?.sections ?? []).flatMap((x: any) => [...(x.buttons ?? []), ...(x.rows ?? []).flatMap((r: any) => r.buttons ?? [])]) as any[]

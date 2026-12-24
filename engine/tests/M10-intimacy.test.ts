@@ -227,11 +227,11 @@ describe('開始：只有玩家開口，而且問過才開始', () => {
       ['丁一', false],
       ['t_ageless', false],
       ['t_text', false],
-      ['沒見過的人', false, /還不知道對方是誰/],
-      ['', false, /還不知道對方是誰/],
-      [undefined, false, /還不知道對方是誰/],
+      ['沒見過的人', false, /沒有指明是和哪一位/],
+      ['', false, /沒有指明是和哪一位/],
+      [undefined, false, /沒有指明是和哪一位/],
       [[HE, 't_under'], false],
-      [[HE, '沒見過的人'], false, /還不知道對方是誰/],
+      [[HE, '沒見過的人'], false, /沒有指明是和哪一位/],
       ['pc', false],
     ]
     for (const [who, asked, why] of cases) {
@@ -251,6 +251,31 @@ describe('開始：只有玩家開口，而且問過才開始', () => {
       expect(judge(s, 'intent', c('start_intimate', { with: who, style: 'steps' })).rejected, JSON.stringify(who)).toHaveLength(1)
       expect(mode(s)).toBeUndefined()
     }
+  })
+
+  it('AI-72：對象寫成房間代號、現場只有一個人：就是那個人，照樣先問', async () => {
+    for (const who of ['loc_n36', '對方', '', undefined]) {
+      const { s, start, onChoice } = stage()
+      for (const id of [LIN, 't_under', 't_ageless', 't_text']) any(s.world).characters[id].locationId = 'fsic_1f'
+      await start('steps', 2000, { with: who })
+      expect(onChoice, String(who)).toHaveBeenCalledTimes(1)
+      expect(any(onChoice.mock.calls[0]![0]).title, String(who)).toContain('賀安')
+      expect(s.state.scene?.participants, String(who)).toEqual([HE])
+    }
+    // 現場沒有人、或不只一個人：照舊不猜；寫到認得的人但他不在，也不換人
+    const none = stage()
+    for (const id of [HE, LIN, 't_under', 't_ageless', 't_text']) any(none.s.world).characters[id].locationId = 'fsic_1f'
+    await none.start('steps', undefined, { with: 'loc_n36' })
+    expect([mode(none.s), facts(none.s)]).toEqual([undefined, expect.stringContaining('沒有指明是和哪一位')])
+    const away = stage()
+    for (const id of [LIN, 't_under', 't_ageless', 't_text']) any(away.s.world).characters[id].locationId = 'fsic_1f'
+    await away.start('steps', undefined, { with: FAR })
+    expect([mode(away.s), away.onChoice.mock.calls.length]).toEqual([undefined, 0])
+    // 現場唯一的那個人不合資格：一樣擋下
+    const young = stage()
+    for (const id of [HE, LIN, 't_ageless', 't_text']) any(young.s.world).characters[id].locationId = 'fsic_1f'
+    await young.start('steps', undefined, { with: 'loc_n36' })
+    expect([mode(young.s), young.onChoice.mock.calls.length]).toEqual([undefined, 0])
   })
 
   it('INV-107：不在主角身邊的人不行，不跳視窗，理由寫名字；只是被提到、遠端聯絡的不算；他來了就可以', async () => {
@@ -1073,7 +1098,7 @@ describe('提示詞與狀態欄', () => {
       '- 兩個人都清醒而且願意，這一段才繼續。',
       '這只說明現在的氣氛，寫進神情與反應就好，不要寫成程度或評語，也不要照抄這幾個詞。賀安要不要繼續，看他這個人和剛才發生的事，和這幾句無關。',
     ],
-    intent: ['現在是親密場景（和賀安）。玩家要停下、離開、睡覺、做別的事，想跳過剩下的，或上一段正文裡賀安已經停下、離開 → end_scene。其他情形每一輪送一次 intimate_step，寫【這一輪的等級】。只是歇一下、喘口氣、說說話，還在這一段：也送 intimate_step，intensity 寫 0。'],
+    intent: ['現在是親密場景（和賀安）。玩家要停下、離開、睡覺、做別的事，想跳過剩下的，或上一段正文裡賀安已經停下、離開 → end_scene。其他情形每一輪都一定要送一次 intimate_step（這個指令沒有列在上面的清單，可以直接用；玩家只說一個動作、沒有別的指令時也要送），params 寫【這一輪的等級】的四個整數，例：{"initiative":1,"intensity":1,"fit":0,"mine":0}。只是歇一下、喘口氣、說說話，還在這一段：也送 intimate_step，intensity 寫 0。'],
     extraction: ['這一段還沒有結束：關係、態度、經歷和錢，等結束那一輪一起記。現在只記時間、衣著、物品和身上看得到的狀態。', '正文寫了賀安停下來、離開或不願意繼續時，用 intimate_stopped。猶豫、撒嬌、放慢不算。'],
   }
 

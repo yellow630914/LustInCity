@@ -1,9 +1,10 @@
 // treatment 給 AI 的提示詞（工單「提示詞」：P0、P1 照 dev/work/M8-prompt.md §2，P2、P3 是定稿，照 M8-WB-01、02、04 改過）與面板。
+// P3 的 start（AI-82）未試寫；回診那一條是 AI-83 試過的字句。
 // 都放狀態區；不成立時回傳 null，提示詞和沒載入時一字不差。
 
 import type { ModuleContext, PanelDef, PanelRow, PromptFragment } from '../../../kernel'
 import { formatDay } from '../../../kernel'
-import { clinicHere, elapsedDays, itemsOf, listed, money, overdueDays, progressText, stepOf } from './logic'
+import { clinicHere, elapsedDays, itemsOf, listed, money, overdueDays, progressText, stepOf, waiting, whenText } from './logic'
 import { STATUS_WORD } from './events'
 import { DONE, TREATMENT_ID, type Clinic, type Treatment } from './types'
 
@@ -26,15 +27,20 @@ const P3 = `療程（醫美、整形、調理身體這類會改變身體的服�
 - status：正文寫主角接受了，而且玩家這一輪自己說了要做，寫 "accepted"，並把玩家的那句話照抄在 said。對方提了方案、主角還在想，或正文自己替主角答應、還沒動手的，寫 "proposed"（只是記下等主角決定，不算替主角決定）；正文沒等玩家答應就替主角做下去的，寫進 majorDecisions，不用指令記。做到一半停掉的寫 "stopped"。
 - 主角這一輪說不要的不記。清潔、小氣泡、補水、敷臉這類護理不算療程，推薦給主角的也不記。
 - 療程做出來的樣子只寫在 effect，不要再用 note_body_change 記。
+- start：主角決定做了、但這一輪還沒有真的動手（約改天做、等通知、今天只談好或只付了訂金）時一定要寫：知道幾天後做就寫數字，日期還沒定寫 "未定"。清單上寫著「還沒動手」的那一項，正文寫主角這一輪做完了，寫 0。當場就做的省略。回診、拆線的日子寫在 next，不寫在這裡。
+- 這一輪正文寫主角做完回診、對方說了下一次什麼時候來（「三個月後」「下個月」）：用 record_treatment 寫清單上的 id 與 next（換成天數，三個月寫 90），一定要送。
 - 錢：這一輪正文裡主角當場為療程付掉的寫在 paid（元），遊戲會從帳戶扣；同一筆不要再送 spend，也不要標成重大決定。怎麼付的寫在 account（帳戶 id，見狀態區）：說了付現金、掃碼、刷卡、轉帳的一定要填（付現金尤其要寫，沒填會先扣別的帳戶）；沒說怎麼付就省略。之前付過、這一輪只是提到的省略。還沒付清的，用 owe 記成欠款。金額照正文換成數字：「兩千九百八」是 2980，「一萬二」是 12000，「一萬六千二」是 16200。
 部位 id：height 身高、build 體型、skin 膚色膚質、marks 特徵、hair 頭髮、expression 五官（眉眼、鼻子、臉型）、lips 口唇、chest 胸部、waist 腰肢、hips 臀部、genitals 性器、anus 後庭、hands 手部、feet 足部。`
 
 /** P0 清單的一行 */
 function line(ctx: ModuleContext, t: Treatment): string {
-  const gradual = t.status === 'accepted' && !!t.days && stepOf(ctx, t) < DONE
+  const later = waiting(ctx, t)
+  const gradual = later || (t.status === 'accepted' && !!t.days && stepOf(ctx, t) < DONE)
   const word =
     t.status === 'proposed'
       ? '等主角決定'
+      : later
+        ? `決定做了、還沒動手，${whenText(ctx, t)}，長相還沒有任何改變`
       : gradual
         ? `已經開始，慢慢變化，第 ${elapsedDays(ctx, t)} 天／約 ${t.days} 天`
         : '主角決定做了'
@@ -105,8 +111,11 @@ function rows(ctx: ModuleContext, t: Treatment): PanelRow[] {
     })
     return out
   }
-  const progress = t.days ? progressText(ctx, t) : t.status === 'stopped' ? STATUS_WORD.stopped : '完成'
-  out.push({ id: 'progress', label: '進度', text: progress, ...change('days', '要幾天', t.days ? String(t.days) : '', 'number') })
+  if (waiting(ctx, t)) out.push({ id: 'progress', label: '進度', text: progressText(ctx, t), ...change('start', '幾天後做（0＝已經做了）', '', 'number') })
+  else {
+    const progress = t.days ? progressText(ctx, t) : t.status === 'stopped' ? STATUS_WORD.stopped : '完成'
+    out.push({ id: 'progress', label: '進度', text: progress, ...change('days', '要幾天', t.days ? String(t.days) : '', 'number') })
+  }
   out.push({ id: 'upkeep', label: '保養', text: t.upkeep ?? '—', ...change('upkeep', '之後怎麼維持', t.upkeep ?? '') })
   if (t.status === 'accepted' && t.next !== undefined) {
     const late = overdueDays(ctx, t)

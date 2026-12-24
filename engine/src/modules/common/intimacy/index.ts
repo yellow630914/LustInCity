@@ -68,16 +68,25 @@ function isHere(ctx: ModuleContext, id: string): boolean {
 /** 年齡讀實體上的那個數字（不相信參數） */
 const isAdult = (ctx: ModuleContext, id: string) => checkAge((ctx.state.npcs[id] ?? ctx.world.characters[id])?.age).ok
 
+/** 現場只有一個人時是他（AI-72：AI 把對象寫成房間代號）；沒有人、或不只一個就不猜 */
+function onlyOneHere(ctx: ModuleContext): { id: string }[] {
+  const ids = [...new Set([...Object.keys(ctx.world.characters), ...Object.keys(ctx.state.npcs)])].filter((id) => ctx.query<boolean>('core.people.active', id) && isHere(ctx, id))
+  return ids.length === 1 ? [{ id: ids[0]! }] : []
+}
+
 type Who = { ok: true; ids: string[] } | { ok: false; reason: string }
 
 /** 理由會進正文的提示詞：不寫年齡（16 章 §1.2） */
 function participants(ctx: ModuleContext, raw: unknown): Who {
-  const unknown: Who = { ok: false, reason: '還不知道對方是誰' }
+  // 這句會進正文的提示詞：寫成指令沒指明，免得被當成故事裡對方不認識主角（AI-72）
+  const unknown: Who = { ok: false, reason: '沒有指明是和哪一位' }
   const refs = Array.isArray(raw) ? raw : [raw]
   const ids: string[] = []
   for (const ref of refs) {
     const t = typeof ref === 'string' ? ref.trim() : ''
-    const found = t ? ctx.entities.find('npc', t).filter((x) => ctx.query<boolean>('core.people.active', x.id)) : []
+    const known = t ? ctx.entities.find('npc', t) : []
+    // 寫的不是任何一個認得的人：現場只有一個人就是他（照樣先問玩家）
+    const found = known.length ? known.filter((x) => ctx.query<boolean>('core.people.active', x.id)) : onlyOneHere(ctx)
     if (!found.length) return unknown
     // 同名的挑在身邊的那一位
     const id = (found.find((x) => isHere(ctx, x.id)) ?? found[0]!).id

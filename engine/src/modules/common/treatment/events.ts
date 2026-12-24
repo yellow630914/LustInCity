@@ -94,13 +94,14 @@ export const treatmentEvents: Record<string, EventDef> = {
     summary: (e) => `改了療程「${itemOf(e).name}」`,
     icon: 'heart',
   },
-  /** { id, next? }：回診的行程被取消（清掉）或又回來了 */
+  /** { id, next?, seen? }：回診的行程被取消（清掉）或又回來了；seen＝去過了（清掉，記下去的時間） */
   treatment_visit_set: {
     reduce(state, e) {
       const t = slice(state).items.find((x) => x.id === e.payload.id)
       if (!t) return
       if (typeof e.payload.next === 'number') t.next = e.payload.next
       else delete t.next
+      if (typeof e.payload.seen === 'number') t.seen = e.payload.seen
     },
   },
   /** { id, name }：玩家直接刪 */

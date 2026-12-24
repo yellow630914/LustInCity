@@ -5,7 +5,7 @@ import type { Command, CommandHandler, ModuleContext, ValidationResult } from '.
 import { dayNumberOf, dayStart, isGameTime, parseClock } from '../../../kernel'
 import { checkDebt, oldDebt, voidDebts } from './debts'
 import { acceptedText, declinedText } from './events'
-import { byId, byName, clinicAt, daysArg, done, findRef, itemsOf, money, moneyArg, nameArg, nameKeyOf, ownVisit, partsArg, playerSaid, stepOf, str, type Visit } from './logic'
+import { byId, byName, clinicAt, daysArg, done, findRef, itemsOf, money, moneyArg, nameArg, nameKeyOf, ownVisit, partsArg, playerSaid, stepOf, str, waiting, type Visit } from './logic'
 import { DAY, DONE, NAME_MAX, TEXT_MAX, TREATMENT_ID, VISIT_MINUTE, type Treatment, type TreatmentStatus } from './types'
 
 const OK: ValidationResult = { ok: true }
@@ -19,6 +19,8 @@ function markAccepted(ctx: ModuleContext, t: Treatment): void {
   t.acceptedAt = ctx.state.time
   t.acceptedTurn = ctx.state.turn
   delete t.stoppedStep
+  delete t.opAt
+  delete t.pending
 }
 
 /** 「鼻型微調（第二次）」 */
@@ -155,6 +157,33 @@ function apply(ctx: ModuleContext, t: Treatment, params: Record<string, unknown>
   else if (t.status !== 'stopped') t.status = 'proposed'
 }
 
+/** start 欄：幾天後才做（0＝做了）或「未定」；看不懂時 undefined */
+function startArg(v: unknown): number | 'unknown' | undefined {
+  const s = str(v)
+  if (s === '未定' || s === '待定') return 'unknown'
+  return s === '0' ? 0 : daysArg(v)
+}
+
+/** 照 start 改「什麼時候做」要改到的欄位（null＝清掉） */
+function startSet(ctx: ModuleContext, t: Treatment, v: unknown): { opAt?: number | null; pending?: true | null } | undefined {
+  const start = startArg(v)
+  if (start === undefined) return undefined
+  if (start === 'unknown') return t.pending ? undefined : { pending: true, opAt: null }
+  // 0：還沒做的那一張現在做了；已經在做的不動
+  if (start === 0) return waiting(ctx, t) ? { opAt: ctx.state.time, pending: null } : undefined
+  const at = dayStart(dayNumberOf(ctx.state.time) + start)
+  return isGameTime(at + DAY) && at !== t.opAt ? { opAt: at, pending: null } : undefined
+}
+
+/** 改天才做：只有還沒做的、或這一輪剛接受的記得下來（已經在做的不因為後來寫了日子又變回沒做） */
+function setStart(ctx: ModuleContext, t: Treatment, v: unknown): void {
+  if (t.status !== 'accepted' || !(waiting(ctx, t) || t.acceptedTurn === ctx.state.turn)) return
+  for (const [k, x] of Object.entries(startSet(ctx, t, v) ?? {})) {
+    if (x === null) delete (t as unknown as Record<string, unknown>)[k]
+    else (t as unknown as Record<string, unknown>)[k] = x
+  }
+}
+
 /**
  * 回診：next 是幾天後，at 是幾點。沒寫幾點時，同一天已經約好的照舊、其他 14:00；那天玩家自己記了回診就照那一筆。
  * 原本有一筆就換掉
@@ -208,13 +237,14 @@ const record: CommandHandler = {
   sources: ['extraction'],
   // 用法由狀態片段 treatment.extraction 說明（只在用得到的時候出現）
   unlisted: true,
-  params: { id: '清單上的 id', name: '短名稱', status: 'proposed／accepted／stopped', said: '玩家的原話', effect: '完成之後的樣子', parts: '部位 id', price: '總價', paid: '這一輪付掉的', account: '怎麼付的（帳戶 id）', days: '幾天', upkeep: '保養', next: '幾天後回診', at: '回診幾點 HH:MM' },
+  params: { id: '清單上的 id', name: '短名稱', status: 'proposed／accepted／stopped', said: '玩家的原話', effect: '完成之後的樣子', parts: '部位 id', price: '總價', paid: '這一輪付掉的', account: '怎麼付的（帳戶 id）', days: '幾天', upkeep: '保養', next: '幾天後回診', at: '回診幾點 HH:MM', start: '改天才做的：幾天後，或「未定」；做完寫 0' },
   validate: (ctx, cmd) => (nameArg(cmd.params.name) || byId(ctx, cmd.params.id) ? OK : reject('沒有寫是哪一個療程')),
   resolve(ctx, cmd) {
     const p = cmd.params
     const { card: before, name, redo } = target(ctx, p)
     const item = before ? structuredClone(before) : redo ? again(ctx, redo) : newCard(ctx, name)
     apply(ctx, item, p, !before)
+    setStart(ctx, item, p.start)
     // 玩家沒接受過的不扣錢（不管萃取寫什麼狀態）；同一輪同金額送兩次只扣一次
     const mark = `${ctx.state.turn}:${moneyArg(p.paid)}`
     const paid = item.acceptedAt !== undefined && item.status !== 'proposed' && item.paidMark !== mark ? moneyArg(p.paid) : undefined
@@ -225,8 +255,8 @@ const record: CommandHandler = {
     // 回診只排給已經接受的（還在等決定的沒有約）
     const next = daysArg(p.next)
     if (next !== undefined && item.status === 'accepted') setNext(ctx, item, next, p.at)
-    const changed = (k: 'status' | 'effect' | 'parts' | 'days') => JSON.stringify(before?.[k]) !== JSON.stringify(item[k])
-    if (changed('status') || changed('effect') || changed('parts') || changed('days')) item.changedTurn = ctx.state.turn
+    const changed = (k: 'status' | 'effect' | 'parts' | 'days' | 'opAt' | 'pending') => JSON.stringify(before?.[k]) !== JSON.stringify(item[k])
+    if ((['status', 'effect', 'parts', 'days', 'opAt', 'pending'] as const).some(changed)) item.changedTurn = ctx.state.turn
     if (!before || JSON.stringify(before) !== JSON.stringify(item)) ctx.emit('treatment_recorded', { item, ...(before ? { before: structuredClone(before) } : {}) })
 
     if (paid !== undefined) charge(ctx, item, paid, p.account)
@@ -256,6 +286,8 @@ function editOf(ctx: ModuleContext, params: Record<string, unknown>): { ok: true
     if (!clear && (days === undefined || !isGameTime(ctx.state.time + days * DAY))) return { ok: false, reason: '天數要是正整數' }
     if (days !== card.days) set.days = days ?? null
   }
+  // 玩家自己改「什麼時候做」：幾天後，0＝已經做了
+  if (card.status === 'accepted') Object.assign(set, startSet(ctx, card, params.start))
   return Object.keys(set).length ? { ok: true, card, set } : { ok: false, reason: '沒有要改的' }
 }
 
@@ -267,7 +299,7 @@ const edit: CommandHandler = {
   sources: ['ui'],
   instant: true,
   unlisted: true,
-  params: { id: '療程卡的 id', name: '名稱', effect: '效果', days: '幾天', upkeep: '保養' },
+  params: { id: '療程卡的 id', name: '名稱', effect: '效果', days: '幾天', upkeep: '保養', start: '幾天後做（0＝做了）' },
   validate(ctx, cmd) {
     const r = editOf(ctx, cmd.params)
     return r.ok ? OK : reject(r.reason)

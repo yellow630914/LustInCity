@@ -1,5 +1,5 @@
 // intimacy 給 AI 的文字（定稿：dev/work/M10-prompt.md §2 的 P1–P6、E1、E2；之後照 dev/bugs/2026-12-23-AI-24、70、71、80 加改，
-// 改了哪些見該檔 §2 末尾；E2 是 AI-71 複測、partnerStopped 末兩句的前一句是 AI-70 複測試過的字句；{名字} 換成對方的名字）。
+// 改了哪些見該檔 §2 末尾；P3 的 intimate_step 那一句是 AI-79 試過的字句；E2 是 AI-71 複測、partnerStopped 末兩句的前一句是 AI-70 複測試過的字句；{名字} 換成對方的名字）。
 
 /** P1：開始指令的說明 */
 export const START_DESCRIPTION =
@@ -34,7 +34,7 @@ export const ongoingNarration = (name: string, lead: string, heat: string, joy: 
 
 /** P3 */
 export const ongoingIntent = (name: string) =>
-  `現在是親密場景（和${name}）。玩家要停下、離開、睡覺、做別的事，想跳過剩下的，或上一段正文裡${name}已經停下、離開 → end_scene。其他情形每一輪送一次 intimate_step，寫【這一輪的等級】。只是歇一下、喘口氣、說說話，還在這一段：也送 intimate_step，intensity 寫 0。` +
+  `現在是親密場景（和${name}）。玩家要停下、離開、睡覺、做別的事，想跳過剩下的，或上一段正文裡${name}已經停下、離開 → end_scene。其他情形每一輪都一定要送一次 intimate_step（這個指令沒有列在上面的清單，可以直接用；玩家只說一個動作、沒有別的指令時也要送），params 寫【這一輪的等級】的四個整數，例：{"initiative":1,"intensity":1,"fit":0,"mine":0}。只是歇一下、喘口氣、說說話，還在這一段：也送 intimate_step，intensity 寫 0。` +
   `end_scene 只在主角自己要停時才送。玩家只寫了有電話、訊息、有人來找${name}、要${name}去做什麼時，不是主角要停：送 intimate_step，${name}走不走、停不停由正文寫。玩家只是說等一下、之後要做的事，也不是要停。`
 
 /** 意圖解析接在 P3 後面（E3）：玩家自己寫了對方停下；或正文寫了停下、萃取漏記時由玩家這一輪補上。撒嬌不算；分不清算停下（最後一句未試寫） */

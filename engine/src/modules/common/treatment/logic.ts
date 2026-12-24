@@ -92,15 +92,21 @@ export function ownVisit(ctx: ModuleContext, t: Treatment, start: number): Visit
 
 // ---- 進度 ----
 
-/** 接受之後過了幾天（整天） */
-export const elapsedDays = (ctx: ModuleContext, t: Treatment) => Math.floor((ctx.state.time - (t.acceptedAt ?? ctx.state.time)) / DAY)
+/** 接受了但還沒做（日期沒定、或還沒到那一天）：部位不動、不算天數（AI-82） */
+export const waiting = (ctx: ModuleContext, t: Treatment) => t.status === 'accepted' && (t.pending === true || (t.opAt ?? 0) > ctx.state.time)
+
+/** 進度從哪一刻算：改天做的是那一天，其他是接受的時候 */
+const startOf = (ctx: ModuleContext, t: Treatment) => t.opAt ?? t.acceptedAt ?? ctx.state.time
+
+/** 開始做之後過了幾天（整天） */
+export const elapsedDays = (ctx: ModuleContext, t: Treatment) => Math.floor((ctx.state.time - startOf(ctx, t)) / DAY)
 
 /** 進度的第幾格（0–4） */
 export function stepOf(ctx: ModuleContext, t: Treatment): number {
   if (t.status === 'stopped') return t.stoppedStep ?? 0
-  if (t.status !== 'accepted') return 0
+  if (t.status !== 'accepted' || waiting(ctx, t)) return 0
   if (!t.days) return DONE
-  return Math.max(0, Math.min(DONE, Math.floor((DONE * (ctx.state.time - (t.acceptedAt ?? ctx.state.time))) / (t.days * DAY))))
+  return Math.max(0, Math.min(DONE, Math.floor((DONE * (ctx.state.time - startOf(ctx, t))) / (t.days * DAY))))
 }
 
 const STEP_WORDS = ['剛開始，還看不出來', '大約四分之一', '大約一半', '大約四分之三', '完成']
@@ -108,8 +114,12 @@ const STEP_WORDS = ['剛開始，還看不出來', '大約四分之一', '大約
 /** 接受超過一天、也走完了：再說要做就是另一次 */
 export const done = (ctx: ModuleContext, t: Treatment) => t.status === 'accepted' && elapsedDays(ctx, t) >= 1 && stepOf(ctx, t) >= DONE
 
+/** 還沒做的那張卡：什麼時候做 */
+export const whenText = (ctx: ModuleContext, t: Treatment) => (t.pending || t.opAt === undefined ? '日期未定' : `預定 ${Math.max(1, dayNumberOf(t.opAt) - dayNumberOf(ctx.state.time))} 天後`)
+
 /** 給人與 AI 看的進度，例：「大約四分之一（第 15 天／約 60 天）」「完成」 */
 export function progressText(ctx: ModuleContext, t: Treatment): string {
+  if (waiting(ctx, t)) return `還沒做（${whenText(ctx, t)}）`
   const step = stepOf(ctx, t)
   if (step >= DONE) return STEP_WORDS[DONE]!
   if (t.status === 'stopped') return `${STEP_WORDS[step]}（中途停了，停在這個程度）`
@@ -147,6 +157,7 @@ export function listed(ctx: ModuleContext): Treatment[] {
   return itemsOf(ctx).filter((t) => {
     if (t.status === 'proposed') return here || ctx.state.time - t.at <= PROPOSAL_DAYS * DAY
     if (t.status !== 'accepted') return false
+    if (waiting(ctx, t) || (t.seen !== undefined && dayNumberOf(t.seen) === dayNumberOf(ctx.state.time))) return true
     if (!t.effect || !t.parts?.length) return elapsedDays(ctx, t) < (t.days ?? 0) + FEEL_DAYS || overdueDays(ctx, t) !== undefined
     return writtenStep(ctx, t) < DONE || overdueDays(ctx, t) !== undefined
   })
