@@ -159,7 +159,7 @@ export const inventoryPanel: PanelDef = {
         if (!status.hideInCarried) buttons.push({ label: '丟掉', command: 'discard_item', params: { item: i.id } })
         for (const c of here.slice(0, MOVE_BUTTONS)) buttons.push({ label: `放進${c.name}`, command: 'move_item', params: { item: i.id, to: c.id } })
         if (componentsOf(ctx, i).wearable) buttons.push(detailButton(i))
-        return { id: i.id, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), ...(buttons.length ? { buttons } : {}) }
+        return { id: i.id, name: i.name, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), ...(buttons.length ? { buttons } : {}) }
       })
     sections.push({ id: 'carried', title: '隨身', rows: carried.length ? carried : [{ id: 'none', text: '身上沒有東西', muted: true }] })
 
@@ -168,7 +168,7 @@ export const inventoryPanel: PanelDef = {
         .filter((i) => i.container === c.id)
         .map((i): PanelRow => {
           const tags = tagsOf(ctx, i)
-          return { id: i.id, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), buttons: [{ label: '拿出來', command: 'move_item', params: { item: i.id, to: CARRIED } }, ...(componentsOf(ctx, i).wearable ? [detailButton(i)] : [])] }
+          return { id: i.id, name: i.name, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), buttons: [{ label: '拿出來', command: 'move_item', params: { item: i.id, to: CARRIED } }, ...(componentsOf(ctx, i).wearable ? [detailButton(i)] : [])] }
         })
       if (rows.length) sections.push({ id: `box:${c.id}`, title: c.name, rows })
     }

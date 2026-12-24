@@ -232,11 +232,18 @@ function match(c: Catalog, name: string): CatalogItem | undefined {
   return c.items.find((i) => nameKey(i.name) === key) ?? c.items.filter((i) => [...i.name].length >= PART_MIN && key.includes(nameKey(i.name))).sort((a, b) => b.name.length - a.name.length)[0]
 }
 
+/** 名稱最後講的就是這一款（後面只剩括號裡的細節、幾件一組）：「珍珠耳環收納盒」不是耳環 */
+function isThat(name: string, item: CatalogItem): boolean {
+  const head = name.replace(/[（(][^（()）]*[）)]/g, '').replace(/(一對|一副|套組|套裝|組)$/, '')
+  return nameKey(head).endsWith(nameKey(item.name))
+}
+
 /** 記商品時補上部位、風格、暴露度、正式度；名稱、價格與寫好的描述照正文。對不到的原樣 */
 export function enrich(c: Catalog | undefined, g: Goods, look?: ShopLook): Goods {
-  if (!c || (g.kind && g.kind !== '衣物')) return g
+  if (!c || g.kind === '消耗品') return g
   const item = match(c, g.name)
-  if (!item) return g
+  // 包、墨鏡、首飾常被寫成「其他」：名稱就是庫裡那一款的照樣當衣物
+  if (!item || (g.kind && g.kind !== '衣物' && !isThat(g.name, item))) return g
   const full = goodsFrom(c, item, g.price, look?.styles)
   return { ...full, name: g.name, ...(g.description ? { description: g.description } : {}), ...(g.variants?.length ? { variants: g.variants } : {}) }
 }

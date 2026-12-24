@@ -14,7 +14,7 @@ const device = useDevice()
       <button v-for="c in game.first" :key="c.type" class="chip first" data-testid="first-command" @click="device.openKept()">會先寫進故事：{{ c.label }}</button>
       <span v-if="game.staged.length" class="small muted">下一輪：</span>
       <span v-for="(c, i) in game.staged" :key="i" class="chip" data-testid="staged-command">
-        {{ c.label }}
+        <span class="what" :title="c.label">{{ c.label }}</span>
         <button class="x" :disabled="game.busy" title="取消這一項" aria-label="取消這一項" data-testid="staged-remove" @click="game.unstage(i)"><GameIcon name="close" :size="12" /></button>
       </span>
     </div>
@@ -24,7 +24,8 @@ const device = useDevice()
 <style scoped>
 .staged { margin-bottom: 8px; }
 .column { max-width: 780px; margin: 0 auto; width: 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; max-width: 100%; overflow-wrap: anywhere; }
-.first { padding-right: 10px; text-align: left; white-space: normal; color: var(--accent-2); }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; max-width: 100%; min-width: 0; }
+.what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.first { padding-right: 10px; text-align: left; white-space: normal; overflow-wrap: anywhere; color: var(--accent-2); }
 .x { border: none; background: transparent; padding: 2px; display: inline-flex; color: var(--muted); }
 </style>

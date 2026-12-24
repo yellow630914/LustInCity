@@ -15,7 +15,7 @@ import type { SideLine } from '@engine/core/types'
 import { canRewind, reextractState, reextractTurn, firstCommands, regenerateTurn, rejudgeTurn, rewindTurn, runTurn, swipeState, switchVersion, turnVersions, typedInput, type TurnCallbacks, type TurnResult, type TurnStage, type TurnVersion } from '@engine/pipeline/turn'
 import { availableActions, runAction } from '@engine/pipeline/actions'
 import { mapView, runTravel, travelLabel, type MapNodeView } from '@engine/pipeline/map'
-import { availablePanels, runStaged, STAGED_JOINER, type StagedCommand, runQuiet } from '@engine/pipeline/panels'
+import { availablePanels, runStaged, stagedLabel, STAGED_JOINER, type StagedCommand, runQuiet } from '@engine/pipeline/panels'
 import { saveGame, switchBranch, type Timeline } from '@engine/pipeline/timeline'
 import type { GameState } from '@engine/core/state'
 import { checkAge } from '@engine/core/validate'
@@ -537,13 +537,12 @@ export const useGame = defineStore('game', () => {
   /** 把按鈕排進下一輪；有 ask 時 askValue 是玩家填的值（number 轉數字）。相同指令與參數不重複排；回傳是否新增 */
   function stage(button: PanelButtonView, askValue?: string): boolean {
     const params: Record<string, unknown> = { ...button.command.params }
-    let label = button.label
     if (button.ask) {
       const text = (askValue ?? '').trim()
       if (!text) return false
       params[button.ask.param] = button.ask.kind === 'number' ? Number(text) : text
-      label = `${button.label}：${text}`
     }
+    const label = stagedLabel(button, askValue)
     const key = JSON.stringify([button.command.type, params])
     if (staged.value.some((x) => JSON.stringify([x.command.type, x.command.params]) === key)) return false
     staged.value = [...staged.value, { label, command: { type: button.command.type, params } }]

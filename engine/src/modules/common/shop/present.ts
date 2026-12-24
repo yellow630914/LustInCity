@@ -54,6 +54,7 @@ const dealNote = (ctx: ModuleContext, shop: ShopView) => {
 function goodsRows(ctx: ModuleContext, shop: ShopView, button: string, goods = shop.goods): PanelRow[] {
   return goods.map((g) => ({
     id: `g:${g.name}`,
+    name: g.name,
     label: g.name,
     text: money(ctx, unitOf(ctx, shop, g)),
     ...(g.description || g.variants?.length ? { sub: `${g.description ?? ''}${g.variants?.length ? `（${g.variants.join('／')}）` : ''}` } : {}),

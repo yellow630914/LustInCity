@@ -110,11 +110,12 @@ export const wardrobePanel: PanelDef = {
     // 現在穿著
     const now: PanelRow[] = wornViews(ctx).map((v) => ({
       id: `w:${v.entry.item}`,
+      name: v.label,
       label: slotName(data, v.entry.slots[0]),
       text: v.label,
       buttons: [{ ...OFF_BUTTON, params: { item: v.entry.item } }],
     }))
-    for (const x of st.extras) now.push({ id: `x:${x.id}`, label: '配戴', text: extraText(x), buttons: [{ label: '拿掉', command: 'remove_extra_wear', params: { extra: x.id } }] })
+    for (const x of st.extras) now.push({ id: `x:${x.id}`, name: extraText(x), label: '配戴', text: extraText(x), buttons: [{ label: '拿掉', command: 'remove_extra_wear', params: { extra: x.id } }] })
     if (st.disarray) now.push({ id: 'disarray', label: '衣著', text: st.disarray, emphasis: 'warn', buttons: [{ label: '整理衣著', command: 'tidy_up' }] })
     sections.push({ id: 'worn', title: '現在穿著', rows: now.length ? now : [{ id: 'none', text: '沒有穿衣服', muted: true }] })
 
@@ -136,6 +137,7 @@ export const wardrobePanel: PanelDef = {
       const sub = missing ? `缺 ${missing} 件${lacking.length ? `：${lacking.join('、')}` : ''}${gone ? `${lacking.length ? '、' : '：'}${gone} 件已經沒有了` : ''}` : undefined
       return {
         id: p.id,
+        name: p.name,
         label: p.name,
         text: names.length ? names.join('、') : '（衣物都沒有了）',
         ...(sub ? { sub } : {}),
@@ -165,7 +167,7 @@ export const wardrobePanel: PanelDef = {
       const text = markedName(it, invMarks(ctx, it.id))
       const placed = placementNote(ctx, it.id)
       if (invAccessible(ctx, it.id))
-        here.push({ id: it.id, label: slotName(data, slots[0]), text, ...(placed ? { sub: `放在${placed}` } : {}), buttons: [{ label: '穿上', command: 'equip', params: { item: it.id } }] })
+        here.push({ id: it.id, name: it.name, label: slotName(data, slots[0]), text, ...(placed ? { sub: `放在${placed}` } : {}), buttons: [{ label: '穿上', command: 'equip', params: { item: it.id } }] })
       else away.push({ id: it.id, label: slotName(data, slots[0]), text, sub: `${containerName(ctx, it.container)}${placed ? `（${placed}）` : ''}`, muted: true })
     }
     if (here.length) sections.push({ id: 'available', title: '可以換的衣物', rows: here })

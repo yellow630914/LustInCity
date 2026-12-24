@@ -125,7 +125,7 @@ const icon = (name: string) => (name in ICON_PATHS ? (name as IconName) : 'more'
     <div v-if="game.staged.length" class="qbar" data-testid="device-staged">
       <ul v-if="showStaged">
         <li v-for="(c, i) in game.staged" :key="i">
-          <span>{{ c.label }}</span>
+          <span :title="c.label">{{ c.label }}</span>
           <button class="ghost small" :disabled="game.busy" aria-label="取消這一項" data-testid="device-unstage" @click="game.unstage(i)"><GameIcon name="close" :size="12" /></button>
         </li>
       </ul>
@@ -178,7 +178,7 @@ const icon = (name: string) => (name in ICON_PATHS ? (name as IconName) : 'more'
 .qbar { flex: none; border-top: 1px solid var(--border); background: var(--panel); padding: 6px 10px; margin: 0; }
 .qbar ul { list-style: none; margin: 0 0 4px; padding: 0; max-height: 30vh; overflow-y: auto; }
 .qbar li { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); }
-.qbar li span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.qbar li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .qrow { display: flex; gap: 6px; }
 .grow { flex: 1; justify-content: flex-start; border: none; }
 .navbar { flex: none; display: grid; grid-template-columns: 80px 1fr 80px; align-items: center; padding: 2px 0 4px; }

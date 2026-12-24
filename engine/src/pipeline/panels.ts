@@ -10,7 +10,7 @@
 //   （模組宣告、世界包覆蓋）；介面只照著畫，不寫死模組或分頁 id。
 // - 裝置與放進裝置的分頁（ADR 0052）不在 statusTabs 裡，看 pipeline/device.ts；personTabs 不受影響。
 
-import type { PanelView, StatusGroupView, TabView } from '../kernel/types'
+import type { PanelButtonView, PanelView, StatusGroupView, TabView } from '../kernel/types'
 import type { Session } from './session'
 import { moduleCtx } from './session'
 import { commandWords, runTurn, type CommandInput, type TurnCallbacks, type TurnResult } from './turn'
@@ -88,6 +88,19 @@ export function personTabs(s: Session, subject: string): PersonTab[] {
 export interface StagedCommand {
   label: string
   command: { type: string; params: Record<string, unknown> }
+}
+
+/**
+ * 排進下一輪的小標籤：按鈕的字加上那一列的名稱與玩家填的值（「買：後開衩及膝窄裙（紅色）」）。畫面的小標籤、
+ * 沒打字時玩家那一行、意圖解析看到的「已經用介面做的事」都是它（AI-98：只寫「買」，意圖解析以為要買的都排好了）
+ */
+export function stagedLabel(button: PanelButtonView, askValue?: string): string {
+  const value = button.ask ? (askValue ?? '').trim() : ''
+  const name = button.name?.trim()
+  if (!name) return value ? `${button.label}：${value}` : button.label
+  if (!value) return `${button.label}：${name}`
+  // 顏色或細節是那樣東西的一部分；金額之類另外接
+  return button.ask!.kind === 'number' ? `${button.label}：${name}，${value}` : `${button.label}：${name}（${value}）`
 }
 
 /** 一輪的行動用「；」把排好的標籤接起來（沒有打字時） */

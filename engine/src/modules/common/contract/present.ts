@@ -141,7 +141,7 @@ export function panelSections(ctx: ModuleContext): PanelSection[] | null {
       title: `邀約：${o.title}`,
       note: `${nameOfParty(o)}｜到${formatDay(ctx.world.calendar, o.expires)}${renewPart(ctx, o)}`,
       rows: [
-        { id: 'act', text: o.positionTitle ? `職位：${o.positionTitle}` : '等你回覆', buttons },
+        { id: 'act', name: o.title, text: o.positionTitle ? `職位：${o.positionTitle}` : '等你回覆', buttons },
         ...(replace ? [{ id: 'replace', text: REPLACE_HINT, muted: true }] : []),
         ...clauseRows(ctx, o, 'c'),
       ],
@@ -150,7 +150,7 @@ export function panelSections(ctx: ModuleContext): PanelSection[] | null {
   for (const c of s.contracts.filter((x) => x.status === 'active')) {
     // 解約也是玩家在正文裡的決定（使用者決定 5）：面板只讀，沒有「解約」
     const buttons = readButton(c.id, visibleOf(ctx, c.clauses, c.party).folded.length)
-    sections.push({ id: `contract:${c.id}`, title: c.title, note: `${nameOfParty(c)}${endsPart(ctx, c)}`, rows: [{ id: 'act', text: c.positionTitle ? `職位：${c.positionTitle}` : '生效中', ...(buttons.length ? { buttons } : {}) }, ...clauseRows(ctx, c, 'c')] })
+    sections.push({ id: `contract:${c.id}`, title: c.title, note: `${nameOfParty(c)}${endsPart(ctx, c)}`, rows: [{ id: 'act', name: c.title, text: c.positionTitle ? `職位：${c.positionTitle}` : '生效中', ...(buttons.length ? { buttons } : {}) }, ...clauseRows(ctx, c, 'c')] })
   }
   return sections.length ? sections : null
 }
