@@ -2,6 +2,7 @@
 
 import type { ActionDef, ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment } from '../../../kernel'
 import { nameKey } from '../../../kernel'
+import { SHOP_LOOK } from './crowd'
 import { dataOf } from './data'
 import { activeDeal, allShops, discountText, hereShops, isOpenNow, listName, listPlaces, money, onlineShops, stateOf, timeText, unitOf, within } from './logic'
 import { PROMPT_GOODS_MAX, type Goods, type ShopView } from './types'
@@ -27,6 +28,8 @@ export const shopActions: ActionDef[] = [
     id: 'shop.open',
     label: '在這裡購物',
     command: 'open_shop',
+    prepare: SHOP_LOOK,
+    params: (ctx) => ({ place: ctx.state.locationId }),
     icon: 'cart',
     order: 31,
     // 標籤只是顯示條件（INV-56）；open_shop 的驗證不讀標籤
@@ -46,8 +49,8 @@ const dealNote = (ctx: ModuleContext, shop: ShopView) => {
   return d ? `議價：${discountText(d.multiplier)}（到${timeText(d.until)}）` : null
 }
 
-function goodsRows(ctx: ModuleContext, shop: ShopView, button: string): PanelRow[] {
-  return shop.goods.map((g) => ({
+function goodsRows(ctx: ModuleContext, shop: ShopView, button: string, goods = shop.goods): PanelRow[] {
+  return goods.map((g) => ({
     id: `g:${g.name}`,
     label: g.name,
     text: money(ctx, unitOf(ctx, shop, g)),
@@ -67,7 +70,15 @@ function hereSections(ctx: ModuleContext): PanelSection[] {
 }
 
 function onlineSections(ctx: ModuleContext): PanelSection[] {
-  const out: PanelSection[] = onlineShops(ctx).map((shop) => ({ id: shop.id, title: shop.name, rows: goodsRows(ctx, shop, '下單') }))
+  const out: PanelSection[] = onlineShops(ctx).flatMap((shop) => {
+    const fresh = shop.fresh ?? []
+    // 這一期的放前面，固定的在後
+    const steady = shop.goods.filter((g) => !fresh.includes(g))
+    return [
+      ...(fresh.length ? [{ id: `${shop.id}:fresh`, title: `${shop.name}｜新上架`, rows: goodsRows(ctx, shop, '下單', fresh) }] : []),
+      ...(steady.length ? [{ id: shop.id, title: shop.name, rows: goodsRows(ctx, shop, '下單', steady) }] : []),
+    ]
+  })
   const orders = stateOf(ctx).orders
   if (orders.length)
     out.push({
@@ -209,7 +220,7 @@ export const shopPrompt: PromptFragment[] = [
       const here = ctx.state.locationId
       const open = stateOf(ctx).opened[here]
       if (!open || open.turn !== ctx.state.turn) return null
-      return `主角這一輪在${open.name}逛：正文寫到的每樣商品送一個 stock_goods（name、price 元、kind、一句 description），最多 ${dataOf(ctx.world).maxGoods} 樣；price 寫整數元（正文有角、分的先四捨五入），每樣只寫一個價格`
+      return `主角這一輪在${open.name}逛：正文寫到的每樣商品送一個 stock_goods（name、price 元、kind、一句 description；衣物另外寫 wear 穿在哪裡（照「穿著部位」）與 style 風格），最多 ${dataOf(ctx.world).maxGoods} 樣；price 寫整數元（正文有角、分的先四捨五入），每樣只寫一個價格`
     },
   },
 ]

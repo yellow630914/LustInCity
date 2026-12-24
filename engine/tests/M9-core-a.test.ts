@@ -87,7 +87,7 @@ describe('任務 crowd', () => {
     expect(anthropicEffort('claude-haiku-5-5', undefined)).toEqual({})
   })
 
-  it('提示詞組：四種角色說明；舊的提示詞組讀進來補上，玩家改過的留著', () => {
+  it('提示詞組：五種角色說明；舊的提示詞組讀進來補上，玩家改過的留著', () => {
     const set = defaultPromptSet()
     const old = JSON.parse(JSON.stringify(set))
     delete old.tasks.crowd
@@ -97,7 +97,7 @@ describe('任務 crowd', () => {
     delete mine.tasks.crowd.preambles.judge
     delete mine.tasks.crowd.preambles.person
     const got = loadPromptSet(mine).tasks.crowd
-    expect(got.preambles).toEqual({ judge: set.tasks.crowd.preambles!.judge, chat: '我自己寫的', person: set.tasks.crowd.preambles!.person })
+    expect(got.preambles).toEqual({ judge: set.tasks.crowd.preambles!.judge, classify: set.tasks.crowd.preambles!.classify, chat: '我自己寫的', person: set.tasks.crowd.preambles!.person })
     // 其他任務沒有多出欄位
     for (const t of TASK_IDS) if (t !== 'crowd') expect(loadPromptSet(old).tasks[t]).not.toHaveProperty('preambles')
   })

@@ -147,7 +147,9 @@ const paidThisTurn = (ctx: ModuleContext) =>
 function narrativeComponents(f: Record<string, unknown>): { components?: Record<string, unknown> } {
   if (f.kind === '衣物') {
     const style = Array.isArray(f.style) ? (f.style as string[]) : []
-    return { components: { wearable: { slot: typeof f.wear === 'string' ? f.wear : '', ...(style.length ? { style } : {}) } } }
+    // 暴露度、正式度只有商店照服裝庫送來時才有（不列在 params，AI 不用填）
+    const grades = Object.fromEntries((['exposure', 'formality'] as const).flatMap((k) => (typeof f[k] === 'number' ? [[k, f[k]]] : [])))
+    return { components: { wearable: { slot: typeof f.wear === 'string' ? f.wear : '', ...(style.length ? { style } : {}), ...grades } } }
   }
   if (f.kind === '消耗品') return { components: { consumable: {} } }
   return {}

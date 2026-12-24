@@ -1,9 +1,10 @@
 // shop 的共用邏輯：狀態與資料的讀取、店的識別、價格、時間與金額的寫法（唯讀；不改狀態）。
 
 import type { Command, GameTime, ModuleContext } from '../../../kernel'
-import { formatGameTime, nameKey } from '../../../kernel'
+import { formatGameTime, MINUTES_PER_DAY, nameKey, stableUnit } from '../../../kernel'
+import { rotation } from './catalog'
 import { dataOf } from './data'
-import { PLACE_PREFIX, SHOP_ID, type Goods, type ShopState, type ShopView } from './types'
+import { PLACE_PREFIX, SHOP_ID, type Goods, type ShopDef, type ShopLook, type ShopState, type ShopView } from './types'
 
 export const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 export const copy = <T>(x: T): T => structuredClone(x)
@@ -33,18 +34,39 @@ export function discountText(multiplier: number): string {
 
 // ---- 店 ----
 
+/** 判斷過的店面風格；還沒看過時沒有 */
+export const lookOf = (ctx: ModuleContext, place: string): ShopLook | undefined => stateOf(ctx).looks?.[place]
+
+/** 這一期上架的（網路商店的 rotate）：由存檔種子、店、第幾期決定，不存、不擲骰。算過的留著（世界不變，種子與期數相同就相同） */
+const batches = new WeakMap<object, Map<string, Goods[]>>()
+function freshGoods(ctx: ModuleContext, id: string, def: ShopDef): Goods[] {
+  const { catalog } = dataOf(ctx.world)
+  const rotate = def.location ? undefined : catalog?.rotate[id]
+  if (!catalog || !rotate) return []
+  const key = `${id}:${ctx.state.seed}:${Math.floor(ctx.state.time / (rotate.days * MINUTES_PER_DAY))}`
+  let mine = batches.get(def)
+  if (!mine || mine.size > 8) batches.set(def, (mine = new Map()))
+  let goods = mine.get(key)
+  if (!goods) mine.set(key, (goods = rotation(catalog, rotate, def.goods, (name) => stableUnit(ctx.state.seed, `${key}:${name}`))))
+  return goods
+}
+
 /** 所有店：世界包的（依資料順序），加上按鈕開的清單（`place:<地點 id>`） */
 export function allShops(ctx: ModuleContext): ShopView[] {
-  const out: ShopView[] = Object.entries(dataOf(ctx.world).shops).map(([id, s]) => ({
-    id,
-    name: s.name,
-    ...(s.location ? { location: s.location } : {}),
-    online: !s.location,
-    ...(s.owner ? { owner: s.owner } : {}),
-    goods: s.goods,
-    ...(s.deliveryHours ? { deliveryHours: s.deliveryHours } : {}),
-    opened: false,
-  }))
+  const out: ShopView[] = Object.entries(dataOf(ctx.world).shops).map(([id, s]) => {
+    const fresh = freshGoods(ctx, id, s)
+    return {
+      id,
+      name: s.name,
+      ...(s.location ? { location: s.location } : {}),
+      online: !s.location,
+      ...(s.owner ? { owner: s.owner } : {}),
+      goods: fresh.length ? [...s.goods, ...fresh] : s.goods,
+      ...(fresh.length ? { fresh } : {}),
+      ...(s.deliveryHours ? { deliveryHours: s.deliveryHours } : {}),
+      opened: false,
+    }
+  })
   for (const [place, o] of Object.entries(stateOf(ctx).opened)) out.push({ id: PLACE_PREFIX + place, name: o.name, location: place, online: false, goods: o.goods, opened: true })
   return out
 }

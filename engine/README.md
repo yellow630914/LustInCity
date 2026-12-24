@@ -46,7 +46,7 @@ npm run play
 | `src/modules/core/` | 核心模組（任何世界觀都載入）：回合紀錄、時間、行事曆、空間、人物、事實 | 01、02、04、06 §7 |
 | `src/testing/` | 測試用模組（`FIXTURE_MODULES`；`ALL_FIXTURE_MODULES` 另有事件訂閱與場景模式的範例）：用到每一個掛點的範例；engine 的測試與介面的 e2e 測試模式共用，正式遊戲不載入 | — |
 | `src/modules/common/` | 題材模組（現代都市生活，同題材的世界可沿用）：身體、經濟、衣櫃、關係…（陸續實作） | 05–13 |
-| `src/worlds/lustincity/` | 世界觀專屬：`index.ts` 的 `WorldDefinition`、`data/`（`base.json` 預設世界、`worldbook.json` 匯入的世界書）、`modules/`（四季國際中心、塞壬…） | 04、附錄 B |
+| `src/worlds/lustincity/` | 世界觀專屬：`index.ts` 的 `WorldDefinition`、`data/`（`base.json` 預設世界、`worldbook.json` 匯入的世界書、`clothing.json` 服裝庫）、`modules/`（四季國際中心、塞壬…） | 04、附錄 B |
 
 分層與「換一套世界觀」的做法見 `../dev/architecture.md`；`tests/layers.test.ts` 會擋住違反分層的 import。
 

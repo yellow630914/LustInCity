@@ -37,7 +37,7 @@ export interface RuleEntry {
 export interface TaskPrompt {
   /** 任務的角色說明，放在 system 最前面 */
   preamble: string
-  /** 同一個任務的另外幾種角色說明（只有 crowd：judge 判斷、chat 側欄、person 認識的人；CrowdDef.kind 選哪一種）。沒有的用 preamble */
+  /** 同一個任務的另外幾種角色說明（只有 crowd：judge 判斷、chat 側欄、person 認識的人、classify 從清單裡選；CrowdDef.kind 選哪一種）。沒有的用 preamble */
   preambles?: Record<string, string>
   rules: RuleEntry[]
   /** 任務的輸出格式說明，放在 user 最後（緊鄰生成位置） */

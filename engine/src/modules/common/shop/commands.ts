@@ -4,6 +4,7 @@
 
 import type { CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
 import { cleanName, echo, nameKey } from '../../../kernel'
+import { enrich, lookFrom, pickFor, tierOf } from './catalog'
 import { dataOf } from './data'
 import {
   allShops,
@@ -12,6 +13,7 @@ import {
   findShop,
   hereShops,
   isOpenNow,
+  lookOf,
   money,
   placeName,
   stateOf,
@@ -55,6 +57,46 @@ const openShop: CommandHandler = {
     ctx.emit('shop_opened', { place: place.id, name: place.name })
     out.facts.push(`在${place.name}看看有什麼賣`)
     out.hooks.push(`主角在${place.name}逛：這一段寫出這裡賣的東西與價格（5–10 樣，照地點的描述與檔次；價格寫整數元，每樣只寫一個價格，不要列整條街）`)
+    const line = catalogLine(ctx, place.id)
+    if (line) out.hooks.push(line)
+  },
+}
+
+/** 依這家店的風格與檔次挑一批款式給正文參考（05 §6.6）；沒有服裝庫、不賣衣服、還沒判斷過時沒有 */
+function catalogLine(ctx: ModuleContext, place: string): string | null {
+  const c = dataOf(ctx.world).catalog
+  const look = lookOf(ctx, place)
+  if (!c || !look?.styles.length) return null
+  const picks = pickFor(c, look, ctx.rng)
+  const tier = tierOf(c, look.tier)
+  if (!picks.length || !tier) return null
+  const names = c.styles.filter((s) => look.styles.includes(s.id)).map((s) => s.name)
+  const fit = tier.brands ? c.brands.filter((b) => b.styles.some((s) => look.styles.includes(s))) : []
+  const brands = ctx.rng.shuffle(fit).slice(0, 2)
+  return [
+    `這裡的衣服是「${names.join('、')}」這一路，${tier.name}的價位。可以參考的款式（挑幾樣合適的寫，名稱與價格照寫，顏色花樣可以自己加；也可以寫清單以外的）：`,
+    picks.map((g) => `${g.name} ${money(ctx, g.price)}（${(g.description ?? '').replace(/。$/, '')}）`).join('；') + '。',
+    ...(brands.length ? [`品牌可以用：${brands.map((b) => `${b.name}（${b.note}）`).join('、')}；品牌寫在正文裡，不要放進商品名稱。`] : []),
+  ].join('')
+}
+
+// ---- shop_look（在這裡購物之前看一眼的結果） ----
+
+const shopLook: CommandHandler = {
+  type: 'shop_look',
+  tier: 1,
+  description: '店面的風格判斷好了',
+  sources: ['ui'],
+  app: true,
+  unlisted: true,
+  params: { place: '地點 id', items: '判斷的那一則' },
+  validate(ctx, cmd) {
+    const c = dataOf(ctx.world).catalog
+    return c && placeOf(ctx, cmd.params) && lookFrom(c, (cmd.params.items as unknown[] | undefined)?.[0]) ? OK : reject('沒有要記的')
+  },
+  resolve(ctx, cmd) {
+    const place = placeOf(ctx, cmd.params)!
+    ctx.emit('shop_looked', { place: place.id, look: lookFrom(dataOf(ctx.world).catalog!, (cmd.params.items as unknown[])[0]) })
   },
 }
 
@@ -102,7 +144,8 @@ const stockGoods: CommandHandler = {
   },
   resolve(ctx, cmd) {
     const goods = goodsOf(cmd.params)
-    if (goods) ctx.emit('goods_stocked', { place: ctx.state.locationId, goods })
+    const here = ctx.state.locationId
+    if (goods) ctx.emit('goods_stocked', { place: here, goods: enrich(dataOf(ctx.world).catalog, goods, lookOf(ctx, here)) })
   },
 }
 
@@ -212,6 +255,8 @@ export function itemParams(goods: Goods, quantity: number, unit: number, from: s
     ...(goods.description ? { description: goods.description } : {}),
     ...(goods.wear ? { wear: goods.wear } : {}),
     ...(goods.style?.length ? { style: [...goods.style] } : {}),
+    ...(goods.exposure !== undefined ? { exposure: goods.exposure } : {}),
+    ...(goods.formality !== undefined ? { formality: goods.formality } : {}),
     quantity,
     price: unit,
     from,
@@ -275,4 +320,4 @@ const haggle: CommandHandler = {
   },
 }
 
-export const shopCommands: CommandHandler[] = [openShop, stockGoods, buy, haggle]
+export const shopCommands: CommandHandler[] = [openShop, shopLook, stockGoods, buy, haggle]

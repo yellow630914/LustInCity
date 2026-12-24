@@ -26,6 +26,8 @@ export const itemKind: EntityKind = {
     kind: { type: 'enum', label: '種類', options: ['衣物', '消耗品', '其他'] },
     wear: { type: 'text', label: '穿在哪裡', max: 20 },
     style: { type: 'list', label: '風格', itemMax: 20 },
+    exposure: { type: 'number', label: '暴露度', min: -100, max: 100, integer: true },
+    formality: { type: 'number', label: '正式度', min: 0, max: 100, integer: true },
     quantity: { type: 'number', label: '數量', min: 1, integer: true },
     price: { type: 'number', label: '價格', min: 0, integer: true },
     from: { type: 'text', label: '來源', max: 60 },
