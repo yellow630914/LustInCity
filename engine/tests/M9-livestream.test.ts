@@ -76,7 +76,7 @@ function stage(o: Opt = {}) {
   /** 替身的資料：住處、物品與容器、在職、技能、鏡頭、衣櫃 */
   const is = {
     homes: ['t_home'], items: [] as any[], containers: [] as any[], member: true, skill: 0,
-    camera: { score: 50, level: 1 }, light: undefined as unknown, outfits: [] as unknown[], others: (o.others ?? []) as any[],
+    camera: { score: 50, level: 1 }, light: undefined as unknown, outfits: [] as unknown[], seen: [] as string[], others: (o.others ?? []) as any[],
   }
   const next = { intent: [] as unknown[], body: '她對著鏡頭聊了一會兒。', crowd: undefined as undefined | ((user: string) => string) }
   const stub = (id: string, m: object): GameModule[] => (o.bare ? [] : [any({ id, name: `${id}替身`, tier: 'common', ...m })])
@@ -96,7 +96,7 @@ function stage(o: Opt = {}) {
     }),
     ...stub('organization', { queries: { memberOf: (_: unknown, ref: unknown) => (is.member && ref === 'o1' ? { org: 'o1', title: '主播' } : null) }, contributes: { jobs: () => (is.member ? [STUDIO_JOB] : []) } }),
     ...stub('wardrobe', {
-      queries: { presets: () => [{ id: 'w1', name: '白襯衫' }] }, events: { x_worn: () => {} },
+      queries: { seen: () => [...is.seen], presets: () => [{ id: 'w1', name: '白襯衫' }] }, events: { x_worn: () => {} },
       commands: [{ type: 'equip_outfit', tier: 1, description: 'x', sources: ['ui', 'system'], params: { preset: '' }, resolve: (ctx: any, c: any) => { is.outfits.push(c.params.preset); ctx.emit('x_worn', { preset: c.params.preset }) } }],
     }),
     ...stub('skills', { queries: { bonus: (_: unknown, code: unknown) => (code === 'stream' ? is.skill : 0) } }),
@@ -714,6 +714,18 @@ describe('聊天室（INV-100）', () => {
       // 單筆占四成以上而且二十元以上的醒目
       for (const l of gifts(lines)) expect(!!l.hot).toBe(l.value! >= 20 && l.value! >= seg(s).revenue * 0.4)
     }
+  })
+
+  it('主角的穿著：看得到的才給，寫明只是背景；沒有穿著資料、看別人直播時不提', async () => {
+    const { crowds, go, is } = stage()
+    is.seen = ['貓貓睡裙（粉色）——後背一對貓耳']
+    await go()
+    const user = crowds()[0]!.user as string
+    expect(user).toContain('主角的穿著：貓貓睡裙（粉色）——後背一對貓耳')
+    expect(user).toContain('正文沒寫到衣服時，最多一則')
+    const none = stage()
+    await none.go()
+    expect(none.crowds()[0]!.user).not.toContain('主角的穿著')
   })
 
   it('材料：平台、播什麼、觀眾、這次來的人、排好的（不寫金額）、正文全文', async () => {

@@ -1,7 +1,7 @@
 // wardrobe 的外觀衍生（05 章 §5；INV-49：外觀不存進狀態，每次由穿著、標記、凌亂、額外服飾與貢獻點算出來）。
 // 都是唯讀的（查詢、prompt、狀態欄、面板裡都能呼叫）。
 
-import type { ModuleContext } from '../../../kernel'
+import { clipText, type ModuleContext } from '../../../kernel'
 import { dataOf, slotById } from './data'
 import { invContainers, invItem, invMarks, wearableOf } from './inv'
 import type { InvMark, Wearable } from './inv'
@@ -41,6 +41,14 @@ export function extraText(x: Pick<ExtraWear, 'label' | 'position'>): string {
   return `${x.label}（${x.position}）`
 }
 
+/** 一件衣物的描述給 AI 時最多幾個字（世界包的都很短，這是擋 AI 寫太長的） */
+const DESCRIPTION_MAX = 40
+/** 一次最多附幾件（由外而內） */
+export const DETAILS_MAX = 12
+
+/** 物品的一句描述（去掉句號、截短）；沒有時空字串 */
+export const descriptionOf = (ctx: ModuleContext, itemId: string): string => clipText((invItem(ctx, itemId)?.description ?? '').trim().replace(/。$/, ''), DESCRIPTION_MAX)
+
 export interface WornView {
   entry: WornEntry
   name: string
@@ -77,6 +85,15 @@ export function wornViews(ctx: ModuleContext): WornView[] {
     out.push({ entry, name: item.name, marks, wearable: wearableOf(ctx, entry.item), visible, label: markedName(item, marks), primary: slotById(data, entry.slots[0] ?? '') })
   }
   return out
+}
+
+/** 旁人看得到的每一件，附描述：「貓貓睡裙（粉色）——後背一對貓耳」；額外服飾只有名稱與位置 */
+export function seenOf(ctx: ModuleContext): string[] {
+  const worn = wornViews(ctx).filter((v) => v.visible)
+  return [
+    ...worn.map((v) => [v.label, descriptionOf(ctx, v.entry.item)].filter(Boolean).join('——')),
+    ...stateOf(ctx).extras.filter((x) => x.layer !== 'under').map(extraText),
+  ].slice(0, DETAILS_MAX)
 }
 
 /** 貢獻點 appearance 收來的：{ text, hidden? }；形狀不對的略過 */

@@ -1,27 +1,22 @@
 // wardrobe 給 AI 與玩家看的內容：prompt 片段、萃取提示、狀態欄、面板、地點動作。都是唯讀的。
 
-import { clipText } from '../../../kernel'
 import type { ActionDef, ExtractionHint, ModuleContext, PanelDef, PanelRow, PanelSection, PromptFragment, StatusGroup, StatusItem, TabDef } from '../../../kernel'
 import { inLaundry, washTargets } from './commands'
 import { dataOf, resolveSlots, slotById } from './data'
 import { containerName, invAccessible, invItem, invItems, invMarks, wearableOf } from './inv'
-import { appearanceOf, dressCodeHere, extraText, markedName, placementNote, stateOf, wornViews } from './look'
+import { DETAILS_MAX, appearanceOf, descriptionOf, dressCodeHere, extraText, markedName, placementNote, stateOf, wornViews } from './look'
 import type { WardrobeData } from './types'
 
 const slotName = (data: WardrobeData, id: string | undefined) => (id ? (slotById(data, id)?.name ?? id) : '')
 
 // ---- prompt 片段 ----
 
-/** 一件衣物的描述給正文時最多幾個字（世界包的都很短，這是擋 AI 寫太長的） */
-const DESCRIPTION_MAX = 40
-/** 最多附幾件（由外而內） */
-const DETAILS_MAX = 12
 
 /** 身上每一件的描述：名稱看不出來的細節（使用者決定 2026-12-24）；沒有描述的不列 */
 function wornDetails(ctx: ModuleContext): string | null {
   const list = wornViews(ctx).flatMap((v) => {
-    const text = invItem(ctx, v.entry.item)?.description?.trim().replace(/。$/, '')
-    return text ? [`${v.name}${v.visible ? '' : '（旁人看不到）'}——${clipText(text, DESCRIPTION_MAX)}`] : []
+    const text = descriptionOf(ctx, v.entry.item)
+    return text ? [`${v.name}${v.visible ? '' : '（旁人看不到）'}——${text}`] : []
   })
   return list.length ? `身上每一件的樣子（顏色和上面括號寫的不同時，照括號；挑寫得到的寫，不用全部寫）：${list.slice(0, DETAILS_MAX).join('；')}` : null
 }
