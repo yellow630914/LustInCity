@@ -43,7 +43,12 @@ export const treatmentEvents: Record<string, EventDef> = {
       return `療程「${t.name}」：${STATUS_WORD[t.status]}${t.status === 'proposed' && t.price ? `（${money(ctx, t.price)}）` : ''}`
     },
     icon: 'heart',
-    notice: (e, ctx, told) => (told ? `主角決定做「${itemOf(e).name}」${itemOf(e).price ? `（${money(ctx, itemOf(e).price!)}）` : ''}。` : null),
+    notice(e, ctx, told) {
+      if (!told) return null
+      const t = itemOf(e)
+      const short = ctx.query<string | null>('economy.shortfall', e.id)
+      return `主角決定做「${t.name}」${t.price ? `（${money(ctx, t.price)}）` : ''}。${short ? `${short}。` : ''}`
+    },
     undo: (ctx, e) => void ctx.emit('treatment_reverted', { item: itemOf(e), ...(beforeOf(e) ? { before: beforeOf(e) } : {}) }),
     // 之後又改過（例：玩家直接改了）就不能退回，免得把那次修改一起蓋掉
     canUndo: (ctx, e) => JSON.stringify(ctx.slice<TreatmentState>(TREATMENT_ID)?.items.find((t) => t.id === itemOf(e).id)) === JSON.stringify(itemOf(e)),

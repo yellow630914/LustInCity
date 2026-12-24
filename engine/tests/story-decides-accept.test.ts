@@ -91,6 +91,8 @@ interface Deal {
   cash: number
   /** 一直還算數：十輪後回頭提到也不會再記 */
   stands: boolean
+  /** 之後的輪次又寫到時分不出是不是同一筆：照記、標「可能是同一筆」（借款；使用者決定 2026-12-24） */
+  marked?: boolean
 }
 
 const work = (job: object) => c('note_job', { ...job, taken: true })
@@ -126,7 +128,8 @@ const DEALS: Record<string, Deal> = {
     count: (s) => (any(s.state.modules.economy).debts as any[]).filter((d) => d.amount === 5000).length,
     words: ['老周', '¥5,000'],
     cash: 5000,
-    stands: true,
+    stands: false,
+    marked: true,
   },
   大額付款: {
     open: () => {},
@@ -229,13 +232,25 @@ describe.each(Object.entries(DEALS))('%s', (name, d) => {
       const told = d.told(x)
       await x.play(byPlayer ? d.mine(x) : [], byPlayer && name !== '療程' ? [] : told)
       await x.play([], told)
-      expect(d.count(x.s), `byPlayer ${byPlayer}`).toBe(1)
-      expect(x.money() - had, `byPlayer ${byPlayer}`).toBe(d.cash)
-      expect(notices(x.s)).toEqual([])
+      const times = d.marked ? 2 : 1
+      expect(d.count(x.s), `byPlayer ${byPlayer}`).toBe(times)
+      expect(x.money() - had, `byPlayer ${byPlayer}`).toBe(d.cash * times)
+      expect(notices(x.s)).toHaveLength(times - 1)
+      expect(turnChanges(x.s).some((l) => l.maybeSame)).toBe(!!d.marked)
     }
   })
 
-  it.runIf(d.stands)('隔很久才回頭提到：合約、欠款、工作、療程還算數的，不再記', async () => {
+  it.runIf(d.marked)('隔很久才又寫到、欠款還沒還清：照記、標「可能是同一筆」', async () => {
+    const x = await opened()
+    const told = d.told(x)
+    await x.play([], told)
+    for (let i = 0; i < 5; i++) await x.play([], [])
+    await x.play([], told)
+    expect(d.count(x.s)).toBe(2)
+    expect(turnChanges(x.s).some((l) => l.maybeSame)).toBe(true)
+  })
+
+  it.runIf(d.stands)('隔很久才回頭提到：合約、工作、療程還算數的，不再記', async () => {
     const x = await opened()
     const told = d.told(x)
     await x.play([], told)
@@ -602,7 +617,7 @@ describe('給 AI 的說明', () => {
     // BEFORE：改之前（w-batch3 的 aac1041）同一個場面量的字數
     expect(narration.length).toBeLessThan(BEFORE.narration)
     // 「瞞著主角的改變」原本看用詞才送（這個場面沒送），後來改成每一輪都送（不做字串比對），這一段另外算。
-    // 之後加的分期自動扣款（owe、borrow 的 per、times、via、day；2026-12-25）多約 110 字
+    // 之後加的分期自動扣款（owe、borrow 的 per、times、via、day；2026-12-25）多 113 字，鑰匙改名多 2 字
     expect(extraction.replace(/【瞞著主角的改變】\n[^\n]*\n\n/, '').length).toBeLessThan(BEFORE.extraction + INSTALLMENT)
   })
 
@@ -612,4 +627,4 @@ describe('給 AI 的說明', () => {
 })
 
 const BEFORE = { narration: 7285, extraction: 25301 }
-const INSTALLMENT = 110
+const INSTALLMENT = 120

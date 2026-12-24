@@ -132,8 +132,10 @@ describe('AI-111 對方在故事裡答應的，直接借到', () => {
     const r = await g.play('聊天', { extraction: [borrow()] })
     expect(g.eco().debts).toEqual([expect.objectContaining({ amount: 20000 })])
     expect(r.changes.filter((x) => x.notice)).toHaveLength(1)
-    await g.play('再聊', { extraction: [borrow()] })
-    expect(g.eco().debts).toHaveLength(1)
+    // 下一輪又寫到：分不出是不是同一筆，照記並標記（使用者決定 2026-12-24）
+    const again = await g.play('再聊', { extraction: [borrow()] })
+    expect(g.eco().debts).toHaveLength(2)
+    expect(again.changes.filter((x) => x.maybeSame)).toHaveLength(1)
   })
 
   it('開口借被拒絕：這一輪正文寫借到了也不記；下一輪對方答應了照借，一次', async () => {
@@ -145,9 +147,10 @@ describe('AI-111 對方在故事裡答應的，直接借到', () => {
     expect(g.eco().debts).toHaveLength(1)
     expect(g.balance('bank') + g.balance('cash')).toBe(21100)
     expect(r2.changes.filter((l) => l.notice)).toHaveLength(1)
-    // 借到之後才是記過的
-    await g.play('回想', { extraction: [borrow({ account: 'bank' })] })
-    expect(g.eco().debts).toHaveLength(1)
+    // 借到之後的輪次又寫到：照記並標記
+    const r3 = await g.play('回想', { extraction: [borrow({ account: 'bank' })] })
+    expect(g.eco().debts).toHaveLength(2)
+    expect(r3.changes.filter((l) => l.maybeSame)).toHaveLength(1)
     eachBranchReplays(g.s)
   })
 

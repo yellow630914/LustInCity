@@ -1205,6 +1205,29 @@ function spentToRepay(ctx: ModuleContext, amount: number, debt: Debt): GameEvent
   })
 }
 
+// ---- 跨輪又借一次同樣的錢（使用者決定 2026-12-24；ADR 0068）：分不出是不是同一筆就照記，留「可能是同一筆」的記號 ----
+
+/** 前幾輪向同一個債主借同樣數目、還記在帳上的那幾次（撤銷掉的不算） */
+function borrowedBefore(ctx: ModuleContext, creditor: string, amount: number): GameEvent[] {
+  const live = new Set(stateOf(ctx).ledger.map((t) => t.id))
+  return ctx.state.events.filter((e) => {
+    if (e.type !== 'debt_added' || e.turn >= ctx.state.turn || !live.has(txOf(e).id)) return false
+    const debt = e.payload.debt as Debt
+    return debt.creditor === creditor && debt.principal === amount
+  })
+}
+
+/** 正文又寫一次借款時，它像哪一次：剛借過的，或那筆欠款還沒還清的（這一批正要還清的不算：還舊借新）。已經退款的不提 */
+function loanAlike(ctx: ModuleContext, creditor: string, amount: number): GameEvent | undefined {
+  return borrowedBefore(ctx, creditor, amount)
+    .filter((e) => !refundedPay(ctx, e))
+    .filter((e) => {
+      const debt = stateOf(ctx).debts.find((d) => d.id === (e.payload.debt as Debt).id)
+      return debt ? !beingCleared(ctx, debt) : e.turn >= ctx.state.turn - BOOKED_TURNS
+    })
+    .at(-1)
+}
+
 /** 這一批萃取裡有沒有一筆 repay 要把這筆欠款還清（borrow 是 early，跑在它前面） */
 const beingCleared = (ctx: ModuleContext, debt: Debt) =>
   thisTurn(ctx)
@@ -1418,6 +1441,7 @@ export const economyModule: GameModule<EconomyState> = {
       icon: 'wallet',
       undo: (ctx, e) => void ctx.emit('debt_removed', { debt: e.payload.debt, tx: e.payload.tx }),
       canUndo: (ctx, e) => (stateOf(ctx).ledger.some((x) => x.id === txOf(e).id && x.refunded) ? REFUNDED : stateOf(ctx).debts.some((d) => d.id === (e.payload.debt as Debt).id)),
+      stillMaybeSame: sameStands,
     },
     /** { debt, tx }：撤銷借錢（債務拿掉、錢扣回；扣不回的部分照扣到 0） */
     debt_removed: (state, e) => {
@@ -1966,12 +1990,13 @@ export const economyModule: GameModule<EconomyState> = {
         const given = planArgs(ctx, cmd.params, amount, !ctx.entities.find('npc', who.value.id).length)
         const due = given ? { ok: false as const } : dueArg(ctx, cmd.params.due)
         const installments = given ? [`分期每期 ${money(ctx, given.plan.per)}${given.total > amount ? `，一共要還 ${money(ctx, given.total)}` : ''}，${given.plan.wage ? '從薪水扣' : '從帳戶扣'}`] : []
+        // 同一個決定認的是標題：前幾輪借過同樣的錢，這一次是第幾次（同一輪的兩筆標題一樣，仍只記一次）
+        const nth = borrowedBefore(ctx, who.value.id, amount).length
+        const title = `向${who.value.name}借 ${money(ctx, amount)}${nth ? `（第 ${nth + 1} 次）` : ''}`
         return {
-          title: `向${who.value.name}借 ${money(ctx, amount)}`,
-          summary: `向${who.value.name}借 ${money(ctx, amount)}${due.ok && due.value !== undefined ? `，說好${dueWord(ctx, due.value)}還` : ''}`,
+          title,
+          summary: `${title}${due.ok && due.value !== undefined ? `，說好${dueWord(ctx, due.value)}還` : ''}`,
           consequences: [`欠${who.value.name} ${money(ctx, given?.total ?? amount)}`, ...installments],
-          // 同一個債主、借了同樣數目的欠款還沒還清（這一批正要還清的不算：還舊借新）
-          ...(stateOf(ctx).debts.some((d) => d.creditor === who.value.id && d.principal === amount && !beingCleared(ctx, d)) ? { standing: true } : {}),
         }
       },
       resolve(ctx, cmd, out) {
@@ -1999,7 +2024,8 @@ export const economyModule: GameModule<EconomyState> = {
         const debt: Debt = { id: `debt${ctx.state.nextSeq}`, creditor: who.value.id, amount: given?.total ?? amount, principal: amount, ...(due !== undefined ? { due } : {}), ...(note ? { note } : {}), since: ctx.state.time, ...(given ? { plan: given.plan } : {}) }
         if (given) dropSameExpense(ctx, given.plan.per)
         const tx = newTx(ctx, { amount, category: '借款', what: `向${who.value.name}借錢`, party: who.value.id, parts: [{ account: acc.value.id, amount }], ...(unsaid ? { unsaid } : {}) })
-        ctx.emit('debt_added', { debt, tx, name: who.value.name })
+        const like = cmd.source === 'extraction' && !cmd.again ? loanAlike(ctx, who.value.id, amount) : undefined
+        ctx.emit('debt_added', { debt, tx, name: who.value.name, ...(like ? markOf(ctx, like, amount) : {}) })
         out.facts.push(borrowText(ctx, who.value.name, debt, tx))
         if (given) syncPlans(ctx)
       },
@@ -2305,6 +2331,23 @@ export const economyModule: GameModule<EconomyState> = {
       const a = parseAmount(amount)
       const { what, to } = (about ?? {}) as { what?: unknown; to?: unknown }
       return a !== undefined && paidAlready(ctx, a, { what: str(what, WHAT_MAX), party: partyOf(ctx, to) })
+    },
+    /**
+     * (事件 id) → 那個決定扣錢時錢不夠：實際付了多少、還欠多少（給人看的一句）；都付清了是 null。
+     * 簽約、療程、解約的通知寫這一句（ADR 0068）
+     */
+    shortfall(ctx, eventId) {
+      const at = ctx.state.events.find((e) => e.id === eventId)
+      if (!at) return null
+      const key = decisionOf(at)
+      const paid = { owed: 0, done: 0 }
+      for (const e of ctx.state.events) {
+        if (e.turn !== at.turn || !decided(e) || decisionOf(e) !== key) continue
+        const amount = e.payload.matched !== undefined ? Number(e.payload.amount) : (paidAmount(ctx, e) ?? 0)
+        if (e.type === 'bill_overdue') paid.owed += amount
+        else paid.done += amount
+      }
+      return paid.owed ? `錢不夠，實際付了 ${money(ctx, paid.done)}，還欠 ${money(ctx, paid.owed)}（記成逾期帳單）` : null
     },
     /** 欠某個人物的總額 */
     debtsTo: (ctx, npc) => stateOf(ctx).debts.filter((d) => d.creditor === npc).reduce((n, d) => n + d.amount, 0),

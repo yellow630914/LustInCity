@@ -111,8 +111,13 @@ function signedNotice(ctx: ModuleContext, e: GameEvent, told: boolean): string {
   const paid = ctx.has('economy') ? upfrontOf(c.clauses) : 0
   const old = ((e.payload.replaces as unknown[] | undefined) ?? []).map((id) => titleOf(ctx, id))
   const pay = payOf(ctx, c)
-  return `${who(told)}和${nameOfParty(c)}簽下${c.title}${c.positionTitle ? `（職位：${c.positionTitle}${pay ? `，${pay}` : ''}）` : ''}${old.length ? `，取代${old.join('、')}` : ''}${paid > 0 ? `，付了 ${money(ctx, paid)}` : ''}`
+  // 錢不夠的不能寫成付了全額
+  const short = shortfallOf(ctx, e)
+  return `${who(told)}和${nameOfParty(c)}簽下${c.title}${c.positionTitle ? `（職位：${c.positionTitle}${pay ? `，${pay}` : ''}）` : ''}${old.length ? `，取代${old.join('、')}` : ''}${short ? `。${short}` : paid > 0 ? `，付了 ${money(ctx, paid)}` : ''}`
 }
+
+/** 這個決定扣錢時錢不夠的那一句（付清了、沒有經濟模組時是 null） */
+const shortfallOf = (ctx: ModuleContext, e: GameEvent) => ctx.query<string | null>('economy.shortfall', e.id) ?? null
 
 const renewedNotice = (ctx: ModuleContext, e: GameEvent, told: boolean): string => `${who(told)}續租了${titleOf(ctx, e.payload.id)}，租到${formatDay(ctx.world.calendar, Number(e.payload.endsAt))}`
 
@@ -135,9 +140,11 @@ export const contractEvents: Record<string, EventReducer | EventDef> = {
     icon: 'file',
     undo: true,
     // 只有主角自己解約：換約時舊的先結束，通知要留給簽約那一則
-    notice: (e, _ctx, told) => {
+    notice: (e, ctx, told) => {
       const c = obj<Contract>(e.payload.contract)
-      return told && e.payload.reason === 'player' ? `主角解除了和${nameOfParty(c)}的${c.title}。` : null
+      if (!told || e.payload.reason !== 'player') return null
+      const short = shortfallOf(ctx, e)
+      return `主角解除了和${nameOfParty(c)}的${c.title}。${short ? `${short}。` : ''}`
     },
   },
   clause_triggered: { reduce: reduceTriggered, summary: (e, ctx) => `${titleOf(ctx, e.payload.contract)}第 ${e.payload.number} 條生效`, icon: 'file', importance: 4 },
