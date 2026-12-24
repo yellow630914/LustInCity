@@ -104,6 +104,17 @@ export const treatmentEvents: Record<string, EventDef> = {
       if (typeof e.payload.seen === 'number') t.seen = e.payload.seen
     },
   },
+  /** { id, at? }：約好做的那一天到了（at＝人在診所、做了）或過了（沒有 at＝沒去，改成日期未定） */
+  treatment_started: {
+    reduce(state, e) {
+      const t = slice(state).items.find((x) => x.id === e.payload.id)
+      if (!t) return
+      delete t.opAt
+      if (typeof e.payload.at === 'number') t.startAt = e.payload.at
+      else t.pending = true
+    },
+    hidden: true,
+  },
   /** { id, name }：玩家直接刪 */
   treatment_deleted: {
     reduce(state, e) {

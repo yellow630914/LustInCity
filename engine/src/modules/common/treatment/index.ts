@@ -60,7 +60,7 @@ export const treatmentModule: GameModule<TreatmentState> = {
      */
     bodyChanges: (ctx) =>
       itemsOf(ctx).flatMap((t) => {
-        if (!t.effect || !t.parts?.length || t.status === 'proposed' || waiting(ctx, t)) return []
+        if (!t.effect || !t.parts?.length || t.status === 'proposed' || waiting(t)) return []
         const step = stepOf(ctx, t)
         if (t.status === 'stopped' && step <= writtenStep(ctx, t)) return []
         return [{ key: t.id, parts: [...t.parts] as BodyPartId[], text: t.effect, step, line: progressText(ctx, t), turn: t.changedTurn ?? 0 }]

@@ -21,6 +21,7 @@ function markAccepted(ctx: ModuleContext, t: Treatment): void {
   delete t.stoppedStep
   delete t.opAt
   delete t.pending
+  delete t.startAt
 }
 
 /** 「鼻型微調（第二次）」 */
@@ -165,19 +166,19 @@ function startArg(v: unknown): number | 'unknown' | undefined {
 }
 
 /** 照 start 改「什麼時候做」要改到的欄位（null＝清掉） */
-function startSet(ctx: ModuleContext, t: Treatment, v: unknown): { opAt?: number | null; pending?: true | null } | undefined {
+function startSet(ctx: ModuleContext, t: Treatment, v: unknown): { opAt?: number | null; pending?: true | null; startAt?: number | null } | undefined {
   const start = startArg(v)
   if (start === undefined) return undefined
-  if (start === 'unknown') return t.pending ? undefined : { pending: true, opAt: null }
+  if (start === 'unknown') return t.pending ? undefined : { pending: true, opAt: null, startAt: null }
   // 0：還沒做的那一張現在做了；已經在做的不動
-  if (start === 0) return waiting(ctx, t) ? { opAt: ctx.state.time, pending: null } : undefined
+  if (start === 0) return waiting(t) ? { startAt: ctx.state.time, opAt: null, pending: null } : undefined
   const at = dayStart(dayNumberOf(ctx.state.time) + start)
-  return isGameTime(at + DAY) && at !== t.opAt ? { opAt: at, pending: null } : undefined
+  return isGameTime(at + DAY) && at !== t.opAt ? { opAt: at, pending: null, startAt: null } : undefined
 }
 
 /** 改天才做：只有還沒做的、或這一輪剛接受的記得下來（已經在做的不因為後來寫了日子又變回沒做） */
 function setStart(ctx: ModuleContext, t: Treatment, v: unknown): void {
-  if (t.status !== 'accepted' || !(waiting(ctx, t) || t.acceptedTurn === ctx.state.turn)) return
+  if (t.status !== 'accepted' || !(waiting(t) || t.acceptedTurn === ctx.state.turn)) return
   for (const [k, x] of Object.entries(startSet(ctx, t, v) ?? {})) {
     if (x === null) delete (t as unknown as Record<string, unknown>)[k]
     else (t as unknown as Record<string, unknown>)[k] = x
@@ -252,11 +253,11 @@ const record: CommandHandler = {
       notePaid(ctx, item, paid)
       item.paidMark = mark
     }
-    // 回診只排給已經接受的（還在等決定的沒有約）
-    const next = daysArg(p.next)
+    // 回診只排給已經接受、也做了的（還在等決定的沒有約；還沒做的，正文講的「一週後拆線」是做完之後的事）
+    const next = waiting(item) ? undefined : daysArg(p.next)
     if (next !== undefined && item.status === 'accepted') setNext(ctx, item, next, p.at)
-    const changed = (k: 'status' | 'effect' | 'parts' | 'days' | 'opAt' | 'pending') => JSON.stringify(before?.[k]) !== JSON.stringify(item[k])
-    if ((['status', 'effect', 'parts', 'days', 'opAt', 'pending'] as const).some(changed)) item.changedTurn = ctx.state.turn
+    const changed = (k: 'status' | 'effect' | 'parts' | 'days' | 'opAt' | 'pending' | 'startAt') => JSON.stringify(before?.[k]) !== JSON.stringify(item[k])
+    if ((['status', 'effect', 'parts', 'days', 'opAt', 'pending', 'startAt'] as const).some(changed)) item.changedTurn = ctx.state.turn
     if (!before || JSON.stringify(before) !== JSON.stringify(item)) ctx.emit('treatment_recorded', { item, ...(before ? { before: structuredClone(before) } : {}) })
 
     if (paid !== undefined) charge(ctx, item, paid, p.account)

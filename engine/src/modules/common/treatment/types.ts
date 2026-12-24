@@ -31,10 +31,12 @@ export interface Treatment {
   paidMark?: string
   /** 慢慢變成要幾天；省略＝做完當天就是 */
   days?: number
-  /** 約好哪一天才做（改天動手的）：那天之前不動部位、不算天數；之後從這天算起 */
+  /** 約好哪一天才做（改天動手的）：做之前不動部位、不算天數 */
   opAt?: GameTime
   /** 接受了但還沒做、日期也沒定 */
   pending?: true
+  /** 改天做的：實際做的那一刻，進度從這裡算 */
+  startAt?: GameTime
   /** 最近一次回診去過的時間：那一天這張卡還列給 AI（要記下一次） */
   seen?: GameTime
   /** 保養說明，一句話 */

@@ -34,7 +34,7 @@ const P3 = `療程（醫美、整形、調理身體這類會改變身體的服�
 
 /** P0 清單的一行 */
 function line(ctx: ModuleContext, t: Treatment): string {
-  const later = waiting(ctx, t)
+  const later = waiting(t)
   const gradual = later || (t.status === 'accepted' && !!t.days && stepOf(ctx, t) < DONE)
   const word =
     t.status === 'proposed'
@@ -111,7 +111,7 @@ function rows(ctx: ModuleContext, t: Treatment): PanelRow[] {
     })
     return out
   }
-  if (waiting(ctx, t)) out.push({ id: 'progress', label: '進度', text: progressText(ctx, t), ...change('start', '幾天後做（0＝已經做了）', '', 'number') })
+  if (waiting(t)) out.push({ id: 'progress', label: '進度', text: progressText(ctx, t), ...change('start', '幾天後做（0＝已經做了）', '', 'number') })
   else {
     const progress = t.days ? progressText(ctx, t) : t.status === 'stopped' ? STATUS_WORD.stopped : '完成'
     out.push({ id: 'progress', label: '進度', text: progress, ...change('days', '要幾天', t.days ? String(t.days) : '', 'number') })

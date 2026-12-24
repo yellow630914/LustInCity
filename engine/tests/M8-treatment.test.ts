@@ -47,12 +47,17 @@ const accept = (what: string, ask = false) => c('accept_treatment', { treatment:
 const decline = (what: string, ask = false) => c('decline_treatment', { treatment: what }, ask ? { ask: true } : {})
 
 /** clinic：主角一開始就在可以談的地點（預設否）；without：不載入 treatment（和沒載入時比提示詞） */
-function stage(o: { money?: number; clinic?: boolean; without?: boolean; noEconomy?: boolean } = {}) {
+const CLINIC_ROOM = 'clinic_room'
+function stage(o: { away?: boolean; money?: number; clinic?: boolean; without?: boolean; noEconomy?: boolean } = {}) {
   if (!o.without) expect(treatment, 'engine/src/modules/common/treatment 還沒有匯出 treatmentModule').toHaveLength(1)
   const next: { intent: unknown[]; extraction: unknown[]; minutes: number } = { intent: [], extraction: [], minutes: 0 }
   const world = (w: World): World => {
     const x = structuredClone(any(w))
-    x.modules = { ...x.modules, economy: ECONOMY, treatment: { clinics: o.clinic ? { [x.start.locationId]: { prices: PRICES } } : {} } }
+    x.modules = { ...x.modules, economy: ECONOMY, treatment: { clinics: o.clinic ? { [x.start.locationId]: { prices: PRICES } } : o.away ? { [CLINIC_ROOM]: { prices: PRICES } } : {} } }
+    if (o.away) {
+      const home = any(x.locations)[x.start.locationId]
+      any(x.locations)[CLINIC_ROOM] = { id: CLINIC_ROOM, name: '診間', description: '一間診間', links: [{ to: home.id, minutes: 30 }] }
+    }
     x.start.modules = { ...x.start.modules, economy: { accounts: [{ id: 'bank', name: '銀行卡', kind: 'bank', balance: o.money ?? 100000 }], expenses: [], lifestyle: { food: 'free' } } }
     return x
   }
@@ -414,8 +419,8 @@ describe('AI-82：手術還沒做，部位不變', () => {
     expect(items(saveAndLoad(s))).toEqual(items(s))
   })
 
-  it('約好幾天後做：那天之前不動，之後從那天開始算天數', async () => {
-    const { s, play, last } = stage()
+  it('約好幾天後做：那天之前不動，那天人在診所才開始，從那天算天數', async () => {
+    const { s, play, last } = stage({ clinic: true })
     await play(SAID, { extraction: [rec({ ...nose, days: 60, start: 14 })] })
     await play('過日子', { days: 10 })
     await play('照常過')
@@ -429,6 +434,34 @@ describe('AI-82：手術還沒做，部位不變', () => {
     await play('照常過')
     expect(last('narration')).toContain('天／約 60 天')
     eachBranchReplays(s)
+  })
+
+  it('約好的那天人走到診所：同一輪就開始', async () => {
+    const { s, play } = stage({ away: true })
+    await play(SAID, { extraction: [rec({ ...nose, start: 1 })] })
+    await play('過一天', { days: 1 })
+    expect(items(s)[0].opAt).toBeDefined()
+    await play('去診所', { intent: [c('move', { to: CLINIC_ROOM })] })
+    expect(items(s)[0].startAt).toBeDefined()
+    expect(stepsOf(s)).toEqual([4])
+    eachBranchReplays(s)
+  })
+
+  it('約好的那天人沒去：日子過了還是沒做，改成日期未定', async () => {
+    // 沒有去診所；或人平常在診所、但一口氣跳過了那一天
+    for (const clinic of [false, true]) {
+      const { s, play, last } = stage({ clinic })
+      await play(SAID, { extraction: [rec({ ...nose, start: 7 })] })
+      await play('過日子', { days: clinic ? 20 : 8 })
+      await play('照常過')
+      expect(stepsOf(s), String(clinic)).toEqual([])
+      expect(items(s)[0]).toMatchObject({ pending: true })
+      expect(items(s)[0].opAt).toBeUndefined()
+      expect(last('narration')).toContain('還沒動手，日期未定')
+      await play('去做了', { extraction: [rec({ id: items(s)[0].id, name: NOSE, start: 0 })] })
+      expect(stepsOf(s)).toEqual([4])
+      eachBranchReplays(s)
+    }
   })
 
   it('已經在做的不會因為後來寫了 start 又變回還沒做；還在等決定的不記 start', async () => {
@@ -478,6 +511,29 @@ describe('AI-83：回診去過了就清掉', () => {
     expect(last('narration')).not.toContain('過了回診')
     expect(panelText(s)).not.toContain('過了')
     eachBranchReplays(s)
+  })
+
+  it('記了下一次、又同時取消舊的那一筆（寫了名稱）：取消不掉剛排好的下一次', async () => {
+    // 去過了（next 已清掉）與還沒清掉兩種
+    for (const clinic of [true, false]) {
+      const { s, play } = stage({ clinic })
+      await play(SAID, { extraction: [rec({ ...taken, next: 3 })] })
+      await play('過日子', { days: 3 })
+      const old = visits(s)[0]
+      await play('約下次', { extraction: [rec({ id: items(s)[0].id, next: 30 }), c('cancel_calendar_entry', { id: old?.id ?? 'cal9', title: `回診：${NOSE}` })] })
+      expect(items(s)[0].next, String(clinic)).toBeGreaterThan(s.state.time + 29 * DAY)
+      expect(visits(s).map((v) => v.start), String(clinic)).toEqual([items(s)[0].next])
+      eachBranchReplays(s)
+    }
+  })
+
+  it('還沒做的療程不排回診（回診是做完才有的）', async () => {
+    const { s, play } = stage()
+    await play(SAID, { extraction: [rec({ ...taken, start: '未定', next: 7 })] })
+    expect([items(s)[0].next, visits(s)]).toEqual([undefined, []])
+    await play('做完了', { extraction: [rec({ id: items(s)[0].id, start: 0, next: 7 })] })
+    expect(items(s)[0].next).toBeDefined()
+    expect(visits(s)).toHaveLength(1)
   })
 
   it('不在診所：照舊寫過了幾天', async () => {
