@@ -715,6 +715,11 @@ describe('提示詞', () => {
     }
     expect(await sent('朋友塞給她一組邀請碼。')).toBe(true)
     expect(await sent('聽說有個新平台。')).toBe(true)
+    // AI-14：聽說就要送，不用等主角安裝
+    const { s, next, fake } = stage()
+    next.narration = '朋友說她在用一個新的交友平台。'
+    await runTurn(s, '聊天')
+    expect(user(fake, 'extraction')).toContain('正文第一次說到清單上沒有的平台、App 或直播間時，一定要送 know_platform（name、description 一句話；主角拿到邀請碼、安裝連結時 invited 寫 true）：不用等主角安裝或註冊，邀請碼寫在杯墊、紙條上也一樣要送。已經寫進「主角的帳號」或已經送過的平台不用再送。')
     expect(await sent('她喝了一杯水。')).toBe(false)
     expect(await sent('朋友塞給她一組邀請碼。', { newWords: ['暗號'] })).toBe(false)
     expect(await sent('朋友告訴她一個暗號。', { newWords: ['暗號'] })).toBe(true)

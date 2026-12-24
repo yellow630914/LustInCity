@@ -341,7 +341,7 @@ describe('寫進故事', () => {
     for (const task of ['intent', 'narration', 'extraction'])
       for (const t of ['週六一起吃飯？', '好啊，那週六見！', '好，幾點？', '七點，老地方。']) expect(last(task).user, `${task} ${t}`).toContain(t)
     expect(last('intent').user).toContain('對方說的話不能當成主角答應')
-    expect(last('narration').user).toContain('不要逐則重抄')
+    expect(last('narration').user).toContain('先用一小段敘述帶過這段對話，寫成已經聊完的事：主角在哪裡、手上在做什麼、聊出了什麼、怎麼想。玩家剛在手機上一則一則看過，故事裡不要再照順序重播；不引用訊息的原文，用自己的話講（例：對方抱怨了幾句工作，約好幾點見）。不補雙方沒傳過的話、貼圖與表情，不替主角多答應什麼。畫面上看得到對方已讀。接著才寫這一輪其他的行動；沒有別的行動時，停在主角放下手機。')
     expect(last('narration').user).toContain('遠端的人物')
     expect(last('extraction').user).toContain('和正文一樣算數')
     expect(r.brief.facts.join('\n')).toContain('和周以寧傳了 5 則訊息')
@@ -673,6 +673,31 @@ describe('陌生私訊的第一句', () => {
     expect(page(s, to)).toMatchObject({ at: { page: 'chat', id: who.id }, title: '阿拍' })
     expect(texts(s, who.id)).toEqual(['你好，看到你的照片很喜歡', '我：你好，是什麼合作？'])
     expect(chat(s, who.id).more).toMatchObject({ crowd: 'phone.reply', params: { with: who.id } })
+  })
+
+  // AI-13：陌生人不知道主角發過什麼，就會編「你上次那張很好看」
+  it('寫他的回覆時給他看得到的東西：帳號與粉絲；沒發過貼文就寫明，發過列最近三則；碰過面之後不給', async () => {
+    const { s, send: b, next, replies } = stranger()
+    const platform = any(s.state.modules.platform)
+    const site = any(s.state.modules.feed).dms[0].platform
+    const siteName = any(s.world).modules.platform.platforms[site]?.name ?? Object.values<any>(any(s.world).modules.platform.platforms).find((p) => p.id === site).name
+    platform.accounts.push({ id: 'x', platform: site, name: '小夜', fans: 120, likes: 0, warns: [] })
+    runInstant(s, { type: b.command, params: { ...b.params, [b.param]: '你好' } })
+    const { id } = Object.values(s.state.npcs).find((x) => x.name === '阿拍')!
+    next.reply = '{"text":"你好呀。"}'
+    await open(s, id)
+    expect(replies().at(-1)!.user).toContain(`阿拍是在${siteName}看到主角的陌生人，只看過主角的帳號「小夜」（粉絲 120）。主角在那裡還沒有發過任何貼文、照片或影片：不要說看過主角的貼文、內容或風格。`)
+    for (const n of [1, 2, 3, 4]) platform.posts.push({ id: `p${n}`, account: 'x', at: s.state.time, text: `第${n}則`, tags: [], level: 1 })
+    await talk(s, '在嗎', id)
+    await open(s, id)
+    const asked = replies().at(-1)!.user
+    expect(asked).toContain('阿拍是在')
+    expect(asked).not.toContain('還沒有發過')
+    expect(asked).toContain('主角在那裡最近發的貼文：「第2則」「第3則」「第4則」')
+    s.state.records.push(any({ time: s.state.time, turn: 0, locationId: 'university', characters: [{ id, role: 'present' }], text: '見了面' }))
+    await talk(s, '掰', id)
+    await open(s, id)
+    expect(replies().at(-1)!.user).not.toContain('看到主角的陌生人')
   })
 
   it('他寫下一句、寫進故事的那一輪、再下一輪，都看得到他在平台上先傳的那一句', async () => {

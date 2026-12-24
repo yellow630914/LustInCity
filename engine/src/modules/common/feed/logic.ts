@@ -136,3 +136,19 @@ export function shortTime(ctx: ModuleContext, at: GameTime): string {
   const d = calendarDate(ctx.world.calendar, at)
   return d.month ? `${d.month}/${d.day} ${d.clock}` : formatWorldTime(ctx.world.calendar, at)
 }
+
+/**
+ * 從平台私訊認識、還沒在故事裡碰過面的人看得到主角什麼；寫他的回覆時多給這一段（AI-13：沒給就編「你上次那張很好看」）。
+ * 沒發過貼文那一句是試過的原文，有發過的寫法未試寫
+ */
+export function strangerNote(ctx: ModuleContext, id: string): string | null {
+  const d = stateOf(ctx).dms.find((x) => x.answered === id)
+  if (!d || ctx.state.records.some((r) => r.characters.some((c) => c.id === id && c.role === 'present'))) return null
+  const a = ctx.query<{ name: string; fans: number }>('platform.account', d.account)
+  if (!a) return null
+  const posts = (ctx.query<{ text: string; photo?: string; removed?: true }[]>('platform.posts', d.account) ?? []).filter((p) => !p.removed).slice(-3)
+  const shown = posts.map((p) => `「${clipText(p.text || (p.photo ? ctx.query<{ text: string }>('photos.get', p.photo)?.text : '') || '（沒有寫字）', 40)}」`).join('')
+  const platform = ctx.query<{ name: string }>('platform.find', d.platform)?.name ?? d.platform
+  const who = `${personName(ctx, id)}是在${platform}看到主角的陌生人，只看過主角的帳號「${a.name}」（粉絲 ${a.fans}）。`
+  return who + (shown ? `主角在那裡最近發的貼文：${shown}` : '主角在那裡還沒有發過任何貼文、照片或影片：不要說看過主角的貼文、內容或風格。')
+}

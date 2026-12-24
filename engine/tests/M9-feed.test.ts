@@ -602,7 +602,7 @@ describe('朋友圈（住在訊息 App 裡的平台）', () => {
     expect(Math.max(...days.values())).toBeLessThanOrEqual(4)
   })
 
-  it('打開寫一次、之後不變；素材有描述、關係、三條筆記、上次發過；名字由引擎填', async () => {
+  it('打開寫一次、之後不變；素材有題目、描述、關係、三條筆記；發過的人不給最近的事；名字由引擎填', async () => {
     const { s, fake, wait } = stage({ ...often, relations: { [ZHOU]: { affinity: 60, attitude: '很熟，常一起吃飯' } } })
     s.state.npcs[ZHOU]!.facts.push(...['剛換了病房', '買了冬瓜', '想養貓'].map((text, i) => any({ id: `z${i}`, text, turn: 0, importance: 3 })))
     await wait(DAY)
@@ -612,21 +612,26 @@ describe('朋友圈（住在訊息 App 裡的平台）', () => {
     expect(r.cards).toHaveLength(n)
     expect(r.cards[0]).toMatchObject({ who: { name: '周以寧' }, text: '第1則的內容' })
     const rows = sheet(user(fake, 'crowd'))
-    expect(rows[0]).toHaveLength(7)
+    expect(rows[0]).toHaveLength(4)
     for (const t of ['周以寧', '很熟，常一起吃飯', '剛換了病房', '買了冬瓜', '想養貓', '泡泡圈']) expect(user(fake, 'crowd')).toContain(t)
-    expect(rows[0]![6]).toBe('沒有')
+    // AI-19：題目在前面；照試過的原文
+    expect(user(fake, 'crowd')).toContain('單子（編號｜誰｜這一則要寫的題目｜他是什麼樣的人、最近的事，只用來抓口氣）：')
+    expect(user(fake, 'crowd')).toContain('一個人剛好一則，第幾列就寫第幾則：n 是那個人的編號。每一則一定要寫那一列的題目；最近的事只有和題目有關時才提。')
     expect(more(circle(s))).toBeUndefined()
     const before = list(s).map((c) => c.text)
     await wait(DAY)
     await open(s, circle(s))
-    expect(sheet(user(fake, 'crowd'))[0]![6]).toContain('第1則的內容')
+    // AI-19：發過的人單子上沒有最近的事、也沒有上次發過（給了它就照抄）
+    const again = sheet(user(fake, 'crowd'))[0]!
+    expect(again[3]).toContain('很熟，常一起吃飯')
+    for (const t of ['剛換了病房', '買了冬瓜', '想養貓', '第1則的內容']) expect(user(fake, 'crowd')).not.toContain(t)
     expect(list(s).slice(-before.length).map((c) => c.text)).toEqual(before)
     // 沒有描述、沒有往來的人不會讓它壞掉
     const plain = stage({ ...often, contacts: [], bare: false })
     plain.s.state.npcs.x = any({ id: 'x', name: '阿青', age: 30, description: '', facts: [], lastSeenTurn: 0 })
     await plain.wait(DAY)
     await open(plain.s, circle(plain.s))
-    expect(sheet(user(plain.fake, 'crowd'))[0]).toContain('不清楚')
+    expect(sheet(user(plain.fake, 'crowd'))[0]![3]).toContain('不清楚')
   })
 
   it('按讚、留言：不用帳號、用本名；只有作者回一則', async () => {

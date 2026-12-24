@@ -62,7 +62,8 @@ const EXTRACTION = [
   '還沒有 id 的新帳號要寫 platform 與 name。',
   // 這一句未試寫
   '粉絲數照正文寫的，正文沒寫數字就不要自己估。',
-  '正文裡出現一個新的平台、或主角拿到某個平台的邀請碼、安裝連結時用 know_platform（name、description 一句話、invited）。只是聊到清單上已經有的平台不用。',
+  // 試過的原文（AI-14）
+  '正文第一次說到清單上沒有的平台、App 或直播間時，一定要送 know_platform（name、description 一句話；主角拿到邀請碼、安裝連結時 invited 寫 true）：不用等主角安裝或註冊，邀請碼寫在杯墊、紙條上也一樣要送。已經寫進「主角的帳號」或已經送過的平台不用再送。',
   '上面這些用指令記了的，不要再寫進 facts。',
 ].join('\n')
 

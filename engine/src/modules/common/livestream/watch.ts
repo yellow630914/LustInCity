@@ -44,14 +44,18 @@ export const watchEvents: Record<string, EventDef | ((state: any, e: GameEvent) 
   },
 }
 
-/** 玩家要送的禮物：寫了名字照名字；只寫金額挑不超過它、最貴的 */
+/** 一次最多送幾個（結構上的上限） */
+const GIFT_MAX = 99
+const giftCount = (v: unknown) => Math.min(GIFT_MAX, Math.max(1, Math.floor(Number(v)) || 1))
+
+/** 玩家要送的禮物：寫了名字照名字；只寫金額挑價錢最接近的（最多超過一成；沒有夠近的就最便宜那個） */
 function giftFor(ctx: ModuleContext, params: Record<string, unknown>): Gift | string {
   const gifts = dataOf(ctx.world).gifts
   const name = str(params.gift)
   if (name) return gifts.find((g) => g.name === name) ?? '沒有這個禮物'
   const amount = Number(params.amount)
   if (!gifts.length || !(amount > 0)) return '要送什麼禮物'
-  return gifts.filter((g) => g.price <= amount).at(-1) ?? gifts[0]!
+  return gifts.filter((g) => g.price <= amount * 1.1).reduce((best, g) => (Math.abs(g.price - amount) < Math.abs(best.price - amount) ? g : best), gifts[0]!)
 }
 
 export const watchCommands: CommandHandler[] = [
@@ -91,20 +95,22 @@ export const watchCommands: CommandHandler[] = [
     sources: ['ui', 'intent'],
     app: true,
     unlisted: true,
-    params: { gift: '禮物名稱', amount: '金額' },
+    params: { gift: '禮物名稱', amount: '金額', count: '幾個' },
     validate(ctx, cmd) {
       if (!watching(ctx)) return reject('沒有在看直播')
       const gift = giftFor(ctx, cmd.params)
       if (typeof gift === 'string') return reject(gift)
-      const broke = ctx.query<string | null>('economy.canPay', gift.price)
+      const broke = ctx.query<string | null>('economy.canPay', gift.price * giftCount(cmd.params.count))
       return broke ? reject(broke) : OK
     },
     resolve(ctx, cmd) {
       const live = watching(ctx)!
       const gift = giftFor(ctx, cmd.params) as Gift
-      if (ctx.has('economy')) ctx.dispatch('spend', { amount: gift.price, what: `打賞「${live.name}」（${gift.name}）`, category: '娛樂' })
+      const count = giftCount(cmd.params.count)
+      if (ctx.has('economy')) ctx.dispatch('spend', { amount: gift.price * count, what: `打賞「${live.name}」（${gift.name}${count > 1 ? `×${count}` : ''}）`, category: '娛樂' })
       const sent: WatchGift = { turn: ctx.state.turn, account: live.account, gift: gift.name, amount: gift.price, ...(cmd.source === 'intent' ? { typed: true as const } : {}) }
-      ctx.emit('gift_sent', { gift: sent })
+      // 聊天室一個一列
+      for (let i = 0; i < count; i++) ctx.emit('gift_sent', { gift: sent })
     },
   },
 ]

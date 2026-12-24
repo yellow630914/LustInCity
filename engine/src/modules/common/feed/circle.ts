@@ -221,13 +221,9 @@ export const circleMemory: MemoryHook = {
 const idsOf = (params: Record<string, unknown>) => (Array.isArray(params.ids) ? params.ids.map(String) : [])
 const circleRows = (ctx: ModuleContext, params: Record<string, unknown>): Seed[] => idsOf(params).flatMap((id) => seedOf(ctx, id) ?? []).filter((s) => s.tab === 'circle')
 
-/** 這個人最近兩則已經寫好的 */
-const saidBefore = (ctx: ModuleContext, who: string, skip: string[]) =>
-  stateOf(ctx)
-    .seeds.filter((s) => s.tab === 'circle' && s.who === who && s.text !== undefined && !skip.includes(s.id))
-    .sort((a, b) => a.at - b.at)
-    .slice(-2)
-    .map((s) => [...cell(s.text!)].slice(0, 40).join(''))
+/** 這個人以前寫好過動態 */
+const postedBefore = (ctx: ModuleContext, who: string, skip: string[]) =>
+  stateOf(ctx).seeds.some((s) => s.tab === 'circle' && s.who === who && s.text !== undefined && !skip.includes(s.id))
 
 const feedCircle: CrowdDef = {
   id: 'feed.circle',
@@ -238,17 +234,19 @@ const feedCircle: CrowdDef = {
     if (!name || rows.every((s) => s.text !== undefined)) return null
     const ids = rows.map((s) => s.id)
     const or = (t: string, blank = '不清楚') => cell(t) || blank
-    const lines = rows.map((s, i) =>
-      [i + 1, personName(ctx, s.who), or(describe(ctx, s.who)), or(attitudeOf(ctx, s.who)), or(notesOf(ctx, s.who).join('；')), or(s.fact), or(saidBefore(ctx, s.who, ids).join('；'), '沒有')].join('｜'),
-    )
+    // 發過的人不給「最近的事」與上次發的：給了就照抄那一句（AI-19；單子與規則兩句是試過的原文）
+    const lines = rows.map((s, i) => {
+      const who = [or(describe(ctx, s.who)), or(attitudeOf(ctx, s.who)), ...(postedBefore(ctx, s.who, ids) ? [] : [or(notesOf(ctx, s.who).join('；'))])]
+      return [i + 1, personName(ctx, s.who), or(s.fact), who.join('；')].join('｜')
+    })
     const scenes = ctx.query<{ id: string; name: string }[]>('photos.scenes') ?? []
     return {
       task: [
         `替「${name}」寫 ${rows.length} 則動態，照下面的單子，一則一行：{"n":1,"text":"內容","pic":"cafe","picText":"圖上是什麼，二十字以內"}`,
         '這裡只有互相認識的人看得到。每一則都是單子上那個人自己打的，用「我」的角度，口氣像他這個人，三十字以內居多。',
-        '單子（編號｜誰｜他是什麼樣的人｜和主角的關係｜最近的事｜題材｜上次發過）：',
+        '單子（編號｜誰｜這一則要寫的題目｜他是什麼樣的人、最近的事，只用來抓口氣）：',
         ...lines,
-        '一個人剛好一則，第幾列就寫第幾則：n 是那個人的編號，不要把一個人的事拆成兩則，也不要寫成別人的事。上次發過的事不要再寫。',
+        '一個人剛好一則，第幾列就寫第幾則：n 是那個人的編號。每一則一定要寫那一列的題目；最近的事只有和題目有關時才提。',
         '只寫從資料推得出來的日常小事；不編換工作、分手、生病、搬家這類大事。他自己不會公開講的事（祕密、和主角私下的事、別人的隱私）不寫。沒有資料的欄位寫著「不清楚」，就寫很普通的一句。',
         `不提到主角，除非「最近的事」裡兩個人是一起的。沒有圖就省略 pic、picText。${scenes.length ? `pic 從這些選：${scenes.map((x) => `${x.id}（${x.name}）`).join('、')}。` : ''}`,
       ].join('\n'),

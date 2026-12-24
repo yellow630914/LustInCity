@@ -34,8 +34,11 @@ function material(ctx: ModuleContext, id: string): string {
     .filter((d) => d.creditor === id)
     .map((d) => `主角欠${name} ${ctx.query<string>('economy.format', d.amount) ?? d.amount}`)
   const date = calendarDate(cal, state.time).label
+  // 平台私訊認識的陌生人：他只看得到主角的帳號（AI-13）
+  const stranger = ctx.query<string | null>('feed.stranger', id)
   const sections: [string, string[]][] = [
     ['傳訊息的人：', [ctx.query<string>('core.people.profile', id) ?? name]],
+    ['', stranger ? [stranger] : []],
     ['', [`主角：${pc.name}（${pc.age} 歲，${pc.pronouns}）`, `現在：${formatWorldTime(cal, state.time)}${date ? `，${date}` : ''}`]],
     ['他們最近的往來：', met.slice(-RECORDS).map((r) => `- ${formatWorldTime(cal, r.time)}　${r.text}`)],
     [`${name}上次出現的那一段（說話的樣子照這裡）：`, body ? [[...body].slice(-BODY_MAX).join('')] : []],

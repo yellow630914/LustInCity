@@ -1001,7 +1001,42 @@ describe('看別人直播', () => {
     eachBranchReplays(s)
   })
 
-  it('打字送禮：這一輪扣一次，聊天室這一輪就有；只寫金額時挑買得起最貴的；錢不夠、沒在看直播時不行', async () => {
+  // AI-85：「五十塊左右」挑價錢最接近的（最多超過一成），不是不超過的最貴那個
+  it('打字送禮只寫金額：挑最接近的，最多超過一成；沒有夠近的就最便宜那個', async () => {
+    for (const [amount, price] of [[50, 52], [48, 52], [40, 30], [47, 30], [0.5, 1], [1000, 520]] as const) {
+      const { s, say } = await watch()
+      const had = cash(s)
+      await say('送個禮物', cmd('tip_host', { amount }))
+      expect(had - cash(s), `¥${amount}`).toBe(price)
+    }
+  })
+
+  // AI-85：說兩個就送兩個
+  it('打字送禮寫 count：扣幾個的錢、聊天室幾列；亂寫當一個；錢不夠整筆不送', async () => {
+    const { s, say } = await watch({ money: 100 })
+    await say('送她兩個', cmd('tip_host', { gift: '禮物30', count: 2 }))
+    expect(cash(s)).toBe(40)
+    expect(side(s).lines.filter((l) => l.kind === 'me' && l.text.includes('禮物30'))).toHaveLength(2)
+    await say('再送兩個', cmd('tip_host', { gift: '禮物30', count: 2 }))
+    expect(cash(s)).toBe(40)
+    await say('送一個', cmd('tip_host', { gift: '禮物30', count: -3 }))
+    expect(cash(s)).toBe(10)
+  })
+
+  // AI-09：打字說送禮要走 tip_host；同一句開直播又送禮時也要
+  it('意圖解析：看直播時、打開直播那一句，都叫它用 tip_host', async () => {
+    const before = stage({ others: [JOAN, LATE] })
+    await before.say('打開直播看喬安，送她一個小禮物')
+    const intent = (g: typeof before) => g.fake.calls.filter((c) => c.task === 'intent').at(-1)!.user
+    expect(intent(before)).toContain('同一句話又說要送禮時，後面接著送 tip_host：說了禮物名稱寫 {"gift":"名稱"}，沒說是什麼只寫 {"amount":數字}（沒說多少就估一個小的），不用 spend。')
+    const g = await watch()
+    await g.say('送她一個五十塊左右的禮物')
+    expect(intent(g)).toContain('看別人直播時，玩家說送禮、打賞、刷禮物 → 一定送 tip_host，不用 spend，也不要留給正文處理（這個指令沒有列在上面的清單，可以直接用）：說了禮物名稱寫 {"gift":"名稱"}，沒說是什麼、只說大概多少錢寫 {"amount":數字}。')
+    expect(intent(g)).toContain('說要送好幾個時加寫 "count"')
+    expect(intent(g)).toContain('玩家說要離開直播間用 end_scene。')
+  })
+
+  it('打字送禮：這一輪扣一次，聊天室這一輪就有；只寫金額時挑最接近的；錢不夠、沒在看直播時不行', async () => {
     const { s, say } = await watch({ money: 200 })
     await say('送她一個小禮物', cmd('tip_host', { gift: '', amount: 40 }))
     expect(cash(s)).toBe(170)

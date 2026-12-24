@@ -414,10 +414,24 @@ describe('給導演的輸入', () => {
     await x.directed()
     const { system, user } = x.asks()[0]!
     expect(system).toMatch(
-      /^你是《魔都迷途》的劇情導演，舞台是架空城市滬海市。閱讀提供的資料，替接下來幾輪想一件可以發生的事。只根據提供的內容，用繁體中文。\n只輸出一個 JSON 物件：\{ "direction": "…" \}\n/,
+      /^你是《魔都迷途》的劇情導演，舞台是架空城市滬海市。閱讀提供的資料，替接下來幾輪想一件可以發生的事。只根據提供的內容，用繁體中文。\n只輸出一個 JSON 物件：\{ "avoid": "…", "direction": "…" \}\n/,
     )
     for (const t of ['記錄員', '過去式', '不預告', '紀要與筆記']) expect(system).not.toContain(t)
     expect(user).toContain(DIRECTION_SPEC)
+  })
+
+  // AI-23：先列要避開的人與事，再寫方向；遊戲只讀 direction
+  it('要 AI 先列 avoid 再寫方向；回來的 avoid 不存', async () => {
+    const x = stage()
+    x.dial.director = '{"avoid":"蔡先生、那筆欠款","direction":"室友提起週末想逛市場。"}'
+    await x.directed()
+    const { system, user } = x.asks()[0]!
+    const all = `${system}\n${user}`
+    expect(all).toContain('"avoid"：先把資料裡和【玩家不想看到的】有關的人與事列出來（誰、哪筆錢、哪個話題），沒有這一項就寫空字串。\n"direction"：')
+    expect(all).toContain('資料裡有那件事，不代表要寫它。列在 "avoid" 裡的人與事，"direction" 裡一個都不能出現，也不要提到。')
+    const kept = JSON.stringify(x.s.state.modules.director)
+    expect(kept).toContain('室友提起週末想逛市場。')
+    expect(kept).not.toContain('蔡先生、那筆欠款')
   })
 
   it('照順序給現況；空的段落略過', async () => {

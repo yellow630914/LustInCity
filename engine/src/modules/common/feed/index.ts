@@ -14,7 +14,7 @@ import { feedCommands, usedNow } from './commands'
 import { feedCrowds } from './crowd'
 import { dataOf, dataProblems } from './data'
 import { feedEvents } from './events'
-import { emptyState, firstSentence, myAccounts, others, stateOf } from './logic'
+import { emptyState, firstSentence, myAccounts, others, stateOf, strangerNote } from './logic'
 import { dmNotices, platformPages } from './present'
 import { recordFragment } from './prompts'
 import { feedTick } from './ticks'
@@ -104,6 +104,8 @@ export const feedModule: GameModule<FeedState> = {
       const slots = new Map(dataOf(ctx.world).accounts.map((a) => [a.id, a.live]))
       return others(ctx).map((o) => structuredClone(slots.get(o.id) ? { ...o, live: slots.get(o.id) } : o))
     },
+    /** (人物 id) → 從私訊認識的人看得到主角什麼（寫他的回覆用）；不是、或已經碰過面是 null */
+    stranger: (ctx, id) => strangerNote(ctx, String(id)),
   },
   crowd: [...feedCrowds, ...circleCrowds],
   prompt: [justFragment, recordFragment],

@@ -80,13 +80,18 @@ function watchHint(ctx: ModuleContext): string | null {
   if (stateOf(ctx).live) return null
   const on = onAir(ctx)
   if (!on.length || !ctx.query<boolean>('core.turn.mentions', ['直播', ...on.map((o) => o.name)])) return null
-  return `watch_live：玩家說要看某人直播、進某人的直播間時用，account 寫 id。現在在播：${on.map((o) => `${o.id}（${o.name}，${o.kind}）`).join('、')}`
+  return `watch_live：玩家說要看某人直播、進某人的直播間時用，account 寫 id。現在在播：${on.map((o) => `${o.id}（${o.name}，${o.kind}）`).join('、')}\n${TIP_WHILE_OPENING}`
 }
+
+// 兩句是試過的原文（AI-09）；COUNT 那一句未試寫（AI-85）
+const TIP_WHILE_OPENING = '同一句話又說要送禮時，後面接著送 tip_host：說了禮物名稱寫 {"gift":"名稱"}，沒說是什麼只寫 {"amount":數字}（沒說多少就估一個小的），不用 spend。'
+const TIP = '看別人直播時，玩家說送禮、打賞、刷禮物 → 一定送 tip_host，不用 spend，也不要留給正文處理（這個指令沒有列在上面的清單，可以直接用）：說了禮物名稱寫 {"gift":"名稱"}，沒說是什麼、只說大概多少錢寫 {"amount":數字}。'
+const COUNT = '說要送好幾個時加寫 "count"（例：{"gift":"名稱","count":2}）。'
 
 function tipHint(ctx: ModuleContext): string | null {
   if (!watching(ctx)) return null
   return [
-    '看別人直播時送禮用 tip_host（gift 或 amount），不用 spend；沒說是什麼禮物就只寫 amount。玩家說要離開直播間用 end_scene。',
+    `${TIP}${COUNT}玩家說要離開直播間用 end_scene。`,
     `禮物：${dataOf(ctx.world).gifts.map((g) => giftLabel(ctx, g)).join('、')}`,
   ].join('\n')
 }

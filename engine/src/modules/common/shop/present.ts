@@ -167,10 +167,10 @@ const BUY_COVERS = 'buy 已經包含付錢（刷卡、微信都算）與拿到�
 
 /**
  * 這裡沒有登記的店（M8-WB-12：櫃台買東西，AI 把地點 id 填進 buy 的 shop，整筆被擋）：改用 spend。
- * 這幾句未試寫
+ * 「這一輪才新建的地點……交給正文寫」是試過的原文（AI-04），其餘幾句未試寫
  */
 const noShopNote = (online: ShopView[]) =>
-  `這裡沒有登記的店：玩家在這裡買東西（櫃台、攤子之類）而且說了價錢 → spend（amount 照玩家說的、what 寫買了什麼）；沒說價錢就不送。不要在這裡用 buy。${
+  `這裡沒有登記的店：玩家在這裡買東西（櫃台、攤子之類）而且說了價錢 → spend（amount 照玩家說的、what 寫買了什麼）；沒說價錢就不送。不要在這裡用 buy。這一輪才新建的地點、沒有登記的攤子也一樣；玩家在這種地方殺價不送 haggle，成不成、多少錢交給正文寫。${
     online.length ? `網購才用 buy，shop 寫網路商店：${online.map((s) => `${s.name}〔${s.id}〕`).join('、')}。${BUY_COVERS}` : ''
   }`
 

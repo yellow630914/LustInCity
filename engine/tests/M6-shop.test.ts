@@ -353,6 +353,8 @@ describe('shop 參數的店識別（M6-WB-01；INV-77、INV-78）', () => {
     const intent = fake.calls.filter((c) => c.task === 'intent').at(-1)!.user
     expect(intent).toContain('這裡沒有登記的店')
     expect(intent).toContain('→ spend')
+    // AI-04：剛新建的地點、攤子也不送 buy、haggle
+    expect(intent).toContain('不要在這裡用 buy。這一輪才新建的地點、沒有登記的攤子也一樣；玩家在這種地方殺價不送 haggle，成不成、多少錢交給正文寫。')
     expect(intent).toContain('網購才用 buy，shop 寫網路商店：測試網購〔t_net〕')
     expect(intent).not.toContain('玩家說要買這裡賣的東西')
     expect(intent).not.toContain('haggle（結果由遊戲判定）')
