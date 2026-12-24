@@ -883,6 +883,18 @@ describe('訂閱（錢由帳務每期入帳）', () => {
     expect(v.stats.find((x: any) => x.by === 'lines').value).toBe(sum(live(s).segments.map((x: any) => x.revenue)))
   })
 
+  it('同一場裡同一個人只訂閱一次（AI-18）', async () => {
+    for (let seed = 1; seed <= 8; seed++) {
+      const { s, go, say } = stage({ accounts: [SHIP], seed, data: { names: ['甲', '乙', '丙', '丁', '戊', '己'] } })
+      await go()
+      for (let i = 0; i < 3; i++) await say('繼續')
+      const joins: string[] = live(s).segments.flatMap((x: any) => x.joins ?? [])
+      expect(joins.length).toBe(5)
+      expect(new Set(joins).size, `seed ${seed}: ${joins.join()}`).toBe(5)
+      expect(account(s, 'b').members).toBe(5)
+    }
+  })
+
   it('人數變少時跟著降，不寫；沒有訂閱的平台沒有這一步', async () => {
     const { s, go } = stage({ accounts: [{ ...SHIP, members: 9 }] })
     await go()

@@ -76,6 +76,24 @@ describe('WB-09：正文照玩家說的做（提示詞 N10、N5）', () => {
   })
 })
 
+// ---- AI-69 ----
+
+describe('AI-69：寫過的背景小東西和路人不每段再寫（提示詞 N12）', () => {
+  it('正文帶著 N12；重要的人和約好的事照樣寫；舊存檔補進來、關掉的照樣關著', async () => {
+    const now = defaultPromptSet()
+    const n12 = rule(now, 'narration', 'N12')!
+    expect(n12).toMatchObject({ on: true })
+    for (const t of ['背景小東西和路人', '玩家提到', '重要的人和約好的事照樣寫']) expect(n12.text).toContain(t)
+    const { session: s, fake } = testSession(any({ intent: '{"commands":[]}', narration: '正文。', extraction: '{}' }))
+    await runTurn(s, '看看窗外')
+    expect(fake.calls.find((c) => c.task === 'narration')!.system).toContain(n12.text)
+    const without = savedWith('narration', now.tasks.narration.rules.filter((r) => r.id !== 'N12'))
+    expect(rule(without, 'narration', 'N12')).toEqual(n12)
+    const off = savedWith('narration', [{ ...n12, on: false }])
+    expect(rule(off, 'narration', 'N12')!.on).toBe(false)
+  })
+})
+
 // ---- WB-10 ----
 
 describe('WB-10：整理已知事實與摘要的提示詞', () => {

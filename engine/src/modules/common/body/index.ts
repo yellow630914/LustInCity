@@ -390,7 +390,8 @@ const commands: GameModule<BodyState>['commands'] = [
     type: 'sleep',
     tier: 1,
     label: '睡覺',
-    description: '睡覺：由引擎決定睡多久與恢復多少精力，並推進時間',
+    description:
+        '睡覺：由引擎決定睡多久與恢復多少精力，並推進時間。玩家沒說睡在哪、主角又在不能過夜的地方（超市、店裡、公司、工作室）時，先 move 回住處再 sleep；在別人家、旅館、車上，或玩家說了睡在哪裡，就在那裡睡',
     params: {
       hours: '睡幾小時（可省略）',
       until:

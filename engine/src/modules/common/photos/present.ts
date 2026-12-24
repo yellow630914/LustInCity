@@ -66,7 +66,7 @@ function photoView(ctx: ModuleContext, p: Photo): AppView {
     at: { page: 'photo', id: p.id },
     title: p.clip ? '影片' : '照片',
     back: {},
-    blocks: [{ kind: 'post', card, comments: [], ...(more ? { more } : {}) }, { kind: 'text', text: about.join('・') }, ...(p.guess ? [{ kind: 'text' as const, tone: 'warn' as const, text: '這一張沒有看成，尺度和分數是估的。再打開一次會再看一次。' }] : [])],
+    blocks: [{ kind: 'post', card, comments: [], ...(more ? { more } : {}) }, { kind: 'text', text: about.join('・') }, ...(p.guess ? [{ kind: 'text' as const, tone: 'warn' as const, text: '這一張沒有看成，尺度和分數是估的。' }] : [])],
   }
 }
 

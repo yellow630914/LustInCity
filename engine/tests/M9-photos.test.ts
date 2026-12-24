@@ -356,6 +356,8 @@ describe('相簿', () => {
     expect(post().more).toEqual({ crowd: 'photos.shot', params: { id } })
     await runCrowd(s, post().more.crowd, post().more.params)
     expect(post().more).toEqual({ crowd: 'photos.shot', params: { id } })
+    // UI-02：同一次打開不會自動再看（有「再試一次」按鈕），說明不寫「再打開一次會再看」
+    expect(appView(s, 'photos.album', { page: 'photo', id })!.blocks.find((b) => b.kind === 'text' && b.tone === 'warn')).toMatchObject({ text: '這一張沒有看成，尺度和分數是估的。' })
     reply = shot({})
     const { items } = await runCrowd(s, post().more.crowd, post().more.params)
     expect(items).toHaveLength(1)

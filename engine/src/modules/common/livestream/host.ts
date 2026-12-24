@@ -393,6 +393,8 @@ function worked(ctx: ModuleContext, e: GameEvent, out: Resolution) {
   let warned = !!live.warned
   let last = !!live.last
   let cut = false
+  // 這一場已經訂閱過的暱稱，後面幾段不再抽到（AI-18）
+  const joined = new Set(live.segments.flatMap((s) => s.joins ?? []))
 
   for (let i = 0; i < steps.length && !cut; i++) {
     const at = ctx.state.time - minutes + SEGMENT_MINUTES * i
@@ -415,7 +417,12 @@ function worked(ctx: ModuleContext, e: GameEvent, out: Resolution) {
     const paid = ctx.query<{ count: number; joined: string } | null>('platform.paid', a.id, fans)
     const joins: string[] = []
     if (paid) {
-      while (joins.length < Math.min(2, paid.count - members)) joins.push(drawName(ctx, regulars, used).who)
+      while (joins.length < Math.min(2, paid.count - members)) {
+        const { who } = drawName(ctx, regulars, new Set([...used, ...joined]))
+        used.add(who)
+        joined.add(who)
+        joins.push(who)
+      }
       members = paid.count < members ? paid.count : members + joins.length
     }
 

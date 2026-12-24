@@ -593,3 +593,13 @@ describe('INV-47（body）：精力、壓力在 0–100，精力不超過上限'
     expect(r.rejected.length).toBe(2)
   })
 })
+
+describe('AI-58：沒說睡在哪', () => {
+  it('意圖解析的說明寫明：在不能過夜的地方先回住處，說了睡在哪就在那裡睡', async () => {
+    const { play } = bodySession()
+    const r = await play()
+    const intent = JSON.stringify(r.prompts.intent)
+    expect(intent).toContain('玩家沒說睡在哪、主角又在不能過夜的地方（超市、店裡、公司、工作室）時，先 move 回住處再 sleep')
+    expect(intent).toContain('在別人家、旅館、車上，或玩家說了睡在哪裡，就在那裡睡')
+  })
+})

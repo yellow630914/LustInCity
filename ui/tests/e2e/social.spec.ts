@@ -117,6 +117,11 @@ test('照片沒看成：詳情頁寫是估的、留原文；再試一次看成�
   await card(page).first().click()
   await expect(d(page).getByTestId('crowd-reason')).toHaveText(refusal)
   await expect(d(page)).toContainText('尺度和分數是估的')
+  await expect(d(page)).not.toContainText('再打開一次')
+  // 回相簿再點開：不自動重看，原因與「再試一次」還在
+  await back(page).click()
+  await card(page).first().click()
+  await expect(d(page).getByTestId('crowd-reason')).toHaveText(refusal)
   await shot(page, `social-guess-${proj}`)
   await d(page).getByTestId('crowd-retry').click()
   await expect(d(page)).toContainText('靠在窗邊回頭笑')
