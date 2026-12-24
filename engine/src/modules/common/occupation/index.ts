@@ -15,7 +15,7 @@
 // - 狀態：today、month（各工作的分鐘與收入）。查詢：jobs、get、rates、shift、today、month。
 // - 每月發薪（工單 M9-income §5）：pay.when 是 month 的工作，底薪送 accrue_wage 記進待發（economy 到發薪日才給），
 //   分成與小費照樣當場；離職、換職位時送 settle_wage 結清。shift_worked 的 pay 仍是這一班賺的全部，owed 是其中記進薪水的。
-// - 故事裡談成的工作與上班日（ADR 0063）在 story.ts：已經答應的由這裡貢獻 jobs 與 hoursPass；上班日併進 JobView，
+// - 故事裡談成的工作與上班日（ADR 0063、0068）在 story.ts：已經答應的由這裡貢獻 jobs、hoursPass 與 standing；上班日併進 JobView，
 //   照常過幾天照著排；自己按上班不看上班日。
 // 不 import 其他模組；不讀組織、合約的狀態；限制（頂班、冷處理）靠貢獻點與提示詞，程式只做結構檢查。
 
@@ -38,6 +38,7 @@ import {
   STORY_INTENT_TEXT,
   storyCommands,
   storyEvents,
+  storyStanding,
   storyViews,
   str,
   unclear,
@@ -621,6 +622,7 @@ export const occupationModule: GameModule<OccupationState> = {
   contributes: {
     /** 已經答應的故事工作 */
     jobs: (ctx) => storyViews(ctx),
+    standing: (ctx) => storyStanding(ctx),
     /** 員工例外：故事工作的地點與它裡面 */
     hoursPass(ctx, locId: unknown) {
       const job = ownJobs(ctx).find((j) => j.offered === undefined && ctx.query<boolean>('core.space.within', String(locId), j.place) === true)

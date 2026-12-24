@@ -7,7 +7,7 @@ import { inSequence } from '../src/ai/fake'
 import { MINUTES_PER_DAY } from '../src/kernel'
 import type { GameModule } from '../src/kernel/types'
 import { availableActions, runAction } from '../src/pipeline/actions'
-import { answerCommand, undoChange } from '../src/pipeline/changes'
+import { answerCommand, turnChanges, undoChange } from '../src/pipeline/changes'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { planDay, runRoutine } from '../src/pipeline/routine'
 import { moduleCtx, type Session } from '../src/pipeline/session'
@@ -797,6 +797,56 @@ describe('不改錯店、不多出一份、撤銷只退自己那一次（整合�
   })
 })
 
+describe('正文寫主角答應了：note_job 帶 taken（ADR 0068）', () => {
+  const notices = (s: Session) => turnChanges(s).flatMap((l) => (l.notice ? [l.notice] : []))
+  const taken = (more: Record<string, unknown> = {}) => note({ ...more, taken: true })
+
+  it('地點還沒有：先建地點再入職，不出卡，一則通知', async () => {
+    const { s, told } = stage()
+    const r = await told(taken({ place: '河堤邊的小店' }))
+    expect(rejects(r)).toBe('')
+    expect(s.state.pending).toEqual([])
+    expect(own(s)).toMatchObject([{ name: '轉角咖啡', title: '店員' }])
+    expect(own(s)[0].offered).toBeUndefined()
+    expect(q(s, 'core.space.find', '河堤邊的小店').id).toBe(own(s)[0].place)
+    expect(notices(s)).toEqual(['主角答應到轉角咖啡當店員（時薪 ¥18）。'])
+    eachBranchReplays(s)
+  })
+
+  it('還沒答應的邀約：改了條件或內容沒變，帶 taken 都直接入職', async () => {
+    for (const more of [{ pay: 20 }, {}]) {
+      const { s, told } = stage()
+      await told(note())
+      const r = await told(taken({ ...more, job: jobId(s) }))
+      expect(rejects(r)).toBe('')
+      expect(s.state.pending).toEqual([])
+      expect(own(s)).toHaveLength(1)
+      expect(own(s)[0].offered).toBeUndefined()
+      expect(own(s)[0].pay.amount).toBe(more.pay ?? 18)
+      expect(notices(s)).toEqual([`主角答應到轉角咖啡當店員（時薪 ¥${more.pay ?? 18}）。`])
+    }
+  })
+
+  it('已經在做的工作帶 taken：只改條件，不算又答應一次', async () => {
+    const { s, told } = stage()
+    await hired(s, told)
+    const r = await told(taken({ pay: 25 }))
+    expect(rejects(r)).toBe('')
+    expect(evs(s, 'job_taken').filter((e) => e.turn === s.state.turn)).toEqual([])
+    expect(own(s)).toMatchObject([{ pay: { amount: 25 } }])
+    expect(notices(s)).toEqual([])
+  })
+
+  it('玩家這一輪在卡上按了不去，正文寫成答應了也不記', async () => {
+    const { s, next, told } = stage()
+    await told(note())
+    next.commands = [taken()]
+    const r = await answer(s, 'decline')
+    expect(rejects(r)).toContain('你這一輪說了不要')
+    expect(own(s)).toEqual([])
+  })
+})
+
 describe('真 AI 複測：招人的說法、辭職寫成離職、去上班就是答應', () => {
   const leave = (org?: string) => ({ type: 'leave_job', params: org === undefined ? {} : { org } })
   const quit = (job: string) => ({ type: 'quit_job', params: { job } })
@@ -856,14 +906,16 @@ describe('真 AI 複測：招人的說法、辭職寫成離職、去上班就是
     }
   })
 
-  it('萃取送 leave_job：只記「未記錄」不入帳；這一輪工作已經結束了就不理', async () => {
+  it('萃取送 leave_job：轉給 quit_job 照記、通知（ADR 0068）；這一輪工作已經結束了就不理', async () => {
     const a = stage()
     await hired(a.s, a.told)
     const r = await a.told(leave('轉角咖啡'))
-    expect(rejects(r)).not.toContain('沒有這個組織')
-    expect(own(a.s)).toHaveLength(1)
+    expect(rejects(r)).toBe('')
+    expect(own(a.s)).toEqual([])
     expect(a.s.state.pending).toEqual([])
-    expect(evs(a.s, 'decision_unrecorded')).toHaveLength(1)
+    expect(evs(a.s, 'job_ended')).toHaveLength(1)
+    expect(turnChanges(a.s).flatMap((l) => (l.notice ? [l.notice] : []))).toEqual(['主角辭掉了轉角咖啡的工作'])
+    eachBranchReplays(a.s)
 
     const b = stage()
     const key = await hired(b.s, b.told)

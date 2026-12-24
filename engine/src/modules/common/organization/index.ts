@@ -4,7 +4,7 @@
 // - 文化（剝削、透明、保護、內部關係）是引擎用的數值：原型的四個數值＋穩定偏移（stableUnit，INV-67）；它只決定合約條件、升級壓力、拒絕的檔位、
 //   暗流的機率、看穿的速度。**不進 prompt、不進面板**（INV-66）：介面只顯示印象（沒有時是表層氛圍），AI 只看到氛圍的描述。
 // - 雇用跟著合約：訂閱 contract_signed（加入或換職位）、contract_ended（離開）；沒有合約範本的職位（應徵、換職位）才直接生效。
-//   職位只在玩家下令（apply_job、change_position、簽約）時改；任何後果都不改職位、不送重大決定（INV-65）。
+//   職位只由 apply_job、change_position、簽約改（玩家下令，或正文寫主角決定了，ADR 0068）；任何後果都不改職位、不送重大決定（INV-65）。
 // - 上班：貢獻點 jobs、shiftRisks、shiftTerms（occupation 收集；這裡不認得 occupation）；訂閱 shift_worked（看穿）、shift_interrupted（自己的事件）。
 //   組織的要求（頂班、升級）由 org_ask（L2、系統、重大決定）提出：在玩家操作引起的連鎖裡變成確認請求，確認＝答應、拒絕＝有後果、沒回答＝周旋。
 // - 其他貢獻：hoursPass（hours：員工的營業時段例外，INV-68）、contractInsight（contract：你見過這條）、placeNote（core.space：地圖註記）、
@@ -368,7 +368,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
       const title = clean(cmd.params.title, NOTE_MAX) || def?.title || clean(cmd.params.position, NOTE_MAX)
       const consequences: string[] = [`職位從${m.title}改為${title}${paren(def ? payOf(ctx, org, def) : null)}`]
       if (needsContract(ctx, def) && contractOf(ctx, m.contract)?.template !== def.contract) consequences.push('要簽新的合約')
-      return { title: `在${org.name}改當${title}`, summary: `主角在${org.name}從${m.title}換成${title}`, consequences }
+      return { title: `在${org.name}改當${title}`, summary: `主角在${org.name}從${m.title}換成${title}`, consequences, ...(m.title === title ? { standing: true } : {}) }
     },
     resolve: (ctx, cmd, out) => changePosition(ctx, cmd.params, out),
   },
@@ -396,9 +396,9 @@ const commands: GameModule<OrganizationState>['commands'] = [
       const org = findOrg(ctx, cmd.params.org)
       const m = org && memberOf(ctx, org.id)
       if (!org) {
-        // 故事工作由 quit_job 問玩家；萃取送的照重大決定記「未記錄」（確認卡已經在等的不重複）
+        // 故事工作：玩家說的由 quit_job 問；正文寫的在這裡就是那個決定，標題和 quit_job 的一樣
         const job = cmd.source === 'extraction' ? storyQuit(ctx, cmd.params.org).live[0] : undefined
-        if (!job || ctx.state.pending.some((p) => p.command.type === 'quit_job' && p.command.params.job === job.id)) return null
+        if (!job) return null
         return { title: `辭掉${job.name}的工作`, summary: `主角辭掉${job.name}的工作` }
       }
       if (!m) return null
@@ -407,9 +407,9 @@ const commands: GameModule<OrganizationState>['commands'] = [
     resolve(ctx, cmd, out) {
       const org = findOrg(ctx, cmd.params.org)
       if (!org) {
-        // 接給 quit_job（玩家照樣要確認）；這一輪已經結束了的不用再做
+        // 接給 quit_job；這一輪已經結束了的不用再做
         const job = storyQuit(ctx, cmd.params.org).live[0]
-        if (job && cmd.source !== 'extraction') ctx.dispatch('quit_job', { job: job.id })
+        if (job) ctx.dispatch('quit_job', { job: job.id })
         return
       }
       ctx.emit('org_left', { org: org.id, reason: 'player' })
@@ -595,6 +595,8 @@ const subscribe: GameModule<OrganizationState>['subscribe'] = [
 // ---- 貢獻 ----
 
 const contributes: GameModule<OrganizationState>['contributes'] = {
+  /** 現在的職位：正文回頭提到時不再記一次（ADR 0068） */
+  standing: (ctx) => stateOf(ctx).members.map((m) => ({ id: m.org, what: m.title, who: orgById(ctx, m.org)?.name ?? m.org })),
   /** 動態的新聞：組織事件每發生一次一句（M9-feed §2；收的一方照 id 只收一次） */
   feedNews(ctx, arg: unknown) {
     const since = Number((arg as { since?: number } | undefined)?.since ?? 0)
@@ -746,12 +748,12 @@ const stateText = (ids: boolean) => (ctx: ModuleContext) => {
 const intentText = (story: boolean) =>
   '玩家說去應徵、投履歷 → apply_job（org 寫狀態區的組織 id 或名稱，在那裡時可以省略）。狀態區沒有的店也可以應徵，org 寫店名。玩家說換職位、升職、轉去別的職位 → change_position；' +
   `說辭職、離開 → leave_job${story ? '（故事裡的店不是組織，辭那份用 quit_job）' : ''}。` +
-  '這幾個都是主角的重大決定，只有玩家自己說了才用；組織提出的要求（頂班、加班、邀約）由引擎在上班時提出，不要替玩家答應或拒絕。'
+  '組織提出的要求（頂班、加班、邀約）由引擎在上班時提出，不要替玩家答應或拒絕。'
 
 const EXTRACTION_TEXT =
   '正文寫到主角對一個組織有了看法時用 note_impression（一句話，例：「氣氛很好，但每個人都在看時間」）；寫到主角看清了組織的一點底細（細讀附件、看到別人的下場、同事私下說的事）時用 note_insight（note 寫看清了什麼，例：「前任助理是被逼走的」）。' +
   '第一次走進一個組織、被拒絕後受到的對待、同事私下說的事，都該記（不用等到有很深的感受）。' +
-  '換職位與離職是主角的重大決定，只有玩家自己下令才算，正文裡寫到不要記。'
+  '主角換了職位用 change_position，離開組織用 leave_job。'
 
 // ---- 模組 ----
 

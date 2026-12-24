@@ -464,12 +464,12 @@ describe('change_position、leave_job（重大決定）', () => {
     expect(offers(s)).toEqual([])
   })
 
-  it('換到要簽別份合約的職位：送邀約，職位在簽約時才改；萃取送的不執行', () => {
+  it('換到要簽別份合約的職位：送邀約，職位在簽約時才改；萃取送的照記（ADR 0068），系統與導演不行', () => {
     const { s } = stage()
     join(s, 'org_a', 'assistant', 'ct_a1')
-    run(s, cmd('extraction', 'change_position', { org: 'org_a', position: 'streamer' }))
+    for (const source of ['system', 'director']) run(s, cmd(source, 'change_position', { org: 'org_a', position: 'streamer' }))
     expect(offers(s)).toEqual([])
-    const r = run(s, cmd('ui', 'change_position', { org: 'org_a', position: '主播' }))
+    const r = run(s, cmd('extraction', 'change_position', { org: 'org_a', position: '主播' }))
     expect(r.rejected).toEqual([])
     expect(offers(s)).toEqual([expect.objectContaining({ template: 't_stream', position: 'streamer' })])
     expect(q(s, 'organization.memberOf', 'org_a').position).toBe('assistant')
