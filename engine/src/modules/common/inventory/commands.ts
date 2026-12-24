@@ -87,8 +87,9 @@ const createItem: CommandHandler = {
     // 會改變規則判定的組件（門禁、證據、設備……）不能由敘事建立：結構（05 章 §2.3）
     const def = catalogMatch(ctx, [r.draft.name, ...r.draft.aliases])
     if (def && unsafe(def)) return reject(`${def.name}要由對應的系統取得`)
+    // 萃取寫的找不到的容器（不能裝東西的包、沒有這個地方）：放隨身，不整件丟掉（AI-106）；自己指定的照舊回理由
     const to = str(cmd.params.to)
-    if (to && !resolveContainer(ctx, to)) return reject(`沒有「${echo(to)}」這個容器`)
+    if (to && cmd.source !== 'extraction' && !resolveContainer(ctx, to)) return reject(`沒有「${echo(to)}」這個容器`)
     // 這一輪剛因為沒付款收回的東西，萃取又寫一次也不給
     const name = r.draft.name
     const unpaid =
