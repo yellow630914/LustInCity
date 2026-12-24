@@ -278,9 +278,18 @@ export function signDraft(ctx: ModuleContext, p: { template: string; party: stri
   return signConfirm(ctx, { id: '', template: t.id, kind: t.kind, title: t.title, ...parties, at: ctx.state.time, expires: ctx.state.time, clauses: buildClauses(t, termsOf(p.terms)) })
 }
 
-/** 正文又送一次這一輪已經簽掉的那一份（例：另一個指令先簽了）：什麼都不做，不報錯 */
-const signedNow = (ctx: ModuleContext, cmd: Command) =>
-  cmd.source === 'extraction' && ctx.state.events.some((e) => e.turn === ctx.state.turn && e.type === 'contract_signed' && e.payload.offer === cmd.params.offer)
+/** 正文又送一次這一輪已經簽掉的那一份（例：另一個指令先簽了；寫 id、合約名稱或對方都算）：什麼都不做，不報錯 */
+function signedNow(ctx: ModuleContext, cmd: Command): boolean {
+  const ref = String(cmd.params.offer ?? '')
+  return (
+    cmd.source === 'extraction' &&
+    ctx.state.events.some((e) => {
+      if (e.turn !== ctx.state.turn || e.type !== 'contract_signed') return false
+      const c = e.payload.contract as Contract
+      return e.payload.offer === ref || [c.title, c.partyName, c.party].some((x) => !!x && sameName(x, ref)) || ref.includes(c.title)
+    })
+  )
+}
 
 const signContract: CommandHandler = {
   type: 'sign_contract',
@@ -364,7 +373,8 @@ const declineOffer: CommandHandler = {
   tier: 1,
   label: '拒絕邀約',
   description: '主角拒絕一份合約邀約',
-  sources: ['ui', 'intent'],
+  // system：打字說不去那個組織時，occupation 接著送
+  sources: ['ui', 'intent', 'system'],
   params: { offer: '邀約的 id 或名稱（見狀態區的「邀約」）' },
   validate: (ctx, cmd) => (findOffer(ctx, cmd.params.offer) ? { ok: true } : reject('沒有這份邀約')),
   resolve(ctx, cmd, out) {

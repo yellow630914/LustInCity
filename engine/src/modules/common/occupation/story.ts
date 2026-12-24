@@ -400,15 +400,18 @@ function decide(ctx: ModuleContext, params: Record<string, unknown>, source: str
   // 這一輪玩家說了不要的（不去邀約、辭掉），同一家再寫答應、再提條件都不記
   if (matchJobs(refusedNow(ctx), n.name || n.job, named).length) return no('你這一輪說了不要')
 
-  // 2. 資料裡的組織、主角還不是成員：不建故事工作。錄用了：要簽約的出邀約（簽了就成立），不用簽約的主角答應了就入職；
-  // 其他只把講定的班表先記著
+  // 2. 資料裡的組織、主角還不是成員：不建故事工作。錄用了：要簽約的出邀約（簽了就成立），不用簽約的主角答應了就入職、
+  // 還沒回答就出卡問；招不了人的只把講定的班表先記著
   const shop = orgOf(ctx, n.name)?.id
   const data = shop ?? orgsAt(ctx, placeId)[0]
   if (data) {
+    if (refusedNow(ctx).some((j) => j.id === data)) return no('你這一輪說了不要')
     // 寫了別的店名的不算這一家
     const signed = yes(params.signed)
     const hiring = shop || !n.name ? ctx.query<Hiring | null>('organization.hiring', { org: data, title: n.title, signed }) : null
-    if (hiring && (hiring.contract || agreedTo(params))) {
+    // 同一張卡已經在問的不再出
+    const asking = !!hiring && !hiring.contract && !agreedTo(params) && ctx.state.pending.some((p) => p.title === hiring.draft?.title)
+    if (hiring && !asking) {
       const story = signed ? 'signed' : agreedTo(params) ? 'agreed' : 'hired'
       return { kind: 'apply', org: data, position: hiring.position, story, draft: hiring.draft, schedule: decideSchedule(ctx, data, n) }
     }
@@ -558,6 +561,14 @@ function dropJob(ctx: ModuleContext, job: StoryJob, by: 'player' | 'shop', why: 
   if (e.summary) out.facts.push(e.summary)
 }
 
+/** 主角說不去資料裡的組織：那裡開的邀約一起回絕，這一輪正文再寫錄取、答應、簽了都不記 */
+function refuseOrg(ctx: ModuleContext, org: { id: string; name: string }, out: Resolution): void {
+  for (const o of ctx.query<{ id: string; party: string; renews?: string }[]>('contract.offers') ?? [])
+    if (o.party === org.id && !o.renews) ctx.dispatch('decline_offer', { offer: o.id })
+  const e = ctx.emit('job_dropped', { id: org.id, name: org.name, by: 'player', why: '' })
+  if (e.summary) out.facts.push(e.summary)
+}
+
 // ---- 指令 ----
 
 /** 答應一份邀約的草稿（take_job 與帶 taken 的 note_job 共用：同一個決定同一個標題） */
@@ -579,7 +590,7 @@ function takeDraft(ctx: ModuleContext, { job, schedule }: Snapshot): Confirmatio
   }
 }
 
-type Target = { job: StoryJob } | { done: true } | { reason: string }
+type Target = { job: StoryJob } | { done: true } | { reason: string } | { org: { id: string; name: string } }
 
 /** take_job 的對象。這一輪已經答應過的那一份（按了卡、意圖又寫一次）是 done，不會換成答應另一家 */
 function takeTarget(ctx: ModuleContext, ref: unknown): Target {
@@ -608,14 +619,18 @@ function quitTarget(ctx: ModuleContext, ref: unknown): Target {
   if (hits.some((h) => h.done)) return { done: true }
   if (hits.length > 1) return { reason: unclear(ctx, hits) }
   if (hits[0]?.story) return { job: hits[0].story }
+  // 資料裡的組織、主角還不是成員：說不去
+  const org = hits.length ? null : orgOf(ctx, r)
+  if (org && !memberOrgs(ctx).has(org.id)) return { org }
   return { reason: hits.length ? '那裡的工作要用離職' : '沒有這份工作' }
 }
 
 /** 指令的 job 換成 id：和確認卡上的那一個一樣，玩家用說的答應或辭職時卡才收得掉 */
 function byId(cmd: Command, t: Target): ValidationResult {
   if ('reason' in t) return reject(t.reason)
-  if ('done' in t || cmd.params.job === t.job.id) return { ok: true }
-  return { ok: false, severity: 'clamp', reason: '', fixed: { ...cmd, params: { ...cmd.params, job: t.job.id } } }
+  const id = 'org' in t ? t.org.id : 'job' in t ? t.job.id : undefined
+  if (id === undefined || cmd.params.job === id) return { ok: true }
+  return { ok: false, severity: 'clamp', reason: '', fixed: { ...cmd, params: { ...cmd.params, job: id } } }
 }
 
 export const storyCommands: CommandHandler[] = [
@@ -732,7 +747,7 @@ export const storyCommands: CommandHandler[] = [
     type: 'quit_job',
     tier: 1,
     label: '辭掉工作',
-    description: '主角不去一份邀約，或辭掉故事裡的工作',
+    description: '主角不去一份邀約（含還沒加入的組織），或辭掉故事裡的工作',
     // system：organization 的 leave_job 指的其實是故事工作時接過來
     sources: ['ui', 'intent', 'extraction', 'system'],
     // 萃取的記法寫在 occupation.jobs
@@ -750,6 +765,7 @@ export const storyCommands: CommandHandler[] = [
     },
     resolve(ctx, cmd, out) {
       const t = quitTarget(ctx, cmd.params.job)
+      if ('org' in t) return refuseOrg(ctx, t.org, out)
       if (!('job' in t)) return
       if (t.job.offered !== undefined) dropJob(ctx, t.job, 'player', '', out)
       else endJob(ctx, t.job, 'player', '', out, cmd.params.account)

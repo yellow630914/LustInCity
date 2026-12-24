@@ -329,3 +329,56 @@ describe('學費、手術費：record_course、record_treatment、spend 互相�
     expect(x.spent()).toBe(-75)
   })
 })
+
+describe('還在問、說了不要的東西，正文又寫成拿到了：不給', () => {
+  const items = (x: Stage) => (any(x.s.state.modules.inventory).items as any[]).map((i) => i.name)
+  const got = (name: string, bought: number | undefined, more: object = {}) => c('create_item', { name, kind: '其他', ...(bought ? { bought } : {}), ...more })
+  const ask = () => c('spend', { amount: 8000, what: '名牌包', account: 'bank' }, { ask: true })
+  const has = (x: Stage, name: string) => items(x).includes(name)
+
+  it('付款卡還在等：正文寫買到手的那一樣不給（花錢寫在前後都一樣），寫一行理由；別的東西、別人送的照記', async () => {
+    for (const first of [true, false]) {
+      const x = stage()
+      const bag = got('名牌包', 8000)
+      const pay = spend(8000, '名牌包')
+      await x.play([ask()], [...(first ? [bag, pay] : [pay, bag]), got('二手相機', 300), spend(300, '二手相機'), got('名牌包掛飾', undefined, { from: '老周' })])
+      expect(has(x, '名牌包')).toBe(false)
+      expect(has(x, '二手相機')).toBe(true)
+      expect(has(x, '名牌包掛飾')).toBe(true)
+      expect(lines(x).join('\n')).toContain('名牌包還在等你回答')
+      expect(x.spent()).toBe(-300)
+      eachBranchReplays(x.s)
+    }
+  })
+
+  it('按了不要的那一輪：換個寫法也不給；下一輪真的買了照記', async () => {
+    for (const name of ['名牌包', '黑色名牌包', '名牌手提包']) {
+      const x = stage()
+      await x.play([ask()])
+      await x.play([x.answer('decline')], [got(name, 8000), spend(8000, name)])
+      expect(has(x, name), name).toBe(false)
+      expect(lines(x).join('\n')).toContain('你這一輪說了不要買名牌包')
+      expect(x.spent()).toBe(0)
+      eachBranchReplays(x.s)
+      await x.play([], [got(name, 500), spend(500, name)])
+      expect(has(x, name)).toBe(true)
+    }
+  })
+
+  it('店裡的購買卡也一樣；按了要就拿得到', async () => {
+    const x = stage()
+    await x.play([c('buy', { shop: 'shop_online', item: '入門微單相機', account: 'bank' }, { ask: true })], [got('微單相機', 3299)])
+    expect(x.s.state.pending).toHaveLength(1)
+    expect(has(x, '微單相機')).toBe(false)
+    await x.play([x.answer('decline')], [got('入門微單相機', 3299), got('相機背帶', 80), spend(80, '相機背帶')])
+    expect(has(x, '入門微單相機')).toBe(false)
+    expect(has(x, '相機背帶')).toBe(true)
+    eachBranchReplays(x.s)
+
+    const y = stage()
+    await y.play([ask()])
+    await y.play([y.answer('confirm')], [got('名牌包', 8000)])
+    expect(has(y, '名牌包')).toBe(true)
+    expect(y.spent()).toBe(-8000)
+  })
+})

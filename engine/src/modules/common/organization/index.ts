@@ -374,7 +374,11 @@ const commands: GameModule<OrganizationState>['commands'] = [
       if (!('org' in t)) return null
       const pos = storyOf(cmd.params) ? storyPosition(t.org, cmd.params.position) : hireOf(t.org)
       // 正文寫簽了：這個指令就是那個決定，接著的 sign_contract 不再問
-      return pos && needsContract(ctx, pos) && cmd.params.story === 'signed' ? signDraft(ctx, t.org, pos) : joinDraft(ctx, t.org, pos)
+      if (pos && needsContract(ctx, pos) && cmd.params.story === 'signed') return signDraft(ctx, t.org, pos)
+      const draft = joinDraft(ctx, t.org, pos)
+      // 正文寫錄取、主角還沒回答：出卡問（ADR 0063）
+      if (!draft || cmd.params.story !== 'hired') return draft
+      return { ...draft, card: true, confirmLabel: '答應', declineLabel: '不去', unanswered: `不回答也可以：之後應徵${t.org.name}一樣能加入` }
     },
     resolve: (ctx, cmd, out) => applyJob(ctx, cmd.params, out),
   },
@@ -429,7 +433,8 @@ const commands: GameModule<OrganizationState>['commands'] = [
         return { ok: true }
       }
       const m = memberOf(ctx, org.id)
-      if (!m) return reject(`主角不在${org.name}工作`)
+      // 玩家打字說不去還沒加入的那一家：交給 quit_job 回絕
+      if (!m) return cmd.source === 'intent' && ctx.has('occupation') ? { ok: true } : reject(`主角不在${org.name}工作`)
       if (contractOf(ctx, m.contract)?.status === 'active') return reject(`和${org.name}還有合約：要先解約`)
       return { ok: true }
     },
@@ -453,6 +458,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
         if (job) ctx.dispatch('quit_job', { job: job.id })
         return
       }
+      if (!memberOf(ctx, org.id)) return void ctx.dispatch('quit_job', { job: org.id })
       ctx.emit('org_left', { org: org.id, reason: 'player' })
       out.facts.push(`離開了${org.name}`)
     },

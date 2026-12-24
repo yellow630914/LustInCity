@@ -1351,3 +1351,113 @@ describe('審查：玩家說不要的、結薪、通知（ADR 0068）', () => {
     }
   })
 })
+
+describe('打字說不去組織、簽約後多送一次、錄取沒回答出卡（ADR 0068）', () => {
+  const KTV = 'org_neon'
+  const KTV_CARD = '到霓虹唱享 KTV當包廂服務員'
+  const member = (s: Session, org: string) => q(s, 'organization.memberOf', org)
+  const offers = (s: Session) => q(s, 'contract.offers') as any[]
+  const notices = (s: Session) => turnChanges(s).flatMap((l) => (l.notice ? [l.notice] : []))
+  const ktv = (more: Record<string, unknown> = {}) => ({ type: 'note_job', params: { name: '霓虹唱享 KTV', title: '包廂服務員', pay: 21, per: 'hour', hours: 6, ...more } })
+  const xq = (more: Record<string, unknown> = {}) => ({ type: 'note_job', params: { name: '星橋直播工作室', title: '助理', pay: 31, per: 'hour', hours: 8, ...more } })
+  const at = (loc: string, o: Opt = {}) => {
+    const x = stage(o)
+    x.s.state.locationId = loc
+    return x
+  }
+  /** 第 n 輪玩家打字：意圖解析送這個指令 */
+  const typed = (turn: () => number, n: number, command: { type: string; params: Record<string, unknown> }) => () => (turn() === n ? JSON.stringify({ commands: [command] }) : NONE)
+
+  it('打字說不去有邀約的組織：回絕邀約，同一輪正文寫簽了、答應了都不記；下一輪改口照記', async () => {
+    const quit = { type: 'quit_job', params: { job: '星橋直播工作室' } }
+    for (const told of [[xq({ taken: true, signed: true })], [xq({ taken: true })], [xq()], [xq({ name: '星橋', signed: true })], [xq({ name: undefined, signed: true })]]) {
+      let turn = 0
+      const x = at(STUDIO, { reply: typed(() => turn, 2, quit) })
+      turn = 1
+      await x.told(xq())
+      expect(offers(x.s)).toHaveLength(1)
+      turn = 2
+      const r = await x.told(...told.map((c) => structuredClone(c)), { type: 'sign_contract', params: { offer: '助理勞務協議' } })
+      expect(member(x.s, XQ), JSON.stringify(told)).toBeNull()
+      expect(offers(x.s)).toEqual([])
+      expect(x.s.state.pending).toEqual([])
+      expect(rejects(r)).toContain('你這一輪說了不要')
+      expect(rejects(r)).not.toContain('沒有這份工作')
+      eachBranchReplays(x.s)
+      turn = 3
+      await x.told(xq({ taken: true, signed: true }))
+      expect(member(x.s, XQ)).toMatchObject({ position: 'assistant' })
+    }
+  })
+
+  it('沒有邀約的組織（KTV、或要簽約但還沒出邀約）也記住：quit_job、leave_job 都算', async () => {
+    for (const [loc, org, quit, told] of [
+      ['fsic_15f_ktv', KTV, { type: 'quit_job', params: { job: '霓虹唱享 KTV' } }, ktv({ taken: true })],
+      ['fsic_15f_ktv', KTV, { type: 'quit_job', params: { job: '霓虹唱享 KTV' } }, ktv()],
+      ['fsic_15f_ktv', KTV, { type: 'leave_job', params: { org: KTV } }, ktv({ taken: true })],
+      ['fsic_15f_ktv', KTV, { type: 'quit_job', params: { job: '霓虹唱享 KTV' } }, ktv({ name: undefined, taken: true })],
+      [STUDIO, XQ, { type: 'quit_job', params: { job: '星橋直播工作室' } }, xq({ taken: true, signed: true })],
+    ] as const) {
+      let turn = 1
+      const x = at(loc, { reply: typed(() => turn, 1, structuredClone(quit)) })
+      const r = await x.told(structuredClone(told))
+      expect(member(x.s, org), JSON.stringify([quit, told])).toBeNull()
+      expect(offers(x.s)).toEqual([])
+      expect(x.s.state.pending).toEqual([])
+      expect(rejects(r)).toContain('你這一輪說了不要')
+      expect(rejects(r)).not.toMatch(/沒有這份工作|不在/)
+      eachBranchReplays(x.s)
+    }
+  })
+
+  it('正文自己寫不去、又寫答應了（先不去）：不記', async () => {
+    const x = at('fsic_15f_ktv')
+    await x.told({ type: 'quit_job', params: { job: '霓虹唱享 KTV' } }, ktv({ taken: true }))
+    expect(member(x.s, KTV)).toBeNull()
+  })
+
+  it('note_job signed 之後又送 sign_contract（寫合約名稱）：簽一次、沒有多出的行', async () => {
+    const byName = [{ offer: '助理勞務協議' }, { offer: '星橋直播工作室' }]
+    for (const params of byName) {
+      for (const first of [true, false]) {
+        const x = at(STUDIO)
+        const sign = { type: 'sign_contract', params: { ...params } }
+        const job = xq({ taken: true, signed: true })
+        const r = await x.told(...(first ? [job, sign] : [sign, job]))
+        expect(rejects(r), JSON.stringify([params, first])).toBe('')
+        expect(member(x.s, XQ)).toMatchObject({ position: 'assistant' })
+        expect(evs(x.s, 'contract_signed')).toHaveLength(1)
+        expect(notices(x.s)).toHaveLength(1)
+      }
+    }
+  })
+
+  it('不用簽約的職位：正文寫錄取、主角還沒回答就出卡；按了才入職', async () => {
+    const x = at('fsic_15f_ktv')
+    const r = await x.told(ktv({ days: ['週三'] }), ktv())
+    expect(rejects(r)).toBe('')
+    expect(x.s.state.pending.map((p) => p.title)).toEqual([KTV_CARD])
+    expect(member(x.s, KTV)).toBeNull()
+    expect(notices(x.s)).toEqual([])
+    eachBranchReplays(x.s)
+    await answer(x.s, 'confirm')
+    expect(member(x.s, KTV)).toMatchObject({ position: 'server' })
+    expect(schedules(x.s)[KTV]).toEqual({ days: [2], hours: 6 })
+    expect(evs(x.s, 'org_joined')).toHaveLength(1)
+  })
+
+  it('卡上按了不要、同一輪又寫錄取：不再出；玩家自己應徵的卡在等時不多出一張', async () => {
+    const x = at('fsic_15f_ktv')
+    await x.told(ktv())
+    x.next.commands = [ktv()]
+    await answer(x.s, 'decline')
+    expect(x.s.state.pending).toEqual([])
+    expect(member(x.s, KTV)).toBeNull()
+    eachBranchReplays(x.s)
+
+    const y = at('fsic_15f_ktv', { intent: [JSON.stringify({ commands: [{ type: 'apply_job', params: { org: KTV }, ask: true }] })] })
+    await y.told(ktv())
+    expect(y.s.state.pending.map((p) => p.title)).toEqual([KTV_CARD])
+    expect(member(y.s, KTV)).toBeNull()
+  })
+})

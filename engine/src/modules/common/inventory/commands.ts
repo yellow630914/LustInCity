@@ -3,7 +3,7 @@
 // 一次多少、價格多高是故事上的判斷，寫在參數說明（提示詞），程式只擋看不懂的數字（ADR 0019、0021）。
 
 import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
-import { cleanName, echo, sameName, spaceAfter } from '../../../kernel'
+import { cleanName, echo, foldText, sameName, spaceAfter } from '../../../kernel'
 import { componentsOf, containerAccessible, containerById, containerName, itemAccessible, markName, qtyText, resolveContainer, resolveItem, stateOf, str } from './access'
 import type { ContainerRef } from './access'
 import { dataOf, findMarkDef } from './data'
@@ -61,6 +61,38 @@ function draftOf(ctx: ModuleContext, params: Record<string, unknown>) {
 
 // ---- 建立 ----
 
+// ---- 還沒答應、剛說不要的東西（ADR 0068：錢不扣，東西也不給） ----
+
+/** 名目裡的東西：拿掉標點與「買」、後面的數量 */
+const goodsOf = (what: unknown) => String(what ?? '').replace(/[（(].*?[)）]|[×xX]\s*\d+$/g, '').replace(/^(?:買下|購買|買了|買)/, '').trim()
+const plain = (t: string) => foldText(t).replace(/[\s\p{P}\p{S}]/gu, '')
+
+/**
+ * 是不是卡上的那一樣：名稱和名目一邊是另一邊的字尾（中文的中心語在後面：「黑色名牌包」是名牌包、「名牌包掛飾」不是）；
+ * 金額也一樣時，有兩個字連著相同就算（「名牌手提包」）
+ */
+function sameGoods(name: string, what: string, samePrice: boolean): boolean {
+  const [short, long] = [plain(name), plain(what)].sort((a, b) => a.length - b.length) as [string, string]
+  if (short.length >= 2 && long.endsWith(short)) return true
+  const chars = [...short]
+  return samePrice && chars.some((ch, i) => i + 1 < chars.length && long.includes(ch + chars[i + 1]!))
+}
+
+/** 這一樣在還沒回答的卡、這一輪按了不要的卡上（花錢、舊存檔的付款卡、店裡的購買） */
+function heldGoods(ctx: ModuleContext, name: string, paid: number): { what: string; refused: boolean } | undefined {
+  const cards = [
+    ...ctx.state.pending.map((p) => ({ command: p.command, refused: false })),
+    ...ctx.state.events.flatMap((e) => (e.turn === ctx.state.turn && e.type === 'declined' ? [{ command: e.payload.command as Command, refused: true }] : [])),
+  ]
+  for (const { command, refused } of cards) {
+    const { type, params: p } = command
+    if (type !== 'spend' && type !== 'story_pay' && type !== 'buy') continue
+    const what = goodsOf(type === 'buy' ? p.item : p.what)
+    if (what && sameGoods(name, what, type !== 'buy' && Number(p.amount) === paid)) return { what, refused }
+  }
+  return undefined
+}
+
 const createItem: CommandHandler = {
   type: 'create_item',
   tier: 3,
@@ -97,6 +129,10 @@ const createItem: CommandHandler = {
       !!cmd.params.bought &&
       ctx.state.events.some((e) => e.turn === ctx.state.turn && e.type === 'story_unpaid' && (e.payload.items as string[]).some((n) => name.includes(n) || n.includes(name)))
     if (unpaid) return reject(`主角沒有付${name}的錢，東西沒有到手`)
+    // 花錢買的（撿到、別人送的不寫 bought）才比
+    const bought = cmd.params.bought === true || cmd.params.bought === 'true' || Number(cmd.params.bought) > 0
+    const held = cmd.source === 'extraction' && bought ? heldGoods(ctx, name, Number(cmd.params.bought)) : undefined
+    if (held) return reject(held.refused ? `你這一輪說了不要買${held.what}，東西沒有到手` : `${held.what}還在等你回答，東西先不給`)
     return OK
   },
   resolve(ctx, cmd, out) {
