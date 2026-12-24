@@ -4,11 +4,12 @@
 import type { AppAt, AppBlock, AppButton, AppRow, AppView, ChatLine, ExtractionHint, GameTime, MemoryItem, ModuleContext, Notice, PanelDef, PanelRow, PanelSection, PromptFragment, StatusGroup } from '../../../kernel'
 import { clipText, formatWorldTime, markSpokenNumbers } from '../../../kernel'
 import { appLook } from './data'
-import { awaiting, busy, chatOf, contactsOf, cursorOf, findContact, inboxAll, inboxOf, nameOf, oneLine, roundsOf, toldNow, unreadOf, untold } from './logic'
+import { awaiting, busy, chatOf, contactsOf, cursorOf, findContact, inboxAll, inboxOf, nameOf, oneLine, remoteChatted, roundsOf, toldNow, unreadOf, untold } from './logic'
 import { REPLY } from './reply'
 import { PHONE_ID, TELL_CHATS, type Bubble, type MessagePage } from './types'
 
 const CONTACTS_MAX = 20
+const CHATTED_MAX = 5
 
 /** 訊息 App 的名稱 */
 const appTitle = (ctx: ModuleContext) => appLook(ctx.world).title ?? '訊息'
@@ -64,9 +65,16 @@ export const statePrompts: PromptFragment[] = [
     tasks: ['intent'],
     order: 45,
     render(ctx) {
-      const names = contactsOf(ctx).slice(0, CONTACTS_MAX).map((id) => nameOf(ctx, id))
-      if (!names.length) return null
-      return `${channel(ctx)}的聯絡人：${names.join('、')}\n主角說要傳訊息給聯絡人 → send_message（text 寫主角要傳的話）。對方的回覆玩家在手機上看：不要替對方回，也不要為了看訊息產生指令。`
+      const contacts = contactsOf(ctx)
+      const names = contacts.slice(0, CONTACTS_MAX).map((id) => nameOf(ctx, id))
+      // 還沒加聯絡人、但隔空聊過的人也回得了（AI-62）
+      const chatted = remoteChatted(ctx).filter((id) => !contacts.includes(id)).slice(0, CHATTED_MAX).map((id) => nameOf(ctx, id))
+      if (!names.length && !chatted.length) return null
+      return [
+        ...(names.length ? [`${channel(ctx)}的聯絡人：${names.join('、')}`] : []),
+        ...(chatted.length ? [`還沒加聯絡人、但在別的地方傳訊聊過的（例：招聘 App 的站內訊息）：${chatted.join('、')}。主角說要回他們 → 和聯絡人一樣送 send_message。`] : []),
+        '主角說要傳訊息給聯絡人 → send_message（text 寫主角要傳的話）。對方的回覆玩家在手機上看：不要替對方回，也不要為了看訊息產生指令。',
+      ].join('\n')
     },
   },
 ]

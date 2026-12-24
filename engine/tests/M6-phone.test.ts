@@ -429,6 +429,20 @@ describe('AI-62：在別的 App 裡聊過的人（沒交換聯絡方式）也回
     eachBranchReplays(s)
   })
 
+  it('意圖解析看得到隔空聊過、還沒加聯絡人的人；加了之後歸在聯絡人', async () => {
+    const { s, next, fake } = stage({ contacts: [ZHOU] })
+    const intent = () => fake.calls.filter((c) => c.task === 'intent').at(-1)!.user
+    await runTurn(s, '走走')
+    expect(intent()).not.toContain('還沒加聯絡人')
+    next.extraction = remote(XU)
+    await runTurn(s, '看看招聘 App 的訊息')
+    await runTurn(s, '走走')
+    expect(intent()).toContain('在別的地方傳訊聊過的（例：招聘 App 的站內訊息）：許曼青。')
+    expect(run(s, cmd('ui', 'send_message', { with: XU, text: '好' })).rejected).toEqual([])
+    await runTurn(s, '走走')
+    expect(intent()).not.toContain('還沒加聯絡人')
+  })
+
   it('只是當面見過、被提到過的不算', async () => {
     const { s, next } = stage({ contacts: [ZHOU] })
     next.extraction = { ...remote(XU), characters: [{ id: XU, role: 'mentioned' }] }

@@ -39,12 +39,18 @@ export function findContact(ctx: ModuleContext, ref: unknown): { id: string } | 
   return { id: null, name: found[0] ? nameOf(ctx, found[0].id) : (ctx.query<string>('core.people.label', text) ?? echo(text)) }
 }
 
-/** 不是聯絡人，但在別的地方隔空聊過（紀要裡標過 remote，例：招聘 App 的站內訊息）的那一位；沒有時 null（AI-62） */
+/** 紀要裡隔空聊過（角色標 remote，例：招聘 App 的站內訊息）、還在的人，最近的在前面 */
+export function remoteChatted(ctx: ModuleContext): string[] {
+  const ids = [...ctx.state.records].reverse().flatMap((r) => r.characters.filter((c) => c.role === 'remote').map((c) => c.id))
+  return [...new Set(ids)].filter((id) => active(ctx, id))
+}
+
+/** 不是聯絡人、但隔空聊過的那一位；沒有時 null（AI-62） */
 export function chattedWith(ctx: ModuleContext, ref: unknown): string | null {
   const text = typeof ref === 'string' ? ref.trim() : ''
   const found = text ? (ctx.query<EntityRef[]>('core.people.find', text) ?? []) : []
-  const hit = found.find((e) => active(ctx, e.id) && ctx.state.records.some((r) => r.characters.some((c) => c.id === e.id && c.role === 'remote')))
-  return hit?.id ?? null
+  const remote = new Set(remoteChatted(ctx))
+  return found.find((e) => remote.has(e.id))?.id ?? null
 }
 
 /** 某一輪的正文；找不到時空字串 */
