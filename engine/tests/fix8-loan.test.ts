@@ -146,7 +146,7 @@ describe('AI-111 對方在故事裡答應的，直接借到', () => {
     const g = stage()
     await g.play('我簽')
     const call = g.fake.calls.filter((x) => x.task === 'intent').at(-1)!
-    expect(`${call.system}\n${call.user}`).toContain('入哪個帳戶（帳戶 id，見狀態區）：照前面正文說好的怎麼給填——微信、支付寶轉的填電子錢包，其他轉帳、說好到帳的填銀行卡，當面給現金的填現金；沒說怎麼給就省略（省略：現金）')
+    expect(`${call.system}\n${call.user}`).toContain('入哪個帳戶（帳戶 id 或「沒說」），必填，照前面正文說好的怎麼給：微信、支付寶轉的是電子錢包，其他轉帳、說好到帳的是銀行卡，當面給現金是現金')
   })
 })
 

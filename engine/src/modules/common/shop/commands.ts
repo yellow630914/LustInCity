@@ -276,7 +276,7 @@ const buy: CommandHandler = {
   label: '買',
   description: '主角在店裡買東西（實體店要在那裡；網路商店隨時，之後配送）。價格照店的標價，錢由遊戲扣',
   sources: ['ui', 'intent'],
-  params: { shop: '店的 id 或名稱（網路商店一定要寫；實體店省略：這裡賣那樣商品的店；不要填地點 id）', item: '商品名稱（照「這裡的店」的寫法）', quantity: '數量（省略：1）', detail: '衣物的顏色或細節（玩家有說才寫，照玩家的話）', account: '哪個帳戶付（帳戶 id，見狀態區）：玩家說付現金、掃碼、刷卡、轉帳的一定要填；沒說就省略' },
+  params: { shop: '店的 id 或名稱（網路商店一定要寫；實體店省略：這裡賣那樣商品的店；不要填地點 id）', item: '商品名稱（照「這裡的店」的寫法）', quantity: '數量（省略：1）', detail: '衣物的顏色或細節（玩家有說才寫，照玩家的話）', account: '哪個帳戶付（帳戶 id，見狀態區），必填：照玩家說的付法；沒說就挑合理、餘額夠的（網購用電子錢包）' },
   validate(ctx, cmd) {
     const p = planBuy(ctx, cmd.params)
     if (!p.ok) return reject(p.reason)

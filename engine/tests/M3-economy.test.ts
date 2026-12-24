@@ -213,8 +213,9 @@ describe('借錢與還錢', () => {
   it('借錢的事實與摘要寫明入了哪個帳戶（建議 6）：預設現金、指定銀行卡；兩處是同一句', async () => {
     const a = econSession()
     const r1 = await a.play([cmd('borrow', { from: 'roommate_zhou', amount: 500, due: '第 40 天' })], [], '跟以寧借五百')
-    expect(facts(r1).some((f) => f.startsWith('向周以寧借了 ¥500（入現金）'))).toBe(true)
-    expect(change(r1, '向周以寧借了 ¥500（入現金）')).toBeTruthy()
+    // 意圖解析沒寫帳戶：當沒說，標出來
+    expect(facts(r1).some((f) => f.startsWith('向周以寧借了 ¥500（入現金，正文沒說，可以改）'))).toBe(true)
+    expect(change(r1, '向周以寧借了 ¥500（入現金，正文沒說，可以改）')).toBeTruthy()
     const b = econSession()
     const r2 = await b.play([cmd('borrow', { from: 'roommate_zhou', amount: 800, account: 'bank' })], [], '跟以寧借八百轉到銀行卡')
     expect(facts(r2)).toContain('向周以寧借了 ¥800（入銀行卡）')
@@ -602,12 +603,14 @@ describe('借錢與還錢的細節', () => {
     expect(econ(s).debts).toHaveLength(1)
   })
 
-  it('借錢的還款日看不懂、帳戶不存在：拒絕', async () => {
+  it('借錢的還款日看不懂：拒絕；帳戶不存在當沒說', async () => {
     const { s, play } = econSession()
     const r1 = await play([cmd('borrow', { from: 'roommate_zhou', amount: 100, due: '等我有錢的時候' })])
     const r2 = await play([cmd('borrow', { from: 'roommate_zhou', amount: 100, account: 'nowhere' })])
-    expect(r1.rejected.length + r2.rejected.length).toBe(2)
-    expect(econ(s).debts).toEqual([])
+    expect(r1.rejected.length).toBe(1)
+    expect(r2.rejected).toEqual([])
+    expect(facts(r2)).toContain('向周以寧借了 ¥100（入現金，正文沒說，可以改）')
+    expect(econ(s).debts).toHaveLength(1)
   })
 
   it('籌碼：多筆欠款加總成一句；金額再小也寫', async () => {

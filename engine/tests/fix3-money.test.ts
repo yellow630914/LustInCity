@@ -117,7 +117,7 @@ describe('AI-90 療程與課程照正文寫的帳戶扣', () => {
   it('房租、水電這類帳單用 spend 記時，說明要它填銀行卡（不照類別的文字猜）', async () => {
     const { s, play, prompt } = stage()
     await play('看看')
-    for (const task of ['intent', 'extraction']) expect(prompt(task), task).toContain('房租、水電這類帳單沒說怎麼付的，填銀行卡')
+    for (const task of ['intent', 'extraction']) expect(prompt(task), task).toContain('房租水電走銀行卡')
     await play('交房租', [c('spend', { amount: 500, what: '房租', category: '房租' })])
     expect(balances(s)).toEqual({ ...START, wallet: 500 })
   })

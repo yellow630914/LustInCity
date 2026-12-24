@@ -17,7 +17,7 @@ import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDa
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { incomeCommands, incomeDecisionForm, incomeEvents, advancePrompt, incomePrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, recentIncomeLine, runIncomeDay, syncPayday, wagesArriving } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, payableAccounts, planPay, stateOf, totalBalance, wealthLabel } from './rules'
-import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, PAY_ACCOUNT_HINT, personName, reject, revertable, slice, str, txOf, unbook, type Arg } from './shared'
+import { accountArg, accountName, book, everyOf, EVERY_WORD, has, money, NAME_MAX, NOTE_MAX, parseAmount, PAY_ACCOUNT_HINT, personName, reject, revertable, slice, str, txOf, unbook, UNSAID, type Arg } from './shared'
 import { ECONOMY_ID, REF_MAX, type Account, type AccountKind, type Bill, type Debt, type EconomyData, type EconomyState, type Expense, type ExpenseEvery, type MonthReport, type Transaction } from './types'
 
 export { ECONOMY_ID } from './types'
@@ -61,13 +61,15 @@ const itemized = (ctx: ModuleContext, text: string, tx: Transaction) =>
     : text
 const spentText = (ctx: ModuleContext, tx: Transaction) => `花了 ${money(ctx, -tx.amount)}${tx.what ? `（${tx.what}）` : ''}${viaText(ctx, tx, ['從', '付'])}`
 const earnedText = (ctx: ModuleContext, tx: Transaction) => `收入 ${money(ctx, tx.amount)}${tx.what ? `（${tx.what}）` : ''}${viaText(ctx, tx, ['入', ''])}`
+/** 收入那一列：沒說怎麼給的標出來（玩家可以在帳務面板改帳戶） */
+const earnedLine = (ctx: ModuleContext, tx: Transaction) => (tx.unsaid ? `${earnedText(ctx, tx)}（正文沒說，可以改）` : earnedText(ctx, tx))
 const expenseWhen = (e: Pick<Expense, 'every' | 'dueDay'>) => (e.every === 'month' && e.dueDay !== undefined ? `（${e.dueDay === -1 ? '月底' : `${e.dueDay} 日`}）` : '')
 const dueWord = (ctx: ModuleContext, t: number) => formatDay(ctx.world.calendar, t)
 
 /** 借到的錢入哪個帳戶（寫進事實，正文照著寫；帳戶不在了就不寫） */
 const intoText = (ctx: ModuleContext, tx: Transaction | undefined) => {
   const id = tx?.parts[0]?.account
-  return id ? `（入${accountName(ctx, id)}）` : ''
+  return id ? `（入${accountName(ctx, id)}${tx!.unsaid ? '，正文沒說，可以改' : ''}）` : ''
 }
 
 function borrowText(ctx: ModuleContext, name: string, debt: Debt, tx?: Transaction): string {
@@ -87,13 +89,25 @@ const cashAccount = (st: EconomyState) => st.accounts.find((a) => a.kind === 'ca
 /** 收錢沒寫帳戶時入哪裡：故事裡收的入平常花錢先用的那一個（現金要寫明）；系統記的沒指定就是現金 */
 const earnAccount = (ctx: ModuleContext, source: string) => (st: EconomyState) => (source === 'system' ? undefined : payableAccounts(st, dataOf(ctx.world).payOrder)[0]) ?? cashAccount(st)
 
+/** AI 填帳戶的來源（介面與系統照舊） */
+const AI_SOURCES = ['intent', 'extraction', 'director']
+/**
+ * 收錢入哪個帳戶。AI 收的：寫「沒說」、漏填、寫了沒有的帳戶都當沒說（入預設帳戶、標出來），錢不因此退掉。
+ */
+function receiving(ctx: ModuleContext, source: string, raw: unknown, fallback: (st: EconomyState) => Account | undefined): { acc: Arg<Account | undefined>; unsaid: boolean } {
+  if (!AI_SOURCES.includes(source)) return { acc: accountArg(ctx, raw, fallback), unsaid: false }
+  const st = stateOf(ctx)
+  const named = findAccount(st, raw)
+  return { acc: { ok: true, value: named ?? fallback(st) }, unsaid: !named }
+}
+
 /** 付款的檢查：全部加起來夠不夠（指定的帳戶先扣，不夠的照扣款順序從別的帳戶付）。style diff：只寫還差多少；order 省略是 payOrder */
 function payCheck(ctx: ModuleContext, amount: number, raw: unknown, style: 'have' | 'diff' = 'have', order?: AccountKind[]): Arg<{ account?: Account; parts: Transaction['parts'] }> {
-  const acc = accountArg(ctx, raw)
-  if (!acc.ok) return acc
-  const plan = planPay(stateOf(ctx), dataOf(ctx.world), amount, acc.value?.id, order)
+  // 沒寫、寫了沒有的帳戶、那個帳戶不夠：照扣款順序從別的帳戶付，付款不因此失敗
+  const account = findAccount(stateOf(ctx), raw)
+  const plan = planPay(stateOf(ctx), dataOf(ctx.world), amount, account?.id, order)
   if (plan.short > 0) return { ok: false, reason: style === 'diff' ? `錢不夠（還差 ${money(ctx, plan.short)}）` : `錢不夠（全部只有 ${money(ctx, plan.have)}）` }
-  return { ok: true, value: { ...(acc.value ? { account: acc.value } : {}), parts: plan.parts } }
+  return { ok: true, value: { ...(account ? { account } : {}), parts: plan.parts } }
 }
 
 /** 對方：認得的人物存成 id，其他存成（截短的）名稱 */
@@ -808,7 +822,18 @@ function financeSections(ctx: ModuleContext): PanelSection[] {
       id: 'recent',
       title: '最近收支',
       collapsed: true,
-      rows: recent.map((tx): PanelRow => ({ id: tx.id, label: tx.what || tx.category, text: tx.amount > 0 ? `+${m(tx.amount)}` : tx.amount < 0 ? m(tx.amount) : m(0), sub: `${dueWord(ctx, tx.at)}・${tx.category}` })),
+      rows: recent.map((tx): PanelRow => {
+        const row: PanelRow = { id: tx.id, label: tx.what || tx.category, text: tx.amount > 0 ? `+${m(tx.amount)}` : tx.amount < 0 ? m(tx.amount) : m(0), sub: `${dueWord(ctx, tx.at)}・${tx.category}` }
+        // 沒說怎麼給的收入：還沒改過的給一顆「改帳戶」（用現有的轉帳）
+        if (!tx.unsaid || tx.parts.length !== 1 || st.ledger.some((t) => t.of === tx.id)) return row
+        const from = tx.parts[0]!.account
+        const options = st.accounts.filter((a) => a.id !== from).map((a) => a.name)
+        return {
+          ...row,
+          sub: `${row.sub}・入${accountName(ctx, from)}（沒說怎麼給）`,
+          buttons: [{ label: '改帳戶', command: 'transfer', params: { from, amount: tx.amount, of: tx.id }, ask: { param: 'to', label: '改到哪個帳戶', options } }],
+        }
+      }),
     })
   if (st.reports.length)
     sections.push({
@@ -893,7 +918,7 @@ const spendCommand: CommandHandler = {
   params: {
     amount: AMOUNT_HINT,
     what: '買了什麼、花在哪',
-    account: `${PAY_ACCOUNT_HINT}（房租、水電這類帳單沒說怎麼付的，填銀行卡的帳戶 id）`,
+    account: `${PAY_ACCOUNT_HINT}（菜市場付現、房租水電走銀行卡）`,
     category: '類別（餐飲、交通、購物、娛樂……）',
     to: '付給誰（可省略）',
   },
@@ -969,7 +994,7 @@ function repayAsSpend(ctx: ModuleContext, cmd: Command): { cmd: Command; repeate
     const p = purposeOf(e)
     return (same(p.party) || p.what.includes(name)) && (p.what.startsWith('還') || paidAmount(ctx, e) === amount)
   })
-  const account = has(cmd.params.account) ? cmd.params.account : payableAccounts(stateOf(ctx), dataOf(ctx.world).billOrder)[0]?.id
+  const account = findAccount(stateOf(ctx), cmd.params.account)?.id ?? payableAccounts(stateOf(ctx), dataOf(ctx.world).billOrder)[0]?.id
   return { cmd: { ...cmd, params: { amount, what: `還${name}的錢`, to: name, ...(account ? { account } : {}) } }, repeated }
 }
 
@@ -1013,7 +1038,7 @@ export const economyModule: GameModule<EconomyState> = {
     /** { tx }：收入 */
     money_earned: {
       reduce: (state, e) => book(slice(state), txOf(e)),
-      summary: (e, ctx) => earnedText(ctx, txOf(e)),
+      summary: (e, ctx) => earnedLine(ctx, txOf(e)),
       icon: 'wallet',
       undo: (ctx, e) => void ctx.emit('transaction_reverted', { tx: txOf(e) }),
       canUndo: (ctx, e) => revertable(ctx, txOf(e)),
@@ -1439,7 +1464,7 @@ export const economyModule: GameModule<EconomyState> = {
       params: {
         amount: AMOUNT_HINT,
         what: '什麼收入（打賞、工資、賣掉舊衣服）',
-        account: '入哪個帳戶（帳戶 id）：轉帳、掃碼收的一定要填，收現金（紅包、信封）尤其要寫，沒填會入別的帳戶；沒說怎麼收就省略',
+        account: `入哪個帳戶（帳戶 id 或「${UNSAID}」），必填：鈔票、紙紅包、信封是現金，微信、支付寶、掃碼是電子錢包，銀行到帳是銀行卡；沒寫怎麼給就填「${UNSAID}」，不要猜`,
         category: '類別（工資、打賞、賣東西……）',
         from: '誰給的（可省略）',
       },
@@ -1448,7 +1473,7 @@ export const economyModule: GameModule<EconomyState> = {
         if (amount === undefined) return reject('金額要是正整數（元）')
         const dup = earnedBefore(ctx, cmd, amount)
         if (dup) return dup
-        const acc = accountArg(ctx, cmd.params.account, earnAccount(ctx, cmd.source))
+        const { acc } = receiving(ctx, cmd.source, cmd.params.account, earnAccount(ctx, cmd.source))
         if (!acc.ok) return reject(acc.reason)
         if (overflows(ctx, amount)) return reject('金額太大，超出能記錄的範圍')
         return { ok: true }
@@ -1456,12 +1481,12 @@ export const economyModule: GameModule<EconomyState> = {
       resolve(ctx, cmd, out) {
         const p = cmd.params
         const amount = parseAmount(p.amount)!
-        const acc = accountArg(ctx, p.account, earnAccount(ctx, cmd.source))
+        const { acc, unsaid } = receiving(ctx, cmd.source, p.account, earnAccount(ctx, cmd.source))
         if (!acc.ok || !acc.value) throw new Error('沒有這個帳戶')
         const party = partyOf(ctx, p.from)
-        const tx = newTx(ctx, { amount, category: str(p.category, CATEGORY_MAX) || '收入', what: str(p.what, WHAT_MAX), ...(party ? { party } : {}), parts: [{ account: acc.value.id, amount }] })
+        const tx = newTx(ctx, { amount, category: str(p.category, CATEGORY_MAX) || '收入', what: str(p.what, WHAT_MAX), ...(party ? { party } : {}), parts: [{ account: acc.value.id, amount }], ...(unsaid ? { unsaid } : {}) })
         ctx.emit('money_earned', { tx })
-        out.facts.push(earnedText(ctx, tx))
+        out.facts.push(earnedLine(ctx, tx))
       },
     },
     {
@@ -1494,6 +1519,7 @@ export const economyModule: GameModule<EconomyState> = {
             { account: from.id, amount: -amount },
             { account: to.id, amount },
           ],
+          ...(cmd.source === 'ui' && has(cmd.params.of) ? { of: str(cmd.params.of) } : {}),
         })
         const e = ctx.emit('money_transferred', { from: from.id, to: to.id, amount, txId: tx.id, tx })
         if (e.summary) out.facts.push(e.summary)
@@ -1537,7 +1563,7 @@ export const economyModule: GameModule<EconomyState> = {
           '還沒答應、只是主角開口借、對方說要考慮或拒絕過、主角要的比答應的多，都省略',
         due: '說好什麼時候還（第幾天或日期，可省略；分期、每月還多少這類寫在 note）',
         note: '一句說明：談好的利息、分期怎麼還（可省略）',
-        account: '入哪個帳戶（帳戶 id，見狀態區）：照前面正文說好的怎麼給填——微信、支付寶轉的填電子錢包，其他轉帳、說好到帳的填銀行卡，當面給現金的填現金；沒說怎麼給就省略（省略：現金）',
+        account: `入哪個帳戶（帳戶 id 或「${UNSAID}」），必填，照前面正文說好的怎麼給：微信、支付寶轉的是電子錢包，其他轉帳、說好到帳的是銀行卡，當面給現金是現金；沒說就填「${UNSAID}」`,
       },
       validate(ctx, cmd) {
         const agreed = agreedOf(cmd.params)
@@ -1548,7 +1574,7 @@ export const economyModule: GameModule<EconomyState> = {
         // 已經談好的還款方式看不懂的（每月 6 號）寫進 note，不因此借不到
         const due = dueArg(ctx, cmd.params.due)
         if (!agreed && !due.ok) return reject(due.reason)
-        const acc = accountArg(ctx, cmd.params.account, cashAccount)
+        const { acc } = receiving(ctx, cmd.source, cmd.params.account, cashAccount)
         if (!acc.ok) return reject(acc.reason)
         if (overflows(ctx, amount)) return reject('金額太大，超出能記錄的範圍')
         return { ok: true }
@@ -1571,7 +1597,7 @@ export const economyModule: GameModule<EconomyState> = {
         const who = lender(ctx, p.from, agreed)
         const amount = parseAmount(p.amount)
         const strict = agreed ? undefined : dueArg(ctx, p.due)
-        const acc = accountArg(ctx, p.account, cashAccount)
+        const { acc, unsaid } = receiving(ctx, cmd.source, p.account, cashAccount)
         if (!who.ok || amount === undefined || (strict && !strict.ok) || !acc.ok || !acc.value) throw new Error('借錢的參數不對')
         const when: { due?: number; text?: string } = strict?.ok ? { due: strict.value } : oweDue(ctx, p.due)
         const data = dataOf(ctx.world)
@@ -1591,7 +1617,7 @@ export const economyModule: GameModule<EconomyState> = {
         }
         const note = [str(p.note, NOTE_MAX), when.text ? `還款：${when.text}` : ''].filter(Boolean).join('；')
         const debt: Debt = { id: `debt${ctx.state.nextSeq}`, creditor: who.value.id, amount, principal: amount, ...(when.due !== undefined ? { due: when.due } : {}), ...(note ? { note } : {}), since: ctx.state.time }
-        const tx = newTx(ctx, { amount, category: '借款', what: `向${who.value.name}借錢`, party: who.value.id, parts: [{ account: acc.value.id, amount }] })
+        const tx = newTx(ctx, { amount, category: '借款', what: `向${who.value.name}借錢`, party: who.value.id, parts: [{ account: acc.value.id, amount }], ...(unsaid ? { unsaid } : {}) })
         ctx.emit('debt_added', { debt, tx, name: who.value.name })
         out.facts.push(borrowText(ctx, who.value.name, debt, tx))
       },
@@ -1779,7 +1805,7 @@ export const economyModule: GameModule<EconomyState> = {
     {
       id: 'economy',
       segment: 'events',
-      text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；正文寫了怎麼付、怎麼收的，account 一定要填對應的帳戶 id（掃碼、手機支付是電子錢包，刷卡、轉帳是銀行卡，付現是現金）；付現金、收現金尤其要寫，沒寫帳戶的會先動別的帳戶。正文沒寫怎麼付才省略（房租、水電這類帳單沒寫怎麼付的，填銀行卡）；正文寫主角付了錢的，金額再小也記：車費、印費、早餐攤的豆漿這類），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人：狀態區「欠款」有這筆用 repay，沒有的用 spend，what 寫「還〈名字〉」；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。借到現金才算借入。' +
+      text: '只記主角自己付的錢。同行的人自己掃碼、刷卡付的不記。主角花錢、收錢時用 spend、earn 記（金額照正文；account 一定要填（掃碼、手機支付是電子錢包，刷卡、轉帳是銀行卡，付現、收現是現金）：付錢沒寫怎麼付的，挑合理、餘額夠的；收錢沒寫怎麼給的填「沒說」，不要猜；正文寫主角付了錢的，金額再小也記：車費、印費、早餐攤的豆漿這類），what 與 to、from 要寫清楚方向：付款（買東西、付費）、借出（主角借錢給別人：用 spend，what 寫「借給〈名字〉」）、還款（主角還別人：狀態區「欠款」有這筆用 repay，沒有的用 spend，what 寫「還〈名字〉」；別人還主角用 earn，what 寫「〈名字〉還款」）、贈與（主角送別人錢用 spend，別人送主角用 earn）。借入（主角向別人借錢）是主角的重大決定：萃取不要記，要玩家自己開口，由引擎判定對方肯不肯借。借到現金才算借入。' +
         '已經買了、做了、成立的事，正文寫明還沒付、分期、先欠著或別人先墊的，用 owe 記：to 欠誰（人物 id，或店家、機構的名稱）、amount 還欠多少（總價減掉已經付的，一個數字；分期的手續費與每期多少寫在 what，不加進 amount）、what 為了什麼、due 說好什麼時候還（沒說就省略）。已經在「欠款」裡的同一筆不要再記。用 owe 記了的分期，不要再用 add_expense 記每期的扣款。' +
         '錢的收支、借還都用指令記，不寫成已知事實。新的月費、訂閱用 add_expense。' +
         '金額再大的花費也照樣送 spend（大的遊戲會先問玩家要不要付）。' +

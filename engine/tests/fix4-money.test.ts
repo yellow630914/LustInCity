@@ -86,7 +86,7 @@ describe('AI-90 商店購買照玩家說的帳戶扣', () => {
   it('意圖解析的說明寫明要填帳戶', async () => {
     const { play, prompt } = stage()
     await play('看看')
-    expect(prompt('intent')).toContain('玩家說付現金、掃碼、刷卡、轉帳的一定要填')
+    expect(prompt('intent')).toContain('必填：照玩家說的付法')
   })
 
   it('介面按鈕購買照平常的順序', async () => {
