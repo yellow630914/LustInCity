@@ -123,6 +123,8 @@ test('議價成功（不寫 shop）→ 面板 ¥7,480 → 按「買」照折扣�
   await t.evaluate((el) => (el as HTMLElement).click())
   await statusPanel(page).getByTestId('status-panel-open').filter({ hasText: '這裡的店' }).first().evaluate((el) => (el as HTMLElement).click())
   await dlg(page).getByTestId('panel-row').filter({ hasText: '名牌手提包' }).getByTestId('panel-button').filter({ hasText: '買' }).click()
+  // 衣物先問顏色或細節，不填也可以
+  await dlg(page).getByTestId('panel-row').filter({ hasText: '名牌手提包' }).getByRole('button', { name: '確定' }).click()
   await dlg(page).getByRole('button', { name: '關閉' }).first().click()
   await page.getByRole('button', { name: '送出' }).click()
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
