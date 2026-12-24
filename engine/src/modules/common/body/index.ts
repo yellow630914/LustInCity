@@ -786,7 +786,8 @@ export const bodyModule: GameModule<BodyState> = {
       const end = nextClock(now, wakeMinute)
       const start = Math.max(now, end - Math.round(nightHours * 60))
       const home = ctx.query<boolean>('housing.isHome', here) ? here : ctx.query<string[]>('housing.homes')?.[0]
-      return { start, end, label: '睡覺', last: true, place: home, commands: [{ type: 'sleep', params: { hours: (end - start) / 60 } }] }
+      const sleep = (a: number, b: number) => ({ start: a, end: b, commands: [{ type: 'sleep', params: { hours: (b - a) / 60 } }] })
+      return { ...sleep(start, end), label: '睡覺', last: true, place: home, shorten: sleep }
     },
   },
 }

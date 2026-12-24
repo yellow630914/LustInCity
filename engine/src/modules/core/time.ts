@@ -24,6 +24,10 @@ export const WAIT_MINUTES_HINT = '分鐘數（和 until 擇一。玩家說了多
 export const WAIT_UNTIL_HINT =
   '等到什麼時候（玩家說「等到某天某時」時用它，不寫 minutes）。照玩家的話填日期，不要自己換算成分鐘或天數，引擎會算要等多久。寫成「日期 HH:MM」，日期照「日期與行程」的寫法（9/10、第 10 天、明天、週五），例：玩家說「等到九月十號早上」寫 9/10 08:00。玩家說週幾就寫週幾（「直到週日晚上」寫 週日 22:00），說今天、明天就照寫，玩家沒有說月份時不要自己換成月/日。只寫 HH:MM 是下一次到這個時刻。until 只寫日期與時刻：玩家說等到某件事發生（例：等她洗完澡、等雨停）時不寫 until，估計要多久，寫 minutes'
 
+/** carry_on 什麼時候用、until 怎麼寫（AI-05） */
+export const CARRY_ON_HINT = '照常過日子到某個時候：這段時間的上班、上課、回家睡覺由遊戲照排好的時間一天一天算，不另外送那些指令。玩家要跳過一段時間又說照常上班、上課、過日子時用它'
+export const CARRY_ON_UNTIL_HINT = '到什麼時候，寫法和 wait 的 until 一樣。玩家說做某件事之前都照常過，就寫那件事的時間。沒說幾點時寫那天的 08:00'
+
 /** 意圖解析的等待一次超過這麼久，先出確認卡問玩家（ADR 0061）。不是上限：按了確認就照跳 */
 export const LONG_WAIT_DAYS = 30
 
@@ -129,8 +133,8 @@ export const timeModule: GameModule = {
       type: 'wait',
       tier: 1,
       label: '等待',
-      // 照常過好幾天有自己的做法（pipeline/routine.ts，介面的按鈕）：一次 wait 跳過去，班、課、薪水都不會算
-      description: '花一段時間做某件事、等待或休息。玩家說照常過幾天、照常上班上課到某天時，不要用 wait 一次跳過去，只等到下一件事',
+      // 照常過好幾天有自己的指令：一次 wait 跳過去，班、課、薪水都不會算
+      description: '花一段時間做某件事、等待或休息。玩家說照常過幾天、照常上班上課到某天時用 carry_on，不用 wait',
       params: { minutes: WAIT_MINUTES_HINT, until: WAIT_UNTIL_HINT, activity: '做什麼' },
       // 寫正文之前由引擎決定花多久；萃取送來時改用 advance_time 照正文記錄
       judged: true,
@@ -168,6 +172,27 @@ export const timeModule: GameModule = {
         const act = String(cmd.params.activity ?? '').trim()
         // 和萃取推進時間的寫法一致（「1 天 1 小時」，P-10 i）
         out.facts.push(`過了 ${formatDuration(m)}${act ? `（${act}）` : ''}`)
+      },
+    },
+    {
+      // 玩家打字說照常過到某時（AI-05、ADR 0066）：班、課、睡覺由管線照貢獻點 routine 排（pipeline/dayplan.ts），這裡只看時間
+      type: 'carry_on',
+      tier: 1,
+      label: '照常過日子',
+      description: CARRY_ON_HINT,
+      params: { until: CARRY_ON_UNTIL_HINT },
+      sources: ['intent'],
+      judged: true,
+      validate(ctx, cmd) {
+        if (!has(cmd.params.until)) return { ok: false, severity: 'reject', reason: '沒有寫要過到什麼時候' }
+        const { scene } = ctx.state
+        if (scene) return { ok: false, severity: 'reject', reason: `先結束${ctx.scene.def(scene.mode)?.label ?? '目前的場景'}` }
+        const r = waitSpan(ctx, { until: cmd.params.until })
+        return r.ok ? { ok: true } : { ok: false, severity: 'reject', reason: r.reason }
+      },
+      resolve(ctx, cmd, out) {
+        const r = waitSpan(ctx, { until: cmd.params.until })
+        if (r.ok) out.carryOn = ctx.state.time + r.minutes
       },
     },
     {

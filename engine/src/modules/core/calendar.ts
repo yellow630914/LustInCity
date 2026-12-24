@@ -12,7 +12,7 @@
 // - 敘事為核心（P9）：項目只留介面與規則用得到的欄位（標題、時間、地點、提醒）；和誰、為什麼寫在標題裡，交給 AI。
 
 import type { GameModule, GameTime, LocationDef, ModuleContext, Notice, PanelRow, PanelSection } from '../../kernel'
-import { calendarDate, dayNumberOf, dayStart, echo, formatDay, formatDuration, formatWorldTime, GAME_TIME_MAX, hasDates, isGameTime, MINUTES_PER_DAY, parseClock, parseDayRef, weekdayNames } from '../../kernel'
+import { calendarDate, dayNumberOf, dayStart, echo, formatDay, formatDuration, formatWorldTime, GAME_TIME_MAX, hasDates, isGameTime, MINUTES_PER_DAY, parseClock, parseDayRef, spokenToday, weekdayNames } from '../../kernel'
 
 /** 舊的匯入路徑（時刻的解析搬到 world/calendar.ts，萃取的時間同步也用） */
 export { parseClock }
@@ -399,12 +399,14 @@ export const calendarModule: GameModule<CalendarState> = {
         const cal = ctx.world.calendar
         const now = ctx.state.time
         const d = calendarDate(cal, now)
-        const today = `今天是第 ${d.dayNumber} 天${d.weekdayName || d.label ? `（${[d.weekdayName, d.label].filter(Boolean).join('，')}）` : ''}，現在 ${d.clock}。`
+        // 天亮前說的「明天」是等一下的白天（parseDayRef 照同一個算法）
+        const night = spokenToday(now) < d.dayNumber
+        const today = `今天是第 ${d.dayNumber} 天${d.weekdayName || d.label ? `（${[d.weekdayName, d.label].filter(Boolean).join('，')}）` : ''}，現在 ${d.clock}${night ? '，天還沒亮，玩家說的「明天」是天亮以後的今天' : ''}。`
         const days: string[] = []
         const n = hasDates(cal) || weekdayNames(cal).length ? LOOKUP_DAYS : 2
-        for (let i = 1; i <= n; i++) {
+        for (let i = night ? 0 : 1; i <= n; i++) {
           const x = calendarDate(cal, now + i * MINUTES_PER_DAY)
-          const word = i === 1 ? '明天＝' : i === 2 ? '後天＝' : ''
+          const word = ['', '明天＝', '後天＝'][x.dayNumber - spokenToday(now)] ?? ''
           const tag = [x.weekdayName, x.short].filter(Boolean).join(' ')
           days.push(`${word}第 ${x.dayNumber} 天${tag ? `（${tag}）` : ''}`)
         }
@@ -479,6 +481,8 @@ export const calendarModule: GameModule<CalendarState> = {
   panels: [{ id: 'calendar.list', title: '行事曆', icon: 'calendar', order: 150, render: (ctx) => agendaSections(ctx) }],
   contributes: {
     notices: (ctx) => entryNotices(ctx),
+    /** 照常過的時候停在約好的事之前（管線收集）：提醒的那時。例行的、一下子就過去的（例：帳單扣款）不算 */
+    routineDates: (ctx) => entriesOf(ctx).flatMap((e) => (e.routine || e.end - e.start <= 1 ? [] : [{ start: e.start, end: e.end, at: e.remindAt, label: e.title, place: e.location }])),
   },
   queries: {
     /** 某個時間（預設現在）的日期與星期 */

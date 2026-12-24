@@ -3,11 +3,13 @@
 // 介面送的在寫 turn_started 之前問，意圖解析的在寫 intent_parsed 之前問：挑好的參數（與 Command.chosen）跟著指令寫進事件，
 // 所以重播、重生成正文、切換版本都不再問；重新判定拿玩家當初送的重來，會再問一次。
 // 沒有挑的（先不要、沒有可以挑的畫面、choose 出錯、這一輪已經問過）從這一輪拿掉，一句話告訴正文它沒有發生；其他指令照做。
+// 要問的指令前面還有別的指令時（「回家，然後……」），先試跑前面的再看要不要問、問什麼，試跑的結果全部退回（AI-73）。
 // 沒有指令要問時什麼都不做，回傳原本的陣列。
 
 import { errorDetail, type ErrorNote } from '../ai/errors'
 import type { Command } from '../core/types'
 import type { ChoiceDraft } from '../kernel/types'
+import { resolveCommands } from './resolve'
 import type { Session } from './session'
 import { moduleCtx } from './session'
 
@@ -35,13 +37,13 @@ export interface ChoiceLog {
 
 export const choiceLog = (): ChoiceLog => ({ notes: [], warnings: [], errors: [] })
 
-/** onStage：真的要問的時候才呼叫 */
-export async function askChoices(s: Session, commands: Command[], log: ChoiceLog, cb: ChoiceCallbacks, onStage?: () => void): Promise<Command[]> {
+/** earlier：這一輪排在 commands 前面、還沒執行的指令。onStage：真的要問的時候才呼叫 */
+export async function askChoices(s: Session, commands: Command[], log: ChoiceLog, cb: ChoiceCallbacks, onStage?: () => void, earlier: Command[] = []): Promise<Command[]> {
   if (!commands.some((c) => s.kernel.command(c.type)?.choose)) return commands
   const out: Command[] = []
   let same = true
   for (const cmd of commands) {
-    const kept = await ask(s, cmd, log, cb, onStage)
+    const kept = await ask(s, cmd, [...earlier, ...out], log, cb, onStage)
     if (kept) out.push(kept)
     if (kept !== cmd) same = false
   }
@@ -49,11 +51,12 @@ export async function askChoices(s: Session, commands: Command[], log: ChoiceLog
 }
 
 /** 不用問＝原樣；挑好了＝併好參數的新指令；沒有挑＝null */
-async function ask(s: Session, cmd: Command, log: ChoiceLog, cb: ChoiceCallbacks, onStage?: () => void): Promise<Command | null> {
+async function ask(s: Session, cmd: Command, earlier: Command[], log: ChoiceLog, cb: ChoiceCallbacks, onStage?: () => void): Promise<Command | null> {
   const label = s.kernel.commandLabel(cmd.type)
   let draft: ChoiceDraft | null
   try {
-    draft = s.kernel.choice(moduleCtx(s), cmd)
+    const look = () => s.kernel.choice(moduleCtx(s), cmd)
+    draft = !earlier.length || !s.kernel.command(cmd.type)?.choose ? look() : s.kernel.trial(s, () => (resolveCommands(s, earlier, { scene: true, ambient: false }), look()))
   } catch (e) {
     log.notes.push(s.kernel.rejectionText(cmd.type, '沒有進行'))
     log.warnings.push(`沒有執行：${label}（準備選項時出錯）`)

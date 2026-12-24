@@ -968,6 +968,16 @@ export class Kernel {
     }
   }
 
+  /** 試跑：fn 做的一切都退回，只留回傳值（例：先試前面的指令，看輪到它時要不要問玩家；pipeline/choice.ts） */
+  trial<T>(s: Scope, fn: () => T): T {
+    const restore = this.savepoint(this.ctx(s), emptyResolution())
+    try {
+      return fn()
+    } finally {
+      restore()
+    }
+  }
+
   /** 送後續指令（ModuleContext.dispatch，ADR 0012）：排進佇列，這一步判定完之後執行 */
   private dispatch(s: Scope, type: string, params: Record<string, unknown>): void {
     if (this.phase === 'read') throw new KernelError('後續指令只能在判定裡送出：指令的 resolve、declined、tick 的 run、事件訂閱、場景模式的 turn')

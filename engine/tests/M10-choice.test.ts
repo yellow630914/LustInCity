@@ -189,12 +189,27 @@ describe('沒有挑就不執行（INV-116）', () => {
   })
 
   it('問的時候還不用問、執行時變成要問了：拒絕，不會沒問就做', async () => {
-    const { session: s } = game({ intent: intent({ type: 'pour' }, { type: 'brew' }) }, teaModule({ choose: (ctx) => ((ctx.state.modules[CHOOSER] as Tea).log.length ? DRAFT : null) }))
+    const { session: s } = game({ intent: intent({ type: 'pour' }, { type: 'brew' }) }, teaModule({ choose: (ctx) => (ctx.state.events.some((e) => e.type === 'intent_parsed') ? DRAFT : null) }))
     const onChoice = pick({ option: 'slow' })
     const r = await runTurn(s, '倒水泡茶', { onChoice })
     expect(onChoice).not.toHaveBeenCalled()
     expect(log(s).map((x) => x.type)).toEqual(['pour'])
     expect(r.rejected).toEqual(['泡茶：還沒有挑要怎麼做'])
+  })
+
+  it('前面還有別的指令：先試跑再看要不要問（AI-73），試跑不留下任何改變；挑了照順序各做一次', async () => {
+    const { session: s } = game({ intent: intent({ type: 'pour' }, { type: 'brew' }) }, teaModule({ choose: (ctx) => ((ctx.state.modules[CHOOSER] as Tea).log.length ? DRAFT : null) }))
+    let seen: unknown
+    const onChoice = vi.fn(async () => {
+      seen = [log(s).length, s.state.events.at(-1)!.type, s.state.nextSeq - s.state.events.at(-1)!.seq]
+      return { option: 'slow' }
+    })
+    const r = await runTurn(s, '倒水泡茶', { onChoice })
+    expect(onChoice).toHaveBeenCalledTimes(1)
+    expect(seen).toEqual([0, 'turn_started', 1])
+    expect(log(s).map((x) => [x.type, x.chosen])).toEqual([['pour', false], ['brew', true]])
+    expect(r.rejected).toEqual([])
+    eachBranchReplays(s)
   })
 
   it('choose 回 null：不問，照平常檢查與執行；本來就會擋掉的（來源、場景）也不問', async () => {

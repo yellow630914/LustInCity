@@ -49,6 +49,7 @@ export {
   parseDayRef,
   periodIndex,
   splitDateTime,
+  spokenToday,
   weekdayNames,
 } from '../world/calendar'
 export type { TaskId } from '../prompts/types'

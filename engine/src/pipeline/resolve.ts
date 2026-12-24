@@ -2,11 +2,13 @@
 // 時間有前進就跑 tick。引擎決定結果，AI 只負責敘事。無效的指令進入 rejected，正文會知道它沒有發生。
 // 主角的重大決定依來源處理（ADR 0008）；事件訂閱與後續指令在每一步判定完之後執行（ADR 0012）。
 // 場景模式（ADR 0014）：在模式中的每一輪，指令判定完之後跑模式的 turn；進出模式寫進判定的事實。
+// 照常過到某時（carry_on，ADR 0066）：指令判定完接著一天一天過（dayplan.ts）；沒過到那時就停下來，後面的指令不做。
 // 安靜的一輪一次排了好幾個指令時（照常過一天，routine.ts）：途中有事就停在那裡，剩下的指令不做，接下來怎麼辦由玩家決定。
 
 import type { Command } from '../core/types'
 import { emptyResolution } from '../kernel/kernel'
 import type { Resolution } from '../kernel/types'
+import { carryOn } from './dayplan'
 import type { Session } from './session'
 import { moduleCtx } from './session'
 
@@ -35,18 +37,25 @@ export function resolveCommands(s: Session, cmds: Command[], opts: { ambient?: b
   // 一個指令一步（和一次送整批相同：kernel 本來就每個指令判定完就跑它引起的訂閱與後續指令，ADR 0012），
   // 記下每一步寫的事實與事件序號範圍：進入模式的那一句只和同一步寫的事實比（審查 S-6）
   const steps: { from: number; to: number; facts: string[] }[] = []
+  // tick 跑到哪裡了（carryOn 一天跑一次）
+  let ticked = from
   // 只對安靜的一輪：一般的一輪（玩家打的字、確認卡）照舊全部判定
   const stops = opts.scene === true && quietAsked(s)
   for (const c of cmds) {
     const seq = s.state.nextSeq
     const n = out.facts.length
     s.kernel.resolve(ctx, [c], out)
+    const until = out.carryOn
+    delete out.carryOn
+    const there = until === undefined || carryOn(s, until, ticked, out)
+    if (until !== undefined) ticked = s.state.time
     steps.push({ from: seq, to: s.state.nextSeq, facts: out.facts.slice(n) })
+    if (!there) break
     if (stops && (s.state.scene || out.hooks.length || out.rejected.length || out.pending.length)) break
   }
   if (opts.scene) s.kernel.sceneTurn(ctx, before, out)
   if (opts.ambient !== false && s.state.time === from) s.kernel.judge(ctx, out, () => ctx.emit('time_advanced', { minutes: AMBIENT_MINUTES }))
-  s.kernel.runTicks(ctx, { from, to: s.state.time }, out)
+  if (s.state.time > ticked || ticked === from) s.kernel.runTicks(ctx, { from: ticked, to: s.state.time }, out)
   // 這一批產生的所有事件（指令、後續、環境時間、tick）
   out.events = s.state.events.filter((e) => e.seq >= firstSeq)
   // 進出場景模式：和事件摘要同一句，寫進判定的事實（正文與紀要都看得到）。

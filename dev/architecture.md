@@ -674,8 +674,9 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `contractInsight` | `contract`（M5） | `party` | `{ why }`：主角見過這一方的隱藏條款（INV-63） | `organization`（後台職位，M5） | — |
 | `bodyChanges` | `core.people`（`BODY_CHANGES_POINT`、`bodyChanges`；M8-core） | — | `BodyChange` 或它的清單：`{ key, parts, text, step, line, turn }`，主角身上正在進行的改變（形狀見 §31） | `treatment`（M8） | 訓練、藥物 |
 | `upkeepJobs` | 管線（`pipeline/maintain.ts` 的 `UPKEEP_JOBS_POINT`；M8-start） | — | `UpkeepJob` 或它的清單：`{ key, label, input, spec, command, params?, role?, once? }`，請便宜的 AI 在一輪最後開一份清單（形狀見 §32） | `courses`（M8，選修清單） | 客人、貼文、排行榜 |
-| `routine` | 管線（`pipeline/routine.ts` 的 `ROUTINE_POINT`；M10-routine） | `from: { time, place }` | `RoutineStep` 或它的清單：`{ start, end, label, commands, place?, last?, kind?, shorten? }`，主角從那時起一天照常會做的事（形狀見 §39） | `occupation`（班）、`courses`（課）、`body`（夜裡的睡眠）（M10） | 固定的練習、打工以外的例行事 |
+| `routine` | 管線（`pipeline/dayplan.ts` 的 `ROUTINE_POINT`；M10-routine） | `from: { time, place }` | `RoutineStep` 或它的清單：`{ start, end, label, commands, place?, last?, kind?, shorten? }`，主角從那時起一天照常會做的事（形狀見 §39） | `occupation`（班）、`courses`（課）、`body`（夜裡的睡眠）（M10） | 固定的練習、打工以外的例行事 |
 | `routineBlocks` | 管線（`ROUTINE_BLOCKS_POINT`） | — | `{ commands, until }` 或它的清單：現在有哪些指令做不了、到什麼時候（null＝不知道），見 §39 | `body`（狀態標籤的 `blocks`）（M10） | 停駛、封城 |
+| `routineDates` | 管線（`ROUTINE_DATES_POINT`；ADR 0066） | — | `{ start, end, at, label, place? }` 或它的清單：約好的事，照常過時最晚停在 `at`，見 §39 | `core.calendar`（不是例行、不是一下子就過去的行程） | 祭典、審判的日子 |
 
 `personProfile` 已經在 `core.people` 收集（M3-core）；其他四個點由收集者的工單實作。M5 的五個點（`jobs`、`shiftRisks`、`shiftTerms`、`hoursPass`、`contractInsight`）由收集者的工單定義與實作（`dev/work/M5-overview.md` §2），形狀以收集者的工單與檔頭為準。`placeNote`、`placeFeatures` 在 `core.space` 收集（M4-core，§26）。收集者對形狀不對的值略過、不丟錯。
 
@@ -761,6 +762,7 @@ M3 的分類：
 
 | `wait` 的 `until`、`WAIT_UNTIL_HINT`、`waitSpan` | `modules/core/time.ts` | 玩家說「等到某天某時」：意圖解析照玩家的話寫「日期 HH:MM」，引擎換算分鐘（補充 2）。和 `minutes` 二選一、都寫時照 `until`（until 看不懂就拒絕，不改用 minutes）。`validate` 把 `until` 換算成 `minutes`（clamp），之後的步驟與事件只看分鐘數。結構檢查：看得懂（理由說是時刻還是日子）、晚於現在（早於 → 「時間不能倒退」，等於 → 「不用等」）、不超出 `GAME_TIME_MAX`；不設上限。萃取送來時 `recordAs` 記成 `advance_time` 的 `time`＋`day` |
 | `parseDateTime(def, v, now)`、`splitDateTime(v)`、`DateTimeRef` | `world/calendar.ts`（kernel 公開入口轉出） | 「日期＋時刻」→ 遊戲時間。時刻照 `parseClock`（一定要有）；拿掉時刻與時段的字之後剩下的是日子，照 `parseDayRef`（和行事曆的 day 同一套：沒寫年份的日期取今天或之後最近的那一天、星期取下一個）；只寫時刻 → 下一次到這個時刻（和 sleep 的 until 一樣）。只換算，不檢查倒退與溢位。`parseClock` 改成共用內部的 `matchClock`（行為不變） |
+| `spokenToday(now)`、`DAWN_MINUTE`（05:00） | `world/calendar.ts` | 說「明天」時從第幾天算起：天亮前是前一天，所以凌晨兩點說的「明天下午」是同一個日期的下午（AI-21）。`parseDayRef`（等待、行事曆、萃取的時間都經過它）與給 AI 的日期對照用同一個函式；今天、星期、第幾天、月/日不受影響 |
 | 規則 I4（改寫）、E9「看完整段，記結果」（新） | `prompts/defaults.ts`、`prompts/promptset.ts` | I4：玩家說了等到哪一天幾點就照玩家的話寫 `until`（舊的 I4 文字沒改過的，載入時換成新的：`OLD_RULE_TEXTS`）。E9（`EXTRACT_END_RESULT`，補充 3）：正文很長、時間跨很久時看完整段，記這一輪結束時的結果，來回抵銷的不記、會累積的照實記；三段都帶、不鎖定 |
 
 - 第二個快取斷點：評估後不加（ADR 0037 決定 4；ADR 0034 補充）。意圖解析、萃取仍是 system 一個、user 的固定說明一個。
@@ -1348,15 +1350,17 @@ narration_written
 
 | 東西 | 檔案 | 說明 |
 |---|---|---|
-| `CommandHandler.choose(ctx, cmd)` → `ChoiceDraft` 或 null | `kernel/types.ts` | 唯讀。null＝不用問（例：對象不對，留給 `validate` 拒絕）。來源要含 ui 或 intent，不能和 `instant`、`app` 同時有（建立 kernel 時檢查）。問的時候這一輪還沒有判定，看到的是上一輪結束時的狀態 |
+| `CommandHandler.choose(ctx, cmd)` → `ChoiceDraft` 或 null | `kernel/types.ts` | 唯讀。null＝不用問（例：對象不對，留給 `validate` 拒絕）。來源要含 ui 或 intent，不能和 `instant`、`app` 同時有（建立 kernel 時檢查）。看到的是輪到這個指令時的狀態：前面還有別的指令時先試跑（下面） |
 | `ChoiceDraft` | 同上 | `title`、`text?`、`options: { id, label, hint?, params }[]`、`preset?`、`field?`（一格可以改的數字）、`none: { label, note }`。字給玩家看；`none.note` 給正文 |
 | `TurnCallbacks.onChoice(draft)` → `{ option, field? }` 或 null | `pipeline/choice.ts` | 介面給的。null＝先不要；`field` 沒寫、不是數字＝空白，拿掉那個參數。沒有給 `onChoice` 時當成先不要，多一條警告 |
 | `onStage('choice')` | `pipeline/turn.ts` | 真的要問時才有：介面送的在 `intent` 之前，意圖解析的在它之後 |
 | `Command.chosen` | `core/types.ts` | 玩家挑過了，挑的已經併進 `params`。只由管線設定，AI 與介面寫的不算 |
 | `Kernel.choice(ctx, cmd)` | `kernel/kernel.ts` | 給選項；來源不對、場景模式不開放時是 null |
+| `Kernel.trial(s, fn)` | 同上 | 試跑：`fn` 做的一切（狀態、事件、擲骰與後續指令的計數）都退回，只留回傳值 |
 
 - **沒有挑就不執行**（INV-116）：管線把它拿掉；問的時候還不用問、執行時變成要問了，kernel 也拒絕。`none.note` 放進判定摘要的「沒有發生的行動」，其他指令照做，正文照一般寫。
 - 只問介面與意圖解析送的。系統、萃取、導演送的不問，也不擋：要不要接受由 `sources` 與 `validate` 決定。
+- **前面還有別的指令時**（「回到合租房，隔天晚上我們……」：先移動、再等待，然後才是要挑的）：先試跑前面的（介面送的也算），照那時的狀態看要不要問、問什麼，再全部退回，挑完才真的判定（AI-73）。前面的沒做成、人還是不在，就不問，照舊由 `validate` 拒絕。
 - 一輪最多問一次（兩邊合起來算）。同一種指令送了兩次當作同一件事；別種的拿掉，告訴正文這一輪還沒有輪到，並警告。
 - 重播、重生成正文、切換版本、存讀檔都不再問。重新判定從 `sent` 與玩家的話重來，會再問一次；先前挑的不會留在參數裡。
 - 等的時候按停止：整輪還原，介面不用結束那個 Promise。等的時候和等 AI 時一樣，介面不讓玩家做別的事。
@@ -1370,7 +1374,7 @@ narration_written
 
 ## 39. 照常過幾天（M10-routine）
 
-玩家按「照常過 n 天」（1–14）：一天一輪安靜的回合（§26），該上班、上課、睡覺都照算，不叫正文與萃取；有事就停下來，那一輪照常寫正文。換一套世界觀照樣用得上（練功、值勤、採集）。
+玩家按「照常過 n 天」（1–14）：一天一輪安靜的回合（§26），該上班、上課、睡覺都照算，不叫正文與萃取；有事就停下來，那一輪照常寫正文。換一套世界觀照樣用得上（練功、值勤、採集）。一天怎麼排在 `pipeline/dayplan.ts`，按鈕（`routine.ts`）與打字（`carry_on`，下面）共用。
 
 ```
 routineClashes(s, days)        開始之前：這幾天有沒有不同類的事撞在一起（沒有就不必問玩家）
@@ -1394,7 +1398,7 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 | `last?: true` | 一天在這一步結束（睡到隔天）：先到那個地方，再等到 `start`。在它的 `start` 之後才開始的事不算這一天（`late` 的除外）。沒有人給時，一天是 24 小時 |
 | `late?: true` | 夜裡的事：可以在 `last` 那一步的 `start` 之後才開始。做完才睡，睡滿同樣的時數；隔天從醒來的時間接著排（ADR 0063） |
 | `kind?` | `{ id, name }` 類別：撞在一起時玩家選哪一類優先。id 與名稱都由貢獻的模組給，核心不認得；`name` 接在「先」後面要通順（先上課） |
-| `shorten?(start, end)` | 可以只做一部分的才有：給一段已經扣掉路程的空檔，回傳做得成的 `{ start, end, commands }`，做不成是 null |
+| `shorten?(start, end)` | 可以只做一部分的才有：給一段已經扣掉路程的空檔，回傳做得成的 `{ start, end, commands }`，做不成是 null。`last` 那一步也可以有：到某時就得起來時用 |
 
 - **做不了的不要給**（精力不夠、還沒開門）：給了被拒絕，這一天就停在那裡，再按一次又停在同一個地方。
 - **被狀態擋住的照給**，由管線看貢獻點 `routineBlocks`（`{ commands, until }`）：擋住的事那天不做，記進 `missed`，不停下來。擋住 `move` 時哪裡都去不了：在原地過、在原地睡；能走了才出門，已經晚了的做剩下的（有 `shorten` 的用它），睡前還走不了就再睡一晚。留置十幾天照樣一天一輪過完。
@@ -1408,6 +1412,22 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 - `RoutineOptions.first`（類別的 id）：那一類的照去；和它重疊的別類，有 `shorten` 的縮到**最長的一段空檔**（前後都扣掉路程；一樣長取早的），縮不成或不能縮的整件不做，列進 `missed`。班只上整點，薪水照實際的時數。
 - 沒給 `first`、沒有那一類、或那天沒有撞：照原本的（先開始的）。同一類自己撞在一起的也是。
 - 選了什麼由介面記住（不進存檔、不進事件）；那一輪的指令已經是排好的，重新判定、重播不用再問。
+
+### 停在約好的事之前（貢獻點 `routineDates`，ADR 0066）
+
+唯讀、沒有參數，值是 `{ start, end, at, label, place? }`：約好的事，去不去由玩家決定。那一天只排到 `at`（行事曆是提醒的時間），路遠的提早到從現在的地方與住處都趕得上；`at` 已經過了就排到 `start`。做到一半就到那時的，有 `shorten` 的做到那時，其他的不去、列進 `missed`。名稱裡有某一步的類別名稱、時間又重疊的（AI 也把上班記了一筆）當作同一件事，不停。
+
+`planDay` 回傳 `due`（那件事的名稱）。按鈕在那一天做完之後停：有鉤子（提醒）時照舊寫正文，沒有時 `stopped` 是「快到約好的事了（……）」。`routineClashes` 也只往後看到那時。
+
+### 打字說照常過到某時（`carry_on`，ADR 0066）
+
+意圖解析送 `carry_on { until }`（寫法和 `wait` 的 `until` 一樣）。指令只檢查時間、在 `Resolution.carryOn` 放要過到什麼時候；`resolveCommands` 判定完這個指令就跑 `carryOn(s, until, from, out)`：
+
+- **都在這一輪裡**：一天一天 `planDay(s, undefined, 現在, until)`，步驟用介面來源判定，一天做完跑一次 `tick`。所以倒回、重新判定、重播、重生成正文都和一般的一輪一樣。帳目和按鈕過同樣的天數相同。
+- 事實一天一行；等了多久、走了哪段路不寫；沒去成的寫在那一天。
+- 過到了才做後面的指令。沒過到（約好的事、鉤子、被拒絕、要玩家回答、進了場景、滿 `ROUTINE_DAYS_MAX` 天）就停：後面的指令不做，多一個鉤子告訴正文原本要過到什麼時候、為什麼停。剛好過到那時才跳出來的提醒不算停。
+- 玩家說的時間就是約好的事的時間（或更早）時，不為它停。
+- 撞在一起時留先開始的，不問先後。場景進行中不能用。
 
 ### 途中有事就停在那裡（`pipeline/resolve.ts`）
 
@@ -1436,7 +1456,7 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 - **「錢花光了」只提一次**：`economy` 的日結每天都給這個鉤子，會讓每一天都停。改成上一次結算就已經付不出來時不再給（事實照寫）；中間付得出來過、再花光時又會提。一般的回合也一樣，不再每天重複。
 - 存檔一天約 9 KB（一般的一輪該有的事件與紀要），比自己一個一個按小；一天約 30 毫秒。
 
-不變式：INV-123。測試：`tests/M10-routine.test.ts`。
+不變式：INV-123、130。測試：`tests/M10-routine.test.ts`、`tests/b2-time-place.test.ts`。
 
 ## 40. 一輪之外說的話，下一輪一次寫進故事（ADR 0062，M9-phone-chat）
 

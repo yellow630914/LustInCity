@@ -130,6 +130,11 @@ export interface Resolution {
    * 例：行事曆提醒、事件池的 promptSeed。判定階段的 hooks 進判定摘要。
    */
   hooks: string[]
+  /**
+   * 指令要主角接著照常過到這個時候（carry_on；ADR 0066）：指令判定完，管線照貢獻點 routine 一天一天過（pipeline/dayplan.ts），
+   * 過到了才輪到後面的指令
+   */
+  carryOn?: GameTime
 }
 
 export interface CommandHandler {
@@ -193,7 +198,7 @@ export interface CommandHandler {
   /**
    * 執行前請玩家挑一種做法（ADR 0056 §2、INV-116）：回傳選項，不用問時回傳 null（例：對象不對，留給 validate 拒絕）。唯讀，不能擲骰。
    * 只問介面與意圖解析送的（來源至少要有其中一個）；畫面停在正文之前，挑完同一輪接著判定。沒有挑就不執行。
-   * 問的時候這一輪還沒有判定：看到的是上一輪結束時的狀態。參數可能已經是挑過的（介面送的、重新判定），拿來當 preset 就好。
+   * 問的時候這一輪還沒有判定；前面還有別的指令時先試跑，看到的是輪到這個指令時的狀態（AI-73）。參數可能已經是挑過的（介面送的、重新判定），拿來當 preset 就好。
    * 其他來源（系統、萃取、導演）不會問，要不要接受由 sources 與 validate 決定
    */
   choose?(ctx: ModuleContext, cmd: Command): ChoiceDraft | null

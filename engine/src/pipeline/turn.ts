@@ -324,7 +324,7 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   const intent = skip ? null : await parseIntent(s, input, scanText, opts.signal, answered, staged, spoken)
   warnings.push(...(intent?.warnings ?? []))
   const recall = intent?.recall ?? []
-  const wanted = await askChoices(s, intent?.commands ?? [], choice, opts, asking)
+  const wanted = await askChoices(s, intent?.commands ?? [], choice, opts, asking, uiCommands)
   warnings.push(...choice.warnings)
   emit(s, 'intent_parsed', { commands: wanted, summary: intent?.summary ?? '', ...(recall.length ? { recall } : {}), ...(skip ? { skipped: true } : {}) })
 

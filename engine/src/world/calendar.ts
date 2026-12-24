@@ -462,7 +462,15 @@ const RELATIVE_DAYS: [string, number][] = (
 ).sort((a, b) => b[0].length - a[0].length)
 
 /**
- * AI 寫的日子 → 第幾天（1 起）：第 N 天、數字、日期（照曆法）、今天／明天／後天、星期名稱。
+ * 天亮的時刻：這之前說的「明天」是睡醒之後的那個白天，也就是曆法上的今天（AI-21：凌晨兩點「睡到明天下午」多睡了一天）。
+ * 日期對照（core.calendar）照同一個算法標明天、後天
+ */
+export const DAWN_MINUTE = 5 * 60
+/** 說「明天」時從第幾天算起：天亮前是前一天 */
+export const spokenToday = (now: GameTime): number => dayNumberOf(now) - (now - dayStart(dayNumberOf(now)) < DAWN_MINUTE ? 1 : 0)
+
+/**
+ * AI 寫的日子 → 第幾天（1 起）：第 N 天、數字、日期（照曆法）、今天／明天／後天（天亮前的明天見 DAWN_MINUTE）、星期名稱。
  * 星期名稱指「下一個那一天」：今天的 minuteOfDay 已經過了就再下一個。看不懂回傳 undefined。
  */
 export function parseDayRef(def: CalendarDef | undefined, v: unknown, now: GameTime, minuteOfDay = 0): number | undefined {
@@ -470,7 +478,7 @@ export function parseDayRef(def: CalendarDef | undefined, v: unknown, now: GameT
   if (typeof v === 'number' && Number.isFinite(v)) return Math.round(v)
   const t = textOf(v)
   if (!t) return undefined
-  for (const [w, d] of RELATIVE_DAYS) if (t.includes(w)) return today + d
+  for (const [w, d] of RELATIVE_DAYS) if (t.includes(w)) return (d ? spokenToday(now) : today) + d
   const names = weekdayNames(def)
   const w = names.findIndex((n) => n && t.includes(n))
   if (w >= 0 && !/\d/.test(t)) {

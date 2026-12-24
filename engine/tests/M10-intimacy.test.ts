@@ -272,12 +272,10 @@ describe('開始：只有玩家開口，而且問過才開始', () => {
     expect([mode(s), now(s).with]).toEqual(['intimate', [FAR]])
   })
 
-  it('同一輪先走過去再開始：問的時候人還不在身邊，這一輪不開始（走過去照算）；下一輪再說就可以', async () => {
-    const { s, start, say, onChoice } = stage()
+  it('同一輪先走過去再開始：到了那裡再看，照樣問、挑了就開始（AI-73）', async () => {
+    const { s, say, onChoice } = stage()
     await say('我過去找他，靠過去。', [c('move', { to: 'fsic_1f' }), c('start_intimate', { with: FAR })])
-    expect([s.state.locationId, mode(s), onChoice.mock.calls.length]).toEqual(['fsic_1f', undefined, 0])
-    await start('steps', undefined, { with: FAR })
-    expect([mode(s), onChoice.mock.calls.length]).toEqual(['intimate', 1])
+    expect([s.state.locationId, mode(s), onChoice.mock.calls.length]).toEqual(['fsic_1f', 'intimate', 1])
   })
 
   it('INV-107：玩家移除過的人不行；進行中不能移除對方，要先結束', async () => {

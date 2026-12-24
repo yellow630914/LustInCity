@@ -5,7 +5,7 @@
 // - body 的萃取說明：判定摘要已經有「睡了 N 小時」時不要再送 record_sleep。
 // - M5 白箱 D1（使用者 2026-12-18 照建議 B＋A）：
 //   B：等待（wait）把整個夜晚包含在內時，body 算她每晚照常睡覺（07 §2.2）；睡覺、移動、上班、萃取照正文記的時間不算；
-//   A：意圖解析 I4 寫明跨夜的睡眠由遊戲算、等待不包含上班（玩家說照常上班時只等到下一班）。
+//   A：意圖解析 I4 寫明跨夜的睡眠由遊戲算、等待不包含上班（玩家說照常上班時用 carry_on，ADR 0066）。
 
 import { describe, expect, it } from 'vitest'
 import { inSequence } from '../src/ai/fake'
@@ -311,12 +311,12 @@ describe('D1-A：意圖解析 I4——跨夜的睡眠由遊戲算、等待不包
   const i4 = (set: ReturnType<typeof defaultPromptSet>) => set.tasks.intent.rules.find((r) => r.id === 'I4')!
   const BEFORE = '玩家說要等待、休息、做一段時間的事時，用 wait 指令：玩家說了要等到哪一天幾點，就照玩家的話寫 until（不自己換算），否則估計分鐘數。'
 
-  it('預設的 I4 寫明：跨過整夜遊戲會算睡覺、等待不包含上班、照常上班時只等到下一次上班開始；不寫世界觀的名詞', () => {
+  it('預設的 I4 寫明：跨過整夜遊戲會算睡覺、等待不包含上班、照常上班時用 carry_on（ADR 0066）；不寫世界觀的名詞', () => {
     const text = i4(defaultPromptSet()).text
     expect(text.startsWith(BEFORE)).toBe(true)
     expect(text).toContain('跨過整夜時遊戲會算主角每晚照常睡覺，不用另外送睡覺的指令')
     expect(text).toContain('等待不包含上班這類有自己指令的行動')
-    expect(text).toContain('wait 只等到下一次上班開始')
+    expect(text).toContain('用 carry_on 過到玩家說的那個時候，不要用 wait 跳過去')
   })
 
   it('舊存的 I4（ADR 0037 的預設文字）換成現在的預設；玩家改過的照舊', () => {
