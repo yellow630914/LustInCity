@@ -86,7 +86,7 @@ function jobsOf(ctx: ModuleContext): JobView[] {
   for (const c of ctx.gather<unknown>('jobs')) {
     for (const raw of Array.isArray(c.value) ? c.value : [c.value]) {
       const j = parseJob(ctx, raw)
-      if (j && !out.some((x) => x.key === j.key)) out.push(withSchedule(ctx, j))
+      if (j && !out.some((x) => x.key === j.key)) out.push(withSchedule(ctx, j, scheduleOf(ctx, j.key)?.hours ?? shiftOf(ctx, j).hours))
     }
   }
   return out
@@ -412,7 +412,12 @@ function jobLine(ctx: ModuleContext, j: JobView, ids: boolean): string {
   const story = !j.occupation && !!j.orgName
   const where = story && j.orgName !== place ? `${j.orgName}，在${place}` : place
   const when = scheduleText(ctx, j, ' ')
-  return `${j.title}（${where}${story && ids ? `；id：${j.key}` : ''}）：一班 ${shift.hours} 小時，今天上了 ${hoursText(todayMinutes(ctx, j.key))} 小時，本月 ${hoursText(monthOf(ctx, j.key).minutes)} 小時${when ? `；上班日：${when}` : ''}`
+  // 薪水寫給 AI：正文講的、調薪時比的都是這個數
+  const own = story ? ownJobs(ctx).find((x) => x.id === j.key) : undefined
+  const hourly = own ? 0 : ratesOf(ctx, j).hourly
+  const pay = own ? `${payTerms(ctx, own.pay)}，` : hourly > 0 ? `時薪 ${money(ctx, Math.round(hourly))}，` : ''
+  // 講定了一班幾小時的寫講定的（自己按仍可做滿職位表的一班）
+  return `${j.title}（${where}${story && ids ? `；id：${j.key}` : ''}）：${pay}一班 ${Math.min(scheduleOf(ctx, j.key)?.hours ?? shift.hours, shift.hours)} 小時，今天上了 ${hoursText(todayMinutes(ctx, j.key))} 小時，本月 ${hoursText(monthOf(ctx, j.key).minutes)} 小時${when ? `；上班日：${when}` : ''}`
 }
 
 /** 狀態區：工作與等回覆的邀約；ids：給意圖解析（帶 id） */
@@ -468,7 +473,8 @@ function workSections(ctx: ModuleContext): PanelSection[] | null {
     if (rates.revenue > 0) rows.push({ id: 'share', label: '分成', text: `每小時流水約 ${money(ctx, rates.revenue)}，主角拿 ${percent(terms.share ?? rates.commission)}` })
     if (rates.tips > 0) rows.push({ id: 'tips', label: '小費', text: `每小時約 ${money(ctx, rates.tips)}` })
     if (terms.factor !== 1) rows.push({ id: 'factor', label: '收入倍率', text: `×${Math.round(terms.factor * 100) / 100}${terms.whys.length ? `（${terms.whys.join('、')}）` : ''}`, emphasis: terms.factor < 1 ? 'warn' : undefined })
-    rows.push({ id: 'shift', label: '一班', text: `${shift.hours} 小時，精力約 −${shift.stamina}` })
+    const usual = Math.min(scheduleOf(ctx, j.key)?.hours ?? shift.hours, shift.hours)
+    rows.push({ id: 'shift', label: '一班', text: `${usual} 小時，精力約 −${staminaFor(shift, usual)}` })
     const when = scheduleText(ctx, j)
     if (when) rows.push({ id: 'days', label: '上班日', text: when })
     rows.push({ id: 'today', label: '今天', text: `${hoursText(todayMinutes(ctx, j.key))} / ${shift.hours} 小時` })
@@ -595,11 +601,14 @@ export const occupationModule: GameModule<OccupationState> = {
      * key 用到職之後那份工作的鍵，落點才和實際發的一樣（INV-67）。contract：分成寫在合約條文裡，這裡不寫
      */
     offerPay: (ctx, arg) => {
-      const { key, occupation, pay: raw, contract } = (isObj(arg) ? arg : {}) as { key?: unknown; occupation?: unknown; pay?: unknown; contract?: unknown }
+      const { key, occupation, position, pay: raw, contract } = (isObj(arg) ? arg : {}) as { key?: unknown; occupation?: unknown; position?: unknown; pay?: unknown; contract?: unknown }
       const id = str(occupation)
       if (!str(key) || !defOf(ctx, id)) return null
       const pay = isObj(raw) ? parsePay(raw) : undefined
-      const job: JobView = { key: str(key), title: '', occupation: id, workplace: '', ...(pay ? { pay } : {}) }
+      // 面試、介紹時講定的條件蓋過職位表的（入職卡寫的和之後發的是同一個數）
+      const table: JobView = { key: str(key), title: '', occupation: id, workplace: '', ...(str(position) ? { position: str(position) } : {}), ...(pay ? { pay } : {}) }
+      const agreed = scheduleOf(ctx, str(key))
+      const job = withSchedule(ctx, table, agreed?.hours ?? shiftOf(ctx, table).hours)
       const rates = ratesOf(ctx, job, { factor: 1, whys: [] })
       const day = paidMonthly(ctx, job) ? ctx.query<{ day: number }>('economy.payday')?.day : undefined
       const parts = [
@@ -607,6 +616,7 @@ export const occupationModule: GameModule<OccupationState> = {
         ...(rates.revenue > 0 ? [`每小時流水約 ${money(ctx, rates.revenue)}${contract ? '' : `，主角拿 ${percent(rates.commission)}`}`] : []),
         ...(rates.tips > 0 ? [`小費每小時約 ${money(ctx, rates.tips)}`] : []),
         ...(day !== undefined && rates.hourly > 0 ? [`每月${day === -1 ? '月底' : ` ${day} 日`}發`] : []),
+        ...(agreed ? [scheduleText(ctx, agreed, ' '), agreed.hours !== undefined ? `一班 ${agreed.hours} 小時` : ''].filter((x): x is string => !!x) : []),
       ]
       return parts.length ? parts.join('，') : null
     },

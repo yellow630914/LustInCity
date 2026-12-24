@@ -49,7 +49,7 @@ const hireOf = (org: OrgDef): PositionDef | undefined => positionOf(org, org.hir
 
 /** 開出的職位的薪水（occupation 算的；沒有 occupation 時 null） */
 const payOf = (ctx: ModuleContext, org: OrgDef, pos: PositionDef): string | null =>
-  ctx.query<string | null>('occupation.offerPay', { key: org.id, occupation: pos.occupation, ...(pos.pay ? { pay: pos.pay } : {}), ...(pos.contract ? { contract: true } : {}) }) ?? null
+  ctx.query<string | null>('occupation.offerPay', { key: org.id, occupation: pos.occupation, position: pos.id, ...(pos.pay ? { pay: pos.pay } : {}), ...(pos.contract ? { contract: true } : {}) }) ?? null
 
 /** 「（時薪 ¥34）」；查不到是空字串 */
 const paren = (text: string | null) => (text ? `（${text}）` : '')

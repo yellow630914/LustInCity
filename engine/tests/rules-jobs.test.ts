@@ -389,7 +389,7 @@ describe('不重複、不越界', () => {
     await a.told(note({ name: '星橋', place: undefined, days: '週二、週四', from: '19:00', hours: 5 }))
     expect(own(a.s)).toEqual([])
     expect(a.s.state.pending).toEqual([])
-    expect(schedules(a.s)[XQ]).toEqual({ days: [1, 3], from: 19 * 60, hours: 5 })
+    expect(schedules(a.s)[XQ]).toMatchObject({ days: [1, 3], from: 19 * 60, hours: 5, pay: { amount: 18, per: 'hour' } })
     await hireStudio(a.s)
     expect(jobs(a.s).find((j) => j.key === XQ)).toMatchObject({ days: [1, 3], from: 19 * 60 })
     eachBranchReplays(a.s)
@@ -403,16 +403,15 @@ describe('不重複、不越界', () => {
     expect(schedules(s)[XQ]).toMatchObject({ days: [2, 4, 5] })
   })
 
-  it('已經加入的組織：職稱寫得不一樣也不會多一份，只記上班日；薪水不理', async () => {
+  it('已經加入的組織：職稱寫得不一樣也不會多一份，記上班日與講的薪水', async () => {
     const { s, told } = stage()
     await hireStudio(s)
-    const before = q(s, 'occupation.rates', XQ)
     await told(note({ name: '星橋直播工作室', place: undefined, title: '實習小助理', pay: 999 }))
     expect(own(s)).toEqual([])
     expect(s.state.pending).toEqual([])
     expect(jobs(s)).toHaveLength(1)
-    expect(schedules(s)[XQ]).toEqual({ days: [2, 4, 5], from: 17 * 60, hours: 6 })
-    expect(q(s, 'occupation.rates', XQ)).toEqual(before)
+    expect(schedules(s)[XQ]).toMatchObject({ days: [2, 4, 5], from: 17 * 60, hours: 6 })
+    expect(q(s, 'occupation.rates', XQ).hourly).toBe(999)
     const r = await told({ type: 'note_job', params: { job: XQ, ended: '不用來了' } })
     expect(rejects(r)).toContain('那裡的工作要照離職或解約')
     expect(q(s, 'organization.memberOf', XQ)).not.toBeNull()
@@ -844,7 +843,7 @@ describe('正文寫主角答應了：note_job 帶 taken（ADR 0068）', () => {
     expect(rejects(r)).toBe('')
     expect(evs(s, 'job_taken').filter((e) => e.turn === s.state.turn)).toEqual([])
     expect(own(s)).toMatchObject([{ pay: { amount: 25 } }])
-    expect(notices(s)).toEqual([])
+    expect(notices(s)).toEqual(['轉角咖啡的工作條件改成：時薪 ¥25。'])
   })
 
   it('玩家這一輪在卡上按了不去，正文寫成答應了也不記', async () => {
@@ -1103,7 +1102,7 @@ describe('沒有合約範本的職位：正文寫主角應徵上了照記（ADR 
     expect(member(s)).toMatchObject({ position: 'server' })
     expect(evs(s, 'org_joined')).toHaveLength(1)
     expect(own(s)).toEqual([])
-    expect(schedules(s)[KTV]).toEqual({ days: [2], hours: 6 })
+    expect(schedules(s)[KTV]).toMatchObject({ days: [2], hours: 6, pay: { amount: 21 } })
     expect(s.state.pending).toEqual([])
     expect(notices(s)).toEqual([expect.stringMatching(/^主角成為霓虹唱享 KTV的包廂服務員（.+）。$/)])
     eachBranchReplays(s)
@@ -1452,7 +1451,7 @@ describe('打字說不去組織、簽約後多送一次、錄取沒回答出卡�
     eachBranchReplays(x.s)
     await answer(x.s, 'confirm')
     expect(member(x.s, KTV)).toMatchObject({ position: 'server' })
-    expect(schedules(x.s)[KTV]).toEqual({ days: [2], hours: 6 })
+    expect(schedules(x.s)[KTV]).toMatchObject({ days: [2], hours: 6, pay: { amount: 21 } })
     expect(evs(x.s, 'org_joined')).toHaveLength(1)
   })
 
