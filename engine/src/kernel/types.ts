@@ -50,7 +50,7 @@ export interface ModuleContext {
    * - 指令先排隊，等這一步（觸發它的指令、tick 或訂閱）判定完才執行；走同一條匯流排與驗證（來源檢查、validate、
    *   合理性、驗證規則），來源一律是 system。kernel 填上 parentCommandId 與 by（送出的模組 id）。
    * - 後續指令是主角的重大決定時：這一串是玩家自己的操作或話（介面、意圖解析）引起的 → 先問玩家（確認請求）；
-   *   否則拒絕（系統可以施壓，不能替玩家決定）。
+   *   萃取的記錄引起的，草稿標了 card 才問（ConfirmationDraft.card，ADR 0063）；否則拒絕（系統可以施壓，不能替玩家決定）。
    * - 萃取記錄引起的後續指令也是記錄：這一串的起點是萃取時，後續指令略過合理性（指令的 plausibility 與 plausibility: true 的驗證規則），
    *   和萃取自己的指令一樣只做結構檢查（ADR 0030）。例：萃取記「她穿上了留在家裡的風衣」→ 衣櫃送「搬到隨身」→ 物品的「不在身邊」不擋。
    *   來源檢查、validate、其他驗證規則、擲骰的規則、重大決定的處理照舊；介面、意圖解析、tick、導演引起的後續指令照舊檢查合理性。
@@ -83,8 +83,8 @@ export type ValidationResult =
 export type { ConfirmationRequest }
 
 /**
- * 模組的 confirm 回傳的確認卡內容（01 章 §3.6）。只在玩家的話有歧義時用到：id、要執行的指令與輪次由 kernel 補上，
- * 請求存進 GameState.pending，只活一輪。系統可以施壓，不能替玩家決定。
+ * 模組的 confirm 回傳的確認卡內容（01 章 §3.6）。要先問玩家時才用到（話有歧義、always、後續指令、card）：id、要執行的指令與輪次
+ * 由 kernel 補上，請求存進 GameState.pending，只活一輪。系統可以施壓，不能替玩家決定。
  */
 export interface ConfirmationDraft {
   title: string
@@ -92,6 +92,12 @@ export interface ConfirmationDraft {
   consequences?: string[]
   /** 意圖解析送的也一律先問（話沒有歧義也問）：讀錯玩家的話時代價很大的事用（例：一次跳很多天，ADR 0061） */
   always?: true
+  /**
+   * 對方已經答應、只差主角點頭的事：萃取的記錄引起的後續指令提出時也出確認卡（ADR 0063）。做法：萃取送的指令自己只記下「談到這裡」
+   * （或什麼都不記），在 resolve 裡用 ctx.dispatch 送要問的那個指令。
+   * 萃取直接送的照舊只記一行「未記錄」；tick、導演引起的照舊拒絕；玩家這一輪自己做過同一個決定（title 相同）的不再問
+   */
+  card?: true
 }
 
 /**
@@ -180,7 +186,7 @@ export interface CommandHandler {
    * 玩家自主權（ADR 0008）：
    * - 介面送出、或意圖解析從玩家這一輪的話解析出的：直接執行（玩家自己的話就是確認）；
    * - 玩家的話有歧義（意圖解析標了 ask）：先問玩家（確認請求，只活一輪），回答確認後執行（confirm 不再呼叫）；
-   * - 萃取提出的：不執行，在本輪變化標出「正文寫了主角的重大決定，未記錄」；
+   * - 萃取提出的：不執行，在本輪變化標出「正文寫了主角的重大決定，未記錄」；它引起的後續指令，草稿標了 card 的先問玩家（ADR 0063）；
    * - 系統、導演提出的：拒絕（系統可以施壓，不能替玩家決定）。
    */
   confirm?(ctx: ModuleContext, cmd: Command): ConfirmationDraft | null

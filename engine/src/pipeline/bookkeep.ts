@@ -5,7 +5,8 @@
 //   角色（人物的辨識與建檔、別名、出場、筆記；ADR 0009）→ 事實
 //   → 萃取的指令交給指令匯流排（ADR 0007，只做結構檢查）：
 //     時空的地點（arrive）→ 事件與狀態的指令（標了 early 的先）→ 時空的時間（advance_time，推進到正文結束的時刻；指令已經推進過頭時不再推進）
-// 正文替主角做的重大決定不記錄，標在本輪變化（ADR 0008）；萃取用指令與 majorDecisions 回報同一個決定時只標一行（P-7）。
+// 正文替主角做的重大決定不記錄，標在本輪變化（ADR 0008）；萃取用指令與 majorDecisions 回報同一個決定時只標一行（P-7），
+// 萃取的記錄引起了確認卡的（ADR 0063）就是那張卡，不再標「未記錄」。
 //
 // 萃取推進時間之後跑的 tick（與它引起的訂閱）是引擎在正文之後的判定（例：行事曆提醒、行程結束時的缺席判定）：
 // 寫進這一輪的紀要，也留給下一輪的判定摘要（Bookkeeping.carry → record_written 的 carry；ADR 0012、0018）。
@@ -221,11 +222,21 @@ export interface Bookkeeping {
   carry: { facts: string[]; hooks: string[] }
 }
 
-/** 兩句話有沒有共同的詞（兩字片段；P-7：萃取的指令與 majorDecisions 回報的是不是同一個決定） */
-function shareWords(a: string, b: string): boolean {
+/** 每個決定都可能這樣寫的字：兩句話只有這些一樣時，不是同一件事 */
+const DECISION_WORDS = ['主角', '答應', '同意', '接受', '決定']
+
+/** 兩句話有沒有共同的詞（兩字片段，數字整個算一個字；P-7：是不是同一個決定）。common：不算數的詞，當作斷開的地方 */
+function shareWords(a: string, b: string, common: string[]): boolean {
+  const plain = (t: string) => foldText(t).replace(/[^\p{L}\p{N}]/gu, '')
+  const breaks = common.map(plain).filter((w) => w.length > 1)
   const grams = (t: string) => {
-    const cs = [...foldText(t)].filter((c) => /[\p{L}\p{N}]/u.test(c))
-    return new Set(cs.slice(1).map((c, i) => cs[i]! + c))
+    const parts = breaks.reduce((ps, w) => ps.flatMap((p) => p.split(w)), [plain(t)])
+    return new Set(
+      parts.flatMap((p) => {
+        const cs = p.match(/\d+|./gu) ?? []
+        return [...cs.slice(1).map((c, i) => cs[i]! + c), ...cs.filter((c) => c.length > 1 && /\d/.test(c))]
+      }),
+    )
   }
   const ga = grams(a)
   return [...grams(b)].some((g) => ga.has(g))
@@ -284,10 +295,18 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
       warnings.push(`正文讓時間又過了 ${formatDuration(jumped)}（現在 ${formatWorldTime(s.world.calendar, s.state.time)}）；不是你要的，可以重生成這段正文`)
   }
   // 正文替主角做的重大決定（萃取器回報的）：不記錄，標在本輪變化，玩家可以重生成（ADR 0008）。
-  // 萃取的指令已經標過同一個決定（有共同的詞）時不再標一次（P-7）
-  const held = s.state.events.filter((e) => e.turn === turn && e.type === 'decision_unrecorded').map((e) => String(e.payload.text))
+  // 萃取的指令已經標過同一個決定（有共同的詞）時不再標一次（P-7）；萃取的記錄引起的確認卡（ADR 0063）等玩家回答，也不標。
+  // 寫正文之前就問了玩家的照標：正文應該停在那裡，卻替主角決定了
+  const held = s.state.events.flatMap((e) => {
+    if (e.turn !== turn) return []
+    if (e.type === 'decision_unrecorded') return [String(e.payload.text)]
+    if (e.type !== 'confirmation_requested' || !e.origin) return []
+    const { title, summary } = e.payload.request as ConfirmationRequest
+    return [`${title}\n${summary}`]
+  })
+  const common = [...DECISION_WORDS, s.state.protagonist.name, ...(s.state.protagonist.aliases ?? [])]
   for (const d of ex?.majorDecisions ?? []) {
-    if (held.some((h) => shareWords(h, d))) continue
+    if (held.some((h) => shareWords(h, d, common))) continue
     s.kernel.holdDecision(ctx, d)
     held.push(d)
   }

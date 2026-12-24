@@ -185,7 +185,7 @@ export const bodyModule: GameModule<BodyState> = {
    - `reason` 是給人看的句子（會進正文的 prompt 與變化面板），不寫指令 id、來源名稱、英文欄位名。
    - 和年齡有關的理由只用正面寫法（「要 18 歲以上」），不寫反面字眼（16 章 §1.2、INV-9）。`checkAge(...).reason` 已經是正面寫法，可以直接當拒絕理由。
    - `resolve` 進行到一半才被拒絕（萃取的指令擲骰、`SceneError`）時，kernel 退回這個指令已經造成的一切，只留下被拒絕的一行（ADR 0016、INV-29）。
-4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪；`ask` 和 `params` 並排，AI 寫進 `params` 裡時 `parseIntent` 也認並拿掉，所以指令的參數不能叫 `ask`）；萃取寫到的不執行、標在變化面板（玩家這一輪自己做過標題相同的決定時，只寫「這一輪已經決定過了」；`GameEvent.decision`）；系統與導演提出的拒絕。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
+4. **主角的重大決定**（01 §3.6、ADR 0008）：越線、職位變更、改造、簽約、大額交易的指令寫 `confirm`，回傳 `{ title, summary, consequences }`（或驗證規則回 `ask_player`）。kernel 依來源處理：介面與玩家自己的話（意圖解析）直接執行；意圖解析標 `ask` 時存成確認請求（只活一輪；`ask` 和 `params` 並排，AI 寫進 `params` 裡時 `parseIntent` 也認並拿掉，所以指令的參數不能叫 `ask`）；萃取寫到的不執行、標在變化面板（玩家這一輪自己做過標題相同的決定時，只寫「這一輪已經決定過了」；`GameEvent.decision`）；系統與導演提出的拒絕。對方已經答應、只差主角點頭的事，草稿標 `card: true`，由萃取的記錄引起的後續指令提出時出確認卡（第 12 點，ADR 0063）。拒絕的後果寫在 `declined`（請求作廢時不呼叫）。有期限的邀約是模組自己的狀態，不是確認請求（ADR 0008）。
    - **給人看的摘要與撤銷**（01 §4.4）：玩家看得到的變化，事件定義寫 `summary`（一句事實，和推進 `out.facts` 的句子寫成同一句）與 `icon`；AI 可能誤判的變化寫 `undo`（發反向事件）。有 `undo` 但這一次不行時寫 `canUndo`：回傳 `false`，或一句給玩家看的理由（例：「已經有同名的固定收入」）；玩家想不到為什麼的才寫理由。萃取的指令用後續指令叫別人做的事，撤銷時由 kernel 一起撤，不用自己寫（ADR 0050、INV-93）；同一件事這一輪被 AI 用別的指令另外記下的，寫 `undoWith(ctx, e)` 回傳那幾個事件的 id，會一起撤；看不到的整理（沒有摘要的）要自己聽反向事件改回來。流程性的事件不寫摘要（ADR 0003）。
 5. **敘事為核心**（P9）：狀態只放介面與規則用得到的欄位，其餘交給 AI 描述（寫進 prompt 片段或事實）。
    - **亂數**（ADR 0005）：只在判定裡用 `ctx.rng`（指令的 `resolve`、`declined`、tick 的 `run`、訂閱的 `run`、場景模式的 `turn`）（`int`、`chance`、`pick`、`weighted`、`shuffle`），結果寫進事件 payload；reducer 只讀 payload。不用 `Math.random`、`Date.now`（`tests/layers.test.ts` 會擋）。要擲骰的行動標 `judged`；萃取的指令裡擲骰，kernel 拒絕那一個指令（`RollError`），擲骰之前發的事件、寫的事實、送的後續指令一起退回（ADR 0016）。
@@ -199,7 +199,7 @@ export const bodyModule: GameModule<BodyState> = {
 9. 寫在 `modules/common/<id>/`，在 `modules/common/index.ts` 的 `COMMON_MODULES` 登錄；要用它的世界觀在自己的 `modules/index.ts` 加進清單。
 10. 測試：`testSession(replies, [模組])`（`engine/tests/helpers.ts`）＋假的 AI 服務；用到每一個掛點的範例模組在 `engine/src/testing/fixtures.ts`，kernel 的用法見 `engine/tests/kernel.test.ts`。
 11. **新的一種 L3 實體**（店家、組織、職業……；ADR 0009）：在 `GameModule.entities` 登記 `EntityKind`（名稱、名字長度、欄位 schema、`sameName`、萃取名單放哪一段、`list`），新建的指令（tier 3）在 `validate` 裡呼叫 `ctx.entities.check(kind, params)` 做結構檢查，`same` 不是空的就照 `sameName` 合併或拒絕；辨識一律用 `ctx.entities.find`，不要自己比字串。範例：`engine/src/testing/fixtures.ts` 的 `shopFixture`。
-12. **聽別的模組、叫別的模組做事**（ADR 0012）：`subscribe: [{ id, events: ['別的模組的事件'], run(ctx, e, out) }]`；要改別的模組的狀態就 `ctx.dispatch('它的指令', params)`，不直接改。訂閱與後續指令在判定的每一步之後執行，記在 system 帳上（不能單獨撤銷；起點是萃取的記錄時跟著那一行一起撤，`GameEvent.origin`，ADR 0050），連鎖超過 4 代就停；重播不執行。後續指令做主角的重大決定時，連鎖的起點是玩家才會問玩家，否則拒絕。範例：`scheduleFixture`。
+12. **聽別的模組、叫別的模組做事**（ADR 0012）：`subscribe: [{ id, events: ['別的模組的事件'], run(ctx, e, out) }]`；要改別的模組的狀態就 `ctx.dispatch('它的指令', params)`，不直接改。訂閱與後續指令在判定的每一步之後執行，記在 system 帳上（不能單獨撤銷；起點是萃取的記錄時跟著那一行一起撤，`GameEvent.origin`，ADR 0050），連鎖超過 4 代就停；重播不執行。後續指令做主角的重大決定時，連鎖的起點是玩家才會問玩家；起點是萃取時，草稿標了 `card` 才問；其他拒絕。範例：`scheduleFixture`；`card` 的範例在 `tests/rules-jobs-core.test.ts`。
 13. **地點動作的按鈕**（ADR 0013）：`actions: [{ id, label, command, params?, hint?, icon?, order?, at?, when?, blocked?, quiet? }]`，只能送開放給介面的 L1 指令。規則寫在指令裡（`validate`、`plausibility`），按鈕灰掉的理由由引擎試算；地點專屬的按鈕用 `at: 'listed'`，由世界包在 `LocationDef.actions` 列出。重複的機械動作（上班）寫 `quiet: true`：按下去是安靜的一輪，要交棒給正文時（中斷）在 `out.hooks` 寫鉤子（ADR 0041 §1、§27）。範例：`energyFixture` 的 `test.work`。
 14. **場景模式**（ADR 0014）：`scenes: [{ id, label, enter?, commands?, prompt?, length?, turn? }]`；進入用 `ctx.scene.enter(mode, { participants })`（先進入再發自己的事件；不允許時 kernel 把整個指令退回，ADR 0016）、結束用 `ctx.scene.exit(reason)`；只在模式中能用的指令標 `scenes`。要玩家開口的模式（`enter: 'player'`，預設）只有介面與意圖解析的指令能進入；訂閱、tick 裡先用 `ctx.scene.blocked(mode)` 問。範例：`sceneFixture`。
 15. **kernel 要用的能力**（ADR 0017）：kernel 與管線自己要用的東西（目前有地點的定義 `locationDef`、人物的名稱 `personLabel`、地圖的節點 `mapNodes`）由模組在 `services` 提供，kernel 不寫死模組名稱。一項能力最多一個提供者；目前由核心模組 `core.space`、`core.people` 提供。題材與世界觀模組通常用不到；模組之間仍用查詢、訂閱、後續指令。
@@ -283,6 +283,7 @@ record_written { record }
 | 萃取的三段 `ExtractionSegment`（`sceneSegment`、`peopleSegment`、`eventsSegment`） | `pipeline/extract.ts` | 各有提示片段與解析；`extract(s, { brief, body, input }, signal, mode)`，`mode` 預設照 `AiConfig.extractionSplit`（combined / split）；`ExtractionHint.segment` 指定模組的萃取提示放哪一段 | 0007 |
 | `Command.ask` | `core/types.ts` | 意圖解析判斷玩家的話有歧義：重大決定先問 | 0008 |
 | `Kernel.holdDecision`、`decision_unrecorded` | `kernel/kernel.ts` | 正文替主角做的重大決定不記錄，標在變化面板（`kind: 'decision'`） | 0008 |
+| `ConfirmationDraft.card` | `kernel/types.ts`、`kernel.ts` | 正文寫到對方已經答應、只差主角點頭：萃取送的指令只記下談到哪裡，在 `resolve` 裡 `dispatch` 要問的那個指令，它的草稿標 `card` 就出確認卡。萃取直接送的照舊只記一行；tick、導演引起的照舊拒絕；玩家這一輪自己做過標題相同的決定時不再問 | 0063 |
 | `Kernel.expirePending`、`confirmation_expired` | `kernel/kernel.ts`、`pipeline/turn.ts` | 確認請求只活一輪；作廢不是拒絕（不呼叫 `declined`、沒有摘要） | 0008 |
 | `answer` 的來源 `['ui', 'intent']` | `kernel/kernel.ts`、`pipeline/intent.ts` | 意圖解析看得到這一輪的請求，玩家打字回答等於按卡片 | 0008 |
 | `MAJOR_DECISION_NOTE` | `pipeline/context.ts` | 判定摘要最後固定提醒正文：重大決定停在選擇點 | 0008 |
@@ -364,7 +365,7 @@ record_written { record }
 | 萃取欄位的型別警告 | `pipeline/extract.ts` | 欄位不是清單、不是文字、清單裡有格式不對的項目時各一條警告；沒寫或 null 不警告 | 0018 |
 | 寫在 `commands` 外面的指令（`liftStray`） | `pipeline/extract.ts` | 最外層的欄位名是萃取能用的指令（`record_x`），或「照正文記下」類的指令去掉 `record_`／`note_`、寫成複數（`xs`）時，併進 `commands`；其他不認得的欄位一條警告，空的不警告。拆成三個請求時只有「事件與狀態」收指令 | 0018；M8-WB-10 |
 | 卡上回答過的行動 | `pipeline/intent.ts` | 這一輪在確認卡上回答過的請求，意圖解析又送同一種指令時略過 | 0008、0018 |
-| 同一個重大決定 | `pipeline/bookkeep.ts` | `majorDecisions` 和這一輪已經標過的決定有共同的詞時不再標 | 0008、0018 |
+| 同一個重大決定 | `pipeline/bookkeep.ts` | `majorDecisions` 和這一輪已經標過的決定、萃取的記錄引起的確認卡（標題與說明）有共同的詞時不再標。「主角」、主角的名字、「答應」這種每一句都有的字不算；數字要整個一樣 | 0008、0018、0063 |
 
 介面的工單：`dev/work/M1-fixes-ui.md`（兩個 e2e 測試的期望文字）。
 
@@ -738,7 +739,7 @@ M3 的分類：
 
 ### 萃取記錄引起的後續指令
 
-佇列裡的後續指令判定時，連鎖的起點（`Queued.root`，原本用來決定後續的重大決定要不要問玩家）是 `extraction` → 略過合理性（指令的 `plausibility` 與 `plausibility: true` 的驗證規則），和萃取自己的指令一樣只做結構檢查。萃取的事件引起的訂閱送的後續指令也算。來源檢查、`validate`、其他驗證規則、擲骰的規則（後續指令照舊可以擲骰）、重大決定（起點不是玩家就拒絕）都不變。介面、意圖解析、tick（含萃取推進時間之後的 tick：起點是系統）、導演引起的照舊檢查合理性。
+佇列裡的後續指令判定時，連鎖的起點（`Queued.root`，原本用來決定後續的重大決定要不要問玩家）是 `extraction` → 略過合理性（指令的 `plausibility` 與 `plausibility: true` 的驗證規則），和萃取自己的指令一樣只做結構檢查。萃取的事件引起的訂閱送的後續指令也算。來源檢查、`validate`、其他驗證規則、擲骰的規則（後續指令照舊可以擲骰）、重大決定（起點不是玩家就拒絕；草稿標了 `card` 的先問玩家，ADR 0063）都不變。介面、意圖解析、tick（含萃取推進時間之後的 tick：起點是系統）、導演引起的照舊檢查合理性。
 
 - 新的不變式：INV-43（貢獻點與面板唯讀）、INV-44（面板按鈕灰掉的理由）、INV-45（題材模組的資料在世界包）；各模組的不變式（M3-INV-1～5、9）預留 INV-46～51，由各模組的工單寫測試。
 - 測試：`tests/M3-core.test.ts`（驗收）、`tests/M3-core-hooks.test.ts`（邊界）、冒煙（`dataProblems`、場景模式中灰掉的面板按鈕、`runStaged`）。
@@ -1385,7 +1386,8 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 | `label` | 給人看的名稱；沒去成時列在 `missed` |
 | `commands` | 依序送的指令（介面來源，照一般的規則判定） |
 | `place?` | 在哪裡做（地點 id）。路程由管線補（`routeBetween`，`modules/core` 匯出） |
-| `last?: true` | 一天在這一步結束（睡到隔天）：先到那個地方，再等到 `start`。在它的 `start` 之後才開始的事不算這一天。沒有人給時，一天是 24 小時 |
+| `last?: true` | 一天在這一步結束（睡到隔天）：先到那個地方，再等到 `start`。在它的 `start` 之後才開始的事不算這一天（`late` 的除外）。沒有人給時，一天是 24 小時 |
+| `late?: true` | 夜裡的事：可以在 `last` 那一步的 `start` 之後才開始。做完才睡，睡滿同樣的時數；隔天從醒來的時間接著排（ADR 0063） |
 | `kind?` | `{ id, name }` 類別：撞在一起時玩家選哪一類優先。id 與名稱都由貢獻的模組給，核心不認得；`name` 接在「先」後面要通順（先上課） |
 | `shorten?(start, end)` | 可以只做一部分的才有：給一段已經扣掉路程的空檔，回傳做得成的 `{ start, end, commands }`，做不成是 null |
 

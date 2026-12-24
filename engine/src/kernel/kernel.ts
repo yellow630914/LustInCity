@@ -777,7 +777,7 @@ export class Kernel {
   /**
    * 執行一批指令：來源檢查 → 場景模式的限制 → 結構檢查（validate、結構規則）→ 合理性檢查（寫正文之前的來源才做）→ 重大決定 → resolve。
    * 主角的重大決定（confirm、ask_player）：介面與玩家自己的話直接執行；話有歧義時先問；萃取寫到的不執行；系統與導演提出的拒絕；
-   * 後續指令裡的：玩家的操作引起的先問，其他拒絕。
+   * 後續指令裡的：玩家的操作引起的先問；萃取的記錄引起的，草稿標了 card 才問（ADR 0063）；其他拒絕。
    * 每一個指令是判定的一個步驟：判定完之後執行它引起的訂閱與後續指令（ADR 0012）。
    */
   resolve(ctx: ModuleContext, cmds: Command[], out: Resolution = emptyResolution()): Resolution {
@@ -851,9 +851,12 @@ export class Kernel {
         else this.holdDecision(ctx, major.title, cmd)
         return
       }
-      // 後續指令（ADR 0012）：玩家自己的操作或話引起的，先問玩家；其他（tick、萃取引起的）拒絕
+      // 後續指令（ADR 0012）：玩家自己的操作或話引起的，先問玩家；萃取的記錄引起的，標了 card 才問（ADR 0063），
+      // 而且和萃取直接送的一樣，玩家這一輪自己決定過的不再問；其他（tick、導演引起的）拒絕
       if (cmd.parentCommandId !== undefined) {
-        if (this.chain === 'ui' || this.chain === 'intent') this.request(ctx, cmd, major, out)
+        const card = this.chain === 'extraction' && !!major.card
+        if (card && this.decidedNow(ctx, major.title)) this.reject(ctx, cmd, rejection(d, '這一輪已經決定過了'), out)
+        else if (card || this.chain === 'ui' || this.chain === 'intent') this.request(ctx, cmd, major, out)
         else this.reject(ctx, cmd, `${major.title}：主角的重大決定要等玩家開口`, out)
         return
       }
@@ -1601,8 +1604,8 @@ export class Kernel {
       }
       if (e.type === 'command_rejected') {
         line.kind = 'rejected'
-        // 萃取的：正文寫了，但沒有記錄；其他：沒有發生
-        line.text = `${e.source === 'extraction' ? '沒有記錄' : '沒有發生'}：${e.summary}`
+        // 萃取的（和它引起的後續，ADR 0030）：正文寫了，但沒有記錄；其他：沒有發生
+        line.text = `${e.source === 'extraction' || e.origin ? '沒有記錄' : '沒有發生'}：${e.summary}`
       } else if (e.type === 'decision_unrecorded') line.kind = 'decision'
       else if (e.type === 'confirmation_requested') {
         const id = (e.payload.request as ConfirmationRequest).id

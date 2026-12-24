@@ -5,6 +5,7 @@
 //   前一件事結束了才開始、只是路上會遲到的照樣去。沒有模組說什麼時候睡時，一天是 24 小時。
 // - 玩家可以選撞在一起時哪一類優先（RoutineOptions.first）：別類的能縮短就縮到空檔裡（RoutineStep.shorten），不能就不去。
 //   類別的 id 與名稱由貢獻的模組給。
+// - 夜裡才開始的事標 late：排在就寢之後，做完才睡，睡滿同樣的時數；隔天從醒來的時間接著排。
 // - 有狀態擋住某些事時（貢獻點 routineBlocks）：擋住移動就留在原地過、在原地睡，能走了才走；因此去不了的班和課記進 missed，不停下來。
 // - routineClashes 先往後看幾天，有沒有不同類的撞在一起（介面用：沒有就不必問）。
 // - 每一天就是一般的一輪（runTurn、quiet）：有紀要、可以倒回、照常觸發章節摘要。途中有事（鉤子、被拒絕、要確認、進了場景）時
@@ -55,8 +56,10 @@ export interface RoutineStep {
   commands: CommandInput[]
   /** 在哪裡做（地點 id）；省略＝當時在哪就在哪 */
   place?: string
-  /** 一天在這一步結束（睡到隔天）：先到那個地方，再等到 start；前面的事做晚了就跟著晚。在它的 start 之後才開始的事不算這一天的 */
+  /** 一天在這一步結束（睡到隔天）：先到那個地方，再等到 start；前面的事做晚了就跟著晚。在它的 start 之後才開始的事不算這一天的（late 的除外） */
   last?: true
+  /** 可以在 last 那一步的 start 之後才開始（夜裡的事）：做完才結束這一天，那一步跟著往後，長度不變（ADR 0063） */
+  late?: true
   /** 省略＝玩家不能選它優先，別類優先時它讓開 */
   kind?: RoutineKind
   /**
@@ -141,7 +144,7 @@ export function planDay(s: Session, first?: string, from: RoutineFrom = { time: 
 
   const missed: RoutineStep[] = []
   const day = steps
-    .filter((x) => !x.last && x.start < bed)
+    .filter((x) => !x.last && (x.start < bed || x.late))
     .flatMap((x) => {
       const away = leave > from.time && x.place && x.place !== from.place
       const start = Math.max(away ? leave + between(from.place, x.place) : 0, ...x.commands.map((c) => free(c.type)))
