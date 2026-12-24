@@ -4,6 +4,7 @@ import type { ActionDef, ModuleContext, PanelDef, PanelRow, PanelSection, Prompt
 import { nameKey } from '../../../kernel'
 import { SHOP_LOOK, SHOP_SEARCH } from './crowd'
 import { dataOf } from './data'
+import { shopHits } from './find'
 import { activeDeal, allShops, discountText, hereShops, isOpenNow, listName, listPlaces, money, onlineShops, stateOf, timeText, unitOf, within } from './logic'
 import { PROMPT_GOODS_MAX, type Goods, type Order, type ShopView } from './types'
 
@@ -89,7 +90,8 @@ function steadySections(ctx: ModuleContext, shop: ShopView, steady: Goods[]): Pa
   return uses.map((use) => ({
     id: use ? `${shop.id}:${use}` : shop.id,
     title: use ? `${shop.name}｜${use}` : shop.name,
-    ...(use ? { collapsed: true } : {}),
+    // 沒有推薦與搜尋的店、分用法的商品：收合起來，清單才不會太長
+    ...(use || !dataOf(ctx.world).catalog?.rotate[shop.id] ? { collapsed: true } : {}),
     rows: goodsRows(ctx, shop, '下單', steady.filter((g) => (g.use ?? '') === use)),
   }))
 }
@@ -102,13 +104,17 @@ function onlineSections(ctx: ModuleContext): PanelSection[] {
     const search = shop.search
     // 搜尋到的在這個清單裡的寫法（價格、名稱和下單時一樣）
     const found = search?.goods.map((g) => shop.goods.find((x) => nameKey(x.name) === nameKey(g.name)) ?? g) ?? []
+    // 各家網店固定賣的，對得到的排在衣物前面；別家的寫出店名
+    const hits = search ? shopHits(ctx, search.query) : []
+    const hitRows = hits.flatMap((h) => goodsRows(ctx, h.shop, '下單', [h.goods]).map((r) => (h.shop.id === shop.id ? r : { ...r, tags: [h.shop.name] })))
+    const total = found.length + hits.length
     const box: PanelRow = {
       id: 'search',
-      text: search ? (found.length ? `「${search.query}」找到 ${found.length} 款` : `沒有找到「${search.query}」`) : '想找什麼衣服或飾品',
-      buttons: [{ label: '搜尋', command: 'shop_search', params: { shop: shop.id }, then: SHOP_SEARCH, ask: { param: 'query', label: '找什麼', kind: 'text', placeholder: '例：紅色 旗袍、露背洋裝、銀色項鍊' } }],
+      text: search ? (total ? `「${search.query}」找到 ${total} 款` : `沒有找到「${search.query}」`) : '想找什麼',
+      buttons: [{ label: '搜尋', command: 'shop_search', params: { shop: shop.id }, then: SHOP_SEARCH, ask: { param: 'query', label: '找什麼', kind: 'text', placeholder: '例：紅色 旗袍、貓貓內衣、跳蛋、麥克風' } }],
     }
     return [
-      ...(dataOf(ctx.world).catalog?.rotate[shop.id] ? [{ id: `${shop.id}:search`, title: `${shop.name}｜搜尋`, rows: [box, ...goodsRows(ctx, shop, '下單', found)] }] : []),
+      ...(dataOf(ctx.world).catalog?.rotate[shop.id] ? [{ id: `${shop.id}:search`, title: `${shop.name}｜搜尋`, rows: [box, ...hitRows, ...goodsRows(ctx, shop, '下單', found)] }] : []),
       ...(fresh.length ? [{ id: `${shop.id}:fresh`, title: `${shop.name}｜本週推薦`, rows: goodsRows(ctx, shop, '下單', fresh) }] : []),
       ...steadySections(ctx, shop, steady),
     ]

@@ -265,7 +265,7 @@ describe('網購的搜尋', () => {
 
   it('固定商品裡的非衣物對得到時，不再請 AI 補（AI-100）', async () => {
     const { s, fake } = stage({ crowd: line('朱紅緞面旗袍') })
-    for (const query of ['耳機', '保溫杯', '紅色 耳機']) {
+    for (const query of ['耳機', '保溫杯', '紅色 耳機', '麥克風', '遙控跳蛋']) {
       find(s, query)
       expect(await more(s, query), query).toMatchObject({ source: 'none', items: [] })
     }

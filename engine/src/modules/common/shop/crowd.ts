@@ -4,6 +4,7 @@
 import type { CrowdDef, ModuleContext } from '../../../kernel'
 import { guessLook, lookFrom, namedGoods, SELLS_NONE, SELLS_REST, STYLES_MAX, type Catalog } from './catalog'
 import { dataOf } from './data'
+import { shopHits } from './find'
 import { foundGoods } from './commands'
 import { hereShops, lookOf, onlineShops, str } from './logic'
 
@@ -86,9 +87,10 @@ const search: CrowdDef = {
     const shop = onlineShops(ctx).find((s) => s.id === str(params.shop))
     const slots = (ctx.query<{ name: string }[]>('wardrobe.slots') ?? []).map((s) => s.name)
     if (!shop?.search || shop.search.query !== str(params.query) || !slots.length) return null
-    // 搜的就是店裡固定賣的某樣非衣物（耳機、保溫杯）：不用補衣物
-    const own = namedGoods(dataOf(ctx.world).shops[shop.id]?.goods ?? [], shop.search.query, 'name')
-    if (own.length && own.every((g) => !g.wear)) return null
+    // 搜的就是這家或別家網店固定賣的某樣非衣物（耳機、麥克風、跳蛋）：不用補衣物
+    const query = shop.search.query
+    const steady = [...namedGoods(dataOf(ctx.world).shops[shop.id]?.goods ?? [], query, 'name'), ...shopHits(ctx, query).flatMap((h) => (h.named ? [h.goods] : []))]
+    if (steady.length && steady.every((g) => !g.wear || g.kind === '情趣用品')) return null
     return { task: searchTask(slots), context: [`搜尋：${shop.search.query}`, `已經列出來的：${shop.search.goods.map((g) => g.name).join('、') || '（沒有）'}`].join('\n'), max: SEARCH_MORE }
   },
   // 只看那一欄：false 是沒有要補的，true 才收款式，沒寫或寫別的都不收
