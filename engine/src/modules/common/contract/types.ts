@@ -146,7 +146,8 @@ export interface Contract extends Parties {
   clauses: Clause[]
   /** 墊付款還沒扣完的（debt_offset 的 total 合計；換約時併進新合約） */
   owed: number
-  breaches: { period: number; number: string; note: string }[]
+  /** text：違反當時的條文（條文之後可能改；舊存檔沒有） */
+  breaches: { period: number; number: string; note: string; text?: string }[]
   /** 簽約時替這份合約開了鎖住的月租（add_expense）：結束時才送 end_expense（開局的合約沒有，免得 economy 拒絕「沒有這筆固定支出」） */
   expense?: true
 }

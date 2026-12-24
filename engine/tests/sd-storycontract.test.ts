@@ -210,3 +210,133 @@ describe('正文寫主角簽了邀約以外的協議', () => {
     expect(text('intent')).not.toContain('note_contract')
   })
 })
+
+describe('審查後的修正（續約、同一方兩份、照邀約簽過的、違約紀錄）', () => {
+  const day = (t: number) => Math.floor(t / DAY)
+  const DEAL3 = (more: Record<string, unknown> = {}) => c('note_contract', { party: '老周', title: '代言協議', terms: ['每月拍兩支短片'], months: 3, ...more })
+  const active = (s: Session) => (any(s.state.modules.contract).contracts as any[]).filter((k) => k.status === 'active')
+
+  async function near() {
+    const x = stage()
+    await x.play([DEAL3()])
+    x.setup('ui', c('wait', { minutes: 80 * DAY }))
+    return { x, first: structuredClone(stories(x.s)[0]) }
+  }
+
+  it('續約：從原到期日往後加、有通知、可以撤銷', async () => {
+    const { x, first } = await near()
+    await x.play([DEAL3({ months: undefined, terms: undefined, renew: 3 })])
+    const k = stories(x.s)[0]
+    expect(day(k.endsAt) - day(first.endsAt)).toBe(90)
+    expect(k.clauses).toEqual(first.clauses)
+    expect(notices(x.s).join()).toContain('主角和老周續約了代言協議')
+    eachBranchReplays(x.s)
+    const line = turnChanges(x.s).find((l) => l.text.startsWith('代言協議續約到'))!
+    expect(undoChange(x.s, line.eventId)).toMatchObject({ ok: true })
+    expect(stories(x.s)[0].endsAt).toBe(first.endsAt)
+    eachBranchReplays(x.s)
+  })
+
+  it('續一個月不會讓合約提早結束；下一輪又說一次不再往後推', async () => {
+    const { x, first } = await near()
+    await x.play([DEAL3({ renew: 1, months: undefined })])
+    const end = stories(x.s)[0].endsAt
+    expect(end).toBeGreaterThan(first.endsAt)
+    x.setup('ui', c('wait', { minutes: DAY }))
+    await x.play([DEAL3({ renew: 1, months: undefined })])
+    expect(stories(x.s)[0].endsAt).toBe(end)
+    expect(notices(x.s)).toEqual([])
+  })
+
+  it('剛簽就續約：也是往後加', async () => {
+    const x = stage()
+    await x.play([DEAL3()])
+    const first = structuredClone(stories(x.s))
+    await x.play([DEAL3({ renew: 1 })])
+    expect(day(stories(x.s)[0].endsAt) - day(first[0].endsAt)).toBe(30)
+  })
+
+  it('只是提到（沒有 renew）：寫了別的期限也不變；renew: true 照 months', async () => {
+    const { x, first } = await near()
+    await x.play([DEAL3({ months: 1 })])
+    expect(stories(x.s)).toEqual([first])
+    await x.play([DEAL3({ months: 2, renew: true })])
+    expect(day(stories(x.s)[0].endsAt) - day(first.endsAt)).toBe(60)
+  })
+
+  it('同一方、名稱不同：另開一張，不蓋掉舊的；通知與變化清單標可能是同一份', async () => {
+    const x = stage()
+    await x.play([DEAL3()])
+    await x.play([c('note_contract', { party: '老周', title: '保密協議', terms: ['不得外傳'] })])
+    expect(stories(x.s).map((k) => [k.title, k.clauses.length, k.endsAt !== undefined])).toEqual([['代言協議', 1, true], ['保密協議', 1, false]])
+    expect(notices(x.s).join()).toContain('可能是同一份')
+    const line = turnChanges(x.s).find((l) => l.text === '簽下保密協議')!
+    expect(line.maybeSame).toContain('代言協議')
+    eachBranchReplays(x.s)
+    expect(undoChange(x.s, line.eventId)).toMatchObject({ ok: true })
+    expect(stories(x.s).map((k) => k.title)).toEqual(['代言協議'])
+  })
+
+  it('同一輪簽兩份不同的：兩張、各通知一次', async () => {
+    const x = stage()
+    await x.play([DEAL3(), c('note_contract', { party: '老周', title: '保密協議', terms: ['不得外傳'] })])
+    expect(stories(x.s).map((k) => k.title)).toEqual(['代言協議', '保密協議'])
+    expect(notices(x.s)).toHaveLength(2)
+  })
+
+  it('照邀約簽過的：之後又提到（同名或帶那張 id）不多一張、不通知', async () => {
+    const x = stage()
+    x.setup('system', c('offer_contract', { template: 'assistant_basic', party: 'org_xingqiao', partyName: '星橋傳媒', position: 'assistant', positionTitle: '助理' }))
+    x.setup('ui', c('sign_contract', { offer: (x.q('contract.offers') as any[])[0].id }))
+    const signed = structuredClone(active(x.s))
+    const mine = signed.find((k: any) => k.party === 'org_xingqiao')
+    for (let i = 0; i < 5; i++) await x.play([])
+    await x.play([c('note_contract', { party: '星橋傳媒', title: mine.title, terms: ['班表照舊'] })])
+    await x.play([c('note_contract', { party: mine.id, title: '勞動合約', terms: ['班表照舊'] })])
+    expect(active(x.s)).toEqual(signed)
+    expect(notices(x.s)).toEqual([])
+    expect(lines(x.s).join()).not.toContain('合約清單')
+  })
+
+  it('帶正文協議的 id：同名或在續約才是那一張；另一個名稱照樣另開', async () => {
+    const x = stage()
+    await x.play([DEAL3()])
+    const id = stories(x.s)[0].id
+    await x.play([c('note_contract', { party: id, title: '代言協議', terms: ['每月拍三支短片'] })])
+    expect(stories(x.s)).toMatchObject([{ id, clauses: [{ text: '每月拍三支短片' }] }])
+    await x.play([c('note_contract', { party: id, title: '保密協議', terms: ['不得外傳'] })])
+    expect(stories(x.s).map((k) => [k.title, k.party])).toEqual([['代言協議', stories(x.s)[0].party], ['保密協議', stories(x.s)[0].party]])
+  })
+
+  it('條文抄回來帶著條號：拿掉；句子本身的數字不動', async () => {
+    const x = stage()
+    await x.play([DEAL3({ terms: ['1 每月拍兩支', '2、不得接競品', '3. 1.5 倍賠償'] })])
+    expect(stories(x.s)[0].clauses.map((k: any) => k.text)).toEqual(['每月拍兩支', '不得接競品', '1.5 倍賠償'])
+    await x.play([DEAL3({ terms: ['30 天前告知', '1.5 倍賠償'] })])
+    expect(stories(x.s)[0].clauses.map((k: any) => k.text)).toEqual(['30 天前告知', '1.5 倍賠償'])
+  })
+
+  it('違約紀錄存當時的條文；之後改條文不影響', async () => {
+    const x = stage()
+    await x.play([DEAL3({ terms: ['每月拍兩支短片', '不得接競品'] })])
+    const id = stories(x.s)[0].id
+    await x.play([c('note_breach', { contract: id, clause: '2', note: '接了競品的案子' })])
+    await x.play([c('note_contract', { party: id, title: '代言協議', terms: ['不得外傳'] })])
+    expect(stories(x.s)[0].breaches).toMatchObject([{ number: '2', text: '不得接競品', note: '接了競品的案子' }])
+    eachBranchReplays(x.s)
+  })
+})
+
+describe('改條文與續約的說明', () => {
+  it('清單上有正文談成的協議時萃取才帶', async () => {
+    const x = stage()
+    const extraction = async () => {
+      x.fake.calls.length = 0
+      await x.play([])
+      return x.fake.calls.filter((k) => k.task === 'extraction').map((k) => `${k.system}\n${k.user}`).join()
+    }
+    expect(await extraction()).not.toContain('renew')
+    await x.play([DEAL('老周')])
+    expect(await extraction()).toContain('續約加 renew')
+  })
+})

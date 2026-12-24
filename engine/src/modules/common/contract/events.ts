@@ -77,7 +77,7 @@ const reduceTriggered: EventReducer = (state, e) => {
 }
 
 const reduceBreached: EventReducer = (state, e) => {
-  st(state).contracts.find((c) => c.id === e.payload.contract)?.breaches.push({ period: Number(e.payload.period), number: String(e.payload.number), note: String(e.payload.note) })
+  st(state).contracts.find((c) => c.id === e.payload.contract)?.breaches.push({ period: Number(e.payload.period), number: String(e.payload.number), note: String(e.payload.note), ...(typeof e.payload.text === 'string' ? { text: e.payload.text } : {}) })
 }
 
 const reduceBreachRemoved: EventReducer = (state, e) => {
@@ -121,7 +121,7 @@ function signedNotice(ctx: ModuleContext, e: GameEvent, told: boolean): string {
   const pay = payOf(ctx, c)
   // 錢不夠的不能寫成付了全額
   const short = shortfallOf(ctx, e)
-  return `${who(told)}和${nameOfParty(c)}簽下${c.title}${c.positionTitle ? `（職位：${c.positionTitle}${pay ? `，${pay}` : ''}）` : ''}${old.length ? `，取代${old.join('、')}` : ''}${short ? `。${short}` : paid > 0 ? `，付了 ${money(ctx, paid)}` : ''}`
+  return `${who(told)}和${nameOfParty(c)}簽下${c.title}${c.positionTitle ? `（職位：${c.positionTitle}${pay ? `，${pay}` : ''}）` : ''}${old.length ? `，取代${old.join('、')}` : ''}${short ? `。${short}` : paid > 0 ? `，付了 ${money(ctx, paid)}` : ''}${typeof e.payload.maybeSameWas === 'string' ? `（和${e.payload.maybeSameWas}可能是同一份）` : ''}`
 }
 
 /** 這個決定扣錢時錢不夠的那一句（付清了、沒有經濟模組時是 null） */
@@ -140,10 +140,16 @@ export const contractEvents: Record<string, EventReducer | EventDef> = {
   offer_expired: { reduce: reduceOfferGone, summary: (e) => `${obj<Offer>(e.payload.offer).title}的邀約過期了`, icon: 'file' },
   contract_read: { reduce: reduceRead, summary: (e, ctx) => `細讀了${titleOf(ctx, e.payload.target)}`, icon: 'file' },
   // 撤銷：押金、預付、住處與門禁卡、職位、被取代的舊合約，都由 kernel 一起退（ADR 0070）
-  contract_signed: { reduce: reduceSigned, summary: (e) => `簽下${obj<Contract>(e.payload.contract).title}`, icon: 'file', undo: true, importance: 4, notice: (e, ctx, told) => (told || e.source === 'intent' ? signedNotice(ctx, e, told) : null) },
+  contract_signed: { reduce: reduceSigned, summary: (e) => `簽下${obj<Contract>(e.payload.contract).title}`, icon: 'file', undo: true, importance: 4, notice: (e, ctx, told) => (told || e.source === 'intent' ? signedNotice(ctx, e, told) : null), stillMaybeSame: (ctx, e) => ctx.slice<ContractState>(CONTRACT_ID)!.contracts.some((c) => c.id === e.payload.like && c.status === 'active') },
   contract_renewed: { reduce: reduceRenewed, summary: (e, ctx) => `續租了${titleOf(ctx, e.payload.id)}`, icon: 'file', undo: true, importance: 4, notice: (e, ctx, told) => (told || e.source === 'intent' ? renewedNotice(ctx, e, told) : null) },
-  // 正文談成的協議換了條文：同一張，不通知
-  contract_revised: { reduce: reduceRevised, summary: (e) => `${String(e.payload.title)}的條文改了`, icon: 'file', undo: true },
+  // 正文談成的協議換了條文或續約：同一張；只換條文不通知
+  contract_revised: {
+    reduce: reduceRevised,
+    summary: (e, ctx) => (e.payload.renewed === true ? `${String(e.payload.title)}續約到${formatDay(ctx.world.calendar, Number(e.payload.endsAt))}` : `${String(e.payload.title)}的條文改了`),
+    icon: 'file',
+    undo: true,
+    notice: (e, ctx, told) => (told && e.payload.renewed === true ? `主角和${String(e.payload.partyName)}續約了${String(e.payload.title)}，到${formatDay(ctx.world.calendar, Number(e.payload.endsAt))}` : null),
+  },
   contract_ended: {
     reduce: reduceEnded,
     summary: (e) => `${obj<Contract>(e.payload.contract).title}終止`,

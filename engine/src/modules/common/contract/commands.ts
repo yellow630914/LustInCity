@@ -452,7 +452,9 @@ const noteBreach: CommandHandler = {
   },
   resolve(ctx, cmd, out) {
     const c = findContract(ctx, cmd.params.contract)!
-    const e = ctx.emit('clause_breached', { contract: c.id, number: String(cmd.params.clause).trim(), note: str(cmd.params.note, 120), period: monthOf(ctx, ctx.state.time) })
+    const number = String(cmd.params.clause).trim()
+    // 存當時的條文：之後條文改了，紀錄不會指到別條
+    const e = ctx.emit('clause_breached', { contract: c.id, number, text: c.clauses.find((k) => k.number === number)!.text, note: str(cmd.params.note, 120), period: monthOf(ctx, ctx.state.time) })
     out.facts.push(breachText(ctx, e))
   },
 }
@@ -485,15 +487,15 @@ function partyOf(ctx: ModuleContext, raw: unknown): Who | undefined {
 }
 
 const sameParty = (x: Parties, p: Who) => x.party === p.party || sameName(nameOfParty(x), p.partyName)
-/** 和這一方生效中的那一張（同一方只有一張） */
-const storyWith = (ctx: ModuleContext, p: Who) => activeContracts(ctx).find((c) => c.kind === STORY_KIND && sameParty(c, p))
-
 const titleArg = (v: unknown) => str(v).replace(/^《([^《》]*)》$|^「([^「」]*)」$/, '$1$2').trim()
 
 /** 條文：字串清單（也收分行的一段字） */
 function termsArg(v: unknown): string[] {
   const list: unknown[] = Array.isArray(v) ? v : typeof v === 'string' ? v.split(/\n+/) : []
-  return list.flatMap((x) => str(x, TERM_MAX) || []).slice(0, TERMS_MAX)
+  const terms = list.flatMap((x) => str(x, TERM_MAX) || []).slice(0, TERMS_MAX)
+  // 照清單抄回來的常帶著條號：每一條都是自己的順序時拿掉
+  const numbered = terms.map((t, i) => new RegExp(`^${i + 1}(\\s+|[、)）]\\s*|[.．](?!\\d)\\s*)`).exec(t))
+  return numbered.every((m) => m) ? terms.map((t, i) => t.slice(numbered[i]![0].length)) : terms
 }
 
 /** 期限幾個月；沒寫或看不懂是沒有期限 */
@@ -502,14 +504,43 @@ function monthsArg(v: unknown): number | undefined {
   return Number.isFinite(n) && n > 0 ? Math.min(n, MONTHS_MAX) : undefined
 }
 
-/** 到期的時刻：簽的那一天起算幾個月（一個月 30 天） */
-const endOf = (signedAt: number, months: number) => (Math.floor(signedAt / MINUTES_PER_DAY) + Math.max(1, Math.round(months * 30))) * MINUTES_PER_DAY
+/** 續約幾個月：renew 寫數字；寫 true 的照 months */
+const renewArg = (p: Command['params']) => monthsArg(p.renew === true ? p.months : p.renew)
+
+/** 到期的時刻：from 那一天起算幾個月（一個月 30 天） */
+const endOf = (from: number, months: number) => (Math.floor(from / MINUTES_PER_DAY) + Math.max(1, Math.round(months * 30))) * MINUTES_PER_DAY
 
 const storyClauses = (terms: string[]) => terms.map((text, i) => ({ number: String(i + 1), text, params: {}, hidden: false, read: true }))
 
 /** 這一輪已經照邀約簽了這一方的 */
 const signedWith = (ctx: ModuleContext, p: Who) =>
   ctx.state.events.some((e) => e.turn === ctx.state.turn && e.type === 'contract_signed' && (e.payload.contract as Contract).kind !== STORY_KIND && sameParty(e.payload.contract as Contract, p))
+
+/** 續約後的到期日：還沒到期的從原到期日往後加（和租約的續租一樣），沒有期限的從現在起算 */
+const storyRenewedEnd = (c: Contract, now: number, months: number) => endOf(Math.max(now, c.endsAt ?? 0), months)
+
+/**
+ * 正文說的是清單裡生效中的哪一張（怎麼簽的都算）：同一方而且同名；party 寫合約 id 時就是那一張，
+ * 正文談成的那種還要同名或在續約，免得另一份協議蓋掉它
+ */
+function cardOf(ctx: ModuleContext, params: Command['params']): Contract | undefined {
+  const title = titleArg(params.title)
+  const ref = str(params.party)
+  const byId = activeContracts(ctx).find((c) => c.id === ref)
+  if (byId && (byId.kind !== STORY_KIND || sameName(byId.title, title) || renewArg(params))) return byId
+  const p = partyOf(ctx, ref)
+  return p && activeContracts(ctx).find((c) => sameParty(c, p) && sameName(c.title, title))
+}
+
+/** 新的一張和同一方的哪一張可能是同一份（ADR 0068 的 maybeSame）：最近的正文協議，沒有才看別的 */
+function likeOf(ctx: ModuleContext, p: Who) {
+  const others = activeContracts(ctx).filter((c) => sameParty(c, p))
+  const like = others.filter((c) => c.kind === STORY_KIND).at(-1) ?? others.at(-1)
+  if (!like) return {}
+  const signed = ctx.state.events.find((e) => e.type === 'contract_signed' && (e.payload.contract as Contract).id === like.id)
+  const when = !signed ? '' : signed.turn === ctx.state.turn ? '這一輪的' : `第 ${signed.turn} 輪的`
+  return { like: like.id, maybeSame: signed?.id ?? like.id, maybeSameWas: `${when}「${like.title}」` }
+}
 
 const noteContract: CommandHandler = {
   type: 'note_contract',
@@ -519,38 +550,48 @@ const noteContract: CommandHandler = {
   sources: ['extraction'],
   // 用法寫在合約的萃取說明裡
   unlisted: true,
-  params: { party: '對方', title: '協議名稱', terms: '條文（一條一句的清單）', months: '期限幾個月（可省略）' },
+  params: { party: '對方（或那張合約的 id）', title: '協議名稱', terms: '條文（一條一句的清單）', months: '期限幾個月（可省略）', renew: '續約：再幾個月（可省略）' },
   validate(ctx, cmd) {
     const p = partyOf(ctx, cmd.params.party)
     if (!p) return reject('缺少簽約的對方')
     if (!titleArg(cmd.params.title)) return reject('缺少協議名稱')
+    const card = cardOf(ctx, cmd.params)
+    // 照邀約簽的已經在清單上，不多開一張
+    if (card) return card.kind === STORY_KIND ? { ok: true } : moot('這一份已經在合約清單上')
     if (signedWith(ctx, p)) return moot('和對方的合約這一輪已經簽好了')
     if (declinedOffers(ctx).some((o) => sameParty(o, p))) return reject('主角這一輪決定不簽')
     // 有邀約的照邀約簽（條件與要付的錢在那一份上）
     return stateOf(ctx).offers.some((o) => sameParty(o, p)) ? reject(`${p.partyName}的邀約還沒簽，要在邀約上簽`) : { ok: true }
   },
-  // 第一次簽是主角的重大決定（正文寫的照記、通知、同一件只記一次）；換條文不是
+  // 第一次簽與續約是主角的重大決定（正文寫的照記、通知、同一件只記一次）；換條文不是
   confirm: (ctx, cmd) => {
+    const card = cardOf(ctx, cmd.params)
+    if (card) {
+      const months = renewArg(cmd.params)
+      return months ? { title: `續約${nameOfParty(card)}的${card.title}`, summary: `和${nameOfParty(card)}續約${card.title}`, consequences: [`到${formatDay(ctx.world.calendar, storyRenewedEnd(card, ctx.state.time, months))}`] } : null
+    }
     const p = partyOf(ctx, cmd.params.party)
-    if (!p || storyWith(ctx, p)) return null
+    if (!p) return null
     const title = titleArg(cmd.params.title)
     return { title: `簽下${p.partyName}的${title}`, summary: `和${p.partyName}簽${title}`, consequences: termsArg(cmd.params.terms) }
   },
   resolve(ctx, cmd, out) {
-    const p = partyOf(ctx, cmd.params.party)!
-    const title = titleArg(cmd.params.title)
     const terms = termsArg(cmd.params.terms)
-    const months = monthsArg(cmd.params.months)
-    const old = storyWith(ctx, p)
-    if (old) {
-      // 沒寫的照舊：正文只是又提到，不把原本的條文與期限洗掉
-      const clauses = terms.length ? storyClauses(terms) : old.clauses
-      const endsAt = months ? endOf(old.signedAt, months) : old.endsAt
-      if (title === old.title && endsAt === old.endsAt && clauses.map((c) => c.text).join('\n') === old.clauses.map((c) => c.text).join('\n')) return
-      ctx.emit('contract_revised', { id: old.id, title, clauses: structuredClone(clauses), ...(endsAt !== undefined ? { endsAt } : {}) })
-      out.facts.push(`${title}的條文改了`)
+    const renew = renewArg(cmd.params)
+    const card = cardOf(ctx, cmd.params)
+    if (card) {
+      // 沒寫的照舊：正文只是又提到，不洗掉條文；沒說續約的，期限不變
+      const clauses = terms.length ? storyClauses(terms) : card.clauses
+      const endsAt = renew ? storyRenewedEnd(card, ctx.state.time, renew) : card.endsAt
+      const renewed = endsAt !== card.endsAt // 先算好：emit 之後 card 就是改過的
+      if (!renewed && clauses.map((c) => c.text).join('\n') === card.clauses.map((c) => c.text).join('\n')) return
+      ctx.emit('contract_revised', { id: card.id, title: card.title, clauses: structuredClone(clauses), ...(endsAt !== undefined ? { endsAt } : {}), ...(renewed ? { renewed: true, partyName: nameOfParty(card) } : {}) })
+      out.facts.push(renewed ? `續約了${card.title}，到${formatDay(ctx.world.calendar, endsAt!)}` : `${card.title}的條文改了`)
       return
     }
+    const p = partyOf(ctx, cmd.params.party)!
+    const title = titleArg(cmd.params.title)
+    const months = monthsArg(cmd.params.months) ?? renew
     const contract: Contract = {
       id: `ct${ctx.state.nextSeq}`,
       template: '',
@@ -564,7 +605,7 @@ const noteContract: CommandHandler = {
       owed: 0,
       breaches: [],
     }
-    ctx.emit('contract_signed', { contract, offer: '', replaces: [] })
+    ctx.emit('contract_signed', { contract, offer: '', replaces: [], ...likeOf(ctx, p) })
     out.facts.push(`簽下${title}`)
   },
 }

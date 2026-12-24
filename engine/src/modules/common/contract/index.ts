@@ -19,10 +19,10 @@ import { contractCommands, declinedOffers, signDraft } from './commands'
 import { contractDataProblems, startOf, templateOf } from './data'
 import { deskActions, deskLine } from './desks'
 import { contractEvents } from './events'
-import { EXTRACTION_TEXT, INTENT_TEXT, panelSections, previewOf, stateLines, statusItems, viewOf } from './present'
+import { EXTRACTION_TEXT, INTENT_TEXT, STORY_TEXT, panelSections, previewOf, stateLines, statusItems, viewOf } from './present'
 import { activeContracts, buildClauses, findContract, findOffer, money, monthlyOf, nameOfParty, renewableOf, signClauses, signDues, signParts, signSums, stateOf, ofType, param, sumsOf, totalOf, DEFAULT_TERMS } from './rules'
 import { contractSubscriptions, contractTicks } from './ticks'
-import { CONTRACT_ID, SHIFT_TERMS_POINT, type Contract, type ContractState, type Offer } from './types'
+import { CONTRACT_ID, SHIFT_TERMS_POINT, STORY_KIND, type Contract, type ContractState, type Offer } from './types'
 
 export { CONTRACT_ID, INSIGHT_POINT, SHIFT_TERMS_POINT } from './types'
 export type { Amount, Clause, ClauseDef, ClauseView, Contract, ContractData, ContractDesk, ContractPreview, ContractStart, ContractState, ContractTemplate, ContractView, Offer, OfferClause } from './types'
@@ -137,6 +137,7 @@ export const contractModule: GameModule<ContractState> = {
   prompt: [
     { id: 'contract.state', title: '合約', tasks: ['narration'], placement: 'state', order: 30, render: (ctx) => stateLines(ctx, false).join('\n') || null },
     { id: 'contract.state.ids', title: '合約', tasks: ['intent', 'extraction'], placement: 'state', order: 30, render: (ctx) => stateLines(ctx, true).join('\n') || null },
+    { id: 'contract.extraction.story', group: 'deals', title: '已記下的協議', tasks: ['extraction'], placement: 'state', order: 31, render: (ctx) => (activeContracts(ctx).some((c) => c.kind === STORY_KIND) ? STORY_TEXT : null) },
     { id: 'contract.desks', title: '合約', tasks: ['intent'], placement: 'state', order: 31, render: deskLine },
     {
       id: 'contract.intent',

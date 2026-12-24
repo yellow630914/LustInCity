@@ -99,6 +99,9 @@ export const EXTRACTION_TEXT =
   '正文寫主角簽了「邀約」那一份：sign_contract（offer 寫 id），押金首月不另送 spend。簽了不在邀約裡的協議（兼職、代言、公約都算；只談沒簽不算）：一定送 note_contract（party 工作或人物 id，沒有寫名字；title；terms 照正文一條一句；months），note_job、錢照樣另送。' +
   '主角解約：terminate_contract。end_contract 限對方明確說出終止、已經生效；威脅、警告、商量不算。不要把正文提到的條款內容記成事實（條款以合約為準）。'
 
+/** 清單上有正文談成的協議時才帶（沒有時不占字）：改條文與續約怎麼送 */
+export const STORY_TEXT = '清單上的協議改了條文或續約時再送 note_contract：party 寫它的 id、title 照舊，續約加 renew（幾個月）；改條文時 terms 寫改完的全部條文；只是提到不送。'
+
 // ---- 狀態欄與面板 ----
 
 export function statusItems(ctx: ModuleContext): StatusItem[] | null {
