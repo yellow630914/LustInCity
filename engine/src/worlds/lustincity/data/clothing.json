@@ -1079,7 +1079,19 @@
           {"name": "草莓鮮奶油開杯內衣", "wear": "underwear_top", "styles": ["erotic", "ribbon"], "price": 149, "exposure": 20, "formality": 0, "description": "蓬蓬白蕾絲像擠了一圈奶油，中間是空的。", "variants": ["白配紅", "粉配白"]},
           {"name": "草莓鮮奶油荷葉丁字褲", "wear": "underwear_bottom", "styles": ["erotic", "ribbon"], "price": 59, "exposure": 17, "formality": 0, "description": "前面一小片草莓紅緞，圍一圈白蕾絲。", "variants": ["白配紅", "粉配白"]},
           {"name": "禮物蝴蝶結內衣", "wear": "underwear_top", "styles": ["erotic", "ribbon"], "price": 129, "exposure": 21, "formality": 0, "description": "一整條寬緞帶在胸前繫成大蝴蝶結，解開就什麼都沒有。", "variants": ["櫻花粉", "正紅", "香檳"]},
-          {"name": "禮物蝴蝶結內褲", "wear": "underwear_bottom", "styles": ["erotic", "ribbon"], "price": 59, "exposure": 18, "formality": 0, "description": "寬緞帶繞過腰臀，蝴蝶結打在後面，等人拆。", "variants": ["櫻花粉", "正紅", "香檳"]}
+          {"name": "禮物蝴蝶結內褲", "wear": "underwear_bottom", "styles": ["erotic", "ribbon"], "price": 59, "exposure": 18, "formality": 0, "description": "寬緞帶繞過腰臀，蝴蝶結打在後面，等人拆。", "variants": ["櫻花粉", "正紅", "香檳"]},
+          {"name": "平版鋼製貞操籠", "wear": "piercing_intimate", "styles": ["erotic"], "price": 429, "exposure": 0, "formality": 0, "description": "一片微彎的薄鋼板平平壓住私處，幾乎沒有厚度，穿緊身褲也看不出來。", "variants": ["亮銀", "霧黑", "玫瑰金"]},
+          {"name": "平版鏤空貞操籠", "wear": "piercing_intimate", "styles": ["erotic"], "price": 459, "exposure": 0, "formality": 0, "description": "平貼的鋼片上切出一排細縫，透氣，手指伸不進去。", "variants": ["亮銀", "霧黑", "古銅"]},
+          {"name": "平版樹脂貞操籠", "wear": "piercing_intimate", "styles": ["erotic"], "price": 219, "exposure": 0, "formality": 0, "description": "薄樹脂平片，輕得像沒戴，過安檢門也不會響。", "variants": ["透明", "霧粉", "黑色"]},
+          {"name": "平版矽膠貞操籠", "wear": "piercing_intimate", "styles": ["erotic"], "price": 279, "exposure": 0, "formality": 0, "description": "軟矽膠包著薄鋼芯，坐著、睡覺都壓不痛。", "variants": ["膚色", "黑色", "淡紫"]},
+          {"name": "平版內塞貞操籠", "wear": "piercing_intimate", "styles": ["erotic"], "price": 539, "exposure": 0, "formality": 0, "description": "平片背面連著一截短短的塞子，鎖上之後拿不出來。", "variants": ["亮銀", "霧黑", "玫瑰金"]},
+          {"name": "平版刻字貞操籠", "wear": "piercing_intimate", "styles": ["erotic"], "price": 489, "exposure": 0, "formality": 0, "description": "光滑平面留了一塊刻字的位置，可以刻名字或日期。", "variants": ["銀底黑字", "黑底金字", "玫瑰金底白字"]},
+          {"name": "平版琺瑯愛心貞操籠", "wear": "piercing_intimate", "styles": ["erotic", "jirai"], "price": 399, "exposure": 0, "formality": 0, "description": "平片剪成一顆扁扁的心，邊緣磨圓，鎖孔藏在尖端。", "variants": ["粉色琺瑯", "紅色琺瑯", "黑色琺瑯"]},
+          {"name": "平版貓臉貞操籠", "wear": "piercing_intimate", "styles": ["erotic", "jirai"], "price": 419, "exposure": 0, "formality": 0, "description": "平片做成貓臉輪廓，兩只耳朵貼著小腹，鼻子是鎖孔。", "variants": ["黑貓", "白貓", "粉貓"]},
+          {"name": "平版隱形貞操籠", "wear": "piercing_intimate", "styles": ["erotic"], "price": 599, "exposure": 0, "formality": 0, "description": "照身形壓出弧度的超薄款，鎖埋在平面裡，摸起來是一整片。", "variants": ["膚色", "霧黑", "珍珠白"]},
+          {"name": "平版細鏈腰環貞操籠", "wear": "piercing_intimate", "styles": ["erotic", "evening"], "price": 569, "exposure": 1, "formality": 0, "description": "薄平片吊在一條細腰鏈上，後面只有兩道鏈子繞過臀下。", "variants": ["銀鏈", "金鏈", "黑鏈"]},
+          {"name": "平版皮帶貞操籠", "wear": "piercing_intimate", "styles": ["erotic", "punk"], "price": 449, "exposure": 1, "formality": 0, "description": "平鋼片縫進窄皮胯帶，兩側用鉚釘扣緊，前面掛鎖。", "variants": ["黑皮銀片", "紅皮黑片", "棕皮古銅片"]},
+          {"name": "平版震動貞操籠", "wear": "piercing_intimate", "styles": ["erotic", "cyber"], "price": 729, "exposure": 0, "formality": 0, "description": "平片背後藏著一枚扁平馬達，外表看不出來，開關在別人手機上。", "variants": ["霧黑", "白色", "紫色"]}
         ]
       }
     }

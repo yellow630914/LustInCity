@@ -1,6 +1,6 @@
 # 服裝庫（2026-12-24）
 
-設計：05 章 §6.6。資料：`engine/src/worlds/lustincity/data/clothing.json`（1023 款）。測試：`engine/tests/clothing-catalog.test.ts`。
+設計：05 章 §6.6。資料：`engine/src/worlds/lustincity/data/clothing.json`（1035 款）。測試：`engine/tests/clothing-catalog.test.ts`。
 
 ## 動到商店以外的地方（合併時留意）
 
@@ -15,6 +15,7 @@
 - 搜尋其他商品：`shop/find.ts` 的 `shopHits(ctx, query)`（`present.ts` 用；主 session 會接到 `crowd.ts`，對得到時不請 AI 補）。電子用品：`data/tech.json`。測試 `engine/tests/shop-find.test.ts`。
 - 直播設備加成（使用者決定 2026-12-24，10 章 §5.2）：`livestream` 的 `types.ts`、`data.ts`、`logic.ts`（`gearHere`、`boostFor`、`gearBoost`）、`host.ts`（`live_begin` 記 `gear`）、`view.ts`；`base.json` 的 `livestream.rigs`、`kinds.needs`。
 - 物品描述給正文（使用者決定 2026-12-24，05 章 §5）：`wardrobe/present.ts` 的 `wornDetails`、`wardrobe/inv.ts` 的 `description`、`toys/present.ts` 的 `mentioned`。每件最多 40 字、最多 12 件。
+- 聊天室看得到穿著（使用者決定 2026-12-24，10 章 §5.4）：`wardrobe.seen` 查詢（`look.ts` 的 `seenOf`、`descriptionOf`）、`livestream/chat.ts` 的 `DRESSED`。
 
 ## 等真 AI 驗證的情境（額度用完，還沒跑）
 
@@ -27,3 +28,4 @@
 8. 顏色或細節：正文寫衣服時照不照括號裡的顏色；打字「買那件旗袍，要墨綠的」時意圖解析有沒有寫 detail；正文拿到新衣服時萃取有沒有寫 detail；逛店時 variants 記得對不對。
 9. 情趣用品：正文拿到時萃取有沒有寫種類、用法、開關與部位；開著時正文會不會寫、旁人會不會莫名其妙知道；遙控器在別人手上時那個人會不會自己按、按了有沒有記；打字「把跳蛋打開」「用砲機」的意圖解析；便宜的模型與正文模型會不會拒寫。
 10. 描述給正文：會不會每一輪都把整身衣服重寫一遍；遮住的有沒有讓旁人看到；描述和顏色不同時有沒有照括號；用到的情趣用品寫不寫得出描述的細節。
+11. 聊天室看得到穿著：(a) 正文沒寫到衣服，跑 10 次，每次聊衣服的留言要在 1 則以內；(b) 正文寫了換裝或展示，跑 10 次，留言有沒有聊到衣服的細節；(c) 正文寫鏡頭關著、只有聲音，不該有人看到衣服；(d) 裡面穿了看不到的東西時，不該有人知道。

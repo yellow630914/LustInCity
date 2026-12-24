@@ -123,6 +123,10 @@ describe('情趣用品', () => {
     expect(worn).toContain('貓貓睡裙——後背一對貓耳')
     expect(worn).toContain('無線跳蛋（旁人看不到）——會跟著音樂震')
     expect(worn).not.toContain('口袋很深')
+    // 直播聊天室看到的：遮住的不在裡面
+    const seen = q(s, 'wardrobe.seen') as string[]
+    expect(seen).toContain('貓貓睡裙（粉色）——後背一對貓耳')
+    expect(seen.join()).not.toMatch(/跳蛋|內衣|內褲/)
     expect(await said('拿按摩棒來用')).toContain('用到的樣子：星空按摩棒——棒身會亮')
     expect(await said('坐一下')).not.toContain('棒身會亮')
     expect(await said('坐一下', ['toy_power', { item: id('星空按摩棒'), level: '弱' }])).toContain('星空按摩棒——棒身會亮')

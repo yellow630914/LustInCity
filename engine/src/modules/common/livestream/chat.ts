@@ -30,6 +30,8 @@ interface Material {
   previous: SideLine[]
   fixed: Fixed[]
   event: boolean
+  /** 主角自己開播時：鏡頭前看得到的穿著（遮住的不在裡面） */
+  dressed?: boolean
   context: string[]
 }
 
@@ -144,10 +146,12 @@ function hostMaterial(ctx: ModuleContext, body: string): Material | null {
   const before = segments[segments.length - fresh.length - 1]
   const previous = previousLines(ctx.state.narrative.at(-2), before?.turn)
   const kind = dataOf(ctx.world).kinds.find((k) => k.id === got.kind)?.label ?? got.kind
+  const outfit = ctx.query<string[]>('wardrobe.seen') ?? []
   return {
-    role: 'host', account: got.account, n, viewers, names: here, regulars, previous, fixed, event,
+    role: 'host', account: got.account, n, viewers, names: here, regulars, previous, fixed, event, ...(outfit.length ? { dressed: true } : {}),
     context: [
       ...header(ctx, p, a?.name),
+      ...(outfit.length ? [`主角的穿著：${outfit.join('；')}`] : []),
       `播什麼：${kind}；第 ${segments.length} 段；觀眾約 ${viewers} 人`,
       `常來的人：${regulars.join('、') || '還沒有'}`,
       `這次來的觀眾：${here.join('、')}`,
@@ -189,12 +193,17 @@ function watchMaterial(ctx: ModuleContext, body: string): Material | null {
   }
 }
 
-const hostTask = (n: number) =>
+/** 穿著只是背景（使用者決定 2026-12-24）：正文寫到了才當話題 */
+const DRESSED =
+  '「主角的穿著」只是畫面背景：正文沒寫到衣服時，最多一則順口提到，其他照正文聊；正文寫了換衣服、展示，或有人在談衣服，才照細節聊。和正文不同時照正文；正文寫鏡頭關著、只有聲音時，觀眾看不到。'
+
+const hostTask = (n: number, dressed: boolean) =>
   [
     `照上面的正文與資料，寫這三十分鐘聊天室裡觀眾打的字，照時間順序，剛好 ${n} 則，一行一則：{"n":1,"who":"暱稱","text":"留言"}`,
     '「遊戲會自己顯示的」不要寫出來，前後的人可以接它的話。上一段最後那幾則已經顯示過了，也不要再寫。',
     '觀眾只看得到鏡頭拍到的、聽得到麥克風收到的：正文裡的比喻、主角心裡想的、手機上的私人訊息，觀眾都不知道；也不知道室友叫什麼名字。',
     '補的留言要雜：接主角的話、吐槽、問東西、聊自己、幾個人互相聊；場面尷尬時有人打圓場、有人起鬨；照正文裡發生的事自然反應。不替主播說話，不寫送了多少錢。',
+    ...(dressed ? [DRESSED] : []),
     '常來的人至少有一個開口，說話像老朋友；其他人從「這次來的觀眾」挑。一個人最多三則。二十字以內居多，也有人只打一個字。',
   ].join('\n')
 
@@ -249,6 +258,6 @@ function crowd(id: string, material: (ctx: ModuleContext, body: string) => Mater
 }
 
 export const chatCrowds: CrowdDef[] = [
-  crowd('livestream.chat', hostMaterial, (_, m) => hostTask(m.n)),
+  crowd('livestream.chat', hostMaterial, (_, m) => hostTask(m.n, !!m.dressed)),
   crowd('livestream.watch', watchMaterial, (ctx, m) => watchTask(m.n, stateOf(ctx).live?.name ?? '')),
 ]
