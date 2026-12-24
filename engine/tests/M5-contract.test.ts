@@ -14,6 +14,7 @@ import { moduleCtx, type Session } from '../src/pipeline/session'
 import { runTurn } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
 import { contractModule } from '../src/modules/common/contract'
+import { stateLines } from '../src/modules/common/contract/present'
 import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
 
 const any = (x: unknown) => x as any
@@ -466,6 +467,16 @@ describe('每月：時數、保底、墊付', () => {
       const tx = eco(s).ledger.find((t: any) => String(t.what).includes('4.3'))
       expect(tx.parts, org).toEqual([{ account: into, amount: 3000 }])
     }
+  })
+
+  it('意圖解析與萃取看得到條款編號（note_breach 要寫），正文看不到', () => {
+    const { s } = stage()
+    const c = sign(s, offer(s))
+    const k = any(c).clauses.find((x: any) => x.text && !x.hidden)
+    const line = (ids: boolean) => stateLines(moduleCtx(s), ids).find((l) => l.startsWith(`合約：${any(c).title}`))!
+    expect(line(true)).toContain(`${k.number} ${k.text}`)
+    expect(line(false)).toContain(k.text)
+    expect(line(false)).not.toContain(`${k.number} ${k.text}`)
   })
 
   it('那個月有違約紀錄：不發保底', () => {

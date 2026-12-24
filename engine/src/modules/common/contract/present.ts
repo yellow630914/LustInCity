@@ -56,7 +56,8 @@ export function previewOf(ctx: ModuleContext, template: unknown, terms?: unknown
 
 // ---- prompt ----
 
-const joinClauses = (c: ClauseView[], folded: number) => [...c.map((x) => (x.triggered !== undefined ? `${x.text}（已生效）` : x.text)), ...(folded ? [`還有 ${folded} 條附件沒細讀`] : [])].join('；')
+/** numbered：條文前寫編號（記違反條款要用；正文不帶） */
+const joinClauses = (c: ClauseView[], folded: number, numbered: boolean) => [...c.map((x) => `${numbered ? `${x.number} ` : ''}${x.text}${x.triggered !== undefined ? '（已生效）' : ''}`), ...(folded ? [`還有 ${folded} 條附件沒細讀`] : [])].join('；')
 
 /** 有期限的合約寫到期日 */
 const endsPart = (ctx: ModuleContext, c: Contract) => (c.endsAt === undefined ? '' : `，${formatDay(ctx.world.calendar, c.endsAt)}到期`)
@@ -74,13 +75,13 @@ export function stateLines(ctx: ModuleContext, ids: boolean): string[] {
   const idPart = (id: string) => (ids ? `，${id}` : '')
   for (const c of s.contracts.filter((x) => x.status === 'active')) {
     const v = clauseViews(ctx, c)
-    const body = joinClauses(v.clauses, v.folded)
+    const body = joinClauses(v.clauses, v.folded, ids)
     lines.push(`合約：${c.title}（和${nameOfParty(c)}${idPart(c.id)}${endsPart(ctx, c)}）${body ? `：${body}` : ''}`)
   }
   for (const o of s.offers) {
     const v = clauseViews(ctx, o)
     const pay = payOf(ctx, o)
-    const body = [joinClauses(v.clauses, v.folded), pay ? `薪水：${pay}` : ''].filter(Boolean).join('；')
+    const body = [joinClauses(v.clauses, v.folded, false), pay ? `薪水：${pay}` : ''].filter(Boolean).join('；')
     lines.push(`邀約（等主角回覆）：${o.title}（${nameOfParty(o)}${idPart(o.id)}，到${formatDay(ctx.world.calendar, o.expires)}${renewPart(ctx, o)}）${body ? `：${body}` : ''}`)
   }
   return lines
