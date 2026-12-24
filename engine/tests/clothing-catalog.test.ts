@@ -82,7 +82,6 @@ describe('在這裡購物', () => {
       expect(price / (i.price * 0.4), i.name).toBeGreaterThan(0.8)
       expect(price / (i.price * 0.4), i.name).toBeLessThan(1.2)
     }
-    expect(text).not.toContain('品牌可以用')
     eachBranchReplays(s)
     expect(q(saveAndLoad(s), 'shop.get', `place:${PLACE}`)).toEqual(q(s, 'shop.get', `place:${PLACE}`))
   })
@@ -96,10 +95,11 @@ describe('在這裡購物', () => {
     expect(offered(narration(fake)).length).toBeGreaterThan(0)
   })
 
-  it('專櫃與精品有品牌；不賣衣服的地方沒有款式', async () => {
+  it('精品照倍率算價錢；不賣衣服的地方沒有款式', async () => {
     const a = stage({ crowd: '{"styles":["oldmoney"],"tier":"luxury"}' })
     await runAction(a.s, 'shop.open')
-    expect(narration(a.fake)).toContain('品牌可以用')
+    expect(narration(a.fake)).toContain('精品的價位')
+    for (const i of offered(narration(a.fake))) expect(Number(new RegExp(`${i.name} ¥([\\d,]+)`).exec(narration(a.fake))![1]!.replace(',', '')) / i.price, i.name).toBeGreaterThan(7)
     const b = stage({ crowd: '{"styles":[],"tier":"fast"}' })
     await runAction(b.s, 'shop.open')
     expect(offered(narration(b.fake))).toEqual([])

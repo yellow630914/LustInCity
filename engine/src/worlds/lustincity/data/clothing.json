@@ -13,8 +13,8 @@
         "tiers": [
           {"id": "stall", "name": "夜市地攤", "hint": "夜市、路邊攤、批發市場", "multiplier": 0.4},
           {"id": "fast", "name": "平價快時尚", "hint": "一般服飾店、連鎖店、商場裡的平價店", "multiplier": 1},
-          {"id": "counter", "name": "百貨專櫃", "hint": "百貨公司的櫃位、設計師品牌", "multiplier": 2.5, "brands": true},
-          {"id": "luxury", "name": "精品", "hint": "名品店、訂製店，店員比客人多", "multiplier": 8, "brands": true}
+          {"id": "counter", "name": "百貨專櫃", "hint": "百貨公司的櫃位、設計師品牌", "multiplier": 2.5},
+          {"id": "luxury", "name": "精品", "hint": "名品店、訂製店，店員比客人多", "multiplier": 8}
         ],
         "styles": [
           {"id": "basic", "name": "休閒基本", "tags": ["休閒", "日常"], "hint": "T 恤、牛仔褲、連帽衣這類誰都穿的基本款", "words": ["平價服飾", "大賣場", "快時尚"]},
@@ -54,16 +54,6 @@
           {"id": "lingerie", "name": "內衣", "tags": ["日常"], "hint": "日常與成套的內衣褲、絲襪", "words": ["內衣", "襪"]},
           {"id": "erotic", "name": "情趣", "tags": ["性感"], "hint": "情趣睡裙、吊襪、開口款式、皮革綁帶", "words": ["情趣", "成人用品"]},
           {"id": "cosplay", "name": "角色扮演", "tags": ["性感"], "hint": "女僕、護理師、女警、兔女郎這類扮裝", "words": ["角色扮演", "扮裝", "變裝", "cos"]}
-        ],
-        "brands": [
-          {"name": "霧嶼", "styles": ["minimal", "neutral", "office"], "note": "素色與好剪裁，標籤縫在內側"},
-          {"name": "棠隱", "styles": ["chinese", "evening"], "note": "把盤扣與織錦做得很現代"},
-          {"name": "梅洛薇", "styles": ["french", "tweed", "oldmoney"], "note": "花呢與絲巾，店裡放著老香頌"},
-          {"name": "沉香與鹽", "styles": ["oldmoney", "academia", "cottage"], "note": "羊絨與亞麻，貴在布料"},
-          {"name": "夜航線", "styles": ["club", "evening", "y2k"], "note": "派對裙與亮片，明星私下常穿"},
-          {"name": "零度街區", "styles": ["street", "techwear", "cyber"], "note": "限量發售，總有人排隊"},
-          {"name": "絳紗", "styles": ["lingerie", "home", "erotic"], "note": "蕾絲與真絲的貼身衣物"},
-          {"name": "黑曜玫瑰", "styles": ["goth", "punk", "steampunk", "court"], "note": "暗色訂製，束腰最出名"}
         ],
         "items": [
           {"name": "重磅純棉圓領T恤", "wear": "top", "styles": ["basic", "minimal"], "price": 129, "exposure": 0, "formality": 22, "description": "厚實不透的白色棉T，領口挺，肩線略落。"},

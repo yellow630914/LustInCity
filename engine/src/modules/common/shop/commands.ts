@@ -71,12 +71,9 @@ function catalogLine(ctx: ModuleContext, place: string): string | null {
   const tier = tierOf(c, look.tier)
   if (!picks.length || !tier) return null
   const names = c.styles.filter((s) => look.styles.includes(s.id)).map((s) => s.name)
-  const fit = tier.brands ? c.brands.filter((b) => b.styles.some((s) => look.styles.includes(s))) : []
-  const brands = ctx.rng.shuffle(fit).slice(0, 2)
   return [
     `這裡的衣服是「${names.join('、')}」這一路，${tier.name}的價位。可以參考的款式（挑幾樣合適的寫，名稱與價格照寫，顏色花樣可以自己加；也可以寫清單以外的）：`,
     picks.map((g) => `${g.name} ${money(ctx, g.price)}（${(g.description ?? '').replace(/。$/, '')}）`).join('；') + '。',
-    ...(brands.length ? [`品牌可以用：${brands.map((b) => `${b.name}（${b.note}）`).join('、')}；品牌寫在正文裡，不要放進商品名稱。`] : []),
   ].join('')
 }
 
