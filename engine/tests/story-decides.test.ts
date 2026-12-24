@@ -403,8 +403,8 @@ describe('同一件事只記一次', () => {
       expect([st(), again()]).toEqual([[[80], 1], []])
       expect(s.state.records.at(-1)!.facts).toContain('繳了規費 80')
       expect(line('繳了規費')).toMatchObject([{ undoable: true, source: 'system' }])
-      // 後續跟著那一筆走，自己沒有撤銷
-      expect(line('收據')).toMatchObject([{ undoable: false }])
+      // 後續自己也能單獨撤（ADR 0070）；撤銷那一筆時一起退
+      expect(line('收據')).toMatchObject([{ undoable: true }])
       eachBranchReplays(s)
       const loaded = saveAndLoad(s)
       expect(turnChanges(loaded)).toEqual(turnChanges(s))
@@ -421,8 +421,8 @@ describe('同一件事只記一次', () => {
     expect(st()).toEqual([[80], 1])
     await regenerateTurn(s)
     expect([st(), again()]).toEqual([[[80], 1], []])
-    // 不是補記來的：照舊跟著萃取的記錄，自己沒有撤銷
-    expect(line('繳了規費')).toMatchObject([{ undoable: false }])
+    // 不是補記來的也一樣
+    expect(line('繳了規費')).toMatchObject([{ undoable: true }])
     eachBranchReplays(s)
   })
 

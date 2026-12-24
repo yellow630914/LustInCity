@@ -564,7 +564,7 @@ describe('S4 撤銷鏈（INV-13）', () => {
     const { s, start } = await richTurn()
     const created = ofType(s, 'location_created')[0]!
     const moved = ofType(s, 'moved').at(-1)!
-    expect(undoChange(s, created.id)).toMatchObject({ ok: false, reason: '撤銷：這個變化現在不能撤銷' })
+    expect(undoChange(s, created.id)).toMatchObject({ ok: false, reason: '撤銷：現在退不乾淨，要退就「回到這一輪之前」' })
     expect(undoChange(s, moved.id).ok).toBe(true)
     expect(s.state.locationId).toBe(start)
     expect(s.state.records.at(-1)!.location).toBe(start)
@@ -585,7 +585,7 @@ describe('S4 撤銷鏈（INV-13）', () => {
     expect(why(ev.id)).toBe('撤銷：已經撤銷過了')
     expect(why(inverse.id)).toBe('撤銷：撤銷產生的變化不能再撤銷')
     expect(why(undone.id)).toMatch(/^撤銷：/)
-    expect(why(time.id)).toBe('撤銷：這是引擎判定或玩家決定的結果，不能撤銷')
+    expect(why(time.id)).toBe('撤銷：這種變化不能單獨撤銷，要退就「回到這一輪之前」')
     for (const id of ['', 'ev0', 'ev999999', '__proto__']) expect(why(id)).toBe('撤銷：找不到這個變化')
     expect(j(coreOf(s.state))).toBe(snapshot)
     // 下一輪：上一輪的變化不能再撤銷
@@ -607,7 +607,7 @@ describe('S4 撤銷鏈（INV-13）', () => {
         for (const l of shuffled) {
           const res = undoChange(s, l.eventId)
           if (res.ok) any = true
-          else expect(res.reason).toMatch(/^撤銷：(已經撤銷過了|這個變化現在不能撤銷|這是引擎判定或玩家決定的結果，不能撤銷|這種變化不能撤銷)$/)
+          else expect(res.reason).toMatch(/^撤銷：(已經撤銷過了|現在退不乾淨，要退就「回到這一輪之前」|這種變化不能單獨撤銷，要退就「回到這一輪之前」)$/)
         }
         if (!any) break
       }

@@ -1,9 +1,10 @@
 // 本輪狀態變化（01 章 §4.4）與撤銷，以及回答確認請求（01 章 §3.6）的指令：給介面用的入口。
 //
 // - turnChanges：某一輪的變化清單（事件摘要、被拒絕的嘗試、等待確認的請求；舊存檔的「未記錄」照樣列一行）。
-// - undoChange：撤銷一項變化。發出 undo 指令（來源 ui），由事件擁有者的模組發出反向事件，同樣寫入事件日誌；
-//   萃取的記錄引起的後續（系統替它扣的錢、排的行程），以及擁有者說要一起撤的（EventDef.undoWith），一起撤銷（kernel 的 undoGroup）；
-//   回合紀要裡和撤銷的事件摘要相同的事實一併移除，重新組裝紀要文字（02 章 §2.2.1 撤銷連動）；
+// - undoChange：撤銷一項變化（ADR 0070：不管是誰引起的）。發出 undo 指令（來源 ui），由事件擁有者的模組發出反向事件，
+//   主角的一個決定（簽約、入職……）由 kernel 整件改回去，同樣寫入事件日誌；
+//   它帶出的後續（系統替它扣的錢、排的行程），以及擁有者說要一起撤的（EventDef.undoWith），一起撤銷；
+//   回合紀要裡和撤銷的事件摘要相同的事實（與它的 GameEvent.facts）一併移除，重新組裝紀要文字（02 章 §2.2.1 撤銷連動）；
 //   撤銷移動（回到原地）時，紀要的地點也跟著改；撤銷新人物時，紀要的人物標籤拿掉那個人。
 // - recordAgain：補記一筆「看起來和剛才那筆相同，沒有再記」的（ADR 0068）。照萃取原本送的指令執行，和萃取自己記的一樣：
 //   可以撤銷（那一行回來，可以再補記），屬於那一版正文（重生成、再記一次、回到這一輪之前都會退掉）；回合紀要補上這件事。
@@ -34,7 +35,7 @@ export interface UndoResult {
   changes: ChangeLine[]
 }
 
-/** 撤銷一項變化（只限最新一輪、由 AI 提出的變化；規則在 kernel 的 undoBlocker） */
+/** 撤銷一項變化（只限最新一輪；規則在 kernel 的 undoCheck） */
 export function undoChange(s: Session, eventId: string): UndoResult {
   const from = s.state.nextSeq
   const cmd: Command = { id: `${UNDO_PREFIX}${eventId}`, type: 'undo', params: { eventId }, source: 'ui', tier: 1 }
@@ -45,7 +46,7 @@ export function undoChange(s: Session, eventId: string): UndoResult {
   const rec = s.state.records.at(-1)
   if (rec && rec.turn === s.state.turn) {
     const undone = new Set(s.state.events.filter((e) => e.seq >= from && e.type === 'undone').map((e) => String(e.payload.eventId)))
-    const summaries = new Set(s.state.events.filter((e) => undone.has(e.id) && e.summary).map((e) => e.summary!))
+    const summaries = new Set(s.state.events.filter((e) => undone.has(e.id)).flatMap((e) => [...(e.summary ? [e.summary] : []), ...(e.facts ?? [])]))
     const dropFact = rec.facts.some((f) => summaries.has(f))
     const moved = rec.location !== s.state.locationId
     const gone = rec.characters.filter((c) => !s.state.npcs[c.id] && !s.world.characters[c.id]).map((c) => c.id)

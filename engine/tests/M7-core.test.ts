@@ -289,7 +289,7 @@ describe('撤銷 AI 的變化不會弄丟玩家改過的', () => {
     ok(s, 'edit_fact', { factId: factId(s, '甲'), text: '甲改' })
     ok(s, 'edit_note', { npcId: id, factId: notes(s, id)[0]!.id, text: '在十樓上班' })
     expect(undoable()).toEqual(['乙'])
-    expect(undoChange(s, s.state.events.find((e) => e.type === 'fact_added')!.id)).toMatchObject({ ok: false, reason: '撤銷：這個變化現在不能撤銷' })
+    expect(undoChange(s, s.state.events.find((e) => e.type === 'fact_added')!.id)).toMatchObject({ ok: false, reason: '撤銷：現在退不乾淨，要退就「回到這一輪之前」' })
     expect(s.state.facts).toEqual(['甲改', '乙'])
   })
 })

@@ -163,9 +163,9 @@ describe('按下按鈕：送 L1 指令，不經意圖解析', () => {
     expect(r.brief.facts).toContain(`上了 ${WORK_MINUTES / 60} 小時的班`)
     // 玩家的行動欄寫按鈕上的字
     expect(fake.calls.find((c) => c.task === 'narration')!.user).toContain('上班')
-    // 本輪變化列出按鈕的結果；介面送的指令是玩家自己的決定，不能撤銷（01 章 §4.4：只有 AI 提出的才能撤銷）
+    // 本輪變化列出按鈕的結果，一樣可以單獨撤銷（01 章 §4.4、ADR 0070）
     const line = r.changes.find((c) => c.text.startsWith('精力 -'))!
-    expect(line).toMatchObject({ source: 'ui', undoable: false })
+    expect(line).toMatchObject({ source: 'ui', undoable: true })
   })
 
   it('按鈕和打字送一樣的指令、得到一樣的結果（同一個種子）', async () => {

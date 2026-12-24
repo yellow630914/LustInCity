@@ -68,7 +68,7 @@ describe('M1-confirm：話有歧義時才問（確認請求）', () => {
     expect(saveAndLoad(session).state.pending).toEqual(session.state.pending)
   })
 
-  it('確認卡（介面）：以「已確認」執行，結果進判定摘要、記在玩家帳上不能撤銷；原本那一行標「已確認」', async () => {
+  it('確認卡（介面）：以「已確認」執行，結果進判定摘要、記在玩家帳上，可以單獨撤銷（ADR 0070）；原本那一行標「已確認」', async () => {
     const { session } = askSession()
     await runTurn(session, '好吧……')
     const id = session.state.pending[0]!.id
@@ -80,7 +80,7 @@ describe('M1-confirm：話有歧義時才問（確認請求）', () => {
     expect(r.brief.pending).toBeUndefined()
     expect(loaded.state.events.find((e) => e.type === 'test_contract_signed')!.source).toBe('ui')
     expect(r.changes.map((c) => c.text)).toEqual(expect.arrayContaining(['確認：簽署：測試合約', '簽下測試合約']))
-    expect(r.changes.every((c) => !c.undoable)).toBe(true)
+    expect(r.changes.filter((c) => c.undoable).map((c) => c.text)).toEqual(['簽下測試合約'])
     const first = loaded.state.events.find((e) => e.type === 'confirmation_requested')!
     expect(loaded.kernel.changeLines(loaded.kernel.ctx(loaded), [first])[0]).toMatchObject({ kind: 'change', text: '需要確認：簽署：測試合約（已確認）' })
     expect(types(loaded)).not.toContain('confirmation_expired')

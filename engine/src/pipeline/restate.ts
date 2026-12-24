@@ -68,8 +68,9 @@ export function restateEdits(s: Session, edits: GameEvent[]): GameEvent[] {
 
 /** 某一輪撤銷過的變化（事件摘要） */
 export function undoneIn(s: Session, turn: number): Set<string> {
-  const ids = new Set(s.state.events.filter((e) => e.turn === turn && e.type === 'undone').map((e) => e.payload.eventId))
-  return new Set(s.state.events.filter((e) => ids.has(e.id) && shown(e) && !e.origin).map((e) => e.summary!))
+  // 跟著別行一起撤的（with）不算：那一行又記了才說
+  const ids = new Set(s.state.events.filter((e) => e.turn === turn && e.type === 'undone' && e.payload.with === undefined).map((e) => e.payload.eventId))
+  return new Set(s.state.events.filter((e) => ids.has(e.id) && shown(e)).map((e) => e.summary!))
 }
 
 /** 撤銷過、seq 之後又記了一模一樣的 */

@@ -122,15 +122,17 @@ describe('M1-changes：事件摘要與本輪變化', () => {
     expect(replayed.modules).toEqual(session.state.modules)
   })
 
-  it('INV-13：不能撤銷引擎判定的結果、介面的指令、舊的輪次、不存在的事件', async () => {
+  it('INV-13：只看有沒有寫怎麼退、是不是最新一輪，不看是誰引起的（ADR 0070）；舊的輪次、不存在的事件不行', async () => {
     const { session } = busyTurn()
     const cmd = (type: string, params: Record<string, unknown>, source: Command['source']): Command => ({ id: `${type}-${source}`, type, params, source, tier: 1 })
     session.state.time = 9 * 60 + 50
     const r = resolveCommands(session, [cmd('rest', {}, 'ui')])
     const fromUi = r.events.find((e) => e.type === 'energy_changed' && e.source === 'ui')!
-    expect(undoChange(session, fromUi.id).reason).toContain('不能撤銷')
+    expect(undoChange(session, fromUi.id).ok).toBe(true)
     const tick = r.events.find((e) => e.type === 'energy_changed' && e.source === 'system')!
-    expect(undoChange(session, tick.id).ok).toBe(false)
+    expect(undoChange(session, tick.id).ok).toBe(true)
+    const time = r.events.find((e) => e.type === 'time_advanced')!
+    expect(undoChange(session, time.id).reason).toBe('撤銷：這種變化不能單獨撤銷，要退就「回到這一輪之前」')
     expect(undoChange(session, 'ev99999').reason).toContain('找不到')
 
     const t1 = await runTurn(session, '四處看看')

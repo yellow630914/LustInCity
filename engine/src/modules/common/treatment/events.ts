@@ -70,12 +70,14 @@ export const treatmentEvents: Record<string, EventDef> = {
     summary: (e, ctx) => acceptedText(itemOf(e), itemOf(e).price ? money(ctx, itemOf(e).price!) : ''),
     icon: 'heart',
     importance: 4,
+    undo: true,
   },
   /** { id, name }：玩家不做 */
   treatment_declined: {
     reduce: (state, e) => remove(state, e.payload.id),
     summary: (e) => declinedText(String(e.payload.name)),
     icon: 'heart',
+    undo: true,
   },
   /** { id, was, set, item }：玩家直接改（set 是改到的欄位，null＝清掉；item 是改完的整張） */
   treatment_edited: {

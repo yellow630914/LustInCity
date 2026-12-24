@@ -73,6 +73,8 @@ export function createSession(init: {
   kernel.ensureState(timeline.root.state, init.world)
   migrateNpcNotes(timeline.root.state)
   const s: Session = { state, world: init.world, prompts: init.prompts, ai: init.ai, kernel, timeline, snapshots: new Map(), options: { ...init.options } }
+  // 撤銷一個決定時，kernel 要看它做之前的狀態（ADR 0070）
+  kernel.past = (seq) => stateAt(s, s.state.branchId, seq)
   // 有時間線的舊存檔：目前的狀態不直接轉，從（轉好的）根重播重建（舊格式的 npc_noted 重播出 f<序號> 的事實），
   // 讀檔後的狀態和「從根重播」完全一樣（INV-3），之後的 Swipe、撤銷看到的事實 id 不會變
   if (oldNotes && fits) s.state = stateAt(s, state.branchId, state.events.at(-1)?.seq ?? timeline.root.seq)

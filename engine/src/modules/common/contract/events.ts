@@ -121,16 +121,19 @@ export const contractEvents: Record<string, EventReducer | EventDef> = {
     reduce: reduceOfferMade,
     summary: (e) => (e.payload.instead === undefined ? `${nameOfParty(obj<Offer>(e.payload.offer))}提出${obj<Offer>(e.payload.offer).title}` : offerChangedText(obj<Offer>(e.payload.offer))),
     icon: 'file',
+    undo: true,
   },
-  offer_declined: { reduce: reduceOfferGone, summary: (e) => `拒絕了${obj<Offer>(e.payload.offer).title}`, icon: 'file' },
+  offer_declined: { reduce: reduceOfferGone, summary: (e) => `拒絕了${obj<Offer>(e.payload.offer).title}`, icon: 'file', undo: true },
   offer_expired: { reduce: reduceOfferGone, summary: (e) => `${obj<Offer>(e.payload.offer).title}的邀約過期了`, icon: 'file' },
   contract_read: { reduce: reduceRead, summary: (e, ctx) => `細讀了${titleOf(ctx, e.payload.target)}`, icon: 'file' },
-  contract_signed: { reduce: reduceSigned, summary: (e) => `簽下${obj<Contract>(e.payload.contract).title}`, icon: 'file', importance: 4, notice: (e, ctx, told) => (told || e.source === 'intent' ? signedNotice(ctx, e, told) : null) },
-  contract_renewed: { reduce: reduceRenewed, summary: (e, ctx) => `續租了${titleOf(ctx, e.payload.id)}`, icon: 'file', importance: 4, notice: (e, ctx, told) => (told || e.source === 'intent' ? renewedNotice(ctx, e, told) : null) },
+  // 撤銷：押金、預付、住處與門禁卡、職位、被取代的舊合約，都由 kernel 一起退（ADR 0070）
+  contract_signed: { reduce: reduceSigned, summary: (e) => `簽下${obj<Contract>(e.payload.contract).title}`, icon: 'file', undo: true, importance: 4, notice: (e, ctx, told) => (told || e.source === 'intent' ? signedNotice(ctx, e, told) : null) },
+  contract_renewed: { reduce: reduceRenewed, summary: (e, ctx) => `續租了${titleOf(ctx, e.payload.id)}`, icon: 'file', undo: true, importance: 4, notice: (e, ctx, told) => (told || e.source === 'intent' ? renewedNotice(ctx, e, told) : null) },
   contract_ended: {
     reduce: reduceEnded,
     summary: (e) => `${obj<Contract>(e.payload.contract).title}終止`,
     icon: 'file',
+    undo: true,
     // 只有主角自己解約：換約時舊的先結束，通知要留給簽約那一則
     notice: (e, _ctx, told) => {
       const c = obj<Contract>(e.payload.contract)

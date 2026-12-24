@@ -169,6 +169,7 @@ const events: GameModule<OrganizationState>['events'] = {
     },
     icon: 'briefcase',
     importance: 4,
+    undo: true,
   },
   position_changed: {
     reduce(state: Sink, e: GameEvent) {
@@ -187,6 +188,7 @@ const events: GameModule<OrganizationState>['events'] = {
     summary: (e, ctx) => (e.payload.renewed === true ? null : `在${orgById(ctx, String(e.payload.org))?.name ?? String(e.payload.org)}改當${String(e.payload.title)}`),
     icon: 'briefcase',
     importance: 4,
+    undo: true,
   },
   org_left: {
     reduce(state: Sink, e: GameEvent) {
@@ -199,6 +201,7 @@ const events: GameModule<OrganizationState>['events'] = {
     summary: (e, ctx) => `離開了${orgById(ctx, String(e.payload.org))?.name ?? String(e.payload.org)}`,
     icon: 'briefcase',
     importance: 4,
+    undo: true,
   },
   org_event: {
     reduce(state: Sink, e: GameEvent) {
@@ -211,6 +214,7 @@ const events: GameModule<OrganizationState>['events'] = {
     reduce: () => {},
     summary: (e, ctx) => `答應了：${askOf(ctx, e.payload.entry)}`,
     icon: 'briefcase',
+    undo: true,
   },
   org_declined: {
     reduce(state: Sink, e: GameEvent) {
@@ -221,6 +225,7 @@ const events: GameModule<OrganizationState>['events'] = {
     },
     summary: (e) => String(e.payload.why),
     icon: 'close',
+    undo: true,
   },
   impression_noted: {
     reduce(state: Sink, e: GameEvent) {

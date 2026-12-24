@@ -105,9 +105,11 @@ export interface GameEvent {
   causedBy?: string
   /**
    * 萃取的記錄（含玩家按補記的）引起的後續（系統替它扣的錢、排的行程……）：引起它的那個指令的 id（沒有指令的是事件 id）。
-   * 撤銷那個指令寫的變化時一起撤銷（kernel 的 followUps）。舊存檔沒有
+   * 撤銷那個指令寫的變化時一起撤銷（ADR 0050、0070）。舊存檔沒有
    */
   origin?: string
+  /** 玩家自己的決定（按鈕、玩家的話）引起的後續：引起它的那個指令的 id，撤銷那個決定時一起撤銷（ADR 0070）。和 origin 只會有一個。舊存檔沒有 */
+  startedBy?: string
   /**
    * 主角的重大決定（有 confirm 的指令）寫的事件：那個決定的標題。萃取又送來同一個決定時不再記；
    * 來源是萃取（或有 origin）的是正文替主角決定的，要通知玩家（ADR 0068）。舊存檔可能沒有
@@ -117,6 +119,8 @@ export interface GameEvent {
   source?: CommandSource
   /** 給人看的一句話（01 章 §3.1）：由擁有者模組的 summary 在事件產生時算好存進來；沒有就不進「本輪狀態變化」面板 */
   summary?: string
+  /** 那個指令寫進紀要、和 summary 不同的句子（例：「在便利店買了泡麵（¥8）」）：記在它的第一個事件上，撤銷時從紀要拿掉（ADR 0070）。舊存檔沒有 */
+  facts?: string[]
   /** hidden：不在介面顯示（01 章 §3.1，例：隱藏屬性的變化）。省略即 player */
   visibility?: 'player' | 'hidden'
   /**

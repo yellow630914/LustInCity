@@ -61,7 +61,7 @@ describe('通知：玩家的話簽的才有', () => {
     expect(paid).toBe(18_000) // 押一付三
     const line = r.changes.filter((l) => l.notice)
     expect(line).toHaveLength(1)
-    expect(line[0]).toMatchObject({ kind: 'change', undoable: false, undone: false })
+    expect(line[0]).toMatchObject({ kind: 'change', undoable: true, undone: false })
     for (const word of [x.offer.partyName, x.offer.title, '¥18,000']) expect(line[0]!.notice).toContain(word)
     // 本輪變化照舊有一般的那一行
     expect(line[0]!.text).toBe(`簽下${x.offer.title}`)
@@ -215,7 +215,7 @@ describe('退回：回到這一輪之前、重新判定', () => {
     eachBranchReplays(x.s)
   })
 
-  it('只重生成正文不會取消簽約（簽約在判定裡）：通知照樣在；那一行也不能單獨撤銷', async () => {
+  it('只重生成正文不會取消簽約（簽約在判定裡）：通知照樣在；要退就撤銷那一行（ADR 0070）', async () => {
     const x = await withLease()
     const r = await x.say('我要租這間。', x.sign(x.offer.id))
     const money = x.money()
@@ -225,7 +225,9 @@ describe('退回：回到這一輪之前、重新判定', () => {
     expect(x.q('housing.homes')).toContain('fsic_2307')
     expect(x.money()).toBe(money)
     expect(x.notices()).toEqual([n])
-    expect(undoChange(x.s, again.changes.find((l) => l.notice)!.eventId).ok).toBe(false)
+    expect(undoChange(x.s, again.changes.find((l) => l.notice)!.eventId).ok).toBe(true)
+    expect([x.q('housing.homes').includes('fsic_2307'), x.money(), x.notices()]).toEqual([false, money + 18_000, []])
+    eachBranchReplays(x.s)
   })
 
   it('通知不存進事件：舊存檔讀得到，事件的形狀沒有變', async () => {

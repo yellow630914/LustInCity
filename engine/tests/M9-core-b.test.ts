@@ -638,16 +638,15 @@ describe('不能撤銷的理由（EventDef.canUndo 可以回傳一句話）', ()
     return { s, at, up: () => (s.state.modules['x.signs'] as { up: string[] }).up }
   }
 
-  it('寫了理由：那一行帶著，按了也是同一句；沒寫理由的照舊，不帶', async () => {
+  it('寫了理由：那一行帶著，按了也是同一句；沒寫理由的寫「現在退不乾淨」（ADR 0070）', async () => {
     const no = await hang(() => '釘死了', '甲')
     expect(no.at('甲')).toMatchObject({ undoable: false, undoWhy: '釘死了' })
     expect(undoChange(no.s, no.at('甲').eventId)).toMatchObject({ ok: false, reason: expect.stringContaining('釘死了') })
     expect(no.up()).toEqual(['甲'])
     for (const quiet of [false, '', '  ']) {
       const { s, at } = await hang(() => quiet, '甲')
-      expect(at('甲')).toMatchObject({ undoable: false })
-      expect(at('甲')).not.toHaveProperty('undoWhy')
-      expect(undoChange(s, at('甲').eventId).reason).toContain('這個變化現在不能撤銷')
+      expect(at('甲')).toMatchObject({ undoable: false, undoWhy: '現在退不乾淨，要退就「回到這一輪之前」' })
+      expect(undoChange(s, at('甲').eventId).reason).toContain('現在退不乾淨')
     }
   })
 

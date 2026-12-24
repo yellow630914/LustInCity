@@ -1,5 +1,5 @@
 // wardrobe 的事件（狀態只在這裡的 reducer 改；payload 不可變，放進狀態的物件要複製，INV-12）。
-// 撤銷：萃取記錄的穿脫（recorded）、套裝、額外服飾、凌亂可以；引擎判定的（東西不見了自動脫下、額外服飾到期）不行。
+// 撤銷：穿脫、套裝、額外服飾、凌亂可以；東西不見了自動脫下、額外服飾到期不行。
 
 import type { EventDef, GameEvent, GameState, ModuleContext } from '../../../kernel'
 import { manyOf } from './commands'
@@ -45,7 +45,7 @@ function undoOutfit(ctx: ModuleContext, e: GameEvent) {
 
 /** 撤銷時要重新穿上的衣物都還在、而且拿得到（隨身，或在這裡存取得到的容器） */
 const canRewear = (ctx: ModuleContext, e: GameEvent) =>
-  e.payload.recorded === true && entries(e.payload.off).every((w) => !!invItem(ctx, w.item) && invAccessible(ctx, w.item))
+  e.payload.reason === undefined && entries(e.payload.off).every((w) => !!invItem(ctx, w.item) && invAccessible(ctx, w.item))
 
 export const wardrobeEvents: Record<string, EventDef> = {
   /** { on, off, names, many?, stowed?, placed?, preset?, recorded?, reason? }：on 穿上、off 脫下（stowed：脫下的去處，給摘要；placed：{ note, location }，單件脫下放在場景中時的位置描述；reason：gone 東西不見了、undo 撤銷） */

@@ -944,16 +944,23 @@ export interface EventDef {
    * 這一輪正文寫成做了也不記；之後做得成了，正文再寫就照記。只用在 resolve 才知道成不成的；validate 就知道的直接拒絕
    */
   failed?: true
-  undo?(ctx: ModuleContext, e: GameEvent): void
+  /**
+   * 玩家撤銷這一行時怎麼退（ADR 0070；記了東西的事件都要有一種）：
+   * - 函式：自己發反向事件。單獨一筆、退法有自己的規矩時用（例：退錢並標明已退）。它帶出的後續各自有撤銷，撤它時也一起撤。
+   * - true：主角的一個決定（簽約、入職、答應療程、下單……）。kernel 把這個決定改過的每一處改回去，連同它帶出的一切
+   *   （扣款、住處、門禁卡、職位、被取代的舊合約），模組不用寫反向。後面的事已經用到它、退不乾淨時，那一行寫明原因。
+   * 時間過去、擲骰的結果、系統到點做的整理不寫：要退就「回到這一輪之前」
+   */
+  undo?: true | ((ctx: ModuleContext, e: GameEvent) => void)
   /**
    * 有 undo 但這一次不能撤銷時回傳 false（例：物品已經被用掉），或一句給玩家看的理由（例：已經有同名的固定收入）。
-   * 有寫理由的，本輪變化那一行帶著（ChangeLine.undoWhy）
+   * 本輪變化那一行帶著理由（ChangeLine.undoWhy）；沒寫時是「現在退不乾淨，要退就「回到這一輪之前」」
    */
   canUndo?(ctx: ModuleContext, e: GameEvent): boolean | string
   /**
    * 撤銷這一行時，這一輪還有哪幾行要一起撤（事件 id；ADR 0050）：同一件事被 AI 用好幾個指令記下時用
    * （例：撤銷「決定買車」，為它記的欠款也不成立）。系統替它做的後續由 kernel 自己找，不用列。
-   * 只認這一輪、AI 提出的；各自看 canUndo，撤不了的留著。只讀
+   * 只認這一輪、不是別的事帶出來的；各自看 canUndo，撤不了的留著。只讀
    */
   undoWith?(ctx: ModuleContext, e: GameEvent): string[]
   /**
@@ -981,10 +988,17 @@ export interface ChangeLine {
   told?: true
   /** 誰提出的（意圖解析、萃取、介面、系統……） */
   source?: CommandSource
-  /** 現在可以撤銷（規則在引擎：最新一輪、AI 提出、模組提供反向事件、還沒撤銷過） */
+  /** 現在可以撤銷（規則在引擎，ADR 0070：最新一輪、模組寫了怎麼退、還沒撤銷過；不管是誰引起的） */
   undoable: boolean
-  /** 本來可以撤銷、這一次不行，而且擁有事件的模組寫了理由（EventDef.canUndo 回傳的那句話） */
+  /**
+   * 本來可以撤銷、這一次不行的理由：擁有者寫的（EventDef.canUndo）、跟著哪一行一起撤銷、後面的事已經用到它。
+   * 沒有寫怎麼退的（時間、擲骰、到點的整理）不寫理由：要退就「回到這一輪之前」
+   */
   undoWhy?: string
+  /** 撤銷這一行時，會一起撤銷的其他行（文字；例：簽約帶出的押金、住處）。只有可以撤銷的才有 */
+  undoes?: string[]
+  /** 可能重複（ADR 0068 第 4 點）：分不出是不是同一筆、照扣的付款，一句話說和哪一筆像。撤銷掉、不能撤銷的沒有 */
+  maybeSame?: string
   undone: boolean
   /** kind 為 pending 時，回答用的請求 id */
   requestId?: string

@@ -1286,14 +1286,14 @@ export const economyModule: GameModule<EconomyState> = {
   ],
   events: {
     ...incomeEvents,
-    /** { tx, once?, charge? }：花錢（AI 提出的可以撤銷；once、charge：系統的扣款） */
+    /** { tx, once?, charge? }：花錢（once、charge：系統的扣款） */
     money_spent: {
       reduce: (state, e) => book(slice(state), txOf(e)),
       summary: (e, ctx) => spentText(ctx, txOf(e)),
       icon: 'wallet',
       undo(ctx, e) {
         ctx.emit('transaction_reverted', { tx: txOf(e) })
-        // 跟著這筆錢減掉的欠款一起加回去（那一行是系統的，玩家不能單獨撤銷，不會加兩次）
+        // 跟著這筆錢減掉的欠款一起加回去（那一行不能單獨撤銷，不會加兩次）
         for (const x of ctx.state.events.filter((x) => x.type === 'debt_repaid' && !x.payload.tx && x.payload.matched === txOf(e).id)) restoreDebt(ctx, x)
       },
       canUndo: (ctx, e) => revertable(ctx, txOf(e)),
@@ -1411,7 +1411,7 @@ export const economyModule: GameModule<EconomyState> = {
       icon: 'wallet',
       undo: (ctx, e) => void ctx.emit('debt_repay_reverted', { debt: e.payload.debt, tx: e.payload.tx }),
       // 不記帳的跟著那筆 spend 一起撤銷
-      canUndo: (ctx, e) => !!e.payload.tx && revertable(ctx, txOf(e)),
+      canUndo: (ctx, e) => (e.payload.tx ? revertable(ctx, txOf(e)) : '跟著付掉它的那一筆錢一起撤銷'),
     },
     /** { debt, tx? }：撤銷還錢（債務與錢都還原；沒有 tx 的只還原債務） */
     debt_repay_reverted: (state, e) => {

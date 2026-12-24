@@ -42,7 +42,7 @@ function echo(id: string, listen: string, emitType: string, extra: Partial<GameM
 }
 
 describe('事件訂閱：合約 → 排班 → 行事曆（模組之間不直接 import）', () => {
-  it('合約簽下後，排班模組用後續指令排進行事曆；項目記下排入的模組與鍵；後續事件記在 system 帳上、不能撤銷', async () => {
+  it('合約簽下後，排班模組用後續指令排進行事曆；項目記下排入的模組與鍵；後續事件記在 system 帳上', async () => {
     const { session: s } = testSession({ intent: NONE, narration: BODY, extraction: '{}' }, [energyFixture, scheduleFixture])
     const base = structuredClone(s.state)
     const r = await runTurn(s, '', { commands: [{ type: 'test_sign_contract' }] })
@@ -59,11 +59,11 @@ describe('事件訂閱：合約 → 排班 → 行事曆（模組之間不直接
     expect(added.causedBy).toMatch(/^f\d+/)
     const start = 24 * 60 + FIRST_SHIFT.hour * 60
     expect(entries(s)).toEqual([expect.objectContaining({ title: FIRST_SHIFT.title, start, end: start + FIRST_SHIFT.minutes, owner: SCHEDULE_FIXTURE_ID, ref: FIRST_SHIFT.ref })])
-    // 後續指令寫的事實進判定摘要；本輪變化列出，但不能撤銷（引擎判定）
+    // 後續指令寫的事實進判定摘要；本輪變化列出；寫了怎麼退的能單獨撤（ADR 0070）
     expect(r.brief.facts).toEqual(expect.arrayContaining(['簽了約', expect.stringContaining(FIRST_SHIFT.title)]))
     const lines = r.changes.filter((c) => c.text.includes(FIRST_SHIFT.title))
     expect(lines.map((c) => c.text)).toEqual(['排班：第一次上工', expect.stringMatching(/^行事曆：.*第一次上工$/)])
-    expect(lines.every((c) => !c.undoable && c.source === 'system')).toBe(true)
+    expect(lines.map((c) => [c.source, c.undoable])).toEqual([['system', false], ['system', true]])
     // INV-3：重播只套用事件，不再執行訂閱，得到一樣的狀態
     expect(coreOf(s.kernel.replay(base, s.state.events))).toEqual(coreOf(s.state))
     expect(s.kernel.replay(base, s.state.events).events).toHaveLength(s.state.events.length)

@@ -95,5 +95,6 @@ export const phoneEvents: NonNullable<GameModule<PhoneState>['events']> = {
     },
     summary: (e, ctx) => `${nameOf(ctx, str(e.payload.from))}傳來訊息`,
     icon: 'message',
+    undo: true,
   },
 }

@@ -419,7 +419,7 @@ describe('不重複、不越界', () => {
     eachBranchReplays(s)
   })
 
-  it('店家不用主角了：待發的薪水當天結清一次；結清過的不能撤銷', async () => {
+  it('店家不用主角了：待發的薪水當天結清一次；撤銷時工作、班表、待發的薪水一起回來', async () => {
     const { s, told } = stage()
     const key = await hired(s, told)
     await go(s, SHOP)
@@ -431,12 +431,21 @@ describe('不重複、不越界', () => {
     expect(evs(s, 'wage_paid')).toHaveLength(1)
     expect(q(s, 'economy.wage', key)).toBeNull()
     const line = r.changes.find((c) => c.eventId === evs(s, 'job_ended')[0]!.id)!
-    expect(line.undoable).toBe(false)
-    expect(line.undoWhy).toBe('薪水已經結清了')
+    expect(line.undoable).toBe(true)
     await told({ type: 'note_job', params: { job: key, ended: '店要收了' } })
     expect(evs(s, 'job_ended')).toHaveLength(1)
     expect(evs(s, 'wage_paid')).toHaveLength(1)
     eachBranchReplays(s)
+
+    const y = stage()
+    const other = await hired(y.s, y.told)
+    await go(y.s, SHOP)
+    await ui(y.s, 'work_shift', { job: other })
+    const before = JSON.stringify([jobs(y.s), own(y.s), schedules(y.s), q(y.s, 'economy.wage', other), y.s.state.modules.economy])
+    await y.told({ type: 'note_job', params: { job: other, ended: '店要收了' } })
+    expect(undoChange(y.s, evs(y.s, 'job_ended')[0]!.id).ok).toBe(true)
+    expect(JSON.stringify([jobs(y.s), own(y.s), schedules(y.s), q(y.s, 'economy.wage', other), y.s.state.modules.economy])).toBe(before)
+    eachBranchReplays(y.s)
   })
 
   it('沒有待發的結束可以撤銷，工作與上班日回來', async () => {

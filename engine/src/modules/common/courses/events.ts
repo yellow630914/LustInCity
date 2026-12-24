@@ -43,6 +43,7 @@ export const courseEvents: Record<string, EventDef> = {
     reduce: (state, e) => upsert(state, itemOf(e)),
     summary: (e) => enrolledText(itemOf(e).name),
     icon: 'book',
+    undo: true,
   },
   /** { id, name, item, paid? } 或 { id, name, set, was, paid? }：照正文記下（可撤銷）。paid：這一次扣的學費 */
   course_recorded: {
@@ -125,6 +126,7 @@ export const courseEvents: Record<string, EventDef> = {
     reduce: (state, e) => remove(state, e.payload.id),
     summary: (e) => droppedText(String(e.payload.name), String(e.payload.status)),
     icon: 'book',
+    undo: true,
   },
   /** { school: School | null, was: { school, offer?, items } }：正文寫到學籍有變化（可撤銷）。null＝不再是學生，items 是跟著結束的選修 */
   school_noted: {

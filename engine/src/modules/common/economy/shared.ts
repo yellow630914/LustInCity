@@ -86,11 +86,12 @@ export function unbook(st: EconomyState, tx: Transaction) {
   applyParts(st, bookedOf(st, tx).parts, -1)
   st.ledger = st.ledger.filter((x) => x.id !== tx.id)
 }
-/** 撤回之後每個帳戶的餘額還是 0 以上（不然這個事件不能撤銷） */
-export function revertable(ctx: ModuleContext, tx: Transaction): boolean {
+/** 撤回之後每個帳戶的餘額還是 0 以上；不然這個事件不能撤銷，回傳理由 */
+export function revertable(ctx: ModuleContext, tx: Transaction): true | string {
   const st = stateOf(ctx)
-  return bookedOf(st, tx).parts.every((p) => {
+  const short = bookedOf(st, tx).parts.find((p) => {
     const a = st.accounts.find((x) => x.id === p.account)
-    return !a || (a.balance - p.amount >= 0 && a.balance - p.amount <= Number.MAX_SAFE_INTEGER)
+    return a && (a.balance - p.amount < 0 || a.balance - p.amount > Number.MAX_SAFE_INTEGER)
   })
+  return short ? `${accountName(ctx, short.account)}裡的錢已經用掉了，退不回去，要退就「回到這一輪之前」` : true
 }

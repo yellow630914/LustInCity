@@ -889,6 +889,7 @@ export const storyEvents: Record<string, EventDef> = {
       return `${job.name}答應用主角了（${job.title}）`
     },
     icon: 'briefcase',
+    undo: true,
   },
   job_taken: {
     reduce: (state, e) =>
@@ -907,6 +908,7 @@ export const storyEvents: Record<string, EventDef> = {
     },
     importance: 3,
     icon: 'briefcase',
+    undo: true,
   },
   job_dropped: {
     reduce: remove,
@@ -915,6 +917,7 @@ export const storyEvents: Record<string, EventDef> = {
         ? `主角沒有接${String(e.payload.name)}的工作`
         : `${String(e.payload.name)}不用主角了${str(e.payload.why) ? `（${str(e.payload.why)}）` : ''}`,
     icon: 'briefcase',
+    undo: true,
   },
   job_ended: {
     reduce: remove,
@@ -923,13 +926,10 @@ export const storyEvents: Record<string, EventDef> = {
     // 重大決定（told）用紀要那一句
     notice: (e, _ctx, told) => (!told && e.source === 'extraction' ? `${endedText(e)}。` : null),
     icon: 'briefcase',
-    canUndo(ctx, e) {
-      if (Number(e.payload.owed) > 0) return '薪水已經結清了'
-      return !ownJobs(ctx).some((j) => j.id === e.payload.id)
-    },
-    undo: (ctx, e) => void ctx.emit('job_restored', { job: e.payload.job, ...(e.payload.schedule ? { schedule: e.payload.schedule } : {}) }),
+    // 結清的薪水也一起退回待發（ADR 0070）
+    undo: true,
   },
-  /** 撤銷「不用主角了」 */
+  /** 撤銷「不用主角了」。只有舊存檔才有（現在由 kernel 改回去） */
   job_restored: {
     reduce: (state, e) => put(state, e, e.payload as unknown as Snapshot),
     summary: (e) => `${(e.payload as unknown as Snapshot).job.name}的工作恢復了`,

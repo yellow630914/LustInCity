@@ -79,6 +79,8 @@ export const shopEvents: NonNullable<GameModule<ShopState>['events']> = {
       s.bought.lines.push(structuredClone(e.payload) as unknown as BoughtLine)
     },
     hidden: true,
+    // 買東西是一件事：撤銷拿到的東西時，錢一起退；錢也可以單獨退
+    undo: true,
   },
   order_placed: {
     reduce(state, e) {
@@ -89,6 +91,7 @@ export const shopEvents: NonNullable<GameModule<ShopState>['events']> = {
       return `網購：${o.goods.name}${o.goods.detail ? `（${o.goods.detail}）` : ''}×${o.goods.quantity}（${money(ctx, o.total)}）`
     },
     icon: 'cart',
+    undo: true,
   },
   parcel_arrived: {
     reduce(state, e) {

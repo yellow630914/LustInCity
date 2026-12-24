@@ -663,10 +663,14 @@ describe('撤銷與自動脫下', () => {
     eachBranchReplays(s)
   })
 
-  it('介面或意圖解析的穿脫不能撤銷（引擎判定）；套裝、額外服飾、凌亂可以', async () => {
+  it('介面的穿脫也能撤銷（ADR 0070）；套裝、額外服飾、凌亂可以', async () => {
     const { s, play, ui } = wardrobeSession()
     const r = await ui([cmd('equip', { item: '白色襯衫' })])
-    expect(change(r, '換上白色襯衫')!.undoable).toBe(false)
+    const on = change(r, '換上白色襯衫')!
+    expect([on.source, on.undoable, undoChange(s, on.eventId).ok]).toEqual(['ui', true, true])
+    expect([q(s, 'wardrobe.isWorn', 't_shirt'), q(s, 'wardrobe.isWorn', 't_tee')]).toEqual([false, true])
+    expectWornInvariant(s)
+    eachBranchReplays(s)
     const r2 = await play([], [cmd('add_extra_wear', { label: '紅緞帶', position: '左手腕' }), cmd('set_disarray', { note: '頭髮亂了' })])
     const ex = change(r2, '配戴：紅緞帶')!
     const dis = change(r2, '衣著：頭髮亂了')!

@@ -71,7 +71,7 @@ function applyEdit(a: Account, changes: Record<string, unknown>) {
 }
 
 export const platformEvents: Record<string, EventReducer | EventDef> = {
-  app_installed: { reduce: (state, e) => addOnce(slice(state).installed, String(e.payload.id)), summary: (e, ctx) => `下載了${platformName(ctx, String(e.payload.id))}`, icon: 'download' },
+  app_installed: { reduce: (state, e) => addOnce(slice(state).installed, String(e.payload.id)), summary: (e, ctx) => `下載了${platformName(ctx, String(e.payload.id))}`, icon: 'download', undo: true },
 
   /** { id, custom?, heard?, invited? }：這一次多了什麼 */
   platform_known: {
@@ -194,6 +194,7 @@ export const platformEvents: Record<string, EventReducer | EventDef> = {
       return a ? `${titled(ctx, a)}被停用：${a.stopped?.why ?? ''}` : '帳號被停用'
     },
     icon: 'warning',
+    undo: true,
   },
   /** { id, standing } */
   account_warned: {
@@ -203,6 +204,7 @@ export const platformEvents: Record<string, EventReducer | EventDef> = {
     },
     summary: (e) => `帳號被警告：${String(e.payload.why)}`,
     icon: 'warning',
+    undo: true,
   },
 
   /** { account, n, live?, members?, link? } */
@@ -252,6 +254,7 @@ export const platformEvents: Record<string, EventReducer | EventDef> = {
       return `在${a ? platformName(ctx, a.platform) : '平台'}發了一則：${short(postIn(e).text)}${note}`
     },
     icon: 'edit',
+    undo: true,
   },
   /** { posts: { id, now }[], accounts: { id, fans, likes, carry? }[] }：時間過去，數字長了（寫改完的值） */
   numbers_grew: {

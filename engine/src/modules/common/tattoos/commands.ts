@@ -39,7 +39,7 @@ const summary = (p: Payload) => (p.item ? `${p.name}的${KINDS[p.kind]}：${p.it
 
 export const tattooEvents: Record<string, EventDef> = {
   /** 店裡刺的、畫的、除掉的，貼上的貼紙，玩家清掉的紋身 */
-  tattoo_set: { reduce, summary: (e) => summary(payload(e)), icon: 'heart' },
+  tattoo_set: { reduce, summary: (e) => summary(payload(e)), icon: 'heart', undo: true },
   /** 照正文記的（可撤銷） */
   tattoo_recorded: {
     reduce,

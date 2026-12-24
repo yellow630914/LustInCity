@@ -184,6 +184,7 @@ const events: GameModule<HousingState>['events'] = {
     summary: (e, ctx) => `${placeName(ctx, String(e.payload.place))}成了主角的住處`,
     icon: 'home',
     importance: 3,
+    undo: true,
   },
   moved_out: {
     reduce(state, e) {
@@ -192,6 +193,7 @@ const events: GameModule<HousingState>['events'] = {
     },
     summary: (e, ctx) => `搬離了${placeName(ctx, String(e.payload.place))}`,
     icon: 'home',
+    undo: true,
   },
 }
 

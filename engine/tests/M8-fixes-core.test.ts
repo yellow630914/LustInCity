@@ -225,10 +225,9 @@ describe('必修 3：萃取的記錄引起的後續一起撤銷', () => {
     await turn('好', [NOTE])
     expect(money(s)).toBe(48000)
     expect(s.state.records.at(-1)!.facts.some((f) => f.includes('2,000'))).toBe(true)
-    // 後續跟著卡走，自己沒有撤銷；介面只有一個按鈕
-    expect(turnChanges(s).filter((l) => l.undoable).map((l) => l.text)).toEqual(['卡「會員卡」'])
-    expect(undoChange(s, lineOf(s, '2,000').eventId)).toMatchObject({ ok: false })
-    expect(money(s)).toBe(48000)
+    // 每一行都能單獨撤（ADR 0070）；卡那一行寫出會一起退的
+    expect(turnChanges(s).filter((l) => l.undoable)).toHaveLength(3)
+    expect(lineOf(s, '卡「會員卡」').undoes).toEqual([lineOf(s, '2,000').text, lineOf(s, '行事曆').text])
 
     expect(undoChange(s, lineOf(s, '卡「會員卡」').eventId).ok).toBe(true)
     expect([money(s), any(s.state.modules[CARDS])]).toEqual([50000, { list: [], quiet: 1 }])
@@ -268,14 +267,17 @@ describe('必修 3：萃取的記錄引起的後續一起撤銷', () => {
     eachBranchReplays(s)
   })
 
-  it('玩家自己決定的（意圖解析、按鈕）引起的扣款照舊不能撤銷，也不標 origin', async () => {
+  it('玩家自己決定的（意圖解析）引起的也一樣：標 startedBy、不標 origin；只退錢，或撤銷卡時一起退、不退兩次', async () => {
     const { s, turn } = play([cards])
     await turn('好', [], [{ type: 'note_card', params: { name: '會員卡', paid: 2000 } }])
-    expect(lineOf(s, '2,000').undoable).toBe(false)
-    expect(s.state.events.filter((e) => e.origin)).toEqual([])
-    // 卡是意圖解析記的，本來就能撤銷；玩家要付的錢不跟著退
+    const spent = s.state.events.find((e) => e.type === 'money_spent')!
+    expect([s.state.events.filter((e) => e.origin), spent.startedBy]).toEqual([[], s.state.events.find((e) => e.type === 'card_noted')!.causedBy])
+    // 只退錢：卡還在；之後撤銷卡，錢不會退兩次
+    expect(undoChange(s, spent.id).ok).toBe(true)
+    expect([money(s), any(s.state.modules[CARDS]).list]).toEqual([50000, ['會員卡']])
     expect(undoChange(s, lineOf(s, '卡「會員卡」').eventId).ok).toBe(true)
-    expect(money(s)).toBe(48000)
+    expect([money(s), any(s.state.modules[CARDS]).list]).toEqual([50000, []])
+    eachBranchReplays(s)
   })
 
   it('WB-05：擁有者說要一起撤的（undoWith）——這一輪為它記的欠款一起拿掉；別的欠款、以前欠的不動', async () => {

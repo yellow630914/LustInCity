@@ -57,6 +57,8 @@ export const energyFixture: GameModule<EnergyFixtureState> = {
       reduce: (state) => void (slice(state).signed = true),
       summary: () => '簽下測試合約',
       icon: 'scroll',
+      // 主角的一個決定：撤銷時 kernel 連它帶出的一切改回去，不用寫反向（ADR 0070）
+      undo: true,
       // 涉及合約的紀要重要度至少 4（02 章 §2.2.1）：萃取給得再低，這一輪的紀要也是 4
       importance: 4,
     },
