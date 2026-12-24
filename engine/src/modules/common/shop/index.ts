@@ -27,6 +27,7 @@ export type { Goods, Order, ShopData, ShopDef, ShopState } from './types'
 
 export const shopModule: GameModule<ShopState> = {
   id: SHOP_ID,
+  extractionGroup: 'deals',
   name: '商店',
   tier: 'common',
   chapter: '05 章 §6',

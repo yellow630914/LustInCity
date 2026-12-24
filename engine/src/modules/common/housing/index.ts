@@ -465,6 +465,7 @@ const LEASE_TEXT = `房東、仲介、二房東真的願意把某一間租給主
 
 export const housingModule: GameModule<HousingState> = {
   id: HOUSING_ID,
+  extractionGroup: 'deals',
   name: '住處',
   tier: 'common',
   chapter: '04 章 §9',
@@ -512,8 +513,10 @@ export const housingModule: GameModule<HousingState> = {
       title: '房東開的條件怎麼記',
       placement: 'state',
       tasks: ['extraction'],
+      group: 'deals',
       order: 43,
-      render: (ctx) => (dataOf(ctx.world).story && ctx.has('contract') && ctx.query<boolean>('core.turn.mentions', LEASE_WORDS) === true ? LEASE_TEXT : null),
+      render: (ctx, group) =>
+        dataOf(ctx.world).story && ctx.has('contract') && ctx.query<boolean>('core.turn.mentions', LEASE_WORDS) === true ? (group ? LEASE_TEXT.replace('這些不寫進 facts。', '') : LEASE_TEXT) : null,
     },
   ],
 }

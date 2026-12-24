@@ -470,9 +470,12 @@ export const intimacyModule: GameModule<IntimacyState> = {
           title: LABEL,
           tasks: ['extraction'],
           placement: 'state',
-          render(ctx) {
+          render(ctx, group) {
             const cur = ongoing(ctx)
-            return cur ? T.ongoingExtraction(cur.names) : null
+            if (!cur) return null
+            const text = T.ongoingExtraction(cur.names)
+            // 分組送時另外兩組不記停下來那一句
+            return group && group !== 'story' ? text.split('\n')[0]! : text
           },
         },
       ],
@@ -498,6 +501,7 @@ export const intimacyModule: GameModule<IntimacyState> = {
     },
     {
       id: 'intimacy.ended.extraction',
+      group: 'story',
       title: T.END_EXTRACTION_TITLE,
       tasks: ['extraction'],
       placement: 'state',
@@ -522,6 +526,7 @@ export const intimacyModule: GameModule<IntimacyState> = {
     },
     {
       id: 'intimacy.planned.extraction',
+      group: 'story',
       title: LABEL,
       tasks: ['extraction'],
       placement: 'state',

@@ -59,6 +59,7 @@ function initState(world: Parameters<NonNullable<GameModule['initState']>>[0], s
 
 export const contractModule: GameModule<ContractState> = {
   id: CONTRACT_ID,
+  extractionGroup: 'deals',
   name: '合約',
   tier: 'common',
   chapter: '06 章 §6',

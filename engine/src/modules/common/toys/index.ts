@@ -52,6 +52,7 @@ const events: Record<string, EventDef> = {
 
 export const toysModule: GameModule<ToysState> = {
   id: TOYS_ID,
+  extractionGroup: 'look',
   name: '情趣用品',
   tier: 'common',
   chapter: '05 章 §3.4',

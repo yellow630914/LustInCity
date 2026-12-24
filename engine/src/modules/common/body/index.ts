@@ -529,6 +529,7 @@ const commands: GameModule<BodyState>['commands'] = [
   },
   {
     type: 'record_experience',
+    group: 'story',
     tier: 2,
     label: '經歷',
     description: '主角第一次做某類事（第一次直播、第一次加班……）時記下；再做同一類事時用同一個鍵累計次數',
@@ -563,11 +564,13 @@ function stateText(ctx: ModuleContext, withIds: boolean): string {
 
 // 睡覺的重記（M5 白箱 T8z）：意圖解析已經 sleep、判定摘要寫了「睡了 N 小時」，萃取又送 record_sleep，本輪變化多一列「精力 +0」。
 // 限制寫在提示詞（ADR 0019）：判定過的睡眠不再記
+const FIRST_HINT = '主角第一次做某類事時用 record_experience（同一類事用同一個 key）。'
 const EXTRACTION_TEXT =
   '主角明顯變累或恢復精神時用 modify_stamina；緊張、被騷擾、帳單逾期、放鬆時用 modify_stress（幅度照參數說明）。' +
   '正文寫到身體的新狀況（宿醉、扭到腳、感冒）用 add_status_tag，名稱短、寫期限與一句描述；好了用 remove_status_tag。' +
   '過一陣子會自己消失的打理（妝、美甲、一次性的髮色）也用 add_status_tag：look 寫看起來的樣子，hours 寫多久退掉（妝當天、美甲約兩週），visible 寫 true。剪短、染髮、疤、刺青這種會一直留著的不用它。' +
-  '主角第一次做某類事時用 record_experience（同一類事用同一個 key）。正文寫主角睡了一覺時用 record_sleep（寫 hours）；' +
+  FIRST_HINT +
+  '正文寫主角睡了一覺時用 record_sleep（寫 hours）；' +
   '判定摘要已經有「睡了 N 小時」「睡了一覺」「睡了 N 晚」時，這一覺遊戲已經記過了，不要再送 record_sleep，也不要為這一覺另外用 modify_stamina 補記恢復的精力。'
 
 // ---- 介面 ----
@@ -583,6 +586,7 @@ function expRow(x: Experience, i: number, cal: CalendarDef | undefined): PanelRo
 
 export const bodyModule: GameModule<BodyState> = {
   id: BODY_ID,
+  extractionGroup: 'look',
   name: '身體狀態',
   tier: 'common',
   chapter: '07 章',
@@ -690,7 +694,10 @@ export const bodyModule: GameModule<BodyState> = {
     { id: 'body.state', title: '身體狀態', placement: 'state', tasks: ['narration'], order: 20, render: (ctx) => stateText(ctx, false) },
     { id: 'body.state.ids', title: '身體狀態', placement: 'state', tasks: ['intent', 'extraction'], order: 20, render: (ctx) => stateText(ctx, true) },
   ],
-  extraction: [{ id: 'body', segment: 'events', text: EXTRACTION_TEXT }],
+  extraction: [
+    { id: 'body', segment: 'events', text: EXTRACTION_TEXT, grouped: EXTRACTION_TEXT.replace(FIRST_HINT, '') },
+    { id: 'body.first', segment: 'events', group: 'story', text: '', grouped: FIRST_HINT },
+  ],
   memory: [
     {
       id: 'body.experiences',

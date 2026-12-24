@@ -287,6 +287,7 @@ export const shopPrompt: PromptFragment[] = [
   },
   {
     id: 'shop.bought',
+    group: 'deals',
     title: '已經結算的購買',
     placement: 'state',
     tasks: ['extraction'],
@@ -295,6 +296,7 @@ export const shopPrompt: PromptFragment[] = [
   },
   {
     id: 'shop.stocking',
+    group: 'deals',
     title: '逛店',
     placement: 'state',
     tasks: ['extraction'],

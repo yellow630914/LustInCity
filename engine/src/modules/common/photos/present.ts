@@ -119,10 +119,11 @@ export const photoPrompt: PromptFragment[] = [
   { id: 'photos.narration', title: '相簿裡的照片', placement: 'state', order: 72, render: narration },
   {
     id: 'photos.extraction',
+    group: 'look',
     title: '照片怎麼記',
     tasks: ['extraction'],
     placement: 'state',
     order: 72,
-    render: (ctx) => (mentioned(ctx, ['照片', '拍', '錄']) || othersRecent(ctx).length ? EXTRACTION : null),
+    render: (ctx, group) => (mentioned(ctx, ['照片', '拍', '錄']) || othersRecent(ctx).length ? (group ? EXTRACTION.replace('\n用指令記了的，不要再寫進 facts。', '') : EXTRACTION) : null),
   },
 ]

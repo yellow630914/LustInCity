@@ -18,11 +18,13 @@ decline_treatment：玩家明確說不做清單上的某一項（「不用了」
 約好的回診由遊戲排，不要另外記行程（不要用 add_calendar_entry）。
 療程的錢（訂金、付清、分期）不要送 spend：只送 accept_treatment，付了多少等正文寫完再記。`
 
+const P3_CALENDAR = '回診由遊戲排進行事曆，不要再用 add_calendar_entry 另外記行程。'
+
 const P3 = `療程（醫美、整形、調理身體這類會改變身體的服務）用 record_treatment 記：對方這一輪向主角提出的方案（說了做什麼、多少錢），和主角這一輪接受、開始做的療程。
 - 只記主角自己的。同行的人在聽、在挑、在做的療程不記，主角幫忙挑也一樣；同行的人掃碼、刷卡付的錢不是主角花的，不送 spend。
 - 一種做法一筆：對方講了三種做法、三個價錢，就記三筆；不合成一筆，也不只挑一種。主角只是來打聽，對方報了做法與價錢，一樣要記（proposed）。
 - 清單上已經有的，寫它的 id，名稱不改。清單上那一項還沒寫的（effect、parts、price），這一輪一定要補齊；已經寫了、這一輪沒變的省略。
-- name：短名稱。effect：完成之後的樣子或感覺，一句話（寫最後的樣子，不寫「大兩號」這種和現在比的）。parts：會改變哪些部位的 id（見下面，感受類的省略）。price：談好的總價，一個數字（分期的手續費不算進去；報的是範圍時寫較低的；這一次不用主角付——免費、別人請、已含在別筆費用裡——寫 0）。days：要過幾天才會慢慢變成那樣，只寫數字；荷爾蒙這類長期用藥寫 180，除非正文說定主角這個療程要做多久（醫師講多久有感覺、幾年才到頂的不算）；做完當天就有樣子、之後只是消腫或拆線的省略。upkeep：之後怎麼維持效果，一句話（多久回來補一次；術後的忌口與注意事項不寫在這裡；沒有就省略）。next：約了幾天後回診，只寫數字（一個月後寫 30；沒約就省略）。回診由遊戲排進行事曆，不要再用 add_calendar_entry 另外記行程。at：回診約在幾點（HH:MM），正文說了幾點就寫，沒說就省略。
+- name：短名稱。effect：完成之後的樣子或感覺，一句話（寫最後的樣子，不寫「大兩號」這種和現在比的）。parts：會改變哪些部位的 id（見下面，感受類的省略）。price：談好的總價，一個數字（分期的手續費不算進去；報的是範圍時寫較低的；這一次不用主角付——免費、別人請、已含在別筆費用裡——寫 0）。days：要過幾天才會慢慢變成那樣，只寫數字；荷爾蒙這類長期用藥寫 180，除非正文說定主角這個療程要做多久（醫師講多久有感覺、幾年才到頂的不算）；做完當天就有樣子、之後只是消腫或拆線的省略。upkeep：之後怎麼維持效果，一句話（多久回來補一次；術後的忌口與注意事項不寫在這裡；沒有就省略）。next：約了幾天後回診，只寫數字（一個月後寫 30；沒約就省略）。${P3_CALENDAR}at：回診約在幾點（HH:MM），正文說了幾點就寫，沒說就省略。
 - status：主角答應了、做了，寫 "accepted"；對方提了方案、主角還在想，寫 "proposed"；做到一半停掉的寫 "stopped"。
 - 主角這一輪說不要的不記。清潔、小氣泡、補水、敷臉這類護理不算療程，推薦給主角的也不記。
 - 療程做出來的樣子只寫在 effect，不要再用 note_body_change 記。
@@ -82,6 +84,9 @@ function p1(ctx: ModuleContext): string | null {
   return `這裡可以談療程，價錢多半在 ${priceRange(ctx, here.clinic.prices)}。${note}${P1_BODY}`
 }
 
+/** 分組送時的說法：不提行事曆與身體的改變（ADR 0069） */
+const P3_DEALS = P3.replace(`不要再用 add_calendar_entry 另外記行程。`, '').replace('回診由遊戲排進行事曆，', '回診由遊戲排進行事曆。').replace('療程做出來的樣子只寫在 effect，不要再用 note_body_change 記。', '療程做出來的樣子只寫在 effect。')
+
 const usable = (ctx: ModuleContext) => !!clinicHere(ctx) || listed(ctx).length > 0
 
 export const treatmentPrompt: PromptFragment[] = [
@@ -98,10 +103,13 @@ export const treatmentPrompt: PromptFragment[] = [
   },
   { id: 'treatment.narration', title: '療程怎麼寫', placement: 'state', order: 71, render: p1 },
   { id: 'treatment.intent', title: '療程的指令', tasks: ['intent'], placement: 'state', order: 71, render: (ctx) => (usable(ctx) ? P2 : null) },
-  { id: 'treatment.extraction', title: '療程怎麼記', tasks: ['extraction'], placement: 'state', order: 71, render: (ctx) => (usable(ctx) ? P3 : null) },
+  { id: 'treatment.extraction', title: '療程怎麼記', tasks: ['extraction'], group: 'deals', placement: 'state', order: 71, render: (ctx, group) => (usable(ctx) ? (group ? P3_DEALS : P3) : null) },
+  // 分組送時行事曆在人與事那一組；合成一次時 P3 裡已經有
+  { id: 'treatment.calendar', title: '回診的時間', tasks: ['extraction'], group: 'story', placement: 'state', order: 71, render: (ctx, group) => (group && usable(ctx) ? P3_CALENDAR : null) },
   { id: 'treatment.secret', title: '主角不知道的事', tasks: ['narration', 'extraction'], placement: 'state', order: 72, render: secretLines },
   {
     id: 'treatment.secret.extraction',
+    group: 'deals',
     title: '瞞著主角的改變怎麼記',
     tasks: ['extraction'],
     placement: 'state',

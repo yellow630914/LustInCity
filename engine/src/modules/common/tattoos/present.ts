@@ -60,11 +60,12 @@ export const tattooPrompt: PromptFragment[] = [
   },
   {
     id: 'tattoos.extraction',
+    group: 'look',
     title: '刺青與紋身',
     tasks: ['extraction'],
     placement: 'state',
     order: 38,
-    render(ctx) {
+    render(ctx, group) {
       // 身上有的一律送：正文改、洗掉時不一定寫到那幾個字
       if (!tattoosOf(ctx).length && ctx.query<boolean>('core.turn.mentions', WORDS) !== true) return null
       const now = tattoosOf(ctx).map((t) => `${KINDS[t.kind]}——${line(t)}`)
@@ -73,7 +74,7 @@ export const tattooPrompt: PromptFragment[] = [
         `正文寫到主角身上多了、改了或除掉刺青、紋身 → record_tattoo { kind, spot, text }。kind 只寫「刺青」或「紋身」兩個字（刺青一直留著；貼的、畫的是紋身，幾天就掉）。`,
         `spot 照這裡寫：${spotNames(ctx)}。text 是那個位置現在完整的樣子，一句話（圖案、大小、顏色）；整個除掉了寫 cleared: true、不寫 text。`,
         `只是打聽、看圖案、還沒刺完的不記；別人身上的不記。`,
-        `刺青與紋身不要再用 note_body_change、add_status_tag、create_item 或 record_treatment 記（還沒貼的紋身貼紙是物品，create_item 的 kind 寫「消耗品」）。`,
+        group ? '刺青與紋身不要再用 note_body_change、add_status_tag 記。' : `刺青與紋身不要再用 note_body_change、add_status_tag、create_item 或 record_treatment 記（還沒貼的紋身貼紙是物品，create_item 的 kind 寫「消耗品」）。`,
       ].join('\n')
     },
   },

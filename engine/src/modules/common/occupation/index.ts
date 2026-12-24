@@ -496,6 +496,7 @@ const EXTRACTION_TEXT =
 
 export const occupationModule: GameModule<OccupationState> = {
   id: OCCUPATION_ID,
+  extractionGroup: 'deals',
   name: '職業與上班',
   tier: 'common',
   chapter: '08 章',
@@ -697,5 +698,8 @@ export const occupationModule: GameModule<OccupationState> = {
     { id: 'occupation.intent', title: '上班', placement: 'setting', tasks: ['intent'], order: 40, render: intentText },
     jobsExtractionPrompt,
   ],
-  extraction: [{ id: 'occupation', segment: 'events', text: EXTRACTION_TEXT }],
+  extraction: [
+    { id: 'occupation', segment: 'events', text: EXTRACTION_TEXT, grouped: EXTRACTION_TEXT.replace('不要再用 earn、modify_stamina、wait 記一次', '不要再用 earn 記一次') },
+    { id: 'occupation.stamina', segment: 'events', group: 'look', text: '', grouped: '狀態區「工作」裡已有的工作，上班花的精力由遊戲算，不要另外記。' },
+  ],
 }

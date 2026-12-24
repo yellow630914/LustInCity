@@ -205,7 +205,7 @@
 
 核心已經做好，預設關。這一節只加宣告與拆說明；**合成一次的提示詞一個字都不能變**（改之前先存一份 `extractionPrompt` 的輸出，改完比對）。
 
-驗收：`npx vitest run tests/pending/extraction-groups.test.ts` 全過。說明見 architecture §42。
+驗收：`npx vitest run tests/extraction-groups-modules.test.ts` 全過。說明見 architecture §42。
 
 1. 模組的 `extractionGroup`：
    - `'deals'`：economy、occupation、contract、housing、shop、treatment、courses、inventory

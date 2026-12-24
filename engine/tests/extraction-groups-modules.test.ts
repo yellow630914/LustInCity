@@ -1,14 +1,15 @@
 // dev/work/story-decides.md §11 的驗收測試（ADR 0069）：題材模組的指令與說明放對組。
-// 真的題材模組與世界資料（假 AI）。單跑：npx vitest run tests/pending/extraction-groups.test.ts
+// 真的題材模組與世界資料（假 AI）。單跑：npx vitest run tests/extraction-groups-modules.test.ts
 
 import { describe, expect, it } from 'vitest'
-import type { ChatRequest } from '../../src/ai/types'
-import type { ExtractionGroupId, GameModule } from '../../src/kernel/types'
-import { EXTRACTION_GROUPS, extractionPrompt } from '../../src/pipeline/extract'
-import { runTurn } from '../../src/pipeline/turn'
-import { lustincity } from '../../src/worlds'
-import { loadWorld } from '../../src/world/load'
-import { testSession } from '../helpers'
+import type { ChatRequest } from '../src/ai/types'
+import type { ExtractionGroupId, GameModule } from '../src/kernel/types'
+import { EXTRACTION_GROUPS, extractionPrompt } from '../src/pipeline/extract'
+import { runInstant } from '../src/pipeline/changes'
+import { runTurn } from '../src/pipeline/turn'
+import { lustincity } from '../src/worlds'
+import { loadWorld } from '../src/world/load'
+import { testSession } from './helpers'
 
 const loaded = loadWorld(lustincity.packs as any)
 /** 提到每一個系統的字：平常沒提到就不送的說明都會出現 */
@@ -82,6 +83,12 @@ describe('每一組的說明', () => {
     expect(bad).toEqual([])
   })
 
+  it('分組時改用的說法是從原文拿掉半句：原文改了字、拿不掉時這裡會紅', async () => {
+    const { s } = await sent()
+    const same = s.kernel.extractionHints().filter((h) => h.text && h.grouped !== undefined && h.grouped === h.text)
+    expect(same.map((h) => h.id)).toEqual([])
+  })
+
   it('拆開的提醒放到對的那一組；合成一次時照舊各出現一次', async () => {
     const { s, of } = await sent()
     const where: [string, ExtractionGroupId][] = [
@@ -97,5 +104,55 @@ describe('每一組的說明', () => {
     const one = extractionPrompt(s, { brief: { facts: [], sceneMode: 'narrative', location: '家', time: 0, participants: [] } as any, body: NAR, input: '' }).user
     for (const text of ['主角換了職位用 change_position', '主角第一次做某類事時用 record_experience', '上課時間由遊戲排進行事曆', '主角答應了才記戴上']) expect(one.split(text), text).toHaveLength(2)
     for (const text of ['上班花的精力由遊戲算', '恢復的精力與放鬆由遊戲算', '這一次只記']) expect(one, text).not.toContain(text)
+  })
+})
+
+// 上面那一局沒有觸發到的片段：診所、平台、手機傳過話
+describe('要到某個處境才出現的說明', () => {
+  const mention = (t: string) => new RegExp(`\\b${t}\\b(?!:)`)
+  async function at(locationId: string, narration: string, text?: string) {
+    const { session: s, fake } = testSession({ intent: '{"commands":[]}', narration, extraction: '{"narrativeLine":"看了看"}', summarization: '{"parts":[]}' }, lustincity.modules as GameModule[], {
+      world: () => {
+        const w = structuredClone(loaded.world) as any
+        w.start = { ...w.start, locationId }
+        return w
+      },
+    })
+    s.ai.config.extractionSplit = 'groups'
+    if (text) expect(runInstant(s, { type: 'send_message', params: { with: 'roommate_zhou', text } } as any)).toMatchObject({ ok: true })
+    await runTurn(s, '看看手機')
+    const of = Object.fromEntries(
+      EXTRACTION_GROUPS.map((g) => {
+        const r = fake.calls.filter((r) => r.task === 'extraction').find((r) => (g.id === 'story' ? r.user.includes('"narrativeLine"') : r.user.includes(`這一次只記：${g.title}`)))!
+        return [g.id, `${r.system}\n${r.user}`]
+      }),
+    ) as Record<ExtractionGroupId, string>
+    const leaks = EXTRACTION_GROUPS.flatMap((g) =>
+      Object.entries(GROUPS).flatMap(([other, types]) => (other === g.id ? [] : types.filter((t) => s.kernel.command(t) && mention(t).test(of[g.id])).map((t) => `${g.id}:${t}`))),
+    )
+    return { of, leaks }
+  }
+
+  it('診所：行事曆那一句在人與事那組，錢那組不提', async () => {
+    const { of, leaks } = await at('fsic_b3', '櫃台遞給你價目表。')
+    expect(leaks).toEqual([])
+    expect(of.deals).toContain('record_treatment')
+    expect(of.story).toContain('回診由遊戲排進行事曆')
+    expect(of.deals).not.toContain('add_calendar_entry')
+  })
+
+  it('平台：收入由遊戲算那一句在錢那組', async () => {
+    const { of, leaks } = await at('old_compound', '你打開小紅書看了看。')
+    expect(leaks).toEqual([])
+    expect(of.deals).toContain('貼文與直播的收入由遊戲算，不要用 earn 再記一次。')
+    expect(of.story).toContain('貼文與直播的粉絲、讚、收入都由遊戲算，不要寫進 facts。')
+  })
+
+  it('手機傳過的話三組都看得到；人物標籤那一句只給人與事', async () => {
+    const { of, leaks } = await at('university', '你收起手機。', '晚點轉你兩百')
+    expect(leaks).toEqual([])
+    for (const id of ['deals', 'look', 'story'] as const) expect(of[id], id).toContain('晚點轉你兩百')
+    expect(of.story).toContain('人物標籤寫 remote')
+    for (const id of ['deals', 'look'] as const) expect(of[id], id).not.toContain('人物標籤寫 remote')
   })
 })

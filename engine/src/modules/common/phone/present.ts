@@ -43,6 +43,8 @@ export const statePrompts: PromptFragment[] = [
   // 理由只給 AI 對照：主角還沒看，介面不顯示
   {
     id: 'phone.state.extraction',
+    // 只和記傳來的訊息有關
+    group: 'story',
     title: '手機的未讀訊息',
     placement: 'state',
     tasks: ['extraction'],
@@ -95,15 +97,20 @@ const transcript = (ctx: ModuleContext, list: Bubble[]): string =>
     })
     .join('\n')
 
+const REMOTE_TAG = '只有訊息往來的人，人物標籤寫 remote。'
+
 const told = (task: 'intent' | 'narration' | 'extraction', which: (ctx: ModuleContext) => Bubble[], text: (via: string, lines: string) => string): PromptFragment => ({
   id: `phone.told.${task}`,
   title: '手機訊息',
   placement: 'state',
   tasks: [task],
   order: 46,
-  render(ctx) {
+  render(ctx, group) {
     const list = which(ctx)
-    return list.length ? text(channel(ctx), transcript(ctx, list)) : null
+    if (!list.length) return null
+    const out = text(channel(ctx), transcript(ctx, list))
+    // 傳過的話和正文一樣，分組送時三組都要看（錢、約定在裡面）；人物標籤只有人與事那一組記
+    return group && group !== 'story' ? out.replace(REMOTE_TAG, '') : out
   },
 })
 
@@ -113,7 +120,7 @@ const TELL_NARRATION = '先用一小段敘述帶過這段對話，寫成已經�
 export const toldPrompts: PromptFragment[] = [
   told('intent', nextTell, (via, lines) => `主角在這一輪的行動之前，用${via}傳過這些訊息：\n${markSpokenNumbers(lines)}\n先把主角傳的每一句看過一遍，該送的指令排在這一輪其他行動的前面，不要因為玩家後面又打了別的事就漏掉：主角說「我轉…給你」，就是現在轉 → 一定送 spend（to 寫那個人；錢夠不夠由遊戲判定，不夠也照送）；約好的時間地點 → add_calendar_entry（title 寫和誰做什麼）；答應的重大決定照平常的規則。說要去做的事（例：我現在過去）不是現在做，不送移動或其他行動。對方說的話不能當成主角答應。傳訊息本身已經記下，不要再送 send_message。spend 只在主角這幾句話自己寫了要轉多少錢時才送，金額照那一句寫。`),
   told('narration', toldNow, (via, lines) => `主角這一輪用${via}傳過這些訊息，已經傳完，玩家看過原文：\n${lines}\n${TELL_NARRATION}`),
-  told('extraction', toldNow, (via, lines) => `這一輪主角用${via}傳過這些訊息，和正文一樣算數（約定、錢、答應的事、對方說的近況都從這裡記）：\n${markSpokenNumbers(lines)}\n對方說的話不能當成主角答應；對方說要給錢、已經轉了，主角沒有收下就不記。主角不知道的理由不要記。只有訊息往來的人，人物標籤寫 remote。訊息裡說要做、還沒做的事不要記成已經發生。`),
+  told('extraction', toldNow, (via, lines) => `這一輪主角用${via}傳過這些訊息，和正文一樣算數（約定、錢、答應的事、對方說的近況都從這裡記）：\n${markSpokenNumbers(lines)}\n對方說的話不能當成主角答應；對方說要給錢、已經轉了，主角沒有收下就不記。主角不知道的理由不要記。${REMOTE_TAG}訊息裡說要做、還沒做的事不要記成已經發生。`),
 ]
 
 /** 貢獻點 turnFirst：還沒寫進故事的，下一輪開始時一次全部寫；對話頁的「結束」用同一份 */

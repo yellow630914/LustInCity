@@ -389,6 +389,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
   },
   {
     type: 'change_position',
+    group: 'deals',
     tier: 1,
     label: '換職位',
     description: '主角在組織裡換職位（升遷、調職、換跑道）；資料裡有的職位要簽那個職位的合約，敘事給的新職稱直接改',
@@ -422,6 +423,7 @@ const commands: GameModule<OrganizationState>['commands'] = [
   },
   {
     type: 'leave_job',
+    group: 'deals',
     tier: 1,
     label: '離職',
     description: '主角離開一個組織（辭職）；有生效中的合約要先解約',
@@ -802,10 +804,11 @@ const intentText = (story: boolean) =>
   `說辭職、離開 → leave_job${story ? '（故事裡的店不是組織，辭那份用 quit_job）' : ''}。` +
   '組織提出的要求（頂班、加班、邀約）由引擎在上班時提出，不要替玩家答應或拒絕。'
 
+const JOB_HINT = '主角換了職位用 change_position，離開組織用 leave_job。'
 const EXTRACTION_TEXT =
   '正文寫到主角對一個組織有了看法時用 note_impression（一句話，例：「氣氛很好，但每個人都在看時間」）；寫到主角看清了組織的一點底細（細讀附件、看到別人的下場、同事私下說的事）時用 note_insight（note 寫看清了什麼，例：「前任助理是被逼走的」）。' +
   '第一次走進一個組織、被拒絕後受到的對待、同事私下說的事，都該記（不用等到有很深的感受）。' +
-  '主角換了職位用 change_position，離開組織用 leave_job。'
+  JOB_HINT
 
 // ---- 模組 ----
 
@@ -831,7 +834,10 @@ export const organizationModule: GameModule<OrganizationState> = {
     { id: 'organization.intent', title: '組織', placement: 'setting', tasks: ['intent'], order: 41, render: (ctx) => (dataOf(ctx.world).orgs.length ? intentText(ctx.query<boolean>('occupation.hasStory') === true) : null) },
     ...raidPrompt(relevantOrgs),
   ],
-  extraction: [{ id: 'organization', segment: 'events', text: EXTRACTION_TEXT }],
+  extraction: [
+    { id: 'organization', segment: 'events', text: EXTRACTION_TEXT, grouped: EXTRACTION_TEXT.replace(JOB_HINT, '') },
+    { id: 'organization.position', segment: 'events', group: 'deals', text: '', grouped: JOB_HINT },
+  ],
   queries: {
     /** (id、名稱或別名) → OrgDef 複本或 null */
     get: (ctx, ref) => structuredClone(findOrg(ctx, ref) ?? null),

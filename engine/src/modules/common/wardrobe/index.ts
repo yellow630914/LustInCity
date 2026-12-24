@@ -59,6 +59,7 @@ function initState(world: Parameters<NonNullable<GameModule['initState']>>[0]): 
 
 export const wardrobeModule: GameModule<WardrobeState> = {
   id: WARDROBE_ID,
+  extractionGroup: 'look',
   name: '衣櫃',
   tier: 'common',
   chapter: '05 章',

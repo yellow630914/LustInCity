@@ -22,4 +22,4 @@ function record(ctx: ModuleContext): string | null {
   ].join('\n')
 }
 
-export const recordFragment: PromptFragment = { id: 'feed.record', title: '動態怎麼記', tasks: ['extraction'], placement: 'state', order: 75, render: record }
+export const recordFragment: PromptFragment = { id: 'feed.record', title: '動態怎麼記', tasks: ['extraction'], group: 'story', placement: 'state', order: 75, render: record }

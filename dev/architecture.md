@@ -1533,7 +1533,7 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 | `RuleEntry.commands` | `prompts/types.ts` | 只記指令的兩組要不要這條規則、用哪個說法 |
 | `EXTRACTION_GROUPS`、`ExtractionRequest.group`、`.dropped` | `pipeline/extract.ts` | 三組的定義與順序；`dropped` 是送錯組而丟掉的，給量測看 |
 
-新的模組：指令和錢、東西、約定有關寫 `deals`，和穿著、身體、外觀有關寫 `look`，其他不用寫。一句提示同時教兩組的指令時拆成兩條。守門：`tests/pending/extraction-groups.test.ts`。
+新的模組：指令和錢、東西、約定有關寫 `deals`，和穿著、身體、外觀有關寫 `look`，其他不用寫。一句提示同時教兩組的指令時拆成兩條。守門：`tests/extraction-groups-modules.test.ts`。
 
 **覆盤**（`AiConfig.extractionAudit`）：一輪結束、萃取記好之後，介面呼叫 `auditTurn(s)`（`pipeline/audit.ts`），不用等它。
 

@@ -28,6 +28,7 @@ export type { Clinic, Treatment, TreatmentData, TreatmentState, TreatmentStatus 
 
 export const treatmentModule: GameModule<TreatmentState> = {
   id: TREATMENT_ID,
+  extractionGroup: 'deals',
   name: '療程',
   tier: 'common',
   chapter: '07 章 §4.3',

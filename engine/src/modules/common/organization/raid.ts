@@ -241,6 +241,6 @@ export const raidPrompt = (relevant: (ctx: ModuleContext) => OrgDef[]): PromptFr
   return [
     { id: 'organization.raid.scene', title: '查緝', placement: 'state', tasks: ['narration'], order: 42, render: (ctx) => (caught(ctx) ? H1 : null) },
     { id: 'organization.raid.off', title: '', placement: 'state', tasks: ['narration'], order: 42, render: (ctx) => (!ctx.isOn(RAID_SWITCH) && near(ctx) && !caught(ctx) ? H2 : null) },
-    { id: 'organization.raid.extraction', title: '風聲', placement: 'state', tasks: ['extraction'], order: 42, render: (ctx) => (ctx.isOn(RAID_SWITCH) && (near(ctx) || caught(ctx)) ? SET_HEAT : null) },
+    { id: 'organization.raid.extraction', title: '風聲', placement: 'state', tasks: ['extraction'], group: 'story', order: 42, render: (ctx) => (ctx.isOn(RAID_SWITCH) && (near(ctx) || caught(ctx)) ? SET_HEAT : null) },
   ]
 }

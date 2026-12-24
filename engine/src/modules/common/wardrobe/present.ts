@@ -65,18 +65,23 @@ export const wardrobePrompt: PromptFragment[] = [
   },
 ]
 
+const DISCARD_HINT = '衣物丟掉、扔進垃圾桶用 discard_item（引擎會自動脫下，不必再記 take_off）。'
+
+const HINT: ExtractionHint = {
+  id: 'wardrobe',
+  segment: 'events',
+  text:
+    '主角的衣著：只記這一輪結束時的結果，和「主角目前穿著」比對，不同的才記，中間穿了又脫、脫了又穿的不用記。' +
+    '最後穿著的用 wear（正文寫出的衣物逐件寫 item，只說換上某一套時用 preset），最後沒穿的用 take_off（例：正文寫回家換上睡衣，就脫下上班裝、穿上睡衣）。' +
+    DISCARD_HINT +
+    '脫下的衣服正文寫丟在床上、扔在地上、掛在椅背：take_off 加 to 填「這裡」，where 寫位置（例：床上），沒寫就不要填。' +
+    '衣服弄濕、弄髒、扯破用 mark_item，衣著凌亂用 set_disarray，綁上、貼上、戴上難以歸類的東西用 add_extra_wear（一般同時不超過 8 件）。正文裡穿不在身邊的衣服是寫錯了，不要記。' +
+    '飾品與穿環可以同時戴好幾件：多戴一件只記 wear，換掉或拿下的才記 take_off。身上還沒有洞的穿環，主角答應了才記。',
+}
+
 export const wardrobeExtraction: ExtractionHint[] = [
-  {
-    id: 'wardrobe',
-    segment: 'events',
-    text:
-      '主角的衣著：只記這一輪結束時的結果，和「主角目前穿著」比對，不同的才記，中間穿了又脫、脫了又穿的不用記。' +
-      '最後穿著的用 wear（正文寫出的衣物逐件寫 item，只說換上某一套時用 preset），最後沒穿的用 take_off（例：正文寫回家換上睡衣，就脫下上班裝、穿上睡衣）。' +
-      '衣物丟掉、扔進垃圾桶用 discard_item（引擎會自動脫下，不必再記 take_off）。' +
-      '脫下的衣服正文寫丟在床上、扔在地上、掛在椅背：take_off 加 to 填「這裡」，where 寫位置（例：床上），沒寫就不要填。' +
-      '衣服弄濕、弄髒、扯破用 mark_item，衣著凌亂用 set_disarray，綁上、貼上、戴上難以歸類的東西用 add_extra_wear（一般同時不超過 8 件）。正文裡穿不在身邊的衣服是寫錯了，不要記。' +
-      '飾品與穿環可以同時戴好幾件：多戴一件只記 wear，換掉或拿下的才記 take_off。身上還沒有洞的穿環，主角答應了才記。',
-  },
+  // 分組送：丟掉、送人在錢與東西那一組記
+  { ...HINT, grouped: HINT.text.replace(DISCARD_HINT, '衣物丟掉、送人的由遊戲脫下，不必記。') },
 ]
 
 // ---- 狀態欄 ----

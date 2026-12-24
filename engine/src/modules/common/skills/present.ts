@@ -40,7 +40,7 @@ export const skillPrompt: PromptFragment[] = [
       return itemsOf(ctx).map((s) => `[${s.id}] ${[line(s), ...bonusWords(s, shown)].join('，')}`).join('\n') || null
     },
   },
-  { id: 'skills.extraction', title: '本事怎麼記', tasks: ['extraction'], placement: 'setting', order: 45, render: guide },
+  { id: 'skills.extraction', title: '本事怎麼記', tasks: ['extraction'], group: 'story', placement: 'setting', order: 45, render: guide },
 ]
 
 function row(ctx: ModuleContext, s: Skill): PanelRow {

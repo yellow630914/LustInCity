@@ -976,13 +976,14 @@ export const incomePrompt: PromptFragment = {
   id: 'economy.income',
   title: '固定收入怎麼記',
   tasks: ['extraction'],
+  group: 'deals',
   placement: 'state',
   order: 26,
-  render: (ctx) => {
+  render: (ctx, group) => {
     const st = stateOf(ctx)
     const owed = wagesOwed(ctx).length > 0
     const lines: string[] = []
-    if (incomesOf(st).length || owed || ctx.query<boolean>('core.turn.mentions', MENTION_WORDS) === true) lines.push(EXTRACTION_GUIDE)
+    if (incomesOf(st).length || owed || ctx.query<boolean>('core.turn.mentions', MENTION_WORDS) === true) lines.push(group ? EXTRACTION_GUIDE.replace('\n用這些指令記了的，不要再寫進 facts。', '') : EXTRACTION_GUIDE)
     if (incomesOf(st).some((i) => !perHead(i))) lines.push(LUMP_GUIDE)
     if (owed) lines.push(ADVANCE_GUIDE)
     const booked = bookedThisTurn(ctx)

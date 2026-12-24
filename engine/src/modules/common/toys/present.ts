@@ -57,6 +57,7 @@ export const toyPrompt: PromptFragment[] = [
   },
   {
     id: 'toys.extraction',
+    group: 'look',
     title: '情趣用品',
     tasks: ['extraction'],
     placement: 'state',
@@ -68,12 +69,17 @@ export const toyPrompt: PromptFragment[] = [
   },
 ]
 
+const TOY_ITEM = '情趣用品（跳蛋、肛塞、按摩棒、情趣椅……）用 create_item，kind 寫「情趣用品」、use 寫用法'
+
 export const toyExtraction: ExtractionHint[] = [
   {
     id: 'toys',
+    group: 'deals',
     segment: 'events',
-    text: '情趣用品（跳蛋、肛塞、按摩棒、情趣椅……）用 create_item，kind 寫「情趣用品」、use 寫用法；戴在身上的另外寫 wear。身上還沒戴的，主角答應了才記戴上。',
+    text: `${TOY_ITEM}；戴在身上的另外寫 wear。身上還沒戴的，主角答應了才記戴上。`,
+    grouped: `${TOY_ITEM}。`,
   },
+  { id: 'toys.worn', segment: 'events', group: 'look', text: '', grouped: '情趣用品戴在身上的用 wear；身上還沒戴的，主角答應了才記戴上。' },
 ]
 
 const HINTS: Record<ToyUse, string> = { worn: '戴在身上', held: '拿在手上用', fixed: '大件，放在這裡，搬不走' }

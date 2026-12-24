@@ -1278,6 +1278,7 @@ function repayAsSpend(ctx: ModuleContext, cmd: Command): { cmd: Command; repeate
 
 export const economyModule: GameModule<EconomyState> = {
   id: ECONOMY_ID,
+  extractionGroup: 'deals',
   name: '經濟',
   tier: 'common',
   chapter: '06 章',
@@ -2086,7 +2087,7 @@ export const economyModule: GameModule<EconomyState> = {
   prompt: [
     { id: 'economy.state', title: '經濟', tasks: ['narration'], placement: 'state', order: 25, render: (ctx) => stateLines(ctx, false).join('\n') },
     { id: 'economy.state.ids', title: '經濟', tasks: ['intent', 'extraction'], placement: 'state', order: 25, render: (ctx) => stateLines(ctx, true).join('\n') },
-    { id: 'economy.booked', title: '最近幾輪記過的帳', tasks: ['extraction'], placement: 'state', order: 25, render: bookedLines },
+    { id: 'economy.booked', title: '最近幾輪記過的帳', tasks: ['extraction'], group: 'deals', placement: 'state', order: 25, render: bookedLines },
     { id: 'economy.unpaid', title: '沒有付成', tasks: ['narration', 'extraction'], placement: 'state', order: 26, render: unpaidLines },
     advancePrompt,
     incomePrompt,

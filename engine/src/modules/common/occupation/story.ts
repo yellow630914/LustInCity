@@ -989,9 +989,10 @@ export const jobsExtractionPrompt: PromptFragment = {
   id: 'occupation.jobs',
   title: '談好的工作怎麼記',
   tasks: ['extraction'],
+  group: 'deals',
   placement: 'state',
   order: 42,
-  render(ctx) {
+  render(ctx, group) {
     const scheduled = Object.keys(stateOf(ctx).schedule ?? {}).length > 0
     if (!ownJobs(ctx).length && !scheduled && ctx.query<boolean>('core.turn.mentions', MENTION_WORDS) !== true) return null
     const jobs = (ctx.query<JobView[]>('occupation.jobs') ?? []).map((j) => {
@@ -999,6 +1000,7 @@ export const jobsExtractionPrompt: PromptFragment = {
       return `- id：${j.key}，${j.orgName ? `${j.orgName}的` : ''}${j.title}${when ? `，上班日：${when}` : ''}`
     })
     const offers = invitations(ctx).map((j) => `- id：${j.id}，${j.name}的${j.title}，${offerTerms(ctx, j)}`)
-    return [...(jobs.length ? ['現在的工作：', ...jobs] : []), ...(offers.length ? ['等主角答應的邀約：', ...offers] : []), EXTRACTION_GUIDE].join('\n')
+    const guide = group ? EXTRACTION_GUIDE.replace('就不要再寫 facts 或 add_income', '就不要再用 add_income') : EXTRACTION_GUIDE
+    return [...(jobs.length ? ['現在的工作：', ...jobs] : []), ...(offers.length ? ['等主角答應的邀約：', ...offers] : []), guide].join('\n')
   },
 }

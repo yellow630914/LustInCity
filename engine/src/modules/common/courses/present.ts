@@ -14,6 +14,8 @@ const C2 = `attend_class：玩家說去上課、把這堂課上完時用（人�
 enroll_course：玩家說主角要報名、要選某一門課時用，course 寫清單上的 id 或課名。話裡有猶豫（「好像可以」「應該可以吧」）時標 "ask": true。【最近的正文】最後在等主角決定某一項，玩家回「好」「做」「就這個」，就是答應那一項，不標 ask。只是打聽、說再想想，不用。
 drop_course：玩家明確說退掉清單上的某一門課時用。`
 
+const C3_CALENDAR = '上課時間由遊戲排進行事曆，不要再用 add_calendar_entry 記。翹課、不想去也不要用 cancel_calendar_entry 取消（老師停課、這一堂取消了才取消）。'
+
 const C3 = `課程（學校的課、進修班、培訓、教練課這類要去很多次的）用 record_course 記：對方這一輪向主角介紹的課，主角這一輪報名的、去上的課，以及清單上的課這一輪有了新消息（作業、考試、成績改了，就算只是在群組裡看到）。寫在 "commands" 裡，例：{"type": "record_course", "params": {"id": "c3", "attended": 1}}，不要另外開 "courses" 欄位。
 - 只記主角自己的。同學、朋友上的課不記；只去一次的講座與體驗課不記；療程不是課。
 - 清單上已經有的，寫它的 id，只寫這一輪有改變的欄位。
@@ -22,7 +24,10 @@ const C3 = `課程（學校的課、進修班、培訓、教練課這類要去�
 - now：這門課目前的情形，一句話（作業、考試、成績、老師或同學的事）。正文、訊息或同學說到有改變時一定要寫（只寫進 facts 或人物筆記不算），把清單上舊的那句整句換成現在的情形；沒有改變就省略。
 - attended：正文寫主角這一輪真的去上了課才寫，一堂寫 1，好幾堂寫幾堂。判定結果已經寫了上課的、只是提到課的、在考慮要不要去的、翹課的，都不寫。
 - paid：這一輪正文裡主角當場為這門課付出去的錢（元），遊戲會從帳戶扣，不另外送 spend。怎麼付的寫在 account（帳戶 id，見狀態區）：有 paid 就一定要填：照正文寫的付法（現金、掃碼、刷卡、轉帳）；沒寫就挑合理、餘額夠的。之前付過、這一輪只是提到的（跟室友說、看收據、記帳）省略。還沒付清的用 owe 記。
-- 上課時間由遊戲排進行事曆，不要再用 add_calendar_entry 記。翹課、不想去也不要用 cancel_calendar_entry 取消（老師停課、這一堂取消了才取消）。`
+- ${C3_CALENDAR}`
+
+/** 分組送時的說法：不提紀要、事實與行事曆（ADR 0069） */
+const C3_DEALS = C3.replace('（只寫進 facts 或人物筆記不算）', '').replace(`\n- ${C3_CALENDAR}`, '')
 
 const C4 = `主角的學籍有變化時用 note_school 記：text 改成現在的一句話；主角離校了（畢業、退學、休學辦好了），加上 "left": true。`
 
@@ -152,8 +157,10 @@ export const coursePrompt: PromptFragment[] = [
   },
   { id: 'courses.narration', title: '課怎麼寫', placement: 'state', order: 73, render: (ctx) => (narrated(ctx).length ? C1 : null) },
   { id: 'courses.intent', title: '上課的指令', tasks: ['intent'], placement: 'state', order: 73, render: (ctx) => (usable(ctx) ? C2 : null) },
-  { id: 'courses.extraction', title: '課程怎麼記', tasks: ['extraction'], placement: 'state', order: 73, render: (ctx) => (usable(ctx) ? C3 : null) },
-  { id: 'courses.school', title: '學籍怎麼記', tasks: ['extraction'], placement: 'state', order: 74, render: (ctx) => (stateOf(ctx).school ? C4 : null) },
+  { id: 'courses.extraction', title: '課程怎麼記', tasks: ['extraction'], group: 'deals', placement: 'state', order: 73, render: (ctx, group) => (usable(ctx) ? (group ? C3_DEALS : C3) : null) },
+  // 分組送時行事曆在人與事那一組；合成一次時 C3 裡已經有
+  { id: 'courses.calendar', title: '上課的時間', tasks: ['extraction'], group: 'story', placement: 'state', order: 73, render: (ctx, group) => (group && usable(ctx) ? C3_CALENDAR : null) },
+  { id: 'courses.school', title: '學籍怎麼記', tasks: ['extraction'], group: 'deals', placement: 'state', order: 74, render: (ctx) => (stateOf(ctx).school ? C4 : null) },
 ]
 
 // ---- 面板 ----

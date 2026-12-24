@@ -135,6 +135,7 @@ function disposed(ctx: ModuleContext, turn: number, names: string[]): boolean {
 
 export const inventoryModule: GameModule<InventoryState> = {
   id: INVENTORY_ID,
+  extractionGroup: 'deals',
   name: '物品',
   tier: 'common',
   chapter: '05 章',

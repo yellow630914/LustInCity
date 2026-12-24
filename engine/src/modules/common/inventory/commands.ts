@@ -291,6 +291,7 @@ const useItem: CommandHandler = {
 
 const moveItem: CommandHandler = {
   type: 'move_item',
+  group: 'look',
   tier: 1,
   label: '移動物品',
   description: '把東西放到別的地方、從容器裡拿出來帶在身上',
@@ -382,6 +383,7 @@ const MARK_PARAM = '濕了／髒了／破了……（照「標記」）'
 
 const markItem: CommandHandler = {
   type: 'mark_item',
+  group: 'look',
   tier: 2,
   label: '物品的狀況',
   description: '東西被弄濕、弄髒、弄破或有了別的狀況',
@@ -417,6 +419,7 @@ function findMark(ctx: ModuleContext, it: ItemInstance, ref: unknown): ItemMark 
 
 const clearMark: CommandHandler = {
   type: 'clear_item_mark',
+  group: 'look',
   tier: 2,
   label: '物品恢復',
   description: '東西的狀況沒了（洗乾淨了、修好了、乾了）',

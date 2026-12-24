@@ -15,6 +15,7 @@ export type { TattoosState } from './logic'
 
 export const tattoosModule: GameModule<TattoosState> = {
   id: TATTOOS_ID,
+  extractionGroup: 'look',
   name: '刺青與紋身',
   tier: 'common',
   chapter: '07 章 §2.8',

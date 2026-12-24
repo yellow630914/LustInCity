@@ -1,7 +1,7 @@
 // 提示詞片段（dev/work/M9-prompt.md §B 的定稿 L0–L4、W1）。沒有在直播時正文與萃取什麼都沒有；
 // 開播、看直播、送禮的指令不寫說明在指令上（unlisted），用得到時才在意圖解析的片段裡講（INV-99）。
 
-import type { ModuleContext, PromptFragment } from '../../../kernel'
+import type { ExtractionGroupId, ModuleContext, PromptFragment } from '../../../kernel'
 import { previousLines, spoken } from './chat'
 import { dataOf } from './data'
 import { LEVEL_NAMES, accountOf, accountsOf, canLive, commas, hosting, money, onAir, platformOf, stateOf, stopped, watching } from './logic'
@@ -21,10 +21,15 @@ const EXTRACTION = '只在聊天室出現一次的網友不記成人物；和主
 /** 主角自己開播（含剛下播的那一輪）：錢已經由引擎算好 */
 const PAID = '判定摘要裡的打賞與訂閱是平台上的金額，主角實拿的收入已經入帳，不要再用 earn 記。'
 
-function extractionText(ctx: ModuleContext): string | null {
+/** 主角自己開播中，或這一輪剛下播 */
+const paidNow = (ctx: ModuleContext) => {
   const { live, last } = stateOf(ctx)
-  if (live?.role === 'host' || last?.turn === ctx.state.turn) return `${EXTRACTION}${PAID}`
-  return live ? EXTRACTION : null
+  return live?.role === 'host' || last?.turn === ctx.state.turn
+}
+
+function extractionText(ctx: ModuleContext, group?: ExtractionGroupId): string | null {
+  if (paidNow(ctx)) return group ? EXTRACTION : `${EXTRACTION}${PAID}`
+  return stateOf(ctx).live ? EXTRACTION : null
 }
 
 const ACTING = [
@@ -101,7 +106,9 @@ export const livestreamPrompts: PromptFragment[] = [
   { id: 'livestream.narration', title: '直播的寫法', placement: 'setting', tasks: ['narration'], render: (ctx) => (hosting(ctx) ? NARRATION : null) },
   { id: 'livestream.chat_last', title: '聊天室', placement: 'state', tasks: ['narration'], render: lastChat },
   { id: 'livestream.watching', title: '看直播', placement: 'state', tasks: ['narration'], render: watchText },
-  { id: 'livestream.extraction', title: '直播的網友', placement: 'setting', tasks: ['extraction'], render: extractionText },
+  { id: 'livestream.extraction', title: '直播的網友', placement: 'setting', tasks: ['extraction'], group: 'story', render: extractionText },
+  // 分組送時「收入已經入帳」在錢與東西那一組；合成一次時上面那段已經有
+  { id: 'livestream.paid', title: '直播的收入', placement: 'setting', tasks: ['extraction'], group: 'deals', render: (ctx, group) => (group && paidNow(ctx) ? PAID : null) },
   { id: 'livestream.go', title: '開直播', placement: 'state', tasks: ['intent'], render: goLiveHint },
   { id: 'livestream.acting', title: '直播中', placement: 'state', tasks: ['intent'], render: (ctx) => (hosting(ctx) ? ACTING : null) },
   { id: 'livestream.watch', title: '看別人直播', placement: 'state', tasks: ['intent'], render: (ctx) => watchHint(ctx) ?? tipHint(ctx) },

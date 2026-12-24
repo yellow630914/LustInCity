@@ -63,6 +63,7 @@ function initState(world: World): CourseState {
 
 export const coursesModule: GameModule<CourseState> = {
   id: COURSES_ID,
+  extractionGroup: 'deals',
   name: '課程',
   tier: 'common',
   chapter: '09 章',

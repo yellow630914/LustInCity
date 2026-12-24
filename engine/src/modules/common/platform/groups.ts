@@ -26,6 +26,7 @@ import {
   type EventReducer,
   type GameEvent,
   type GameState,
+  type ExtractionGroupId,
   type ModuleContext,
   type PromptFragment,
   type ValidationResult,
@@ -585,12 +586,15 @@ function justSent(ctx: ModuleContext): string | null {
   return list.length ? list.slice(-2).join('\n') : null
 }
 
+/** 分組送時不講：相簿在穿著與外觀那一組 */
+const PHOTO_TOO = '傳的是這一輪剛拍的，照樣也用 record_photo 記進相簿；是以前拍的（昨天錄的、從相簿翻出來的），只送 sent_to_group，不用 record_photo。'
+
 const EXTRACTION = [
   '主角把照片、影片或一段話傳進自己的收費群時，用 sent_to_group：group 寫固定收入的 id（這一輪剛開的還沒有 id，寫名稱），text 一句話寫傳了什麼，media 寫 photo 或 video（只傳文字就省略）。這就算有在經營，不用再為同一件事送 set_income。',
-  '傳的是這一輪剛拍的，照樣也用 record_photo 記進相簿；是以前拍的（昨天錄的、從相簿翻出來的），只送 sent_to_group，不用 record_photo。「最近傳過」裡已經有的不要再記；只是拍了、想傳、還沒傳出去的，不用。',
+  `${PHOTO_TOO}「最近傳過」裡已經有的不要再記；只是拍了、想傳、還沒傳出去的，不用。`,
 ]
 
-function extraction(ctx: ModuleContext): string | null {
+function extraction(ctx: ModuleContext, group?: ExtractionGroupId): string | null {
   const groups = perHeadIncomes(ctx)
   if (!groups.length || !ctx.query<boolean>('core.turn.mentions', [...MENTION_WORDS, ...groups.map((g) => g.name)])) return null
   const recent = everySent(ctx)
@@ -598,10 +602,11 @@ function extraction(ctx: ModuleContext): string | null {
     .sort((a, b) => a.sent.at - b.sent.at)
     .slice(-3)
     .map((x) => `${formatWorldTime(ctx.world.calendar, x.sent.at)}${described(ctx, x.sent)}`)
-  return [...EXTRACTION, ...(recent.length ? [`最近傳過：${recent.join('；')}`] : [])].join('\n')
+  const how = group ? EXTRACTION.map((x) => x.replace('，不用再為同一件事送 set_income', '').replace(PHOTO_TOO, '')) : EXTRACTION
+  return [...how, ...(recent.length ? [`最近傳過：${recent.join('；')}`] : [])].join('\n')
 }
 
 export const groupPrompt: PromptFragment[] = [
   { id: 'platform.groups.narration', title: '剛傳到群裡的', tasks: ['narration'], placement: 'state', order: 74, render: justSent },
-  { id: 'platform.groups.extraction', title: '傳到群裡怎麼記', tasks: ['extraction'], placement: 'state', order: 74, render: extraction },
+  { id: 'platform.groups.extraction', title: '傳到群裡怎麼記', tasks: ['extraction'], group: 'story', placement: 'state', order: 74, render: extraction },
 ]

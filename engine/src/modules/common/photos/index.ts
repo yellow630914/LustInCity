@@ -24,6 +24,7 @@ const copy = ({ seen: _seen, was: _was, turn: _turn, shot: _shot, ...p }: Photo)
 
 export const photosModule: GameModule<PhotosState> = {
   id: PHOTOS_ID,
+  extractionGroup: 'look',
   name: '相簿',
   tier: 'common',
   chapter: '10 章 §4.3',
