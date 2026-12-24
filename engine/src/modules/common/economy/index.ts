@@ -1534,7 +1534,7 @@ export const economyModule: GameModule<EconomyState> = {
           '還沒答應、只是主角開口借、對方說要考慮或拒絕過、主角要的比答應的多，都省略',
         due: '說好什麼時候還（第幾天或日期，可省略；分期、每月還多少這類寫在 note）',
         note: '一句說明：談好的利息、分期怎麼還（可省略）',
-        account: '入哪個帳戶（帳戶 id；省略：現金）',
+        account: '入哪個帳戶（帳戶 id，見狀態區）：照前面正文說好的怎麼給填——微信、支付寶轉的填電子錢包，其他轉帳、說好到帳的填銀行卡，當面給現金的填現金；沒說怎麼給就省略（省略：現金）',
       },
       validate(ctx, cmd) {
         const agreed = agreedOf(cmd.params)
