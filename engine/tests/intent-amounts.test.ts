@@ -1,5 +1,5 @@
 // 玩家自己打「我轉一千四百五」，意圖解析也讀成 1405（白箱 30 次 0 次對；AI-93 的同一個原因）：
-// 送意圖解析前把玩家的話與手機往來裡的口語數字標上數字。存檔、畫面、正文、萃取看到的都是原文；AI 抄回來的標註拿掉。
+// 送意圖解析前把玩家的話與手機往來裡的口語數字標上數字；萃取的手機往來也標。存檔、畫面、正文看到的都是原文；AI 抄回來的標註拿掉。
 
 import { describe, expect, it } from 'vitest'
 import { markSpokenNumbers, unmarkSpokenNumbers, type GameModule } from '../src/kernel'
@@ -42,10 +42,10 @@ describe('拿掉標註', () => {
 const SAY = '我轉一千四百五給周以寧'
 const SEEN = '我轉一千四百五（1450）給周以寧'
 
-function stage(intent: unknown = { commands: [] }, narration = '你把手機放下。') {
+function stage(intent: unknown = { commands: [] }, narration = '你把手機放下。', extraction = '{"narrativeLine":"聊了幾句","facts":[]}') {
   const world = (w: World): World => any({ ...w, modules: { phone: {} }, start: { ...w.start, modules: { phone: { contacts: [ZHOU] } } } })
   const { session: s, fake } = testSession(
-    { intent: () => JSON.stringify(intent), narration, extraction: '{"narrativeLine":"聊了幾句","facts":[]}' },
+    { intent: () => JSON.stringify(intent), narration, extraction },
     [phoneModule as GameModule],
     { world },
   )
@@ -87,8 +87,8 @@ describe('意圖解析看到標好的最近正文', () => {
 })
 
 describe('意圖解析看到標好的手機往來', () => {
-  it('主角與對方傳的都標；手機畫面、正文、萃取、存檔照原文', async () => {
-    const { s, sent } = stage()
+  it('主角與對方傳的都標，萃取的手機訊息也標；手機畫面、正文、存檔照原文；萃取抄回來的標註拿掉', async () => {
+    const { s, sent } = stage(undefined, undefined, '{"narrativeLine":"答應轉一千四百五（1450）給周以寧","facts":[]}')
     expect(runInstant(s, { type: 'send_message', params: { with: ZHOU, text: '我轉你一千四百五' } })).toEqual({ ok: true })
     const chat = () => any(appView(s, 'phone.messages', { page: 'chat', id: ZHOU })).blocks[0]
     expect(runInstant(s, { type: 'save_reply', params: { ...chat().more.params, items: [{ text: '還有兩千八百六呢' }] } })).toEqual({ ok: true })
@@ -99,11 +99,12 @@ describe('意圖解析看到標好的手機往來', () => {
     expect(intent).toContain('主角→周以寧：我轉你一千四百五（1450）')
     expect(intent).toContain('周以寧→主角：還有兩千八百六（2860）呢')
     expect(intent.replaceAll('一千四百五（1450）', '')).not.toContain('一千四百五')
-    for (const task of ['narration', 'extraction']) {
-      expect(sent(task)[0], task).toContain('主角→周以寧：我轉你一千四百五')
-      expect(sent(task)[0], task).toContain('周以寧→主角：還有兩千八百六呢')
-      expect(sent(task)[0], task).not.toMatch(/（(1450|2860)）/)
-    }
+    expect(sent('narration')[0]).toContain('主角→周以寧：我轉你一千四百五')
+    expect(sent('narration')[0]).toContain('周以寧→主角：還有兩千八百六呢')
+    expect(sent('narration')[0]).not.toMatch(/（(1450|2860)）/)
+    expect(sent('extraction')[0]).toContain('主角→周以寧：我轉你一千四百五（1450）')
+    expect(sent('extraction')[0]).toContain('周以寧→主角：還有兩千八百六（2860）呢')
+    expect(JSON.stringify(saveGame(s))).toContain('答應轉一千四百五給周以寧')
     for (const kept of [JSON.stringify(saveGame(s)), JSON.stringify(chat())]) {
       expect(kept).toContain('我轉你一千四百五')
       expect(kept).not.toMatch(/（(1450|2860)）/)
