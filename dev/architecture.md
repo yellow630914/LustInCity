@@ -1501,6 +1501,8 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 | `ValidationResult.data: { same: true }` | 同上 | 標題比不出來的（同一筆錢換了說法），模組在 `validate` 自己比：回傳拒絕、理由寫「看起來…，沒有再記」、帶這個，就和上面一樣可以補記 |
 | `Command.again` | `core/types.ts` | 玩家按了「補記」：只由 kernel 設。模組自己的比對看到它就跳過 |
 | `recordAgain(s, eventId)`、`ChangeLine.again` | `pipeline/changes.ts` | 補記最新一輪沒有再記的那一筆：照原本的指令再執行一次，紀要補上事實；可以撤銷，重生成、再記一次時跟著退掉；不通知（玩家自己按的）。做不到時沒有 `again` |
+| `EventDef.failed: true` | `kernel/types.ts` | 有這個事件就表示它的指令**沒有做成**（錢不夠、對方不肯）：那個決定不算決定過。這一輪正文寫成做了也不記（「這一輪判定沒有發生」）；之後做得成了，正文再寫就照記。從確認卡答應的也一樣。只用在 `resolve` 才知道成不成的；`validate` 就知道的直接拒絕。現在有：`story_unpaid`、`borrow_refused` |
+| `DECISION_RECALL_TURNS` | `kernel/index.ts` | 前幾輪算「剛記過」（3）。模組自己比的（前幾輪付過的學費）用這一個，不要另寫數字 |
 | `EventDef.notice(e, ctx, told)` | `kernel/types.ts`、`kernel.ts`（`toldNotices`） | 一個決定（同一個萃取指令，連它的後續）一則：有模組寫 `notice` 的用那一句，否則是第一行的摘要。介面把同一輪的合成一則 |
 | `renderBrief(s, brief, { recorded: true })` | `pipeline/context.ts` | 只給萃取：判定摘要的「結果」每件前面寫是哪個指令；後面列貢獻點 `standing` 的「之前就記好、還算數的」，一件一行「〔id〕做了什麼｜對象｜金額｜帳戶｜其他」。不要再記的規則只寫在 E1 一處，模組不再各寫一份 |
 

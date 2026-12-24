@@ -939,6 +939,11 @@ export interface EventDef {
    * 每次現算、不存進事件；要有 summary（沒有那一行就沒有通知）
    */
   notice?(e: GameEvent, ctx: ModuleContext, told: boolean): string | null | undefined
+  /**
+   * 有這個事件就表示它的指令沒有做成（例：錢不夠、對方不肯；ADR 0068）：那個指令的重大決定不算決定過。
+   * 這一輪正文寫成做了也不記；之後做得成了，正文再寫就照記。只用在 resolve 才知道成不成的；validate 就知道的直接拒絕
+   */
+  failed?: true
   undo?(ctx: ModuleContext, e: GameEvent): void
   /**
    * 有 undo 但這一次不能撤銷時回傳 false（例：物品已經被用掉），或一句給玩家看的理由（例：已經有同名的固定收入）。

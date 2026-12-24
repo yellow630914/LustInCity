@@ -1197,9 +1197,10 @@ export const economyModule: GameModule<EconomyState> = {
       summary: (e, ctx) => `說好還${String(e.payload.name)}錢的日子到了（${money(ctx, Number(e.payload.amount))}）`,
       icon: 'bell',
     },
-    /** { from, amount, name }：對方不肯借（引擎判定） */
+    /** { from, amount, name }：對方不肯借（引擎判定）；之後答應了照借 */
     borrow_refused: {
       reduce: () => {},
+      failed: true,
       summary: (e, ctx) => `${String(e.payload.name)}不肯借 ${money(ctx, Number(e.payload.amount))}`,
       icon: 'wallet',
     },
@@ -1243,9 +1244,10 @@ export const economyModule: GameModule<EconomyState> = {
       icon: 'wallet',
       undo: (ctx, e) => void ctx.emit('lifestyle_set', { category: e.payload.category, tier: e.payload.previous, previous: e.payload.tier }),
     },
-    /** { turn, kind, what, amount, why: declined、expired、short, items, debt? }：故事裡寫的大額支出沒有付（turn 是那段故事的輪次） */
+    /** { turn, kind, what, amount, why: declined、expired、short, items, debt? }：故事裡寫的大額支出沒有付（turn 是那段故事的輪次）；之後錢夠了照付 */
     story_unpaid: {
       reduce: () => {},
+      failed: true,
       summary: (e, ctx) => (e.payload.why === 'short' ? `錢不夠，${String(e.payload.what) || '這筆'} ${money(ctx, Number(e.payload.amount))} 沒有付成` : null),
       icon: 'wallet',
     },
@@ -1608,9 +1610,6 @@ export const economyModule: GameModule<EconomyState> = {
         const { acc } = receiving(ctx, cmd.source, cmd.params.account, cashAccount)
         if (!acc.ok) return reject(acc.reason)
         if (overflows(ctx, amount)) return reject('金額太大，超出能記錄的範圍')
-        // 玩家這一輪開口借、對方不肯：正文寫成借到了也不記
-        if (cmd.source === 'extraction' && !cmd.again && thisTurn(ctx).some((e) => e.type === 'borrow_refused' && e.payload.from === who.value.id && e.payload.amount === amount))
-          return reject('這一輪判定沒有發生')
         return { ok: true }
       },
       // 借錢一律是重大決定（01 章 §3.6）：玩家自己說的直接執行
@@ -1618,8 +1617,6 @@ export const economyModule: GameModule<EconomyState> = {
         const who = lender(ctx, cmd.params.from, agreedOf(cmd))
         const amount = parseAmount(cmd.params.amount)
         if (!who.ok || amount === undefined) return null
-        // 會被拒絕的不是一個決定：不然之後對方答應了、正文寫借到，會被當成「記過的那一筆」
-        if (!cmd.ask && refuses(ctx, cmd, who.value.id, amount)) return null
         const due = dueArg(ctx, cmd.params.due)
         return {
           title: `向${who.value.name}借 ${money(ctx, amount)}`,

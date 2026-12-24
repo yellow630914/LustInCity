@@ -25,12 +25,16 @@ interface Deals {
   owed: Record<string, number>
   jobs: string[]
   closed: string[]
+  /** 盤店用的錢；沒有寫就是沒有錢 */
+  fund?: number
+  shops?: string[]
 }
 
 /**
  * 測試用的模組：
  * - lend：向誰借多少（重大決定；標題就是「哪一個決定」）；可以撤銷。借多少看 coins，不夠是合理性的拒絕
  * - quit_shop：辭職（重大決定），resolve 裡接著送 close_tab（結清，也是重大決定，只限系統）
+ * - buy_shop：盤下一家店（重大決定），錢夠不夠在 resolve 才知道：不夠時寫 shop_short（failed，這個決定沒有做成）
  * - 借到錢之後債主會再逼主角一次（訂閱送 press，重大決定，只限系統）：系統施壓，不能自己成立
  */
 const deals: GameModule = any({
@@ -49,6 +53,9 @@ const deals: GameModule = any({
     receipt: { reduce: () => {}, summary: () => '收下一張借據' },
     shop_quit: { reduce: (st: any) => void (st.modules[ID].jobs = []), summary: () => '辭掉了店裡的工作' },
     tab_closed: { reduce: (st: any) => void st.modules[ID].closed.push('店裡'), summary: () => '店裡的帳結清了', notice: (_e: any, _ctx: any, told: boolean) => (told ? '店裡的帳一次結清' : null) },
+    funded: { reduce: (st: any, e: any) => void (st.modules[ID].fund = e.payload.amount), summary: () => '湊到了錢' },
+    shop_bought: { reduce: (st: any, e: any) => void (st.modules[ID].shops ??= []).push(e.payload.name), summary: (e: any) => `盤下了${e.payload.name}` },
+    shop_short: { reduce: () => {}, summary: (e: any) => `錢不夠，沒有盤成${e.payload.name}`, failed: true },
     pressed: { reduce: () => {}, summary: () => '主角答應了債主的要求' },
   },
   commands: [
@@ -84,6 +91,21 @@ const deals: GameModule = any({
       resolve(ctx: any) {
         ctx.emit('shop_quit')
         ctx.dispatch('close_tab', {})
+      },
+    },
+    { type: 'fund', tier: 1, label: '湊錢', description: '湊錢', sources: ['ui'], params: { amount: '多少' }, resolve: (ctx: any, cmd: any) => void ctx.emit('funded', { amount: cmd.params.amount }) },
+    {
+      type: 'buy_shop',
+      tier: 1,
+      label: '盤店',
+      description: '主角盤下一家店',
+      sources: ['ui', 'intent', 'extraction'],
+      params: { name: '哪一家' },
+      confirm: (_ctx: any, cmd: any): ConfirmationDraft => ({ title: `盤下${cmd.params.name}`, summary: '要 5000' }),
+      resolve(ctx: any, cmd: any) {
+        // 同一個指令的其他事件（收據）也不表示做成了
+        ctx.emit('receipt')
+        ctx.emit((ctx.state.modules[ID].fund ?? 0) >= 5000 ? 'shop_bought' : 'shop_short', { name: cmd.params.name })
       },
     },
     { type: 'close_tab', tier: 1, label: '結清', description: '結清', sources: ['system'], params: {}, confirm: (): ConfirmationDraft => ({ title: '結清店裡的帳', summary: '一次付清' }), resolve: (ctx: any) => void ctx.emit('tab_closed') },
@@ -313,6 +335,59 @@ describe('同一件事只記一次', () => {
     expect(owed(s)).toEqual({ 阿明: 500, 老王: 300 })
     expect(notices(s)).toEqual(['向老王借了 300'])
     eachBranchReplays(s)
+  })
+})
+
+describe('沒有做成的不算決定過（EventDef.failed）', () => {
+  const shop = (extra: object = {}) => ({ type: 'buy_shop', params: { name: '河邊書店' }, ...extra })
+  const fund = { type: 'fund', params: { amount: 9000 } }
+  const shops = (s: Session) => (s.state.modules[ID] as Deals).shops ?? []
+
+  it('正文寫主角盤下、錢不夠；下一輪湊到錢，正文寫盤下了：照記並通知。之後再提到才是「之前記過的」', async () => {
+    const { session: s } = stage([], [told(shop()), told(shop()), told(shop())])
+    await runTurn(s, '看著他')
+    expect(shops(s)).toEqual([])
+    await runTurn(s, '', { commands: [fund] })
+    expect(shops(s)).toEqual(['河邊書店'])
+    expect(notices(s)).toHaveLength(1)
+    await runTurn(s, '回頭看')
+    expect(shops(s)).toEqual(['河邊書店'])
+    expect(rejected(s)).toEqual(['盤下河邊書店：看起來是之前就記過的那一筆，沒有再記'])
+    eachBranchReplays(s)
+  })
+
+  it('玩家自己做、沒有做成：這一輪正文寫成做了不記，也沒有補記；之後做得成就照記', async () => {
+    const { session: s } = stage([say(shop())], [told(shop()), '{}', told(shop())])
+    await runTurn(s, '把書店盤下來')
+    expect(shops(s)).toEqual([])
+    const line = turnChanges(s).find((c) => c.kind === 'rejected')!
+    expect(line.text).toBe('沒有記錄：盤下河邊書店：這一輪判定沒有發生')
+    expect(line).not.toHaveProperty('again')
+    expect(evs(s, 'shop_short')).toHaveLength(1)
+    await runTurn(s, '', { commands: [fund] })
+    await runTurn(s, '看著他')
+    expect(shops(s)).toEqual(['河邊書店'])
+  })
+
+  it('從確認卡答應的、卡還在時又自己開口的，也一樣', async () => {
+    for (const again of [false, true]) {
+      const { session: s } = stage([say(shop({ ask: true })), ...(again ? [say(shop())] : [])], ['{}', told(shop()), '{}', told(shop())])
+      await runTurn(s, '要不要盤下來呢')
+      await runTurn(s, again ? '盤了' : '', again ? {} : { commands: [answerCommand(s.state.pending[0]!.id, 'confirm')] })
+      expect(evs(s, 'confirmed'), String(again)).toHaveLength(1)
+      expect(shops(s), String(again)).toEqual([])
+      expect(rejected(s), String(again)).toEqual(['沒有記錄：盤下河邊書店：這一輪判定沒有發生'])
+      await runTurn(s, '', { commands: [fund] })
+      await runTurn(s, '看著他')
+      expect(shops(s), String(again)).toEqual(['河邊書店'])
+    }
+  })
+
+  it('同一輪先沒做成、後來做成了：算做成，正文再寫不多記', async () => {
+    const { session: s } = stage([], [told(shop())])
+    await runTurn(s, '', { commands: [shop(), fund, shop()] })
+    expect(shops(s)).toEqual(['河邊書店'])
+    expect(rejected(s)).toEqual(['盤下河邊書店：看起來和剛才那筆相同，沒有再記'])
   })
 })
 

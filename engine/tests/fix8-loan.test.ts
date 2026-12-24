@@ -135,6 +135,31 @@ describe('AI-111 對方在故事裡答應的，直接借到', () => {
     expect(g.eco().debts).toHaveLength(1)
   })
 
+  it('開口借被拒絕：這一輪正文寫借到了也不記；下一輪對方答應了照借，一次', async () => {
+    const g = stage()
+    const r = await g.play('跟沈曼琳借兩萬', { intent: [borrow()], extraction: [borrow({ account: 'bank' })] })
+    expect(g.eco().debts).toEqual([])
+    expect(r.changes.filter((l) => l.kind === 'rejected').map((l) => [l.text, l.again])).toEqual([['沒有記錄：向沈曼琳借 ¥20,000：這一輪判定沒有發生', undefined]])
+    const r2 = await g.play('再求她一次', { extraction: [borrow({ account: 'bank' })] })
+    expect(g.eco().debts).toHaveLength(1)
+    expect(g.balance('bank')).toBe(21000)
+    expect(r2.changes.filter((l) => l.notice)).toHaveLength(1)
+    // 借到之後才是記過的
+    await g.play('回想', { extraction: [borrow({ account: 'bank' })] })
+    expect(g.eco().debts).toHaveLength(1)
+    eachBranchReplays(g.s)
+  })
+
+  it('猶豫時按了「借」、對方不肯：同一輪與下一輪一樣', async () => {
+    const g = stage()
+    await g.play('要不要跟她借呢', { intent: [c('borrow', { from: '沈曼琳', amount: 20000 })].map((x) => ({ ...x, ask: true })) })
+    await g.play('好，去借', { intent: [c('answer', { requestId: g.s.state.pending[0]!.id, answer: 'confirm' })], extraction: [borrow({ account: 'bank' })] })
+    expect(g.s.state.events.some((e) => e.type === 'borrow_refused')).toBe(true)
+    expect(g.eco().debts).toEqual([])
+    await g.play('再求她一次', { extraction: [borrow({ account: 'bank' })] })
+    expect(g.eco().debts).toHaveLength(1)
+  })
+
   it('意圖解析看得到 agreed 的說明', async () => {
     const g = stage()
     await g.play('我簽')
@@ -226,5 +251,22 @@ describe('AI-110 玩家的話記過的收入，萃取不再記一次', () => {
     expect(got(g)).toBe(200)
     await g.play('收款', { extraction: [earn(100, '沈曼琳'), earn(100, '沈曼琳')] })
     expect(got(g)).toBe(400)
+  })
+})
+
+describe('大額付不起，之後錢夠了', () => {
+  it('正文寫付了、錢不夠：沒有付成；下一輪有錢了、正文又寫付了：照扣一次。同一輪又寫、付成之後再提到，都不多扣', async () => {
+    const g = stage()
+    const pay = c('spend', { amount: 5000, what: '二手相機', account: 'bank' })
+    const r = await g.play('買下來', { extraction: [pay, pay] })
+    expect(r.changes.filter((l) => l.notice).map((l) => l.notice)).toEqual([expect.stringContaining('沒有付成')])
+    expect(g.balance('bank')).toBe(1000)
+    g.send('system', 'earn', { amount: 9000, what: '獎金', account: 'bank' })
+    const r2 = await g.play('回去買', { extraction: [pay] })
+    expect(g.balance('bank')).toBe(5000)
+    expect(r2.changes.filter((l) => l.notice)).toHaveLength(1)
+    await g.play('拿著相機回家', { extraction: [pay] })
+    expect(g.balance('bank')).toBe(5000)
+    eachBranchReplays(g.s)
   })
 })

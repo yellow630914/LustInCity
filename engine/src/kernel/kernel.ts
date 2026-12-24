@@ -234,8 +234,8 @@ const rejection = (def: CommandHandler | undefined, reason: string) => clipText(
 /** 遊戲裡沒有的指令（AI 寫錯或編出來的 type） */
 const UNKNOWN_COMMAND = '遊戲裡沒有對應的規則'
 
-/** 正文又提到前幾輪決定過的事：這麼多輪以內，萃取送來同一個決定（標題相同）不再執行（ADR 0068） */
-const DECISION_RECALL_TURNS = 3
+/** 正文又提到前幾輪決定過的事：這麼多輪以內，萃取送來同一個決定（標題相同）不再執行（ADR 0068）。模組自己比的（例：前幾輪付過的學費）用同一個數字 */
+export const DECISION_RECALL_TURNS = 3
 
 /** 看起來已經記過、沒有再記（ADR 0068）：同一輪的、之前的。模組自己比出來的（ValidationResult.data 的 same）用自己的字 */
 const SAME_NOW = '看起來和剛才那筆相同，沒有再記'
@@ -1546,21 +1546,30 @@ export class Kernel {
    * 萃取送來的重大決定為什麼不記（ADR 0068）；可以記時是 null。認的是標題：同一個決定用同一個標題，不同的指令也一樣。
    * - 還在等玩家回答、玩家這一輪在卡上說了不要、玩家要做而判定沒有發生：正文寫成做了也不算
    * - same：這一輪或前幾輪已經決定過（玩家或正文），或擁有者說那一件還算數（standing）：正文又寫一次、回頭提到。
-   *   撤銷掉的不算。分不出來的寧可少記：玩家可以補記
+   *   撤銷掉的、沒有做成的（EventDef.failed）不算。分不出來的寧可少記：玩家可以補記
    */
   private refusal(ctx: ModuleContext, cmd: Command, { title, standing }: ConfirmationDraft): { why: string; same?: true } | null {
     const { events, pending, turn } = ctx.state
     const same = (c: Command) => c.type === cmd.type && sameParams(c.params, cmd.params)
     if (pending.some((p) => p.title === title || same(p.command))) return { why: '還在等你回答' }
     const recent = events.filter((e) => e.turn > turn - 1 - DECISION_RECALL_TURNS)
-    // 撤銷了一行就是撤銷了那個指令：它的其他事件不算數
+    // 認的是指令：撤銷了一行、寫了「沒有做成」的事件，它的其他事件都不算數
+    const from = (e: GameEvent) => e.causedBy ?? e.id
     const undone = new Set(recent.filter((e) => e.type === 'undone').map((e) => e.payload.eventId))
-    const dropped = new Set(recent.filter((e) => undone.has(e.id)).map((e) => e.causedBy ?? e.id))
-    const done = recent.filter((e) => !dropped.has(e.causedBy ?? e.id) && (e.decision === title || (e.type === 'confirmed' && e.payload.title === title)))
+    const dropped = new Set(recent.filter((e) => undone.has(e.id)).map(from))
+    const failed = new Set(recent.filter((e) => this.eventDef(e.type)?.failed).map(from))
+    // 在確認卡上答應的：做的是卡上的那個指令
+    const card = (e: GameEvent) => (events.find((x) => x.type === 'confirmation_requested' && (x.payload.request as ConfirmationRequest).id === e.payload.requestId)?.payload.request as ConfirmationRequest | undefined)?.command.id
+    const tried = recent.flatMap((e) => {
+      if (e.decision !== title && !(e.type === 'confirmed' && e.payload.title === title)) return []
+      const ids = [from(e), ...(e.type === 'confirmed' ? [card(e)] : [])]
+      return ids.some((id) => dropped.has(id!)) ? [] : [{ turn: e.turn, failed: ids.some((id) => failed.has(id!)) }]
+    })
+    const done = tried.filter((x) => !x.failed)
     if (done.some((e) => e.turn === turn)) return { why: SAME_NOW, same: true }
     const now = recent.filter((e) => e.turn === turn)
     if (now.some((e) => e.type === 'declined' && (e.payload.title === title || same(e.payload.command as Command)))) return { why: '你這一輪說了不要' }
-    if (now.some((e) => e.type === 'command_rejected' && e.payload.decision === title)) return { why: '這一輪判定沒有發生' }
+    if (tried.some((x) => x.turn === turn && x.failed) || now.some((e) => e.type === 'command_rejected' && e.payload.decision === title)) return { why: '這一輪判定沒有發生' }
     return done.length || standing ? { why: SAME_BEFORE, same: true } : null
   }
 

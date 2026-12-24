@@ -1,7 +1,7 @@
 // 模組可以 import 的 kernel 公開介面。模組只從這裡與 core 取型別與工具。
 
 export * from './types'
-export { AppRefused, Kernel, KernelError, RollError, SceneError, emptyResolution, ALWAYS_COMMANDS, DEFAULT_TAB_ID, KERNEL_MODULE_ID, NARRATIVE_LABEL, SUBSCRIPTION_DEPTH_MAX, UNDO_PREFIX } from './kernel'
+export { AppRefused, Kernel, KernelError, RollError, SceneError, emptyResolution, ALWAYS_COMMANDS, DEFAULT_TAB_ID, KERNEL_MODULE_ID, NARRATIVE_LABEL, SUBSCRIPTION_DEPTH_MAX, UNDO_PREFIX, DECISION_RECALL_TURNS } from './kernel'
 export type { Scope, Cause } from './kernel'
 export { ALIAS_MIN, byRank, tidyAliases } from './entities'
 export * from './device'

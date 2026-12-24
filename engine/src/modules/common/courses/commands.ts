@@ -2,7 +2,7 @@
 // 扣款與行事曆用後續指令；出席率不拿來判定任何事。
 
 import type { Command, CommandHandler, ModuleContext, ValidationResult } from '../../../kernel'
-import { dayNumberOf, dayStart, isGameTime, MINUTES_PER_DAY, nameKey } from '../../../kernel'
+import { DECISION_RECALL_TURNS, dayNumberOf, dayStart, isGameTime, MINUTES_PER_DAY, nameKey } from '../../../kernel'
 import { dataOf, parseTime } from './data'
 import { droppedText, enrolledText } from './events'
 import { byId, byName, findDef, findPlace, findRef, gotOf, heldNow, intArg, itemsOf, moneyArg, nameArg, picked, recordable, sameName, spanOfTerm, stateOf, str, targetTerm, weekMinutes } from './logic'
@@ -169,10 +169,9 @@ const droppedNow = (ctx: ModuleContext, name: string) =>
   ctx.state.events.some((e) => e.turn === ctx.state.turn && e.type === 'course_dropped' && sameName(String(e.payload.name), name))
 
 /** 正文回頭提到付過的學費：前幾輪之內（和 kernel 認同一個決定的範圍一樣）扣過同樣的金額 */
-const RECALL_TURNS = 3
 function paidBefore(ctx: ModuleContext, card: Course, amount: number): boolean {
   const [turn, sum] = (card.paidMark ?? '').split(':').map(Number)
-  return sum === amount && turn! < ctx.state.turn && turn! >= ctx.state.turn - RECALL_TURNS
+  return sum === amount && turn! < ctx.state.turn && turn! >= ctx.state.turn - DECISION_RECALL_TURNS
 }
 
 /** 文字欄位（名稱以外） */
