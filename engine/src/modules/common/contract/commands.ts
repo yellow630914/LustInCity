@@ -9,7 +9,7 @@ import { desksHere, takenReason } from './desks'
 import {
   activeContracts, buildClauses, describeClause, findContract, findOffer, monthOf, money, nameOfParty, ofType, owedOf, param, prepayMonths, renewedEnd, replacedBy, signClauses, stateOf, termsOf, upfrontOf, visibleOf,
 } from './rules'
-import { breachText } from './events'
+import { breachText, offerChangedText } from './events'
 import type { ClauseBase, Contract, Offer, Parties } from './types'
 
 const reject = (reason: string): ValidationResult => ({ ok: false, reason, severity: 'reject' })
@@ -128,6 +128,9 @@ const offerContract: CommandHandler = {
     days: '幾天內有效（1 到 30；省略用範本的）',
     terms: '條件：{ tilt: 0 到 1，條款的數值偏向哪一邊；transparency: 0 到 100，對方有多坦白 }',
     renews: '續約的合約 id：照原條件續一期（可省略）',
+    title: '這份邀約叫什麼（省略用範本的）',
+    amounts: '蓋掉範本條款的數字：{ 條款類型: { 參數: 數字 } }；某一類給 null 是整條不寫（可省略）',
+    update: 'true：同範本、同標的還沒簽的邀約換成這一份（可省略）',
   },
   validate(ctx, cmd) {
     const p = cmd.params
@@ -143,7 +146,7 @@ const offerContract: CommandHandler = {
     // 整數以外拒絕；超出 1 到 30 夾值（故事上的長短不是程式的上限）
     if (p.days !== undefined && !(typeof p.days === 'number' && Number.isInteger(p.days))) return reject('有效天數要是整數')
     const subject = str(p.subject)
-    const taken = takenReason(ctx, t.id, party, subject)
+    const taken = takenReason(ctx, t.id, party, subject, p.update === true)
     return taken ? reject(taken) : { ok: true }
   },
   resolve(ctx, cmd, out) {
@@ -152,19 +155,21 @@ const offerContract: CommandHandler = {
     const t = templateOf(ctx.world, p.template)!
     const days = typeof p.days === 'number' ? Math.min(OFFER_DAYS_MAX, Math.max(1, p.days)) : (t.days ?? DEFAULT_OFFER_DAYS)
     const now = ctx.state.time
+    const subject = str(p.subject)
+    const old = p.update === true ? stateOf(ctx).offers.find((o) => o.template === t.id && (o.subject ?? '') === subject && !o.renews) : undefined
     const offer: Offer = {
       id: `of${ctx.state.nextSeq}`,
       template: t.id,
       kind: t.kind,
-      title: t.title,
+      title: str(p.title) || t.title,
       ...partiesOf({ party: str(p.party), ...optional('partyName', str(p.partyName)), ...optional('subject', str(p.subject)), ...optional('position', str(p.position)), ...optional('positionTitle', str(p.positionTitle)) }),
       ...optional('from', str(p.from)),
       at: now,
       expires: now + days * MINUTES_PER_DAY,
-      clauses: buildClauses(t, termsOf(p.terms)),
+      clauses: buildClauses(t, termsOf(p.terms), p.amounts),
     }
-    ctx.emit('offer_made', { offer })
-    out.facts.push(`${nameOfParty(offer)}提出${offer.title}（${days} 天內回覆）`)
+    ctx.emit('offer_made', { offer, ...(old ? { instead: old.id } : {}) })
+    out.facts.push(`${old ? offerChangedText(offer) : `${nameOfParty(offer)}提出${offer.title}`}（${days} 天內回覆）`)
   },
 }
 

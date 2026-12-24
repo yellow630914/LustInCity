@@ -3,20 +3,34 @@
 // 範本與卡跨模組，不在這裡查（M5-stage-data 的測試查）。
 
 import type { World } from '../../../kernel'
-import { HOUSING_ID, QUALITY_MAX, QUALITY_MIN, type HousingData, type HousingPlace } from './types'
+import { HOUSING_ID, QUALITY_MAX, QUALITY_MIN, type HousingData, type HousingPlace, type HousingStory } from './types'
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
 const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 
+const list = (v: unknown) => (Array.isArray(v) ? v : []).filter(isObj)
+const parseContainers = (raw: unknown) =>
+  list(raw)
+    .map((c) => ({ name: str(c.name), kind: str(c.kind) }))
+    .filter((c) => c.name && c.kind)
+
+function parseStory(raw: unknown): HousingStory | null {
+  if (!isObj(raw)) return null
+  const lease = str(raw.lease)
+  if (!lease) return null
+  const containers = parseContainers(raw.containers)
+  const cards = list(raw.cards)
+    .map((c) => ({ in: str(c.in), card: str(c.card) }))
+    .filter((c) => c.in && c.card)
+  return { lease, ...(containers.length ? { containers } : {}), ...(cards.length ? { cards } : {}) }
+}
+
 function parsePlace(raw: unknown): HousingPlace | null {
   if (!isObj(raw)) return null
   const lease = str(raw.lease)
   if (!lease) return null
-  const containers = (Array.isArray(raw.containers) ? raw.containers : [])
-    .filter(isObj)
-    .map((c) => ({ name: str(c.name), kind: str(c.kind) }))
-    .filter((c) => c.name && c.kind)
+  const containers = parseContainers(raw.containers)
   return {
     lease,
     ...(str(raw.landlord) ? { landlord: str(raw.landlord) } : {}),
@@ -33,7 +47,8 @@ function parse(raw: unknown): HousingData {
     const p = parsePlace(v)
     if (p && id.trim()) places[id.trim()] = p
   }
-  return { places }
+  const story = isObj(raw) ? parseStory(raw.story) : null
+  return { places, ...(story ? { story } : {}) }
 }
 
 // World 載入後不變，可以快取
@@ -54,6 +69,22 @@ export function startHomes(world: World): string[] {
     const id = str(h)
     if (id && world.locations[id] && !out.includes(id)) out.push(id)
   }
+  return out
+}
+
+function storyProblems(world: World, raw: unknown): string[] {
+  if (!isObj(raw)) return ['住處的 story 要是物件']
+  const out: string[] = []
+  if (!str(raw.lease)) out.push('住處的 story 沒有租約範本（lease）')
+  if (raw.containers !== undefined && !Array.isArray(raw.containers)) out.push('住處的 story 的 containers 要是清單')
+  ;(Array.isArray(raw.containers) ? raw.containers : []).forEach((c, i) => {
+    if (!isObj(c) || !str(c.name) || !str(c.kind)) out.push(`住處的 story 第 ${i + 1} 個容器要有 name 與 kind`)
+  })
+  if (raw.cards !== undefined && !Array.isArray(raw.cards)) out.push('住處的 story 的 cards 要是清單')
+  ;(Array.isArray(raw.cards) ? raw.cards : []).forEach((c, i) => {
+    if (!isObj(c) || !str(c.in) || !str(c.card)) out.push(`住處的 story 第 ${i + 1} 張卡要有 in 與 card`)
+    else if (!world.locations[str(c.in)]) out.push(`住處的 story 第 ${i + 1} 張卡的區域「${str(c.in)}」不是世界裡的地點`)
+  })
   return out
 }
 
@@ -79,6 +110,7 @@ export function housingDataProblems(world: World): string[] {
           if (!isObj(c) || !str(c.name) || !str(c.kind)) out.push(`住處「${id}」的第 ${i + 1} 個容器要有 name 與 kind`)
         })
       }
+    if (isObj(raw) && raw.story !== undefined) out.push(...storyProblems(world, raw.story))
   }
   const start = world.start?.modules?.[HOUSING_ID]
   if (start !== undefined) {

@@ -21,7 +21,11 @@ const removeOffer = (state: GameState, id: unknown) => {
 
 const clauseOf = (state: GameState, contract: unknown, number: unknown) => st(state).contracts.find((c) => c.id === contract)?.clauses.find((c) => c.number === number)
 
-const reduceOfferMade: EventReducer = (state, e) => void st(state).offers.push(structuredClone(obj<Offer>(e.payload.offer)))
+/** instead（ADR 0064）：同一份邀約換了條件，舊的那一份同時拿掉 */
+const reduceOfferMade: EventReducer = (state, e) => {
+  if (e.payload.instead !== undefined) removeOffer(state, e.payload.instead)
+  st(state).offers.push(structuredClone(obj<Offer>(e.payload.offer)))
+}
 const reduceOfferGone: EventReducer = (state, e) => removeOffer(state, obj<Offer>(e.payload.offer).id)
 
 const reduceRead: EventReducer = (state, e) => {
@@ -97,7 +101,11 @@ const reduceWork: EventReducer = (state, e) => {
 }
 
 export const contractEvents: Record<string, EventReducer | EventDef> = {
-  offer_made: { reduce: reduceOfferMade, summary: (e) => `${nameOfParty(obj<Offer>(e.payload.offer))}提出${obj<Offer>(e.payload.offer).title}`, icon: 'file' },
+  offer_made: {
+    reduce: reduceOfferMade,
+    summary: (e) => (e.payload.instead === undefined ? `${nameOfParty(obj<Offer>(e.payload.offer))}提出${obj<Offer>(e.payload.offer).title}` : offerChangedText(obj<Offer>(e.payload.offer))),
+    icon: 'file',
+  },
   offer_declined: { reduce: reduceOfferGone, summary: (e) => `拒絕了${obj<Offer>(e.payload.offer).title}`, icon: 'file' },
   offer_expired: { reduce: reduceOfferGone, summary: (e) => `${obj<Offer>(e.payload.offer).title}的邀約過期了`, icon: 'file' },
   contract_read: { reduce: reduceRead, summary: (e, ctx) => `細讀了${titleOf(ctx, e.payload.target)}`, icon: 'file' },
@@ -121,6 +129,8 @@ export const contractEvents: Record<string, EventReducer | EventDef> = {
   offset_charged: { reduce: reduceOffset, hidden: true },
   work_counted: { reduce: reduceWork, hidden: true },
 }
+
+export const offerChangedText = (o: Offer) => `${nameOfParty(o)}改了${o.title}的條件`
 
 export function breachText(ctx: ModuleContext, e: Pick<GameEvent, 'payload'>): string {
   return `違反了${titleOf(ctx, e.payload.contract)}第 ${e.payload.number} 條：${e.payload.note}`

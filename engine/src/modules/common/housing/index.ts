@@ -6,12 +6,15 @@
 // - 主角可以同時有好幾個住處；最後一個住處不能自己退租（INV-69，合理性規則）；對方終止不擋（主角可以被趕出去）。
 // - 不做室友、隱私、房況、搬家費、找房的搜尋（決定 D10）、設備欄（決定 D11）：交給描述。
 // - 限制靠提示詞，程式只做結構檢查；搬入、退租是主角的重大決定（簽約與解約由 contract 把關），這裡不替玩家決定。
+// - 故事裡的房子（ADR 0064、INV-128）：世界資料有 modules.housing.story 時，萃取用 note_lease 記下房東開的條件，只送出一份「一般租約」的邀約
+//   （金額照正文，不做行情判斷）；玩家簽了才照現有的路扣錢、搬進去。出租清單上的地方照資料的條件，世界資料裡不出租的照舊租不到。
 // - 貢獻：staminaRecovery（body 收集；住處的睡眠品質）、placeNote、placeFeatures（core.space 收集）。
-// 不 import 其他模組：只用查詢（core.space.find / within、core.people.label、contract.*、inventory.*、economy.format）與事件
-// （contract_signed、contract_ended、bill_overdue）、後續指令（offer_contract、add_container、remove_container、grant_item、revoke_item）。
+// 不 import 其他模組：只用查詢（core.space.find / within、core.people.find / label / isProtagonist、core.turn.mentions、contract.*、inventory.*、
+// economy.format）與事件（contract_signed、contract_ended、bill_overdue）、後續指令（create_location、note_lease、offer_contract、add_container、
+// remove_container、grant_item、revoke_item）。
 
 import type { ActionDef, GameModule, ModuleContext, PanelRow, PanelSection, ValidationResult } from '../../../kernel'
-import { formatDay, looksLikeId } from '../../../kernel'
+import { clipText, echo, formatDay, looksLikeId, spaceAfter } from '../../../kernel'
 import { dataOf, housingDataProblems, startHomes } from './data'
 import { DEFAULT_LANDLORD, HOUSING_ID, type HousingPlace, type HousingState } from './types'
 
@@ -35,12 +38,31 @@ const isHome = (ctx: ModuleContext, loc: string) => homesOf(ctx).some((h) => wit
 const listing = (ctx: ModuleContext, loc: string): HousingPlace | null => dataOf(ctx.world).places[loc] ?? null
 const placeName = (ctx: ModuleContext, id: string) => ctx.query<{ name: string }>('core.space.find', id)?.name ?? id
 
+/** 遊戲裡建的地點（不在世界資料裡） */
+const madeInGame = (ctx: ModuleContext, id: string) => !ctx.world.locations[id] && ctx.query<{ id: string }>('core.space.find', id)?.id === id
+
+/** 搬進去時用的資料：出租清單上的；清單沒有、而且是遊戲裡建的地點時照 story 組一份（ADR 0064） */
+function placeOf(ctx: ModuleContext, id: string): HousingPlace | null {
+  const listed = listing(ctx, id)
+  if (listed) return listed
+  const story = dataOf(ctx.world).story
+  if (!story || !madeInGame(ctx, id)) return null
+  const name = spaceAfter(placeName(ctx, id))
+  const card = story.cards?.find((c) => within(ctx, id, c.in))?.card
+  return { lease: story.lease, containers: (story.containers ?? []).map((c) => ({ kind: c.kind, name: c.name.split('{place}').join(name) })), ...(card ? { card } : {}) }
+}
+
 const commas = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',')
 const money = (ctx: ModuleContext, n: number): string => (ctx.has('economy') ? ctx.query<string>('economy.format', n) : undefined) ?? `${commas(n)} 元`
 
 interface Preview {
   monthly: number
   upfront: number
+  clauses: ClauseNumbers[]
+}
+interface ClauseNumbers {
+  type?: string
+  params: Record<string, number>
 }
 const previewOf = (ctx: ModuleContext, lease: string): Preview | null => (ctx.has('contract') ? (ctx.query<Preview | null>('contract.preview', lease) ?? null) : null)
 
@@ -89,6 +111,67 @@ function rentable(ctx: ModuleContext): { id: string; data: HousingPlace; renew?:
   return offers.some((o) => o.subject === id) ? null : { id, data }
 }
 
+// ---- 邀約 ----
+
+interface OfferView {
+  template: string
+  subject?: string
+  renews?: string
+  party: string
+  partyName?: string
+  clauses: ClauseNumbers[]
+}
+/** 這個地點還沒回覆的租約邀約（續約的不算） */
+const offersFor = (ctx: ModuleContext, place: string) =>
+  ctx.has('contract') ? (ctx.query<OfferView[]>('contract.offers') ?? []).filter((o) => o.subject === place && !o.renews) : []
+
+/** 出租清單上的地方：送它原本的邀約 */
+function offerListed(ctx: ModuleContext, id: string) {
+  const data = listing(ctx, id)!
+  const landlord = data.landlord ?? DEFAULT_LANDLORD
+  // landlord 是人物 id 或名稱；世界包沒有這個人物（例：玩家停用了他）時寫「房東」，不露出 id
+  const partyName = ctx.query<string>('core.people.label', landlord) ?? (looksLikeId(landlord) ? DEFAULT_LANDLORD : landlord)
+  ctx.dispatch('offer_contract', { template: data.lease, party: landlord, partyName, subject: id })
+}
+
+/** 正文寫的房東或仲介：認得的人用他的 id 與名字，不認得的照寫的稱呼；沒寫是「房東」 */
+function landlordOf(ctx: ModuleContext, raw: unknown): { party: string; partyName: string } {
+  const name = clipText(str(raw), 60)
+  const other = name && !ctx.query<boolean>('core.people.isProtagonist', name) ? name : ''
+  const found = other ? ctx.query<{ id: string; name: string }[]>('core.people.find', other)?.[0] : undefined
+  if (found) return { party: found.id, partyName: ctx.query<string>('core.people.label', found.id) ?? found.name }
+  const written = other && !looksLikeId(other) ? other : DEFAULT_LANDLORD
+  return { party: written, partyName: written }
+}
+
+interface LeaseTerms {
+  rent: number
+  deposit: number
+  prepay: number
+}
+const blank = (v: unknown) => v === undefined || v === null || v === ''
+const whole = (v: unknown, min: number): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= min
+
+/** note_lease 的數字（只看結構，不看行情）：沒寫押金是一個月房租、沒寫先付是 1 個月；看不懂時 null */
+function leaseTerms(p: Record<string, unknown>): LeaseTerms | null {
+  if (!whole(p.rent, 1)) return null
+  const deposit = blank(p.deposit) ? p.rent : p.deposit
+  const prepay = blank(p.prepay) ? 1 : p.prepay
+  return whole(deposit, 0) && whole(prepay, 0) ? { rent: p.rent, deposit, prepay } : null
+}
+
+/** 邀約上的數字和這次講的一樣嗎（只比範本本來就有的條款與參數） */
+function sameTerms(ctx: ModuleContext, offer: OfferView, template: string, terms: LeaseTerms): boolean {
+  const defs = previewOf(ctx, template)?.clauses ?? []
+  const has = (type: string, key: string) => defs.some((c) => c.type === type && key in c.params)
+  const num = (type: string, key: string) => offer.clauses.find((c) => c.type === type)?.params[key] ?? 0
+  return (
+    num('rent', 'amount') === terms.rent &&
+    (!has('rent', 'prepay') || num('rent', 'prepay') === terms.prepay) &&
+    (!has('deposit', 'amount') || num('deposit', 'amount') === terms.deposit)
+  )
+}
+
 // ---- 事件 ----
 
 const events: GameModule<HousingState>['events'] = {
@@ -123,28 +206,80 @@ const commands: GameModule<HousingState>['commands'] = [
     sources: ['ui', 'intent'],
     params: { place: '地點的 id 或名稱（省略：目前地點）' },
     validate(ctx, cmd) {
+      const story = dataOf(ctx.world).story
       const t = targetOf(ctx, cmd.params)
-      if (!t || !listing(ctx, t.id)) return reject('這裡不出租')
+      // 名單上沒有的地方（仲介口中的房子）：有 story 的世界讓正文講條件
+      if (!t) return story && !looksLikeId(str(cmd.params.place)) ? { ok: true } : reject('這裡不出租')
+      const fromStory = !!story && !listing(ctx, t.id) && !ctx.world.locations[t.id]
+      if (!listing(ctx, t.id) && !fromStory) return reject('這裡不出租')
       if (homesOf(ctx).includes(t.id) && !renewableAt(ctx, t.id)) {
         const pending = ctx.has('contract') && (ctx.query<{ subject?: string; renews?: string }[]>('contract.offers') ?? []).some((o) => o.renews && o.subject === t.id)
         return reject(pending ? '已經有續租的邀約' : '這裡已經是主角的住處')
       }
-      return { ok: true }
+      return fromStory && offersFor(ctx, t.id).length ? reject('已經有這份邀約') : { ok: true }
     },
     resolve(ctx, cmd, out) {
-      const t = targetOf(ctx, cmd.params)!
-      const renew = renewableAt(ctx, t.id)
-      if (renew) {
+      const t = targetOf(ctx, cmd.params)
+      const renew = t && renewableAt(ctx, t.id)
+      if (t && renew) {
         ctx.dispatch('offer_contract', { template: renew.template, party: renew.party, renews: renew.id })
         out.facts.push(`向${renew.partyName ?? renew.party}問了續租${t.name}`)
         return
       }
-      const data = listing(ctx, t.id)!
-      const landlord = data.landlord ?? DEFAULT_LANDLORD
-      // landlord 是人物 id 或名稱；世界包沒有這個人物（例：玩家停用了他）時寫「房東」，不露出 id
-      const partyName = ctx.query<string>('core.people.label', landlord) ?? (looksLikeId(landlord) ? DEFAULT_LANDLORD : landlord)
-      ctx.dispatch('offer_contract', { template: data.lease, party: landlord, partyName, subject: t.id })
+      if (!t || !listing(ctx, t.id)) {
+        out.facts.push(`問了${spaceAfter(t?.name ?? echo(str(cmd.params.place)))}的租約；對方願不願意租、月租多少、押金多少、先付幾個月，由正文寫清楚`)
+        return
+      }
+      offerListed(ctx, t.id)
       out.facts.push(`看了${t.name}`)
+    },
+  },
+  {
+    // 正文裡房東開的條件（ADR 0064）：只送出邀約，不扣錢、不搬家。看得見的那一行由 offer_made 給
+    type: 'note_lease',
+    tier: 2,
+    label: '房東開的條件',
+    description: '正文裡房東、仲介願意把某一間租給主角、講了條件（只送出租約的邀約；主角簽了才扣錢、才搬進去）',
+    sources: ['extraction', 'system'],
+    // 記法由狀態片段 housing.lease 說明（只在提到租屋時出現）
+    unlisted: true,
+    params: { place: '哪一間（地點 id 或名稱；省略：目前地點）', inside: '在哪個地點裡面（地點 id）', rent: '每月房租', deposit: '押金（省略：一個月房租）', prepay: '簽約先付幾個月（省略：1）', landlord: '房東或仲介的稱呼' },
+    validate(ctx, cmd) {
+      if (!ctx.has('contract') || !dataOf(ctx.world).story) return reject('這裡不出租')
+      if (!leaseTerms(cmd.params)) return reject('房租或押金的數字不對')
+      const t = targetOf(ctx, cmd.params)
+      // 找不到的地點先建起來再記一次（system）；建完還是找不到就算了
+      if (!t) return cmd.source === 'system' || looksLikeId(str(cmd.params.place)) ? reject('找不到這間房子') : { ok: true }
+      if (homesOf(ctx).includes(t.id) || leasesOf(ctx, t.id).length) return reject('這裡已經是主角的住處')
+      return ctx.world.locations[t.id] && !listing(ctx, t.id) ? reject('這裡不出租') : { ok: true }
+    },
+    resolve(ctx, cmd) {
+      const t = targetOf(ctx, cmd.params)
+      if (!t) {
+        const inside = str(cmd.params.inside)
+        ctx.dispatch('create_location', { name: str(cmd.params.place), ...(inside ? { parentId: inside } : {}) })
+        ctx.dispatch('note_lease', cmd.params)
+        return
+      }
+      const offers = offersFor(ctx, t.id)
+      // 出租清單上的地方照資料的條件，不用正文寫的金額
+      if (listing(ctx, t.id)) {
+        if (!offers.length) offerListed(ctx, t.id)
+        return
+      }
+      const template = dataOf(ctx.world).story!.lease
+      const { rent, deposit, prepay } = leaseTerms(cmd.params)!
+      const old = offers.find((o) => o.template === template)
+      if (old && sameTerms(ctx, old, template, { rent, deposit, prepay })) return
+      const who = old ? { party: old.party, ...(old.partyName ? { partyName: old.partyName } : {}) } : landlordOf(ctx, cmd.params.landlord)
+      ctx.dispatch('offer_contract', {
+        template,
+        ...who,
+        subject: t.id,
+        title: `${spaceAfter(t.name)}租約`,
+        amounts: { rent: { amount: rent, prepay }, deposit: deposit > 0 ? { amount: deposit } : null },
+        ...(old ? { update: true } : {}),
+      })
     },
   },
 ]
@@ -178,7 +313,7 @@ const subscribe: GameModule<HousingState>['subscribe'] = [
       if (homesOf(ctx).includes(place)) {
         // 換約（續約、漲租）：住處已經是住處，不重新搬入；舊租約發的卡帶的是舊合約 id，換成新合約的（之後結束新合約才收得回；ADR 0042 §4）
         const replaced = Array.isArray(e.payload.replaces) ? (e.payload.replaces as unknown[]).map(str).filter(Boolean) : []
-        const data = listing(ctx, place)
+        const data = placeOf(ctx, place)
         if (!replaced.length || !data?.card || !ctx.has('inventory')) return
         const held = ctx.query<{ ref?: string }[]>('inventory.items') ?? []
         const stale = replaced.filter((r) => held.some((i) => i.ref === r))
@@ -189,7 +324,7 @@ const subscribe: GameModule<HousingState>['subscribe'] = [
       }
       ctx.emit('moved_in', { place, contract: id })
       out.facts.push(`${placeName(ctx, place)}成了主角的住處`)
-      const data = listing(ctx, place)
+      const data = placeOf(ctx, place)
       if (!data || !ctx.has('inventory')) return
       const existing = new Set(containersOf(ctx).map((x) => x.id))
       ;(data.containers ?? []).forEach((k, i) => {
@@ -305,12 +440,22 @@ const stateText = (ids: boolean) => (ctx: ModuleContext) => {
   return homes.length ? `住處：${homes.map((h) => `${placeName(ctx, h)}${ids ? `（${h}）` : ''}`).join('、')}` : null
 }
 
+const ASK_TEXT = '玩家說想租這裡、去看房 → ask_lease（place 寫地點的 id 或名稱，在那裡時可以省略）。'
+/** 有故事裡的房子的世界：名單上沒有的也能問；已經有邀約就是簽約 */
+const ASK_STORY_TEXT =
+  '玩家說想租某個地方、去看房 → ask_lease（place 寫地點的 id 或名稱，在那裡時可以省略；名單上沒有的寫玩家說的名稱）。' +
+  '狀態區「邀約」已經有那一間，玩家說要租、要簽 → sign_contract，不用 ask_lease；玩家還在猶豫就標 ask。'
 const INTENT_TEXT =
-  '玩家說想租這裡、去看房 → ask_lease（place 寫地點的 id 或名稱，在那裡時可以省略）。退租是解除租約 → terminate_contract（見合約）。' +
+  '退租是解除租約 → terminate_contract（見合約）。' +
   '簽約與退租是主角的重大決定，只有玩家自己說了才用；住處的搬家、鑰匙、室友、隱私、房況用描述，不要替玩家決定。'
 
 /** 只在有住處的租約可以續時接在後面（這一句未試寫） */
 const RENEW_TEXT = '住處的租約快到期了：玩家說要續租、問房東能不能續 → ask_lease（place 寫住處的 id）。'
+
+/** 這一輪提到這些字才告訴萃取怎麼記房東開的條件 */
+const LEASE_WORDS = ['租', '房東', '仲介', '中介', '看房', '押金', '房源', '合租', '分租', '搬進']
+const LEASE_TEXT = `房東、仲介、二房東真的願意把某一間租給主角，而且講了條件，用 note_lease 記：place 那一間（主角正在裡面看就省略；不在那裡寫地點的 id 或名稱，例「2107」）、inside 在哪個地點裡面（知道才寫，寫 id）、rent 每月多少錢、deposit 押金多少錢、prepay 先付幾個月、landlord 房東或仲介的稱呼。押二付一是押金兩個月的房租、先付一個月。正文沒說的照附近的行情估（通常押一付一）。同時看好幾間，每一間記一次；條件談變了，再記一次新的。
+只聽說有房、還沒講條件、免費借住、「邀約」裡已經有而且條件沒變的、已經簽約住著的，都不記。簽不簽由玩家決定：不要寫進 majorDecisions 與 facts。押金與房租由遊戲在簽約時扣，不要用 spend；仲介費、服務費不算在裡面，正文寫到真的付了才用 spend 記。`
 
 // ---- 模組 ----
 
@@ -346,6 +491,25 @@ export const housingModule: GameModule<HousingState> = {
   prompt: [
     { id: 'housing.state', title: '住處', placement: 'state', tasks: ['narration'], order: 42, render: stateText(false) },
     { id: 'housing.state.ids', title: '住處', placement: 'state', tasks: ['intent'], order: 42, render: stateText(true) },
-    { id: 'housing.intent', title: '住處', placement: 'setting', tasks: ['intent'], order: 46, render: (ctx) => (Object.keys(dataOf(ctx.world).places).length || homesOf(ctx).length ? INTENT_TEXT + (homesOf(ctx).some((h) => renewableAt(ctx, h)) ? RENEW_TEXT : '') : null) },
+    {
+      id: 'housing.intent',
+      title: '住處',
+      placement: 'setting',
+      tasks: ['intent'],
+      order: 46,
+      render(ctx) {
+        const { places, story } = dataOf(ctx.world)
+        if (!story && !Object.keys(places).length && !homesOf(ctx).length) return null
+        return (story ? ASK_STORY_TEXT : ASK_TEXT) + INTENT_TEXT + (homesOf(ctx).some((h) => renewableAt(ctx, h)) ? RENEW_TEXT : '')
+      },
+    },
+    {
+      id: 'housing.lease',
+      title: '房東開的條件怎麼記',
+      placement: 'state',
+      tasks: ['extraction'],
+      order: 43,
+      render: (ctx) => (dataOf(ctx.world).story && ctx.has('contract') && ctx.query<boolean>('core.turn.mentions', LEASE_WORDS) === true ? LEASE_TEXT : null),
+    },
   ],
 }

@@ -45,11 +45,21 @@ export function termsOf(raw: unknown): Terms {
   return { tilt: num(o.tilt, 0, 1, DEFAULT_TERMS.tilt), transparency: num(o.transparency, 0, 100, DEFAULT_TERMS.transparency) }
 }
 
-/** 邀約時定下：參數照 tilt 內插、條文換好、隱藏照透明度（INV-62） */
-export function buildClauses(t: ContractTemplate, terms: Terms): OfferClause[] {
-  return t.clauses.map((def) => {
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/**
+ * 邀約時定下：參數照 tilt 內插、條文換好、隱藏照透明度（INV-62）。
+ * amounts（ADR 0064）：{ 條款類型: { 參數: 數字 } } 蓋掉那一類條款的同名參數（只收有限、不是負的數字，多的鍵與壞值忽略）；
+ * 某一類給 null：那一類整條不寫。沒有類型的條款不受影響；條號照範本、不重編
+ */
+export function buildClauses(t: ContractTemplate, terms: Terms, amounts?: unknown): OfferClause[] {
+  const over = (type: string | undefined) => (type && isObj(amounts) && Object.hasOwn(amounts, type) ? amounts[type] : undefined)
+  return t.clauses.filter((def) => over(def.type) !== null).map((def) => {
     const params: Record<string, number> = {}
     for (const [k, v] of Object.entries(def.params ?? {})) params[k] = pick(v, terms.tilt)
+    const mine = over(def.type)
+    if (isObj(mine))
+      for (const [k, v] of Object.entries(mine)) if (Object.hasOwn(params, k) && typeof v === 'number' && Number.isFinite(v) && v >= 0) params[k] = v
     return {
       number: def.number,
       ...(def.type ? { type: def.type } : {}),

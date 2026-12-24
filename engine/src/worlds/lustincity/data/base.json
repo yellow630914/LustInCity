@@ -3132,7 +3132,8 @@
             }
           ]
         },
-        {"id": "lease_2209", "kind": "lease", "title": "2209 小開間租約", "readMinutes": 10, "days": 3, "clauses": [{"number": "1.1", "type": "rent", "text": "月租 ¥{amount}，每月月底前支付；簽約時先付 {prepay} 個月的租金。", "params": {"amount": 3500, "prepay": 1}, "hidden": false}, {"number": "1.2", "type": "deposit", "text": "押金 ¥{amount}，由出租方保管；出租方終止租約時全額退還，承租人自行提前退租則不退。", "params": {"amount": 3500}, "hidden": false}, {"number": "2.1", "text": "水電、網路與物業費另計，依物業帳單繳付；室內禁止養寵物與明火。"}, {"number": "3.1", "text": "租約附門禁卡一張，用於居住層電梯；遺失請向物業補辦，退租時須交還。"}]}
+        {"id": "lease_2209", "kind": "lease", "title": "2209 小開間租約", "readMinutes": 10, "days": 3, "clauses": [{"number": "1.1", "type": "rent", "text": "月租 ¥{amount}，每月月底前支付；簽約時先付 {prepay} 個月的租金。", "params": {"amount": 3500, "prepay": 1}, "hidden": false}, {"number": "1.2", "type": "deposit", "text": "押金 ¥{amount}，由出租方保管；出租方終止租約時全額退還，承租人自行提前退租則不退。", "params": {"amount": 3500}, "hidden": false}, {"number": "2.1", "text": "水電、網路與物業費另計，依物業帳單繳付；室內禁止養寵物與明火。"}, {"number": "3.1", "text": "租約附門禁卡一張，用於居住層電梯；遺失請向物業補辦，退租時須交還。"}]},
+        {"id": "lease_story", "kind": "lease", "title": "一般租約", "readMinutes": 5, "days": 7, "clauses": [{"number": "1.1", "type": "rent", "text": "月租 ¥{amount}，每月月底前支付；簽約時先付 {prepay} 個月的租金。", "params": {"amount": 3500, "prepay": 1}, "hidden": false}, {"number": "1.2", "type": "deposit", "text": "押金 ¥{amount}，由出租方保管；出租方終止租約時全額退還，承租人自行提前退租則不退。", "params": {"amount": 3500}, "hidden": false}, {"number": "2.1", "text": "水電、網路另計，依帳單繳付。"}]}
       ],
       "desks": [
         {
@@ -3536,6 +3537,11 @@
           ]
         },
         "fsic_2209": {"lease": "lease_2209", "landlord": "房東", "quality": 1.0, "card": "card_resident", "containers": [{"name": "2209 的衣櫃", "kind": "wardrobe"}, {"name": "2209 的收納", "kind": "storage"}]}
+      },
+      "story": {
+        "lease": "lease_story",
+        "containers": [{"name": "{place}的衣櫃", "kind": "wardrobe"}, {"name": "{place}的收納", "kind": "storage"}],
+        "cards": [{"in": "fsic_res", "card": "card_resident"}]
       }
     },
     "shop": {

@@ -11,11 +11,11 @@ const inPlace = (ctx: ModuleContext, place: string) => ctx.query<boolean>('core.
 /** 主角現在的位置用得到的櫃台（依資料順序） */
 export const desksHere = (ctx: ModuleContext): ContractDesk[] => (dataOf(ctx.world).desks ?? []).filter((d) => inPlace(ctx, d.place))
 
-/** 這份已經要過或簽了（給人看的理由）；沒有時 null。offer_contract 與 ask_contract 共用 */
-export function takenReason(ctx: ModuleContext, template: string, party: string, subject: string): string | null {
+/** 這份已經要過或簽了（給人看的理由）；沒有時 null。offer_contract 與 ask_contract 共用。update：邀約要換新的，只看簽了沒 */
+export function takenReason(ctx: ModuleContext, template: string, party: string, subject: string, update = false): string | null {
   const s = stateOf(ctx)
   const same = (x: { template: string; party: string; subject?: string }) => x.template === template && x.party === party && (x.subject ?? '') === subject
-  if (s.offers.some(same)) return '已經有這份邀約'
+  if (!update && s.offers.some(same)) return '已經有這份邀約'
   if (s.contracts.some((c) => c.status === 'active' && same(c))) return '已經簽了這份合約'
   return null
 }

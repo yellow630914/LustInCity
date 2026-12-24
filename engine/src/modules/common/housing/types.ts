@@ -17,9 +17,21 @@ export interface HousingPlace {
   containers?: { name: string; kind: string }[]
 }
 
+/** 故事裡的房子（出租清單外、遊戲裡建的地點）能租時用的東西（ADR 0064） */
+export interface HousingStory {
+  /** 一般租約的範本 id（contract 的資料；要有 rent 條款） */
+  lease: string
+  /** 搬進去時建立的容器；名稱裡的 {place} 換成地點名稱 */
+  containers?: { name: string; kind: string }[]
+  /** 房子在這個地點裡面時發哪張卡（依清單順序取第一個符合的） */
+  cards?: { in: string; card: string }[]
+}
+
 /** world.modules.housing：地點 id → 出租的資料（開局的住處也寫在這裡，給睡眠品質與退租用） */
 export interface HousingData {
   places: Record<string, HousingPlace>
+  /** 沒寫：故事裡的房子不出租 */
+  story?: HousingStory
 }
 
 /** world.start.modules.housing：開局就住著的地點（不發事件、不建容器：開局的容器在 inventory 的開局資料） */
