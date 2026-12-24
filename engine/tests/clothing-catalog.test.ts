@@ -8,6 +8,7 @@ import { hoursModule } from '../src/modules/common/hours'
 import { inventoryModule } from '../src/modules/common/inventory'
 import { shopModule } from '../src/modules/common/shop'
 import { wardrobeModule } from '../src/modules/common/wardrobe'
+import { dataOf, resolveSlots } from '../src/modules/common/wardrobe/data'
 import { runAction } from '../src/pipeline/actions'
 import { availablePanels, runStaged } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
@@ -25,7 +26,7 @@ function stage(o: { crowd?: string | (() => string); extraction?: unknown; seed?
   world.start = { ...world.start, locationId: PLACE, time: 14 * 60, modules: { ...world.start.modules, economy: { ...world.start.modules.economy, accounts: [{ id: 'bank', name: '銀行卡', kind: 'bank', balance: 100000 }], expenses: [] } } }
   if (o.bare) delete world.modules.shop.catalog
   const { session: s, fake } = testSession(
-    { intent: () => '{"commands":[]}', narration: () => '她沿著貨架慢慢看過去，衣架一排排掛得很整齊。'.repeat(2), extraction: () => JSON.stringify(o.extraction ?? {}), crowd: typeof o.crowd === 'function' ? o.crowd : (o.crowd ?? '{"styles":["goth","punk"],"tier":"stall"}') },
+    { intent: () => '{"commands":[]}', narration: () => '她沿著貨架慢慢看過去，衣架一排排掛得很整齊。'.repeat(2), extraction: () => JSON.stringify((typeof o.extraction === 'function' ? o.extraction() : o.extraction) ?? {}), crowd: typeof o.crowd === 'function' ? o.crowd : (o.crowd ?? '{"styles":["goth","punk"],"tier":"stall"}') },
     [economyModule, inventoryModule, hoursModule, wardrobeModule, shopModule] as any,
     { world: () => world, ...(o.seed ? { seed: o.seed } : {}) },
   )
@@ -53,6 +54,13 @@ describe('資料', () => {
     for (const x of ['優雅', '精緻']) words.add(x) // 精品店的商品用過
     for (const i of catalog.items) expect(slots.has(i.wear), i.name).toBe(true)
     for (const st of catalog.styles) for (const t of st.tags) expect(words.has(t), `${st.name}：${t}`).toBe(true)
+  })
+
+  it('整個庫的比例大約是日常一半、特殊與情趣各四分之一', () => {
+    const share = (k: string) => catalog.items.filter((i: any) => catalog.styles.find((x: any) => x.id === i.styles[0]).kind === k).length / catalog.items.length
+    expect(share('日常')).toBeCloseTo(0.5, 1)
+    expect(share('特殊')).toBeCloseTo(0.25, 1)
+    expect(share('情趣')).toBeCloseTo(0.25, 1)
   })
 
   it('壞資料會回報', () => {
@@ -142,12 +150,79 @@ describe('記商品', () => {
   })
 })
 
+describe('飾品與穿環', () => {
+  /** 正文裡拿到 all 這些衣物（萃取只記一次），再依序穿上 names */
+  async function dress(names: string[], more: string[] = []) {
+    let given = false
+    const wearOf = (n: string) => catalog.items.find((x: any) => x.name === n)?.wear ?? '上衣'
+    const r = stage({
+      extraction: () => {
+        if (given) return {}
+        given = true
+        return { commands: [...names, ...more].map((n) => ({ type: 'create_item', params: { name: n, kind: '衣物', wear: wearOf(n) } })) }
+      },
+    })
+    await runAction(r.s, 'shop.open')
+    const id = (n: string) => q(r.s, 'inventory.items').find((x: any) => x.name === n).id as string
+    const put = (n: string) => runStaged(r.s, '', [{ label: '戴上', command: { type: 'equip', params: { item: id(n) } } }])
+    for (const n of names) await put(n)
+    const worn = () => q(r.s, 'wardrobe.worn').map((w: any) => q(r.s, 'inventory.item', w.item).name) as string[]
+    return { ...r, id, worn, put }
+  }
+
+  it('項鍊和項圈、兩枚戒指可以一起戴；換上衣還是只留一件；重播與存讀檔一致', async () => {
+    const list = ['珍珠短項鍊', '鉚釘項圈', '圖章戒指', '笑臉戒指組', '素色長袖T恤', '圓領羊毛長洋裝']
+    const { s, worn } = await dress(list)
+    expect(worn()).toEqual(expect.arrayContaining(list.filter((n) => n !== '素色長袖T恤')))
+    expect(worn()).not.toContain('素色長袖T恤')
+    eachBranchReplays(s)
+    expect(q(saveAndLoad(s), 'wardrobe.worn')).toEqual(q(s, 'wardrobe.worn'))
+  })
+
+  it('乳環、臍環被衣服遮住；短版上衣露出臍環', async () => {
+    const { s, worn, put } = await dress(['素面鈦鋼乳環', '水鑽垂墜臍環', '碎鑽鼻釘', '素色長袖T恤'], ['白色短版上衣'])
+    let a = q(s, 'wardrobe.appearance')
+    expect(a.hidden).toContain('素面鈦鋼乳環')
+    expect(a.hidden).toContain('水鑽垂墜臍環')
+    expect(a.outfit).toContain('碎鑽鼻釘')
+    await put('白色短版上衣')
+    a = q(s, 'wardrobe.appearance')
+    expect(a.outfit).toContain('水鑽垂墜臍環')
+    expect(a.hidden).toContain('素面鈦鋼乳環')
+    expect(worn()).toContain('素面鈦鋼乳環')
+  })
+
+  it('依部位脫：那裡的每一件；換上套裝：多戴的拿下', async () => {
+    const { s, worn, put } = await dress(['珍珠短項鍊', '圖章戒指'], ['鉚釘項圈'])
+    await runStaged(s, '', [{ label: '記', command: { type: 'save_outfit_preset', params: { name: '簡單' } } }])
+    await put('鉚釘項圈')
+    expect(worn()).toEqual(expect.arrayContaining(['珍珠短項鍊', '鉚釘項圈']))
+    await runStaged(s, '', [{ label: '換', command: { type: 'equip_outfit', params: { preset: '簡單' } } }])
+    expect(worn()).toContain('珍珠短項鍊')
+    expect(worn()).not.toContain('鉚釘項圈')
+    await put('鉚釘項圈')
+    await runStaged(s, '', [{ label: '脫', command: { type: 'unequip', params: { slot: '頸飾' } } }])
+    expect(worn()).not.toContain('珍珠短項鍊')
+    expect(worn()).not.toContain('鉚釘項圈')
+    expect(worn()).toContain('圖章戒指')
+    eachBranchReplays(s)
+  })
+
+  it('穿環的各種叫法都對得到部位，不會跑到耳飾或手飾', () => {
+    const { s } = stage()
+    const data = dataOf(s.world)
+    for (const [w, slot] of [['乳環', 'piercing_nipple'], ['鼻環', 'piercing_face'], ['舌環', 'piercing_face'], ['臍環', 'piercing_navel'], ['肚臍', 'piercing_navel'], ['私處環', 'piercing_intimate'], ['耳環', 'accessory_ear'], ['手環', 'accessory_hand'], ['頸環', 'accessory_neck'], ['腿環', 'accessory_ankle']]) expect(resolveSlots(data, w), w).toEqual([slot])
+  })
+})
+
 describe('網購每週上架', () => {
   const fresh = (s: Session) => any(availablePanels(s).find((p) => p.id === 'shop.online'))?.sections.find((x: any) => x.id === 'shop_online:fresh')?.rows.map((r: any) => r.label) as string[]
   it('24 款、部位有變化；同一週不變，下一週換一批，不同局不同；固定的商品照舊', () => {
     const { s } = stage()
     const first = fresh(s)
     expect(new Set(first).size).toBe(24)
+    const kinds = first.map((n) => catalog.styles.find((x: any) => x.id === catalog.items.find((i: any) => i.name === n).styles[0]).kind)
+    expect(['日常', '特殊', '情趣'].map((k) => kinds.filter((x) => x === k).length)).toEqual([12, 6, 6])
     expect(fresh(s)).toEqual(first)
     expect(fresh(saveAndLoad(s))).toEqual(first)
     expect(new Set(first.map((n) => catalog.items.find((i: any) => i.name === n).wear)).size).toBeGreaterThanOrEqual(8)

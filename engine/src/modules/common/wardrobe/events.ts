@@ -2,6 +2,8 @@
 // 撤銷：萃取記錄的穿脫（recorded）、套裝、額外服飾、凌亂可以；引擎判定的（東西不見了自動脫下、額外服飾到期）不行。
 
 import type { EventDef, GameEvent, GameState, ModuleContext } from '../../../kernel'
+import { manyOf } from './commands'
+import { clash } from './data'
 import { invAccessible, invItem, carriedId } from './inv'
 import { stateOf } from './look'
 import { WARDROBE_ID } from './types'
@@ -33,7 +35,7 @@ function outfitSummary(e: GameEvent): string | null {
 function undoOutfit(ctx: ModuleContext, e: GameEvent) {
   const on = entries(e.payload.on)
   const off = entries(e.payload.off)
-  ctx.emit('outfit_changed', { on: clone(off), off: clone(on), names: clone(names(e)), reason: 'undo' })
+  ctx.emit('outfit_changed', { on: clone(off), off: clone(on), names: clone(names(e)), ...manyOf(ctx, off), reason: 'undo' })
   const carried = carriedId(ctx)
   for (const w of off) {
     const it = invItem(ctx, w.item)
@@ -46,21 +48,21 @@ const canRewear = (ctx: ModuleContext, e: GameEvent) =>
   e.payload.recorded === true && entries(e.payload.off).every((w) => !!invItem(ctx, w.item) && invAccessible(ctx, w.item))
 
 export const wardrobeEvents: Record<string, EventDef> = {
-  /** { on, off, names, stowed?, placed?, preset?, recorded?, reason? }：on 穿上、off 脫下（stowed：脫下的去處，給摘要；placed：{ note, location }，單件脫下放在場景中時的位置描述；reason：gone 東西不見了、undo 撤銷） */
+  /** { on, off, names, many?, stowed?, placed?, preset?, recorded?, reason? }：on 穿上、off 脫下（stowed：脫下的去處，給摘要；placed：{ note, location }，單件脫下放在場景中時的位置描述；reason：gone 東西不見了、undo 撤銷） */
   outfit_changed: {
     reduce(state, e) {
       const st = slice(state)
       const on = clone(entries(e.payload.on))
       const off = new Set(entries(e.payload.off).map((w) => w.item))
-      // 同一個部位最多一件（INV-48）：穿上的取代佔用同樣部位的
-      st.worn = st.worn.filter((w) => !off.has(w.item) && !on.some((o) => o.item === w.item || o.slots.some((s) => w.slots.includes(s))))
+      // 同一個部位最多一件（INV-48）：穿上的取代佔用同樣部位的；many（可以戴好幾件的部位）不取代，舊事件沒有就照舊
+      const many = new Set(Array.isArray(e.payload.many) ? (e.payload.many as string[]) : [])
+      st.worn = st.worn.filter((w) => !off.has(w.item) && !on.some((o) => o.item === w.item || clash(many, o.slots, w.slots)))
       st.worn.push(...on)
       // 脫下的衣物放在場景中時記下位置描述（placed）；穿上或改放別處就清掉
       for (const w of [...on, ...entries(e.payload.off)]) if (st.placed) delete st.placed[w.item]
       const placed = e.payload.placed as { note?: unknown; location?: unknown } | undefined
       if (placed && typeof placed.note === 'string' && typeof placed.location === 'string') {
-        const first = entries(e.payload.off)[0]
-        if (first) (st.placed ??= {})[first.item] = { note: placed.note, location: placed.location }
+        for (const w of entries(e.payload.off)) (st.placed ??= {})[w.item] = { note: placed.note, location: placed.location }
       }
     },
     summary: outfitSummary,

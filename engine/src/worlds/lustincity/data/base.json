@@ -2319,36 +2319,73 @@
           "bare": 5,
           "formality": 30
         },
-        { "id": "accessory_head", "name": "頭飾", "layer": 1 },
+        { "id": "accessory_head", "name": "頭飾", "layer": 1, "many": true },
         {
           "id": "accessory_neck",
           "name": "頸飾",
-          "aliases": ["項鍊", "項圈"],
-          "layer": 1
+          "aliases": ["項鍊", "項圈", "頸環", "頸鍊"],
+          "layer": 1,
+          "many": true
         },
         {
           "id": "accessory_ear",
           "name": "耳飾",
-          "aliases": ["耳環"],
-          "layer": 1
+          "aliases": ["耳環", "耳釘", "耳骨"],
+          "layer": 1,
+          "many": true
         },
         {
           "id": "accessory_hand",
           "name": "手飾",
           "aliases": ["手環", "手鍊", "戒指"],
-          "layer": 1
+          "layer": 1,
+          "many": true
         },
         {
           "id": "accessory_waist",
           "name": "腰飾",
           "aliases": ["腰帶", "腰鏈"],
-          "layer": 1
+          "layer": 1,
+          "many": true
         },
         {
           "id": "accessory_ankle",
           "name": "腳飾",
-          "aliases": ["腳鍊"],
-          "layer": 1
+          "aliases": ["腳鍊", "腳環", "腿環"],
+          "layer": 1,
+          "many": true
+        },
+        {
+          "id": "piercing_face",
+          "name": "臉部穿環",
+          "aliases": ["鼻環", "鼻釘", "唇環", "唇釘", "舌環", "舌釘", "眉環", "眉釘"],
+          "layer": 1,
+          "many": true
+        },
+        {
+          "id": "piercing_nipple",
+          "name": "乳環",
+          "aliases": ["乳釘", "乳頭環"],
+          "layer": 0,
+          "coveredBy": ["underwear_top", "top", "dress"],
+          "many": true
+        },
+        {
+          "id": "piercing_navel",
+          "name": "臍環",
+          "aliases": ["臍釘", "肚臍環"],
+          "layer": 0,
+          "coveredBy": ["top", "dress"],
+          "many": true,
+          "shownBy": ["短版", "露腰", "露臍", "比基尼", "肚兜"]
+        },
+        {
+          "id": "piercing_intimate",
+          "name": "私處穿環",
+          "aliases": ["陰環", "私處環"],
+          "layer": 0,
+          "coveredBy": ["underwear_bottom", "bottom", "dress"],
+          "many": true
         },
         {
           "id": "bag",

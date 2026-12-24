@@ -10,7 +10,7 @@
 
 import type { Command, CommandHandler, ModuleContext, Resolution, ValidationResult } from '../../../kernel'
 import { echo, isGameTime, nameKey, sameName } from '../../../kernel'
-import { cut, dataOf, layerOf, matchSlot, resolveSlots, slotById, text } from './data'
+import { clash, cut, dataOf, layerOf, manySlots, matchSlot, resolveSlots, slotById, text } from './data'
 import { carriedId, containerName, invAccessible, invContainerAccessible, invContainers, invFind, invItem, invItems, invMarks, wearableOf } from './inv'
 import { stateOf } from './look'
 import type { ExtraWear, OutfitPreset, WornEntry } from './types'
@@ -68,16 +68,16 @@ const slotsOf = (ctx: ModuleContext, id: string): string[] => {
 
 const wornEntry = (ctx: ModuleContext, item: string) => stateOf(ctx).worn.find((w) => w.item === item)
 
-/** 穿著中的一件：依物品 id 或名稱，或依部位 */
-function findWorn(ctx: ModuleContext, params: Record<string, unknown>): { entry: WornEntry } | { reason: string } {
+/** 穿著中的：依物品 id 或名稱（一件），或依部位（可以戴好幾件的部位是那裡的每一件） */
+function findWorn(ctx: ModuleContext, params: Record<string, unknown>): { entries: WornEntry[] } | { reason: string } {
   const worn = stateOf(ctx).worn
   const ref = text(params.item)
   if (ref) {
     const byRef = worn.find((w) => w.item === ref || sameName(invItem(ctx, w.item)?.name ?? '', ref))
-    if (byRef) return { entry: byRef }
+    if (byRef) return { entries: [byRef] }
     const id = invFind(ctx, ref)
     const hit = id ? worn.find((w) => w.item === id) : undefined
-    if (hit) return { entry: hit }
+    if (hit) return { entries: [hit] }
     return { reason: id ? `${invItem(ctx, id)?.name ?? ref}沒有穿在身上` : '沒有這件衣服' }
   }
   const slotRef = text(params.slot)
@@ -85,7 +85,8 @@ function findWorn(ctx: ModuleContext, params: Record<string, unknown>): { entry:
     const def = matchSlot(dataOf(ctx.world), slotRef)
     if (!def) return { reason: `不知道「${echo(slotRef)}」是哪個部位` }
     const hit = worn.find((w) => w.slots[0] === def.id) ?? worn.find((w) => w.slots.includes(def.id))
-    return hit ? { entry: hit } : { reason: `${def.name}沒有穿東西` }
+    if (hit && def.many) return { entries: worn.filter((w) => w.slots.includes(def.id)) }
+    return hit ? { entries: [hit] } : { reason: `${def.name}沒有穿東西` }
   }
   return { reason: '沒有說脫哪件' }
 }
@@ -113,16 +114,23 @@ interface Plan {
 }
 
 /**
- * 依序穿上 wants：同一個部位後來的取代先穿的（含這一批裡先穿上的）；已經穿著的不動。
+ * 依序穿上 wants：同一個部位後來的取代先穿的（含這一批裡先穿上的）；飾品這類可以戴好幾件的部位不取代；已經穿著的不動。
+ * whole（換上整套）：可以戴好幾件的部位也換成這一套的，原本多戴的拿下。
  * 回傳穿上與脫下的（脫下的是原本就穿著的），以及名稱（事件摘要在物品被丟掉之後還要用）
  */
-function planWear(ctx: ModuleContext, wants: { id: string; slots: string[] }[]): Plan {
+function planWear(ctx: ModuleContext, wants: { id: string; slots: string[] }[], whole = false): Plan {
+  const many = manySlots(dataOf(ctx.world))
   let cur = stateOf(ctx).worn.map((w) => structuredClone(w))
   const on: WornEntry[] = []
   const off: WornEntry[] = []
+  if (whole) {
+    const extra = cur.filter((w) => !wants.some((x) => x.id === w.item) && w.slots.some((s) => many.has(s) && wants.some((x) => x.slots.includes(s))))
+    cur = cur.filter((w) => !extra.includes(w))
+    off.push(...extra)
+  }
   for (const want of wants) {
     if (cur.some((w) => w.item === want.id)) continue
-    for (const c of cur.filter((w) => w.slots.some((s) => want.slots.includes(s)))) {
+    for (const c of cur.filter((w) => clash(many, w.slots, want.slots))) {
       cur = cur.filter((w) => w !== c)
       const i = on.indexOf(c)
       if (i >= 0) on.splice(i, 1)
@@ -225,10 +233,17 @@ const STOW_PARAMS = {
   where: '填了「這裡」時再寫位置（例：床上、椅背上、地上），可省略',
 }
 
+/** 這次穿上的裡可以戴好幾件的部位：寫進事件，reducer 才不會取代（舊事件沒有，照舊取代） */
+export function manyOf(ctx: ModuleContext, on: WornEntry[]): { many?: string[] } {
+  const many = manySlots(dataOf(ctx.world))
+  const list = [...new Set(on.flatMap((w) => w.slots))].filter((s) => many.has(s))
+  return list.length ? { many: list } : {}
+}
+
 /** 送穿脫事件（脫下的去處寫進 payload 的 stowed，給摘要）；回傳去處，後續搬動用 */
 function dispatchOutfit(ctx: ModuleContext, plan: Plan, extra: Record<string, unknown>): Stow {
   const stow = stowFor(ctx, plan.on, plan.off)
-  if (plan.on.length || plan.off.length) ctx.emit('outfit_changed', { on: plan.on, off: plan.off, names: plan.names, ...(plan.off.length ? { stowed: stow.text } : {}), ...extra })
+  if (plan.on.length || plan.off.length) ctx.emit('outfit_changed', { on: plan.on, off: plan.off, names: plan.names, ...manyOf(ctx, plan.on), ...(plan.off.length ? { stowed: stow.text } : {}), ...extra })
   return stow
 }
 
@@ -251,27 +266,27 @@ function putOn(ctx: ModuleContext, cmd: Command, out: Resolution, record: boolea
 function takeOff(ctx: ModuleContext, cmd: Command, out: Resolution, record: boolean) {
   const f = findWorn(ctx, cmd.params)
   if ('reason' in f) return
-  const names = namesOf(ctx, [f.entry])
-  const stow = stowFor(ctx, [], [f.entry], wantOf(ctx, cmd.params))
+  const names = namesOf(ctx, f.entries)
+  const stow = stowFor(ctx, [], f.entries, wantOf(ctx, cmd.params))
   // placed：放在場景中時的位置描述與地點（放下時主角所在的地點），reducer 記進狀態
   ctx.emit('outfit_changed', {
     on: [],
-    off: [structuredClone(f.entry)],
+    off: structuredClone(f.entries),
     names,
     stowed: stow.text,
     ...(stow.note ? { placed: { note: stow.note, location: ctx.state.locationId } } : {}),
     ...(record ? { recorded: true } : {}),
   })
   if (!record && dataOf(ctx.world).minutes.single > 0) ctx.emit('time_advanced', { minutes: dataOf(ctx.world).minutes.single })
-  followUps(ctx, [], [f.entry], stow)
-  say(cmd, out, `脫下了${names[f.entry.item]}（${stow.text}）`)
+  followUps(ctx, [], f.entries, stow)
+  say(cmd, out, `脫下了${f.entries.map((w) => names[w.item]).join('、')}（${stow.text}）`)
 }
 
 const equip: CommandHandler = {
   type: 'equip',
   tier: 1,
   label: '穿上',
-  description: '穿上一件衣物或飾品（引擎決定花多少時間）',
+  description: '穿上一件衣物或飾品（引擎決定花多少時間）；飾品與穿環可以同時戴好幾件，要換掉原本那件時另外脫下它',
   params: itemParams,
   judged: true,
   // 萃取寫「她換上襯衫」：照正文記錄，不花時間、不檢查存取
@@ -339,7 +354,7 @@ function putOnPreset(ctx: ModuleContext, cmd: Command, out: Resolution, record: 
   const preset = findPreset(ctx, cmd.params.preset)
   if (!preset) return
   const { wants, missing } = presetWants(ctx, preset, !record)
-  const plan = planWear(ctx, wants)
+  const plan = planWear(ctx, wants, true)
   const stow = dispatchOutfit(ctx, plan, { preset: preset.name, ...(record ? { recorded: true } : {}) })
   const prev = stateOf(ctx).disarray
   if (prev) ctx.emit('disarray_set', { note: '', previous: prev })
@@ -367,7 +382,7 @@ const equipOutfit: CommandHandler = {
     if (!preset) return reject('沒有這個套裝')
     const { wants } = presetWants(ctx, preset, false)
     if (!wants.length) return reject(`${preset.name}一件衣物都沒有了`)
-    const plan = planWear(ctx, wants)
+    const plan = planWear(ctx, wants, true)
     if (!plan.on.length && !plan.off.length) return reject(`已經穿著${preset.name}`)
     return timeFits(ctx, dataOf(ctx.world).minutes.outfit)
   },
@@ -385,7 +400,7 @@ const wear: CommandHandler = {
   type: 'wear',
   tier: 2,
   label: '穿上',
-  description: '正文裡主角穿上、換上了衣物或一整套套裝（包含重新穿上剛脫下的）：照正文記下（時間由正文同步記）',
+  description: '正文裡主角穿上、換上了衣物或一整套套裝（包含重新穿上剛脫下的；飾品與穿環可以同時戴好幾件，被換掉的另外記 take_off）：照正文記下（時間由正文同步記）',
   params: { ...itemParams, preset: '換上整套時寫套裝的 id 或名稱（見「套裝」）' },
   sources: ['extraction'],
   validate(ctx, cmd) {
@@ -394,7 +409,7 @@ const wear: CommandHandler = {
       if (!preset) return reject('沒有這個套裝')
       const { wants } = presetWants(ctx, preset, false)
       if (!wants.length) return reject(`${preset.name}一件衣物都沒有了`)
-      const plan = planWear(ctx, wants)
+      const plan = planWear(ctx, wants, true)
       return plan.on.length || plan.off.length ? OK : reject(`已經穿著${preset.name}`)
     }
     const t = wearTarget(ctx, cmd.params.item)

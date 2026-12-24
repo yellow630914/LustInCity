@@ -29,12 +29,12 @@ export const DEFAULT_SLOTS: SlotDef[] = [
   { id: 'outerwear', name: '外套', aliases: ['外衣', '大衣'], layer: 2, formality: 40 },
   { id: 'legwear', name: '襪子', aliases: ['絲襪', '襪'], layer: 1 },
   { id: 'shoes', name: '鞋', aliases: ['鞋子', '靴子'], layer: 1, bare: 5, formality: 30 },
-  { id: 'accessory_head', name: '頭飾', layer: 1 },
-  { id: 'accessory_neck', name: '頸飾', aliases: ['項鍊', '項圈'], layer: 1 },
-  { id: 'accessory_ear', name: '耳飾', aliases: ['耳環'], layer: 1 },
-  { id: 'accessory_hand', name: '手飾', aliases: ['手環', '手鍊', '戒指'], layer: 1 },
-  { id: 'accessory_waist', name: '腰飾', aliases: ['腰帶', '腰鏈'], layer: 1 },
-  { id: 'accessory_ankle', name: '腳飾', aliases: ['腳鍊'], layer: 1 },
+  { id: 'accessory_head', name: '頭飾', layer: 1, many: true },
+  { id: 'accessory_neck', name: '頸飾', aliases: ['項鍊', '項圈', '頸環', '頸鍊'], layer: 1, many: true },
+  { id: 'accessory_ear', name: '耳飾', aliases: ['耳環', '耳釘', '耳骨'], layer: 1, many: true },
+  { id: 'accessory_hand', name: '手飾', aliases: ['手環', '手鍊', '戒指'], layer: 1, many: true },
+  { id: 'accessory_waist', name: '腰飾', aliases: ['腰帶', '腰鏈'], layer: 1, many: true },
+  { id: 'accessory_ankle', name: '腳飾', aliases: ['腳鍊', '腳環', '腿環'], layer: 1, many: true },
   { id: 'bag', name: '包', aliases: ['包包', '背包'], layer: 3, holdsItems: true },
 ]
 
@@ -57,6 +57,9 @@ function slotDef(raw: unknown): SlotDef | null {
   const formality = finite(raw.formality)
   if (formality !== undefined) out.formality = clamp(formality, 0, 100)
   if (raw.holdsItems === true) out.holdsItems = true
+  if (raw.many === true) out.many = true
+  const shownBy = strList(raw.shownBy)
+  if (shownBy.length) out.shownBy = shownBy
   return out
 }
 
@@ -175,6 +178,11 @@ export function startOf(world: World): WardrobeStart {
 
 // ---- 部位的解析 ----
 
+/** 兩件搶同一個部位：可以戴好幾件的部位不算 */
+export const clash = (many: ReadonlySet<string>, a: string[], b: string[]): boolean => a.some((s) => !many.has(s) && b.includes(s))
+/** 可以同時戴好幾件的部位 id */
+export const manySlots = (data: WardrobeData): Set<string> => new Set(data.slots.filter((s) => s.many).map((s) => s.id))
+
 export const slotById = (data: WardrobeData, id: string): SlotDef | undefined => data.slots.find((s) => s.id === id)
 
 const namesOf = (s: SlotDef) => [s.id, s.name, ...(s.aliases ?? [])]
@@ -261,13 +269,14 @@ const wearableSlot = (w: unknown): unknown => (isObj(w) ? w.slot : undefined)
 export function startWorn(world: World): WornEntry[] {
   const data = dataOf(world)
   const items = invStartItems(world)
+  const many = manySlots(data)
   const worn: WornEntry[] = []
   for (const id of startOf(world).worn) {
     const it = items.find((x) => x.id === id)
     if (!it || (it.container && it.container !== CARRIED_FALLBACK_ID) || worn.some((w) => w.item === id)) continue
     const slots = resolveSlots(data, wearableSlot(catalogWearable(world, it.def)))
     if (!slots.length) continue
-    for (let i = worn.length - 1; i >= 0; i--) if (worn[i]!.slots.some((s) => slots.includes(s))) worn.splice(i, 1)
+    for (let i = worn.length - 1; i >= 0; i--) if (clash(many, worn[i]!.slots, slots)) worn.splice(i, 1)
     worn.push({ item: id, slots })
   }
   return worn
@@ -377,7 +386,7 @@ export function wardrobeDataProblems(world: World): string[] {
     if (!isObj(wear)) return void out.push(`開局的穿著「${id}」不是衣物（目錄沒有 wearable）`)
     const slots = resolveSlots(parsed, wear.slot)
     if (!slots.length) return void out.push(`開局的穿著「${id}」不知道穿在哪裡（部位「${text(wear.slot)}」對不到）`)
-    for (const w of wornSlots) if (w.slots.some((s) => slots.includes(s))) out.push(`開局的穿著「${w.id}」與「${id}」穿在同一個部位`)
+    for (const w of wornSlots) if (clash(manySlots(parsed), w.slots, slots)) out.push(`開局的穿著「${w.id}」與「${id}」穿在同一個部位`)
     if (wornSlots.some((w) => w.id === id)) out.push(`開局的穿著「${id}」重複`)
     wornSlots.push({ id, slots })
   })
