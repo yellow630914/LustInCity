@@ -615,7 +615,8 @@ describe('給 AI 的說明', () => {
   it('總字數比以前少（同一個場面：正文、萃取）', async () => {
     const { narration, extraction } = await dump()
     // BEFORE：改之前（w-batch3 的 aac1041）同一個場面量的字數
-    expect(narration.length).toBeLessThan(BEFORE.narration)
+    // 之後帳戶那一行寫明是本輪收付後的數字（AI-59），多 7 字
+    expect(narration.length).toBeLessThan(BEFORE.narration + 7)
     // 「瞞著主角的改變」原本看用詞才送（這個場面沒送），後來改成每一輪都送（不做字串比對），這一段另外算。
     // 之後加的分期自動扣款（owe、borrow 的 per、times、via、day；2026-12-25）多 113 字，鑰匙改名多 2 字，合約條文寫出編號多約 25 字
     expect(extraction.replace(/【瞞著主角的改變】\n[^\n]*\n\n/, '').length).toBeLessThan(BEFORE.extraction + ADDED)

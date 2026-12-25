@@ -94,7 +94,7 @@ describe('正文的餘額那一行標出付不起的帳戶', () => {
   it('空的、只剩零頭標出來；意圖解析與萃取照舊（照正文的付法記）', async () => {
     const { play, last } = stage([8, 0, 5000])
     await play('看看')
-    expect(last('narration')).toContain('錢：現金 ¥8（只剩零頭）、微信錢包 ¥0（空的，付不了）、銀行卡 ¥5,000（共 ¥5,008')
+    expect(last('narration')).toContain('錢（本輪收付後）：現金 ¥8（只剩零頭）、微信錢包 ¥0（空的，付不了）、銀行卡 ¥5,000（共 ¥5,008')
     for (const task of ['intent', 'extraction']) {
       expect(last(task)).not.toContain('付不了')
       expect(last(task)).not.toContain('只剩零頭')
@@ -103,7 +103,7 @@ describe('正文的餘額那一行標出付不起的帳戶', () => {
   it('夠的不標', async () => {
     const { play, last } = stage([500, 200, 5000])
     await play('看看')
-    expect(last('narration')).toContain('錢：現金 ¥500、微信錢包 ¥200、銀行卡 ¥5,000（共')
+    expect(last('narration')).toContain('錢（本輪收付後）：現金 ¥500、微信錢包 ¥200、銀行卡 ¥5,000（共')
   })
 })
 

@@ -215,7 +215,7 @@ function take(ctx: ModuleContext, d: Debt, T: number, wage: number | undefined, 
     if (e.summary) out.facts.push(e.summary)
   }
   if (paid < due) {
-    const bill: Bill = { id: `bill${ctx.state.nextSeq}`, name: `${name}分期`, amount: due - paid, due: T, debt: d.id }
+    const bill: Bill = { id: `bill${ctx.state.nextSeq}`, name: `${name}分期`, amount: due - paid, due: T, debt: d.id, ...(account ? { account: account.id } : {}) }
     const why = !plan.wage ? `${account?.name ?? '帳戶'}的錢不夠` : wage === 0 ? '沒有薪水可扣' : '薪水不夠扣'
     const e = ctx.emit('bill_overdue', { bill, why })
     if (e.summary) out.facts.push(e.summary)
@@ -254,7 +254,8 @@ export function planTaken(ctx: ModuleContext, amount: number, same: (d: Debt) =>
   const undone = new Set(ctx.state.events.filter((e) => e.type === 'undone').map((e) => e.payload.eventId))
   const refunded = new Set(stateOf(ctx).ledger.flatMap((t) => (t.refunded ? [t.id] : [])))
   return ctx.state.events.some((e) => {
-    const d = e.payload.plan as Debt | undefined
+    // 逾期後自動補扣的也算扣過
+    const d = (e.payload.plan ?? (e.payload.auto ? e.payload.debt : undefined)) as Debt | undefined
     if (e.type !== 'debt_repaid' || !d || Number(e.payload.at) < since || undone.has(e.id) || refunded.has((e.payload.tx as Transaction).id)) return false
     return e.payload.amount === amount && same(d)
   })
