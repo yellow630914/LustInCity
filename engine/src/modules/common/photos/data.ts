@@ -34,7 +34,7 @@ const DEFAULTS: PhotosData = {
     ['nude', '裸露'],
     ['intimate', '多人親密'],
     ['other', '其他'],
-  ].map(([id, name]) => ({ id: id!, name: name! })),
+  ].map(([id, name]) => ({ id: id!, name: name!, ...(['sexy', 'nude', 'intimate'].includes(id!) ? { adult: true } : {}) })),
   subjects: [
     { id: 'selfie', label: '自拍', self: true },
     { id: 'body', label: '全身', self: true },
@@ -59,7 +59,7 @@ type Entry<K extends keyof PhotosData> = PhotosData[K] extends (infer T)[] ? T :
 const PARSE = {
   gear: (v: unknown): Entry<'gear'> | null =>
     isObj(v) && (v.kind === 'camera' || v.kind === 'light') && Array.isArray(v.match) && v.match.some(word) && score(v.score) ? { kind: v.kind, match: v.match.filter(word), score: v.score } : null,
-  scenes: (v: unknown): Entry<'scenes'> | null => (isObj(v) && word(v.id) && word(v.name) ? { id: v.id, name: v.name } : null),
+  scenes: (v: unknown): Entry<'scenes'> | null => (isObj(v) && word(v.id) && word(v.name) ? { id: v.id, name: v.name, ...(v.adult === true ? { adult: true } : {}) } : null),
   subjects: (v: unknown): Entry<'subjects'> | null => (isObj(v) && word(v.id) && word(v.label) ? { id: v.id, label: v.label, self: v.self === true } : null),
   clips: (v: unknown): Entry<'clips'> | null => (isObj(v) && whole(v.seconds) && v.seconds < CLIP_LIMIT && whole(v.minutes) ? { seconds: v.seconds, minutes: v.minutes } : null),
 }

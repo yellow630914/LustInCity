@@ -49,7 +49,7 @@ const DATA = {
   perPage: 8,
 }
 const PHOTOS = [{ id: 'p1', text: '窗邊側坐', level: 1 }, { id: 'p2', text: '傍晚的晚霞', level: 1 }]
-const SCENES = [{ id: 'sky', name: '天空' }, { id: 'cafe', name: '咖啡店' }, { id: 'other', name: '其他' }]
+const SCENES = [{ id: 'nude', name: '裸露', adult: true }, { id: 'sky', name: '天空' }, { id: 'cafe', name: '咖啡店' }, { id: 'other', name: '其他' }]
 const cmd = (type: string, params: object = {}) => ({ type, params: any(params) })
 
 type Opt = {
@@ -909,6 +909,9 @@ describe('別人的貼文出圖', () => {
     expect(draw().by).toBe(ZHOU)
     seed.text = '換了內容'
     expect(draw().id).not.toBe(before.id)
+    expect(cards(x.s, { page: 'follow' }).find((c) => c.id === seed.id).pic).not.toHaveProperty('adult')
+    seed.pic = 'nude'
+    expect(cards(x.s, { page: 'follow' }).find((c) => c.id === seed.id).pic.adult).toBe(true)
     seed.picText = ''
     expect(draw()).toBeUndefined()
   })

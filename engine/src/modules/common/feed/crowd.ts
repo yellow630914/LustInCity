@@ -83,8 +83,7 @@ const feedPage: CrowdDef = {
     const task = [
       header(ctx, account),
       `替${platform.name}寫 ${rows.length} 則貼文，照下面的單子，一則一行：`,
-      '{"n":1,"who":"暱稱","text":"內容","tags":["標籤"],"pic":"cafe","picText":"圖上是什麼，二十字以內","mood":0}',
-      '圖上拍得到發文的人自己時多寫 "me":true。',
+      '{"n":1,"who":"暱稱","text":"內容","tags":["標籤"],"pic":"cafe","picText":"圖上是什麼，二十字以內","me":"圖上拍得到自己才寫 true","mood":0}',
       `這個平台的寫法：${platform.voice ?? platform.description}`,
       `單子（編號｜誰發的｜題材或發生的事｜口氣${lengths ? '｜長短' : ''}｜收尾）：`,
       ...rows.map((r, i) => rowLine(r, i + 1)),

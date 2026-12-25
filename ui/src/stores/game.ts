@@ -811,19 +811,19 @@ export const useGame = defineStore('game', () => {
   const castOf = (pc: { name: string; age: number }, d: Drawing) => ({ name: pc.name, age: pc.age, appearance: [d.appearance, d.outfit && `穿著：${d.outfit}`].filter(Boolean).join('\n') })
 
   /** 相簿出圖：照拍的當下的樣子、地點、時間；沒入鏡的不帶主角 */
-  async function drawPhoto(key: string, photo: string, text: string) {
+  async function drawPhoto(key: string, photo: string, text: string, adult = false) {
     const s = session.value
     if (!s) return
     const d = drawingOf(photo)
     const cast = d.self ? [castOf(s.state.protagonist, d)] : []
-    await useGallery().generateScene(key, { location: d.place ?? '', time: d.at === undefined ? '' : formatGameTime(d.at), cast, body: text })
+    await useGallery().generateScene(key, { location: d.place ?? '', time: d.at === undefined ? '' : formatGameTime(d.at), cast, body: text, adult })
   }
 
   /** 別人的貼文出圖：照圖說畫；要不要畫發文者由引擎決定（draw.by），主角不入畫 */
-  async function drawPost(key: string, draw: { by?: string; place?: string; at?: number }, text: string) {
+  async function drawPost(key: string, draw: { by?: string; place?: string; at?: number }, text: string, adult = false) {
     const who = draw.by ? npcSubject(draw.by) : undefined
     const cast = who ? [{ name: who.name, age: who.age, appearance: who.appearance }] : []
-    await useGallery().generateScene(key, { location: draw.place ?? '', time: draw.at === undefined ? '' : formatGameTime(draw.at), cast, body: text })
+    await useGallery().generateScene(key, { location: draw.place ?? '', time: draw.at === undefined ? '' : formatGameTime(draw.at), cast, body: text, adult })
   }
 
   async function drawPortrait(id: string) {

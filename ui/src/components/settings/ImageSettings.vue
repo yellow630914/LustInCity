@@ -42,6 +42,7 @@ const serviceName = (id: ImageServiceId) => (id === 'comfyui' ? `ComfyUI・${ima
 const usages = computed(() => [
   { id: 'portrait', label: '形象插圖', service: image.service },
   { id: 'scene', label: '正文插圖', service: image.sceneService(false) },
+  { id: 'adult', label: '成人場景', service: image.sceneService(true) },
 ])
 /** 選了預處理的服務要先用大語言模型改寫描述 */
 const needsTags = computed(() => image.usedServices().some((s) => !!image.preprocessorFor(s)))
@@ -100,7 +101,7 @@ watch(() => image.configs.comfyui.baseURL, () => { image.comfyOptions = null })
           <GameIcon :name="status(u.service).ok ? 'check' : 'alert'" :size="13" />{{ serviceName(u.service) }}：{{ status(u.service).text }}
         </button>
       </div>
-      <p v-if="image.sceneService(false) === 'openai'" class="small muted">ChatGPT 的內容政策較嚴，成人場景可能畫不出來；可以讓「正文插圖」改用 NovelAI 或 ComfyUI。</p>
+      <p v-if="image.sceneService(true) === 'openai'" class="small muted">ChatGPT 的內容政策較嚴，成人的圖（手機上的貼文與照片）可能畫不出來；可以讓「成人場景」改用 NovelAI 或 ComfyUI。</p>
       <p v-if="needsTags" class="small" :class="tagReady ? 'muted' : 'warn-text'">
         生圖提示詞的預處理用「AI 服務」頁功能分配的「插圖提示詞預處理」：{{ tagSource.name }}{{ tagReady ? '' : '（還沒設定好）' }}
       </p>

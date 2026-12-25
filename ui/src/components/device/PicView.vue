@@ -21,12 +21,15 @@ const job = computed(() => (key.value ? gallery.jobs[key.value] : undefined))
 const load = () => { if (key.value) void gallery.load(key.value) }
 onMounted(load)
 watch(key, load)
-const canDraw = computed(() => !!key.value && !url.value && !job.value && image.ready(image.sceneService(false)))
+// 失敗後可以直接再按；出圖中沒有按鈕
+const failed = computed(() => job.value?.stage === 'error')
+const canDraw = computed(() => !!key.value && !url.value && (!job.value || failed.value) && image.ready(image.sceneService(!!props.pic.adult)))
 
 async function draw() {
   if (!key.value) return
-  if (props.pic.photo) await game.drawPhoto(key.value, props.pic.photo, props.pic.text)
-  else await game.drawPost(key.value, props.pic.draw!, props.pic.text)
+  const adult = !!props.pic.adult
+  if (props.pic.photo) await game.drawPhoto(key.value, props.pic.photo, props.pic.text, adult)
+  else await game.drawPost(key.value, props.pic.draw!, props.pic.text, adult)
 }
 </script>
 
@@ -38,8 +41,10 @@ async function draw() {
       <div v-else class="art" v-html="svg" />
       <span v-if="pic.badge" class="tag">{{ pic.badge }}</span>
       <span v-if="pic.clip" class="clip" data-testid="pic-clip"><GameIcon name="play" :size="11" />{{ pic.clip }}</span>
-      <button v-if="canDraw" class="draw" data-testid="pic-draw" @click.stop="draw">出圖</button>
-      <span v-if="job" class="draw state">{{ job.stage === 'error' ? job.error : '出圖中…' }}</span>
+      <div v-if="canDraw || job" class="drawbox">
+        <button v-if="canDraw" class="draw" data-testid="pic-draw" @click.stop="draw">{{ failed ? '再試一次' : '出圖' }}</button>
+        <span v-if="job" class="draw state" data-testid="pic-state" @click.stop>{{ failed ? job.error : '出圖中…' }}</span>
+      </div>
     </div>
     <!-- 圖說放在圖下面：插畫只有十幾種，疊在圖上會讓人以為畫的就是這句話 -->
     <p v-if="!bare && pic.text" class="cap" data-testid="pic-cap">{{ pic.text }}</p>
@@ -53,6 +58,7 @@ async function draw() {
 .cap { margin: 0; padding: 5px 8px 0; font-size: var(--fs-xs); line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
 .tag { position: absolute; top: 6px; left: 6px; font-size: var(--fs-xs); background: #000a; padding: 0 7px; border-radius: 4px; }
 .clip { position: absolute; top: 6px; right: 6px; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-xs); background: #000a; padding: 0 7px; border-radius: 4px; }
-.draw { position: absolute; right: 6px; top: 30px; font-size: var(--fs-xs); padding: 2px 8px; background: #000a; }
-.state { border-radius: 4px; max-width: 80%; }
+.drawbox { position: absolute; right: 6px; top: 30px; max-width: 85%; max-height: calc(100% - 36px); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.draw { font-size: var(--fs-xs); padding: 2px 8px; background: #000a; }
+.state { border-radius: 4px; min-height: 0; overflow-y: auto; overflow-wrap: anywhere; cursor: auto; }
 </style>

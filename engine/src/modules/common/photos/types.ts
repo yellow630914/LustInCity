@@ -86,7 +86,8 @@ export interface PhotosState {
 export interface PhotosData {
   gear: { kind: 'camera' | 'light'; match: string[]; score: number }[]
   base: { camera: number; light: [day: number, evening: number, night: number] }
-  scenes: { id: string; name: string }[]
+  /** adult：成人類別（出圖走成人場景的服務） */
+  scenes: { id: string; name: string; adult?: boolean }[]
   subjects: { id: string; label: string; self: boolean }[]
   clips: { seconds: number; minutes: number }[]
 }

@@ -57,7 +57,7 @@ export const photosModule: GameModule<PhotosState> = {
     /** (id) → 畫面用的 { scene, text, badge, photo, clip? }；沒有時 undefined */
     pic: (ctx, id) => {
       const p = photoOf(ctx, id)
-      return p && picOf(p)
+      return p && picOf(ctx, p)
     },
     /** (id?) → 倍率；沒有照片 0.85 */
     factor: (ctx, id) => {

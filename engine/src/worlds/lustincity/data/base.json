@@ -4508,15 +4508,18 @@
         },
         {
           "id": "sexy",
-          "name": "性感穿著"
+          "name": "性感穿著",
+          "adult": true
         },
         {
           "id": "nude",
-          "name": "裸露"
+          "name": "裸露",
+          "adult": true
         },
         {
           "id": "intimate",
-          "name": "多人親密"
+          "name": "多人親密",
+          "adult": true
         },
         {
           "id": "other",

@@ -60,11 +60,12 @@ export const turnId = (ctx: ModuleContext, prefix: string, key: string): string 
  * 別人貼文的圖可不可以出圖、照什麼畫。鍵帶內容雜湊：貼文的 id 在讀檔、倒回、重生成之後可能換了內容。
  * 只有認識的人（by）發的、而且圖上拍得到他（me）才把人畫進去；其他只照圖說畫
  */
-export function drawOf(ctx: ModuleContext, s: Seed, by: string | undefined): NonNullable<AppCard['pic']>['draw'] {
-  if (!s.pic || !s.picText) return undefined
-  const scene = (ctx.query<{ id: string; name: string }[]>('photos.scenes') ?? []).find((x) => x.id === s.pic)
+export function drawOf(ctx: ModuleContext, s: Seed, by: string | undefined): Pick<NonNullable<AppCard['pic']>, 'draw' | 'adult'> {
+  if (!s.pic || !s.picText) return {}
+  const scene = (ctx.query<{ id: string; name: string; adult?: boolean }[]>('photos.scenes') ?? []).find((x) => x.id === s.pic)
   const hash = Math.floor(stableUnit(0, JSON.stringify([s.pic, s.picText, s.text ?? ''])) * 36 ** 6).toString(36)
-  return { id: `${s.id}:${hash}`, at: s.at, ...(scene && scene.id !== 'other' ? { place: scene.name } : {}), ...(by && s.me ? { by } : {}) }
+  const draw = { id: `${s.id}:${hash}`, at: s.at, ...(scene && scene.id !== 'other' ? { place: scene.name } : {}), ...(by && s.me ? { by } : {}) }
+  return { draw, ...(scene?.adult ? { adult: true as const } : {}) }
 }
 export const walkName = (ctx: ModuleContext, key: string) => `用戶${1000 + Math.floor(unit(ctx, `walk:${key}`) * 9000)}`
 /** 人物的描述第一句 */

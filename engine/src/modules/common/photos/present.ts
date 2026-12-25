@@ -10,12 +10,15 @@ export const ALBUM = 'photos.album'
 /** 給正文的最多幾張 */
 const RECENT = 3
 
-export const picOf = (p: Photo): NonNullable<AppCard['pic']> => ({ scene: p.pic, text: p.text, badge: wordOf(p.score), photo: p.id, ...(p.clip ? { clip: clipMark(p.clip) } : {}) })
+export const picOf = (ctx: ModuleContext, p: Photo): NonNullable<AppCard['pic']> => ({
+  ...(dataOf(ctx.world).scenes.find((s) => s.id === p.pic)?.adult ? { adult: true as const } : {}),
+  scene: p.pic, text: p.text, badge: wordOf(p.score), photo: p.id, ...(p.clip ? { clip: clipMark(p.clip) } : {}),
+})
 
 const takeButton: AppButton = { label: '拍一張', run: 'go', to: { page: 'take' } }
 
 function listView(ctx: ModuleContext): AppView {
-  const cards = newestFirst(ctx).map((p): AppCard => ({ id: p.id, pic: picOf(p), open: { page: 'photo', id: p.id } }))
+  const cards = newestFirst(ctx).map((p): AppCard => ({ id: p.id, pic: picOf(ctx, p), open: { page: 'photo', id: p.id } }))
   return {
     at: {},
     title: '相簿',
@@ -52,7 +55,7 @@ function photoView(ctx: ModuleContext, p: Photo): AppView {
     id: p.id,
     at: formatWorldTime(ctx.world.calendar, p.at),
     text: p.text,
-    pic: picOf(p),
+    pic: picOf(ctx, p),
     buttons: [
       takeButton,
       ...actionsFor(ctx, p.id),

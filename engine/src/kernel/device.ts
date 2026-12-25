@@ -75,8 +75,8 @@ export interface AppCard {
   at?: string
   text?: string
   tags?: string[]
-  /** draw：不是主角相簿的圖，按了可以照 text 畫一張。id 是這張圖在這一局的鍵（內容不同就不同）；by 是要畫進去的人；place、at 是地點與時間 */
-  pic?: { scene: string; text: string; badge?: string; photo?: string; clip?: string; draw?: { id: string; by?: string; place?: string; at?: number } }
+  /** adult：出圖走成人場景的生圖服務。draw：不是主角相簿的圖，按了可以照 text 畫一張。id 是這張圖在這一局的鍵（內容不同就不同）；by 是要畫進去的人；place、at 是地點與時間 */
+  pic?: { scene: string; text: string; badge?: string; photo?: string; clip?: string; adult?: true; draw?: { id: string; by?: string; place?: string; at?: number } }
   counts?: { like?: number; comment?: number; share?: number; view?: number }
   liked?: true
   /** 直播中：觀眾數 */

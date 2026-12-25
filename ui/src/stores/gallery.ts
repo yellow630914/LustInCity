@@ -195,9 +195,9 @@ export const useGallery = defineStore('gallery', () => {
   }
 
   /** 正文插圖：地點、時間、登場角色與正文 */
-  async function generateScene(key: string, o: { location: string; time: string; cast: SceneCastMember[]; body: string }) {
+  async function generateScene(key: string, { adult, ...o }: { location: string; time: string; cast: SceneCastMember[]; body: string; adult?: boolean }) {
     const image = useImageSettings()
-    await generate(key, sceneSemantic({ ...o, style: image.style }), image.sceneService(false), true)
+    await generate(key, sceneSemantic({ ...o, style: image.style }), image.sceneService(!!adult), true)
   }
 
   function cancel(key: string) {

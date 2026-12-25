@@ -242,13 +242,13 @@ const feedCircle: CrowdDef = {
     const scenes = ctx.query<{ id: string; name: string }[]>('photos.scenes') ?? []
     return {
       task: [
-        `替「${name}」寫 ${rows.length} 則動態，照下面的單子，一則一行：{"n":1,"text":"內容","pic":"cafe","picText":"圖上是什麼，二十字以內"}`,
+        `替「${name}」寫 ${rows.length} 則動態，照下面的單子，一則一行：{"n":1,"text":"內容","pic":"cafe","picText":"圖上是什麼，二十字以內","me":"圖上拍得到自己才寫 true"}`,
         '這裡只有互相認識的人看得到。每一則都是單子上那個人自己打的，用「我」的角度，口氣像他這個人，三十字以內居多。',
         '單子（編號｜誰｜這一則要寫的題目｜他是什麼樣的人、最近的事，只用來抓口氣）：',
         ...lines,
         '一個人剛好一則，第幾列就寫第幾則：n 是那個人的編號。每一則一定要寫那一列的題目；最近的事只有和題目有關時才提。',
         '只寫從資料推得出來的日常小事；不編換工作、分手、生病、搬家這類大事。他自己不會公開講的事（祕密、和主角私下的事、別人的隱私）不寫。沒有資料的欄位寫著「不清楚」，就寫很普通的一句。',
-        `不提到主角，除非「最近的事」裡兩個人是一起的。沒有圖就省略 pic、picText。圖上拍得到發文的人自己時多寫 "me":true。${scenes.length ? `pic 從這些選：${scenes.map((x) => `${x.id}（${x.name}）`).join('、')}。` : ''}`,
+        `不提到主角，除非「最近的事」裡兩個人是一起的。沒有圖就省略 pic、picText。${scenes.length ? `pic 從這些選：${scenes.map((x) => `${x.id}（${x.name}）`).join('、')}。` : ''}`,
       ].join('\n'),
       context: '',
       max: rows.length,
@@ -320,13 +320,12 @@ export const circleCrowds: CrowdDef[] = [feedCircle, circleTalk]
 const likeButton = (s: Seed): AppButton => ({ label: s.liked ? '已讚' : '讚', run: 'app', command: 'like_post', params: { id: s.id } })
 
 function personCard(ctx: ModuleContext, s: Seed): AppCard {
-  const d = drawOf(ctx, s, s.who)
   return {
     id: s.id,
     who: { name: personName(ctx, s.who) },
     at: ago(ctx, s.at),
     text: s.text ?? '',
-    ...(s.pic ? { pic: { scene: s.pic, text: s.picText ?? '', ...(d ? { draw: d } : {}) } } : {}),
+    ...(s.pic ? { pic: { scene: s.pic, text: s.picText ?? '', ...drawOf(ctx, s, s.who) } } : {}),
     ...(s.liked ? { liked: true as const } : {}),
     open: { page: 'read', id: s.id },
     buttons: [likeButton(s)],

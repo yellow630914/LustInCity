@@ -23,7 +23,7 @@ const DATA = {
     { kind: 'light', match: ['補光燈', '環形燈'], score: 85 },
   ],
   base: { camera: 50, light: [60, 50, 40] },
-  scenes: [{ id: 'window', name: '窗邊' }, { id: 'cafe', name: '咖啡店' }, { id: 'other', name: '其他' }],
+  scenes: [{ id: 'window', name: '窗邊' }, { id: 'cafe', name: '咖啡店' }, { id: 'nude', name: '裸露', adult: true }, { id: 'other', name: '其他' }],
   subjects: [{ id: 'selfie', label: '自拍', self: true }, { id: 'food', label: '食物', self: false }],
   clips: [{ seconds: 15, minutes: 10 }, { seconds: 60, minutes: 15 }],
 }
@@ -92,7 +92,7 @@ describe('拍照與錄影', () => {
     for (const k of ['pending', 'guess']) expect(photos(s)[0]).not.toHaveProperty(k)
     expect(st(s).look).toMatchObject({ key: q(s, 'photos.lookKey'), camera: 4 })
     // 畫面類型給別的模組用（feed 放進單子）
-    expect(q(s, 'photos.scenes')).toEqual([{ id: 'window', name: '窗邊' }, { id: 'cafe', name: '咖啡店' }, { id: 'other', name: '其他' }])
+    expect(q(s, 'photos.scenes')).toEqual([{ id: 'window', name: '窗邊' }, { id: 'cafe', name: '咖啡店' }, { id: 'nude', name: '裸露', adult: true }, { id: 'other', name: '其他' }])
     // 寫過的不再要
     const again = await write(s, id)
     expect(again).toMatchObject({ source: 'none' })
@@ -333,6 +333,14 @@ describe('正文裡的照片（萃取）', () => {
 })
 
 describe('相簿', () => {
+  it('成人類別的照片帶 adult（出圖走成人場景的服務），其他類別不帶', () => {
+    const { s } = stage()
+    const a = snap(s)
+    expect(q(s, 'photos.pic', a)).not.toHaveProperty('adult')
+    photos(s)[0].pic = 'nude'
+    expect(q(s, 'photos.pic', a).adult).toBe(true)
+  })
+
   it('在手機的底列；格子新的在前、影片有長度；空的寫一句；打不開的頁回第一頁', async () => {
     const { s } = stage()
     const phone = deviceViews(s).find((d) => d.tab.id === 'phone')!
