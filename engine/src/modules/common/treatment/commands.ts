@@ -5,7 +5,7 @@ import type { Command, CommandHandler, ModuleContext, ValidationResult } from '.
 import { dayNumberOf, dayStart, isGameTime, moot, parseClock } from '../../../kernel'
 import { checkDebt, oldDebt, voidDebts } from './debts'
 import { acceptedText, declinedText } from './events'
-import { asked, byId, byName, clinicAt, daysArg, decisionTitle, done, findRef, itemsOf, money, moneyArg, nameArg, nameKeyOf, ownVisit, paidBefore, partsArg, stepOf, str, waiting, type Visit } from './logic'
+import { asked, byId, byName, clinicAt, countArg, countOf, daysArg, decisionTitle, done, findRef, itemsOf, money, moneyArg, more, nameArg, nameKeyOf, ownVisit, paidBefore, partsArg, stepOf, str, waiting, type Visit } from './logic'
 import { DAY, DONE, NAME_MAX, TEXT_MAX, TREATMENT_ID, VISIT_MINUTE, type Treatment, type TreatmentStatus } from './types'
 
 const OK: ValidationResult = { ok: true }
@@ -109,7 +109,7 @@ const decline: CommandHandler = {
 
 /** 做完了或停掉了：同名的療程再被提出來是另一次 */
 const finished = (ctx: ModuleContext, t: Treatment) =>
-  t.status === 'stopped' || (t.status === 'accepted' && t.acceptedTurn !== ctx.state.turn && !!t.effect && stepOf(ctx, t) >= DONE)
+  t.status === 'stopped' || (t.status === 'accepted' && t.acceptedTurn !== ctx.state.turn && !!t.effect && stepOf(ctx, t) >= DONE && !more(t))
 
 /**
  * id → 名稱相同 → 這一輪剛接受、還沒有內容的那一張；都沒有就用 name 建新的。
@@ -152,6 +152,8 @@ function apply(ctx: ModuleContext, t: Treatment, params: Record<string, unknown>
   if (parts) t.parts = parts
   if (upkeep) t.upkeep = upkeep
   if (price !== undefined) t.price = price
+  const times = countArg(params.times)
+  if (times !== undefined && times > 1) t.times = times
   if (days !== undefined && isGameTime(ctx.state.time + days * DAY)) t.days = days
   // 主角不知道的：新的那一筆直接算已經開始
   const secret = str(params.secret, TEXT_MAX)
@@ -263,6 +265,18 @@ function charge(ctx: ModuleContext, t: Treatment, amount: number, account: unkno
   ctx.dispatch('charge', { amount, what: t.name, ref: t.id, once: true, ...(to ? { to } : {}), ...(debt ? { debt: debt.id } : {}), ...(account ? { account } : {}), ...(seen ? { seen: true } : {}) })
 }
 
+/**
+ * 分次做的：做完一次記一筆。第幾次照萃取寫的，不比記過的大就是回頭提到（重送也不會多記）；同一天只記一次
+ */
+function noteSession(ctx: ModuleContext, t: Treatment, had: number, session: number): void {
+  if (t.status !== 'accepted' || waiting(t) || t.secret) return
+  const n = Math.min(session, t.times ?? session)
+  const last = t.log?.at(-1)
+  // 第 1 次只在套餐上記（單次的療程不用紀錄）
+  if (n <= had || (!t.times && n < 2) || (last && dayNumberOf(last.at) === dayNumberOf(ctx.state.time))) return
+  t.log = [...(t.log ?? []), { n, at: ctx.state.time }]
+}
+
 const record: CommandHandler = {
   type: 'record_treatment',
   tier: 2,
@@ -273,7 +287,7 @@ const record: CommandHandler = {
   sources: ['extraction'],
   // 用法由狀態片段 treatment.extraction 說明（只在用得到的時候出現）
   unlisted: true,
-  params: { id: '清單上的 id', name: '短名稱', status: 'proposed／accepted／stopped', secret: '主角不知道的真相', known: 'true：主角知道了', effect: '完成之後的樣子', parts: '部位 id', price: '總價', paid: '這一輪付掉的', account: '怎麼付的（帳戶 id）', days: '幾天', upkeep: '保養', next: '幾天後回診', at: '回診幾點 HH:MM', start: '改天才做的：幾天後，或「未定」；做完寫 0' },
+  params: { id: '清單上的 id', name: '短名稱', status: 'proposed／accepted／stopped', secret: '主角不知道的真相', known: 'true：主角知道了', effect: '完成之後的樣子', parts: '部位 id', price: '總價', times: '套餐共幾次', session: '這一輪做完的是第幾次', paid: '這一輪付掉的', account: '怎麼付的（帳戶 id）', days: '幾天', upkeep: '保養', next: '幾天後回診', at: '回診幾點 HH:MM', start: '改天才做的：幾天後，或「未定」；做完寫 0' },
   validate(ctx, cmd) {
     const name = byId(ctx, cmd.params.id)?.name ?? nameArg(cmd.params.name)
     // 按了「不做」之後那張卡已經拿掉：照事件裡的名稱與 id 認
@@ -297,9 +311,12 @@ const record: CommandHandler = {
     const item = before ? structuredClone(before) : redo ? again(ctx, redo) : newCard(ctx, name)
     apply(ctx, item, p, !before)
     const unstarted = !before || before.status !== 'accepted' || waiting(before)
-    setStart(ctx, item, p.start)
+    // 寫了第幾次就是做了（沒另外寫 start 也算）
+    const session = item.secret ? undefined : countArg(p.session)
+    setStart(ctx, item, p.start ?? (session ? 0 : undefined))
     // 慢慢變化的這時只是開始，不算做完（費用不在這一輪結清，不自動記欠款）
     if (unstarted && item.status === 'accepted' && !waiting(item) && !item.days && !item.secret) item.performedTurn = ctx.state.turn
+    noteSession(ctx, item, before ? countOf(before) : 0, session ?? (unstarted ? 1 : 0))
     // 玩家沒接受過的不扣錢（不管萃取寫什麼狀態）；同一輪同金額送兩次只扣一次
     const mark = `${ctx.state.turn}:${moneyArg(p.paid)}`
     const paid = item.acceptedAt !== undefined && item.status !== 'proposed' && !item.secret && item.paidMark !== mark ? moneyArg(p.paid) : undefined

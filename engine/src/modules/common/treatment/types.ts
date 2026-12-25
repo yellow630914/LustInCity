@@ -48,6 +48,10 @@ export interface Treatment {
   seen?: GameTime
   /** 保養說明，一句話 */
   upkeep?: string
+  /** 分次做的套餐：總共幾次 */
+  times?: number
+  /** 分次做的：每做完一次記一筆（第幾次、什麼時候） */
+  log?: { n: number; at: GameTime }[]
   /** 約好的回診 */
   next?: GameTime
   /** 建卡時的地點 id */

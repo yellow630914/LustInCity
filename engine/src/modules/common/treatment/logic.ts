@@ -26,6 +26,7 @@ function positive(v: unknown, drop: RegExp): number | undefined {
 }
 export const moneyArg = (v: unknown) => positive(v, /[,，\s¥￥$元]/g)
 export const daysArg = (v: unknown) => positive(v, /\s|(天|日)後?$/g)
+export const countArg = (v: unknown) => positive(v, /[\s第次]/g)
 
 /** 認得的部位（id），照清單的順序；一個都不認得時 undefined */
 export function partsArg(v: unknown): BodyPartId[] | undefined {
@@ -117,8 +118,23 @@ const STEP_WORDS = ['剛開始，還看不出來', '剛有一點點，大約四�
 /** 走到哪裡的說法 */
 export const progressWord = (ctx: ModuleContext, t: Treatment) => STEP_WORDS[stepOf(ctx, t)]!
 
-/** 接受超過一天、也走完了：再說要做就是另一次 */
-export const done = (ctx: ModuleContext, t: Treatment) => t.status === 'accepted' && elapsedDays(ctx, t) >= 1 && stepOf(ctx, t) >= DONE
+/** 做過幾次：分次的看紀錄；沒有紀錄的，做完了就是 1 */
+export const countOf = (t: Treatment) => t.log?.at(-1)?.n ?? (t.status !== 'proposed' && !waiting(t) && (t.performedTurn !== undefined || t.startAt !== undefined) ? 1 : 0)
+
+/** 套餐還有沒做的次數 */
+export const more = (t: Treatment) => t.times !== undefined && countOf(t) < t.times
+
+/** 「已做 2／12 次，上次 3 天前」；不是分次的、還沒做的是空字串 */
+export function tallyText(ctx: ModuleContext, t: Treatment): string {
+  const n = countOf(t)
+  if (!n || (!t.times && !t.log)) return ''
+  const last = t.log?.at(-1)
+  const ago = last && dayNumberOf(ctx.state.time) - dayNumberOf(last.at)
+  return `${t.times ? `已做 ${n}／${t.times}` : `做過 ${n}`} 次${ago === undefined ? '' : `，上次${ago === 0 ? '今天' : ago === 1 ? '昨天' : ` ${ago} 天前`}`}`
+}
+
+/** 接受超過一天、也走完了（套餐要次數做滿）：再說要做就是另一次 */
+export const done = (ctx: ModuleContext, t: Treatment) => t.status === 'accepted' && elapsedDays(ctx, t) >= 1 && stepOf(ctx, t) >= DONE && !more(t)
 
 /** 還沒做的那張卡：什麼時候做 */
 export function whenText(ctx: ModuleContext, t: Treatment): string {
@@ -291,6 +307,7 @@ export function listed(ctx: ModuleContext): Treatment[] {
     if (t.secret) return false
     if (t.status === 'proposed') return here || ctx.state.time - t.at <= PROPOSAL_DAYS * DAY
     if (t.status !== 'accepted') return false
+    if (more(t)) return true
     if (unpaidOf(ctx, t) !== undefined || waiting(t) || (t.seen !== undefined && dayNumberOf(t.seen) === dayNumberOf(ctx.state.time))) return true
     if (!t.effect || !t.parts?.length) return elapsedDays(ctx, t) < (t.days ?? 0) + FEEL_DAYS || overdueDays(ctx, t) !== undefined
     return writtenStep(ctx, t) < DONE || overdueDays(ctx, t) !== undefined

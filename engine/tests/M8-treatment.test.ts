@@ -519,7 +519,7 @@ describe('AI-83：回診去過了就清掉', () => {
     expect(items(s)[0].next).toBeUndefined()
     await play('聽醫師說', { extraction: [] })
     expect(last('extraction')).toContain(`[${items(s)[0].id}]`)
-    expect(last('extraction')).toContain('正文寫主角做完回診、對方說了下一次什麼時候來（「三個月後」「下個月」）：用 record_treatment 寫清單上的 id 與 next（換成天數，三個月寫 90），一定要送。')
+    expect(last('extraction')).toContain('這一輪對方說了下次什麼時候來：寫 id 與 next，一定要送。')
     await play('約下次', { extraction: [rec({ id: items(s)[0].id, name: NOSE, next: 90 })] })
     expect(items(s)[0].next).toBeGreaterThan(s.state.time + 89 * DAY)
     expect(visits(s).map((v) => v.start)).toEqual([items(s)[0].next])

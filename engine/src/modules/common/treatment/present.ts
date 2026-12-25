@@ -4,7 +4,7 @@
 
 import type { ModuleContext, PanelDef, PanelRow, PromptFragment } from '../../../kernel'
 import { formatDay } from '../../../kernel'
-import { clinicHere, elapsedDays, itemsOf, listed, money, overdueDays, progressText, progressWord, stepOf, unpaidOf, waiting, whenText } from './logic'
+import { clinicHere, elapsedDays, itemsOf, listed, money, more, overdueDays, progressText, progressWord, stepOf, tallyText, unpaidOf, waiting, whenText } from './logic'
 import { STATUS_WORD } from './events'
 import { DONE, TREATMENT_ID, type Clinic, type Treatment } from './types'
 
@@ -24,12 +24,13 @@ const P3 = `療程（醫美、整形、調理身體這類會改變身體的服�
 - 只記主角自己的。同行的人在聽、在挑、在做的療程不記，主角幫忙挑也一樣；同行的人掃碼、刷卡付的錢不是主角花的，不送 spend。
 - 一種做法一筆：對方講了三種做法、三個價錢，就記三筆；不合成一筆，也不只挑一種。主角只是來打聽，對方報了做法與價錢，一樣要記（proposed）。
 - 清單上已經有的，寫它的 id，名稱不改。清單上那一項還沒寫的（effect、parts、price），這一輪一定要補齊；已經寫了、這一輪沒變的省略。
-- name：短名稱。effect：完成之後的樣子或感覺，一句話（寫最後的樣子，不寫「大兩號」這種和現在比的）。parts：會改變哪些部位的 id（見下面，感受類的省略）。price：談好的總價，一個數字（分期的手續費不算進去；報的是範圍時寫較低的；這一次不用主角付——免費、別人請、已含在別筆費用裡——寫 0）。days：要過幾天才會慢慢變成那樣，只寫數字；荷爾蒙這類長期用藥寫 180，除非正文說定主角這個療程要做多久（醫師講多久有感覺、幾年才到頂的不算）；做完當天就有樣子、之後只是消腫或拆線的省略。upkeep：之後怎麼維持效果，一句話（多久回來補一次；術後的忌口與注意事項不寫在這裡；沒有就省略）。next：約了幾天後回診，只寫數字（一個月後寫 30；沒約就省略）。${P3_CALENDAR}at：回診約在幾點（HH:MM），正文說了幾點就寫，沒說就省略。
+- name：短名稱。effect：完成之後的樣子或感覺，一句話（寫最後的樣子，不寫「大兩號」這種和現在比的）。parts：會改變哪些部位的 id（見下面，感受類的省略）。price：談好的總價，一個數字（分期的手續費不算進去；報的是範圍時寫較低的；這一次不用主角付——免費、別人請、已含在別筆費用裡——寫 0）。times：套餐分幾次做。days：要過幾天才會慢慢變成那樣，只寫數字；荷爾蒙這類長期用藥寫 180，除非正文說定主角這個療程要做多久（醫師講多久有感覺、幾年才到頂的不算）；做完當天就有樣子、之後只是消腫或拆線的省略。upkeep：之後怎麼維持效果，一句話（多久回來補一次；術後的忌口與注意事項不寫在這裡；沒有就省略）。next：幾天後回診（三個月寫 90；沒約省略）。${P3_CALENDAR}at：回診約在幾點（HH:MM），正文說了幾點就寫，沒說就省略。
 - status：主角答應了、做了，寫 "accepted"；對方提了方案、主角還在想，寫 "proposed"；做到一半停掉的寫 "stopped"。
 - 主角這一輪說不要的不記。清潔、小氣泡、補水、敷臉這類護理不算療程，推薦給主角的也不記。
 - 療程做出來的樣子只寫在 effect，不要再用 note_body_change 記。
 - start：正文寫到主角這一輪把療程做完了（手術、打針做完；長期用藥是拿到藥、開始用了），寫 0——當場決定當場做的也要寫。走進醫院、辦住院、繳費、換衣服、躺上手術台都還不算做完，玩家只說「今天做」也不算：這些不寫 0。清單上寫著「還沒動手」的那一項，正文寫主角這一輪做完了，一定寫 0。約改天做、等通知：知道幾天後做就寫數字，日期沒定寫 "未定"。回診、拆線的日子寫在 next，不寫在這裡。
-- 這一輪正文寫主角做完回診、對方說了下一次什麼時候來（「三個月後」「下個月」）：用 record_treatment 寫清單上的 id 與 next（換成天數，三個月寫 90），一定要送。
+- 套餐又做完一次：寫 id 與 session（第幾次），清單寫「做完了」也照送；只是想起、提到的不送。
+- 這一輪對方說了下次什麼時候來：寫 id 與 next，一定要送。
 - 錢：這一輪正文裡主角當場為療程付掉的寫在 paid（元），遊戲會從帳戶扣，不另外送 spend。怎麼付的寫在 account（帳戶 id，見狀態區）：有 paid 就一定要填：照正文寫的付法（現金、掃碼、刷卡、轉帳）；沒寫就挑合理、餘額夠的。之前付過、這一輪只是提到的省略。還沒付清的，用 owe 記成欠款。金額照正文換成數字：「一萬六千二」是 16200。
 部位 id：height 身高、build 體型、skin 膚色膚質、marks 特徵、hair 頭髮、expression 五官（眉眼、鼻子、臉型）、lips 口唇、chest 胸部、waist 腰肢、hips 臀部、genitals 性器、anus 後庭、hands 手部、feet 足部。`
 
@@ -51,14 +52,15 @@ function secretLines(ctx: ModuleContext): string | null {
 function line(ctx: ModuleContext, t: Treatment): string {
   const later = waiting(t)
   const gradual = later || (t.status === 'accepted' && !!t.days && stepOf(ctx, t) < DONE)
+  const tally = tallyText(ctx, t)
   const word =
     t.status === 'proposed'
       ? '等主角決定'
       : later
-        ? `決定做了、還沒動手，${whenText(ctx, t)}，長相還沒有任何改變`
+        ? `決定做了、還沒動手，${whenText(ctx, t)}，長相還沒有任何改變${t.times ? `，分 ${t.times} 次` : ''}`
       : gradual
-        ? `已經開始，慢慢變化，第 ${elapsedDays(ctx, t)} 天／約 ${t.days} 天，${progressWord(ctx, t)}`
-        : t.performedTurn !== undefined ? '做完了' : '主角決定做了'
+        ? `已經開始，慢慢變化，第 ${elapsedDays(ctx, t)} 天／約 ${t.days} 天，${progressWord(ctx, t)}${tally ? `，${tally}` : ''}`
+        : tally || (t.performedTurn !== undefined ? '做完了' : '主角決定做了')
   // 還在變化的：寫明效果是完成之後的樣子
   const effect = t.effect ? `${gradual && !t.effect.startsWith('完成') ? '完成之後' : ''}${t.effect.replace(/。+$/, '')}` : ''
   const late = overdueDays(ctx, t)
@@ -156,8 +158,13 @@ function rows(ctx: ModuleContext, t: Treatment): PanelRow[] {
   }
   if (waiting(t)) out.push({ id: 'progress', label: '進度', text: progressText(ctx, t), ...change('start', '幾天後做（0＝已經做了）', '', 'number') })
   else {
-    const progress = t.days ? progressText(ctx, t) : t.status === 'stopped' ? STATUS_WORD.stopped : '完成'
+    const progress = t.days ? progressText(ctx, t) : t.status === 'stopped' ? STATUS_WORD.stopped : more(t) ? '分次進行中' : '完成'
     out.push({ id: 'progress', label: '進度', text: progress, ...change('days', '要幾天', t.days ? String(t.days) : '', 'number') })
+  }
+  const tally = tallyText(ctx, t)
+  if (tally) {
+    const dates = (t.log ?? []).map((x) => `第 ${x.n} 次 ${formatDay(ctx.world.calendar, x.at)}`).join('、')
+    out.push({ id: 'times', label: '次數', text: dates ? `${tally}（${dates}）` : tally })
   }
   out.push({ id: 'upkeep', label: '保養', text: t.upkeep ?? '—', ...change('upkeep', '之後怎麼維持', t.upkeep ?? '') })
   if (t.status === 'accepted' && t.next !== undefined) {

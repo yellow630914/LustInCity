@@ -39,6 +39,8 @@ export const treatmentEvents: Record<string, EventDef> = {
       const t = itemOf(e)
       // 主角不知道的：玩家看得到的地方不寫名稱與真相
       if (t.secret) return '身體有了原因不明的變化'
+      const n = t.log?.at(-1)?.n
+      if (n && t.log!.length > (beforeOf(e)?.log?.length ?? 0)) return `療程「${t.name}」：做了第 ${n} 次`
       if (beforeOf(e)?.status === t.status) return `療程「${t.name}」更新`
       return `療程「${t.name}」：${STATUS_WORD[t.status]}${t.status === 'proposed' && t.price ? `（${money(ctx, t.price)}）` : ''}`
     },
