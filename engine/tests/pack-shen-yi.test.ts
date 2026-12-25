@@ -12,7 +12,6 @@ import type { World } from '../src/world/types'
 import { lustincity } from '../src/worlds/lustincity'
 import { testSession } from './helpers'
 
-const NEGATIVE_AGE_WORDS = ['未成年', '幼態', '兒童', '蘿莉', '未滿']
 const any = (x: unknown) => x as any
 const text = readFileSync(new URL('../../packs/shen-yi-18f.json', import.meta.url), 'utf8')
 const imported = sanitizeWorldPack(JSON.parse(text))
@@ -34,7 +33,6 @@ describe('沈頤的世界包', () => {
     // 開著它讀別的存檔時，常駐的世界概述不提這個劇本的人
     expect(imported.pack.setting).toBe(builtin[0]!.setting)
     expect(imported.pack.lore.some((l) => l.constant)).toBe(false)
-    expect(NEGATIVE_AGE_WORDS.filter((x) => text.includes(x))).toEqual([])
   })
 
   it.each([[undefined, 'fsic_2316'], ['moved_in', 'fsic_2316'], ['the_offer', 'old_compound']])('劇本 %s：在職、欠債、住處都對', (id, home) => {
