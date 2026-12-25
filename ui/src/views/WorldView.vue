@@ -2,9 +2,10 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import Hint from '@/components/ui/Hint.vue'
+import GoodsPage from '@/components/world/GoodsPage.vue'
 import type { CharacterDef, LoreCategory, LoreEntry } from '@engine/world/types'
 import { TASK_IDS, type TaskId } from '@engine/prompts/types'
-import { useWorld } from '@/stores/world'
+import { countsOf, useWorld } from '@/stores/world'
 import { useGame } from '@/stores/game'
 import { downloadText, pickTextFile, useUi } from '@/stores/ui'
 
@@ -18,6 +19,7 @@ const PAGES = [
   { id: 'packs', label: '世界包', icon: 'folder' },
   { id: 'lore', label: '條目', icon: 'book' },
   { id: 'characters', label: '角色', icon: 'users' },
+  { id: 'goods', label: '商品', icon: 'handbag' },
   { id: 'locations', label: '地點', icon: 'map' },
 ] as const
 const page = ref<(typeof PAGES)[number]['id']>('packs')
@@ -43,7 +45,7 @@ async function doImport() {
   try {
     const { pack, problems } = await world.importJson(f.text, f.name)
     dirty.value = true
-    ui.notify(`已匯入「${pack.meta.name}」：${pack.lore.length} 條條目${problems.length ? `，${problems.length} 個問題` : ''}`)
+    ui.notify(`已匯入「${pack.meta.name}」：${countsOf(pack).join('、') || '沒有內容'}${problems.length ? `，${problems.length} 個問題` : ''}`)
   } catch (e) {
     ui.notify(`匯入失敗：${e instanceof Error ? e.message : String(e)}`)
   }
@@ -57,7 +59,7 @@ function removePack(id: string, name: string) {
   dirty.value = true
 }
 function resetOverrides() {
-  if (!confirm('清除世界書畫面裡做過的所有修改（條目與角色）？')) return
+  if (!confirm('清除世界書畫面裡做過的所有修改（條目、角色與商品）？')) return
   world.resetOverrides()
   dirty.value = true
 }
@@ -196,15 +198,17 @@ onBeforeUnmount(() => {
       <span class="muted small">{{ merged.meta.name }} · {{ merged.meta.city }}</span>
     </nav>
 
+    <p v-if="world.saveFailed" class="warn-text small" data-testid="world-save-failed">瀏覽器存不下了：這次的修改關掉頁面就會不見。可以先匯出「玩家修改」。</p>
+
     <section v-if="page === 'packs'" class="grid">
-      <p class="muted small">世界包依序疊加：base 包提供世界概述、地點與開局，addon 包增加或覆蓋條目、地點與角色。「玩家修改」永遠疊在最上面。角色只影響之後新開的遊戲。</p>
+      <p class="muted small">世界包依序疊加：base 包提供世界概述、地點與開局，addon 包增加或覆蓋條目、地點、角色與商品。「玩家修改」永遠疊在最上面。角色只影響之後新開的遊戲。</p>
       <div v-for="p in world.slots" :key="p.id" class="item row">
         <label class="check"><input type="checkbox" :checked="p.enabled" @change="toggle(p.id, ($event.target as HTMLInputElement).checked)" /></label>
         <div class="grow">
           <strong>{{ p.name }}</strong>
           <span class="chip small">{{ p.kind === 'base' ? '完整世界' : '擴充' }}</span>
           <span v-if="p.builtin" class="chip small">內建</span>
-          <div class="muted small">{{ p.count.lore }} 條條目 · {{ p.count.locations }} 個地點 · {{ p.count.characters }} 個角色</div>
+          <div class="muted small">{{ p.counts.join(' · ') || '沒有內容' }}</div>
         </div>
         <button class="ghost small" @click="doExport(p.id, p.name)"><GameIcon name="download" :size="14" />匯出</button>
         <button v-if="!p.builtin" class="ghost small danger" @click="removePack(p.id, p.name)"><GameIcon name="trash" :size="14" /></button>
@@ -212,7 +216,7 @@ onBeforeUnmount(() => {
       <div class="item row">
         <div class="grow">
           <strong>玩家修改</strong>
-          <div class="muted small">{{ world.overrides.lore.length }} 條條目 · {{ world.overrides.characters.length }} 個角色<template v-if="world.disabledCharacters.length"> · 停用 {{ world.disabledCharacters.length }} 人</template></div>
+          <div class="muted small">{{ [...world.overrideCounts, ...(world.disabledCharacters.length ? [`停用 ${world.disabledCharacters.length} 人`] : [])].join(' · ') || '還沒有修改' }}</div>
         </div>
         <button class="ghost small" @click="doExport(world.OVERRIDES_ID, '玩家修改')"><GameIcon name="download" :size="14" />匯出</button>
         <button class="ghost small danger" @click="resetOverrides"><GameIcon name="undo" :size="14" />清除</button>
@@ -283,7 +287,7 @@ onBeforeUnmount(() => {
       </div>
       <div v-if="ch" class="editor grid">
         <div class="row">
-          <label class="lab grow">名字<input v-model="ch.name" /></label>
+          <label class="lab grow name-field">名字<input v-model="ch.name" /></label>
           <label class="lab">年齡<input v-model.number="ch.age" type="number" min="18" class="num" /></label>
           <label class="lab">所在地<select v-model="ch.locationId"><option :value="undefined">（不固定）</option><option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</option></select></label>
         </div>
@@ -311,6 +315,8 @@ onBeforeUnmount(() => {
       <p v-else class="muted">選一個角色，或新增角色。</p>
     </section>
 
+    <GoodsPage v-else-if="page === 'goods'" @dirty="dirty = true" />
+
     <section v-else class="grid">
       <div v-for="l in locations" :key="l.id" class="item">
         <div class="row"><strong>{{ l.name }}</strong><span v-if="l.parentId" class="muted small">在 {{ locName(l.parentId) }}</span><span v-for="t in l.tags ?? []" :key="t" class="chip small">{{ t }}</span></div>
@@ -336,6 +342,9 @@ onBeforeUnmount(() => {
 .list li.off { opacity: 0.5; }
 .editor textarea { width: 100%; resize: vertical; }
 .num { width: 80px; }
+/* 名字欄不讓年齡欄蓋住：窄畫面放不下時後面的欄位換行 */
+.name-field { min-width: 10em; }
+.name-field input { width: 100%; }
 .editor { align-content: start; }
 .desc { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .problems summary { cursor: pointer; color: var(--warn); display: flex; align-items: center; gap: 6px; }

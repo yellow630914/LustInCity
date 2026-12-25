@@ -90,3 +90,14 @@ test('停用開局名單的人再開新遊戲：進得去、沒有她、玩一�
   await page.getByRole('button', { name: '人物', exact: true }).click()
   await expect(page.locator('dialog .people li')).toHaveCount(1)
 })
+
+test('角色編輯區：名字欄不被年齡欄蓋住（手機也是）', async ({ page }) => {
+  await page.goto('/')
+  await openWorld(page, '角色')
+  await item(page, '蔣知予').click()
+  const name = (await editor(page).getByLabel('名字', { exact: true }).boundingBox())!
+  const age = (await editor(page).getByLabel('年齡').boundingBox())!
+  expect(name.width).toBeGreaterThanOrEqual(120)
+  // 同一行時名字欄的右緣在年齡欄左邊
+  if (Math.abs(name.y - age.y) < name.height) expect(name.x + name.width).toBeLessThanOrEqual(age.x)
+})

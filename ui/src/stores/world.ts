@@ -7,7 +7,8 @@ import { lustincity } from '@engine/worlds'
 import { exportWorldPack, mergePacks, sanitizeWorldPack, type PackProblem } from '@engine/world/pack'
 import { WORLD_PACK_FORMAT, WORLD_PACK_VERSION, type CharacterDef, type LoreEntry, type World, type WorldPack } from '@engine/world/types'
 import { checkAge } from '@engine/core/validate'
-import { worldProblems } from '@engine/pipeline/session'
+import { worldLists, worldProblems } from '@engine/pipeline/session'
+import { packCounts, removeEntry, restoreEntry, saveEntry, type ListTarget, type ModuleList } from '@engine/world/lists'
 
 const KEY = 'lustincity.worlds'
 const OVERRIDES_ID = 'user-overrides'
@@ -21,7 +22,8 @@ export interface PackSlot {
   kind: WorldPack['kind']
   builtin: boolean
   enabled: boolean
-  count: { lore: number; locations: number; characters: number }
+  /** 件數，一段一個（0 的不寫） */
+  counts: string[]
 }
 
 interface Saved {
@@ -34,6 +36,14 @@ interface Saved {
 /** 目前的世界觀（engine/src/worlds）的內建世界包 */
 export const WORLD_DEF = lustincity
 const BUILTIN: WorldPack[] = WORLD_DEF.packs.map((p) => sanitizeWorldPack(p).pack)
+/** 模組宣告的、玩家可以編輯的清單 */
+const LISTS = worldLists(WORLD_DEF.modules)
+
+/** 一個世界包裡有什麼：條目、地點、角色、各份清單 */
+export function countsOf(p: WorldPack): string[] {
+  const own = [[p.lore.length, '條條目'], [p.locations.length, '個地點'], [p.characters.length, '個角色']] as const
+  return [...own.flatMap(([n, unit]) => (n ? [`${n} ${unit}`] : [])), ...packCounts(p, LISTS).map((c) => c.text)]
+}
 
 function emptyOverrides(): WorldPack {
   return {
@@ -71,11 +81,14 @@ export const useWorld = defineStore('world', () => {
   const userPacks = ref<WorldPack[]>(saved.userPacks)
   const overrides = ref<WorldPack>(saved.overrides)
 
+  /** 寫不進瀏覽器（容量滿了）：修改只在本次有效，世界書畫面要說 */
+  const saveFailed = ref(false)
   watch([enabled, userPacks, overrides], () => {
     try {
       localStorage.setItem(KEY, JSON.stringify({ enabled: enabled.value, userPacks: userPacks.value, overrides: overrides.value }))
+      saveFailed.value = false
     } catch {
-      // 寫不進去（容量滿了）：只在本次有效
+      saveFailed.value = true
     }
   }, { deep: true })
 
@@ -89,16 +102,23 @@ export const useWorld = defineStore('world', () => {
       kind: p.kind,
       builtin: BUILTIN.includes(p),
       enabled: isOn(p.meta.id),
-      count: { lore: p.lore.length, locations: p.locations.length, characters: p.characters.length },
+      counts: countsOf(p),
     })),
   )
 
   /** 目前啟用的世界包（依序疊加，玩家修改放最後） */
   function activePacks(): WorldPack[] {
+    return JSON.parse(JSON.stringify([...packsBelow(), overrides.value])) as WorldPack[]
+  }
+
+  function packsBelow(): WorldPack[] {
     const list = allPacks.value.filter((p) => isOn(p.meta.id))
     if (!list.some((p) => p.kind === 'base')) list.unshift(BUILTIN[0]!)
-    return JSON.parse(JSON.stringify([...list, overrides.value])) as WorldPack[]
+    return list
   }
+
+  /** 不含「玩家修改」的世界：列商品、還原時要和它比 */
+  const below = computed(() => mergePacks(JSON.parse(JSON.stringify(packsBelow())) as WorldPack[]))
 
   /** 合併後的世界（給引擎用的乾淨物件） */
   function world(): World {
@@ -186,7 +206,8 @@ export const useWorld = defineStore('world', () => {
       pack = importSillyTavern(raw, { id: `st-${Date.now().toString(36)}`, name, nameMap: DEFAULT_NAME_MAP })
     } else {
       ;({ pack, problems } = sanitizeWorldPack(raw))
-      if (BUILTIN.some((b) => b.meta.id === pack.meta.id)) pack.meta.id = `${pack.meta.id}-${Date.now().toString(36)}`
+      // 匯入別人（或自己匯出）的「玩家修改」也換一個 id，不和自己的那一份搞混
+      if (pack.meta.id === OVERRIDES_ID || BUILTIN.some((b) => b.meta.id === pack.meta.id)) pack.meta.id = `${pack.meta.id}-${Date.now().toString(36)}`
     }
     const i = userPacks.value.findIndex((p) => p.meta.id === pack.meta.id)
     if (i >= 0) userPacks.value[i] = pack
@@ -206,6 +227,36 @@ export const useWorld = defineStore('world', () => {
     return exportWorldPack(p)
   }
 
+  // ---- 商品（模組宣告的清單，ADR 0072）：只把改過的那一筆寫進「玩家修改」的 edits ----
+
+  function writeEdits(edits: NonNullable<WorldPack['edits']>) {
+    if (edits.length) overrides.value.edits = JSON.parse(JSON.stringify(edits)) as NonNullable<WorldPack['edits']>
+    else delete overrides.value.edits
+  }
+
+  /** 存一筆；of 是存完之後那一筆的識別（新增、改名後選得回來） */
+  function saveGoods(list: ModuleList, at: ListTarget, draft: Record<string, unknown>): { ok: true; of: string } | { ok: false; reason: string } {
+    const res = saveEntry(list, below.value, overrides.value, at, draft)
+    if (!res.ok) return res
+    writeEdits(res.edits)
+    return { ok: true, of: res.of }
+  }
+
+  function removeGoods(list: ModuleList, at: Required<ListTarget>) {
+    writeEdits(removeEntry(list, below.value, overrides.value, at))
+  }
+
+  /** 回傳不能還原的理由 */
+  function restoreGoods(list: ModuleList, at: Required<ListTarget>): string | null {
+    const res = restoreEntry(list, below.value, overrides.value, at)
+    if (!res.ok) return res.reason
+    writeEdits(res.edits)
+    return null
+  }
+
+  /** 「玩家修改」裡有什麼 */
+  const overrideCounts = computed(() => countsOf(overrides.value))
+
   function resetOverrides() {
     overrides.value = emptyOverrides()
   }
@@ -214,5 +265,6 @@ export const useWorld = defineStore('world', () => {
     slots, merged, overrides, world, activePacks, isOverridden, saveLore, resetLore, newLoreId, saveCharacter, resetCharacter,
     disableCharacter, enableCharacter, disabledCharacters, isOwnCharacter, problems,
     setEnabled, importJson, removePack, exportPack, resetOverrides, OVERRIDES_ID,
+    lists: LISTS, below, saveGoods, removeGoods, restoreGoods, overrideCounts, saveFailed,
   }
 })
