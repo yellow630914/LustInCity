@@ -33,7 +33,7 @@ import { usePrompts } from './prompts'
 import { useSettings } from './settings'
 import { useDevice } from './device'
 import { useUi } from './ui'
-import { useWorld, WORLD_DEF } from './world'
+import { useWorld, WORLD_DEF, type GameWorld } from './world'
 import { activeFacts } from '@engine/modules/core/people'
 import { formatGameTime } from '@engine/core/types'
 import type { ChangeLine, PanelButtonView, PanelView } from '@engine/kernel/types'
@@ -83,7 +83,8 @@ export interface SaveMeta {
 }
 
 /** 引擎的部分是 saveGame 的輸出。舊存檔沒有 timeline（version 1）或角色名單（ADR 0073）：讀進來時引擎補上，下次存檔就有 */
-type SaveData = { version: 1 | 2; gameId: string; state: SavedGame['state'] } & Partial<SavedGame>
+// worlds：這一局的完整世界（ADR 0076）
+type SaveData = { version: 1 | 2; gameId: string; state: SavedGame['state']; worlds?: GameWorld[] } & Partial<SavedGame>
 
 export interface Pending {
   input: string
@@ -113,6 +114,8 @@ type Drawing = PhotoDrawing & { self: boolean; place?: string; at?: number }
 export const useGame = defineStore('game', () => {
   const session = shallowRef<Session | null>(null)
   const gameId = ref('')
+  /** 這一局自己的完整世界：勾選只影響新遊戲（ADR 0076） */
+  const worlds = ref<GameWorld[]>([])
   const tick = ref(0)
   /** 狀態整個換掉的次數（新遊戲、讀檔、切版本、倒回）：裝置的通知據此「全部記成看過」 */
   const epoch = ref(0)
@@ -200,8 +203,8 @@ export const useGame = defineStore('game', () => {
   }
 
   // world：開新遊戲時傳套過開局項目的那一份（模組的初始值在建立 session 時從 world.start 讀）
-  // saved：一個存檔的引擎資料，角色用它自己的名單（ADR 0073），其他的世界資料用目前啟用的世界包
-  function makeSession(saved: Partial<SavedGame>, world: World = useWorld().world()): Session {
+  // saved：一個存檔的引擎資料，角色用它自己的名單（ADR 0073），完整世界用它自己的（world；ADR 0076），擴充包照目前的勾選
+  function makeSession(saved: Partial<SavedGame>, world: World = useWorld().world(worlds.value)): Session {
     const e2e = e2eScript()
     const ai = e2e?.replies ? e2eRouter(CONTEXT_BUDGET) : createUiRouter(CONTEXT_BUDGET, {
       onUsage: (task: TaskId, u) => {
@@ -216,6 +219,15 @@ export const useGame = defineStore('game', () => {
     })
     return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures === 'story' ? [...WORLD_DEF.modules, storyDemoModule] : e2e && e2e.fixtures === 'clash' ? [...WORLD_DEF.modules, clashDemoModule] : e2e && e2e.fixtures === 'feed' ? [...WORLD_DEF.modules, feedDemoModule] : e2e && e2e.fixtures === 'all' ? [...WORLD_DEF.modules, ...ALL_FIXTURE_MODULES] : e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, state: saved.state, timeline: saved.timeline, characters: saved.characters, options: settingsScanDepth() }))
   }
+
+  /** 存檔用的完整世界；檔案可能被改過，只收看得懂的 */
+  function worldsOf(data: SaveData): GameWorld[] {
+    if (!Array.isArray(data.worlds)) return useWorld().guessWorlds(Array.isArray(data.characters) ? data.characters : undefined)
+    return data.worlds.filter((w) => typeof w?.id === 'string').map((w) => ({ id: w.id, name: typeof w.name === 'string' ? w.name : w.id }))
+  }
+
+  /** 要用的完整世界不在了：照樣打得開，但要說 */
+  const worldWarnings = () => useWorld().missingWorlds(worlds.value).map((w) => `這一局用的世界包「${w.name}」不在清單裡，它的地點和公司會缺資料。到「世界書 → 世界包」重新匯入就會恢復，存檔沒有壞`)
 
   /** 世界或提示詞改了：重建 session（狀態與這一局的角色名單保留） */
   function refresh() {
@@ -238,6 +250,7 @@ export const useGame = defineStore('game', () => {
       ...world,
       start: { ...base, locationId: o.locationId, time: o.time, protagonist: { name: o.name, age: o.age, pronouns: o.pronouns, description: o.description, ...(o.parts ? { parts: o.parts } : {}) } },
     }
+    worlds.value = useWorld().gameWorlds()
     const state = newGameFromWorld(started, e2eScript()?.seed !== undefined ? { seed: e2eScript()!.seed } : {})
     session.value = makeSession({ state }, started)
     epoch.value++
@@ -260,7 +273,7 @@ export const useGame = defineStore('game', () => {
   }
 
   /** 開新遊戲前先列出「這一局」有哪些開關（開一局不存的來讀） */
-  const defaultSwitches = () => gameSwitches(makeSession({ state: newGameFromWorld(useWorld().world()) }))
+  const defaultSwitches = () => gameSwitches(makeSession({ state: newGameFromWorld(useWorld().world()) }, useWorld().world()))
   /** 進行中的這一局的開關 */
   const switches = computed(() => {
     void tick.value
@@ -893,7 +906,7 @@ export const useGame = defineStore('game', () => {
     if (!s) return '沒有進行中的遊戲'
     let json: string
     try {
-      const data: SaveData = { version: 2, gameId: gameId.value, ...saveGame(s) }
+      const data: SaveData = { version: 2, gameId: gameId.value, worlds: worlds.value, ...saveGame(s) }
       json = JSON.stringify(data)
     } catch (e) {
       return `存檔失敗：${e instanceof Error ? e.message : String(e)}`
@@ -932,13 +945,15 @@ export const useGame = defineStore('game', () => {
       const raw = await readSave(slot)
       if (!raw) return '找不到這個存檔'
       const data = JSON.parse(raw) as SaveData
-      session.value = makeSession(data)
+      const own = worldsOf(data)
+      session.value = makeSession(data, useWorld().world(own))
+      worlds.value = own
       epoch.value++
       rewound.value = []
       gameId.value = data.gameId
       staged.value = []
       last.value = null
-      warnings.value = []
+      warnings.value = worldWarnings()
       error.value = ''
       touch()
       return null
@@ -977,23 +992,27 @@ export const useGame = defineStore('game', () => {
       const data = JSON.parse(text) as SaveData
       if (!data?.state?.protagonist) return '這不是魔都迷途的存檔'
       await halt()
-      const s = makeSession(data)
+      const own = worldsOf(data)
+      const s = makeSession(data, useWorld().world(own))
       const gid = data.gameId || newGameId()
       // 先存檔，成功才換掉目前的遊戲；失敗就留在原地
       const prevSession = session.value
       const prevGid = gameId.value
+      const prevWorlds = worlds.value
       session.value = s
       gameId.value = gid
+      worlds.value = own
       epoch.value++
       const err = await save(slot, '匯入的存檔')
       if (err) {
         session.value = prevSession
         gameId.value = prevGid
+        worlds.value = prevWorlds
         return `匯入失敗，目前的遊戲沒有變動。${err}`
       }
       staged.value = []
       last.value = null
-      warnings.value = []
+      warnings.value = worldWarnings()
       error.value = ''
       rewound.value = []
       touch()

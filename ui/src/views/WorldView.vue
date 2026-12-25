@@ -201,7 +201,7 @@ onBeforeUnmount(() => {
     <p v-if="world.saveFailed" class="warn-text small" data-testid="world-save-failed">瀏覽器存不下了：這次的修改關掉頁面就會不見。可以先匯出「玩家修改」。</p>
 
     <section v-if="page === 'packs'" class="grid">
-      <p class="muted small">世界包依序疊加：base 包提供世界概述、地點與開局，addon 包增加或覆蓋條目、地點、角色與商品。「玩家修改」永遠疊在最上面。角色只影響之後新開的遊戲。</p>
+      <p class="muted small">世界包依序疊加：base 包提供世界概述、地點與開局，addon 包增加或覆蓋條目、地點、角色與商品。「玩家修改」永遠疊在最上面。角色與完整世界的勾選只影響之後新開的遊戲：每個存檔用自己的。</p>
       <div v-for="p in world.slots" :key="p.id" class="item row">
         <label class="check"><input type="checkbox" :checked="p.enabled" @change="toggle(p.id, ($event.target as HTMLInputElement).checked)" /></label>
         <div class="grow">

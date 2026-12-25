@@ -26,6 +26,12 @@ export interface PackSlot {
   counts: string[]
 }
 
+/** 一局用的完整世界（kind: base）；名稱只給提醒用 */
+export interface GameWorld {
+  id: string
+  name: string
+}
+
 interface Saved {
   enabled: Record<string, boolean>
   userPacks: WorldPack[]
@@ -107,12 +113,13 @@ export const useWorld = defineStore('world', () => {
   )
 
   /** 目前啟用的世界包（依序疊加，玩家修改放最後） */
-  function activePacks(): WorldPack[] {
-    return JSON.parse(JSON.stringify([...packsBelow(), overrides.value])) as WorldPack[]
+  function activePacks(own?: readonly GameWorld[]): WorldPack[] {
+    return JSON.parse(JSON.stringify([...packsBelow(own), overrides.value])) as WorldPack[]
   }
 
-  function packsBelow(): WorldPack[] {
-    const list = allPacks.value.filter((p) => isOn(p.meta.id))
+  /** own：這一局自己的完整世界（ADR 0076）；省略就照勾選。擴充包一律照勾選 */
+  function packsBelow(own?: readonly GameWorld[]): WorldPack[] {
+    const list = allPacks.value.filter((p) => (own && p.kind === 'base' ? own.some((w) => w.id === p.meta.id) : isOn(p.meta.id)))
     if (!list.some((p) => p.kind === 'base')) list.unshift(BUILTIN[0]!)
     return list
   }
@@ -121,9 +128,27 @@ export const useWorld = defineStore('world', () => {
   const below = computed(() => mergePacks(JSON.parse(JSON.stringify(packsBelow())) as WorldPack[]))
 
   /** 合併後的世界（給引擎用的乾淨物件） */
-  function world(): World {
-    return mergePacks(activePacks())
+  function world(own?: readonly GameWorld[]): World {
+    return mergePacks(activePacks(own))
   }
+
+  // ---- 每一局記住自己的完整世界（ADR 0076）----
+
+  /** 現在勾選的完整世界（開新遊戲時記下） */
+  const gameWorlds = (): GameWorld[] => packsBelow().filter((p) => p.kind === 'base').map((p) => ({ id: p.meta.id, name: p.meta.name }))
+
+  /** 以前的存檔沒有記：匯入的完整世界看名單上有沒有它自己的人，內建的照勾選。連名單都沒有就照勾選 */
+  function guessWorlds(cast: readonly { id: string }[] | undefined): GameWorld[] {
+    if (!cast) return gameWorlds()
+    const ids = new Set(cast.map((c) => c.id))
+    const shared = new Set(BUILTIN.flatMap((p) => p.characters.map((c) => c.id)))
+    return allPacks.value
+      .filter((p) => p.kind === 'base' && (BUILTIN.includes(p) ? isOn(p.meta.id) : p.characters.some((c) => !shared.has(c.id) && ids.has(c.id))))
+      .map((p) => ({ id: p.meta.id, name: p.meta.name }))
+  }
+
+  /** 這一局要用、但已經不在清單裡的完整世界 */
+  const missingWorlds = (own: readonly GameWorld[]) => own.filter((w) => !allPacks.value.some((p) => p.meta.id === w.id))
 
   /** 畫面顯示用：合併後的世界（響應式） */
   const merged = computed(() => world())
@@ -265,6 +290,7 @@ export const useWorld = defineStore('world', () => {
     slots, merged, overrides, world, activePacks, isOverridden, saveLore, resetLore, newLoreId, saveCharacter, resetCharacter,
     disableCharacter, enableCharacter, disabledCharacters, isOwnCharacter, problems,
     setEnabled, importJson, removePack, exportPack, resetOverrides, OVERRIDES_ID,
+    gameWorlds, guessWorlds, missingWorlds,
     lists: LISTS, below, saveGoods, removeGoods, restoreGoods, overrideCounts, saveFailed,
   }
 })

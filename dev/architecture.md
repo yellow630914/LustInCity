@@ -1039,7 +1039,7 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 
 - `saveGame(s)` 多一份 `characters: CharacterDef[]`（`s.world.characters`，照原本的順序）；`createSession({ ..., characters })` 拿它取代 `world.characters`，其他的世界資料照傳進來的 `world`。省略或不是清單（新遊戲、舊存檔）時用 `world` 的，下次 `saveGame` 就有。
 - 讀進來的名單交給 `sanitizeWorldPack`，和世界包的角色同一套清理。
-- **要世界包的角色一律從 `session.world`（模組是 `ctx.world`）拿**，不從介面的世界書 store 拿：store 是「現在啟用的」，只給世界書畫面與開新遊戲用。重建 session（世界書、提示詞改了）時也把 `saveGame` 的整份傳回去。
+- **要世界包的角色一律從 `session.world`（模組是 `ctx.world`）拿**，不從介面的世界書 store 拿：store 是「現在啟用的」，只給世界書畫面與開新遊戲用。重建 session（世界書、提示詞改了）時也把 `saveGame` 的整份傳回去。完整世界（`kind: base`）也是每一局自己的：`stores/game.ts` 的 `worlds`，存檔多一欄同名（ADR 0076）；引擎只收到合併好的世界。
 - 名單不在 `GameState`、事件、快照裡：一局之中不變，放進去每個快照與根狀態都會多一份。
 - 測試：`tests/saved-cast.test.ts`；畫面流程 `ui/tests/e2e/saved-cast.spec.ts`。
 
