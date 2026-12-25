@@ -141,7 +141,7 @@
 | INV-135 | 寫給 AI 的話不出現在玩家看得到的地方：每個鉤子都有 `ai` 與 `player` 兩句，提示詞只用 `ai`，照常過停下的理由只用 `player`；`ai`（和 `player` 不同的）不出現在事件摘要、紀要、系統紀錄、判定的事實、確認卡。對玩家沒有差別的拒絕（`moot`）不列進本輪變化、檢視看得到，給 AI 的（判定摘要、覆盤）照樣有；可以補記的一定列 | 01 §3.4、§3.5、§4.4；ADR 0071；architecture §44 | tests/player-vs-ai.test.ts；每個用 `testSession` 的測試結束時自動檢查（tests/helpers.ts） |
 | INV-136 | 玩家在世界書畫面改的清單只存改過、新增、刪掉的那幾筆（`WorldPack.edits`）：沒改過的照世界包的，世界包更新就跟著更新；單筆可以還原，還原後和沒改過一樣；沒有修改時世界與提示詞一字不差。改了什麼、寫壞成什麼樣子都開得了遊戲、讀得了舊檔、重播一致；已經到手、已經下單的不變。畫面列的和遊戲用的是同一份 | 01 §4.6；05 §6.7；ADR 0072；architecture §45 | tests/world-lists.test.ts；tests/goods-edit.test.ts |
 | INV-137 | 每個存檔用自己的角色名單：開局時合併好的世界包人物（停用的不在）跟著存檔走，之後世界書改名、停用、開關世界包、整批換掉都不影響這一局的畫面與提示詞，只影響新開的遊戲；條目、地點、模組資料照現在的世界。沒有名單的舊存檔讀進來用當下的，下次存檔就記下。讀進來的名單照世界包的人物清理（未滿 18、沒寫年齡、缺 id 的略過），存檔照樣打得開；名單不在狀態、事件與快照裡，重播、倒回、切換版本都是同一份 | 01 §4.5、§11.1；ADR 0073；architecture §30 | tests/saved-cast.test.ts、ui/tests/e2e/saved-cast.spec.ts |
-| INV-138 | 開局的工作（`start.modules.organization.members`）只收得到的組織與職位；對不到的略過並列為世界包的問題，沒有寫就沒有工作 | `engine/tests/pack-shen-yi.test.ts` |
+| INV-138 | 開局的工作（`start.modules.organization.members`）只收得到的組織與職位；對不到的略過並列為世界包的問題，沒有寫就沒有工作 | 08 §3.1；ADR 0075 | tests/pack-shen-yi.test.ts |
 
 ## 待實作
 

@@ -3,7 +3,9 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { stateSections } from '../src/pipeline/context'
 import { worldProblems } from '../src/pipeline/session'
+import { resolveCommands } from '../src/pipeline/resolve'
 import { saveGame } from '../src/pipeline/timeline'
+import { runTurn } from '../src/pipeline/turn'
 import { mergePacks, sanitizeWorldPack } from '../src/world/pack'
 import { applyStart } from '../src/world/start'
 import type { World } from '../src/world/types'
@@ -45,9 +47,42 @@ describe('沈頤的世界包', () => {
     expect(m.contract.contracts.find((c: any) => c.id === 'job_dechang').owed).toBe(1_000_000)
     expect(m.economy.expenses.some((e: any) => e.name === '房租')).toBe(id === 'the_offer')
     const told = JSON.stringify(stateSections(s, 'narration'))
-    if (process.env.SHOW) console.log(told.replace(/\\n/g, '\n'))
     for (const x of ['德昌商貿', '1,000,000']) expect(told).toContain(x)
     expect(JSON.parse(JSON.stringify(saveGame(s))).characters).toHaveLength(20)
+  })
+
+  it.each([[true, []], [false, [2500]]])('一個月（上班：%s）：28 日領薪，月初扣 2500；沒錢就變成逾期帳單', async (works, overdue) => {
+    const w = world()
+    w.start = applyStart(w, [{ id: 'moved_in' }])
+    const { session: s } = testSession({ narration: '（正文）', extraction: '{"narrativeLine":"過日子","characters":[],"facts":[]}' }, lustincity.modules, { world: () => w })
+    const go = (type: string, params: Record<string, unknown> = {}) => resolveCommands(s, [{ id: `t${s.state.nextSeq}`, type, params, source: 'ui' } as never])
+    const until = (t: number) => { while (s.state.time < t) go('wait', { minutes: Math.min(720, t - s.state.time) }) }
+    for (let d = 1; d <= 30; d++) {
+      until(d * 1440 + 9 * 60)
+      if (!works || d % 7 > 4) continue
+      go('move', { to: 'dechang_office' })
+      go('work_shift')
+      go('move', { to: 'fsic_2316' })
+      go('rest', { minutes: 480 })
+    }
+    until(31 * 1440)
+    const m = any(s.state.modules)
+    expect(m.contract.contracts.find((c: any) => c.id === 'job_dechang').owed).toBe(997_500)
+    expect((m.economy.bills ?? []).map((b: any) => b.amount)).toEqual(overdue)
+    const pay = m.economy.ledger.filter((l: any) => l.ref === 'org_dechang').reduce((n: number, l: any) => n + l.amount, 0)
+    if (works) expect(pay).toBeGreaterThan(3000)
+    else expect(pay).toBe(0)
+  }, 60_000)
+
+  it.each(['moved_in', 'the_offer'])('劇本 %s 的第一段：墨小凝的樣子與內情都送給正文，內情不送給別的任務', async (id) => {
+    const w = world()
+    w.start = applyStart(w, [{ id }])
+    const { session: s, fake } = testSession({ intent: '{"commands":[]}', narration: '（正文）', extraction: '{"narrativeLine":"聊天","characters":[],"facts":[]}' }, lustincity.modules, { world: () => w })
+    await runTurn(s, '聽她說')
+    const of = (task: string) => fake.calls.filter((c) => c.task === task).map((c) => JSON.stringify(c)).join()
+    expect(of('narration')).toContain('公主切')
+    expect(of('narration')).toContain('私底下叫他主人')
+    for (const t of ['intent', 'extraction']) expect(of(t)).not.toContain('私底下叫他主人')
   })
 
   it('對不到的組織、職位略過並回報；沒有寫就沒有工作', () => {
