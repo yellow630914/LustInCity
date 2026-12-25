@@ -1,6 +1,6 @@
 // 每個存檔記住自己的角色名單（ADR 0073）：世界書改名、停用之後，舊存檔照舊、新遊戲用新的；沒有名單的舊存檔、匯出匯入。
 import fs from 'node:fs'
-import { test, expect, tab, sendTurn, useScript, startGame, quickSave, leaveGame, loadSave, shot, type Page } from './fixtures'
+import { test, expect, tab, sendTurn, useScript, startGame, quickSave, leaveGame, loadSave, savedText, shot, type Page } from './fixtures'
 
 const MET = '{"narrativeLine":"遇到人","characters":[{"id":"startup_jiang","role":"present"}],"facts":[]}'
 // 第一輪沒遇到她，之後每一輪都在場
@@ -8,22 +8,7 @@ const script = { intent: ['{"commands":[]}'], narration: ['（正文）'], extra
 
 type Cast = { id: string; name: string; age: number }[]
 type Saved = { characters?: Cast; [k: string]: unknown }
-const db = (page: Page, slot: string, put?: string) =>
-  page.evaluate(
-    ([sl, text]) =>
-      new Promise<string>((resolve, reject) => {
-        const req = indexedDB.open('lustincity-saves')
-        req.onerror = () => reject(req.error)
-        req.onsuccess = () => {
-          const store = req.result.transaction('data', 'readwrite').objectStore('data')
-          const r = text === undefined ? store.get(sl!) : store.put(text, sl!)
-          r.onsuccess = () => resolve(typeof r.result === 'string' ? r.result : '')
-          r.onerror = () => reject(r.error)
-        }
-      }),
-    [slot, put] as const,
-  )
-const castIn = async (page: Page, slot: string) => ((JSON.parse(await db(page, slot)) as Saved).characters ?? []).map((c) => c.name)
+const castIn = async (page: Page, slot: string) => ((JSON.parse(await savedText(page, slot)) as Saved).characters ?? []).map((c) => c.name)
 
 const list = (page: Page) => page.locator('section.split .list li')
 const editor = (page: Page) => page.locator('section.split .editor')
@@ -98,8 +83,8 @@ test('沒有名單的舊存檔：讀進來用現在的世界，自動存檔就�
   await sendTurn(page, '看看四周')
   await quickSave(page)
   await expect.poll(async () => (await castIn(page, 'quick')).length).toBeGreaterThan(20)
-  const { characters: _, ...old } = JSON.parse(await db(page, 'quick')) as Saved
-  await db(page, 'quick', JSON.stringify(old))
+  const { characters: _, ...old } = JSON.parse(await savedText(page, 'quick')) as Saved
+  await savedText(page, 'quick', JSON.stringify(old))
   expect(await castIn(page, 'quick')).toEqual([])
   await leaveGame(page)
   await loadSave(page)

@@ -1,6 +1,7 @@
 // 驗證器的硬性規則（16 章 §1）。
 // 年齡以結構保證：
 // - 世界包的角色與主角（作者寫的資料）：age 是必填欄位，未滿 18 一律拒絕（checkAge），不自動修正。
+// - 存檔（讀檔、匯入）：裡面有一個人不合格就整份不開，不修正也不略過（ageProblem；ADR 0074）。
 // - 敘事生成的新人物（萃取照正文建檔，ADR 0015）：缺少、看不懂或未滿 18 時補成 18 再建立（adultAge）；結果一定通過 checkAge。
 // 依 16 章 §1.2，prompt 裡不放任何反面字眼；這裡是唯一把關的地方。
 
@@ -45,4 +46,13 @@ export function checkAge(age: unknown): AgeCheck {
   if (typeof age !== 'number' || !Number.isFinite(age)) return { ok: false, reason: '缺少年齡' }
   if (age < MIN_AGE) return { ok: false, reason: `年齡要 ${MIN_AGE} 歲以上（寫的是 ${age}）` }
   return { ok: true }
+}
+
+/** 這些人裡第一個年齡不合格的：「名字」加上 checkAge 的理由；都合格時 null */
+export function ageProblem(people: Iterable<{ id?: unknown; name?: unknown; age?: unknown } | undefined>): string | null {
+  for (const p of people) {
+    const age = checkAge(p?.age)
+    if (!age.ok) return `「${String(p?.name || p?.id || '沒有名字的人')}」${age.reason}`
+  }
+  return null
 }

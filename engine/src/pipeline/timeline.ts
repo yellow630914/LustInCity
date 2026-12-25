@@ -15,6 +15,7 @@
 import type { GameState } from '../core/state'
 import type { GameEvent } from '../core/types'
 import { MAIN_BRANCH } from '../core/types'
+import { ageProblem } from '../core/validate'
 import type { CharacterDef } from '../world/types'
 import type { Session } from './session'
 
@@ -68,6 +69,24 @@ export function newTimeline(state: GameState): Timeline {
 /** 讀進來的時間線是否和狀態對得上；對不上時呼叫端改用 newTimeline */
 export function timelineFits(tl: Timeline | undefined, state: GameState): tl is Timeline {
   return !!tl && tl.version === 1 && !!tl.root?.state && Array.isArray(tl.offline) && Array.isArray(tl.branches) && tl.branches.some((b) => b.id === state.branchId)
+}
+
+const peopleOf = (state: GameState) => [state.protagonist, ...Object.values(state.npcs ?? {})]
+
+/** 人物的事件（modules/core/people）會寫進狀態的人：帶著的整個人，與改成的年齡。萃取事件裡 AI 寫的原文不算：建檔時才過檢查 */
+function peopleIn({ type, payload }: GameEvent): { name?: unknown; age?: unknown }[] {
+  if (!type.startsWith('npc_')) return []
+  const { npc, set, before } = payload as { npc?: object; set?: { age?: unknown }; before?: string }
+  return [...(npc ? [npc] : []), ...(set?.age !== undefined ? [{ name: before, age: set.age }] : [])]
+}
+
+/**
+ * 存檔裡第一個年齡不合格的人（ADR 0074）：目前的狀態、時間線的根、每個分支的事件都看，所以倒回、切換版本也不會冒出來。
+ * 正常玩出來的存檔不會有；有就整份不開
+ */
+export function savedAgeProblem(state: GameState, tl?: Timeline): string | null {
+  const events = [...(state.events ?? []), ...(tl?.offline ?? [])]
+  return ageProblem([...peopleOf(state), ...(tl ? peopleOf(tl.root.state) : []), ...events.flatMap(peopleIn)])
 }
 
 /** 所有分支的事件，依 seq 排序 */
@@ -148,6 +167,9 @@ export function stateAt(s: Session, branchId: string, seq: number): GameState {
   }
   out.branchId = branchId
   out.nextSeq = nextSeqOf(s)
+  // 讀檔時已經看過每個事件；這裡再看重播的結果（例：存檔裡撤銷事件要改回去的內容被動過）
+  const bad = ageProblem(peopleOf(out))
+  if (bad) throw new Error(bad)
   return out
 }
 

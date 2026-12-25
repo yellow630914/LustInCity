@@ -4,7 +4,7 @@
 
 | 編號 | 不變式 | 設計書 | 目前的測試 |
 |---|---|---|---|
-| INV-1 | 所有角色（主角、世界書角色、敘事生成的 NPC）年滿 18 歲：存進狀態的年齡一律通過 `checkAge`。世界包的角色與開局的主角不合格就不載入；敘事生成的新人物（含人物標籤裡的未知角色）年齡缺少、看不懂或未滿 18 時照 18 歲建立（`adultAge`，ADR 0015） | 16 §1、CLAUDE.md；ADR 0009、0015 | tests/turn.test.ts、tests/world.test.ts、tests/entities.test.ts |
+| INV-1 | 所有角色（主角、世界書角色、敘事生成的 NPC）年滿 18 歲：存進狀態的年齡一律通過 `checkAge`。世界包的角色與開局的主角不合格就不載入；敘事生成的新人物（含人物標籤裡的未知角色）年齡缺少、看不懂或未滿 18 時照 18 歲建立（`adultAge`，ADR 0015）。存檔不是例外：目前的狀態、時間線的根、每個分支的人物事件裡有一個人不合格，`createSession` 就丟出理由、整份不開，不改數字也不略過；`stateAt` 重建出來的狀態再查一次，倒回、切換版本不會冒出不合格的人 | 16 §1、CLAUDE.md；ADR 0009、0015、0074 | tests/turn.test.ts、tests/world.test.ts、tests/entities.test.ts、tests/saved-age.test.ts、ui/tests/e2e/saved-age.spec.ts |
 | INV-2 | 狀態只經由事件改變：寫入點是 `Kernel.apply`，每個事件型別只有一個擁有者 | 01 §5 | tests/kernel.test.ts |
 | INV-3 | 事件日誌可以重播：從開局狀態重播目前分支的全部事件，得到相同的輪次、時間、地點、事實、人物、正文、紀要、待確認請求、場景模式、種子與模組狀態（LLM 的輸出以事件 payload 保存，重播不呼叫 LLM）；每個分支都能從根重播 | 01 §5、§5.3 | tests/kernel.test.ts、tests/confirm.test.ts、tests/swipe.test.ts、tests/subscribe.test.ts、tests/scene.test.ts、tests/smoke |
 | INV-4 | 時間只由引擎推進，而且只會前進（`time_advanced` 的分鐘數 > 0）；推進後的時間是安全整數、不超過 `GAME_TIME_MAX`（`isGameTime`；結構上的上限，不是故事上的上限）：等待、萃取的時間推進、移動（含路程很長的新地點）、行程的開始與結束超過時拒絕「時間超出遊戲能記錄的範圍」。等待寫「等到某天某時」（`wait` 的 `until`）時，早於現在拒絕「時間不能倒退」、等於現在拒絕「不用等」 | 01 §4.2；ADR 0018、0021、0037 補充 2 | tests/kernel.test.ts、tests/boundary/m1-bugs.test.ts、tests/boundary/m1-core.test.ts、tests/prompt-limits.test.ts、tests/M3-wait-until.test.ts |

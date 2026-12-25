@@ -201,6 +201,23 @@ export async function loadSave(page: Page, title = '快速存檔') {
   await expect(page.locator('footer.inputbar textarea')).toBeVisible()
 }
 
+/** 直接讀這個瀏覽器裡某一格存檔的內容；給 put 時寫進去（裝成舊存檔、被改過的存檔）。slot：auto、quick…… */
+export const savedText = (page: Page, slot: string, put?: string) =>
+  page.evaluate(
+    ([sl, text]) =>
+      new Promise<string>((resolve, reject) => {
+        const req = indexedDB.open('lustincity-saves')
+        req.onerror = () => reject(req.error)
+        req.onsuccess = () => {
+          const store = req.result.transaction('data', 'readwrite').objectStore('data')
+          const r = text === undefined ? store.get(sl!) : store.put(text, sl!)
+          r.onsuccess = () => resolve(typeof r.result === 'string' ? r.result : '')
+          r.onerror = () => reject(r.error)
+        }
+      }),
+    [slot, put] as const,
+  )
+
 /** 快速存檔 → 離開 → 讀「快速存檔」 */
 export async function saveAndReload(page: Page) {
   await quickSave(page)

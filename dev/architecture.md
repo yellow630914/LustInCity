@@ -1043,6 +1043,11 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 - 名單不在 `GameState`、事件、快照裡：一局之中不變，放進去每個快照與根狀態都會多一份。
 - 測試：`tests/saved-cast.test.ts`；畫面流程 `ui/tests/e2e/saved-cast.spec.ts`。
 
+**讀檔時查年齡**（ADR 0074，INV-1）：`createSession` 用 `savedAgeProblem(state, timeline)`（`pipeline/timeline.ts`）看目前的狀態、根，以及每個分支的 `npc_` 事件裡的 `npc.age`、`set.age`；有一個不合格就丟出「名字＋`checkAge` 的理由」。`stateAt` 重建完再查一次。
+
+- **會把人寫進狀態的新事件**：型別以 `npc_` 開頭，整個人放在 `payload.npc`、改成的值放在 `payload.set`，讀檔時才看得到。
+- `npc_` 事件的 `payload.npc` 只放整個人，不放 id（id 用 `npcId`），不然正常的存檔會被當成缺少年齡。
+
 ## 31. M8 的掛點：主角的身體部位、正在進行的改變、玩家的原話（ADR 0048，M8-core）
 
 使用者決定（2026-12-22）：療程由正文驅動、部位慢慢改寫，改寫交給獨立的 AI 任務。核心只認得「部位」與「正在進行的改變」，不知道改變是療程還是別的。`dev/work/M8-overview.md` §3。

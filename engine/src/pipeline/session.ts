@@ -12,7 +12,7 @@ import type { ModuleList } from '../world/lists'
 import { clampScanDepth } from '../world/lore'
 import { sanitizeWorldPack } from '../world/pack'
 import type { LocationDef, World } from '../world/types'
-import { newTimeline, stateAt, timelineFits, type Timeline } from './timeline'
+import { newTimeline, savedAgeProblem, stateAt, timelineFits, type Timeline } from './timeline'
 
 /**
  * 玩家的設定裡會影響這一局怎麼組 prompt 的項目（ADR 0025）。不進存檔、不影響重播（重播不組 prompt）；
@@ -75,6 +75,9 @@ export function createSession(init: {
   // 沒有分支資訊的舊事件算在主分支；讀進來的事件 payload 凍結（INV-12、BND-4：JSON 讀進來的沒有凍結）
   for (const e of state.events) freezePayload(e).branchId ??= MAIN_BRANCH
   const fits = timelineFits(init.timeline, state)
+  // 所有角色年滿 18 歲，存檔也不例外：有一個人不合格就不開（ADR 0074）
+  const bad = savedAgeProblem(state, fits ? init.timeline : undefined)
+  if (bad) throw new Error(bad)
   // 舊存檔的人物筆記（M2 之前的 notes，ADR 0024）：沒有時間線的存檔，目前的狀態就是根，直接轉（fo1、fo2…）
   const oldNotes = migrateNpcNotes(state)
   const timeline = fits ? init.timeline! : newTimeline(state)
