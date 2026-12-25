@@ -386,7 +386,7 @@ record_written { record }
 | 事實的提示 | `pipeline/extract.ts` 的事件與狀態一段 | 只記之後的劇情或判定用得到的事，瑣碎的感官細節留在正文；不限條數 | 0019 |
 | `DayPartDef`、`WorldPack.dayParts`、`World.dayParts` | `world/types.ts`、`world/pack.ts` | 一天裡的時段；base 包可以自己定，寫錯時列出問題、用預設 | 0020 |
 | `DEFAULT_DAY_PARTS`、`dayPartIndex`、`dayPartOf`、`dayPartProblems` | `world/calendar.ts`（kernel 公開入口也有前三個） | 預設是 04 章 §5 的五個時段；編號只比大小，相同就是同一個時段（跨午夜的時段前後兩天算同一個） | 0020 |
-| `presentNpcIds` | `pipeline/context.ts` | 場景參與者 ∪ 上一筆紀要在這裡的 present ∪ 世界包角色在常駐地點（同一個時段以萃取最後一次記錄她的紀要為準，下一個時段回到常駐地點）。判定摘要、正文與意圖解析的在場人物、記憶檢索、介面狀態欄共用（WB-3） | 0020 |
+| `presentNpcIds` | `pipeline/context.ts` | 場景參與者 ∪ 上一筆紀要在這裡的 present ∪ 世界包角色這個時段平常在這裡（作息或常駐地點，`world/schedule.ts` 的 `usualPlace`；ADR 0077。同一個時段以萃取最後一次記錄她的紀要為準，下一個時段回到常駐地點）。判定摘要、正文與意圖解析的在場人物、記憶檢索、介面狀態欄共用（WB-3） | 0020 |
 
 不設限制（使用者裁決）：新人物的年齡上限、一輪的等待合計、萃取的條數、8 位數的 day（ADR 0019 第 5 點、INV-33）。
 

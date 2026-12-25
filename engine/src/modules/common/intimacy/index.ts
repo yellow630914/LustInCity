@@ -12,7 +12,7 @@
 // 不 import 別的模組；沒有載入 economy、body、skills 時略過那一段。
 
 import type { ActiveScene, Command, GameModule, GameTime, ModuleContext, Resolution, StatusItem, ValidationResult } from '../../../kernel'
-import { checkAge, MINUTES_PER_DAY, moot } from '../../../kernel'
+import { checkAge, MINUTES_PER_DAY, moot, usualPlace } from '../../../kernel'
 import {
   advance,
   heatWord,
@@ -57,12 +57,12 @@ const bonusOf = (ctx: ModuleContext) => Math.max(0, Math.min(0.3, ctx.query<numb
 
 // ---- 參與者 ----
 
-/** 在主角身邊：上一筆紀要（在這個地點）標了在場，或他所在的地點就是這裡 */
+/** 在主角身邊：上一筆紀要（在這個地點）標了在場，或他這個時段平常就在這裡 */
 function isHere(ctx: ModuleContext, id: string): boolean {
   const here = ctx.state.locationId
   const last = ctx.state.records.at(-1)
   if (last?.location === here && last.characters.some((c) => c.id === id && c.role === 'present')) return true
-  return ctx.world.characters[id]?.locationId === here
+  return usualPlace(ctx.world, ctx.world.characters[id], ctx.state.time) === here
 }
 
 /** 年齡讀實體上的那個數字（不相信參數） */

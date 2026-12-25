@@ -8,6 +8,7 @@ import { composePrompt, type ComposedPrompt, type PromptSection } from '../promp
 import type { PackUnit } from '../prompts/packer'
 import type { TaskId } from '../prompts/types'
 import { calendarDate, dayPartIndex, formatWorldTime } from '../world/calendar'
+import { usualPlace } from '../world/schedule'
 import { NARRATOR_ONLY_NOTE, selectLore } from '../world/lore'
 import { correctionSections } from './corrections'
 import { aboveFloor, memoryUnit, recallMemory, recallTrace } from './memory'
@@ -67,7 +68,7 @@ export function stageOf(s: Session): Pick<NarrativeBrief, 'sceneMode' | 'partici
  * 在場的 NPC（判定摘要的 participants、正文與意圖解析的「在場人物」、介面的狀態欄共用；WB-3、ADR 0020）：
  * 1. 進行中的場景模式的參與者（away 的模式除外）；
  * 2. 上一筆紀要在這個地點標為在場（present）的人；
- * 3. 世界包角色在自己的常駐地點（CharacterDef.locationId）：以萃取最後一次記錄她的那一筆紀要為準——
+ * 3. 世界包角色這個時段平常在這裡（作息，沒寫到的時間是常駐地點；world/schedule.ts、ADR 0077）：以萃取最後一次記錄她的那一筆紀要為準——
  *    那一筆和現在在同一個時段（World.dayParts，預設 04 章 §5 的五個時段）時，那一筆在這裡標為在場才算；
  *    標成被提到、遠端聯絡，或在別的地方在場，就是不在這裡。這個時段沒有記錄過她，就在常駐地點（到下一個時段回到常駐地點）。
  *    只有隔空往來的標籤（apart）不算記錄（不說明她在哪裡；決定 D15）；一般正文的 remote（她打電話說在別處）照算
@@ -81,7 +82,7 @@ export function presentNpcIds(s: Session): string[] {
   if (last?.location === here) for (const c of last.characters) if (c.role === 'present') ids.add(c.id)
   const now = dayPartIndex(s.world.dayParts, s.state.time)
   for (const c of Object.values(s.world.characters)) {
-    if (c.locationId !== here || ids.has(c.id)) continue
+    if (ids.has(c.id) || usualPlace(s.world, c, s.state.time) !== here) continue
     const seen = lastTagged(s, c.id)
     if (seen && dayPartIndex(s.world.dayParts, seen.record.time) === now) {
       if (seen.tag.role === 'present' && seen.record.location === here) ids.add(c.id)

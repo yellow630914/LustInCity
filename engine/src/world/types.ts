@@ -79,8 +79,20 @@ export interface CharacterDef {
   /** 必填，驗證器檢查（16 章 §1） */
   age: number
   description: string
+  /** 常駐地點：作息沒寫到的時間在這裡；省略＝不固定，不會自動在場 */
   locationId?: string
+  /** 作息（ADR 0077）：由上到下第一段符合的算數（world/schedule.ts） */
+  schedule?: ScheduleSlot[]
   tags?: string[]
+}
+
+/** 作息的一段 */
+export interface ScheduleSlot {
+  locationId: string
+  /** 星期：weekdayNames(calendar) 的索引（0＝第一天，預設的曆法是週一）；省略＝每天 */
+  days?: number[]
+  /** 時段的 id（World.dayParts）；省略＝整天 */
+  parts?: string[]
 }
 
 export interface StartDef {

@@ -24,7 +24,7 @@
 // - 正文建檔的人物 id 由名字決定（narrativeId）：同一個人在不同版本裡是同一個 id，手動修改才套得到他身上。
 
 import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState, World } from '../../../kernel'
-import { BODY_PARTS, formatDay, migrateNpc, nameKey, sameName, spaceAfter, stableUnit } from '../../../kernel'
+import { BODY_PARTS, formatDay, migrateNpc, nameKey, sameName, scheduleProblems, spaceAfter, stableUnit, usualPlace } from '../../../kernel'
 import { activeFacts, DEFAULT_FACT_IMPORTANCE, everyName, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
 import { personCommands, personEvents } from './edit'
 import { descriptionOf, partCommands, partEvents, partsOf } from './parts'
@@ -191,20 +191,31 @@ export function profileLines(ctx: ModuleContext, id: string): string[] {
     .filter(Boolean)
 }
 
+/** 有作息的人這個時段平常不在這裡時，寫出在哪（ADR 0077）：主角在家喊她，AI 才知道她在上班。只有世界包寫了作息的人才有 */
+function usualLine(ctx: ModuleContext, id: string): string[] {
+  const c = ctx.world.characters[id]
+  if (!c?.schedule?.length) return []
+  const at = ctx.world.locations[usualPlace(ctx.world, c, ctx.state.time) ?? '']
+  return at && at.id !== ctx.state.locationId ? [`這個時段平常在：${at.name}`] : []
+}
+
 /**
  * 人物檔案：第一行「名字（年齡 歲）：描述」，接著別的模組的檔案行（貢獻點 personProfile，例：關係），
  * 再接重要度最高的 PROFILE_FACTS 條有效事實（依產生的順序）。
  * prompt 的「在場人物」（保護類）與記憶檢索的人物段共用同一個寫法。opts.ids：每條事實前面加 id（萃取的 prompt 用）
  */
 export function personProfile(ctx: ModuleContext, id: string, opts: { ids?: boolean } = {}): string {
-  return [personHeadline(ctx, id), ...profileLines(ctx, id), ...profileFacts(ctx.state.npcs[id]).map((f) => factLine(ctx, f, !!opts.ids))].join('\n')
+  return [personHeadline(ctx, id), ...usualLine(ctx, id), ...profileLines(ctx, id), ...profileFacts(ctx.state.npcs[id]).map((f) => factLine(ctx, f, !!opts.ids))].join('\n')
 }
 
 /** 世界資料的問題：開局名單與常駐地點指到不存在的（玩家停用或改掉之後會有；遊戲略過，只提醒） */
 function peopleDataProblems(world: World): string[] {
   const out: string[] = []
   for (const id of world.start?.npcIds ?? []) if (!world.characters[id]) out.push(`開局名單的 ${id} 不是世界包的人物`)
-  for (const c of Object.values(world.characters)) if (c.locationId && !world.locations[c.locationId]) out.push(`${c.name}的所在地 ${c.locationId} 不存在`)
+  for (const c of Object.values(world.characters)) {
+    if (c.locationId && !world.locations[c.locationId]) out.push(`${c.name}的所在地 ${c.locationId} 不存在`)
+    out.push(...scheduleProblems(world, c))
+  }
   return out
 }
 

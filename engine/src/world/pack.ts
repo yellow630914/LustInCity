@@ -159,6 +159,16 @@ function sanitizeCharacter(v: unknown, i: number, problems: PackProblem[]): Char
   const aliases = aliasesOf(v.aliases)
   if (aliases.length) c.aliases = aliases
   if (typeof v.locationId === 'string') c.locationId = v.locationId
+  if (Array.isArray(v.schedule)) {
+    const slots = v.schedule.flatMap((x) => {
+      if (!isRecord(x) || !str(x.locationId)) return []
+      const days = Array.isArray(x.days) ? x.days.filter((d): d is number => Number.isInteger(d)) : []
+      const parts = strArr(x.parts)
+      return [{ locationId: str(x.locationId), ...(days.length ? { days } : {}), ...(parts.length ? { parts } : {}) }]
+    })
+    if (slots.length < v.schedule.length) problems.push({ where: `characters[${i}] ${c.name}`, message: `作息有 ${v.schedule.length - slots.length} 段沒寫地點，已略過` })
+    if (slots.length) c.schedule = slots
+  }
   const tags = strArr(v.tags)
   if (tags.length) c.tags = tags
   return c

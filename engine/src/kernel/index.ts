@@ -32,6 +32,7 @@ export { adultAge, checkAge, typedAge } from '../core/validate'
 export type { Rng } from '../core/rng'
 export { stableUnit } from '../core/rng'
 export type { World, LocationDef, LocationLink, CharacterDef, CalendarDef, DayPartDef, TabApp, TabDef, TabLayout } from '../world/types'
+export { scheduleProblems, usualPlace } from '../world/schedule'
 export type { ListDef, ListField } from '../world/lists'
 export type { CalendarDate, CalendarPeriod, DateTimeRef } from '../world/calendar'
 export {
