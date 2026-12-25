@@ -48,6 +48,8 @@ const extra = (rk: string) => (asked.value.has(rk) ? crowd.feed(feedKey(rk)) : n
 
 const shown = (b: PanelButtonView) => !b.instant || !!props.editing
 const hasButtons = (r: PanelRowView) => !!r.buttons?.some(shown)
+/** 文字至少留這麼寬（短的照字數，長的十個字）：放不下時是按鈕換行，不是文字被擠成一欄一個字 */
+const roomFor = (text: string) => ({ minWidth: `min(100%, ${Math.min(text.length, 10)}em)` })
 watch(
   () => props.editing,
   () => {
@@ -176,7 +178,7 @@ function confirmAsk(s: PanelSectionView, r: PanelRowView, b: PanelButtonView) {
           </template>
           <span v-else-if="r.kind === 'tags'" class="ptags"><span v-for="t in r.tags ?? []" :key="t" class="chip small">{{ t }}</span></span>
           <button v-else-if="r.text && r.person && !(inDevice && r.label)" type="button" class="ghost ptext person" data-testid="panel-person" @click="openPerson(r.person)">{{ r.text }}</button>
-          <span v-else-if="r.text" class="ptext">{{ r.text }}</span>
+          <span v-else-if="r.text" class="ptext" :style="hasButtons(r) ? roomFor(r.text) : undefined">{{ r.text }}</span>
           <span v-if="r.kind !== 'tags' && r.tags?.length" class="ptags extra"><span v-for="t in r.tags" :key="t" class="chip small">{{ t }}</span></span>
           <span v-if="hasButtons(r)" class="pbtns">
             <template v-for="(b, i) in r.buttons" :key="i">

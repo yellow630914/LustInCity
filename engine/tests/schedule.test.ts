@@ -20,7 +20,7 @@ describe('作息', () => {
     ['mo_xiaoning', 1, 8, HOME], ['mo_xiaoning', 1, 9, CO], ['mo_xiaoning', 1, 17, CO], ['mo_xiaoning', 1, 18, HOME],
     ['mo_xiaoning', 3, 20, TS], ['mo_xiaoning', 3, 23, HOME], ['mo_xiaoning', 6, 12, HOME], ['mo_xiaoning', 8, 12, CO],
     ['wei_dechang', 5, 12, CO], ['wei_dechang', 5, 23, undefined], ['wei_dechang', 6, 12, undefined],
-    ['nana', 7, 21, TS], ['nana', 7, 25, TS], ['nana', 7, 12, undefined], ['resident_xu', 1, 12, 'fsic_23f'],
+    ['nana', 7, 21, TS], ['nana', 7, 25, TS], ['nana', 7, 12, 'fsic_2215'], ['li_pingshu', 1, 10, 'fsic_3608'], ['yuaner', 1, 10, 'fsic_2320'], ['alice', 2, 3, 'fsic_2321'], ['resident_xu', 1, 12, 'fsic_23f'],
   ])('%s 第 %i 天 %i 點', (id, d, h, place) => {
     const w = world()
     const c = w.characters[id]!
@@ -30,7 +30,7 @@ describe('作息', () => {
 
   it('跨過午夜的時段算開始的那一天', () => {
     const w = world()
-    const c = { ...w.characters.nana!, schedule: [{ locationId: TS, days: [4], parts: ['night'] }] }
+    const c = { ...w.characters.nana!, schedule: [{ locationId: TS, days: [4], parts: ['night'] }], locationId: undefined } as never
     expect([at(5, 23), at(6, 1, 30), at(6, 2), at(6, 23), at(5, 1)].map((t) => usualPlace(w, c, t))).toEqual([TS, TS, undefined, undefined, undefined])
     expect(usualPlace({ ...w, calendar: undefined } as never, c, at(1, 1))).toBeUndefined()
   })
