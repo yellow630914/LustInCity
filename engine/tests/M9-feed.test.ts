@@ -891,3 +891,35 @@ describe('審查 2026-12-23（M9a-director）', () => {
     eachBranchReplays(x.s)
   })
 })
+
+describe('別人的貼文出圖', () => {
+  it('鍵跟著內容走；只有認識的人、圖上拍得到他才帶人', async () => {
+    const x = stage({ followed: ['zhouzhou'] })
+    const starters = cards(x.s)
+    expect(starters.map((c) => c.pic.draw)).toEqual([{ id: expect.stringContaining('s:gram:start:0:'), at: x.s.state.time, place: '天空' }, { id: expect.any(String), at: x.s.state.time }])
+    expect(cards(x.s).map((c) => c.pic.draw.id)).toEqual(starters.map((c) => c.pic.draw.id))
+
+    await x.wait(DAY)
+    await open(x.s, page(x.s, { page: 'follow' }))
+    const seed = seeds(x.s, 'follow').find((k) => k.who === 'zhouzhou' && k.text)
+    const draw = () => cards(x.s, { page: 'follow' }).find((c) => c.id === seed.id).pic.draw
+    const before = draw()
+    expect(before).not.toHaveProperty('by')
+    seed.me = true
+    expect(draw().by).toBe(ZHOU)
+    seed.text = '換了內容'
+    expect(draw().id).not.toBe(before.id)
+    seed.picText = ''
+    expect(draw()).toBeUndefined()
+  })
+
+  it('付費鎖著的沒有 draw，解開才有', async () => {
+    const x = stage({ accounts: [{ id: 'f', platform: 'free', name: 'xx' }], installed: ['free'], followed: ['pay'], data: { accounts: [{ id: 'pay', platform: 'free', name: '付費號', text: 'x', fans: 500, perDay: 6, topics: ['甲', '乙', '丙', '丁'] }] } })
+    await x.wait(DAY)
+    await open(x.s, page(x.s, { page: 'follow' }, 'free'))
+    const locked = cards(x.s, { page: 'follow' }, 'free').find((c) => c.locked)
+    expect(locked.pic).toEqual({ scene: 'cafe', text: '付費內容' })
+    ok(x.s, 'unlock_post', { id: locked.id })
+    expect(cards(x.s, { page: 'follow' }, 'free').find((c) => c.id === locked.id).pic.draw.id).toContain(locked.id)
+  })
+})

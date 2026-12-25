@@ -8,14 +8,14 @@ import { useImageSettings } from '@/stores/image'
 import { sceneArt } from './sceneArt'
 
 // 一張照片或影片：插畫底圖，下面一句描述（bare 不寫）；clip 有值是影片（畫播放標記與長度，不播放）。
-// 有照片 id 而且設定了生圖時可以出圖（不自動出）
+// 主角的照片（photo）與引擎標了可以畫的圖（draw，別人的貼文）在設定了生圖時可以出圖（不自動出）
 const props = defineProps<{ pic: NonNullable<AppCard['pic']>; ratio?: string; bare?: boolean }>()
 const game = useGame()
 const gallery = useGallery()
 const image = useImageSettings()
 
 const svg = computed(() => sceneArt(props.pic.scene))
-const key = computed(() => (props.pic.photo ? `${game.gameId}:photo:${props.pic.photo}` : null))
+const key = computed(() => (props.pic.photo ? `${game.gameId}:photo:${props.pic.photo}` : props.pic.draw ? `${game.gameId}:post:${props.pic.draw.id}` : null))
 const url = computed(() => (key.value ? gallery.urls[key.value] : null))
 const job = computed(() => (key.value ? gallery.jobs[key.value] : undefined))
 const load = () => { if (key.value) void gallery.load(key.value) }
@@ -24,7 +24,9 @@ watch(key, load)
 const canDraw = computed(() => !!key.value && !url.value && !job.value && image.ready(image.sceneService(false)))
 
 async function draw() {
-  if (key.value) await game.drawPhoto(key.value, props.pic.photo!, props.pic.text)
+  if (!key.value) return
+  if (props.pic.photo) await game.drawPhoto(key.value, props.pic.photo, props.pic.text)
+  else await game.drawPost(key.value, props.pic.draw!, props.pic.text)
 }
 </script>
 

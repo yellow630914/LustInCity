@@ -819,6 +819,13 @@ export const useGame = defineStore('game', () => {
     await useGallery().generateScene(key, { location: d.place ?? '', time: d.at === undefined ? '' : formatGameTime(d.at), cast, body: text })
   }
 
+  /** 別人的貼文出圖：照圖說畫；要不要畫發文者由引擎決定（draw.by），主角不入畫 */
+  async function drawPost(key: string, draw: { by?: string; place?: string; at?: number }, text: string) {
+    const who = draw.by ? npcSubject(draw.by) : undefined
+    const cast = who ? [{ name: who.name, age: who.age, appearance: who.appearance }] : []
+    await useGallery().generateScene(key, { location: draw.place ?? '', time: draw.at === undefined ? '' : formatGameTime(draw.at), cast, body: text })
+  }
+
   async function drawPortrait(id: string) {
     const subject = npcSubject(id)
     if (!subject) return
@@ -1049,6 +1056,6 @@ export const useGame = defineStore('game', () => {
     side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes, moneyLines, choice, choose, storyPrefs, setStoryPrefs,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, first, runFirst, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, typedOf, undo, recordAgain, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, drawingOf, drawPhoto, touch,
+    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, typedOf, undo, recordAgain, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, drawingOf, drawPhoto, drawPost, touch,
   }
 })

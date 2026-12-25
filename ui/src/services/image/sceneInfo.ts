@@ -19,7 +19,7 @@ export function sceneSemantic(o: { location: string; time: string; cast: SceneCa
   const cast = o.cast.map((c) => `- ${c.name}（${c.age} 歲，成年人）：${c.appearance}`).join('\n')
   const body = o.body.length > 2400 ? `${o.body.slice(0, 2400)}……` : o.body
   return [
-    `場景：${o.location}，${o.time}。`,
+    o.location || o.time ? `場景：${[o.location, o.time].filter(Boolean).join('，')}。` : '',
     cast ? `登場角色：\n${cast}` : '',
     `正文：\n${body}`,
     `請畫出正文最有畫面感的一個瞬間。畫風：${o.style}`,

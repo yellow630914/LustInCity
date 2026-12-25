@@ -109,7 +109,7 @@ function written(ctx: ModuleContext, params: Record<string, unknown>): void {
     if (!seed || seed.text !== undefined) continue
     const pic = str(x.pic, 40)
     const want = str(x.want, WANT_MAX)
-    writes.push({ id: seed.id, ...carried(ctx, seed), set: { text, tags: tagsOf(x.tags), ...(pic ? { pic, picText: str(x.picText, PIC_TEXT_MAX) } : {}), mood: moodOf(x.mood), ...(want ? { want } : {}) } })
+    writes.push({ id: seed.id, ...carried(ctx, seed), set: { text, tags: tagsOf(x.tags), ...(pic ? { pic, picText: str(x.picText, PIC_TEXT_MAX), ...(x.me === true ? { me: true as const } : {}) } : {}), mood: moodOf(x.mood), ...(want ? { want } : {}) } })
     const o = seed.tab === 'circle' ? undefined : otherOf(ctx, seed.who)
     const who = seed.tab === 'circle' ? personName(ctx, seed.who) : o?.npc ? o.name : undefined
     if (who) notes.push(`看到${who}發了：${clipText(text, 40)}`)

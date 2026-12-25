@@ -4471,6 +4471,54 @@
           "name": "街頭"
         },
         {
+          "id": "selfie",
+          "name": "自拍"
+        },
+        {
+          "id": "group",
+          "name": "合照"
+        },
+        {
+          "id": "outfit",
+          "name": "穿搭"
+        },
+        {
+          "id": "fitness",
+          "name": "健身"
+        },
+        {
+          "id": "travel",
+          "name": "旅行"
+        },
+        {
+          "id": "unbox",
+          "name": "開箱"
+        },
+        {
+          "id": "pet",
+          "name": "寵物"
+        },
+        {
+          "id": "screen",
+          "name": "文字截圖"
+        },
+        {
+          "id": "study",
+          "name": "工作學習"
+        },
+        {
+          "id": "sexy",
+          "name": "性感穿著"
+        },
+        {
+          "id": "nude",
+          "name": "裸露"
+        },
+        {
+          "id": "intimate",
+          "name": "多人親密"
+        },
+        {
           "id": "other",
           "name": "其他"
         }

@@ -6,6 +6,7 @@ import { circlePage, circlePlatform } from './circle'
 import { dataOf } from './data'
 import {
   ago,
+  drawOf,
   hasFeed,
   inFollow,
   installed,
@@ -33,11 +34,13 @@ export function lockPrice(ctx: ModuleContext, seed: Seed): number | undefined {
   return 18 + Math.floor(unit(ctx, `price:${seed.id}`) * 71)
 }
 
+const draw = (d: ReturnType<typeof drawOf>) => (d ? { draw: d } : {})
+
 /** 一則貼文的卡片。還沒存的路人（keep）按任何鍵之前介面先存起來 */
 export function cardOf(ctx: ModuleContext, seed: Seed, other: Other | undefined, keep = false): AppCard {
   const price = lockPrice(ctx, seed)
   const money = price === undefined ? '' : (ctx.query<string>('economy.format', price) ?? `${price} 元`)
-  const pic = price !== undefined ? { scene: seed.pic || 'other', text: '付費內容' } : seed.pic ? { scene: seed.pic, text: seed.picText ?? '' } : undefined
+  const pic = price !== undefined ? { scene: seed.pic || 'other', text: '付費內容' } : seed.pic ? { scene: seed.pic, text: seed.picText ?? '', ...draw(drawOf(ctx, seed, other?.npc)) } : undefined
   const id = seed.id
   return {
     id,

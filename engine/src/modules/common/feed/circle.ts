@@ -4,7 +4,7 @@
 import { clipText, MINUTES_PER_DAY, type AppBlock, type AppButton, type AppCard, type AppComment, type CommandHandler, type CrowdDef, type EventDef, type EventReducer, type MemoryHook, type ModuleContext, type PromptFragment, type ValidationResult } from '../../../kernel'
 import { dataOf } from './data'
 import { slice } from './events'
-import { acquaintances, active, ago, attitudeOf, cell, cutText, describe, notesOf, personName, platforms, seedOf, shortTime, stateOf, str, turnId, unit } from './logic'
+import { acquaintances, active, ago, attitudeOf, cell, cutText, describe, notesOf, personName, platforms, seedOf, shortTime, stateOf, str, turnId, unit, drawOf } from './logic'
 import { BATCH_MAX, COMMENT_MAX, FEED_ID, MOMENTS_KEEP, PIC_TEXT_MAX, type FeedState, type Moment, type PageItem, type PageValue, type Platform, type Seed } from './types'
 
 const HOUR = 60
@@ -248,7 +248,7 @@ const feedCircle: CrowdDef = {
         ...lines,
         '一個人剛好一則，第幾列就寫第幾則：n 是那個人的編號。每一則一定要寫那一列的題目；最近的事只有和題目有關時才提。',
         '只寫從資料推得出來的日常小事；不編換工作、分手、生病、搬家這類大事。他自己不會公開講的事（祕密、和主角私下的事、別人的隱私）不寫。沒有資料的欄位寫著「不清楚」，就寫很普通的一句。',
-        `不提到主角，除非「最近的事」裡兩個人是一起的。沒有圖就省略 pic、picText。${scenes.length ? `pic 從這些選：${scenes.map((x) => `${x.id}（${x.name}）`).join('、')}。` : ''}`,
+        `不提到主角，除非「最近的事」裡兩個人是一起的。沒有圖就省略 pic、picText。圖上拍得到發文的人自己時多寫 "me":true。${scenes.length ? `pic 從這些選：${scenes.map((x) => `${x.id}（${x.name}）`).join('、')}。` : ''}`,
       ].join('\n'),
       context: '',
       max: rows.length,
@@ -261,13 +261,13 @@ const feedCircle: CrowdDef = {
     if (!row || !text) return null
     const scenes = ctx.query<{ id: string }[]>('photos.scenes') ?? []
     const pic = scenes.some((s) => s.id === x.pic) ? String(x.pic) : x.pic ? 'other' : ''
-    const item: PageItem = { id: row.id, fact: row.fact, text, tags: [], pic, picText: str(x.picText, PIC_TEXT_MAX), mood: 0 }
+    const item: PageItem = { id: row.id, fact: row.fact, text, tags: [], pic, picText: str(x.picText, PIC_TEXT_MAX), ...(x.me === true ? { me: true as const } : {}), mood: 0 }
     return item
   },
   card(ctx, item) {
     const x = item as PageItem
     const seed = seedOf(ctx, x.id)
-    return seed ? personCard(ctx, { ...seed, text: x.text, pic: x.pic, picText: x.picText }) : null
+    return seed ? personCard(ctx, { ...seed, text: x.text, pic: x.pic, picText: x.picText, ...(x.me ? { me: x.me } : {}) }) : null
   },
 }
 
@@ -320,12 +320,13 @@ export const circleCrowds: CrowdDef[] = [feedCircle, circleTalk]
 const likeButton = (s: Seed): AppButton => ({ label: s.liked ? '已讚' : '讚', run: 'app', command: 'like_post', params: { id: s.id } })
 
 function personCard(ctx: ModuleContext, s: Seed): AppCard {
+  const d = drawOf(ctx, s, s.who)
   return {
     id: s.id,
     who: { name: personName(ctx, s.who) },
     at: ago(ctx, s.at),
     text: s.text ?? '',
-    ...(s.pic ? { pic: { scene: s.pic, text: s.picText ?? '' } } : {}),
+    ...(s.pic ? { pic: { scene: s.pic, text: s.picText ?? '', ...(d ? { draw: d } : {}) } } : {}),
     ...(s.liked ? { liked: true as const } : {}),
     open: { page: 'read', id: s.id },
     buttons: [likeButton(s)],

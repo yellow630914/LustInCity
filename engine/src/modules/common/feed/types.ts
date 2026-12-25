@@ -120,6 +120,8 @@ export interface Seed {
   tags?: string[]
   pic?: string
   picText?: string
+  /** 圖上拍得到發文的人自己（寫貼文的 AI 填）：出圖時才帶他的外表 */
+  me?: true
   mood?: Mood
   want?: string
   liked?: true
@@ -187,6 +189,7 @@ export interface PageItem {
   tags: string[]
   pic: string
   picText: string
+  me?: true
   mood: Mood
   want?: string
 }

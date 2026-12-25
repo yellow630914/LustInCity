@@ -79,6 +79,8 @@ p { margin: 0; overflow-wrap: anywhere; }
 .thumb .meta { display: none; }
 .reel { position: relative; height: 100%; border: 0; border-radius: 0; scroll-snap-align: start; scroll-snap-stop: always; }
 .reel .live { top: 52px; }
+/* 一屏一則的作者列蓋在圖上緣：出圖按鈕往下讓 */
+.reel :deep(.draw) { top: 56px; }
 .reel .who { position: absolute; top: 0; left: 0; right: 0; z-index: 1; background: linear-gradient(#000a, transparent); }
 .reel .media { position: absolute; inset: 0; }
 .reel .media :deep(.pic), .reel .media :deep(.frame) { height: 100%; }

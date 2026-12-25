@@ -1,6 +1,6 @@
 // 唯讀的查表與共用小工具：平台（查詢 platform.*）、別人的帳號、追蹤、認識的人、讚數、主角的稱呼。程式不寫平台的名稱。
 
-import { calendarDate, clipText, formatWorldTime, MINUTES_PER_DAY, nameKey, stableUnit, type EntityRef, type GameTime, type ModuleContext } from '../../../kernel'
+import { type AppCard, calendarDate, clipText, formatWorldTime, MINUTES_PER_DAY, nameKey, stableUnit, type EntityRef, type GameTime, type ModuleContext } from '../../../kernel'
 import { dataOf } from './data'
 import { FEED_ID, TAG_MAX, TAGS_MAX, TEXT_MAX, type AccountDef, type FeedState, type Mine, type Other, type Platform, type Seed } from './types'
 
@@ -56,6 +56,16 @@ export const isProtagonist = (ctx: ModuleContext, name: string): boolean => {
 export const taken = (ctx: ModuleContext, name: string) => isProtagonist(ctx, name) || findPeople(ctx, name).length > 0
 /** 正文記出來的東西：id 用「輪次＋名稱」組，不用序號。重生成、再記一次是同一輪，id 一樣，玩家之後在畫面上做的事接得上 */
 export const turnId = (ctx: ModuleContext, prefix: string, key: string): string => `${prefix}${ctx.state.turn}-${Math.floor(stableUnit(0, key) * 36 ** 6).toString(36)}`
+/**
+ * 別人貼文的圖可不可以出圖、照什麼畫。鍵帶內容雜湊：貼文的 id 在讀檔、倒回、重生成之後可能換了內容。
+ * 只有認識的人（by）發的、而且圖上拍得到他（me）才把人畫進去；其他只照圖說畫
+ */
+export function drawOf(ctx: ModuleContext, s: Seed, by: string | undefined): NonNullable<AppCard['pic']>['draw'] {
+  if (!s.pic || !s.picText) return undefined
+  const scene = (ctx.query<{ id: string; name: string }[]>('photos.scenes') ?? []).find((x) => x.id === s.pic)
+  const hash = Math.floor(stableUnit(0, JSON.stringify([s.pic, s.picText, s.text ?? ''])) * 36 ** 6).toString(36)
+  return { id: `${s.id}:${hash}`, at: s.at, ...(scene && scene.id !== 'other' ? { place: scene.name } : {}), ...(by && s.me ? { by } : {}) }
+}
 export const walkName = (ctx: ModuleContext, key: string) => `用戶${1000 + Math.floor(unit(ctx, `walk:${key}`) * 9000)}`
 /** 人物的描述第一句 */
 export const describe = (ctx: ModuleContext, id: string): string => firstSentence((ctx.state.npcs[id] ?? ctx.world.characters[id])?.description ?? '', 80)
