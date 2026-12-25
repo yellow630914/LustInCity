@@ -13,9 +13,9 @@
 // - 限制靠提示詞，程式只做結構檢查；系統可以施壓，不能替主角做決定。
 // 不 import 其他模組：合約只用 offer_contract、contract_signed、contract_ended 與查詢 contract.get（都可選）；壓力用 modify_stress（可選）。
 
-import type { ActionDef, ConfirmationDraft, GameEvent, GameModule, ModuleContext, PanelRow, PanelSection, Resolution } from '../../../kernel'
+import type { ActionDef, ConfirmationDraft, GameEvent, GameModule, GameState, ModuleContext, PanelRow, PanelSection, Resolution, World } from '../../../kernel'
 import { clipText, MINUTES_PER_DAY, moot, nameKey } from '../../../kernel'
-import { cultureOf, dataOf, declineKeyOf, findOrg, ORGANIZATION_ID, organizationDataProblems, pressureOf, RAID_ENTRY, staffOf, staffText, termsOf } from './data'
+import { cultureOf, dataOf, declineKeyOf, findOrg, ORGANIZATION_ID, organizationDataProblems, pressureOf, RAID_ENTRY, staffOf, staffText, startMembers, termsOf } from './data'
 import { heatLabel, poiseOf, raided, raidEvents, raidNews, raidPrompt, raidRisk, raidSwitch, releaseAction, setHeat } from './raid'
 import type { Culture, DeclineKey, Member, OrgDef, OrgEventDef, OrganizationState, PositionDef } from './types'
 
@@ -151,6 +151,13 @@ const memberFrom = (p: Record<string, unknown>, since: number): Member => ({
 function bumpView(s: OrganizationState, org: string) {
   s.views[org] = { ...(s.views[org] ?? { revealed: 0 }) }
   return s.views[org]!
+}
+
+/** 開局就在的組織（world.start.modules.organization.members）：對不到組織、職位的略過（checkData 回報），同一個組織只算第一筆 */
+function initState(world: World, state: GameState): OrganizationState {
+  const members: Member[] = []
+  for (const { org, pos, contract } of startMembers(world)) if (!members.some((m) => m.org === org.id)) members.push(memberFrom(memberPayload(org, pos, pos.title, contract), state.time))
+  return { ...emptyState(), members }
 }
 
 const events: GameModule<OrganizationState>['events'] = {
@@ -820,7 +827,7 @@ export const organizationModule: GameModule<OrganizationState> = {
   tier: 'common',
   chapter: '08 章',
   dependencies: ['core.space', 'core.time'],
-  initState: emptyState,
+  initState,
   checkData: (world) => organizationDataProblems(world),
   events,
   commands,

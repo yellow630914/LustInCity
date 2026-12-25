@@ -271,7 +271,32 @@ function cultureProblems(label: string, v: unknown): string[] {
 }
 
 /** world.modules.organization 的格式問題（給人看的句子）；沒有資料不算問題（沒有組織）。職業與合約範本 id 跨模組，不在這裡查 */
-export function organizationDataProblems(world: World): string[] {
+const rawMembers = (world: World): unknown => {
+  const raw = world.start?.modules?.[ORGANIZATION_ID]
+  return isObj(raw) ? raw.members : undefined
+}
+
+/** 開局就在的組織與職位（world.start.modules.organization.members：{ org, position, contract? }，都是 id；合約寫在 contract 的開局資料） */
+export function startMembers(world: World): { org: OrgDef; pos: PositionDef; contract?: string }[] {
+  const raw = rawMembers(world)
+  return (Array.isArray(raw) ? raw : []).flatMap((m) => {
+    const org = isObj(m) ? dataOf(world).orgs.find((o) => o.id === m.org) : undefined
+    const pos = isObj(m) ? org?.positions.find((p) => p.id === m.position) : undefined
+    return org && pos ? [{ org, pos, ...(str((m as Record<string, unknown>).contract) ? { contract: str((m as Record<string, unknown>).contract) } : {}) }] : []
+  })
+}
+
+function startProblems(world: World): string[] {
+  const raw = rawMembers(world)
+  if (raw === undefined) return []
+  if (!Array.isArray(raw)) return ['開局的工作（members）要是清單']
+  const bad = raw.length - startMembers(world).length
+  return bad ? [`開局的工作有 ${bad} 筆對不到組織或職位`] : []
+}
+
+export const organizationDataProblems = (world: World): string[] => [...tableProblems(world), ...startProblems(world)]
+
+function tableProblems(world: World): string[] {
   const raw = world.modules?.[ORGANIZATION_ID]
   if (raw === undefined) return []
   if (!isObj(raw)) return ['組織資料的格式不對']

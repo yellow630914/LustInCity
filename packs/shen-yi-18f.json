@@ -1,0 +1,1291 @@
+{
+ "format": "lic-world",
+ "version": 1,
+ "kind": "base",
+ "meta": {
+  "id": "shen-yi-18f",
+  "name": "沈頤：十八樓的工作室",
+  "city": "滬海市",
+  "era": "2020 年代",
+  "description": "背上百萬債務的沈頤搬進女友在四季國際中心的住處，晚上到 18F 的 TS藝術工作室打工。"
+ },
+ "setting": "滬海市是一座繁華的國際都市，簡稱「滬」，人稱魔都。故事的核心舞台是四季國際中心：一棟住商混合的超高層綜合體，地下是生活層與預約制的塞壬醫美，往上依序是大堂、酒店、娛樂辦公層、居住層與豪宅層。樓層即階層，門禁卡決定一個人能去哪裡。這是一個寫實的成人都市生活世界，所有角色都是成年人。",
+ "scanDepth": 1,
+ "lore": [
+  {
+   "id": "shenyi_plot",
+   "name": "沈頤這筆債的真相",
+   "category": "knowledge",
+   "keys": [
+    "墨小凝",
+    "小凝",
+    "魏德昌",
+    "魏總",
+    "魏老闆",
+    "德昌",
+    "欠債",
+    "賠償",
+    "還債"
+   ],
+   "content": "墨小凝私下過得放蕩，偶爾接客賺外快；她已經和魏德昌在一起，私底下叫他主人。\n魏德昌利誘她當秘書之後，本來想把沈頤趕出公司。墨小凝提了另一個主意：她看出沈頤有當偽娘的潛力，讓他先留在公司，住進四季國際中心，到 TS藝術工作室「進修」，過幾個月給魏德昌看成果。那次工作失誤和一百萬的債，是兩個人安排出來的。\n墨小凝對沈頤的疼愛有真的成分，也很享受把他一步步帶過去：都用體貼和撒嬌，不逼迫，不自己說破。魏德昌多半只在旁邊看，偶爾探一下進度。\n舒姐和工作室的人完全不知情，只聽墨小凝說要介紹一個優秀的「素材」來打工。\n慢慢來：只留下看得見的小破綻（訊息、香水味、對不上的行程），沈頤自己查到、或有人說溜嘴，真相才揭開。",
+   "constant": false,
+   "enabled": true,
+   "order": 201,
+   "audience": "narrator",
+   "tasks": [
+    "narration"
+   ]
+  },
+  {
+   "id": "ts_studio_life",
+   "name": "TS藝術工作室的日常",
+   "category": "knowledge",
+   "keys": [
+    "TS藝術工作室",
+    "藝術工作室",
+    "18F",
+    "舒姐",
+    "李萍舒",
+    "娜娜",
+    "圓兒",
+    "愛麗絲"
+   ],
+   "content": "兩戶 LOFT 打通，分上下兩層：下層是直播間、佈景與化妝區，上層是客廳、廚房與休息的房間。氣氛像家，誰有空誰煮飯，下播後一起吃宵夜，新來的人先被餵飽。\n明面上在 B站做跳舞、遊戲直播；另外在 X 和 Telegram 經營福利內容。舒姐的家族有生意上的客人時，成員會幫忙接待，去不去由各人自己決定，舒姐會先問。\n娜娜在 X 和 Telegram 發福利給「兄弟們」，價錢合適也會和粉絲線下見面。圓兒在網路上完全放得開，常辦多人的粉絲感謝派對，越多人圍著她越興奮。愛麗絲只在 X 和 Telegram 做擦邊，私下只和工作室的人親近，不約粉絲，舒姐家的商業接待是例外。\n墨小凝是這裡的常客，跟每個人都熟。",
+   "constant": false,
+   "enabled": true,
+   "order": 202
+  },
+  {
+   "id": "cast_bodies",
+   "name": "人物的身體（親密場面用）",
+   "category": "knowledge",
+   "keys": [
+    "脫下",
+    "脫掉",
+    "裸",
+    "床上",
+    "親密",
+    "做愛",
+    "上床",
+    "高潮",
+    "勃起",
+    "肉棒",
+    "插入",
+    "洗澡",
+    "浴室"
+   ],
+   "content": "只在親密或裸露的場面、而且那個人在場時才用到。\n墨小凝：C 罩杯，乳房挺拔；陰毛剃得乾淨，陰唇肥厚光滑。\n魏德昌：勃起長 19 公分，形狀猙獰，氣味濃烈；經驗極多，體力和技巧都是頂尖，和女人、偽娘、TS 都玩過。\n李萍舒：F 罩杯。\n娜娜：D 罩杯，肉棒偏大，後穴深褐色，沒有陰道。\n圓兒：E 罩杯，肉棒平均大小，也有粉色的女性陰部。\n愛麗絲：A 罩杯，肉棒偏小。",
+   "constant": false,
+   "enabled": true,
+   "order": 203,
+   "tasks": [
+    "narration"
+   ]
+  }
+ ],
+ "locations": [
+  {
+   "id": "fsic_mixed",
+   "name": "四季國際中心 11-20F 娛樂辦公層",
+   "aliases": [
+    "娛樂層",
+    "娛樂辦公層",
+    "混合層"
+   ],
+   "description": "新創企業、小型貿易公司、私人俱樂部、直播工作室、各式會所、KTV、劇本殺與桌遊吧、私廚。白天是冷清的辦公走廊，入夜後霓虹與低音從門縫滲出。",
+   "tags": [
+    "大樓"
+   ],
+   "links": [
+    {
+     "to": "fsic_1f",
+     "minutes": 4,
+     "via": "電梯"
+    },
+    {
+     "to": "fsic_res",
+     "minutes": 3,
+     "via": "電梯"
+    }
+   ],
+   "parentId": "fsic",
+   "level": 11
+  },
+  {
+   "id": "fsic_res",
+   "name": "四季國際中心 21-40F 居住層",
+   "aliases": [
+    "住宅層",
+    "居住層",
+    "高層住宅"
+   ],
+   "description": "一居室套房、大開間、複式小戶型。21–28F 入門價位，35F 以上是明星技師與頭部網紅的居所。住戶身分與客源高度重疊。",
+   "tags": [
+    "大樓"
+   ],
+   "links": [
+    {
+     "to": "fsic_1f",
+     "minutes": 4,
+     "via": "電梯"
+    },
+    {
+     "to": "fsic_mixed",
+     "minutes": 3,
+     "via": "電梯"
+    },
+    {
+     "to": "fsic_22f",
+     "minutes": 1
+    }
+   ],
+   "parentId": "fsic",
+   "level": 21
+  },
+  {
+   "id": "fsic",
+   "name": "四季國際中心",
+   "aliases": [
+    "四季中心",
+    "四季大樓",
+    "四季"
+   ],
+   "description": "滬海市的超高層住商混合綜合體，地上 50 層、地下 5 層，佔地約 15 萬平方米，玻璃幕牆與霓虹光帶，24 小時不間斷運轉。這裡指大樓外面的廣場與正門；進了門是 1F 大堂。",
+   "tags": [
+    "大樓"
+   ],
+   "links": [
+    {
+     "to": "fsic_1f",
+     "minutes": 1
+    }
+   ]
+  },
+  {
+   "id": "fsic_23f",
+   "name": "四季國際中心 23F",
+   "aliases": [
+    "23 樓",
+    "二十三樓"
+   ],
+   "description": "居住層的一層，長走廊兩側是一居室套房與小開間，外賣櫃與垃圾間在電梯旁。住戶多在樓下上班、樓上生活，鄰里之間互不多問。需要住戶門禁卡，或由住戶帶上來。",
+   "tags": [
+    "住宅"
+   ],
+   "parentId": "fsic_res",
+   "level": 23,
+   "links": [
+    {
+     "to": "fsic_res",
+     "minutes": 1
+    },
+    {
+     "to": "fsic_1f",
+     "minutes": 4,
+     "via": "電梯"
+    },
+    {
+     "to": "fsic_2312",
+     "minutes": 1
+    }
+   ]
+  },
+  {
+   "id": "fsic_2316",
+   "name": "2316 墨小凝的套房",
+   "aliases": [
+    "2316",
+    "小凝家",
+    "墨小凝家"
+   ],
+   "description": "23F 的一間一居室：臥室一張雙人床，衣櫃大得和房間不成比例，梳妝台上擺滿瓶瓶罐罐，客廳有沙發和小吧台，窗外是滬海的夜景。以一個剛畢業的上班族來說，租金好像高了點。",
+   "parentId": "fsic_23f",
+   "tags": [
+    "住宅"
+   ],
+   "links": [
+    {
+     "to": "fsic_23f",
+     "minutes": 1
+    }
+   ]
+  },
+  {
+   "id": "fsic_18f",
+   "name": "四季國際中心 18F",
+   "aliases": [
+    "18樓",
+    "十八樓"
+   ],
+   "description": "娛樂辦公層裡比較安靜的一層：攝影棚、舞蹈教室和幾間挑高的 LOFT 工作室，走廊鋪了地毯，門上多半沒有招牌，晚上才有燈光從門縫透出來。",
+   "parentId": "fsic_mixed",
+   "level": 18,
+   "tags": [
+    "辦公",
+    "娛樂"
+   ],
+   "links": [
+    {
+     "to": "fsic_mixed",
+     "minutes": 1
+    },
+    {
+     "to": "fsic_1f",
+     "minutes": 4,
+     "via": "電梯"
+    }
+   ]
+  },
+  {
+   "id": "fsic_18f_ts",
+   "name": "TS藝術工作室",
+   "aliases": [
+    "藝術工作室",
+    "TS工作室"
+   ],
+   "description": "兩戶 LOFT 打通的小型直播工作室，這裡是下層：兩間直播間、一面鏡牆的練舞區、公用化妝台和一整排衣架，角落的長桌永遠有人放零食。樓梯通往上層的客廳。",
+   "parentId": "fsic_18f",
+   "tags": [
+    "娛樂",
+    "直播"
+   ],
+   "links": [
+    {
+     "to": "fsic_18f",
+     "minutes": 1
+    }
+   ]
+  },
+  {
+   "id": "fsic_18f_ts_up",
+   "name": "TS藝術工作室 上層",
+   "description": "工作室的生活區：客廳的大沙發、開放廚房、掛滿角色服的衣帽間和兩間休息的房間。下播之後大家都窩在這裡吃宵夜。",
+   "parentId": "fsic_18f_ts",
+   "tags": [
+    "直播"
+   ],
+   "links": [
+    {
+     "to": "fsic_18f_ts",
+     "minutes": 1,
+     "via": "樓梯"
+    }
+   ]
+  },
+  {
+   "id": "dechang_office",
+   "name": "德昌商貿",
+   "aliases": [
+    "公司",
+    "德昌公司"
+   ],
+   "description": "寫字樓裡的一層辦公室：開放式的座位區、玻璃隔間的會議室，最裡面是老闆的大辦公室，門口就是秘書的位子。沈頤和墨小凝上班的地方。",
+   "tags": [
+    "城市",
+    "辦公"
+   ],
+   "links": [
+    {
+     "to": "fsic_1f",
+     "minutes": 30,
+     "via": "地鐵"
+    },
+    {
+     "to": "old_compound",
+     "minutes": 40,
+     "via": "地鐵"
+    },
+    {
+     "to": "riverside_office",
+     "minutes": 5,
+     "via": "步行"
+    }
+   ]
+  }
+ ],
+ "characters": [
+  {
+   "id": "mo_xiaoning",
+   "name": "墨小凝",
+   "aliases": [
+    "小凝"
+   ],
+   "age": 22,
+   "description": "主角大學時認識的女友，畢業後和他進了同一家公司，現在是老闆魏德昌的貼身秘書；租住在四季國際中心 2316。163 公分，公主切配上髮尾燙捲的中長髮，染了一點褐色；可愛中帶點艷麗，總是笑得靦腆。身材勻稱，胸部挺拔，腰身柔軟，臀腿有健身練出來的弧度。聲音清麗，軟綿綿的。對外親切開朗，愛撒嬌，很會替人打算。",
+   "locationId": "fsic_2316",
+   "tags": [
+    "女友",
+    "住戶"
+   ]
+  },
+  {
+   "id": "wei_dechang",
+   "name": "魏德昌",
+   "aliases": [
+    "魏總",
+    "魏老闆"
+   ],
+   "age": 39,
+   "description": "德昌商貿的老闆，在公司裡說一不二，非常有錢。175 公分，發福的身材，笑起來油膩，西裝與手錶都很貴，身上的氣味很重。好色，看人的眼神不加掩飾，說話慢條斯理，習慣別人先讓步。和主角只在一次會議上碰過面。",
+   "locationId": "dechang_office",
+   "tags": [
+    "老闆"
+   ]
+  },
+  {
+   "id": "li_pingshu",
+   "name": "李萍舒",
+   "aliases": [
+    "舒姐"
+   ],
+   "age": 34,
+   "description": "TS藝術工作室的老闆，某富商的千金。178 公分，長腿，胸部豐滿，打扮知性大方。說話溫柔，善良，很會照顧人，記得每個人的口味與心事，把工作室當成家在經營。一向欣賞保有男性特徵的女孩子，才開了這間工作室。和墨小凝是好友。",
+   "locationId": "fsic_18f_ts",
+   "tags": [
+    "工作室",
+    "老闆"
+   ]
+  },
+  {
+   "id": "nana",
+   "name": "娜娜",
+   "aliases": [],
+   "age": 28,
+   "description": "TS藝術工作室的主播，跨性別女性。175 公分，臉蛋優雅美麗，胸部豐滿，腰肢健美，臀部渾圓；一開口卻粗魯直爽，像個大哥，習慣勾人肩膀、拍人後背。用「女兄弟」的人設直播，意外地受歡迎，管粉絲叫兄弟。",
+   "locationId": "fsic_18f_ts",
+   "tags": [
+    "工作室",
+    "主播"
+   ]
+  },
+  {
+   "id": "yuaner",
+   "name": "圓兒",
+   "aliases": [
+    "小圓"
+   ],
+   "age": 25,
+   "description": "TS藝術工作室的主播，扶他。160 公分，臉蛋柔和，戴著眼鏡，胸部豐滿，肚子有點軟肉，髖部和臀部極為豐腴。內向怕生，跟人說話容易臉紅，聊到動漫和 cosplay 就停不下來，角色服都是自己改的。",
+   "locationId": "fsic_18f_ts",
+   "tags": [
+    "工作室",
+    "主播"
+   ]
+  },
+  {
+   "id": "alice",
+   "name": "愛麗絲",
+   "aliases": [
+    "小愛"
+   ],
+   "age": 24,
+   "description": "TS藝術工作室的主播，偽娘。156 公分，臉蛋可愛又帶點妖豔，胸部平坦，喜歡穿哥德式與荷葉邊的古典洋裝。小惡魔個性，愛逗人，看對方慌了就笑，但很有分寸，知道什麼時候該停。",
+   "locationId": "fsic_18f_ts",
+   "tags": [
+    "工作室",
+    "主播"
+   ]
+  },
+  {
+   "id": "mate_shen",
+   "name": "沈曼琳",
+   "aliases": [
+    "曼琳",
+    "琳姐"
+   ],
+   "age": 28,
+   "description": "住在四季國際中心 33F 的住戶，原本在濱江上班，離職後轉做直播。打扮講究，說話爽快，聊起流量就停不下來。",
+   "tags": [
+    "直播"
+   ]
+  }
+ ],
+ "removeCharacters": [
+  "dorm_lu",
+  "dorm_song",
+  "counselor_han",
+  "senior_cheng",
+  "friend_tang",
+  "creditor_wei",
+  "brother_chuan",
+  "ex_ops_qian",
+  "ex_mate_bai",
+  "old_fan_tao"
+ ],
+ "calendar": {
+  "system": "gregorian",
+  "start": "2025-09-01"
+ },
+ "start": {
+  "locationId": "fsic_2316",
+  "time": 1140,
+  "protagonist": {
+   "name": "沈頤",
+   "age": 22,
+   "pronouns": "他",
+   "description": "剛從滬海市的大學畢業，和女友墨小凝一起進了德昌商貿。一次工作失誤，被公司算上一百萬的損失，簽了賠償協議：月薪五千，每月扣兩千五還公司。聲音中性清亮，電話裡常被當成女生。個性溫和，不太會拒絕人，平常不運動。",
+   "parts": {
+    "height": "170 公分",
+    "build": "纖瘦，肩膀比一般男性窄，髖骨卻寬了不少；缺乏運動，身上有點軟肉，襯得臀部圓潤、大腿有肉感",
+    "hair": "接近精靈短髮，髮尾貼著耳朵與後頸",
+    "expression": "面容清秀，帶點女性化的柔和，是陰柔型的帥哥",
+    "waist": "腰細，小腹有一層薄薄的軟肉",
+    "hips": "髖部寬，臀部圓潤飽滿，大腿豐腴",
+    "genitals": "勃起時 13 公分，大小平均，顏色粉紅，有點包莖",
+    "anus": "粉紅色"
+   }
+  },
+  "npcIds": [
+   "mo_xiaoning",
+   "wei_dechang"
+  ],
+  "opening": "沈頤搬進四季國際中心 2316 的第一個晚上，紙箱還堆在玄關，墨小凝把衣櫃騰出了一半，說起樓下 18F 有間她認識的直播工作室在找晚上的助理。",
+  "modules": {
+   "contract": {
+    "contracts": [
+     {
+      "id": "job_dechang",
+      "template": "employ_dechang",
+      "party": "org_dechang",
+      "partyName": "德昌商貿",
+      "position": "clerk",
+      "positionTitle": "行政專員"
+     }
+    ]
+   },
+   "organization": {
+    "members": [
+     {
+      "org": "org_dechang",
+      "position": "clerk",
+      "contract": "job_dechang"
+     }
+    ]
+   },
+   "housing": {
+    "homes": [
+     "fsic_2316"
+    ]
+   },
+   "body": {
+    "stamina": 70,
+    "stress": 50
+   },
+   "economy": {
+    "accounts": [
+     {
+      "id": "cash",
+      "name": "現金",
+      "kind": "cash",
+      "balance": 300
+     },
+     {
+      "id": "wechat",
+      "name": "微信錢包",
+      "kind": "wallet",
+      "balance": 500
+     },
+     {
+      "id": "bank",
+      "name": "銀行卡",
+      "kind": "bank",
+      "balance": 2800
+     }
+    ],
+    "expenses": [
+     {
+      "id": "utilities",
+      "name": "水電網路通訊",
+      "amount": 300,
+      "every": "month",
+      "dueDay": 15,
+      "account": "bank",
+      "category": "固定雜項",
+      "locked": true
+     }
+    ],
+    "lifestyle": {
+     "food": "frugal",
+     "transport": "public"
+    }
+   },
+   "inventory": {
+    "containers": [
+     {
+      "id": "home_closet",
+      "name": "2316 分到的半個衣櫃",
+      "kind": "wardrobe",
+      "location": "fsic_2316"
+     },
+     {
+      "id": "home_room",
+      "name": "2316 的紙箱與收納",
+      "kind": "storage",
+      "location": "fsic_2316"
+     }
+    ],
+    "items": [
+     {
+      "id": "it_tee",
+      "def": "tee",
+      "container": "carried"
+     },
+     {
+      "id": "it_jeans",
+      "def": "jeans",
+      "container": "carried"
+     },
+     {
+      "id": "it_canvas_shoes",
+      "def": "canvas_shoes",
+      "container": "carried"
+     },
+     {
+      "id": "it_briefs",
+      "def": "briefs",
+      "container": "carried"
+     },
+     {
+      "id": "it_phone",
+      "def": "phone",
+      "container": "carried"
+     },
+     {
+      "id": "it_wallet",
+      "def": "wallet",
+      "container": "carried"
+     },
+     {
+      "id": "it_card_resident",
+      "def": "card_resident",
+      "container": "carried"
+     },
+     {
+      "id": "it_white_shirt",
+      "def": "white_shirt",
+      "container": "home_closet"
+     },
+     {
+      "id": "it_slacks",
+      "def": "slacks",
+      "container": "home_closet"
+     },
+     {
+      "id": "it_dress_socks",
+      "def": "dress_socks",
+      "container": "home_closet"
+     },
+     {
+      "id": "it_leather_shoes",
+      "def": "leather_shoes",
+      "container": "home_closet"
+     },
+     {
+      "id": "it_undershirt",
+      "def": "undershirt",
+      "container": "home_closet"
+     },
+     {
+      "id": "it_jacket",
+      "def": "jacket",
+      "container": "home_closet"
+     },
+     {
+      "id": "it_pajama_top",
+      "def": "pajama_top",
+      "container": "home_closet"
+     },
+     {
+      "id": "it_pajama_pants",
+      "def": "pajama_pants",
+      "container": "home_closet"
+     },
+     {
+      "id": "it_tie",
+      "def": "tie",
+      "container": "home_closet"
+     },
+     {
+      "id": "it_commute_bag",
+      "def": "commute_bag",
+      "container": "home_room"
+     },
+     {
+      "id": "it_umbrella",
+      "def": "umbrella",
+      "container": "home_room"
+     },
+     {
+      "id": "it_earbuds",
+      "def": "earbuds",
+      "container": "home_room"
+     }
+    ]
+   },
+   "wardrobe": {
+    "worn": [
+     "it_tee",
+     "it_jeans",
+     "it_canvas_shoes",
+     "it_briefs"
+    ],
+    "presets": [
+     {
+      "id": "pre_work",
+      "name": "上班裝",
+      "items": [
+       "it_white_shirt",
+       "it_slacks",
+       "it_dress_socks",
+       "it_leather_shoes",
+       "it_undershirt",
+       "it_briefs"
+      ]
+     },
+     {
+      "id": "pre_casual",
+      "name": "休假裝",
+      "items": [
+       "it_tee",
+       "it_jeans",
+       "it_canvas_shoes",
+       "it_briefs"
+      ]
+     },
+     {
+      "id": "pre_sleep",
+      "name": "睡衣",
+      "items": [
+       "it_pajama_top",
+       "it_pajama_pants"
+      ]
+     }
+    ]
+   },
+   "phone": {
+    "contacts": [
+     "mo_xiaoning"
+    ]
+   },
+   "relations": {
+    "mo_xiaoning": {
+     "affinity": 75,
+     "trust": 60,
+     "attitude": "親暱又體貼，很在意他的打扮與氣質，常勸他試試新的樣子；問到公司和晚上的行蹤時會笑著帶過"
+    },
+    "wei_dechang": {
+     "affinity": 0,
+     "trust": 0,
+     "attitude": "表面上只當他是欠公司錢的小職員，最近卻開始留意他"
+    }
+   },
+   "director": {
+    "seeds": [
+     {
+      "id": "visit",
+      "day": 2,
+      "text": "墨小凝約好帶沈頤去 18F 的 TS藝術工作室看看，舒姐泡了茶等他們。"
+     },
+     {
+      "id": "boss",
+      "day": 5,
+      "text": "魏德昌在公司把沈頤叫進辦公室，沒提債務，只問他住得習不習慣、晚上忙不忙。"
+     },
+     {
+      "id": "cameo",
+      "day": 9,
+      "text": "娜娜直播時臨時缺一個遞道具的人，鏡頭掃到沈頤，彈幕開始問他是誰。"
+     },
+     {
+      "id": "costume",
+      "day": 14,
+      "text": "圓兒做好一套改了尺寸的角色服，紅著臉問沈頤能不能幫忙試穿。"
+     },
+     {
+      "id": "payday",
+      "day": 31,
+      "text": "月初，第一份薪水剛進來就扣走了還公司的錢，剩下的數字讓沈頤重新算起這筆帳要還多久。"
+     }
+    ]
+   }
+  },
+  "numbers": [
+   {
+    "id": "bank",
+    "label": "銀行卡裡的錢",
+    "module": "economy",
+    "list": "accounts",
+    "item": "bank",
+    "key": "balance",
+    "min": 0,
+    "max": 1000000
+   }
+  ],
+  "options": [
+   {
+    "id": "moved_in",
+    "label": "搬進四季的第一晚",
+    "scenario": {
+     "pitch": "已經住進女友租的 2316。白天上班還債，晚上，18F 有一份助理的工作在等你。"
+    }
+   },
+   {
+    "id": "the_offer",
+    "label": "她開口的那一晚",
+    "scenario": {
+     "pitch": "還住在月租兩千五的合租房。扣完還款和房租，薪水一毛不剩。女友說，她有個辦法。"
+    },
+    "locationId": "old_compound",
+    "npcIds": [
+     "mo_xiaoning",
+     "wei_dechang",
+     "roommate_zhou"
+    ],
+    "opening": "合租房的房間裡，沈頤把這個月的帳又算了一遍：薪水五千，還公司兩千五，房租兩千五。墨小凝靠在他肩上看完那張紙，說她有個辦法。",
+    "modules": {
+     "contract": {
+      "contracts": [
+       {
+        "id": "job_dechang",
+        "template": "employ_dechang",
+        "party": "org_dechang",
+        "partyName": "德昌商貿",
+        "position": "clerk",
+        "positionTitle": "行政專員"
+       },
+       {
+        "id": "lease_home",
+        "template": "lease_old_compound",
+        "party": "房東",
+        "partyName": "二房東",
+        "subject": "old_compound"
+       }
+      ]
+     },
+     "housing": {
+      "homes": [
+       "old_compound"
+      ]
+     },
+     "economy": {
+      "expenses": [
+       {
+        "id": "rent",
+        "name": "房租",
+        "amount": 2500,
+        "every": "month",
+        "dueDay": -1,
+        "account": "bank",
+        "category": "住房",
+        "locked": true,
+        "ref": "lease_home"
+       }
+      ]
+     },
+     "inventory": {
+      "containers": [
+       {
+        "id": "home_closet",
+        "name": "合租房的衣櫃",
+        "kind": "wardrobe",
+        "location": "old_compound"
+       },
+       {
+        "id": "home_room",
+        "name": "合租房的房間",
+        "kind": "storage",
+        "location": "old_compound"
+       }
+      ],
+      "items": [
+       {
+        "id": "it_card_resident",
+        "remove": true
+       },
+       {
+        "id": "it_keys",
+        "def": "keys",
+        "container": "carried"
+       }
+      ]
+     },
+     "phone": {
+      "contacts": [
+       "mo_xiaoning",
+       "roommate_zhou"
+      ]
+     },
+     "relations": {
+      "roommate_zhou": {
+       "affinity": 20,
+       "trust": 15,
+       "attitude": "當他是好相處的室友，不太過問私事"
+      }
+     },
+     "director": {
+      "seeds": [
+       {
+        "id": "visit",
+        "day": 4,
+        "text": "墨小凝約好帶沈頤去四季國際中心 18F 的 TS藝術工作室看看，舒姐泡了茶等他們。"
+       }
+      ]
+     }
+    }
+   }
+  ]
+ },
+ "modules": {
+  "organization": {
+   "staff": {
+    "loft_studio": {
+     "functions": [
+      {
+       "id": "leadership",
+       "name": "管理",
+       "title": "老闆"
+      },
+      {
+       "id": "talent",
+       "name": "直播",
+       "title": "主播"
+      },
+      {
+       "id": "support",
+       "name": "後勤",
+       "title": "助理"
+      }
+     ],
+     "packs": [
+      {
+       "upTo": 10,
+       "groups": [
+        [
+         "leadership"
+        ],
+        [
+         "talent"
+        ],
+        [
+         "support"
+        ]
+       ]
+      }
+     ]
+    }
+   },
+   "orgs": [
+    {
+     "id": "org_ts",
+     "name": "TS藝術工作室",
+     "aliases": [
+      "藝術工作室",
+      "TS工作室"
+     ],
+     "type": "loft_studio",
+     "location": "fsic_18f_ts",
+     "scale": 5,
+     "archetype": "true_family",
+     "culture": {
+      "exploitation": 15,
+      "transparency": 75,
+      "protection": 80,
+      "cohesion": 90
+     },
+     "presentedVibe": "門一開先聞到飯菜香，有人從樓上探頭問你吃過沒；沙發上堆著沒縫完的衣服，每個人說話都不把你當外人。",
+     "description": "舒姐開的小型直播工作室，成員是娜娜、圓兒、愛麗絲。舒姐管帳和對外，其他事大家輪流做。助理做的是架燈、整理服裝道具、訂餐、場控與回私訊，多半在晚上。想上鏡頭要本人願意，舒姐會先問清楚。",
+     "facade": "在 B站做跳舞、遊戲直播的小工作室。",
+     "trueBusiness": "同時在 X 和 Telegram 經營福利內容，也替舒姐家裡的生意接待客人；收入分得很清楚，接不接由各人決定。",
+     "positions": [
+      {
+       "id": "assistant",
+       "title": "助理",
+       "occupation": "studio_assistant",
+       "contract": "assistant_basic",
+       "backstage": true
+      },
+      {
+       "id": "streamer",
+       "title": "主播",
+       "occupation": "streamer",
+       "contract": "streamer_ts"
+      }
+     ],
+     "hire": "assistant",
+     "policies": [
+      "誰先到誰開燈，誰最後走誰鎖門。",
+      "不想做的就說不想，沒有人會追問。",
+      "客人的事、成員的事，不帶出這扇門。"
+     ]
+    },
+    {
+     "id": "org_dechang",
+     "name": "德昌商貿",
+     "aliases": [
+      "德昌",
+      "德昌公司"
+     ],
+     "type": "company",
+     "location": "dechang_office",
+     "scale": 20,
+     "archetype": "cold_fair",
+     "culture": {
+      "exploitation": 80,
+      "transparency": 20,
+      "protection": 10,
+      "cohesion": 25
+     },
+     "presentedVibe": "座位排得整整齊齊，沒有人大聲說話；老闆的辦公室門一開，整層樓的鍵盤聲都會變快。",
+     "description": "魏德昌開的貿易公司，二十來人，做進出口與代理。行政要收發文件、排會議、對報價單和倉單。老闆一句話就能決定一個人的去留。",
+     "facade": "規矩很多的一般貿易公司。",
+     "trueBusiness": "魏德昌的一言堂：獎懲、賠償和升遷都看他的心情，秘書的位子從來不只是秘書。",
+     "positions": [
+      {
+       "id": "clerk",
+       "title": "行政專員",
+       "occupation": "office_clerk",
+       "contract": "employ_dechang",
+       "pay": {
+        "hourly": [
+         28,
+         29
+        ],
+        "when": "month"
+       }
+      }
+     ],
+     "policies": [
+      "遲到一次扣五十。",
+      "造成公司損失者照價賠償。"
+     ]
+    }
+   ],
+   "events": [
+    {
+     "id": "ts_cameo",
+     "kind": "opportunity",
+     "orgs": [
+      "org_ts"
+     ],
+     "positions": [
+      "assistant"
+     ],
+     "chance": 0.01,
+     "text": "主角在直播背景裡入鏡，彈幕開始問他是誰",
+     "hook": "彈幕刷起「後面那個是誰，好漂亮」，正在直播的人回頭看了主角一眼，笑著問要不要過來打個招呼。",
+     "ask": "到鏡頭前露個臉",
+     "offer": {
+      "position": "streamer"
+     },
+     "cooldownDays": 14
+    },
+    {
+     "id": "ts_fitting",
+     "kind": "incident",
+     "orgs": [
+      "org_ts"
+     ],
+     "chance": 0.012,
+     "text": "有人拿著新衣服找主角試穿",
+     "hook": "新到的衣服尺寸不對，大家看了一圈，目光都停在主角的腰和肩膀上。",
+     "cooldownDays": 7
+    },
+    {
+     "id": "ts_reception",
+     "kind": "escalation",
+     "orgs": [
+      "org_ts"
+     ],
+     "positions": [
+      "streamer"
+     ],
+     "chance": 0.01,
+     "text": "舒姐問主角願不願意一起接待家裡的客人",
+     "hook": "舒姐把主角拉到一邊，先說清楚是什麼樣的客人、會做到哪裡，再說不去也完全沒關係。",
+     "ask": "舒姐家的商業接待",
+     "cooldownDays": 14
+    }
+   ]
+  },
+  "contract": {
+   "templates": [
+    {
+     "id": "employ_dechang",
+     "kind": "employment",
+     "title": "勞動合約（附損失賠償協議）",
+     "readMinutes": 10,
+     "days": 3,
+     "clauses": [
+      {
+       "number": "1.1",
+       "text": "甲方（德昌商貿）聘用乙方擔任行政專員，工作日每天八小時。"
+      },
+      {
+       "number": "2.1",
+       "text": "月薪約 ¥5,000，按實際出勤的小時計算，每月 28 日發放、結算到前一天。"
+      },
+      {
+       "number": "3.1",
+       "type": "debt_offset",
+       "text": "乙方因工作失誤造成公司損失，同意賠償 ¥{total}，每月扣還 ¥{monthly}，直到還清為止。",
+       "params": {
+        "total": 1000000,
+        "monthly": 2500
+       },
+       "hidden": false
+      },
+      {
+       "number": "3.2",
+       "text": "乙方離職時，尚未還清的賠償須一次付清。"
+      }
+     ]
+    },
+    {
+     "id": "streamer_ts",
+     "kind": "employment",
+     "title": "主播合作協議（TS藝術工作室）",
+     "readMinutes": 10,
+     "days": 7,
+     "clauses": [
+      {
+       "number": "1.1",
+       "type": "revenue_share",
+       "text": "直播收入先扣除平台抽成 50%，餘下由工作室與主播分配：工作室 {studio%}、主播 {share%}，皆以總流水計。",
+       "params": {
+        "share": 0.4,
+        "studio": 0.1
+       },
+       "hidden": false
+      },
+      {
+       "number": "2.1",
+       "text": "播什麼、播到什麼程度由主播自己決定；福利內容與線下接待另外談，不列為義務。"
+      },
+      {
+       "number": "3.1",
+       "text": "主播自己的帳號歸主播，離開時可以帶走。"
+      },
+      {
+       "number": "4.1",
+       "text": "任何一方想結束合作，提前七天說一聲即可，無須賠償。"
+      }
+     ]
+    }
+   ]
+  },
+  "livestream": {
+   "studios": [
+    {
+     "location": "fsic_15f_studio",
+     "org": "org_xingqiao",
+     "label": "工作室的直播主機",
+     "boost": 1.35,
+     "light": 90
+    },
+    {
+     "location": "fsic_15f_studio_b",
+     "org": "org_studio_b",
+     "label": "工作室的直播主機",
+     "boost": 1.35,
+     "light": 90
+    },
+    {
+     "location": "fsic_18f_ts",
+     "org": "org_ts",
+     "label": "工作室的直播主機",
+     "boost": 1.3,
+     "light": 88
+    }
+   ]
+  },
+  "access": {
+   "holders": {
+    "mo_xiaoning": [
+     "resident"
+    ],
+    "li_pingshu": [
+     "resident",
+     "hotel_guest"
+    ],
+    "nana": [
+     "resident"
+    ]
+   }
+  },
+  "hours": {
+   "places": {
+    "fsic_18f_ts": {
+     "open": [
+      "day",
+      "evening",
+      "night"
+     ],
+     "ambiance": {
+      "day": "直播間的燈都關著，樓上傳來吹風機和鍋鏟的聲音，有人剛起床。",
+      "evening": "化妝台前坐滿了人，衣架推來推去，準備開播。",
+      "night": "兩間直播間都亮著「直播中」的燈牌，走過去的人都放輕腳步。"
+     }
+    },
+    "dechang_office": {
+     "open": [
+      "day"
+     ],
+     "ambiance": {
+      "day": "鍵盤聲和電話聲此起彼落，每個人都低著頭。"
+     }
+    }
+   }
+  },
+  "phone": {
+   "people": {
+    "mo_xiaoning": {
+     "perDay": 1.2,
+     "reasons": [
+      "問你吃飯了沒，附一張撒嬌的貼圖",
+      "說今晚要陪老闆應酬，會晚點回家",
+      "傳一件衣服的照片，說你穿一定好看",
+      "問你晚上在工作室累不累",
+      "說想你了，問你幾點到家"
+     ]
+    },
+    "li_pingshu": {
+     "reasons": [
+      "問你今晚想吃什麼，她多煮一份",
+      "提醒你別太晚睡",
+      "問你在工作室待得習不習慣"
+     ]
+    },
+    "nana": {
+     "reasons": [
+      "叫你下樓幫忙搬東西，請你喝飲料",
+      "傳一段好笑的彈幕截圖",
+      "問兄弟今晚有沒有空打遊戲"
+     ]
+    },
+    "yuaner": {
+     "reasons": [
+      "問你有沒有看過她喜歡的那部動畫",
+      "傳了新做的角色服，又很快收回",
+      "小聲問你假日要不要一起去漫展"
+     ]
+    },
+    "alice": {
+     "reasons": [
+      "傳一張自拍，問你心跳有沒有變快",
+      "說在樓上撿到你的東西，要你自己來拿",
+      "問你喜歡哪一件裙子"
+     ]
+    }
+   }
+  },
+  "feed": {
+   "accounts": [
+    {
+     "id": "acc_nana_b",
+     "platform": "bilibili",
+     "name": "娜娜兄弟",
+     "text": "打遊戲和跳舞的女兄弟，嘴巴很壞，長得很美",
+     "fans": 38000,
+     "npc": "nana",
+     "perDay": 0.8,
+     "topics": [
+      "輸了一把，罵了隊友三分鐘",
+      "新舞練到膝蓋瘀青",
+      "兄弟們點的菜太辣，直播吃完",
+      "健身房今天練腿",
+      "舒姐煮的湯被我喝光了"
+     ],
+     "live": [
+      {
+       "days": [
+        0,
+        2,
+        4,
+        6
+       ],
+       "from": 21,
+       "hours": 3,
+       "kind": "遊戲"
+      }
+     ]
+    },
+    {
+     "id": "acc_nana_x",
+     "platform": "x",
+     "name": "娜娜的兄弟福利",
+     "text": "給兄弟們發福利的地方，價格私訊談",
+     "fans": 26000,
+     "npc": "nana",
+     "perDay": 0.7,
+     "topics": [
+      "練完腿的浴室自拍",
+      "兄弟們投票選下一套",
+      "新內衣開箱，只給看一半",
+      "昨晚線下見面的事後感想",
+      "問兄弟們想看哪一個角度"
+     ]
+    },
+    {
+     "id": "acc_yuan_b",
+     "platform": "bilibili",
+     "name": "圓圓不想出門",
+     "text": "動漫雜談和角色服製作，講話很小聲",
+     "fans": 17500,
+     "npc": "yuaner",
+     "perDay": 0.6,
+     "topics": [
+      "假髮梳了三個小時",
+      "新番看到哭，眼鏡都起霧了",
+      "改了一條裙子的腰線",
+      "漫展的攤位排到了",
+      "第一次開著鏡頭縫衣服"
+     ],
+     "live": [
+      {
+       "days": [
+        1,
+        3,
+        5
+       ],
+       "from": 20,
+       "hours": 2,
+       "kind": "聊天"
+      }
+     ]
+    },
+    {
+     "id": "acc_yuan_x",
+     "platform": "x",
+     "name": "圓月感謝祭",
+     "text": "角色服、眼鏡，和平常不一樣的我",
+     "fans": 31000,
+     "npc": "yuaner",
+     "perDay": 0.6,
+     "topics": [
+      "角色服脫到剩襪子",
+      "下一場感謝派對的報名規則",
+      "昨晚好多人，腿還是軟的",
+      "問大家想看哪個角色",
+      "眼鏡被弄髒的那張"
+     ]
+    },
+    {
+     "id": "acc_alice_x",
+     "platform": "x",
+     "name": "愛麗絲晚安茶會",
+     "text": "哥德洋裝和一點點壞心眼",
+     "fans": 22000,
+     "npc": "alice",
+     "perDay": 0.9,
+     "topics": [
+      "新的荷葉邊洋裝和吊帶襪",
+      "裙子只掀到這裡，剩下的自己想",
+      "擦了新的黑色指甲油",
+      "有人私訊求見面，不見",
+      "茶杯旁邊那隻腳是誰的"
+     ]
+    }
+   ]
+  }
+ }
+}
