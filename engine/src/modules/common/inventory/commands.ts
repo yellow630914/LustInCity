@@ -530,7 +530,7 @@ const removeContainer: CommandHandler = {
   label: '拿掉容器',
   description: '系統拿掉一個容器，裡面的物品搬到另一個容器；只有系統用',
   sources: ['system'],
-  params: { id: '要拿掉的容器 id', into: '物品搬到哪個容器 id' },
+  params: { id: '要拿掉的容器 id', into: '物品搬到哪個容器 id', quiet: '可省略：true 表示呼叫的模組自己寫變化' },
   validate(ctx, cmd) {
     const c = existingContainer(ctx, cmd.params.id)
     const into = existingContainer(ctx, cmd.params.into)
@@ -542,7 +542,7 @@ const removeContainer: CommandHandler = {
     const c = existingContainer(ctx, cmd.params.id)!
     const into = existingContainer(ctx, cmd.params.into)!
     const items = stateOf(ctx).items.filter((i) => i.container === c.id).map((i) => i.id)
-    const e = ctx.emit('container_removed', { container: structuredClone(c), into: into.id, items })
+    const e = ctx.emit('container_removed', { container: structuredClone(c), into: into.id, items, ...(cmd.params.quiet === true ? { quiet: true } : {}) })
     if (e.summary) out.facts.push(e.summary)
   },
 }

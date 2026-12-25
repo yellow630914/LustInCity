@@ -152,15 +152,69 @@ describe('睡眠品質（staminaRecovery）', () => {
 })
 
 describe('搬出（INV-69）', () => {
-  it('兩個住處時退掉老小區：容器併到 2307 的第一個容器；只剩一個住處', () => {
+  const DAY = 24 * 60
+  const wait = (s: Session, days: number) => run(s, cmd('ui', 'wait', { minutes: days * DAY }))
+  const where = (s: Session, id: string) => items(s).find((i) => i.id === id)?.container
+  const boxes = (s: Session, place: string) => containers(s).filter((c) => c.location === place)
+
+  it('兩個住處時退掉老小區：東西先留在原地；主角搬了才併到 2307 的第一個容器', () => {
     const s = stage()
     rent2307(s)
     const r = run(s, cmd('ui', 'terminate_contract', { contract: 'lease_home' }))
     expect(r.rejected).toEqual([])
     expect(q(s, 'housing.homes')).toEqual(['fsic_2307'])
-    expect(containers(s).filter((c) => c.location === 'old_compound')).toEqual([])
-    expect(items(s).find((i) => i.id === 'it_white_shirt')?.container).toBe('home:fsic_2307:0')
+    expect(where(s, 'it_white_shirt')).toBe('home_closet')
+    expect(boxes(s, 'old_compound')).toHaveLength(2)
     expect(evs(s, 'moved_out')[0]!.payload).toMatchObject({ place: 'old_compound', contract: 'lease_home', reason: 'player' })
+    expect(evs(s, 'moved_out')[0]!.summary).toContain('東西還沒搬')
+    expect(r.facts.join()).toContain('那裡的東西還沒搬走')
+    expect(run(s, cmd('intent', 'collect_belongings', {})).rejected).toEqual([])
+    expect(boxes(s, 'old_compound')).toEqual([])
+    expect(where(s, 'it_white_shirt')).toBe('home:fsic_2307:0')
+    expect(run(s, cmd('ui', 'collect_belongings', {})).rejected.join()).toContain('舊家沒有要搬的東西')
+    eachBranchReplays(s)
+  })
+
+  it('萃取記的搬家可以撤銷：東西回到舊家', () => {
+    const s = stage()
+    rent2307(s)
+    run(s, cmd('ui', 'terminate_contract', { contract: 'lease_home' }))
+    s.state.turn++
+    expect(run(s, cmd('extraction', 'collect_belongings', {})).rejected).toEqual([])
+    const e = evs(s, 'belongings_moved')[0]!
+    expect(run(s, cmd('ui', 'undo', { eventId: e.id })).rejected).toEqual([])
+    expect(where(s, 'it_white_shirt')).toBe('home_closet')
+    expect(boxes(s, 'old_compound')).toHaveLength(2)
+    expect(any(s.state.modules.housing).leftovers).toHaveLength(1)
+    eachBranchReplays(s)
+  })
+
+  it('沒去搬：第 3 天起自動搬過來，寫一行變化；之前不動', () => {
+    const s = stage()
+    rent2307(s)
+    run(s, cmd('ui', 'terminate_contract', { contract: 'lease_home' }))
+    wait(s, 2)
+    expect(where(s, 'it_white_shirt')).toBe('home_closet')
+    wait(s, 1)
+    expect(where(s, 'it_white_shirt')).toBe('home:fsic_2307:0')
+    expect(boxes(s, 'old_compound')).toEqual([])
+    expect(evs(s, 'belongings_moved')[0]!.summary).toMatch(/^過了搬走的日子，.+的東西搬到了/)
+    // 兩個容器併過去也只有這一行
+    expect(s.state.events.filter((e) => /的東西搬到/.test(e.summary ?? ''))).toHaveLength(1)
+    eachBranchReplays(s)
+  })
+
+  it('自己把東西拿光了：收掉舊家，不寫搬了什麼', () => {
+    const s = stage()
+    const c = rent2307(s)
+    run(s, cmd('intent', 'move_item', { item: 'it_phone', to: 'home:fsic_2307:1' }))
+    run(s, cmd('ui', 'terminate_contract', { contract: c.id }))
+    run(s, cmd('intent', 'move_item', { item: 'it_phone', to: 'carried' }))
+    wait(s, 1)
+    expect(boxes(s, 'fsic_2307')).toEqual([])
+    expect(items(s).some((i) => i.def === 'card_resident')).toBe(false)
+    expect(evs(s, 'belongings_moved')[0]!.summary ?? null).toBeNull()
+    eachBranchReplays(s)
   })
 
   it('最後一個住處不能自己退租；對方終止可以：卡收回、鉤子「主角沒有住處了」', () => {
@@ -176,18 +230,49 @@ describe('搬出（INV-69）', () => {
     expect(r.hooks.map((h) => h.ai).join('\n')).toContain('主角沒有住處了')
   })
 
-  it('退掉 2307（還有老小區）：2307 容器裡的東西併回老小區、卡收回', () => {
+  it('退掉 2307（還有老小區）：東西留著時卡也留著（進得去）；搬完併回老小區、卡收回', () => {
     const s = stage()
     const c = rent2307(s)
     expect(run(s, cmd('intent', 'move_item', { item: 'it_phone', to: 'home:fsic_2307:1' })).rejected).toEqual([])
     const r = run(s, cmd('ui', 'terminate_contract', { contract: c.id }))
     expect(r.rejected).toEqual([])
     expect(q(s, 'housing.homes')).toEqual(['old_compound'])
-    expect(containers(s).filter((x) => x.location === 'fsic_2307')).toEqual([])
-    expect(items(s).find((i) => i.id === 'it_phone')?.container).toBe('home_closet')
+    expect(where(s, 'it_phone')).toBe('home:fsic_2307:1')
+    expect(items(s).some((i) => i.def === 'card_resident')).toBe(true)
+    wait(s, 3)
+    expect(boxes(s, 'fsic_2307')).toEqual([])
+    expect(where(s, 'it_phone')).toBe('home_closet')
     expect(items(s).some((i) => i.def === 'card_resident')).toBe(false)
     expect(evs(s, 'item_removed').some((e) => (e.payload as any).reason === 'revoked')).toBe(true)
     eachBranchReplays(s)
+  })
+
+  it('房東收回唯一的住處、東西還在：留在原地不動、卡留著；租到下一間才搬過去。沒有這個欄位的舊存檔照樣能用', () => {
+    const s = stage()
+    const c = rent2307(s)
+    run(s, cmd('ui', 'terminate_contract', { contract: 'lease_home' }))
+    run(s, cmd('ui', 'collect_belongings', {}))
+    delete any(s.state.modules.housing).leftovers
+    run(s, cmd('system', 'end_contract', { contract: c.id, note: '房東收回' }))
+    wait(s, 5)
+    expect(where(s, 'it_white_shirt')).toBe('home:fsic_2307:0')
+    expect(items(s).some((i) => i.def === 'card_resident')).toBe(true)
+    s.state.locationId = 'h_cheap'
+    run(s, cmd('ui', 'ask_lease', {}))
+    run(s, cmd('ui', 'sign_contract', { offer: q(s, 'contract.offers').find((x: any) => x.subject === 'h_cheap').id }))
+    expect(q(s, 'housing.homes')).toEqual(['h_cheap'])
+  })
+
+  it('退掉又租回來：東西不用搬，卡換成新的', () => {
+    const s = stage()
+    const old = rent2307(s)
+    run(s, cmd('intent', 'move_item', { item: 'it_phone', to: 'home:fsic_2307:1' }))
+    run(s, cmd('ui', 'terminate_contract', { contract: old.id }))
+    const next = rent2307(s)
+    wait(s, 5)
+    expect(where(s, 'it_phone')).toBe('home:fsic_2307:1')
+    expect(items(s).filter((i) => i.def === 'card_resident').map((i) => i.ref)).toEqual([next.id])
+    expect(boxes(s, 'fsic_2307')).toHaveLength(2)
   })
 
   it('換約（同一個房東、同一間房）：卡換成新合約的、只有一張；之後退掉新合約卡會收回（審查建議-1）', () => {

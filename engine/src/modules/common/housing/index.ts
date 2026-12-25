@@ -2,7 +2,9 @@
 //
 // - 住處和租約綁在一起：看房（ask_lease）只是請 contract 送一份租約的邀約；簽約（contract_signed）才搬入、租約結束（contract_ended）才搬出。
 //   房租、押金、先付的錢都是租約的條款，由 contract 做；這裡不扣錢、不加房租。
-// - 搬入：成了住處（moved_in）、建立範本寫的容器、發卡（ref 是合約 id）。搬出：容器併到另一個住處的第一個容器、收回這份合約發過的物品。
+// - 搬入：成了住處（moved_in）、建立範本寫的容器、發卡（ref 是合約 id）。
+// - 搬出：租約結束只是不再是住處，東西先留在舊家。主角真的搬（collect_belongings）或過了 MOVE_OUT_DAYS 天才併到現在住處的第一個容器，
+//   這時才收回這份合約發過的物品（卡），所以留著東西的舊家一直進得去。舊家沒有東西時當場收回。
 // - 主角可以同時有好幾個住處；最後一個住處不能自己退租（INV-69，合理性規則）；對方終止不擋（主角可以被趕出去）。
 // - 不做室友、隱私、房況、搬家費、找房的搜尋（決定 D10）、設備欄（決定 D11）：交給描述。
 // - 限制靠提示詞，程式只做結構檢查；搬入、退租跟著簽約與解約走（contract；正文寫主角做了也照記，ADR 0068）。
@@ -14,12 +16,12 @@
 // remove_container、grant_item、revoke_item）。
 
 import type { ActionDef, GameModule, ModuleContext, PanelRow, PanelSection, ValidationResult } from '../../../kernel'
-import { clipText, echo, formatDay, looksLikeId, spaceAfter } from '../../../kernel'
+import { clipText, echo, formatDay, looksLikeId, MINUTES_PER_DAY, spaceAfter } from '../../../kernel'
 import { dataOf, housingDataProblems, startHomes } from './data'
-import { DEFAULT_LANDLORD, HOUSING_ID, type HousingPlace, type HousingState } from './types'
+import { DEFAULT_LANDLORD, HOUSING_ID, MOVE_OUT_DAYS, type HousingPlace, type HousingState, type Leftover } from './types'
 
 export { HOUSING_ID } from './types'
-export type { HousingData, HousingPlace, HousingStart, HousingState } from './types'
+export type { HousingData, HousingPlace, HousingStart, HousingState, Leftover } from './types'
 
 // ---- 小工具 ----
 
@@ -33,6 +35,7 @@ const stateOf = (ctx: ModuleContext): HousingState => ctx.slice<HousingState>(HO
 const slice = (state: { modules: Record<string, unknown> }) => state.modules[HOUSING_ID] as HousingState
 
 const homesOf = (ctx: ModuleContext): string[] => stateOf(ctx).homes.map((h) => h.place)
+const leftoversOf = (ctx: ModuleContext): Leftover[] => stateOf(ctx).leftovers ?? []
 const within = (ctx: ModuleContext, loc: string, area: string) => ctx.query<boolean>('core.space.within', loc, area) === true
 const isHome = (ctx: ModuleContext, loc: string) => homesOf(ctx).some((h) => within(ctx, loc, h))
 const listing = (ctx: ModuleContext, loc: string): HousingPlace | null => dataOf(ctx.world).places[loc] ?? null
@@ -172,6 +175,50 @@ function sameTerms(ctx: ModuleContext, offer: OfferView, template: string, terms
   )
 }
 
+// ---- 舊家的東西 ----
+
+const containersOf = (ctx: ModuleContext) => (ctx.has('inventory') ? (ctx.query<{ id: string; location?: string }[]>('inventory.containers') ?? []) : [])
+
+/** 這個地點的容器裡有沒有東西 */
+function stuffAt(ctx: ModuleContext, place: string): boolean {
+  if (!ctx.has('inventory')) return false
+  const mine = new Set(containersOf(ctx).flatMap((x) => (x.location === place ? [x.id] : [])))
+  return (ctx.query<{ container: string }[]>('inventory.items') ?? []).some((i) => mine.has(i.container))
+}
+
+/** 舊家的東西併到哪個容器：舊家以外第一個住處的第一個容器；沒有是 null */
+function roomFor(ctx: ModuleContext, place: string): { home: string; container: string } | null {
+  const all = containersOf(ctx)
+  for (const home of homesOf(ctx)) {
+    const box = home === place ? undefined : all.find((x) => x.location === home)
+    if (box) return { home, container: box.id }
+  }
+  return null
+}
+
+/** 拿掉舊家的容器（裡面的東西併過去）、收回這份租約發的卡 */
+function vacate(ctx: ModuleContext, place: string, contract: string, into: string | undefined) {
+  if (!ctx.has('inventory')) return
+  if (into) for (const x of containersOf(ctx).filter((x) => x.location === place)) ctx.dispatch('remove_container', { id: x.id, into, quiet: true })
+  const items = ctx.query<{ ref?: string }[]>('inventory.items') ?? []
+  if (contract && items.some((i) => i.ref === contract)) ctx.dispatch('revoke_item', { ref: contract })
+}
+
+/** 還沒搬的東西搬出來（主角搬、或到期自動搬）；沒有住處可放就帶在身上 */
+function clearOut(ctx: ModuleContext, left: Leftover, auto: boolean) {
+  const room = roomFor(ctx, left.place)
+  ctx.emit('belongings_moved', { place: left.place, auto, had: stuffAt(ctx, left.place), ...(room ? { to: room.home } : {}) })
+  vacate(ctx, left.place, left.contract, room?.container ?? 'carried')
+}
+
+/** 沒去搬的話什麼時候搬：有地方放才到期自動搬 */
+const movesWhen = (ctx: ModuleContext, place: string, due: number) => (roomFor(ctx, place) ? `${formatDay(ctx.world.calendar, due)}起自動搬到現在的住處` : '有了住處才會自動搬過去')
+
+const leftText = (ctx: ModuleContext) =>
+  leftoversOf(ctx)
+    .map((l) => `${placeName(ctx, l.place)}的東西還沒搬走（${movesWhen(ctx, l.place, l.due)}）`)
+    .join('；')
+
 // ---- 事件 ----
 
 const events: GameModule<HousingState>['events'] = {
@@ -180,18 +227,43 @@ const events: GameModule<HousingState>['events'] = {
       const s = slice(state)
       const place = String(e.payload.place)
       if (!s.homes.some((h) => h.place === place)) s.homes = [...s.homes, { place, since: e.at }]
+      // 又租回來：那裡的東西不用搬了
+      if (s.leftovers) s.leftovers = s.leftovers.filter((l) => l.place !== place)
     },
     summary: (e, ctx) => `${placeName(ctx, String(e.payload.place))}成了主角的住處`,
     icon: 'home',
     importance: 3,
     undo: true,
   },
+  /** { place, contract, reason, due? }：有 due 表示東西還留在那裡 */
   moved_out: {
     reduce(state, e) {
       const s = slice(state)
-      s.homes = s.homes.filter((h) => h.place !== e.payload.place)
+      const place = String(e.payload.place)
+      s.homes = s.homes.filter((h) => h.place !== place)
+      if (typeof e.payload.due === 'number') s.leftovers = [...(s.leftovers ?? []).filter((l) => l.place !== place), { place, contract: String(e.payload.contract), due: e.payload.due }]
     },
-    summary: (e, ctx) => `搬離了${placeName(ctx, String(e.payload.place))}`,
+    summary(e, ctx) {
+      const left = `搬離了${placeName(ctx, String(e.payload.place))}`
+      if (typeof e.payload.due !== 'number') return left
+      return `${left}，東西還沒搬（${movesWhen(ctx, String(e.payload.place), e.payload.due)}）`
+    },
+    icon: 'home',
+    undo: true,
+  },
+  /** { place, auto, had, to? }：舊家的東西搬出來了 */
+  belongings_moved: {
+    reduce(state, e) {
+      const s = slice(state)
+      s.leftovers = (s.leftovers ?? []).filter((l) => l.place !== e.payload.place)
+    },
+    summary(e, ctx) {
+      // 東西早就拿光了：只是收尾，不用說。幾個容器併過去也只寫這一行
+      if (!e.payload.had) return null
+      const from = placeName(ctx, String(e.payload.place))
+      const to = typeof e.payload.to === 'string' ? `搬到了${placeName(ctx, e.payload.to)}` : '帶在身上了'
+      return `${e.payload.auto ? '過了搬走的日子，' : ''}${from}的東西${to}`
+    },
     icon: 'home',
     undo: true,
   },
@@ -200,6 +272,23 @@ const events: GameModule<HousingState>['events'] = {
 // ---- 指令 ----
 
 const commands: GameModule<HousingState>['commands'] = [
+  {
+    // 記法由有東西沒搬時的片段說明；退租那一輪的意圖解析看不到它
+    type: 'collect_belongings',
+    tier: 1,
+    label: '搬走舊家的東西',
+    description: '主角把退掉的住處裡還沒搬的東西搬到現在的住處',
+    sources: ['ui', 'intent', 'extraction'],
+    unlisted: true,
+    params: {},
+    validate: (ctx) => (leftoversOf(ctx).length ? { ok: true } : reject('舊家沒有要搬的東西')),
+    resolve(ctx, _cmd, out) {
+      for (const left of leftoversOf(ctx)) {
+        out.facts.push(`搬走了${placeName(ctx, left.place)}的東西`)
+        clearOut(ctx, left, false)
+      }
+    },
+  },
   {
     type: 'ask_lease',
     tier: 1,
@@ -292,8 +381,6 @@ const commands: GameModule<HousingState>['commands'] = [
 
 // ---- 訂閱（搬入、搬出、房租逾期） ----
 
-const containersOf = (ctx: ModuleContext) => (ctx.has('inventory') ? (ctx.query<{ id: string; location?: string }[]>('inventory.containers') ?? []) : [])
-
 const subscribe: GameModule<HousingState>['subscribe'] = [
   {
     // 租約的房租逾期：找上門的是房東（經濟只說催款的人）
@@ -328,6 +415,9 @@ const subscribe: GameModule<HousingState>['subscribe'] = [
         ctx.dispatch('grant_item', { def: data.card, ref: id, from: str(c.partyName) || str(c.party) })
         return
       }
+      // 退掉又租回來：舊租約的卡收掉，下面發新的
+      const back = leftoversOf(ctx).find((l) => l.place === place)
+      if (back) vacate(ctx, place, back.contract, undefined)
       ctx.emit('moved_in', { place, contract: id })
       out.facts.push(`${placeName(ctx, place)}成了主角的住處`)
       const data = placeOf(ctx, place)
@@ -350,17 +440,27 @@ const subscribe: GameModule<HousingState>['subscribe'] = [
       const id = str(c.id)
       if (!place || !homesOf(ctx).includes(place)) return
       const others = homesOf(ctx).filter((h) => h !== place)
-      if (ctx.has('inventory')) {
-        const all = containersOf(ctx)
-        const mine = all.filter((x) => x.location === place)
-        const target = others.map((h) => all.find((x) => x.location === h)).find((x) => x)
-        if (target) for (const x of mine) ctx.dispatch('remove_container', { id: x.id, into: target.id })
-        const items = ctx.query<{ ref?: string }[]>('inventory.items') ?? []
-        if (id && items.some((i) => i.ref === id)) ctx.dispatch('revoke_item', { ref: id })
-      }
-      ctx.emit('moved_out', { place, contract: id, reason: String(e.payload.reason ?? 'ended') })
-      out.facts.push(`搬離了${placeName(ctx, place)}`)
+      // 有東西的留在原地（不寫成當場搬完），卡也先留著
+      const stays = stuffAt(ctx, place)
+      if (!stays) vacate(ctx, place, id, roomFor(ctx, place)?.container)
+      ctx.emit('moved_out', { place, contract: id, reason: String(e.payload.reason ?? 'ended'), ...(stays ? { due: ctx.state.time + MOVE_OUT_DAYS * MINUTES_PER_DAY } : {}) })
+      out.facts.push(`搬離了${placeName(ctx, place)}${stays ? '，那裡的東西還沒搬走' : ''}`)
       if (!others.length) out.hooks.push({ ai: '主角沒有住處了', player: '主角沒有住處了' })
+    },
+  },
+]
+
+// ---- 時間 ----
+
+const ticks: GameModule<HousingState>['ticks'] = [
+  {
+    id: 'housing.leftovers',
+    interval: 'on_time_advance',
+    run(ctx) {
+      for (const left of leftoversOf(ctx)) {
+        // 東西拿光了就收尾；到期了但沒有住處可放的，留在原地等有了住處
+        if (!stuffAt(ctx, left.place) || (ctx.state.time >= left.due && roomFor(ctx, left.place))) clearOut(ctx, left, true)
+      }
     },
   },
 ]
@@ -436,14 +536,24 @@ function homesSections(ctx: ModuleContext): PanelSection[] | null {
       ...(lease ? { text: lease.title, sub: monthlyOf(lease) > 0 ? `月租 ${money(ctx, monthlyOf(lease))}` : undefined } : {}),
     }
   })
-  return rows.length ? [{ id: 'homes', title: '住處', rows }] : null
+  const left: PanelRow[] = leftoversOf(ctx).map((l) => ({
+    id: `left:${l.place}`,
+    label: placeName(ctx, l.place),
+    text: '東西還沒搬走',
+    sub: movesWhen(ctx, l.place, l.due),
+    // 人在那裡才能按：主角真的去搬
+    ...(ctx.state.locationId === l.place ? { buttons: [{ label: '搬走東西', command: 'collect_belongings', params: {} }] } : {}),
+  }))
+  const sections: PanelSection[] = [...(rows.length ? [{ id: 'homes', title: '住處', rows }] : []), ...(left.length ? [{ id: 'leftovers', title: '退掉的住處', rows: left }] : [])]
+  return sections.length ? sections : null
 }
 
 // ---- prompt ----
 
 const stateText = (ids: boolean) => (ctx: ModuleContext) => {
   const homes = homesOf(ctx)
-  return homes.length ? `住處：${homes.map((h) => `${placeName(ctx, h)}${ids ? `（${h}）` : ''}`).join('、')}` : null
+  const lines = [homes.length ? `住處：${homes.map((h) => `${placeName(ctx, h)}${ids ? `（${h}）` : ''}`).join('、')}` : '', leftText(ctx)]
+  return lines.filter(Boolean).join('\n') || null
 }
 
 const ASK_TEXT = '玩家說想租這裡、去看房 → ask_lease（place 寫地點的 id 或名稱，在那裡時可以省略）。'
@@ -451,9 +561,14 @@ const ASK_TEXT = '玩家說想租這裡、去看房 → ask_lease（place 寫地
 const ASK_STORY_TEXT =
   '玩家說想找房、想去看某個地方 → ask_lease（place 寫地點 id 或名稱，人在那裡可省略；名單上沒有的照玩家說的寫）。' +
   '狀態區「邀約」已經有那一間，就照合約的三種回答，不送 ask_lease（「不租了，謝謝帶看」是不要）。'
-const INTENT_TEXT =
+/** leftovers：有退掉的住處東西還沒搬（搬東西走指令，不能再寫「搬家用描述」） */
+const intentText = (leftovers: boolean) =>
   '退租是解除租約 → terminate_contract（見合約）。' +
-  '住處的搬家、鑰匙、室友、隱私、房況用描述。'
+  (leftovers ? '退掉的住處還有東西沒搬：玩家說去那裡收行李、收東西，或把東西搬走、搬到新家 → 要送 collect_belongings（沒有參數）；人不在那裡就先 move 再送。只是打算之後搬、問一下的不送。' : '') +
+  `住處的${leftovers ? '' : '搬家、'}鑰匙、室友、隱私、房況用描述。`
+
+/** 有東西沒搬時給萃取 */
+const COLLECT_TEXT = '退掉的住處還有東西沒搬（見住處）。這一輪正文寫主角已經把那裡的東西收好帶走、搬到現在的住處（或找人搬好了）：用 collect_belongings，一次全部搬過來，不用一件件記。只是打算、約好之後搬、還在收拾沒帶走的不用。'
 
 /** 只在有住處的租約可以續時接在後面（這一句未試寫） */
 const RENEW_TEXT = '住處的租約快到期了：玩家說要續租、問房東能不能續 → ask_lease（place 寫住處的 id）。'
@@ -478,6 +593,7 @@ export const housingModule: GameModule<HousingState> = {
   events,
   commands,
   subscribe,
+  ticks,
   validators,
   contributes,
   actions,
@@ -493,7 +609,7 @@ export const housingModule: GameModule<HousingState> = {
 
   // 分頁（ADR 0035）：合約與住處都放「合約」；同 id 以先載入的為準
   tabs: [{ id: 'contracts', title: '合約', icon: 'file', order: 28 }],
-  panels: [{ id: 'housing.homes', title: '住處', icon: 'home', order: 10, tab: 'contracts', when: (ctx) => stateOf(ctx).homes.length > 0, render: homesSections }],
+  panels: [{ id: 'housing.homes', title: '住處', icon: 'home', order: 10, tab: 'contracts', when: (ctx) => stateOf(ctx).homes.length > 0 || leftoversOf(ctx).length > 0, render: homesSections }],
 
   prompt: [
     { id: 'housing.state', title: '住處', placement: 'state', tasks: ['narration'], order: 42, render: stateText(false) },
@@ -507,9 +623,10 @@ export const housingModule: GameModule<HousingState> = {
       render(ctx) {
         const { places, story } = dataOf(ctx.world)
         if (!story && !Object.keys(places).length && !homesOf(ctx).length) return null
-        return (story ? ASK_STORY_TEXT : ASK_TEXT) + INTENT_TEXT + (homesOf(ctx).some((h) => renewableAt(ctx, h)) ? RENEW_TEXT : '')
+        return (story ? ASK_STORY_TEXT : ASK_TEXT) + intentText(leftoversOf(ctx).length > 0) + (homesOf(ctx).some((h) => renewableAt(ctx, h)) ? RENEW_TEXT : '')
       },
     },
+    { id: 'housing.leftover', title: '舊家的東西', placement: 'state', tasks: ['extraction'], group: 'deals', order: 43, render: (ctx) => (leftoversOf(ctx).length ? `${leftText(ctx)}。\n${COLLECT_TEXT}` : null) },
     {
       id: 'housing.lease',
       title: '房東開的條件怎麼記',

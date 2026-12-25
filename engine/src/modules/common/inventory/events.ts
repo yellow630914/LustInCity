@@ -53,7 +53,7 @@ export const inventoryEvents: Record<string, EventDef | ((state: GameState, e: G
     undo: true,
   },
 
-  /** { container, into, items }：系統拿掉容器（remove_container）：items（物品 id）全部改到 into，容器拿掉；沒有物品時沒有摘要 */
+  /** { container, into, items, quiet? }：系統拿掉容器（remove_container）：items（物品 id）全部改到 into，容器拿掉；沒有物品時沒有摘要 */
   container_removed: {
     reduce(state, e) {
       const st = slice(state)
@@ -62,7 +62,7 @@ export const inventoryEvents: Record<string, EventDef | ((state: GameState, e: G
       st.containers = st.containers.filter((c) => c.id !== (e.payload.container as Container).id)
     },
     summary(e, ctx) {
-      if (!((e.payload.items as string[]) ?? []).length) return null
+      if (e.payload.quiet || !((e.payload.items as string[]) ?? []).length) return null
       const into = stateOf(ctx).containers.find((c) => c.id === String(e.payload.into))
       return `${(e.payload.container as Container).name}的東西搬到了${into?.name ?? String(e.payload.into)}`
     },

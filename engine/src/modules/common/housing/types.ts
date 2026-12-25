@@ -39,9 +39,21 @@ export interface HousingStart {
   homes: string[]
 }
 
+/** 退租了、東西還沒搬走的舊住處：due 之後自動搬到現在的住處；contract 是那份租約（它發的卡搬完才收回） */
+export interface Leftover {
+  place: string
+  contract: string
+  due: GameTime
+}
+
 export interface HousingState {
   homes: { place: string; since: GameTime }[]
+  /** 舊存檔沒有這個欄位 */
+  leftovers?: Leftover[]
 }
+
+/** 退租後幾天沒搬走的東西自動搬到現在的住處 */
+export const MOVE_OUT_DAYS = 3
 
 /** 沒寫房東時的對方 */
 export const DEFAULT_LANDLORD = '房東'

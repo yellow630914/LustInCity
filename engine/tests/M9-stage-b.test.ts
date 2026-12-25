@@ -232,11 +232,12 @@ it('2. 買入門直播電腦 → 隔天送到 → 在家用電腦播，流水多
   await start(s, a)
   expect(live(s).rig).toBeUndefined()
   await x.ui('end_scene')
-  // 搬到 2307、退掉老小區：東西跟著過去
+  // 搬到 2307、退掉老小區：把東西搬過去
   await x.ui('ask_lease', { place: 'fsic_2307' })
   await x.ui('sign_contract', { offer: q(s, 'contract.offers').find((o: any) => o.subject === 'fsic_2307').id })
   await x.ui('terminate_contract', { contract: 'lease_home' })
   expect(q(s, 'housing.homes')).toEqual(['fsic_2307'])
+  await x.ui('collect_belongings')
   await x.ui('move', { to: 'fsic_2307' })
   expect(s.state.locationId).toBe('fsic_2307')
   expect(q(s, 'livestream.rig')).toMatchObject({ boost: 1.05 })
