@@ -143,7 +143,7 @@ function saveChar() {
   chError.value = err ?? ''
   if (!err) {
     dirty.value = true
-    ui.notify('已儲存角色（新遊戲、還沒登場時都用新的）')
+    ui.notify('已儲存角色（之後新開的遊戲用新的）')
   }
 }
 function resetChar(id: string) {
@@ -197,7 +197,7 @@ onBeforeUnmount(() => {
     </nav>
 
     <section v-if="page === 'packs'" class="grid">
-      <p class="muted small">世界包依序疊加：base 包提供世界概述、地點與開局，addon 包增加或覆蓋條目、地點與角色。「玩家修改」永遠疊在最上面。</p>
+      <p class="muted small">世界包依序疊加：base 包提供世界概述、地點與開局，addon 包增加或覆蓋條目、地點與角色。「玩家修改」永遠疊在最上面。角色只影響之後新開的遊戲。</p>
       <div v-for="p in world.slots" :key="p.id" class="item row">
         <label class="check"><input type="checkbox" :checked="p.enabled" @change="toggle(p.id, ($event.target as HTMLInputElement).checked)" /></label>
         <div class="grow">
@@ -290,7 +290,7 @@ onBeforeUnmount(() => {
         <label class="lab">標籤（身分、職業…）<input v-model="chTags" /></label>
         <label class="lab">別名（正文裡的其他稱呼，頓號或逗號分開）<input v-model="chAliases" data-testid="char-aliases" /></label>
         <label class="lab">描述（外貌、個性、背景）<textarea v-model="ch.description" rows="10" /></label>
-        <p class="muted small">停用與修改只影響還沒登場的角色。已經在遊戲裡登場的，在遊戲的人物框裡改或移除。</p>
+        <p class="muted small">停用與修改只影響之後新開的遊戲。進行中的遊戲，人物登場後在人物框裡改或移除。</p>
         <div class="row">
           <span v-if="chError" class="warn-text small">{{ chError }}</span>
           <span class="grow" />

@@ -81,7 +81,7 @@ afterEach(() => {
 export function saveAndLoad(s: Session, edit?: (data: ReturnType<typeof saveGame>) => void): Session {
   const data = JSON.parse(JSON.stringify(saveGame(s))) as ReturnType<typeof saveGame>
   edit?.(data)
-  return watched(createSession({ world: s.world, prompts: s.prompts, ai: s.ai, modules: s.kernel.modules.filter((m) => m.tier !== 'core'), state: data.state, timeline: data.timeline }))
+  return watched(createSession({ world: s.world, prompts: s.prompts, ai: s.ai, modules: s.kernel.modules.filter((m) => m.tier !== 'core'), ...data }))
 }
 
 /** 測試模組（src/testing/fixtures.ts）的精力 */

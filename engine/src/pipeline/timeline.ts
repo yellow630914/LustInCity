@@ -15,6 +15,7 @@
 import type { GameState } from '../core/state'
 import type { GameEvent } from '../core/types'
 import { MAIN_BRANCH } from '../core/types'
+import type { CharacterDef } from '../world/types'
 import type { Session } from './session'
 
 export interface Branch {
@@ -221,7 +222,14 @@ export function rollback(s: Session, c: Checkpoint): void {
   s.timeline = c.timeline
 }
 
-/** 存檔：狀態 + 時間線（JSON 可以直接序列化）。讀檔時兩者一起交給 createSession */
-export function saveGame(s: Session): { state: GameState; timeline: Timeline } {
-  return { state: s.state, timeline: s.timeline }
+/** 一個存檔的引擎資料。characters 是這一局自己的角色名單（ADR 0073）：整個存檔一份，不在狀態與快照裡，分支、倒回都用同一份 */
+export interface SavedGame {
+  state: GameState
+  timeline: Timeline
+  characters: CharacterDef[]
+}
+
+/** 存檔（JSON 可以直接序列化）。讀檔時整份交給 createSession */
+export function saveGame(s: Session): SavedGame {
+  return { state: s.state, timeline: s.timeline, characters: Object.values(s.world.characters) }
 }

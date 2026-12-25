@@ -253,7 +253,7 @@ record_written { record }
 | `turnVersions(s, turn)`、`switchVersion(s, versionId)` | `pipeline/turn.ts` | Swipe 的版本與切換；再記過的那一版用最新那一份記錄 | 0004、0060 |
 | `rewindTurn(s)` → `Branch`、`canRewind(s)` → `string \| null` | `pipeline/turn.ts` | 回到這一輪之前：在最新一輪開始前分出 `reason: 'rewind'` 的新分支、不重跑（不呼叫 AI）；原本那一輪在 `branch.parentId`，`switchBranch` 切回去；倒回後重玩的同一輪在 `turnVersions` 裡是 `rewind` 版本。`canRewind` 是灰掉的理由（INV-60） | 0040 |
 | `typedInput(s, turn?)` → `string` | `pipeline/turn.ts` | 那一輪（預設最新）玩家自己打的字；按鈕上的字、指令帶的話不算，沒打字是空字串。回到這一輪之前之後放回輸入框用，要在倒回**之前**讀 | 0065 |
-| `saveGame(s)` → `createSession({ state, timeline })` | `pipeline/timeline.ts` | 存讀檔要帶分支樹 | 0004 |
+| `saveGame(s)` → `SavedGame { state, timeline, characters }`，整份交給 `createSession` | `pipeline/timeline.ts` | 存讀檔要帶分支樹與這一局的角色名單（§30） | 0004、0073 |
 | `maintainMemory(s, signal?)`、`TurnStage` 的 `memory`、`TurnResult.memoryPrompts` | `pipeline/maintain.ts`、`pipeline/turn.ts` | 整理記憶：一輪記帳完（`record_written` 之後）有到期的工作（章節、已知事實、主角的部位、人物筆記）時才跑（`onStage('memory')`）；失敗只有警告，下一輪再試；一輪之外也能單獨呼叫（沒有到期時什麼都不做） | 0010、0023 |
 
 `TurnResult.prompts.extraction` 是第一個萃取請求的 prompt；萃取拆成多個請求時（`AiConfig.extractionSplit`），全部在 `TurnResult.extractionPrompts`（ADR 0007）。
@@ -1035,6 +1035,14 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 - 題材模組的部分：`relations` 的 `set_relation`（`M7-relations`）、手機過濾移除的人（`M7-phone`）。
 - 測試：`tests/M7-core.test.ts`、`tests/M7-core-prompt.test.ts`、`tests/M7-core-world.test.ts`、`tests/M7-relations.test.ts`、`tests/M7-phone.test.ts`、`tests/M7-fixes.test.ts`（審查與白箱之後的修正）。
 
+### 每個存檔記住自己的角色名單（ADR 0073；INV-137）
+
+- `saveGame(s)` 多一份 `characters: CharacterDef[]`（`s.world.characters`，照原本的順序）；`createSession({ ..., characters })` 拿它取代 `world.characters`，其他的世界資料照傳進來的 `world`。省略或不是清單（新遊戲、舊存檔）時用 `world` 的，下次 `saveGame` 就有。
+- 讀進來的名單交給 `sanitizeWorldPack`，和世界包的角色同一套清理。
+- **要世界包的角色一律從 `session.world`（模組是 `ctx.world`）拿**，不從介面的世界書 store 拿：store 是「現在啟用的」，只給世界書畫面與開新遊戲用。重建 session（世界書、提示詞改了）時也把 `saveGame` 的整份傳回去。
+- 名單不在 `GameState`、事件、快照裡：一局之中不變，放進去每個快照與根狀態都會多一份。
+- 測試：`tests/saved-cast.test.ts`；畫面流程 `ui/tests/e2e/saved-cast.spec.ts`。
+
 ## 31. M8 的掛點：主角的身體部位、正在進行的改變、玩家的原話（ADR 0048，M8-core）
 
 使用者決定（2026-12-22）：療程由正文驅動、部位慢慢改寫，改寫交給獨立的 AI 任務。核心只認得「部位」與「正在進行的改變」，不知道改變是療程還是別的。`dev/work/M8-overview.md` §3。
@@ -1619,5 +1627,5 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 - 沒宣告的欄位原樣留在那一筆裡。
 - 名字的規則：同一份裡 `nameKey` 不重複；玩家加的，`of` 跟著名字走；改名空出來的名字被新的一筆用掉時，新的那一筆 `of` 加「 (2)」。
 - `edited` 只給模組判斷「這一筆是玩家寫的」：商店買到和物品目錄同名的東西時，照玩家寫的（`create_item` 只在 `system` 來源時認它）。
-- 進行中的局：介面離開世界書畫面時用新的 `World` 重建 session（和條目、角色一樣）。模組用 `WeakMap<World, …>` 快取解析結果，換了 `World` 就重算。存進狀態的要是複本。
+- 進行中的局：介面離開世界書畫面時用新的 `World` 重建 session（和條目一樣；角色用存檔自己的名單）。模組用 `WeakMap<World, …>` 快取解析結果，換了 `World` 就重算。存進狀態的要是複本。
 - 不變式：INV-136。測試：`tests/world-lists.test.ts`（機制＋每一套世界觀的每一份清單）、`tests/goods-edit.test.ts`（商店與刺青）。

@@ -17,8 +17,7 @@ import { canRewind, reextractState, reextractTurn, firstCommands, regenerateTurn
 import { availableActions, runAction } from '@engine/pipeline/actions'
 import { mapView, runTravel, travelLabel, type MapNodeView } from '@engine/pipeline/map'
 import { availablePanels, runStaged, stagedLabel, STAGED_JOINER, type StagedCommand, runQuiet } from '@engine/pipeline/panels'
-import { saveGame, switchBranch, type Timeline } from '@engine/pipeline/timeline'
-import type { GameState } from '@engine/core/state'
+import { saveGame, switchBranch, type SavedGame } from '@engine/pipeline/timeline'
 import { checkAge } from '@engine/core/validate'
 import type { TaskId } from '@engine/prompts/types'
 import { createUiRouter, type UsageTotal } from '@/services/ai/engineBridge'
@@ -83,13 +82,8 @@ export interface SaveMeta {
   gameId: string
 }
 
-interface SaveData {
-  version: 1 | 2
-  gameId: string
-  state: GameState
-  /** version 2 起有：分支樹與其他分支的事件（Swipe 的各版本） */
-  timeline?: Timeline
-}
+/** 引擎的部分是 saveGame 的輸出。舊存檔沒有 timeline（version 1）或角色名單（ADR 0073）：讀進來時引擎補上，下次存檔就有 */
+type SaveData = { version: 1 | 2; gameId: string; state: SavedGame['state'] } & Partial<SavedGame>
 
 export interface Pending {
   input: string
@@ -206,7 +200,8 @@ export const useGame = defineStore('game', () => {
   }
 
   // world：開新遊戲時傳套過開局項目的那一份（模組的初始值在建立 session 時從 world.start 讀）
-  function makeSession(state?: GameState, timeline?: Timeline, world: World = useWorld().world()): Session {
+  // saved：一個存檔的引擎資料，角色用它自己的名單（ADR 0073），其他的世界資料用目前啟用的世界包
+  function makeSession(saved: Partial<SavedGame>, world: World = useWorld().world()): Session {
     const e2e = e2eScript()
     const ai = e2e?.replies ? e2eRouter(CONTEXT_BUDGET) : createUiRouter(CONTEXT_BUDGET, {
       onUsage: (task: TaskId, u) => {
@@ -219,13 +214,13 @@ export const useGame = defineStore('game', () => {
         if (task === 'narration' && pending.value) pending.value.thinking += text
       },
     })
-    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures === 'story' ? [...WORLD_DEF.modules, storyDemoModule] : e2e && e2e.fixtures === 'clash' ? [...WORLD_DEF.modules, clashDemoModule] : e2e && e2e.fixtures === 'feed' ? [...WORLD_DEF.modules, feedDemoModule] : e2e && e2e.fixtures === 'all' ? [...WORLD_DEF.modules, ...ALL_FIXTURE_MODULES] : e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, ...(state ? { state } : {}), ...(timeline ? { timeline } : {}), options: settingsScanDepth() }))
+    return markRaw(createSession({ world, prompts: usePrompts().snapshot(), ai, modules: e2e && e2e.fixtures === 'story' ? [...WORLD_DEF.modules, storyDemoModule] : e2e && e2e.fixtures === 'clash' ? [...WORLD_DEF.modules, clashDemoModule] : e2e && e2e.fixtures === 'feed' ? [...WORLD_DEF.modules, feedDemoModule] : e2e && e2e.fixtures === 'all' ? [...WORLD_DEF.modules, ...ALL_FIXTURE_MODULES] : e2e && e2e.fixtures !== false ? [...WORLD_DEF.modules, ...FIXTURE_MODULES] : WORLD_DEF.modules, state: saved.state, timeline: saved.timeline, characters: saved.characters, options: settingsScanDepth() }))
   }
 
-  /** 世界或提示詞改了：重建 session（狀態保留） */
+  /** 世界或提示詞改了：重建 session（狀態與這一局的角色名單保留） */
   function refresh() {
     if (!session.value) return
-    session.value = makeSession(session.value.state, session.value.timeline)
+    session.value = makeSession(saveGame(session.value))
     touch()
   }
 
@@ -244,7 +239,7 @@ export const useGame = defineStore('game', () => {
       start: { ...base, locationId: o.locationId, time: o.time, protagonist: { name: o.name, age: o.age, pronouns: o.pronouns, description: o.description, ...(o.parts ? { parts: o.parts } : {}) } },
     }
     const state = newGameFromWorld(started, e2eScript()?.seed !== undefined ? { seed: e2eScript()!.seed } : {})
-    session.value = makeSession(state, undefined, started)
+    session.value = makeSession({ state }, started)
     epoch.value++
     rewound.value = []
     gameId.value = newGameId()
@@ -265,7 +260,7 @@ export const useGame = defineStore('game', () => {
   }
 
   /** 開新遊戲前先列出「這一局」有哪些開關（開一局不存的來讀） */
-  const defaultSwitches = () => gameSwitches(makeSession(newGameFromWorld(useWorld().world())))
+  const defaultSwitches = () => gameSwitches(makeSession({ state: newGameFromWorld(useWorld().world()) }))
   /** 進行中的這一局的開關 */
   const switches = computed(() => {
     void tick.value
@@ -937,7 +932,7 @@ export const useGame = defineStore('game', () => {
       const raw = await readSave(slot)
       if (!raw) return '找不到這個存檔'
       const data = JSON.parse(raw) as SaveData
-      session.value = makeSession(data.state, data.timeline)
+      session.value = makeSession(data)
       epoch.value++
       rewound.value = []
       gameId.value = data.gameId
@@ -982,7 +977,7 @@ export const useGame = defineStore('game', () => {
       const data = JSON.parse(text) as SaveData
       if (!data?.state?.protagonist) return '這不是魔都迷途的存檔'
       await halt()
-      const s = makeSession(data.state, data.timeline)
+      const s = makeSession(data)
       const gid = data.gameId || newGameId()
       // 先存檔，成功才換掉目前的遊戲；失敗就留在原地
       const prevSession = session.value

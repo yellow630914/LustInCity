@@ -10,6 +10,7 @@ import { CORE_MODULES, PROTAGONIST_ID } from '../modules/core'
 import type { PromptSet } from '../prompts/types'
 import type { ModuleList } from '../world/lists'
 import { clampScanDepth } from '../world/lore'
+import { sanitizeWorldPack } from '../world/pack'
 import type { LocationDef, World } from '../world/types'
 import { newTimeline, stateAt, timelineFits, type Timeline } from './timeline'
 
@@ -30,6 +31,7 @@ export interface SessionOptions {
 export interface Session {
   /** 目前分支的狀態（引擎直接改它；切換分支、重生成時整個換掉） */
   state: GameState
+  /** 這一局的世界。characters 是這一局自己的名單（ADR 0073）；要角色一律從這裡拿，不要拿介面目前啟用的世界包 */
   world: World
   prompts: PromptSet
   ai: AiRouter
@@ -43,6 +45,12 @@ export interface Session {
   options: SessionOptions
 }
 
+/** 存檔帶的角色名單：和世界包的角色同一套清理（缺 id、未滿 18 的略過）。沒有或不是清單時 undefined */
+function savedCharacters(raw: unknown): World['characters'] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  return Object.fromEntries(sanitizeWorldPack({ characters: raw }).pack.characters.map((c) => [c.id, c]))
+}
+
 export function createSession(init: {
   world: World
   prompts: PromptSet
@@ -50,16 +58,20 @@ export function createSession(init: {
   state?: GameState
   /** 讀檔時和 state 一起給（saveGame 的輸出）；省略時以 state 為根建立新的時間線 */
   timeline?: Timeline
+  /** 讀檔時：這一局的角色名單（saveGame 的輸出），取代 world.characters。省略（新遊戲、沒有名單的舊存檔）時用 world 的，下次存檔就記下來 */
+  characters?: unknown
   /** 核心以外要載入的模組（通常是 WorldDefinition.modules）；核心模組一律載入 */
   modules?: GameModule[]
   /** 玩家的設定（掃描深度……）；省略時都用預設 */
   options?: SessionOptions
 }): Session {
   const kernel = new Kernel([...CORE_MODULES, ...(init.modules ?? [])])
-  const state = init.state ?? newGameFromWorld(init.world)
-  kernel.ensureState(state, init.world)
+  const characters = savedCharacters(init.characters)
+  const world = characters ? { ...init.world, characters } : init.world
+  const state = init.state ?? newGameFromWorld(world)
+  kernel.ensureState(state, world)
   // 開新局（還沒有發生過任何事、也沒有時間線）：模組補齊開局狀態，要在建立時間線的根之前
-  if (!init.timeline && !state.events.length) kernel.openGame(kernel.ctx({ state, world: init.world }))
+  if (!init.timeline && !state.events.length) kernel.openGame(kernel.ctx({ state, world }))
   // 沒有分支資訊的舊事件算在主分支；讀進來的事件 payload 凍結（INV-12、BND-4：JSON 讀進來的沒有凍結）
   for (const e of state.events) freezePayload(e).branchId ??= MAIN_BRANCH
   const fits = timelineFits(init.timeline, state)
@@ -71,9 +83,9 @@ export function createSession(init: {
   timeline.root.state.seed ??= state.seed
   // 根狀態也補上新加的模組狀態（例：core.memory）：從根重播（kernel.replay）不經過 ensureState，少一塊時重播的結果會不完整。
   // 種子已經在上一行補好，這裡不會換掉
-  kernel.ensureState(timeline.root.state, init.world)
+  kernel.ensureState(timeline.root.state, world)
   migrateNpcNotes(timeline.root.state)
-  const s: Session = { state, world: init.world, prompts: init.prompts, ai: init.ai, kernel, timeline, snapshots: new Map(), options: { ...init.options } }
+  const s: Session = { state, world, prompts: init.prompts, ai: init.ai, kernel, timeline, snapshots: new Map(), options: { ...init.options } }
   // 撤銷一個決定時，kernel 要看它做之前的狀態（ADR 0070）
   kernel.past = (seq) => stateAt(s, s.state.branchId, seq)
   // 有時間線的舊存檔：目前的狀態不直接轉，從（轉好的）根重播重建（舊格式的 npc_noted 重播出 f<序號> 的事實），

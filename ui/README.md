@@ -75,7 +75,7 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 - 開局畫面的勾選項目照世界資料的 `start.options` 畫，用 `applyStart` 疊出開局；建立狀態與 session 用同一份世界。
 - 一律走 `game.instant`（引擎的 `runInstant`）：立刻生效、不花一輪、自動存檔；能不能改、理由都由引擎給；生成中按不下去。
 - 逐行清單（事實、人物筆記）共用 `ui/EditableList.vue`。移除的人收在人物清單下的「已移除」。
-- 世界書 → 角色：內建或匯入的角色可以「停用」（寫進「玩家修改」的 `removeCharacters`），自己新增的是「刪除」。世界包頁列出 `worldProblems` 找到的資料問題，只提醒不擋。
+- 世界書 → 角色：內建或匯入的角色可以「停用」（寫進「玩家修改」的 `removeCharacters`），自己新增的是「刪除」。都只影響之後新開的遊戲：每個存檔有自己的角色名單（ADR 0073），遊戲畫面要角色一律讀 `game.view.world`，不讀 `useWorld()`。世界包頁列出 `worldProblems` 找到的資料問題，只提醒不擋。
 
 ## 資料保存
 
