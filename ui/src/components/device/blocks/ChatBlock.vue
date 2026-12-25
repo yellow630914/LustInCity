@@ -157,7 +157,8 @@ watch(
 .bubble.me { margin-left: auto; background: #5a2445; }
 .typing { color: var(--muted); font-size: var(--fs-sm); animation: blink 1.2s infinite; }
 @keyframes blink { 50% { opacity: 0.4; } }
-.shot { width: 70%; margin: 6px 0 0 auto; border-radius: 12px; overflow: hidden; }
+.shot { width: 70%; margin: 6px 0 0 auto; }
+.shot :deep(.frame) { border-radius: 12px; }
 .name { margin: 6px 0 -3px 4px; }
 .acts { display: flex; align-items: center; justify-content: flex-end; gap: 4px; }
 .cform { display: flex; gap: 6px; padding: 8px 10px; border-top: 1px solid var(--border); flex: none; }

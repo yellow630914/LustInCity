@@ -37,6 +37,11 @@ test('推薦：先有寫好的，之後一則一則出現；按讚、看留言�
   await shot(page, `feed-loading-${proj}`)
   await expect(cards(page)).toHaveCount(11, { timeout: 15_000 })
   await expect(placeholders(page)).toHaveCount(0)
+  // 圖說是圖下面的一般文字，不疊在插畫上
+  const pic = devicePage(page).getByTestId('pic').first()
+  const art = (await pic.locator('.frame').boundingBox())!
+  const cap = (await pic.getByTestId('pic-cap').boundingBox())!
+  expect(cap.y).toBeGreaterThanOrEqual(art.y + art.height - 0.5)
   await shot(page, `feed-rec-${proj}`)
   expect(await noOverflow(page)).toBe(true)
 

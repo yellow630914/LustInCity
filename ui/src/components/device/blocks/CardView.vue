@@ -24,7 +24,7 @@ const openIt = () => { if (props.card.open && !props.card.locked) emit('open') }
       <span class="grow"><b>{{ card.who.name }}</b><span class="xs muted">{{ [card.at, card.who.text].filter(Boolean).join('・') }}</span></span>
     </header>
     <div v-if="card.pic" class="media" :class="{ locked: card.locked }">
-      <PicView :pic="card.pic" :bare="variant === 'thumb' || variant === 'reel'" :ratio="variant === 'full' ? '16 / 11' : variant === 'thumb' ? '1 / 1' : variant === 'reel' ? 'auto' : '4 / 5'" />
+      <PicView :pic="card.pic" :bare="variant === 'thumb' || variant === 'reel' || card.pic.text === card.text" :ratio="variant === 'full' ? '16 / 11' : variant === 'thumb' ? '1 / 1' : variant === 'reel' ? 'auto' : '4 / 5'" />
       <span v-if="card.live !== undefined" class="live" :class="{ low: card.pic.badge }"><i />直播中 {{ card.live }}</span>
       <div v-if="card.locked" class="lock">
         <GameIcon name="lock" :size="22" />
@@ -58,6 +58,7 @@ p { margin: 0; overflow-wrap: anywhere; }
 .media { position: relative; }
 .locked :deep(.art), .locked :deep(img) { filter: blur(14px) brightness(0.6); }
 .locked :deep(.cap) { display: none; }
+.tile :deep(.cap) { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .lock { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px; }
 .live { position: absolute; left: 6px; top: 6px; display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-xs); background: #000a; padding: 0 7px; border-radius: 4px; }
 .live.low { top: 30px; }
@@ -80,7 +81,7 @@ p { margin: 0; overflow-wrap: anywhere; }
 .reel .live { top: 52px; }
 .reel .who { position: absolute; top: 0; left: 0; right: 0; z-index: 1; background: linear-gradient(#000a, transparent); }
 .reel .media { position: absolute; inset: 0; }
-.reel .media :deep(.pic) { height: 100%; }
+.reel .media :deep(.pic), .reel .media :deep(.frame) { height: 100%; }
 .reel .meta { position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 50px 12px 12px; background: linear-gradient(transparent, #000d); }
 .off { opacity: 0.45; }
 </style>

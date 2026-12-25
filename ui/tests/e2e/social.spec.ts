@@ -44,6 +44,9 @@ test('相簿、看效果、發文、個人頁、收費群走一遍', async ({ pa
 
   // 相簿
   await takePhoto(page)
+  // 自己的照片：內文就是那句描述時只寫一次
+  await expect(d(page).getByTestId('pic-cap')).toHaveCount(0)
+  await expect(d(page).getByText('靠在窗邊回頭笑', { exact: true })).toHaveCount(1)
   await shot(page, `social-photo-${proj}`)
   const draw = d(page).getByTestId('pic-draw')
   await draw.first().click()
