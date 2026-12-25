@@ -108,6 +108,8 @@ export default defineConfig({
     vue(),
   ],
   resolve: {
+    // 引擎用到的套件一律從 ui 的 node_modules 找：只裝 ui 就能玩，不必再到 engine 裝一次
+    dedupe: ['opencc-js', '@anthropic-ai/sdk'],
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
       // 引擎（純 TypeScript）與它的資料

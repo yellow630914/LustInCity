@@ -4,7 +4,7 @@ Vue 3 + Pinia + Vite 的遊戲畫面。引擎與 AI 管線在 `../engine`（以 
 
 ```bash
 cd ui
-npm install
+npm install      # 只要裝這裡；引擎用到的套件也從 ui 的 node_modules 找
 npm run dev      # 開發伺服器
 npm run build    # vue-tsc 型別檢查 + 打包到 dist/
 npm run e2e:ui   # Playwright 從畫面操作（不需要 AI，桌機＋手機）

@@ -7,7 +7,10 @@
     "types": ["vite/client"],
     "paths": {
       "@/*": ["./src/*"],
-      "@engine/*": ["../engine/src/*"]
+      "@engine/*": ["../engine/src/*"],
+      "opencc-js": ["./node_modules/opencc-js/types/full.d.ts"],
+      "opencc-js/t2cn": ["./node_modules/opencc-js/types/full.d.ts"],
+      "@anthropic-ai/sdk": ["./node_modules/@anthropic-ai/sdk"]
     },
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo"
   }
