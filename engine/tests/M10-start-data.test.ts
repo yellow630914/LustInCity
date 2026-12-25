@@ -172,13 +172,13 @@ describe('鉤子（director.seeds）', () => {
 })
 
 describe('人物', () => {
-  it('每一位都有明確的年齡、18 以上，描述一到三句，彼此與既有人物不同名；背債者的弟弟比預設的主角小', () => {
+  it('每一位都有明確的年齡、18 以上，描述寫得出外貌，彼此與既有人物不同名；背債者的弟弟比預設的主角小', () => {
     const all = base().characters as any[]
     expect(new Set(all.map((c) => c.name)).size).toBe(all.length)
     for (const n of everyone()) {
       const c = person(n)
       expect(checkAge(c?.age).ok, n).toBe(true)
-      expect(c.description.split(/[。！？]/).filter(Boolean).length, n).toBeLessThanOrEqual(3)
+      expect(c.description, n).toMatch(/1\d\d 公分/)
       if (c.description.includes('弟弟')) expect(c.age, n).toBeLessThan(base().start.protagonist.age)
     }
   })
