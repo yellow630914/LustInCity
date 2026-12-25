@@ -19,7 +19,7 @@
 //   照常過幾天照著排；自己按上班不看上班日。
 // 不 import 其他模組；不讀組織、合約的狀態；限制（頂班、冷處理）靠貢獻點與提示詞，程式只做結構檢查。
 
-import type { GameModule, ModuleContext, PanelRow, PanelSection, Resolution } from '../../../kernel'
+import type { GameModule, ModuleContext, PanelRow, PanelSection, PromptFragment, Resolution } from '../../../kernel'
 import { dayNumberOf, dayStart, MINUTES_PER_DAY, nameKey, periodIndex } from '../../../kernel'
 import { dataOf, DEFAULT_SHIFT, occupationDataProblems, OCCUPATION_ID, parsePay, parseShift, resolveAmount } from './data'
 import {
@@ -329,6 +329,26 @@ function workedText(ctx: ModuleContext, p: Record<string, unknown>): string {
 
 // ---- 指令：work_shift ----
 
+/**
+ * 還沒入職就說要做幾小時（試工、幫忙）：意圖解析送的、寫了時數、主角一份工作都沒有。時間與精力照算，
+ * 工錢引擎不知道，正文寫了才記（萃取的 earn）。有等回覆的邀約時照舊要先答應；不是這種情形是 null
+ */
+function helpingOf(ctx: ModuleContext, cmd: { source: string; params: Record<string, unknown> }): { hours: number; stamina: number } | { reason: string } | null {
+  const asked = hoursArg(cmd.params)
+  if (cmd.source !== 'intent' || !asked || jobsOf(ctx).length || pendingHere(ctx, str(cmd.params.job))) return null
+  const hours = Math.min(asked, DEFAULT_SHIFT.hours)
+  const stamina = staminaFor(DEFAULT_SHIFT, hours)
+  const have = ctx.has('body') ? ctx.query<{ value: number }>('body.stamina')?.value : undefined
+  return typeof have === 'number' && stamina > have ? { reason: `精力不夠（要 ${stamina}，現在 ${have}）` } : { hours, stamina }
+}
+
+function helpOut(ctx: ModuleContext, { hours, stamina }: { hours: number; stamina: number }, out: Resolution): void {
+  ctx.emit('time_advanced', { minutes: hours * 60 })
+  ctx.emit('helped_out', { hours })
+  out.facts.push(`在${placeName(ctx, ctx.state.locationId)}幫忙做了 ${hours} 小時（還沒入職）`)
+  if (ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: '幫忙上工' })
+}
+
 function workShift(ctx: ModuleContext, cmd: { source: string; params: Record<string, unknown> }, out: Resolution): void {
   const plan = planOf(ctx, cmd)
   if ('reason' in plan) {
@@ -500,7 +520,23 @@ const INTENT_TEXT =
 
 const EXTRACTION_TEXT =
   '狀態區「工作」裡已有的工作，上班的收入、精力、花的時間由引擎算：正文寫到上那份班時不要再用 earn、modify_stamina、wait 記一次。' +
-  '不在那裡的臨時活，當場拿到的工錢照樣用 earn 記。'
+  '臨時活、試工用 earn 記工錢，晚點給的加 "payday": true。'
+
+/** 這一輪主角幫忙做了幾小時時才送的一段：正文常只寫「錢月底一起算」，不講數目也不提薪水，不提醒就只記成一句事實 */
+const helpedPrompt: PromptFragment = {
+  id: 'occupation.helped',
+  title: '這一輪幫忙做的工錢',
+  tasks: ['extraction'],
+  group: 'deals',
+  placement: 'state',
+  order: 43,
+  render: (ctx) => {
+    const e = ctx.state.events.find((x) => x.type === 'helped_out' && x.turn === ctx.state.turn)
+    return e
+      ? `主角還沒入職就幫忙做了 ${Number(e.payload.hours)} 小時。先看正文有沒有附條件：要主角簽了、入職了才給（不簽就不算）的，這一輪不記。沒有附條件、說好給工錢的（只說「錢月底一起算」、沒講多少也是），一定記一筆 earn，不能只寫筆記：當場沒給的加 "payday": true；沒講數目就照講過的時薪或時數估。`
+      : null
+  },
+}
 
 export const occupationModule: GameModule<OccupationState> = {
   id: OCCUPATION_ID,
@@ -513,6 +549,8 @@ export const occupationModule: GameModule<OccupationState> = {
   checkData: (world) => occupationDataProblems(world),
   events: {
     ...storyEvents,
+    // { hours }：還沒入職就做的幾小時，只給萃取的提醒看
+    helped_out: { reduce: () => {} },
     shift_worked: {
       reduce(state, e) {
         const st = state.modules[OCCUPATION_ID] as OccupationState
@@ -570,10 +608,14 @@ export const occupationModule: GameModule<OccupationState> = {
         return hoursArg(cmd.params) === null ? { ok: false, severity: 'reject', reason: '時數要是正整數' } : { ok: true }
       },
       plausibility(ctx, cmd) {
-        const plan = planOf(ctx, cmd)
+        const plan = helpingOf(ctx, cmd) ?? planOf(ctx, cmd)
         return 'reason' in plan ? { ok: false, severity: 'reject', reason: plan.reason } : { ok: true }
       },
-      resolve: (ctx, cmd, out) => workShift(ctx, cmd, out),
+      resolve(ctx, cmd, out) {
+        const helping = helpingOf(ctx, cmd)
+        if (helping && 'hours' in helping) helpOut(ctx, helping, out)
+        else workShift(ctx, cmd, out)
+      },
     },
   ],
   queries: {
@@ -709,6 +751,7 @@ export const occupationModule: GameModule<OccupationState> = {
     { id: 'occupation.state.ids', title: '工作', placement: 'state', tasks: ['intent'], order: 40, render: workText(true) },
     { id: 'occupation.intent', title: '上班', placement: 'setting', tasks: ['intent'], order: 40, render: intentText },
     jobsExtractionPrompt,
+    helpedPrompt,
   ],
   extraction: [
     { id: 'occupation', segment: 'events', text: EXTRACTION_TEXT, grouped: EXTRACTION_TEXT.replace('不要再用 earn、modify_stamina、wait 記一次', '不要再用 earn 記一次') },

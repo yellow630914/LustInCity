@@ -15,7 +15,7 @@
 // - 對別的模組：有 relations 時查 relations.get；有 body 時逾期送 modify_stress；貢獻 leverage（欠這個人的錢）與 staminaRecovery（飲食檔次的倍率）。
 
 import type { Command, CommandHandler, ConfirmationRequest, GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
-import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDay, formatWorldTime, isGameTime, MINUTES_PER_DAY, moot, parseDayRef, periodIndex } from '../../../kernel'
+import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDay, formatWorldTime, isGameTime, MINUTES_PER_DAY, moot, nameKey, parseDayRef, periodIndex } from '../../../kernel'
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { incomeCommands, incomeEvents, advancePrompt, incomePrompt, paidPrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, recentIncomeLine, runIncomeDay, syncPayday, wagesArriving, WAGE_CATEGORY } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, payableAccounts, planPay, stateOf, totalBalance, wealthLabel } from './rules'
@@ -834,6 +834,23 @@ function earnedBefore(ctx: ModuleContext, cmd: Pick<Command, 'source' | 'params'
   if (cmd.source !== 'extraction') return null
   const used = alreadyEarned(ctx, amount, partyOf(ctx, from))
   return used ? repeated(duplicate(ctx, amount), { code: EARNED, used }) : null
+}
+
+// ---- 跟薪水一起發的工錢（earn 帶 payday：試工、幫工） ----
+
+const LATER_REF = 'extra:'
+/** 隔這麼多天內，同樣金額的又寫一次當成同一筆（可以補記） */
+const LATER_DAYS = 31
+const later = (cmd: Pick<Command, 'params'>) => cmd.params.payday === true || str(cmd.params.payday) === 'true'
+const laterName = (cmd: Pick<Command, 'params'>) => str(cmd.params.what, WHAT_MAX) || '臨時工錢'
+
+/** 這一輪已經記進待發的同樣金額（班的底薪、剛記的工錢），或最近記過的工錢又寫一次 */
+function accruedBefore(ctx: ModuleContext, cmd: Pick<Command, 'again'>, amount: number): ValidationResult | null {
+  if (cmd.again) return null
+  const since = ctx.state.time - LATER_DAYS * MINUTES_PER_DAY
+  const same = ctx.state.events.filter((e) => e.type === 'wage_accrued' && Number(e.payload.amount) === amount)
+  if (same.some((e) => e.turn === ctx.state.turn)) return repeated(duplicate(ctx, amount))
+  return same.some((e) => e.at >= since && str(e.payload.ref).startsWith(LATER_REF)) ? repeated(SAME_BEFORE) : null
 }
 
 // ---- 不記帳的還款（錢先用 spend 記了，欠款這時才跟著減）的撤銷 ----
@@ -1953,18 +1970,23 @@ export const economyModule: GameModule<EconomyState> = {
       type: 'earn',
       tier: 2,
       label: '收入',
-      description: '主角收到了錢（打賞、工資、賣東西、別人給的）',
+      description: '主角收到錢（打賞、工資、賣東西、別人給）',
       sources: ['intent', 'extraction', 'system', 'director'],
       params: {
         amount: AMOUNT_HINT,
-        what: '什麼收入（打賞、工資、賣掉舊衣服）',
+        what: '什麼收入',
         account: `入哪個帳戶（帳戶 id 或「${UNSAID}」），必填：鈔票、紙紅包、信封是現金，微信、支付寶、掃碼是電子錢包，銀行到帳是銀行卡；沒寫怎麼給就填「${UNSAID}」，不要猜`,
-        category: '類別（工資、打賞、賣東西……）',
+        category: '類別',
         from: '誰給的（可省略）',
+        payday: '晚給寫 true',
       },
       validate(ctx, cmd) {
         const amount = parseAmount(cmd.params.amount)
         if (amount === undefined) return reject('金額要是正整數（元）')
+        if (later(cmd)) {
+          const before = accruedBefore(ctx, cmd, amount)
+          return before ? named(ctx, cmd, laterName(cmd), amount, before) : { ok: true }
+        }
         const dup = earnedBefore(ctx, cmd, amount)
         if (dup) return named(ctx, cmd, str(cmd.params.what, WHAT_MAX) || '收入', amount, dup)
         const { acc } = receiving(ctx, cmd.source, cmd.params.account, earnAccount(ctx, cmd.source))
@@ -1975,6 +1997,8 @@ export const economyModule: GameModule<EconomyState> = {
       resolve(ctx, cmd, out) {
         const p = cmd.params
         const amount = parseAmount(p.amount)!
+        // 說好跟薪水一起發：記進待發薪水，發薪日才入帳
+        if (later(cmd)) return void ctx.dispatch('accrue_wage', { ref: `${LATER_REF}${nameKey(laterName(cmd))}`, name: laterName(cmd), amount })
         const { acc, unsaid } = receiving(ctx, cmd.source, p.account, earnAccount(ctx, cmd.source))
         if (!acc.ok || !acc.value) throw new Error('沒有這個帳戶')
         const party = partyOf(ctx, p.from)

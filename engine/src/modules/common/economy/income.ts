@@ -461,7 +461,8 @@ export const incomeEvents: Record<string, EventDef> = {
       const parts = p.byDay ? [{ payAt: Number(p.payAt), amount }] : undefined
       addWage(slice(state), { id: String(p.id), ref: String(p.ref), name: String(p.name), amount, ...(parts ? { parts } : {}) })
     },
-    summary: (e, ctx) => `底薪 ${money(ctx, Number(e.payload.amount))} 記進薪水${e.payload.payAt === undefined ? '' : `，${dayText(ctx, Number(e.payload.payAt))}發`}`,
+    // ref 開頭是 extra: 的是試工、幫工的工錢（earn 帶 payday），不叫底薪
+    summary: (e, ctx) => `${String(e.payload.ref).startsWith('extra:') ? String(e.payload.name) : '底薪'} ${money(ctx, Number(e.payload.amount))} 記進薪水${e.payload.payAt === undefined ? '' : `，${dayText(ctx, Number(e.payload.payAt))}發`}`,
     icon: 'wallet',
   },
   /** { ref, name, amount, tx, why }：待發的入帳（payday：發薪日；settle：離職、換職位） */
