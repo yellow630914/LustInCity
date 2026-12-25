@@ -388,7 +388,7 @@ export const peopleModule: GameModule = {
       tier: 3,
       label: '新人物',
       description: '正文裡第一次出現、有名字的角色',
-      params: { name: '名字', age: '年齡', description: '外貌與身分', aliases: '其他稱呼（清單）' },
+      params: { name: '名字', age: '年齡', description: '身分、外貌、性格與習慣', aliases: '其他稱呼（清單）' },
       // 用法寫在萃取的「角色」一段；意圖解析不必建人物
       unlisted: true,
       // 在 App 裡認識了新的人（ADR 0062）

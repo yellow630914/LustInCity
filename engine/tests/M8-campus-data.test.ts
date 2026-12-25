@@ -110,14 +110,14 @@ describe('課程的資料（modules.courses）', () => {
 })
 
 describe('室友', () => {
-  it('兩位，20、21 歲，常駐宿舍，描述一到兩句；只有開局的項目提到她們', () => {
+  it('兩位，20、21 歲，常駐宿舍，描述寫得出外貌與習慣；只有開局的項目提到她們', () => {
     expect(mates()).toHaveLength(2)
     const people = mates().map((id) => base().characters.find((c: any) => c.id === id))
     expect(people.map((c: any) => c.age).sort()).toEqual([20, 21])
     for (const c of people) {
       expect(checkAge(c.age).ok).toBe(true)
       expect(c.locationId).toBe(DORM)
-      expect(c.description.split('。').filter(Boolean).length).toBeLessThanOrEqual(2)
+      expect(c.description).toMatch(/\d{3} 公分/)
     }
     const w = base()
     delete w.start.options

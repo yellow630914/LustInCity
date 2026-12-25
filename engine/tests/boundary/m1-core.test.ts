@@ -428,7 +428,7 @@ describe('B6 回合紀要的長度（02 §2.2.1：text ≤ 120；narrativeLine �
     const r = await runTurn(s, '看看')
     const p = r.prompts.extraction!
     expect(p.system).toContain('narrativeLine 不超過 60 字；每條 fact 與 note 不超過 40 字。')
-    for (const line of ['"note": "新得知的事（一句話）"', '事實（每條一句話）', '"description": "外貌與身分（一兩句）"']) expect(p.user).toContain(line)
+    for (const line of ['"note": "新得知的事（一句話）"', '事實（每條一句話）', '"description": "照正文寫兩三句：身分、看得到的外貌、性格與習慣（用平常會做的事來寫）"']) expect(p.user).toContain(line)
   })
 
   it('空的萃取（{}）：紀要只有時間與地點', async () => {

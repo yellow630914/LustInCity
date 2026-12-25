@@ -150,7 +150,8 @@ describe('M2-entity：人物事實', () => {
     const { session: s } = story({ 1: () => ({ npcNotes: imp.map((v, i) => note(ZHOU, `第${i + 1}條筆記`, { importance: v })) }) })
     await play(s, 1)
     const lines = profile(s).split('\n')
-    expect(lines[0]).toBe('周以寧（24 歲）：合租房的室友，在濱江金融區當行政助理。精打細算、嘴硬心軟，總在半夜敷面膜追劇。')
+    const s0 = s.world
+    expect(lines[0]).toBe(`周以寧（24 歲）：${s0.characters[ZHOU.id]!.description}`)
     expect(lines).toHaveLength(1 + 8)
     // 重要度 1 的兩條（第 2、7 條）不在檔案裡；其他依原本的順序
     expect(lines.slice(1).map((l) => l.match(/第(\d+)條筆記/)![1])).toEqual(['1', '3', '4', '5', '6', '8', '9', '10'])

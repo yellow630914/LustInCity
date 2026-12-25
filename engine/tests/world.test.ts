@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { checkAge } from '../src/core/validate'
 import { selectLore } from '../src/world/lore'
@@ -92,5 +93,17 @@ describe('SillyTavern 匯入', () => {
     expect(byEntry(16).enabled).toBe(false)
     expect(byEntry(17).constant).toBe(false)
     expect(byEntry(27).constant).toBe(false)
+  })
+})
+
+describe('內建人物的描述（使用者 2026-12-25）', () => {
+  it('每一位都寫得出身高與外貌，不是一句特質帶過', () => {
+    const chars = JSON.parse(readFileSync(new URL('../src/worlds/lustincity/data/base.json', import.meta.url), 'utf8')).characters as { name: string; description: string }[]
+    expect(chars.length).toBeGreaterThan(20)
+    for (const c of chars) {
+      expect(c.description, c.name).toMatch(/1\d\d 公分/)
+      expect(c.description.split('。').filter(Boolean).length, c.name).toBeGreaterThanOrEqual(4)
+      expect(c.description.length, c.name).toBeLessThanOrEqual(200)
+    }
   })
 })

@@ -148,7 +148,7 @@ describe('INV-9：prompt 不出現反面年齡字眼（16 章 §1.2）', () => {
     for (const line of [ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT, '一般一次在 ±30 以內']) expect(r1.prompts.extraction!.user).toContain(line)
     // 萃取各段的簡短要求（合成與拆開；第 3 輪在場景模式中，指令清單受模式限制，所以只看各段自己的說明）
     // 人物筆記的寫法：重要度、取代哪一條（ADR 0024）
-    for (const line of ['外貌與身分（一兩句）', '"note": "新得知的事（一句話）"', '事實（每條一句話）', NPC_NOTES_SPEC]) {
+    for (const line of ['照正文寫兩三句：身分、看得到的外貌、性格與習慣（用平常會做的事來寫）', '"note": "新得知的事（一句話）"', '事實（每條一句話）', NPC_NOTES_SPEC]) {
       expect(r1.prompts.extraction!.user).toContain(line)
       expect(r3.extractionPrompts!.some((p) => p.user.includes(line))).toBe(true)
     }

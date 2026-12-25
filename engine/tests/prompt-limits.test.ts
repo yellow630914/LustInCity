@@ -38,7 +38,7 @@ describe('ADR 0021：故事上的限制寫在提示詞', () => {
     // 意圖解析：等待、新地點的路程、行程、精力
     for (const line of [WAIT_MINUTES_HINT, PLACE_MINUTES_HINT, ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT, '一般一次在 ±30 以內', '要做的事，一句簡短的話']) expect(intent).toContain(line)
     // 萃取：行程、精力的說明；簡短的要求
-    for (const line of [ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT, '一般一次在 ±30 以內', '"note": "新得知的事（一句話）"', '事實（每條一句話）', '外貌與身分（一兩句）']) expect(ex.user).toContain(line)
+    for (const line of [ENTRY_MINUTES_HINT, REMIND_MINUTES_HINT, '一般一次在 ±30 以內', '"note": "新得知的事（一句話）"', '事實（每條一句話）', '照正文寫兩三句：身分、看得到的外貌、性格與習慣（用平常會做的事來寫）']) expect(ex.user).toContain(line)
     expect(ex.system).toContain('narrativeLine 不超過 60 字；每條 fact 與 note 不超過 40 字。')
     // 01 §3.4 的金錢範圍與事實矛盾改由意圖解析的提示詞判斷（規則 I7，不鎖定）
     const i7 = defaultPromptSet().tasks.intent.rules.find((x) => x.id === 'I7')!
