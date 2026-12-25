@@ -7,7 +7,7 @@
 
 import type { GameModule } from '../../../kernel'
 import { heldTattoos, tattooCommands, tattooEvents } from './commands'
-import { dataProblems, TATTOOS_ID, tattoosOf, type TattoosState } from './logic'
+import { dataProblems, tattooLists, TATTOOS_ID, tattoosOf, type TattoosState } from './logic'
 import { looks, tattooPanels, tattooPrompt } from './present'
 
 export { TATTOOS_ID } from './logic'
@@ -21,7 +21,8 @@ export const tattoosModule: GameModule<TattoosState> = {
   chapter: '07 章 §2.8',
   dependencies: ['core.turn'],
   initState: () => ({ ink: {}, temp: {} }),
-  checkData: dataProblems,
+  checkData: (world) => dataProblems(world.modules?.[TATTOOS_ID]),
+  lists: tattooLists,
   events: tattooEvents,
   commands: tattooCommands,
   ticks: [

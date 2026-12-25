@@ -8,6 +8,7 @@ import { freezePayload, Kernel } from '../kernel/kernel'
 import type { GameModule, ModuleContext } from '../kernel/types'
 import { CORE_MODULES, PROTAGONIST_ID } from '../modules/core'
 import type { PromptSet } from '../prompts/types'
+import type { ModuleList } from '../world/lists'
 import { clampScanDepth } from '../world/lore'
 import type { LocationDef, World } from '../world/types'
 import { newTimeline, stateAt, timelineFits, type Timeline } from './timeline'
@@ -129,6 +130,11 @@ export function worldProblems(world: World, modules: GameModule[] = []): WorldPr
   const kernel = new Kernel([...CORE_MODULES, ...modules])
   const names = new Map(kernel.modules.map((m) => [m.id, m.name]))
   return kernel.dataProblems(world).map(({ module, problem }) => ({ module: names.get(module) ?? module, problem }))
+}
+
+/** 玩家可以在世界書畫面編輯的清單（ADR 0072）；怎麼列、怎麼存在 world/lists.ts。不用先開新遊戲 */
+export function worldLists(modules: GameModule[] = []): ModuleList[] {
+  return new Kernel([...CORE_MODULES, ...modules]).lists
 }
 
 /** 地點名稱（世界包的地點與敘事生成的地點） */

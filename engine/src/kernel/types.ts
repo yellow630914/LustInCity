@@ -13,6 +13,7 @@ import type { GameState } from '../core/state'
 import type { Rng } from '../core/rng'
 import type { ActiveScene, Command, CommandSource, ConfirmationRequest, ConfirmationWords, GameEvent, GameTime, StoryHook } from '../core/types'
 import type { TaskId } from '../prompts/types'
+import type { ListDef } from '../world/lists'
 import type { LocationDef, TabApp, TabDef, World } from '../world/types'
 import type { AppAt, AppCard, AppComment, AppField, AppJump, AppView, ChatLine, PanelApp, SceneScreen } from './device'
 
@@ -1238,6 +1239,11 @@ export interface GameModule<S = unknown> {
    * 給人看的句子（例：「物品目錄的 white_shirt 沒有名稱」）。只讀 world；Kernel.dataProblems 收集
    */
   checkData?(world: World): string[]
+  /**
+   * 玩家可以在世界書畫面編輯的清單（ADR 0072）：在這個模組的世界資料裡的位置、名字的欄位、每個欄位的種類與範圍、選項、件數的單位。
+   * 介面照宣告畫，不認得內容；欄位的範圍用讀資料時同一組常數，存進來的才和讀得進來的一致。id 整個遊戲唯一
+   */
+  lists?: ListDef[]
   /** 這個模組擁有的事件型別（reducer，或含摘要與撤銷的完整定義）；一個事件型別只能有一個擁有者 */
   events?: Record<string, EventReducer | EventDef>
   commands?: CommandHandler[]

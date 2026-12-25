@@ -30,7 +30,7 @@ function parseGoods(raw: unknown): Goods | null {
   const wear = str(raw.wear)
   const style = (Array.isArray(raw.style) ? raw.style : []).map(str).filter(Boolean)
   const variants = (Array.isArray(raw.variants) ? raw.variants : []).map(str).filter(Boolean)
-  return { name, price: raw.price, ...(kind ? { kind } : {}), ...(description ? { description } : {}), ...(wear ? { wear } : {}), ...(style.length ? { style } : {}), ...(variants.length ? { variants } : {}), ...(str(raw.use) ? { use: str(raw.use) } : {}), ...(str(raw.power) ? { power: str(raw.power) } : {}) }
+  return { name, price: raw.price, ...(kind ? { kind } : {}), ...(description ? { description } : {}), ...(wear ? { wear } : {}), ...(style.length ? { style } : {}), ...(variants.length ? { variants } : {}), ...(str(raw.use) ? { use: str(raw.use) } : {}), ...(str(raw.power) ? { power: str(raw.power) } : {}), ...(raw.edited === true ? { edited: true as const } : {}) }
 }
 
 function parseShop(raw: unknown): ShopDef | null {
@@ -45,7 +45,8 @@ function parseShop(raw: unknown): ShopDef | null {
     seen.add(nameKey(p.name))
     goods.push(p)
   }
-  if (!goods.length) return null
+  // 商品被玩家刪光的（ADR 0072）：實體店當作沒有店，網路商店照樣開（搜尋、每期推薦還在）
+  if (!goods.length && (str(raw.location) || !Array.isArray(raw.goods))) return null
   return {
     name,
     ...(str(raw.location) ? { location: str(raw.location) } : {}),
@@ -112,7 +113,7 @@ export function shopDataProblems(world: World): string[] {
     if (v.location !== undefined && !(str(v.location) && world.locations[str(v.location)])) out.push(`${at}的 location「${String(v.location)}」不是世界裡的地點`)
     if (v.owner !== undefined && !(str(v.owner) && world.characters[str(v.owner)])) out.push(`${at}的 owner「${String(v.owner)}」不是世界裡的人物`)
     if (v.deliveryHours !== undefined && !inRange(v.deliveryHours, 1, 720)) out.push(`${at}的 deliveryHours 要是 1–720 的數`)
-    if (!Array.isArray(v.goods) || !v.goods.length) {
+    if (!Array.isArray(v.goods) || (!v.goods.length && v.location !== undefined)) {
       out.push(`${at}的 goods 要是非空的清單`)
       continue
     }

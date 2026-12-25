@@ -225,6 +225,22 @@ export interface WorldMeta {
 export type ModuleData = Record<string, Record<string, unknown>>
 
 /**
+ * 對某一份清單裡一筆的修改（ADR 0072）：同名清單合併（ModuleData）要整份清單才蓋得過去，這個只寫改過的那一筆。
+ * 每一筆自己說得清楚改的是哪裡，合併時不用知道有哪些模組。清單由模組宣告（GameModule.lists，world/lists.ts）
+ */
+export interface ListEdit {
+  /** 哪個模組的資料，與清單在裡面的位置（一層一個鍵） */
+  module: string
+  path: string[]
+  /** 用哪個欄位認是哪一筆 */
+  key: string
+  /** 那一筆在底下的世界包裡的 key 欄位（改了名字也不變）；底下沒有的＝新增的 */
+  of: string
+  /** 改成的整筆；null＝拿掉 */
+  item: Record<string, unknown> | null
+}
+
+/**
  * 狀態欄與面板的一個分頁（ADR 0035）：依「類別」分頁（例：錢、身體、衣著），不依模組。
  * 模組以 GameModule.tabs 宣告自己用到的分頁、以 StatusGroup.tab / PanelDef.tab 指定放在哪一頁；
  * 世界包以 WorldPack.tabs 改名、改順序、加新的分頁，或把某個群組、面板改放到別頁
@@ -313,6 +329,11 @@ export interface WorldPack {
    * 加購包可以補物品目錄、服裝規範。開局的模組初始值在 start.modules（跟著 start 取 base 包的）
    */
   modules?: ModuleData
+  /**
+   * 只改清單裡的幾筆（ADR 0072）：這個包的 modules 併進去之後套用（world/lists.ts 的 applyEdits）。
+   * 底下沒有那一份清單（所在的包關掉了）時不套，資料留著
+   */
+  edits?: ListEdit[]
   /** 狀態欄與面板的分頁（ADR 0035）：改名、改順序、加分頁、改放；所有包依序合併 */
   tabs?: TabLayout
 }

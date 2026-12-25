@@ -7,6 +7,7 @@ import { checkAge } from '../core/validate'
 import type { TaskId } from '../prompts/types'
 import { TASK_IDS } from '../prompts/types'
 import { calendarProblems, dayPartProblems } from './calendar'
+import { applyEdits } from './lists'
 import { clampScanDepth, DEFAULT_SCAN_DEPTH, SCAN_DEPTH_MAX } from './lore'
 import {
   WORLD_PACK_FORMAT,
@@ -14,6 +15,7 @@ import {
   type CalendarDef,
   type CharacterDef,
   type DayPartDef,
+  type ListEdit,
   type LocationDef,
   type LocationLink,
   type LoreCategory,
@@ -222,6 +224,26 @@ function sanitizeModuleData(v: unknown, where: string, problems: PackProblem[]):
     else problems.push({ where: `${where}.${id}`, message: '模組資料要是物件，已略過' })
   }
   return out
+}
+
+/** 清單的單筆修改（ADR 0072）：說不清楚改哪一筆的丟掉並記問題；同一筆寫了兩次時用後面的。內容不檢查（格式是模組的事） */
+function sanitizeEdits(v: unknown, problems: PackProblem[]): ListEdit[] {
+  if (v === undefined || v === null) return []
+  if (!Array.isArray(v)) {
+    problems.push({ where: 'edits', message: '單筆的修改要是陣列，已略過' })
+    return []
+  }
+  const out = new Map<string, ListEdit>()
+  v.forEach((raw, i) => {
+    const e = isRecord(raw) ? raw : {}
+    const path = strArr(e.path)
+    const item = e.item === null ? null : isRecord(e.item) ? jsonClone(e.item) : undefined
+    if (!str(e.module) || !path.length || path.length !== (e.path as unknown[]).length || !str(e.key) || !str(e.of) || item === undefined)
+      return void problems.push({ where: `edits[${i}]`, message: '要有 module、path、key、of 與 item，已略過' })
+    const edit: ListEdit = { module: str(e.module), path, key: str(e.key), of: str(e.of), item }
+    out.set(JSON.stringify([edit.module, path, edit.of]), edit)
+  })
+  return [...out.values()]
 }
 
 /** 分頁的「放進裝置」（TabDef.app；ADR 0052）：要有 on；其他欄位型別不對的拿掉。不合格時 undefined。kernel 也用它（World 字面值沒經過清理） */
@@ -443,6 +465,8 @@ export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: Pa
   }
   const modules = sanitizeModuleData(r.modules, 'modules', problems)
   if (modules) pack.modules = modules
+  const edits = sanitizeEdits(r.edits, problems)
+  if (edits.length) pack.edits = edits
   const tabs = sanitizeTabs(r.tabs, problems)
   if (tabs) pack.tabs = tabs
   if (isRecord(r.start) && isRecord(r.start.protagonist)) {
@@ -549,7 +573,8 @@ function mergeCharacters(packs: WorldPack[]): Record<string, CharacterDef> {
 /**
  * 依序疊加世界包：後面的包以 id 覆蓋前面的同名條目、地點與角色；removeCharacters 拿掉人物。
  * meta、setting、start（含開局的模組初始值 start.modules）、calendar、dayParts、scanDepth 取最後一個 base 包的值（沒有 base 包時取第一個包）。
- * 模組資料（modules）是所有包依序合併（mergeModuleData，從 {} 開始；ADR 0030）；分頁設定（tabs）也是（mergeTabLayouts；ADR 0035）。
+ * 模組資料（modules）是所有包依序合併（mergeModuleData，從 {} 開始；ADR 0030），每個包併完再套它的單筆修改（edits；ADR 0072）；
+ * 分頁設定（tabs）也是依序合併（mergeTabLayouts；ADR 0035）。
  */
 export function mergePacks(packs: WorldPack[]): World {
   if (!packs.length) throw new Error('至少需要一個世界包')
@@ -566,7 +591,7 @@ export function mergePacks(packs: WorldPack[]): World {
     ...(base.calendar ? { calendar: base.calendar } : {}),
     ...(base.dayParts ? { dayParts: base.dayParts } : {}),
     scanDepth: base.scanDepth ?? DEFAULT_SCAN_DEPTH,
-    modules: packs.reduce<ModuleData>((acc, p) => mergeModuleData(acc, p.modules ?? {}), {}),
+    modules: packs.reduce<ModuleData>((acc, p) => applyEdits(mergeModuleData(acc, p.modules ?? {}), p.edits), {}),
     tabs: mergeTabLayouts(packs.map((p) => p.tabs)),
   }
 }

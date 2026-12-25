@@ -1,6 +1,6 @@
 // 刺青與紋身的資料、位置與遮不遮得住。每個位置各一欄文字：刺青一直留著，紋身幾天後自己消失。
 
-import type { ModuleContext, World } from '../../../kernel'
+import type { ListDef, ModuleContext, World } from '../../../kernel'
 import { clipText, nameKey } from '../../../kernel'
 
 export const TATTOOS_ID = 'tattoos'
@@ -66,10 +66,56 @@ const list = (v: unknown) => (Array.isArray(v) ? v : []).filter(isObj)
 
 const DEFAULT_PRICES = { ink: { 小: 600, 中: 1800, 大: 6000 }, temp: 120, clear: 1200 }
 
-export function dataOf(world: World): TattoosData {
-  const raw = world.modules?.[TATTOOS_ID] as Partial<TattoosData> | undefined
-  return { days: typeof raw?.days === 'number' && raw.days > 0 ? raw.days : 5, spots: raw?.spots ?? [], designs: raw?.designs ?? [], studios: raw?.studios ?? [], prices: raw?.prices ?? DEFAULT_PRICES }
+const strs = (v: unknown) => (Array.isArray(v) ? v : []).map(str).filter(Boolean)
+const cost = (v: unknown, dflt: number) => (Number.isInteger(v) && (v as number) >= 1 ? (v as number) : dflt)
+
+/** 不信任資料（玩家改得到，也可能是匯入的）：認不出來的位置、圖案略過，價錢不對用預設 */
+function parse(raw: Record<string, unknown>): TattoosData {
+  const prices = isObj(raw.prices) ? raw.prices : {}
+  const ink = isObj(prices.ink) ? prices.ink : {}
+  const spots = list(raw.spots).filter((s) => str(s.id) && str(s.name)) as unknown as Spot[]
+  return {
+    days: typeof raw.days === 'number' && raw.days > 0 ? raw.days : 5,
+    studios: strs(raw.studios),
+    prices: { ink: { 小: cost(ink.小, DEFAULT_PRICES.ink.小), 中: cost(ink.中, DEFAULT_PRICES.ink.中), 大: cost(ink.大, DEFAULT_PRICES.ink.大) }, temp: cost(prices.temp, DEFAULT_PRICES.temp), clear: cost(prices.clear, DEFAULT_PRICES.clear) },
+    spots,
+    designs: list(raw.designs).flatMap((d): Design[] => {
+      const text = textArg(d.text)
+      const size = SIZES.find((s) => s === d.size)
+      return text ? [{ text, spots: strs(d.spots).filter((id) => spots.some((s) => s.id === id)), ...(str(d.group) ? { group: str(d.group) } : {}), ...(size ? { size } : {}) }] : []
+    }),
+  }
 }
+
+// World 載入後不變，可以快取
+const cache = new WeakMap<World, TattoosData>()
+
+export function dataOf(world: World): TattoosData {
+  let d = cache.get(world)
+  if (!d) {
+    const raw = world.modules?.[TATTOOS_ID]
+    cache.set(world, (d = parse(isObj(raw) ? raw : {})))
+  }
+  return d
+}
+
+/** 玩家可以在世界書畫面編輯的圖案目錄（ADR 0072） */
+export const tattooLists: ListDef[] = [
+  {
+    id: 'tattoos.designs',
+    title: '刺青',
+    unit: '款刺青',
+    note: '刺青店的圖案目錄。店裡也可以直接說想要的，不一定要在這裡。',
+    path: ['designs'],
+    key: 'text',
+    fields: (world) => [
+      { id: 'text', label: '圖案', kind: 'text', chars: TEXT_MAX, required: true, hint: '圖案與顏色，一句話（例：細線玫瑰，黑灰）' },
+      { id: 'group', label: '分類', kind: 'text', chars: 10, filter: true, brief: true, hint: '店裡照這個分組' },
+      { id: 'size', label: '大小', kind: 'choice', options: SIZES.map((s) => ({ id: s, name: s })), required: true, filter: true, brief: true, hint: '決定價錢與花多久' },
+      { id: 'spots', label: '建議的位置', kind: 'choices', options: dataOf(world).spots.map((s) => ({ id: s.id, name: s.name })), required: true },
+    ],
+  },
+]
 
 export function dataProblems(raw: unknown): string[] {
   if (raw === undefined) return []

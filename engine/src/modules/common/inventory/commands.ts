@@ -142,9 +142,12 @@ const createItem: CommandHandler = {
     const f = draft.fields
     const def = catalogMatch(ctx, [draft.name, ...draft.aliases])
     const to = str(cmd.params.to)
+    // 玩家在世界書畫面改過的商品（ADR 0072；只有商店會送）：說明、價錢、怎麼穿照商品寫的，目錄同名的那一件只補沒寫的
+    const sold = cmd.source === 'system' && cmd.params.edited === true
     // 情趣用品的名稱對得上世界資料的款式：用法、部位、開關照款式（正文常把塞在體內的寫成手持）
-    const known = !def && f.kind === '情趣用品' ? ctx.query<Record<string, string> | null>('shop.toy', draft.name) : null
-    const components = def ? {} : narrativeComponents({ ...f, ...known })
+    const known = !def && !sold && f.kind === '情趣用品' ? ctx.query<Record<string, string> | null>('shop.toy', draft.name) : null
+    const worn = def && sold ? narrativeComponents(f).components?.wearable : undefined
+    const components = !def ? narrativeComponents({ ...f, ...known }) : worn ? { components: { wearable: { ...(def.components?.wearable as object | undefined), ...worn } } } : {}
     let target: ContainerRef = (to ? resolveContainer(ctx, to) : null) ?? { id: CARRIED }
     // 大件不能隨身帶：放在這裡
     if (target.id === CARRIED && (def?.components ?? components.components)?.bulky) target = resolveContainer(ctx, '這裡') ?? target
@@ -153,8 +156,9 @@ const createItem: CommandHandler = {
     let n = ctx.state.nextSeq
     while (taken.has(`it${n}`)) n++
 
-    const price = def ? def.price : f.price !== undefined ? clampInt(Number(f.price)) : undefined
-    const description = def?.description ?? (f.description as string | undefined)
+    const price = def && !sold ? def.price : f.price !== undefined ? clampInt(Number(f.price)) : undefined
+    const written = f.description as string | undefined
+    const description = sold ? (written ?? def?.description) : (def?.description ?? written)
     const item: ItemInstance = {
       id: `it${n}`,
       ...(def ? { def: def.id } : {}),

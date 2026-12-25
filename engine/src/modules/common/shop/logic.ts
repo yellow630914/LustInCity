@@ -56,7 +56,9 @@ export function allShops(ctx: ModuleContext): ShopView[] {
   const out: ShopView[] = Object.entries(dataOf(ctx.world).shops).map(([id, s]) => {
     const fresh = freshGoods(ctx, id, s)
     const found = s.location ? undefined : stateOf(ctx).searches?.[id]
-    const added = stateOf(ctx).added?.[id] ?? []
+    // 買到才記下的那幾樣，玩家後來在世界書畫面加了同名的（ADR 0072）：照清單的
+    const listed = new Set(s.goods.map((g) => nameKey(g.name)))
+    const added = (stateOf(ctx).added?.[id] ?? []).filter((g) => !listed.has(nameKey(g.name)))
     const shown = new Set([...s.goods, ...added, ...fresh].map((g) => nameKey(g.name)))
     const more = found?.goods.filter((g) => !shown.has(nameKey(g.name))) ?? []
     return {

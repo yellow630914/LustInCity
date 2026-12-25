@@ -212,6 +212,7 @@ export const bodyModule: GameModule<BodyState> = {
 21. **地點的功能**（ADR 0038 §4，04 §6.5）：會建立資料、AI 掌控不了的功能（商品清單、住處、診所的療程……）是 L1 指令 `sources: ['ui']`，由地點動作或面板的按鈕開（規則寫在指令，灰掉的理由由引擎試算）；開了之後模組貢獻 `placeFeatures`（`(ctx, 地點 id) => string[]`，功能 id），由世界包的 `modules['core.space'].featureTags` 對照成地點標籤（只影響描述與顯示）。功能不檢查地點的上下層、不檢查標籤（要提示寫在按鈕的 `hint`，不擋）。AI 只能用 `tag_location` 加描述用的標籤，不能開功能。地圖上的一行附註（門禁、營業）貢獻 `placeNote`（§24、§26）。
 22. **App 裡的小動作與旁人寫的字**（ADR 0052，§34）：主角在 App 裡按讚、發一則這種**不花一輪**的事寫成 `app: true` 的指令（玩家改資料仍用 `instant`）；最多只能花錢、把一句話記進事實（後續指令要標 `afterApp`），不推進時間、不寫判定摘要，要正文知道的自己留著、下一輪寫進提示詞片段。別人寫的東西、別人的反應用 `crowd: [CrowdDef]` 請便宜的 AI 寫：數字、誰在場、發生了什麼由 `build` 決定，AI 只寫字；名字盡量由引擎填；寫好用自己的 `unlisted` 指令存回，之後不再寫。**素材照送，不因為模型可能拒寫就少給或多加限制**；沒寫出來就留空，介面照原樣顯示 `reason`，給「再試一次」。
 23. **有側欄、有自己畫面的場景**（ADR 0051，§37）：`SceneModeDef.side` 指到一種 `crowd`（不寫 `save`），`SceneModeDef.view` 回傳整個場景的畫面。發生了什麼、多少錢、誰送的由 `turn`／指令在判定時算好寫進事件，`build` 把它們放進 `fixed`；正文只寫看得到的過程，側欄只寫旁邊的人說的話。場景裡的 App 動作（`app` 指令）自己記下是哪一輪之後做的：`view.lines` 顯示這一輪的，下一輪的 `build` 只放上一輪之後的——這樣重生成不會變成兩份。`app` 指令不能寫 `scenes`，要不要在場景裡由 `validate` 看自己的狀態。範例：`boardFixture` 的 `test_tale`。
+24. **玩家可以編輯的清單**（ADR 0072，§45）：模組的世界資料裡有一份「一筆一筆」的清單，玩家會想在世界書畫面看、加、改、刪時，寫 `lists: [{ id, title, unit, path, key, fields }]`。範圍用解析資料時同一組常數；解析照樣不信任資料（匯入的檔沒有經過畫面）。系統靠 `id` 找的定義（物品目錄、合約範本）不要宣告。
 
 ## 5. 換一套世界觀
 
@@ -650,7 +651,7 @@ system 另有一個斷點（服務端轉接）：一共最多 3 個，不超過 
 | `ModuleData`、`WorldPack.modules`、`StartDef.modules`、`World.modules` | `world/types.ts` | 模組 id → JSON 物件。`World.modules` 載入後一定有（沒有時 `{}`），型別保留可選 |
 | `sanitizeWorldPack` | `world/pack.ts` | 每個值要是 JSON 物件才保留（JSON 深拷貝）；不是的丟掉並記問題（`where`：`modules.<id>`、`start.modules.<id>`；整個 `modules` 不是物件時 `modules`）。內容不檢查（格式是模組的事） |
 | `mergeModuleData(a, b)` | `world/pack.ts` | 回傳新物件、不改輸入。b 的每個模組：a 沒有 → b 的；都有 → 逐鍵：兩邊都是「元素都有字串 `id` 的陣列」（空陣列也算）→ 依 `id` 合併（a 的順序，同 id 由 b 的整筆取代，新的接在後面）；兩邊都是物件 → 淺合併；其他 → b 的 |
-| `mergePacks` | `world/pack.ts` | `modules`＝**所有包**依序合併（從 `{}` 開始）；`start`（含 `start.modules`）照舊取最後一個 base 包的 |
+| `mergePacks` | `world/pack.ts` | `modules`＝**所有包**依序合併（從 `{}` 開始），每個包併完再套它的單筆修改（`edits`，§45）；`start`（含 `start.modules`）照舊取最後一個 base 包的 |
 | `GameModule.checkData`、`Kernel.dataProblems(world, catalog?)` | `kernel/types.ts`、`kernel/kernel.ts` | `{ module, problem }[]`，依模組順序；空白的略過。內建模組（`kernel`）的那一份是世界包的 `tabs.assign`（見 §分頁）。`catalog`：所有可能載入的模組（選載的全集），給了才抓得到 `tabs.assign` 打錯的分頁。冒煙測試給全部模組（題材模組＋各世界觀的），要求每一套世界觀都是空的 |
 
 ### 貢獻點
@@ -1595,3 +1596,28 @@ runRoutine(s, { days, first?, onDay, …callbacks })
 | 判定摘要的「沒有發生的行動」、覆盤的「看過、沒有記的」（AI）、`command_rejected` 事件 | 有 |
 
 - 不變式：INV-135。測試：`tests/player-vs-ai.test.ts`。
+
+## 45. 玩家可以編輯的清單（ADR 0072）
+
+模組宣告、框架算、介面照著畫；框架與介面都不認得內容。
+
+| 東西 | 檔案 | 說明 |
+|---|---|---|
+| `GameModule.lists: ListDef[]` | `kernel/types.ts`（型別在 `world/lists.ts`） | `path`：清單在 `world.modules[模組 id]` 裡的位置，`'*'` 表示那一層的每個鍵各一份（例：每家店）；`key`：名字的欄位；`fields(world)`：欄位；`unit`：件數後面的字 |
+| `Kernel.lists`、`worldLists(modules)` | `kernel/kernel.ts`、`pipeline/session.ts` | 帶著模組 id 的清單，照載入順序。id 重複、`path` 寫錯時建構就丟錯。介面用 `worldLists`，不用先開新遊戲 |
+| `WorldPack.edits: ListEdit[]` | `world/types.ts` | `{ module, path, key, of, item }`：`of` 是那一筆在底下的世界包裡的名字，`item` 是改成的整筆，`null`＝拿掉 |
+| `sanitizeWorldPack` | `world/pack.ts` | 說不清楚改哪一筆的略過並記問題（`edits[i]`）；同一筆寫兩次用後面的；內容不檢查 |
+| `applyEdits(modules, edits)` | `world/lists.ts` | `mergePacks` 對每個包呼叫。改的在原位、新增的接在後面，套上去的標 `edited: true`；沒有那一份清單時不套 |
+| `packCounts(pack, lists)` | 同上 | 一個包自己有幾件：`{ id, count, removed, text }[]`，沒有的不列 |
+| `listParts`、`listRows(list, world, pack)` | 同上 | 有哪幾份；每一筆的名字、狀態（`same`、`changed`、`added`、`removed`）、小字、篩選值。`world` 是**不含玩家修改**的那一份 |
+| `findRows`、`rowFilters` | 同上 | 搜尋與篩選；篩選的選項附件數 |
+| `cleanEntry`、`shownFields` | 同上 | 照欄位清理一筆；現在該顯示哪些欄位（`only`） |
+| `saveEntry`、`removeEntry`、`restoreEntry` | 同上 | 純函數：回傳新的整份 `edits`，或不能存的理由 |
+
+- 欄位種類：`text`、`long`、`number`、`flag`、`choice`、`choices`、`words`。`words` 收一整句時只用頓號與換行分開，逗號算在內容裡（「白珍珠，銀夾」是一個）。
+- 選項的值存 `id`；資料寫的是名稱時，存的時候換成 `id`。選項是空的（那個模組沒載入）時照寫的字收。
+- 沒宣告的欄位原樣留在那一筆裡。
+- 名字的規則：同一份裡 `nameKey` 不重複；玩家加的，`of` 跟著名字走；改名空出來的名字被新的一筆用掉時，新的那一筆 `of` 加「 (2)」。
+- `edited` 只給模組判斷「這一筆是玩家寫的」：商店買到和物品目錄同名的東西時，照玩家寫的（`create_item` 只在 `system` 來源時認它）。
+- 進行中的局：介面離開世界書畫面時用新的 `World` 重建 session（和條目、角色一樣）。模組用 `WeakMap<World, …>` 快取解析結果，換了 `World` 就重算。存進狀態的要是複本。
+- 不變式：INV-136。測試：`tests/world-lists.test.ts`（機制＋每一套世界觀的每一份清單）、`tests/goods-edit.test.ts`（商店與刺青）。

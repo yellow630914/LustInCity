@@ -81,6 +81,8 @@ export interface CatalogItem {
   variants?: string[]
   /** 有開關的款式（會震動的）：買到的是穿戴的情趣用品，不是一般衣物 */
   power?: true
+  /** 玩家在世界書畫面改過或加的（ADR 0072） */
+  edited?: true
 }
 
 export interface CatalogData {
@@ -142,6 +144,8 @@ export interface Goods {
   variants?: string[]
   /** 清單沒列、主角在店裡買到才記下的（份量不同另算一樣；05 §6.3） */
   extra?: true
+  /** 玩家在世界書畫面改過或加的（ADR 0072）：買到的東西照這裡寫的，不換成物品目錄同名的那一件 */
+  edited?: true
 }
 
 /** 解析後的資料（預設都補上） */

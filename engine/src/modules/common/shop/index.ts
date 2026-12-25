@@ -17,6 +17,7 @@ import { heldPurchases, shopCommands } from './commands'
 import { shopCrowds } from './crowd'
 import { dataOf, shopDataProblems } from './data'
 import { shopEvents } from './events'
+import { shopLists } from './lists'
 import { allShops, copy, emptyState, hereShops, onlineShops, stateOf, unitOf, activeDeal } from './logic'
 import { shopActions, shopPanels, shopPrompt } from './present'
 import { shopTicks } from './ticks'
@@ -35,6 +36,7 @@ export const shopModule: GameModule<ShopState> = {
 
   initState: () => emptyState(),
   checkData: shopDataProblems,
+  lists: shopLists,
   events: shopEvents,
   commands: shopCommands,
   ticks: shopTicks,

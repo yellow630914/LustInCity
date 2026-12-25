@@ -67,6 +67,7 @@ import type { ActiveScene, Command, CommandSource, ConfirmationRequest, GameEven
 import { MAIN_BRANCH, MINUTES_PER_DAY, NARRATIVE_MODE } from '../core/types'
 import type { TaskId } from '../prompts/types'
 import { formatDuration, periodIndex } from '../world/calendar'
+import type { ModuleList } from '../world/lists'
 import { tabAppOf } from '../world/pack'
 import type { LocationDef, TabDef, World } from '../world/types'
 import { cleanAt, isAccent, type AppAt, type AppButton, type AppCard, type AppComment, type AppJump, type AppView, type ChatLine, type SceneScreen } from './device'
@@ -365,6 +366,8 @@ export class Kernel {
   private panelDefs: { module: string; def: PanelDef }[] = []
   /** 「這一局」的開關（M9-core §7），依登記順序 */
   private switchDefs = new Map<string, SwitchDef>()
+  /** 玩家可以在世界書畫面編輯的清單（GameModule.lists；ADR 0072），照模組與宣告的順序。怎麼算、怎麼存在 world/lists.ts */
+  readonly lists: ModuleList[] = []
   /** 旁人的聲音（ADR 0052） */
   private crowds = new Map<string, { module: string; def: CrowdDef }>()
   /** 分頁（ADR 0035）：模組宣告的，依載入順序；同 id 以先宣告的為準 */
@@ -473,6 +476,11 @@ export class Kernel {
       for (const def of m.switches ?? []) {
         if (this.switchDefs.has(def.id)) throw new KernelError(`開關「${def.id}」重複（${m.id}）`)
         this.switchDefs.set(def.id, def)
+      }
+      for (const def of m.lists ?? []) {
+        if (this.lists.some((l) => l.id === def.id)) throw new KernelError(`清單「${def.id}」重複（${m.id}）`)
+        if (!def.path.length || def.path.filter((k) => k === '*').length > 1) throw new KernelError(`清單「${def.id}」（${m.id}）的 path 要有位置，而且最多一個 '*'`)
+        this.lists.push({ ...def, module: m.id })
       }
       for (const def of m.crowd ?? []) {
         const prev = this.crowds.get(def.id)

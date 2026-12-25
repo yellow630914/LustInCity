@@ -375,6 +375,7 @@ export function itemParams(goods: Goods & { detail?: string }, quantity: number,
     price: unit,
     from,
     ...(to ? { to } : {}),
+    ...(goods.edited ? { edited: true } : {}),
   }
 }
 
