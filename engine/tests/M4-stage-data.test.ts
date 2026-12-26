@@ -123,7 +123,7 @@ describe('M4 舞台資料：門禁', () => {
   it('至少一個住在 23F、持住戶卡的人物（護送用）', () => {
     const r = raw()
     const holders = r.modules.access.holders as Record<string, string[]>
-    const hit = r.characters.filter((c: any) => c.locationId === 'fsic_23f' && (holders[c.id] ?? []).includes('resident'))
+    const hit = r.characters.filter((c: any) => r.locations.find((l: any) => l.id === c.locationId)?.parentId === 'fsic_23f' && (holders[c.id] ?? []).includes('resident'))
     expect(hit.length).toBeGreaterThanOrEqual(1)
   })
 })

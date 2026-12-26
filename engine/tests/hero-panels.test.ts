@@ -8,7 +8,7 @@ import { testSession } from './helpers'
 
 const any = (x: unknown) => x as any
 const world = () => mergePacks(structuredClone(lustincity.packs.map((p) => sanitizeWorldPack(p).pack)))
-const open = (edit?: (w: any) => void) => testSession({}, lustincity.modules, { world: () => { const w = world(); edit?.(w); return w } }).session
+const open = (edit?: (w: any) => void) => testSession({}, lustincity.modules, { schedules: true, world: () => { const w = world(); edit?.(w); return w } }).session
 const panel = (s: any, id: string, scope: 'game' | 'person' = 'game') => availablePanels(s, scope, scope === 'person' ? 'pc' : undefined).find((p) => p.id === id)!
 
 describe('主角頁', () => {

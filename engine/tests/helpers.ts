@@ -20,14 +20,30 @@ export const readJson = (p: string) => JSON.parse(readFileSync(p, 'utf8'))
 /** 測試預設的存檔種子（測試結果固定；要隨機種子的性質測試自己給） */
 export const TEST_SEED = 20251216
 
+/** 測機制的測試用固定站位，內建人物的作息改了也不影響；要測真的作息時用 opts.schedules（built-in-schedules.test.ts） */
+const POSTS: Record<string, string> = {
+  roommate_zhou: 'old_compound', bartender_ken: 'fsic_1f', resident_xu: 'fsic_23f', manager_gu: 'fsic_1f', startup_jiang: 'fsic_15f_startup', ops_fang: 'fsic_15f_studio',
+  boss_shao: 'fsic_15f_studio_b', laundry_he: 'fsic_b1', guard_liang: 'fsic_1f', consultant_ye: 'fsic_b3', dorm_lu: 'university_dorm', dorm_song: 'university_dorm',
+  sister_su: 'fsic_2312', lead_luo: 'fsic_15f_ktv', manager_qin: 'fsic_15f_club',
+}
+function standStill(w: World): void {
+  for (const c of Object.values(w.characters)) {
+    delete c.schedule
+    delete c.knownOnly
+    if (POSTS[c.id]) c.locationId = POSTS[c.id]
+    else delete c.locationId
+  }
+}
+
 /**
  * 測試用 Session：魔都迷途的世界包、預設提示詞組、假的 AI 服務，加上要測的模組。
  * opts.seed：存檔種子（預設 TEST_SEED）；opts.world：改世界（例：換曆法）。
  * 主角的描述預設當作已經抄進部位（partWork.seeded）：不然每個測試的第一輪最後都會多一次 summarization（ADR 0048）；
  * 要測那一次時用 opts.unsorted
  */
-export function testSession(replies: Partial<Record<TaskId, FakeReply>>, modules: GameModule[] = [], opts: { seed?: number; world?: (w: World) => World; unsorted?: boolean } = {}) {
+export function testSession(replies: Partial<Record<TaskId, FakeReply>>, modules: GameModule[] = [], opts: { seed?: number; world?: (w: World) => World; unsorted?: boolean; schedules?: boolean } = {}) {
   const loaded = loadWorld([readJson(dataPath('base.json')), readJson(dataPath('worldbook.json'))]).world
+  if (!opts.schedules) standStill(loaded)
   const world = opts.world ? opts.world(loaded) : loaded
   const fake = createFakeProvider(replies, 'anthropic')
   const ai = new AiRouter(defaultAiConfig(), [fake])

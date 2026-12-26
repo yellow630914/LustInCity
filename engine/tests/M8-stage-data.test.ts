@@ -205,10 +205,11 @@ describe('培訓班的條目（siren_training）', () => {
 })
 
 describe('前廳的諮詢師', () => {
-  it('葉映真，32 歲，常駐前廳；別的資料沒有引用她（M7 D10）', () => {
+  it('葉映真，32 歲，在前廳上班；別的資料沒有引用她（M7 D10）', () => {
     const b = base()
     const ye = b.characters.find((c: any) => c.name === '葉映真')
-    expect(ye).toMatchObject({ age: 32, locationId: 'fsic_b3' })
+    expect(ye).toMatchObject({ age: 32 })
+    expect(ye.schedule.some((x: any) => x.locationId === 'fsic_b3')).toBe(true)
     expect(checkAge(ye.age)).toEqual({ ok: true })
     expect(ye.description.length).toBeGreaterThan(0)
     const others = JSON.stringify({ ...b, characters: b.characters.filter((c: any) => c !== ye) })

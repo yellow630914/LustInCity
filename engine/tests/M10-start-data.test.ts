@@ -183,12 +183,17 @@ describe('人物', () => {
     }
   })
 
-  it('前同事與老鄉姐姐是住戶（帶得上樓）；常駐在一個地方的只有老鄉姐姐（2312）：別的新人物有常駐地點的話，每一種開局走到那裡都會遇到', () => {
+  it('前同事與老鄉姐姐是住戶（帶得上樓）；都有常駐地點；和主角有舊交情的認識了才自己出現（knownOnly）', () => {
     const holders = mod('access').holders
     const [sister] = freshOf('newcomer')
     const [mate] = freshOf('laid_off')
     expect([holders[sister!], holders[mate!]]).toEqual([expect.arrayContaining(['resident']), expect.arrayContaining(['resident'])])
-    expect(everyone().flatMap((id) => (person(id).locationId ? [[id, person(id).locationId]] : []))).toEqual([[sister, 'fsic_2312']])
+    expect(person(sister!).locationId).toBe('fsic_2312')
+    // 描述寫到主角過去的人，別的開局走到他家也不該遇到
+    for (const id of everyone()) {
+      expect(person(id).locationId, id).toBeTruthy()
+      if (/主角|以前/.test(person(id).description)) expect(person(id).knownOnly, id).toBe(true)
+    }
     expect(person(mate!).description).toContain('33F')
     // 別的開局也可能走到 2312：描述寫成誰看都成立的，「老鄉」寫在劇本的背景與關係
     expect(person(sister!).description).not.toMatch(/老鄉|同鄉|主角/)
