@@ -44,7 +44,7 @@ export function scheduleProblems(world: World, c: CharacterDef): string[] {
 }
 
 /** 作息用的星期與時段的名稱（給 AI 寫、readTimes 對照的同一份）；曆法沒有星期時 days 是空的 */
-export const slotNames = (world: Clock): { days: string[]; parts: string[] } => ({ days: weekdayNames(world.calendar), parts: partsOf(world).map((p) => p.name) })
+export const slotNames = (world: Clock): { days: string[]; parts: string[]; starts: string[] } => ({ days: weekdayNames(world.calendar), parts: partsOf(world).map((p) => p.name), starts: partsOf(world).map((p) => p.start) })
 
 /** 「每天」「整天」＝不限 */
 const ALWAYS = ['每天', '整天'].map(nameKey)

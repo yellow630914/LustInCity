@@ -535,7 +535,7 @@ const commands: GameModule<BodyState>['commands'] = [
     tier: 2,
     label: '經歷',
     description: '主角第一次做某類事（第一次直播、第一次加班……）時記下；再做同一類事時用同一個鍵累計次數',
-    params: { key: '經歷的短鍵（同一類事用同一個鍵，例：第一次直播）', context: '一句描述（例：第一次在鏡頭前直播）', kind: '生活、直播、親密或服務（收錢陪客人）', with: '和誰（可省略）' },
+    params: { key: '經歷的短鍵（同一類事用同一個鍵，例：第一次直播）', context: '一句描述（例：第一次在鏡頭前直播）', kind: '生活、直播、親密或服務（收了錢的都算服務）', with: '和誰（可省略）' },
     validate: (_ctx, cmd) => (text(cmd.params.key, NAME_MAX) && text(cmd.params.context, TEXT_MAX) ? { ok: true } : { ok: false, severity: 'reject', reason: '沒有經歷的名稱或描述' }),
     resolve(ctx, cmd) {
       const key = text(cmd.params.key, NAME_MAX)!

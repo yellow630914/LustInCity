@@ -178,8 +178,8 @@ describe('正文建檔時一起寫作息', () => {
 
   it('萃取的說明：星期與時段用這個世界的名稱；沒有星期的世界不提；短', () => {
     const line = (w?: (x: World) => World) => peopleSegment.spec(game([], w)).split('\n').find((l) => l.includes('"schedule"'))!
-    expect(line()).toContain('星期用週一、週二、週三、週四、週五、週六、週日，時段用凌晨、早上、白天、晚上、深夜')
-    expect([...line()].length).toBeLessThan(260)
+    expect(line()).toContain('星期用週一、週二、週三、週四、週五、週六、週日，時段用凌晨、早上、白天、晚上、深夜（依序從 02:00、06:00、09:00、18:00、22:00 開始）')
+    expect([...line()].length).toBeLessThan(270)
     const plain = line((w) => ({ ...w, calendar: undefined, dayParts: [{ id: 'light', name: '日間', start: '06:00' }, { id: 'dark', name: '夜間', start: '18:00' }] }))
     expect(plain).toContain('時段用日間、夜間')
     expect(plain).not.toMatch(/星期|days/)

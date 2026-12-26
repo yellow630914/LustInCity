@@ -382,9 +382,9 @@ export const SCHEDULE_SLOTS_MAX = 4
 
 /** 新角色的作息怎麼寫：星期與時段用這個世界的名稱（曆法沒有星期時不提） */
 function scheduleSpec(s: Session): string {
-  const { days, parts } = slotNames(s.world)
+  const { days, parts, starts } = slotNames(s.world)
   const week = days.length > 0
-  return `新的人再寫 "schedule": [{"place": "地點 id；名單上沒有的寫看得出是哪裡的名稱（例：阿明家）", "parentId": "新地點在名單上哪個地點裡面", ${week ? '"days": ["星期"], ' : ''}"parts": ["時段"]}]：照正文與他的身分，平常什麼時候在哪裡，最多 ${SCHEDULE_SLOTS_MAX} 段，看不出來就省略。${week ? `星期用${days.join('、')}，` : ''}時段用${parts.join('、')}；每天、整天就不寫。`
+  return `新的人再寫 "schedule": [{"place": "地點 id；名單上沒有的寫看得出是哪裡的名稱（例：阿明家）", "parentId": "新地點在名單上哪個地點裡面", ${week ? '"days": ["星期"], ' : ''}"parts": ["時段"]}]：照正文與他的身分，平常什麼時候在哪裡（上班的地方、住處都寫；住處不寫時段），最多 ${SCHEDULE_SLOTS_MAX} 段，看不出來就省略。${week ? `星期用${days.join('、')}，` : ''}時段用${parts.join('、')}（依序從 ${starts.join('、')} 開始）；每天、整天就不寫。`
 }
 
 /** 新角色的作息：星期、時段照名稱對，認不得的那一段略過（警告），其他的照記 */
