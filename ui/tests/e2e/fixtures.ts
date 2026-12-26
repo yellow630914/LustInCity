@@ -270,7 +270,7 @@ export async function statusTab(page: Page, title: string) {
 
 // ---- 面板與裝置 ----
 
-const press = (loc: ReturnType<Page['locator']>) => loc.evaluate((el) => (el as HTMLElement).click())
+const press = (loc: ReturnType<Page['locator']>) => loc.evaluate((el) => void el.dispatchEvent(new MouseEvent('click', { bubbles: true })))
 
 /** 裝置最上面那一頁 */
 export const devicePage = (page: Page) => page.getByTestId('device-page')
@@ -318,13 +318,65 @@ export async function hasPanel(page: Page, id: string) {
 export async function openPanel(page: Page, id: string) {
   const entry = await sideEntry(page, id)
   if (entry) await press(entry)
-  else {
+  else if (!(await openHeroPanel(page, id))) {
     await deviceHome(page)
     await press(page.locator(`[data-testid="device-app"][data-panels~="${id}"]`))
   }
   const box = page.locator('dialog, [data-testid="device-page"]').first()
   await expect(box.getByTestId('panel-section').first()).toBeVisible()
   return box
+}
+
+/** 主角頁的分頁型面板（衣櫃、刺青位置）：打開主角頁切到那一頁；沒有這一頁時關掉、回 false */
+async function openHeroPanel(page: Page, id: string) {
+  await press(page.getByTestId('hero-open'))
+  const t = page.locator(`dialog [data-testid="hero-tabs-tab"][data-id="panel:${id}"]`)
+  if (await t.count()) {
+    await press(t)
+    return true
+  }
+  await page.locator('dialog').getByRole('button', { name: '關閉', exact: true }).click()
+  return false
+}
+
+/** 主角頁的格子：點一格看那個部位的東西（id 是引擎給的格子 id） */
+export const pickSlot = (page: Page, id: string) => press(page.locator(`dialog [data-testid="slot"][data-id="${id}"]`))
+
+// ---- 地圖 ----
+
+export async function openMap(page: Page) {
+  await page.getByTestId('map-open').click()
+  await expect(page.locator('dialog').getByTestId('map')).toBeVisible()
+}
+
+/** 在開著的地圖上找到一個地點並選它（地圖只畫三層：從城市往下走）；回傳下面的資訊列 */
+export async function mapSelect(page: Page, id: string) {
+  const dlg = page.locator('dialog')
+  const info = dlg.getByTestId('map-info')
+  const node = (x: string) => dlg.locator(`[data-testid="map-node"][data-id="${x}"]`)
+  const walk = async (): Promise<boolean> => {
+    if (await node(id).count()) {
+      await press(node(id))
+      return true
+    }
+    const here = (await info.getAttribute('data-id'))!
+    const kids = await dlg.locator('[data-testid="map-node"][data-layer="down"]:not([data-kids="0"])').evaluateAll((els) => els.map((e) => e.getAttribute('data-id')!))
+    for (const k of kids) {
+      await press(node(k))
+      if (await walk()) return true
+      await press(dlg.locator(`[data-testid="map-crumb"][data-id="${here}"]`))
+    }
+    return false
+  }
+  await press(dlg.locator('[data-testid="map-crumb"][data-id=""]'))
+  expect(await walk(), `地圖上找不到 ${id}`).toBe(true)
+  await expect(info).toHaveAttribute('data-id', id)
+  return info
+}
+
+/** 在開著的地圖上按某個地點的「前往」 */
+export async function mapGo(page: Page, id: string) {
+  await (await mapSelect(page, id)).getByTestId('map-go').click()
 }
 
 /** 裝置裡收成一列的節：點進去（已經看得到就不動） */
@@ -339,4 +391,51 @@ export async function closePanel(page: Page) {
   if (await dlg.count()) await dlg.getByRole('button', { name: '關閉', exact: true }).click()
   else await press(page.getByTestId('device-close'))
   await expect(page.locator('dialog, [data-testid="device"]')).toHaveCount(0)
+}
+
+export interface MapInfo { id: string; parent: string | null; name: string; here: boolean; disabled: boolean; reason: string; notes: string[]; route: string; tags: string[] }
+/** 走完整張地圖，逐一讀出每個地點的資訊列（地圖要開著） */
+export async function mapAll(page: Page): Promise<Record<string, MapInfo>> {
+  const dlg = page.locator('dialog')
+  const info = dlg.getByTestId('map-info')
+  const out: Record<string, MapInfo> = {}
+  const walk = async (parent: string | null, at: string) => {
+    const kids = await dlg.locator('[data-testid="map-node"][data-layer="down"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-id')!))
+    for (const id of kids) {
+      await press(dlg.locator(`[data-testid="map-node"][data-id="${id}"]`))
+      await expect(info).toHaveAttribute('data-id', id)
+      const read = await info.evaluate((el) => {
+        const txt = (s: string) => Array.from(el.querySelectorAll(s)).map((x) => (x as HTMLElement).innerText.trim())
+        const btn = el.querySelector('[data-testid="map-go"]') as HTMLButtonElement | null
+        return { name: txt('strong')[0] ?? '', here: !!el.querySelector('[data-testid="map-here"]'), disabled: btn ? btn.disabled : true, reason: txt('[data-testid="map-reason"]').join(' '), notes: txt('[data-testid="map-note"]'), route: txt('[data-testid="map-route"]').join(' '), tags: txt('.title .muted').filter((t) => t.startsWith('#')) }
+      })
+      out[id] = { id, parent, ...read }
+      await walk(id, id)
+      await press(dlg.locator(`[data-testid="map-crumb"][data-id="${at}"]`))
+    }
+  }
+  await press(dlg.locator('[data-testid="map-crumb"][data-id=""]'))
+  await walk(null, '')
+  return out
+}
+
+/** 打開主角頁；tab 是分頁 id（'body'、'tab:…'、'panel:…'）或分頁名稱 */
+export async function openHero(page: Page, tab?: string | RegExp) {
+  await press(page.getByTestId('hero-open'))
+  if (tab === undefined) return
+  const tabs = page.locator('dialog [data-testid="hero-tabs-tab"]')
+  const byId = typeof tab === 'string' ? page.locator(`dialog [data-testid="hero-tabs-tab"][data-id="${tab}"]`) : tabs.filter({ hasText: tab })
+  await expect(tabs.first()).toBeVisible()
+  await press(typeof tab === 'string' && !(await byId.count()) ? tabs.filter({ hasText: tab }) : byId)
+}
+
+/** 物品這類圖示格的面板：切到有這一件的那一頁、點它；回傳下面列出按鈕的那一條 */
+export async function pickTile(page: Page, name: string) {
+  const dlg = page.locator('dialog')
+  const tabs = dlg.getByTestId('tile-tabs-tab')
+  await expect(tabs.first()).toBeVisible()
+  const tile = dlg.getByTestId('tile').filter({ hasText: name }).first()
+  for (let i = 0; i < (await tabs.count()) && !(await tile.count()); i++) await press(tabs.nth(i))
+  await press(tile)
+  return dlg.getByTestId('tile-bar')
 }

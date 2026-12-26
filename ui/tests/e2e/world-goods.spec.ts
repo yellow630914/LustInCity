@@ -1,6 +1,6 @@
 // 世界書的「商品」頁（ADR 0072）：件數、查看與篩選、新增修改刪除還原、進遊戲、匯出匯入、舊資料、存不下。
 import fs from 'node:fs'
-import { test, expect, tab, startGame, sendTurn, useScript, shot, statusPanel, statusTab, quickSave, type Page } from './fixtures'
+import { test, expect, tab, startGame, sendTurn, useScript, shot, statusPanel, statusTab, quickSave, type Page, openMap, mapGo, pickTile } from './fixtures'
 
 const isMobile = () => test.info().project.name === 'mobile'
 async function openWorld(page: Page, pageName: '世界包' | '商品' | '條目') {
@@ -162,10 +162,8 @@ test('進行中的遊戲用新的商品；買到的不變', async ({ page }) => 
   await startGame(page)
   const dlg = page.locator('dialog')
   const done = async () => expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
-  await page.getByTestId('map-open').click()
-  const folds = dlg.locator('[data-testid="map-fold"][aria-expanded="false"]')
-  for (let i = 0; i < 30 && (await folds.count()); i++) await folds.first().click()
-  await dlg.locator('[data-testid="map-node"][data-id="fsic_b1_cvs"]').getByTestId('map-go').first().click()
+  await openMap(page)
+  await mapGo(page, 'fsic_b1_cvs')
   await expect(dlg).toHaveCount(0)
   await done()
 
@@ -211,7 +209,8 @@ test('進行中的遊戲用新的商品；買到的不變', async ({ page }) => 
   await expect(item('咖啡')).toContainText('¥18')
   await close()
   await openEntry('物品', '物品')
-  await expect(dlg.getByTestId('panel-row').filter({ hasText: '咖啡' })).toHaveCount(1)
+  await pickTile(page, '咖啡')
+  await expect(dlg.getByTestId('tile').filter({ hasText: '咖啡' })).toHaveCount(1)
   await close()
   // 物品列不顯示說明：看存檔裡手上那一杯
   await quickSave(page)

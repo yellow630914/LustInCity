@@ -18,7 +18,7 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 | `src/views/HomeView.vue` | 首頁：繼續、新遊戲、讀檔、設定 / 世界書 / 提示詞 |
 | `src/views/NewGameView.vue`、`WorldView.vue`、`PromptsView.vue` | 新遊戲、世界書、提示詞：獨立畫面，由頂部頁籤列（`components/TopBar.vue`）切換 |
 | `src/views/GameView.vue` | 遊戲主畫面：工具列、正文（串流）、狀態欄、輸入框 |
-| `src/components/dialogs/` | 對話框：設定、存讀檔、人物、檢視提示詞、看圖、回合紀要 |
+| `src/components/dialogs/` | 對話框：設定、存讀檔、主角、人物、地圖、檢視提示詞、看圖、回合紀要 |
 | `src/components/game/` | 正文段落（StoryEntry）、狀態欄（StatusPanel）、頭像 |
 | `src/components/settings/` | 照抄 ElondiaRPG：模型來源、插圖生成、ComfyUI、插圖提示詞 |
 | `src/services/ai/` | 照抄 ElondiaRPG 的 AI 服務（Anthropic / OpenAI / Gemini / Vertex / OpenAI 相容、本機轉送）；`engineBridge.ts` 把它們接成引擎的 Provider |
@@ -31,6 +31,13 @@ npm run e2e:ai   # Playwright＋真 AI 的白箱（金鑰見 dev/test-harness.md
 - 「工作」「合約」等分頁、面板與確認卡都是通用元件畫引擎給的資料（`Kernel.tabs`／`panels`、`state.pending`）；介面不為特定模組寫元件，條款可見與否、按鈕灰不灰都由引擎判斷。
 - App 格（`game/AppGrid.vue`）：`TabView.layout === 'apps'` 的側欄分頁把面板畫成圖示格，點一格看那個面板、上方「‹ 分頁名稱」回到格子。手機改成裝置外殼後目前只有測試世界這類還用得到。
 - 角標：頁籤、面板入口、裝置與 App 圖示只照引擎給的 `badge` 數字畫（99 以上寫「99+」）。
+
+## 主角頁、人物、物品、地圖
+
+- 主角頁（`dialogs/HeroDialog.vue`）：引擎標了 `hero` 的面板（穿著、刺青紋身）、身體十四個部位、主角的人物頁面板，各一個分頁。`layout: 'slots'` 的節畫成部位格子（`game/HeroSlots.vue`），不畫人形；點一格列出 `slot` 含這一格的列。工具列「主角」、狀態欄的主角卡、`openPanel(hero 面板)` 都開這裡。
+- 人物對話框只列主角以外的人；「作息」一節用 `personRoutine`，編輯元件 `world/ScheduleEditor.vue` 和世界書角色頁共用，存檔送 `edit_person`。
+- `layout: 'tiles'` 的面板（`game/TilesPanel.vue`）：每節一頁的圖示格，可多選；只給「選中的都有」的按鈕，一件排一個指令。
+- 地圖（`dialogs/MapDialog.vue`、`game/MapTree.vue`）：工具列「地圖」。SVG 樹狀圖，只畫選中地點的上一層、同層、下一層；六角形是裡面還有地方。
 
 ## 裝置（手機外殼）
 

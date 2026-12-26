@@ -1,5 +1,5 @@
 // M1-entities-ui 的驗收：別名、同名的兩個人、沒有年齡的人、新建的地點、世界書的別名（劇本模式）。
-import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, inspectBrief, tab, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, inspectBrief, tab, shot, openHero } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
@@ -61,7 +61,9 @@ test('A 同一個人換了稱呼；主角的稱呼', async ({ page }) => {
     await people(page).filter({ hasText: '蘇曼' }).click()
     await expect(dlg(page).getByTestId('person-aliases')).toHaveText('又叫：曼姐')
     await shot(page, `entities-A-${proj}`)
-    await people(page).filter({ hasText: '林夏' }).click()
+    await expect(people(page).filter({ hasText: '林夏' })).toHaveCount(0)
+    await closeDialog(page)
+    await openHero(page)
     await expect(dlg(page).getByTestId('person-aliases')).toHaveText('又叫：小林')
     await closeDialog(page)
   }

@@ -17,7 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { test, expect, statusPanel, shot, useScript, saveAndReload, sendTurn, startGame, type Script } from './fixtures'
+import { test, expect, statusPanel, shot, useScript, saveAndReload, sendTurn, startGame, type Script, openMap, mapGo } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const DRY = !!process.env.LIC_M7WB_DRY
@@ -353,11 +353,8 @@ async function travel(run: Run, id: string): Promise<State> {
   const { page } = run
   const before = (await readAuto(page))!
   run.label = `go-${id}`
-  await page.getByTestId('map-open').click()
-  await expect(dlg(page).getByTestId('map')).toBeVisible()
-  const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
-  for (let i = 0; i < 40 && (await folds.count()); i++) await folds.first().click()
-  await dlg(page).locator(`[data-testid="map-node"][data-id="${id}"] > .main [data-testid="map-go"]`).click()
+  await openMap(page)
+  await mapGo(page, id)
   if (await dlg(page).count()) await closeDlg(page).catch(() => {})
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 4 * 60_000 })
   const s = await saved(page, (x) => x.turn === before.turn + 1)

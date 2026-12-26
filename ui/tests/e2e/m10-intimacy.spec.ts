@@ -10,6 +10,19 @@ async function open(page: Page, intent: string[]) {
     window.__LIC_E2E__ = { replies: { intent: i, narration: ['（正文）'], extraction: ['{"narrativeLine":"在房間裡","commands":[],"facts":[]}'] }, seed: 3 }
   }, intent)
   await startGame(page)
+  await keepHome(page)
+}
+/** 周以寧平日白天照作息在濱江上班（ADR 0077）：把她的作息清掉，讓她待在合租房 */
+async function keepHome(page: Page) {
+  await page.getByRole('button', { name: '人物', exact: true }).click()
+  const dlg = page.locator('dialog')
+  await dlg.locator('.people li', { hasText: '周以寧' }).click()
+  await dlg.getByTestId('edit-toggle').click()
+  const slots = dlg.getByTestId('routine-edit').locator('.slot')
+  while (await slots.count()) await slots.first().getByTitle('刪除作息第 1 段').click()
+  await dlg.getByTestId('person-form').getByRole('button', { name: '儲存' }).click()
+  await dlg.getByRole('button', { name: '關閉', exact: true }).click()
+  await expect(dlg).toHaveCount(0)
 }
 const input = (page: Page) => page.locator('footer.inputbar textarea')
 async function ask(page: Page) {

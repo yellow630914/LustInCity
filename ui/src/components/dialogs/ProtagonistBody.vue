@@ -4,7 +4,7 @@ import { BODY_PARTS, type BodyPartId, type Protagonist } from '@engine/core/stat
 import { descriptionOf, partsOf } from '@engine/modules/core/people'
 import { useGame } from '@/stores/game'
 
-// 主角的背景與十四個部位（07 章 §2.7）：平常只列有寫的，私密的收起；editing 時全部可改。
+// 主角的背景與十四個部位（07 章 §2.7）：十四個都列，沒寫的顯示「還沒寫」，私密的收起；editing 時全部可改。
 // 改了走 edit_protagonist（只送改到的欄位，空字串＝清空），能不能改由引擎說了算。
 // tick：引擎直接改 protagonist，物件不換；父層每一輪給新的物件，下面的 computed 才會重算
 const props = defineProps<{ pc: Protagonist; editing: boolean; tick: object }>()
@@ -24,8 +24,6 @@ const GROUPS = [
   { id: 'part', title: '部位', defs: openParts.filter((p) => p.group === 'part') },
 ]
 const intimate = BODY_PARTS.filter((p) => p.intimate)
-const written = (defs: typeof BODY_PARTS) => defs.filter((p) => source.value[p.id])
-const hidden = computed(() => written(intimate))
 
 const form = reactive({ ...source.value })
 let base = { ...source.value }
@@ -84,17 +82,15 @@ function save() {
     <p v-if="source.drawAs" class="small muted" data-testid="pc-draw-as">畫圖時的外表：{{ source.drawAs }}</p>
     <p class="desc">{{ source.description || '（還沒有描述）' }}</p>
     <template v-for="g in GROUPS" :key="g.id">
-      <template v-if="written(g.defs).length">
-        <h4>{{ g.title }}</h4>
-        <dl class="small" :data-testid="`pc-${g.id}`">
-          <template v-for="p in written(g.defs)" :key="p.id"><dt class="muted">{{ p.name }}</dt><dd>{{ source[p.id] }}</dd></template>
-        </dl>
-      </template>
+      <h4>{{ g.title }}</h4>
+      <dl class="small" :data-testid="`pc-${g.id}`">
+        <template v-for="p in g.defs" :key="p.id"><dt class="muted">{{ p.name }}</dt><dd :class="{ none: !source[p.id] }">{{ source[p.id] || '還沒寫' }}</dd></template>
+      </dl>
     </template>
-    <details v-if="hidden.length" class="intimate" data-testid="pc-intimate">
-      <summary class="small">私密（{{ hidden.length }} 欄）</summary>
+    <details class="intimate" data-testid="pc-intimate">
+      <summary class="small">私密（{{ intimate.length }} 欄）</summary>
       <dl class="small">
-        <template v-for="p in hidden" :key="p.id"><dt class="muted">{{ p.name }}</dt><dd>{{ source[p.id] }}</dd></template>
+        <template v-for="p in intimate" :key="p.id"><dt class="muted">{{ p.name }}</dt><dd :class="{ none: !source[p.id] }">{{ source[p.id] || '還沒寫' }}</dd></template>
       </dl>
     </details>
   </div>
@@ -105,6 +101,7 @@ function save() {
 h4 { margin: 12px 0 4px; color: var(--accent-2); font-size: var(--fs-sm); }
 dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; line-height: 1.7; }
 dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.none { color: var(--muted); opacity: 0.55; }
 .intimate { margin-top: 10px; }
 .intimate summary { cursor: pointer; color: var(--muted); }
 .bform { display: grid; gap: 8px; margin-bottom: 10px; }

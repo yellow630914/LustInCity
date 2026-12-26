@@ -1,5 +1,5 @@
 // M8 的介面：開局的勾選項目、主角的部位、療程卡、課程與選修清單（劇本模式）。
-import { test, expect, startGame, sendTurn, useScript, scriptCalls, openApp, devicePage, openPanel, hasPanel, closePanel, showSection, actionButton, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, scriptCalls, openApp, devicePage, openPanel, hasPanel, closePanel, showSection, actionButton, shot, openHero } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
@@ -77,12 +77,12 @@ test('主角的部位：開局填、私密收起、直接改；第一輪分欄',
   expect(await scriptCalls(page)).toContain('summarization')
   await expect(lines(page).filter({ hasText: '外貌更新：體型' })).toHaveCount(1)
 
-  await openPerson(page)
+  await openHero(page, 'body')
   const view = dlg(page).getByTestId('pc-body')
   await expect(view).toContainText('黑色長直髮')
   await expect(view).toContainText('纖細，腿很長')
   await expect(view.getByText('小巧')).toBeHidden()
-  await expect(view.getByTestId('pc-intimate').locator('summary')).toHaveText('私密（1 欄）')
+  await expect(view.getByTestId('pc-intimate').locator('summary')).toHaveText('私密（4 欄）')
   await shot(page, `m8-pc-${proj}`)
 
   await dlg(page).getByTestId('edit-toggle').first().click()
@@ -98,15 +98,9 @@ test('主角的部位：開局填、私密收起、直接改；第一輪分欄',
 
   await page.getByRole('button', { name: '重生成' }).click()
   await expect(page.getByRole('button', { name: '送出' })).toBeVisible({ timeout: 30_000 })
-  await openPerson(page)
+  await openHero(page, 'body')
   await expect(dlg(page).getByTestId('pc-body')).toContainText('黑色齊耳短髮')
 })
-
-async function openPerson(page: Page) {
-  const bar = page.getByRole('button', { name: '人物', exact: true })
-  await bar.click()
-  await expect(dlg(page)).toBeVisible()
-}
 
 const offer = (name: string, price: number) =>
   `{"commands":[{"type":"record_treatment","params":{"name":"${name}","effect":"鼻樑更挺一點","parts":["expression"],"price":${price},"status":"proposed"}}]}`

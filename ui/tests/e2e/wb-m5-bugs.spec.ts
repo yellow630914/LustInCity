@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { test, expect, useScript, openPanel, closePanel, showSection, shot, actionBar, sendTurn, scriptCalls } from './fixtures'
+import { test, expect, useScript, openPanel, closePanel, showSection, shot, actionBar, sendTurn, scriptCalls, openMap, mapGo } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const dlg = (page: Page) => page.locator('dialog')
@@ -85,10 +85,8 @@ test('M5-WB-02 用確認卡的按鈕回答（沒打字）時不做意圖解析',
   await expect(page.locator('footer.inputbar textarea')).toBeVisible()
   await sendTurn(page, '等到晚上')
   // 地圖去星橋 → 應徵 → 打字「嗯……好吧」出簽約的確認卡
-  await page.getByTestId('map-open').click()
-  const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
-  for (let i = 0; i < 30 && (await folds.count()); i++) await folds.first().click()
-  await dlg(page).locator('[data-testid="map-node"][data-id="fsic_15f_studio"]').getByTestId('map-go').first().click()
+  await openMap(page)
+  await mapGo(page, 'fsic_15f_studio')
   await done(page)
   await actionBar(page).getByRole('button', { name: '應徵', exact: true }).click()
   await done(page)

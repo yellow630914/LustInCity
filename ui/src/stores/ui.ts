@@ -3,8 +3,9 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useDevice } from './device'
+import { useGame } from './game'
 
-export type DialogName = 'settings' | 'saves' | 'character' | 'inspect' | 'image' | 'records' | 'panel' | 'map' | 'routine'
+export type DialogName = 'settings' | 'saves' | 'character' | 'inspect' | 'image' | 'records' | 'panel' | 'map' | 'routine' | 'hero'
 
 const OPEN_KEY = 'lustincity.ui.openGroups'
 function readOpen(): string[] {
@@ -47,14 +48,18 @@ export const useUi = defineStore('ui', () => {
   let timer: ReturnType<typeof setTimeout> | undefined
 
   function open(name: DialogName, props: Record<string, unknown> = {}) {
+    // 主角不在人物對話框裡：所有指向主角的入口都開主角頁
+    if (name === 'character' && props.id === 'pc') return open('hero')
     dialog.value = { name, props }
   }
   function close() {
     dialog.value = null
   }
-  /** 打開一個面板：在裝置裡就開到那個 App，否則照舊開對話框 */
+  /** 打開一個面板：在裝置裡就開到那個 App，是主角頁的分頁就開主角頁，否則開對話框 */
   function openPanel(id: string) {
-    if (!useDevice().openPanel(id)) open('panel', { id })
+    if (useDevice().openPanel(id)) return
+    if (useGame().panels('game').some((p) => p.id === id && p.hero)) open('hero', { tab: `panel:${id}` })
+    else open('panel', { id })
   }
   /** 主輸入框的文字（裝置的「送出」與「放進輸入框」共用） */
   const draft = ref('')

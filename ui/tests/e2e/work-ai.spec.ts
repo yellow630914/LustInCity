@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page, Route } from '@playwright/test'
-import { test, expect, startGame, statusPanel, shot, quickSave, loadSave, useScript, actionBar, openPanel, closePanel } from './fixtures'
+import { test, expect, startGame, statusPanel, shot, quickSave, loadSave, useScript, actionBar, openPanel, closePanel, openMap, mapSelect, mapAll } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const OUT = path.join(here, '.out', 'whitebox-m5')
@@ -326,8 +326,8 @@ class Recorder {
 
 const dlg = (page: Page) => page.locator('dialog, [data-testid="device-page"]')
 const lastEntry = (page: Page) => page.locator('article.entry').last()
-const node = (page: Page, id: string) => dlg(page).locator(`[data-testid="map-node"][data-id="${id}"]`)
-const go = (page: Page, id: string) => node(page, id).locator(':scope > .main [data-testid="map-go"]')
+const node = (page: Page, id: string) => mapSelect(page, id)
+const go = async (page: Page, id: string) => (await mapSelect(page, id)).getByTestId('map-go')
 const when = (page: Page) => statusPanel(page).locator('.when').innerText()
 const where = (page: Page) => statusPanel(page).locator('.where')
 const card = (page: Page) => page.getByTestId('confirm-card')
@@ -340,28 +340,10 @@ async function safeClose(page: Page) {
   if (await dlg(page).count()) await closePanel(page).catch(() => page.keyboard.press('Escape'))
 }
 
-async function openMap(page: Page) {
-  await page.getByTestId('map-open').click()
-  await expect(dlg(page).getByTestId('map')).toBeVisible()
-  const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
-  for (let i = 0; i < 40 && (await folds.count()); i++) await folds.first().click()
-}
 
-interface NodeInfo { id: string; disabled: boolean; reason: string; notes: string[]; here: boolean }
-async function mapNodes(page: Page): Promise<Record<string, NodeInfo>> {
-  const list = await dlg(page).locator('[data-testid="map-node"]').evaluateAll((els) =>
-    els.map((e) => {
-      const main = e.querySelector(':scope > .main')!
-      const txt = (sel: string) => Array.from(main.querySelectorAll(sel)).map((x) => (x as HTMLElement).innerText.trim())
-      const btn = main.querySelector('[data-testid="map-go"]') as HTMLButtonElement | null
-      return { id: e.getAttribute('data-id') ?? '', here: !!main.querySelector('[data-testid="map-here"]'), disabled: btn ? btn.disabled : true, reason: txt('[data-testid="map-reason"]').join(' '), notes: txt('[data-testid="map-note"]') }
-    }),
-  )
-  return Object.fromEntries(list.map((n) => [n.id, n]))
-}
 async function mapSnapshot(page: Page) {
   await openMap(page)
-  const m = await mapNodes(page)
+  const m = await mapAll(page)
   await closeDlg(page)
   return m
 }
@@ -532,9 +514,9 @@ async function travel(r: Recorder, label: string, id: string, prevTurn: number):
   const page = r.page
   r.label = label
   await openMap(page)
-  const b = go(page, id)
+  const b = (await go(page, id))
   if (!(await b.count()) || (await b.isDisabled())) {
-    const n = (await mapNodes(page))[id]
+    const n = (await mapAll(page))[id]
     r.flag(`${label}：地圖上前往 ${id} 是灰的或不存在（${n?.reason ?? '沒有這個地點'}）`)
     await closeDlg(page)
     return null

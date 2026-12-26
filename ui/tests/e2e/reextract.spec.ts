@@ -1,5 +1,5 @@
 // 再記一次（dev/work/M9-reextract.md §3、§4），與手機的幾個小問題（排好的不清掉、草稿不被蓋、跨 App 返回）。假的 AI。
-import { test, expect, startGame, useScript, saveAndReload, statusPanel, openApp, devicePage, closePanel, shot } from './fixtures'
+import { test, expect, startGame, useScript, saveAndReload, statusPanel, openApp, devicePage, closePanel, shot, openMap, mapGo } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
@@ -76,9 +76,8 @@ test('安靜的一輪：灰掉、有理由', async ({ page }) => {
   await useScript(page, { intent: [NONE], narration: ['（正文）'], extraction: ['{}'] })
   await startGame(page)
   // 地圖前往是安靜的一輪
-  await page.getByTestId('map-open').click()
-  const map = page.locator('dialog').getByTestId('map')
-  await map.getByTestId('map-go').first().click()
+  await openMap(page)
+  await mapGo(page, 'fsic_1f')
   await idle(page)
   await expect(story(page)).toHaveAttribute('data-quiet', '1')
   await expect(again(page)).toBeDisabled()

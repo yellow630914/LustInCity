@@ -49,7 +49,7 @@ const entryPanels = computed(() => {
   const linked = new Set(c.groups.map((g) => g.panel).filter(Boolean))
   return c.panels.filter((p) => !linked.has(p.id))
 })
-// 主角的人物頁面板：和同一頁已有的群組同名時，群組已經涵蓋了，詳情留給點主角打開的人物對話框
+// 主角的人物頁面板：和同一頁已有的群組同名時，群組已經涵蓋了，詳情留給主角頁
 const personPanels = computed(() => {
   const c = current.value
   if (!c) return []
@@ -100,7 +100,7 @@ function jump(turn: number) {
 
 <template>
   <aside class="status">
-    <section class="card who" @click="ui.open('character', { id: 'pc' })">
+    <section class="card who" data-testid="status-hero" @click="ui.open('hero')">
       <Avatar id="pc" :name="st.protagonist.name" :size="52" />
       <div>
         <h3>{{ st.protagonist.name }}</h3>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { ICON_PATHS, type IconName } from '@/components/ui/iconPaths'
 import { useDevice } from '@/stores/device'
@@ -11,6 +12,8 @@ defineEmits<{ side: [] }>()
 const game = useGame()
 const ui = useUi()
 const device = useDevice()
+// 主角頁的分頁不另外放入口
+const tools = computed(() => game.toolbarPanels.filter((p) => !p.hero))
 const panelIcon = (n?: string): IconName => (n && n in ICON_PATHS ? (n as IconName) : 'clipboard')
 const toggleDevice = (id: string) => (device.isOpen && device.current?.tab.id === id ? device.close() : device.open(id))
 
@@ -27,8 +30,10 @@ async function quickSave() {
 <template>
   <nav class="tools">
     <button class="ghost" title="快速存檔" aria-label="快速存檔" @click="quickSave"><GameIcon name="save" :size="16" /><span>快速存檔</span></button>
-    <button class="ghost" title="人物" aria-label="人物" @click="ui.open('character', { id: 'pc' })"><GameIcon name="users" :size="16" /><span>人物</span></button>
-    <button v-for="p in game.toolbarPanels" :key="p.id" class="ghost" :title="p.title" :aria-label="p.title" data-testid="panel-tool" :data-id="p.id" @click="ui.openPanel(p.id)"><GameIcon :name="panelIcon(p.icon)" :size="16" /><span>{{ p.title }}</span></button>
+    <button class="ghost" title="主角" aria-label="主角" data-testid="hero-open" @click="ui.open('hero')"><GameIcon name="user" :size="16" /><span>主角</span></button>
+    <button class="ghost" title="人物" aria-label="人物" @click="ui.open('character')"><GameIcon name="users" :size="16" /><span>人物</span></button>
+    <button v-for="p in tools" :key="p.id" class="ghost" :title="p.title" :aria-label="p.title" data-testid="panel-tool" :data-id="p.id" @click="ui.openPanel(p.id)"><GameIcon :name="panelIcon(p.icon)" :size="16" /><span>{{ p.title }}</span></button>
+    <button class="ghost" title="地圖" aria-label="地圖" data-testid="map-open" @click="ui.open('map')"><GameIcon name="map" :size="16" /><span>地圖</span></button>
     <button class="ghost" title="回合紀要與章節" aria-label="紀要" @click="ui.open('records')"><GameIcon name="bookmark" :size="16" /><span>紀要</span></button>
     <button class="ghost" title="檢視上一輪送出的提示詞" aria-label="檢視" @click="ui.open('inspect')"><GameIcon name="code" :size="16" /><span>檢視</span></button>
     <span class="grow" />

@@ -13,6 +13,7 @@ import SettingsDialog from './components/dialogs/SettingsDialog.vue'
 import SavesDialog from './components/dialogs/SavesDialog.vue'
 import RoutineDialog from './components/dialogs/RoutineDialog.vue'
 import CharacterDialog from './components/dialogs/CharacterDialog.vue'
+import HeroDialog from './components/dialogs/HeroDialog.vue'
 import InspectDialog from './components/dialogs/InspectDialog.vue'
 import ImageDialog from './components/dialogs/ImageDialog.vue'
 import RecordsDialog from './components/dialogs/RecordsDialog.vue'
@@ -28,6 +29,7 @@ const DIALOGS = {
   saves: SavesDialog,
   routine: RoutineDialog,
   character: CharacterDialog,
+  hero: HeroDialog,
   inspect: InspectDialog,
   image: ImageDialog,
   records: RecordsDialog,

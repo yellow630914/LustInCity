@@ -1,6 +1,6 @@
 // 改名與稱呼；生圖送出的提示詞帶稱呼與穿著；相簿出圖照拍的當下。假的 AI、假的生圖服務。
 import type { Page } from '@playwright/test'
-import { test, expect, startGame, openApp, devicePage, closePanel, shot } from './fixtures'
+import { test, expect, startGame, openApp, devicePage, closePanel, shot, openHero } from './fixtures'
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 const SHOT = '{"text":"靠在窗邊回頭笑","pic":"window","level":2,"camera":4,"why":"光很好"}'
@@ -22,8 +22,10 @@ async function start(page: Page) {
   return prompts
 }
 
+const openHeroTab = (page: Page, name: string) => dlg(page).getByTestId('hero-tabs-tab').filter({ hasText: name }).click()
+
 async function editPc(page: Page, fill: Record<string, string>) {
-  await page.getByRole('button', { name: '人物', exact: true }).click()
+  await openHero(page, 'body')
   await dlg(page).getByTestId('edit-toggle').first().click()
   const form = dlg(page).getByTestId('pc-form')
   for (const [label, value] of Object.entries(fill)) await form.getByLabel(label, { exact: true }).fill(value)
@@ -36,9 +38,11 @@ test('改名與稱呼立刻生效；形象圖帶稱呼與穿著，填了畫圖�
   const prompts = await start(page)
   await editPc(page, { 名字: '阿哲', 稱呼: '他' })
   await expect(dlg(page).locator('h3')).toContainText('阿哲')
-  await expect(dlg(page).locator('h3')).toContainText('他')
+  await expect(dlg(page).getByTestId('hero')).toContainText('· 他')
   await shot(page, `tg-edit-${proj}`)
   await dlg(page).getByTestId('edit-toggle').first().click()
+  // 形象圖在「穿著」那一頁
+  await openHeroTab(page, '穿著')
   await dlg(page).getByRole('button', { name: '生成' }).click()
   await expect.poll(() => prompts.length).toBe(1)
   expect(prompts[0]).toContain('稱呼：他')
@@ -47,6 +51,7 @@ test('改名與稱呼立刻生效；形象圖帶稱呼與穿著，填了畫圖�
 
   await editPc(page, { '畫圖時的外表（可不寫）': '穿女裝的年輕人' })
   await dlg(page).getByTestId('edit-toggle').first().click()
+  await openHeroTab(page, '穿著')
   await dlg(page).getByRole('button', { name: '重畫' }).click()
   await expect.poll(() => prompts.length).toBe(2)
   expect(prompts[1]).toContain('外表（畫圖以這句為準）：穿女裝的年輕人')

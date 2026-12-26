@@ -1,20 +1,14 @@
 // M4 白箱找到的 bug 的重現（假 AI，不花錢）。修好之前標 test.fail（預期失敗）；修好後這個測試會「意外通過」而變紅，
 // 那時拿掉 test.fail 轉成一般的回歸測試。
 // M4-WB-01：dev/bugs/2026-12-18-M4-WB-01.md
-import { test, expect, startGame, sendTurn, useScript, statusPanel, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, statusPanel, shot, openMap, mapSelect } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const dlg = (page: Page) => page.locator('dialog')
-const node = (page: Page, id: string) => dlg(page).locator(`[data-testid="map-node"][data-id="${id}"]`)
-const go = (page: Page, id: string) => node(page, id).locator(':scope > .main [data-testid="map-go"]')
+const node = (page: Page, id: string) => mapSelect(page, id)
+const go = async (page: Page, id: string) => (await mapSelect(page, id)).getByTestId('map-go')
 const where = (page: Page) => statusPanel(page).locator('.where')
 
-async function openMap(page: Page) {
-  await page.getByTestId('map-open').click()
-  await expect(dlg(page).getByTestId('map')).toBeVisible()
-  const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
-  for (let i = 0; i < 40 && (await folds.count()); i++) await folds.first().click()
-}
 
 // 修正：萃取的時空段可以寫 parentId（新地點在哪個地點裡面），arrive 保留它（以前丟掉）；沒寫 parentId 時預設掛在萃取當時所在的
 // 地點底下（bug 報告的方向 A，使用者 2026-12-18 決定；ADR 0038「實作」第 11 點），所以劇本不寫 parentId 也要走得出去。
@@ -39,8 +33,8 @@ test('M4-WB-01 在 23F 照正文新建的地點（萃取）進去之後，地圖
   await shot(page, `wb-m4-01-trapped-${proj}`)
   // 期望：新地點掛在 23F 底下（04 §6.4「敘事新建的地點掛在哪一層，就在哪一層、承接那一層的門禁」），
   // 至少要走得回 23F 與大堂（只是走出一間儲藏室）
-  await expect(go(page, 'fsic_23f')).toBeEnabled()
-  await expect(go(page, 'fsic_1f')).toBeEnabled()
+  await expect((await go(page, 'fsic_23f'))).toBeEnabled()
+  await expect((await go(page, 'fsic_1f'))).toBeEnabled()
 })
 
 // M4-WB-02：dev/bugs/2026-12-18-M4-WB-02.md
