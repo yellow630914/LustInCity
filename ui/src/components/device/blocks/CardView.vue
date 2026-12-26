@@ -24,7 +24,7 @@ const openIt = () => { if (props.card.open && !props.card.locked) emit('open') }
       <span class="grow"><b>{{ card.who.name }}</b><span class="xs muted">{{ [card.at, card.who.text].filter(Boolean).join('・') }}</span></span>
     </header>
     <div v-if="card.pic" class="media" :class="{ locked: card.locked }">
-      <PicView :pic="card.pic" :bare="variant === 'thumb' || variant === 'reel' || card.pic.text === card.text" :ratio="variant === 'full' ? '16 / 11' : variant === 'thumb' ? '1 / 1' : variant === 'reel' ? 'auto' : '4 / 5'" />
+      <PicView :pic="card.pic" :thumb="variant === 'thumb'" :bare="variant === 'thumb' || variant === 'reel' || card.pic.text === card.text" :ratio="variant === 'full' ? '16 / 11' : variant === 'thumb' ? '1 / 1' : variant === 'reel' ? 'auto' : '4 / 5'" />
       <span v-if="card.live !== undefined" class="live" :class="{ low: card.pic.badge }"><i />直播中 {{ card.live }}</span>
       <div v-if="card.locked" class="lock">
         <GameIcon name="lock" :size="22" />

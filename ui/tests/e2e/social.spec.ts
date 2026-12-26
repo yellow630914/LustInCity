@@ -52,6 +52,8 @@ test('相簿、看效果、發文、個人頁、收費群走一遍', async ({ pa
   await draw.first().click()
   await expect(d(page).getByTestId('pic').first().locator('img')).toBeVisible()
   await expect(d(page).getByTestId('pic-draw')).toHaveCount(0)
+  // 照片頁有「看大圖」
+  await expect(d(page).getByTestId('image-trace')).toHaveCount(1)
 
   // 從相簿發到抖音：先開帳號
   await button(page, '發到抖音').click().catch(async () => {
@@ -64,6 +66,9 @@ test('相簿、看效果、發文、個人頁、收費群走一遍', async ({ pa
     await d(page).locator('[data-key="name"] input').fill('小滿')
     await button(page, '開帳號').click()
     await openApp(page, 'photos.album')
+    // 縮圖上沒有「看大圖」：點照片是進照片頁
+    await expect(card(page)).toHaveCount(1)
+    await expect(d(page).getByTestId('image-trace')).toHaveCount(0)
     await card(page).first().click()
     await button(page, '發到抖音').click()
   })

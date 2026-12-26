@@ -99,7 +99,7 @@ async function preview() {
       </label>
       <div v-else class="opts" :class="{ pics: f.options.some((o) => o.pic) }">
         <button v-for="o in f.options" :key="o.value" type="button" class="opt" :class="{ on: chosen(f, o.value) }" :aria-pressed="chosen(f, o.value)" :data-value="o.value" @click="pick(f, o.value)">
-          <PicView v-if="o.pic" :pic="o.pic" ratio="1 / 1" bare />
+          <PicView v-if="o.pic" :pic="o.pic" ratio="1 / 1" bare thumb />
           <span>{{ o.label }}</span>
           <span v-if="o.hint" class="xs muted">{{ o.hint }}</span>
         </button>

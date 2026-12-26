@@ -10,7 +10,7 @@ import { sceneArt } from './sceneArt'
 
 // 一張照片或影片：插畫底圖，下面一句描述（bare 不寫）；clip 有值是影片（畫播放標記與長度，不播放）。
 // 主角的照片（photo）與引擎標了可以畫的圖（draw，別人的貼文）在設定了生圖時可以出圖（不自動出）
-const props = defineProps<{ pic: NonNullable<AppCard['pic']>; ratio?: string; bare?: boolean }>()
+const props = defineProps<{ pic: NonNullable<AppCard['pic']>; ratio?: string; bare?: boolean; thumb?: boolean }>()
 const game = useGame()
 const gallery = useGallery()
 const image = useImageSettings()
@@ -27,8 +27,8 @@ watch(key, load)
 const failed = computed(() => job.value?.stage === 'error')
 const canDraw = computed(() => !!key.value && !url.value && (!job.value || failed.value) && image.ready(image.sceneService(!!props.pic.adult)))
 
-/** 畫好的看大圖與過程；失敗的只看過程 */
-const traced = computed(() => !!url.value || (failed.value && job.value?.reply !== undefined))
+/** 畫好的看大圖與過程；失敗的只看過程。縮圖（thumb）太小，按鈕會蓋住點進去的地方：點開之後才有 */
+const traced = computed(() => !props.thumb && (!!url.value || (failed.value && job.value?.reply !== undefined)))
 function openTrace() {
   ui.open('image', url.value ? { src: url.value, title: props.pic.text, meta: gallery.records[key.value!] } : { title: '出圖失敗', meta: jobMeta(job.value!) })
 }
