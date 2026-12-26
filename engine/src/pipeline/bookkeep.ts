@@ -160,13 +160,16 @@ function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
       emit(s, 'npc_created', { npc: { id, name: def.name, aliases: [...(def.aliases ?? [])], age: def.age, description: def.description, facts: [], origin: 'world' } })
     }
     const npc = s.state.npcs[id]
-    if (!npc || activeFacts(npc).some((f) => f.text === note.note)) continue
+    if (!npc) continue
+    const same = activeFacts(npc).find((f) => f.text === note.note)
+    // 同一句已經有了就不記；原本主角不知道、現在知道了的照記，取代那一條（ADR 0080）
+    if (same && !(same.secret && !note.secret && note.replaces === same.id)) continue
     let replaces = note.replaces
     if (replaces !== undefined && !activeFacts(npc).some((f) => f.id === replaces)) {
       out.warnings.push(`萃取說要取代的「${echo(replaces)}」不是${npc.name}現有的筆記：新筆記照記，沒有取代`)
       replaces = undefined
     }
-    emit(s, 'npc_noted', { npcId: npc.id, note: note.note, ...(note.importance !== undefined ? { importance: note.importance } : {}), ...(replaces !== undefined ? { replaces } : {}) })
+    emit(s, 'npc_noted', { npcId: npc.id, note: note.note, ...(note.importance !== undefined ? { importance: note.importance } : {}), ...(replaces !== undefined ? { replaces } : {}), ...(note.secret ? { secret: true } : {}) })
   }
   if (gone.size) out.warnings.push(`正文又提到你移除過的${[...gone.values()].join('、')}，沒有記錄；要讓這個人回來，可以在人物畫面恢復`)
   out.tags = [...tags.values()]

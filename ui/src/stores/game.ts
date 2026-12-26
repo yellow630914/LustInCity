@@ -162,7 +162,7 @@ export const useGame = defineStore('game', () => {
     const why = instant({ type: 'set_story_pref', params: patch })
     if (why) return ui.notify(why)
     const p = storyPrefs.value
-    if (p) useSettings().storyPrefs = { level: p.level, wish: p.wish, avoid: p.avoid }
+    if (p) useSettings().storyPrefs = { level: p.level, wish: p.wish, avoid: p.avoid, dual: !!p.dual }
   }
 
   /** 場景側欄（直播聊天室）邊寫邊收到的字；出現的時機由 stores/stage 決定 */
@@ -263,7 +263,7 @@ export const useGame = defineStore('game', () => {
     usage.value = {}
     for (const [id, on] of Object.entries(o.switches ?? {})) runInstant(session.value, { type: 'set_switch', params: { id, on } })
     // 和新局的預設（一般、兩欄空白）一樣就不用送
-    if (o.prefs && (o.prefs.level !== 'normal' || o.prefs.wish || o.prefs.avoid)) {
+    if (o.prefs && (o.prefs.level !== 'normal' || o.prefs.wish || o.prefs.avoid || o.prefs.dual)) {
       useSettings().storyPrefs = o.prefs
       runInstant(session.value, { type: 'set_story_pref', params: { ...o.prefs } })
     }

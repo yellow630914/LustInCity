@@ -29,6 +29,8 @@ export interface DirectorState {
   wish: string
   /** 玩家：不想看到什麼（也給正文；level 是 off 時照樣有效） */
   avoid: string
+  /** 玩家：雙視角（ADR 0080）；沒有＝關 */
+  dual?: true
   current: Direction | null
   seeds: Seed[]
   /** 上次問 AI（不論給不給） */

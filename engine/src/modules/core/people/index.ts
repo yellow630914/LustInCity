@@ -178,9 +178,16 @@ export function personHeadline(ctx: ModuleContext, id: string): string {
   return `${nameOf(ctx, id)}（${n?.age ?? def?.age} 歲）：${n?.description || def?.description || ''}`
 }
 
+/** 主角不知道的一條，給 AI 看時放在最前面（ADR 0080） */
+export const SECRET_TAG = '（主角不知道）'
+export const secretTag = (f: Pick<NpcFact, 'secret'>): string => (f.secret ? SECRET_TAG : '')
+
+const SECRET_NOTE =
+  `人物資料裡標著${SECRET_TAG}的，是主角還沒發現的實情，給你鋪陳用：那個人照實情打算、行動，言行可以露出一點不對勁。主角不會想到、也不會說出來；旁白也不直接寫明，另外寫那個人視角的段落除外。這一輪主角真的看到、聽到或查到了，才寫成知道。`
+
 /** 一條事實給 AI 看的寫法：「- 文字（第 N 天）」；ids 時行首加 [id]（萃取用它指出要取代哪一條） */
 function factLine(ctx: ModuleContext, f: NpcFact, ids: boolean): string {
-  return `- ${ids ? `[${f.id}] ` : ''}${f.text}${f.time !== undefined ? `（${formatDay(ctx.world.calendar, f.time)}）` : ''}`
+  return `- ${ids ? `[${f.id}] ` : ''}${secretTag(f)}${f.text}${f.time !== undefined ? `（${formatDay(ctx.world.calendar, f.time)}）` : ''}`
 }
 
 /** 別的模組對這個人的檔案行（貢獻點 personProfile，ADR 0030）：依模組順序；不是字串或空白的略過 */
@@ -313,16 +320,17 @@ export const peopleModule: GameModule = {
         const text = noteOf(e.payload)
         if (!npc || !text) return
         npc.facts ??= []
-        if (activeFacts(npc).some((f) => f.text === text)) return
+        // 同樣文字、只是主角知道了（replaces 指著那一條）：照記
+        if (activeFacts(npc).some((f) => f.text === text && f.id !== e.payload.replaces)) return
         const id = `f${e.seq}`
-        npc.facts.push({ id, text, turn: e.turn, time: e.at, importance: factImportance(e.payload.importance) })
+        npc.facts.push({ id, text, turn: e.turn, time: e.at, importance: factImportance(e.payload.importance), ...(e.payload.secret === true ? { secret: true as const } : {}) })
         const old = typeof e.payload.replaces === 'string' ? npc.facts.find((f) => f.id === e.payload.replaces && f.id !== id && !f.supersededBy) : undefined
         if (old) old.supersededBy = id
       },
       summary: (e, ctx) => {
         const id = `f${e.seq}`
         const old = ctx.state.npcs[String(e.payload.npcId)]?.facts?.find((f) => f.supersededBy === id && f.id === e.payload.replaces)
-        return `${nameOf(ctx, String(e.payload.npcId))}：${noteOf(e.payload)}${old ? `（取代：${old.text}）` : ''}`
+        return `${nameOf(ctx, String(e.payload.npcId))}：${e.payload.secret === true ? SECRET_TAG : ''}${noteOf(e.payload)}${old ? (old.secret && e.payload.secret !== true ? `（主角知道了${old.text === noteOf(e.payload) ? '' : `，取代：${old.text}`}）` : `（取代：${old.text}）`) : ''}`
       },
       icon: 'notes',
       undo: (ctx, e) => void ctx.emit('npc_note_removed', { npcId: e.payload.npcId, factId: `f${e.seq}` }),
@@ -394,14 +402,26 @@ export const peopleModule: GameModule = {
           const own = [...new Set(x.from.map(String))].filter((id) => merged.includes(id))
           const from = own.length ? own : [...merged]
           const src = sources(from)
+          // 有主角不知道的就整條算不知道（提示詞請 AI 不要混在一起）；沒寫整理自哪幾條時，全部都是才算
+          const secret = src.length > 0 && (own.length ? src.some((f) => f.secret) : src.every((f) => f.secret))
           const times = src.map((f) => f.time).filter((t): t is GameTime => t !== undefined)
-          return { ...base, turn: src.length ? Math.max(...src.map((f) => f.turn)) : e.turn, ...(times.length ? { time: Math.max(...times) } : {}), mergedFrom: from }
+          return { ...base, turn: src.length ? Math.max(...src.map((f) => f.turn)) : e.turn, ...(times.length ? { time: Math.max(...times) } : {}), mergedFrom: from, ...(secret ? { secret: true as const } : {}) }
         })
       if (!made.length) return
       for (const f of npc.facts) if (merged.includes(f.id) && !f.supersededBy) f.supersededBy = (made.find((m) => m.mergedFrom?.includes(f.id)) ?? made[0]!).id
       npc.facts.push(...made)
     },
   },
+  prompt: [
+    {
+      // 只給正文；沒有這種筆記時不出現（ADR 0080）
+      id: 'core.people.secret',
+      title: '主角不知道的事',
+      placement: 'state',
+      order: 890,
+      render: (ctx) => (Object.values(ctx.state.npcs).some((n) => !n.removed && activeFacts(n).some((f) => f.secret)) ? SECRET_NOTE : null),
+    },
+  ],
   commands: [
     ...personCommands,
     ...partCommands,
@@ -496,7 +516,7 @@ export const peopleModule: GameModule = {
             (f): MemoryItem => ({
               id: `nf:${id}:${f.id}`,
               kind: 'fact',
-              text: `${nameOf(ctx, id)}：${f.text}${f.time !== undefined ? `（${formatDay(ctx.world.calendar, f.time)}）` : ''}`,
+              text: `${nameOf(ctx, id)}：${secretTag(f)}${f.text}${f.time !== undefined ? `（${formatDay(ctx.world.calendar, f.time)}）` : ''}`,
               matchText: f.text,
               cueOmit: names,
               importance: f.importance,

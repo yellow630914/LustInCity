@@ -32,6 +32,7 @@ export {
   personLabel,
   personHeadline,
   personProfile,
+  secretTag,
   profileLines,
   PERSON_PROFILE_POINT,
   activeFacts,

@@ -164,6 +164,11 @@ function saveForm() {
   if (why === null) resetForm()
 }
 const saveNote = (factId: string | undefined, text: string) => game.instant({ type: 'edit_note', params: { npcId: sel.value, ...(factId === undefined ? {} : { factId }), text } })
+/** 主角知不知道這一條（ADR 0080） */
+function setSecret(f: NpcFact, secret: boolean) {
+  const why = game.instant({ type: 'edit_note', params: { npcId: sel.value, factId: f.id, text: f.text, secret } })
+  if (why) ui.notify(why)
+}
 const deleteNote = (factId: string) => game.instant({ type: 'delete_note', params: { npcId: sel.value, factId } })
 function removePerson() {
   const why = game.instant({ type: 'remove_person', params: { npcId: sel.value } })
@@ -236,7 +241,8 @@ function restorePerson(npcId: string) {
             <EditableList class="facts small" data-testid="npc-facts" :items="activeList" :editing="editing" :busy="game.busy" :save="saveNote" :remove="deleteNote" item-testid="npc-fact">
               <template #default="{ item }">
                 <span class="imp" :class="`imp${item.importance >= 5 ? 2 : item.importance === 4 ? 1 : 0}`" aria-hidden="true"></span>
-                <span class="ftext">{{ item.text }}<span v-if="item.time !== undefined" class="muted"> {{ formatDay(calendar, item.time) }}</span><span v-if="item.mergedFrom?.length" class="muted">（整理過）</span></span>
+                <span class="ftext"><span v-if="item.secret && !editing" class="chip tag secret" data-testid="note-secret">主角不知道</span>{{ item.text }}<span v-if="item.time !== undefined" class="muted"> {{ formatDay(calendar, item.time) }}</span><span v-if="item.mergedFrom?.length" class="muted">（整理過）</span>
+                  <label v-if="editing" class="check secret-edit"><input type="checkbox" :checked="!!item.secret" :disabled="game.busy" data-testid="note-secret-edit" @change="setSecret(item, ($event.target as HTMLInputElement).checked)" />主角不知道</label></span>
               </template>
             </EditableList>
             <details v-if="pastList.length" class="past small" data-testid="npc-facts-past">
@@ -308,6 +314,8 @@ function restorePerson(npcId: string) {
 .facts .imp { flex: none; display: inline-flex; gap: 2px; width: 14px; }
 .facts .imp1::before, .facts .imp2::before, .facts .imp2::after { content: ''; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
 .facts .ftext > span { margin-left: 0.4em; }
+.facts .ftext > .secret { margin: 0 0.4em 0 0; }
+.facts .secret-edit { display: flex; width: fit-content; margin: 0; color: var(--muted); }
 .facts .old { color: var(--muted); text-decoration: line-through; }
 .past { margin-top: 6px; }
 .past summary { cursor: pointer; color: var(--muted); }

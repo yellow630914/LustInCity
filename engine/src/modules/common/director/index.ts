@@ -20,6 +20,9 @@ export type { Direction, DirectorLevel, DirectorState, Seed } from './types'
 /** 正文片段：試寫定稿（改過的 D2） */
 const DIRECTION_NOTE =
   '這只是一個方向，不是一定要寫。先把玩家這一輪說的事寫到做成：要去哪裡就寫到了那裡，不在出門前攔住主角。接得上才帶進一點，放在過程中或結尾；人不在場、接不上就先不寫，不要為了它讓人提早出現。最近的正文已經寫過這件事，就不再提，除非玩家自己問起。寫到主角要回應或決定的地方就停。'
+/** 雙視角（ADR 0080；使用者 2026-12-26） */
+const DUAL_NOTE =
+  '玩家開著雙視角：這一輪在場的人心裡有主角看不到的東西（盤算、瞞著主角的事、對主角的看法）時，正文裡插一段那個人的視角，用第三人稱寫他看到的、心裡想的，前後各空一行，一開頭就讓人看得出是誰。一輪最多一段，篇幅不超過三分之一；沒有值得寫的就不寫。其他段落照原本的人稱。主角不會因為這一段知道任何事，後面的反應只照主角自己看到、聽到的寫；正文仍然結束在主角這邊。'
 const AVOID_NOTE = '劇情不往這裡帶；走到了就換個方向或一句帶過，不要解釋為什麼。'
 
 const slice = (state: GameState) => state.modules[DIRECTOR_ID] as DirectorState
@@ -33,8 +36,13 @@ function take(st: DirectorState, id: string, text: string, turn: number) {
 }
 
 /** 玩家要改的欄位（沒給的不在裡面） */
-function prefsOf(p: Record<string, unknown>): { level?: DirectorLevel; wish?: string; avoid?: string } | string {
-  const out: { level?: DirectorLevel; wish?: string; avoid?: string } = {}
+interface PrefPatch { level?: DirectorLevel; wish?: string; avoid?: string; dual?: boolean }
+function prefsOf(p: Record<string, unknown>): PrefPatch | string {
+  const out: PrefPatch = {}
+  if (p.dual !== undefined) {
+    if (typeof p.dual !== 'boolean') return '雙視角只有開、關'
+    out.dual = p.dual
+  }
   if (p.level !== undefined) {
     if (!LEVELS.includes(p.level as DirectorLevel)) return '故事的推力只有關、少、一般'
     out.level = p.level as DirectorLevel
@@ -50,7 +58,7 @@ function prefsOf(p: Record<string, unknown>): { level?: DirectorLevel; wish?: st
 function prefs(ctx: ModuleContext) {
   const st = stateOf(ctx)
   const d = st.level === 'off' ? null : liveDirection(ctx)
-  return { level: st.level, wish: st.wish, avoid: st.avoid, direction: d && !removedFilter(ctx)(d.text) ? { id: d.id, text: d.text } : null }
+  return { level: st.level, wish: st.wish, avoid: st.avoid, dual: !!st.dual, direction: d && !removedFilter(ctx)(d.text) ? { id: d.id, text: d.text } : null }
 }
 
 export const directorModule: GameModule<DirectorState> = {
@@ -72,6 +80,8 @@ export const directorModule: GameModule<DirectorState> = {
         if (e.payload.level !== undefined) st.level = e.payload.level as DirectorLevel
         if (e.payload.wish !== undefined) st.wish = str(e.payload.wish)
         if (e.payload.avoid !== undefined) st.avoid = str(e.payload.avoid)
+        if (e.payload.dual === true) st.dual = true
+        else if (e.payload.dual === false) delete st.dual
       },
       hidden: true,
     },
@@ -117,7 +127,7 @@ export const directorModule: GameModule<DirectorState> = {
       description: '改故事的推力與想看到、不想看到的',
       sources: ['ui'],
       instant: true,
-      params: { level: 'off、light 或 normal', wish: '想看到的', avoid: '不想看到的' },
+      params: { level: 'off、light 或 normal', wish: '想看到的', avoid: '不想看到的', dual: 'true／false：雙視角' },
       validate(_ctx, cmd) {
         const p = prefsOf(cmd.params)
         return typeof p === 'string' ? reject(p) : { ok: true }
@@ -186,6 +196,13 @@ export const directorModule: GameModule<DirectorState> = {
         const { avoid } = stateOf(ctx)
         return avoid ? `${avoid}\n${AVOID_NOTE}` : null
       },
+    },
+    {
+      id: 'director.dual',
+      title: '雙視角',
+      placement: 'state',
+      order: 905,
+      render: (ctx) => (stateOf(ctx).dual ? DUAL_NOTE : null),
     },
     {
       id: 'director.direction',

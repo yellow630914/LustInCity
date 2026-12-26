@@ -665,7 +665,7 @@ describe('重播與分支', () => {
   it('查詢 director.prefs 給畫面用', async () => {
     const x = stage()
     const q = () => moduleCtx(x.s).query<any>('director.prefs')
-    expect(q()).toEqual({ level: 'normal', wish: '', avoid: '', direction: null })
+    expect(q()).toEqual({ level: 'normal', wish: '', avoid: '', dual: false, direction: null })
     await x.directed()
     expect(q().direction.text).toBe('樓下的人提起一件舊事。')
     x.set({ level: 'off' })

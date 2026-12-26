@@ -135,6 +135,8 @@ export interface NpcFact {
   importance: number
   /** 被哪一條取代或整理掉：有值就是已經不成立（不進人物檔案、不進檢索） */
   supersededBy?: string
+  /** 主角還不知道的實情（ADR 0080）：正文看得到、可以鋪陳，不讓主角說破；介面標出來。主角知道了由新的一條取代 */
+  secret?: true
   /** 整理產生的：整理了哪些事實 */
   mergedFrom?: string[]
 }

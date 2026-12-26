@@ -73,6 +73,8 @@ export interface NpcNote {
   importance?: number
   /** 這條筆記取代「在場人物」裡哪一條舊事實（事實的 id）；沒有就省略 */
   replaces?: string
+  /** 主角還不知道的實情（ADR 0080） */
+  secret?: true
 }
 
 /** 時空：正文結束時主角在哪裡、幾點了（照正文；沒有寫的欄位省略） */
@@ -235,6 +237,7 @@ function npcNoteOf(x: Record<string, unknown>, warnings: string[]): NpcNote {
     note: clip(str(x.note), EXTRACT_TEXT_MAX),
     ...(importance !== undefined ? { importance } : {}),
     ...(replaces !== undefined ? { replaces } : {}),
+    ...(x.secret === true || x.secret === 'true' ? { secret: true as const } : {}),
   }
 }
 
@@ -263,6 +266,8 @@ export const NPC_NOTES_SPEC = [
   // M2-WB-06：一時的行程（「週一公司彈性居家，視訊例會開到十一點半」）也被記成人物筆記
   '筆記只記之後再見到這個人時用得到的事；一時的狀態與當天的行程（今天幾點下班、正在做什麼）留在正文裡。',
   '「在場人物」的每條筆記前面有 id（例：[f12]）。新的事讓其中一條不再成立（還清了錢、搬了家、換了工作）時，寫 "replaces": 那一條的 id；沒有要取代的就不寫 replaces。',
+  // ADR 0080：雙視角、伏筆會寫出主角不知道的事；混進 facts 就變成主角早就知道
+  '正文讓讀者看到、主角這時還不知道的事（這個人心裡的盤算、背著主角做的事、瞞著主角的身分）：寫進這個人的 npcNotes，加 "secret": true，不寫進 facts 與 narrativeLine。主角自己瞞著別人的事不是這一種。主角後來看到、聽到、被告知了標著（主角不知道）的那件事：寫一筆不加 secret 的，replaces 填那一條的 id。',
 ].join('\n')
 
 /** 文字欄位：不是文字 → 警告、當成沒有寫 */

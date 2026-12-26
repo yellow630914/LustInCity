@@ -42,6 +42,7 @@ import {
   type BodyChange,
   type ChapterDue,
   type FactRecord,
+  secretTag,
 } from '../modules/core'
 import type { ComposedPrompt, PromptSection } from '../prompts/compose'
 import { calendarDate, formatDay, formatWorldTime } from '../world/calendar'
@@ -71,7 +72,7 @@ export const MERGE_PER_TURN = 2
  * 程式不截條數，每條只截到安全網 NPC_FACT_TEXT_MAX（ADR 0019、0021、0024）。from：整理自哪幾條（整理後事實的時間取它們最晚的，P-5）
  */
 export const NPC_MERGE_SPEC =
-  '"facts": [{"text": "整理後的一條事實（40 字內）", "importance": 1–5, "from": ["這一條整理自哪幾條筆記的 id"]}]：把上面的筆記整理成最多 6 條，合併重複與已經過時的，保留約定、欠債、秘密、關係的變化；重要度照筆記原本的輕重。'
+  '"facts": [{"text": "整理後的一條事實（40 字內）", "importance": 1–5, "from": ["這一條整理自哪幾條筆記的 id"]}]：把上面的筆記整理成最多 6 條，合併重複與已經過時的，保留約定、欠債、秘密、關係的變化；重要度照筆記原本的輕重。標著（主角不知道）的不和其他的合成一條，文字裡不用再寫這個標記。'
 
 /**
  * 已知事實多於這個數、而且上一次整理之後有新的事實，就請 AI 整理（ADR 0027）：時機，不是限制 AI 的輸出。
@@ -426,7 +427,7 @@ function charactersOf(records: TurnRecord[]): string[] {
 
 /** 一條要整理的筆記給 AI 看的一行：[id] 文字（重要度 n，第 N 天） */
 function mergeLine(s: Session, f: NpcFact): string {
-  return `[${f.id}] ${f.text}（重要度 ${f.importance}${f.time !== undefined ? `，${formatDay(s.world.calendar, f.time)}` : ''}）`
+  return `[${f.id}] ${secretTag(f)}${f.text}（重要度 ${f.importance}${f.time !== undefined ? `，${formatDay(s.world.calendar, f.time)}` : ''}）`
 }
 
 /** 整理一個人的筆記的 prompt（給檢視與測試）：第一行和人物檔案一樣，接著每條有效事實一行；不放狀態區、記憶與最近正文 */

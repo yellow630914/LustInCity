@@ -88,12 +88,19 @@ export const personEvents: Record<string, EventDef> = {
       const twin = activeFacts(npc).find((f) => f !== target && f.text === made.text)
       // 改完和另一條一樣：併成一條（INV-38）
       if (twin) npc.facts = npc.facts.filter((f) => f !== target)
-      else if (target) target.text = made.text
+      else if (target) {
+        target.text = made.text
+        // 沒動到標記的舊事件，fact 裡帶著當時的值，一樣照它
+        if (made.secret) target.secret = true
+        else delete target.secret
+      }
       else npc.facts.push({ ...atMost(structuredClone(made), state), id: npc.facts.some((f) => f.id === made.id) ? `f${e.seq}` : made.id })
     },
     summary: (e, ctx) => {
       const who = nameOf(ctx, String(e.payload.npcId))
-      return typeof e.payload.before === 'string' ? `${who}的筆記「${e.payload.before}」改成「${factOf(e).text}」` : `補上${who}的筆記：${factOf(e).text}`
+      const f = factOf(e)
+      if (e.payload.before === f.text) return `${who}的筆記「${f.text}」改成主角${f.secret ? '不知道' : '知道'}`
+      return typeof e.payload.before === 'string' ? `${who}的筆記「${e.payload.before}」改成「${f.text}」` : `補上${who}的筆記：${f.text}`
     },
     icon: 'notes',
   },
@@ -215,6 +222,8 @@ function personSet(ctx: ModuleContext, cmd: Command): { ok: true; set: PersonSet
 }
 
 const noteText = (v: unknown) => cut(typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '', NPC_FACT_TEXT_MAX)
+/** 改完之後是不是「主角不知道」：沒寫就不變 */
+const secretOf = (cmd: Command, cur?: NpcFact): boolean => (typeof cmd.params.secret === 'boolean' ? cmd.params.secret : !!cur?.secret)
 const noteOf = (ctx: ModuleContext, cmd: Command) => activeFacts(ctx.state.npcs[idOf(cmd)]).find((f) => f.id === cmd.params.factId)
 
 /** 五個指令共用的：只有玩家在畫面上能用、立刻生效 */
@@ -243,7 +252,7 @@ export const personCommands: CommandHandler[] = [
     type: 'edit_note',
     label: '改人物筆記',
     description: '補上或改寫一條人物筆記',
-    params: { npcId: '人物 id', factId: '筆記的 id（省略：補一條新的）', text: '改完的內容' },
+    params: { npcId: '人物 id', factId: '筆記的 id（省略：補一條新的）', text: '改完的內容', secret: 'true：主角不知道；false：主角知道（省略：不變）' },
     validate(ctx, cmd) {
       const why = blocked(ctx, idOf(cmd))
       if (why) return reject(why)
@@ -251,8 +260,8 @@ export const personCommands: CommandHandler[] = [
       if (!text) return reject('要寫內容')
       const cur = noteOf(ctx, cmd)
       if (cmd.params.factId !== undefined && !cur) return reject('這一條已經不在了')
-      if (cur?.text === text) return reject('沒有要改的')
-      if (activeFacts(ctx.state.npcs[idOf(cmd)]).some((f) => f.text === text)) return reject('已經有一樣的一條')
+      if (cur?.text === text && secretOf(cmd, cur) === !!cur.secret) return reject('沒有要改的')
+      if (activeFacts(ctx.state.npcs[idOf(cmd)]).some((f) => f !== cur && f.text === text)) return reject('已經有一樣的一條')
       return { ok: true }
     },
     resolve(ctx, cmd) {
@@ -260,6 +269,8 @@ export const personCommands: CommandHandler[] = [
       const cur = noteOf(ctx, cmd)
       const text = noteText(cmd.params.text)
       const fact: NpcFact = cur ? { ...structuredClone(cur), text } : { id: `f${ctx.state.nextSeq}`, text, turn: ctx.state.turn, time: ctx.state.time, importance: PLAYER_NOTE_IMPORTANCE }
+      if (secretOf(cmd, cur)) fact.secret = true
+      else delete fact.secret
       npc.facts = cur ? npc.facts.map((f) => (f.id === cur.id ? fact : f)) : [...npc.facts, fact]
       ctx.emit('npc_note_edited', { npcId: npc.id, fact, ...(cur ? { before: cur.text } : {}), npc })
     },

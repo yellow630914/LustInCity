@@ -71,7 +71,7 @@ export const walkName = (ctx: ModuleContext, key: string) => `用戶${1000 + Mat
 /** 人物的描述第一句 */
 export const describe = (ctx: ModuleContext, id: string): string => firstSentence((ctx.state.npcs[id] ?? ctx.world.characters[id])?.description ?? '', 80)
 /** 最近三條筆記 */
-export const notesOf = (ctx: ModuleContext, id: string): string[] => (ctx.query<{ text: string }[]>('core.people.facts', id) ?? []).slice(-3).map((f) => f.text)
+export const notesOf = (ctx: ModuleContext, id: string): string[] => (ctx.query<{ text: string; secret?: true }[]>('core.people.facts', id) ?? []).slice(-3).map((f) => (f.secret ? `（主角不知道，不說出來）${f.text}` : f.text))
 export const attitudeOf = (ctx: ModuleContext, id: string): string => (ctx.has('relations') ? (ctx.query<{ attitude?: string }>('relations.get', id)?.attitude ?? '') : '')
 
 /** 給旁人的聲音的資料：主角的本名與稱呼換成帳號名（朋友在公開留言不叫本名） */

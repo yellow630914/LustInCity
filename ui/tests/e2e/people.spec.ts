@@ -56,6 +56,28 @@ test('人物事實：重要度排序、被取代的收起來、存讀檔、手�
   await shot(page, `people-6-${proj}`)
 })
 
+test('主角不知道的筆記：人物頁標出來，編輯時可以取消與勾回', async ({ page }) => {
+  await useScript(page, {
+    intent: ['{"commands":[]}'],
+    narration: ['（正文）'],
+    extraction: ['{"narrativeLine":"聊天","characters":[{"id":"roommate_zhou","role":"present"}],"npcNotes":[{"id":"roommate_zhou","note":"其實是房東的姪女","importance":4,"secret":true}]}'],
+  })
+  await startGame(page)
+  await sendTurn(page, '和周以寧聊天')
+  await openZhou(page)
+  const tag = dlg(page).getByTestId('note-secret')
+  await expect(tag).toHaveText('主角不知道')
+  await shot(page, `people-secret-${test.info().project.name}`)
+  await dlg(page).getByRole('button', { name: '編輯' }).click()
+  const box = dlg(page).getByTestId('note-secret-edit')
+  await expect(box).toBeChecked()
+  await box.uncheck()
+  await expect(box).not.toBeChecked()
+  await box.check()
+  await shot(page, `people-secret-edit-${test.info().project.name}`)
+  expect(await dlg(page).evaluate((d) => d.scrollWidth > d.clientWidth + 1)).toBe(false)
+})
+
 test('工具列「紀要」打開回合紀要', async ({ page }) => {
   await useScript(page, { intent: ['{"commands":[]}'], narration: ['（正文）'] })
   await startGame(page)
