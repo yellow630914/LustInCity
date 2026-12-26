@@ -2,7 +2,7 @@
 
 import type { EntityKind, EntityRef, ExtractionHint, ModuleContext, PanelButtonDef, PanelDef, PanelRow, PanelSection, PromptFragment, TabDef } from '../../../kernel'
 import { componentsOf, containerAccessible, containerName, itemAccessible, qtyText, statusOf, stateOf, tagsOf } from './access'
-import { dataOf } from './data'
+import { dataOf, defOf } from './data'
 import { CARRIED, DETAIL_MAX } from './types'
 import type { ItemInstance } from './types'
 
@@ -148,6 +148,8 @@ export const inventoryTabs: TabDef[] = [{ id: 'items', title: '物品', icon: 'b
 /** 圖示格子上的 emoji：照元件，不看名稱 */
 const SLOT_GLYPH: Record<string, string> = { top: '👕', bottom: '👖', dress: '👗', outerwear: '🧥', legwear: '🧦', shoes: '👟', underwear_top: '🎽', underwear_bottom: '🩲', bag: '👜' }
 function glyphOf(ctx: ModuleContext, i: ItemInstance): string {
+  const own = defOf(ctx.world, i.def)?.glyph
+  if (own) return own
   const c = componentsOf(ctx, i)
   if (c.wearable) return SLOT_GLYPH[[(c.wearable as { slot?: unknown }).slot].flat().map(String)[0] ?? ''] ?? '💍'
   if (c.consumable) return '🥤'

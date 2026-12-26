@@ -28,6 +28,7 @@ function itemDef(raw: unknown): ItemDef | null {
   const name = text(raw.name)
   if (!id || !name) return null
   const out: ItemDef = { id, name }
+  if (typeof raw.glyph === 'string' && raw.glyph) out.glyph = raw.glyph
   const aliases = strList(raw.aliases)
   if (aliases.length) out.aliases = aliases
   if (text(raw.description)) out.description = text(raw.description)

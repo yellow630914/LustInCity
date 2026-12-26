@@ -472,7 +472,7 @@
       "description": "合租房的室友，在濱江金融區當行政助理。162 公分，瘦小，齊肩直髮，在家總是寬 T 恤配黑框眼鏡，上班才化淡妝。性格務實，花錢仔細，水電費算到個位數，說話直接，但會順手幫人收衣服、留一碗湯。半夜常在客廳敷面膜追劇，看到好笑的地方會敲門叫人一起看。",
       "schedule": [{"locationId": "riverside_office", "days": [0, 1, 2, 3, 4], "parts": ["day"]}],
       "locationId": "old_compound",
-      "tags": ["roommate"]
+      "tags": ["室友"]
     },
     {
       "id": "bartender_ken",
@@ -482,7 +482,7 @@
       "description": "1F 大堂酒吧的調酒師。178 公分，身形精瘦，短髮往後梳，右耳一枚銀耳釘，上班穿白襯衫、黑背心，袖子捲到手肘。個性隨和健談，喜歡推薦客人試新調的酒，熟客坐下就先遞上常喝的那一杯。聊天時手上一直在擦杯子；別的客人的私事，他會笑笑換個話題。下班後去後巷抽一根菸，再到便利店買飯糰當早餐。",
       "schedule": [{"locationId": "fsic_1f", "parts": ["evening", "night"]}, {"locationId": "fsic_b1_cvs", "parts": ["late_night"]}],
       "locationId": "staff_dorm",
-      "tags": ["building"]
+      "tags": ["大樓"]
     },
     {
       "id": "resident_xu",
@@ -542,7 +542,7 @@
       "description": "生活層洗衣店的阿姨。155 公分，結實，燙過的短捲髮，戴老花眼鏡，圍一條藍色圍裙，袖套從不離手。熱情愛聊天，嗓門大，客人來取衣服總要聊上十分鐘：誰家搬走了、哪一層在裝修、誰最近常送床單來洗。做事俐落，釦子掉了會順手縫好，不另外收錢。中午在店裡用小電鍋熱飯，配收音機裡的戲曲。",
       "schedule": [{"locationId": "fsic_b1", "parts": ["morning", "day"]}],
       "locationId": "home_he",
-      "tags": ["building"]
+      "tags": ["大樓"]
     },
     {
       "id": "guard_liang",
@@ -2064,6 +2064,7 @@
         },
         {
           "id": "low_heels",
+          "glyph": "👠",
           "name": "低跟鞋",
           "aliases": ["低跟鞋"],
           "description": "黑色三公分低跟鞋，面試用。",
@@ -2279,6 +2280,7 @@
         },
         {
           "id": "high_heels",
+          "glyph": "👠",
           "name": "高跟鞋",
           "description": "七公分細跟高跟鞋。",
           "price": 459,
@@ -2350,6 +2352,7 @@
         },
         {
           "id": "silk_scarf",
+          "glyph": "🧣",
           "name": "絲巾",
           "description": "印花絲巾，可繫在脖子或包上。",
           "price": 129,
@@ -2364,6 +2367,7 @@
         },
         {
           "id": "earrings",
+          "glyph": "💎",
           "name": "耳環",
           "description": "細巧的金屬耳環。",
           "price": 79,
@@ -2378,6 +2382,7 @@
         },
         {
           "id": "bracelet",
+          "glyph": "📿",
           "name": "手鍊",
           "description": "細鏈手鍊。",
           "price": 99,
@@ -2392,6 +2397,7 @@
         },
         {
           "id": "belt",
+          "glyph": "🪢",
           "name": "皮帶",
           "description": "黑色細皮帶。",
           "price": 119,
@@ -2406,6 +2412,7 @@
         },
         {
           "id": "painkiller",
+          "glyph": "💊",
           "name": "止痛藥",
           "description": "成藥止痛藥，緩解頭痛與痠痛。",
           "price": 25,
@@ -2416,6 +2423,7 @@
         },
         {
           "id": "hangover_pill",
+          "glyph": "💊",
           "name": "解酒藥",
           "description": "宿醉時吃的成藥。",
           "price": 35,
@@ -2426,6 +2434,7 @@
         },
         {
           "id": "coffee",
+          "glyph": "☕",
           "name": "咖啡",
           "description": "一杯熱的美式咖啡。",
           "price": 18,
@@ -2436,6 +2445,7 @@
         },
         {
           "id": "rice_ball",
+          "glyph": "🍙",
           "name": "便利店飯糰",
           "description": "便利店的飯糰，微波過還是熱的。",
           "price": 8,
@@ -2456,6 +2466,7 @@
         },
         {
           "id": "phone",
+          "glyph": "📱",
           "name": "手機",
           "aliases": ["電話"],
           "description": "智慧型手機，螢幕有一道細細的裂痕。",
@@ -2463,19 +2474,22 @@
         },
         {
           "id": "wallet",
+          "glyph": "👛",
           "name": "錢包",
           "description": "摺疊短夾，裡面有一些零錢。",
           "price": 129
         },
         {
           "id": "keys",
+          "glyph": "🔑",
           "name": "合租鑰匙",
           "description": "合租房的大門鑰匙與房間鑰匙，串在同一個圈上。",
           "price": 10
         },
-        { "id": "umbrella", "name": "雨傘", "description": "摺疊雨傘。", "price": 39 },
+        { "id": "umbrella", "glyph": "☂️", "name": "雨傘", "description": "摺疊雨傘。", "price": 39 },
         {
           "id": "makeup_pouch",
+          "glyph": "💄",
           "name": "化妝包",
           "description": "裝著基本化妝品與保養品的小包。",
           "price": 149,
@@ -2483,6 +2497,7 @@
         },
         {
           "id": "earbuds",
+          "glyph": "🎧",
           "name": "耳機",
           "description": "有線耳機。",
           "price": 199,
@@ -2490,6 +2505,7 @@
         },
         {
           "id": "notebook",
+          "glyph": "📓",
           "name": "筆記本",
           "description": "可以隨手記東西的小本子。",
           "price": 25,
@@ -2497,6 +2513,7 @@
         },
         {
           "id": "card_resident",
+          "glyph": "💳",
           "name": "住戶門禁卡",
           "aliases": ["住戶卡", "門禁卡"],
           "description": "四季國際中心居住層的住戶門禁卡，刷了才能在居住層停靠。",
@@ -2508,6 +2525,7 @@
         },
         {
           "id": "card_hotel",
+          "glyph": "💳",
           "name": "酒店房卡",
           "aliases": ["房卡"],
           "description": "四季國際中心酒店樓層的房卡，刷了才能到客房樓層。",
@@ -2519,6 +2537,7 @@
         },
         {
           "id": "card_high",
+          "glyph": "💳",
           "name": "高區住戶卡",
           "aliases": ["高區卡"],
           "description": "四季國際中心高區的住戶卡，也能進居住層。",
@@ -2530,6 +2549,7 @@
         },
         {
           "id": "card_b3",
+          "glyph": "💳",
           "name": "B3 會員卡",
           "aliases": ["塞壬會員卡"],
           "description": "塞壬生命美學中心的會員卡，刷了才能進 B3 會員區。",
@@ -2610,6 +2630,7 @@
         },
         {
           "id": "leather_shoes",
+          "glyph": "👞",
           "name": "黑色皮鞋",
           "aliases": [
             "皮鞋"
@@ -2647,6 +2668,7 @@
         },
         {
           "id": "tie",
+          "glyph": "👔",
           "name": "領帶",
           "description": "深藍色素面領帶。",
           "price": 129,

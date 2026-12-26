@@ -76,6 +76,8 @@ export interface ItemDef {
   price?: number
   /** 組件（開放）：wearable、consumable、stackable、giftable、perishable；也可以是別的系統的（access、evidence、fixture……） */
   components?: Record<string, unknown>
+  /** 圖示格子上的 emoji；省略時照組件 */
+  glyph?: string
 }
 
 export interface MarkDef {
