@@ -8,7 +8,7 @@ export * from './device'
 export { cleanName, foldText, hasWord, looksLikeId, mentions, nameKey, sameName, spellingIn } from '../world/names'
 export { clipText, echo, ECHO_MAX, REASON_MAX, spaceAfter } from '../core/text'
 export { markSpokenNumbers, unmarkSpokenNumbers } from '../core/spoken-numbers'
-export type { BodyNote, BodyPartDef, BodyPartId, BodyPartWork, GameState, NpcFact, NpcState, Protagonist } from '../core/state'
+export type { BodyNote, BodyPartDef, BodyPartId, BodyPartWork, GameState, NpcFact, NpcState, Protagonist, ScheduleSlot } from '../core/state'
 export { BODY_PART_LABELS, BODY_PARTS, bodyPartId, migrateNpc, PART_TEXT_MAX } from '../core/state'
 export type {
   ChapterSummary,
@@ -33,6 +33,7 @@ export type { Rng } from '../core/rng'
 export { stableUnit } from '../core/rng'
 export type { World, LocationDef, LocationLink, CharacterDef, CalendarDef, DayPartDef, TabApp, TabDef, TabLayout } from '../world/types'
 export { scheduleProblems, usualPlace } from '../world/schedule'
+export type { Routine } from '../world/schedule'
 export type { ListDef, ListField } from '../world/lists'
 export type { CalendarDate, CalendarPeriod, DateTimeRef } from '../world/calendar'
 export {

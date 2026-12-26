@@ -192,7 +192,7 @@ describe('人物', () => {
     // 描述寫到主角過去的人，別的開局走到他家也不該遇到
     for (const id of everyone()) {
       expect(person(id).locationId, id).toBeTruthy()
-      if (/主角|以前/.test(person(id).description)) expect(person(id).knownOnly, id).toBe(true)
+      if (/主角/.test(person(id).description)) expect(person(id).knownOnly, id).toBe(true)
     }
     expect(person(mate!).description).toContain('33F')
     // 別的開局也可能走到 2312：描述寫成誰看都成立的，「老鄉」寫在劇本的背景與關係

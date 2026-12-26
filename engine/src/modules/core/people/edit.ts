@@ -3,9 +3,9 @@
 // 事件標 manual，會套到每個分支，那裡可能還沒有這個人（例：他是被重來的那一輪才登場的；世界包的角色還沒登場）。
 // 所以 payload 一律帶改完的整個人（npc），不在時整個補上；在時只改玩家改的那一項，不蓋掉那個版本裡 AI 記的其他部分。
 
-import type { Command, CommandHandler, EventDef, GameEvent, GameState, ModuleContext, NpcFact, NpcState, ValidationResult } from '../../../kernel'
-import { checkAge, cleanName, earlier, nameKey, tidyAliases, typedAge } from '../../../kernel'
-import { activeFacts, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
+import type { Command, CommandHandler, EventDef, GameEvent, GameState, ModuleContext, NpcFact, NpcState, ScheduleSlot, ValidationResult } from '../../../kernel'
+import { checkAge, cleanName, DEFAULT_DAY_PARTS, earlier, echo, nameKey, tidyAliases, typedAge, weekdayNames } from '../../../kernel'
+import { activeFacts, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive, routineOf } from './data'
 
 /**
  * 玩家自己補的筆記的重要度：和「約定、欠債、秘密、衝突」同一級（萃取的重要度說明），
@@ -19,8 +19,12 @@ interface PersonSet {
   age?: number
   description?: string
   aliases?: string[]
+  /** 常駐地點；清掉是空字串 */
+  locationId?: string
+  /** 作息，整份取代；清掉是空清單 */
+  schedule?: ScheduleSlot[]
 }
-const FIELD_LABELS: Record<keyof PersonSet, string> = { name: '名字', age: '年齡', description: '描述', aliases: '稱呼' }
+const FIELD_LABELS: Record<keyof PersonSet, string> = { name: '名字', age: '年齡', description: '描述', aliases: '稱呼', locationId: '常駐地點', schedule: '作息' }
 
 const cut = (t: string, n: number) => ([...t].length > n ? [...t].slice(0, n).join('') : t)
 const reject = (reason: string): ValidationResult => ({ ok: false, severity: 'reject', reason })
@@ -55,15 +59,17 @@ const setOf = (e: GameEvent) => (e.payload.set ?? {}) as PersonSet
 const factOf = (e: GameEvent) => e.payload.fact as NpcFact
 
 export const personEvents: Record<string, EventDef> = {
-  /** 玩家改了一個人的資料：{ npcId, set: { name?, age?, description?, aliases? }, before（改之前的名字）, npc（改完的整個人） } */
+  /** 玩家改了一個人的資料：{ npcId, set: { name?, age?, description?, aliases?, locationId?, schedule? }, before（改之前的名字）, npc（改完的整個人） } */
   npc_edited: {
     reduce(state, e) {
       const npc = ensure(state, e)
-      const { name, age, description, aliases } = setOf(e)
+      const { name, age, description, aliases, locationId, schedule } = setOf(e)
       if (name !== undefined) npc.name = name
       if (age !== undefined) npc.age = age
       if (description !== undefined) npc.description = description
       if (aliases !== undefined) npc.aliases = [...aliases]
+      if (locationId !== undefined) npc.locationId = locationId
+      if (schedule !== undefined) npc.schedule = structuredClone(schedule)
     },
     summary(e) {
       const set = setOf(e)
@@ -144,6 +150,24 @@ function blocked(ctx: ModuleContext, id: string): string | null {
   return personActive(ctx, id) ? null : GONE
 }
 
+const isObj = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x)
+
+/** 玩家選的地點（id 或名稱）→ id；沒有這個地點時 undefined */
+const placeId = (ctx: ModuleContext, ref: unknown) => (typeof ref === 'string' && ref.trim() ? ctx.entities.find('location', ref)[0]?.id : undefined)
+
+/** 作息的一段：{ locationId, days?: 星期的索引[], parts?: 時段 id[] }。玩家在畫面上選的，有一項不對就整個不收 */
+function slotOf(ctx: ModuleContext, x: unknown): ScheduleSlot | string {
+  if (!isObj(x)) return '作息的格式不對'
+  const locationId = placeId(ctx, x.locationId)
+  if (!locationId) return x.locationId ? `沒有「${echo(x.locationId)}」這個地點` : '作息要選地點'
+  const [days, parts] = [x.days ?? [], x.parts ?? []]
+  const week = weekdayNames(ctx.world.calendar).length || 7
+  const ids = (ctx.world.dayParts ?? DEFAULT_DAY_PARTS).map((p) => p.id)
+  if (!Array.isArray(days) || !days.every((d) => Number.isInteger(d) && d >= 0 && d < week)) return '作息的星期不對'
+  if (!Array.isArray(parts) || !parts.every((p) => ids.includes(p))) return '作息的時段不對'
+  return { locationId, ...(days.length ? { days: [...new Set<number>(days)].sort((a, b) => a - b) } : {}), ...(parts.length ? { parts: ids.filter((p) => parts.includes(p)) } : {}) }
+}
+
 /** edit_person 的參數 → 真的有變的欄位。年齡只由 core/validate.ts 檢查（16 章 §1） */
 function personSet(ctx: ModuleContext, cmd: Command): { ok: true; set: PersonSet } | { ok: false; reason: string } {
   const id = idOf(cmd)
@@ -175,6 +199,18 @@ function personSet(ctx: ModuleContext, cmd: Command): { ok: true; set: PersonSet
     const aliases = tidyAliases(p.aliases !== undefined ? p.aliases : [...old, cur.name], NPC_NAME_MAX, [name])
     if (JSON.stringify(aliases) !== JSON.stringify(old)) set.aliases = aliases
   }
+  const now = routineOf(ctx, id)
+  if (p.locationId !== undefined) {
+    const at = p.locationId === null || p.locationId === '' ? '' : placeId(ctx, p.locationId)
+    if (at === undefined) return { ok: false, reason: `沒有「${echo(p.locationId)}」這個地點` }
+    if (at !== (now.locationId ?? '')) set.locationId = at
+  }
+  if (p.schedule !== undefined) {
+    const slots = (Array.isArray(p.schedule) ? p.schedule : [p.schedule]).map((x) => slotOf(ctx, x))
+    const bad = slots.find((x) => typeof x === 'string')
+    if (bad !== undefined) return { ok: false, reason: bad }
+    if (JSON.stringify(slots) !== JSON.stringify(now.schedule ?? [])) set.schedule = slots as ScheduleSlot[]
+  }
   return Object.keys(set).length ? { ok: true, set } : { ok: false, reason: '沒有要改的' }
 }
 
@@ -189,8 +225,8 @@ export const personCommands: CommandHandler[] = [
     ...base,
     type: 'edit_person',
     label: '改人物資料',
-    description: '改一個人物的名字、年齡、描述、稱呼',
-    params: { npcId: '人物 id', name: '名字', age: '年齡', description: '描述', aliases: '其他稱呼（清單）' },
+    description: '改一個人物的名字、年齡、描述、稱呼、平常在哪裡',
+    params: { npcId: '人物 id', name: '名字', age: '年齡', description: '描述', aliases: '其他稱呼（清單）', locationId: '常駐地點（空字串：不固定）', schedule: '作息（整份取代；空清單：清空）' },
     validate(ctx, cmd) {
       const r = personSet(ctx, cmd)
       return r.ok ? { ok: true } : reject(r.reason)

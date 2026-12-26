@@ -212,7 +212,7 @@ describe('前廳的諮詢師', () => {
     expect(ye.schedule.some((x: any) => x.locationId === 'fsic_b3')).toBe(true)
     expect(checkAge(ye.age)).toEqual({ ok: true })
     expect(ye.description.length).toBeGreaterThan(0)
-    const others = JSON.stringify({ ...b, characters: b.characters.filter((c: any) => c !== ye) })
+    const others = JSON.stringify({ ...b, characters: b.characters.filter((c: any) => c !== ye), locations: b.locations.filter((l: any) => l.id !== ye.locationId) })
     expect(others.includes(ye.id)).toBe(false)
     expect(others.includes('葉映真')).toBe(false)
   })

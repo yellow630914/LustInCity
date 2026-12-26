@@ -6,12 +6,13 @@ import type { ActiveScene, GameEvent } from '../core/types'
 import { MAIN_BRANCH } from '../core/types'
 import { freezePayload, Kernel } from '../kernel/kernel'
 import type { GameModule, ModuleContext } from '../kernel/types'
-import { CORE_MODULES, PROTAGONIST_ID } from '../modules/core'
+import { CORE_MODULES, PROTAGONIST_ID, routineOf } from '../modules/core'
 import type { PromptSet } from '../prompts/types'
 import type { ModuleList } from '../world/lists'
 import { clampScanDepth } from '../world/lore'
 import { sanitizeWorldPack } from '../world/pack'
-import type { LocationDef, World } from '../world/types'
+import { usualPlace } from '../world/schedule'
+import type { LocationDef, ScheduleSlot, World } from '../world/types'
 import { newTimeline, savedAgeProblem, stateAt, timelineFits, type Timeline } from './timeline'
 
 /**
@@ -174,6 +175,27 @@ export function personName(s: Session, id: string): string {
 export function personAliases(s: Session, id: string): string[] {
   if (id === PROTAGONIST_ID) return [...(s.state.protagonist.aliases ?? [])]
   return [...(s.state.npcs[id]?.aliases ?? s.world.characters[id]?.aliases ?? [])]
+}
+
+/** 給介面：一個人平常在哪裡（personRoutine） */
+export interface PersonRoutine {
+  /** 常駐地點：作息沒寫到的時間在這裡；沒有＝不固定 */
+  locationId?: string
+  /** 作息，由上到下第一段符合的算數（沒有是空清單）；可以改好直接當 edit_person 的 schedule */
+  schedule: ScheduleSlot[]
+  /** 這個時段平常在哪裡（地點 id）；不固定時沒有 */
+  now?: string
+}
+
+/**
+ * 這個人現在生效的作息（ADR 0077、0078）：玩家改過的、正文建檔時寫的，沒有就是世界包的；世界包的人與正文建的人都能問。
+ * 已經不在的地點不列（例：撤銷了那個新地點）。回傳複本；地點的名稱用 locationName(s, id)
+ */
+export function personRoutine(s: Session, id: string): PersonRoutine {
+  const r = routineOf(s, id)
+  const real = (at: string | undefined) => (at && locationOf(s, at) ? at : undefined)
+  const [home, now] = [real(r.locationId), real(usualPlace(s.world, r, s.state.time))]
+  return { ...(home ? { locationId: home } : {}), schedule: structuredClone((r.schedule ?? []).filter((x) => real(x.locationId))), ...(now ? { now } : {}) }
 }
 
 /** 場景模式的名稱（給人看）：一般正文、直播、親密場景……（ADR 0014）。mode 省略時是進行中的模式 */

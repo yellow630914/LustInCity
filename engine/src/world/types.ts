@@ -1,7 +1,7 @@
 // 世界包：可以由玩家修改、疊加與分享的世界資料（P6 資料驅動）。
 // 一個存檔使用一串世界包，後面的包以 id 覆蓋前面的同名項目（mergePacks）。
 
-import type { BodyPartId } from '../core/state'
+import type { BodyPartId, ScheduleSlot } from '../core/state'
 import type { TaskId } from '../prompts/types'
 
 export const WORLD_PACK_FORMAT = 'lic-world'
@@ -88,14 +88,7 @@ export interface CharacterDef {
   tags?: string[]
 }
 
-/** 作息的一段 */
-export interface ScheduleSlot {
-  locationId: string
-  /** 星期：weekdayNames(calendar) 的索引（0＝第一天，預設的曆法是週一）；省略＝每天 */
-  days?: number[]
-  /** 時段的 id（World.dayParts）；省略＝整天 */
-  parts?: string[]
-}
+export type { ScheduleSlot }
 
 export interface StartDef {
   locationId: string

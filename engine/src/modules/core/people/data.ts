@@ -1,6 +1,6 @@
 // core.people 共用的常數與讀取（index.ts 與 edit.ts 都用；對外從 index.ts 匯出）。
 
-import type { GameState, ModuleContext, NpcFact, NpcState, World } from '../../../kernel'
+import type { GameState, ModuleContext, NpcFact, NpcState, Routine, World } from '../../../kernel'
 
 /**
  * 人物名字與別名、描述的長度安全網（ADR 0021）：只擋失控的超長輸出。要寫多短寫在提示詞（萃取「角色」一段的格式說明），
@@ -20,6 +20,14 @@ export const nameOf = (ctx: ModuleContext, id: string) => ctx.state.npcs[id]?.na
 export function personActive(s: { state: Pick<GameState, 'npcs'>; world: Pick<World, 'characters'> }, id: string): boolean {
   const n = s.state.npcs[id]
   return n ? !n.removed : !!s.world.characters[id]
+}
+
+/** 這個人現在生效的常駐地點與作息（ADR 0078）：存檔寫的（玩家改過、正文建檔時寫的）優先，沒寫的那一項照世界包。讀的是原件，不要改 */
+export function routineOf(s: { state: Pick<GameState, 'npcs'>; world: Pick<World, 'characters'> }, id: string): Routine {
+  const [npc, def] = [s.state.npcs[id], s.world.characters[id]]
+  const locationId = npc?.locationId ?? def?.locationId
+  const schedule = npc?.schedule ?? def?.schedule
+  return { ...(locationId ? { locationId } : {}), ...(schedule?.length ? { schedule } : {}) }
 }
 
 /** 他被叫過的每一個名字（不重複）：現在的名字與其他稱呼、世界包寫的、玩家改名之前的（edit.ts 的 npc_edited）。不認得的人是空的 */

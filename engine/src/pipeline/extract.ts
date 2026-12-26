@@ -27,6 +27,8 @@ import type { CharacterTag, Command, NarrativeBrief } from '../core/types'
 import type { EntityKind, ExtractionGroupId, ExtractionSegmentId } from '../kernel/types'
 import { NOTE_BODY_CHANGE_HINT, partsStatusLine, PROTAGONIST_ID } from '../modules/core'
 import type { ComposedPrompt, PromptSection } from '../prompts/compose'
+import { nameKey } from '../world/names'
+import { readTimes, slotNames, specificFirst, type SlotTimes } from '../world/schedule'
 import { buildPrompt, renderBrief } from './context'
 import type { Session } from './session'
 import { moduleCtx } from './session'
@@ -51,6 +53,15 @@ export interface CharacterMention {
   description?: string
   /** 正文對這個人用的、名單上沒有的其他稱呼 */
   aliases: string[]
+  /** 新角色平常什麼時候在哪裡（ADR 0078）；看得懂的才有 */
+  schedule?: MentionSlot[]
+}
+
+/** 新角色作息的一段：時間已經對成作息的格式，地點照 AI 寫的（id 或名稱），記帳時才對 */
+export interface MentionSlot extends SlotTimes {
+  place: string
+  /** 名單上沒有的新地點在哪個地點裡面 */
+  parentId?: string
 }
 
 /** NPC 筆記（記帳時變成人物事實，ADR 0024）：名單上的 id，或名字（舊格式、這一輪的新角色） */
@@ -366,6 +377,27 @@ export const sceneSegment: ExtractionSegment = {
 
 // ---- 角色 ----
 
+/** 新角色的作息最多幾段（ADR 0078） */
+export const SCHEDULE_SLOTS_MAX = 4
+
+/** 新角色的作息怎麼寫：星期與時段用這個世界的名稱（曆法沒有星期時不提） */
+function scheduleSpec(s: Session): string {
+  const { days, parts } = slotNames(s.world)
+  const week = days.length > 0
+  return `新的人再寫 "schedule": [{"place": "地點 id；名單上沒有的寫看得出是哪裡的名稱（例：阿明家）", "parentId": "新地點在名單上哪個地點裡面", ${week ? '"days": ["星期"], ' : ''}"parts": ["時段"]}]：照正文與他的身分，平常什麼時候在哪裡，最多 ${SCHEDULE_SLOTS_MAX} 段，看不出來就省略。${week ? `星期用${days.join('、')}，` : ''}時段用${parts.join('、')}；每天、整天就不寫。`
+}
+
+/** 新角色的作息：星期、時段照名稱對，認不得的那一段略過（警告），其他的照記 */
+function scheduleOf(s: Session, v: unknown, name: string, warnings: string[]): MentionSlot[] {
+  const list = objectsOf(isObj(v) ? [v] : v, '作息', warnings, (x) => !!nameKey(str(x.place)))
+  const slots = list.flatMap((x): MentionSlot[] => {
+    const times = readTimes(s.world, x.days, x.parts)
+    return times ? [{ place: str(x.place), ...(str(x.parentId) ? { parentId: str(x.parentId) } : {}), ...times }] : []
+  })
+  if (slots.length < list.length) warnings.push(`${echo(name)}的作息有 ${list.length - slots.length} 段看不懂，沒有記下`)
+  return specificFirst(slots).slice(0, SCHEDULE_SLOTS_MAX)
+}
+
 export const peopleSegment: ExtractionSegment = {
   id: 'people',
   title: '角色',
@@ -386,6 +418,7 @@ export const peopleSegment: ExtractionSegment = {
       '一輪跨過不同時段（例：睡到隔天、一等好幾個小時）時，人物標籤照這一輪最後的情況寫：常駐在這裡的人（住在這裡、在這裡工作）到最後仍在這裡、正文沒有寫他離開，就標 present，不要標 mentioned。',
       // 年齡怎麼寫在規則裡（E2），這裡只給格式（P-10）
       '名單上沒有、有名字、之後可能再見到的人，在 characters 裡寫一筆：{"new": true, "name": "正文裡的名字", "age": 25, "description": "照正文寫兩三句：身分、看得到的外貌、性格與習慣（用平常會做的事來寫）", "role": "present|mentioned|remote", "aliases": []}。和名單上的人同名、但正文明白寫出不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
+      scheduleSpec(s),
       `主角（${PROTAGONIST_ID}）不是角色，不必列出；只有正文對主角用了名單上沒有的固定稱呼時，寫一筆 {"id": "${PROTAGONIST_ID}", "aliases": ["稱呼"]}。`,
       // BND-9（ADR 0019）：記帳時也會擋（名單上的人的名字或稱呼不記成主角的稱呼），這裡先用提示詞說清楚
       '主角的 aliases 只放正文用來叫主角的稱呼；名單上每個人的名字與稱呼都屬於那個人，寫在那個人的那一筆。',
@@ -395,7 +428,7 @@ export const peopleSegment: ExtractionSegment = {
       ...hintLines(s, 'people', group),
     ].join('\n')
   },
-  parse(_s, j, warnings) {
+  parse(s, j, warnings) {
     const list: CharacterMention[] = []
     const roleOf = (v: unknown) => (ROLES.includes(v as CharacterTag['role']) ? (v as CharacterTag['role']) : 'mentioned')
     for (const c of objectsOf(j.characters, '角色', warnings, (x) => !!(str(x.id) || str(x.name)))) {
@@ -407,6 +440,10 @@ export const peopleSegment: ExtractionSegment = {
       if (c.new === true || c.new === 'true') m.isNew = true
       if (c.age !== undefined && c.age !== null && str(c.age) !== '') m.age = c.age
       if (str(c.description)) m.description = str(c.description)
+      if (!absent(c.schedule) && (m.isNew || !m.id)) {
+        const schedule = scheduleOf(s, c.schedule, m.name ?? m.id!, warnings)
+        if (schedule.length) m.schedule = schedule
+      }
       list.push(m)
     }
     // 舊格式（ADR 0009 之前的提示詞組）：newNpcs 另外列出新角色，characters 只寫名字。
