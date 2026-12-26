@@ -96,7 +96,7 @@ test('一段兩張插在各自的段落後面；同分鏡重畫不叫 AI；改�
   // 整段重畫只剩一張：多的那張拿掉，重新整理也沒有
   await draw(page)
   await expect(entry(page).getByAltText('插圖')).toHaveCount(1)
-  await page.reload()
+  await saveAndReload(page)
   await expect(entry(page).getByAltText('插圖')).toHaveCount(1)
 })
 
