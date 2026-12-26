@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watchEffect } from 'vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
-import { portraitKey, useGallery } from '@/stores/gallery'
+import { jobMeta, portraitKey, useGallery } from '@/stores/gallery'
 import { useGame } from '@/stores/game'
 import { useImageSettings } from '@/stores/image'
 import { useUi } from '@/stores/ui'
@@ -43,7 +43,7 @@ function upload() {
     <img v-if="url" :src="url" :alt="name" @click="ui.open('image', { src: url, title: name, meta: gallery.records[key] })" />
     <div v-else class="empty">{{ name.slice(0, 1) }}</div>
     <figcaption v-if="job" class="small" :class="job.stage === 'error' ? 'warn-text' : 'muted'">
-      <template v-if="job.stage === 'error'">失敗：{{ job.error }} <button class="ghost small" @click="gallery.clearError(key)">關閉</button></template>
+      <template v-if="job.stage === 'error'">失敗：{{ job.error }} <button v-if="job.reply !== undefined" class="ghost small" data-testid="image-trace" @click="ui.open('image', { title: `${name}（失敗）`, meta: jobMeta(job) })">看過程</button> <button class="ghost small" @click="gallery.clearError(key)">關閉</button></template>
       <template v-else>{{ job.stage === 'tags' ? '整理提示詞中…' : '生成中…' }} <button class="ghost small" @click="gallery.cancel(key)">取消</button></template>
     </figcaption>
     <p v-if="stale" class="small warn-text stale" data-testid="portrait-stale">外貌改過了，可以重畫。</p>

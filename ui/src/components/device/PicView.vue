@@ -2,9 +2,10 @@
 import { computed, onMounted, watch } from 'vue'
 import type { AppCard } from '@engine/kernel/device'
 import GameIcon from '@/components/ui/GameIcon.vue'
-import { useGallery } from '@/stores/gallery'
+import { jobMeta, useGallery } from '@/stores/gallery'
 import { useGame } from '@/stores/game'
 import { useImageSettings } from '@/stores/image'
+import { useUi } from '@/stores/ui'
 import { sceneArt } from './sceneArt'
 
 // 一張照片或影片：插畫底圖，下面一句描述（bare 不寫）；clip 有值是影片（畫播放標記與長度，不播放）。
@@ -13,6 +14,7 @@ const props = defineProps<{ pic: NonNullable<AppCard['pic']>; ratio?: string; ba
 const game = useGame()
 const gallery = useGallery()
 const image = useImageSettings()
+const ui = useUi()
 
 const svg = computed(() => sceneArt(props.pic.scene))
 const key = computed(() => (props.pic.photo ? `${game.gameId}:photo:${props.pic.photo}` : props.pic.draw ? `${game.gameId}:post:${props.pic.draw.id}` : null))
@@ -24,6 +26,12 @@ watch(key, load)
 // 失敗後可以直接再按；出圖中沒有按鈕
 const failed = computed(() => job.value?.stage === 'error')
 const canDraw = computed(() => !!key.value && !url.value && (!job.value || failed.value) && image.ready(image.sceneService(!!props.pic.adult)))
+
+/** 畫好的看大圖與過程；失敗的只看過程 */
+const traced = computed(() => !!url.value || (failed.value && job.value?.reply !== undefined))
+function openTrace() {
+  ui.open('image', url.value ? { src: url.value, title: props.pic.text, meta: gallery.records[key.value!] } : { title: '出圖失敗', meta: jobMeta(job.value!) })
+}
 
 async function draw() {
   if (!key.value) return
@@ -41,9 +49,10 @@ async function draw() {
       <div v-else class="art" v-html="svg" />
       <span v-if="pic.badge" class="tag">{{ pic.badge }}</span>
       <span v-if="pic.clip" class="clip" data-testid="pic-clip"><GameIcon name="play" :size="11" />{{ pic.clip }}</span>
-      <div v-if="canDraw || job" class="drawbox">
+      <div v-if="canDraw || job || traced" class="drawbox">
         <button v-if="canDraw" class="draw" data-testid="pic-draw" @click.stop="draw">{{ failed ? '再試一次' : '出圖' }}</button>
         <span v-if="job" class="draw state" data-testid="pic-state" @click.stop>{{ failed ? job.error : '出圖中…' }}</span>
+        <button v-if="traced" class="draw" data-testid="image-trace" @click.stop="openTrace">{{ url ? '看大圖' : '看過程' }}</button>
       </div>
     </div>
     <!-- 圖說放在圖下面：插畫只有十幾種，疊在圖上會讓人以為畫的就是這句話 -->

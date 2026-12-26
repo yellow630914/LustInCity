@@ -7,7 +7,7 @@ import Prose from './Prose.vue'
 import SignNotice from './SignNotice.vue'
 import TurnActions from './TurnActions.vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
-import { sceneKey, useGallery } from '@/stores/gallery'
+import { jobMeta, sceneKey, useGallery } from '@/stores/gallery'
 import { useGame } from '@/stores/game'
 import { useImageSettings } from '@/stores/image'
 import { useUi } from '@/stores/ui'
@@ -37,7 +37,7 @@ const canDraw = computed(() => image.ready(image.sceneService(false)))
     <figure v-if="url || job" class="illus">
       <img v-if="url" :src="url" alt="插圖" @click="ui.open('image', { src: url, title: `第 ${entry.turn} 輪的插圖`, meta: gallery.records[key] })" />
       <figcaption v-if="job" class="small" :class="job.stage === 'error' ? 'warn-text' : 'muted'">
-        <template v-if="job.stage === 'error'">插圖失敗：{{ job.error }} <button class="small ghost" @click="gallery.clearError(key)">關閉</button></template>
+        <template v-if="job.stage === 'error'">插圖失敗：{{ job.error }} <button v-if="job.reply !== undefined" class="small ghost" data-testid="image-trace" @click="ui.open('image', { title: `第 ${entry.turn} 輪的插圖（失敗）`, meta: jobMeta(job) })">看過程</button> <button class="small ghost" @click="gallery.clearError(key)">關閉</button></template>
         <template v-else>{{ job.stage === 'tags' ? '整理提示詞中…' : '生成插圖中…' }} <button class="small ghost" @click="gallery.cancel(key)">取消</button></template>
       </figcaption>
     </figure>

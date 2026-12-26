@@ -27,6 +27,10 @@ export interface ImageRecord {
   from?: 'generate' | 'upload'
   /** 形象圖生成時用的外貌文字：之後外貌改了，介面提示可以重畫 */
   appearance?: string
+  /** 預處理的 AI 回傳的思考過程（服務有回傳才有） */
+  thinking?: string
+  /** 預處理的 AI 的原始回覆（整理之前；MOSS 的 plan 只在這裡看得到） */
+  reply?: string
   time: number
 }
 
@@ -37,7 +41,12 @@ export interface ImageJob {
   error?: string
   semantic?: string
   tags?: string
+  thinking?: string
+  reply?: string
 }
+
+/** 失敗的一張也看得到過程：工作狀態換成看大圖的資料 */
+export const jobMeta = (j: ImageJob): Partial<ImageMeta> => ({ semantic: j.semantic, prompt: j.tags, thinking: j.thinking, reply: j.reply })
 
 let dbPromise: Promise<IDBDatabase> | null = null
 function db(): Promise<IDBDatabase> {
@@ -122,8 +131,8 @@ export const useGallery = defineStore('gallery', () => {
     await put(key, { blob: file, from: 'upload', time: Date.now() })
   }
 
-  /** 預處理：請大語言模型依這個服務的指示改寫描述；沒有選預處理時原樣回傳 */
-  async function preprocess(semantic: string, service: ImageServiceId, signal: AbortSignal): Promise<string> {
+  /** 預處理：請大語言模型依這個服務的指示改寫描述；沒有選預處理時原樣回傳。trace：思考過程與原始回覆，失敗、讀不懂時也先交出來 */
+  async function preprocess(semantic: string, service: ImageServiceId, signal: AbortSignal, trace: (t: { thinking?: string; reply?: string }) => void): Promise<string> {
     const image = useImageSettings()
     const pre = image.preprocessorFor(service)
     if (!pre) return semantic
@@ -131,7 +140,13 @@ export const useGallery = defineStore('gallery', () => {
     const src = settings.sourceFor('tags')
     if (!settings.sourceReady(src.index)) throw new Error(`「插圖提示詞預處理」的模型來源（${src.name}）還沒設定好`)
     const { completeText } = await import('@/services/ai/providers')
-    const text = await completeText(src.provider, src.config, preprocessPrompt(semantic, pre.instructions), signal)
+    let thinking = ''
+    let text = ''
+    try {
+      await completeText(src.provider, src.config, preprocessPrompt(semantic, pre.instructions), signal, undefined, (t) => (thinking += t), (t) => (text += t))
+    } finally {
+      trace({ ...(thinking ? { thinking } : {}), reply: text })
+    }
     const out = cleanPreprocessed(text, pre.output, semantic)
     if (!out) throw new Error(`模型沒有回傳預處理的結果（${pre.name}）`)
     return out
@@ -175,15 +190,19 @@ export const useGallery = defineStore('gallery', () => {
   /** 描述 →（選了預處理時）改寫 → 出圖 → 存成這個 key 的圖 */
   async function generate(key: string, semantic: string, service: ImageServiceId, landscape = false, appearance?: string) {
     const image = useImageSettings()
+    let kept: { thinking?: string; reply?: string } = {}
     await withJob(key, { stage: 'tags', semantic }, async (signal, step) => {
       if (!image.ready(service)) throw new Error('插圖生成還沒設定好（⚙️ 設定 → 插圖生成）')
-      const prompt = await preprocess(semantic, service, signal)
+      const prompt = await preprocess(semantic, service, signal, (t) => {
+        kept = t
+        step(t)
+      })
       if (prompt !== semantic) step({ tags: prompt })
       step({ stage: 'image' })
       const out = await render(service, { prompt, signal, ...image.sizeFor(service, landscape) }, key)
       await put(key, {
         blob: out.blob, prompt, ...(prompt !== semantic ? { semantic } : {}), service, ...(out.seed !== undefined ? { seed: out.seed } : {}),
-        from: 'generate', time: Date.now(), ...(appearance !== undefined ? { appearance } : {}),
+        ...kept, from: 'generate', time: Date.now(), ...(appearance !== undefined ? { appearance } : {}),
       })
     })
   }
