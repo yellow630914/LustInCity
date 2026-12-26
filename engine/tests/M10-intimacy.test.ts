@@ -848,7 +848,10 @@ describe('先前已經收過的錢從裡面扣', () => {
     await x.start('once', 2000, { fit: 1 }, [c('intimate_done')])
     expect(amounts(x.s)).toEqual([500, 1900])
     const line = turnChanges(x.s).find((l) => l.undoable && l.kind === 'change' && l.source === 'extraction')!
+    const tally = () => Object.values((x.s.state.modules as any).intimacy.log ?? {}) as { count: number; paidCount: number; paid: number }[]
+    expect(tally()).toMatchObject([{ count: 1, paidCount: 1, paid: 2400 }])
     expect(undoChange(x.s, line.eventId).ok).toBe(true)
+    expect(tally()).toEqual([])
     expect(amounts(x.s)).toEqual([500])
     await x.start('once', 2000, { fit: 1 }, [c('intimate_done')])
     expect(amounts(x.s)).toEqual([500, 1900])

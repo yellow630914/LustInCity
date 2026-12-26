@@ -82,6 +82,7 @@ export function presentNpcIds(s: Session): string[] {
   if (last?.location === here) for (const c of last.characters) if (c.role === 'present') ids.add(c.id)
   const now = dayPartIndex(s.world.dayParts, s.state.time)
   for (const c of Object.values(s.world.characters)) {
+    if (c.knownOnly && !s.state.npcs[c.id]) continue
     if (ids.has(c.id) || usualPlace(s.world, c, s.state.time) !== here) continue
     const seen = lastTagged(s, c.id)
     if (seen && dayPartIndex(s.world.dayParts, seen.record.time) === now) {

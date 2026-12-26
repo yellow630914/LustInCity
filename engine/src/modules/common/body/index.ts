@@ -39,7 +39,9 @@ import {
   TEXT_MAX,
   type BodyData,
   type BodyState,
+  EXPERIENCE_KINDS,
   type Experience,
+  type ExperienceKind,
   type StatusTag,
   type TagSpec,
 } from './data'
@@ -270,7 +272,7 @@ const events: Record<string, EventDef> = {
   // { key, context }
   experience_first: {
     reduce(state, e) {
-      slice(state).experiences.push({ key: String(e.payload.key), context: String(e.payload.context), first: e.at, count: 1, last: e.at })
+      slice(state).experiences.push({ key: String(e.payload.key), context: String(e.payload.context), ...(e.payload.kind ? { kind: e.payload.kind as ExperienceKind } : {}), ...(e.payload.with ? { with: String(e.payload.with) } : {}), first: e.at, count: 1, last: e.at })
     },
     summary: (e) => `經歷：${String(e.payload.context)}`,
     icon: 'bookmark',
@@ -533,7 +535,7 @@ const commands: GameModule<BodyState>['commands'] = [
     tier: 2,
     label: '經歷',
     description: '主角第一次做某類事（第一次直播、第一次加班……）時記下；再做同一類事時用同一個鍵累計次數',
-    params: { key: '經歷的短鍵（同一類事用同一個鍵，例：第一次直播）', context: '一句描述（例：第一次在鏡頭前直播）' },
+    params: { key: '經歷的短鍵（同一類事用同一個鍵，例：第一次直播）', context: '一句描述（例：第一次在鏡頭前直播）', kind: '生活、直播、親密或服務（收錢陪客人）', with: '和誰（可省略）' },
     validate: (_ctx, cmd) => (text(cmd.params.key, NAME_MAX) && text(cmd.params.context, TEXT_MAX) ? { ok: true } : { ok: false, severity: 'reject', reason: '沒有經歷的名稱或描述' }),
     resolve(ctx, cmd) {
       const key = text(cmd.params.key, NAME_MAX)!
@@ -542,7 +544,11 @@ const commands: GameModule<BodyState>['commands'] = [
       // 同一輪的同一段經歷只記一次（AI-61：意圖解析記過、萃取又記一次會變成「第 2 次」）
       if (old && ctx.state.events.some((e) => e.turn === ctx.state.turn && (e.type === 'experience_first' || e.type === 'experience_repeated') && nameKey(String(e.payload.key)) === nameKey(key))) return
       if (old) ctx.emit('experience_repeated', { key: old.key, previous: old.last })
-      else ctx.emit('experience_first', { key, context })
+      else {
+        const kind = EXPERIENCE_KINDS.find((k) => k === cmd.params.kind)
+        const who = text(cmd.params.with, NAME_MAX)
+        ctx.emit('experience_first', { key, context, ...(kind && kind !== '生活' ? { kind } : {}), ...(who ? { with: who } : {}) })
+      }
     },
   },
 ]
@@ -581,7 +587,7 @@ function statusRow(t: StatusTag, now: GameTime): PanelRow {
 }
 
 function expRow(x: Experience, i: number, cal: CalendarDef | undefined): PanelRow {
-  return { id: `exp${i}`, text: x.context, sub: `${formatDay(cal, x.first)}${x.count > 1 ? `（共 ${x.count} 次）` : ''}` }
+  return { id: `exp${i}`, text: x.context, sub: `${x.with ? `${x.with}，` : ''}${formatDay(cal, x.first)}${x.count > 1 ? `（共 ${x.count} 次）` : ''}` }
 }
 
 export const bodyModule: GameModule<BodyState> = {
@@ -766,7 +772,11 @@ export const bodyModule: GameModule<BodyState> = {
         const exps = bodyOf(ctx)
           .experiences.map((x, i) => ({ x, i }))
           .sort((p, q) => p.x.first - q.x.first || p.i - q.i)
-        return [{ id: 'experiences', title: '經歷', rows: exps.length ? exps.map(({ x, i }) => expRow(x, i, cal)) : [{ id: 'none', text: '還沒有', muted: true }] }]
+        if (!exps.length) return [{ id: 'experiences', title: '經歷', rows: [{ id: 'none', text: '還沒有', muted: true }] }]
+        return EXPERIENCE_KINDS.flatMap((k, n): PanelSection[] => {
+          const rows = exps.filter(({ x }) => (x.kind ?? '生活') === k).map(({ x, i }) => expRow(x, i, cal))
+          return rows.length ? [{ id: n ? `experiences:${n}` : 'experiences', title: k, rows }] : []
+        })
       },
     },
   ],

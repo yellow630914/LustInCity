@@ -11,8 +11,8 @@
 // - 這一輪引擎記過的錢、精力、壓力用貢獻點 settledThisTurn 告訴 economy 與 body，萃取不再記第二次（INV-115）。
 // 不 import 別的模組；沒有載入 economy、body、skills 時略過那一段。
 
-import type { ActiveScene, Command, GameModule, GameTime, ModuleContext, Resolution, StatusItem, ValidationResult } from '../../../kernel'
-import { checkAge, MINUTES_PER_DAY, moot, usualPlace } from '../../../kernel'
+import type { ActiveScene, Command, GameModule, GameTime, ModuleContext, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
+import { checkAge, formatDay, MINUTES_PER_DAY, moot, usualPlace } from '../../../kernel'
 import {
   advance,
   heatWord,
@@ -40,6 +40,7 @@ import {
   type Meters,
   type Now,
   type Style,
+  type Tally,
 } from './rules'
 import * as T from './text'
 
@@ -140,13 +141,13 @@ interface Deal extends Meters {
 }
 
 /** 這一段結束時引擎要付的錢與寫法；沒有談價錢或沒有 economy 時 null */
-function payment(ctx: ModuleContext, d: Deal): { pay: number; tip: number; text: string } | null {
+function payment(ctx: ModuleContext, d: Deal): { pay: number; total: number; tip: number; text: string } | null {
   if (d.price === undefined || !ctx.has('economy')) return null
   const received = receivedSince(ctx, d.with, d.since)
   const rest = Math.max(0, d.price - received)
   const tip = tipOf(ctx.world, d.price, d.them.joy)
   const agreed = received <= 0 ? `付了談好的 ${yuan(ctx, d.price)}` : rest === 0 ? `談好的 ${yuan(ctx, d.price)} 先前付過了` : `付了剩下的 ${yuan(ctx, rest)}`
-  return { pay: rest + tip, tip, text: `${agreed}${tip ? `，另外給 ${yuan(ctx, tip)}` : ''}` }
+  return { pay: rest + tip, total: received + rest + tip, tip, text: `${agreed}${tip ? `，另外給 ${yuan(ctx, tip)}` : ''}` }
 }
 
 /**
@@ -166,6 +167,7 @@ function settle(ctx: ModuleContext, d: Deal, out: Resolution, planned = false): 
     at: ctx.state.time,
     before: Object.fromEntries(d.with.map((id) => [id, before[id] ?? null])),
     ...(planned ? { planned: true } : {}),
+    ...(money && !over ? { paid: money.total } : {}),
     result,
   })
   out.facts.push(result)
@@ -271,12 +273,21 @@ export const intimacyModule: GameModule<IntimacyState> = {
         const st = slice(state)
         st.booked = structuredClone(e.payload.booked as IntimacyState['booked'])
         for (const id of e.payload.with as string[]) st.settledAt[id] = Number(e.payload.at)
+        const paid = Number(e.payload.paid ?? 0)
+        // 好幾個人一起時，錢記在第一位（和 earn 的 from 一樣）
+        for (const [i, id] of (e.payload.with as string[]).entries()) {
+          const t = ((st.log ??= {})[id] ??= { count: 0, last: 0, paidCount: 0, paid: 0 })
+          t.count += 1
+          t.last = Number(e.payload.at)
+          if (paid > 0) t.paidCount += 1
+          if (i === 0) t.paid += paid
+        }
         if (e.payload.planned && st.due) st.due.done = true
       },
       summary: (e) => String(e.payload.result),
       icon: 'heart',
       // 只有 intimate_done（萃取）那一筆撤得了；錢、精力、壓力跟著一起退回（ADR 0050）
-      undo: (ctx, e) => void ctx.emit('intimate_unbooked', { before: e.payload.before }),
+      undo: (ctx, e) => void ctx.emit('intimate_unbooked', { before: e.payload.before, with: e.payload.with, paid: e.payload.paid ?? 0 }),
     },
     /** { names, money }：一次寫完、只帶過的那一段兩個都沒回報：沒有記（只是讓玩家看得到） */
     intimate_unsettled: {
@@ -290,6 +301,16 @@ export const intimacyModule: GameModule<IntimacyState> = {
       for (const [id, at] of Object.entries(e.payload.before as Record<string, number | null>)) {
         if (at === null) delete st.settledAt[id]
         else st.settledAt[id] = at
+      }
+      const paid = Number(e.payload.paid ?? 0)
+      for (const [i, id] of ((e.payload.with as string[] | undefined) ?? []).entries()) {
+        const t = st.log?.[id]
+        if (!t) continue
+        t.count -= 1
+        if (paid > 0) t.paidCount -= 1
+        if (i === 0) t.paid -= paid
+        t.last = (e.payload.before as Record<string, number | null>)[id] ?? t.last
+        if (t.count <= 0) delete st.log![id]
       }
     },
   },
@@ -579,6 +600,27 @@ export const intimacyModule: GameModule<IntimacyState> = {
 
   status: [{ id: `${INTIMACY_ID}.${INTIMATE}`, title: LABEL, icon: 'heart', order: 1, render: statusItems }],
 
+  tabs: [{ id: 'history', title: '經歷', icon: 'hourglass', order: 40 }],
+  panels: [
+    {
+      // 主角的經歷頁：和誰幾次、最近哪一天；談了價錢的另外一節
+      id: 'intimacy.log',
+      title: '親密與服務的次數',
+      icon: 'heart',
+      scope: 'person',
+      tab: 'history',
+      order: 110,
+      when: (ctx, subject) => subject === 'pc' && Object.keys(stateOf(ctx).log ?? {}).length > 0,
+      render(ctx, subject): PanelSection[] | null {
+        if (subject !== 'pc') return null
+        const list = Object.entries(stateOf(ctx).log ?? {}).sort((a, b) => b[1].last - a[1].last)
+        const row = (id: string, n: number, t: Tally, more = ''): PanelRow => ({ id, person: id, label: namesOf(ctx, [id]), text: `${n} 次${more}`, sub: `最近：${formatDay(ctx.world.calendar, t.last)}` })
+        const free = list.filter(([, t]) => t.count > t.paidCount).map(([id, t]) => row(id, t.count - t.paidCount, t))
+        const paid = list.filter(([, t]) => t.paidCount > 0).map(([id, t]) => row(id, t.paidCount, t, t.paid ? `，共 ${yuan(ctx, t.paid)}` : ''))
+        return [...(free.length ? [{ id: 'free', title: '親密', rows: free }] : []), ...(paid.length ? [{ id: 'paid', title: '服務', rows: paid }] : [])]
+      },
+    },
+  ],
   contributes: {
     /** skills 收集：性愛加成有人在讀 */
     skillReads: () => ['intimacy'],

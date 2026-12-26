@@ -709,6 +709,10 @@ export interface PanelRow {
   sub?: string
   /** text（預設）：文字；meter：數值條（value、min、max）；tags：標籤 */
   kind?: 'text' | 'meter' | 'tags'
+  /** 這一列屬於哪些格子（PanelSection.slots 的 id；同一個面板的各節共用） */
+  slot?: string[]
+  /** 圖示格子上的 emoji */
+  glyph?: string
   value?: number
   /** 數值條的下限（預設 0；好感這類 −100–100 的寫 -100） */
   min?: number
@@ -732,6 +736,10 @@ export interface PanelSection {
   note?: string
   /** 預設收起 */
   collapsed?: boolean
+  /** 畫法（只是建議，認不得就照列畫）：slots＝一格一個部位（每個 slots 一格，列用 slot 對上；沒有列的格子是空的）；tiles＝圖示格子，可以一次選好幾件 */
+  layout?: 'slots' | 'tiles'
+  /** layout 'slots' 的格子，依序（id 給列的 slot 對） */
+  slots?: { id: string; name: string }[]
   rows: PanelRow[]
 }
 
@@ -753,6 +761,8 @@ export interface PanelDef {
   scope?: 'game' | 'person'
   /** game 面板：在介面的工具列放一個入口 */
   toolbar?: boolean
+  /** game 面板：放進主角頁當一個分頁（值是分頁上的字）。介面不再替它放工具列入口；狀態欄照 toolbar、tab 的規則不變。only＝只在主角頁出現 */
+  hero?: { title: string; only?: true }
   /**
    * 放在哪一個分頁（ADR 0035；和 StatusGroup.tab 同一套）。一個面板只在一頁；內容要分在兩頁就拆成兩個面板。
    * person 面板也有分頁（人物對話框依分頁排；主角的人物頁面板也列在狀態欄的分頁裡，pipeline 的 statusTabs）
@@ -883,6 +893,8 @@ export interface PanelView {
   order: number
   scope: 'game' | 'person'
   toolbar: boolean
+  /** 主角頁的分頁（PanelDef.hero） */
+  hero?: { title: string; only?: true }
   /** 放在哪一個分頁（已經套用世界包的 tabs.assign；沒有指定時 DEFAULT_TAB_ID） */
   tab: string
   sections: PanelSectionView[]

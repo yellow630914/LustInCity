@@ -73,6 +73,15 @@ export interface IntimacyState {
   booked: { turn: number; from: string[]; body: boolean } | null
   /** 上一次和這個人結算的時間 */
   settledAt: Record<string, GameTime>
+  /** 和每個人做完幾次、收過錢的幾次與總額（舊存檔沒有） */
+  log?: Record<string, Tally>
+}
+
+export interface Tally {
+  count: number
+  last: GameTime
+  paidCount: number
+  paid: number
 }
 
 export const stateOf = (ctx: ModuleContext) => ctx.state.modules[INTIMACY_ID] as IntimacyState

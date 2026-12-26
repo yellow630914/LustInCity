@@ -159,6 +159,7 @@ function sanitizeCharacter(v: unknown, i: number, problems: PackProblem[]): Char
   const aliases = aliasesOf(v.aliases)
   if (aliases.length) c.aliases = aliases
   if (typeof v.locationId === 'string') c.locationId = v.locationId
+  if (v.knownOnly === true) c.knownOnly = true
   if (Array.isArray(v.schedule)) {
     const slots = v.schedule.flatMap((x) => {
       if (!isRecord(x) || !str(x.locationId)) return []

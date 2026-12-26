@@ -145,6 +145,15 @@ const MOVE_BUTTONS = 3
  */
 export const inventoryTabs: TabDef[] = [{ id: 'items', title: '物品', icon: 'backpack', order: 35 }]
 
+/** 圖示格子上的 emoji：照元件，不看名稱 */
+const SLOT_GLYPH: Record<string, string> = { top: '👕', bottom: '👖', dress: '👗', outerwear: '🧥', legwear: '🧦', shoes: '👟', underwear_top: '🎽', underwear_bottom: '🩲', bag: '👜' }
+function glyphOf(ctx: ModuleContext, i: ItemInstance): string {
+  const c = componentsOf(ctx, i)
+  if (c.wearable) return SLOT_GLYPH[[(c.wearable as { slot?: unknown }).slot].flat().map(String)[0] ?? ''] ?? '💍'
+  if (c.consumable) return '🥤'
+  return c.bulky ? '🪑' : '📦'
+}
+
 export const inventoryPanel: PanelDef = {
   id: 'inventory.items',
   title: '物品',
@@ -157,32 +166,40 @@ export const inventoryPanel: PanelDef = {
     const here = st.containers.filter((c) => c.id !== CARRIED && containerAccessible(ctx, c.id))
     const sections: PanelSection[] = []
 
+    // 正在穿的、配戴的另外收一節（換穿在主角頁）
+    const isOn = (i: ItemInstance) => i.container === CARRIED && statusOf(ctx, i).hideInCarried
     const carried: PanelRow[] = st.items
-      .filter((i) => i.container === CARRIED)
+      .filter((i) => i.container === CARRIED && !isOn(i))
       .map((i): PanelRow => {
         const status = statusOf(ctx, i)
         const tags = tagsOf(ctx, i, status)
         const buttons: NonNullable<PanelRow['buttons']> = []
         if (componentsOf(ctx, i).consumable) buttons.push({ label: '使用', command: 'use_item', params: { item: i.id } })
-        if (!status.hideInCarried) buttons.push({ label: '丟掉', command: 'discard_item', params: { item: i.id } })
+        buttons.push({ label: '丟掉', command: 'discard_item', params: { item: i.id } })
         if (!componentsOf(ctx, i).bulky) for (const c of here.slice(0, MOVE_BUTTONS)) buttons.push({ label: `放進${c.name}`, command: 'move_item', params: { item: i.id, to: c.id } })
         if (componentsOf(ctx, i).wearable) buttons.push(detailButton(i))
-        return { id: i.id, name: i.name, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), ...(buttons.length ? { buttons } : {}) }
+        return { id: i.id, name: i.name, glyph: glyphOf(ctx, i), text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), ...(buttons.length ? { buttons } : {}) }
       })
-    sections.push({ id: 'carried', title: '隨身', rows: carried.length ? carried : [{ id: 'none', text: '身上沒有東西', muted: true }] })
+    sections.push({ id: 'carried', title: '隨身', layout: 'tiles', rows: carried.length ? carried : [{ id: 'none', text: '身上沒有東西', muted: true }] })
 
     for (const c of here) {
       const rows = st.items
         .filter((i) => i.container === c.id)
         .map((i): PanelRow => {
           const tags = tagsOf(ctx, i)
-          return { id: i.id, name: i.name, text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), buttons: [...(componentsOf(ctx, i).bulky ? [{ label: '丟掉', command: 'discard_item', params: { item: i.id } }] : [{ label: '拿出來', command: 'move_item', params: { item: i.id, to: CARRIED } }]), ...(componentsOf(ctx, i).wearable ? [detailButton(i)] : [])] }
+          return { id: i.id, name: i.name, glyph: glyphOf(ctx, i), text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), buttons: [...(componentsOf(ctx, i).bulky ? [{ label: '丟掉', command: 'discard_item', params: { item: i.id } }] : [{ label: '拿出來', command: 'move_item', params: { item: i.id, to: CARRIED } }]), ...(componentsOf(ctx, i).wearable ? [detailButton(i)] : [])] }
         })
-      if (rows.length) sections.push({ id: `box:${c.id}`, title: c.name, rows })
+      if (rows.length) sections.push({ id: `box:${c.id}`, title: c.name, layout: 'tiles', rows })
     }
 
-    const away = st.items.filter((i) => !itemAccessible(ctx, i)).map((i): PanelRow => ({ id: i.id, text: `${i.name}${qtyText(i)}`, sub: containerName(ctx, i.container), muted: true }))
-    if (away.length) sections.push({ id: 'away', title: '別處', collapsed: true, rows: away })
+    const on = st.items.filter(isOn).map((i): PanelRow => {
+      const tags = tagsOf(ctx, i, statusOf(ctx, i))
+      return { id: i.id, name: i.name, glyph: glyphOf(ctx, i), text: `${i.name}${qtyText(i)}`, ...(tags.length ? { sub: tags.join('，') } : {}), ...(componentsOf(ctx, i).wearable ? { buttons: [detailButton(i)] } : {}) }
+    })
+    if (on.length) sections.push({ id: 'on', title: '身上穿的', collapsed: true, rows: on })
+
+    const away = st.items.filter((i) => !itemAccessible(ctx, i)).map((i): PanelRow => ({ id: i.id, glyph: glyphOf(ctx, i), text: `${i.name}${qtyText(i)}`, sub: containerName(ctx, i.container), muted: true }))
+    if (away.length) sections.push({ id: 'away', title: '別處', layout: 'tiles', collapsed: true, rows: away })
     return sections
   },
 }

@@ -39,10 +39,17 @@ export interface Experience {
   key: string
   /** 第一次的那一句描述 */
   context: string
+  /** 哪一類（EXPERIENCE_KINDS）；沒寫（舊存檔）當生活 */
+  kind?: ExperienceKind
+  /** 和誰（名字） */
+  with?: string
   first: GameTime
   count: number
   last: GameTime
 }
+
+export const EXPERIENCE_KINDS = ['生活', '直播', '親密', '服務'] as const
+export type ExperienceKind = (typeof EXPERIENCE_KINDS)[number]
 
 export interface BodyState {
   stamina: number

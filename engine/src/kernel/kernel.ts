@@ -1306,6 +1306,7 @@ export class Kernel {
           order: def.order ?? 100,
           scope,
           toolbar: scope === 'game' && !!def.toolbar && !inDevice.has(tab),
+          ...(scope === 'game' && def.hero ? { hero: { ...def.hero } } : {}),
           tab,
           sections: sections.map((sec): PanelSectionView => {
             const { rows, ...rest } = sec

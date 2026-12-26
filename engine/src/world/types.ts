@@ -83,6 +83,8 @@ export interface CharacterDef {
   locationId?: string
   /** 作息（ADR 0077）：由上到下第一段符合的算數（world/schedule.ts） */
   schedule?: ScheduleSlot[]
+  /** 只有主角認識他（開局名單，或在故事裡登場過）才照作息自己出現：某個劇本才有的人用 */
+  knownOnly?: true
   tags?: string[]
 }
 

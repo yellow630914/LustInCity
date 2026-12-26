@@ -167,6 +167,24 @@ const studioPanel: PanelDef = {
   },
 }
 
+/** 主角頁的一頁：每個位置一格，沒有圖案的也列 */
+const spotsPanel: PanelDef = {
+  id: 'tattoos.spots',
+  title: '刺青與紋身',
+  icon: 'heart',
+  hero: { title: '刺青紋身', only: true },
+  tab: 'condition',
+  order: 36,
+  render(ctx) {
+    const { spots } = dataOf(ctx.world)
+    const mine = tattoosOf(ctx).map((t) => ({ ...row(ctx, t), slot: [t.spot.id] }))
+    const part = (id: string, title: string, list: Spot[], collapsed?: true): PanelSection[] =>
+      list.length ? [{ id, title, layout: 'slots', slots: list.map((s) => ({ id: s.id, name: s.name })), ...(collapsed ? { collapsed } : {}), rows: mine.filter((r) => list.some((s) => s.id === r.slot[0])) }] : []
+    const stickers = (bodyPanel.render(ctx) ?? []).filter((s) => s.id === 'stickers')
+    return [...part('spots', '身上的位置', spots.filter((s) => !s.intimate)), ...part('intimate', '私密的位置', spots.filter((s) => s.intimate), true), ...stickers]
+  },
+}
+
 /** 拿掉沒有值的 note */
 const tidy = (s: PanelSection): PanelSection => {
   if (s.note === undefined) delete s.note
@@ -174,4 +192,4 @@ const tidy = (s: PanelSection): PanelSection => {
   return s
 }
 
-export const tattooPanels: PanelDef[] = [studioPanel, bodyPanel]
+export const tattooPanels: PanelDef[] = [studioPanel, bodyPanel, spotsPanel]

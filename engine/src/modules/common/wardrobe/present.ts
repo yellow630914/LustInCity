@@ -117,6 +117,7 @@ export const wardrobePanel: PanelDef = {
   title: '衣櫃',
   icon: 'shirt',
   toolbar: true,
+  hero: { title: '穿著' },
   order: 30,
   tab: 'clothing',
   render(ctx: ModuleContext): PanelSection[] {
@@ -129,12 +130,13 @@ export const wardrobePanel: PanelDef = {
       id: `w:${v.entry.item}`,
       name: v.label,
       label: slotName(data, v.entry.slots[0]),
+      slot: [...v.entry.slots],
       text: v.label,
       buttons: [{ ...OFF_BUTTON, params: { item: v.entry.item } }],
     }))
     for (const x of st.extras) now.push({ id: `x:${x.id}`, name: extraText(x), label: '配戴', text: extraText(x), buttons: [{ label: '拿掉', command: 'remove_extra_wear', params: { extra: x.id } }] })
     if (st.disarray) now.push({ id: 'disarray', label: '衣著', text: st.disarray, emphasis: 'warn', buttons: [{ label: '整理衣著', command: 'tidy_up' }] })
-    sections.push({ id: 'worn', title: '現在穿著', rows: now.length ? now : [{ id: 'none', text: '沒有穿衣服', muted: true }] })
+    sections.push({ id: 'worn', title: '現在穿著', layout: 'slots', slots: data.slots.map(({ id, name }) => ({ id, name })), rows: now.length ? now : [{ id: 'none', text: '沒有穿衣服', muted: true }] })
 
     // 套裝
     const presets: PanelRow[] = st.presets.map((p) => {
@@ -184,8 +186,8 @@ export const wardrobePanel: PanelDef = {
       const text = markedName(it, invMarks(ctx, it.id))
       const placed = placementNote(ctx, it.id)
       if (invAccessible(ctx, it.id))
-        here.push({ id: it.id, name: it.name, label: slotName(data, slots[0]), text, ...(placed ? { sub: `放在${placed}` } : {}), buttons: [{ label: '穿上', command: 'equip', params: { item: it.id } }] })
-      else away.push({ id: it.id, label: slotName(data, slots[0]), text, sub: `${containerName(ctx, it.container)}${placed ? `（${placed}）` : ''}`, muted: true })
+        here.push({ id: it.id, name: it.name, label: slotName(data, slots[0]), slot: slots, text, ...(placed ? { sub: `放在${placed}` } : {}), buttons: [{ label: '穿上', command: 'equip', params: { item: it.id } }] })
+      else away.push({ id: it.id, label: slotName(data, slots[0]), slot: slots, text, sub: `${containerName(ctx, it.container)}${placed ? `（${placed}）` : ''}`, muted: true })
     }
     if (here.length) sections.push({ id: 'available', title: '可以換的衣物', rows: here })
     if (away.length) sections.push({ id: 'away', title: '不在身邊', collapsed: true, rows: away })

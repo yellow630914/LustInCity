@@ -56,7 +56,7 @@ export function tabContents(s: Session): StatusTab[] {
   return s.kernel
     .tabs(s.world)
     .map((tab): StatusTab => {
-      const mine = panels.filter((p) => p.tab === tab.id)
+      const mine = panels.filter((p) => p.tab === tab.id && !p.hero?.only)
       return { tab, groups: groups.filter((g) => g.tab === tab.id), panels: mine, person: person.filter((p) => p.tab === tab.id), ...badgeSum(mine) }
     })
     .filter((t) => t.groups.length || t.panels.length || t.person.length)
