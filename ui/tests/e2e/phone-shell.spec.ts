@@ -274,6 +274,8 @@ test('橫幅：一次一則；手機裡不蓋標題與返回；人在那個 App 
   const banner = page.getByTestId('device-banner')
   await expect(banner).toHaveCount(1)
   const head = (await devicePage(page).getByTestId('device-title').boundingBox())!
+  // 橫幅從上面 10px 滑進來（0.25 秒），停下來才量
+  await banner.evaluate((el) => Promise.all(el.getAnimations().map((x) => x.finished)))
   const box = (await banner.boundingBox())!
   expect(box.y).toBeGreaterThanOrEqual(head.y + head.height)
   await shot(page, `shell-banner-open-${proj}`)
