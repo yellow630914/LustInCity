@@ -229,6 +229,14 @@ export const intimacyModule: GameModule<IntimacyState> = {
   dependencies: ['core.time', 'core.people'],
   initState: () => ({ now: null, due: null, last: null, booked: null, settledAt: {} }),
   checkData: tipDataProblems,
+  queries: {
+    /** (紀要 id) → 這一輪是不是親密場景：在場景裡，或一次寫完、只帶過的那一輪（ADR 0081：插圖走成人的路由） */
+    inTurn: (ctx, id) => {
+      const r = ctx.state.records.find((x) => x.id === id)
+      if (!r) return false
+      return r.sceneMode === INTIMATE || ctx.state.events.some((e) => (e.type === 'intimate_planned' || e.type === 'intimate_booked' || e.type === 'intimate_round') && r.ownedEventIds.includes(e.id))
+    },
+  },
 
   events: {
     /** { now }：一段一段來的開始 */

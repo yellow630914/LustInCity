@@ -40,7 +40,7 @@ function upload() {
 
 <template>
   <figure class="portrait" data-testid="portrait">
-    <img v-if="url" :src="url" :alt="name" @click="ui.open('image', { src: url, title: name, meta: gallery.records[key] })" />
+    <img v-if="url" :src="url" :alt="name" @click="ui.open('image', { title: name, imgKey: key })" />
     <div v-else class="empty">{{ name.slice(0, 1) }}</div>
     <figcaption v-if="job" class="small" :class="job.stage === 'error' ? 'warn-text' : 'muted'">
       <template v-if="job.stage === 'error'">失敗：{{ job.error }} <button v-if="job.reply !== undefined" class="ghost small" data-testid="image-trace" @click="ui.open('image', { title: `${name}（失敗）`, meta: jobMeta(job) })">看過程</button> <button class="ghost small" @click="gallery.clearError(key)">關閉</button></template>

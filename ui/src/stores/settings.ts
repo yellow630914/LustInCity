@@ -10,7 +10,7 @@ import { PROVIDERS, type ProviderConfig, type ProviderId } from '@/services/ai/p
 const KEY = 'lustincity.settings'
 
 /** 會呼叫 AI 的功能：引擎的任務（engine/src/prompts/types.ts 的 TaskId），加上生圖提示詞預處理 */
-export type AiFeature = 'narration' | 'intent' | 'extraction' | 'summarization' | 'crowd' | 'tags'
+export type AiFeature = 'narration' | 'intent' | 'extraction' | 'summarization' | 'crowd' | 'tags' | 'tagsAdult'
 
 export const AI_FEATURES: { id: AiFeature; name: string; desc: string; prose: boolean }[] = [
   { id: 'narration', name: '敘事正文', desc: '依引擎的判定摘要寫出每一輪的正文（串流顯示）', prose: true },
@@ -18,7 +18,8 @@ export const AI_FEATURES: { id: AiFeature; name: string; desc: string; prose: bo
   { id: 'extraction', name: '記憶萃取', desc: '讀正文，萃取一句話摘要、人物、新事實與新角色（JSON），寫進回合紀要', prose: false },
   { id: 'summarization', name: '章節摘要', desc: '每隔一段時間把回合紀要壓縮成章節摘要，並整理人物筆記（JSON），可以用便宜的模型', prose: false },
   { id: 'crowd', name: '社群與聊天室', desc: '寫貼文、留言、聊天室（JSON），可以用便宜的模型', prose: false },
-  { id: 'tags', name: '插圖提示詞預處理', desc: '生成形象圖與插圖前，依預處理指示改寫描述（例如轉成 Danbooru 標籤）', prose: false },
+  { id: 'tags', name: '插圖提示詞預處理', desc: '生成形象圖前改寫描述、替正文插圖寫分鏡與分級', prose: false },
+  { id: 'tagsAdult', name: '插圖預處理（成人場景）', desc: '親密場景、成人類別的貼文與照片，或分鏡標成成人的插圖，改用這個來源寫分鏡', prose: false },
 ]
 
 /** 模型來源：一組服務、key 與模型。每個來源對各服務各自保存設定，切換服務不會弄丟 key。 */
@@ -99,9 +100,10 @@ function load(): SavedSettings {
       configs: { ...defaultConfigs(), ...s.configs },
     }))
     const routes = { ...defaultRoutes(), ...saved.routes }
-    // 舊設定沒有章節摘要、社群與聊天室的路由：沿用記憶萃取的來源
+    // 舊設定沒有的路由：章節摘要、社群與聊天室沿用記憶萃取的來源，成人場景的預處理沿用一般的
     if (saved.routes?.summarization === undefined) routes.summarization = routes.extraction
     if (saved.routes?.crowd === undefined) routes.crowd = routes.extraction
+    if (saved.routes?.tagsAdult === undefined) routes.tagsAdult = routes.tags
     for (const k of Object.keys(routes) as AiFeature[]) if (!(routes[k] >= 0 && routes[k] < sources.length)) routes[k] = 0
     const scanDepth = typeof saved.scanDepth === 'number' ? clampScanDepth(saved.scanDepth) : null
     return { ...base, ...saved, sources, routes, scanDepth, travelNarration: saved.travelNarration === true, workNarration: saved.workNarration === true, liveChatAi: saved.liveChatAi !== false, extractionGroups: saved.extractionGroups === true, extractionAudit: saved.extractionAudit === true, routineFirst: typeof saved.routineFirst === 'string' ? saved.routineFirst : '', storyPrefs: saved.storyPrefs && typeof saved.storyPrefs.level === 'string' ? saved.storyPrefs : null }

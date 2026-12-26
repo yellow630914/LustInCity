@@ -25,12 +25,12 @@ onMounted(load)
 watch(key, load)
 // 失敗後可以直接再按；出圖中沒有按鈕
 const failed = computed(() => job.value?.stage === 'error')
-const canDraw = computed(() => !!key.value && !url.value && (!job.value || failed.value) && image.ready(image.sceneService(!!props.pic.adult)))
+const canDraw = computed(() => !!key.value && !url.value && (!job.value || failed.value) && image.sceneReady(!!props.pic.adult))
 
 /** 畫好的看大圖與過程；失敗的只看過程。縮圖（thumb）太小，按鈕會蓋住點進去的地方：點開之後才有 */
 const traced = computed(() => !props.thumb && (!!url.value || (failed.value && job.value?.reply !== undefined)))
 function openTrace() {
-  ui.open('image', url.value ? { src: url.value, title: props.pic.text, meta: gallery.records[key.value!] } : { title: '出圖失敗', meta: jobMeta(job.value!) })
+  ui.open('image', url.value ? { title: props.pic.text, imgKey: key.value! } : { title: '出圖失敗', meta: jobMeta(job.value!) })
 }
 
 async function draw() {

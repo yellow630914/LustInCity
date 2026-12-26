@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' }
+const REPLY = JSON.stringify({ images: [{ after: 1, rating: 'general', scene: '1girl, window', characters: [] }] })
 const THOUGHT = '她靠著窗，先決定鏡頭：半身，正面。'
 
 async function setup(page: Page, thought: string, state: { fail: boolean }) {
@@ -17,7 +18,7 @@ async function setup(page: Page, thought: string, state: { fail: boolean }) {
   await page.route(/^https:\/\/openrouter\.ai\//, async (r) => {
     if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS })
     const chunk = (delta: object, end: string | null) => `data: ${JSON.stringify({ id: 'c', object: 'chat.completion.chunk', created: 0, model: 'm', choices: [{ index: 0, delta, finish_reason: end }] })}\n\n`
-    await r.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'text/event-stream' }, body: (thought ? chunk({ reasoning: thought }, null) : '') + chunk({ content: 'Tags: 1girl, window, window' }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n' })
+    await r.fulfill({ status: 200, headers: { ...CORS, 'content-type': 'text/event-stream' }, body: (thought ? chunk({ reasoning: thought }, null) : '') + chunk({ content: REPLY }, null) + chunk({}, 'stop') + 'data: [DONE]\n\n' })
   })
   await page.route('**/images/generations', (r) => (state.fail ? r.fulfill({ status: 400, json: { error: { message: '這張畫不出來' } }, headers: CORS }) : r.fulfill({ json: { data: [{ b64_json: PNG }] }, headers: CORS })))
 }
@@ -33,7 +34,7 @@ test('思考過程與原始回覆跟著圖存起來；失敗的也看得到', as
   await entry(page).getByTestId('image-trace').click()
   const dlg = page.locator('dialog')
   await expect(dlg.getByTestId('image-thinking')).toContainText(THOUGHT)
-  await expect(dlg.getByTestId('image-reply')).toContainText('Tags: 1girl, window, window')
+  await expect(dlg.getByTestId('image-reply')).toContainText('"scene":"1girl, window"')
   await shot(page, `image-trace-fail-${test.info().project.name}`)
   await dlg.getByRole('button', { name: '關閉' }).click()
 

@@ -748,6 +748,25 @@ describe('玩家結束：價錢與小費一次記、壓力', () => {
     expect([mode(a.s), refused(a.s)]).toEqual([undefined, []])
   })
 
+  it('哪幾輪是親密場景（插圖走成人的路由）：場景裡、一次寫完、只帶過；其他輪不是', async () => {
+    const inTurn = (s: Session) => moduleCtx(s).query('intimacy.inTurn', s.state.records.at(-1)!.id)
+    const a = stage()
+    await a.say('我看看四周。')
+    expect(inTurn(a.s)).toBe(false)
+    await a.start('steps')
+    expect(inTurn(a.s)).toBe(true)
+    await a.step()
+    expect(inTurn(a.s)).toBe(true)
+    await a.end()
+    await a.say('我看看四周。')
+    expect(inTurn(a.s)).toBe(false)
+    for (const style of ['once', 'fade'] as const) {
+      const b = stage()
+      await b.start(style)
+      expect(inTurn(b.s), style).toBe(true)
+    }
+  })
+
   it('兩個人：錢記一筆', async () => {
     const { s, start, steps, end } = stage()
     await start('steps', 2000, { with: [HE, LIN] })

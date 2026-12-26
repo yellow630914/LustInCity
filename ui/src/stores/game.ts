@@ -816,7 +816,7 @@ export const useGame = defineStore('game', () => {
     }
   }
 
-  const castOf = (pc: { name: string; age: number }, d: Drawing) => ({ name: pc.name, age: pc.age, appearance: [d.appearance, d.outfit && `穿著：${d.outfit}`].filter(Boolean).join('\n') })
+  const castOf = (pc: { name: string; age: number }, d: Drawing) => ({ id: 'pc', name: pc.name, age: pc.age, appearance: [d.appearance, d.outfit && `穿著：${d.outfit}`].filter(Boolean).join('\n') })
 
   /** 相簿出圖：照拍的當下的樣子、地點、時間；沒入鏡的不帶主角 */
   async function drawPhoto(key: string, photo: string, text: string, adult = false) {
@@ -830,7 +830,7 @@ export const useGame = defineStore('game', () => {
   /** 別人的貼文出圖：照圖說畫；要不要畫發文者由引擎決定（draw.by），主角不入畫 */
   async function drawPost(key: string, draw: { by?: string; place?: string; at?: number }, text: string, adult = false) {
     const who = draw.by ? npcSubject(draw.by) : undefined
-    const cast = who ? [{ name: who.name, age: who.age, appearance: who.appearance }] : []
+    const cast = who ? [{ id: who.id, name: who.name, age: who.age, appearance: who.appearance }] : []
     await useGallery().generateScene(key, { location: draw.place ?? '', time: draw.at === undefined ? '' : formatGameTime(draw.at), cast, body: text, adult })
   }
 
@@ -840,7 +840,14 @@ export const useGame = defineStore('game', () => {
     await useGallery().generatePortrait(portraitKey(gameId.value, id), subject)
   }
 
-  async function drawScene(versionId: string) {
+  /** 這一段正文是不是親密場景（引擎記的）：插圖一開始就走成人的路由 */
+  function adultEntry(recordId: string | undefined): boolean {
+    const s = session.value
+    return !!s && !!recordId && moduleCtx(s).query<boolean>('intimacy.inTurn', recordId) === true
+  }
+
+  /** adult 沒給就照引擎的紀錄 */
+  async function drawScene(versionId: string, adult?: boolean) {
     const s = session.value
     if (!s) return
     const entry = s.state.narrative.find((n) => n.versionId === versionId)
@@ -850,7 +857,7 @@ export const useGame = defineStore('game', () => {
       .filter((c) => c.role === 'present')
       .map((c) => npcSubject(c.id))
       .filter((x): x is PortraitSubject => !!x)
-      .map((x) => ({ name: x.name, age: x.age, appearance: x.appearance }))
+      .map((x) => ({ id: x.id, name: x.name, age: x.age, appearance: x.appearance }))
     const pc = s.state.protagonist
     cast.unshift(castOf(pc, drawingOf()))
     await useGallery().generateScene(sceneKey(gameId.value, versionId), {
@@ -858,6 +865,8 @@ export const useGame = defineStore('game', () => {
       time: formatGameTime(record?.time ?? s.state.time),
       cast,
       body: entry.body,
+      adult: adult ?? adultEntry(record?.id),
+      max: useImageSettings().sceneCount,
     })
   }
 
@@ -866,9 +875,9 @@ export const useGame = defineStore('game', () => {
     const image = useImageSettings()
     const s = session.value
     if (!s) return
-    if (scene && image.sceneAuto !== 'off' && image.ready(image.sceneService(false))) {
+    if (scene && image.sceneAuto !== 'off') {
       const entry = s.state.narrative.at(-1)
-      if (entry) void drawScene(entry.versionId)
+      if (entry && image.sceneReady(adultEntry(entry.recordId))) void drawScene(entry.versionId)
     }
     if (image.portraitAuto && image.ready()) {
       const created = new Set(
@@ -1070,6 +1079,6 @@ export const useGame = defineStore('game', () => {
     side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes, moneyLines, choice, choose, storyPrefs, setStoryPrefs,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, first, runFirst, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
-    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, typedOf, undo, recordAgain, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, npcSubject, drawingOf, drawPhoto, drawPost, touch,
+    staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, typedOf, undo, recordAgain, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, adultEntry, npcSubject, drawingOf, drawPhoto, drawPost, touch,
   }
 })

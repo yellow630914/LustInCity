@@ -11,7 +11,7 @@ import {
   comfyServer, fetchComfyOptions, newPreset, presetFromLegacy, presetFromWorkflow, presetIssues, sanitizePreset,
   type ComfyMode, type ComfyOptions, type ComfyPreset, type ImportedPreset,
 } from '@/services/image/comfy'
-import { SCENE_COUNTS, type SceneCount } from '@/services/image/sceneInfo'
+import { SCENE_COUNTS, type SceneCount } from '@/services/image/storyboard'
 
 const KEY = 'lustincity.image'
 
@@ -37,6 +37,12 @@ interface SavedImageSettings {
   sceneGeneralService: ImageServiceId | ''
   /** 正文插圖：成人場景改用哪個服務（空字串是和一般的正文插圖一樣） */
   sceneAdultService: ImageServiceId | ''
+  /** 成人場景用哪一組 ComfyUI 設定（空字串是和目前用的一樣） */
+  sceneAdultPreset: string
+  /** 成人場景用哪一份寫法（null 是和那個服務一樣） */
+  sceneAdultPreprocess: string | null
+  /** 分鏡的規則（空字串是預設） */
+  sceneRules: string
   /** 正文插圖的自動生成：關閉、只畫成人場景、每一則寫出正文的日誌 */
   sceneAuto: SceneAuto
   /** 正文插圖交給 AI 自動分段時畫幾張：1 張、依長度、最多 2～4 張（手動分段不看這個） */
@@ -61,6 +67,9 @@ function defaults(): SavedImageSettings {
     comfyActive: '',
     sceneGeneralService: '',
     sceneAdultService: '',
+    sceneAdultPreset: '',
+    sceneAdultPreprocess: null,
+    sceneRules: '',
     sceneAuto: 'off',
     sceneCount: '1',
     portraitAuto: false,
@@ -94,6 +103,9 @@ function load(): SavedImageSettings {
       service: IMAGE_SERVICES.some((s) => s.id === saved.service) ? saved.service! : base.service,
       sceneGeneralService: IMAGE_SERVICES.some((s) => s.id === saved.sceneGeneralService) ? saved.sceneGeneralService! : '',
       sceneAdultService: IMAGE_SERVICES.some((s) => s.id === saved.sceneAdultService) ? saved.sceneAdultService! : '',
+      sceneAdultPreset: typeof saved.sceneAdultPreset === 'string' ? saved.sceneAdultPreset : '',
+      sceneAdultPreprocess: typeof saved.sceneAdultPreprocess === 'string' ? saved.sceneAdultPreprocess : null,
+      sceneRules: typeof saved.sceneRules === 'string' ? saved.sceneRules : '',
       sceneAuto: SCENE_AUTO.includes(saved.sceneAuto as SceneAuto) ? saved.sceneAuto! : 'off',
       sceneCount: SCENE_COUNTS.includes(saved.sceneCount as SceneCount) ? saved.sceneCount! : '1',
       portraitAuto: saved.portraitAuto === true,
@@ -164,6 +176,9 @@ export const useImageSettings = defineStore('image', () => {
   const comfyActive = ref(initial.comfyActive)
   const sceneGeneralService = ref<ImageServiceId | ''>(initial.sceneGeneralService)
   const sceneAdultService = ref<ImageServiceId | ''>(initial.sceneAdultService)
+  const sceneAdultPreset = ref(initial.sceneAdultPreset)
+  const sceneAdultPreprocess = ref<string | null>(initial.sceneAdultPreprocess)
+  const sceneRules = ref(initial.sceneRules)
   const sceneAuto = ref<SceneAuto>(initial.sceneAuto)
   const sceneCount = ref<SceneCount>(initial.sceneCount)
   const portraitAuto = ref(initial.portraitAuto)
@@ -172,11 +187,11 @@ export const useImageSettings = defineStore('image', () => {
   const comfyLoading = ref(false)
   const comfyError = ref<string | null>(null)
 
-  watch([service, configs, preprocess, preprocessors, template, style, comfyPresets, comfyActive, sceneGeneralService, sceneAdultService, sceneAuto, sceneCount, portraitAuto], () => {
+  watch([service, configs, preprocess, preprocessors, template, style, comfyPresets, comfyActive, sceneGeneralService, sceneAdultService, sceneAdultPreset, sceneAdultPreprocess, sceneRules, sceneAuto, sceneCount, portraitAuto], () => {
     const data: SavedImageSettings = {
       service: service.value, configs: configs.value, preprocess: preprocess.value, preprocessors: preprocessors.value,
       template: template.value, style: style.value,
-      comfyPresets: comfyPresets.value, comfyActive: comfyActive.value, sceneGeneralService: sceneGeneralService.value, sceneAdultService: sceneAdultService.value, sceneAuto: sceneAuto.value, sceneCount: sceneCount.value,
+      comfyPresets: comfyPresets.value, comfyActive: comfyActive.value, sceneGeneralService: sceneGeneralService.value, sceneAdultService: sceneAdultService.value, sceneAdultPreset: sceneAdultPreset.value, sceneAdultPreprocess: sceneAdultPreprocess.value, sceneRules: sceneRules.value, sceneAuto: sceneAuto.value, sceneCount: sceneCount.value,
       portraitAuto: portraitAuto.value,
     }
     try {
@@ -189,15 +204,15 @@ export const useImageSettings = defineStore('image', () => {
   /** 目前的服務設定 */
   const config = () => configs.value[service.value]
   /** 設定完成了嗎（有網址；需要 key 的服務有 key；ComfyUI 的設定組合選好了模型） */
-  function ready(id: ImageServiceId = service.value): boolean {
+  function ready(id: ImageServiceId = service.value, use: ComfyPreset = preset()): boolean {
     const info = imageServiceInfo(id)
     const c = configs.value[id]
-    return !!c.baseURL && (!!c.apiKey || !!info.keyOptional) && (id !== 'comfyui' || !presetIssues(preset()).length)
+    return !!c.baseURL && (!!c.apiKey || !!info.keyOptional) && (id !== 'comfyui' || !presetIssues(use).length)
   }
 
   /** 這個服務出圖的尺寸（ComfyUI 看設定組合）；landscape：場景插圖用橫的（長邊當寬） */
-  function sizeFor(id: ImageServiceId = service.value, landscape = false): { width: number; height: number } {
-    const c = id === 'comfyui' ? preset() : configs.value[id]
+  function sizeFor(id: ImageServiceId = service.value, landscape = false, use: ComfyPreset = preset()): { width: number; height: number } {
+    const c = id === 'comfyui' ? use : configs.value[id]
     const [a, b] = [c.width, c.height]
     if (!landscape) return { width: a, height: b }
     // OpenAI 只有固定的幾種尺寸：橫的是 1536 × 1024
@@ -215,6 +230,20 @@ export const useImageSettings = defineStore('image', () => {
   function sceneService(adult: boolean): ImageServiceId {
     const general = sceneGeneralService.value || service.value
     return adult && sceneAdultService.value ? sceneAdultService.value : general
+  }
+
+  /** 正文插圖的一條路由（ADR 0081）：一般與成人各有生圖服務、ComfyUI 設定組合、寫法；預處理的模型來源在 settings 的 tags、tagsAdult */
+  function sceneRoute(adult: boolean): { service: ImageServiceId; preset: ComfyPreset; pre: ImagePreprocessor | undefined } {
+    const id = sceneService(adult)
+    const own = adult ? comfyPresets.value.find((p) => p.id === sceneAdultPreset.value) : undefined
+    const pick = adult ? sceneAdultPreprocess.value : null
+    // 選的那一份已經刪掉：照服務的
+    const pre = pick === null ? preprocessorFor(id) : pick === '' ? undefined : (allPreprocessors().find((p) => p.id === pick) ?? preprocessorFor(id))
+    return { service: id, preset: own ?? preset(), pre }
+  }
+  const sceneReady = (adult: boolean): boolean => {
+    const r = sceneRoute(adult)
+    return ready(r.service, r.preset)
   }
 
   /** 用到的服務（形象插圖、正文插圖、成人場景），不重複 */
@@ -332,7 +361,7 @@ export const useImageSettings = defineStore('image', () => {
 
   return {
     service, configs, preprocess, preprocessors, template, style, config, ready, resetService, sizeFor, negativeFor,
-    sceneGeneralService, sceneAdultService, sceneService, usedServices, sceneAuto, sceneCount, portraitAuto,
+    sceneGeneralService, sceneAdultService, sceneAdultPreset, sceneAdultPreprocess, sceneRules, sceneService, sceneRoute, sceneReady, usedServices, sceneAuto, sceneCount, portraitAuto,
     allPreprocessors, preprocessorFor, addPreprocessor, removePreprocessor,
     comfyPresets, comfyActive, comfyOptions, comfyLoading, comfyError,
     preset, addPreset, duplicatePreset, removePreset, importPreset, loadComfyOptions,

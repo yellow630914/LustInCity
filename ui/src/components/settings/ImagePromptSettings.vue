@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { DEFAULT_PORTRAIT_TEMPLATE, DEFAULT_STYLE, IMAGE_SERVICES, imageServiceInfo, type ImageServiceId } from '@/services/image/imageInfo'
+import { DEFAULT_SCENE_RULES } from '@/services/image/storyboard'
 import { useImageSettings } from '@/stores/image'
 import GameIcon from '../ui/GameIcon.vue'
 import Hint from '../ui/Hint.vue'
@@ -19,6 +20,11 @@ watch(used, () => {
 }, { immediate: true })
 const pre = computed(() => all.value.find((p) => p.id === viewing.value))
 const custom = computed(() => image.preprocessors.find((p) => p.id === viewing.value))
+// 和預設一樣時存空的：之後預設改了會跟著
+const sceneRules = computed({
+  get: () => image.sceneRules || DEFAULT_SCENE_RULES,
+  set: (v: string) => { image.sceneRules = v.trim() === DEFAULT_SCENE_RULES.trim() ? '' : v },
+})
 const anyPlain = computed(() => used.value.some((s) => !image.preprocessorFor(s)))
 
 /** MOSS 模式配上不是版面的寫法（或反過來）時提醒 */
@@ -99,6 +105,13 @@ const OUTPUT_NAME = { tags: '整理成標籤', text: '原樣送出', layout: 'MO
         <textarea :value="pre.instructions" rows="10" class="mono" readonly />
       </template>
     </fieldset>
+
+    <details>
+      <summary class="small">正文插圖的分鏡規則{{ image.sceneRules ? '（改過）' : '' }}</summary>
+      <p class="small muted">正文插圖、貼文與照片出圖時，AI 照這份規則決定畫哪一刻、誰在哪裡、在做什麼，並標分級。張數、輸出格式、分級的說明與上面選的寫法由程式另外接。</p>
+      <textarea v-model.lazy="sceneRules" rows="10" class="mono" spellcheck="false" aria-label="分鏡規則" data-testid="scene-rules" />
+      <div class="row"><button class="small" :disabled="!image.sceneRules" @click="image.sceneRules = ''">恢復預設</button></div>
+    </details>
 
     <fieldset v-if="anyPlain">
       <legend>不預處理時的寫法</legend>

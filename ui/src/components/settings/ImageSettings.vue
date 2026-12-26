@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { presetIssues } from '@/services/image/comfy'
 import { IMAGE_SERVICES, imageServiceInfo, type ImageServiceId } from '@/services/image/imageInfo'
+import { SCENE_COUNT_NAME, SCENE_COUNTS } from '@/services/image/storyboard'
 import { useImageSettings } from '@/stores/image'
 import { useSettings } from '@/stores/settings'
 import ComfySettings from './ComfySettings.vue'
@@ -22,13 +23,13 @@ const tagSource = computed(() => settings.sourceFor('tags'))
 const tagReady = computed(() => settings.sourceReady(tagSource.value.index))
 
 /** 一個服務現在的狀態：ok 可以畫；text 寫給玩家看 */
-function status(id: ImageServiceId): { ok: boolean; text: string } {
+function status(id: ImageServiceId, use = image.preset()): { ok: boolean; text: string } {
   const info = imageServiceInfo(id)
   const c = image.configs[id]
   if (!c.baseURL) return { ok: false, text: '還沒填服務網址' }
   if (!c.apiKey && !info.keyOptional) return { ok: false, text: '還沒填 API key' }
   if (id === 'comfyui') {
-    const issues = presetIssues(image.preset())
+    const issues = presetIssues(use)
     if (issues.length) return { ok: false, text: '設定組合還沒選好模型' }
     if (image.comfyLoading) return { ok: true, text: '連線中…' }
     if (image.comfyError) return { ok: false, text: '連不到 ComfyUI' }
@@ -37,15 +38,17 @@ function status(id: ImageServiceId): { ok: boolean; text: string } {
   }
   return { ok: true, text: '已填好' }
 }
-const serviceName = (id: ImageServiceId) => (id === 'comfyui' ? `ComfyUI・${image.preset().name}` : imageServiceInfo(id).name)
+const serviceName = (id: ImageServiceId, use = image.preset()) => (id === 'comfyui' ? `ComfyUI・${use.name}` : imageServiceInfo(id).name)
 
 const usages = computed(() => [
-  { id: 'portrait', label: '形象插圖', service: image.service },
-  { id: 'scene', label: '正文插圖', service: image.sceneService(false) },
-  { id: 'adult', label: '成人場景', service: image.sceneService(true) },
+  { id: 'portrait', label: '形象插圖', service: image.service, preset: image.preset() },
+  { id: 'scene', label: '正文插圖', ...image.sceneRoute(false) },
+  { id: 'adult', label: '成人場景', ...image.sceneRoute(true) },
 ])
 /** 選了預處理的服務要先用大語言模型改寫描述 */
-const needsTags = computed(() => image.usedServices().some((s) => !!image.preprocessorFor(s)))
+const needsTags = computed(() => image.usedServices().some((s) => !!image.preprocessorFor(s)) || !!image.sceneRoute(true).pre)
+const adultSource = computed(() => settings.sourceFor('tagsAdult'))
+const adultReady = computed(() => settings.sourceReady(adultSource.value.index))
 
 // ---- ② 服務設定 ----
 const tab = ref<ImageServiceId>(image.service)
@@ -97,14 +100,27 @@ watch(() => image.configs.comfyui.baseURL, () => { image.comfyOptions = null })
           <option value="">和正文插圖一樣</option>
           <option v-for="s in IMAGE_SERVICES.filter((x) => x.id !== 'openai')" :key="s.id" :value="s.id">{{ s.name }}</option>
         </select>
-        <button class="small status" :class="status(u.service).ok ? 'ok' : 'bad'" :title="`${serviceName(u.service)}：${status(u.service).text}${u.service === 'comfyui' && presetIssues(image.preset()).length ? `（${presetIssues(image.preset()).join('、')}）` : ''}。按一下到設定`" @click="tab = u.service">
-          <GameIcon :name="status(u.service).ok ? 'check' : 'alert'" :size="13" />{{ serviceName(u.service) }}：{{ status(u.service).text }}
+        <button class="small status" :class="status(u.service, u.preset).ok ? 'ok' : 'bad'" :title="`${serviceName(u.service, u.preset)}：${status(u.service, u.preset).text}${u.service === 'comfyui' && presetIssues(u.preset).length ? `（${presetIssues(u.preset).join('、')}）` : ''}。按一下到設定`" @click="tab = u.service">
+          <GameIcon :name="status(u.service, u.preset).ok ? 'check' : 'alert'" :size="13" />{{ serviceName(u.service, u.preset) }}：{{ status(u.service, u.preset).text }}
         </button>
       </div>
+      <div class="grid2" data-testid="adult-route">
+        <label v-if="image.sceneService(true) === 'comfyui'"><span>成人場景的 ComfyUI 設定組合</span>
+          <select v-model="image.sceneAdultPreset"><option value="">和目前用的一樣</option><option v-for="p in image.comfyPresets" :key="p.id" :value="p.id">{{ p.name }}</option></select>
+        </label>
+        <label><span>成人場景的寫法 <Hint text="提示詞怎麼寫。要自己的寫法，在下面「提示詞怎麼寫」複製或新增一份，再到這裡選。" /></span>
+          <select v-model="image.sceneAdultPreprocess"><option :value="null">和那個服務一樣</option><option value="">不預處理（沒有分鏡，描述直接送出）</option><option v-for="p in image.allPreprocessors()" :key="p.id" :value="p.id">{{ p.name }}</option></select>
+        </label>
+        <label><span>成人場景的分鏡模型 <Hint text="和「AI 服務」頁功能分配的「插圖預處理（成人場景）」是同一個設定。" /></span>
+          <select v-model.number="settings.routes.tagsAdult"><option v-for="(s, i) in settings.sources" :key="i" :value="i">{{ s.name }}{{ settings.sourceReady(i) ? '' : '（未設定）' }}</option></select>
+        </label>
+      </div>
+      <p class="small muted">親密場景的正文、成人類別的貼文與照片直接走成人場景這一條；其他的先走一般的，AI 把分鏡標成成人時，整段改走這一條（設定不同時會重寫一次分鏡）。</p>
       <p v-if="image.sceneService(true) === 'openai'" class="small muted">ChatGPT 的內容政策較嚴，成人的圖（手機上的貼文與照片）可能畫不出來；可以讓「成人場景」改用 NovelAI 或 ComfyUI。</p>
       <p v-if="needsTags" class="small" :class="tagReady ? 'muted' : 'warn-text'">
-        生圖提示詞的預處理用「AI 服務」頁功能分配的「插圖提示詞預處理」：{{ tagSource.name }}{{ tagReady ? '' : '（還沒設定好）' }}
+        形象圖的提示詞與一般的分鏡用「AI 服務」頁功能分配的「插圖提示詞預處理」：{{ tagSource.name }}{{ tagReady ? '' : '（還沒設定好）' }}
       </p>
+      <p v-if="image.sceneRoute(true).pre && !adultReady" class="small warn-text">成人場景的分鏡模型（{{ adultSource.name }}）還沒設定好。</p>
     </div>
 
     <!-- ② 服務設定 -->
@@ -195,11 +211,15 @@ watch(() => image.configs.comfyui.baseURL, () => { image.comfyOptions = null })
       </label>
       <p v-if="image.portraitAuto && !status(image.service).ok" class="small warn-text">{{ imageServiceInfo(image.service).name }} 還沒設定好：不會自動畫。</p>
       <label>
-        <span>正文插圖 <Hint warn :width="320" text="每一輪的正文寫完時畫一張（先用「插圖提示詞預處理」的模型改寫描述，再送一次生圖）。也可以在每段正文底下手動按「插圖」。生圖服務沒設定好時不會自動畫。" /></span>
+        <span>正文插圖 <Hint warn :width="320" text="每一輪的正文寫完時畫（先寫分鏡，再每張送一次生圖）。也可以在每段正文底下手動按「插圖」。生圖服務沒設定好時不會自動畫。" /></span>
         <select v-model="image.sceneAuto">
           <option value="off">不自動畫</option>
           <option value="all">每一輪都畫</option>
         </select>
+      </label>
+      <label>
+        <span>一段正文畫幾張 <Hint text="AI 挑最值得畫的時刻，插在那一段後面。手動按「插圖」也照這個。每一張都送一次生圖。" /></span>
+        <select v-model="image.sceneCount" data-testid="scene-count"><option v-for="c in SCENE_COUNTS" :key="c" :value="c">{{ SCENE_COUNT_NAME[c] }}</option></select>
       </label>
     </details>
   </section>
