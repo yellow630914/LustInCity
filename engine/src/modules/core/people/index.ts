@@ -23,13 +23,13 @@
 // - 主角的十四個身體部位（ADR 0048）：玩家直接改、萃取記依據、一輪最後的整理工作改寫；收集貢獻點 bodyChanges。寫在 parts.ts。
 // - 正文建檔的人物 id 由名字決定（narrativeId）：同一個人在不同版本裡是同一個 id，手動修改才套得到他身上。
 
-import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState, World } from '../../../kernel'
+import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState, ScheduleSlot, World } from '../../../kernel'
 import { BODY_PARTS, formatDay, migrateNpc, nameKey, sameName, scheduleProblems, spaceAfter, stableUnit, usualPlace } from '../../../kernel'
-import { activeFacts, DEFAULT_FACT_IMPORTANCE, everyName, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
+import { activeFacts, DEFAULT_FACT_IMPORTANCE, everyName, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive, routineOf } from './data'
 import { personCommands, personEvents } from './edit'
 import { descriptionOf, partCommands, partEvents, partsOf } from './parts'
 
-export { activeFacts, DEFAULT_FACT_IMPORTANCE, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive } from './data'
+export { activeFacts, DEFAULT_FACT_IMPORTANCE, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive, routineOf } from './data'
 export { PLAYER_NOTE_IMPORTANCE } from './edit'
 export {
   BODY_CHANGES_POINT,
@@ -191,13 +191,18 @@ export function profileLines(ctx: ModuleContext, id: string): string[] {
     .filter(Boolean)
 }
 
-/** 有作息的人這個時段平常不在這裡時，寫出在哪（ADR 0077）：主角在家喊她，AI 才知道她在上班。只有世界包寫了作息的人才有 */
+/** 地點的 id → 名單上的地點（世界包的、正文建的）；不在了是 undefined */
+const placeById = (ctx: ModuleContext, id: string | undefined): EntityRef | undefined => (id ? ctx.entities.find('location', id).find((x) => x.id === id) : undefined)
+
+/** 有作息的人這個時段平常不在這裡時，寫出在哪（ADR 0077）：主角在家喊她，AI 才知道她在上班。沒有作息的人沒有這一行 */
 function usualLine(ctx: ModuleContext, id: string): string[] {
-  const c = ctx.world.characters[id]
-  if (!c?.schedule?.length) return []
-  const at = ctx.world.locations[usualPlace(ctx.world, c, ctx.state.time) ?? '']
+  const r = routineOf(ctx, id)
+  if (!r.schedule) return []
+  const at = placeById(ctx, usualPlace(ctx.world, r, ctx.state.time))
   return at && at.id !== ctx.state.locationId ? [`這個時段平常在：${at.name}`] : []
 }
+
+const scheduleOf = (p: Record<string, unknown>) => p.schedule as ScheduleSlot[]
 
 /**
  * 人物檔案：第一行「名字（年齡 歲）：描述」，接著別的模組的檔案行（貢獻點 personProfile，例：關係），
@@ -341,6 +346,24 @@ export const peopleModule: GameModule = {
         else delete f.supersededBy
       }
     },
+    /** 正文建檔的人平常在哪裡（ADR 0078）：{ npcId, schedule }。撤銷時 schedule 是空的 */
+    npc_schedule_set: {
+      reduce(state, e) {
+        const npc = state.npcs[String(e.payload.npcId)]
+        if (!npc) return
+        const schedule = structuredClone(scheduleOf(e.payload))
+        if (schedule.length) npc.schedule = schedule
+        else delete npc.schedule
+      },
+      summary: (e, ctx) => {
+        const places = [...new Set(scheduleOf(e.payload).map((x) => placeById(ctx, x.locationId)?.name).filter(Boolean))]
+        return places.length ? `${spaceAfter(nameOf(ctx, String(e.payload.npcId)))}平常在${places.join('、')}` : null
+      },
+      icon: 'clock',
+      undo: (ctx, e) => void ctx.emit('npc_schedule_set', { npcId: e.payload.npcId, schedule: [] }),
+      // 玩家改過的不能撤銷（會蓋掉玩家改的）
+      canUndo: (ctx, e) => JSON.stringify(ctx.state.npcs[String(e.payload.npcId)]?.schedule) === JSON.stringify(e.payload.schedule),
+    },
     npc_seen(state, e) {
       const npc = state.npcs[String(e.payload.npcId)]
       if (!npc) return
@@ -424,6 +447,8 @@ export const peopleModule: GameModule = {
     label: (ctx, id) => (ctx.state.npcs[String(id)] || ctx.world.characters[String(id)] ? personLabel(ctx, String(id)) : undefined),
     /** 這個人還在嗎（認得、沒有被玩家移除；personActive）：要讓他出現、列他出來之前先問 */
     active: (ctx, id) => personActive(ctx, String(id)),
+    /** 這個時段平常在哪個地點（id；常駐地點與作息，ADR 0077、0078）；不固定時沒有值。正文寫他在別處時不管（那個看紀要） */
+    usualPlace: (ctx, id) => usualPlace(ctx.world, routineOf(ctx, String(id)), ctx.state.time),
     /** 他被叫過的每一個名字（不重複）：現在的名字與其他稱呼、世界包寫的、玩家改名之前的。認舊正文裡的名字用；不是給人看的（那個用 label） */
     names: (ctx, id) => everyName(ctx, String(id)),
     /** 這個名字是不是主角 */

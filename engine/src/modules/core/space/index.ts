@@ -378,7 +378,8 @@ export const spaceModule: GameModule<SpaceState> = {
           addTags(ctx, String(p.to), p.tags)
           return
         }
-        createPlace(ctx, p)
+        // 記帳時照作息建的（ADR 0078）沒有路程：在哪個地點裡面就和它相連，和 arrive 一樣
+        createPlace(ctx, p, cmd.source === 'extraction' && p.parentId && !p.minutes ? { to: String(p.parentId), minutes: NESTED_TRAVEL_MINUTES } : undefined)
         // 寫正文之前建立的：讓正文知道這個地點存在（和事件的摘要同一句，撤銷時一起從紀要移除）
         if (cmd.source !== 'extraction') out.facts.push(`新地點：${String(p.name)}`)
       },

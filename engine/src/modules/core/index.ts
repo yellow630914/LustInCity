@@ -36,6 +36,7 @@ export {
   PERSON_PROFILE_POINT,
   activeFacts,
   personActive,
+  routineOf,
   PLAYER_NOTE_IMPORTANCE,
   profileFacts,
   overflowFacts,

@@ -139,6 +139,15 @@ export interface NpcFact {
   mergedFrom?: string[]
 }
 
+/** 作息的一段（ADR 0077） */
+export interface ScheduleSlot {
+  locationId: string
+  /** 星期：weekdayNames(calendar) 的索引（0＝第一天，預設的曆法是週一）；省略＝每天 */
+  days?: number[]
+  /** 時段的 id（World.dayParts）；省略＝整天 */
+  parts?: string[]
+}
+
 export interface NpcState {
   id: EntityId
   name: string
@@ -152,6 +161,12 @@ export interface NpcState {
   lastSeenTurn?: number
   lastSeenTime?: GameTime
   origin: 'world' | 'narrative'
+  /**
+   * 平常在哪裡（ADR 0078）：正文建檔時萃取寫的、玩家改過的。省略＝照世界包（正文建的人就是不固定）；
+   * 清掉的是空字串、空清單。用 core.people 的 routineOf 讀生效的那一份
+   */
+  locationId?: string
+  schedule?: ScheduleSlot[]
   /**
    * 玩家移除了這個人（ADR 0046 §4）：之後不再出現——不在名單、在場、檢索、偶遇裡，指令也找不到他。資料留著，只是標記：
    * 已經存在的紀要、欠款、契約照樣顯示得出名字，玩家可以恢復。用 core.people 的 personActive 判斷

@@ -386,7 +386,7 @@ record_written { record }
 | 事實的提示 | `pipeline/extract.ts` 的事件與狀態一段 | 只記之後的劇情或判定用得到的事，瑣碎的感官細節留在正文；不限條數 | 0019 |
 | `DayPartDef`、`WorldPack.dayParts`、`World.dayParts` | `world/types.ts`、`world/pack.ts` | 一天裡的時段；base 包可以自己定，寫錯時列出問題、用預設 | 0020 |
 | `DEFAULT_DAY_PARTS`、`dayPartIndex`、`dayPartOf`、`dayPartProblems` | `world/calendar.ts`（kernel 公開入口也有前三個） | 預設是 04 章 §5 的五個時段；編號只比大小，相同就是同一個時段（跨午夜的時段前後兩天算同一個） | 0020 |
-| `presentNpcIds` | `pipeline/context.ts` | 場景參與者 ∪ 上一筆紀要在這裡的 present ∪ 世界包角色這個時段平常在這裡（作息或常駐地點，`world/schedule.ts` 的 `usualPlace`；ADR 0077。同一個時段以萃取最後一次記錄她的紀要為準，下一個時段回到常駐地點）。判定摘要、正文與意圖解析的在場人物、記憶檢索、介面狀態欄共用（WB-3） | 0020 |
+| `presentNpcIds` | `pipeline/context.ts` | 場景參與者 ∪ 上一筆紀要在這裡的 present ∪ 這個時段平常在這裡的人（作息或常駐地點，`world/schedule.ts` 的 `usualPlace`；世界包的、正文建檔的、玩家改過的都用 `routineOf` 讀；ADR 0077、0078。同一個時段以萃取最後一次記錄她的紀要為準，下一個時段回到常駐地點）。判定摘要、正文與意圖解析的在場人物、記憶檢索、介面狀態欄共用（WB-3） | 0020 |
 
 不設限制（使用者裁決）：新人物的年齡上限、一輪的等待合計、萃取的條數、8 位數的 day（ADR 0019 第 5 點、INV-33）。
 
@@ -997,6 +997,7 @@ runTurn(s, input, { commands, intent: false, quiet: true })
 | `remove_person`、`restore_person` | `npc_dismissed`、`npc_restored` | `modules/core/people/edit.ts` |
 
 - `modules/core/people/`：`index.ts`（模組、實體種類、檔案、記憶掛點）、`edit.ts`（玩家改的）、`data.ts`（兩邊共用的上限、`personActive`、`activeFacts`）。外面照舊從 `modules/core/people` import。
+- 平常在哪裡（ADR 0078）：`edit_person` 的 `locationId`（空字串＝不固定）與 `schedule`（整份取代，空清單＝清空；`[{ locationId, days?, parts? }]`，`days` 是 `weekdayNames` 的索引，`parts` 是時段 id），有一項不對就整筆拒絕。介面用 `personRoutine(s, id)`（`pipeline/session.ts`）讀生效的那一份，模組用查詢 `core.people.usualPlace`。萃取寫的走 `CharacterMention.schedule` → `bookkeep.ts` 的 `recordSchedules` → 事件 `npc_schedule_set { npcId, schedule }`。
 - 年齡：`typedAge`（整格是一個數字，可以帶「歲」）→ `checkAge`，看不懂或不合格就整筆拒絕（不是 `parseAge`／`adultAge` 的盡量讀、補成 18，那是萃取建檔用的）。
 - 改名時舊的名字留在 `aliases`；玩家補的筆記重要度 `PLAYER_NOTE_IMPORTANCE`（4）。
 

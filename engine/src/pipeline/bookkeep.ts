@@ -5,6 +5,7 @@
 //   角色（人物的辨識與建檔、別名、出場、筆記；ADR 0009）→ 事實
 //   → 萃取的指令交給指令匯流排（ADR 0007，只做結構檢查）：
 //     時空的地點（arrive）→ 事件與狀態的指令（標了 early 的先）→ 時空的時間（advance_time，推進到正文結束的時刻；指令已經推進過頭時不再推進）
+//   → 新人物的作息（ADR 0078）：放在最後，正文這一輪到了的新地點已經建好，對得上名稱就用它，不另外建一個
 // 正文替主角做的重大決定也是這樣記（同一件只記一次、在本輪變化通知玩家，由 kernel 處理；ADR 0068）。
 //
 // 萃取推進時間之後跑的 tick（與它引起的訂閱）是引擎在正文之後的判定（例：行事曆提醒、行程結束時的缺席判定）：
@@ -23,7 +24,7 @@ import { tidyAliases } from '../kernel/entities'
 import { emptyResolution } from '../kernel/kernel'
 import { formatDuration, formatWorldTime } from '../world/calendar'
 import { foldText, looksLikeId, nameKey, sameName, spellingIn } from '../world/names'
-import type { Extraction, SceneExtraction } from './extract'
+import type { Extraction, MentionSlot, SceneExtraction } from './extract'
 import { DEFAULT_IMPORTANCE } from './memory'
 import type { Session } from './session'
 import { emit, locationName, moduleCtx } from './session'
@@ -33,6 +34,9 @@ export const RECORD_MAX = 120
 /** 萃取照正文推進的時間到這麼長（一整天）就在警告裡提醒玩家（WB-2、ADR 0018）：時間推進不能撤銷，要重生成正文 */
 export const EXTRACTION_JUMP_WARN = MINUTES_PER_DAY
 
+/** 一輪裡因為新人物的作息建出來的地點最多幾個（ADR 0078）；多的那幾段不記 */
+export const SCHEDULE_PLACES_MAX = 3
+
 /** 人物標籤的強弱：同一個人在一輪裡出現好幾次時取最強的（在場 > 遠端 > 被提到） */
 const ROLE_RANK: Record<CharacterTag['role'], number> = { present: 3, remote: 2, mentioned: 1 }
 
@@ -40,6 +44,8 @@ interface PeopleResult {
   tags: CharacterTag[]
   rejected: string[]
   warnings: string[]
+  /** 這一輪建檔的人（id）與萃取寫的作息 */
+  schedules: Map<string, MentionSlot[]>
 }
 
 /**
@@ -49,7 +55,7 @@ interface PeopleResult {
 function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
   const ctx = moduleCtx(s)
   const turn = s.state.turn
-  const out: PeopleResult = { tags: [], rejected: [], warnings: [] }
+  const out: PeopleResult = { tags: [], rejected: [], warnings: [], schedules: new Map() }
   const tags = new Map<string, CharacterTag>()
   /** 這一輪已經辨識出來的名字 → id（沒有 id 的筆記、同一個人寫了兩次時用） */
   const seen = new Map<string, string>()
@@ -119,6 +125,7 @@ function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
       id = (ev?.payload.npc as { id?: string } | undefined)?.id
       if (!id) continue
       if (key) created.set(key, id)
+      if (m.schedule) out.schedules.set(id, m.schedule)
     } else {
       if (!s.state.npcs[id]) {
         // 世界設定中的角色第一次登場：建立狀態
@@ -164,6 +171,32 @@ function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
   if (gone.size) out.warnings.push(`正文又提到你移除過的${[...gone.values()].join('、')}，沒有記錄；要讓這個人回來，可以在人物畫面恢復`)
   out.tags = [...tags.values()]
   return out
+}
+
+/**
+ * 新人物的作息（ADR 0078）：地點用名單上的（id、名稱或別名），名單上沒有的照正文新建（create_location）；
+ * 寫錯的 id、這一輪建太多時那一段不記，警告。一段都沒有就不記，人物照樣在
+ */
+function recordSchedules(s: Session, { schedules, warnings }: PeopleResult, body: string): void {
+  const ctx = moduleCtx(s)
+  let made = 0
+  const placeOf = ({ place, parentId }: MentionSlot): string | undefined => {
+    const hit = ctx.entities.find('location', place)[0]
+    if (hit || looksLikeId(place) || made >= SCHEDULE_PLACES_MAX) return hit?.id
+    const id = `t${s.state.turn}.w${++made}`
+    s.kernel.resolve(ctx, [{ id, type: 'create_location', params: { name: spellingIn(body, place) ?? place, ...(parentId ? { parentId } : {}) }, source: 'extraction', tier: 3 }])
+    return ctx.entities.find('location', place)[0]?.id
+  }
+  for (const [npcId, slots] of schedules) {
+    const npc = s.state.npcs[npcId]
+    if (!npc) continue
+    const schedule = slots.flatMap((x) => {
+      const locationId = placeOf(x)
+      return locationId ? [{ locationId, ...(x.days ? { days: x.days } : {}), ...(x.parts ? { parts: x.parts } : {}) }] : []
+    })
+    if (schedule.length < slots.length) warnings.push(`${npc.name}的作息有 ${slots.length - schedule.length} 段沒有對上地點，沒有記下`)
+    if (schedule.length) emit(s, 'npc_schedule_set', { npcId, schedule })
+  }
 }
 
 /** 組裝紀要文字：時間 + 地點 + 人物標籤 + 事實 + narrativeLine，不超過 120 字。 */
@@ -229,7 +262,7 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
   // 這一輪隔空往來的人（ADR 0062、INV-74）
   const remote = new Set(brief.remote ?? [])
   const warnings: string[] = []
-  let people: PeopleResult = { tags: [], rejected: [], warnings: [] }
+  let people: PeopleResult = { tags: [], rejected: [], warnings: [], schedules: new Map() }
   // 人物與事實的事件引起的訂閱與後續指令（ADR 0012）：寫的事實、被拒絕的也進紀要與本輪變化
   const side = emptyResolution()
   if (ex) {
@@ -241,7 +274,6 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
       }),
     )
   }
-  warnings.push(...people.warnings)
   const nameOf = (id: string) => s.state.npcs[id]?.name ?? s.world.characters[id]?.name ?? id
   // 安靜的一輪沒有萃取（ADR 0038 §5）：人物標籤是判定摘要的在場人物
   const chars: CharacterTag[] = ex ? [...people.tags] : brief.quiet ? brief.participants.map((id) => ({ id, name: nameOf(id), role: 'present' as const })) : []
@@ -273,6 +305,8 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
     if (jumped >= EXTRACTION_JUMP_WARN)
       warnings.push(`正文讓時間又過了 ${formatDuration(jumped)}（現在 ${formatWorldTime(s.world.calendar, s.state.time)}）；不是你要的，可以重生成這段正文`)
   }
+  if (people.schedules.size) s.kernel.judge(ctx, side, () => s.kernel.withCause({ source: 'extraction' }, () => recordSchedules(s, people, body)))
+  warnings.unshift(...people.warnings)
   const facts = [...brief.facts, ...(ex?.facts ?? []), ...side.facts, ...exRes.facts, ...after.facts]
   const line = ex?.narrativeLine ?? ''
   // 這一輪的所有事件（判定、正文、萃取）；記錄紀要本身的事件與玩家手動改資料的事件（ADR 0046）除外

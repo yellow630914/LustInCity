@@ -12,7 +12,7 @@
 // 不 import 別的模組；沒有載入 economy、body、skills 時略過那一段。
 
 import type { ActiveScene, Command, GameModule, GameTime, ModuleContext, Resolution, StatusItem, ValidationResult } from '../../../kernel'
-import { checkAge, MINUTES_PER_DAY, moot, usualPlace } from '../../../kernel'
+import { checkAge, MINUTES_PER_DAY, moot } from '../../../kernel'
 import {
   advance,
   heatWord,
@@ -62,7 +62,7 @@ function isHere(ctx: ModuleContext, id: string): boolean {
   const here = ctx.state.locationId
   const last = ctx.state.records.at(-1)
   if (last?.location === here && last.characters.some((c) => c.id === id && c.role === 'present')) return true
-  return usualPlace(ctx.world, ctx.world.characters[id], ctx.state.time) === here
+  return ctx.query<string>('core.people.usualPlace', id) === here
 }
 
 /** 年齡讀實體上的那個數字（不相信參數） */

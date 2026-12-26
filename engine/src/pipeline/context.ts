@@ -3,7 +3,7 @@
 import type { CharacterTag, Command, NarrativeBrief, TurnRecord } from '../core/types'
 import { NARRATIVE_MODE } from '../core/types'
 import type { ExtractionGroupId, Standing } from '../kernel/types'
-import { chaptersOf, descriptionOf, partLines, PARTS_FIRST_NOTE, personActive, personProfile, STATE_FACTS } from '../modules/core'
+import { chaptersOf, descriptionOf, partLines, PARTS_FIRST_NOTE, personActive, personProfile, routineOf, STATE_FACTS } from '../modules/core'
 import { composePrompt, type ComposedPrompt, type PromptSection } from '../prompts/compose'
 import type { PackUnit } from '../prompts/packer'
 import type { TaskId } from '../prompts/types'
@@ -68,7 +68,7 @@ export function stageOf(s: Session): Pick<NarrativeBrief, 'sceneMode' | 'partici
  * 在場的 NPC（判定摘要的 participants、正文與意圖解析的「在場人物」、介面的狀態欄共用；WB-3、ADR 0020）：
  * 1. 進行中的場景模式的參與者（away 的模式除外）；
  * 2. 上一筆紀要在這個地點標為在場（present）的人；
- * 3. 世界包角色這個時段平常在這裡（作息，沒寫到的時間是常駐地點；world/schedule.ts、ADR 0077）：以萃取最後一次記錄她的那一筆紀要為準——
+ * 3. 這個時段平常在這裡的人（作息，沒寫到的時間是常駐地點；world/schedule.ts、ADR 0077；世界包的、正文建檔的都算，ADR 0078）：以萃取最後一次記錄她的那一筆紀要為準——
  *    那一筆和現在在同一個時段（World.dayParts，預設 04 章 §5 的五個時段）時，那一筆在這裡標為在場才算；
  *    標成被提到、遠端聯絡，或在別的地方在場，就是不在這裡。這個時段沒有記錄過她，就在常駐地點（到下一個時段回到常駐地點）。
  *    只有隔空往來的標籤（apart）不算記錄（不說明她在哪裡；決定 D15）；一般正文的 remote（她打電話說在別處）照算
@@ -81,12 +81,12 @@ export function presentNpcIds(s: Session): string[] {
   const last = records.at(-1)
   if (last?.location === here) for (const c of last.characters) if (c.role === 'present') ids.add(c.id)
   const now = dayPartIndex(s.world.dayParts, s.state.time)
-  for (const c of Object.values(s.world.characters)) {
-    if (ids.has(c.id) || usualPlace(s.world, c, s.state.time) !== here) continue
-    const seen = lastTagged(s, c.id)
+  for (const id of Object.keys({ ...s.world.characters, ...s.state.npcs })) {
+    if (ids.has(id) || usualPlace(s.world, routineOf(s, id), s.state.time) !== here) continue
+    const seen = lastTagged(s, id)
     if (seen && dayPartIndex(s.world.dayParts, seen.record.time) === now) {
-      if (seen.tag.role === 'present' && seen.record.location === here) ids.add(c.id)
-    } else ids.add(c.id)
+      if (seen.tag.role === 'present' && seen.record.location === here) ids.add(id)
+    } else ids.add(id)
   }
   return [...ids].filter((id) => knownNpc(s, id))
 }
