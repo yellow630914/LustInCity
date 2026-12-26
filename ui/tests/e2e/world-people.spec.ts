@@ -88,7 +88,8 @@ test('停用開局名單的人再開新遊戲：進得去、沒有她、玩一�
   await sendTurn(page, '回房間')
   await expect(page.locator('article.entry')).toHaveCount(1)
   await page.getByRole('button', { name: '人物', exact: true }).click()
-  await expect(page.locator('dialog .people li')).toHaveCount(1)
+  await expect(page.locator('dialog')).toContainText('還沒認識任何人。')
+  await expect(page.locator('dialog .people li', { hasText: '周以寧' })).toHaveCount(0)
 })
 
 test('角色編輯區：名字欄不被年齡欄蓋住（手機也是）', async ({ page }) => {

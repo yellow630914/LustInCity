@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page, Route } from '@playwright/test'
-import { test, expect, statusPanel, shot, quickSave, loadSave, useScript, actionBar, deviceHome, openApp, devicePage, closePanel } from './fixtures'
+import { test, expect, statusPanel, shot, quickSave, loadSave, useScript, actionBar, deviceHome, openApp, devicePage, closePanel, openMap, mapSelect } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const OUT = path.join(here, '.out', 'whitebox-m6')
@@ -329,8 +329,8 @@ class Recorder {
 
 const dlg = (page: Page) => page.locator('dialog, [data-testid="device-page"]')
 const lastEntry = (page: Page) => page.locator('article.entry').last()
-const node = (page: Page, id: string) => dlg(page).locator(`[data-testid="map-node"][data-id="${id}"]`)
-const go = (page: Page, id: string) => node(page, id).locator(':scope > .main [data-testid="map-go"]')
+const node = (page: Page, id: string) => mapSelect(page, id)
+const go = async (page: Page, id: string) => (await mapSelect(page, id)).getByTestId('map-go')
 const when = (page: Page) => statusPanel(page).locator('.when').innerText()
 const card = (page: Page) => page.getByTestId('confirm-card')
 const sendBtn = (page: Page) => page.locator('footer.inputbar').getByRole('button', { name: '送出' })
@@ -349,12 +349,6 @@ async function safeClose(page: Page) {
   if (await dlg(page).count()) await closePanel(page).catch(() => page.keyboard.press('Escape'))
 }
 
-async function openMap(page: Page) {
-  await page.getByTestId('map-open').click()
-  await expect(dlg(page).getByTestId('map')).toBeVisible()
-  const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
-  for (let i = 0; i < 40 && (await folds.count()); i++) await folds.first().click()
-}
 
 async function statusTabClick(page: Page, title: string) {
   const t = statusPanel(page).getByTestId('status-tabs-tab').filter({ hasText: title })
@@ -554,9 +548,9 @@ async function travel(r: Recorder, label: string, id: string, prevTurn: number):
   const page = r.page
   r.label = label
   await openMap(page)
-  const b = go(page, id)
+  const b = (await go(page, id))
   if (!(await b.count()) || (await b.isDisabled())) {
-    const reason = await node(page, id).locator(':scope > .main [data-testid="map-reason"]').allInnerTexts().catch(() => [])
+    const reason = await (await mapSelect(page, id)).getByTestId('map-reason').allInnerTexts().catch(() => [])
     r.flag(`${label}：地圖上前往 ${id} 是灰的或不存在（${reason.join(' ')}）`)
     await closeDlg(page)
     return null

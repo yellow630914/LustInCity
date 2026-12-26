@@ -1,5 +1,5 @@
 // 刺青與紋身（07 章 §2.8）：到刺青店挑圖案、刺上去；身上的面板只能看；畫的紋身可以清空。
-import { test, expect, startGame, useScript, statusPanel, statusTab, shot } from './fixtures'
+import { test, expect, startGame, useScript, statusPanel, statusTab, shot, openMap, mapGo } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
@@ -9,10 +9,8 @@ const done = async (page: Page) => {
   await expect(page.getByText(/這一輪失敗|已停止，這一輪沒有寫入/)).toHaveCount(0)
 }
 async function goTo(page: Page, id: string) {
-  await page.getByTestId('map-open').click()
-  const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
-  for (let i = 0; i < 30 && (await folds.count()); i++) await folds.first().click()
-  await dlg(page).locator(`[data-testid="map-node"][data-id="${id}"]`).getByTestId('map-go').first().click()
+  await openMap(page)
+  await mapGo(page, id)
   await expect(dlg(page)).toHaveCount(0)
   await done(page)
 }

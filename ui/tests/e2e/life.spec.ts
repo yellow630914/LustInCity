@@ -1,6 +1,6 @@
 // M3-life-ui 的驗收（附錄 C 階段 3）：真的 M3 模組（身體、經濟、衣著、物品、人際）在介面上能用；狀態欄與人物頁依分頁（ADR 0035）。
 // 劇本模式、fixtures: false：只有魔都迷途自己的模組，沒有測試模組。
-import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, inspectBrief, deviceHome, openApp, devicePage, openPanel, closePanel, showSection, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, inspectBrief, deviceHome, openApp, devicePage, openPanel, closePanel, showSection, shot, openHero, pickSlot } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const dlg = (page: Page) => page.locator('dialog')
@@ -91,10 +91,10 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await saveAndReload(page)
     await expect(tabBtn(page, '經歷')).toHaveAttribute('aria-selected', 'true')
 
-    // 主角的人物對話框：頁籤「角色狀態」「經歷」
-    await openPeople(page)
-    const ptabs = dlg(page).getByTestId('person-tabs-tab')
-    expect((await ptabs.allInnerTexts()).map((n) => n.trim())).toEqual(['角色狀態', '經歷'])
+    // 主角頁：穿著、身體、刺青紋身之後是「角色狀態」「經歷」
+    await openHero(page, '角色狀態')
+    const ptabs = dlg(page).getByTestId('hero-tabs-tab')
+    expect((await ptabs.allInnerTexts()).map((n) => n.trim()).slice(3)).toEqual(['角色狀態', '經歷'])
     await expect(dlg(page).getByTestId('person-panel')).toHaveCount(1)
     await expect(dlg(page).getByTestId('person-panel').first().locator('h4').first()).toHaveText('身體')
     await expect(dlg(page).getByTestId('person-panel').first()).toContainText('沒有特別的狀況')
@@ -102,7 +102,9 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await expect(dlg(page).getByTestId('person-panel').first().locator('h4').first()).toHaveText('經歷')
     await expect(dlg(page).getByTestId('person-panel').first()).toContainText('還沒有')
     await shot(page, `life-person-pc-${proj}`)
-    // 周以寧：只有「人際」一頁，沒有頁籤列；有「關係」面板
+    // 周以寧在人物對話框
+    await closeDlg(page)
+    await openPeople(page)
     await dlg(page).locator('.people li', { hasText: '周以寧' }).click()
     // 人際頁（關係）與手機頁（訊息，phone.thread）兩個分頁；用 data-id 找面板，不靠順序
     await expect(dlg(page).getByTestId('person-tabs-tab')).toHaveCount(2)
@@ -147,6 +149,7 @@ test.describe('M3 生活基盤（真的模組）', () => {
     await expect(group(page, 'wardrobe')).not.toContainText('T 恤')
     await openPanel(page, 'wardrobe.closet')
     // 換下來的日常衣物放進合租房的衣櫃（沒有包；脫下的規則見 ADR 0031 §2 修訂），出門後和睡衣、風衣一樣不在身邊
+    await pickSlot(page, 'top')
     await expect(section(page, 'away')).toContainText('T 恤')
     await expect(section(page, 'away')).toContainText('合租房的衣櫃')
     await shot(page, `life-wardrobe-after-${proj}`)

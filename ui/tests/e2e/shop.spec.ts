@@ -1,5 +1,5 @@
 // M6-ui 的驗收：實體店買東西、手機的網購、商圈的「在這裡購物」。劇本模式、真模組（fixtures: false）、魔都迷途的世界。
-import { test, expect, startGame, sendTurn, useScript, statusPanel, statusTab, actionBar, openApp, devicePage, closePanel, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, statusPanel, statusTab, actionBar, openApp, devicePage, closePanel, shot, openMap, mapGo, pickTile } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
@@ -11,10 +11,8 @@ const done = async (page: Page) => {
   await expect(page.getByText(/這一輪失敗|已停止，這一輪沒有寫入/)).toHaveCount(0)
 }
 async function goTo(page: Page, id: string) {
-  await page.getByTestId('map-open').click()
-  const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
-  for (let i = 0; i < 30 && (await folds.count()); i++) await folds.first().click()
-  await dlg(page).locator(`[data-testid="map-node"][data-id="${id}"]`).getByTestId('map-go').first().click()
+  await openMap(page)
+  await mapGo(page, id)
   await expect(dlg(page)).toHaveCount(0)
   await done(page)
 }
@@ -132,7 +130,7 @@ test('物品面板的「編輯」：改衣物的顏色或細節，立刻生效',
   await sendTurn(page, '收下短裙')
   await done(page)
   await openEntry(page, '物品', '物品')
-  const row = dlg(page).getByTestId('panel-row').filter({ hasText: '細肩帶短裙' }).first()
+  const row = (await pickTile(page, '細肩帶短裙')).getByTestId('panel-row').first()
   await expect(row).toContainText('霧藍')
   await click(dlg(page).getByTestId('edit-toggle'))
   await click(row.getByTestId('panel-button').filter({ hasText: '改顏色或細節' }))

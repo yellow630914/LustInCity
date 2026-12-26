@@ -1,6 +1,6 @@
 // M5-work-ui 的驗收：應徵 → 合約分頁的邀約 → 簽字（確認卡）→ 工作分頁 → 安靜的「上班」→ 設定「上班時寫正文」。
 // 劇本模式、真模組（fixtures: false）、魔都迷途的世界；文字照引擎給的比對。
-import { test, expect, startGame, sendTurn, useScript, statusPanel, openPanel, showSection, closePanel, deviceHome, shot, actionBar, scriptCalls } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, statusPanel, openPanel, showSection, closePanel, deviceHome, shot, actionBar, scriptCalls, openMap, mapGo, mapSelect } from './fixtures'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,10 +26,8 @@ const closeDlg = async (page: Page) => {
   await expect(dlg(page)).toHaveCount(0)
 }
 async function goStudio(page: Page) {
-  await page.getByTestId('map-open').click()
-  const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
-  for (let i = 0; i < 30 && (await folds.count()); i++) await folds.first().click()
-  await dlg(page).locator('[data-testid="map-node"][data-id="fsic_15f_studio"]').getByTestId('map-go').first().click()
+  await openMap(page)
+  await mapGo(page, 'fsic_15f_studio')
   await expect(dlg(page)).toHaveCount(0)
   await done(page)
 }
@@ -113,12 +111,9 @@ test('M5 工作：應徵、邀約、簽字、上班（安靜）、設定「上�
   // 上班會等到開門才開始（AI-56），所以先過到中午、工作室沒開的時候
   await sendTurn(page, '等到明天中午')
   // 地圖：住處標「你的住處」；成員在營業時間外不灰掉，註記寫主角在那裡工作
-  await page.getByTestId('map-open').click()
-  const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
-  for (let i = 0; i < 30 && (await folds.count()); i++) await folds.first().click()
-  const home = dlg(page).locator('[data-testid="map-node"][data-id="old_compound"]')
-  await expect(home.getByTestId('map-note').first()).toContainText('你的住處')
-  const studio = dlg(page).locator('[data-testid="map-node"][data-id="fsic_15f_studio"]')
+  await openMap(page)
+  await expect((await mapSelect(page, 'old_compound')).getByTestId('map-note').first()).toContainText('你的住處')
+  const studio = await mapSelect(page, 'fsic_15f_studio')
   await expect(studio.getByTestId('map-note').filter({ hasText: '主角在星橋直播工作室工作' })).toHaveCount(1)
   await shot(page, `work-map-${proj}`)
   await closeDlg(page)

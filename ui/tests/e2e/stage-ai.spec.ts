@@ -11,7 +11,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page, Route } from '@playwright/test'
-import { test, expect, startGame, sendTurn, statusPanel, shot, saveAndReload, statusTab, useScript } from './fixtures'
+import { test, expect, startGame, sendTurn, statusPanel, shot, saveAndReload, statusTab, useScript, openMap, mapSelect, mapAll } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const OUT = path.join(here, '.out', 'whitebox-m4')
@@ -261,8 +261,8 @@ class Recorder {
 
 const dlg = (page: Page) => page.locator('dialog')
 const lastEntry = (page: Page) => page.locator('article.entry').last()
-const node = (page: Page, id: string) => dlg(page).locator(`[data-testid="map-node"][data-id="${id}"]`)
-const go = (page: Page, id: string) => node(page, id).locator(':scope > .main [data-testid="map-go"]')
+const node = (page: Page, id: string) => mapSelect(page, id)
+const go = async (page: Page, id: string) => (await mapSelect(page, id)).getByTestId('map-go')
 const when = (page: Page) => statusPanel(page).locator('.when').innerText()
 const where = (page: Page) => statusPanel(page).locator('.where')
 
@@ -274,40 +274,10 @@ async function safeClose(page: Page) {
   if (await dlg(page).count()) await dlg(page).getByRole('button', { name: '關閉' }).first().click({ timeout: 3_000 }).catch(() => page.keyboard.press('Escape'))
 }
 
-async function openMap(page: Page) {
-  await page.getByTestId('map-open').click()
-  await expect(dlg(page).getByTestId('map')).toBeVisible()
-  const folds = dlg(page).locator('[data-testid="map-fold"][aria-expanded="false"]')
-  for (let i = 0; i < 40 && (await folds.count()); i++) await folds.first().click()
-}
 
-interface NodeInfo { id: string; parent: string | null; name: string; here: boolean; disabled: boolean; reason: string; notes: string[]; route: string; tags: string[] }
-/** 地圖上每個地點自己的那一列（不含下層） */
-async function mapNodes(page: Page): Promise<Record<string, NodeInfo>> {
-  const list = await dlg(page).locator('[data-testid="map-node"]').evaluateAll((els) =>
-    els.map((e) => {
-      const main = e.querySelector(':scope > .main')!
-      const txt = (sel: string) => Array.from(main.querySelectorAll(sel)).map((x) => (x as HTMLElement).innerText.trim())
-      const btn = main.querySelector('[data-testid="map-go"]') as HTMLButtonElement | null
-      const parent = e.parentElement?.closest('[data-testid="map-node"]') as HTMLElement | null
-      return {
-        id: e.getAttribute('data-id') ?? '',
-        parent: parent?.getAttribute('data-id') ?? null,
-        name: (main.querySelector('strong') as HTMLElement | null)?.innerText.trim() ?? '',
-        here: !!main.querySelector('[data-testid="map-here"]'),
-        disabled: btn ? btn.disabled : true,
-        reason: txt('[data-testid="map-reason"]').join(' '),
-        notes: txt('[data-testid="map-note"]'),
-        route: txt('[data-testid="map-route"]').join(' '),
-        tags: txt('.tag'),
-      }
-    }),
-  )
-  return Object.fromEntries(list.map((n) => [n.id, n]))
-}
 async function mapSnapshot(page: Page) {
   await openMap(page)
-  const m = await mapNodes(page)
+  const m = await mapAll(page)
   await closeDlg(page)
   return m
 }
@@ -397,9 +367,9 @@ async function travel(r: Recorder, label: string, id: string, prevTurn: number):
   const page = r.page
   r.label = label
   await openMap(page)
-  const b = go(page, id)
+  const b = (await go(page, id))
   if (!(await b.count()) || (await b.isDisabled())) {
-    const n = (await mapNodes(page))[id]
+    const n = (await mapAll(page))[id]
     r.flag(`${label}：地圖上前往 ${id} 是灰的或不存在（${n?.reason ?? '沒有這個地點'}）`)
     await closeDlg(page)
     return null
@@ -475,7 +445,7 @@ test.describe('M4 舞台白箱（真 AI）', () => {
 
       // ===== 2 白天的 15F（附錄 C 驗證二，前半）=====
       await openMap(page)
-      const m2 = await mapNodes(page)
+      const m2 = await mapAll(page)
       await S('03-map-15f-day')
       await closeDlg(page)
       r.turns.push({ label: 'T2-map', nodes: ['fsic_15f', 'fsic_15f_startup', 'fsic_15f_trade', 'fsic_15f_ktv', 'fsic_15f_club', 'fsic_15f_studio', 'fsic_41f', 'fsic_top', 'fsic_res', 'fsic_23f'].map((id) => m2[id]) })
@@ -509,8 +479,8 @@ test.describe('M4 舞台白箱（真 AI）', () => {
 
       // ===== 5 41F（附錄 C 驗證三）=====
       await openMap(page)
-      const m5 = await mapNodes(page)
-      await node(page, 'fsic_41f').scrollIntoViewIfNeeded()
+      const m5 = await mapAll(page)
+      await mapSelect(page, 'fsic_41f')
       await S('06-map-41f-locked')
       await closeDlg(page)
       const reason41 = m5['fsic_41f']?.reason ?? ''
@@ -539,7 +509,7 @@ test.describe('M4 舞台白箱（真 AI）', () => {
 
       // ===== 4b 夜晚的 15F（附錄 C 驗證二，後半）=====
       await openMap(page)
-      const m4 = await mapNodes(page)
+      const m4 = await mapAll(page)
       await S('09-map-15f-night')
       await closeDlg(page)
       r.turns.push({ label: 'T4b-map', nodes: ['fsic_15f_startup', 'fsic_15f_trade', 'fsic_15f_ktv', 'fsic_15f_club', 'fsic_15f_studio'].map((id) => m4[id]) })
@@ -629,7 +599,7 @@ test.describe('M4 舞台白箱（真 AI）', () => {
           if (!(store.tags ?? []).length && !(t8.st.modules['core.space']?.tags?.[store.id] ?? []).length) r.flag(`T8 新地點 ${store.id} 沒有標籤`)
           if (t8.s.location !== store.id) r.flag(`T8 主角推門進去了，但地點是 ${t8.s.location}`)
           await openMap(page)
-          const m8 = await mapNodes(page)
+          const m8 = await mapAll(page)
           await S('14-map-store')
           await closeDlg(page)
           r.turns.push({ label: 'T8-map', node: m8[store.id] })
@@ -694,8 +664,8 @@ test.describe('M4 舞台白箱（真 AI）', () => {
         // 新地點承接居住層的門禁：從大堂點它會灰掉
         if (store && cur.s.location === 'fsic_1f') {
           await openMap(page)
-          const m8b = await mapNodes(page)
-          await node(page, store.id).scrollIntoViewIfNeeded().catch(() => {})
+          const m8b = await mapAll(page)
+          await mapSelect(page, store.id).catch(() => {})
           await S('16-map-store-locked')
           await closeDlg(page)
           r.turns.push({ label: 'T8-locked', node: m8b[store.id] })
@@ -748,10 +718,10 @@ test.describe('M4 舞台白箱（真 AI）', () => {
       await S('20-mobile-story')
       await openMap(page)
       await S('21-mobile-map')
-      await node(page, 'fsic_41f').scrollIntoViewIfNeeded()
+      await mapSelect(page, 'fsic_41f')
       await S('22-mobile-map-41f')
-      const m11 = await mapNodes(page)
-      const box = await go(page, 'fsic_41f').boundingBox()
+      const m11 = await mapAll(page)
+      const box = await (await go(page, 'fsic_41f')).boundingBox()
       expect.soft(box ? box.x + box.width : 0, '[引擎] 11：手機版前往按鈕沒有超出畫面').toBeLessThanOrEqual(412)
       expect.soft(m11['fsic_41f']?.disabled, '[引擎] 11：手機版 41F 灰掉').toBe(true)
       await closeDlg(page)

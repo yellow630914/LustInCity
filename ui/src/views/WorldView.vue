@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref } from 'vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import Hint from '@/components/ui/Hint.vue'
+import ScheduleEditor from '@/components/world/ScheduleEditor.vue'
 import GoodsPage from '@/components/world/GoodsPage.vue'
 import type { CharacterDef, LoreCategory, LoreEntry, ScheduleSlot } from '@engine/world/types'
 import { DEFAULT_DAY_PARTS, weekdayNames } from '@engine/world/calendar'
@@ -136,19 +137,10 @@ function newChar() {
 // 作息：星期、時段一個都沒勾＝每天、整天；存的時候照勾的（ADR 0077）
 const dayNames = computed(() => weekdayNames(merged.value.calendar))
 const dayParts = computed(() => merged.value.dayParts ?? DEFAULT_DAY_PARTS)
-function addSlot() {
+function setSchedule(list: ScheduleSlot[]) {
   if (!ch.value) return
-  ;(ch.value.schedule ??= []).push({ locationId: ch.value.locationId ?? locations.value[0]?.id ?? '' })
-}
-function removeSlot(i: number) {
-  ch.value?.schedule?.splice(i, 1)
-  if (!ch.value?.schedule?.length) delete ch.value?.schedule
-}
-function toggleIn<K extends 'days' | 'parts'>(slot: ScheduleSlot, key: K, v: NonNullable<ScheduleSlot[K]>[number]) {
-  const now = (slot[key] ?? []) as (typeof v)[]
-  const next = now.includes(v) ? now.filter((x) => x !== v) : [...now, v].sort()
-  if (next.length) slot[key] = next as ScheduleSlot[K]
-  else delete slot[key]
+  if (list.length) ch.value.schedule = list
+  else delete ch.value.schedule
 }
 
 function saveChar() {
@@ -312,15 +304,7 @@ onBeforeUnmount(() => {
           <label class="lab">所在地<select v-model="ch.locationId"><option :value="undefined">（不固定）</option><option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</option></select></label>
         </div>
         <div class="lab" data-testid="char-schedule">作息（什麼時候平常在哪裡；都不勾＝每天、整天。沒寫到的時間在所在地）
-          <div v-for="(x, i) in ch.schedule ?? []" :key="i" class="item slot">
-            <div class="row">
-              <select v-model="x.locationId" class="grow" :aria-label="`作息第 ${i + 1} 段的地點`"><option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</option></select>
-              <button class="ghost small danger" :title="`刪除作息第 ${i + 1} 段`" @click="removeSlot(i)"><GameIcon name="trash" :size="14" /></button>
-            </div>
-            <div class="row"><label v-for="(d, k) in dayNames" :key="d" class="check small"><input type="checkbox" :checked="x.days?.includes(k)" @change="toggleIn(x, 'days', k)" />{{ d }}</label></div>
-            <div class="row"><label v-for="p in dayParts" :key="p.id" class="check small"><input type="checkbox" :checked="x.parts?.includes(p.id)" @change="toggleIn(x, 'parts', p.id)" />{{ p.name }}</label></div>
-          </div>
-          <div class="row"><button class="ghost small" @click="addSlot"><GameIcon name="plus" :size="14" />加一段作息</button></div>
+          <ScheduleEditor :model-value="ch.schedule ?? []" :places="locations" :day-names="dayNames" :day-parts="dayParts" :first="ch.locationId" @update:model-value="setSchedule" />
         </div>
         <label class="lab">標籤（身分、職業…）<input v-model="chTags" /></label>
         <label class="lab">別名（正文裡的其他稱呼，頓號或逗號分開）<input v-model="chAliases" data-testid="char-aliases" /></label>
@@ -372,8 +356,6 @@ onBeforeUnmount(() => {
 .list li.active { background: #ff5fa21c; color: var(--accent); }
 .list li.off { opacity: 0.5; }
 .editor textarea { width: 100%; resize: vertical; }
-.slot { display: grid; gap: 6px; }
-.slot select { min-width: 0; }
 .num { width: 80px; }
 /* 名字欄不讓年齡欄蓋住：窄畫面放不下時後面的欄位換行 */
 .name-field { min-width: 10em; }

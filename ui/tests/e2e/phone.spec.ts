@@ -1,6 +1,6 @@
 // 手機的訊息（ADR 0062）：傳訊息不跑一輪、回覆一則一則出現；「結束」或下一次行動才寫進故事。
 // 劇本模式、真模組（fixtures: false）、魔都迷途的世界；對方的回覆是劇本的 crowd。
-import { test, expect, startGame, sendTurn, useScript, saveAndReload, quickSave, openApp, devicePage, deviceHome, closePanel, scriptCalls, shot } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, saveAndReload, quickSave, openApp, devicePage, deviceHome, closePanel, scriptCalls, shot, openMap, mapGo } from './fixtures'
 import fs from 'node:fs'
 import type { Page } from '@playwright/test'
 
@@ -62,8 +62,8 @@ test('傳三則：不跑一輪；按地點之後故事多一輪、列出三句',
   await expect(devicePage(page).getByTestId('device-title')).toHaveText('周以寧')
   await closePanel(page)
 
-  await page.getByTestId('map-open').click()
-  await page.locator('dialog').getByTestId('map-go').first().click()
+  await openMap(page)
+  await mapGo(page, 'fsic_1f')
   await idle(page)
   await expect(entries(page)).toHaveCount(before + 1)
   for (const t of ['晚上一起吃飯？', '那七點半', '我先出門']) await expect(entries(page).last().locator('.input')).toContainText(t)

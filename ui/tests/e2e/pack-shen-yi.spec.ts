@@ -1,7 +1,7 @@
 // packs/ 裡的完整世界：匯入後開關就換世界；開得了局；存檔記住自己的世界（ADR 0076）。
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { test, expect, tab, sendTurn, useScript, quickSave, leaveGame, loadSave, savedText, startGame, shot, statusPanel, type Page } from './fixtures'
+import { test, expect, tab, sendTurn, useScript, quickSave, leaveGame, loadSave, savedText, startGame, shot, statusPanel, type Page, openMap } from './fixtures'
 
 const FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../packs/shen-yi-18f.json')
 const NAME = '沈頤：十八樓的工作室'
@@ -102,7 +102,7 @@ test('匯入、開局、關掉換回原本的世界；每個存檔用自己的�
   await home()
   await loadSave(page)
   expect(JSON.parse(await savedText(page, 'quick')).worlds.map((w: { name: string }) => w.name)).toEqual(['魔都迷途'])
-  await page.locator('header.topbar').getByRole('button', { name: '地圖', exact: true }).click()
+  await openMap(page)
   await expect(page.locator('dialog')).toContainText('四季國際中心')
   await expect(page.locator('dialog')).not.toContainText('德昌商貿')
 })
@@ -129,6 +129,6 @@ test('角色頁：看得到作息，加一段、改星期與時段、刪掉', as
   await open()
   await expect(added.locator('select')).toHaveValue('fsic_2316')
   await expect(added.locator('input:checked')).toHaveCount(2)
-  await added.locator('button').click()
+  await box.getByTitle('刪除作息第 2 段').click()
   await expect(box.locator('.slot')).toHaveCount(1)
 })

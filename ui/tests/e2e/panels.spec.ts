@@ -1,5 +1,5 @@
 // M3-panels-ui 的驗收：模組面板（ADR 0030）、按鈕排進下一輪、狀態欄的面板入口與摺疊、人物頁（劇本模式，panelFixture）。
-import { test, expect, startGame, useScript, saveAndReload, scriptCalls, statusPanel, statusTab, shot } from './fixtures'
+import { test, expect, startGame, useScript, saveAndReload, scriptCalls, statusPanel, statusTab, shot, openHero } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const script = (intent: string[] = ['{"commands":[]}']) => ({ intent, narration: ['（正文）'.repeat(4)], extraction: ['{}'] })
@@ -129,7 +129,10 @@ test('狀態欄：面板群組預設收起、展開、點標題打開面板；�
   // 展開的狀態記在瀏覽器裡（重新整理後保持）
   expect(await page.evaluate(() => localStorage.getItem('lustincity.ui.openGroups'))).toContain('test.panel')
 
-  // 人物頁
+  // 主角的在主角頁，其他人的在人物對話框
+  await openHero(page, '其他')
+  await expect(dlg(page).locator('[data-testid="person-panel"][data-id="test.panel.person"]')).toContainText('林夏')
+  await closeDlg(page)
   await page.getByRole('button', { name: '人物', exact: true }).click()
   // 魔都迷途現在有真的身體、關係等人物頁：只看測試模組的那一頁
   // 人物對話框也分頁：測試模組的人物頁在預設的「其他」頁
@@ -137,7 +140,6 @@ test('狀態欄：面板群組預設收起、展開、點標題打開面板；�
   const personOf = () => dlg(page).locator('[data-testid="person-panel"][data-id="test.panel.person"]')
   const person = personOf()
   await expect(person.locator('h4')).toHaveText('測試人物頁')
-  await expect(person).toContainText('林夏')
   await dlg(page).locator('.people li', { hasText: '周以寧' }).click()
   await expect(personOf()).toContainText('周以寧')
   await shot(page, `panels-person-${proj}`)

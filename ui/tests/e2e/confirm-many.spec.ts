@@ -1,7 +1,7 @@
 // 同一輪好幾張確認卡：各自選好一次送出；只有一張照舊按下就送（假的 AI，真的 economy）。
 // 卡用「玩家的話有歧義」的大額花費做（正文寫的花費直接記，不出卡；ADR 0068）
 import fs from 'node:fs'
-import { test, expect, startGame, sendTurn, useScript, saveAndReload, quickSave, shot, statusPanel } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, saveAndReload, quickSave, shot, statusPanel, openMap, mapSelect } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const spend = (amount: number, what: string) => ({ type: 'spend', params: { amount, what }, ask: true })
@@ -69,8 +69,10 @@ test('只答一張：另一張寫明會作廢；用輸入框送出也帶上選�
   await money(page, '¥50')
 })
 
-async function openMap(page: Page) {
-  await page.getByTestId('map-open').click()
+/** 打開地圖並選一個別處的地點（才有「前往」） */
+async function openMapAway(page: Page) {
+  await openMap(page)
+  await mapSelect(page, 'fsic_1f')
   return page.locator('dialog')
 }
 
@@ -88,7 +90,7 @@ test('選好還沒送：休息、上班、移動、照常過幾天灰掉；沒�
   await expect(routine).toHaveAttribute('title', '先按「確定回答」')
   for (const b of await actions.all()) await expect(b).toBeDisabled()
   await expect(page.getByTestId('action-bar').getByTestId('pick-hold')).toHaveText('先按「確定回答」')
-  const map = await openMap(page)
+  const map = await openMapAway(page)
   await expect(map.getByTestId('pick-hold')).toHaveText('先按「確定回答」')
   for (const b of await map.getByTestId('map-go').all()) await expect(b).toBeDisabled()
   await map.getByRole('button', { name: '關閉', exact: true }).click()
@@ -97,7 +99,7 @@ test('選好還沒送：休息、上班、移動、照常過幾天灰掉；沒�
   await card(page).nth(0).locator('.yes').click()
   await expect(routine).toBeEnabled()
   await expect(page.getByTestId('pick-hold')).toHaveCount(0)
-  await expect((await openMap(page)).getByTestId('map-go').first()).toBeEnabled()
+  await expect((await openMapAway(page)).getByTestId('map-go').first()).toBeEnabled()
 })
 
 test('選好後打字送出：打的字照樣做意圖解析；送出失敗時選好的還在', async ({ page }) => {
