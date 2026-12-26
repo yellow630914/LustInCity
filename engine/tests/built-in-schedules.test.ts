@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { presentNpcIds } from '../src/pipeline/context'
 import { usualPlace } from '../src/world/schedule'
 import { lustincity } from '../src/worlds/lustincity'
+import { mapView } from '../src/pipeline/map'
 import { moduleCtx } from '../src/pipeline/session'
 import { testSession } from './helpers'
 
@@ -42,5 +43,21 @@ describe('內建人物的作息', () => {
     s.state.locationId = 'loan_office'
     s.state.time = at(2, 12)
     expect(presentNpcIds(s)).toEqual([])
+  })
+  it('別人的住家：不認識時地圖不列；認識了、人在那裡或來過才列；別的地點照列', () => {
+    const s = open()
+    const shown = () => mapView(s).map((n) => n.id)
+    const homes = Object.values(s.world.locations).filter((l) => l.homeOf)
+    expect(homes.length).toBe(17)
+    for (const h of homes) expect(shown(), h.id).not.toContain(h.id)
+    expect(shown().length).toBe(Object.keys(s.world.locations).length - homes.length)
+    ;(s.state.npcs as any).manager_gu = { id: 'manager_gu', name: '顧明遠', age: 45, description: '', facts: [], origin: 'world' }
+    expect(shown()).toContain('home_gu')
+    expect(shown()).not.toContain('home_he')
+    s.state.locationId = 'home_he'
+    expect(shown()).toContain('home_he')
+    s.state.locationId = 'old_compound'
+    s.state.records.push({ location: 'home_he', characters: [], time: 600, facts: [] } as any)
+    expect(shown()).toContain('home_he')
   })
 })

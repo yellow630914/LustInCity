@@ -23,7 +23,12 @@ export interface MapNodeView extends MapNode {
 export function mapView(s: Session): MapNodeView[] {
   const ctx = moduleCtx(s)
   const here = s.state.locationId
-  return s.kernel.mapNodes(ctx).map((n) => ({ ...n, here: n.id === here, disabled: n.go ? s.kernel.preview(ctx, n.go, 'ui') : null }))
+  // 別人的住家：認識他（人物清單裡有他），或來過這裡，才列出來。只管地圖；玩家寫出來、正文寫到都照樣去得了
+  const secret = (id: string) => {
+    const who = s.world.locations[id]?.homeOf
+    return !!who && id !== here && !s.state.npcs[who] && !s.state.records.some((r) => r.location === id)
+  }
+  return s.kernel.mapNodes(ctx).filter((n) => !secret(n.id)).map((n) => ({ ...n, here: n.id === here, disabled: n.go ? s.kernel.preview(ctx, n.go, 'ui') : null }))
 }
 
 /** 點地圖前往的一輪的輸入（給正文與萃取看；介面的小標籤也用它） */

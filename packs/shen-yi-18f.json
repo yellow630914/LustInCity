@@ -246,6 +246,7 @@
   },
   {
    "id": "fsic_3311",
+   "homeOf": "mate_shen",
    "name": "3311 沈曼琳家",
    "aliases": [
     "3311"
@@ -308,6 +309,7 @@
   },
   {
    "id": "fsic_3608",
+   "homeOf": "li_pingshu",
    "name": "3608 舒姐家",
    "aliases": [
     "3608",
@@ -328,6 +330,7 @@
   },
   {
    "id": "fsic_2215",
+   "homeOf": "nana",
    "name": "2215 娜娜家",
    "aliases": [
     "2215"
@@ -346,6 +349,7 @@
   },
   {
    "id": "fsic_2320",
+   "homeOf": "yuaner",
    "name": "2320 圓兒家",
    "aliases": [
     "2320"
@@ -364,6 +368,7 @@
   },
   {
    "id": "fsic_2321",
+   "homeOf": "alice",
    "name": "2321 愛麗絲家",
    "aliases": [
     "2321"

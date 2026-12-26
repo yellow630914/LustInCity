@@ -205,6 +205,8 @@ describe('人物', () => {
     const fresh = everyone()
     w.characters = w.characters.filter((c: any) => !fresh.includes(c.id))
     for (const id of fresh) delete w.modules.access.holders[id]
+    // 住家記著是誰的（地圖用），不算用到
+    for (const l of w.locations) delete l.homeOf
     for (const id of fresh) expect(JSON.stringify(w), id).not.toContain(`"${id}"`)
   })
 

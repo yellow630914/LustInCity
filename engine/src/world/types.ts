@@ -69,6 +69,8 @@ export interface LocationDef {
   links?: LocationLink[]
   /** 這個地點有的動作按鈕（模組登錄的動作 id，04 章 §3.1 Location.actions；只影響 at: 'listed' 的動作，ADR 0013） */
   actions?: string[]
+  /** 誰的住家（角色 id）：還不認識他、也沒來過時，地圖不列 */
+  homeOf?: string
 }
 
 export interface CharacterDef {
