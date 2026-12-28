@@ -11,7 +11,7 @@
 // - 多長、幾條寫在提示詞（pipeline/maintain.ts 的 CHAPTER_SPEC）；這裡的 *_MAX 只是擋失控輸出的安全網（ADR 0019、0021）。
 
 import type { ChapterSummary, GameModule, GameState, MemoryItem, TurnRecord, World } from '../../kernel'
-import { formatDay, MINUTES_PER_DAY } from '../../kernel'
+import { formatMemoryDay, MINUTES_PER_DAY } from '../../kernel'
 
 export const MEMORY_ID = 'core.memory'
 
@@ -83,14 +83,14 @@ export function chapterDue(state: Pick<GameState, 'modules' | 'records' | 'turn'
 
 /** 這一章的日子：同一天只寫一天 */
 function chapterDays(world: Pick<World, 'calendar'>, ch: Pick<ChapterSummary, 'fromTime' | 'toTime'>): string {
-  const a = formatDay(world.calendar, ch.fromTime)
-  const b = formatDay(world.calendar, ch.toTime)
+  const a = formatMemoryDay(world.calendar, ch.fromTime)
+  const b = formatMemoryDay(world.calendar, ch.toTime)
   return a === b ? a : `${a}–${b}`
 }
 
 /**
  * 章節給 AI 看的寫法（記憶段與下一章的「上一章的摘要」共用）：
- * 〈第 a–b 輪的摘要（第 x 天–第 y 天）〉＋換行＋摘要＋每條重要事實一行「- …」
+ * 〈第 a–b 輪的摘要（9/12（週五，第 12 天）–…）〉＋換行＋摘要＋每條重要事實一行「- …」
  */
 export function chapterText(world: Pick<World, 'calendar'>, ch: ChapterSummary): string {
   return [`〈第 ${ch.fromTurn}–${ch.toTurn} 輪的摘要（${chapterDays(world, ch)}）〉`, ch.text, ...ch.keyFacts.map((f) => `- ${f}`)].join('\n')

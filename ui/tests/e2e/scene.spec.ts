@@ -28,12 +28,12 @@ test('G 萃取照正文到了新地點、時間過了一下午', async ({ page }
   await expect(undoBtn(lines(page).nth(1))).toBeVisible()
   await expect(undoBtn(lines(page).nth(2))).toHaveCount(0)
   await expect(undoBtn(lines(page).nth(3))).toBeVisible()
-  expect(await recordTitle(page)).toBe('[第 1 天 16:30｜巷口的舊書店] 逛舊書店')
+  expect(await recordTitle(page)).toBe('[9/1（週一，第 1 天）16:30｜巷口的舊書店] 逛舊書店')
   await shot(page, `scene-new-place-${test.info().project.name}`)
 
   await undoBtn(lines(page).nth(1)).click()
   await expect(statusPanel(page)).toContainText('老小區合租房')
-  expect(await recordTitle(page)).toBe('[第 1 天 16:30｜老小區合租房] 逛舊書店')
+  expect(await recordTitle(page)).toBe('[9/1（週一，第 1 天）16:30｜老小區合租房] 逛舊書店')
   await expect(undoBtn(lines(page).nth(0))).toBeVisible()
   await expect(statusPanel(page)).toContainText('16:30')
 

@@ -24,7 +24,7 @@
 // - 正文建檔的人物 id 由名字決定（narrativeId）：同一個人在不同版本裡是同一個 id，手動修改才套得到他身上。
 
 import type { EntityKind, EntityRef, GameModule, GameTime, MemoryItem, ModuleContext, NpcFact, NpcState, ScheduleSlot, World } from '../../../kernel'
-import { BODY_PARTS, formatDay, migrateNpc, nameKey, sameName, scheduleProblems, spaceAfter, stableUnit, usualPlace } from '../../../kernel'
+import { BODY_PARTS, formatMemoryDay, migrateNpc, nameKey, sameName, scheduleProblems, spaceAfter, stableUnit, usualPlace } from '../../../kernel'
 import { activeFacts, DEFAULT_FACT_IMPORTANCE, everyName, nameOf, NPC_DESC_MAX, NPC_FACT_TEXT_MAX, NPC_NAME_MAX, personActive, routineOf } from './data'
 import { personCommands, personEvents } from './edit'
 import { descriptionOf, partCommands, partEvents, partsOf } from './parts'
@@ -187,7 +187,7 @@ const SECRET_NOTE =
 
 /** 一條事實給 AI 看的寫法：「- 文字（第 N 天）」；ids 時行首加 [id]（萃取用它指出要取代哪一條） */
 function factLine(ctx: ModuleContext, f: NpcFact, ids: boolean): string {
-  return `- ${ids ? `[${f.id}] ` : ''}${secretTag(f)}${f.text}${f.time !== undefined ? `（${formatDay(ctx.world.calendar, f.time)}）` : ''}`
+  return `- ${ids ? `[${f.id}] ` : ''}${secretTag(f)}${f.text}${f.time !== undefined ? `（${formatMemoryDay(ctx.world.calendar, f.time)}）` : ''}`
 }
 
 /** 別的模組對這個人的檔案行（貢獻點 personProfile，ADR 0030）：依模組順序；不是字串或空白的略過 */
@@ -516,7 +516,7 @@ export const peopleModule: GameModule = {
             (f): MemoryItem => ({
               id: `nf:${id}:${f.id}`,
               kind: 'fact',
-              text: `${nameOf(ctx, id)}：${secretTag(f)}${f.text}${f.time !== undefined ? `（${formatDay(ctx.world.calendar, f.time)}）` : ''}`,
+              text: `${nameOf(ctx, id)}：${secretTag(f)}${f.text}${f.time !== undefined ? `（${formatMemoryDay(ctx.world.calendar, f.time)}）` : ''}`,
               matchText: f.text,
               cueOmit: names,
               importance: f.importance,

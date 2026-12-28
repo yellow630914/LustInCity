@@ -14,7 +14,7 @@ import { personTabs } from '@engine/pipeline/panels'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
 import { activeFacts, personActive } from '@engine/modules/core/people'
-import { DEFAULT_DAY_PARTS, formatDay, formatWorldTime, weekdayNames } from '@engine/world/calendar'
+import { DEFAULT_DAY_PARTS, formatMemoryDay, formatMemoryTime, weekdayNames } from '@engine/world/calendar'
 import type { GameTime } from '@engine/core/types'
 import type { NpcFact, ScheduleSlot } from '@engine/core/state'
 
@@ -227,7 +227,7 @@ function restorePerson(npcId: string) {
           <p v-if="!editing && aliases.length" class="small muted aliases" data-testid="person-aliases">又叫：{{ aliases.join('、') }}</p>
           <div v-if="info.tags.length" class="row"><span v-for="t in info.tags" :key="t" class="chip small">{{ t }}</span></div>
           <p v-if="!editing" class="desc">{{ info.description || '（還沒有描述）' }}</p>
-          <p v-if="info.seenTime !== undefined || info.seen !== undefined" class="small muted seen" data-testid="npc-seen">最後出現：{{ info.seenTime !== undefined ? formatWorldTime(calendar, info.seenTime) : `第 ${info.seen} 輪` }}</p>
+          <p v-if="info.seenTime !== undefined || info.seen !== undefined" class="small muted seen" data-testid="npc-seen">最後出現：{{ info.seenTime !== undefined ? formatMemoryTime(calendar, info.seenTime) : `第 ${info.seen} 輪` }}</p>
           <section v-if="!(editing && canEdit)" data-testid="person-routine">
             <h4>作息</h4>
             <p class="small routine">現在平常在：{{ routine.now ? placeName(routine.now) : '不固定' }}<br />常駐地點：{{ routine.locationId ? placeName(routine.locationId) : '不固定' }}</p>
@@ -241,7 +241,7 @@ function restorePerson(npcId: string) {
             <EditableList class="facts small" data-testid="npc-facts" :items="activeList" :editing="editing" :busy="game.busy" :save="saveNote" :remove="deleteNote" item-testid="npc-fact">
               <template #default="{ item }">
                 <span class="imp" :class="`imp${item.importance >= 5 ? 2 : item.importance === 4 ? 1 : 0}`" aria-hidden="true"></span>
-                <span class="ftext"><span v-if="item.secret && !editing" class="chip tag secret" data-testid="note-secret">主角不知道</span>{{ item.text }}<span v-if="item.time !== undefined" class="muted"> {{ formatDay(calendar, item.time) }}</span><span v-if="item.mergedFrom?.length" class="muted">（整理過）</span>
+                <span class="ftext"><span v-if="item.secret && !editing" class="chip tag secret" data-testid="note-secret">主角不知道</span>{{ item.text }}<span v-if="item.time !== undefined" class="muted"> {{ formatMemoryDay(calendar, item.time) }}</span><span v-if="item.mergedFrom?.length" class="muted">（整理過）</span>
                   <label v-if="editing" class="check secret-edit"><input type="checkbox" :checked="!!item.secret" :disabled="game.busy" data-testid="note-secret-edit" @change="setSecret(item, ($event.target as HTMLInputElement).checked)" />主角不知道</label></span>
               </template>
             </EditableList>
@@ -250,7 +250,7 @@ function restorePerson(npcId: string) {
               <ul class="facts">
                 <li v-for="f in pastList" :key="f.id" class="old">
                   <span class="imp imp0" aria-hidden="true"></span>
-                  <span class="ftext">{{ f.text }}<span v-if="f.time !== undefined"> {{ formatDay(calendar, f.time) }}</span></span>
+                  <span class="ftext">{{ f.text }}<span v-if="f.time !== undefined"> {{ formatMemoryDay(calendar, f.time) }}</span></span>
                 </li>
               </ul>
             </details>

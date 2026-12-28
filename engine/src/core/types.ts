@@ -238,7 +238,7 @@ export interface TurnRecord {
   facts: string[]
   /** 萃取器從正文寫出的一句話（≤ 60 字） */
   narrativeLine: string
-  /** 組裝後的紀要文字（≤ 120 字），記憶與狀態欄都用這個 */
+  /** 組裝後的紀要文字（≤ 130 字），記憶與狀態欄都用這個 */
   text: string
   /** 這筆紀要擁有的事件；其他紀要只能引用（02 章 §2.2.2 事件歸屬） */
   ownedEventIds: string[]

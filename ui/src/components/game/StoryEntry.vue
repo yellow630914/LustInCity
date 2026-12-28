@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, watchEffect } from 'vue'
 import type { NarrativeEntry, TurnRecord } from '@engine/core/types'
-import { formatWorldTime } from '@engine/world/calendar'
+import { formatMemoryTime } from '@engine/world/calendar'
 import ChangesPanel from './ChangesPanel.vue'
 import Prose from './Prose.vue'
 import SceneFigure from './SceneFigure.vue'
@@ -64,7 +64,7 @@ const canForce = computed(() => {
 
     <footer class="meta small">
       <span v-if="record" class="record" :title="record.text">
-        <GameIcon name="bookmark" :size="13" />{{ formatWorldTime(game.view?.world.calendar, record.time) }} · {{ location }}
+        <GameIcon name="bookmark" :size="13" />{{ formatMemoryTime(game.view?.world.calendar, record.time) }} · {{ location }}
         <span v-for="c in record.characters" :key="c.id" class="chip tag" :title="game.personName(c.id)" @click="ui.open('character', { id: c.id })">#{{ c.name }}</span>
         <span v-if="record.sceneMode && record.sceneMode !== 'narrative'" class="chip scene-tag" data-testid="entry-scene">{{ game.sceneLabelOf(record.sceneMode) }}</span>
         <span v-if="record.narrativeLine" class="line">{{ record.narrativeLine }}</span>

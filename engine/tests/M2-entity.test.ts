@@ -155,7 +155,7 @@ describe('M2-entity：人物事實', () => {
     expect(lines).toHaveLength(1 + 8)
     // 重要度 1 的兩條（第 2、7 條）不在檔案裡；其他依原本的順序
     expect(lines.slice(1).map((l) => l.match(/第(\d+)條筆記/)![1])).toEqual(['1', '3', '4', '5', '6', '8', '9', '10'])
-    expect(lines[1]).toMatch(/^- 第1條筆記（第 1 天.*）$/)
+    expect(lines[1]).toMatch(/^- 第1條筆記（9\/1（週一，第 1 天））$/)
     const withIds = profile(s, ZHOU_ID, { ids: true }).split('\n')
     expect(withIds[1]).toMatch(/^- \[f\d+\] 第1條筆記/)
     // 在場人物（狀態區，保護類）用的就是這個檔案
@@ -164,7 +164,7 @@ describe('M2-entity：人物事實', () => {
     // 沒排進檔案的（第 2、7 條）不在狀態區的檔案裡，是記憶檢索的候選（P-8、ADR 0027）：每條一段，照分數載入
     const { ranked } = recallMemory(s, 'narration', { text: '' })
     const extra = ranked.filter((x) => x.item.id.startsWith(`nf:${ZHOU_ID}:`)).map((x) => x.item)
-    expect(extra.map((x) => x.text).sort()).toEqual([expect.stringMatching(/^周以寧：第2條筆記（第 1 天/), expect.stringMatching(/^周以寧：第7條筆記（第 1 天/)].sort())
+    expect(extra.map((x) => x.text).sort()).toEqual([expect.stringMatching(/^周以寧：第2條筆記（9\/1（週一，第 1 天/), expect.stringMatching(/^周以寧：第7條筆記（9\/1（週一，第 1 天/)].sort())
     // 人物分數不算（在場只決定是不是候選）；相關度只比對事實本身（M2-WB-07、ADR 0032）
     for (const x of extra) expect([x.kind, x.importance, x.entities, x.mentions]).toEqual(['fact', 1, undefined, undefined])
     expect(extra.map((x) => x.matchText).sort()).toEqual(['第2條筆記', '第7條筆記'])

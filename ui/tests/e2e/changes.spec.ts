@@ -49,7 +49,7 @@ test('本輪變化：四行、撤銷連動狀態欄與紀要、存讀檔、舊�
 
   await undoBtn(lines(page).nth(1)).click()
   await expect(lines(page).nth(1)).toContainText('已撤銷')
-  expect(await recordTitle(page)).toBe('[第 1 天 09:05｜老小區合租房] 枯坐')
+  expect(await recordTitle(page)).toBe('[9/1（週一，第 1 天）09:05｜老小區合租房] 枯坐')
   await shot(page, `changes-4-${proj}`)
 
   await saveAndReload(page)

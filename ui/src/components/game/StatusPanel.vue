@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { calendarDate, formatDate, formatDay, formatWorldTime } from '@engine/world/calendar'
+import { calendarDate, formatDate, formatMemoryDay, formatMemoryTime } from '@engine/world/calendar'
 import { presentNpcIds } from '@engine/pipeline/context'
 import { activeFactRecords, factsStateOf } from '@engine/modules/core'
 import { personActive } from '@engine/modules/core/people'
@@ -82,7 +82,7 @@ watch(() => game.gameId, () => (editingFacts.value = false))
 const saveFact = (factId: string | undefined, text: string) => game.instant({ type: 'edit_fact', params: { ...(factId === undefined ? {} : { factId }), text } })
 const deleteFact = (factId: string) => game.instant({ type: 'delete_fact', params: { factId } })
 const mergedInto = (f: { supersededBy?: string; expired?: true }) => (f.expired ? undefined : factItems.value.find((x) => x.id === f.supersededBy)?.text)
-const pastDay = (t: (typeof past.value)[number]['time']) => (t ? formatDay(v.value.world.calendar, t) : '')
+const pastDay = (t: (typeof past.value)[number]['time']) => (t ? formatMemoryDay(v.value.world.calendar, t) : '')
 const latest = computed(() => st.value.records.at(-1))
 const known = computed(() => Object.values(st.value.npcs).filter((n) => personActive({ state: v.value.state, world: v.value.world }, n.id) && !present.value.some((p) => p.id === n.id)))
 const usageText = computed(() => {
@@ -151,7 +151,7 @@ function jump(turn: number) {
       <h4><GameIcon name="scroll" :size="14" />最近紀要</h4>
       <template v-if="latest">
         <p class="small muted rec-head" @click="jump(latest.turn)">
-          第 {{ latest.turn }} 輪 · {{ formatWorldTime(v.world.calendar, latest.time) }} · {{ game.placeName(latest.location) }}
+          第 {{ latest.turn }} 輪 · {{ formatMemoryTime(v.world.calendar, latest.time) }} · {{ game.placeName(latest.location) }}
         </p>
         <p class="tags">
           <span v-for="c in latest.characters" :key="c.id" class="chip" :title="game.personName(c.id)" @click="ui.open('character', { id: c.id })">#{{ c.name }}</span>

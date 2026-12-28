@@ -12,7 +12,7 @@
 // - 敘事為核心（P9）：項目只留介面與規則用得到的欄位（標題、時間、地點、提醒）；和誰、為什麼寫在標題裡，交給 AI。
 
 import type { GameModule, GameTime, LocationDef, ModuleContext, Notice, PanelRow, PanelSection } from '../../kernel'
-import { calendarDate, dayNumberOf, dayStart, echo, formatDay, formatDuration, formatWorldTime, GAME_TIME_MAX, hasDates, isGameTime, MINUTES_PER_DAY, parseClock, parseDayRef, spokenToday, weekdayNames } from '../../kernel'
+import { calendarDate, dayNumberOf, dayStart, echo, formatDay, formatDuration, formatMemoryTime, formatWorldTime, GAME_TIME_MAX, hasDates, isGameTime, MINUTES_PER_DAY, parseClock, parseDayRef, spokenToday, weekdayNames } from '../../kernel'
 
 /** 舊的匯入路徑（時刻的解析搬到 world/calendar.ts，萃取的時間同步也用） */
 export { parseClock }
@@ -94,7 +94,7 @@ function dayWord(ctx: ModuleContext, t: GameTime): string {
 const placeName = (ctx: ModuleContext, ref?: string) => (ref ? (ctx.query<LocationDef>('core.space.find', ref)?.name ?? ref) : '')
 
 /** 「第 5 天（週五）20:00 和小魚在車站見面」：事件摘要與判定事實共用（撤銷時連帶從紀要移除） */
-const addedText = (ctx: ModuleContext, e: Pick<CalendarEntry, 'start' | 'title'>) => `行事曆：${formatWorldTime(ctx.world.calendar, e.start)} ${e.title}`
+const addedText = (ctx: ModuleContext, e: Pick<CalendarEntry, 'start' | 'title'>) => `行事曆：${formatMemoryTime(ctx.world.calendar, e.start)} ${e.title}`
 
 /** 「20:00–21:00」，跨日時結束寫成「第 6 天 01:00」 */
 const range = (ctx: ModuleContext, e: CalendarEntry) =>
@@ -288,7 +288,7 @@ export const calendarModule: GameModule<CalendarState> = {
         const st = slice(state)
         st.entries = st.entries.map((x) => (x.id === e.payload.id ? { ...x, reminded: true } : x))
       },
-      summary: (e, ctx) => `提醒：${String(e.payload.title)}（${formatWorldTime(ctx.world.calendar, Number(e.payload.start))}）`,
+      summary: (e, ctx) => `提醒：${String(e.payload.title)}（${formatMemoryTime(ctx.world.calendar, Number(e.payload.start))}）`,
       icon: 'bell',
     },
     /** { id, owner?, ref? }：時間過了項目的結束時間，從清單移除（不進「本輪狀態變化」）。排入它的模組訂閱這個事件判定缺席 */

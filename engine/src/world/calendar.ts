@@ -220,6 +220,19 @@ export function formatDate(def: CalendarDef | undefined, t: GameTime, short = fa
   return d.weekdayName ? `${day}（${d.weekdayName}）${d.clock}` : `${day} ${d.clock}`
 }
 
+/** 記憶（紀要、摘要、筆記）裡的日子：「9/12（週五，第 12 天）」。沒有曆法的世界和 formatDay 一樣 */
+export function formatMemoryDay(def: CalendarDef | undefined, t: GameTime): string {
+  const d = calendarDate(def, t)
+  if (!d.short) return formatDay(def, t)
+  return `${d.short}（${d.weekdayName ? `${d.weekdayName}，` : ''}第 ${d.dayNumber} 天）`
+}
+
+/** 記憶裡的時間：「9/12（週五，第 12 天）21:40」。沒有曆法的世界和 formatWorldTime 一樣 */
+export function formatMemoryTime(def: CalendarDef | undefined, t: GameTime): string {
+  const d = calendarDate(def, t)
+  return d.short ? `${formatMemoryDay(def, t)}${d.clock}` : formatWorldTime(def, t)
+}
+
 /** 「第 12 天（週五）」／「第 12 天」 */
 export function formatDay(def: CalendarDef | undefined, t: GameTime): string {
   const d = calendarDate(def, t)

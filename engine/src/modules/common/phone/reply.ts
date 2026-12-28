@@ -2,7 +2,7 @@
 // 材料只放他自己知道的：他在場或聯絡過的紀要、他出現過的正文；他不在場的事不給，不然他會說出不該知道的。
 
 import type { ChatLine, CrowdDef, ModuleContext } from '../../../kernel'
-import { calendarDate, clipText, formatWorldTime, MINUTES_PER_DAY } from '../../../kernel'
+import { calendarDate, clipText, formatMemoryTime, formatWorldTime, MINUTES_PER_DAY } from '../../../kernel'
 import { awaiting, bodyOf, busy, chatOf, contactsOf, inboxOf, lineOf, nameOf, oneLine, unreadOf } from './logic'
 import { REASON_MAX, REPLY_MAX, TEXT_MAX, type Bubble } from './types'
 
@@ -40,7 +40,7 @@ function material(ctx: ModuleContext, id: string): string {
     ['傳訊息的人：', [ctx.query<string>('core.people.profile', id) ?? name]],
     ['', stranger ? [stranger] : []],
     ['', [`主角：${pc.name}（${pc.age} 歲，${pc.pronouns}）`, `現在：${formatWorldTime(cal, state.time)}${date ? `，${date}` : ''}`]],
-    ['他們最近的往來：', met.slice(-RECORDS).map((r) => `- ${formatWorldTime(cal, r.time)}　${r.text}`)],
+    ['他們最近的往來：', met.slice(-RECORDS).map((r) => `- ${formatMemoryTime(cal, r.time)}　${r.text}`)],
     [`${name}上次出現的那一段（說話的樣子照這裡）：`, body ? [[...body].slice(-BODY_MAX).join('')] : []],
     [`和${name}有關的事：`, [...state.facts.filter(about).slice(-FACTS), ...plans, ...debts].map((x) => `- ${x}`)],
     ['手機上的訊息（舊的在前）：', chatOf(ctx, id).slice(-CHAT).map((b) => lineText(ctx, b))],

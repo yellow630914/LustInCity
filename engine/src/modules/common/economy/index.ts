@@ -15,7 +15,7 @@
 // - 對別的模組：有 relations 時查 relations.get；有 body 時逾期送 modify_stress；貢獻 leverage（欠這個人的錢）與 staminaRecovery（飲食檔次的倍率）。
 
 import type { Command, CommandHandler, ConfirmationRequest, GameEvent, GameModule, GameState, MemoryItem, ModuleContext, Notice, PanelRow, PanelSection, Resolution, StatusItem, ValidationResult } from '../../../kernel'
-import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDay, formatWorldTime, isGameTime, MINUTES_PER_DAY, moot, nameKey, parseDayRef, periodIndex } from '../../../kernel'
+import { calendarDate, clipText, dayNumberOf, dayStart, echo, foldText, formatDay, formatMemoryDay, formatWorldTime, isGameTime, MINUTES_PER_DAY, moot, nameKey, parseDayRef, periodIndex } from '../../../kernel'
 import { dataOf, dataProblems, formatMoney, startOf } from './data'
 import { incomeCommands, incomeEvents, advancePrompt, incomePrompt, paidPrompt, incomeQueries, incomeSection, incomeStateLines, incomeStatus, recentIncomeLine, runIncomeDay, syncPayday, wagesArriving, WAGE_CATEGORY } from './income'
 import { boundaries, currentTiers, findAccount, isDue, isMonthStart, livingPerDay, newTx, nextDue, payableAccounts, planPay, stateOf, totalBalance, wealthLabel } from './rules'
@@ -84,7 +84,7 @@ const intoText = (ctx: ModuleContext, tx: Transaction | undefined) => {
 
 function borrowText(ctx: ModuleContext, name: string, debt: Debt, tx?: Transaction): string {
   const total = debt.amount > debt.principal ? `，要還 ${money(ctx, debt.amount)}` : ''
-  return `向${name}借了 ${money(ctx, debt.principal)}${intoText(ctx, tx)}${total}${debt.due !== undefined ? `，說好${dueWord(ctx, debt.due)}還` : ''}${planSuffix(ctx, debt)}`
+  return `向${name}借了 ${money(ctx, debt.principal)}${intoText(ctx, tx)}${total}${debt.due !== undefined ? `，說好${formatMemoryDay(ctx.world.calendar, debt.due)}還` : ''}${planSuffix(ctx, debt)}`
 }
 const planSuffix = (ctx: ModuleContext, debt: Debt) => (debt.plan ? `；${planText(ctx, debt)}` : '')
 
@@ -2404,7 +2404,7 @@ export const economyModule: GameModule<EconomyState> = {
           items.push({
             id: `economy:debt:${d.id}:${d.amount}`,
             kind: 'debt',
-            text: `欠${personName(ctx, d.creditor)}${money(ctx, d.amount)}${d.note ? `（${d.note}）` : ''}，${dueWord(ctx, d.since)}${d.noted ? '記下' : '借的'}${d.due !== undefined ? `，說好${dueWord(ctx, d.due)}還` : ''}`,
+            text: `欠${personName(ctx, d.creditor)}${money(ctx, d.amount)}${d.note ? `（${d.note}）` : ''}，${formatMemoryDay(ctx.world.calendar, d.since)}${d.noted ? '記下' : '借的'}${d.due !== undefined ? `，說好${formatMemoryDay(ctx.world.calendar, d.due)}還` : ''}`,
             importance: 3,
             time: d.since,
             // 店家、機構只是名稱，不是人物

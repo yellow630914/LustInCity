@@ -45,6 +45,8 @@ export {
   DEFAULT_DAY_PARTS,
   findDay,
   formatDay,
+  formatMemoryDay,
+  formatMemoryTime,
   formatDuration,
   formatWorldTime,
   hasDates,

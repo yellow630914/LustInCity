@@ -18,18 +18,19 @@
 
 import { echo } from '../core/text'
 import type { CharacterTag, Command, ConfirmationRequest, GameTime, NarrativeBrief, StoryHook, TurnRecord } from '../core/types'
-import { formatGameTime, MINUTES_PER_DAY } from '../core/types'
+import { MINUTES_PER_DAY } from '../core/types'
 import { activeFacts, isProtagonist, nameInUse, NPC_NAME_MAX, personActive, PROTAGONIST_ID, removedNamed } from '../modules/core'
 import { tidyAliases } from '../kernel/entities'
 import { emptyResolution } from '../kernel/kernel'
-import { formatDuration, formatWorldTime } from '../world/calendar'
+import { formatDuration, formatMemoryTime, formatWorldTime } from '../world/calendar'
+import type { CalendarDef } from '../world/types'
 import { foldText, looksLikeId, nameKey, sameName, spellingIn } from '../world/names'
 import type { Extraction, MentionSlot, SceneExtraction } from './extract'
 import { DEFAULT_IMPORTANCE } from './memory'
 import type { Session } from './session'
 import { emit, locationName, moduleCtx } from './session'
 
-export const RECORD_MAX = 120
+export const RECORD_MAX = 130
 
 /** 萃取照正文推進的時間到這麼長（一整天）就在警告裡提醒玩家（WB-2、ADR 0018）：時間推進不能撤銷，要重生成正文 */
 export const EXTRACTION_JUMP_WARN = MINUTES_PER_DAY
@@ -202,9 +203,9 @@ function recordSchedules(s: Session, { schedules, warnings }: PeopleResult, body
   }
 }
 
-/** 組裝紀要文字：時間 + 地點 + 人物標籤 + 事實 + narrativeLine，不超過 120 字。 */
-export function assembleRecordText(time: number, location: string, chars: CharacterTag[], facts: string[], line: string): string {
-  const head = `[${formatGameTime(time)}｜${location}${chars.length ? `｜${chars.map((c) => c.name).join('、')}` : ''}]`
+/** 組裝紀要文字：時間 + 地點 + 人物標籤 + 事實 + narrativeLine，不超過 RECORD_MAX 字。 */
+export function assembleRecordText(cal: CalendarDef | undefined, time: number, location: string, chars: CharacterTag[], facts: string[], line: string): string {
+  const head = `[${formatMemoryTime(cal, time)}｜${location}${chars.length ? `｜${chars.map((c) => c.name).join('、')}` : ''}]`
   let text = head
   if (line) text += ` ${line}`
   for (const f of facts) {
@@ -326,7 +327,7 @@ export function bookkeep(s: Session, brief: NarrativeBrief, ex: Extraction | nul
     characters: chars,
     facts,
     narrativeLine: line,
-    text: assembleRecordText(s.state.time, locationName(s), chars, facts, line),
+    text: assembleRecordText(s.world.calendar, s.state.time, locationName(s), chars, facts, line),
     ownedEventIds: owned.map((e) => e.id),
     refRecordIds: [],
     status: 'final',

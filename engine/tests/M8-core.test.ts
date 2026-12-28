@@ -366,7 +366,7 @@ describe('整理工作：輸入、輸出、失敗', () => {
     list[0] = chest(2, '大約一半（第 30 天／約 60 天）')
     await turns(s, 1)
     const u = jobs(fake)[0]!.user
-    for (const t of ['【現在】\n第 1 天', '【要更新的部位（主角）】\n[hair] 頭髮：黑色長直髮\n[chest] 胸部：小巧\n', '【依據】\n[T1] 完成之後的樣子：胸部豐滿，C 罩杯。現在大約一半（第 30 天／約 60 天）\n[N1] 正文（第 1 天）：剪成齊耳短髮', '【暫時的狀態（會自己消失）】\n術後恢復：胸口還有一點腫', `【要寫的】\n${PARTS_SPEC}`]) expect(u.includes(t), t).toBe(true)
+    for (const t of ['【現在】\n9/1（週一，第 1 天）', '【要更新的部位（主角）】\n[hair] 頭髮：黑色長直髮\n[chest] 胸部：小巧\n', '【依據】\n[T1] 完成之後的樣子：胸部豐滿，C 罩杯。現在大約一半（第 30 天／約 60 天）\n[N1] 正文（9/1（週一，第 1 天））：剪成齊耳短髮', '【暫時的狀態（會自己消失）】\n術後恢復：胸口還有一點腫', `【要寫的】\n${PARTS_SPEC}`]) expect(u.includes(t), t).toBe(true)
     for (const t of ['偏瘦', '雨慢慢停了', '【狀態】', '外商公司']) expect(u.includes(t), t).toBe(false)
   })
 

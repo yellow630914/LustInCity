@@ -20,7 +20,7 @@
 // 之後的性經歷、服務紀錄也放這一頁。
 
 import type { CalendarDef, EventDef, GameModule, GameState, GameTime, MemoryItem, ModuleContext, PanelRow, PanelSection, StatusItem } from '../../../kernel'
-import { calendarDate, dayNumberOf, dayStart, echo, formatDay, formatDuration, formatWorldTime, isGameTime, MINUTES_PER_DAY, nameKey, parseClock, periodIndex } from '../../../kernel'
+import { calendarDate, dayNumberOf, dayStart, echo, formatDay, formatDuration, formatMemoryDay, formatWorldTime, isGameTime, MINUTES_PER_DAY, nameKey, parseClock, periodIndex } from '../../../kernel'
 import {
   BODY_ID,
   bandLabel,
@@ -713,7 +713,7 @@ export const bodyModule: GameModule<BodyState> = {
           id: `body:exp:${x.key}`,
           kind: 'experience',
           // 不含次數：文字寫入後不變
-          text: `經歷：${x.context}（${formatDay(cal, x.first)}）`,
+          text: `經歷：${x.context}（${formatMemoryDay(cal, x.first)}）`,
           importance: 4,
           time: x.first,
         }))

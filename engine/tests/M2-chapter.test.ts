@@ -185,10 +185,10 @@ describe('M2-chapter：何時壓縮', () => {
     expect(p1.user).not.toContain(CHAPTER_PREV_NOTE)
     // 摘要只看紀要：沒有狀態區、記憶、最近正文
     for (const t of ['【狀態】', '【相關記憶與知識】', '【最近的正文】', '第 5 輪的正文']) expect(p1.user).not.toContain(t)
-    expect(p1.user).toContain('第 1 輪〔第 ')
+    expect(p1.user).toContain('第 1 輪〔9/')
     expect(p1.user).toContain('｜周以寧〕主角和周以寧聊天（第1輪）')
     const p2 = any(rs[9]).memoryPrompts[0]
-    expect(p2.user).toContain('【上一章的摘要】\n〈第 1–5 輪的摘要（第 ')
+    expect(p2.user).toContain('【上一章的摘要】\n〈第 1–5 輪的摘要（9/')
     expect(p2.user).toContain(CHAPTER_PREV_NOTE)
     expect(p2.user).toContain('要寫的')
     expect(p2.user).toMatch(/第 6 輪〔/)
@@ -236,7 +236,7 @@ describe('M2-chapter：章節在記憶裡', () => {
     const mem = r.prompts.narration.pack.memory
     expect(mem.slice(0, 3).map((u) => u.id)).toEqual(['ch:ch4', 'ch:ch3', 'ch:ch2'])
     const ch4 = chapters(s)[3]
-    expect(mem[0]!.text.startsWith(`〈第 ${ch4.fromTurn}–${ch4.toTurn} 輪的摘要（第 `)).toBe(true)
+    expect(mem[0]!.text.startsWith(`〈第 ${ch4.fromTurn}–${ch4.toTurn} 輪的摘要（9/`)).toBe(true)
     expect(mem[0]!.text).toContain(ch4.text)
     expect(mem[0]!.text).toContain(`- ${ch4.keyFacts[0]}`)
     const items = any(r.prompts.narration).recall.items

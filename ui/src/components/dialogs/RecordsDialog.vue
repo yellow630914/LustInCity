@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import Dialog from '../ui/Dialog.vue'
-import { formatWorldTime } from '@engine/world/calendar'
+import { formatMemoryTime } from '@engine/world/calendar'
 import { chaptersOf, CHAPTER_TURNS } from '@engine/modules/core'
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
@@ -45,7 +45,7 @@ function jump(turn: number) {
       <li v-for="c in chapterList" :key="c.id" data-testid="chapter" @click="jump(c.fromTurn)">
         <div class="row small head">
           <strong>第 {{ c.fromTurn }}–{{ c.toTurn }} 輪</strong>
-          <span class="muted">{{ formatWorldTime(game.view?.world.calendar, c.fromTime) }}–{{ formatWorldTime(game.view?.world.calendar, c.toTime) }}</span>
+          <span class="muted">{{ formatMemoryTime(game.view?.world.calendar, c.fromTime) }}–{{ formatMemoryTime(game.view?.world.calendar, c.toTime) }}</span>
         </div>
         <p class="text">{{ c.text }}</p>
         <ul v-if="c.keyFacts.length" class="facts small muted"><li v-for="(f, i) in c.keyFacts" :key="i">{{ f }}</li></ul>
@@ -59,7 +59,7 @@ function jump(turn: number) {
       <li v-for="r in list" :key="r.id" @click="jump(r.turn)">
         <div class="row small head">
           <strong>第 {{ r.turn }} 輪</strong>
-          <span class="muted">{{ formatWorldTime(game.view?.world.calendar, r.time) }} · {{ locName(r.location) }}</span>
+          <span class="muted">{{ formatMemoryTime(game.view?.world.calendar, r.time) }} · {{ locName(r.location) }}</span>
           <span v-for="c in r.characters" :key="c.id" class="chip" :title="game.personName(c.id)" @click.stop="ui.open('character', { id: c.id })">#{{ c.name }}</span>
         </div>
         <p>{{ r.narrativeLine || r.text }}</p>

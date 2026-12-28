@@ -43,8 +43,8 @@ test('行程與提醒：星期、行事曆群組、變化行、撤銷、提醒�
   // 2
   await sendTurn(page, '答應小魚')
   await expect(when(page)).toHaveText('2025 年 9 月 1 日（週一）09:05')
-  await expect(page.locator('footer.meta')).toContainText('（週一）')
-  const fishLine = lines(page).filter({ hasText: '行事曆：第 1 天（週一）11:00 和小魚在商圈見面' })
+  await expect(page.locator('footer.meta')).toContainText('（週一，第 1 天）')
+  const fishLine = lines(page).filter({ hasText: '行事曆：9/1（週一，第 1 天）11:00 和小魚在商圈見面' })
   await expect(fishLine).toHaveCount(1)
   await expect(undoBtn(fishLine)).toBeVisible()
   await openCal(page)
@@ -64,7 +64,7 @@ test('行程與提醒：星期、行事曆群組、變化行、撤銷、提醒�
   await expect(secs(page).nth(1)).toContainText('10:00')
   await expect(secs(page).nth(1)).toContainText('看牙醫')
   await closePanel(page)
-  const dentist = lines(page).filter({ hasText: '行事曆：第 2 天（週二）10:00 看牙醫' })
+  const dentist = lines(page).filter({ hasText: '行事曆：9/2（週二，第 2 天）10:00 看牙醫' })
   await undoBtn(dentist).click()
   await expect(dentist).toContainText('已撤銷')
   await openCal(page)
@@ -74,7 +74,7 @@ test('行程與提醒：星期、行事曆群組、變化行、撤銷、提醒�
   // 4
   await sendTurn(page, '等一下')
   await expect(when(page)).toHaveText('2025 年 9 月 1 日（週一）10:50')
-  const remind = lines(page).filter({ hasText: '提醒：和小魚在商圈見面（第 1 天（週一）11:00）' })
+  const remind = lines(page).filter({ hasText: '提醒：和小魚在商圈見面（9/1（週一，第 1 天）11:00）' })
   await expect(remind).toHaveCount(1)
   await expect(undoBtn(remind)).toHaveCount(0)
   const calls = await page.evaluate(() => window.__LIC_E2E__!.calls!.filter((c) => c.task === 'narration').at(-1)!.user)

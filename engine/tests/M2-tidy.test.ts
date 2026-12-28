@@ -116,7 +116,7 @@ describe('M2 收尾 批 B：已知事實的整理（ADR 0027）', () => {
     const ids = sentIds(sent[0]!)
     expect(ids).toEqual(live(s).map((f) => f.id))
     expect(ids).toHaveLength(21)
-    for (const f of live(s)) expect(sent[0]!.user).toContain(`[${f.id}] ${f.text}（第 1 天`)
+    for (const f of live(s)) expect(sent[0]!.user).toContain(`[${f.id}] ${f.text}（9/1（週一，第 1 天）`)
     for (const title of ['【現在】', '【最近的回合紀要（判斷用，不必整理）】', '【要寫的】']) expect(sent[0]!.user).toContain(title)
     expect(sent[0]!.user).toContain('第1輪和周以寧聊天')
     expect(sent[0]!.user).not.toContain('第3輪和周以寧聊天')

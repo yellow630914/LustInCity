@@ -45,7 +45,7 @@ import {
   secretTag,
 } from '../modules/core'
 import type { ComposedPrompt, PromptSection } from '../prompts/compose'
-import { calendarDate, formatDay, formatWorldTime } from '../world/calendar'
+import { formatMemoryDay, formatMemoryTime } from '../world/calendar'
 import { buildPrompt } from './context'
 import { correctionSections } from './corrections'
 import type { Session } from './session'
@@ -170,7 +170,7 @@ const ROLE_NOTE: Record<string, string> = { mentioned: '提到', remote: '遠端
 /** 一筆紀要給摘要看的一行：第 N 輪〔時間｜地點｜人物〕一句話摘要；事實一；事實二 */
 function recordLine(s: Session, r: TurnRecord): string {
   const who = r.characters.map((c) => (ROLE_NOTE[c.role] ? `${c.name}（${ROLE_NOTE[c.role]}）` : c.name)).join('、')
-  const head = [formatWorldTime(s.world.calendar, r.time), locationName(s, r.location), ...(who ? [who] : [])].join('｜')
+  const head = [formatMemoryTime(s.world.calendar, r.time), locationName(s, r.location), ...(who ? [who] : [])].join('｜')
   const body = [r.narrativeLine, ...r.facts].map((x) => x.trim()).filter(Boolean)
   return `第 ${r.turn} 輪〔${head}〕${body.length ? body.join('；') : '（沒有記下的事）'}`
 }
@@ -427,7 +427,7 @@ function charactersOf(records: TurnRecord[]): string[] {
 
 /** 一條要整理的筆記給 AI 看的一行：[id] 文字（重要度 n，第 N 天） */
 function mergeLine(s: Session, f: NpcFact): string {
-  return `[${f.id}] ${secretTag(f)}${f.text}（重要度 ${f.importance}${f.time !== undefined ? `，${formatDay(s.world.calendar, f.time)}` : ''}）`
+  return `[${f.id}] ${secretTag(f)}${f.text}（重要度 ${f.importance}${f.time !== undefined ? `，${formatMemoryDay(s.world.calendar, f.time)}` : ''}）`
 }
 
 /** 整理一個人的筆記的 prompt（給檢視與測試）：第一行和人物檔案一樣，接著每條有效事實一行；不放狀態區、記憶與最近正文 */
@@ -475,7 +475,7 @@ export function parseMerge(raw: string, fallback: number): { ok: true; facts: Me
 
 /** 一條要整理的已知事實給 AI 看的一行：[id] 文字（第 N 天） */
 function tidyLine(s: Session, f: FactRecord): string {
-  return `[${f.id}] ${f.text}${f.time !== undefined ? `（${formatDay(s.world.calendar, f.time)}）` : ''}`
+  return `[${f.id}] ${f.text}${f.time !== undefined ? `（${formatMemoryDay(s.world.calendar, f.time)}）` : ''}`
 }
 
 /**
@@ -484,7 +484,7 @@ function tidyLine(s: Session, f: FactRecord): string {
  */
 export function tidyPrompt(s: Session, due: FactsTidyDue): ComposedPrompt {
   const input: PromptSection[] = [
-    { id: 'now', title: '現在', text: formatWorldTime(s.world.calendar, s.state.time) },
+    { id: 'now', title: '現在', text: formatMemoryTime(s.world.calendar, s.state.time) },
     { id: 'facts', title: '要整理的已知事實', text: due.facts.map((f) => tidyLine(s, f)).join('\n') },
     ...(due.records.length ? [{ id: 'records', title: '最近的回合紀要（判斷用，不必整理）', text: due.records.map((r) => recordLine(s, r)).join('\n') }, ...correctionSections(s, due.records[0]!.turn)] : []),
     { id: 'spec', title: '要寫的', text: `${FACT_TIDY_SPEC}\n${factTidyCount(due.facts.length)}` },
@@ -544,7 +544,7 @@ function partsBasis(s: Session, due: PartsDue): { id: string; line: string }[] {
   const end = (t: string) => t.replace(/[。．.]+$/, '')
   return [
     ...due.changes.map((c, i) => ({ id: `T${i + 1}`, line: `完成之後的樣子：${end(c.text)}。${c.step < CHANGE_DONE && !c.line.startsWith('現在') ? '現在' : ''}${c.line}` })),
-    ...due.notes.map((n, i) => ({ id: `N${i + 1}`, line: `正文（第 ${calendarDate(s.world.calendar, n.time).dayNumber} 天）：${n.text}` })),
+    ...due.notes.map((n, i) => ({ id: `N${i + 1}`, line: `正文（${formatMemoryDay(s.world.calendar, n.time)}）：${n.text}` })),
     ...(due.description ? [{ id: DESCRIPTION_BASIS, line: DESCRIPTION_LINE }] : []),
   ]
 }
@@ -554,7 +554,7 @@ export function partsPrompt(s: Session, due: PartsDue): ComposedPrompt {
   const texts = partsOf(s.state.protagonist)
   const looks = temporaryLooks(moduleCtx(s))
   const input: PromptSection[] = [
-    { id: 'now', title: '現在', text: formatDay(s.world.calendar, s.state.time) },
+    { id: 'now', title: '現在', text: formatMemoryDay(s.world.calendar, s.state.time) },
     { id: 'parts', title: '要更新的部位（主角）', text: BODY_PARTS.filter((p) => due.parts.includes(p.id)).map((p) => `[${p.id}] ${p.name}：${texts[p.id] ?? PART_BLANK}`).join('\n') },
     ...(due.description ? [{ id: 'description', title: '主角的描述（玩家寫的）', text: due.description }] : []),
     { id: 'basis', title: '依據', text: partsBasis(s, due).map((b) => `[${b.id}] ${b.line}`).join('\n') },

@@ -2,7 +2,7 @@
 // prompt 寫「手機」「訊息」，不寫死通訊軟體的名稱（世界包取了名字就換成它：world.modules.phone.app）；年齡只由驗證器把關。
 
 import type { AppAt, AppBlock, AppButton, AppRow, AppView, ChatLine, ExtractionHint, GameTime, MemoryItem, ModuleContext, Notice, PanelDef, PanelRow, PanelSection, PromptFragment, StatusGroup } from '../../../kernel'
-import { clipText, formatWorldTime, markSpokenNumbers } from '../../../kernel'
+import { clipText, formatMemoryTime, formatWorldTime, markSpokenNumbers } from '../../../kernel'
 import { appLook } from './data'
 import { awaiting, busy, chatOf, contactsOf, cursorOf, findContact, inboxAll, inboxOf, nameOf, oneLine, remoteChatted, roundsOf, toldNow, unreadOf, untold } from './logic'
 import { REPLY } from './reply'
@@ -367,7 +367,7 @@ export function recentMessages(ctx: ModuleContext, present: string[], mentioned:
     const last = list.at(-1)
     if (!last) continue
     const name = nameOf(ctx, id)
-    const text = () => `和${name}的${channel(ctx)}訊息（${formatWorldTime(ctx.world.calendar, list[0]!.at)}起）：\n${list.map((b) => `${b.me ? '主角' : name}：${clipText(oneLine(b.text), MEMORY_BODY)}`).join('\n')}`
+    const text = () => `和${name}的${channel(ctx)}訊息（${formatMemoryTime(ctx.world.calendar, list[0]!.at)}起）：\n${list.map((b) => `${b.me ? '主角' : name}：${clipText(oneLine(b.text), MEMORY_BODY)}`).join('\n')}`
     // 超過上限時從最舊的丟
     while (list.length > 1 && [...text()].length > MEMORY_MAX) list = list.slice(1)
     out.push({

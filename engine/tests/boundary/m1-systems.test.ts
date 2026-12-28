@@ -1459,7 +1459,7 @@ describe('S12 對抗性的 AI 回應', () => {
     for (const line of r.changes.filter((c) => c.kind === 'rejected')) expect(line.text).toMatch(/^沒有記錄：/)
   })
 
-  it('萃取：超長的字串（地點名 1 萬字、描述 1 萬字、50 個 1 萬字的別名、1 萬字的事實與筆記與一句話）→ 都截在安全網（ADR 0021），紀要 ≤ 120 字', async () => {
+  it('萃取：超長的字串（地點名 1 萬字、描述 1 萬字、50 個 1 萬字的別名、1 萬字的事實與筆記與一句話）→ 都截在安全網（ADR 0021），紀要不超過上限', async () => {
     const { s, ai } = scriptedSession()
     const big = '長'.repeat(10_000)
     ai.extraction = j({
@@ -1480,7 +1480,7 @@ describe('S12 對抗性的 AI 回應', () => {
     expect([...npc.description].length).toBeLessThanOrEqual(NPC_DESC_MAX)
     expect((npc.aliases ?? []).every((a) => [...a].length <= NPC_NAME_MAX)).toBe(true)
     expect(s.state.npcs.roommate_zhou!.facts.every((f) => [...f.text].length <= EXTRACT_TEXT_MAX)).toBe(true)
-    expect(r.record.text.length).toBeLessThanOrEqual(120)
+    expect(r.record.text.length).toBeLessThanOrEqual(130)
     expect(r.record.narrativeLine.length).toBeLessThanOrEqual(EXTRACT_TEXT_MAX)
     for (const f of s.state.facts) expect([...f].length).toBeLessThanOrEqual(EXTRACT_TEXT_MAX)
   })
@@ -1490,7 +1490,7 @@ describe('S12 對抗性的 AI 回應', () => {
     ai.extraction = j({ facts: Array.from({ length: 300 }, (_, i) => `事實${i % 100}`) })
     const r = await runTurn(s, '回想')
     expect(s.state.facts).toHaveLength(100)
-    expect(r.record.text.length).toBeLessThanOrEqual(120)
+    expect(r.record.text.length).toBeLessThanOrEqual(130)
   })
 
   it('意圖解析：params 帶 __proto__、constructor 的鍵 → 不污染原型；同一個指令重複送 → 各自走驗證', async () => {

@@ -151,7 +151,7 @@ describe('core.calendar：加入行程', () => {
     const [e] = entries(session)
     expect(e).toMatchObject({ title: '和小魚在商圈吃晚飯', start: at(5, 19, 30), end: at(5, 20, 30), remindAt: at(5, 19), reminded: false, location: 'shopping_district' })
     expect(e!.id).toMatch(/^cal\d+$/)
-    const line = '行事曆：第 5 天（週五）19:30 和小魚在商圈吃晚飯'
+    const line = '行事曆：9/5（週五，第 5 天）19:30 和小魚在商圈吃晚飯'
     expect(r.record.facts).toContain(line)
     const change = r.changes.find((c) => c.text === line)!
     expect(change).toMatchObject({ icon: 'calendar', source: 'extraction', undoable: true })
@@ -229,7 +229,7 @@ describe('core.calendar：到時提醒', () => {
     await runTurn(session, '約好') // 09:05
     const r2 = await runTurn(session, '等到晚上') // 19:05：過了提醒時間 19:00
     const remind = r2.changes.find((c) => c.text.startsWith('提醒：'))!
-    expect(remind).toMatchObject({ text: '提醒：和小魚見面（第 1 天（週一）19:30）', icon: 'bell', source: 'system', undoable: false })
+    expect(remind).toMatchObject({ text: '提醒：和小魚見面（9/1（週一，第 1 天）19:30）', icon: 'bell', source: 'system', undoable: false })
     expect(r2.brief.hooks).toEqual(['行事曆提醒：第 1 天（週一）19:30 和小魚見面（商圈），還有 25 分鐘'])
     expect(r2.prompts.narration.user).toContain('可用的劇情鉤子')
     expect(entries(session)[0]!.reminded).toBe(true)
@@ -304,7 +304,7 @@ describe('core.calendar：給 AI 與介面', () => {
     const { session } = calSession({ extraction: ex([ADD({ title: '去神殿', day: '光曜', time: '10:00' })]) }, FANTASY)
     const r = await runTurn(session, '約好') // 第 1 天是火曜
     expect(entries(session)[0]!.start).toBe(at(3, 10))
-    expect(r.record.facts).toContain('行事曆：第 3 天（光曜）10:00 去神殿')
+    expect(r.record.facts).toContain('行事曆：3/1（光曜，第 3 天）10:00 去神殿')
     expect(r.prompts.intent!.user).toContain('今天是第 1 天（火曜，1024 年 花月 29 日）')
   })
 })

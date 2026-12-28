@@ -60,7 +60,7 @@ export function undoChange(s: Session, eventId: string): UndoResult {
       const facts = dropFact ? rec.facts.filter((f) => !summaries.has(f)) : rec.facts
       const location = s.state.locationId
       const characters = rec.characters.filter((c) => !gone.includes(c.id))
-      const text = assembleRecordText(rec.time, locationName(s, location), characters, facts, rec.narrativeLine)
+      const text = assembleRecordText(s.world.calendar, rec.time, locationName(s, location), characters, facts, rec.narrativeLine)
       s.kernel.withCause({ commandId: cmd.id, source: 'ui' }, () =>
         emit(s, 'record_revised', { recordId: rec.id, facts, text, ...(moved ? { location } : {}), ...(gone.length ? { characters } : {}) }),
       )
@@ -78,7 +78,7 @@ export function recordAgain(s: Session, eventId: string): UndoResult {
   const rec = s.state.records.at(-1)
   if (rec && rec.turn === s.state.turn && res.facts.length) {
     const facts = [...rec.facts, ...res.facts]
-    const text = assembleRecordText(rec.time, locationName(s, rec.location), rec.characters, facts, rec.narrativeLine)
+    const text = assembleRecordText(s.world.calendar, rec.time, locationName(s, rec.location), rec.characters, facts, rec.narrativeLine)
     s.kernel.withCause({ commandId: id, source: 'ui' }, () => emit(s, 'record_revised', { recordId: rec.id, facts, text }))
   }
   return { ok: true, changes: turnChanges(s) }

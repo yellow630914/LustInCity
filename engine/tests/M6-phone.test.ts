@@ -4,7 +4,7 @@
 // 型別上用 any 存取模組狀態與測試模組。
 
 import { describe, expect, it } from 'vitest'
-import { formatWorldTime } from '../src/kernel'
+import { formatWorldTime, formatMemoryTime } from '../src/kernel'
 import type { GameModule } from '../src/kernel/types'
 import { relationsModule } from '../src/modules/common/relations'
 import { phoneModule } from '../src/modules/common/phone'
@@ -381,7 +381,7 @@ describe('記憶掛點（附錄 C 驗證二）', () => {
     await runTurn(s, '再逛一圈')
     const all = chat(s)
     expect(all).toHaveLength(14)
-    const time = (at: number) => formatWorldTime(s.world.calendar, at)
+    const time = (at: number) => formatMemoryTime(s.world.calendar, at)
     const m = memory(s)!
     const head = m.text.split('\n')[0]!
     expect(head).toContain(`（${time(all.at(-12)!.at)}起）`)

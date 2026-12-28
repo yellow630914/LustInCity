@@ -708,7 +708,7 @@ describe('資料與介面', () => {
     const debt = items.find((i) => i.kind === 'debt')
     expect(debt).toMatchObject({ id: `economy:debt:${econ(s).debts[0].id}:500`, importance: 3, entities: ['roommate_zhou'] })
     expect(debt.text).toContain('欠周以寧¥500')
-    expect(debt.text).toContain('說好第 40 天')
+    expect(debt.text).toContain('說好10/10（週五，第 40 天）')
     expect(items.find((i) => i.kind === 'report')).toMatchObject({ importance: 2, id: `economy:month:${econ(s).reports[0].id}` })
   })
 
