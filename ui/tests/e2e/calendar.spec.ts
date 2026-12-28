@@ -2,7 +2,7 @@
 import { test, expect, startGame, sendTurn, useScript, saveAndReload, statusPanel, deviceHome, openApp, devicePage, closePanel, shot, type Script } from './fixtures'
 import type { Page } from '@playwright/test'
 
-const when = (page: Page) => statusPanel(page).locator('.when')
+const when = (page: Page) => statusPanel(page).getByTestId('now')
 const cal = (page: Page) => devicePage(page)
 const items = (page: Page) => cal(page).getByTestId('panel-row')
 const secs = (page: Page) => cal(page).getByTestId('panel-section')
@@ -32,7 +32,8 @@ test('行程與提醒：星期、行事曆群組、變化行、撤銷、提醒�
   await startGame(page)
 
   // 1
-  await expect(when(page)).toHaveText('第 1 天（週一）09:00')
+  await expect(statusPanel(page).getByTestId('day-count')).toHaveText('第 1 天')
+  await expect(when(page)).toHaveText('2025 年 9 月 1 日（週一）09:00')
   await deviceHome(page)
   await expect(page.getByTestId('device-date')).toContainText('2025 年 9 月 1 日')
   await openCal(page)
@@ -41,7 +42,7 @@ test('行程與提醒：星期、行事曆群組、變化行、撤銷、提醒�
 
   // 2
   await sendTurn(page, '答應小魚')
-  await expect(when(page)).toHaveText('第 1 天（週一）09:05')
+  await expect(when(page)).toHaveText('2025 年 9 月 1 日（週一）09:05')
   await expect(page.locator('footer.meta')).toContainText('（週一）')
   const fishLine = lines(page).filter({ hasText: '行事曆：第 1 天（週一）11:00 和小魚在商圈見面' })
   await expect(fishLine).toHaveCount(1)
@@ -72,7 +73,7 @@ test('行程與提醒：星期、行事曆群組、變化行、撤銷、提醒�
 
   // 4
   await sendTurn(page, '等一下')
-  await expect(when(page)).toHaveText('第 1 天（週一）10:50')
+  await expect(when(page)).toHaveText('2025 年 9 月 1 日（週一）10:50')
   const remind = lines(page).filter({ hasText: '提醒：和小魚在商圈見面（第 1 天（週一）11:00）' })
   await expect(remind).toHaveCount(1)
   await expect(undoBtn(remind)).toHaveCount(0)
@@ -82,7 +83,7 @@ test('行程與提醒：星期、行事曆群組、變化行、撤銷、提醒�
 
   // 5
   await sendTurn(page, '過去')
-  await expect(when(page)).toHaveText('第 1 天（週一）11:20')
+  await expect(when(page)).toHaveText('2025 年 9 月 1 日（週一）11:20')
   await expect(page.getByTestId('changes-panel').last().getByTestId('change-line').filter({ hasText: '提醒：' })).toHaveCount(0)
   await openCal(page)
   await expect(items(page).filter({ hasText: '和小魚在商圈見面' })).toContainText('進行中')
@@ -90,14 +91,14 @@ test('行程與提醒：星期、行事曆群組、變化行、撤銷、提醒�
 
   // 6
   await saveAndReload(page)
-  await expect(when(page)).toHaveText('第 1 天（週一）11:20')
+  await expect(when(page)).toHaveText('2025 年 9 月 1 日（週一）11:20')
   await openCal(page)
   await expect(items(page).filter({ hasText: '和小魚在商圈見面' })).toContainText('進行中')
   await closePanel(page)
 
   // 7
   await sendTurn(page, '吃飯')
-  await expect(when(page)).toHaveText('第 1 天（週一）12:20')
+  await expect(when(page)).toHaveText('2025 年 9 月 1 日（週一）12:20')
   await openCal(page)
   await expect(cal(page)).toContainText('這兩週沒有排事情')
 })

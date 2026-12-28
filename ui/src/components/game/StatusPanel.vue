@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { formatDay, formatWorldTime } from '@engine/world/calendar'
+import { calendarDate, formatDate, formatDay, formatWorldTime } from '@engine/world/calendar'
 import { presentNpcIds } from '@engine/pipeline/context'
 import { activeFactRecords, factsStateOf } from '@engine/modules/core'
 import { personActive } from '@engine/modules/core/people'
@@ -93,6 +93,8 @@ const usageText = computed(() => {
   return `輸入 ${k(sum.input)}（快取 ${k(sum.cached)}）· 輸出 ${k(sum.output)}`
 })
 
+const today = computed(() => (game.view ? calendarDate(game.view.world.calendar, game.view.state.time) : null))
+
 function jump(turn: number) {
   document.getElementById(`turn-${turn}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
@@ -109,7 +111,7 @@ function jump(turn: number) {
     </section>
 
     <section class="card">
-      <p class="when"><GameIcon name="clock" :size="15" />{{ formatWorldTime(v.world.calendar, st.time) }}</p>
+      <p class="when"><GameIcon name="clock" :size="15" /><span data-testid="now">{{ formatDate(v.world.calendar, st.time) }}</span><span v-if="today?.label" class="small muted" data-testid="day-count">第 {{ today.dayNumber }} 天</span></p>
       <button class="where ghost" :title="whereTitle ?? '打開地圖'" data-testid="where-map" @click="ui.open('map')"><GameIcon name="pin" :size="15" />{{ game.placeName(st.locationId) }}</button>
       <p v-if="loc?.description" class="small muted desc">{{ loc.description }}</p>
     </section>
@@ -193,6 +195,7 @@ function jump(turn: number) {
 .who { display: flex; gap: 10px; align-items: center; cursor: pointer; }
 .who h3 { margin: 0; }
 .who p { margin: 0; }
+.when { flex-wrap: wrap; }
 .when, .where { margin: 0; display: flex; gap: 6px; align-items: center; }
 .where { color: var(--accent-2); font-weight: 700; border: none; padding: 0; width: 100%; justify-content: flex-start; text-align: left; font-size: inherit; cursor: pointer; }
 .where:hover:not(:disabled) { color: var(--title); }

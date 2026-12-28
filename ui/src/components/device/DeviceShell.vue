@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, provide, ref, watch } from 'vue'
-import { formatWorldTime } from '@engine/world/calendar'
+import { formatDate, formatWorldTime } from '@engine/world/calendar'
 import AppTab from './AppTab.vue'
 import AppView from './AppView.vue'
 import ContactPage from './ContactPage.vue'
@@ -27,7 +27,8 @@ const el = ref<HTMLElement | null>(null)
 onMounted(() => el.value?.focus({ preventScroll: true }))
 
 const d = computed(() => device.current)
-const time = computed(() => (game.view ? formatWorldTime(game.view.world.calendar, game.view.state.time) : ''))
+const time = computed(() => (game.view ? formatDate(game.view.world.calendar, game.view.state.time, true) : ''))
+const dayCount = computed(() => (game.view ? formatWorldTime(game.view.world.calendar, game.view.state.time) : ''))
 const title = computed(() => device.view?.title ?? device.app?.title ?? '')
 
 /** App 與疊在上面的幾層；只有最上面的一頁看得到，下面的留著（捲動的位置不變） */
@@ -77,7 +78,7 @@ const icon = (name: string) => (name in ICON_PATHS ? (name as IconName) : 'more'
 <template>
   <div v-if="d" ref="el" class="device" role="dialog" :aria-label="d.tab.title" tabindex="-1" data-testid="device">
     <div class="statusbar">
-      <span>{{ time }}</span>
+      <span :title="dayCount">{{ time }}</span>
       <span class="right">
         <button class="ghost bar-btn" :aria-expanded="device.shade" aria-label="通知" data-testid="device-shade-toggle" @click="device.shade = !device.shade"><GameIcon name="bell" :size="14" /><span v-if="notices.length">{{ notices.length }}</span></button>
         <button class="ghost bar-btn" :aria-label="`收起${d.tab.title}`" data-testid="device-close" @click="device.close()"><GameIcon name="down" :size="14" />收起</button>

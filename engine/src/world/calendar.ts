@@ -212,6 +212,14 @@ export function formatWorldTime(def: CalendarDef | undefined, t: GameTime): stri
   return d.weekdayName ? `第 ${d.dayNumber} 天（${d.weekdayName}）${d.clock}` : `第 ${d.dayNumber} 天 ${d.clock}`
 }
 
+/** 給玩家看的現在：「2025 年 9 月 12 日（週五）21:40」；short 是「9/12（週五）21:40」。沒有曆法的世界是「第 12 天 21:40」 */
+export function formatDate(def: CalendarDef | undefined, t: GameTime, short = false): string {
+  const d = calendarDate(def, t)
+  const day = short ? d.short : d.label
+  if (!day) return formatWorldTime(def, t)
+  return d.weekdayName ? `${day}（${d.weekdayName}）${d.clock}` : `${day} ${d.clock}`
+}
+
 /** 「第 12 天（週五）」／「第 12 天」 */
 export function formatDay(def: CalendarDef | undefined, t: GameTime): string {
   const d = calendarDate(def, t)

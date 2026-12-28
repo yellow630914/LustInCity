@@ -156,7 +156,7 @@ test('E 玩家要去世界裡沒有的地方；地點的別名', async ({ page }
   await expect(where).toContainText('街角的便利店')
   await expect(where).not.toContainText('loc_n')
   await expect(where).toHaveAttribute('title', '又叫：便利店')
-  await expect(statusPanel(page)).toContainText('第 1 天（週一）09:06')
+  await expect(statusPanel(page)).toContainText('2025 年 9 月 1 日（週一）09:06')
   const brief = await inspectBrief(page)
   expect(brief.facts.join('\n')).toContain('新地點：街角的便利店')
   expect(brief.facts.join('\n')).toContain('主角從老小區合租房來到街角的便利店（約 6 分鐘）')

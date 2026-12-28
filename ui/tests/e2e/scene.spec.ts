@@ -17,7 +17,7 @@ test('G 萃取照正文到了新地點、時間過了一下午', async ({ page }
   await sendTurn(page, '出門走走')
   await expect(statusPanel(page)).toContainText('巷口的舊書店')
   await expect(statusPanel(page)).not.toContainText('loc_n')
-  await expect(statusPanel(page)).toContainText('第 1 天（週一）16:30')
+  await expect(statusPanel(page)).toContainText('2025 年 9 月 1 日（週一）16:30')
   await expect(statusPanel(page)).toContainText('66/100')
   await expect(lines(page)).toHaveCount(4)
   await expect(lines(page).nth(0)).toContainText('新地點：巷口的舊書店')
@@ -54,7 +54,7 @@ test('H 萃取寫的時間比這一輪開始還早：不記錄，只在檢視看
   })
   await startGame(page)
   await sendTurn(page, '出門')
-  await expect(statusPanel(page)).toContainText('第 1 天（週一）09:05')
+  await expect(statusPanel(page)).toContainText('2025 年 9 月 1 日（週一）09:05')
   // 玩家沒有能做的：不列在本輪變化，除錯用的「檢視」看得到（ADR 0071）
   await expect(lines(page)).toHaveCount(0)
   await page.getByRole('button', { name: '檢視', exact: true }).click()
