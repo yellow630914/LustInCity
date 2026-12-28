@@ -54,7 +54,7 @@ const canForce = computed(() => {
 
     <SceneFigure v-for="k in tail" :key="k" :img-key="k" :title="title">
       <template #failed="{ job }">
-        <button v-if="canForce && !job.adult" class="small ghost" data-testid="scene-adult" title="這一段改用「成人場景」的模型來源與生圖服務" @click="game.drawScene(entry.versionId, true)">改走成人路由</button>
+        <button v-if="canForce && !job.adult" class="small ghost" data-testid="scene-adult" title="這一段改用「成人場景」的模型來源與生圖服務" @click="game.drawScene(entry.versionId, true, job.spots)">改走成人路由</button>
       </template>
     </SceneFigure>
 
@@ -73,6 +73,7 @@ const canForce = computed(() => {
         <button class="ghost small" :disabled="!canDraw || drawing" :title="canDraw ? '依這段正文畫插圖' : '插圖生成還沒設定好（設定 → 插圖生成）'" @click="game.drawScene(entry.versionId)">
           <GameIcon name="image" :size="14" />{{ shown.some((k) => gallery.urls[k]) ? '重畫' : '插圖' }}
         </button>
+        <button class="ghost small" data-testid="scene-spots" :disabled="!canDraw || drawing" title="自己選要畫哪幾段" @click="ui.open('spots', { versionId: entry.versionId })"><GameIcon name="edit" :size="14" />選段落</button>
         <button v-if="shown.some((k) => gallery.urls[k])" class="ghost small" title="刪掉這段的插圖" aria-label="刪掉插圖" @click="gallery.removeScene(key)"><GameIcon name="trash" :size="14" /></button>
         <TurnActions v-if="last" :turn="entry.turn" />
       </span>

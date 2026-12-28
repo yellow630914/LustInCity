@@ -11,7 +11,7 @@ import { cleanPreprocessed, portraitPrompt, preprocessPrompt, type ImageServiceI
 import { novelAIV4, renderImage, type ImageRequest, type ImageResult } from '@/services/image/imageProviders'
 import type { Prompt } from '@/services/ai/prompt'
 import type { ComfyPreset } from '@/services/image/comfy'
-import { bodyRating, composeScene, paragraphsOf, parseScenes, SCENE_MAX, sceneMax, scenePrompt, sceneSemantic, type SceneCount, type SceneInput, type ScenePlan, type SceneRating, type SceneRequest, type SegmentPlan } from '@/services/image/storyboard'
+import { bodyRating, composeScene, paragraphsOf, parseScenes, SCENE_MAX, sceneMax, scenePrompt, sceneSemantic, type SceneCount, type SceneInput, type ScenePlan, type SceneRating, type SceneRequest, type SceneSpots, type SegmentPlan } from '@/services/image/storyboard'
 import { useImageSettings } from './image'
 import { isBusyError, useImageQueue } from './imageQueue'
 import { AI_FEATURES, useSettings } from './settings'
@@ -55,6 +55,8 @@ export interface ImageJob {
   reply?: string
   source?: string
   adult?: boolean
+  /** 玩家自己選段落的那一次：改走成人路由時照同樣的段落 */
+  spots?: SceneSpots
 }
 
 type Trace = Pick<ImageMeta, 'thinking' | 'reply' | 'source'>
@@ -275,7 +277,7 @@ export const useGallery = defineStore('gallery', () => {
         traces.push(t)
         step(joinTraces(traces))
       })
-      return { plans: parseScenes(text, o.input.cast, paragraphs.length, o.max), rating: bodyRating(text), adult: hot, semantic: prompt.user }
+      return { plans: parseScenes(text, o.input.cast, paragraphs.length, o.max, o.spots?.after), rating: bodyRating(text), adult: hot, semantic: prompt.user }
     }
     let out = await once(adult)
     if (!adult && (out.rating !== 'general' || out.plans.some((p) => p.plan.rating !== 'general'))) {
@@ -328,6 +330,54 @@ export const useGallery = defineStore('gallery', () => {
     }
     // 上一次畫得比較多：多出來的那幾張拿掉
     if (drawn.length) for (const k of slotKeys(key)) if (!drawn.includes(k) && urls.value[k]) await remove(k)
+  }
+
+  /** 已經有插圖的段落 → 圖；沒記位置的算在最後一段 */
+  function spotsOf(key: string, count: number): Map<number, string> {
+    const m = new Map<number, string>()
+    for (const k of slotKeys(key)) if (urls.value[k]) m.set(Math.min(records.value[k]?.after ?? count - 1, count - 1), k)
+    return m
+  }
+
+  /**
+   * 玩家自己選段落（ADR 0083）：after 是要有插圖的段落。已經有圖、沒寫要求的留著；寫了要求的照著重畫；沒選的刪掉。
+   * 回傳 AI 沒有畫出來的段落
+   */
+  async function generateSpots(key: string, input: SceneInput, spots: SceneSpots, adult = false): Promise<number[]> {
+    const image = useImageSettings()
+    if (busy(key)) return []
+    const have = spotsOf(key, paragraphsOf(input.body).length)
+    const notes = Object.fromEntries(Object.entries(spots.notes ?? {}).filter(([, n]) => n.trim()))
+    const after = [...new Set(spots.after)].sort((a, b) => a - b).slice(0, SCENE_MAX)
+    const todo = after.filter((a) => !have.has(a) || notes[a])
+    const kept = after.filter((a) => !todo.includes(a))
+    for (const [a, k] of have) if (!after.includes(a)) await remove(k)
+    if (!todo.length) return []
+    // 重畫的用原本那一格；新的用空的
+    const used = new Set(after.flatMap((a) => have.get(a) ?? []))
+    const free = slotKeys(key).filter((k) => !used.has(k))
+    const slots = new Map(todo.map((a) => [a, have.get(a) ?? free.shift()!]))
+    const asked: SceneSpots = { after: todo, notes, kept }
+    const first = slots.get(todo[0]!)!
+    const route = image.sceneRoute(adult)
+    if (!route.pre) {
+      await Promise.all(todo.map((a) => {
+        const prompt = sceneSemantic(input, image.style, { after: a, note: notes[a] })
+        const k = slots.get(a)!
+        return withJob(k, { stage: 'image', tags: prompt, adult }, async (signal) => {
+          const out = await render(route.service, { prompt, signal, ...image.sizeFor(route.service, true, route.preset) }, k, route.preset)
+          await put(k, { prompt, service: route.service, ...(out.seed !== undefined ? { seed: out.seed } : {}), from: 'generate', time: Date.now(), after: a, adult }, out.blob)
+        })
+      }))
+      return []
+    }
+    const board = await withJob(first, { stage: 'tags', spots: { after, notes } }, async (signal, step) => {
+      if (!image.ready(route.service, route.preset)) throw new Error('插圖生成還沒設定好（⚙️ 設定 → 插圖生成）')
+      return storyboard({ input, max: todo.length, spots: asked }, adult, signal, step)
+    })
+    if (!board) return []
+    await Promise.all(board.plans.map((seg) => drawPlan(slots.get(seg.after)!, seg, input, board.adult, { semantic: board.semantic, ...board.trace })))
+    return todo.filter((a) => !board.plans.some((p) => p.after === a))
   }
 
   /** 同一份分鏡（沒有分鏡的用同一份提示詞）再畫一次：不呼叫預處理的 AI，用現在的生圖設定 */
@@ -395,5 +445,5 @@ export const useGallery = defineStore('gallery', () => {
     return keys.length
   }
 
-  return { urls, records, jobs, busy, load, loadScene, remove, removeScene, upload, generatePortrait, generateScene, redraw, revise, cancel, clearError, removeGame }
+  return { urls, records, jobs, busy, load, loadScene, remove, removeScene, upload, generatePortrait, generateScene, generateSpots, spotsOf, redraw, revise, cancel, clearError, removeGame }
 })

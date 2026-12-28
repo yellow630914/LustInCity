@@ -121,6 +121,52 @@ test('分級標成成人：改用成人的模型來源與寫法重寫，出圖�
   await expect(page.locator('dialog').getByTestId('image-reply')).toContainText('【第 2 次・成人來源】')
 })
 
+test('自己選段落：只畫選的那一段；再選時留著沒改的、照要求重畫、取消的刪掉', async ({ page }) => {
+  const { asks, draws } = await setup(page, (a, n) => (n === 1 ? reply(img(1, 'first')) : reply(img(3, `street ${n}`), img(2, `window ${n}`), img(1, 'extra'))))
+  await startGame(page)
+  await sendTurn(page, '進店')
+  const open = () => entry(page).getByTestId('scene-spots').click()
+  const dlg = page.locator('dialog')
+  const spot = (i: number) => dlg.getByTestId('spot').nth(i)
+  const order = () => entry(page).evaluate((e) => [...e.querySelectorAll('.body p, figure')].map((x) => (x.tagName === 'P' ? 'p' : 'f')).join(''))
+  await open()
+  await expect(dlg.getByTestId('spot')).toHaveCount(3)
+  await expect(dlg.getByTestId('spots-draw')).toBeDisabled()
+  await spot(1).getByRole('button', { name: '畫這一段' }).click()
+  await shot(page, `spots-${test.info().project.name}`)
+  await dlg.getByRole('button', { name: '畫 1 張' }).click()
+  // AI 寫錯編號（第 1 段）：只選一段時照樣放在選的那一段
+  await expect(entry(page).getByAltText('插圖')).toHaveCount(1)
+  expect(asks[0]!.system).toContain('玩家指定了要畫的段落：第 2 段。')
+  expect(await order()).toBe('ppfp')
+
+  // 第 2 段留著、加第 3 段：只畫新的那一張
+  await open()
+  await expect(spot(1).getByRole('button')).toHaveText('有插圖，留著')
+  await spot(2).getByRole('button').click()
+  await dlg.getByRole('button', { name: '畫 1 張' }).click()
+  await expect(entry(page).getByAltText('插圖')).toHaveCount(2)
+  expect(asks[1]!.system).toContain('玩家指定了要畫的段落：第 3 段。')
+  expect(asks[1]!.system).toContain('第 2 段已經有插圖，不用畫')
+  expect(await order()).toBe('ppfpf')
+  expect(draws).toHaveLength(2)
+
+  // 第 2 段取消、第 3 段寫要求重畫、加第 1 段；AI 多畫的不收
+  await open()
+  await spot(1).getByRole('button').click()
+  await spot(2).getByRole('textbox').fill('鏡頭拉遠')
+  await spot(0).getByRole('button').click()
+  await expect(dlg).toContainText('會刪掉 1 張')
+  await dlg.getByRole('button', { name: '畫 2 張' }).click()
+  await expect.poll(() => draws.length).toBe(4)
+  await expect(entry(page).getByAltText('插圖')).toHaveCount(2)
+  expect(asks[2]!.user).toContain('玩家對第 3 段那一張的要求（優先照做）：鏡頭拉遠')
+  expect(await order()).toBe('pfppf')
+  await saveAndReload(page)
+  await expect(entry(page).getByAltText('插圖')).toHaveCount(2)
+  expect(await order()).toBe('pfppf')
+})
+
 test('整段標成非一般、挑的那一張是一般：照樣走成人的路由', async ({ page }) => {
   const { asks, draws } = await setup(page, (a) => JSON.stringify({ rating: 'suggestive', images: [img(1, a.model)] }))
   await startGame(page)

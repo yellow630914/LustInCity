@@ -51,6 +51,13 @@ export const SCENE_MAX = 4
 /** 玩家改分鏡的一句話上限 */
 export const SCENE_NOTE_MAX = 200
 
+/** 玩家自己選的段落（從 0 起算）；notes 是對那一張的要求；kept 是已經有圖、這次不畫的段落 */
+export interface SceneSpots {
+  after: number[]
+  notes?: Record<number, string>
+  kept?: number[]
+}
+
 export type SceneCount = '1' | 'length' | '2' | '3' | '4'
 export const SCENE_COUNTS: SceneCount[] = ['1', 'length', '2', '3', '4']
 export const SCENE_COUNT_NAME: Record<SceneCount, string> = { 1: '1 張', length: '依長度（約每 400 字一張）', 2: '最多 2 張', 3: '最多 3 張', 4: '最多 4 張' }
@@ -85,6 +92,7 @@ export const DEFAULT_SCENE_RULES = [
 
 const RATING_RULE = '- rating：照這張圖的內容標示。general 是一般；suggestive 是有性暗示或裸露；explicit 是性行為。這只用來決定交給哪一個生圖服務，不影響畫面怎麼設計。每一張分開標。'
 const BODY_RATING_RULE = '- 最外層的 rating：整段正文裡程度最高的內容，用同樣的三種標示。主角不在場、寫別人視角的段落也算，和你挑了哪幾個時刻無關。'
+const SPOT_RATING_RULE = '- 最外層的 rating：這次指定的段落裡程度最高的內容，用同樣的三種標示。'
 const VIEW_RULE = '- 正文插了別人視角的段落時，那一段和主角的段落一樣可以挑。每一張只畫那一刻同在一個地方的人。'
 
 /** 這個服務的寫法：內建的 MOSS 版面只給寫法與框的規則；其他的整份附上，形象圖專用的規定不算 */
@@ -100,17 +108,22 @@ export interface SceneRequest {
   /** 能分開描述每個人（NovelAI V4、MOSS 版面） */
   multi: boolean
   rules?: string
+  /** 玩家自己選了要畫哪幾段 */
+  spots?: SceneSpots
   /** 改分鏡：原本的分鏡與玩家想改的地方 */
   revise?: { plan: ScenePlan; after: number; note: string }
 }
 
 export function scenePrompt(o: SceneRequest): { system: string; user: string } {
   const paragraphs = paragraphsOf(o.input.body)
+  const names = (list: number[]) => list.map((a) => `第 ${a + 1} 段`).join('、')
   const layout = o.format.output === 'layout'
   const char = `{"id": "可以登場的人的 id", "position": "left | center | right", ${layout ? '"x": [左, 右], "y": [上, 下], ' : ''}"prompt": "這個角色"}`
   const one = `{"after": 段落編號, "rating": "general | suggestive | explicit", "scene": "整體畫面", "characters": [${char}]${layout ? ', "items": [{"label": "object", "caption": "她的右手……", "x": [左, 右], "y": [上, 下]}], "negative": "這張圖專屬的負面標籤"' : ''}}`
   const what = o.revise
     ? '- 玩家要改一張已經畫好的插圖：照「原本的分鏡」改寫，只改玩家要求的部分，以及跟著要改的地方（位置、互動、鏡頭要對得上），其他照原本的。只畫這一張。'
+    : o.spots
+      ? `- 玩家指定了要畫的段落：${names(o.spots.after)}。每一段畫一張，after 照寫那一段的編號。畫那一段正在發生的事；太短或只有對話時，參考前後幾段補足場景。不要改畫別段的內容。${o.spots.kept?.length ? `${names(o.spots.kept)}已經有插圖，不用畫。` : ''}`
     : o.max === 1
       ? '- 挑出最能代表這段正文的一刻，畫一張。'
       : `- 挑出 1～${o.max} 個畫面差別最大的時刻，每個時刻一張，依時間順序。不要兩張畫同一件事；正文短、場面單純時少畫幾張。`
@@ -119,9 +132,9 @@ export function scenePrompt(o: SceneRequest): { system: string; user: string } {
     '這次的要求：',
     what,
     `- 每張最多 ${SCENE_MAX_CHARACTERS} 個人。after 是那一刻所在段落的編號，只寫數字。`,
-    ...(o.revise ? [] : [VIEW_RULE]),
+    ...(o.revise || o.spots ? [] : [VIEW_RULE]),
     RATING_RULE,
-    ...(o.revise ? [] : [BODY_RATING_RULE]),
+    ...(o.revise ? [] : [o.spots ? SPOT_RATING_RULE : BODY_RATING_RULE]),
     '- 畫風、畫師與畫質詞由程式另外接，不要寫。',
     o.multi ? '' : '- 這個生圖服務不能分開描述每個人：scene 也要簡短交代每個人在哪裡、在做什麼（例如 on the left, on the right）。',
     '只輸出一個 JSON 物件，不要任何說明或程式碼框：',
@@ -134,6 +147,7 @@ export function scenePrompt(o: SceneRequest): { system: string; user: string } {
     o.input.time && `時間：${o.input.time}`,
     `\n正文（已分段）：\n${numbered(paragraphs)}`,
     o.input.cast.length ? `\n可以登場的人：\n${o.input.cast.map((c) => `- id: ${c.id}｜${c.name}（${c.age} 歲，成年人${c.aside ? '；正文寫到，不在主角身邊' : ''}）：${c.appearance}`).join('\n')}` : '\n沒有指定要登場的人：characters 留空，人物寫在 scene 裡。',
+    ...(o.spots?.after ?? []).filter((a) => o.spots!.notes?.[a]).map((a) => `\n玩家對第 ${a + 1} 段那一張的要求（優先照做）：${o.spots!.notes![a]!.trim().slice(0, SCENE_NOTE_MAX)}`),
     o.revise ? `\n原本的分鏡（在第 ${o.revise.after + 1} 段之後）：\n${planJson(o.revise.plan)}\n\n玩家想改的地方：${o.revise.note.trim().slice(0, SCENE_NOTE_MAX)}` : '',
   ].filter(Boolean).join('\n')
   return { system, user }
@@ -232,8 +246,9 @@ export function bodyRating(text: string): SceneRating {
   return Array.isArray(r?.images) ? ratingOf(r.rating) : 'general'
 }
 
-/** 讀分鏡的回覆：編號對不上的放在最後一段之後、同一段重複與沒有畫面的略過；依段落順序，最多 max 張 */
-export function parseScenes(text: string, cast: readonly { id: string; name: string }[], count: number, max: number): SegmentPlan[] {
+/** 讀分鏡的回覆：編號對不上的放在最後一段之後、同一段重複與沒有畫面的略過；依段落順序，最多 max 張。
+ * only：玩家指定的段落；只指定一段時一定放在那裡，指定好幾段時對不上的略過 */
+export function parseScenes(text: string, cast: readonly { id: string; name: string }[], count: number, max: number, only?: readonly number[]): SegmentPlan[] {
   const r = obj(extractSceneJson(text)) ?? {}
   const list = Array.isArray(r.images) ? r.images : [r]
   const out: SegmentPlan[] = []
@@ -242,7 +257,8 @@ export function parseScenes(text: string, cast: readonly { id: string; name: str
     const plan = o && parsePlan(o, cast)
     if (!plan) continue
     const n = Number(o.after) - 1
-    const after = Number.isInteger(n) && n >= 0 && n < count ? n : Math.max(0, count - 1)
+    const after = only?.length === 1 ? only[0]! : Number.isInteger(n) && n >= 0 && n < count ? n : Math.max(0, count - 1)
+    if (only && !only.includes(after)) continue
     if (!out.some((p) => p.after === after)) out.push({ after, plan })
   }
   if (!out.length) throw new Error('寫分鏡的 AI 沒有寫出畫面')
@@ -273,13 +289,14 @@ export function composeScene(p: ScenePlan, output: ImagePreprocessor['output'], 
 }
 
 /** 不預處理的服務：描述直接送出（沒有分鏡） */
-export function sceneSemantic(o: SceneInput, style: string): string {
+export function sceneSemantic(o: SceneInput, style: string, spot?: { after: number; note?: string }): string {
+  const at = spot && paragraphsOf(o.body)[spot.after]
   const cast = o.cast.map((c) => `- ${c.name}（${c.age} 歲，成年人）：${c.appearance}`).join('\n')
   const body = o.body.length > 2400 ? `${o.body.slice(0, 2400)}……` : o.body
   return [
     o.location || o.time ? `場景：${[o.location, o.time].filter(Boolean).join('，')}。` : '',
     cast ? `登場角色：\n${cast}` : '',
     `正文：\n${body}`,
-    `請畫出正文最有畫面感的一個瞬間。畫風：${style}`,
+    at ? `請畫出這一刻：${at}${spot.note ? `\n要求：${spot.note}` : ''}\n畫風：${style}` : `請畫出正文最有畫面感的一個瞬間。畫風：${style}`,
   ].filter(Boolean).join('\n\n')
 }

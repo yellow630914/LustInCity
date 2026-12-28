@@ -5,7 +5,7 @@ import { ref } from 'vue'
 import { useDevice } from './device'
 import { useGame } from './game'
 
-export type DialogName = 'settings' | 'saves' | 'character' | 'inspect' | 'image' | 'records' | 'panel' | 'map' | 'routine' | 'hero'
+export type DialogName = 'settings' | 'saves' | 'character' | 'inspect' | 'image' | 'records' | 'panel' | 'map' | 'routine' | 'hero' | 'spots'
 
 const OPEN_KEY = 'lustincity.ui.openGroups'
 function readOpen(): string[] {

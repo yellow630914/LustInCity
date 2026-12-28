@@ -15,6 +15,7 @@ import RoutineDialog from './components/dialogs/RoutineDialog.vue'
 import CharacterDialog from './components/dialogs/CharacterDialog.vue'
 import HeroDialog from './components/dialogs/HeroDialog.vue'
 import InspectDialog from './components/dialogs/InspectDialog.vue'
+import SpotsDialog from './components/dialogs/SpotsDialog.vue'
 import ImageDialog from './components/dialogs/ImageDialog.vue'
 import RecordsDialog from './components/dialogs/RecordsDialog.vue'
 import PanelDialog from './components/dialogs/PanelDialog.vue'
@@ -32,6 +33,7 @@ const DIALOGS = {
   hero: HeroDialog,
   inspect: InspectDialog,
   image: ImageDialog,
+  spots: SpotsDialog,
   records: RecordsDialog,
   panel: PanelDialog,
   map: MapDialog,

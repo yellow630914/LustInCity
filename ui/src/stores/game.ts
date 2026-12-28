@@ -39,6 +39,7 @@ import { formatGameTime } from '@engine/core/types'
 import type { ChangeLine, PanelButtonView, PanelView } from '@engine/kernel/types'
 import { descriptionOf } from '@engine/modules/core/people'
 import type { Drawing as PhotoDrawing } from '@engine/modules/common/photos'
+import type { SceneSpots } from '@/services/image/storyboard'
 import type { PortraitSubject } from '@/services/image/imageInfo'
 import { applyStart, type StartChoice, type StartExtra } from '@engine/world/start'
 import type { World } from '@engine/world/types'
@@ -847,8 +848,8 @@ export const useGame = defineStore('game', () => {
     return !!s && !!recordId && moduleCtx(s).query<boolean>('intimacy.inTurn', recordId) === true
   }
 
-  /** adult 沒給就照引擎的紀錄 */
-  async function drawScene(versionId: string, adult?: boolean) {
+  /** adult 沒給就照引擎的紀錄；spots：玩家自己選的段落，沒給就由 AI 挑 */
+  async function drawScene(versionId: string, adult?: boolean, spots?: SceneSpots) {
     const s = session.value
     if (!s) return
     const entry = s.state.narrative.find((n) => n.versionId === versionId)
@@ -863,14 +864,12 @@ export const useGame = defineStore('game', () => {
       })
     const pc = s.state.protagonist
     cast.unshift(castOf(pc, drawingOf()))
-    await useGallery().generateScene(sceneKey(gameId.value, versionId), {
-      location: locationName(s, record?.location ?? ''),
-      time: formatGameTime(record?.time ?? s.state.time),
-      cast,
-      body: entry.body,
-      adult: adult ?? adultEntry(record?.id),
-      max: useImageSettings().sceneCount,
-    })
+    const key = sceneKey(gameId.value, versionId)
+    const input = { location: locationName(s, record?.location ?? ''), time: formatGameTime(record?.time ?? s.state.time), cast, body: entry.body }
+    const hot = adult ?? adultEntry(record?.id)
+    if (!spots) return void (await useGallery().generateScene(key, { ...input, adult: hot, max: useImageSettings().sceneCount }))
+    const missed = await useGallery().generateSpots(key, input, spots, hot)
+    if (missed.length) ui.notify(`AI 沒有畫${missed.map((a) => `第 ${a + 1} 段`).join('、')}，可以再選一次`)
   }
 
   /** 自動生成：新登場的角色畫形象圖、每一輪畫正文插圖（插圖設定的自動生成） */
