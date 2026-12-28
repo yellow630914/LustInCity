@@ -310,7 +310,7 @@ test('白箱 W1：自由輸入的主線（移動、時間、新人物、稱呼�
     else if (hotpot.start !== 1440 + 19 * 60) r.flag(`T3：火鍋的約時間記成第 ${dayOf(hotpot.start)} 天 ${hhmm(hotpot.start)}（應為第 2 天 19:00）`)
     if (hotpot) {
       await expect.soft(statusPanel(page).locator('section.group', { has: page.locator('h4', { hasText: '行事曆' }) })).toContainText('火鍋')
-      expect.soft(has(changes, /行事曆：第 2 天（週二）19:00/), 'T3：變化面板有行事曆那一行').toBe(true)
+      expect.soft(has(changes, /行事曆：9\/2（週二，第 2 天）19:00/), 'T3：變化面板有行事曆那一行').toBe(true)
     }
   }
 
