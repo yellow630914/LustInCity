@@ -18,6 +18,8 @@ export interface SceneCastMember {
   name: string
   age: number
   appearance: string
+  /** 不在主角身邊、正文裡寫到的人（例：雙視角的另一邊） */
+  aside?: boolean
 }
 
 export interface ScenePlan {
@@ -82,6 +84,8 @@ export const DEFAULT_SCENE_RULES = [
 ].join('\n')
 
 const RATING_RULE = '- rating：照這張圖的內容標示。general 是一般；suggestive 是有性暗示或裸露；explicit 是性行為。這只用來決定交給哪一個生圖服務，不影響畫面怎麼設計。每一張分開標。'
+const BODY_RATING_RULE = '- 最外層的 rating：整段正文裡程度最高的內容，用同樣的三種標示。主角不在場、寫別人視角的段落也算，和你挑了哪幾個時刻無關。'
+const VIEW_RULE = '- 正文插了別人視角的段落時，那一段和主角的段落一樣可以挑。每一張只畫那一刻同在一個地方的人。'
 
 /** 這個服務的寫法：內建的 MOSS 版面只給寫法與框的規則；其他的整份附上，形象圖專用的規定不算 */
 function writing(format: ImagePreprocessor): string {
@@ -115,11 +119,13 @@ export function scenePrompt(o: SceneRequest): { system: string; user: string } {
     '這次的要求：',
     what,
     `- 每張最多 ${SCENE_MAX_CHARACTERS} 個人。after 是那一刻所在段落的編號，只寫數字。`,
+    ...(o.revise ? [] : [VIEW_RULE]),
     RATING_RULE,
+    ...(o.revise ? [] : [BODY_RATING_RULE]),
     '- 畫風、畫師與畫質詞由程式另外接，不要寫。',
     o.multi ? '' : '- 這個生圖服務不能分開描述每個人：scene 也要簡短交代每個人在哪裡、在做什麼（例如 on the left, on the right）。',
     '只輸出一個 JSON 物件，不要任何說明或程式碼框：',
-    `{"images": [${one}]}`,
+    o.revise ? `{"images": [${one}]}` : `{"rating": "general | suggestive | explicit", "images": [${one}]}`,
     '',
     writing(o.format),
   ].filter((x, i, a) => x || a[i - 1]).join('\n')
@@ -127,7 +133,7 @@ export function scenePrompt(o: SceneRequest): { system: string; user: string } {
     o.input.location && `地點：${o.input.location}`,
     o.input.time && `時間：${o.input.time}`,
     `\n正文（已分段）：\n${numbered(paragraphs)}`,
-    o.input.cast.length ? `\n可以登場的人：\n${o.input.cast.map((c) => `- id: ${c.id}｜${c.name}（${c.age} 歲，成年人）：${c.appearance}`).join('\n')}` : '\n沒有指定要登場的人：characters 留空，人物寫在 scene 裡。',
+    o.input.cast.length ? `\n可以登場的人：\n${o.input.cast.map((c) => `- id: ${c.id}｜${c.name}（${c.age} 歲，成年人${c.aside ? '；正文寫到，不在主角身邊' : ''}）：${c.appearance}`).join('\n')}` : '\n沒有指定要登場的人：characters 留空，人物寫在 scene 裡。',
     o.revise ? `\n原本的分鏡（在第 ${o.revise.after + 1} 段之後）：\n${planJson(o.revise.plan)}\n\n玩家想改的地方：${o.revise.note.trim().slice(0, SCENE_NOTE_MAX)}` : '',
   ].filter(Boolean).join('\n')
   return { system, user }
@@ -189,9 +195,12 @@ export function extractSceneJson(text: string): unknown {
     }
     i = close + 1
   }
-  if (images.length) return { images }
+  if (images.length) return { images, rating: /^\{\s*"rating"\s*:\s*"(\w+)"/.exec(body)?.[1] }
   throw new Error('寫分鏡的 AI 回覆被截斷了：可以調高模型來源的輸出上限，或少畫幾張')
 }
+
+/** 沒標、標錯：當成一般 */
+const ratingOf = (v: unknown): SceneRating => SCENE_RATINGS.find((x) => x === v) ?? 'general'
 
 const obj = (v: unknown) => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined)
 
@@ -213,9 +222,14 @@ function parsePlan(r: Record<string, unknown>, cast: readonly { id: string; name
   }
   const items = (Array.isArray(r.items) ? r.items : []).map(sanitizeItem).filter((x): x is LayoutItem => !!x).slice(0, 16)
   const negative = (Array.isArray(r.negative) ? r.negative.filter((x) => typeof x === 'string').join(', ') : typeof r.negative === 'string' ? r.negative : '').trim().slice(0, 600)
-  // 沒標、標錯：當成一般
-  const rating = SCENE_RATINGS.find((x) => x === r.rating) ?? 'general'
+  const rating = ratingOf(r.rating)
   return { rating, scene, characters, ...(items.length ? { items } : {}), ...(negative ? { negative } : {}) }
+}
+
+/** 整段正文的分級（含別人視角的段落）：選路由用；沒寫是一般 */
+export function bodyRating(text: string): SceneRating {
+  const r = obj(extractSceneJson(text))
+  return Array.isArray(r?.images) ? ratingOf(r.rating) : 'general'
 }
 
 /** 讀分鏡的回覆：編號對不上的放在最後一段之後、同一段重複與沒有畫面的略過；依段落順序，最多 max 張 */

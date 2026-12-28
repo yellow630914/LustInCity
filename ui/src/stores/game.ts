@@ -855,10 +855,12 @@ export const useGame = defineStore('game', () => {
     const record = s.state.records.find((r) => r.id === entry?.recordId)
     if (!entry) return
     const cast = (record?.characters ?? [])
-      .filter((c) => c.role === 'present')
-      .map((c) => npcSubject(c.id))
-      .filter((x): x is PortraitSubject => !!x)
-      .map((x) => ({ id: x.id, name: x.name, age: x.age, appearance: x.appearance }))
+      // 不在主角身邊的也給：雙視角的另一邊要畫得到（ADR 0081）；手機上隔空往來的不算
+      .filter((c) => !c.apart)
+      .flatMap((c) => {
+        const x = npcSubject(c.id)
+        return x ? [{ id: x.id, name: x.name, age: x.age, appearance: x.appearance, ...(c.role === 'present' ? {} : { aside: true }) }] : []
+      })
     const pc = s.state.protagonist
     cast.unshift(castOf(pc, drawingOf()))
     await useGallery().generateScene(sceneKey(gameId.value, versionId), {

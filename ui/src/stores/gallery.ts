@@ -11,7 +11,7 @@ import { cleanPreprocessed, portraitPrompt, preprocessPrompt, type ImageServiceI
 import { novelAIV4, renderImage, type ImageRequest, type ImageResult } from '@/services/image/imageProviders'
 import type { Prompt } from '@/services/ai/prompt'
 import type { ComfyPreset } from '@/services/image/comfy'
-import { composeScene, paragraphsOf, parseScenes, SCENE_MAX, sceneMax, scenePrompt, sceneSemantic, type SceneCount, type SceneInput, type ScenePlan, type SceneRequest, type SegmentPlan } from '@/services/image/storyboard'
+import { bodyRating, composeScene, paragraphsOf, parseScenes, SCENE_MAX, sceneMax, scenePrompt, sceneSemantic, type SceneCount, type SceneInput, type ScenePlan, type SceneRating, type SceneRequest, type SegmentPlan } from '@/services/image/storyboard'
 import { useImageSettings } from './image'
 import { isBusyError, useImageQueue } from './imageQueue'
 import { AI_FEATURES, useSettings } from './settings'
@@ -61,6 +61,8 @@ type Trace = Pick<ImageMeta, 'thinking' | 'reply' | 'source'>
 type Route = ReturnType<ReturnType<typeof useImageSettings>['sceneRoute']>
 interface Board {
   plans: SegmentPlan[]
+  /** 整段正文的分級 */
+  rating: SceneRating
   adult: boolean
   semantic: string
 }
@@ -273,10 +275,10 @@ export const useGallery = defineStore('gallery', () => {
         traces.push(t)
         step(joinTraces(traces))
       })
-      return { plans: parseScenes(text, o.input.cast, paragraphs.length, o.max), adult: hot, semantic: prompt.user }
+      return { plans: parseScenes(text, o.input.cast, paragraphs.length, o.max), rating: bodyRating(text), adult: hot, semantic: prompt.user }
     }
     let out = await once(adult)
-    if (!adult && out.plans.some((p) => p.plan.rating !== 'general')) {
+    if (!adult && (out.rating !== 'general' || out.plans.some((p) => p.plan.rating !== 'general'))) {
       const next = image.sceneRoute(true)
       const same = settings.sourceFor('tags').index === settings.sourceFor('tagsAdult').index && next.pre?.id === image.sceneRoute(false).pre?.id
       // 成人的路由不預處理：沒有分鏡可寫，用這一份

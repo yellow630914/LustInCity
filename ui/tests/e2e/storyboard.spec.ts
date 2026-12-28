@@ -1,7 +1,7 @@
 // 分鏡與成人路由（ADR 0081）：假的模型、假的生圖服務；分級只看標籤，內容都是一般的畫面。
 import { test, expect, startGame, sendTurn, saveAndReload, shot } from './fixtures'
 import type { Page } from '@playwright/test'
-import { composeScene, extractSceneJson, parseScenes, scenePrompt, sceneMax } from '../../src/services/image/storyboard'
+import { bodyRating, composeScene, extractSceneJson, parseScenes, scenePrompt, sceneMax } from '../../src/services/image/storyboard'
 import { BUILTIN_PREPROCESSORS } from '../../src/services/image/imageInfo'
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
@@ -46,6 +46,12 @@ test('讀分鏡：寬鬆的格式、截斷、對不上的編號；MOSS 每人一
   const full = reply(img(1, 'one'), img(2, 'two'))
   expect(parseScenes(full.slice(0, -30), cast, 3, 4).map((x) => x.plan.scene)).toEqual(['one'])
   expect(parseScenes(reply(img(9, 'x', '亂寫')), cast, 3, 4)[0]).toMatchObject({ after: 2, plan: { rating: 'general' } })
+  // 整段正文的分級：截斷了也讀得到；沒寫、亂寫是一般
+  const rated = JSON.stringify({ rating: 'suggestive', images: [img(1, 'one'), img(2, 'two')] })
+  expect(bodyRating(rated)).toBe('suggestive')
+  expect(bodyRating(rated.slice(0, -30))).toBe('suggestive')
+  expect(bodyRating(full)).toBe('general')
+  expect(bodyRating(rated.replace('suggestive', '亂寫'))).toBe('general')
   expect(() => extractSceneJson('我不能寫這個')).toThrow('我不能寫這個')
   expect(() => extractSceneJson('{"a" b}')).toThrow('讀不懂')
   const moss = JSON.parse(composeScene(p!.plan, 'layout', true, 'anime').prompt)
@@ -113,6 +119,18 @@ test('分級標成成人：改用成人的模型來源與寫法重寫，出圖�
   await entry(page).getByAltText('插圖').click()
   await expect(page.locator('dialog').getByTestId('image-facts')).toContainText('分級：有性暗示或裸露 · 成人路由 · 提示詞：一般來源 → 成人來源')
   await expect(page.locator('dialog').getByTestId('image-reply')).toContainText('【第 2 次・成人來源】')
+})
+
+test('整段標成非一般、挑的那一張是一般：照樣走成人的路由', async ({ page }) => {
+  const { asks, draws } = await setup(page, (a) => JSON.stringify({ rating: 'suggestive', images: [img(1, a.model)] }))
+  await startGame(page)
+  await sendTurn(page, '進店')
+  await draw(page)
+  await expect(entry(page).getByAltText('插圖')).toHaveCount(1)
+  expect(asks.map((a) => a.model)).toEqual(['m-general', 'm-adult'])
+  expect(draws).toHaveLength(1)
+  await entry(page).getByAltText('插圖').click()
+  await expect(page.locator('dialog').getByTestId('image-facts')).toContainText('分級：一般 · 成人路由')
 })
 
 test('一般的模型沒照格式回：照實寫，玩家可以改走成人路由', async ({ page }) => {
