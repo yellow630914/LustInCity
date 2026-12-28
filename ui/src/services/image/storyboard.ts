@@ -292,7 +292,10 @@ export function composeScene(p: ScenePlan, output: ImagePreprocessor['output'], 
 export function sceneSemantic(o: SceneInput, style: string, spot?: { after: number; note?: string }): string {
   const at = spot && paragraphsOf(o.body)[spot.after]
   const cast = o.cast.map((c) => `- ${c.name}（${c.age} 歲，成年人）：${c.appearance}`).join('\n')
-  const body = o.body.length > 2400 ? `${o.body.slice(0, 2400)}……` : o.body
+  // 太長時截短；指定了段落就留到那一段為止的內容
+  const till = at ? paragraphsOf(o.body).slice(0, spot.after + 1).join('\n\n').length : 0
+  const from = Math.max(0, till - 2400)
+  const body = o.body.length > 2400 ? `${from ? '……' : ''}${o.body.slice(from, from + 2400)}${from + 2400 < o.body.length ? '……' : ''}` : o.body
   return [
     o.location || o.time ? `場景：${[o.location, o.time].filter(Boolean).join('，')}。` : '',
     cast ? `登場角色：\n${cast}` : '',

@@ -1,7 +1,7 @@
 // 分鏡與成人路由（ADR 0081）：假的模型、假的生圖服務；分級只看標籤，內容都是一般的畫面。
 import { test, expect, startGame, sendTurn, saveAndReload, shot } from './fixtures'
 import type { Page } from '@playwright/test'
-import { bodyRating, composeScene, extractSceneJson, parseScenes, scenePrompt, sceneMax } from '../../src/services/image/storyboard'
+import { bodyRating, sceneSemantic, composeScene, extractSceneJson, parseScenes, scenePrompt, sceneMax } from '../../src/services/image/storyboard'
 import { BUILTIN_PREPROCESSORS } from '../../src/services/image/imageInfo'
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkqPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
@@ -52,6 +52,13 @@ test('讀分鏡：寬鬆的格式、截斷、對不上的編號；MOSS 每人一
   expect(bodyRating(rated.slice(0, -30))).toBe('suggestive')
   expect(bodyRating(full)).toBe('general')
   expect(bodyRating(rated.replace('suggestive', '亂寫'))).toBe('general')
+  // 不預處理、正文太長：選了後面的段落時，送出的正文留到那一段為止
+  const long = Array.from({ length: 40 }, (_, i) => `第${i}號：${'字'.repeat(90)}`).join('\n\n')
+  const sent = sceneSemantic({ location: '', time: '', cast: [], body: long }, '畫風', { after: 35, note: '拉遠' })
+  expect(sent.split('第35號').length).toBe(3)
+  expect(sent).toContain('第34號')
+  expect(sent).not.toContain('第0號')
+  expect(sceneSemantic({ location: '', time: '', cast: [], body: long }, '畫風')).toContain('第0號')
   expect(() => extractSceneJson('我不能寫這個')).toThrow('我不能寫這個')
   expect(() => extractSceneJson('{"a" b}')).toThrow('讀不懂')
   const moss = JSON.parse(composeScene(p!.plan, 'layout', true, 'anime').prompt)
