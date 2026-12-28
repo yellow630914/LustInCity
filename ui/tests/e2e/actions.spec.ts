@@ -41,6 +41,22 @@ test('A 按鈕列：順序、說明、按下去不經意圖解析', async ({ pag
   await shot(page, `actions-work-${proj}`)
 })
 
+test('A2 輸入框的字跟著按鈕送出，當成那件事的做法', async ({ page }) => {
+  await useScript(page, { intent: [NONE], narration: [BODY], extraction: ['{}'] })
+  await startGame(page)
+  await statusTab(page, '其他')
+  const box = page.locator('.inputbar textarea')
+  await expect(page.getByTestId('action-how')).toHaveCount(0)
+  await box.fill('偷懶躲在倉庫')
+  await expect(page.getByTestId('action-how')).toHaveText('按「休息」「上班」會一起送出輸入框的字，當成那件事的做法')
+  await shot(page, `actions-how-${test.info().project.name}`)
+  await clickAction(page, '上班')
+  expect(await scriptCalls(page)).toEqual(['narration', 'extraction'])
+  await expect(page.locator('.entry .input').last()).toHaveText('上班：偷懶躲在倉庫')
+  await expect(box).toHaveValue('')
+  await energy(page, '61/100')
+})
+
 test('B 打字和按鈕一樣扣精力', async ({ page }) => {
   await useScript(page, { intent: ['{"commands":[{"type":"work","params":{}}]}'], narration: [BODY], extraction: ['{}'] })
   await startGame(page)

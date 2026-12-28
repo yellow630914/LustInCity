@@ -483,10 +483,11 @@ export const useGame = defineStore('game', () => {
   }
 
   /** 立刻跑一輪這個按鈕的指令（裝置的對話、按鈕；已經排好的一起送）。成功才清掉排好的 */
-  async function runNow(label: string, command: { type: string; params: Record<string, unknown> }) {
+  async function runNow(label: string, command: { type: string; params: Record<string, unknown> }, note = '') {
     const list = [...staged.value, ...picked().map((c) => ({ label: '', command: c })), { label, command }]
-    const shown = list.map((x) => x.label.trim()).filter(Boolean).join(STAGED_JOINER)
-    const ok = await play(shown, (s, cb) => runStaged(s, '', list, cb))
+    const labels = list.map((x) => x.label.trim()).filter(Boolean).join(STAGED_JOINER)
+    const shown = note ? `${labels}：${note}` : labels
+    const ok = await play(shown, (s, cb) => runStaged(s, '', list, note ? { ...cb, note } : cb))
     if (ok) staged.value = staged.value.filter((x) => !list.includes(x))
     return ok
   }
@@ -602,14 +603,14 @@ export const useGame = defineStore('game', () => {
     return session.value ? sceneLabel(session.value, mode) : mode
   }
 
-  /** 按下動作按鈕：一整輪，不經意圖解析 */
-  function act(id: string) {
+  /** 按下動作按鈕：一整輪，不經意圖解析。note：輸入框裡的字，這件事怎麼做 */
+  function act(id: string, note = '') {
     if (pending.value) return
     const a = actions.value.find((x) => x.id === id)
     const label = a?.label ?? id
     // 安靜的按鈕（上班等）預設由引擎寫系統紀錄；設定「上班、上課時寫正文」開了才寫一般正文
     const describe = a?.quiet === true && useSettings().workNarration
-    return play(label, (s, cb) => runAction(s, id, describe ? { ...cb, describe: true } : cb))
+    return play(note ? `${label}：${note}` : label, (s, cb) => runAction(s, id, { ...cb, ...(describe ? { describe } : {}), ...(note ? { note } : {}) }))
   }
 
   /** 地圖：所有知道的地點、路程、註記與灰掉的理由（引擎算好，介面只畫） */

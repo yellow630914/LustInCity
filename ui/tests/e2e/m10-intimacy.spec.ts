@@ -66,9 +66,12 @@ test('挑怎麼寫：標好的那一個有焦點、按 Enter；數值條會動�
     await expect(page.getByTestId('action-bar').getByRole('button', { name: /結束/ })).toBeInViewport()
   }
   await shot(page, `m10-gauges-${proj}`)
+  // 輸入框的字跟著結束一起送（ADR 0082）
+  await page.locator('.inputbar textarea').fill('幫她蓋好被子再起身')
   await page.getByTestId('action-bar').getByRole('button', { name: /結束/ }).click()
   await idle(page)
   await expect(group).toHaveCount(0)
+  await expect(page.locator('.entry .input').last()).toHaveText(/結束.*：幫她蓋好被子再起身$/)
 })
 
 test('挑怎麼寫：改價錢、先不要、等的時候按停止', async ({ page }) => {

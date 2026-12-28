@@ -113,10 +113,11 @@ export const STAGED_JOINER = '；'
  *   那句話就是這一輪的輸入（playTurn 換上），照常做意圖解析
  * - 有排程、沒有輸入、沒有帶話 → runTurn(s, 標籤用「；」接起來, { ...cb, commands, intent: false })（不做意圖解析）
  * - 都有 → runTurn(s, input, { ...cb, commands })
+ * note：立刻跑的按鈕（下播、離開直播間）帶的輸入框的字，接在標籤後面，不做意圖解析（ADR 0082）
  * commands 的每一個帶 label（給意圖解析看），依排程的順序判定、先於意圖解析的指令。兩個都空 → 丟 Error('沒有要送出的內容')。
  * 排程的指令被拒絕時（例：送出前狀態變了）照一般的介面指令處理：沒有執行，警告寫「沒有執行：……」
  */
-export async function runStaged(s: Session, input: string, staged: readonly StagedCommand[], cb: TurnCallbacks = {}): Promise<TurnResult> {
+export async function runStaged(s: Session, input: string, staged: readonly StagedCommand[], cb: TurnCallbacks & { note?: string } = {}): Promise<TurnResult> {
   const text = input.trim()
   if (!staged.length) {
     if (!text) throw new Error('沒有要送出的內容')

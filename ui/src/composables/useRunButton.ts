@@ -1,5 +1,6 @@
 import { useGame } from '@/stores/game'
 import { useUi } from '@/stores/ui'
+import { useStage } from '@/stores/stage'
 import { useSubmit } from './useSubmit'
 import type { AppButton } from '@engine/kernel/device'
 
@@ -7,7 +8,8 @@ import type { AppButton } from '@engine/kernel/device'
 export function useRunButton() {
   const game = useGame()
   const ui = useUi()
-  const { ready } = useSubmit()
+  const stage = useStage()
+  const { ready, submit } = useSubmit()
 
   return async function run(b: AppButton, value?: string): Promise<boolean> {
     if (b.disabled) {
@@ -24,6 +26,12 @@ export function useRunButton() {
       return !why
     }
     if (b.run === 'quiet') return game.busy ? false : game.quiet(label, command)
+    // 場景畫面上的按鈕（下播、離開）旁邊就是輸入框：打的字一起帶
+    if (b.run === 'turn' && stage.on && ui.draft.trim()) {
+      if (game.busy || !ready()) return false
+      await submit((note) => game.runNow(label, command, note))
+      return !game.error
+    }
     if (b.run === 'turn') return game.busy || !ready() ? false : game.runNow(label, command)
     return false
   }

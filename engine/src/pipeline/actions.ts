@@ -22,13 +22,14 @@ export function availableActions(s: Session): ActionView[] {
 /**
  * 按下按鈕：不在清單上或灰掉的按鈕丟出錯誤，不開始這一輪。
  * 灰掉的按鈕的錯誤和真的送出那個指令時被拒絕的那一行相同（「行動名稱：理由」，行動名稱是指令的名稱，不是按鈕上的字；INV-26）
+ * note：輸入框裡的字，這件事怎麼做（ADR 0082）；有寫就寫正文
  * describe：安靜的按鈕（ActionView.quiet）也寫一般的正文（呼叫 AI）；對一般的按鈕沒有作用
  */
-export async function runAction(s: Session, actionId: string, opts: TurnCallbacks & { describe?: boolean } = {}): Promise<TurnResult> {
-  const { describe, ...cb } = opts
+export async function runAction(s: Session, actionId: string, opts: TurnCallbacks & { describe?: boolean; note?: string } = {}): Promise<TurnResult> {
+  const { describe, note, ...cb } = opts
   const a = availableActions(s).find((x) => x.id === actionId)
   if (!a) throw new Error('現在沒有這個動作')
   if (a.disabled) throw new Error(s.kernel.rejectionText(a.command.type, a.disabled))
   if (a.prepare) await runCrowd(s, a.prepare, a.command.params, cb.signal ? { signal: cb.signal } : {})
-  return runTurn(s, a.label, { ...cb, commands: [a.command], intent: false, quiet: a.quiet === true && !describe })
+  return runTurn(s, a.label, { ...cb, commands: [a.command], intent: false, quiet: a.quiet === true && !describe, ...(note ? { note } : {}) })
 }

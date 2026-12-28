@@ -96,7 +96,15 @@ export interface TurnOptions extends TurnCallbacks {
    * 沒有等玩家確認的事、沒有劇情鉤子（含上一輪帶過來的；而且判定摘要有事實）時，不呼叫正文與萃取，正文由引擎照判定摘要寫成系統紀錄
    */
   quiet?: boolean
+  /**
+   * 按按鈕時輸入框裡的字：這件事怎麼做（ADR 0082）。只在 intent: false 時有效：接在按鈕的字後面給正文與萃取，不另外解析成別的行動。
+   * 有寫就一定寫正文（不是安靜的一輪）
+   */
+  note?: string
 }
+
+/** 按鈕的字與怎麼做接成這一輪的輸入 */
+const withNote = (label: string, note: string) => (note ? `${label}：${note}` : label)
 
 /** 安靜的一輪的結束原因（TurnResult.stopReason、narration_written 的 stopReason） */
 export const QUIET_STOP_REASON = 'quiet'
@@ -249,6 +257,7 @@ export function commandWords(s: Session, commands: readonly CommandInput[]): str
  */
 export function typedInput(s: Session, turn = s.state.turn): string {
   const p = s.state.events.filter((e) => e.type === 'turn_started' && e.turn === turn).at(-1)?.payload
+  if (typeof p?.note === 'string') return p.note
   if (!p || p.intent === false || p.pressed === true) return ''
   const input = String(p.input ?? '')
   const words = commandWords(s, ((p.sent ?? p.commands) as Command[] | undefined) ?? [])
@@ -288,7 +297,9 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   // 這一輪的輸入（ADR 0044 §2、INV-73）：介面指令帶的玩家的話在前、玩家打的字在後，用換行接起來（只有一樣時就是那一樣），
   // 照常做意圖解析：排了帶話的指令又打了字時，意圖解析也看得到帶的話（M6 審查建議-1）。不做意圖解析的一輪（intent: false）照舊：有打字（按鈕上的字）就是打的字。
   // 重新判定：typed 是 turn_started 的輸入（已經接好），原樣用，不再接一次
-  const input = replay ? typed : noIntent ? typed || commandWords(s, commands) : [commandWords(s, commands), typed].filter(Boolean).join('\n')
+  const note = replay || opts.intent === false ? (opts.note ?? '').trim() : ''
+  const said = replay ? typed : withNote(typed, note)
+  const input = replay ? typed : noIntent ? said || commandWords(s, commands) : [commandWords(s, commands), said].filter(Boolean).join('\n')
   const sent: Command[] = commands.map((c, i) => ({
     id: `t${turn}.u${i + 1}`,
     type: c.type,
@@ -313,8 +324,8 @@ async function playTurn(s: Session, typed: string, opts: TurnOptions, replay = f
   // 上一輪萃取階段的判定（推進時間後的 tick、提醒的鉤子）：正文還不知道，這一輪的判定摘要帶入（ADR 0012、0018）
   const carry = carriedFrom(s)
   // 安靜的一輪只在不做意圖解析時有效（ADR 0038 §5）；記進 turn_started，重新判定時照樣帶
-  const quietAsked = skip && opts.quiet === true
-  emit(s, 'turn_started', { turn, input, commands: uiCommands, ...(uiCommands !== sent ? { sent } : {}), ...(labels ? { labels } : {}), ...(skip ? { intent: false } : {}), ...(quietAsked ? { quiet: true } : {}), ...(pressed ? { pressed: true } : {}) }, { turn })
+  const quietAsked = skip && opts.quiet === true && !note
+  emit(s, 'turn_started', { turn, input, commands: uiCommands, ...(uiCommands !== sent ? { sent } : {}), ...(labels ? { labels } : {}), ...(skip ? { intent: false } : {}), ...(quietAsked ? { quiet: true } : {}), ...(pressed ? { pressed: true } : {}), ...(note ? { note } : {}) }, { turn })
   const start = s.state.time
   const scanText = scanTextFor(s, input)
 
@@ -588,6 +599,7 @@ async function rejudge(s: Session, cb: TurnCallbacks): Promise<TurnResult> {
         commands,
         ...(m.started.payload.intent === false ? { intent: false } : {}),
         ...(m.started.payload.quiet === true ? { quiet: true } : {}),
+        ...(typeof m.started.payload.note === 'string' ? { note: m.started.payload.note } : {}),
       },
       true,
       m.started.payload.pressed === true,
