@@ -19,7 +19,7 @@ import { saveGame } from '../src/pipeline/timeline'
 import { regenerateTurn, rejudgeTurn, rewindTurn, runTurn, switchVersion, turnVersions } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
 import { lustincity } from '../src/worlds/lustincity'
-import { coreOf, dataPath, eachBranchReplays, readJson, saveAndLoad, testSession } from './helpers'
+import { coreOf, dataPath, eachBranchReplays, readJson, saveAndLoad, testSession, fullBase } from './helpers'
 
 const any = (x: unknown) => x as any
 const HOUR = 60
@@ -121,7 +121,7 @@ const consistent = (s: Session) => { eachBranchReplays(s); expect(coreOf(saveAnd
 // ---- 資料 ----
 
 describe('資料', () => {
-  const world = () => readJson(dataPath('base.json'))
+  const world = () => fullBase()
   const L = () => world().modules.livestream
 
   it('沒有問題；選項、禮物、暱稱、句子夠用', () => {

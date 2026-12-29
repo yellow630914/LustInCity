@@ -9,11 +9,11 @@ import { regenerateTurn, rewindTurn, runTurn } from '../src/pipeline/turn'
 import { loadWorld } from '../src/world/load'
 import type { World, WorldPack } from '../src/world/types'
 import { lustincity } from '../src/worlds/lustincity'
-import { coreOf, eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { coreOf, eachBranchReplays, saveAndLoad, testSession, fullPacks } from './helpers'
 
 const NAR = '你在樓下站了一會兒，雨慢慢停了。'.repeat(4)
 const mods = lustincity.modules
-const load = (...packs: unknown[]): World => loadWorld([...lustincity.packs, ...packs]).world
+const load = (...packs: unknown[]): World => loadWorld([...fullPacks(), ...packs]).world
 const edits = (o: Record<string, unknown>) => ({ format: 'lic-world', version: 1, kind: 'addon', meta: { id: 'overrides', name: '玩家修改' }, ...o })
 const json = <T>(v: T): T => JSON.parse(JSON.stringify(v))
 
@@ -25,7 +25,7 @@ const [renamed, disabled] = ids.filter((id) => !W.start!.npcIds!.includes(id)).s
 const changed = () => load(edits({ characters: [{ ...W.characters[renamed]!, name: '換掉的人', description: '全新的描述。' }], removeCharacters: [disabled] }))
 /** 內建的人整批換掉：id 與名字都是新的，資料裡引用的 id 也一起改 */
 const replaced = (): World => {
-  let text = JSON.stringify(lustincity.packs)
+  let text = JSON.stringify(fullPacks())
   for (const id of ids) text = text.replaceAll(`"${id}"`, `"new_${id}"`)
   const packs = JSON.parse(text) as WorldPack[]
   for (const p of packs) p.characters = (p.characters ?? []).map((c, i) => ({ ...c, name: `新人${i + 1}號`, aliases: [] }))

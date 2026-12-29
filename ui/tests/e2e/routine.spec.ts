@@ -1,5 +1,5 @@
 // 人物對話框的「作息」：看、改、調順序、清空（劇本模式，真的模組與內建作息）。
-import { test, expect, startGame, useScript, sendTurn, shot } from './fixtures'
+import { test, expect, startGame, useScript, sendTurn, shot, pickPlace } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
@@ -28,14 +28,15 @@ test('作息：內建的看得到，加、改、調順序、刪、清空都存�
   await dlg(page).getByTestId('edit-toggle').click()
   await form(page).getByRole('button', { name: '加一段作息' }).click()
   const n = before + 1
-  await slotPlace(page, n).selectOption({ label: '大學' }).catch(() => slotPlace(page, n).selectOption({ index: 1 }))
-  const added = await slotPlace(page, n).locator('option:checked').innerText()
+  await pickPlace(form(page), `作息第 ${n} 段的地點`, 'university')
+  const added = '大學'
   const item = form(page).locator('.sched .item').nth(n - 1)
   await item.getByLabel('週一').or(item.getByLabel('一', { exact: true })).first().check()
   // 移到最上面
   for (let i = n; i > 1; i--) await form(page).getByTitle(`作息第 ${i} 段往上移`).click()
-  await expect(slotPlace(page, 1).locator('option:checked')).toHaveText(added)
-  await form(page).getByTestId('routine-home').selectOption('')
+  await expect(slotPlace(page, 1)).toContainText(added)
+  await form(page).getByLabel('常駐地點', { exact: true }).click()
+  await form(page).getByTestId('place-empty').click()
   await shot(page, `routine-edit-${proj}`)
   expect(await dlg(page).locator('.body').evaluate((d) => d.scrollWidth - d.clientWidth)).toBeLessThanOrEqual(1)
   await save(page)

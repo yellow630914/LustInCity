@@ -98,7 +98,7 @@ describe('SillyTavern 匯入', () => {
 
 describe('內建人物的描述（使用者 2026-12-25）', () => {
   it('每一位都寫得出身高與外貌，不是一句特質帶過', () => {
-    const chars = JSON.parse(readFileSync(new URL('../src/worlds/lustincity/data/base.json', import.meta.url), 'utf8')).characters as { name: string; description: string }[]
+    const chars = JSON.parse(readFileSync(new URL('../src/worlds/lustincity/data/cast.json', import.meta.url), 'utf8')).characters as { name: string; description: string }[]
     expect(chars.length).toBeGreaterThan(20)
     for (const c of chars) {
       expect(c.description, c.name).toMatch(/1\d\d 公分/)

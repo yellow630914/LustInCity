@@ -10,11 +10,11 @@ import { lustincity } from '../src/worlds/lustincity'
 import { accessModule } from '../src/modules/common/access'
 import { hoursModule } from '../src/modules/common/hours'
 import { encountersModule } from '../src/modules/common/encounters'
-import { dataPath, readJson, testSession } from './helpers'
+import { dataPath, readJson, testSession, fullBase } from './helpers'
 
 const any = (x: unknown) => x as any
 const at = (h: number, m = 0) => h * 60 + m
-const raw = () => readJson(dataPath('base.json'))
+const raw = () => fullBase()
 
 function stageSession() {
   const all = [...lustincity.modules, accessModule as GameModule, hoursModule as GameModule, encountersModule as GameModule]

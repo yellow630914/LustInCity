@@ -9,12 +9,12 @@ import { runTurn } from '../src/pipeline/turn'
 import type { PanelButtonView, PanelView } from '../src/kernel/types'
 import { loadWorld } from '../src/world/load'
 import { lustincity } from '../src/worlds'
-import { testSession } from './helpers'
+import { testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
 
 function stage(location = 'fsic_b1_cvs') {
-  const world = structuredClone(any(loadWorld(lustincity.packs as any).world))
+  const world = structuredClone(any(loadWorld(fullPacks() as any).world))
   world.start = { ...world.start, locationId: location, time: 14 * 60 }
   return testSession({ intent: '{"commands":[]}', narration: '她照著話做了。', extraction: '{}' }, lustincity.modules, { world: () => world })
 }

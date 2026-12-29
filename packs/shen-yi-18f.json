@@ -480,6 +480,36 @@
  ],
  "characters": [
   {
+   "id": "roommate_zhou",
+   "name": "周以寧",
+   "aliases": [
+    "以寧",
+    "小周",
+    "周小姐"
+   ],
+   "age": 24,
+   "description": "合租房的室友，在濱江金融區當行政助理。162 公分，瘦小，齊肩直髮，在家總是寬 T 恤配黑框眼鏡，上班才化淡妝。性格務實，花錢仔細，水電費算到個位數，說話直接，但會順手幫人收衣服、留一碗湯。半夜常在客廳敷面膜追劇，看到好笑的地方會敲門叫人一起看。",
+   "schedule": [
+    {
+     "locationId": "riverside_office",
+     "days": [
+      0,
+      1,
+      2,
+      3,
+      4
+     ],
+     "parts": [
+      "day"
+     ]
+    }
+   ],
+   "locationId": "old_compound",
+   "tags": [
+    "室友"
+   ]
+  },
+  {
    "id": "mo_xiaoning",
    "name": "墨小凝",
    "aliases": [

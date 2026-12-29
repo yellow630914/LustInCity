@@ -13,7 +13,7 @@ import { rejudgeTurn, runTurn } from '../src/pipeline/turn'
 import { Kernel } from '../src/kernel/kernel'
 import { PANEL_FIXTURE_ID, panelFixture, sceneFixture, type PanelFixtureState } from '../src/testing/fixtures'
 import { mergeModuleData, sanitizeWorldPack } from '../src/world/pack'
-import { dataPath, readJson, testSession } from './helpers'
+import { dataPath, readJson, testSession, fullBase } from './helpers'
 
 const NONE = '{"commands":[]}'
 const REPLIES = { intent: NONE, narration: '（正文）', extraction: '{}' }
@@ -234,7 +234,7 @@ describe('排進下一輪的介面指令', () => {
 
 describe('模組資料的清理與合併（邊界）', () => {
   it('modules 不是物件時記一個問題；值是 null、字串、陣列的模組逐一記問題', () => {
-    const b = readJson(dataPath('base.json'))
+    const b = fullBase()
     const r1 = sanitizeWorldPack({ ...b, modules: [1, 2] })
     expect(r1.pack.modules).toBeUndefined()
     expect(r1.problems.some((x) => x.where === 'modules')).toBe(true)

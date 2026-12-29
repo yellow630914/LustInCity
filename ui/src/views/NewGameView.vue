@@ -11,6 +11,7 @@ import { descriptionOf, partsOf } from '@engine/modules/core/people'
 import { applyStart, pickList, startNumbers } from '@engine/world/start'
 import SwitchList from '@/components/ui/SwitchList.vue'
 import StoryPrefFields, { type StoryPrefs } from '@/components/ui/StoryPrefFields.vue'
+import PlacePicker from '@/components/world/PlacePicker.vue'
 import { useSettings } from '@/stores/settings'
 
 // 開新局：主角的名字、年齡、稱呼與外貌（分部位的文字欄，15 章），開局地點與時間
@@ -92,6 +93,11 @@ const backgroundOf = (s: typeof start) => (s ? descriptionOf(s.protagonist) : ''
 const parts = ref<Partial<Record<BodyPartId, string>>>(start ? partsOf(start.protagonist) : {})
 const background = ref(backgroundOf(start))
 const locationTouched = ref(false)
+function pickLocation(id?: string) {
+  if (!id) return
+  locationId.value = id
+  locationTouched.value = true
+}
 // 背景、地點跟著勾的項目換；玩家改過、選過的不動
 watch(applied, (next, prev) => {
   if (background.value === backgroundOf(prev)) background.value = backgroundOf(next)
@@ -194,8 +200,8 @@ async function start_() {
       <details class="more" data-testid="more-start">
         <summary>更多（地點、時間{{ switches.length ? '、這一局' : '' }}）</summary>
         <div class="grid inner">
+          <div class="lab">開局地點<PlacePicker :model-value="locationId" :places="locations" label="開局地點" @update:model-value="pickLocation" /></div>
           <div class="row">
-            <label class="lab grow">開局地點<select v-model="locationId" @change="locationTouched = true"><option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</option></select></label>
             <label class="lab">第幾天<input v-model.number="day" type="number" min="1" class="num" /></label>
             <label class="lab">幾點<input v-model.number="hour" type="number" min="0" max="23" class="num" /></label>
           </div>

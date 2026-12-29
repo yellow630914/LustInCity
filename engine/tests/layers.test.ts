@@ -177,7 +177,7 @@ describe('分層', () => {
     // 內建世界包的人物名字（含主角）另外從資料收，新加的人物不必記得來這裡登記（別名不收：常是「房東」「曼姐」這類一般稱呼）
     const FIXED = ['四季國際', '塞壬', '夜蝶', '滬海', '魔都迷途', '林夏', '周以寧', '星橋', '棉花糖', '方若瑜', '邵芷安']
     const named = Object.values(WORLDS)
-      .flatMap((w) => w.packs as { characters?: { name?: unknown }[]; start?: { protagonist?: { name?: unknown } } }[])
+      .flatMap((w) => [...w.packs, ...(w.extras ?? [])] as { characters?: { name?: unknown }[]; start?: { protagonist?: { name?: unknown } } }[])
       .flatMap((p) => [...(p.characters ?? []).map((c) => c.name), p.start?.protagonist?.name])
       .filter((n): n is string => typeof n === 'string' && [...n.trim()].length >= 2)
       .map((n) => n.trim())

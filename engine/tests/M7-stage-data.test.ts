@@ -4,10 +4,10 @@
 import { describe, expect, it } from 'vitest'
 import { checkAge } from '../src/core/validate'
 import { nameKey } from '../src/world/names'
-import { dataPath, readJson } from './helpers'
+import { dataPath, readJson, fullBase } from './helpers'
 
 type Person = { id: string; name: string; age: unknown; description: string; aliases?: string[]; locationId?: string }
-const base = readJson(dataPath('base.json')) as { characters: Person[]; locations: { id: string }[] }
+const base = fullBase() as { characters: Person[]; locations: { id: string }[] }
 
 describe('世界包的人物', () => {
   it('每個人物：年齡是通過檢查的數字、有描述、所在地存在；id 不重複，名字與稱呼互不相同', () => {

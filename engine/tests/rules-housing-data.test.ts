@@ -5,10 +5,10 @@ import { describe, expect, it } from 'vitest'
 import { resolveCommands } from '../src/pipeline/resolve'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { lustincity } from '../src/worlds/lustincity'
-import { dataPath, eachBranchReplays, readJson, testSession } from './helpers'
+import { dataPath, eachBranchReplays, readJson, testSession, fullBase } from './helpers'
 
 const any = (x: unknown) => x as any
-const raw = () => readJson(dataPath('base.json'))
+const raw = () => fullBase()
 const game = () => testSession({}, lustincity.modules).session
 let n = 0
 const cmd = (source: string, type: string, params: Record<string, unknown>) => any({ id: `${source}.${type}.${++n}`, type, params, source, tier: source === 'ui' ? 1 : 2 })

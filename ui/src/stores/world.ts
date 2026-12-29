@@ -5,7 +5,8 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { lustincity } from '@engine/worlds'
 import { exportWorldPack, mergePacks, sanitizeWorldPack, type PackProblem } from '@engine/world/pack'
-import { WORLD_PACK_FORMAT, WORLD_PACK_VERSION, type CharacterDef, type LoreEntry, type World, type WorldPack } from '@engine/world/types'
+import { WORLD_PACK_FORMAT, WORLD_PACK_VERSION, type CharacterDef, type LocationDef, type LoreEntry, type World, type WorldPack } from '@engine/world/types'
+import { checkPlace } from '@engine/world/places'
 import { checkAge } from '@engine/core/validate'
 import { worldLists, worldProblems } from '@engine/pipeline/session'
 import { packCounts, removeEntry, restoreEntry, saveEntry, type ListTarget, type ModuleList } from '@engine/world/lists'
@@ -41,7 +42,10 @@ interface Saved {
 
 /** 目前的世界觀（engine/src/worlds）的內建世界包 */
 export const WORLD_DEF = lustincity
-const BUILTIN: WorldPack[] = WORLD_DEF.packs.map((p) => sanitizeWorldPack(p).pack)
+const CORE: WorldPack[] = WORLD_DEF.packs.map((p) => sanitizeWorldPack(p).pack)
+/** 附帶的世界包：預設不勾（ADR 0085） */
+const EXTRAS: WorldPack[] = (WORLD_DEF.extras ?? []).map((p) => sanitizeWorldPack(p).pack)
+const BUILTIN: WorldPack[] = [...CORE, ...EXTRAS]
 /** 模組宣告的、玩家可以編輯的清單 */
 const LISTS = worldLists(WORLD_DEF.modules)
 
@@ -99,7 +103,7 @@ export const useWorld = defineStore('world', () => {
   }, { deep: true })
 
   const allPacks = computed<WorldPack[]>(() => [...BUILTIN, ...userPacks.value])
-  const isOn = (id: string) => enabled.value[id] !== false
+  const isOn = (id: string) => enabled.value[id] ?? !EXTRAS.some((p) => p.meta.id === id)
 
   const slots = computed<PackSlot[]>(() =>
     allPacks.value.map((p) => ({
@@ -139,12 +143,21 @@ export const useWorld = defineStore('world', () => {
 
   /** 以前的存檔沒有記：匯入的完整世界看名單上有沒有它自己的人，內建的照勾選。連名單都沒有就照勾選 */
   function guessWorlds(cast: readonly { id: string }[] | undefined): GameWorld[] {
-    if (!cast) return gameWorlds()
+    if (!cast) return withExtras(gameWorlds(), cast)
     const ids = new Set(cast.map((c) => c.id))
     const shared = new Set(BUILTIN.flatMap((p) => p.characters.map((c) => c.id)))
-    return allPacks.value
-      .filter((p) => p.kind === 'base' && (BUILTIN.includes(p) ? isOn(p.meta.id) : p.characters.some((c) => !shared.has(c.id) && ids.has(c.id))))
+    const own = allPacks.value
+      .filter((p) => p.kind === 'base' && !EXTRAS.includes(p) && (CORE.includes(p) ? isOn(p.meta.id) : p.characters.some((c) => !shared.has(c.id) && ids.has(c.id))))
       .map((p) => ({ id: p.meta.id, name: p.meta.name }))
+    return withExtras(own, cast)
+  }
+
+  /** 人物搬出內建世界之前的存檔：名單上有附帶世界包的人（沒有名單的更舊存檔一定有），就接上那一包，住處與公司才不會缺（ADR 0085） */
+  function withExtras(own: readonly GameWorld[], cast: readonly { id: string }[] | undefined): GameWorld[] {
+    // 這一局別的包、玩家修改自己帶的人不算
+    const other = new Set([...allPacks.value.filter((p) => own.some((w) => w.id === p.meta.id)), overrides.value].flatMap((p) => p.characters.map((c) => c.id)))
+    const need = EXTRAS.filter((p) => !own.some((w) => w.id === p.meta.id) && (!cast || p.characters.some((c) => !other.has(c.id) && cast.some((x) => x.id === c.id))))
+    return [...own, ...need.map((p) => ({ id: p.meta.id, name: p.meta.name }))]
   }
 
   /** 這一局要用、但已經不在清單裡的完整世界 */
@@ -154,7 +167,7 @@ export const useWorld = defineStore('world', () => {
   const merged = computed(() => world())
 
   /** 某個條目被玩家修改過嗎 */
-  const isOverridden = (kind: 'lore' | 'characters', id: string) => overrides.value[kind].some((x) => x.id === id)
+  const isOverridden = (kind: 'lore' | 'characters' | 'locations', id: string) => overrides.value[kind].some((x) => x.id === id)
 
   function saveLore(entry: LoreEntry) {
     const list = overrides.value.lore
@@ -188,6 +201,35 @@ export const useWorld = defineStore('world', () => {
   function resetCharacter(id: string) {
     overrides.value.characters = overrides.value.characters.filter((x) => x.id !== id)
   }
+
+  // ---- 地點（ADR 0085）----
+
+  /** 回傳不能存的理由 */
+  function saveLocation(l: LocationDef): string | null {
+    const res = checkPlace(Object.values(merged.value.locations), JSON.parse(JSON.stringify(l)) as LocationDef)
+    if (!res.ok) return res.reason
+    const list = overrides.value.locations
+    const i = list.findIndex((x) => x.id === l.id)
+    if (i >= 0) list[i] = res.place
+    else list.push(res.place)
+    return null
+  }
+
+  /** 還原內建的；自己新增的就是刪掉 */
+  function resetLocation(id: string) {
+    overrides.value.locations = overrides.value.locations.filter((x) => x.id !== id)
+  }
+
+  /** 帶上時間：刪掉再新增不會和存檔裡舊的那一個撞在一起 */
+  function newLocationId(): string {
+    const at = `place_${Date.now().toString(36)}`
+    let id = at
+    for (let n = 2; merged.value.locations[id]; n++) id = `${at}_${n}`
+    return id
+  }
+
+  /** 只存在「玩家修改」裡的地點 */
+  const isOwnLocation = (id: string) => isOverridden('locations', id) && !allPacks.value.some((p) => p.locations.some((x) => x.id === id))
 
   // ---- 停用單一角色（ADR 0046 §6）：寫進「玩家修改」的 removeCharacters，不動原本的資料 ----
 
@@ -289,8 +331,9 @@ export const useWorld = defineStore('world', () => {
   return {
     slots, merged, overrides, world, activePacks, isOverridden, saveLore, resetLore, newLoreId, saveCharacter, resetCharacter,
     disableCharacter, enableCharacter, disabledCharacters, isOwnCharacter, problems,
+    saveLocation, resetLocation, newLocationId, isOwnLocation,
     setEnabled, importJson, removePack, exportPack, resetOverrides, OVERRIDES_ID,
-    gameWorlds, guessWorlds, missingWorlds,
+    gameWorlds, guessWorlds, withExtras, missingWorlds,
     lists: LISTS, below, saveGoods, removeGoods, restoreGoods, overrideCounts, saveFailed,
   }
 })

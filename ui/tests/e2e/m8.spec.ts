@@ -1,5 +1,5 @@
 // M8 的介面：開局的勾選項目、主角的部位、療程卡、課程與選修清單（劇本模式）。
-import { test, expect, startGame, sendTurn, useScript, scriptCalls, openApp, devicePage, openPanel, hasPanel, closePanel, showSection, actionButton, shot, openHero } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, scriptCalls, openApp, devicePage, openPanel, hasPanel, closePanel, showSection, actionButton, shot, openHero, pickPlace } from './fixtures'
 import type { Page } from '@playwright/test'
 
 const NONE = '{"commands":[]}'
@@ -42,19 +42,19 @@ test('開局勾選：前提、背景與地點跟著換，改過的不動', async
   await expect(pick(page, '攝影史')).toBeChecked()
   await expect(option(page, 'student')).toContainText('週二 19:00-21:00')
   await checkOption(page, 'dorm').check()
-  await expect(location(page)).toHaveValue('university_dorm')
+  await expect(location(page)).toHaveAttribute('data-place', 'university_dorm')
   await shot(page, `m8-start-${proj}`)
   // 取消學生：宿舍一起藏起來，背景與地點換回來
   await checkOption(page, 'student').uncheck()
   await expect(option(page, 'dorm')).toHaveCount(0)
   await expect(background(page)).toHaveValue(before)
-  await expect(location(page)).toHaveValue('old_compound')
+  await expect(location(page)).toHaveAttribute('data-place', 'old_compound')
   // 玩家改過、選過的不動
   await background(page).fill('我自己寫的背景')
-  await location(page).selectOption('university')
+  await pickPlace(page, '開局地點', 'university')
   await checkOption(page, 'student').check()
   await expect(background(page)).toHaveValue('我自己寫的背景')
-  await expect(location(page)).toHaveValue('university')
+  await expect(location(page)).toHaveAttribute('data-place', 'university')
 })
 
 test('主角的部位：開局填、私密收起、直接改；第一輪分欄', async ({ page }) => {
@@ -165,7 +165,7 @@ test('課程：學生開局、到學校上課、到課 1', async ({ page }) => {
   await pick(page, '短影音剪輯').uncheck()
   await pick(page, '品牌企劃實務').check()
   await background(page).fill('')
-  await location(page).selectOption('university')
+  await pickPlace(page, '開局地點', 'university')
   await page.getByLabel('第幾天').fill('1')
   await page.getByLabel('幾點').fill('10')
   await begin(page)

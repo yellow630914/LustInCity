@@ -18,7 +18,7 @@ import { loadPromptSet } from '../src/prompts/promptset'
 import { PROMPTSET_VERSION } from '../src/prompts/types'
 import { runTurn } from '../src/pipeline/turn'
 import { sceneFixture } from '../src/testing/fixtures'
-import { dataPath, readJson, saveAndLoad, testSession } from './helpers'
+import { dataPath, readJson, saveAndLoad, testSession, fullBase } from './helpers'
 
 const NONE = '{"commands":[]}'
 const BODY = '兩個人在屋裡說了一會兒話，窗外的天色慢慢變了。'.repeat(4)
@@ -161,7 +161,7 @@ describe('時段（04 章 §5；ADR 0020）', () => {
   })
 
   it('世界包的 base 包可以自己定；寫錯的設定不採用、列出問題、用預設', () => {
-    const base = readJson(dataPath('base.json'))
+    const base = fullBase()
     const parts: DayPartDef[] = [
       { id: 'dark', name: '夜', start: '19:00' },
       { id: 'light', name: '晝', start: '07:00' },

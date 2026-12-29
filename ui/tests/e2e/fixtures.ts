@@ -6,7 +6,7 @@
 //      LIC_E2E_MODEL、LIC_E2E_BASE_URL（openai_compatible 才需要）
 //   2. ui/tests/e2e/ai.local.json：{ "provider": "...", "apiKey": "...", "model": "...", "baseURL": "..." }
 //      可另外寫 "routes": { "intent": {...同上...}, "extraction": {...} } 讓意圖解析、萃取改用便宜的模型。
-import { test as base, expect, type Page } from '@playwright/test'
+import { test as base, expect, type Locator, type Page } from '@playwright/test'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -65,20 +65,23 @@ function settingsFor(ai: AiConfig) {
 
 export const AI = loadAiConfig()
 
-export const test = base.extend<{ ai: AiConfig | null }>({
+export const test = base.extend<{ ai: AiConfig | null; cast: boolean }>({
+  cast: [true, { option: true }],
   ai: [AI, { option: true }],
-  page: async ({ page, ai }, use, info) => {
+  page: async ({ page, ai, cast }, use, info) => {
     const needsAi = info.tags.includes('@ai') || info.title.includes('@ai')
     if (needsAi && !ai) info.skip(true, '沒有真 AI 的設定（LIC_E2E_* 環境變數或 tests/e2e/ai.local.json）')
     const settings = needsAi && ai ? settingsFor(ai) : null
     // 每個測試從乾淨的 localStorage 與存檔資料庫開始；只在第一次載入時清，測試裡的重新整理（讀檔驗證）要保留資料
-    await page.addInitScript((s) => {
+    await page.addInitScript(({ s, cast }) => {
       if (sessionStorage.getItem('__e2e_init')) return
       sessionStorage.setItem('__e2e_init', '1')
       localStorage.clear()
       indexedDB.deleteDatabase('lustincity-saves')
       if (s) localStorage.setItem('lustincity.settings', JSON.stringify(s))
-    }, settings)
+      // 內建世界沒有人物（ADR 0085）：測試照舊勾上附帶的「原本的人物」；要測空的世界用 test.use({ cast: false })
+      if (cast) localStorage.setItem('lustincity.worlds', JSON.stringify({ enabled: { 'original-cast': true } }))
+    }, { s: settings, cast })
     if (settings) await relayAi(page)
     const errors: string[] = []
     page.on('pageerror', (e) => errors.push(String(e)))
@@ -117,6 +120,28 @@ async function relayAi(page: Page) {
       throw e
     }
   })
+}
+
+const worldData = (name: string) => JSON.parse(fs.readFileSync(path.join(here, '../../../engine/src/worlds/lustincity/data', name), 'utf8'))
+/** 內建世界併上「原本的人物」的原始資料（測試要改成自己的世界包時用） */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function fullBase(): any {
+  const over = (a: unknown, b: unknown): unknown => {
+    if (Array.isArray(a) && Array.isArray(b)) return [...a.filter((x) => !b.some((y) => y.id === x.id)), ...b]
+    if (a && b && typeof a === 'object' && typeof b === 'object') return { ...a, ...Object.fromEntries(Object.entries(b).map(([k, v]) => [k, k in a ? over((a as Record<string, unknown>)[k], v) : v])) }
+    return b
+  }
+  const [b, c] = [worldData('base.json'), worldData('cast.json')]
+  return { ...b, start: c.start, characters: c.characters, locations: over(b.locations, c.locations), modules: over(b.modules, c.modules) }
+}
+
+/** 選地點的欄位（PlacePicker）：打開、用 id 搜尋、點那一列 */
+export async function pickPlace(at: Page | Locator, label: string, id: string) {
+  await at.getByLabel(label, { exact: true }).click()
+  const panel = at.getByTestId('place-panel')
+  await panel.getByTestId('place-search').fill(id)
+  await panel.locator(`[data-place="${id}"] .name`).click()
+  await expect(panel).toHaveCount(0)
 }
 
 /** 頂部頁籤 */

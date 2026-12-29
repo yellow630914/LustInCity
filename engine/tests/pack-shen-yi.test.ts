@@ -10,12 +10,12 @@ import { mergePacks, sanitizeWorldPack } from '../src/world/pack'
 import { applyStart } from '../src/world/start'
 import type { World } from '../src/world/types'
 import { lustincity } from '../src/worlds/lustincity'
-import { testSession } from './helpers'
+import { testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
 const text = readFileSync(new URL('../../packs/shen-yi-18f.json', import.meta.url), 'utf8')
 const imported = sanitizeWorldPack(JSON.parse(text))
-const builtin = lustincity.packs.map((p) => sanitizeWorldPack(p).pack)
+const builtin = fullPacks().map((p) => sanitizeWorldPack(p).pack)
 const world = () => mergePacks(structuredClone([...builtin, imported.pack]))
 const start = (w: World) => testSession({}, lustincity.modules, { world: () => w }).session
 const open = (scenario?: string) => {

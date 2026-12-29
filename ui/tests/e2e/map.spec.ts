@@ -132,7 +132,7 @@ const TOWER = {
 test('D 層級剖面：由高到低疊樓層、沒有樓層的在前、標籤與分鐘', async ({ page }) => {
   const proj = test.info().project.name
   await page.addInitScript((pack) => {
-    if (!localStorage.getItem('lustincity.worlds')) localStorage.setItem('lustincity.worlds', JSON.stringify({ enabled: {}, userPacks: [pack], order: [] }))
+    if (!localStorage.getItem('lustincity.worlds')) localStorage.setItem('lustincity.worlds', JSON.stringify({ enabled: { 'original-cast': true }, userPacks: [pack], order: [] }))
   }, TOWER)
   await useScript(page, { intent: [NONE], narration: ['x'], extraction: ['{}'] })
   await startGame(page)
@@ -176,7 +176,7 @@ for (const width of [1366, 390, 320]) {
     test.skip(width === 1366 ? proj !== 'desktop' : proj !== 'mobile')
     await page.setViewportSize({ width, height: width === 1366 ? 860 : 780 })
     await page.addInitScript((pack) => {
-      if (!localStorage.getItem('lustincity.worlds')) localStorage.setItem('lustincity.worlds', JSON.stringify({ enabled: {}, userPacks: [pack], order: [] }))
+      if (!localStorage.getItem('lustincity.worlds')) localStorage.setItem('lustincity.worlds', JSON.stringify({ enabled: { 'original-cast': true }, userPacks: [pack], order: [] }))
     }, CROWD)
     await useScript(page, { intent: [NONE], narration: ['x'], extraction: ['{}'] })
     await startGame(page)

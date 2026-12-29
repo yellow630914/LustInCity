@@ -4,10 +4,10 @@ import { presentNpcIds } from '../src/pipeline/context'
 import { availablePanels, statusTabs } from '../src/pipeline/panels'
 import { mergePacks, sanitizeWorldPack } from '../src/world/pack'
 import { lustincity } from '../src/worlds/lustincity'
-import { testSession } from './helpers'
+import { testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
-const world = () => mergePacks(structuredClone(lustincity.packs.map((p) => sanitizeWorldPack(p).pack)))
+const world = () => mergePacks(structuredClone(fullPacks().map((p) => sanitizeWorldPack(p).pack)))
 const open = (edit?: (w: any) => void) => testSession({}, lustincity.modules, { schedules: true, world: () => { const w = world(); edit?.(w); return w } }).session
 const panel = (s: any, id: string, scope: 'game' | 'person' = 'game') => availablePanels(s, scope, scope === 'person' ? 'pc' : undefined).find((p) => p.id === id)!
 

@@ -8,10 +8,10 @@ import { enrich, parseCatalog } from '../src/modules/common/shop/catalog'
 import { itemParams } from '../src/modules/common/shop/commands'
 import { loadWorld } from '../src/world/load'
 import { lustincity } from '../src/worlds'
-import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { eachBranchReplays, saveAndLoad, testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
-const loaded = loadWorld(lustincity.packs as any)
+const loaded = loadWorld(fullPacks() as any)
 const NPC = Object.keys(loaded.world.characters).find((id) => id !== 'pc')!
 
 function stage(commands: () => unknown[] = () => []) {

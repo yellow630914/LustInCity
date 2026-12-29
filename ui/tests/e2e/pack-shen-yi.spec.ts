@@ -1,10 +1,11 @@
 // packs/ 裡的完整世界：匯入後開關就換世界；開得了局；存檔記住自己的世界（ADR 0076）。
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { test, expect, tab, sendTurn, useScript, quickSave, leaveGame, loadSave, savedText, startGame, shot, statusPanel, type Page, openMap } from './fixtures'
+import { test, expect, tab, sendTurn, useScript, quickSave, leaveGame, loadSave, savedText, startGame, shot, statusPanel, type Page, openMap, pickPlace } from './fixtures'
 
 const FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../packs/shen-yi-18f.json')
 const NAME = '沈頤：十八樓的工作室'
+test.use({ cast: false })
 const script = { intent: ['{"commands":[]}'], narration: ['（正文）'], extraction: ['{"narrativeLine":"在家","characters":[],"facts":[]}'] }
 const slot = (page: Page) => page.locator('section .item').filter({ has: page.locator('strong', { hasText: NAME }) })
 async function openPacks(page: Page) {
@@ -26,7 +27,7 @@ test('匯入、開局、關掉換回原本的世界；每個存檔用自己的�
   await page.goto('/')
   await importPack(page)
   await expect(page.getByText(/個問題/)).toHaveCount(0)
-  await expect(slot(page)).toContainText('7 個角色')
+  await expect(slot(page)).toContainText('8 個角色')
   await shot(page, `shenyi-pack-${proj}`)
 
   await newGame(page)
@@ -119,7 +120,7 @@ test('角色頁：看得到作息，加一段、改星期與時段、刪掉', as
   await expect(box.locator('.slot input:checked')).toHaveCount(6)
   await box.getByRole('button', { name: '加一段作息' }).click()
   const added = box.locator('.slot').nth(1)
-  await added.locator('select').selectOption('fsic_2316')
+  await pickPlace(added, '作息第 2 段的地點', 'fsic_2316')
   await added.getByLabel('週六').check()
   await added.getByLabel('深夜').check()
   await box.scrollIntoViewIfNeeded()
@@ -127,7 +128,7 @@ test('角色頁：看得到作息，加一段、改星期與時段、刪掉', as
   await page.getByRole('button', { name: '儲存', exact: true }).click()
   await page.locator('section.split .list li').filter({ hasText: '娜娜' }).click()
   await open()
-  await expect(added.locator('select')).toHaveValue('fsic_2316')
+  await expect(added.getByLabel('作息第 2 段的地點')).toHaveAttribute('data-place', 'fsic_2316')
   await expect(added.locator('input:checked')).toHaveCount(2)
   await box.getByTitle('刪除作息第 2 段').click()
   await expect(box.locator('.slot')).toHaveCount(1)

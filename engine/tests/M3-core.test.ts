@@ -12,7 +12,7 @@ import * as pack from '../src/world/pack'
 import { exportWorldPack, mergePacks, sanitizeWorldPack } from '../src/world/pack'
 import type { World } from '../src/world/types'
 import { availablePanels, runStaged } from '../src/pipeline/panels'
-import { dataPath, readJson, testSession } from './helpers'
+import { dataPath, readJson, testSession, fullBase } from './helpers'
 
 const any = (x: unknown) => x as any
 const NONE = '{"commands":[]}'
@@ -21,7 +21,7 @@ const panelFixture = (): GameModule => any(fixtures).panelFixture
 const withWorld = (patch: (w: any) => any) => (w: World): World => any(patch(any(w)))
 
 describe('世界包的模組資料', () => {
-  const base = () => readJson(dataPath('base.json'))
+  const base = () => fullBase()
 
   it('清理：modules 與 start.modules 保留 JSON 物件；不是物件的丟掉並記問題；匯出再讀回來相同', () => {
     const b = base()

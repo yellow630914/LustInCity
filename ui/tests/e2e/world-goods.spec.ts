@@ -255,7 +255,7 @@ test('沒有 edits 的舊「玩家修改」照讀', async ({ page }) => {
   await page.addInitScript(() => {
     const lore = [{ id: 'user1', name: '舊條目', category: 'setting', keys: [], content: '舊內容', constant: false, enabled: true, order: 100, tasks: ['narration'] }]
     const overrides = { format: 'lustincity-world', version: 1, kind: 'addon', meta: { id: 'user-overrides', name: '玩家修改', city: '', era: '', description: '' }, setting: '', lore, locations: [], characters: [] }
-    localStorage.setItem('lustincity.worlds', JSON.stringify({ enabled: {}, userPacks: [], overrides }))
+    localStorage.setItem('lustincity.worlds', JSON.stringify({ enabled: { 'original-cast': true }, userPacks: [], overrides }))
   })
   await page.goto('/')
   await openWorld(page, '世界包')

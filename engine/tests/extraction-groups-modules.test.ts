@@ -10,9 +10,9 @@ import { CORRECTIONS_IDS_NOTE, CORRECTIONS_NOTE, LOOKS_LINE, LOOKS_RECORD_NOTE }
 import { runTurn } from '../src/pipeline/turn'
 import { lustincity } from '../src/worlds'
 import { loadWorld } from '../src/world/load'
-import { testSession } from './helpers'
+import { testSession, fullPacks } from './helpers'
 
-const loaded = loadWorld(lustincity.packs as any)
+const loaded = loadWorld(fullPacks() as any)
 /** 提到每一個系統的字：平常沒提到就不送的說明都會出現 */
 const NAR = '她在店裡上班，日薪兩百，順便報名了進修課，付了學費。房東說押金照舊。上週的療程做完，回診時又刺了一個刺青，拍了照片發文到群裡，直播了一會兒，收到每月的贊助。遙控器的電量剩一半。'
 const GROUPS: Record<ExtractionGroupId, string[]> = {

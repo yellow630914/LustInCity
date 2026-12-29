@@ -12,7 +12,7 @@ import { runRoutine } from '../src/pipeline/routine'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { runTurn } from '../src/pipeline/turn'
 import { lustincity } from '../src/worlds/lustincity'
-import { aiOnlyShown, dataPath, readJson, saveAndLoad, testSession, unwatched } from './helpers'
+import { aiOnlyShown, dataPath, readJson, saveAndLoad, testSession, unwatched, fullBase } from './helpers'
 
 const any = (x: unknown) => x as any
 const mod = (m: object): GameModule => any({ name: '測試', tier: 'common', ...m })
@@ -48,7 +48,7 @@ describe('世界資料：有寫給正文的方向，就要有給玩家看的一�
       }
       for (const [k, v] of Object.entries(x)) walk(v, `${path}.${k}`)
     }
-    walk(readJson(dataPath('base.json')).modules, 'modules')
+    walk(fullBase().modules, 'modules')
     expect(n).toBeGreaterThan(10)
     expect(bad).toEqual([])
   })
@@ -126,7 +126,7 @@ describe('真的世界包', () => {
     await runTurn(s, '', { commands: [{ type: 'sign_contract', params: { offer: q('contract.offers').find((y: any) => y.party === XQ).id } }] })
     const r = await runRoutine(s, { days: 3 })
     expect(r.stopped).toBe(TEXT)
-    const hook = readJson(dataPath('base.json')).modules.organization.events.find((e: any) => e.id === 'workplace_incident').hook
+    const hook = fullBase().modules.organization.events.find((e: any) => e.id === 'workplace_incident').hook
     expect(promptOf(fake.calls.filter((c) => c.task === 'narration').at(-1))).toContain(hook)
     expect(r.last!.brief.happened).toHaveLength(r.last!.brief.hooks!.length)
   })

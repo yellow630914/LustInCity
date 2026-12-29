@@ -11,7 +11,7 @@ import { availablePanels, statusTabs } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { regenerateTurn, rewindTurn, runTurn } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
-import { eachBranchReplays, readJson, dataPath, testSession } from './helpers'
+import { eachBranchReplays, readJson, dataPath, testSession, fullBase } from './helpers'
 
 const any = (x: unknown) => x as any
 const ZHOU = 'roommate_zhou'
@@ -181,6 +181,6 @@ describe('籌碼改成一句話（貢獻點 leverage 的值是字串）', () => 
     expect(get(s)).not.toHaveProperty('leverage')
     expect(s.kernel.dataProblems(s.world).filter((p) => p.module === 'economy')).toEqual([])
     expect(q(s, 'relations.leverage', ZHOU)).toEqual(['你欠周以寧 ¥500'])
-    expect(readJson(dataPath('base.json')).modules.economy).not.toHaveProperty('leverage')
+    expect(fullBase().modules.economy).not.toHaveProperty('leverage')
   })
 })

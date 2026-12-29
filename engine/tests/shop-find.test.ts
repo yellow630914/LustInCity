@@ -7,10 +7,10 @@ import { availablePanels, runStaged } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { loadWorld } from '../src/world/load'
 import { lustincity } from '../src/worlds'
-import { eachBranchReplays, testSession } from './helpers'
+import { eachBranchReplays, testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
-const loaded = loadWorld(lustincity.packs as any)
+const loaded = loadWorld(fullPacks() as any)
 function stage(): Session {
   const world = structuredClone(any(loaded.world))
   world.start.modules.economy = { ...world.start.modules.economy, accounts: [{ id: 'bank', name: '銀行卡', kind: 'bank', balance: 100000 }], expenses: [] }

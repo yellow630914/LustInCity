@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { test, expect, useScript, startGame, sendTurn, actionBar, shot } from './fixtures'
+import { test, expect, useScript, startGame, sendTurn, actionBar, shot, fullBase, pickPlace } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const NONE = '{"commands":[]}'
@@ -42,10 +42,10 @@ test('可能重複：放在同一區、附撤銷；撤掉之後提醒消失、�
 
 /** 內建 base 的開局，銀行卡改成 ¥40000（付得起 2307 的押金與預付） */
 function richWorld() {
-  const base = JSON.parse(fs.readFileSync(path.join(here, '../../../engine/src/worlds/lustincity/data/base.json'), 'utf8'))
+  const base = fullBase()
   const eco = base.start.modules.economy
   return {
-    enabled: {},
+    enabled: { 'original-cast': true },
     userPacks: [{
       format: base.format, version: base.version, kind: 'base', meta: base.meta, setting: base.setting, calendar: base.calendar, scanDepth: base.scanDepth,
       lore: [], locations: [], characters: [],
@@ -62,7 +62,7 @@ for (const where of ['通知', '清單'] as const) {
     await page.goto('/')
     await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
     await page.getByTestId('more-start').locator('summary').click()
-    await page.getByLabel('開局地點').selectOption('fsic_2307')
+    await pickPlace(page, '開局地點', 'fsic_2307')
     await page.getByLabel('幾點').fill('10')
     const auto = page.getByLabel('開局後直接寫出第一段')
     if (await auto.isEnabled()) await auto.setChecked(false)

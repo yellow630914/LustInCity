@@ -11,8 +11,9 @@ import { defaultPromptSet } from './../src/prompts/defaults'
 import { loadWorld } from './../src/world/load'
 import { nameKey } from './../src/world/names'
 import { lustincity } from './../src/worlds'
+import { fullPacks } from './helpers'
 
-const { world, problems } = loadWorld(lustincity.packs)
+const { world, problems } = loadWorld(fullPacks())
 const session = () =>
   createSession({ world, prompts: defaultPromptSet(), ai: new AiRouter(defaultAiConfig(), [createFakeProvider({}, 'anthropic')]), modules: lustincity.modules, state: newGameFromWorld(world) })
 const len = (t: string) => [...t.replace(/\s/g, '')].length

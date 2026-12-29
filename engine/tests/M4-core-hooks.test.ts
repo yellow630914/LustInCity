@@ -17,7 +17,7 @@ import { quietBody, rejudgeTurn, runTurn, type TurnStage } from '../src/pipeline
 import { lustincity } from '../src/worlds/lustincity'
 import { sanitizeWorldPack } from '../src/world/pack'
 import type { LocationDef, World } from '../src/world/types'
-import { dataPath, readJson, saveAndLoad, testSession } from './helpers'
+import { dataPath, readJson, saveAndLoad, testSession, fullBase } from './helpers'
 
 const mod = (m: Partial<GameModule> & { id: string }): GameModule => ({ name: m.id, tier: 'common', initState: () => ({}), ...m })
 const q = <T = unknown>(s: Session, name: string, ...args: unknown[]) => moduleCtx(s).query<T>(name, ...args)
@@ -87,7 +87,7 @@ describe('世界包的清理（ADR 0038 §1、§2；INV-55 的結構部分）', 
   })
 
   it('魔都迷途的世界包沒有新的問題', () => {
-    expect(sanitizeWorldPack(readJson(dataPath('base.json'))).problems).toEqual([])
+    expect(sanitizeWorldPack(fullBase()).problems).toEqual([])
   })
 })
 

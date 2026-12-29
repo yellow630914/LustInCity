@@ -12,7 +12,7 @@ import type { GameModule } from '../src/kernel/types'
 import { loadWorld } from '../src/world/load'
 import type { World } from '../src/world/types'
 import { lustincity } from '../src/worlds'
-import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { eachBranchReplays, saveAndLoad, testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
 const cmd = (type: string, params: Record<string, unknown> = {}) => ({ type, params })
@@ -548,7 +548,7 @@ describe('撤銷、退款只退回那一筆自己的差額', () => {
 })
 
 describe('做完當天領薪的工作', () => {
-  const loaded = loadWorld(lustincity.packs as any)
+  const loaded = loadWorld(fullPacks() as any)
   const SHOP = { place: 'shopping_district', name: '轉角咖啡', title: '店員', pay: 30, per: 'hour', hours: 6 }
   /** 真的題材模組與世界資料；現金 cash 元（下班的錢入現金），其他帳戶沒錢；咖啡店的時薪工作（做完當天領），從薪水扣 900、三期 */
   async function hired(cash: number) {

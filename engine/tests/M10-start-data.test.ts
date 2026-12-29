@@ -15,13 +15,13 @@ import { sanitizeWorldPack } from '../src/world/pack'
 import { applyStart, startNumbers, type StartExtra } from '../src/world/start'
 import type { World } from '../src/world/types'
 import { lustincity } from '../src/worlds/lustincity'
-import { dataPath, eachBranchReplays, readJson, testSession } from './helpers'
+import { dataPath, eachBranchReplays, readJson, testSession, fullBase } from './helpers'
 
 const any = (x: unknown) => x as any
 const HOUR = 60
 const DAY = 24 * HOUR
 const ZHOU = 'roommate_zhou'
-const base = () => any(readJson(dataPath('base.json')))
+const base = () => any(fullBase())
 const mod = (name: string) => any(base().modules?.[name] ?? {})
 const options = () => (base().start.options ?? []) as any[]
 const option = (id: string) => any(options().find((o) => o.id === id) ?? {})

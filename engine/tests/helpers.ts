@@ -7,6 +7,8 @@ import { createSession, newGameFromWorld, type Session } from '../src/pipeline/s
 import { allEvents, lineageOf, saveGame, stateAt } from '../src/pipeline/timeline'
 import { afterEach, expect } from 'vitest'
 import { loadWorld } from '../src/world/load'
+import { mergeModuleData } from '../src/world/pack'
+import { lustincity } from '../src/worlds/lustincity'
 import type { TaskId } from '../src/prompts/types'
 import type { GameModule } from '../src/kernel/types'
 import type { GameState } from '../src/core/state'
@@ -16,6 +18,17 @@ import { ENERGY_FIXTURE_ID, type EnergyFixtureState } from '../src/testing/fixtu
 
 export const dataPath = (p: string) => resolve(import.meta.dirname, '../src/worlds/lustincity/data', p)
 export const readJson = (p: string) => JSON.parse(readFileSync(p, 'utf8'))
+
+/**
+ * 測試用的世界：內建世界沒有人物（ADR 0085），測試照舊用附帶的「原本的人物」那一包疊上去。
+ * fullBase：內建的 base 包併上它；fullPacks：再加上其他內建的包
+ */
+export const fullPacks = (): unknown[] => [fullBase(), ...lustincity.packs.slice(1)]
+export function fullBase(): any {
+  const [base, cast] = [readJson(dataPath('base.json')), JSON.parse(JSON.stringify(lustincity.extras![0]))]
+  const over = (a: { id: string }[], b: { id: string }[]) => [...a.filter((x) => !b.some((y) => y.id === x.id)), ...b]
+  return { ...base, locations: over(base.locations, cast.locations), characters: cast.characters, start: cast.start, modules: mergeModuleData(base.modules, cast.modules) }
+}
 
 /** 測試預設的存檔種子（測試結果固定；要隨機種子的性質測試自己給） */
 export const TEST_SEED = 20251216
@@ -42,7 +55,7 @@ function standStill(w: World): void {
  * 要測那一次時用 opts.unsorted
  */
 export function testSession(replies: Partial<Record<TaskId, FakeReply>>, modules: GameModule[] = [], opts: { seed?: number; world?: (w: World) => World; unsorted?: boolean; schedules?: boolean } = {}) {
-  const loaded = loadWorld([readJson(dataPath('base.json')), readJson(dataPath('worldbook.json'))]).world
+  const loaded = loadWorld([fullBase(), readJson(dataPath('worldbook.json'))]).world
   if (!opts.schedules) standStill(loaded)
   const world = opts.world ? opts.world(loaded) : loaded
   const fake = createFakeProvider(replies, 'anthropic')

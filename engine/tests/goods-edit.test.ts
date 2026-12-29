@@ -11,10 +11,10 @@ import { exportWorldPack, mergePacks, sanitizeWorldPack } from '../src/world/pac
 import type { ListEdit, World, WorldPack } from '../src/world/types'
 import { WORLD_PACK_FORMAT, WORLD_PACK_VERSION } from '../src/world/types'
 import { lustincity } from '../src/worlds'
-import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { eachBranchReplays, saveAndLoad, testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
-const PACKS = lustincity.packs.map((p) => sanitizeWorldPack(p).pack)
+const PACKS = fullPacks().map((p) => sanitizeWorldPack(p).pack)
 const BASE = mergePacks(PACKS)
 const LISTS = worldLists(lustincity.modules)
 const list = (id: string) => LISTS.find((l) => l.id === id)!

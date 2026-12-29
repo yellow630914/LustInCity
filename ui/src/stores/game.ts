@@ -224,7 +224,8 @@ export const useGame = defineStore('game', () => {
   /** 存檔用的完整世界；檔案可能被改過，只收看得懂的 */
   function worldsOf(data: SaveData): GameWorld[] {
     if (!Array.isArray(data.worlds)) return useWorld().guessWorlds(Array.isArray(data.characters) ? data.characters : undefined)
-    return data.worlds.filter((w) => typeof w?.id === 'string').map((w) => ({ id: w.id, name: typeof w.name === 'string' ? w.name : w.id }))
+    const own = data.worlds.filter((w) => typeof w?.id === 'string').map((w) => ({ id: w.id, name: typeof w.name === 'string' ? w.name : w.id }))
+    return useWorld().withExtras(own, Array.isArray(data.characters) ? data.characters : undefined)
   }
 
   /** 要用的完整世界不在了：照樣打得開，但要說 */

@@ -13,11 +13,12 @@ import { selectLore } from '../src/world/lore'
 import { lustincity } from '../src/worlds'
 import { CHUNK_MAX, chunkLore } from '../src/world/knowledge'
 import { NARRATOR_ONLY_NOTE } from '../src/world/lore'
+import { fullPacks } from './helpers'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 const any = (x: unknown) => x as any
 
-const { world, problems } = loadWorld(lustincity.packs)
+const { world, problems } = loadWorld(fullPacks())
 const entry = (id: string) => world.lore.find((e) => e.id === id)!
 const triggerable = world.lore.filter((e) => e.enabled && !e.constant)
 const isHeading = (l: string) => l.trimStart().startsWith('#')

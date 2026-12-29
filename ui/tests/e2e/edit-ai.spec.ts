@@ -17,7 +17,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { test, expect, statusPanel, shot, useScript, saveAndReload, sendTurn, startGame, type Script, openMap, mapGo } from './fixtures'
+import { test, expect, statusPanel, shot, useScript, saveAndReload, sendTurn, startGame, type Script, openMap, mapGo, fullBase, pickPlace } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const DRY = !!process.env.LIC_M7WB_DRY
@@ -374,7 +374,7 @@ async function begin(page: Page, id: string, script: Script | null, opts: { loca
   await page.goto('/')
   await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
   await page.getByTestId('more-start').locator('summary').click()
-  await page.getByLabel('開局地點').selectOption(opts.location)
+  await pickPlace(page, '開局地點', opts.location)
   await page.getByLabel('幾點').fill(String(opts.hour))
   const auto = page.getByLabel('開局後直接寫出第一段')
   if (await auto.isEnabled()) await auto.setChecked(false)
@@ -745,7 +745,7 @@ test('M7-WB-02：萃取用別的稱呼寫移除過的人，不應該重新建檔
 
 /** 開局就欠方若瑜 500、有一份對方寫她名字的勞務協議、手機有她：移除後要看得到的資料 */
 function worldWithFang() {
-  const base = JSON.parse(fs.readFileSync(path.join(here, '../../../engine/src/worlds/lustincity/data/base.json'), 'utf8'))
+  const base = fullBase()
   const m = base.start.modules
   const modules = {
     ...m,
@@ -754,5 +754,5 @@ function worldWithFang() {
     phone: { ...m.phone, contacts: [...m.phone.contacts, FANG] },
   }
   const pack = { format: base.format, version: base.version, kind: 'base', meta: base.meta, setting: base.setting, ...(base.scanDepth !== undefined ? { scanDepth: base.scanDepth } : {}), ...(base.calendar ? { calendar: base.calendar } : {}), lore: [], locations: [], characters: [], start: { ...base.start, npcIds: [...base.start.npcIds, FANG], modules }, modules: {} }
-  return { enabled: {}, userPacks: [pack] }
+  return { enabled: { 'original-cast': true }, userPacks: [pack] }
 }

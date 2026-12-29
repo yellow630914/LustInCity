@@ -389,7 +389,7 @@ export const SCHEDULE_SLOTS_MAX = 4
 function scheduleSpec(s: Session): string {
   const { days, parts, starts } = slotNames(s.world)
   const week = days.length > 0
-  return `新的人再寫 "schedule": [{"place": "地點 id；名單上沒有的寫看得出是哪裡的名稱（例：阿明家）", "parentId": "新地點在名單上哪個地點裡面", ${week ? '"days": ["星期"], ' : ''}"parts": ["時段"]}]：照正文與他的身分，平常什麼時候在哪裡（上班的地方、住處都寫；住處不寫時段），最多 ${SCHEDULE_SLOTS_MAX} 段，看不出來就省略。${week ? `星期用${days.join('、')}，` : ''}時段用${parts.join('、')}（依序從 ${starts.join('、')} 開始）；每天、整天就不寫。`
+  return `新的人一定要寫 "schedule"：[{"place": "地點 id；名單上沒有的寫看得出是哪裡的名稱（例：阿明家）", "parentId": "新地點在名單上哪個地點裡面", ${week ? '"days": ["星期"], ' : ''}"parts": ["時段"]}]：照正文與他的身分，平常什麼時候在哪裡，最多 ${SCHEDULE_SLOTS_MAX} 段。上班、上課的地方一段；住處一定寫一段（不寫時段，正文沒提到就照身分推一個，parentId 寫名單上合適的住宅區，沒有合適的就不寫）。${week ? `星期用${days.join('、')}，` : ''}時段用${parts.join('、')}（依序從 ${starts.join('、')} 開始）；每天、整天就不寫。`
 }
 
 /** 新角色的作息：星期、時段照名稱對，認不得的那一段略過（警告），其他的照記 */
@@ -422,7 +422,7 @@ export const peopleSegment: ExtractionSegment = {
       // 紀要的時間是結束的早上，在場規則（ADR 0020）因此整個早上都算她不在家。規則不動，用提示詞說清楚（通則，不寫特定世界的名詞）
       '一輪跨過不同時段（例：睡到隔天、一等好幾個小時）時，人物標籤照這一輪最後的情況寫：常駐在這裡的人（住在這裡、在這裡工作）到最後仍在這裡、正文沒有寫他離開，就標 present，不要標 mentioned。',
       // 年齡怎麼寫在規則裡（E2），這裡只給格式（P-10）
-      '名單上沒有、有名字、之後可能再見到的人，在 characters 裡寫一筆：{"new": true, "name": "正文裡的名字", "age": 25, "description": "照正文寫兩三句：身分、看得到的外貌、性格與習慣（用平常會做的事來寫）", "role": "present|mentioned|remote", "aliases": []}。和名單上的人同名、但正文明白寫出不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
+      '名單上沒有、有名字、之後可能再見到的人，在 characters 裡寫一筆：{"new": true, "name": "正文裡的名字", "age": 25, "description": "四五句，寫這個人平常的樣子，不是這一輪的事：先寫身分；再寫身高身形、頭髮、長相、平常的穿著；再直接說性格；最後寫一兩件平常會做的事。正文沒寫到的照他的身分補上，不和正文衝突。句子平實，不誇張、不用比喻", "schedule": [照下一段寫], "role": "present|mentioned|remote", "aliases": []}。和名單上的人同名、但正文明白寫出不是同一個人，也照新的人寫（不寫 id）。沒有名字的路人、店員不必列。',
       scheduleSpec(s),
       `主角（${PROTAGONIST_ID}）不是角色，不必列出；只有正文對主角用了名單上沒有的固定稱呼時，寫一筆 {"id": "${PROTAGONIST_ID}", "aliases": ["稱呼"]}。`,
       // BND-9（ADR 0019）：記帳時也會擋（名單上的人的名字或稱呼不記成主角的稱呼），這裡先用提示詞說清楚

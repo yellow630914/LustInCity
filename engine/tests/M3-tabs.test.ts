@@ -11,7 +11,7 @@ import { moduleCtx, type Session } from '../src/pipeline/session'
 import { exportWorldPack, mergePacks, mergeTabLayouts, sanitizeWorldPack } from '../src/world/pack'
 import { WORLDS } from '../src/worlds'
 import type { TabLayout, World } from '../src/world/types'
-import { dataPath, readJson, saveAndLoad, testSession } from './helpers'
+import { dataPath, readJson, saveAndLoad, testSession, fullBase } from './helpers'
 
 const NONE = '{"commands":[]}'
 const REPLIES = { intent: NONE, narration: '（正文）', extraction: '{}' }
@@ -279,7 +279,7 @@ describe('M3 的五個題材模組（模組自己的分類）', () => {
 describe('世界包的分頁設定：清理、合併、匯出', () => {
   // 魔都迷途的 base.json 自己有 tabs（M6：shop.online → phone）；這裡測「沒有 tabs 的包」，先拿掉
   const base = () => {
-    const b = readJson(dataPath('base.json'))
+    const b = fullBase()
     delete b.tabs
     return b
   }

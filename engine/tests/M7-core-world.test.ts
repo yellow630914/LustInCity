@@ -11,12 +11,12 @@ import { loadWorld } from '../src/world/load'
 import { sanitizeWorldPack } from '../src/world/pack'
 import type { World } from '../src/world/types'
 import { lustincity } from '../src/worlds/lustincity'
-import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { eachBranchReplays, saveAndLoad, testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
 const NAR = '你在樓下站了一會兒，雨慢慢停了。'.repeat(4)
 const overrides = (o: Record<string, unknown>) => ({ format: 'lic-world', version: 1, kind: 'addon', meta: { id: 'overrides', name: '玩家修改' }, ...o })
-const load = (...packs: unknown[]): World => loadWorld([...lustincity.packs, ...packs]).world
+const load = (...packs: unknown[]): World => loadWorld([...fullPacks(), ...packs]).world
 const BUILTIN = Object.values(load().characters).map((c) => [c.id, c.name] as const)
 
 function play(world: World, extraction: Record<string, unknown> = {}) {

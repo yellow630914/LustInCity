@@ -9,11 +9,11 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Locator, Page } from '@playwright/test'
 import { dayPartIndex } from '../../../engine/src/world/calendar'
-import { test, expect, startGame, sendTurn, statusPanel, inspectBrief, actionButton, actionBar, shot, useScript } from './fixtures'
+import { test, expect, startGame, sendTurn, statusPanel, inspectBrief, actionButton, actionBar, shot, useScript, fullBase } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const OUT = path.join(here, '.out', 'whitebox')
-const base = JSON.parse(fs.readFileSync(path.join(here, '../../../engine/src/worlds/lustincity/data/base.json'), 'utf8')) as {
+const base = fullBase() as {
   locations: { id: string; name: string }[]
   characters: { id: string; name: string; locationId?: string }[]
 }

@@ -19,7 +19,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page, Route } from '@playwright/test'
-import { test, expect, startGame, statusPanel, shot, quickSave, loadSave, useScript, actionBar, openPanel, closePanel, openMap, mapSelect, mapAll } from './fixtures'
+import { test, expect, startGame, statusPanel, shot, quickSave, loadSave, useScript, actionBar, openPanel, closePanel, openMap, mapSelect, mapAll, fullBase, pickPlace } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const OUT = path.join(here, '.out', 'whitebox-m5')
@@ -36,7 +36,7 @@ const ORG_PLACE: Record<string, string> = { [XQ]: 'fsic_15f_studio', [B]: 'fsic_
 
 const EVENT_IDS = ['substitute_stream', 'background_cameo', 'ranking_pressure', 'patron_dinner', 'workplace_incident']
 function worldSaved(chances: Record<string, number>) {
-  const base = JSON.parse(fs.readFileSync(path.join(here, '../../../engine/src/worlds/lustincity/data/base.json'), 'utf8'))
+  const base = fullBase()
   const events = (base.modules.organization.events as any[]).map((e) => ({ ...e, chance: chances[e.id] ?? 0 }))
   const eco = base.start.modules.economy
   const pack = {
@@ -53,7 +53,7 @@ function worldSaved(chances: Record<string, number>) {
     start: { ...base.start, modules: { ...base.start.modules, economy: { ...eco, accounts: eco.accounts.map((a: any) => (a.id === 'bank' ? { ...a, balance: 40000 } : a)) } } },
     modules: { organization: { events } },
   }
-  return { enabled: {}, userPacks: [pack] }
+  return { enabled: { 'original-cast': true }, userPacks: [pack] }
 }
 const PHASE1 = worldSaved({})
 const PHASE2 = worldSaved({ substitute_stream: 1, patron_dinner: 1 })
@@ -736,7 +736,7 @@ test.describe('M5 工作白箱（真 AI）', () => {
       await page.goto('/')
       await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
       await page.getByTestId('more-start').locator('summary').click()
-      await page.getByLabel('開局地點').selectOption('fsic_15f')
+      await pickPlace(page, '開局地點', 'fsic_15f')
       await page.getByLabel('幾點').fill('20')
       const auto = page.getByLabel('開局後直接寫出第一段')
       if (await auto.isEnabled()) await auto.setChecked(false)
@@ -1122,7 +1122,7 @@ test.describe('M5 工作白箱（真 AI）', () => {
       await page.goto('/')
       await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
       await page.getByTestId('more-start').locator('summary').click()
-      await page.getByLabel('開局地點').selectOption('fsic_15f_studio')
+      await pickPlace(page, '開局地點', 'fsic_15f_studio')
       await page.getByLabel('幾點').fill('20')
       const auto = page.getByLabel('開局後直接寫出第一段')
       if (await auto.isEnabled()) await auto.setChecked(false)

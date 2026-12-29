@@ -5,9 +5,10 @@ import { describe, expect, it } from 'vitest'
 import { calendarDate, formatWorldTime } from './../src/world/calendar'
 import { loadWorld } from './../src/world/load'
 import { lustincity } from './../src/worlds'
+import { fullPacks } from './helpers'
 
 describe('M1-calendar-data：魔都迷途的曆法', () => {
-  const { world, problems } = loadWorld(lustincity.packs)
+  const { world, problems } = loadWorld(fullPacks())
 
   it('世界包載入沒有問題；base 包有公曆的曆法，用預設的星期名稱', () => {
     expect(problems).toEqual([])

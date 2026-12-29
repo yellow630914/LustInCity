@@ -7,17 +7,17 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { test, expect, useScript, statusPanel, openApp, devicePage, closePanel, shot, startGame, sendTurn } from './fixtures'
+import { test, expect, useScript, statusPanel, openApp, devicePage, closePanel, shot, startGame, sendTurn, fullBase, pickPlace } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const dlg = (page: Page) => page.locator('dialog')
 
 /** 玩家匯入的 base 世界包：內建 base 的開局，銀行卡改成 ¥40000；議價機率 1 */
 function richWorld() {
-  const base = JSON.parse(fs.readFileSync(path.join(here, '../../../engine/src/worlds/lustincity/data/base.json'), 'utf8'))
+  const base = fullBase()
   const eco = base.start.modules.economy
   return {
-    enabled: {},
+    enabled: { 'original-cast': true },
     userPacks: [{
       format: base.format, version: base.version, kind: 'base', meta: base.meta, setting: base.setting, calendar: base.calendar, scanDepth: base.scanDepth,
       lore: [], locations: [], characters: [],
@@ -37,7 +37,7 @@ async function startAt(page: Page, place: string, hour: string, intent: string[]
   await page.goto('/')
   await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
   await page.getByTestId('more-start').locator('summary').click()
-  await page.getByLabel('開局地點').selectOption(place)
+  await pickPlace(page, '開局地點', place)
   await page.getByLabel('幾點').fill(hour)
   const auto = page.getByLabel('開局後直接寫出第一段')
   if (await auto.isEnabled()) await auto.setChecked(false)

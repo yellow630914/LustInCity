@@ -148,7 +148,9 @@ function recordPeople(s: Session, ex: Extraction, body: string): PeopleResult {
   // replaces 要是這個人現在的有效事實（對象存在），對不上時新筆記照記、不取代，警告。
   // 筆記寫給世界包裡還沒登場的角色（角色一段沒有列出他）：先建立他的狀態再記（使用者 2026-12-17，M2-BND-11）；
   // 名單上沒有的 id 或名字和角色一段一樣警告，不靜靜丟掉。主角（pc）不是人物，不記
-  for (const note of ex.npcNotes) {
+  for (const raw of ex.npcNotes) {
+    // 這一輪才建檔的人還沒有 id：模型常把名字寫在 id（真 AI 量測，2026-12-29）
+    const note = raw.id && !raw.name && !known(raw.id) && seen.has(nameKey(raw.id)) ? { ...raw, id: undefined, name: raw.id } : raw
     if (isGone(note)) continue
     if (note.id === PROTAGONIST_ID || (!known(note.id) && isProtagonist(ctx, note.name))) continue
     const id = known(note.id) ? note.id : note.name ? (seen.get(nameKey(note.name)) ?? ctx.entities.find('npc', note.name)[0]?.id) : undefined

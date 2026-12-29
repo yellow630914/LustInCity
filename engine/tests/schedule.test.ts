@@ -7,10 +7,10 @@ import { worldProblems } from '../src/pipeline/session'
 import { mergePacks, sanitizeWorldPack } from '../src/world/pack'
 import { usualPlace } from '../src/world/schedule'
 import { lustincity } from '../src/worlds/lustincity'
-import { testSession } from './helpers'
+import { testSession, fullPacks } from './helpers'
 
 const raw = JSON.parse(readFileSync(new URL('../../packs/shen-yi-18f.json', import.meta.url), 'utf8'))
-const world = () => mergePacks(structuredClone([...lustincity.packs, raw].map((p) => sanitizeWorldPack(p).pack)))
+const world = () => mergePacks(structuredClone([...fullPacks(), raw].map((p) => sanitizeWorldPack(p).pack)))
 /** 第 d 天（1＝週一）的幾點 */
 const at = (d: number, h: number, m = 0) => ((d - 1) * 24 + h) * 60 + m
 const HOME = 'fsic_2316', CO = 'dechang_office', TS = 'fsic_18f_ts'
@@ -41,7 +41,7 @@ describe('作息', () => {
     const { pack, problems } = sanitizeWorldPack(p)
     expect(pack.characters[0]!.schedule).toEqual([{ locationId: 'nowhere', parts: ['noon'], days: [9] }])
     expect(JSON.stringify(problems)).toContain('作息有 2 段沒寫地點')
-    const said = JSON.stringify(worldProblems(mergePacks([...lustincity.packs.map((x) => sanitizeWorldPack(x).pack), pack]), lustincity.modules))
+    const said = JSON.stringify(worldProblems(mergePacks([...fullPacks().map((x) => sanitizeWorldPack(x).pack), pack]), lustincity.modules))
     for (const x of ['nowhere 不存在', '沒有「noon」', '星期 9 超出範圍']) expect(said).toContain(x)
   })
 

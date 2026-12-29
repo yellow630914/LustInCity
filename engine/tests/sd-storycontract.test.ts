@@ -12,10 +12,10 @@ import { runTurn } from '../src/pipeline/turn'
 import { lustincity } from '../src/worlds'
 import { loadWorld } from '../src/world/load'
 import type { World } from '../src/world/types'
-import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { eachBranchReplays, saveAndLoad, testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
-const loaded = loadWorld(lustincity.packs as any)
+const loaded = loadWorld(fullPacks() as any)
 const NAR = '桌上的茶涼了，窗外有人按喇叭。'.repeat(4)
 type Cmd = { type: string; params: Record<string, unknown> }
 const c = (type: string, params: Record<string, unknown> = {}): Cmd => ({ type, params })

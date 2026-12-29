@@ -15,11 +15,11 @@ import { runTurn } from '../src/pipeline/turn'
 import { importSillyTavern } from '../src/world/st'
 import type { World } from '../src/world/types'
 import { lustincity } from '../src/worlds/lustincity'
-import { dataPath, readJson, testSession } from './helpers'
+import { dataPath, readJson, testSession, fullBase } from './helpers'
 
 const ROOT = resolve(import.meta.dirname, '..')
 const any = (x: unknown) => x as any
-const base = () => any(readJson(dataPath('base.json')))
+const base = () => any(fullBase())
 const book = () => any(readJson(dataPath('worldbook.json')))
 const mod = (name: string) => any(base().modules?.[name] ?? {})
 const loc = (id: string) => any(base().locations.find((l: any) => l.id === id))

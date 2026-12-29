@@ -3,6 +3,8 @@ import { computed, onBeforeUnmount, ref } from 'vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import Hint from '@/components/ui/Hint.vue'
 import ScheduleEditor from '@/components/world/ScheduleEditor.vue'
+import PlacePicker from '@/components/world/PlacePicker.vue'
+import PlacesPage from '@/components/world/PlacesPage.vue'
 import GoodsPage from '@/components/world/GoodsPage.vue'
 import type { CharacterDef, LoreCategory, LoreEntry, ScheduleSlot } from '@engine/world/types'
 import { DEFAULT_DAY_PARTS, weekdayNames } from '@engine/world/calendar'
@@ -61,7 +63,7 @@ function removePack(id: string, name: string) {
   dirty.value = true
 }
 function resetOverrides() {
-  if (!confirm('清除世界書畫面裡做過的所有修改（條目、角色與商品）？')) return
+  if (!confirm('清除世界書畫面裡做過的所有修改（條目、角色、地點與商品）？')) return
   world.resetOverrides()
   dirty.value = true
 }
@@ -137,6 +139,11 @@ function newChar() {
 // 作息：星期、時段一個都沒勾＝每天、整天；存的時候照勾的（ADR 0077）
 const dayNames = computed(() => weekdayNames(merged.value.calendar))
 const dayParts = computed(() => merged.value.dayParts ?? DEFAULT_DAY_PARTS)
+function setPlace(id?: string) {
+  if (!ch.value) return
+  if (id) ch.value.locationId = id
+  else delete ch.value.locationId
+}
 function setSchedule(list: ScheduleSlot[]) {
   if (!ch.value) return
   if (list.length) ch.value.schedule = list
@@ -194,7 +201,6 @@ const problems = computed(() =>
 )
 
 const locations = computed(() => Object.values(merged.value.locations))
-const locName = (id?: string) => (id ? merged.value.locations[id]?.name ?? id : '')
 
 onBeforeUnmount(() => {
   if (dirty.value) game.refresh()
@@ -301,9 +307,9 @@ onBeforeUnmount(() => {
         <div class="row">
           <label class="lab grow name-field">名字<input v-model="ch.name" /></label>
           <label class="lab">年齡<input v-model.number="ch.age" type="number" min="18" class="num" /></label>
-          <label class="lab">所在地<select v-model="ch.locationId"><option :value="undefined">（不固定）</option><option v-for="l in locations" :key="l.id" :value="l.id">{{ l.name }}</option></select></label>
         </div>
-        <div class="lab" data-testid="char-schedule">作息（什麼時候平常在哪裡；都不勾＝每天、整天。沒寫到的時間在所在地）
+        <div class="lab">所在地（作息沒寫到的時間在這裡）<PlacePicker :model-value="ch.locationId" :places="locations" label="所在地" empty="不固定" @update:model-value="setPlace" /></div>
+        <div class="lab" data-testid="char-schedule">作息（什麼時候平常在哪裡；都不勾＝每天、整天）
           <ScheduleEditor :model-value="ch.schedule ?? []" :places="locations" :day-names="dayNames" :day-parts="dayParts" :first="ch.locationId" @update:model-value="setSchedule" />
         </div>
         <label class="lab">標籤（身分、職業…）<input v-model="chTags" /></label>
@@ -327,19 +333,12 @@ onBeforeUnmount(() => {
         <p class="muted small">已停用：新的遊戲不會有這個人，資料留著。</p>
         <div class="row"><button class="primary" @click="enableChar(off.id)"><GameIcon name="undo" :size="14" />恢復</button></div>
       </div>
-      <p v-else class="muted">選一個角色，或新增角色。</p>
+      <p v-else class="muted" data-testid="char-none">{{ chars.length ? '選一個角色，或新增角色。' : '這個世界還沒有人物。自己新增，或到「世界包」勾選、匯入有人物的包；遊戲裡正文寫到的新人物也會自動建檔。' }}</p>
     </section>
 
     <GoodsPage v-else-if="page === 'goods'" @dirty="dirty = true" />
 
-    <section v-else class="grid">
-      <div v-for="l in locations" :key="l.id" class="item">
-        <div class="row"><strong>{{ l.name }}</strong><span v-if="l.parentId" class="muted small">在 {{ locName(l.parentId) }}</span><span v-for="t in l.tags ?? []" :key="t" class="chip small">{{ t }}</span></div>
-        <p v-if="l.aliases?.length" class="muted small" data-testid="loc-aliases">又叫：{{ l.aliases.join('、') }}</p>
-        <p class="small">{{ l.description }}</p>
-        <p v-if="l.links?.length" class="muted small">通往：{{ l.links.map((x) => `${locName(x.to)}（${x.minutes} 分）`).join('、') }}</p>
-      </div>
-    </section>
+    <PlacesPage v-else @dirty="dirty = true" />
   </div></div>
 </template>
 

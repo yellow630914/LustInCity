@@ -29,6 +29,8 @@ export interface ListField {
   most?: number
   /** number 沒填時的值 */
   default?: number
+  /** number 的對照：這個範圍大概是什麼樣子（由小到大，一格一句） */
+  guide?: { from: number; to: number; text: string }[]
   /** number 後面的字 */
   unit?: string
   /** choice、choices 的選項；選項是空的（那個模組沒載入）時照寫的字收 */

@@ -7,7 +7,9 @@ import TabBar from '../ui/TabBar.vue'
 import EditableList from '../ui/EditableList.vue'
 import EditToggle from '../ui/EditToggle.vue'
 import PortraitFigure from '../game/PortraitFigure.vue'
+import PlacePicker from '../world/PlacePicker.vue'
 import ScheduleEditor from '../world/ScheduleEditor.vue'
+import type { PlaceLike } from '@engine/world/places'
 import { locationName, personRoutine } from '@engine/pipeline/session'
 import { presentNpcIds } from '@engine/pipeline/context'
 import { personTabs } from '@engine/pipeline/panels'
@@ -89,7 +91,8 @@ const dayParts = computed(() => game.view?.world.dayParts ?? DEFAULT_DAY_PARTS)
 const placeName = (id: string) => (game.session ? locationName(game.session, id) : id)
 // 可以選的地點：地圖上的，加上作息裡已經寫著的
 const places = computed(() => {
-  const list = game.map.map((n) => ({ id: n.id, name: n.name }))
+  const defs = game.session?.world.locations ?? {}
+  const list: PlaceLike[] = game.map.map((n) => ({ id: n.id, name: n.name, parentId: n.parentId, tags: n.tags, aliases: defs[n.id]?.aliases }))
   const known = new Set(list.map((p) => p.id))
   for (const id of [routine.value.locationId, ...routine.value.schedule.map((x) => x.locationId)]) {
     if (id && !known.has(id)) {
@@ -215,7 +218,7 @@ function restorePerson(npcId: string) {
             <label class="lab">描述<textarea v-model="form.description" rows="4" maxlength="600" /></label>
             <label class="lab">其他稱呼（頓號或逗號分開）<input v-model="form.aliases" /></label>
             <div class="lab" data-testid="routine-edit">
-              <label class="lab">常駐地點（作息沒寫到的時間在這裡）<select v-model="form.home" data-testid="routine-home"><option value="">（不固定）</option><option v-for="l in places" :key="l.id" :value="l.id">{{ l.name }}</option></select></label>
+              <div class="lab" data-testid="routine-home">常駐地點（作息沒寫到的時間在這裡）<PlacePicker :model-value="form.home || undefined" :places="places" label="常駐地點" empty="不固定" @update:model-value="form.home = $event ?? ''" /></div>
               <span>作息（都不勾＝每天、整天；由上到下第一段符合的算數）</span>
               <ScheduleEditor :model-value="JSON.parse(form.schedule)" :places="places" :day-names="dayNames" :day-parts="dayParts" :first="form.home" @update:model-value="form.schedule = JSON.stringify($event)" />
             </div>

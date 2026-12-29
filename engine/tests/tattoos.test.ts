@@ -8,10 +8,10 @@ import { moduleCtx, type Session } from '../src/pipeline/session'
 import { runTurn } from '../src/pipeline/turn'
 import { loadWorld } from '../src/world/load'
 import { lustincity } from '../src/worlds'
-import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { eachBranchReplays, saveAndLoad, testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
-const loaded = loadWorld(lustincity.packs as any)
+const loaded = loadWorld(fullPacks() as any)
 
 function stage(o: { at?: string; body?: string; intent?: unknown[]; time?: number } = {}) {
   const world = structuredClone(any(loaded.world))

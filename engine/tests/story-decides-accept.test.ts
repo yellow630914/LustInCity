@@ -15,10 +15,10 @@ import { defaultPromptSet } from '../src/prompts/defaults'
 import { lustincity } from '../src/worlds'
 import { loadWorld } from '../src/world/load'
 import type { World } from '../src/world/types'
-import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { eachBranchReplays, saveAndLoad, testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
-const loaded = loadWorld(lustincity.packs as any)
+const loaded = loadWorld(fullPacks() as any)
 const NAR = '桌上的茶涼了，窗外有人按喇叭。'.repeat(4)
 const SAME = /看起來(和剛才那筆相同|是之前就記過的那一筆)，沒有再記/
 type Cmd = { type: string; params: Record<string, unknown>; ask?: boolean }
@@ -619,7 +619,7 @@ describe('給 AI 的說明', () => {
     expect(narration.length).toBeLessThan(BEFORE.narration + 7 + ZHOU_LONGER)
     // 「瞞著主角的改變」原本看用詞才送（這個場面沒送），後來改成每一輪都送（不做字串比對），這一段另外算。
     // 之後加的分期自動扣款（owe、borrow 的 per、times、via、day；2026-12-25）多 113 字，鑰匙改名多 2 字，合約條文寫出編號多約 25 字，新人物的作息（ADR 0078）多 211 字（後來加住處與時段的開始，再多 61 字）
-    expect(extraction.replace(/【瞞著主角的改變】\n[^\n]*\n\n/, '').length).toBeLessThan(BEFORE.extraction + ADDED + 23 + 211 + 61 + ZHOU_LONGER + 40 + SECRETS + PAST_MONEY + ON_DUTY)
+    expect(extraction.replace(/【瞞著主角的改變】\n[^\n]*\n\n/, '').length).toBeLessThan(BEFORE.extraction + ADDED + 23 + 211 + 61 + ZHOU_LONGER + 40 + SECRETS + PAST_MONEY + ON_DUTY + NEW_PERSON)
   })
 
   it('直播的尺度照舊：正文不超過玩家選的那一檔（10 章 §5）；17 章的親密場景不變', () => {
@@ -635,5 +635,7 @@ const SECRETS = 170
 const PAST_MONEY = 60
 /** 上工與下班（ADR 0084；使用者要的功能） */
 const ON_DUTY = 80
+/** 新人物的外貌、性格、住處要寫齊（使用者 2026-12-29） */
+const NEW_PERSON = 110
 /** 內建人物的描述改寫得具體（使用者 2026-12-25）：這個場面的室友多了這麼多字；新人物的描述說明多 23 字 */
 const ZHOU_LONGER = 90 // 經歷分類（kind、with；2026-12-26）另加約 40 字

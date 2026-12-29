@@ -1,6 +1,6 @@
 // M5-work-ui 的驗收：應徵 → 合約分頁的邀約 → 簽字（確認卡）→ 工作分頁 → 安靜的「上班」→ 設定「上班時寫正文」。
 // 劇本模式、真模組（fixtures: false）、魔都迷途的世界；文字照引擎給的比對。
-import { test, expect, startGame, sendTurn, useScript, statusPanel, openPanel, showSection, closePanel, deviceHome, shot, actionBar, scriptCalls, openMap, mapGo, mapSelect } from './fixtures'
+import { test, expect, startGame, sendTurn, useScript, statusPanel, openPanel, showSection, closePanel, deviceHome, shot, actionBar, scriptCalls, openMap, mapGo, mapSelect, fullBase } from './fixtures'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -155,7 +155,7 @@ test('M5 確認卡：猶豫時簽約出確認卡；拒絕、沒回答（下一�
 
 /** 世界覆寫：組織事件只剩「頂班」機率 1（其他 0），不靠固定種子觸發 */
 function substituteWorld() {
-  const base = JSON.parse(fs.readFileSync(path.join(here, '../../../engine/src/worlds/lustincity/data/base.json'), 'utf8'))
+  const base = fullBase()
   const events = (base.modules.organization.events as any[]).map((e) => ({ ...e, chance: e.id === 'substitute_stream' ? 1 : 0 }))
   const pack = {
     format: base.format,
@@ -171,7 +171,7 @@ function substituteWorld() {
     start: base.start,
     modules: { organization: { events } },
   }
-  return { enabled: {}, userPacks: [pack] }
+  return { enabled: { 'original-cast': true }, userPacks: [pack] }
 }
 
 /** 簽下助理約、按「上班」：頂班（機率 1）打斷，出確認卡 */

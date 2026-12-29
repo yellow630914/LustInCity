@@ -17,7 +17,7 @@ import { defaultPromptSet } from '../src/prompts/defaults'
 import { mergePacks, sanitizeWorldPack } from '../src/world/pack'
 import { applyStart, pickList } from '../src/world/start'
 import type { StartOption, World } from '../src/world/types'
-import { dataPath, eachBranchReplays, readJson, saveAndLoad, testSession } from './helpers'
+import { dataPath, eachBranchReplays, readJson, saveAndLoad, testSession, fullBase } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60
@@ -34,7 +34,7 @@ describe('開局的勾選項目（applyStart；INV-92）', () => {
   ]
   const books = [{ id: 'b1', name: '一', open: true }, { id: 'b2', name: '二' }, { id: 'b3', name: '三', open: true }, { id: 'b4', name: '四', open: true }, { name: '沒有 id', open: true }]
   const world = (options: StartOption[] | null = OPTIONS): World => {
-    const { pack } = sanitizeWorldPack(readJson(dataPath('base.json')))
+    const { pack } = sanitizeWorldPack(fullBase())
     const w = mergePacks([pack])
     w.modules = { shelf: { books } }
     w.start = { ...w.start!, modules: { purse: { coins: [{ id: 'cash', n: 1 }, { id: 'card', n: 2 }], rates: { low: 1, high: 9 } }, ties: { roommate: { n: 9 }, other: { n: 2 } } }, ...(options ? { options } : {}) }
@@ -80,7 +80,7 @@ describe('開局的勾選項目（applyStart；INV-92）', () => {
   })
 
   it('世界包的檢查：id、名稱必填、不重複；前提要排在前面；挑選的欄位不全就拿掉；都回報', () => {
-    const raw = any(readJson(dataPath('base.json')))
+    const raw = any(fullBase())
     const read = (options: unknown) => {
       const r = sanitizeWorldPack({ ...raw, modules: { ...raw.modules, shelf: { books } }, start: { ...raw.start, options } })
       return { options: r.pack.start!.options, problems: r.problems.filter((p) => p.where.startsWith('start.options')).map((p) => p.where) }

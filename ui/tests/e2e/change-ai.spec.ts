@@ -16,7 +16,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
-import { test, expect, statusPanel, actionButton, shot, saveAndReload, openApp, openPanel, hasPanel, closePanel, showSection, openMap, mapGo } from './fixtures'
+import { test, expect, statusPanel, actionButton, shot, saveAndReload, openApp, openPanel, hasPanel, closePanel, showSection, openMap, mapGo, fullBase, pickPlace } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const DRY = !!process.env.LIC_M8WB_DRY
@@ -311,12 +311,12 @@ async function attend(run: Run, label: string): Promise<State> {
 }
 
 interface Begin { location?: string; day?: number; hour?: number; seed: number; parts?: Record<string, string>; options?: string[]; auto?: boolean; blank?: boolean; world?: (base: Rec) => Rec }
-const BASE = () => JSON.parse(fs.readFileSync(path.join(here, '../../../engine/src/worlds/lustincity/data/base.json'), 'utf8')) as Rec
+const BASE = () => fullBase() as Rec
 /** 測試用的世界覆寫（和 edit-ai 一樣放成玩家匯入的世界包） */
 function overrides(patch: (base: Rec) => Rec) {
   const base = BASE()
   const pack = { format: base.format, version: base.version, kind: 'base', meta: base.meta, setting: base.setting, ...(base.scanDepth !== undefined ? { scanDepth: base.scanDepth } : {}), ...(base.calendar ? { calendar: base.calendar } : {}), lore: [], locations: [], characters: [], start: base.start, modules: {}, ...patch(base) }
-  return { enabled: {}, userPacks: [pack] }
+  return { enabled: { 'original-cast': true }, userPacks: [pack] }
 }
 /** 存款多一點，付得起療程（其他不變） */
 const rich = (bank: number) => (base: Rec) => {
@@ -342,7 +342,7 @@ async function begin(page: Page, id: string, setup: Setup, o: Begin): Promise<Ru
   }
   if (o.blank) await page.getByLabel('背景與其他').fill('')
   await page.getByTestId('more-start').locator('summary').click()
-  if (o.location) await page.getByLabel('開局地點').selectOption(o.location)
+  if (o.location) await pickPlace(page, '開局地點', o.location)
   if (o.day) await page.getByLabel('第幾天').fill(String(o.day))
   await page.getByLabel('幾點').fill(String(o.hour ?? 10))
   await page.getByLabel('開局後直接寫出第一段').setChecked(!!o.auto)

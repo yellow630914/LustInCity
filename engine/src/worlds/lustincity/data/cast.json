@@ -1,0 +1,930 @@
+{
+  "format": "lic-world",
+  "version": 1,
+  "kind": "base",
+  "meta": {"id": "original-cast", "name": "魔都迷途（原本的人物）", "city": "滬海市", "era": "2020 年代", "description": "內建世界加上原本的 24 個人物、他們的住處，與寫到他們的開局。"},
+  "locations": [
+    {
+      "id": "fsic_2312",
+      "homeOf": "sister_su",
+      "name": "2312 小開間",
+      "aliases": ["2312", "2312 房"],
+      "description": "23F 的一間小開間：一張床、一張沙發、小廚台和小浴室，窗外是對面樓的招牌。東西不多，衣架上掛得滿滿的。",
+      "tags": ["住宅"],
+      "parentId": "fsic_23f",
+      "links": [{"to": "fsic_23f", "minutes": 1}]
+    },
+    {
+      "id": "fsic_3311",
+      "homeOf": "mate_shen",
+      "name": "3311 沈曼琳家",
+      "aliases": ["3311"],
+      "description": "33F 的兩室一廳。客廳布置成直播間，補光燈正對沙發；另一間房全是衣架與首飾盒。廚房只有咖啡機常用。",
+      "tags": ["住宅"],
+      "parentId": "fsic_33f",
+      "links": [{"to": "fsic_33f", "minutes": 2}]
+    },
+    {
+      "id": "fsic_2318",
+      "homeOf": "resident_xu",
+      "name": "2318 許曼青家",
+      "aliases": ["2318"],
+      "description": "23F 的一居室，遮光窗簾白天總是拉著。梳妝台占了半面牆，玄關排著高跟鞋，冰箱上貼著樓裡鄰居的電話。",
+      "tags": ["住宅"],
+      "parentId": "fsic_23f",
+      "links": [{"to": "fsic_23f", "minutes": 2}]
+    },
+    {
+      "id": "home_gu",
+      "homeOf": "manager_gu",
+      "name": "顧明遠家",
+      "aliases": [],
+      "description": "兩室一廳，家具用了很多年，擦得很亮。陽台養著蘭花，餐桌上壓著一張寫滿繳費日期的紙。",
+      "tags": ["住宅"],
+      "parentId": "jinhe_estate",
+      "links": [{"to": "jinhe_estate", "minutes": 2}]
+    },
+    {
+      "id": "home_he",
+      "homeOf": "laundry_he",
+      "name": "何桂芬家",
+      "aliases": [],
+      "description": "一樓帶小院子的老房子，院子裡晾著床單，屋裡擺著縫紉機和一台收音機，灶上常燉著湯。",
+      "tags": ["住宅"],
+      "parentId": "jinhe_estate",
+      "links": [{"to": "jinhe_estate", "minutes": 2}]
+    },
+    {
+      "id": "home_fang",
+      "homeOf": "ops_fang",
+      "name": "方若瑜家",
+      "aliases": [],
+      "description": "整理得很整齊的一居室，牆上貼著手帳紙膠帶和主播們的生日表，床邊放著兩個充電寶。",
+      "tags": ["住宅"],
+      "parentId": "jinhe_estate",
+      "links": [{"to": "jinhe_estate", "minutes": 2}]
+    },
+    {
+      "id": "home_shao",
+      "homeOf": "boss_shao",
+      "name": "邵芷安家",
+      "aliases": [],
+      "description": "小廚房裡有一台大烤箱，桌上散著記帳本和餅乾模具，沙發常被剪輯用的筆電和硬碟占滿。",
+      "tags": ["住宅"],
+      "parentId": "jinhe_estate",
+      "links": [{"to": "jinhe_estate", "minutes": 2}]
+    },
+    {
+      "id": "home_jiang",
+      "homeOf": "startup_jiang",
+      "name": "蔣知予家",
+      "aliases": [],
+      "description": "一間小套房，只有床、書桌和一面白板，牆角堆著印了公司商標的紙箱，洗好的衣服還在袋子裡。",
+      "tags": ["住宅"],
+      "parentId": "jinhe_estate",
+      "links": [{"to": "jinhe_estate", "minutes": 2}]
+    },
+    {
+      "id": "home_luo",
+      "homeOf": "lead_luo",
+      "name": "羅佩珊家",
+      "aliases": [],
+      "description": "兩人合租的公寓，客廳有一台舊電視和一套卡拉OK，陽台放著小烤爐。",
+      "tags": ["住宅"],
+      "parentId": "jinhe_estate",
+      "links": [{"to": "jinhe_estate", "minutes": 2}]
+    },
+    {
+      "id": "home_qin",
+      "homeOf": "manager_qin",
+      "name": "秦慕雲家",
+      "aliases": [],
+      "description": "安靜的兩居室，書架上是茶具和舊唱片，衣帽間裡的旗袍按顏色掛好。",
+      "tags": ["住宅"],
+      "parentId": "jinhe_estate",
+      "links": [{"to": "jinhe_estate", "minutes": 2}]
+    },
+    {
+      "id": "home_ye",
+      "homeOf": "consultant_ye",
+      "name": "葉映真家",
+      "aliases": [],
+      "description": "白色調的一居室，浴室架子上排滿保養品，床頭放著平板和一盞香氛燈。",
+      "tags": ["住宅"],
+      "parentId": "jinhe_estate",
+      "links": [{"to": "jinhe_estate", "minutes": 2}]
+    },
+    {
+      "id": "home_qian",
+      "homeOf": "ex_ops_qian",
+      "name": "錢立峰家",
+      "aliases": [],
+      "description": "亂糟糟的單身套房，桌上三台手機在充電，椅背掛滿外套，外賣盒堆到門口。",
+      "tags": ["住宅"],
+      "parentId": "jinhe_estate",
+      "links": [{"to": "jinhe_estate", "minutes": 2}]
+    },
+    {
+      "id": "home_bai",
+      "homeOf": "ex_mate_bai",
+      "name": "白若彤家",
+      "aliases": [],
+      "description": "小套房裡堆滿夾娃娃機的戰利品，角落架著自拍燈，床上永遠有一件沒收的帽T。",
+      "tags": ["住宅"],
+      "parentId": "jinhe_estate",
+      "links": [{"to": "jinhe_estate", "minutes": 2}]
+    },
+    {
+      "id": "home_tao",
+      "homeOf": "old_fan_tao",
+      "name": "陶一鳴家",
+      "aliases": [],
+      "description": "一居室裡有雙螢幕電腦桌、一整櫃電影光碟，窗台上睡著一隻橘貓。",
+      "tags": ["住宅"],
+      "parentId": "jinhe_estate",
+      "links": [{"to": "jinhe_estate", "minutes": 2}]
+    },
+    {
+      "id": "tang_home",
+      "homeOf": "friend_tang",
+      "name": "唐婉婷家",
+      "aliases": ["婉婷家"],
+      "description": "濱江辦公區旁邊的一居室，玄關擺著球鞋，冰箱上貼滿火鍋店的優惠券，沙發很大，朋友來了就睡這裡。",
+      "tags": ["城市", "住宅"],
+      "links": [{"to": "riverside_office", "minutes": 8, "via": "步行"}, {"to": "fsic_1f", "minutes": 30, "via": "地鐵"}]
+    },
+    {
+      "id": "uni_staff_flat",
+      "homeOf": "counselor_han",
+      "name": "韓靜宜家",
+      "aliases": ["教師公寓"],
+      "description": "學校旁邊教師公寓的一間，書桌靠窗，牆上掛著歷屆學生寄來的明信片。",
+      "tags": ["住宅"],
+      "parentId": "university",
+      "links": [{"to": "university", "minutes": 8, "via": "步行"}]
+    },
+    {
+      "id": "campus_rental",
+      "homeOf": "senior_cheng",
+      "name": "校外合租房",
+      "aliases": ["學姐的合租房", "佳穎的合租房"],
+      "description": "學校後門外的三室合租房，程佳穎住最大的一間：一整排洋裝、一面全身鏡，桌上是指甲油和寫到一半的論文。",
+      "tags": ["城市", "住宅"],
+      "links": [{"to": "university", "minutes": 10, "via": "步行"}]
+    }
+  ],
+  "characters": [
+    {
+      "id": "roommate_zhou",
+      "name": "周以寧",
+      "aliases": ["以寧", "小周", "周小姐"],
+      "age": 24,
+      "description": "合租房的室友，在濱江金融區當行政助理。162 公分，瘦小，齊肩直髮，在家總是寬 T 恤配黑框眼鏡，上班才化淡妝。性格務實，花錢仔細，水電費算到個位數，說話直接，但會順手幫人收衣服、留一碗湯。半夜常在客廳敷面膜追劇，看到好笑的地方會敲門叫人一起看。",
+      "schedule": [{"locationId": "riverside_office", "days": [0, 1, 2, 3, 4], "parts": ["day"]}],
+      "locationId": "old_compound",
+      "tags": ["室友"]
+    },
+    {
+      "id": "bartender_ken",
+      "name": "阿Ken",
+      "aliases": ["Ken", "Ken哥"],
+      "age": 29,
+      "description": "1F 大堂酒吧的調酒師。178 公分，身形精瘦，短髮往後梳，右耳一枚銀耳釘，上班穿白襯衫、黑背心，袖子捲到手肘。個性隨和健談，喜歡推薦客人試新調的酒，熟客坐下就先遞上常喝的那一杯。聊天時手上一直在擦杯子；別的客人的私事，他會笑笑換個話題。下班後去後巷抽一根菸，再到便利店買飯糰當早餐。",
+      "schedule": [{"locationId": "fsic_1f", "parts": ["evening", "night"]}, {"locationId": "fsic_b1_cvs", "parts": ["late_night"]}],
+      "locationId": "staff_dorm",
+      "tags": ["大樓"]
+    },
+    {
+      "id": "resident_xu",
+      "name": "許曼青",
+      "aliases": ["曼青", "許姐"],
+      "age": 31,
+      "description": "住在 23F 的住戶，在樓下的會所上夜班。168 公分，身材豐腴，深棕色大波浪長髮，出門一定化全妝、噴香水，白天倒垃圾時是素顏、睡袍和毛拖鞋。個性大方熱心，看到新面孔會主動打招呼，問人住哪一戶、做什麼的。傍晚下樓上班，清晨回來，睡到下午。認識樓裡很多人，常幫鄰居介紹房子和工作。",
+      "schedule": [{"locationId": "fsic_15f_club", "days": [1, 2, 3, 4, 5, 6], "parts": ["evening", "night"]}],
+      "locationId": "fsic_2318",
+      "tags": ["住戶"]
+    },
+    {
+      "id": "manager_gu",
+      "name": "顧明遠",
+      "aliases": ["顧經理", "物業顧"],
+      "age": 45,
+      "description": "四季國際中心的物業經理。172 公分，微胖，頭髮梳得整齊、鬢角花白，穿深藍色制服西裝，胸口別著名牌，腰上掛一串鑰匙。待人客氣，講話慢，習慣先說「這個按規定是這樣」，再告訴人可以怎麼辦。平日多半在 1F 大堂，管門禁卡和訪客登記，早上會端著保溫杯巡一圈。住戶之間的私事他不過問，有人投訴才處理。",
+      "schedule": [{"locationId": "fsic_1f", "days": [0, 1, 2, 3, 4, 5], "parts": ["morning", "day"]}],
+      "locationId": "home_gu",
+      "tags": ["物業"]
+    },
+    {
+      "id": "startup_jiang",
+      "name": "蔣知予",
+      "aliases": ["知予", "蔣總"],
+      "age": 27,
+      "description": "15F 新創公司澄光網路科技的創辦人。165 公分，偏瘦，低馬尾，黑眼圈明顯，常穿素色襯衫、牛仔褲和一雙舊跑鞋，懷裡抱著貼滿貼紙的筆電。個性樂觀急躁，講話很快，想到什麼就說什麼，電梯裡也能跟人推銷自己的產品。公司人手不足，她自己接客服、訂便當，晚上常在 B1 便利店邊吃關東煮邊回信，也愛跟店員聊樓裡的八卦。",
+      "schedule": [
+        {"locationId": "fsic_15f_startup", "days": [0, 1, 2, 3, 4, 5], "parts": ["day"]},
+        {"locationId": "fsic_b1_cvs", "days": [0, 1, 2, 3, 4], "parts": ["evening"]}
+      ],
+      "locationId": "home_jiang",
+      "tags": ["辦公"]
+    },
+    {
+      "id": "ops_fang",
+      "name": "方若瑜",
+      "aliases": ["若瑜", "運營小姐姐"],
+      "age": 29,
+      "description": "星橋直播工作室的運營，管排班、人設與數據。160 公分，圓臉，笑起來有酒窩，齊瀏海、栗色中長髮，常穿針織衫配短裙，手機掛在脖子上。講話甜，喜歡叫人「寶貝」「姐妹」，訊息回得很快，記得幫熬夜的主播點奶茶。工作上很會勸人：先稱讚，再拿別人的數據比較，最後說「姐姐們都是這樣過來的」。桌上擺著一排手帳和螢光筆，排班表用顏色分得很清楚。",
+      "schedule": [{"locationId": "fsic_15f_studio", "parts": ["evening", "night"]}],
+      "locationId": "home_fang",
+      "tags": ["直播"]
+    },
+    {
+      "id": "boss_shao",
+      "name": "邵芷安",
+      "aliases": ["芷安", "安姐"],
+      "age": 27,
+      "description": "棉花糖直播間的老闆兼運營。158 公分，嬌小，短鮑伯頭，愛穿寬鬆衛衣和帆布鞋，指甲常沾到麵粉。個性溫暖勤快，排班、剪輯、記帳都自己做，忙起來會忘記吃飯。喜歡烤餅乾帶來給大家，成員生日一定買蛋糕。工作室資金緊，她會先墊錢給人應急，借出去的每一筆都記在小本子上，月底會不好意思地提醒還款。",
+      "schedule": [{"locationId": "fsic_15f_studio_b", "parts": ["evening", "night"]}],
+      "locationId": "home_shao",
+      "tags": ["直播"]
+    },
+    {
+      "id": "laundry_he",
+      "name": "何桂芬",
+      "aliases": ["桂芬姨", "何姨", "洗衣房阿姨"],
+      "age": 54,
+      "description": "生活層洗衣店的阿姨。155 公分，結實，燙過的短捲髮，戴老花眼鏡，圍一條藍色圍裙，袖套從不離手。熱情愛聊天，嗓門大，客人來取衣服總要聊上十分鐘：誰家搬走了、哪一層在裝修、誰最近常送床單來洗。做事俐落，釦子掉了會順手縫好，不另外收錢。中午在店裡用小電鍋熱飯，配收音機裡的戲曲。",
+      "schedule": [{"locationId": "fsic_b1", "parts": ["morning", "day"]}],
+      "locationId": "home_he",
+      "tags": ["大樓"]
+    },
+    {
+      "id": "guard_liang",
+      "name": "梁國棟",
+      "aliases": ["老梁", "梁哥", "夜班保全"],
+      "age": 38,
+      "description": "1F 的夜班保全，晚上十點上班到早上六點。180 公分，肩膀寬，皮膚黑，平頭，制服釦子扣到最上面一顆，走路時手電筒掛在腰側。個性沉穩，話不多，見到住戶會點頭打招呼，看到有人提重物會過去幫忙按電梯。每兩個小時巡一次樓，其他時間坐在大堂櫃台後面看監視器、聽小聲的廣播。住戶跟他打聽別人的事，他會說「這個不方便講」。女兒在老家讀大學，手機桌布是父女的合照。",
+      "schedule": [{"locationId": "fsic_1f", "parts": ["night", "late_night"]}],
+      "locationId": "staff_dorm",
+      "tags": ["物業"]
+    },
+    {
+      "id": "consultant_ye",
+      "name": "葉映真",
+      "aliases": ["映真", "葉小姐"],
+      "age": 32,
+      "description": "塞壬生命美學中心前廳的諮詢師。166 公分，纖細，黑長髮盤成低髻，皮膚保養得很好，穿米白色套裝、低跟鞋，身上有淡淡的消毒水和白茶味。說話輕，有耐心，會先請客人坐下、倒杯溫水，再拿鏡子一起看想調整的地方，風險和恢復期也會照著單子講一遍。有業績壓力，介紹時會先推薦比較貴的方案。午休時一個人在休息區吃沙拉，看韓劇。",
+      "schedule": [{"locationId": "fsic_b3", "days": [1, 2, 3, 4, 5, 6], "parts": ["day", "evening"]}, {"locationId": "fsic_b3", "days": [0], "parts": ["day"]}],
+      "locationId": "home_ye",
+      "tags": ["醫美"]
+    },
+    {
+      "id": "dorm_lu",
+      "name": "陸小棠",
+      "aliases": ["小棠", "棠棠"],
+      "age": 20,
+      "description": "同寢室的廣告系同學。163 公分，圓臉，染了霧粉色的及肩短髮，愛穿寬大的偶像周邊 T 恤，床邊貼滿海報和小卡。個性開朗黏人，買零食一定買一大包放在桌上讓大家拿，看到優惠就揪人一起拼團。上課常踩著鐘聲進教室。熄燈後會趴在床沿聊偶像、聊系上的事，聊到自己先睡著。",
+      "schedule": [{"locationId": "uni_teaching", "days": [1, 2, 3], "parts": ["day"]}],
+      "locationId": "university_dorm",
+      "tags": ["roommate"]
+    },
+    {
+      "id": "dorm_song",
+      "name": "宋知夏",
+      "aliases": ["知夏"],
+      "age": 21,
+      "description": "同寢室的金融系同學。170 公分，高瘦，黑色長直髮綁低馬尾，戴細框眼鏡，衣服多半是素色襯衫和長褲，書桌收得很整齊。個性冷靜有條理，說話簡短，每晚睡前花五分鐘記帳，早上七點就坐在桌前看書。怕吵，會直接請人小聲一點；室友感冒時，她會把藥和溫水放在對方桌上。週末固定去操場跑五公里。",
+      "schedule": [{"locationId": "uni_teaching", "days": [1, 2, 3, 4], "parts": ["day"]}, {"locationId": "university", "days": [5, 6], "parts": ["morning"]}],
+      "locationId": "university_dorm",
+      "tags": ["roommate"]
+    },
+    {
+      "id": "counselor_han",
+      "name": "韓靜宜",
+      "aliases": ["靜宜", "韓老師"],
+      "age": 32,
+      "description": "滬海城市大學廣告系的輔導員，住在校外。164 公分，中等身材，齊肩短髮，戴珍珠耳釘，常穿襯衫配長裙，提一個裝滿文件的帆布袋。個性溫和細心，學生來辦公室會先遞一顆糖，再慢慢問近況。很看重出勤，每週一核對點名表，缺課兩次就會傳訊息關心。答應幫忙問的事會寫在便利貼上，問到了就回覆。",
+      "locationId": "uni_staff_flat",
+      "schedule": [{"locationId": "uni_ad_office", "days": [0, 1, 2, 3, 4], "parts": ["day"]}],
+      "tags": ["大學"]
+    },
+    {
+      "id": "senior_cheng",
+      "name": "程佳穎",
+      "aliases": ["佳穎", "佳穎學姐"],
+      "age": 23,
+      "description": "廣告系的大四學姐，住在校外的合租房。169 公分，身材高䠷，深棕色長捲髮，妝容精緻，拎名牌小包，指甲每個月換一次款式。個性爽朗大方，常請學妹喝咖啡，也願意教人改履歷、挑衣服。課少了之後大半時間在外面打工，常常傍晚就要趕著出門。有人問起收入，她說是兼職做得久，然後聊別的。",
+      "locationId": "campus_rental",
+      "schedule": [{"locationId": "uni_teaching", "days": [2], "parts": ["day"]}, {"locationId": "fsic_15f_club", "days": [3, 4, 5], "parts": ["evening", "night"]}],
+      "tags": ["大學"]
+    },
+    {
+      "id": "friend_tang",
+      "name": "唐婉婷",
+      "aliases": ["婉婷"],
+      "age": 23,
+      "description": "大學時最要好的朋友，畢業後在濱江一家公司做人事，住得離公司很近。161 公分，微胖，短髮，笑起來眼睛瞇成一條線，上班穿套裝，下班換成寬褲和球鞋。個性熱心、愛操心，聽到朋友有煩惱會先罵兩句再幫忙想辦法，隔幾天一定傳訊息問後來怎麼樣了。喜歡找新開的火鍋店，約人吃飯都是她訂位。",
+      "locationId": "tang_home",
+      "schedule": [{"locationId": "riverside_office", "days": [0, 1, 2, 3, 4], "parts": ["day"]}],
+      "knownOnly": true,
+      "tags": ["朋友"]
+    },
+    {
+      "id": "mate_shen",
+      "name": "沈曼琳",
+      "aliases": ["曼琳", "琳姐"],
+      "age": 28,
+      "description": "以前濱江公司的同事，離職後轉做直播，住在四季國際中心 33F。167 公分，身材勻稱，酒紅色長髮，出門會搭配整套衣服和首飾，家裡有一整間衣帽間。個性爽快外向，說話快，想到就約人，吃飯常搶著付錢。喜歡聊流量和選品，會把後台數據直接拿給人看。每天中午起床，先喝一杯黑咖啡，再開始挑晚上要播的商品。",
+      "locationId": "fsic_3311",
+      "knownOnly": true,
+      "tags": ["直播"]
+    },
+    {
+      "id": "sister_su",
+      "name": "蘇小滿",
+      "aliases": ["小滿", "小滿姐"],
+      "age": 27,
+      "description": "住在四季國際中心 2312 的小開間，跟人說自己做服務業。165 公分，偏瘦，黑色長髮常用鯊魚夾夾著，在家穿吊帶背心和棉短褲，出門才換上洋裝和高跟鞋。個性勤快親切，做菜會多做一份分給鄰居，屋裡的衣服晾得滿滿的。傍晚出門，凌晨才回來，中午以前不接電話。別人問起工作細節，她會說「就是陪客人聊天」。",
+      "schedule": [{"locationId": "fsic_15f_ktv", "days": [0, 1, 2, 3, 4, 5], "parts": ["evening", "night"]}],
+      "locationId": "fsic_2312",
+      "tags": ["住戶"]
+    },
+    {
+      "id": "creditor_wei",
+      "name": "魏德昌",
+      "aliases": ["德昌"],
+      "age": 46,
+      "description": "放款的人，住在西區。174 公分，中年發福，頭頂稀疏，穿 POLO 衫和皮鞋，手腕上戴一串木珠，隨身帶一個黑色手拿包。說話客氣，見面會先請人喝茶、問家裡好不好，再翻開本子談還款的日子。日期和金額記得清楚，到期前一天會傳訊息提醒，逾期就每天打電話。常說可以介紹來錢快的工作，抵一部分的帳。",
+      "locationId": "loan_office",
+      "knownOnly": true,
+      "tags": ["債主"]
+    },
+    {
+      "id": "brother_chuan",
+      "name": "阿川",
+      "aliases": ["小川"],
+      "age": 20,
+      "description": "主角的弟弟，在老家附近的汽修廠打工。176 公分，瘦，曬得很黑，頭髮剃得很短，指甲縫裡常有洗不掉的機油，平常就穿工作服或運動外套。個性老實，有點害羞，不太會表達關心，會傳老家的狗和晚飯的照片過來。家裡出事之後每天都會傳訊息，問主角吃了沒、錢夠不夠用。每個月領薪水就先拿一半給家裡。",
+      "locationId": "hometown",
+      "schedule": [{"locationId": "hometown_garage", "days": [0, 1, 2, 3, 4, 5], "parts": ["day"]}],
+      "knownOnly": true,
+      "tags": ["家人"]
+    },
+    {
+      "id": "lead_luo",
+      "name": "羅佩珊",
+      "aliases": ["佩珊", "珊姐"],
+      "age": 31,
+      "description": "霓虹唱享 KTV 的帶班，管排班和分房，新人也由她帶。163 公分，結實，金棕色短髮，畫粗眼線，穿黑色制服襯衫，腰上別著對講機。個性直爽，嗓門大，催人的時候很兇，忙完會請大家喝冰飲。新人第一天她會陪著走完每間包房，教怎麼收杯子、怎麼應付喝醉的客人。凌晨下班後常帶同事去吃燒烤。",
+      "schedule": [{"locationId": "fsic_15f_ktv", "parts": ["evening", "night"]}],
+      "locationId": "home_luo",
+      "tags": ["娛樂"]
+    },
+    {
+      "id": "manager_qin",
+      "name": "秦慕雲",
+      "aliases": ["秦經理", "慕雲"],
+      "age": 38,
+      "description": "雲上會所的經理。170 公分，身形挺拔，黑髮盤起，穿剪裁合身的深色旗袍或西裝，戴一副細金邊眼鏡，身上是木質調的香水。態度客氣，說話音量不大，稱呼客人一定帶姓氏。做事講究：每晚開門前會親自檢查花、燈光和酒水，熟客的座位和忌口都寫在訂位本上。要求員工準時，遲到會把人叫到旁邊提醒。不喝酒，應酬時杯子裡裝的是茶。",
+      "schedule": [{"locationId": "fsic_15f_club", "parts": ["evening", "night"]}],
+      "locationId": "home_qin",
+      "tags": ["娛樂"]
+    },
+    {
+      "id": "ex_ops_qian",
+      "name": "錢立峰",
+      "aliases": ["立峰"],
+      "age": 34,
+      "description": "晴嵐傳媒的運營，負責主角以前的帳號，解約手續和違約金也由他處理。173 公分，偏瘦，頭髮抓得蓬鬆，戴無線耳機，常穿連帽外套和潮鞋，手上同時拿兩支手機。說話熱絡，開口就叫人「寶」，語音訊息一傳就是好幾條。工作節奏快，凌晨也會傳訊息。談到錢會收起玩笑，直接貼合約條款和付款期限。",
+      "locationId": "home_qian",
+      "schedule": [{"locationId": "qinglan_media", "days": [0, 1, 2, 3, 4, 5], "parts": ["day", "evening"]}],
+      "knownOnly": true
+    },
+    {
+      "id": "ex_mate_bai",
+      "name": "白若彤",
+      "aliases": ["若彤", "彤彤"],
+      "age": 26,
+      "description": "在晴嵐傳媒和主角同期開播的主播，還留在公司。164 公分，纖細，淺金色長髮，戴灰色隱形眼鏡，直播時走甜美路線，私下多半是素顏、帽T 和拖鞋。個性活潑，愛抱怨，排班太滿會傳一長串語音來訴苦，聽到公司的新消息也會馬上告訴主角。喜歡夾娃娃，房間裡堆滿戰利品。常說合約到期就要離開，還沒想好之後做什麼。",
+      "locationId": "home_bai",
+      "schedule": [{"locationId": "qinglan_media", "days": [0, 1, 2, 3, 4, 5], "parts": ["evening", "night"]}],
+      "knownOnly": true
+    },
+    {
+      "id": "old_fan_tao",
+      "name": "陶一鳴",
+      "aliases": ["一鳴"],
+      "age": 29,
+      "description": "看了兩年直播的老觀眾，在直播間的名字叫「深海路燈」。175 公分，中等身材，戴黑框眼鏡，頭髮有點長，平常穿格子襯衫和牛仔褲，在一家軟體公司寫程式。個性內向有禮貌，打字會把標點打好，送禮物時只留一句「辛苦了，早點休息」。帳號沒了以後，他每隔幾天傳一次私訊，聊他看的電影和養的貓，沒有收到回覆也不會追問。",
+      "locationId": "home_tao",
+      "schedule": [{"locationId": "riverside_office", "days": [0, 1, 2, 3, 4], "parts": ["day"]}],
+      "knownOnly": true
+    }
+  ],
+  "start": {
+    "locationId": "old_compound",
+    "time": 540,
+    "protagonist": {"name": "林夏", "age": 22, "pronouns": "她", "description": "剛從外地來到滬海的年輕人，大學畢業不久，行李箱還沒完全打開。手頭只剩一個月的房租。"},
+    "npcIds": ["roommate_zhou"],
+    "modules": {
+      "contract": {"contracts": [{"id": "lease_home", "template": "lease_old_compound", "party": "房東", "partyName": "二房東", "subject": "old_compound"}]},
+      "housing": {"homes": ["old_compound"]},
+      "body": {"stamina": 75, "stress": 35},
+      "economy": {
+        "accounts": [
+          {"id": "cash", "name": "現金", "kind": "cash", "balance": 300},
+          {"id": "wechat", "name": "微信錢包", "kind": "wallet", "balance": 150},
+          {"id": "bank", "name": "銀行卡", "kind": "bank", "balance": 2650}
+        ],
+        "expenses": [
+          {"id": "rent", "name": "房租", "amount": 2500, "every": "month", "dueDay": -1, "account": "bank", "category": "住房", "locked": true, "ref": "lease_home"},
+          {"id": "utilities", "name": "水電網路通訊", "amount": 400, "every": "month", "dueDay": 15, "account": "bank", "category": "固定雜項", "locked": true}
+        ],
+        "lifestyle": {"food": "frugal", "transport": "public"}
+      },
+      "inventory": {
+        "containers": [
+          {"id": "home_closet", "name": "合租房的衣櫃", "kind": "wardrobe", "location": "old_compound"},
+          {"id": "home_room", "name": "合租房的房間", "kind": "storage", "location": "old_compound"}
+        ],
+        "items": [
+          {"id": "it_tee", "def": "tee", "container": "carried"},
+          {"id": "it_jeans", "def": "jeans", "container": "carried"},
+          {"id": "it_canvas_shoes", "def": "canvas_shoes", "container": "carried"},
+          {"id": "it_sports_bra", "def": "sports_bra", "container": "carried"},
+          {"id": "it_briefs", "def": "briefs", "container": "carried"},
+          {"id": "it_phone", "def": "phone", "container": "carried"},
+          {"id": "it_wallet", "def": "wallet", "container": "carried"},
+          {"id": "it_keys", "def": "keys", "container": "carried"},
+          {"id": "it_white_shirt", "def": "white_shirt", "container": "home_closet"},
+          {"id": "it_black_skirt", "def": "black_skirt", "container": "home_closet"},
+          {"id": "it_nude_stockings", "def": "nude_stockings", "container": "home_closet"},
+          {"id": "it_low_heels", "def": "low_heels", "container": "home_closet"},
+          {"id": "it_beige_trench", "def": "beige_trench", "container": "home_closet"},
+          {"id": "it_lace_bra", "def": "lace_bra", "container": "home_closet"},
+          {"id": "it_lace_panty", "def": "lace_panty", "container": "home_closet"},
+          {"id": "it_pajama_top", "def": "pajama_top", "container": "home_closet"},
+          {"id": "it_pajama_pants", "def": "pajama_pants", "container": "home_closet"},
+          {"id": "it_sundress", "def": "sundress", "container": "home_closet"},
+          {"id": "it_jacket", "def": "jacket", "container": "home_closet"},
+          {"id": "it_commute_bag", "def": "commute_bag", "container": "home_closet"},
+          {"id": "it_tote_bag", "def": "tote_bag", "container": "home_room"},
+          {"id": "it_umbrella", "def": "umbrella", "container": "home_room"},
+          {"id": "it_makeup_pouch", "def": "makeup_pouch", "container": "home_room"},
+          {"id": "it_painkiller", "def": "painkiller", "container": "home_room"},
+          {"id": "it_earbuds", "def": "earbuds", "container": "home_room"}
+        ]
+      },
+      "wardrobe": {
+        "worn": ["it_tee", "it_jeans", "it_canvas_shoes", "it_sports_bra", "it_briefs"],
+        "presets": [
+          {"id": "pre_work", "name": "上班裝", "items": ["it_white_shirt", "it_black_skirt", "it_nude_stockings", "it_low_heels", "it_lace_bra", "it_lace_panty"]},
+          {"id": "pre_casual", "name": "休假裝", "items": ["it_tee", "it_jeans", "it_canvas_shoes", "it_sports_bra", "it_briefs"]},
+          {"id": "pre_sleep", "name": "睡衣", "items": ["it_pajama_top", "it_pajama_pants"]}
+        ]
+      },
+      "phone": {"contacts": ["roommate_zhou"]},
+      "relations": {"roommate_zhou": {"affinity": 20, "trust": 15, "attitude": "把你當成好相處的室友，但不太過問你的事"}}
+    },
+    "options": [
+      {
+        "id": "student",
+        "label": "學生",
+        "hint": "在滬海城市大學念書，可以挑這學期的選修",
+        "description": "在滬海城市大學念書，廣告系大三，從外地來到滬海的年輕人。行李箱還沒完全打開，手頭的錢不多。",
+        "modules": {"courses": {"school": {"id": "huhai", "note": "廣告系大三"}}},
+        "picks": {"module": "courses", "from": "catalog", "where": "elective", "to": "take", "title": "這學期的選修", "default": ["el_photo", "el_edit"]}
+      },
+      {
+        "id": "dorm",
+        "label": "住宿舍",
+        "hint": "住進四人間，住宿費比合租便宜得多",
+        "needs": "student",
+        "locationId": "university_dorm",
+        "npcIds": ["dorm_lu", "dorm_song"],
+        "modules": {
+          "housing": {"homes": ["university_dorm"]},
+          "contract": {"contracts": [{"id": "lease_home", "template": "lease_dorm", "party": "宿管", "subject": "university_dorm"}]},
+          "economy": {
+            "expenses": [
+              {"id": "rent", "name": "住宿費", "amount": 200, "every": "month", "dueDay": -1, "account": "bank", "category": "住房", "locked": true, "ref": "lease_home"},
+              {"id": "utilities", "name": "手機通訊費", "amount": 60, "every": "month", "dueDay": 15, "account": "bank", "category": "固定雜項", "locked": true}
+            ]
+          },
+          "inventory": {
+            "containers": [
+              {"id": "home_closet", "name": "宿舍的衣櫃", "kind": "wardrobe", "location": "university_dorm"},
+              {"id": "home_room", "name": "宿舍的床位與書桌", "kind": "storage", "location": "university_dorm"}
+            ]
+          },
+          "phone": {"contacts": ["dorm_lu", "dorm_song"]},
+          "relations": {
+            "roommate_zhou": null,
+            "dorm_lu": {"affinity": 20, "trust": 15, "attitude": "把你當自己人，什麼都想拉你一起"},
+            "dorm_song": {"affinity": 20, "trust": 15, "attitude": "客氣而有分寸，熟了才肯多說兩句"}
+          }
+        }
+      },
+      {
+        "id": "poor_student",
+        "label": "窮學生",
+        "hint": "學生加住宿舍，錢很緊",
+        "scenario": {"pitch": "大二，助學貸款只夠付學費，家裡幫不上忙，還在等你寄錢回去。"},
+        "includes": ["student", "dorm"],
+        "description": "主角是滬海城市大學廣告系大二的學生。助學貸款只夠付學費，家裡幫不上忙，還等著主角寄錢回去。白天有課，能打工的時間零零碎碎，住學校四人間，花錢得一筆一筆算。",
+        "opening": "開學第一週的早上，宿舍裡室友還在收拾床鋪，書桌上攤著課表，手機裡躺著一則助學貸款的入帳與扣費通知。",
+        "npcIds": ["dorm_lu", "dorm_song", "counselor_han", "senior_cheng"],
+        "modules": {
+          "courses": {"school": {"id": "huhai", "note": "廣告系大二"}},
+          "economy": {
+            "accounts": [
+              {"id": "cash", "name": "現金", "kind": "cash", "balance": 200},
+              {"id": "wechat", "name": "微信錢包", "kind": "wallet", "balance": 300},
+              {"id": "bank", "name": "銀行卡", "kind": "bank", "balance": 1000}
+            ],
+            "debts": [{"creditor": "助學貸款", "amount": 24000, "note": "畢業後開始還"}]
+          },
+          "phone": {"contacts": ["dorm_lu", "dorm_song", "counselor_han", "senior_cheng"]},
+          "relations": {
+            "counselor_han": {"affinity": 10, "trust": 15, "attitude": "客氣關心，留意學生的出勤"},
+            "senior_cheng": {"affinity": 15, "trust": 10, "attitude": "覺得主角看著老實，願意拉一把"}
+          },
+          "director": {"seeds": [{"day": 2, "text": "學姐程佳穎來找主角，說四季國際中心 15F 有份兼職，時薪比校內高一倍。"}, {"day": 6, "text": "輔導員韓靜宜發訊息約主角聊聊，順便問起家裡的情況。"}]}
+        }
+      },
+      {
+        "id": "fresh_graduate",
+        "label": "應屆生",
+        "hint": "剛畢業，三條路擺在眼前，適合第一次玩",
+        "scenario": {"pitch": "剛畢業，簡歷投了兩百份，回覆的只有三家，其中一家的辦公室在四季國際中心。"},
+        "description": "主角剛從大學畢業，簡歷投了兩百份，回覆的只有三家，其中一家的辦公室在四季國際中心。租在老小區的合租房，手上有一筆不算多的錢，日子還沒定型。",
+        "opening": "週一早上的合租房裡，熱水器剛輪到主角用完，手機裡躺著幾封剛到的招聘回覆。",
+        "npcIds": ["roommate_zhou", "friend_tang"],
+        "modules": {
+          "economy": {
+            "accounts": [
+              {"id": "cash", "name": "現金", "kind": "cash", "balance": 500},
+              {"id": "wechat", "name": "微信錢包", "kind": "wallet", "balance": 800},
+              {"id": "bank", "name": "銀行卡", "kind": "bank", "balance": 3700}
+            ]
+          },
+          "phone": {"contacts": ["roommate_zhou", "friend_tang"]},
+          "relations": {
+            "roommate_zhou": {"affinity": 20, "trust": 15, "attitude": "當主角是好相處的室友，不太過問私事"},
+            "friend_tang": {"affinity": 45, "trust": 40, "attitude": "把主角當最好的朋友，什麼都想問清楚"}
+          },
+          "director": {
+            "seeds": [
+              {"day": 1, "text": "雲帆貿易公司發來面試通知，請主角到四季國際中心 15F 面談行政專員。"},
+              {"day": 2, "text": "星橋直播工作室和雲上會所也回了訊息：工作室在找助理，會所在找前台，兩邊都在四季國際中心 15F。"},
+              {"day": 5, "text": "好友唐婉婷發訊息來，問主角最後選了哪一家。"}
+            ]
+          }
+        }
+      },
+      {
+        "id": "laid_off",
+        "label": "墜落的白領",
+        "hint": "資源最好，開銷也最高",
+        "scenario": {"pitch": "上個月還在濱江金融區寫簡報，這個月被「優化」了。衣櫃裡都是名牌，帳戶只夠兩個月房租。"},
+        "description": "主角上個月還在濱江金融區做簡報，這個月部門裁員，被請走了。衣櫃裡是成套的上班裝與名牌，中檔一室戶月租五千，存款撐不了太久，父母還不知道。",
+        "opening": "週一早上九點，中檔一室戶裡沒有鬧鐘。衣櫃敞著，上班穿的衣服掛得整整齊齊，冰箱門上夾著信用卡帳單。",
+        "locationId": "midtown_flat",
+        "npcIds": ["mate_shen"],
+        "modules": {
+          "contract": {"contracts": [{"id": "lease_home", "template": "lease_midtown", "party": "房東", "partyName": "房東", "subject": "midtown_flat"}]},
+          "housing": {"homes": ["midtown_flat"]},
+          "economy": {
+            "accounts": [
+              {"id": "cash", "name": "現金", "kind": "cash", "balance": 600},
+              {"id": "wechat", "name": "微信錢包", "kind": "wallet", "balance": 1400},
+              {"id": "bank", "name": "銀行卡", "kind": "bank", "balance": 10000}
+            ],
+            "expenses": [
+              {"id": "rent", "name": "房租", "amount": 5000, "every": "month", "dueDay": -1, "account": "bank", "category": "住房", "locked": true, "ref": "lease_home"}
+            ],
+            "debts": [{"creditor": "信用卡", "amount": 21600, "note": "分十二期，每月 ¥1,800"}]
+          },
+          "inventory": {
+            "containers": [
+              {"id": "home_closet", "name": "一室戶的衣櫃", "kind": "wardrobe", "location": "midtown_flat"},
+              {"id": "home_room", "name": "一室戶的房間", "kind": "storage", "location": "midtown_flat"}
+            ],
+            "items": [
+              {"id": "it_slacks", "def": "slacks", "container": "home_closet"},
+              {"id": "it_blouse", "def": "blouse", "container": "home_closet"},
+              {"id": "it_high_heels", "def": "high_heels", "container": "home_closet"},
+              {"id": "it_evening_dress", "def": "evening_dress", "container": "home_closet"},
+              {"id": "it_belt", "def": "belt", "container": "home_closet"},
+              {"id": "it_silk_scarf", "def": "silk_scarf", "container": "home_closet"},
+              {"id": "it_earrings", "def": "earrings", "container": "home_closet"},
+              {"id": "it_designer_bag", "def": "designer_bag", "container": "home_closet"},
+              {"id": "it_designer_coat", "def": "designer_coat", "container": "home_closet"}
+            ]
+          },
+          "phone": {"contacts": ["mate_shen"]},
+          "relations": {"roommate_zhou": null, "mate_shen": {"affinity": 30, "trust": 20, "attitude": "念著舊同事的情分，熱心得很"}},
+          "director": {"seeds": [{"day": 2, "text": "前同事沈曼琳發訊息，約主角到她在四季國際中心 33F 的住處坐坐。"}, {"day": 7, "text": "父母打電話來，問起主角最近工作怎麼樣。"}]}
+        }
+      },
+      {
+        "id": "newcomer",
+        "label": "來滬投奔",
+        "hint": "借住在樓裡，沒有租約",
+        "scenario": {"pitch": "從小鎮來滬海，投奔在大城市「混得很好」的老鄉姐姐。她住在四季中心 23 樓。"},
+        "description": "主角剛從老家小鎮來到滬海，投奔同鄉的姐姐蘇小滿，借住在四季國際中心 23F 的小開間裡，每月貼補八百塊房租。身上帶的錢不多，對城裡的規矩還很生疏。",
+        "opening": "行李箱還堆在 2312 的門邊，沙發上鋪著借來的被子，窗外對面樓的招牌還沒熄。",
+        "locationId": "fsic_2312",
+        "npcIds": ["sister_su"],
+        "modules": {
+          "contract": {"contracts": null},
+          "housing": {"homes": ["fsic_2312"]},
+          "economy": {
+            "accounts": [
+              {"id": "cash", "name": "現金", "kind": "cash", "balance": 300},
+              {"id": "wechat", "name": "微信錢包", "kind": "wallet", "balance": 500},
+              {"id": "bank", "name": "銀行卡", "kind": "bank", "balance": 1200}
+            ],
+            "expenses": [{"id": "rent", "name": "貼補房租", "amount": 800, "every": "month", "dueDay": -1, "account": "bank", "category": "住房", "locked": true}]
+          },
+          "inventory": {
+            "containers": [
+              {"id": "home_closet", "name": "2312 裡分到的衣架", "kind": "wardrobe", "location": "fsic_2312"},
+              {"id": "home_room", "name": "2312 的沙發邊", "kind": "storage", "location": "fsic_2312"}
+            ],
+            "items": [{"id": "it_card_resident", "def": "card_resident", "container": "carried"}]
+          },
+          "phone": {"contacts": ["sister_su"]},
+          "relations": {"roommate_zhou": null, "sister_su": {"affinity": 35, "trust": 30, "attitude": "當主角是從老家來的自己人，能幫的就幫"}},
+          "director": {"seeds": [{"day": 2, "text": "蘇小滿凌晨才回到住處，說起工作只笑笑帶過。"}, {"day": 6, "text": "有人敲 2312 的門要找蘇小滿，而蘇小滿不在屋裡。"}]}
+        }
+      },
+      {
+        "id": "in_debt",
+        "label": "背債者",
+        "hint": "高壓開局，有明確的還款期限",
+        "scenario": {"pitch": "家人做生意失敗，留下一筆債。催收電話已經打到你的通訊錄裡了。"},
+        "description": "家裡做生意失敗，留下八萬塊欠款，三個月後到期。主角租在老小區的合租房單間，手頭很緊，債主是魏德昌，弟弟阿川還在老家等消息。",
+        "opening": "合租房的單間裡，手機螢幕亮著一條還款提醒，寫著八萬塊和一個日期。隔壁傳來周以寧出門的聲音。",
+        "npcIds": ["roommate_zhou", "creditor_wei", "brother_chuan"],
+        "modules": {
+          "economy": {
+            "accounts": [
+              {"id": "cash", "name": "現金", "kind": "cash", "balance": 200},
+              {"id": "wechat", "name": "微信錢包", "kind": "wallet", "balance": 100},
+              {"id": "bank", "name": "銀行卡", "kind": "bank", "balance": 1200}
+            ],
+            "debts": [{"creditor": "creditor_wei", "amount": 80000, "due": "2025-12-01", "note": "家裡做生意留下的欠款"}]
+          },
+          "phone": {"contacts": ["roommate_zhou", "creditor_wei", "brother_chuan"]},
+          "relations": {
+            "roommate_zhou": {"affinity": 20, "trust": 15, "attitude": "當主角是好相處的室友，不太過問私事"},
+            "creditor_wei": {"affinity": 0, "trust": 0, "attitude": "客客氣氣，只盯著約好的日子"},
+            "brother_chuan": {"affinity": 50, "trust": 45, "attitude": "擔心主角，又幫不上忙"}
+          },
+          "director": {"seeds": [{"day": 2, "text": "債主魏德昌打電話來，說自己認識人，給了一個四季國際中心 15F 的聯絡方式。"}, {"day": 8, "text": "催款的電話打到了周以寧那裡。"}]}
+        }
+      },
+      {
+        "id": "revoked_streamer",
+        "label": "被收號的主播",
+        "hint": "老手開局，重新選一家",
+        "scenario": {"pitch": "前公司解約，帳號歸公司，三十萬粉絲一夜歸零，還欠了一筆違約金。唯一剩下的，是直播的手感。"},
+        "description": "主角在晴嵐傳媒播了兩年，解約後帳號留在公司，三十萬粉絲帶不走，還要分期還違約金。租住在四季國際中心 22F 的小開間，租約只剩一個月。看得懂合約裡的彎彎繞繞。",
+        "opening": "下午的 2209，補光燈還架在桌邊沒有拆。手機裡的舊帳號登不進去了，聊天列表最上面是一條老觀眾的私訊。",
+        "locationId": "fsic_2209",
+        "npcIds": ["ex_ops_qian", "ex_mate_bai", "old_fan_tao"],
+        "modules": {
+          "contract": {"contracts": [{"id": "lease_home", "template": "lease_2209", "party": "房東", "partyName": "房東", "subject": "fsic_2209", "termDays": 30}]},
+          "housing": {"homes": ["fsic_2209"]},
+          "economy": {
+            "accounts": [
+              {"id": "cash", "name": "現金", "kind": "cash", "balance": 300},
+              {"id": "wechat", "name": "微信錢包", "kind": "wallet", "balance": 700},
+              {"id": "bank", "name": "銀行卡", "kind": "bank", "balance": 5000}
+            ],
+            "expenses": [
+              {"id": "rent", "name": "房租", "amount": 3500, "every": "month", "dueDay": -1, "account": "bank", "category": "住房", "locked": true, "ref": "lease_home"}
+            ],
+            "debts": [{"creditor": "晴嵐傳媒", "amount": 12000, "note": "解約違約金，分十二期，每月 ¥1,000"}]
+          },
+          "inventory": {
+            "containers": [
+              {"id": "home_closet", "name": "2209 的衣櫃", "kind": "wardrobe", "location": "fsic_2209"},
+              {"id": "home_room", "name": "2209 的房間", "kind": "storage", "location": "fsic_2209"}
+            ],
+            "items": [{"id": "it_card_resident", "def": "card_resident", "container": "carried"}]
+          },
+          "platform": {
+            "accounts": [
+              {
+                "platform": "douyin",
+                "name": "梔子晚安",
+                "fans": 300000,
+                "stopped": {"until": null, "why": "合約結束，帳號歸公司"},
+                "regulars": [{"name": "深海路燈", "last": 0, "times": 40, "npc": "old_fan_tao"}, {"name": "橘皮不苦", "last": 0, "times": 18}, {"name": "阿豆在加班", "last": 0, "times": 9}]
+              }
+            ]
+          },
+          "skills": {"items": [{"name": "鏡頭前的手感", "note": "開播就進得了狀態，接話、帶氣氛、冷場救得回來", "bonus": [{"to": "stream", "level": 3}]}]},
+          "phone": {"contacts": ["ex_ops_qian", "ex_mate_bai", "old_fan_tao"]},
+          "relations": {
+            "roommate_zhou": null,
+            "ex_ops_qian": {"affinity": 0, "trust": 0, "attitude": "客氣得很，記帳也記得清楚"},
+            "ex_mate_bai": {"affinity": 25, "trust": 15, "attitude": "同期的交情還在，但不敢讓公司知道走得近"},
+            "old_fan_tao": {"affinity": 30, "trust": 10, "attitude": "惦記主角還播不播"}
+          },
+          "director": {
+            "seeds": [
+              {"day": 2, "text": "星橋直播工作室的方若瑜發訊息，約主角到 15F 坐坐，聊聊簽約。"},
+              {"day": 4, "text": "棉花糖直播間的邵芷安託人帶話，想請主角吃頓飯，聊聊要不要來。"},
+              {"day": 7, "text": "老觀眾陶一鳴又發來私訊，問主角什麼時候再開播。"},
+              {"day": 14, "text": "錢立峰發訊息，提醒違約金這一期該付了。"},
+              {"day": 23, "text": "房東發訊息，說 2209 的租約快到期了，問續不續。"}
+            ]
+          }
+        }
+      },
+      {"id": "clothes_female", "label": "女裝", "group": "起始衣物", "pronouns": ["她"]},
+      {
+        "id": "clothes_male",
+        "label": "男裝",
+        "group": "起始衣物",
+        "pronouns": ["他"],
+        "modules": {
+          "inventory": {
+            "items": [
+              {"id": "it_black_skirt", "remove": true},
+              {"id": "it_nude_stockings", "remove": true},
+              {"id": "it_low_heels", "remove": true},
+              {"id": "it_lace_bra", "remove": true},
+              {"id": "it_lace_panty", "remove": true},
+              {"id": "it_sundress", "remove": true},
+              {"id": "it_sports_bra", "remove": true},
+              {"id": "it_blouse", "remove": true},
+              {"id": "it_high_heels", "remove": true},
+              {"id": "it_evening_dress", "remove": true},
+              {"id": "it_silk_scarf", "remove": true},
+              {"id": "it_earrings", "remove": true},
+              {"id": "it_undershirt", "def": "undershirt", "container": "home_closet"},
+              {"id": "it_slacks", "def": "slacks", "container": "home_closet"},
+              {"id": "it_dress_socks", "def": "dress_socks", "container": "home_closet"},
+              {"id": "it_leather_shoes", "def": "leather_shoes", "container": "home_closet"}
+            ]
+          },
+          "wardrobe": {
+            "worn": ["it_tee", "it_jeans", "it_canvas_shoes", "it_briefs"],
+            "presets": [
+              {"id": "pre_work", "name": "上班裝", "items": ["it_white_shirt", "it_slacks", "it_dress_socks", "it_leather_shoes", "it_undershirt", "it_briefs"]},
+              {"id": "pre_casual", "name": "休假裝", "items": ["it_tee", "it_jeans", "it_canvas_shoes", "it_briefs"]}
+            ]
+          }
+        },
+        "variants": {
+          "laid_off": {
+            "inventory": {"items": [{"id": "it_suit_jacket", "def": "suit_jacket", "container": "home_closet"}, {"id": "it_tie", "def": "tie", "container": "home_closet"}]}
+          }
+        }
+      },
+      {
+        "id": "clothes_both",
+        "label": "兩種都有",
+        "group": "起始衣物",
+        "modules": {
+          "inventory": {
+            "items": [
+              {"id": "it_undershirt", "def": "undershirt", "container": "home_closet"},
+              {"id": "it_slacks", "def": "slacks", "container": "home_closet"},
+              {"id": "it_dress_socks", "def": "dress_socks", "container": "home_closet"},
+              {"id": "it_leather_shoes", "def": "leather_shoes", "container": "home_closet"}
+            ]
+          },
+          "wardrobe": {
+            "worn": ["it_tee", "it_jeans", "it_canvas_shoes", "it_briefs"],
+            "presets": [
+              {
+                "id": "pre_work",
+                "name": "上班裝（女裝）",
+                "items": ["it_white_shirt", "it_black_skirt", "it_nude_stockings", "it_low_heels", "it_lace_bra", "it_lace_panty"]
+              },
+              {"id": "pre_casual", "name": "休假裝（女裝）", "items": ["it_tee", "it_jeans", "it_canvas_shoes", "it_sports_bra", "it_briefs"]},
+              {"id": "pre_work_m", "name": "上班裝（男裝）", "items": ["it_white_shirt", "it_slacks", "it_dress_socks", "it_leather_shoes", "it_undershirt", "it_briefs"]},
+              {"id": "pre_casual_m", "name": "休假裝（男裝）", "items": ["it_tee", "it_jeans", "it_canvas_shoes", "it_briefs"]}
+            ]
+          }
+        },
+        "variants": {
+          "laid_off": {
+            "inventory": {"items": [{"id": "it_suit_jacket", "def": "suit_jacket", "container": "home_closet"}, {"id": "it_tie", "def": "tie", "container": "home_closet"}]}
+          }
+        }
+      }
+    ],
+    "numbers": [{"id": "bank", "label": "銀行卡裡的錢", "module": "economy", "list": "accounts", "item": "bank", "key": "balance", "min": 0, "max": 1000000}]
+  },
+  "modules": {
+    "access": {
+      "holders": {"resident_xu": ["resident", "b3_member"], "manager_gu": ["hotel_guest", "resident"], "mate_shen": ["resident"], "sister_su": ["resident"]}
+    },
+    "encounters": {
+      "tables": [
+        {
+          "id": "elevator",
+          "on": {"via": ["電梯"]},
+          "chance": 0.35,
+          "entries": [
+            {"id": "rider_morning", "parts": ["morning", "day", "evening"], "text": "外賣騎手抱著保溫箱擠進電梯，低頭核對訂單，一邊小聲嘀咕樓層號碼。"},
+            {"id": "dog_walker", "parts": ["morning", "evening"], "text": "一位住戶牽著小型犬上來，狗對主角的鞋子嗅了半天，主人連聲說不好意思。"},
+            {"id": "drunk_night", "parts": ["night", "late_night"], "text": "一個喝得搖搖晃晃的人靠在電梯壁上，嘴裡哼著走調的歌，按了三次同一個樓層。"},
+            {"id": "cleaner_late", "parts": ["late_night", "morning"], "text": "保潔阿姨推著清潔車進來，貼著角落站好，抬眼看了主角一下又低下頭。"},
+            {"id": "streamer_light", "parts": ["evening", "night"], "text": "一個拎著補光燈與三腳架的年輕主播擠進來，燈架差點戳到主角的肩膀，她連連道歉。"},
+            {"id": "suit_phone", "parts": ["morning", "day"], "text": "一位西裝男人對著手機低聲談事，電梯一開就大步走出去，連頭都沒抬。"},
+            {"id": "couple_whisper", "parts": ["evening", "night"], "text": "一對看似剛從樓下酒吧出來的男女貼得很近，電梯門一開，兩人立刻拉開一步距離。"},
+            {"id": "luggage_tourist", "parts": ["morning", "day"], "text": "拖著行李箱的旅客在電梯裡對著樓層按鍵發愣，不確定該按哪一個。"},
+            {"id": "rider_wrong_floor", "weight": 0.4, "text": "外賣騎手按錯了樓層，對主角點頭致歉，看起來是這棟樓的熟面孔。"},
+            {"id": "card_glitch", "weight": 0.5, "text": "電梯的刷卡區閃了一下紅燈，旁邊的人嘆了口氣，換了張卡又刷一次才亮。"},
+            {
+              "id": "scene_resident_xu",
+              "npc": "resident_xu",
+              "form": "scene",
+              "weight": 0.6,
+              "parts": ["evening", "night", "late_night"],
+              "cooldown": 1440,
+              "text": "電梯裡站著一位面熟的住戶，是 23F 的{npc}，她看了主角一眼，像是想開口。",
+              "hook": "{npc} 住在 23F，在電梯裡注意到主角是生面孔，隨口搭話；可以聊樓裡的生活、鄰里，也可能主動提出帶主角上樓看看。"
+            },
+            {
+              "id": "scene_startup_jiang",
+              "npc": "startup_jiang",
+              "form": "scene",
+              "weight": 0.6,
+              "parts": ["morning", "day"],
+              "cooldown": 1440,
+              "text": "電梯門一開，一個抱著文件與筆電的人急著擠進來，是 15F 新創公司的{npc}。",
+              "hook": "{npc} 是 15F 新創公司的創辦人，趕著出門見客戶或投資人，在電梯裡隨口聊起公司缺人手、樓裡的八卦。"
+            }
+          ]
+        }
+      ]
+    },
+    "organization": {
+      "orgs": [
+        {
+          "id": "org_studio_b",
+          "name": "棉花糖直播間",
+          "aliases": ["棉花糖", "棉花糖工作室"],
+          "type": "studio",
+          "location": "fsic_15f_studio_b",
+          "scale": 3,
+          "archetype": "sugarcoated_family",
+          "culture": {"exploitation": 72, "transparency": 30, "protection": 25, "cohesion": 80},
+          "presentedVibe": "小小的、暖暖的，老闆親手烤的餅乾擺在桌上；大家喊她「安姐」，說這裡就像另一個家，沒有那些大公司的規矩。",
+          "description": "走廊盡頭的小工作室，一個老闆兼運營、兩位主播，加上偶爾來幫忙的朋友。邵芷安一個人管排班、剪輯與財務，記得每個人的生日，也記得每筆賬。人少，所以助理什麼都要做：架燈、剪片段、回私訊、幫忙訂宵夜。",
+          "facade": "像家一樣的直播小站，老闆親自帶新人，不用熬大公司的資歷。",
+          "trueBusiness": "人手與資金都緊，靠情分與口頭承諾留人；主播的分成給得比大工作室高，那是用墊付款、違約金與影像權利換的：墊付更多、扣得更快，違約金更重，一樣握在老闆手裡，只是全靠交情，也更難開口談。",
+          "positions": [
+            {"id": "assistant", "title": "小助理", "occupation": "studio_assistant", "contract": "assistant_basic", "backstage": true},
+            {"id": "streamer", "title": "主播", "occupation": "streamer", "contract": "streamer_small"}
+          ],
+          "hire": "assistant",
+          "policies": ["每週五晚上聚餐，不來要提前說。", "設備是老闆自己的，請愛惜；弄壞的自己想辦法。", "有大客人點名時，請無論如何配合。"]
+        }
+      ]
+    },
+    "housing": {
+      "places": {
+        "fsic_2307": {
+          "lease": "lease_2307",
+          "landlord": "manager_gu",
+          "quality": 1.1,
+          "card": "card_resident",
+          "containers": [{"name": "2307 的衣櫃", "kind": "wardrobe"}, {"name": "2307 的收納", "kind": "storage"}]
+        }
+      }
+    },
+    "phone": {"people": {"roommate_zhou": {"reasons": ["問你晚上回不回來吃飯", "說冰箱裡的牛奶要過期了", "提醒你熱水器今晚輪到誰先用", "說她剛敷完面膜想找人聊天", "問你能不能幫忙代收快遞"]}}},
+    "feed": {
+      "accounts": [
+        {
+          "id": "acc_zhou",
+          "platform": "xiaohongshu",
+          "name": "以寧今天不加班",
+          "text": "行政助理的合租日常：精打細算、愛敷面膜、愛追劇",
+          "fans": 430,
+          "npc": "roommate_zhou",
+          "perDay": 0.6,
+          "topics": ["下班路上順手買的打折菜剛好夠兩頓", "敷著面膜把一集劇追完了", "把這個月的記帳本對了三遍", "冰箱裡的牛奶又差點放過期", "公司的影印機今天又卡紙", "合租屋的熱水器要排隊輪流用"]
+        },
+        {
+          "id": "acc_fang",
+          "platform": "douyin",
+          "name": "若瑜的後台日記",
+          "text": "直播工作室運營，發佈景、燈光和排班的幕後，笑臉很多",
+          "fans": 6200,
+          "npc": "ops_fang",
+          "perDay": 0.7,
+          "topics": ["把佈景房的燈位重新調了一遍", "姐妹們開播前在化妝區排排坐", "週會的蛋糕今天是芒果口味", "新到的麥克風架裝了四十分鐘", "凌晨下播後大家一起叫宵夜"]
+        }
+      ]
+    }
+  }
+}

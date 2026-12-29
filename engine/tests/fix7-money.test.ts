@@ -12,7 +12,7 @@ import { runTurn } from '../src/pipeline/turn'
 import type { World } from '../src/world/types'
 import { loadWorld } from '../src/world/load'
 import { lustincity } from '../src/worlds'
-import { eachBranchReplays, testSession } from './helpers'
+import { eachBranchReplays, testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
 const c = (type: string, params: Record<string, unknown> = {}) => ({ type, params })
@@ -73,7 +73,7 @@ function stage(o: { debts?: unknown[]; bills?: boolean } = {}) {
 }
 
 describe('AI-102 預付的月份之後，第一次扣租在下一個該扣的扣款日', () => {
-  const cal = any(loadWorld(lustincity.packs as any).world).calendar
+  const cal = any(loadWorld(fullPacks() as any).world).calendar
   const first = Math.floor(540 / MINUTES_PER_DAY)
 
   it('三年裡任何一天簽、預付 1–3、6、12 個月：不少扣、不提早（含 28、30、31 天與閏年的 2 月、月底簽約）', () => {
@@ -113,7 +113,7 @@ describe('AI-102 預付的月份之後，第一次扣租在下一個該扣的扣
   })
 
   it('世界資料的租約條文不寫「月底」：實際是簽約那一天扣', () => {
-    const data = JSON.stringify(any(loadWorld(lustincity.packs as any).world.modules).contract)
+    const data = JSON.stringify(any(loadWorld(fullPacks() as any).world.modules).contract)
     expect(data).not.toContain('月底')
   })
 })

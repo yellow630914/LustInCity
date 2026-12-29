@@ -10,7 +10,7 @@ import { mergePacks, sanitizeWorldPack } from '../src/world/pack'
 import { applyStart, startNumbers, type StartChoice, type StartExtra } from '../src/world/start'
 import type { StartDef, StartNumber, StartOption, World } from '../src/world/types'
 import { lustincity } from '../src/worlds/lustincity'
-import { dataPath, eachBranchReplays, readJson, saveAndLoad, testSession } from './helpers'
+import { dataPath, eachBranchReplays, readJson, saveAndLoad, testSession, fullBase } from './helpers'
 
 const any = (x: unknown) => x as any
 const pick = (...ids: string[]): StartChoice[] => ids.map((id) => ({ id }))
@@ -26,7 +26,7 @@ const OPTIONS: StartOption[] = [
 
 /** 內建的世界，開局換成測試的項目 */
 function world(patch: Partial<StartDef> = {}): World {
-  const w = mergePacks([sanitizeWorldPack(readJson(dataPath('base.json'))).pack])
+  const w = mergePacks([sanitizeWorldPack(fullBase()).pack])
   w.modules = { shelf: { books: [{ id: 'b1', name: '一' }, { id: 'b2', name: '二' }] } }
   const { options: _options, numbers: _numbers, opening: _opening, ...start } = w.start!
   w.start = { ...start, modules: { purse: { coins: [{ id: 'gold', n: 1 }, { id: 'gem', n: 2 }] } }, options: OPTIONS, numbers: NUMBERS, ...patch }
@@ -101,7 +101,7 @@ describe('開場與數字（applyStart 的第三個參數）', () => {
 
 describe('世界包的檢查', () => {
   const read = (start: object) => {
-    const raw = any(readJson(dataPath('base.json')))
+    const raw = any(fullBase())
     const { options: _options, numbers: _numbers, opening: _opening, ...plain } = raw.start
     const r = sanitizeWorldPack({ ...raw, modules: { ...raw.modules, shelf: { books: [{ id: 'b1', name: '一' }] } }, start: { ...plain, modules: { purse: { coins: [{ id: 'gold', n: 1 }] } }, ...start } })
     return { start: r.pack.start!, problems: r.problems.filter((p) => p.where.startsWith('start.')).map((p) => p.where) }

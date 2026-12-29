@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import GameIcon from '../ui/GameIcon.vue'
+import PlacePicker from './PlacePicker.vue'
+import type { PlaceLike } from '@engine/world/places'
 import type { ScheduleSlot } from '@engine/core/state'
 
 // 作息的編輯清單（世界書的角色頁與人物對話框共用）：星期、時段一個都沒勾＝每天、整天；由上到下第一段符合的算數。
 const props = defineProps<{
   modelValue: ScheduleSlot[]
-  places: { id: string; name: string }[]
+  places: readonly PlaceLike[]
   dayNames: string[]
   dayParts: readonly { id: string; name: string }[]
   /** 新的一段預設的地點 */
@@ -37,9 +39,7 @@ function toggle<K extends 'days' | 'parts'>(i: number, key: K, v: NonNullable<Sc
   <div class="sched">
     <div v-for="(x, i) in modelValue" :key="i" class="item slot">
       <div class="row">
-        <select :value="x.locationId" class="grow" :aria-label="`作息第 ${i + 1} 段的地點`" @change="setPlace(i, ($event.target as HTMLSelectElement).value)">
-          <option v-for="l in places" :key="l.id" :value="l.id">{{ l.name }}</option>
-        </select>
+        <PlacePicker class="grow" :model-value="x.locationId" :places="places" :label="`作息第 ${i + 1} 段的地點`" @update:model-value="$event && setPlace(i, $event)" />
         <button type="button" class="ghost small" :title="`作息第 ${i + 1} 段往上移`" :disabled="i === 0" @click="move(i, -1)">↑</button>
         <button type="button" class="ghost small" :title="`作息第 ${i + 1} 段往下移`" :disabled="i === modelValue.length - 1" @click="move(i, 1)">↓</button>
         <button type="button" class="ghost small danger" :title="`刪除作息第 ${i + 1} 段`" @click="remove(i)"><GameIcon name="trash" :size="14" /></button>
@@ -52,7 +52,7 @@ function toggle<K extends 'days' | 'parts'>(i: number, key: K, v: NonNullable<Sc
 </template>
 
 <style scoped>
+.row { align-items: flex-start; }
 .sched { display: grid; gap: 8px; min-width: 0; }
 .item { display: grid; gap: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: #ffffff05; }
-select { min-width: 0; }
 </style>

@@ -21,14 +21,14 @@ import { rejudgeTurn } from '../src/pipeline/turn'
 import { runTurn } from '../src/pipeline/turn'
 import { loadWorld } from '../src/world/load'
 import { lustincity } from '../src/worlds'
-import { eachBranchReplays, saveAndLoad, testSession } from './helpers'
+import { eachBranchReplays, saveAndLoad, testSession, fullPacks } from './helpers'
 
 const any = (x: unknown) => x as any
 const catalog = any(clothing).modules.shop.catalog
 const PLACE = 'shopping_district'
 
 function stage(o: { crowd?: string | (() => string); extraction?: unknown; seed?: number; bare?: boolean } = {}) {
-  const world = structuredClone(any(loadWorld(lustincity.packs as any).world))
+  const world = structuredClone(any(loadWorld(fullPacks() as any).world))
   world.start = { ...world.start, locationId: PLACE, time: 14 * 60, modules: { ...world.start.modules, economy: { ...world.start.modules.economy, accounts: [{ id: 'bank', name: '銀行卡', kind: 'bank', balance: 100000 }], expenses: [] } } }
   if (o.bare) delete world.modules.shop.catalog
   const { session: s, fake } = testSession(

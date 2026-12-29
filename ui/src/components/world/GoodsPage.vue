@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import GameIcon from '@/components/ui/GameIcon.vue'
 import { findRows, listParts, listRows, packCounts, PART, rowFilters, shownFields, type ListField, type ListRow, type ModuleList } from '@engine/world/lists'
 import { useWorld } from '@/stores/world'
 import { useUi } from '@/stores/ui'
+import { useBatch } from '@/composables/useBatch'
 
 // 世界書的「商品」頁：清單、欄位、檢查都照模組的宣告（engine/src/world/lists.ts），這裡只畫
 const world = useWorld()
@@ -27,28 +28,8 @@ const text = ref('')
 const where = ref<Record<string, string>>({})
 const state = ref<ListRow['state'] | ''>('')
 const found = computed(() => findRows(rows.value, { text: text.value, where: where.value, state: state.value || undefined }))
-const limit = ref(BATCH)
-const shown = computed(() => found.value.slice(0, limit.value))
-
-const ul = ref<HTMLElement>()
-const end = ref<HTMLElement>()
-function top() {
-  limit.value = BATCH
-  if (ul.value) ul.value.scrollTop = 0
-}
+const { box, end, shown, top } = useBatch(found, BATCH)
 watch([text, state, where], top, { deep: true })
-
-// 捲到最後一格再多畫一批；limit 變了重新看一次（那一格可能還在畫面裡）
-let io: IntersectionObserver | undefined
-watch([end, limit], () => {
-  io?.disconnect()
-  if (!end.value) return
-  io = new IntersectionObserver((e) => {
-    if (e.some((x) => x.isIntersecting)) limit.value += BATCH
-  }, { root: ul.value ?? null })
-  io.observe(end.value)
-}, { flush: 'post' })
-onBeforeUnmount(() => io?.disconnect())
 
 function pickList(id: string) {
   listId.value = id
@@ -79,6 +60,7 @@ function close() {
 function open(part: string, of?: string) {
   sel.value = of === undefined ? { part } : { part, of }
   error.value = ''
+  typing.value = {}
   draft.value = row.value ? (JSON.parse(JSON.stringify(row.value.item)) as Record<string, unknown>) : {}
 }
 /** 手機：清單在上、編輯區在下，點了之後捲過去 */
@@ -97,6 +79,7 @@ const toList = () => root.value?.scrollIntoView({ block: 'start' })
 
 function save() {
   if (!list.value || !sel.value) return
+  for (const f of visible.value) if (f.kind === 'words') addWords(f)
   const res = world.saveGoods(list.value, sel.value, draft.value)
   if (!res.ok) {
     error.value = res.reason
@@ -133,7 +116,6 @@ const str = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? St
 const option = (f: ListField, v: unknown) => f.options?.find((o) => o.id === v || o.name === v)
 const chosen = (f: ListField): string[] => ([] as unknown[]).concat(draft.value[f.id] ?? []).map(str).filter(Boolean)
 const left = (f: ListField) => (f.options ?? []).filter((o) => !chosen(f).some((v) => option(f, v)?.id === o.id))
-const words = (v: unknown) => (Array.isArray(v) ? v.join('、') : str(v))
 const set = (f: ListField, v: unknown) => (draft.value[f.id] = v)
 const value = (e: Event) => (e.target as HTMLInputElement).value
 function addChoice(f: ListField, e: Event) {
@@ -141,6 +123,26 @@ function addChoice(f: ListField, e: Event) {
   if (el.value) set(f, [...chosen(f), el.value])
   el.value = ''
 }
+// 自己打字的標籤（顏色或細節這種）：一個一格，Enter、頓號或離開欄位就加上；離開前沒加的存檔時也算
+const typing = ref<Record<string, string>>({})
+const chips = (f: ListField): string[] => { const v = draft.value[f.id]; return Array.isArray(v) ? v.map(str).filter(Boolean) : str(v).split(/[、\n]/).map((x) => x.trim()).filter(Boolean) }
+function addWords(f: ListField) {
+  const more = (typing.value[f.id] ?? '').split(/[、\n]/).map((x) => x.trim()).filter(Boolean)
+  typing.value[f.id] = ''
+  if (more.length) set(f, [...new Set([...chips(f), ...more])].slice(0, f.most))
+}
+function typeWord(f: ListField, text: string) {
+  typing.value[f.id] = text
+  if (/[、\n]/.test(text)) addWords(f)
+}
+/** 常用的：同一份清單裡這個欄位最多人用的，已經有的不列 */
+const common = computed(() => Object.fromEntries(fields.value.filter((f) => f.kind === 'words').map((f) => {
+  const n = new Map<string, number>()
+  for (const r of rows.value) for (const w of ([] as unknown[]).concat(r.item[f.id] ?? [])) if (typeof w === 'string') n.set(w, (n.get(w) ?? 0) + 1)
+  return [f.id, [...n].filter(([, c]) => c > 1).sort((a, b) => b[1] - a[1]).slice(0, 60).map(([w]) => w)]
+})))
+const inBand = (f: ListField, g: { from: number; to: number }) => { const n = Number(draft.value[f.id] ?? f.default); return str(draft.value[f.id] ?? f.default) !== '' && n >= g.from && n <= g.to }
+const middle = (g: { from: number; to: number }) => Math.round((g.from + g.to) / 2)
 const STATES = { changed: '改', added: '新增', removed: '已刪掉' } as const
 </script>
 
@@ -172,7 +174,7 @@ const STATES = { changed: '改', added: '新增', removed: '已刪掉' } as cons
             </select>
           </div>
           <div class="muted small" data-testid="goods-count">{{ found.length ? `符合的 ${commas(found.length)} ${list.unit}` : '沒有符合的' }}</div>
-          <ul ref="ul">
+          <ul ref="box">
             <li v-for="r in shown" :key="r.id" data-testid="goods-row" :class="{ active: sel?.part === r.part && sel?.of === r.of, off: r.state === 'removed' }" @click="pick(r)">
               <div class="grow">
                 <div>{{ r.name }}</div>
@@ -206,6 +208,15 @@ const STATES = { changed: '改', added: '新增', removed: '已刪掉' } as cons
                     </select>
                   </div>
                 </div>
+                <div v-else-if="f.kind === 'words'" class="lab">
+                  {{ f.label }}
+                  <div class="row picked">
+                    <button v-for="v in chips(f)" :key="v" type="button" class="chip" :title="`拿掉${v}`" @click="set(f, chips(f).filter((x) => x !== v))">{{ v }}<GameIcon name="close" :size="10" /></button>
+                    <input v-if="!f.most || chips(f).length < f.most" class="word" :list="`goods-common-${f.id}`" :value="typing[f.id] ?? ''" placeholder="加一個，按 Enter" :aria-label="`加一個${f.label}`" @input="typeWord(f, value($event))" @keydown.enter.prevent="addWords(f)" @change="addWords(f)" />
+                    <datalist :id="`goods-common-${f.id}`"><option v-for="w in common[f.id]?.filter((x) => !chips(f).includes(x))" :key="w" :value="w" /></datalist>
+                    <span v-if="f.most && chips(f).length >= f.most" class="muted small">最多 {{ f.most }} 個，拿掉一個才能再加</span>
+                  </div>
+                </div>
                 <label v-else class="lab">{{ f.label }}
                   <textarea v-if="f.kind === 'long'" rows="3" :value="str(draft[f.id])" @input="set(f, value($event))" />
                   <div v-else-if="f.kind === 'number'" class="row"><input type="number" class="num" :min="f.min" :max="f.max" :value="str(draft[f.id])" @input="set(f, value($event))" />{{ f.unit }}</div>
@@ -213,9 +224,12 @@ const STATES = { changed: '改', added: '新增', removed: '已刪掉' } as cons
                     <option v-if="!f.required" value="">（不填）</option>
                     <option v-for="o in f.options" :key="o.id" :value="o.id">{{ o.name }}</option>
                   </select>
-                  <input v-else :value="words(draft[f.id])" @input="set(f, value($event))" />
+                  <input v-else :value="str(draft[f.id])" @input="set(f, value($event))" />
                 </label>
                 <div v-if="f.hint" class="muted small">{{ f.hint }}</div>
+                <div v-if="f.guide" class="guide" :data-testid="`goods-guide-${f.id}`">
+                  <button v-for="g in f.guide" :key="g.from" type="button" class="ghost small" :class="{ on: inBand(f, g) }" :aria-pressed="inBand(f, g)" @click="set(f, middle(g))"><b>{{ g.from === g.to ? g.from : `${g.from}～${g.to}` }}</b>{{ g.text }}</button>
+                </div>
               </div>
             </fieldset>
             <div class="row actions">
@@ -260,6 +274,11 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; display: grid; }
 .num { width: 110px; }
 .picked { flex-wrap: wrap; }
 .picked button { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.word { width: 11em; max-width: 100%; }
+.guide { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.guide button { display: inline-flex; gap: 6px; font-weight: normal; }
+.guide button b { font-variant-numeric: tabular-nums; }
+.guide button.on { border-color: var(--accent); color: var(--accent); }
 .actions { flex-wrap: wrap; }
 .back { display: none; justify-self: start; }
 @media (max-width: 720px) {

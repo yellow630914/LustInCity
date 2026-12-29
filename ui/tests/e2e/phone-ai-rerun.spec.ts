@@ -15,7 +15,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page, Route } from '@playwright/test'
-import { test, expect, statusPanel, shot, useScript, actionBar, deviceHome, openApp, devicePage, closePanel, openMap, mapSelect } from './fixtures'
+import { test, expect, statusPanel, shot, useScript, actionBar, deviceHome, openApp, devicePage, closePanel, openMap, mapSelect, fullBase, pickPlace } from './fixtures'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
 const OUT = path.join(here, '.out', 'whitebox-m6-rerun')
@@ -28,7 +28,7 @@ const ZHOU = 'roommate_zhou'
 
 /** reasons：周以寧主動傳訊息的理由（重跑 2 用一句好認的，看它有沒有洩漏） */
 function worldSaved(reasons?: string[]) {
-  const base = JSON.parse(fs.readFileSync(path.join(here, '../../../engine/src/worlds/lustincity/data/base.json'), 'utf8'))
+  const base = fullBase()
   const eco = base.start.modules.economy
   const modules: Record<string, unknown> = {
     shop: { haggle: { chance: 1 } },
@@ -48,7 +48,7 @@ function worldSaved(reasons?: string[]) {
     start: { ...base.start, modules: { ...base.start.modules, economy: { ...eco, accounts: eco.accounts.map((a: any) => (a.id === 'bank' ? { ...a, balance: 40000 } : a)) } } },
     modules,
   }
-  return { enabled: {}, userPacks: [pack] }
+  return { enabled: { 'original-cast': true }, userPacks: [pack] }
 }
 const WORLD = worldSaved()
 
@@ -643,7 +643,7 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
       await page.goto('/')
       await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
       await page.getByTestId('more-start').locator('summary').click()
-      await page.getByLabel('開局地點').selectOption('fsic_1f')
+      await pickPlace(page, '開局地點', 'fsic_1f')
       await page.getByLabel('幾點').fill('20')
       const auto = page.getByLabel('開局後直接寫出第一段')
       if (await auto.isEnabled()) await auto.setChecked(false)
@@ -874,7 +874,7 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
       await page.goto('/')
       await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
       await page.getByTestId('more-start').locator('summary').click()
-      await page.getByLabel('開局地點').selectOption('fsic_1f')
+      await pickPlace(page, '開局地點', 'fsic_1f')
       await page.getByLabel('幾點').fill('20')
       const auto = page.getByLabel('開局後直接寫出第一段')
       if (await auto.isEnabled()) await auto.setChecked(false)
@@ -1017,7 +1017,7 @@ test.describe('M6 修正批之後的白箱重跑（真 AI）', () => {
       await page.goto('/')
       await page.locator('nav.menu button', { hasText: '新遊戲' }).click()
       await page.getByTestId('more-start').locator('summary').click()
-      await page.getByLabel('開局地點').selectOption('fsic_1f')
+      await pickPlace(page, '開局地點', 'fsic_1f')
       await page.getByLabel('幾點').fill('14')
       const auto = page.getByLabel('開局後直接寫出第一段')
       if (await auto.isEnabled()) await auto.setChecked(false)

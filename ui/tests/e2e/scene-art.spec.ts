@@ -1,9 +1,9 @@
 // 插畫類別：世界包的每一類都有自己的底圖，舊的 id 還在；不認得的退回「其他」。順手拍一張總覽。
 import fs from 'node:fs'
-import { test, expect } from './fixtures'
+import { test, expect, fullBase } from './fixtures'
 import { sceneArt } from '../../src/components/device/sceneArt'
 
-const base = JSON.parse(fs.readFileSync(new URL('../../../engine/src/worlds/lustincity/data/base.json', import.meta.url), 'utf8'))
+const base = fullBase()
 const find = (o: unknown): { id: string; name: string }[] | undefined => {
   if (!o || typeof o !== 'object') return
   const s = (o as { scenes?: { id?: string }[] }).scenes

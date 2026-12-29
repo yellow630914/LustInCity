@@ -1303,5 +1303,7 @@ export interface WorldDefinition {
   name: string
   /** 內建世界包（原始 JSON，經 sanitizeWorldPack 驗證後使用） */
   packs: unknown[]
+  /** 附帶的世界包，預設不勾（例：一組現成的人物與開局；ADR 0085） */
+  extras?: unknown[]
   modules: GameModule[]
 }

@@ -18,6 +18,25 @@ const NAME: ListField = { id: 'name', label: '名稱', kind: 'text', chars: NAME
 const DESCRIPTION: ListField = { id: 'description', label: '描述', kind: 'long', chars: DESC_MAX, hint: '一句話：材質、剪裁、特別的地方' }
 const VARIANTS: ListField = { id: 'variants', label: '顏色或細節', kind: 'words', chars: DETAIL_MAX, most: VARIANTS_MAX, hint: `最多 ${VARIANTS_MAX} 個，用頓號分開；買的時候沒選就用第一個` }
 
+// 對照表照服裝庫現有的款式分的（exposure 最高 40；ADR 0085）
+const EXPOSURE = [
+  { from: -5, to: -1, text: '外套、罩衫：遮得更多' },
+  { from: 0, to: 0, text: '一般衣服、鞋子、配件' },
+  { from: 1, to: 9, text: '合身短版、一般內衣' },
+  { from: 10, to: 19, text: '短裙、露肩、露腰' },
+  { from: 20, to: 29, text: '泳裝、透紗、大片露背' },
+  { from: 30, to: 40, text: '挖空、幾乎全露' },
+]
+const FORMALITY = [
+  { from: 0, to: 9, text: '居家、睡衣、情趣' },
+  { from: 10, to: 19, text: '休閒：短版T恤、牛仔褲' },
+  { from: 20, to: 34, text: '日常外出' },
+  { from: 35, to: 49, text: '講究一點：約會、聚餐' },
+  { from: 50, to: 64, text: '上班：襯衫、西裝褲' },
+  { from: 65, to: 79, text: '正式場合：套裝、珍珠' },
+  { from: 80, to: 100, text: '晚宴、婚禮' },
+]
+
 const catalogFields = (world: World): ListField[] => [
   NAME,
   { id: 'wear', label: '穿在哪裡', kind: 'choice', options: slots(world), chars: 20, required: true, filter: true, brief: true },
@@ -25,8 +44,8 @@ const catalogFields = (world: World): ListField[] => [
   { id: 'styles', label: '風格', kind: 'choices', options: options(catalog(world).styles), required: true, filter: true, hint: '第一個是主要風格，決定它排進日常、特殊還是情趣' },
   { id: 'description', label: DESCRIPTION.label, kind: 'long', chars: DESC_MAX, hint: '一句話，不用寫顏色' },
   VARIANTS,
-  { id: 'exposure', label: '暴露度', kind: 'number', min: -100, max: 100, default: 0, hint: '一般衣服 0，越露越高' },
-  { id: 'formality', label: '正式度', kind: 'number', min: 0, max: 100, default: 0, hint: '居家服 5、上班 60、晚宴 85 左右' },
+  { id: 'exposure', label: '暴露度', kind: 'number', min: -100, max: 100, default: 0, hint: '穿上這一件之後多露多少；全身會加起來，外套這種遮得更多的寫負數', guide: EXPOSURE },
+  { id: 'formality', label: '正式度', kind: 'number', min: 0, max: 100, default: 0, hint: '全身取平均；有服裝規定的場合會看', guide: FORMALITY },
   { id: 'power', label: '有開關（會震動）：買到的是穿戴的情趣用品', kind: 'flag' },
 ]
 

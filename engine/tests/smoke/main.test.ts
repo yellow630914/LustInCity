@@ -44,8 +44,8 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
   for (const def of Object.values(WORLDS)) {
     it(`${def.name}（${def.id}）`, async () => {
       // 1. 世界觀定義可以載入
-      const { world, problems } = loadWorld(def.packs)
-      expect(problems).toEqual([])
+      expect(loadWorld(def.packs).problems).toEqual([])
+      const { world } = loadWorld([...def.packs, ...(def.extras ?? [])])
       const ai = () => {
         let n = 0
         const fake = createFakeProvider({
@@ -77,7 +77,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
     })
 
     it(`${def.name}（${def.id}）：玩家確認、撤銷、重生成正文與重新判定`, async () => {
-      const { world } = loadWorld(def.packs)
+      const { world } = loadWorld([...def.packs, ...(def.extras ?? [])])
       const fake = createFakeProvider({
         intent: inSequence('{"commands":[{"type":"test_sign_contract","params":{},"ask":true}]}', '{"commands":[]}'),
         narration: inSequence('第一版正文。'.repeat(10), '第二版正文。'.repeat(10), '第三版正文。'.repeat(10)),
@@ -117,7 +117,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
     })
 
     it(`${def.name}（${def.id}）：行事曆與亂數`, async () => {
-      const { world } = loadWorld(def.packs)
+      const { world } = loadWorld([...def.packs, ...(def.extras ?? [])])
       const start = newGameFromWorld(world)
       // 兩小時後的約定（不管開局是幾點、跨不跨日）
       const when = start.time + 5 + 120
@@ -155,7 +155,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
     })
 
     it(`${def.name}（${def.id}）：萃取照正文記錄地點與時間、正文替主角做的決定照記並通知`, async () => {
-      const { world } = loadWorld(def.packs)
+      const { world } = loadWorld([...def.packs, ...(def.extras ?? [])])
       const fake = createFakeProvider({
         intent: inSequence('{"commands":[]}', '{"commands":[{"type":"test_sign_contract","params":{}}]}'),
         narration: '雨一直下，你沿著河走了很久。'.repeat(6),
@@ -185,7 +185,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
     })
 
     it(`${def.name}（${def.id}）：新人物與別名、新地點與別名、玩家要去世界裡沒有的地方`, async () => {
-      const { world } = loadWorld(def.packs)
+      const { world } = loadWorld([...def.packs, ...(def.extras ?? [])])
       let su = ''
       let step = 0
       const extraction = [
@@ -227,7 +227,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
     })
 
     it(`${def.name}（${def.id}）：事件訂閱、地點動作的按鈕、場景模式、面板、裝置、旁人的聲音`, async () => {
-      const { world } = loadWorld(def.packs)
+      const { world } = loadWorld([...def.packs, ...(def.extras ?? [])])
       const fake = createFakeProvider({
         intent: '{"commands":[]}',
         narration: '你推開門，屋裡的燈有點暗。'.repeat(6),
@@ -299,7 +299,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
     })
 
     it(`${def.name}（${def.id}）：新人物缺年齡照 18 歲建立（可撤銷）、同名另建檔並提示（不能撤銷）、撤銷後重播一致`, async () => {
-      const { world } = loadWorld(def.packs)
+      const { world } = loadWorld([...def.packs, ...(def.extras ?? [])])
       const fake = createFakeProvider({
         intent: '{"commands":[]}',
         narration: '巷口有人影走過。'.repeat(6),
@@ -333,7 +333,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
     })
 
     it(`${def.name}（${def.id}）：整理記憶（章節摘要）、存讀檔、重播不呼叫 AI`, async () => {
-      const { world } = loadWorld(def.packs)
+      const { world } = loadWorld([...def.packs, ...(def.extras ?? [])])
       const fake = createFakeProvider({
         intent: '{"commands":[]}',
         narration: '窗外的車聲漸漸稀了。'.repeat(6),
@@ -361,7 +361,7 @@ describe('冒煙：每一套世界觀的主幹流程', () => {
     })
 
     it(`${def.name}（${def.id}）：M2 記憶：世界知識關鍵字觸發、人物筆記超過 12 條整理、回想線索、重播一致`, async () => {
-      const { world } = loadWorld(def.packs)
+      const { world } = loadWorld([...def.packs, ...(def.extras ?? [])])
       const kn = world.lore.find((l) => l.enabled && !l.constant && l.content.trim() && l.keys.length > 0)
       const kid = kn?.keys[0] ?? ''
       let who = ''

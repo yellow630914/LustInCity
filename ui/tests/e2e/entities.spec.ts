@@ -196,10 +196,7 @@ test('F 世界書的別名', async ({ page }) => {
 
   // 地點頁：世界包有地點別名時才有東西可驗
   await page.locator('nav.pages button', { hasText: '地點' }).click()
-  const withAlias = page.getByTestId('loc-aliases')
-  if ((await withAlias.count()) === 0) {
-    test.info().annotations.push({ type: 'skip-part', description: '世界包還沒有地點別名，略過地點清單的檢查' })
-    return
-  }
-  await expect(withAlias.first()).toContainText('又叫：')
+  await page.getByTestId('place-search').fill('大堂')
+  await page.getByTestId('place-row').first().locator('.name').click()
+  await expect(page.getByTestId('loc-aliases')).not.toHaveValue('')
 })

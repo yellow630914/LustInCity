@@ -12,10 +12,10 @@ import { availableActions } from '../src/pipeline/actions'
 import { availablePanels } from '../src/pipeline/panels'
 import { moduleCtx, type Session } from '../src/pipeline/session'
 import { lustincity } from '../src/worlds/lustincity'
-import { dataPath, readJson, testSession } from './helpers'
+import { dataPath, readJson, testSession, fullBase } from './helpers'
 
 const any = (x: unknown) => x as any
-const raw = () => readJson(dataPath('base.json'))
+const raw = () => fullBase()
 const mod = (name: string) => any(raw().modules?.[name] ?? {})
 const loc = (id: string) => any(raw().locations.find((l: any) => l.id === id))
 const NEW_IDS = ['phone', 'shop']

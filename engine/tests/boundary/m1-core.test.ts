@@ -27,7 +27,7 @@ import { regenerateTurn, rejudgeTurn, runTurn, switchVersion, turnVersions } fro
 import type { TaskId } from '../../src/prompts/types'
 import { energyFixture, ENERGY_FIXTURE_ID, type EnergyFixtureState } from '../../src/testing/fixtures'
 import { loadWorld } from '../../src/world/load'
-import { coreOf, dataPath, eachBranchReplays, energy, readJson, saveAndLoad, testSession } from '../helpers'
+import { coreOf, dataPath, eachBranchReplays, energy, readJson, saveAndLoad, testSession, fullBase } from '../helpers'
 
 const NAR = '你在走廊上遇見了一個人，兩人站在窗邊聊了很久。'.repeat(3)
 const NONE = '{"commands":[]}'
@@ -162,7 +162,7 @@ describe('B2 年齡 MIN_AGE = 18（16 §1、01 §3.4；INV-1）', () => {
   })
 
   it('世界包的角色：18 收、17.99 與字串的 "18" 與缺少的略過；主角 17 開局設定略過（不修正）', () => {
-    const base = readJson(dataPath('base.json'))
+    const base = fullBase()
     const extra = {
       id: 'boundary',
       characters: [
@@ -428,7 +428,7 @@ describe('B6 回合紀要的長度（02 §2.2.1：text ≤ 120；narrativeLine �
     const r = await runTurn(s, '看看')
     const p = r.prompts.extraction!
     expect(p.system).toContain('narrativeLine 不超過 60 字；每條 fact 與 note 不超過 40 字。')
-    for (const line of ['"note": "新得知的事（一句話）"', '事實（每條一句話）', '"description": "照正文寫兩三句：身分、看得到的外貌、性格與習慣（用平常會做的事來寫）"']) expect(p.user).toContain(line)
+    for (const line of ['"note": "新得知的事（一句話）"', '事實（每條一句話）', '"description": "四五句，寫這個人平常的樣子，不是這一輪的事：先寫身分；再寫身高身形、頭髮、長相、平常的穿著；再直接說性格']) expect(p.user).toContain(line)
   })
 
   it('空的萃取（{}）：紀要只有時間與地點', async () => {

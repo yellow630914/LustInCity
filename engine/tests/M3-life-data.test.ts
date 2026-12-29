@@ -10,7 +10,7 @@ import { economyModule } from '../src/modules/common/economy'
 import { inventoryModule } from '../src/modules/common/inventory'
 import { relationsModule } from '../src/modules/common/relations'
 import { wardrobeModule } from '../src/modules/common/wardrobe'
-import { dataPath, readJson, testSession } from './helpers'
+import { dataPath, readJson, testSession, fullBase } from './helpers'
 
 const any = (x: unknown) => x as any
 const DAY = 24 * 60
@@ -27,7 +27,7 @@ function lifeSession() {
   return { s, fake, ui }
 }
 const q = (s: Session, name: string, ...args: unknown[]) => any(moduleCtx(s)).query(name, ...args)
-const raw = () => readJson(dataPath('base.json'))
+const raw = () => fullBase()
 
 describe('魔都迷途的 M3 資料', () => {
   it('五個模組的 checkData 都沒有問題', () => {

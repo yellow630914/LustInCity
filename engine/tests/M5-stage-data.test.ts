@@ -14,10 +14,10 @@ import { contractModule } from '../src/modules/common/contract'
 import { organizationModule } from '../src/modules/common/organization'
 // @ts-ignore 工單完成前還不存在
 import { housingModule } from '../src/modules/common/housing'
-import { dataPath, readJson, testSession } from './helpers'
+import { dataPath, readJson, testSession, fullBase } from './helpers'
 
 const any = (x: unknown) => x as any
-const raw = () => readJson(dataPath('base.json'))
+const raw = () => fullBase()
 const mod = (name: string) => any(raw().modules?.[name] ?? {})
 const NEW_IDS = ['occupation', 'contract', 'organization', 'housing']
 
