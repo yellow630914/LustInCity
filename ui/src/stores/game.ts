@@ -6,6 +6,7 @@
 import { defineStore } from 'pinia'
 import { computed, markRaw, ref, shallowRef, watch } from 'vue'
 import { createSession, moduleCtx, sceneLabel, sceneOf, locationName, locationOf, newGameFromWorld, personAliases, personName, type Session } from '@engine/pipeline/session'
+import type { Seed } from '@engine/modules/common/director/types'
 import { answerCommand, recordAgain as engineRecordAgain, runInstant, turnChanges, undoChange } from '@engine/pipeline/changes'
 import { auditTurn } from '@engine/pipeline/audit'
 import { settleCrowds } from '@engine/pipeline/crowd'
@@ -157,6 +158,12 @@ export const useGame = defineStore('game', () => {
     void tick.value
     const s = session.value
     return s ? moduleCtx(s).query<StoryState>('director.prefs') : undefined
+  })
+  /** 這一局的劇情節點（會劇透）；沒有進行中的遊戲時是 undefined */
+  const seeds = computed(() => {
+    void tick.value
+    const s = session.value
+    return s ? moduleCtx(s).query<Seed[]>('director.seeds') : undefined
   })
   /** 改偏好（立刻生效），並記住「上次用的」給下一局 */
   function setStoryPrefs(patch: Partial<StoryPrefs>) {
@@ -1079,7 +1086,7 @@ export const useGame = defineStore('game', () => {
   void loadSaves(true)
 
   return {
-    side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes, moneyLines, choice, choose, storyPrefs, setStoryPrefs,
+    side, mid, quietRun, sideRetrying, retrySide, defaultSwitches, switches, routine, clashes, moneyLines, choice, choose, seeds, storyPrefs, setStoryPrefs,
     placeName, personName: personLabel, personAliases: personAliasList, placeAliases,
     session, gameId, epoch, first, runFirst, runNow, quiet, saved, setLeave, view, busy, pending, last, error, warnings, usage, saves, savesReady, aiReady, swipe, actions, scene, sceneLabelOf,
     staged, map, travel, panels, toolbarPanels, rejectionOf, stage, unstage, clearStaged, newGame, send, act, answer, picks, pick, pickHold, changesOf, typedOf, undo, recordAgain, instant, regenerate, rejudge, reextract, reextraction, rewind, rewindReason, rewound, unrewind, versionsOf, switchTo, stop, refresh, save, load, removeSave, exportSave, importSave, quit, drawPortrait, drawScene, adultEntry, npcSubject, drawingOf, drawPhoto, drawPost, touch,

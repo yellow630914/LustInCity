@@ -149,6 +149,7 @@
 | INV-143 | 插圖的分級只決定路由：不改寫描述、不擋出圖；程式不比對正文的字 | 18 §3.2；ADR 0081 | ui/tests/e2e/storyboard.spec.ts、tests/M10-intimacy.test.ts |
 | INV-144 | 上班中的時間只算一次：同一分鐘不會既在 `duty` 裡又在 `work_shift` 裡；一天每份工作合計不超過一班 | 08 §2.7；ADR 0084 | engine/tests/on-duty.test.ts |
 | INV-145 | 內建世界的資料裡沒有任何人物，也不提到「原本的人物」那一包的人；那一包預設不勾 | ADR 0085 | engine/tests/original-cast.test.ts、ui/tests/e2e/world-places.spec.ts |
+| INV-146 | 改過的劇情節點只套在它的那個世界、那個劇本；沒有修改時開局一字不差 | ADR 0086 | engine/tests/start-edits.test.ts |
 
 ## 待實作
 

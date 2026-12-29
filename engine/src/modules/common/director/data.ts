@@ -18,6 +18,13 @@ export function themesOf(world: World): string[] {
 
 const validSeed = (v: unknown): v is Record<string, unknown> => isObj(v) && Number.isSafeInteger(v.day) && (v.day as number) >= 1 && !!textOf(v.text)
 
+/** 玩家寫的一個劇情節點哪裡不能用；可以用時是 null */
+export function seedProblem(day: unknown, text: unknown): string | null {
+  if (!Number.isSafeInteger(day) || (day as number) < 1) return '第幾天要是 1 以上的整數'
+  if (!textOf(text)) return '要寫會發生什麼'
+  return [...textOf(text)].length > DIRECTION_MAX ? `最多 ${DIRECTION_MAX} 個字` : null
+}
+
 /** 劇本的鉤子，照資料的順序；沒寫 id 的照順序給，重複的 id 只留第一個 */
 export function startSeeds(world: World): Seed[] {
   const raw = rawSeeds(world)

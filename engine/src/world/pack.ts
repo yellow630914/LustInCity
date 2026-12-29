@@ -21,7 +21,7 @@ import {
   type LoreCategory,
   type LoreEntry,
   type ModuleData,
-  type StartNumber,
+  type StartEdit, StartNumber,
   type StartOption,
   type StartPicks,
   type TabApp,
@@ -258,6 +258,22 @@ function sanitizeEdits(v: unknown, problems: PackProblem[]): ListEdit[] {
   return [...out.values()]
 }
 
+/** 開局資料的單筆修改（ADR 0086）：欄位不齊的略過，同一筆留最後一個 */
+function sanitizeStartEdits(v: unknown, problems: PackProblem[]): StartEdit[] {
+  const out = new Map<string, StartEdit>()
+  for (const [i, raw] of (Array.isArray(v) ? v : []).entries()) {
+    const e = isRecord(raw) ? raw : {}
+    const item = e.item === null ? null : isRecord(e.item) ? jsonClone(e.item) : undefined
+    if (!str(e.world) || typeof e.option !== 'string' || !str(e.module) || !str(e.list) || !str(e.id) || item === undefined) {
+      problems.push({ where: `startEdits[${i}]`, message: '要有 world、option、module、list、id 與 item，已略過' })
+      continue
+    }
+    const edit: StartEdit = { world: str(e.world), option: e.option, module: str(e.module), list: str(e.list), id: str(e.id), item }
+    out.set(JSON.stringify([edit.world, edit.option, edit.module, edit.list, edit.id]), edit)
+  }
+  return [...out.values()]
+}
+
 /** 分頁的「放進裝置」（TabDef.app；ADR 0052）：要有 on；其他欄位型別不對的拿掉。不合格時 undefined。kernel 也用它（World 字面值沒經過清理） */
 export function tabAppOf(v: unknown): TabApp | undefined {
   const on = isRecord(v) ? str(v.on).trim() : ''
@@ -479,6 +495,8 @@ export function sanitizeWorldPack(raw: unknown): { pack: WorldPack; problems: Pa
   if (modules) pack.modules = modules
   const edits = sanitizeEdits(r.edits, problems)
   if (edits.length) pack.edits = edits
+  const startEdits = sanitizeStartEdits(r.startEdits, problems)
+  if (startEdits.length) pack.startEdits = startEdits
   const tabs = sanitizeTabs(r.tabs, problems)
   if (tabs) pack.tabs = tabs
   if (isRecord(r.start) && isRecord(r.start.protagonist)) {
@@ -592,6 +610,7 @@ export function mergePacks(packs: WorldPack[]): World {
   if (!packs.length) throw new Error('至少需要一個世界包')
   const bases = packs.filter((p) => p.kind === 'base')
   const base = bases.at(-1) ?? packs[0]!
+  const startEdits = packs.flatMap((p) => p.startEdits ?? []).filter((e) => e.world === base.meta.id)
   const lore = Object.values(byId(packs.map((p) => p.lore))).sort((a, b) => a.order - b.order)
   return {
     meta: base.meta,
@@ -599,7 +618,7 @@ export function mergePacks(packs: WorldPack[]): World {
     lore,
     locations: byId(packs.map((p) => p.locations)),
     characters: mergeCharacters(packs),
-    start: base.start,
+    start: base.start && startEdits.length ? { ...base.start, edits: startEdits } : base.start,
     ...(base.calendar ? { calendar: base.calendar } : {}),
     ...(base.dayParts ? { dayParts: base.dayParts } : {}),
     scanDepth: base.scanDepth ?? DEFAULT_SCAN_DEPTH,

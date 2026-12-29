@@ -10,9 +10,9 @@
 import type { GameModule, GameState, ModuleContext } from '../../../kernel'
 import { clipText, earlier } from '../../../kernel'
 import { directorJob } from './ask'
-import { dataProblems, startSeeds } from './data'
+import { dataProblems, seedProblem, startSeeds } from './data'
 import { dueSeed, liveDirection, removedFilter, stateOf, visibleTurn } from './logic'
-import { DIRECTION_MAX, DIRECTOR_ID, LEVELS, PAST_MAX, PREF_MAX, type DirectorLevel, type DirectorState } from './types'
+import { DIRECTION_MAX, DIRECTOR_ID, LEVELS, PAST_MAX, PREF_MAX, type DirectorLevel, type DirectorState, type Seed } from './types'
 
 export { DIRECTOR_ID } from './types'
 export type { Direction, DirectorLevel, DirectorState, Seed } from './types'
@@ -106,6 +106,22 @@ export const directorModule: GameModule<DirectorState> = {
       },
       hidden: true,
     },
+    /** { id, day, text } 或 { id, removed: true }：玩家改這一局的劇情節點（ADR 0086）。已經給過的留著「給過」 */
+    seed_edited: {
+      reduce(state, e) {
+        const st = slice(state)
+        const id = str(e.payload.id)
+        const at = st.seeds.findIndex((s) => s.id === id)
+        if (e.payload.removed) {
+          if (at >= 0) st.seeds.splice(at, 1)
+          return
+        }
+        const next: Seed = { id, day: Number(e.payload.day), text: str(e.payload.text), ...(st.seeds[at]?.used ? { used: true } : {}) }
+        if (at >= 0) st.seeds[at] = next
+        else st.seeds.push(next)
+      },
+      hidden: true,
+    },
     /** { id, seed?, turn }：玩家拿掉的。套到別的分支時手上可能不是它：不動手上的，鉤子一樣算用掉 */
     direction_dropped: {
       reduce(state, e) {
@@ -135,6 +151,31 @@ export const directorModule: GameModule<DirectorState> = {
       resolve(ctx, cmd) {
         const p = prefsOf(cmd.params)
         if (typeof p !== 'string') ctx.emit('story_pref_set', { ...p })
+      },
+    },
+    {
+      type: 'edit_seed',
+      tier: 1,
+      label: '劇情節點',
+      description: '新增、修改或刪掉這一局的劇情節點',
+      sources: ['ui'],
+      instant: true,
+      params: { id: '哪一個；省略＝新增', day: '第幾天', text: '會發生什麼', remove: 'true：刪掉' },
+      validate(ctx, cmd) {
+        const { id, day, text, remove } = cmd.params
+        if (id !== undefined) {
+          const seed = stateOf(ctx).seeds.find((s) => s.id === id)
+          if (!seed) return reject('沒有這個劇情節點')
+          if (seed.used) return reject('這一個已經給過正文了')
+        }
+        if (remove === true) return id === undefined ? reject('沒有寫要刪哪一個') : { ok: true }
+        const why = seedProblem(day, text)
+        return why ? reject(why) : { ok: true }
+      },
+      resolve(ctx, cmd) {
+        const { id, day, text, remove } = cmd.params
+        if (remove === true) ctx.emit('seed_edited', { id, removed: true })
+        else ctx.emit('seed_edited', { id: id ?? `mine${ctx.state.nextSeq}`, day: Number(day), text: String(text).trim() })
       },
     },
     {
@@ -219,5 +260,7 @@ export const directorModule: GameModule<DirectorState> = {
   queries: {
     /** → { level, wish, avoid, direction: { id, text } | null }（介面的故事偏好；方向會劇透，收起來放） */
     prefs: (ctx) => prefs(ctx),
+    /** → Seed[]：這一局的劇情節點（會劇透） */
+    seeds: (ctx) => structuredClone(stateOf(ctx).seeds),
   },
 }

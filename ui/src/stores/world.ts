@@ -5,7 +5,7 @@ import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import { lustincity } from '@engine/worlds'
 import { exportWorldPack, mergePacks, sanitizeWorldPack, type PackProblem } from '@engine/world/pack'
-import { WORLD_PACK_FORMAT, WORLD_PACK_VERSION, type CharacterDef, type LocationDef, type LoreEntry, type World, type WorldPack } from '@engine/world/types'
+import { WORLD_PACK_FORMAT, WORLD_PACK_VERSION, type CharacterDef, type LocationDef, type LoreEntry, type StartEdit, type World, type WorldPack } from '@engine/world/types'
 import { checkPlace } from '@engine/world/places'
 import { checkAge } from '@engine/core/validate'
 import { worldLists, worldProblems } from '@engine/pipeline/session'
@@ -52,7 +52,7 @@ const LISTS = worldLists(WORLD_DEF.modules)
 /** 一個世界包裡有什麼：條目、地點、角色、各份清單 */
 export function countsOf(p: WorldPack): string[] {
   const own = [[p.lore.length, '條條目'], [p.locations.length, '個地點'], [p.characters.length, '個角色']] as const
-  return [...own.flatMap(([n, unit]) => (n ? [`${n} ${unit}`] : [])), ...packCounts(p, LISTS).map((c) => c.text)]
+  return [...own.flatMap(([n, unit]) => (n ? [`${n} ${unit}`] : [])), ...packCounts(p, LISTS).map((c) => c.text), ...(p.startEdits?.length ? [`改過 ${p.startEdits.length} 個劇情節點`] : [])]
 }
 
 function emptyOverrides(): WorldPack {
@@ -231,6 +231,24 @@ export const useWorld = defineStore('world', () => {
   /** 只存在「玩家修改」裡的地點 */
   const isOwnLocation = (id: string) => isOverridden('locations', id) && !allPacks.value.some((p) => p.locations.some((x) => x.id === id))
 
+  // ---- 劇情節點（ADR 0086）：開局資料裡的一份清單，改過的那幾筆寫進「玩家修改」 ----
+
+  type StartList = Pick<StartEdit, 'option' | 'module' | 'list'>
+  const isStart = (e: StartEdit, at: StartList, id: string) => e.world === merged.value.meta.id && e.option === at.option && e.module === at.module && e.list === at.list && e.id === id
+
+  /** 新增、修改；item 是 null 就拿掉 */
+  function saveStartEntry(at: StartList, id: string, item: StartEdit['item']) {
+    const rest = (overrides.value.startEdits ?? []).filter((e) => !isStart(e, at, id))
+    overrides.value.startEdits = [...rest, { world: merged.value.meta.id, option: at.option, module: at.module, list: at.list, id, item }]
+  }
+
+  /** 還原世界包的；自己新增的就是刪掉 */
+  function resetStartEntry(at: StartList, id: string) {
+    const rest = (overrides.value.startEdits ?? []).filter((e) => !isStart(e, at, id))
+    if (rest.length) overrides.value.startEdits = rest
+    else delete overrides.value.startEdits
+  }
+
   // ---- 停用單一角色（ADR 0046 §6）：寫進「玩家修改」的 removeCharacters，不動原本的資料 ----
 
   function disableCharacter(id: string) {
@@ -331,7 +349,7 @@ export const useWorld = defineStore('world', () => {
   return {
     slots, merged, overrides, world, activePacks, isOverridden, saveLore, resetLore, newLoreId, saveCharacter, resetCharacter,
     disableCharacter, enableCharacter, disabledCharacters, isOwnCharacter, problems,
-    saveLocation, resetLocation, newLocationId, isOwnLocation,
+    saveStartEntry, resetStartEntry, saveLocation, resetLocation, newLocationId, isOwnLocation,
     setEnabled, importJson, removePack, exportPack, resetOverrides, OVERRIDES_ID,
     gameWorlds, guessWorlds, withExtras, missingWorlds,
     lists: LISTS, below, saveGoods, removeGoods, restoreGoods, overrideCounts, saveFailed,

@@ -4,6 +4,7 @@ import GameIcon from '@/components/ui/GameIcon.vue'
 import Hint from '@/components/ui/Hint.vue'
 import ScheduleEditor from '@/components/world/ScheduleEditor.vue'
 import PlacePicker from '@/components/world/PlacePicker.vue'
+import PlotPage from '@/components/world/PlotPage.vue'
 import PlacesPage from '@/components/world/PlacesPage.vue'
 import GoodsPage from '@/components/world/GoodsPage.vue'
 import type { CharacterDef, LoreCategory, LoreEntry, ScheduleSlot } from '@engine/world/types'
@@ -25,6 +26,7 @@ const PAGES = [
   { id: 'characters', label: '角色', icon: 'users' },
   { id: 'goods', label: '商品', icon: 'handbag' },
   { id: 'locations', label: '地點', icon: 'map' },
+  { id: 'plot', label: '劇情', icon: 'script' },
 ] as const
 const page = ref<(typeof PAGES)[number]['id']>('packs')
 const dirty = ref(false)
@@ -63,7 +65,7 @@ function removePack(id: string, name: string) {
   dirty.value = true
 }
 function resetOverrides() {
-  if (!confirm('清除世界書畫面裡做過的所有修改（條目、角色、地點與商品）？')) return
+  if (!confirm('清除世界書畫面裡做過的所有修改（條目、角色、地點、商品與劇情節點）？')) return
   world.resetOverrides()
   dirty.value = true
 }
@@ -80,6 +82,11 @@ const loreKeys = ref('')
 function editLore(e: LoreEntry) {
   lore.value = JSON.parse(JSON.stringify(e)) as LoreEntry
   loreKeys.value = e.keys.join('、')
+}
+/** 劇情頁點了一條秘密：切到條目頁打開它 */
+function openLore(e: LoreEntry) {
+  page.value = 'lore'
+  editLore(e)
 }
 function newLore() {
   editLore({ id: world.newLoreId(), name: '新條目', category: 'setting', keys: [], content: '', constant: false, enabled: true, order: 100, tasks: ['narration'] })
@@ -337,6 +344,8 @@ onBeforeUnmount(() => {
     </section>
 
     <GoodsPage v-else-if="page === 'goods'" @dirty="dirty = true" />
+
+    <PlotPage v-else-if="page === 'plot'" @lore="openLore" />
 
     <PlacesPage v-else @dirty="dirty = true" />
   </div></div>

@@ -118,6 +118,21 @@ export interface StartDef {
   opening?: string
   /** 開局時玩家可以改的數字（ADR 0057）：核心不知道它是錢還是別的 */
   numbers?: StartNumber[]
+  /** 玩家對這個世界的開局資料改過的幾筆（合併世界包時放進來） */
+  edits?: StartEdit[]
+}
+
+/** 開局資料裡一份清單（start.modules[module][list]）的一筆修改（ADR 0086）。清單要疊好勾選項目之後才定，所以在 applyStart 最後套用 */
+export interface StartEdit {
+  /** 哪個完整世界（meta.id） */
+  world: string
+  /** 哪個劇本；空字串＝沒選劇本 */
+  option: string
+  module: string
+  list: string
+  id: string
+  /** 改完（或新增）的整筆；null＝拿掉 */
+  item: Record<string, unknown> | null
 }
 
 /** 開局可以改的一個數字：寫到 start.modules[module][list] 裡 id 是 item 的那一筆的 key */
@@ -343,6 +358,8 @@ export interface WorldPack {
    * 底下沒有那一份清單（所在的包關掉了）時不套，資料留著
    */
   edits?: ListEdit[]
+  /** 只改開局資料裡的幾筆（ADR 0086；world/start.ts 的 applyStart 套用） */
+  startEdits?: StartEdit[]
   /** 狀態欄與面板的分頁（ADR 0035）：改名、改順序、加分頁、改放；所有包依序合併 */
   tabs?: TabLayout
 }

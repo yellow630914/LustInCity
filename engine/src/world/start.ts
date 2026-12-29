@@ -6,7 +6,7 @@
 //   模組的初始值是建立 session 時從 world.start 讀的。之後讀檔不需要：初始值已經在存檔裡。
 
 import { mergeModuleData, pickable, startEntry } from './pack'
-import type { ModuleData, StartDef, StartNumber, StartOption, World } from './types'
+import type { ModuleData, StartDef, StartEdit, StartNumber, StartOption, World } from './types'
 
 /** 勾了的一個項目。picks：挑的 id；省略＝用資料的預設 */
 export interface StartChoice {
@@ -40,6 +40,49 @@ function overlay(base: ModuleData, data: ModuleData): ModuleData {
 }
 
 const removes = (x: unknown) => isRecord(x) && x.remove === true
+
+type Entry = Record<string, unknown>
+
+/** 清單的每一筆都寫上 id：沒寫的照順序給（seeds 的第一筆是 seed1），改過之後順序變了也認得 */
+const named = (list: string, v: unknown): (Entry & { id: string })[] =>
+  (Array.isArray(v) ? v : []).filter(isRecord).map((x, i) => ({ ...x, id: typeof x.id === 'string' && x.id.trim() ? x.id : `${list.replace(/s$/, '')}${i + 1}` }))
+
+/** 套用玩家改過的幾筆（ADR 0086）：改到的留在原位，新的接在後面，null 拿掉 */
+function applyStartEdits(modules: ModuleData | undefined, edits: readonly StartEdit[]): ModuleData | undefined {
+  let out = modules
+  for (const e of edits) {
+    const part = out?.[e.module] ?? {}
+    const list = named(e.list, part[e.list])
+    const at = list.findIndex((x) => x.id === e.id)
+    if (e.item === null) {
+      if (at < 0) continue
+      list.splice(at, 1)
+    } else list.splice(at < 0 ? list.length : at, at < 0 ? 0 : 1, { ...structuredClone(e.item), id: e.id })
+    out = { ...out, [e.module]: { ...part, [e.list]: list } }
+  }
+  return out
+}
+
+/** 開局資料裡一份清單的一筆，給世界書列出來改 */
+export interface StartEntry {
+  id: string
+  state: 'same' | 'changed' | 'added' | 'removed'
+  item: Entry
+}
+
+/** 選了某個劇本（空字串＝沒選）時，一份清單的每一筆與玩家改過什麼；拿掉的也列 */
+export function startEntries(world: World, option: string, module: string, list: string): StartEntry[] {
+  if (!world.start) return []
+  const { edits = [], ...plain } = world.start
+  const base = named(list, applyStart({ ...world, start: plain }, option ? [{ id: option }] : []).modules?.[module]?.[list])
+  const mine = new Map(edits.filter((e) => e.option === option && e.module === module && e.list === list).map((e) => [e.id, e.item]))
+  const out = base.map((x): StartEntry => {
+    const item = mine.get(x.id)
+    return item === undefined ? { id: x.id, state: 'same', item: x } : item ? { id: x.id, state: 'changed', item } : { id: x.id, state: 'removed', item: x }
+  })
+  for (const [id, item] of mine) if (item && !base.some((x) => x.id === id)) out.push({ id, state: 'added', item })
+  return structuredClone(out)
+}
 
 /** 玩家在開局畫面自己填的（ADR 0057） */
 export interface StartExtra {
@@ -119,6 +162,12 @@ export function applyStart(world: World, chosen: readonly StartChoice[], extra: 
       ...(o.opening ? { opening: o.opening } : {}),
       modules,
     }
+  }
+  if (base.edits) {
+    const scenario = options.find((o) => o.scenario && applied.has(o.id))?.id ?? ''
+    const { edits, ...rest } = start
+    const modules = applyStartEdits(start.modules, edits!.filter((e) => e.option === scenario))
+    start = { ...rest, ...(modules ? { modules } : {}) }
   }
   if (extra.numbers) start = setNumbers(start, extra.numbers)
   const opening = extra.opening?.trim()

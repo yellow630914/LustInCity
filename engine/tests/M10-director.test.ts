@@ -607,6 +607,25 @@ describe('劇本的鉤子', () => {
     eachBranchReplays(x.s)
   })
 
+  it('玩家改這一局的節點（ADR 0086）：改、加、刪立刻生效，重新判定與重播都還在；給過的不能改', async () => {
+    const x = stage({ seeds })
+    const edit = (params: Record<string, unknown>) => runInstant(x.s, { type: 'edit_seed', params })
+    expect(edit({ id: 'first', day: 2, text: ' 改過的事。 ' })).toEqual({ ok: true })
+    expect(edit({ id: 'late', remove: true })).toEqual({ ok: true })
+    expect(edit({ day: 4, text: '自己加的事。' })).toEqual({ ok: true })
+    for (const bad of [{ day: 0, text: 'x' }, { day: 1.5, text: 'x' }, { day: 2, text: ' ' }, { day: 2, text: '字'.repeat(201) }, { id: 'late', day: 2, text: 'x' }, { remove: true }]) expect(edit(bad).ok, JSON.stringify(bad)).toBe(false)
+    await x.spend(DAY)
+    expect(x.current()).toBe('改過的事。')
+    expect(edit({ id: 'first', day: 9, text: '再改' })).toMatchObject({ ok: false, reason: '這一個已經給過正文了' })
+    await rejudgeTurn(x.s)
+    expect(x.current()).toBe('改過的事。')
+    expect(x.state().seeds.map((s: any) => s.text)).toEqual(['改過的事。', '自己加的事。'])
+    await x.spend(3 * DAY)
+    await x.plays(4)
+    expect(x.state().seeds.every((s: any) => s.used)).toBe(true)
+    eachBranchReplays(x.s)
+  })
+
   it('資料寫壞的鉤子略過並回報', () => {
     const x = stage({ seeds: [{ day: 0, text: '太早' }, { day: 2, text: '' }, { day: 2, text: '好的' }] })
     expect(x.state().seeds).toHaveLength(1)
