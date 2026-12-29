@@ -538,6 +538,12 @@ function dutyTick(ctx: ModuleContext, out: Resolution): void {
 
 const dutyOf = (state: { modules: Record<string, unknown> }) => state.modules[OCCUPATION_ID] as OccupationState
 
+/** 主角人就在那裡、現在可以上、還沒開始上的工作（直播這類有自己開始方式的不算；店沒開、做滿了、場景中不能上班的也不算） */
+const idleHere = (ctx: ModuleContext) =>
+  onDuty(ctx) || ctx.scene.commandBlocked('start_shift', 'intent')
+    ? []
+    : jobsOf(ctx).filter((j) => !j.verb && atPlace(ctx, j.workplace) && !('reason' in planOf(ctx, { source: 'intent', params: { job: j.key } }, true)))
+
 /** 給 AI 看的一段：正在上班 */
 function dutyText(ctx: ModuleContext, key: string): string {
   const d = onDuty(ctx)
@@ -638,7 +644,7 @@ function intentText(ctx: ModuleContext): string | null {
 
 const INTENT_TEXT =
   '上班（要在工作的地方；job 寫上面「工作」裡的職位名稱或組織名稱，只有一份工作時可以省略）：\n' +
-  '- 上面沒寫「正在上班」，玩家說去上班、開始上班，或在工作的地方做起工作（換上圍裙、招呼客人、教新人）→ start_shift。這件事要花一段時間時，後面再加 wait。\n' +
+  '- 玩家說去上班、開始上班、到了工作的地方就做起工作 → start_shift。\n' +
   '- 上面寫著「正在上班」：在那裡過的時間自動算進這一班，做事、聊天、休息都不用再寫上班的指令，花了多久照常用 wait。\n' +
   '- 玩家要一次跳過一段班（上完今天的班、一直做到下班、直接上三小時）→ work_shift（說了幾小時才寫 hours）。\n' +
   '- 還沒做滿就要走、提早下班 → end_shift。\n' +
@@ -647,6 +653,24 @@ const INTENT_TEXT =
 const EXTRACTION_TEXT =
   '狀態區「工作」裡已有的工作，上班的收入、精力、花的時間由引擎算：正文寫到上那份班時不要再用 earn、modify_stamina、wait 記一次。' +
   '臨時活、試工用 earn 記工錢，晚點給的加 "payday": true。'
+
+/** 意圖解析回答「不是來上班的」：什麼都不發生，正文也不會知道問過 */
+const notWorking = (cmd: { params: Record<string, unknown> }) => cmd.params.working === false || cmd.params.working === 'false'
+
+/** 人在工作的地方、還沒開始上班時，每一輪都要意圖解析回答一次：只寫在用法裡時，發呆、聊天、傳訊息的那幾輪常常漏掉 */
+const herePrompt: PromptFragment = {
+  id: 'occupation.here',
+  title: '主角是來上班的嗎',
+  tasks: ['intent'],
+  placement: 'state',
+  order: 940,
+  render: (ctx) => {
+    const list = idleHere(ctx)
+    if (!list.length) return null
+    return `主角在工作的地方（${list.map((j) => `${j.title}，${placeName(ctx, j.workplace)}`).join('；')}），還沒開始上班。這一輪一定要送一次 start_shift，沒有別的指令時也要送，放在最前面：{"type":"start_shift","params":{"working":true}}。` +
+      'working 看主角為什麼在這裡，不看在做什麼：來上班的寫 true，摸魚、聊天、做私事也是；不是來上班的寫 false（放假、已經下班、回來拿東西、陪別人來）。'
+  },
+}
 
 /** 正文寫主角上工、下班：有工作（直播這類有自己開始方式的不算）時才送 */
 const dutyPrompt: PromptFragment = {
@@ -779,14 +803,16 @@ export const occupationModule: GameModule<OccupationState> = {
       sources: ['ui', 'intent', 'extraction', 'system'],
       // 用法寫在 occupation.intent、occupation.duty（有工作時才送）
       unlisted: true,
-      params: { job: '哪一份工作（職位或組織的名稱；省略：這裡的工作）' },
+      params: { job: '哪一份工作（職位或組織的名稱；省略：這裡的工作）', working: 'false：主角不是來上班的' },
       validate(ctx, cmd) {
+        if (notWorking(cmd)) return { ok: true }
         const d = stateOf(ctx).duty
         if (d) return moot('已經在上班了')
         const plan = planOf(ctx, cmd, true)
         return 'reason' in plan ? { ok: false, severity: 'reject', reason: plan.reason } : plan.job.verb ? { ok: false, severity: 'reject', reason: '這份工作有自己的開始方式' } : { ok: true }
       },
       resolve(ctx, cmd, out) {
+        if (notWorking(cmd)) return
         const plan = planOf(ctx, cmd, true)
         if ('reason' in plan) return
         beginDuty(ctx, plan.job)
@@ -984,6 +1010,7 @@ export const occupationModule: GameModule<OccupationState> = {
     { id: 'occupation.intent', title: '上班', placement: 'setting', tasks: ['intent'], order: 40, render: intentText },
     jobsExtractionPrompt,
     helpedPrompt,
+    herePrompt,
     dutyPrompt,
   ],
   extraction: [

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import type { GameModule } from '../src/kernel/types'
 import { turnChanges, undoChange } from '../src/pipeline/changes'
 import { moduleCtx, type Session } from '../src/pipeline/session'
+import { intentPrompt } from '../src/pipeline/intent'
 import { runAction } from '../src/pipeline/actions'
 import { runTurn } from '../src/pipeline/turn'
 import { lustincity } from '../src/worlds/lustincity'
@@ -16,6 +17,7 @@ const duty = (s: Session) => any(s.state.modules.occupation).duty
 const bal = (s: Session) => q(s, 'economy.balance') as number
 const vigor = (s: Session) => q(s, 'body.stamina').value as number
 const c = (type: string, params: object = {}) => ({ type, params })
+const composedIntent = (s: Session) => { const p = intentPrompt(s, '發呆', ''); return JSON.stringify(p) }
 const START = c('start_shift')
 const wait = (minutes: number) => c('wait', { minutes, activity: '做事' })
 
@@ -44,6 +46,23 @@ async function stage(more: { risk?: number; month?: boolean } = {}) {
 }
 
 describe('上班中', () => {
+  it('人在工作的地方、還沒開始時每一輪都問意圖解析；回答不是來上班的，什麼都不發生', async () => {
+    const x = await stage()
+    const asked = () => q(x.s, 'occupation.jobs').length && composedIntent(x.s).includes('主角是來上班的嗎')
+    expect(asked()).toBe(true)
+    const r = await x.play([c('start_shift', { working: false }), wait(30)])
+    expect([duty(x.s), r.rejected, turnChanges(x.s, x.s.state.turn, { all: true }).filter((l) => l.text.includes('上班'))]).toEqual([undefined, [], []])
+    expect(asked()).toBe(true)
+    await x.play([c('start_shift', { working: true }), wait(30)])
+    expect([duty(x.s).since, asked()]).toEqual([x.t0 + 30, false])
+    // 做滿了、離開了不問
+    await x.play([wait(480)])
+    expect([duty(x.s), asked()]).toEqual([undefined, false])
+    await x.play([wait(960), c('move', { to: 'old_compound' })])
+    expect(asked()).toBe(false)
+    eachBranchReplays(x.s)
+  })
+
   it('八小時切成好幾段：只說一次開始，做事、聊天、五分鐘的小事都算；做滿自動下班，結算一次', async () => {
     const x = await stage()
     await x.play([START, wait(55)])
