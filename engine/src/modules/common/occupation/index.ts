@@ -10,6 +10,9 @@
 //   第一個中的就停（那一小時算做完；一班最多一個中斷）；收入 ＝ （時薪 × 時數 ＋ 流水 × 分成 ＋ 小費）× 倍率，精力依做了的比例扣，時間前進。
 //   收入與精力用後續指令 earn、modify_stamina（有 economy、body 才送）。
 // - work_shift 的 minutes（30 的倍數，只收 system 送的）：半小時一步，流水、小費、中斷的機率都是每小時的一半；shift_worked 多 steps。
+// - 上班中（ADR 0084）：start_shift 只記從幾點開始，之後在工作的地方過的時間都算這一班；每次時間推進扣精力、每滿一小時擲中斷。
+//   玩家離開工作的地方、做滿一班、工作沒了、end_shift 時結算成一個 shift_worked（時間已經過了，不再推進）。
+//   work_shift 是一次跳過一段：先結清正在上的，做完還有剩就接著上班中；本來沒在上班的做完就是下班（被打斷的除外）。
 // - 按鈕 occupation.work 是安靜的一輪（ActionDef.quiet，INV-59）：中斷時寫鉤子交棒給正文。
 // - 事件 shift_worked（一班一個）、shift_interrupted；payload 是和 contract、organization 的約定（見工單 §4）。
 // - 狀態：today、month（各工作的分鐘與收入）。查詢：jobs、get、rates、shift、today、month。
@@ -20,7 +23,7 @@
 // 不 import 其他模組；不讀組織、合約的狀態；限制（頂班、冷處理）靠貢獻點與提示詞，程式只做結構檢查。
 
 import type { GameModule, ModuleContext, PanelRow, PanelSection, PromptFragment, Resolution } from '../../../kernel'
-import { dayNumberOf, dayStart, MINUTES_PER_DAY, nameKey, periodIndex } from '../../../kernel'
+import { dayNumberOf, dayStart, moot, MINUTES_PER_DAY, nameKey, periodIndex } from '../../../kernel'
 import { dataOf, DEFAULT_SHIFT, occupationDataProblems, OCCUPATION_ID, parsePay, parseShift, resolveAmount } from './data'
 import {
   invitationLine,
@@ -50,7 +53,7 @@ import {
   worksOn,
 } from './story'
 import { matchJobs } from './match'
-import { PAY_FIELDS, type JobRates, type JobView, type OccupationDef, type OccupationState, type ShiftRisk, type ShiftSpec, type ShiftTerms } from './types'
+import { PAY_FIELDS, type Duty, type JobRates, type JobView, type OccupationDef, type OccupationState, type ShiftRisk, type ShiftSpec, type ShiftTerms } from './types'
 
 export { OCCUPATION_ID, parseOccupationData, resolveAmount } from './data'
 export type { Amount, JobRates, JobView, OccupationData, OccupationDef, OccupationState, ShiftRisk, ShiftSpec, ShiftTerms } from './types'
@@ -186,7 +189,18 @@ function termsOf(ctx: ModuleContext, job: JobView): Terms {
 
 const todayMinutes = (ctx: ModuleContext, key: string): number => {
   const t = stateOf(ctx).today[key]
-  return t && t.day === dayNumberOf(ctx.state.time) ? t.minutes : 0
+  const d = stateOf(ctx).duty
+  const day = dayNumberOf(ctx.state.time)
+  return (t && t.day === day ? t.minutes : 0) + (d?.job.key === key && dayNumberOf(d.since) === day ? dutyMinutes(d, ctx.state.time) : 0)
+}
+
+/** 正在上的班到 at 為止算了幾分鐘 */
+const dutyMinutes = (d: Duty, at: number): number => Math.max(0, Math.min((d.closing?.at ?? at) - d.since, d.room))
+
+/** 正在上的班（正文已經寫下班、只等結算的不算） */
+const onDuty = (ctx: ModuleContext): Duty | undefined => {
+  const d = stateOf(ctx).duty
+  return d && !d.closing ? d : undefined
 }
 
 const monthOf = (ctx: ModuleContext, key: string): { minutes: number; pay: number } => {
@@ -253,12 +267,12 @@ function targetJobs(ctx: ModuleContext, jobs: JobView[], ref: string): JobView[]
   return here.length === 1 ? here : found
 }
 
-/** 要上的時數：params.hours（正整數）；沒寫是 undefined */
+/** 要上的時數：params.hours（正數，可以有小數）；沒寫是 undefined */
 function hoursArg(params: Record<string, unknown>): number | undefined | null {
   const h = params.hours
   if (h === undefined || h === null || h === '') return undefined
   const n = typeof h === 'string' ? Number(h.trim()) : h
-  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : null
+  return typeof n === 'number' && Number.isFinite(n) && n >= 1 / 60 ? n : null
 }
 
 /** 要做的分鐘（只收系統送的）：30 的正倍數；沒寫是 undefined */
@@ -276,7 +290,8 @@ function pendingHere(ctx: ModuleContext, ref: string): string | null {
   return job ? `還沒答應${job.name}的工作` : null
 }
 
-function planOf(ctx: ModuleContext, cmd: { source: string; params: Record<string, unknown> }): Plan | { reason: string } {
+/** start：只是開始上班（start_shift），不看精力夠不夠上滿 */
+function planOf(ctx: ModuleContext, cmd: { source: string; params: Record<string, unknown> }, start = false): Plan | { reason: string } {
   // 只管玩家按的、說的；系統排的（直播的一段一段、後續指令）照舊
   const byPlayer = cmd.source === 'ui' || cmd.source === 'intent'
   const params = cmd.params
@@ -294,10 +309,10 @@ function planOf(ctx: ModuleContext, cmd: { source: string; params: Record<string
     if (!found.length) return { reason: pendingHere(ctx, ref) ?? '沒有這份工作' }
     if (found.length > 1) return { reason: unclear(ctx, found.map((j) => ({ name: j.orgName ?? j.title, place: j.workplace }))) }
     job = found[0]!
-    if (!atPlace(ctx, job.workplace)) return { reason: `${job.title}的工作在${placeName(ctx, job.workplace)}` }
+    if (!atPlace(ctx, job.workplace) && onDuty(ctx)?.job.key !== job.key) return { reason: `${job.title}的工作在${placeName(ctx, job.workplace)}` }
   } else {
     // 沒指定哪一份時只挑沒有動詞的：有動詞的（直播）有自己的開始方式
-    job = jobHere(ctx)
+    job = jobHere(ctx) ?? jobs.find((j) => j.key === onDuty(ctx)?.job.key)
     if (!job) return { reason: jobs.find((j) => j.refusal && atPlace(ctx, j.workplace))?.refusal ?? pendingHere(ctx, ref) ?? '這裡沒有主角的工作' }
   }
   const closed = byPlayer ? opening(ctx, job) : null
@@ -306,11 +321,12 @@ function planOf(ctx: ModuleContext, cmd: { source: string; params: Record<string
   const remain = remainMinutes(ctx, job)
   const given = minutesArg(cmd)
   const step = given ? 30 : 60
-  if (remain < step) return { reason: '今天的班已經上完了' }
+  if (remain < (given ? step : 1)) return { reason: '今天的班已經上完了' }
   const asked = hoursArg(params)
-  const minutes = Math.min(given ?? (asked ? asked * 60 : Infinity), Math.floor(remain / step) * step)
+  // 照小時上的，剩下不滿一小時也做得完（上班中是照分鐘算的）
+  const minutes = Math.min(given ?? (asked ? Math.round(asked * 60) : Infinity), given ? Math.floor(remain / step) * step : remain)
   const stamina = staminaFor(shift, minutes / 60)
-  if (ctx.has('body')) {
+  if (ctx.has('body') && !start) {
     const have = ctx.query<{ value: number }>('body.stamina')?.value
     if (typeof have === 'number' && stamina > have) return { reason: `精力不夠（要 ${stamina}，現在 ${have}）` }
   }
@@ -343,7 +359,7 @@ function helpingOf(ctx: ModuleContext, cmd: { source: string; params: Record<str
 }
 
 function helpOut(ctx: ModuleContext, { hours, stamina }: { hours: number; stamina: number }, out: Resolution): void {
-  ctx.emit('time_advanced', { minutes: hours * 60 })
+  ctx.emit('time_advanced', { minutes: Math.round(hours * 60) })
   ctx.emit('helped_out', { hours })
   out.facts.push(`在${placeName(ctx, ctx.state.locationId)}幫忙做了 ${hours} 小時（還沒入職）`)
   if (ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: '幫忙上工' })
@@ -356,6 +372,9 @@ function workShift(ctx: ModuleContext, cmd: { source: string; params: Record<str
     return
   }
   const { job, shift, step } = plan
+  // 正在上班時先結清到現在的，再接著做
+  const before = stateOf(ctx).duty
+  if (before) closeDuty(ctx, before, ctx.state.time, out)
   if (plan.opensAt !== undefined) {
     out.facts.push(`先在${placeName(ctx, job.workplace)}等到 ${clock(plan.opensAt)} 開門`)
     ctx.emit('time_advanced', { minutes: plan.opensAt - ctx.state.time })
@@ -369,7 +388,6 @@ function workShift(ctx: ModuleContext, cmd: { source: string; params: Record<str
 
   // 一步一步（一小時，或半小時）：流水與小費各擲一次，再依序對每個中斷候選擲一次，第一個中的就停（這一步算做完）。
   // 半小時一步的，每步的量與中斷的機率都是每小時的一半
-  const scale = step / 60
   const share = terms.share ?? rates.commission
   let revenue = 0
   let tips = 0
@@ -380,7 +398,9 @@ function workShift(ctx: ModuleContext, cmd: { source: string; params: Record<str
   const payAt = (minutes: number) => Math.round((rates.hourly * (minutes / 60) + revenue * share + tips) * terms.factor)
   while (worked < plan.minutes) {
     const before = { revenue: Math.round(revenue), pay: payAt(worked) }
-    worked += step
+    const now = Math.min(step, plan.minutes - worked)
+    const scale = now / 60
+    worked += now
     if (rates.revenue) revenue += rates.revenue * (0.5 + ctx.rng.next()) * scale
     if (rates.tips) tips += rates.tips * (0.5 + ctx.rng.next()) * scale
     steps.push({ revenue: Math.round(revenue) - before.revenue, pay: payAt(worked) - before.pay })
@@ -392,7 +412,7 @@ function workShift(ctx: ModuleContext, cmd: { source: string; params: Record<str
   // 每月發薪的：底薪那一份記進待發，其餘當場給
   const owed = paidMonthly(ctx, job) ? Math.min(pay, Math.round(rates.hourly * (worked / 60) * terms.factor)) : 0
 
-  const who = { job: job.key, ...(job.org ? { org: job.org } : {}), ...(job.position ? { position: job.position } : {}), ...(job.contract ? { contract: job.contract } : {}) }
+  const who = whoOf(job)
   const payload: Record<string, unknown> = {
     ...who,
     occupation: job.occupation,
@@ -412,17 +432,118 @@ function workShift(ctx: ModuleContext, cmd: { source: string; params: Record<str
     ...(step === 30 ? { steps } : {}),
   }
   ctx.emit('time_advanced', { minutes: worked })
+  finishShift(ctx, job, payload, startTime, out)
+  if (stamina > 0 && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: job.verb ? job.title : `上班（${job.title}）` })
+  if (hit) interrupt(ctx, job, hit, worked, out)
+  // 本來就在上班、或被事情打斷：剩下的接著是上班中。只說上幾小時的做完就是下班
+  if (!job.verb && (before?.job.key === job.key || (hit && cmd.source !== 'system')) && remainMinutes(ctx, job) > 0) beginDuty(ctx, job, hit)
+}
+
+/** 記一班、給錢（月薪的底薪記進待發） */
+function finishShift(ctx: ModuleContext, job: JobView, payload: Record<string, unknown>, from: number, out: Resolution): void {
+  const pay = Number(payload.pay)
+  const owed = Number(payload.owed ?? 0)
+  const worked = Number(payload.minutes)
   ctx.emit('shift_worked', payload)
   out.facts.push(workedText(ctx, payload))
+  const terms = termsOf(ctx, job)
   const account = terms.bank ? ctx.query<{ id: string; kind: string }[]>('economy.accounts')?.find((a) => a.kind === 'bank')?.id : undefined
   if (pay - owed > 0 && ctx.has('economy')) ctx.dispatch('earn', { amount: pay - owed, what: `${job.title}，${hoursText(worked)} 小時`, category: '工作', ...(account ? { account } : {}) })
-  if (owed > 0) ctx.dispatch('accrue_wage', { ref: job.key, name: job.title, amount: owed, from: startTime })
-  if (stamina > 0 && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: -stamina, reason: job.verb ? job.title : `上班（${job.title}）` })
-  if (hit) {
-    ctx.emit('shift_interrupted', { ...who, title: job.title, workplace: job.workplace, module: hit.module, entry: hit.id, text: hit.text, hour: worked / 60 })
-    out.facts.push(hit.text)
-    out.hooks.push({ ai: hit.hook ?? hit.text, player: hit.text })
+  if (owed > 0) ctx.dispatch('accrue_wage', { ref: job.key, name: job.title, amount: owed, from })
+}
+
+const whoOf = (job: JobView) => ({ job: job.key, ...(job.org ? { org: job.org } : {}), ...(job.position ? { position: job.position } : {}), ...(job.contract ? { contract: job.contract } : {}) })
+
+function interrupt(ctx: ModuleContext, job: JobView, hit: Risk, worked: number, out: Resolution): void {
+  ctx.emit('shift_interrupted', { ...whoOf(job), title: job.title, workplace: job.workplace, module: hit.module, entry: hit.id, text: hit.text, hour: worked / 60 })
+  out.facts.push(hit.text)
+  out.hooks.push({ ai: hit.hook ?? hit.text, player: hit.text })
+}
+
+// ---- 上班中（ADR 0084） ----
+
+function beginDuty(ctx: ModuleContext, job: JobView, hit?: Risk): void {
+  const duty: Duty = { job: structuredClone(job), since: ctx.state.time, room: remainMinutes(ctx, job), rolled: 0, stamina: 0, ...(hit ? { hit: { module: hit.module, entry: hit.id } } : {}) }
+  ctx.emit('duty_started', { duty })
+}
+
+/** 扣掉到 at 為止還沒扣的精力 */
+function tire(ctx: ModuleContext, d: Duty, at: number): number {
+  const total = staminaFor(shiftOf(ctx, d.job), dutyMinutes(d, at) / 60)
+  if (total > d.stamina && ctx.has('body')) ctx.dispatch('modify_stamina', { delta: d.stamina - total, reason: `上班（${d.job.title}）` })
+  return Math.max(total, d.stamina)
+}
+
+/** 結算正在上的班：到 at 為止的分鐘。時間早就過了，這裡不推進 */
+function closeDuty(ctx: ModuleContext, d: Duty, at: number, out: Resolution): void {
+  const minutes = dutyMinutes(d, at)
+  ctx.emit('duty_ended', {})
+  if (minutes < 1) return
+  const { job } = d
+  const terms = termsOf(ctx, job)
+  const rates = ratesOf(ctx, job, terms)
+  const share = terms.share ?? rates.commission
+  let revenue = 0
+  let tips = 0
+  for (let done = 0; done < minutes; done += 60) {
+    const scale = Math.min(60, minutes - done) / 60
+    if (rates.revenue) revenue += rates.revenue * (0.5 + ctx.rng.next()) * scale
+    if (rates.tips) tips += rates.tips * (0.5 + ctx.rng.next()) * scale
   }
+  const pay = Math.round((rates.hourly * (minutes / 60) + revenue * share + tips) * terms.factor)
+  // 工作已經沒了：待發的那一份剛結清過，這裡直接給
+  const owed = jobOf(ctx, job.key) && paidMonthly(ctx, job) ? Math.min(pay, Math.round(rates.hourly * (minutes / 60) * terms.factor)) : 0
+  const stamina = tire(ctx, d, at)
+  finishShift(ctx, job, {
+    ...whoOf(job),
+    occupation: job.occupation,
+    title: job.title,
+    workplace: job.workplace,
+    minutes,
+    pay,
+    ...(owed > 0 ? { owed } : {}),
+    revenue: Math.round(revenue),
+    share,
+    factor: terms.factor,
+    stamina,
+    day: dayNumberOf(d.since),
+    period: periodIndex(ctx.world.calendar, d.since, 'month'),
+    ...(d.hit ? { interrupted: d.hit } : {}),
+  }, d.since, out)
+}
+
+const blocked = (ctx: ModuleContext) => ctx.query<{ blocks?: string[]; until: number | null }[]>('body.statuses')?.some((t) => t.blocks?.includes('work_shift') && (t.until === null || t.until > ctx.state.time)) === true
+
+/** 時間過了一段：該結束的結算，還在上的扣精力、每滿一小時擲一次中斷 */
+function dutyTick(ctx: ModuleContext, out: Resolution): void {
+  const d = stateOf(ctx).duty
+  if (!d) return
+  const now = ctx.state.time
+  if (d.closing) {
+    // 同一輪正文後來過的時間也算進去（萃取先記下班、最後才推進時間）
+    const { closing, ...open } = d
+    return closeDuty(ctx, open, closing.turn === ctx.state.turn ? now : closing.at, out)
+  }
+  if (now - d.since >= d.room || blocked(ctx)) return closeDuty(ctx, d, now, out)
+  const stamina = tire(ctx, d, now)
+  const hours = Math.floor((now - d.since) / 60)
+  let hit: Risk | undefined
+  if (!d.hit && hours > d.rolled) {
+    const risks = risksOf(ctx, d.job)
+    for (let h = d.rolled; h < hours && !hit; h++) hit = risks.find((r) => ctx.rng.chance(r.chance))
+  }
+  if (stamina !== d.stamina || hours !== d.rolled) ctx.emit('duty_marked', { rolled: hours, stamina, ...(hit ? { hit: { module: hit.module, entry: hit.id } } : {}) })
+  if (hit) interrupt(ctx, d.job, hit, hours * 60, out)
+}
+
+const dutyOf = (state: { modules: Record<string, unknown> }) => state.modules[OCCUPATION_ID] as OccupationState
+
+/** 給 AI 看的一段：正在上班 */
+function dutyText(ctx: ModuleContext, key: string): string {
+  const d = onDuty(ctx)
+  if (d?.job.key !== key) return ''
+  const done = dutyMinutes(d, ctx.state.time)
+  return `；正在上班：${clock(d.since)} 開始，已經 ${hoursText(done)} 小時，還有 ${hoursText(d.room - done)} 小時`
 }
 
 // ---- 給人看、給 AI 看 ----
@@ -439,7 +560,7 @@ function jobLine(ctx: ModuleContext, j: JobView, ids: boolean): string {
   const hourly = own ? 0 : ratesOf(ctx, j).hourly
   const pay = own ? `${payTerms(ctx, own)}，` : hourly > 0 ? `時薪 ${money(ctx, Math.round(hourly))}，` : ''
   // 講定了一班幾小時的寫講定的（自己按仍可做滿職位表的一班）
-  return `${j.title}（${where}${story && ids ? `；id：${j.key}` : ''}）：${pay}一班 ${Math.min(agreedOf(ctx, j)?.hours ?? shift.hours, shift.hours)} 小時，今天上了 ${hoursText(todayMinutes(ctx, j.key))} 小時，本月 ${hoursText(monthOf(ctx, j.key).minutes)} 小時${when ? `；上班日：${when}` : ''}`
+  return `${j.title}（${where}${story && ids ? `；id：${j.key}` : ''}）：${pay}一班 ${Math.min(agreedOf(ctx, j)?.hours ?? shift.hours, shift.hours)} 小時，今天上了 ${hoursText(todayMinutes(ctx, j.key))} 小時，本月 ${hoursText(monthOf(ctx, j.key).minutes)} 小時${when ? `；上班日：${when}` : ''}${dutyText(ctx, j.key)}`
 }
 
 /** 狀態區：工作與等回覆的邀約；ids：給意圖解析（帶 id） */
@@ -499,7 +620,7 @@ function workSections(ctx: ModuleContext): PanelSection[] | null {
     rows.push({ id: 'shift', label: '一班', text: `${usual} 小時，精力約 −${staminaFor(shift, usual)}` })
     const when = scheduleText(ctx, j)
     if (when) rows.push({ id: 'days', label: '上班日', text: when })
-    rows.push({ id: 'today', label: '今天', text: `${hoursText(todayMinutes(ctx, j.key))} / ${shift.hours} 小時` })
+    rows.push({ id: 'today', label: '今天', text: `${hoursText(todayMinutes(ctx, j.key))} / ${shift.hours} 小時${onDuty(ctx)?.job.key === j.key ? '（上班中）' : ''}` })
     rows.push({ id: 'month', label: '本月', text: `${hoursText(month.minutes)} 小時，收入 ${money(ctx, month.pay)}` })
     if (paidMonthly(ctx, j)) rows.push({ id: 'payday', label: '發薪', text: payText(ctx, j) })
     return { id: `job:${j.key}`, title: j.title, note: story ? story.name : `${def?.name ?? j.occupation}・${placeName(ctx, j.workplace)}`, rows }
@@ -516,11 +637,32 @@ function intentText(ctx: ModuleContext): string | null {
 // ---- 模組 ----
 
 const INTENT_TEXT =
-  '玩家說去上班、開始上班、上一班 → work_shift（要在工作的地方；job 寫上面「工作」裡的職位名稱或組織名稱，只有一份工作時可以省略；時數照玩家說的，沒說就省略）。頂班、代班、加班、替人上播這類照安排做的工作也算上班：送 work_shift（hours 照玩家說的那一段算），不要只用 wait 把它跳過；玩家用自己的帳號開播才用直播的指令。上班的收入、精力與花的時間由引擎算。'
+  '上班（要在工作的地方；job 寫上面「工作」裡的職位名稱或組織名稱，只有一份工作時可以省略）：\n' +
+  '- 上面沒寫「正在上班」，玩家說去上班、開始上班，或在工作的地方做起工作（換上圍裙、招呼客人、教新人）→ start_shift。這件事要花一段時間時，後面再加 wait。\n' +
+  '- 上面寫著「正在上班」：在那裡過的時間自動算進這一班，做事、聊天、休息都不用再寫上班的指令，花了多久照常用 wait。\n' +
+  '- 玩家要一次跳過一段班（上完今天的班、一直做到下班、直接上三小時）→ work_shift（說了幾小時才寫 hours）。\n' +
+  '- 還沒做滿就要走、提早下班 → end_shift。\n' +
+  '頂班、代班、加班、替人上播這類照安排做的工作也算上班；玩家用自己的帳號開播才用直播的指令。上班的收入、精力由引擎算。'
 
 const EXTRACTION_TEXT =
   '狀態區「工作」裡已有的工作，上班的收入、精力、花的時間由引擎算：正文寫到上那份班時不要再用 earn、modify_stamina、wait 記一次。' +
   '臨時活、試工用 earn 記工錢，晚點給的加 "payday": true。'
+
+/** 正文寫主角上工、下班：有工作（直播這類有自己開始方式的不算）時才送 */
+const dutyPrompt: PromptFragment = {
+  id: 'occupation.duty',
+  title: '上工與下班',
+  tasks: ['extraction'],
+  group: 'deals',
+  placement: 'state',
+  order: 44,
+  render: (ctx) => {
+    const d = onDuty(ctx)
+    if (d) return `主角正在上「${d.job.title}」的班。正文寫主角下班、收工回家了 → end_shift；中途休息、聊天、出去辦店裡的事不算。薪水與上班花的精力由遊戲算。`
+    const jobs = jobsOf(ctx).filter((j) => !j.verb && remainMinutes(ctx, j) > 0)
+    return jobs.length ? '主角現在沒在上班。正文寫主角在工作的地方上工了 → start_shift（job 寫上面的 id）；正文裡也下班了再加 end_shift。' : null
+  },
+}
 
 /** 這一輪主角幫忙做了幾小時時才送的一段：正文常只寫「錢月底一起算」，不講數目也不提薪水，不提醒就只記成一句事實 */
 const helpedPrompt: PromptFragment = {
@@ -567,6 +709,32 @@ export const occupationModule: GameModule<OccupationState> = {
       summary: (e, ctx) => workedText(ctx, e.payload),
       icon: 'briefcase',
     },
+    duty_started: {
+      reduce(state, e) {
+        dutyOf(state).duty = structuredClone(e.payload.duty) as Duty
+      },
+      summary: (e) => `開始上班（${(e.payload.duty as Duty).job.title}）`,
+      icon: 'briefcase',
+      canUndo: (ctx, e) => stateOf(ctx).duty?.since === (e.payload.duty as Duty).since && !stateOf(ctx).duty?.stamina,
+      undo: (ctx) => void ctx.emit('duty_ended', {}),
+    },
+    duty_marked: {
+      reduce(state, e) {
+        const d = dutyOf(state).duty
+        if (d) Object.assign(d, structuredClone(e.payload))
+      },
+    },
+    duty_closing: {
+      reduce(state, e) {
+        const d = dutyOf(state).duty
+        if (d) d.closing = { at: Number(e.payload.at), turn: Number(e.payload.turn) }
+      },
+    },
+    duty_ended: {
+      reduce(state) {
+        delete dutyOf(state).duty
+      },
+    },
     shift_interrupted: {
       reduce: () => {},
       summary: (e) => String(e.payload.text),
@@ -575,6 +743,18 @@ export const occupationModule: GameModule<OccupationState> = {
   },
   // 離職、換職位（續約不算）：待發的當天付清；離開組織時那份工作的上班日一起清掉
   subscribe: [
+    {
+      // 玩家離開工作的地方就下班，算到動身那一刻。正文把主角帶到別處不算（跑腿、去倉庫；萃取也常把店所在的大樓記成移動）：正文寫下班用 end_shift
+      id: 'occupation.left',
+      events: ['moved', 'job_ended', 'org_left'],
+      run(ctx, e, out) {
+        const d = stateOf(ctx).duty
+        if (!d) return
+        if (e.type === 'moved') {
+          if (e.source !== 'extraction' && !atPlace(ctx, d.job.workplace)) closeDuty(ctx, d, ctx.state.time - Number(e.payload.minutes ?? 0), out)
+        } else if (d.job.key === (e.type === 'org_left' ? e.payload.org : e.payload.id)) closeDuty(ctx, d, ctx.state.time, out)
+      },
+    },
     {
       id: 'occupation.settle',
       events: ['org_left', 'position_changed'],
@@ -588,24 +768,63 @@ export const occupationModule: GameModule<OccupationState> = {
       },
     },
   ],
+  ticks: [{ id: 'occupation.duty', interval: 'on_time_advance', run: (ctx, _span, out) => dutyTick(ctx, out) }],
   commands: [
     ...storyCommands,
+    {
+      type: 'start_shift',
+      tier: 1,
+      label: '開始上班',
+      description: '主角開始上班：之後在工作的地方過的時間都算進這一班',
+      sources: ['ui', 'intent', 'extraction', 'system'],
+      // 用法寫在 occupation.intent、occupation.duty（有工作時才送）
+      unlisted: true,
+      params: { job: '哪一份工作（職位或組織的名稱；省略：這裡的工作）' },
+      validate(ctx, cmd) {
+        const d = stateOf(ctx).duty
+        if (d) return moot('已經在上班了')
+        const plan = planOf(ctx, cmd, true)
+        return 'reason' in plan ? { ok: false, severity: 'reject', reason: plan.reason } : plan.job.verb ? { ok: false, severity: 'reject', reason: '這份工作有自己的開始方式' } : { ok: true }
+      },
+      resolve(ctx, cmd, out) {
+        const plan = planOf(ctx, cmd, true)
+        if ('reason' in plan) return
+        beginDuty(ctx, plan.job)
+        out.facts.push(`開始上班（${plan.job.title}）`)
+      },
+    },
+    {
+      type: 'end_shift',
+      tier: 1,
+      label: '下班',
+      description: '主角下班：結算這一班',
+      sources: ['ui', 'intent', 'extraction', 'system'],
+      unlisted: true,
+      params: {},
+      validate: (ctx) => (onDuty(ctx) ? { ok: true } : moot('主角沒有在上班')),
+      resolve(ctx, cmd, out) {
+        const d = onDuty(ctx)
+        if (!d) return
+        if (cmd.source === 'extraction') ctx.emit('duty_closing', { at: ctx.state.time, turn: ctx.state.turn })
+        else closeDuty(ctx, d, ctx.state.time, out)
+      },
+    },
     {
       type: 'work_shift',
       tier: 1,
       label: WORK_LABEL,
-      description: '主角去上班（在工作的地方做一段時間；收入、精力、時間由引擎算）',
+      description: '一次跳過一段班：上完今天的班，或連做幾小時（在工作的地方；收入、精力、時間由引擎算）。只是到班、做起工作不用它，用 start_shift',
       sources: ['ui', 'intent', 'system'],
       // 收入、中斷、精力、花多久由引擎決定：萃取不能記（INV-64）
       judged: true,
       // minutes（半小時一步）不列在 params：只收系統送的，AI 看不到
       params: {
         job: '哪一份工作（職位或組織的名稱；省略：這裡的工作）',
-        hours: '上幾小時（正整數；省略：今天剩下的）',
+        hours: '上幾小時（可以有小數；省略：今天剩下的）',
       },
       validate(_ctx, cmd) {
         if (minutesArg(cmd) === null) return { ok: false, severity: 'reject', reason: '時間要是 30 分鐘的倍數' }
-        return hoursArg(cmd.params) === null ? { ok: false, severity: 'reject', reason: '時數要是正整數' } : { ok: true }
+        return hoursArg(cmd.params) === null ? { ok: false, severity: 'reject', reason: '時數要是正數' } : { ok: true }
       },
       plausibility(ctx, cmd) {
         const plan = helpingOf(ctx, cmd) ?? planOf(ctx, cmd)
@@ -735,13 +954,26 @@ export const occupationModule: GameModule<OccupationState> = {
         const remain = remainMinutes(ctx, j)
         // 沒排班的日子照樣能上，提示一聲
         const off = worksOn(ctx, j, ctx.state.time) ? '' : '今天沒有排班；'
-        if (remain < 60) return `${off}${j.title}：今天的班已經上完了`
-        const hours = Math.floor(remain / 60)
+        if (remain < 1) return `${off}${j.title}：今天的班已經上完了`
+        const hours = Math.round(remain / 6) / 10
         const closed = opening(ctx, j)
         const wait = closed && 'at' in closed ? `${clock(closed.at)} 開門，先等到那時；` : ''
-        return `${off}${wait}${j.title}：還能上 ${hours} 小時，精力約 −${staminaFor(shiftOf(ctx, j), hours)}`
+        return `${off}${wait}${j.title}：一次上完${onDuty(ctx) ? '剩下的' : ''} ${hours} 小時（想一段一段過就直接打字），精力約 −${staminaFor(shiftOf(ctx, j), hours)}`
       },
       // 不寫 blocked：灰掉的理由由引擎用 work_shift 的合理性試算（今天的班已經上完了、精力不夠）
+    },
+    {
+      id: 'occupation.leave',
+      label: '下班',
+      command: 'end_shift',
+      icon: 'briefcase',
+      order: 21,
+      quiet: true,
+      when: (ctx) => !!onDuty(ctx),
+      hint(ctx) {
+        const d = onDuty(ctx)
+        return d ? `${d.job.title}：${clock(d.since)} 開始，已經上了 ${hoursText(dutyMinutes(d, ctx.state.time))} 小時` : null
+      },
     },
   ],
   tabs: [{ id: 'work', title: '工作', icon: 'briefcase', order: 25 }],
@@ -752,6 +984,7 @@ export const occupationModule: GameModule<OccupationState> = {
     { id: 'occupation.intent', title: '上班', placement: 'setting', tasks: ['intent'], order: 40, render: intentText },
     jobsExtractionPrompt,
     helpedPrompt,
+    dutyPrompt,
   ],
   extraction: [
     { id: 'occupation', segment: 'events', text: EXTRACTION_TEXT, grouped: EXTRACTION_TEXT.replace('不要再用 earn、modify_stamina、wait 記一次', '不要再用 earn 記一次') },

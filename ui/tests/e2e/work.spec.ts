@@ -228,3 +228,29 @@ test('M5 組織的要求：頂班的確認卡不回答（打字做別的事）�
   await openPanel(page, 'contract.list')
   await expect(box(page)).not.toContainText('主播經紀合作協議')
 })
+
+test('上班中：打字開始上班，一段一段過都算進去；「下班」按鈕結算', async ({ page }) => {
+  const cmds = (...commands: unknown[]) => JSON.stringify({ commands })
+  const hired = { type: 'note_job', params: { name: '巷口書店', title: '店員', pay: 30, per: 'hour', hours: 8, from: '09:00', taken: true } }
+  await useScript(page, {
+    intent: [NONE, cmds({ type: 'start_shift' }, { type: 'wait', params: { minutes: 60 } }), cmds({ type: 'wait', params: { minutes: 30 } })],
+    narration: ['（正文）'],
+    extraction: [cmds(hired), '{}'],
+  }, 1, { fixtures: false })
+  await startGame(page)
+  const leave = actionBar(page).getByRole('button', { name: '下班', exact: true })
+  await sendTurn(page, '老闆說好')
+  await expect(actionBar(page).getByRole('button', { name: '上班', exact: true })).toBeVisible()
+  await expect(leave).toHaveCount(0)
+  await sendTurn(page, '我開始整理書架，忙了一個小時')
+  await expect(page.getByTestId('change-line').filter({ hasText: '開始上班（店員）' })).toHaveCount(1)
+  await sendTurn(page, '陪熟客聊了半小時')
+  await expect(leave).toBeEnabled()
+  await expect(leave).toHaveAttribute('title', /已經上了 1\.5 小時/)
+  await shot(page, `on-duty-${test.info().project.name}`)
+  await leave.click()
+  await done(page)
+  await expect(page.locator('article.entry').last()).toContainText('上了 1.5 小時的班（店員）')
+  await expect(page.locator('article.entry').last()).toContainText('45')
+  await expect(leave).toHaveCount(0)
+})

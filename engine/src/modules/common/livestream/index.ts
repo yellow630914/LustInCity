@@ -32,7 +32,7 @@ export const livestreamModule: GameModule<LivestreamState> = {
   checkData: dataProblems,
   events: { ...hostEvents, ...watchEvents },
   commands: [...hostCommands, ...watchCommands],
-  validators: [{ id: 'livestream.on_air', appliesTo: ['work_shift', 'wait'], plausibility: true, check: onAirRule }],
+  validators: [{ id: 'livestream.on_air', appliesTo: ['work_shift', 'start_shift', 'wait'], plausibility: true, check: onAirRule }],
   subscribe: [...hostSubscriptions, ...watchSubscriptions],
   crowd: chatCrowds,
   prompt: livestreamPrompts,

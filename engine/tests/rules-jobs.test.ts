@@ -938,7 +938,7 @@ describe('真 AI 複測：招人的說法、辭職寫成離職、去上班就是
     const text = prompt(x.s, 'intent')
     expect(text).toContain('辭職、離開 → leave_job（故事裡的店不是組織，辭那份用 quit_job）')
     expect(text).toContain('「我不做咖啡店了」')
-    expect(text).toMatch(/「我去上開店班」.*take_job.*work_shift/)
+    expect(text).toMatch(/「我去上開店班」.*take_job.*start_shift/)
   })
 })
 

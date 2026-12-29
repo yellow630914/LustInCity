@@ -195,13 +195,16 @@ describe('幾分鐘（minutes）：半小時一步', () => {
     expect(s.kernel.describe('intent')).not.toContain('minutes: 30')
   })
 
-  it('剩餘時數：不到 30 分鐘才拒絕；剩 30 分鐘時要 90 也只做 30；照小時上班仍要剩一小時', () => {
+  it('剩餘時數：不到 30 分鐘才拒絕；剩 30 分鐘時要 90 也只做 30；照小時上班做完剩下的分鐘（ADR 0084）', () => {
     const { s } = stage()
     work(s, { job: 'host', minutes: 330 })
-    expect(work(s, { job: 'host', hours: 1 }, 'ui').rejected).toEqual(['上班：今天的班已經上完了'])
     expect(work(s, { job: 'host', minutes: 90 }).rejected).toEqual([])
     expect(shift(s)).toMatchObject({ minutes: 30, steps: [expect.anything()] })
     expect(work(s, { job: 'host', minutes: 30 }).rejected).toEqual(['上班：今天的班已經上完了'])
+    const b = stage()
+    work(b.s, { job: 'host', minutes: 330 })
+    expect(work(b.s, { job: 'host', hours: 1 }, 'ui').rejected).toEqual([])
+    expect(shift(b.s)).toMatchObject({ minutes: 30 })
   })
 
   it('精力不夠：照這一段要的算', () => {

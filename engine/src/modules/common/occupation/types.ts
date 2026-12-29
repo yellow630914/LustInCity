@@ -112,6 +112,22 @@ export interface ShiftTerms {
   bank?: true
 }
 
+/** 正在上的班（ADR 0084）：從 since 起在工作的地方過的時間都算，離開、做滿或說下班時結算 */
+export interface Duty {
+  /** 上工那一刻的工作（結算時那份工作可能已經沒了） */
+  job: JobView
+  since: number
+  /** 最多還能算幾分鐘（一班扣掉那天已經上的） */
+  room: number
+  /** 擲過幾個小時的中斷、已經扣了多少精力 */
+  rolled: number
+  stamina: number
+  /** 這一班已經有過中斷（一班最多一個） */
+  hit?: { module: string; entry: string }
+  /** 正文寫主角下班了：同一輪的時間記完才結算 */
+  closing?: { at: number; turn: number }
+}
+
 export interface OccupationState {
   /** 今天各工作上了幾分鐘（day：開始上班那一天的 dayNumberOf） */
   today: Record<string, { day: number; minutes: number }>
@@ -121,4 +137,6 @@ export interface OccupationState {
   own?: StoryJob[]
   /** 上班日與時間：工作的 key → 一筆（組織的工作也記在這裡；第一次寫入才出現） */
   schedule?: Record<string, JobSchedule>
+  /** 正在上的班；沒在上班時沒有 */
+  duty?: Duty
 }

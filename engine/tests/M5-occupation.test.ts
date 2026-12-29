@@ -176,7 +176,7 @@ describe('「上班」按鈕：安靜的一輪（決定 D3；INV-64）', () => {
     expect(r.rejected).toEqual([])
     expect(evs(s, 'shift_worked')[0]!.payload.minutes).toBe(120)
     expect(work(s)?.disabled).toBeUndefined()
-    expect(work(s)?.hint ?? '').toContain('還能上 2 小時')
+    expect(work(s)?.hint ?? '').toContain('一次上完 2 小時')
   })
 })
 
@@ -232,7 +232,7 @@ describe('中斷交棒（01 章 §3；決定 D4）', () => {
     expect(JSON.stringify(r.brief)).toContain('店長叫主角先去收拾')
     // 今天還剩三小時（中斷後的班次＝再按一次）
     expect(work(s)?.disabled).toBeUndefined()
-    expect(work(s)?.hint ?? '').toContain('還能上 3 小時')
+    expect(work(s)?.hint ?? '').toContain('一次上完剩下的 3 小時')
   })
 
   it('機率 0 的候選不會中斷', async () => {
@@ -332,6 +332,6 @@ describe('AI-61：頂班、代班也是上班', () => {
   it('意圖解析的說明寫明', async () => {
     const { play } = stage()
     const r = await play()
-    expect(JSON.stringify(r.prompts.intent)).toContain('頂班、代班、加班、替人上播這類照安排做的工作也算上班：送 work_shift')
+    expect(JSON.stringify(r.prompts.intent)).toContain('頂班、代班、加班、替人上播這類照安排做的工作也算上班')
   })
 })
